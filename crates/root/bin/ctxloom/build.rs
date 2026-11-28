@@ -6,7 +6,7 @@
 //!
 //! It runs again when a commit, a checkout, a staged change or an edit to a
 //! tracked file could change the stamp (the git directory's HEAD, index, the
-//! branch's ref and packed-refs, each tracked file, VERSION and
+//! branch's ref, the tags and packed-refs, each tracked file, VERSION and
 //! .versionator.yaml); on a dirty tree, at every build, so each build has a
 //! time of its own.
 
@@ -51,7 +51,9 @@ fn stamped() -> Result<(), String> {
             "--prefix",
         ],
     )?;
-    let stamp = stamp::compose(&semver, &fields)?;
+    // versionator names no tag; the release's is looked for beside it.
+    let tags = run(root, "git", &["tag", "--points-at", "HEAD"]).unwrap_or_default();
+    let stamp = stamp::compose(&semver, &fields, &String::from_utf8_lossy(&tags))?;
     if stamp.dirty {
         // Never there, so cargo runs this again at every build.
         watch(&manifest.join("build.rs.dirty-tree-rebuilds-every-time"));

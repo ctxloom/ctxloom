@@ -1,14 +1,20 @@
-//! The version stamp, the ctxloom family's standard (Go's `version :=`):
+//! The version stamp, the ctxloom family's standard (owner ruling
+//! 2026-11-27), three forms:
 //!
-//! - a clean tree: `v<MAJOR.MINOR.PATCH[-pre]>-<short hash>`, so clean builds
-//!   of one commit are the same binary and cache;
-//! - a dirty tree (a TRACKED file changed; `.versionator.yaml` sets
-//!   `dirty.ignoreUntracked`): that, then `-<YYYYMMDDTHHMMSS>-dirty`, the
-//!   build's UTC time, so the builds before a commit are told apart.
+//! - a TAGGED release (HEAD is the tag `v<version>`, the tree clean):
+//!   `v<MAJOR.MINOR.PATCH[-pre]>`, no hash, no time;
+//! - an untagged CLEAN tree: that, then `-<short hash>`, so clean builds of
+//!   one commit are the same binary and cache;
+//! - a DIRTY tree (a TRACKED file changed; `.versionator.yaml` sets
+//!   `dirty.ignoreUntracked`): that, then `-<YYYYMMDDTHHMMSS>`, the build's
+//!   UTC time, so the builds before a commit are told apart. There is no
+//!   `-dirty` word: the time says it.
 //!
 //! The build script (`build.rs`) runs versionator and composes the stamp
-//! here; the program checks it with [`valid`] before it runs anything. The
-//! file is std alone, because the build script includes it too.
+//! here; the program checks it with [`valid`] before it runs anything.
+//! Comparisons of versions read the `MAJOR.MINOR.PATCH[-pre]` alone
+//! (`run_ports::newer`), which holds the same grammar. The file is std
+//! alone, because the build script includes it too.
 
 use std::path::{Path, PathBuf};
 
@@ -28,9 +34,11 @@ pub struct Stamp {
     pub dirty: bool,
 }
 
-/// The stamp of `semver` (`versionator output version`) and `fields`
-/// ([`FIELDS_TEMPLATE`] rendered), or why there is none.
-pub fn compose(semver: &str, fields: &str) -> Result<Stamp, String> {
+/// The stamp of `semver` (`versionator output version`), `fields`
+/// ([`FIELDS_TEMPLATE`] rendered) and `tags` (`git tag --points-at HEAD`, a
+/// tag a line), or why there is none. versionator names no tag, only how far
+/// HEAD is from the last one, so the release's tag is looked for among `tags`.
+pub fn compose(semver: &str, fields: &str, tags: &str) -> Result<Stamp, String> {
     let (semver, fields) = (semver.trim(), fields.trim());
     let parts: Vec<&str> = fields.split('|').collect();
     let [prefix, hash, time, dirty] = parts[..] else {
@@ -47,19 +55,19 @@ pub fn compose(semver: &str, fields: &str) -> Result<Stamp, String> {
             ))
         }
     };
+    let time = build_time(time, fields)?;
+    let release = format!("{prefix}{semver}");
     let text = if dirty {
-        format!(
-            "{prefix}{semver}-{hash}-{}-dirty",
-            build_time(time, fields)?
-        )
+        format!("{release}-{hash}-{time}")
+    } else if tags.lines().any(|tag| tag.trim() == release) {
+        release
     } else {
-        build_time(time, fields)?;
-        format!("{prefix}{semver}-{hash}")
+        format!("{release}-{hash}")
     };
     if !valid(&text) {
         return Err(format!(
             "the version stamp `{text}` is not of the shape \
-             v<MAJOR.MINOR.PATCH[-pre]>-<short hash>[-<YYYYMMDDTHHMMSS>-dirty] \
+             v<MAJOR.MINOR.PATCH[-pre]>[-<short hash>[-<YYYYMMDDTHHMMSS>]] \
              (no hash: no commit yet, or a versionator older than v0.3.0, \
              which finds none in a git worktree; {INSTALL})"
         ));
@@ -77,22 +85,24 @@ fn build_time(compact: &str, fields: &str) -> Result<String, String> {
     Ok(format!("{}T{}", &compact[..8], &compact[8..]))
 }
 
-/// Whether `stamp` is a whole stamp: every field present, of its shape.
+/// Whether `stamp` is a whole stamp: `v<version>`, then optionally a hash,
+/// and after a hash optionally a build time.
 pub fn valid(stamp: &str) -> bool {
     let Some(rest) = stamp.strip_prefix('v') else {
         return false;
     };
-    let rest = match rest.strip_suffix("-dirty") {
-        Some(dirty) => match dirty.rsplit_once('-') {
-            Some((rest, time)) if is_time(time) => rest,
-            _ => return false,
-        },
-        None => rest,
-    };
-    let Some((version, hash)) = rest.rsplit_once('-') else {
+    // The old dirty spelling is no stamp, though a pre-release could spell it.
+    if rest.ends_with("-dirty") {
         return false;
+    }
+    let (rest, timed) = match rest.rsplit_once('-') {
+        Some((rest, time)) if is_time(time) => (rest, true),
+        _ => (rest, false),
     };
-    is_hash(hash) && is_version(version)
+    match rest.rsplit_once('-') {
+        Some((version, hash)) if is_hash(hash) => is_version(version),
+        _ => !timed && is_version(rest),
+    }
 }
 
 fn digits(text: &str) -> bool {
@@ -107,7 +117,7 @@ fn is_time(text: &str) -> bool {
 }
 
 fn is_hash(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    text.len() == 7 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// `MAJOR.MINOR.PATCH`, then an optional `-pre` of dot-separated
@@ -176,7 +186,7 @@ pub fn head_ref(head: &str) -> Option<&str> {
     head.trim().strip_prefix("ref:").map(str::trim)
 }
 
-/// The git files whose change is a commit, a checkout or a staged edit.
+/// The git files whose change is a commit, a checkout, a tag or a staged edit.
 pub fn git_watched(git_dir: &Path, common_dir: &Path, head_ref: Option<&str>) -> Vec<PathBuf> {
     let mut watched = vec![
         git_dir.join("HEAD"),
@@ -184,6 +194,7 @@ pub fn git_watched(git_dir: &Path, common_dir: &Path, head_ref: Option<&str>) ->
         common_dir.join("packed-refs"),
     ];
     watched.extend(head_ref.map(|r| common_dir.join(r)));
+    watched.push(common_dir.join("refs/tags"));
     watched
 }
 

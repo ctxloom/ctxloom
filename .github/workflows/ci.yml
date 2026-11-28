@@ -95,10 +95,12 @@ jobs:
         with:
           path: ~/.cargo/ctxloom-arch-lint
           key: arch-lint-${{ runner.os }}-${{ hashFiles('justfile') }}
+      # The purge flavour is `just build`'s (owner ruling 2026-11-27); the plain
+      # one, held to no destroy, is built here (`just build-plain`).
       - run: just build
-      # The purge flavour builds and has the deleting verbs
-      # (scripts/purge-present-check.sh); `just build` held the plain one to
-      # having none.
+      - run: just build-plain
+      # The shipped purge flavour in the ci-artifact profile, held to having
+      # the deleting verbs (scripts/purge-present-check.sh).
       - run: just release-binary ci-artifact purge
       # The ci-platform profile lists every crate on the platform seams.
       - run: scripts/ci-platform-check.sh
@@ -148,7 +150,10 @@ jobs:
           node-version: "22"
       - name: Tool versions
         run: just --version; cargo nextest --version; protoc --version; node --version; jq --version; command -v versionator; echo "nextest profile $NEXTEST_PROFILE"
+      # The purge flavour is `just build`'s (owner ruling 2026-11-27); the plain
+      # one, held to no destroy, is built here (`just build-plain`).
       - run: just build
+      - run: just build-plain
       - name: just test (purge flavour, uncapped, TESTS_MEMORY_MAX=none)
         run: |
           echo "test gates: memory cap: none (TESTS_MEMORY_MAX=none): this runner's VM is the job's alone"
@@ -186,11 +191,14 @@ jobs:
           tools: just@1.40.0,cargo-nextest@0.9.146
       - uses: ctxloom/ci/.github/actions/setup-protoc@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
       - uses: ctxloom/ci/.github/actions/setup-versionator@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
-      # jq: the build's plain-binary checks and nextest's setup script read
+      # jq: the build's engine and flavour checks and nextest's setup script read
       # cargo's JSON with it (the runner image has it).
       - name: Tool versions
         run: just --version; cargo nextest --version; protoc --version; jq --version; sh --version | head -n 1; command -v versionator; echo "nextest profile $NEXTEST_PROFILE"
+      # The purge flavour is `just build`'s (owner ruling 2026-11-27); the plain
+      # one, held to no destroy, is built here (`just build-plain`).
       - run: just build
+      - run: just build-plain
       - name: just test (purge flavour, uncapped, TESTS_MEMORY_MAX=none)
         run: |
           echo "test gates: memory cap: none (TESTS_MEMORY_MAX=none): this runner's VM is the job's alone"

@@ -5,13 +5,14 @@ use super::*;
 #[test]
 fn test_a_whole_stamp_passes() {
     assert_eq!(checked("v0.1.0-abc1234").unwrap(), "v0.1.0-abc1234");
-    let dirty = "v0.1.0-abc1234-20261111T043015-dirty";
-    assert_eq!(checked(dirty).unwrap(), dirty);
+    for stamp in ["v0.1.0", "v0.1.0-abc1234-20261111T043015"] {
+        assert_eq!(checked(stamp).unwrap(), stamp);
+    }
 }
 
 #[test]
 fn test_an_empty_or_bare_version_is_refused_naming_it() {
-    for version in ["", "0.1.0"] {
+    for version in ["", "0.1.0", "v0.1.0-abc1234-20261111T043015-dirty"] {
         let refused = checked(version).unwrap_err();
         assert_eq!(refused.code(), "ctxloom-unstamped");
         let args = refused.args();

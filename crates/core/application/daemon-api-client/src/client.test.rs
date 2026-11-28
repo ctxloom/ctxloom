@@ -455,7 +455,8 @@ async fn a_sessions_call_not_newer_than_the_daemon_asks_it_nothing() {
     for (own, daemon_stamp) in [
         (OLD, NEW),
         ("v0.2.0-aaaaaaa", "v0.2.0-bbbbbbb"),
-        ("v0.2.0-aaaaaaa-20261114T101010-dirty", "v0.2.0-aaaaaaa"),
+        ("v0.2.0-aaaaaaa-20261114T101010", "v0.2.0-aaaaaaa"),
+        ("v0.2.0", "v0.2.0-aaaaaaa"),
         ("not a stamp", OLD),
         (NEW, "not a stamp"),
     ] {

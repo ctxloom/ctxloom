@@ -41,13 +41,14 @@ pre-commit:
       # what is linted is what the commit holds.
       priority: 4
       run: just lint-staged
-    plain-binary:
-      # The binary a build without dev-dependencies makes knows only the real
-      # engines and no destroy (`just plain-binary`, which `just build` ends
-      # with): what no test build can see, since a test build unifies
-      # features.
+    purge-binary:
+      # The binary a build without dev-dependencies makes (the purge flavour,
+      # the local default) knows only the real engines and has the destroy
+      # verbs (`just purge-binary`, which `just build` ends with): what no
+      # test build can see, since a test build unifies features. The plain
+      # flavour's checks are CI's (`just build-plain`).
       priority: 5
-      run: just plain-binary
+      run: just purge-binary
     deps:
       priority: 6
       run: just lint-deps

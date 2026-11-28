@@ -10,10 +10,11 @@ use crate::tests::files;
 /// `version` is a whole stamp, of the version Cargo.toml (and VERSION) say.
 fn assert_stamped(version: &str) {
     assert!(stamp::valid(version), "not a version stamp: {version:?}");
-    let semver = format!("v{}-", env!("CARGO_PKG_VERSION"));
+    // A tagged release is the version alone; every other build adds its hash.
+    let release = format!("v{}", env!("CARGO_PKG_VERSION"));
     assert!(
-        version.starts_with(&semver),
-        "{version:?} is not {semver}..."
+        version == release || version.starts_with(&format!("{release}-")),
+        "{version:?} is not {release}[-...]"
     );
 }
 

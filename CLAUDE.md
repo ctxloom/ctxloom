@@ -63,9 +63,10 @@ keep its daemon serving, or start another (2026-11-15, U8r). nextest's
 leak-timeout cannot see these: a daemon's stdio is null and a frontend's
 is piped to the test process, not to nextest. The `mock` and `mock-*` engines exist only under
 `test-support` (`library::config::schema::ENGINES` and the wiring's
-`engines()`): a plain build knows claude-code and opencode alone, and `just
-build` proves it by running `scripts/plain-engines-check.sh` against the plain
-binary. The red tests of a milestone are committed red on its branch
+`engines()`): a build without test-support knows claude-code and opencode
+alone, and `just build` proves it by running `scripts/plain-engines-check.sh`
+against the binary it makes (the purge flavour, owner ruling 2026-11-27; `just
+build-plain`, CI's, runs it against the plain one). The red tests of a milestone are committed red on its branch
 (`just test-commit` allows that off the default branch, never on it).
 
 ## Layout: a crate's directory is its role
@@ -721,17 +722,23 @@ opens the store for a destroy (the in-process path, `SessionService::remove`,
 is gone). There is
 one deleting verb: `session purge` is gone in every build, and a plain build
 has no deleting verb at all (accepted cost: it cannot hide a session from the
-listings); `scripts/plain-destroy-check.sh`, run by `just build`, holds the
+listings); `scripts/plain-destroy-check.sh`, run by `just build-plain` (CI's), holds the
 plain binary to knowing none of `remove`, `purge` or `sweep`. TWO FLAVOURS
 are built and released (owner ruling 2026-11-26): the default, `ctxloom`,
 append-only with no deleting verb, and `ctxloom-purge`, built with `--features
 purge` (`just release-binary [profile] purge`, `release-binary-purge`;
-`scripts/purge-present-check.sh` holds it to HAVING `remove` and `sweep`). The
+`scripts/purge-present-check.sh` holds it to HAVING `remove` and `sweep`, and is
+the check `just build` and the pre-commit `purge-binary` gate run). THE LOCAL
+DEFAULT IS PURGE (owner ruling 2026-11-27): `just build` builds the workspace
+with `--features purge` and the acceptance tests run with it; the plain flavour
+is built and tested by CI (`just build-plain`, `CTXLOOM_TEST_FLAVOUR=plain`), and
+locally only on a diff that touches the purge/plain split. `just install` builds the purge flavour too, installed as plain `ctxloom` (only
+the released archives are `ctxloom-purge-*`). The
 acceptance tests build with the feature unless `CTXLOOM_TEST_FLAVOUR=plain`
 (`files.test.rs`; `scripts/nextest-build-binaries.sh` reads it too), which builds
 the binary without it, leaves out the scenarios tagged `@purge` (on a Scenario,
 Rule or Feature: those that run a destroy verb) and skips the Rust tests that
-ask `files::needs_purge()`; CI runs `just test` in both flavours. The crates'
+ask `files::needs_purge()`; CI builds and runs `just test` in both flavours. The crates'
 own unit tests compile `purge` either way, through their self dev-dependencies,
 and `session-cli` (and `daemon-api-grpc`)
 dev-depends on itself with it, so its tests and `--all-targets` lint compile the destroy (no
@@ -5503,14 +5510,29 @@ change it (and record it in Cargo.lock; no release recipe: a human cuts
 releases, "Releases" below). The binary's `build.rs` runs versionator (v0.3.0 or newer: `go
 install github.com/benjaminabbitt/versionator@v0.3.0`) and passes the stamp to
 rustc as `CTXLOOM_VERSION_STAMP`, so THE BUILD NEEDS VERSIONATOR ON PATH: none,
-or a stamp not of the shape, fails it, naming why. The stamp is the Go
-family's: a clean tree `v<MAJOR.MINOR.PATCH[-pre]>-<ShortHash>` (stable, so
-clean builds cache), a tree with a TRACKED change that then
-`-<YYYYMMDDTHHMMSS, the build's UTC time>-dirty` (each dirty build its own; an
-untracked file is not a change). Its pieces are pure functions in
+or a stamp not of the shape, fails it, naming why. THE STAMP is one pattern
+across ctxloom and taskloom (owner ruling 2026-11-27), three forms:
+`v<MAJOR.MINOR.PATCH[-pre]>` for a TAGGED release (HEAD is the tag
+`v<VERSION>`, the tree clean: no hash, no time); `...-<ShortHash>` for an
+untagged clean tree (stable, so clean builds cache); and `...-<ShortHash>-
+<YYYYMMDDTHHMMSS, the build's UTC time>` for a tree with a TRACKED change
+(each such build its own; an untracked file is not a change). There is no
+`-dirty` word: the time says it. versionator gives the version, the hash, the
+time and whether the tree is dirty, but names no tag (only how far HEAD is
+from the last), so `build.rs` also asks `git tag --points-at HEAD` and the
+release form is chosen when it lists `v<VERSION>` exactly; a dirty tree at the
+tag is still dirty, and a release build must have the tag fetched (the shared
+release workflow checks the tag out). Its pieces are pure functions in
 `src/stamp.rs`, which build.rs includes. The build re-runs on a commit, a
-checkout, a staged change or an edit to a tracked file (the git directory
+checkout, a tag, a staged change or an edit to a tracked file (the git directory
 read through a worktree's `.git` file), and at every build of a dirty tree.
+VERSION COMPARISON reads the version alone: `run_ports::newer` (the skew rule,
+the hook's hold) strips an optional trailing `-<YYYYMMDDTHHMMSS>`, then, by its
+shape (seven lowercase hex digits), an optional `-<hash>`, and orders what is
+left by semver, so a tagged `v0.1.0`, an untagged `v0.1.0-abc1234` and a dirty
+`v0.1.0-abc1234-20261127T101010` are one version, neither newer. Cost: a
+tagged pre-release whose last identifier is exactly seven hex digits reads as
+a hash; the old `-dirty` spelling is no stamp (refused at start, never newer).
 `ctxloom version`, `--version` and doctor's version row say the stamp, and the
 binary refuses to start with one not of the shape (`ctxloom-unstamped`, exit
 10). cargo-mutants copies `.git` (`copy_vcs`) so a mutant's build can stamp.
@@ -5518,15 +5540,17 @@ binary refuses to start with one not of the shape (`ctxloom-unstamped`, exit
 ## Use `just`
 
 `just --list` shows the public recipes by group; `just install` (group
-`install`) builds the plain binary and installs it as
+`install`) builds the PURGE binary (owner ruling 2026-11-27) and installs it,
+under the name `ctxloom`, no `-purge` suffix, as
 `~/.local/lib/ctxloom/ctxloom` with the wrapper `~/.local/bin/ctxloom` (ahead of a Go ctxloom in `~/go/bin` on PATH)
 (`CTXLOOM_DAEMON_ROOT="$HOME/.ctxloom-rs"`), idempotently, one line per action. On
-Windows, under Git Bash, `just install-windows` builds the plain binary and
+Windows, under Git Bash, `just install-windows` builds the purge binary and
 installs it as `%LOCALAPPDATA%\Programs\ctxloom\ctxloom.exe`, sets the user
 variable `CTXLOOM_DAEMON_ROOT` to `%USERPROFILE%\.ctxloom-rs` with `setx` (only when
 the registry's value differs), and says how to add the directory to the user
 `Path` when it is not on PATH (no registry edit for it); unverified on
-Windows. The checks are `just build`,
+Windows. The checks are `just build` (purge flavour; CI adds `just
+build-plain`),
 `just test` (cargo-nextest, the one test runner, mutation included, owner
 ruling 144; required: a missing nextest fails the gate),
 `just lint` (clippy, warnings denied), `just lint-deps` (cargo-deny) and
@@ -5703,7 +5727,7 @@ failure) and `package-binary`, and its reusable workflows `binaries.yml` and
 Every action is pinned to a commit, every tool to a version. Linux
 (`ubuntu-24.04`; it moves into the dev container once that image is
 published, a commented `container:` line marks the place) runs every gate
-but mutation: `just build`, `fmt-check`, `lint`, `lint-os`, `lint-deps`,
+but mutation: `just build`, `build-plain`, `fmt-check`, `lint`, `lint-os`, `lint-deps`,
 `test`, `check-windows`, `selftest`, the whole suite. Windows
 (`windows-latest`, MSVC, Git Bash) and macOS (`macos-15`, arm64) run `just
 build` and `just test` natively: the WHOLE suite on main, pull requests and
@@ -5720,7 +5744,7 @@ reclaim-application, library-application, run-application and run-launcher.
 `just test` everywhere else stays the full suite. Every dependency is a
 public https git pin, so no credential is needed. For Windows, nextest's
 setup script runs under `sh` (`cfg(windows)` entry in `.config/nextest.toml`;
-the unix one is unchanged), and the plain-binary checks find `ctxloom.exe`
+the unix one is unchanged), and the build's engine and flavour checks find `ctxloom.exe`
 and give it a USERPROFILE, TEMP and SYSTEMROOT.
 
 The binaries are a workflow of their own, parallel to CI
@@ -5922,7 +5946,7 @@ ported there (`gates/MIGRATING.md`).
 lefthook runs the gates one at a time, stopping at the first failure, and
 shows each gate's pass line and any failure's extract. Gates 1 to 6 run in
 pre-commit (the private recipes `fmt-staged`, `secrets-scan-staged`,
-`lint-staged`, `plain-binary`, `test-commit`, ...; `just --list` hides them, they run by name). Mutation (7)
+`lint-staged`, `purge-binary`, `test-commit`, ...; `just --list` hides them, they run by name). Mutation (7)
 runs in no git hook and is not run by hand: the `closeout` skill runs `just
 closeout`, whose `mutants-batch` mutation-tests the whole batch (base to HEAD,
 the base defaulting to the merge-base with `main`) in a throwaway worktree, in
@@ -5959,13 +5983,15 @@ hook with `just hooks-install` once more (`gates/MIGRATING.md`).
    ruling 2026-11-18, night), in `_staged-tree`'s throwaway worktree with
    test-staged's shared staged target, including the core's purity rules
    (`crates/core/clippy.toml`).
-4. **plain binary**: `just plain-binary` (owner ruling 2026-11-18,
-   evening) builds the workspace without its dev-dependencies, as `just
-   build` does, and holds the binary it made to the two plain-build checks,
-   `scripts/plain-engines-check.sh` (the real engines alone, ruling 52) and
-   `scripts/plain-destroy-check.sh` (no destroy, ruling 94b); one `ok
-   plain-binary` line, its log `target/logs/plain-binary.log`. `just build`
-   ends with it.
+4. **purge binary**: `just purge-binary` (owner ruling 2026-11-18, evening,
+   the purge flavour since 2026-11-27) builds the workspace without its
+   dev-dependencies and `--features purge`, as `just build` does, and holds
+   the binary it made to `scripts/plain-engines-check.sh` (the real engines
+   alone, ruling 52) and `scripts/purge-present-check.sh` (the destroy verbs
+   present); one `ok purge-binary` line, its log
+   `target/logs/purge-binary.log`. `just build` ends with it. The plain
+   flavour's checks (`plain-engines-check.sh`, `plain-destroy-check.sh`: no
+   destroy, ruling 94b) are `just build-plain`'s, which CI runs.
 5. **deps**: `just lint-deps`, cargo-deny (`deny.toml`).
 6. **tests**: `just test-staged` runs the changed crates' OWN tests in the
    staged tree (HEAD plus the staged diff, a sibling worktree of the

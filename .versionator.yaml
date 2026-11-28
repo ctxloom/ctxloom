@@ -1,8 +1,10 @@
 # versionator (github.com/benjaminabbitt/versionator, v0.3.0): VERSION holds
 # the version, without its prefix; the binary's build script
 # (crates/root/bin/ctxloom/build.rs) stamps it as the ctxloom family does:
-#   clean tree: v<MAJOR.MINOR.PATCH[-pre]>-<ShortHash>
-#   dirty tree: that, then -<YYYYMMDDTHHMMSS, the build's UTC time>-dirty
+#   tagged release (HEAD is tag v<VERSION>, clean): v<MAJOR.MINOR.PATCH[-pre]>
+#   untagged clean tree: that, then -<ShortHash>
+#   dirty tree: that, then -<ShortHash>-<YYYYMMDDTHHMMSS, the build's UTC time>
+#   (no -dirty word; versionator names no tag, so build.rs asks git for it)
 # The recipes are the justfile's (show-version, set-version, bump-*).
 
 # The stamp's prefix: `v`, as Go's tags and stamps.

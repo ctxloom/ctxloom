@@ -131,7 +131,10 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+      # The purge flavour is `just build`'s (owner ruling 2026-11-27); the plain
+      # one, held to no destroy, is built here (`just build-plain`).
       - run: just build
+      - run: just build-plain
       - name: just test (purge flavour, uncapped, TESTS_MEMORY_MAX=none)
         run: |
           echo "test gates: memory cap: none (TESTS_MEMORY_MAX=none): this runner's VM is the job's alone"

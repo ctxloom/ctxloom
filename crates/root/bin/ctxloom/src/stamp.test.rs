@@ -5,30 +5,63 @@ use super::*;
 const CLEAN: &str = "v|abc1234|20261111000000|";
 
 #[test]
-fn test_a_clean_tree_is_the_version_and_the_short_hash() {
-    let stamp = compose("0.1.0", "v|abc1234|20261111043015|").unwrap();
+fn test_a_clean_untagged_tree_is_the_version_and_the_short_hash() {
+    let stamp = compose("0.1.0", "v|abc1234|20261111043015|", "").unwrap();
     assert_eq!(stamp.text, "v0.1.0-abc1234");
     assert!(!stamp.dirty);
 }
 
 #[test]
-fn test_a_dirty_tree_adds_the_build_time_with_its_t_and_dirty() {
-    let stamp = compose("0.1.0", "v|abc1234|20261111043015|dirty").unwrap();
-    assert_eq!(stamp.text, "v0.1.0-abc1234-20261111T043015-dirty");
+fn test_a_clean_tree_at_the_versions_tag_is_the_bare_version() {
+    let stamp = compose("0.1.0", "v|abc1234|20261111043015|", "v0.1.0\n").unwrap();
+    assert_eq!(stamp.text, "v0.1.0");
+    assert!(!stamp.dirty);
+    // Other tags on the commit do not matter; this one does.
+    let stamp = compose("0.1.0", CLEAN, "nightly\nv0.1.0\nv0.0.9\n").unwrap();
+    assert_eq!(stamp.text, "v0.1.0");
+}
+
+#[test]
+fn test_a_tag_that_is_not_the_versions_does_not_make_a_release() {
+    for tags in [
+        "v0.0.9\n",
+        "v0.1.0-rc.1\n",
+        "0.1.0\n",
+        "xv0.1.0\n",
+        "v0.1.00\n",
+    ] {
+        let stamp = compose("0.1.0", CLEAN, tags).unwrap();
+        assert_eq!(stamp.text, "v0.1.0-abc1234", "{tags:?}");
+    }
+}
+
+#[test]
+fn test_a_dirty_tree_is_the_hash_then_the_build_time_and_no_dirty_word() {
+    let stamp = compose("0.1.0", "v|abc1234|20261111043015|dirty", "").unwrap();
+    assert_eq!(stamp.text, "v0.1.0-abc1234-20261111T043015");
+    assert!(stamp.dirty);
+}
+
+#[test]
+fn test_a_dirty_tree_at_the_tag_is_still_dirty() {
+    let stamp = compose("0.1.0", "v|abc1234|20261111043015|dirty", "v0.1.0\n").unwrap();
+    assert_eq!(stamp.text, "v0.1.0-abc1234-20261111T043015");
     assert!(stamp.dirty);
 }
 
 #[test]
 fn test_a_pre_release_stays_between_the_version_and_the_hash() {
-    let clean = compose("1.2.3-pre1", "v|0f0f0f0|20261111043015|").unwrap();
+    let clean = compose("1.2.3-pre1", "v|0f0f0f0|20261111043015|", "").unwrap();
     assert_eq!(clean.text, "v1.2.3-pre1-0f0f0f0");
-    let dirty = compose("1.2.3-rc.1", "v|0f0f0f0|20261111043015|dirty").unwrap();
-    assert_eq!(dirty.text, "v1.2.3-rc.1-0f0f0f0-20261111T043015-dirty");
+    let dirty = compose("1.2.3-rc.1", "v|0f0f0f0|20261111043015|dirty", "").unwrap();
+    assert_eq!(dirty.text, "v1.2.3-rc.1-0f0f0f0-20261111T043015");
+    let tagged = compose("1.2.3-rc.1", "v|0f0f0f0|20261111043015|", "v1.2.3-rc.1").unwrap();
+    assert_eq!(tagged.text, "v1.2.3-rc.1");
 }
 
 #[test]
 fn test_the_versionator_lines_are_trimmed() {
-    let stamp = compose(" 0.1.0\n", "v|abc1234|20261111043015|\n").unwrap();
+    let stamp = compose(" 0.1.0\n", "v|abc1234|20261111043015|\n", "").unwrap();
     assert_eq!(stamp.text, "v0.1.0-abc1234");
 }
 
@@ -36,7 +69,7 @@ fn test_the_versionator_lines_are_trimmed() {
 fn test_a_build_time_not_fourteen_digits_is_refused() {
     for time in ["2026111104301", "202611110430155", "2026111104301x", ""] {
         let fields = format!("v|abc1234|{time}|dirty");
-        let refused = compose("0.1.0", &fields).unwrap_err();
+        let refused = compose("0.1.0", &fields, "").unwrap_err();
         assert!(refused.contains(&fields), "{refused}");
         assert!(refused.contains("versionator"), "{refused}");
     }
@@ -44,7 +77,7 @@ fn test_a_build_time_not_fourteen_digits_is_refused() {
 
 #[test]
 fn test_a_clean_tree_needs_no_build_time_but_a_garbled_one_is_refused() {
-    assert!(compose("0.1.0", "v|abc1234|garbage|").is_err());
+    assert!(compose("0.1.0", "v|abc1234|garbage|", "").is_err());
 }
 
 #[test]
@@ -54,37 +87,42 @@ fn test_fields_not_four_are_refused() {
         "v|abc1234|20261111043015||x",
         "",
     ] {
-        let refused = compose("0.1.0", fields).unwrap_err();
+        let refused = compose("0.1.0", fields, "").unwrap_err();
         assert!(refused.contains("4 fields"), "{refused}");
     }
 }
 
 #[test]
 fn test_a_dirty_word_not_dirty_or_empty_is_refused() {
-    let refused = compose("0.1.0", "v|abc1234|20261111043015|clean").unwrap_err();
+    let refused = compose("0.1.0", "v|abc1234|20261111043015|clean", "").unwrap_err();
     assert!(refused.contains("clean"), "{refused}");
 }
 
 #[test]
 fn test_a_composed_stamp_not_of_the_shape_is_refused() {
     // No commit (an unborn branch): versionator gives no hash.
-    let refused = compose("0.1.0", "v||20261111043015|").unwrap_err();
+    let refused = compose("0.1.0", "v||20261111043015|", "").unwrap_err();
     assert!(refused.contains("v0.1.0-"), "{refused}");
     assert!(refused.contains(INSTALL), "{refused}");
-    assert!(compose("0.1.0", "|abc1234|20261111043015|").is_err());
-    assert!(compose("0.1", CLEAN).is_err());
-    assert!(compose("0.1.0+build.5", CLEAN).is_err());
+    assert!(compose("0.1.0", "|abc1234|20261111043015|", "").is_err());
+    assert!(compose("0.1", CLEAN, "").is_err());
+    assert!(compose("0.1.0+build.5", CLEAN, "").is_err());
 }
 
 #[test]
-fn test_the_shape_accepts_a_clean_and_a_dirty_stamp() {
+fn test_the_shape_accepts_all_three_forms() {
     for stamp in [
+        // tagged
+        "v0.1.0",
+        "v1.2.3-rc.1",
+        "v1.2.3-pre1",
+        // clean
         "v0.1.0-abc1234",
-        "v10.20.30-0123456789abcdef",
         "v0.1.0-pre1-abc1234",
         "v0.1.0-rc.1-x-y-abc1234",
-        "v0.1.0-abc1234-20261111T043015-dirty",
-        "v0.1.0-pre1-abc1234-20261111T043015-dirty",
+        // dirty
+        "v0.1.0-abc1234-20261111T043015",
+        "v0.1.0-pre1-abc1234-20261111T043015",
     ] {
         assert!(valid(stamp), "{stamp}");
     }
@@ -96,26 +134,21 @@ fn test_the_shape_refuses_what_is_not_a_stamp() {
         "",
         "0.1.0",
         "0.1.0-abc1234",
-        "v0.1.0",
         "v0.1.0-",
         "v0.1.0--abc1234",
         "v0.1-abc1234",
         "v0.1.0.4-abc1234",
         "v0..0-abc1234",
         "v0.x.0-abc1234",
-        "v0.1.0-ABC1234",
-        "v0.1.0-abcxyz1",
         "v0.1.0+meta-abc1234",
         "v0.1.0-pre..1-abc1234",
         "v0.1.0-pre_1-abc1234",
+        // the old dirty form, and a time with no hash
         "v0.1.0-abc1234-dirty",
-        "v0.1.0-abc1234-20261111T043015",
-        "v0.1.0-abc1234-20261111043015-dirty",
-        "v0.1.0-abc1234-2026111T0430150-dirty",
-        "v0.1.0-abc1234-20261111T04301x-dirty",
-        "v0.1.0-abc1234-20261111X043015-dirty",
-        "v0.1.0-20261111T043015-dirty",
+        "v0.1.0-abc1234-20261111T043015-dirty",
+        "v0.1.0-20261111T043015",
         "V0.1.0-abc1234",
+        "V0.1.0",
     ] {
         assert!(!valid(stamp), "{stamp}");
     }
@@ -211,7 +244,7 @@ fn test_head_names_its_branch_ref_or_none_when_detached() {
 }
 
 #[test]
-fn test_the_watched_git_files_are_head_index_the_ref_and_packed_refs() {
+fn test_the_watched_git_files_are_head_index_the_ref_the_tags_and_packed_refs() {
     let watched = git_watched(Path::new("/g/wt"), Path::new("/g"), Some("refs/heads/main"));
     assert_eq!(
         watched,
@@ -220,9 +253,10 @@ fn test_the_watched_git_files_are_head_index_the_ref_and_packed_refs() {
             PathBuf::from("/g/wt/index"),
             PathBuf::from("/g/packed-refs"),
             PathBuf::from("/g/refs/heads/main"),
+            PathBuf::from("/g/refs/tags"),
         ]
     );
-    assert_eq!(git_watched(Path::new("/g"), Path::new("/g"), None).len(), 3);
+    assert_eq!(git_watched(Path::new("/g"), Path::new("/g"), None).len(), 4);
 }
 
 #[test]

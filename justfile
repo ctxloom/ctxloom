@@ -108,10 +108,13 @@ windows_packages := "-p content-fs -p config-files -p cache-files -p surface-fil
 # RUST_SUPPORT_TEMPLATE to the file's path elsewhere (a worktree).
 clippy_template := env("RUST_SUPPORT_TEMPLATE", TOP + "/../rust-support/templates/clippy-disallowed.toml")
 
-# Build every crate. Needs protoc on PATH and access to github.com (angzarr-proto).
-# Then the plain binary it made is held to its checks (`plain-binary`).
+# Build every crate, in the PURGE flavour (owner ruling 2026-11-27: the local
+# default builds and tests the flavour with the destroy verbs; CI builds the
+# plain one too, `build-plain`). Needs protoc on PATH and access to
+# github.com (angzarr-proto). Then the purge binary it made is held to its
+# checks (`purge-binary`).
 [group('check')]
-[doc("Build every crate (needs protoc and github.com)")]
+[doc("Build every crate, purge flavour (needs protoc and github.com)")]
 [no-exit-message]
 build:
     #!/usr/bin/env bash
@@ -119,32 +122,54 @@ build:
     terse=(-q --message-format=short)
     [ "${VERBOSE:-}" = 1 ] && terse=()
     just --justfile {{TOP}}/justfile _run build workspace cargo \
-        cargo build "${terse[@]}" --manifest-path {{TOP}}/Cargo.toml --workspace
-    exec just --justfile {{TOP}}/justfile plain-binary
+        cargo build "${terse[@]}" --manifest-path {{TOP}}/Cargo.toml --workspace --features purge
+    exec just --justfile {{TOP}}/justfile purge-binary
 
-# The plain binary (a build of the workspace without its dev-dependencies,
-# as `build` makes it) is held to knowing only the real engines (ruling 52:
-# the mocks are test-support's; scripts/plain-engines-check.sh) and to
-# having no destroy (ruling 94b: scripts/plain-destroy-check.sh). No test
-# build can see either, since a test build unifies features. The
-# pre-commit gate after clippy (owner ruling 2026-11-18, evening), and the
-# end of `build`.
+# The purge binary (a build of the workspace without its dev-dependencies,
+# `--features purge`, as `build` makes it) is held to knowing only the real
+# engines (ruling 52: the mocks are test-support's;
+# scripts/plain-engines-check.sh) and to HAVING the destroy verbs
+# (scripts/purge-present-check.sh). No test build can see the first, since a
+# test build unifies features. The pre-commit gate after clippy (owner ruling
+# 2026-11-18, evening; the purge flavour is the default since 2026-11-27), and
+# the end of `build`. The plain flavour's own checks are `build-plain`'s.
 [private]
 [group('hook')]
-[doc("pre-commit: the plain binary knows only the real engines and no destroy")]
+[doc("pre-commit: the purge binary knows only the real engines and has the destroy verbs")]
 [no-exit-message]
-plain-binary:
+purge-binary:
     #!/usr/bin/env bash
     set -euo pipefail
     terse=(-q --message-format=short)
     [ "${VERBOSE:-}" = 1 ] && terse=()
     target=${CARGO_TARGET_DIR:-{{TOP}}/target}
-    exec just --justfile {{TOP}}/justfile _run plain-binary workspace plain-binary \
+    exec just --justfile {{TOP}}/justfile _run purge-binary workspace plain-binary \
+        bash -c 'cargo build "${@:3}" --manifest-path "$1/Cargo.toml" --workspace --features purge &&
+            "$1/scripts/plain-engines-check.sh" "$2/debug/ctxloom" &&
+            "$1/scripts/purge-present-check.sh" "$2/debug/ctxloom"' purge-binary {{TOP}} "$target" "${terse[@]}"
+
+# The PLAIN flavour's build (no deleting verb), CI's alone (owner ruling
+# 2026-11-27; the ci.yml and nightly.yml jobs call it): the workspace without
+# its dev-dependencies and without `purge`, held to knowing only the real
+# engines (scripts/plain-engines-check.sh) and to having no destroy (ruling
+# 94b: scripts/plain-destroy-check.sh). It builds into the same
+# `target/debug/ctxloom` as `build`, so a checkout that runs it must run
+# `just build` again after.
+[group('check')]
+[doc("Build every crate, plain flavour, and hold the binary to no destroy (CI)")]
+[no-exit-message]
+build-plain:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    terse=(-q --message-format=short)
+    [ "${VERBOSE:-}" = 1 ] && terse=()
+    target=${CARGO_TARGET_DIR:-{{TOP}}/target}
+    exec just --justfile {{TOP}}/justfile _run build-plain workspace plain-binary \
         bash -c 'cargo build "${@:3}" --manifest-path "$1/Cargo.toml" --workspace &&
             "$1/scripts/plain-engines-check.sh" "$2/debug/ctxloom" &&
-            "$1/scripts/plain-destroy-check.sh" "$2/debug/ctxloom"' plain-binary {{TOP}} "$target" "${terse[@]}"
+            "$1/scripts/plain-destroy-check.sh" "$2/debug/ctxloom"' build-plain {{TOP}} "$target" "${terse[@]}"
 
-# `plain-binary`'s extract: a build's diagnostics as `cargo`'s are; else
+# The extract of `purge-binary` and `build-plain` (both name it): a build's diagnostics as `cargo`'s are; else
 # the failing check's own words, its summary first (each check is silent
 # on a pass).
 [private]
@@ -160,8 +185,10 @@ _extract-plain-binary log rc:
     if [ -n "$said" ]; then echo "$said"; else echo "failed (exit $2)"; fi
 
 # Install the Rust ctxloom beside the Go one (owner ruling 164): the PLAIN
-# binary (no test-support, no purge; held to that by the same two
-# checks `just build` runs), in the profile `just build` uses (the workspace
+# binary (no test-support, the PURGE flavour, owner ruling 2026-11-27, held
+# to the real engines and to having the destroy verbs by the two checks
+# `just build` runs; installed under the plain name `ctxloom`, no suffix:
+# the released archives alone are `ctxloom-purge-*`), in the profile `just build` uses (the workspace
 # defines no release profile of its own), as
 # ~/.local/lib/ctxloom/ctxloom, and the wrapper ~/.local/bin/ctxloom (ahead of
 # a Go ctxloom in ~/go/bin on PATH) that runs it with its own home,
@@ -180,7 +207,7 @@ _extract-plain-binary log rc:
 # binary is NOT replaced (scripts/install-shutdown.sh, its self-test in
 # `just selftest`).
 [group('install')]
-[doc("Build the plain binary and install it as ~/.local/bin/ctxloom (home ~/.ctxloom-rs): install [when], when a duration or now")]
+[doc("Build the purge-flavour binary and install it as ~/.local/bin/ctxloom (home ~/.ctxloom-rs): install [when], when a duration or now")]
 [no-exit-message]
 install when="":
     #!/usr/bin/env bash
@@ -191,9 +218,9 @@ install when="":
     target=${CARGO_TARGET_DIR:-{{TOP}}/target}
     built="$target/debug/ctxloom"
     just --justfile {{TOP}}/justfile _run install-build ctxloom cargo \
-        bash -c 'cargo build "${@:4}" --manifest-path "$1/Cargo.toml" --package ctxloom --bin ctxloom &&
+        bash -c 'cargo build "${@:4}" --manifest-path "$1/Cargo.toml" --package ctxloom --bin ctxloom --features purge &&
             "$1/scripts/plain-engines-check.sh" "$2" &&
-            "$1/scripts/plain-destroy-check.sh" "$2"' install {{TOP}} "$built" "${terse[@]}"
+            "$1/scripts/purge-present-check.sh" "$2"' install {{TOP}} "$built" "${terse[@]}"
     lib="$HOME/.local/lib/ctxloom"
     program="$lib/ctxloom"
     wrapper="$HOME/.local/bin/ctxloom"
@@ -237,7 +264,7 @@ install when="":
 # recipe says how to add it to the user's Path, and edits no registry key for
 # it. A running ctxloom.exe cannot be overwritten but can be renamed, so the
 # old one is moved aside first. Idempotent, one line per action, like
-# `install`. The two plain-build checks `install` runs are not run here: they
+# `install` (the purge flavour too). The two checks `install` runs are not run here: they
 # run the binary with `env -i`, which on Windows leaves it no SYSTEMROOT and
 # no USERPROFILE (`just install` and `just build` hold the same build to them
 # on unix). Unverified: written without a Windows machine to run it on.
@@ -259,7 +286,7 @@ install-windows when="":
     target=${CARGO_TARGET_DIR:-{{TOP}}/target}
     built="$target/debug/ctxloom.exe"
     just --justfile {{TOP}}/justfile _run install-build ctxloom cargo \
-        bash -c 'cargo build "${@:2}" --manifest-path "$1/Cargo.toml" --package ctxloom --bin ctxloom' \
+        bash -c 'cargo build "${@:2}" --manifest-path "$1/Cargo.toml" --package ctxloom --bin ctxloom --features purge' \
         install {{TOP}} "${terse[@]}"
     win_dir="$LOCALAPPDATA\\Programs\\ctxloom"
     dir=$(cygpath -u "$win_dir")
@@ -303,8 +330,8 @@ install-windows when="":
 # Cargo.toml's release profile, fat LTO with line tables, which
 # `release-package` splits and strips) or `ci-artifact` (CI's per-push
 # artifact on main: cargo's release defaults, no LTO, unstripped). `flavour`
-# is `plain` (the default: append-only, no deleting verb; held to that by the
-# two checks `just build` runs) or `purge` (the cargo feature of that name, the
+# is `plain` (the default: append-only, no deleting verb; held to that by
+# plain-destroy-check.sh, the one `just build-plain` runs too) or `purge` (the cargo feature of that name, the
 # destroy verbs; held to HAVING them by `session remove --help`). The two
 # flavours build into one directory, so a caller packages one before it builds
 # the other. The gate's `ok`/`FAIL` line goes to stderr; stdout is the binary's
@@ -805,8 +832,9 @@ run *args:
 
 # ===== Version (versionator, .versionator.yaml) =====
 # VERSION holds the version; the binary's build script stamps it
-# (crates/root/bin/ctxloom/build.rs): v<MAJOR.MINOR.PATCH[-pre]>-<short hash>,
-# and on a tree with a tracked change -<YYYYMMDDTHHMMSS UTC>-dirty after it.
+# (crates/root/bin/ctxloom/build.rs): v<MAJOR.MINOR.PATCH[-pre]> at its
+# release tag on a clean tree, else with -<short hash> after it, and on a tree
+# with a tracked change also -<YYYYMMDDTHHMMSS UTC> (no -dirty word).
 # A change of version also writes the binary's Cargo.toml (versionator's
 # `updates:`) and records it in Cargo.lock. No release recipe: a human cuts
 # releases.

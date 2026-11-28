@@ -17,7 +17,7 @@ fn up_to_date_is_a_version_not_older_than_the_facts() {
         ("v0.1.0-bbbbbbb", "v0.2.0-aaaaaaa"),
         ("v1.0.0-rc.1-bbbbbbb", "v1.0.0-aaaaaaa"),
         ("v0.1.9-bbbbbbb", "v0.1.10-aaaaaaa"),
-        ("v0.1.0-bbbbbbb-20261114T101010-dirty", "v0.2.0-aaaaaaa"),
+        ("v0.1.0-bbbbbbb-20261114T101010", "v0.2.0-aaaaaaa"),
     ] {
         assert!(!up_to_date(daemon, fact), "{daemon} is older than {fact}");
         assert!(up_to_date(fact, daemon), "{fact} is newer than {daemon}");
@@ -25,8 +25,8 @@ fn up_to_date_is_a_version_not_older_than_the_facts() {
     for (daemon, fact) in [
         ("v0.2.0-aaaaaaa", "v0.2.0-bbbbbbb"),
         (
-            "v0.2.0-aaaaaaa-20261114T101010-dirty",
-            "v0.2.0-aaaaaaa-20261115T101010-dirty",
+            "v0.2.0-aaaaaaa-20261114T101010",
+            "v0.2.0-aaaaaaa-20261115T101010",
         ),
         ("not a stamp", "v0.2.0-aaaaaaa"),
         ("v0.2.0-aaaaaaa", ""),

@@ -5,14 +5,35 @@
 
 /// Whether stamp `own` names a newer VERSION than stamp `daemon`: semver
 /// precedence of the `MAJOR.MINOR.PATCH[-pre]` each stamp
-/// (`v<version>-<hash>[-<time>-dirty]`) carries. The hash and a dirty
-/// build's time order nothing, so two builds of one version are neither;
-/// a stamp not of the shape is never newer, nor older.
+/// (`v<version>[-<hash>[-<YYYYMMDDTHHMMSS>]]`: a tagged release is the
+/// version alone, an untagged clean build adds the hash, a dirty one the
+/// build's time after it) carries. The hash and the time order nothing, so a
+/// release and the builds of its version are neither newer; a stamp not of
+/// the shape is never newer, nor older. The hash is told from a pre-release
+/// by its shape (seven lowercase hex digits), so a tagged pre-release whose
+/// last identifier is exactly that is read as a hash.
 pub fn newer(own: &str, daemon: &str) -> bool {
     match (Version::of_stamp(own), Version::of_stamp(daemon)) {
         (Some(own), Some(daemon)) => own.precedes(&daemon) == std::cmp::Ordering::Greater,
         _ => false,
     }
+}
+
+/// `YYYYMMDDTHHMMSS`.
+fn is_time(text: &str) -> bool {
+    match text.split_once('T') {
+        Some((date, time)) => {
+            date.len() == 8
+                && time.len() == 6
+                && date.bytes().chain(time.bytes()).all(|b| b.is_ascii_digit())
+        }
+        None => false,
+    }
+}
+
+/// versionator's short hash: seven lowercase hex digits.
+fn is_hash(text: &str) -> bool {
+    text.len() == 7 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// A stamp's version, as semver orders it.
@@ -26,14 +47,20 @@ impl<'a> Version<'a> {
     /// The version of `stamp`, or none when it is not a stamp's shape.
     fn of_stamp(stamp: &'a str) -> Option<Version<'a>> {
         let rest = stamp.strip_prefix('v')?;
-        let rest = match rest.strip_suffix("-dirty") {
-            Some(dirty) => dirty.rsplit_once('-')?.0,
-            None => rest,
-        };
-        let (version, hash) = rest.rsplit_once('-')?;
-        if hash.is_empty() || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        // The old dirty spelling, and a stamp cut short, are no stamp.
+        if rest.ends_with('-') || rest.ends_with("-dirty") {
             return None;
         }
+        // From the right: a build time, only after a hash, then a hash.
+        let (rest, timed) = match rest.rsplit_once('-') {
+            Some((rest, time)) if is_time(time) => (rest, true),
+            _ => (rest, false),
+        };
+        let version = match rest.rsplit_once('-') {
+            Some((version, hash)) if is_hash(hash) => version,
+            _ if timed => return None,
+            _ => rest,
+        };
         let (core, pre) = match version.split_once('-') {
             Some((core, pre)) => (core, pre.split('.').collect()),
             None => (version, Vec::new()),

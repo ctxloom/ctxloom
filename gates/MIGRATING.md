@@ -210,3 +210,11 @@ from the new `gates/account-cache.sh` (the passwd database's home, not `$HOME`;
 in every self-test fixture (`scripts/tests-lock.selftest.sh` has the
 relocated-HOME case). The shared gates repository, taskloom and annals copies
 are not changed here.
+
+## The plain-binary gate is the purge-binary gate (2026-11-27)
+
+ctxloom's pre-commit command `plain-binary` is `purge-binary` (`just
+purge-binary`): the local default flavour is purge (owner ruling 2026-11-27),
+so the gate builds `--features purge` and holds the binary to the real
+engines and to HAVING the destroy verbs. The plain flavour's checks are the
+recipe `build-plain`, which CI runs. No hook is added or removed.

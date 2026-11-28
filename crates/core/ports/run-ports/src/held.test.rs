@@ -164,5 +164,5 @@ fn the_bounds_are_the_rulings() {
     assert_eq!(HOME_BOUND, 256 * 1024 * 1024);
     assert_eq!(GAP_SLACK, 64 * 1024);
     assert_eq!(APPEND_WAIT, Duration::from_secs(1));
-    assert_eq!(HELD_DIR, ".ctxloom/held");
+    assert_eq!(HELD_DIR, "held");
 }

@@ -907,13 +907,14 @@ fn test_a_library_open_is_counted_and_its_definition_is_not() {
     assert_eq!(library_opens(text), 3);
 }
 
-/// The daemon root's variable is `CTXLOOM_DAEMON_ROOT`; the name it replaced
+/// ctxloom's data directory is `CTXLOOM_HOME`; the daemon-root variable it
+/// replaced (which named the directory CONTAINING `.ctxloom`)
 /// is read and passed on nowhere (a hard migrate, no alias). The old name is
 /// spelled in two pieces so this file is not its own hit; the dated
 /// decision logs under `docs/decisions/` are history and are not judged.
 #[test]
 fn test_no_tracked_file_names_the_retired_daemon_root_variable() {
-    let retired = format!("CTXLOOM_{}", "HOME");
+    let retired = format!("CTXLOOM_{}_{}", "DAEMON", "ROOT");
     let root = super::repo_root();
     let listing = std::process::Command::new("git")
         .arg("-C")

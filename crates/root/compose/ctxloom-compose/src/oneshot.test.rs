@@ -67,6 +67,7 @@ mod told {
             .unwrap();
         let env = Environment {
             home: Some(at("/home/u").into()),
+            data_dir: Some(at("/home/u/.ctxloom").into()),
             root: None,
             project_id: None,
         };
@@ -170,13 +171,10 @@ fn the_run_environment_names_the_resolved_home() {
     let caller = EnvSnapshot::of([
         ("HOME", "/home/u"),
         ("PATH", "/bin"),
-        ("CTXLOOM_DAEMON_ROOT", "/old"),
+        ("CTXLOOM_HOME", "/old"),
     ]);
     let env = run_env(&caller, Path::new("/home/u"));
-    assert_eq!(
-        env.get("CTXLOOM_DAEMON_ROOT").map(String::as_str),
-        Some("/home/u")
-    );
+    assert_eq!(env.get("CTXLOOM_HOME").map(String::as_str), Some("/home/u"));
     assert_eq!(env.get("HOME").map(String::as_str), Some("/home/u"));
     assert_eq!(env.get("PATH").map(String::as_str), Some("/bin"));
 }
@@ -199,7 +197,7 @@ fn on_windows_the_run_environment_keys_each_name_as_the_platform_compares_it() {
     assert_eq!(
         names,
         [
-            "CTXLOOM_DAEMON_ROOT",
+            "CTXLOOM_HOME",
             "CTXLOOM_PERMIT_ACME_TOKEN",
             "PATH",
             "SYSTEMROOT",

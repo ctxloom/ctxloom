@@ -84,7 +84,7 @@ fn the_daemons_certificate_lasts_about_a_month() {
 
 #[test]
 fn the_files_live_under_the_ctxloom_home() {
-    assert_eq!(DAEMON_DIR, ".ctxloom/daemon");
+    assert_eq!(DAEMON_DIR, "daemon");
     assert_eq!(DAEMON_LOCK_FILE, "daemon.lock");
     assert_eq!(DISCOVERY_FILE, "daemon.discovery");
     assert_eq!(DISCOVERY_FORMAT, 1);

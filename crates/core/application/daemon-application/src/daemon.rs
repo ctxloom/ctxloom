@@ -762,9 +762,7 @@ impl<E: Edge> Daemon<E> {
         let workspaces = Arc::clone(self.workspaces.as_ref()?);
         Some(Arc::new(LostCheckouts {
             workspaces,
-            root: std::path::Path::new(&self.place.home)
-                .join(".ctxloom")
-                .join("worktrees"),
+            root: std::path::Path::new(&self.place.home).join("worktrees"),
         }))
     }
 
@@ -1943,7 +1941,7 @@ impl<E: Edge> Daemon<E> {
     ) -> BTreeMap<String, String> {
         let mut env = sent.clone();
         env.insert(
-            run_ports::DAEMON_ROOT_VARIABLE.to_string(),
+            run_ports::HOME_VARIABLE.to_string(),
             self.place.home.clone(),
         );
         let dir = program

@@ -159,7 +159,7 @@ pub fn engines() -> Engines {
 pub fn build_setup(wiring: &Wiring, deps: Rc<Deps>) -> Result<Setup, LibError> {
     let files = Arc::new(SurfaceFiles::new(
         wiring.fs(),
-        wiring.home().join(".ctxloom/records"),
+        wiring.home().join("records"),
     ));
     build_setup_over(wiring, deps, files)
 }

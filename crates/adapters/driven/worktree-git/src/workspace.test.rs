@@ -78,7 +78,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Fixture {
         let root = root();
-        let home = root.root().join("home");
+        let home = root.root().join("home").join(".ctxloom");
         let project = root.root().join("project");
         mkdirs(&home);
         mkdirs(&project);
@@ -163,7 +163,7 @@ fn a_worktree_run_gets_its_own_branch_under_the_ctxloom_home() {
     let f = Fixture::new();
     let checkout = f.prepared("amber-quiet-heron", "reviewer");
     let expected = canonical(&f.home)
-        .join(".ctxloom/worktrees")
+        .join("worktrees")
         .join(PROJECT_ID)
         .join("amber-quiet-heron/reviewer");
     assert_eq!(Path::new(&checkout.path), expected);

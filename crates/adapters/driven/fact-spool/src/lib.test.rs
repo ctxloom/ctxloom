@@ -88,7 +88,7 @@ fn a_hold_lives_under_the_homes_held_directory_named_by_its_session_root() {
     let (fs, spool) = spool();
     let s = root(7);
     hold_all(&spool, &s, &["a"]);
-    let dir = home().join(".ctxloom").join("held");
+    let dir = home().join("held");
     assert_eq!(spool.dir(), dir);
     assert_eq!(spool.hold_path(&s), dir.join(format!("{s}.held")));
     assert_eq!(spool.append_lock_path(&s), dir.join(format!("{s}.lock")));

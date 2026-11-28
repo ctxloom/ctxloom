@@ -119,7 +119,7 @@ fn a_daemon_keeps_its_advertisement_and_tells_a_gone_one_from_anothers() {
 #[test]
 fn a_daemon_whose_discovery_file_is_gone_exits_and_makes_it_nothing_again() {
     let root = fixtures::root();
-    let home = root.root().join("home");
+    let home = root.root().join("home").join(".ctxloom");
     let files = DaemonFiles::new(fixtures::fs(), &home);
     let held = files.hold_instance(Duration::ZERO).expect("the lock");
     let own = run_ports::Discovery {
@@ -136,9 +136,9 @@ fn a_daemon_whose_discovery_file_is_gone_exits_and_makes_it_nothing_again() {
         None,
         "its own: it serves on"
     );
-    let discovery = home.join(".ctxloom/daemon/daemon.discovery");
+    let discovery = home.join("daemon/daemon.discovery");
     fixtures::fs().remove_file(&discovery).unwrap();
-    assert!(fixtures::exists(home.join(".ctxloom")), "its home is there");
+    assert!(fixtures::exists(&home), "its home is there");
     assert_eq!(
         why_it_exits(&files, &own, &held),
         Some("the discovery file was removed: exiting")
@@ -216,11 +216,11 @@ fn each_kill_step_is_the_book_it_names() {
 #[test]
 fn the_kill_switch_is_taken_by_the_step_it_names_alone() {
     let root = fixtures::root();
-    let home = root.root().join("home");
+    let home = root.root().join("home").join(".ctxloom");
     let files = DaemonFiles::new(fixtures::fs(), &home);
     assert!(!files.take_die_at("turn"), "none there");
-    fixtures::mkdirs(home.join(".ctxloom/daemon"));
-    fixtures::put_mode(home.join(".ctxloom/daemon/test-die-at"), "turn\n", 0o600);
+    fixtures::mkdirs(home.join("daemon"));
+    fixtures::put_mode(home.join("daemon/test-die-at"), "turn\n", 0o600);
     assert!(!files.take_die_at("hook"), "another step's");
     assert!(files.take_die_at("turn"));
     assert!(!files.take_die_at("turn"), "taken once");
@@ -370,7 +370,7 @@ fn unsaid() -> super::Period {
 fn the_shared_round_says_the_daemons_home_is_gone_once_it_is_removed() {
     use daemon_api::Hosting;
     let root = fixtures::root();
-    let home = root.root().join("home");
+    let home = root.root().join("home").join(".ctxloom");
     let files = DaemonFiles::new(fixtures::fs(), &home);
     let _held = files.hold_instance(Duration::ZERO).expect("the lock");
     let one_shots = Arc::new(daemon_application::OneShots::new(Box::new(Kept(
@@ -383,11 +383,8 @@ fn the_shared_round_says_the_daemons_home_is_gone_once_it_is_removed() {
     )
     .watching(DaemonFiles::new(fixtures::fs(), &home));
     assert_eq!(shared.home_gone(), None, "its home is there");
-    fixtures::remove_dir(home.join(".ctxloom"));
-    assert_eq!(
-        shared.home_gone(),
-        Some(home.join(".ctxloom").display().to_string())
-    );
+    fixtures::remove_dir(&home);
+    assert_eq!(shared.home_gone(), Some(home.display().to_string()));
 }
 
 // Owner, 2026-11-15: a drain's period is the one its request asked

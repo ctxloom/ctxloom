@@ -647,7 +647,7 @@ fn external_id_of(book: &CommandBook) -> String {
 /// Compiled out of the shipped binary.
 #[cfg(feature = "test-support")]
 fn wait_at_the_gate(wiring: &Wiring) {
-    let gate = wiring.home().join(".ctxloom/test-frontend-gate");
+    let gate = wiring.home().join("test-frontend-gate");
     let until = Instant::now() + Duration::from_secs(60);
     while wiring.fs().exists(&gate).unwrap_or(false) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
@@ -862,7 +862,7 @@ fn tell_news(
 /// Compiled out of the shipped binary.
 #[cfg(feature = "test-support")]
 fn record_ask(wiring: &Wiring, line: &str) {
-    let path = wiring.home().join(".ctxloom/test-frontend-asks");
+    let path = wiring.home().join("test-frontend-asks");
     let mut held = wiring.fs().read_to_string(&path).unwrap_or_default();
     held.push_str(line);
     held.push('\n');
@@ -945,7 +945,7 @@ fn record_launch(wiring: &Wiring, launch: &Launch) {
         "session_home": launch.session_home,
         "session_lock": launch.session_lock,
     });
-    let path = wiring.home().join(".ctxloom/test-frontend-launch.json");
+    let path = wiring.home().join("test-frontend-launch.json");
     let _ = wiring.fs().write_atomic(
         &path,
         record.to_string().as_bytes(),

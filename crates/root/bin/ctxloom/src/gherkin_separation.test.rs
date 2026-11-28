@@ -77,7 +77,7 @@ fn witnessed(w: &mut World, dir: String, n: usize) {
             "{}\n{}\n{}\n",
             found.home,
             found.endpoint,
-            w.common.project.home().display()
+            w.common.project.home().join(".ctxloom").display()
         ),
     );
     let mut seen = Vec::new();

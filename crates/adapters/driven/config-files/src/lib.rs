@@ -13,10 +13,10 @@
 //!    directory in a nested repository never adopts an enclosing `.ctxloom`
 //!    (owner ruling 2026-11-20). A `.git` directory or file marks a root (a
 //!    worktree's is a file).
-//!    The walk never adopts the user's own home's `.ctxloom` nor the daemon
-//!    root's (`CTXLOOM_DAEMON_ROOT`'s): those are theirs, a project root only when
+//!    The walk never adopts the user's own home's `.ctxloom` nor ctxloom's own data
+//!    directory (`CTXLOOM_HOME`): those are theirs, a project root only when
 //!    `CTXLOOM_ROOT` (or `--root`) names it.
-//! 3. Otherwise the daemon root's `.ctxloom` (no project).
+//! 3. Otherwise ctxloom's data directory (no project).
 //!
 //! Finding is a read: nothing is created.
 
@@ -49,11 +49,11 @@ pub struct Surroundings {
     /// `CTXLOOM_ROOT`, as given (empty counts as unset).
     pub root_env: Option<String>,
     pub cwd: PathBuf,
-    /// The daemon root (`CTXLOOM_DAEMON_ROOT`, else the account's home): its
-    /// `.ctxloom` is the store's, the home config layer's.
+    /// ctxloom's data directory (`CTXLOOM_HOME`, else `<account home>/.ctxloom`):
+    /// the store's, the home config layer's.
     pub home: PathBuf,
-    /// The user's own home directory (the account's, which is the daemon
-    /// root only when `CTXLOOM_DAEMON_ROOT` names none): the walk never adopts its
+    /// The user's own home directory (the account's, whose `.ctxloom` is
+    /// ctxloom's data directory only when `CTXLOOM_HOME` names none): the walk never adopts its
     /// `.ctxloom` as a project. `CTXLOOM_ROOT` (or `--root`) naming it does.
     pub user_home: Option<PathBuf>,
     /// The OS temporary directory.
@@ -101,7 +101,7 @@ pub fn find_app_dir(fs: &dyn Fs, around: &Surroundings) -> AppDir {
         },
         |dir| {
             project_dir::holds_dir(fs, dir, APP_DIR_NAME)
-                && resolved(dir) != resolved(&around.home)
+                && resolved(&dir.join(APP_DIR_NAME)) != resolved(&around.home)
                 && around
                     .user_home
                     .as_deref()
@@ -116,7 +116,7 @@ pub fn find_app_dir(fs: &dyn Fs, around: &Surroundings) -> AppDir {
         };
     }
     AppDir {
-        path: around.home.join(APP_DIR_NAME),
+        path: around.home.clone(),
         source: Source::Home,
         ignored_root,
     }
@@ -154,7 +154,7 @@ impl ConfigFilesFs {
     /// with no project).
     fn layer_file(&self, scope: Scope) -> PathBuf {
         match scope {
-            Scope::Home => self.home.join(APP_DIR_NAME).join(CONFIG_FILE_NAME),
+            Scope::Home => self.home.join(CONFIG_FILE_NAME),
             Scope::Project => self.app_dir.path.join(CONFIG_FILE_NAME),
         }
     }
@@ -208,14 +208,14 @@ impl ConfigFiles for ConfigFilesFs {
     }
 
     fn project_layer_path(&self) -> Option<String> {
-        let home = self.home.join(APP_DIR_NAME).join(CONFIG_FILE_NAME);
+        let home = self.home.join(CONFIG_FILE_NAME);
         let project = self.app_dir.path.join(CONFIG_FILE_NAME);
         (self.app_dir.source == Source::Project && project != home)
             .then(|| project.display().to_string())
     }
 
     fn layers(&self) -> Result<Vec<LayerText>, Failure> {
-        let home = self.home.join(APP_DIR_NAME).join(CONFIG_FILE_NAME);
+        let home = self.home.join(CONFIG_FILE_NAME);
         let mut paths = vec![home.clone()];
         let project = self.app_dir.path.join(CONFIG_FILE_NAME);
         if self.app_dir.source == Source::Project && project != home {

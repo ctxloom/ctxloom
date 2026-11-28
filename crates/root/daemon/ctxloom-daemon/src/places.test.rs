@@ -222,19 +222,16 @@ fn a_checkouts_harp_is_minted_once_into_its_tree() {
 fn a_reads_home_is_ctxloom_s_own() {
     use library_api::Observers;
     let root = fixtures::root();
-    let home = root.root().join("home");
-    fixtures::mkdirs(&home);
+    let home = root.root().join("home").join(".ctxloom");
+    fixtures::mkdirs(home.parent().unwrap());
     let gits = super::CallerGits {
         fs: fixtures::fs(),
         home: home.clone(),
         scanner: std::sync::Arc::new(super::TreeScanner::new(fixtures::fs())),
     };
     assert_eq!(gits.home_tree(), None);
-    fixtures::mkdirs(home.join(".ctxloom"));
-    assert_eq!(
-        gits.home_tree(),
-        Some(home.join(".ctxloom").display().to_string())
-    );
+    fixtures::mkdirs(&home);
+    assert_eq!(gits.home_tree(), Some(home.display().to_string()));
 }
 
 // Step 10a U2 (E1): a library read is opened where the caller is, as a

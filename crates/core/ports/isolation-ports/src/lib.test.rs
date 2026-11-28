@@ -8,7 +8,7 @@ use super::{session_worktrees, worktrees_root};
 // home, one directory per session, outside the project.
 #[test]
 fn a_sessions_checkouts_are_under_the_ctxloom_home_by_project_and_harp() {
-    let home = Path::new("/h");
+    let home = Path::new("/h/.ctxloom");
     assert_eq!(
         worktrees_root(home, "calm-otter"),
         Path::new("/h/.ctxloom/worktrees/calm-otter")

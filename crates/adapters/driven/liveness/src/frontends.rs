@@ -40,7 +40,7 @@ impl FrontendLocks {
     }
 
     fn dir(&self) -> PathBuf {
-        self.home.join(".ctxloom").join(DIR)
+        self.home.join(DIR)
     }
 
     /// Where the frontend `pid`'s lock is.

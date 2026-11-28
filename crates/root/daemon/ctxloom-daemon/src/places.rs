@@ -169,7 +169,7 @@ impl library_api::Observers for CallerGits {
     }
 
     fn home_tree(&self) -> Option<String> {
-        let app = self.home.join(".ctxloom");
+        let app = self.home.clone();
         let is_dir = self
             .fs
             .metadata(&app)

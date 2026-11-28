@@ -22,7 +22,7 @@ use project_registry::RegistryError;
 
 /// The registry file under `home`.
 fn index_path(home: &Path) -> PathBuf {
-    home.join(".ctxloom").join("projects").join("index.yaml")
+    home.join("projects").join("index.yaml")
 }
 
 /// `path` as the registry compares it: symlinks resolved when it exists,

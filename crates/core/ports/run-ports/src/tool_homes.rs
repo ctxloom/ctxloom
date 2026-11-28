@@ -1,7 +1,7 @@
 //! The variables that point HOME-keyed tools at the user's real data.
 //!
 //! An engine's `HOME` is its session home (owner ruling 112), so rustup,
-//! cargo and npm, which find their data through `HOME`, would start from
+//! cargo, npm and taskloom, which find their data through `HOME`, would start from
 //! nothing in every session. A launch therefore names their real locations
 //! to the engine, and owns the names so no permit replaces them.
 
@@ -13,9 +13,12 @@ pub const RUSTUP_HOME: &str = "RUSTUP_HOME";
 pub const CARGO_HOME: &str = "CARGO_HOME";
 /// npm's cache directory.
 pub const NPM_CACHE: &str = "npm_config_cache";
+/// taskloom's data directory (`projects/<id>/state.db`), named as cargo's is:
+/// its own variable, else `$HOME/.ctxloom`.
+pub const TASKLOOM_HOME: &str = "TASKLOOM_HOME";
 
 /// Every name a launch sets to the user's real tool location.
-pub const TOOL_HOME_VARIABLES: &[&str] = &[RUSTUP_HOME, CARGO_HOME, NPM_CACHE];
+pub const TOOL_HOME_VARIABLES: &[&str] = &[RUSTUP_HOME, CARGO_HOME, NPM_CACHE, TASKLOOM_HOME];
 
 /// npm reads its cache from either spelling; the lower-case one is what
 /// the launch sets.
@@ -27,6 +30,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     (RUSTUP_HOME, ".rustup"),
     (CARGO_HOME, ".cargo"),
     (NPM_CACHE, ".npm"),
+    (TASKLOOM_HOME, ".ctxloom"),
 ];
 
 /// The tool homes a launch gives its engine: for each name, the value the

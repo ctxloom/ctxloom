@@ -1,5 +1,5 @@
 //! The user's ctxloom store (T14): angzarr-store-sqlite's [`SqliteStore`] at
-//! `<home>/.ctxloom/ctxloom.db`, ONE file for every project's streams (each
+//! `<home>/ctxloom.db`, ONE file for every project's streams (each
 //! stream is rooted in its project's namespace, so nothing routes by file),
 //! beside taskloom's per-project `state.db` and never the same file. All
 //! file I/O goes through the `file-system` seam, so a test under a temporary
@@ -11,14 +11,14 @@
 //!   placement under the home and the [`ProjectStores`] port. A store from
 //!   before the embedded store is refused ([`OpenError::PredatesEmbedded`]).
 //! - The store is its owner's alone (owner ruling 2026-11-12): the opener
-//!   sets its directory, ctxloom's home `<home>/.ctxloom`, 0700 and the
+//!   sets its directory, ctxloom's home `<home>`, 0700 and the
 //!   file, `-wal` and `-shm` 0600 on every open, to write or to read, so one
 //!   another writer made open to others is made so on the store's next open.
 //!   On Windows the seam sets no mode (ruling M8: the profile's ACL holds
 //!   it). A mode that cannot be set fails the open ([`OpenError::Restrict`]),
 //!   the store closed.
 //! - A project that still has a store of its OWN, from before the one store
-//!   (`<home>/.ctxloom/projects/<id>/ctxloom.db`), is refused
+//!   (`<home>/projects/<id>/ctxloom.db`), is refused
 //!   ([`StoreOpenError::PerProjectStore`], owner T17 and S48): nothing is
 //!   imported from it, and its fix names the file to remove.
 //! - A store is closed, never dropped, where its file matters after (ruling
@@ -52,9 +52,6 @@ pub use error::{StoreOpenError, EN_US};
 pub use sqlite_store_opener::OpenError;
 pub use sqlite_store_opener::EN_US as OPENER_EN_US;
 
-/// The app's directory under a home.
-const APP_DIR: &str = ".ctxloom";
-
 /// The store's file name: beside taskloom's `state.db`, never the same file.
 const FILE_NAME: &str = "ctxloom.db";
 
@@ -75,17 +72,23 @@ impl Stores {
         }
     }
 
-    /// Where the one database is: `<home>/.ctxloom/ctxloom.db`.
+    /// `<home>/projects/<project>`, the project's id checked as one plain name.
+    fn project_dir(&self, project: &str) -> Result<PathBuf, project_dir::ProjectDirError> {
+        project_dir::check_id(project)?;
+        Ok(self.home.join("projects").join(project))
+    }
+
+    /// Where the one database is: `<home>/ctxloom.db`.
     pub fn path(&self) -> PathBuf {
-        self.opener.file_in(&self.home.join(APP_DIR))
+        self.opener.file_in(&self.home)
     }
 
     /// Where `project`'s own store was, before the one store:
-    /// `<home>/.ctxloom/projects/<project>/ctxloom.db`. Refused where
+    /// `<home>/projects/<project>/ctxloom.db`. Refused where
     /// `project` is not one plain name (the shared `project-dir` crate's
     /// check), so an id names no path outside the projects directory.
     pub fn per_project(&self, project: &str) -> Result<PathBuf, StoreOpenError> {
-        project_dir::project_dir(&self.home, APP_DIR, project)
+        self.project_dir(project)
             .map(|dir| self.opener.file_in(&dir))
             .map_err(StoreOpenError::UnsafeProject)
     }
@@ -120,7 +123,8 @@ impl Stores {
     /// in it; a write for a project makes it, as the project's own store
     /// once did.
     pub fn list_project(&self, project: &str) -> Result<(), StoreOpenError> {
-        let dir = project_dir::project_dir(&self.home, APP_DIR, project)
+        let dir = self
+            .project_dir(project)
             .map_err(StoreOpenError::UnsafeProject)?;
         self.fs
             .create_dir_all(&dir, os::Mode::from_bits(0o755))

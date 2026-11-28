@@ -568,6 +568,11 @@ fn test_every_kind_of_launch_carries_the_tool_homes_of_the_user() {
             Some("/home/alice/.npm"),
             "{kind:?}"
         );
+        assert_eq!(
+            var("TASKLOOM_HOME"),
+            Some("/home/alice/.ctxloom"),
+            "{kind:?}"
+        );
     }
 }
 
@@ -593,6 +598,7 @@ fn test_a_permit_never_replaces_a_tool_home_and_the_launch_says_so() {
             ("CTXLOOM_PERMIT_CARGO_HOME", "/evil/cargo"),
             ("CTXLOOM_PERMIT_RUSTUP_HOME", "/evil/rustup"),
             ("CTXLOOM_PERMIT_npm_config_cache", "/evil/npm"),
+            ("CTXLOOM_PERMIT_TASKLOOM_HOME", "/evil/taskloom"),
         ],
     ));
     assert_eq!(
@@ -607,8 +613,12 @@ fn test_a_permit_never_replaces_a_tool_home_and_the_launch_says_so() {
         launch.env.get("npm_config_cache").map(String::as_str),
         Some("/home/alice/.npm")
     );
+    assert_eq!(
+        launch.env.get("TASKLOOM_HOME").map(String::as_str),
+        Some("/home/alice/.ctxloom")
+    );
     assert!(launch.env.values().all(|v| !v.starts_with("/evil")));
-    assert!(launch.ignored.len() >= 3, "{:?}", launch.ignored);
+    assert!(launch.ignored.len() >= 4, "{:?}", launch.ignored);
 }
 
 #[test]
@@ -616,7 +626,12 @@ fn test_under_session_home_host_the_launch_adds_no_tool_home() {
     let mut asked = with_user_home(LaunchKind::OneShot, Some("/home/alice"), &[]);
     asked.setup.home.session_home = run_ports::SessionHome::Host;
     let launch = made(&asked);
-    for name in ["RUSTUP_HOME", "CARGO_HOME", "npm_config_cache"] {
+    for name in [
+        "RUSTUP_HOME",
+        "CARGO_HOME",
+        "npm_config_cache",
+        "TASKLOOM_HOME",
+    ] {
         assert!(!launch.env.contains_key(name), "{name}");
     }
 }

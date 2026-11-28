@@ -31,7 +31,7 @@ pub fn worktrees_root(home: &Path, project_id: &str) -> PathBuf {
 /// Where ctxloom keeps every project's checkouts, `<home>/.ctxloom/worktrees`:
 /// the whole tree is ctxloom's, so a worktree under it is never a person's.
 pub fn scratch_root(home: &Path) -> PathBuf {
-    home.join(".ctxloom").join("worktrees")
+    home.join("worktrees")
 }
 
 /// One session's checkouts: `<worktrees_root>/<harp>`, a [`Request`]'s

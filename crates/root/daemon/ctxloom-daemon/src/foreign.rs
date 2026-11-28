@@ -72,7 +72,7 @@ impl daemon_api::ForeignPlans for ForeignWriters {
         let deps = Rc::new(ctxloom_compose::compose::build_deps(&wiring).map_err(|e| failed(&e))?);
         let store = Arc::new(SurfaceFiles::recording(
             wiring.fs(),
-            wiring.home().join(".ctxloom/records"),
+            wiring.home().join("records"),
         ));
         let setup = ctxloom_compose::compose::build_setup_over(&wiring, deps, Arc::clone(&store))
             .map_err(|e| failed(&e))?;

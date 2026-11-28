@@ -72,3 +72,20 @@ fn test_a_trailing_slash_of_the_home_is_not_doubled() {
         Some("/home/alice/.cargo")
     );
 }
+
+#[test]
+fn test_taskloom_home_defaults_to_the_users_ctxloom_directory_and_the_callers_wins() {
+    let got = tool_homes(&env(&[]), Some("/home/alice"));
+    assert_eq!(
+        got.get(TASKLOOM_HOME).map(String::as_str),
+        Some("/home/alice/.ctxloom")
+    );
+    let got = tool_homes(&env(&[(TASKLOOM_HOME, "/data/tl")]), Some("/home/alice"));
+    assert_eq!(got.get(TASKLOOM_HOME).map(String::as_str), Some("/data/tl"));
+    let got = tool_homes(&env(&[(TASKLOOM_HOME, "")]), Some("/home/alice"));
+    assert_eq!(
+        got.get(TASKLOOM_HOME).map(String::as_str),
+        Some("/home/alice/.ctxloom"),
+        "set empty, unset"
+    );
+}

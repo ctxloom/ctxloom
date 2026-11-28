@@ -145,7 +145,7 @@ impl Rig {
             ears: Box::new(Deaf),
             run_locks: Arc::new(self.locks.clone()),
             place: Place {
-                home: "/home/u".to_string(),
+                home: "/home/u/.ctxloom".to_string(),
                 program_dir: None,
                 os: "linux".to_string(),
                 user_home: None,

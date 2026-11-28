@@ -29,7 +29,7 @@ pub fn epoch_seconds() -> u64 {
 /// the config does not read.
 pub fn configured_drain_timeout(fs: &Arc<dyn Fs>, home: &Path) -> Option<Duration> {
     let app = config_files::AppDir {
-        path: home.join(".ctxloom"),
+        path: home.to_path_buf(),
         source: ctxloom_ports::Source::Home,
         ignored_root: None,
     };

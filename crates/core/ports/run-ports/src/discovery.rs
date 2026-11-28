@@ -22,7 +22,7 @@ use crate::tls::PublicCert;
 use crate::token::Token;
 
 /// The daemon's directory under the ctxloom home.
-pub const DAEMON_DIR: &str = ".ctxloom/daemon";
+pub const DAEMON_DIR: &str = "daemon";
 
 /// The single-instance lock: whoever holds it serves, one daemon per OS
 /// account (D18; the platform's file lock).

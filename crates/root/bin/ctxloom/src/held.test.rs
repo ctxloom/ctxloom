@@ -56,7 +56,7 @@ fn name_of(env: &Env, harp: &str) -> String {
 
 /// The home's holds.
 fn spool(env: &Env) -> fact_spool::Spool {
-    fact_spool::Spool::at_home(files::fs(), env.home())
+    fact_spool::Spool::at_home(files::fs(), &env.home().join(".ctxloom"))
 }
 
 /// Hold `count` facts of the session `name` by a newer ctxloom, held now.

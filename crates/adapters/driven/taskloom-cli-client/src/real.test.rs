@@ -42,10 +42,11 @@ fn the_real_taskloom_lists_a_deferred_task_of_a_throwaway_project() {
     let home = Rooted::temp().unwrap();
     let home_dir = home.root().to_str().unwrap().to_string();
     let root = format!("{home_dir}/root");
+    let data_dir = format!("{home_dir}/.ctxloom");
     let env = Arc::new(EnvSnapshot::of([
         ("PATH", path.as_str()),
         ("HOME", home_dir.as_str()),
-        ("TASKLOOM_ACCOUNT_HOME", home_dir.as_str()),
+        ("TASKLOOM_HOME", data_dir.as_str()),
         ("CTXLOOM_ROOT", root.as_str()),
     ]));
     let project = "tasks-poc-throwaway";

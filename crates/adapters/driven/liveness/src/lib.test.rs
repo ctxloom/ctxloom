@@ -166,7 +166,7 @@ use super::RunLockFiles;
 
 /// ctxloom's home, absolute on every host.
 fn home() -> String {
-    at("/home/u")
+    at("/home/u/.ctxloom")
 }
 const RUN: &str = "0a1b2c3d-0000-4000-8000-000000000001";
 

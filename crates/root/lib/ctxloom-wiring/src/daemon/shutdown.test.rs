@@ -18,9 +18,9 @@ use crate::capture::Deadline;
 use crate::daemon::flush::{flush_with, Flushed};
 
 fn home(fs: &Rooted, config: Option<&str>) -> std::path::PathBuf {
-    let home = std::path::PathBuf::from(os::host().flavor().from_top("/home/u"));
+    let home = std::path::PathBuf::from(os::host().flavor().from_top("/home/u/.ctxloom"));
     if let Some(config) = config {
-        let dir = home.join(".ctxloom");
+        let dir = home.clone();
         file_system::Fs::create_dir_all(fs, &dir, os::Mode::from_bits(0o700)).unwrap();
         file_system::Fs::write_atomic(
             fs,

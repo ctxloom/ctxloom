@@ -9,7 +9,7 @@ use os::Mode;
 use super::{FrontendLocks, FrontendNotice};
 
 fn home() -> String {
-    os::host().flavor().from_top("/home/u")
+    os::host().flavor().from_top("/home/u/.ctxloom")
 }
 
 fn frontends() -> (Arc<Rooted>, FrontendLocks) {

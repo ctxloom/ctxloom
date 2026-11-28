@@ -54,7 +54,7 @@ pub use edge::{Arrival, Edge, SyncAnswered, Unserved};
 pub use engine::{
     copy_in, Advice, ContextDelivery, Credentials, Engine, EngineError, FailureClass, HomeFile,
     LaunchSurfaces, LeftOut, Planned, PrepareRequest, Prepared, TurnOutcome, TurnRequest,
-    UserSettings, DAEMON_ROOT_VARIABLE, ROOT_VARIABLE,
+    UserSettings, HOME_VARIABLE, ROOT_VARIABLE,
 };
 pub use future::BoxFuture;
 pub use git::{git_config, GitUser, GIT_CONFIG_FILE};
@@ -95,7 +95,9 @@ pub use settings::{
 pub use sink::{Delivery, FactSink, NO_SUCH_SESSION};
 pub use tls::{CertError, CertMint, CertNames, HookCertificate, PublicCert};
 pub use token::{Token, TokenError, TokenHash, TokenSource, EN_US};
-pub use tool_homes::{tool_homes, CARGO_HOME, NPM_CACHE, RUSTUP_HOME, TOOL_HOME_VARIABLES};
+pub use tool_homes::{
+    tool_homes, CARGO_HOME, NPM_CACHE, RUSTUP_HOME, TASKLOOM_HOME, TOOL_HOME_VARIABLES,
+};
 pub use user_files::{SettingsFile, SettingsFileKind, SettingsFiles};
 pub use version::newer;
 pub use wake::{wake_line, wake_nonce, WakePost, NONCE_DIGITS};

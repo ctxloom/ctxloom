@@ -197,16 +197,19 @@ pub enum Minting {
 
 impl Wiring {
     /// The wiring over the environment the process was launched in, read
-    /// once by the composition root: its home (CTXLOOM_DAEMON_ROOT, the variable a
+    /// once by the composition root: its home (CTXLOOM_HOME, the variable a
     /// run names ctxloom's home by for its engine, whose own HOME is the
     /// session home (owner ruling 112); failing that HOME, or USERPROFILE on
     /// Windows), and the real filesystem over its working directory (with
     /// none when it cannot be read: only what needs it fails).
     pub fn new(env: Arc<EnvSnapshot>) -> Result<Wiring, LibError> {
         let home = env
-            .non_empty(run_ports::DAEMON_ROOT_VARIABLE)
-            .or_else(|| env.home())
+            .non_empty(run_ports::HOME_VARIABLE)
             .map(PathBuf::from)
+            .or_else(|| {
+                env.home()
+                    .map(|home| PathBuf::from(home).join(config_files::APP_DIR_NAME))
+            })
             .ok_or_else(|| LibError::NoHome {
                 variable: env.flavor().home_var().to_string(),
             })?;
@@ -376,7 +379,8 @@ impl Wiring {
     /// directory). The home, and the project id the process was given.
     pub fn environment(&self) -> Environment {
         Environment {
-            home: Some(self.home.clone()),
+            home: self.user_home.clone(),
+            data_dir: Some(self.home.clone()),
             root: self
                 .env
                 .non_empty("CTXLOOM_ROOT")

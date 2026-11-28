@@ -787,9 +787,7 @@ async fn a_child_is_started_with_its_launchers_environment_and_the_runs_hooks() 
         Some("/opt/ctx:/usr/bin")
     );
     assert_eq!(
-        spec.env
-            .get(run_ports::DAEMON_ROOT_VARIABLE)
-            .map(String::as_str),
+        spec.env.get(run_ports::HOME_VARIABLE).map(String::as_str),
         Some("/home/u")
     );
     // s3-Q3: the one variable is the child's resource name; no harp
@@ -1961,7 +1959,7 @@ async fn in_a_worktree(removal: isolation_ports::Removal) -> (World, Arc<Checkou
         ears: Box::new(Listening::default()),
         run_locks: Arc::new(Locks(LockProbe::Unproven)),
         place: Place {
-            home: "/home/u".to_string(),
+            home: "/home/u/.ctxloom".to_string(),
             program_dir: None,
             os: "linux".to_string(),
             user_home: None,
@@ -2094,7 +2092,7 @@ async fn the_starts_sweep_releases_a_lost_childs_checkout_and_never_the_project(
         ears: Box::new(Listening::default()),
         run_locks: Arc::new(Locks(LockProbe::Free)),
         place: Place {
-            home: "/home/u".to_string(),
+            home: "/home/u/.ctxloom".to_string(),
             program_dir: None,
             os: "linux".to_string(),
             user_home: None,
@@ -2137,7 +2135,7 @@ fn restarted_on(world: &World, locks: LockProbe, plans: Box<dyn ChildPlans>) -> 
         ears: Box::new(Listening::default()),
         run_locks: Arc::new(Locks(locks)),
         place: Place {
-            home: "/home/u".to_string(),
+            home: "/home/u/.ctxloom".to_string(),
             program_dir: None,
             os: "linux".to_string(),
             user_home: None,

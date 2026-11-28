@@ -41,7 +41,7 @@ use uuid::Uuid;
 use crate::version::newer;
 
 /// The holds' directory under the ctxloom home.
-pub const HELD_DIR: &str = ".ctxloom/held";
+pub const HELD_DIR: &str = "held";
 
 /// The most one session's hold keeps, in bytes, the record being appended
 /// included (H-Q4): 32 MiB.

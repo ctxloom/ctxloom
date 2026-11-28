@@ -127,10 +127,7 @@ impl RunLockFiles {
 
     /// Where run `run`'s lock is.
     pub fn path(&self, run: &str) -> PathBuf {
-        self.home
-            .join(".ctxloom")
-            .join("runs")
-            .join(format!("{run}.lock"))
+        self.home.join("runs").join(format!("{run}.lock"))
     }
 }
 

@@ -167,7 +167,7 @@ fn pull(
 ) -> Result<(DepsAnswer, Vec<daemon_api::ForeignPut>), ApiError> {
     let surfaces = Arc::new(SurfaceFiles::recording(
         wiring.fs(),
-        wiring.home().join(".ctxloom/records"),
+        wiring.home().join("records"),
     ));
     let setup =
         ctxloom_compose::compose::build_setup_over(wiring, Rc::clone(deps), surfaces.clone())

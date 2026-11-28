@@ -13,7 +13,7 @@ fn entry(id: &str, path: &str) -> String {
 /// A home whose index holds `entries`, and the index's path.
 fn home_with(entries: &[(&str, &str)]) -> (file_system::Rooted, std::path::PathBuf) {
     let home = root();
-    let index = home.root().join(".ctxloom/projects/index.yaml");
+    let index = home.root().join("projects/index.yaml");
     let body: String = entries.iter().map(|(id, path)| entry(id, path)).collect();
     let fs = fs();
     fs.create_dir_all(index.parent().unwrap(), Mode::from_bits(0o700))
@@ -68,7 +68,7 @@ fn test_no_index_is_nothing_to_take_out() {
 #[test]
 fn test_an_index_that_does_not_parse_is_left_as_it_is() {
     let home = root();
-    let index = home.root().join(".ctxloom/projects/index.yaml");
+    let index = home.root().join("projects/index.yaml");
     let fs = fs();
     fs.create_dir_all(index.parent().unwrap(), Mode::from_bits(0o700))
         .unwrap();

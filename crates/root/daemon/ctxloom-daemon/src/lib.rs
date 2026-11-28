@@ -176,7 +176,7 @@ pub fn hosted_engines(wiring: &Wiring, program: &str) -> Vec<daemon_application:
 pub(crate) fn daemon_wiring(env: &Arc<EnvSnapshot>) -> Result<Wiring, Failure> {
     let home = daemon_home(env).ok_or_else(|| {
         failed(LibError::NoHome {
-            variable: run_ports::DAEMON_ROOT_VARIABLE.to_string(),
+            variable: run_ports::HOME_VARIABLE.to_string(),
         })
     })?;
     Ok(Wiring::at(Arc::clone(env), home).with_user_home(account_home(env)))

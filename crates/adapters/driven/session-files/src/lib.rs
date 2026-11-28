@@ -381,7 +381,7 @@ impl GoDirs {
     }
 
     fn root(&self) -> PathBuf {
-        self.home.join(".ctxloom").join("sessions")
+        self.home.join("sessions")
     }
 }
 

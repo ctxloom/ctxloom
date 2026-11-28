@@ -995,7 +995,7 @@ platform's home variable (`HOME`, `USERPROFILE` on Windows; the wiring's
 and opencode settings read from it, and a `session_home: host` engine given
 it; nothing reads the environment's `HOME` for it (Git Bash sets its own).
 ctxloom's home reaches its hook processes as
-`CTXLOOM_DAEMON_ROOT` (`run_ports::DAEMON_ROOT_VARIABLE`; the wiring takes it as the home
+`CTXLOOM_HOME` (`run_ports::HOME_VARIABLE`; the wiring takes it as the home
 FIRST, before `HOME`, and names the resolved home in a run's env; both
 allowlists pass it on). The live project reaches them as `CTXLOOM_ROOT`
 (`run_ports::ROOT_VARIABLE`, set by `run_launcher::set_up_launch` to the
@@ -1005,17 +1005,19 @@ checkout resolves the project (`find_app_dir` honours it before the walk;
 the checkout's `.ctxloom` is the tracked config alone; without it a scratch
 checkout is a git root and the walk ends there, never at an enclosing
 project). The tools that find their data through `HOME` keep the USER's data
-(owner, 2026-11-22): the launch names `RUSTUP_HOME`, `CARGO_HOME` and
-`npm_config_cache` to the engine (`run_ports::tool_homes`, set by
+(owner, 2026-11-22): the launch names `RUSTUP_HOME`, `CARGO_HOME`,
+`npm_config_cache` and `TASKLOOM_HOME` to the engine (`run_ports::tool_homes`, set by
 `run_launcher::launch::give_tool_homes` in `launch_of`, so every launch kind
 and both engines alike), each the value the user's own environment sets when
 non-empty (npm's `NPM_CONFIG_CACHE` spelling counts), else the tool's default
-under `Place::user_home` (`<user home>/.rustup`, `/.cargo`, `/.npm`), none
+under `Place::user_home` (`<user home>/.rustup`, `/.cargo`, `/.npm`, and
+`/.ctxloom` for taskloom's data directory, `TASKLOOM_HOME`: the owner ruling
+of 2026-11-27, every application's own home variable names its own data
+directory and is passed back like the others), none
 where neither exists. The names are owned (the order's `owned`, so no permit
 replaces one, ruling 78b) and on all four engine allowlists. Under
 `session_home: host` the launch adds none (HOME is hers). Accepted cost: a
-session can change her shared toolchain and caches. taskloom's home is not
-part of this.
+session can change her shared toolchain and caches.
 The session home is seeded, once (one there is left
 as it is), with a `.gitconfig` of the user's `[user] name/email` alone, as git
 resolves them in the project (`worktree-git`'s `Git::user`,
@@ -1342,7 +1344,7 @@ angzarr's unrestricted allowlist is its own, the runs domain's
 `RequestStop`, U4, and the frontend's `RecordRunnerStarted`, `RecordRunExited` and
 `RecordLaunchFailed` facts, U5; the coordinator's command half reaches the session
 and run domains alone, `EdgeCommands::reach`). What a hook process
-receives, through the engine env (like `CTXLOOM_DAEMON_ROOT`; both of
+receives, through the engine env (like `CTXLOOM_HOME`; both of
 `engine-claude`'s allowlists, `ENV_ALLOWLIST` for a child's turn since ruling
 51 and `INTERACTIVE_ENV_ALLOWLIST`; always the run's own values, set by
 `run_ports::name_the_run` for a terminal, a one-shot turn and a hosted child
@@ -1352,7 +1354,7 @@ alike, every inherited hook variable taken out first, never passed on), is
 hard migrate), whose last segment is the harp a statusline shows and whose
 UUIDv5 (`sessions::SessionName::id`) is the stable id a hook addresses its
 facts to (review finding 6: the wiring's `RunIds`), and `CTXLOOM_RUN`, the run
-id. With `CTXLOOM_DAEMON_ROOT` a hook finds the user's daemon by its discovery file
+id. With `CTXLOOM_HOME` a hook finds the user's daemon by its discovery file
 and presents the user bearer it names (U2). No host run tells its engine
 `CTXLOOM_ENDPOINT`, `CTXLOOM_BEARER` or `CTXLOOM_TLS_CERT`
 (`run_ports::LISTENER_VARIABLES`; `no_listener.test.rs` runs a one-shot and a
@@ -1394,7 +1396,7 @@ the URL's host. The private key lives in memory in
 `run_ports::HookCertificate` (whose `Debug` withholds it) and goes to
 `hook-listener`'s `TlsIdentity` and nowhere else: never journaled, logged, in
 an environment or in an error. The listener's limits are angzarr's generic
-`Listener` defaults (angzarr `ed19b7ee`; `hook-listener` sets none): a TLS
+`Listener` defaults (angzarr `1d999d0a`; `hook-listener` sets none): a TLS
 handshake within 10 s, an HTTP/2 keepalive ping every 60 s answered within
 20 s, a connection closed after 1 h plus a 30 s grace (never zero: a zero
 grace is `ListenError::ZeroConnectionAgeGrace` at bind, which
@@ -1422,7 +1424,7 @@ use case's `serve` (with `run_ports`' `HookServer` and `Serving`, and
 `ctxloom-wiring`'s `Hooks` are gone; the hooks of every run, a hosted
 one-shot's, a terminal session's and a hosted child's, deliver to the user
 daemon's one listener. Under `test-support` a hook process (its `HOME` the
-session home) finds that daemon through its `CTXLOOM_DAEMON_ROOT`, which
+session home) finds that daemon through its `CTXLOOM_HOME`, which
 `daemon::account_home` takes for the account's home after the test's own
 override, as a shipped binary finds the account's real home. `run --session <harp>` (owner ruling 115,
 a one-shot or the terminal) resumes a session: the run application reads the
@@ -2021,7 +2023,7 @@ for the owner, not a debt anyone may add to).
   hold (`fact-spool`). All NAMED: each
   carries data from one process to another by a file rather than by a
   message, and none is yet ruled keep or replace.
-- Configuration by environment (`CTXLOOM_DAEMON_ROOT`, `CTXLOOM_ROOT`, the
+- Configuration by environment (`CTXLOOM_HOME`, `CTXLOOM_ROOT`, the
   caller's whole environment in `Caller.env`). NAMED: the `Caller` message
   carries it by design (owner ruling 2026-11-18); the variables a daemon is
   started with are the part to rule on.
@@ -2122,7 +2124,7 @@ The lock holds ONE `angzarr-embedded`, `angzarr-proto`, `angzarr-ports`,
 repository (angzarr, rust-support) at ONE commit
 (`test_every_crate_of_one_repository_is_locked_at_one_commit`). Every pin in
 `Cargo.toml` is a full commit. The angzarr pins are one commit of one
-repository, `ed19b7ee` of github.com/angzarr-io/angzarr (core, `angzarr-embedded`
+repository, `1d999d0a` of github.com/angzarr-io/angzarr (core, `angzarr-embedded`
 and its router, `angzarr-build` and `angzarr-codegen`, the store and
 `sqlite-store-opener`; `angzarr-coordinator-grpc`'s `tls` feature, which
 `hook-listener` enables, is `Listener::tls`). angzarr owns no `diagnostic`,
@@ -2130,10 +2132,10 @@ and its router, `angzarr-build` and `angzarr-codegen`, the store and
 rust-support's (`e92609d8` of github.com/benjaminabbitt/rust-support):
 `coded-diagnostic` (the `Diagnostic` trait, `code!`, `Report`, the catalogs),
 `presentation`, `test-dir`, and the platform crates `os`, `file-system` and
-`file-lock`. taskloom's crates (`2aace57`) are built on the same angzarr and
+`file-lock`. taskloom's crates (`34f0a747`) are built on the same angzarr and
 the same rust-support, so moving one moves all: the lock holds ONE
 `Diagnostic` trait, which every error of every crate implements, because two
-do not compose. ed19b7ee is the angzarr commit taskloom pins (a second angzarr
+do not compose. 1d999d0a is the angzarr commit taskloom pins (a second angzarr
 rev in the lock would be a second copy of every angzarr crate); harp-core is
 `8144ec98` of github.com/benjaminabbitt/harp. angzarr-store pulls in the git source github.com/angzarr-io/angzarr-project (`deny.toml` allows it). Diagnostic args are typed on
 the wire (`Diagnostic.typed_args`: text, int, uint, nested; proto maps are
@@ -2431,17 +2433,17 @@ bare UNAUTHENTICATED that says nothing of why (S11); an admitted caller is
 the user, with `user_allowlist` (every session command and fact, and a
 run's `RequestStop`) on every stream the daemon reaches. There is ONE daemon per OS USER, ever (owner,
 after step 3/4: no clustering): its single-instance lock, `daemon.lock`,
-is keyed to the account, never to `CTXLOOM_DAEMON_ROOT` or `HOME`, at the place
+is keyed to the account, never to `CTXLOOM_HOME` or `HOME`, at the place
 ONE function says (`daemon::files::instance_lock_path`):
-`<account home>/.ctxloom/daemon/daemon.lock`, the account's home being the
+`<account home>/.ctxloom/daemon/daemon.lock` (`daemon::account_data_dir`), the account's home being the
 system's (`daemon::account_home`, rust-support's `Os::user_home`: the
 account database's, never a variable). That is the daemon directory of the
-account's DEFAULT ctxloom home, so with no `CTXLOOM_DAEMON_ROOT` the lock, the
+account's DEFAULT ctxloom home, so with no `CTXLOOM_HOME` the lock, the
 discovery file and the daemon's files are one directory, and two ctxloom
 homes on one account share the lock (no runtime directory: `XDG_RUNTIME_DIR`
 is a variable, absent on macOS and Windows). THE DAEMON'S HOME is its
-`CTXLOOM_DAEMON_ROOT` when it was given one, else the ACCOUNT's home, never its
-`HOME` (M4, `daemon::daemon_home`; `daemon serve` is wired with it,
+`CTXLOOM_HOME` when it was given one, else the ACCOUNT's default
+(`<account home>/.ctxloom`), never its `HOME` (M4, `daemon::daemon_home`; `daemon serve` is wired with it,
 `Wiring::at`), and the user's own home it tells a hosted child is the
 account's too. Under `test-support` the account's home is
 `CTXLOOM_TEST_ACCOUNT_HOME`, else the process's `HOME` (each test's
@@ -2653,7 +2655,7 @@ file is published once; so a daemon whose home was deleted exits and leaves
 nothing there. It also exits, each tick, once its home's ctxloom
 directory (`<home>/.ctxloom`, its store's) is gone (`DaemonFiles::home_gone`,
 OD-60), because the lock may be elsewhere: the account's, while
-`CTXLOOM_DAEMON_ROOT` names another home (`just install`'s `~/.ctxloom-rs`), or a
+`CTXLOOM_HOME` names another home (`just install`'s `~/.ctxloom-rs`), or a
 test's own place. A call that would create files under its home
 (`CreateRun`, `CreateHandOff`: run locks, a session's directory and
 checkout) passes one gate first,
@@ -2716,7 +2718,7 @@ longer than the bound (a tick stuck past it) is called stale. A stale file is le
 to publish over. The spawned daemon's environment is `daemon_env`'s:
 `PATH`, `TMPDIR`, `LANG`, `LC_ALL` and `run_ports::WINDOWS_STARTUP_VARIABLES`,
 matched as the platform compares names (`os::Flavor::env_key`, so Windows'
-`Path` passes), and the spawner's `CTXLOOM_DAEMON_ROOT` only when it set one;
+`Path` passes), and the spawner's `CTXLOOM_HOME` only when it set one;
 NEVER the spawner's `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA` or XDG
 bases (its confinement: the daemon's home is the account's), nor anything
 else of the spawner's. It is started DETACHED (`os::process::spawn_detached` of an
@@ -3583,7 +3585,7 @@ stream per library TREE (L1): a project checkout's `.ctxloom/`,
 `projects/{p}/checkouts/{c}/library`, rooted on the UUIDv5 of that name
 (`sessions::root_of`), or the home's, named `users/me/library` whatever
 home it is and rooted on `users/me/checkouts/{c}/library` (QUESTIONS B(a):
-each `CTXLOOM_DAEMON_ROOT` a stream of its own; `library_tree::TreeName`). `{c}` is
+each `CTXLOOM_HOME` a stream of its own; `library_tree::TreeName`). `{c}` is
 the checkout's harp in its `.ctxloom/state/checkout` (out of git, so a git
 worktree is a checkout of its own; L2): the wiring's `checkout_harp` reads
 it and mints nothing, `mint_checkout_harp` mints it once (`O_EXCL`, a file
@@ -4043,7 +4045,7 @@ built:
 ctxloom's store is ONE per user (owner T14): angzarr-store-sqlite's
 `SqliteStore` (through angzarr-embedded's `sqlite` feature), opened at
 `<ctxloom home>/.ctxloom/ctxloom.db` (the home resolved as everywhere:
-`CTXLOOM_DAEMON_ROOT` first) by `ctxloom-store-sqlite` (the file name, the placement
+`CTXLOOM_HOME` first) by `ctxloom-store-sqlite` (the file name, the placement
 and the `ProjectStores` port, over angzarr's `sqlite-store-opener`, which
 refuses a store from before the embedded store, `ctxloom.db.pre-embedded`
 naming its backup). Every project's streams are in it, each rooted on its
@@ -4280,21 +4282,29 @@ a `.git` directory or file, so a worktree's too, unless that root holds the
 project, and resolves to its own or to none), as every library
 read finds it (`Wiring::ctxloom_project`, through `find_app_dir`); only
 where there is neither is the root the registry's own (the git top, else
-the working directory). THE PROJECT ROOT AND THE DAEMON ROOT ARE TWO THINGS
+the working directory). THE PROJECT ROOT AND CTXLOOM'S HOME DIRECTORY ARE TWO THINGS
 (owner ruling 2026-11-22): the project root is `CTXLOOM_ROOT`, or its flag
 form, the global `--root[=<dir>]` (`--root=<dir>` names it, a bare `--root`
 makes the user's home directory the project root; the flag wins over the
 variable; `ctxloom_compose::root_flag::applied` puts it in the environment
 snapshot as `CTXLOOM_ROOT` before anything is wired, so the daemon, which
-reads the caller's whole environment, sees it); the daemon root is
-`CTXLOOM_DAEMON_ROOT` (the store, the daemon's directory, the `users/me` library),
-or its flag form, the global `--daemon-root=<dir>` (a value is required; relative
-to the working directory; the flag wins over the variable;
-`ctxloom_compose::root_flag::daemon_root_applied`, as `applied` does for the
-project root). The variable named `CTXLOOM` plus `_HOME` before it is retired, a hard migrate with no alias, and a
-workspace test holds the sources free of it (the per-verb `--home`, the home
-CONFIG layer, and the account's home keep their words). The walk never
-adopts the user's home's `.ctxloom` nor the daemon root's as a project
+reads the caller's whole environment, sees it); ctxloom's HOME DIRECTORY is
+`CTXLOOM_HOME` (owner ruling 2026-11-27, as CARGO_HOME names `~/.cargo`: the
+`.ctxloom` directory ITSELF, holding the store, the daemon's directory, the
+`users/me` library; where this file writes `<home>/.ctxloom/x` for a file of it, it is `$CTXLOOM_HOME/x`), else `<HOME>/.ctxloom`, or its flag form, the global
+`--home-dir=<dir>` (a value is required; relative to the working directory;
+the flag wins over the variable; `ctxloom_compose::root_flag::home_dir_applied`,
+as `applied` does for the project root). It replaced the variable that named
+the directory CONTAINING `.ctxloom` (a hard migrate with no alias, which
+superseded the 2026-11-22 ruling retiring the name `CTXLOOM_HOME`), and a
+workspace test holds the sources free of the old name (the per-verb `--home`,
+the home CONFIG layer, and the account's home keep their words). ctxloom's
+own processes find their data only through it (or the default under her real
+home), never through a relocated HOME: the HOME override is the engine
+adapters' alone (`engine-claude` and `engine-opencode`'s `drive::environment`,
+the session home, ruling 112), and a launch passes `CTXLOOM_HOME` on to the
+engine's hook and MCP processes. The walk never
+adopts the user's home's `.ctxloom` nor ctxloom's own data directory as a project
 (`Surroundings::user_home`, `home`); only an explicit root does. A run
 (`client_one_shot`, `client_terminal`) where no project is found, no root is
 named and no git root is above the working directory is refused
@@ -5146,7 +5156,7 @@ the session `CTXLOOM_SESSION` names in the environment it inherits from its
 engine (OD-7's live probe, `scripts/mcp-env-probe.sh`, run by the owner
 2026-11-14 on claude 2.1.322: claude passes its environment, withholding
 its own `CLAUDE_CODE_OAUTH_TOKEN`; the probe gives claude, the server and
-the daemon its call starts a temporary `CTXLOOM_DAEMON_ROOT`, `HOME` and project
+the daemon its call starts a temporary `CTXLOOM_HOME`, `HOME` and project
 of its own and stops that daemon before removing them, held by
 `scripts/mcp-env-probe.selftest.sh` in `just selftest`), and with none it is
 refused, `mcp-server-no-session` (exit 48). `initialize` and `tools/list`
@@ -5209,7 +5219,7 @@ under `ctxloom` (the prompt a step message answers, a compaction's trigger and
 summary text). Its queue and dedupe live on `globalThis` (opencode may
 instantiate a plugin twice in one process), it drops sub-agent sessions (a
 `parentID`) and reasoning, runs each hook without opencode's `HOME` (so
-`CTXLOOM_DAEMON_ROOT` is the home) and with stderr to `<home>/ctxloom-hooks.log`
+`CTXLOOM_HOME` is the home) and with stderr to `<home>/ctxloom-hooks.log`
 (never the TUI's terminal), and drains in `dispose` (5 s cap; `run` and the TUI
 await it, probe P4/P5). The codec maps: prompt = `chat.message` by
 `output.message.id`; words = a text part WHOLE at `time.end` (one fact per part,
@@ -5543,10 +5553,10 @@ binary refuses to start with one not of the shape (`ctxloom-unstamped`, exit
 `install`) builds the PURGE binary (owner ruling 2026-11-27) and installs it,
 under the name `ctxloom`, no `-purge` suffix, as
 `~/.local/lib/ctxloom/ctxloom` with the wrapper `~/.local/bin/ctxloom` (ahead of a Go ctxloom in `~/go/bin` on PATH)
-(`CTXLOOM_DAEMON_ROOT="$HOME/.ctxloom-rs"`), idempotently, one line per action. On
+(`CTXLOOM_HOME="$HOME/.ctxloom-rs/.ctxloom"`), idempotently, one line per action. On
 Windows, under Git Bash, `just install-windows` builds the purge binary and
 installs it as `%LOCALAPPDATA%\Programs\ctxloom\ctxloom.exe`, sets the user
-variable `CTXLOOM_DAEMON_ROOT` to `%USERPROFILE%\.ctxloom-rs` with `setx` (only when
+variable `CTXLOOM_HOME` to `%USERPROFILE%\.ctxloom-rs\.ctxloom` with `setx` (only when
 the registry's value differs), and says how to add the directory to the user
 `Path` when it is not on PATH (no registry edit for it); unverified on
 Windows. The checks are `just build` (purge flavour; CI adds `just
@@ -5616,12 +5626,12 @@ one and dial it, one at a time across binaries (hook-listener,
 hook-sink-grpc, daemon-client, daemon-api-grpc, forge-github, the wiring's
 `capture`, the binary's `tests::hook`); and the setup script above. A
 second setup script, `guard-homes` (`scripts/nextest-guard-homes.sh`, every
-test on every platform; OD-34: a test once kept the shell's CTXLOOM_DAEMON_ROOT and
+test on every platform; OD-34: a test once kept the shell's CTXLOOM_HOME and
 registered 85 temporary projects in the owner's real home), names
-CTXLOOM_DAEMON_ROOT, TASKLOOM_ACCOUNT_HOME (taskloom resolves its home from it,
-else the passwd database, never HOME: a test of the real taskloom that set only
-HOME wrote a throwaway project into the owner's `~/.ctxloom/projects`,
-2026-11-27), CLAUDE_CONFIG_DIR, OPENCODE_CONFIG_DIR and the four XDG bases
+CTXLOOM_HOME, TASKLOOM_HOME (an application's own variable names its own data
+directory; a test of the real taskloom that set only HOME once wrote a
+throwaway project into the owner's `~/.ctxloom/projects`, 2026-11-27),
+CLAUDE_CONFIG_DIR, OPENCODE_CONFIG_DIR and the four XDG bases
 as one FILE, `target/test-guard/inherited-home`, so a test that keeps one
 from the process and writes under it fails (ENOTDIR) instead of writing
 into the caller's; the wiring's
@@ -5822,7 +5832,7 @@ Windows), `SHA256SUMS` over all of them, and attaches them to a GitHub
 release for the tag (`gh` with the default token; `contents: write` for that
 job alone; a pre-release when the version has one). Its `workflow_dispatch`
 builds them as the run's artifacts and creates no release. The released
-wrapper sets no `CTXLOOM_DAEMON_ROOT` (the release workflow's `wrapper-env`, an
+wrapper sets no `CTXLOOM_HOME` (the release workflow's `wrapper-env`, an
 owner decision).
 
 A test that needs a fake program (an `sh` script through

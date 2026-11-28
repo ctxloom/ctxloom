@@ -22,7 +22,7 @@ fn host_path(path: &str) -> String {
 
 /// The home Go's sessions are under.
 fn home() -> String {
-    host_path("/home/u")
+    host_path("/home/u/.ctxloom")
 }
 
 /// A project directory: its sessions are `<project>/.ctxloom/sessions`.
@@ -212,7 +212,7 @@ fn go() -> (Arc<Rooted>, GoDirs) {
 /// Go's `session.yaml` of `harp`, written.
 fn sidecar(fs: &Rooted, harp: &str, body: &str) {
     let path = Path::new(&home())
-        .join(".ctxloom/sessions")
+        .join("sessions")
         .join(harp)
         .join("session.yaml");
     fs.create_dir_all(path.parent().unwrap(), Mode::from_bits(0o755))

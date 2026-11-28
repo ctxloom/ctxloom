@@ -266,7 +266,7 @@ fn waiting_ask(name: &str) -> v1::Approval {
 fn asks_record(wiring: &crate::Wiring) -> String {
     wiring
         .fs()
-        .read_to_string(&wiring.home().join(".ctxloom/test-frontend-asks"))
+        .read_to_string(&wiring.home().join("test-frontend-asks"))
         .unwrap_or_default()
 }
 
@@ -274,7 +274,7 @@ fn asks_record(wiring: &crate::Wiring) -> String {
 fn test_a_look_rings_the_bell_once_for_each_new_ask_and_records_it_then_the_look() {
     let world = crate::fixtures::World::new("asks");
     let wiring = world.wiring();
-    crate::fixtures::mkdirs(wiring.home().join(".ctxloom"));
+    crate::fixtures::mkdirs(wiring.home());
     let mut told = crate::frontend_asks::AsksTold::default();
     let mut rung = 0;
     let asks = [waiting_ask("ask-a-b"), waiting_ask("ask-c-d")];

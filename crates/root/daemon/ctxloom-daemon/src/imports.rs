@@ -74,7 +74,8 @@ impl<E: run_ports::Edge + 'static> Imports for Importing<E> {
     fn import(&self) -> daemon_api::Answer<'_, v1::ImportSessionsResponse> {
         Box::pin(async move {
             let environment = Environment {
-                home: Some(self.home.clone()),
+                home: None,
+                data_dir: Some(self.home.clone()),
                 root: None,
                 project_id: None,
             };

@@ -1,7 +1,7 @@
 # Messages for the crate's errors. Each id is an error's code, which begins
 # with the crate's name; the variables are its args.
 
-ctxloom-compose-no-home = there is no home directory: { $variable } is not set, nor is CTXLOOM_DAEMON_ROOT
+ctxloom-compose-no-home = there is no home directory: { $variable } is not set, nor is CTXLOOM_HOME
 ctxloom-compose-bad-session = { $session } is not a session id: { $ext_err_txt }
 ctxloom-compose-output = the answer could not be written: { $ext_err_txt }
 ctxloom-compose-no-runtime = cannot start a runtime to open the store: { $ext_err_txt }

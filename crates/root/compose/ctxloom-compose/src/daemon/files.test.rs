@@ -10,7 +10,7 @@ use crate::fixtures;
 
 fn home() -> (Rooted, std::path::PathBuf) {
     let root = fixtures::root();
-    let home = root.root().join("home");
+    let home = root.root().join("home").join(".ctxloom");
     (root, home)
 }
 
@@ -48,8 +48,8 @@ fn a_lock_another_holds_is_told_apart_from_one_that_cannot_be_taken() {
         "a second finds it held"
     );
     let (root, home) = self::home();
-    fixtures::mkdirs(home.join(".ctxloom"));
-    fixtures::put_mode(home.join(".ctxloom/daemon"), "not a directory", 0o644);
+    fixtures::mkdirs(&home);
+    fixtures::put_mode(home.join("daemon"), "not a directory", 0o644);
     let blocked = self::files(&root, &home);
     assert!(
         matches!(
@@ -174,7 +174,7 @@ fn the_instance_lock_is_where_the_override_says_and_the_discovery_beside_it() {
     let shared = root.root().join("instance");
     assert_eq!(
         instance_lock_path(&home, None),
-        home.join(".ctxloom/daemon/daemon.lock")
+        home.join("daemon/daemon.lock")
     );
     assert_eq!(
         instance_lock_path(&home, Some(&shared)),
@@ -188,10 +188,8 @@ fn the_instance_lock_is_where_the_override_says_and_the_discovery_beside_it() {
     files.publish(&sample()).unwrap();
     let fs = fixtures::fs();
     assert!(fs.exists(&shared.join("daemon.discovery")).unwrap());
-    assert!(!fs
-        .exists(&home.join(".ctxloom/daemon/daemon.discovery"))
-        .unwrap());
-    assert_eq!(files.dir(), home.join(".ctxloom/daemon"));
+    assert!(!fs.exists(&home.join("daemon/daemon.discovery")).unwrap());
+    assert_eq!(files.dir(), home.join("daemon"));
 }
 
 // Two ctxloom homes of one account share its one lock: one holder.
@@ -215,7 +213,7 @@ fn a_lock_file_replaced_or_removed_under_its_holder_is_no_longer_held() {
     let (root, home) = home();
     let files = files(&root, &home);
     let fs = fixtures::fs();
-    let lock = home.join(".ctxloom/daemon/daemon.lock");
+    let lock = home.join("daemon/daemon.lock");
     let held = files.hold_instance(Duration::ZERO).expect("held");
     assert!(files.still_holds(&held), "its own file is there");
     fs.remove_file(&lock).unwrap();
@@ -241,7 +239,7 @@ fn the_home_is_gone_only_once_its_ctxloom_directory_is() {
         instance_lock_path(&home, Some(&elsewhere)),
     );
     let _held = files.hold_instance(Duration::ZERO).expect("held");
-    fs.create_dir_all(&home.join(".ctxloom"), os::Mode::from_bits(0o700))
+    fs.create_dir_all(&home, os::Mode::from_bits(0o700))
         .unwrap();
     assert!(!files.home_gone(), "its home is there");
     fs.remove_dir_all(&home).unwrap();

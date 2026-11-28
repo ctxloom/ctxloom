@@ -63,7 +63,7 @@ const TOOL_DIGEST: &str = "f9fc3b8ff40ee1d221c6fceee65a46ef013a24f52d8e8d0a46858
 /// The stub opencode: records its environment, then runs the driver over the
 /// plugin its session home holds.
 const STUB: &str = r#"here="$(dirname "$0")"
-for v in CTXLOOM_RUN CTXLOOM_DAEMON_ROOT CTXLOOM_SESSION OPENCODE_CONFIG_DIR; do
+for v in CTXLOOM_RUN CTXLOOM_HOME CTXLOOM_SESSION OPENCODE_CONFIG_DIR; do
   eval "[ -n \"\${$v:-}\" ]" || echo "$v" >> "$here/opencode-missing"
 done
 env | grep -E '^(CTXLOOM_|OPENCODE_|XDG_|HOME=)' > "$here/opencode-env"
@@ -303,10 +303,17 @@ fn opencode_env_tool_homes(w: &mut World) {
     );
     assert_eq!(env.get("CARGO_HOME"), Some(&format!("{hers}/.cargo")));
     assert_eq!(env.get("npm_config_cache"), Some(&format!("{hers}/.npm")));
+    assert_eq!(env.get("TASKLOOM_HOME"), Some(&format!("{hers}/.ctxloom")));
     let session = w.opencode_session_dir().to_string_lossy().to_string();
     assert!(env
         .iter()
-        .filter(|(k, _)| ["RUSTUP_HOME", "CARGO_HOME", "npm_config_cache"].contains(&k.as_str()))
+        .filter(|(k, _)| [
+            "RUSTUP_HOME",
+            "CARGO_HOME",
+            "npm_config_cache",
+            "TASKLOOM_HOME"
+        ]
+        .contains(&k.as_str()))
         .all(|(_, v)| !v.starts_with(&session)));
 }
 

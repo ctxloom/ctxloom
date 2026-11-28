@@ -231,14 +231,14 @@ install when="":
         # Every running ctxloom of the home asked to stop first, by the new
         # binary (an older one may know no `shutdown`); a decline (held
         # facts no daemon took) leaves the installed binary as it is.
-        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$HOME/.ctxloom-rs" {{quote(when)}}
+        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$HOME/.ctxloom-rs/.ctxloom" {{quote(when)}}
         # Beside it, then renamed over it: a running ctxloom keeps its file.
         install -m 0755 "$built" "$program.new"
         mv -f "$program.new" "$program"
         echo "ok   installed $program"
     fi
     text='#!/bin/sh
-    export CTXLOOM_DAEMON_ROOT="$HOME/.ctxloom-rs"
+    export CTXLOOM_HOME="$HOME/.ctxloom-rs/.ctxloom"
     exec "$HOME/.local/lib/ctxloom/ctxloom" "$@"'
     text=$(sed 's/^    //' <<< "$text")
     if [ -f "$wrapper" ] && [ "$(cat "$wrapper")" = "$text" ] && [ "$(stat -c %a "$wrapper")" = 755 ]; then
@@ -254,12 +254,12 @@ install when="":
     fi
 
 # Install the Rust ctxloom on Windows (owner ruling: the exe on PATH and a
-# user CTXLOOM_DAEMON_ROOT), under Git Bash: the PLAIN binary (`cargo build` of the
+# user CTXLOOM_HOME), under Git Bash: the PLAIN binary (`cargo build` of the
 # package, no feature named), as %LOCALAPPDATA%\Programs\ctxloom\ctxloom.exe,
-# and the USER variable CTXLOOM_DAEMON_ROOT set to %USERPROFILE%\.ctxloom-rs with
+# and the USER variable CTXLOOM_HOME set to %USERPROFILE%\.ctxloom-rs\.ctxloom with
 # `setx`, only when the user's own value (HKCU\Environment) is not that
 # already. There is no wrapper: the home is the variable, which every new
-# terminal and every engine's hook process (ruling 112's CTXLOOM_DAEMON_ROOT) sees.
+# terminal and every engine's hook process (ruling 112's CTXLOOM_HOME) sees.
 # The directory is put on nobody's PATH: when the current PATH lacks it, the
 # recipe says how to add it to the user's Path, and edits no registry key for
 # it. A running ctxloom.exe cannot be overwritten but can be renamed, so the
@@ -269,7 +269,7 @@ install when="":
 # no USERPROFILE (`just install` and `just build` hold the same build to them
 # on unix). Unverified: written without a Windows machine to run it on.
 [group('install')]
-[doc("On Windows (Git Bash): install ctxloom.exe in %LOCALAPPDATA%\\Programs\\ctxloom, CTXLOOM_DAEMON_ROOT a user variable: install-windows [when]")]
+[doc("On Windows (Git Bash): install ctxloom.exe in %LOCALAPPDATA%\\Programs\\ctxloom, CTXLOOM_HOME a user variable: install-windows [when]")]
 [no-exit-message]
 install-windows when="":
     #!/usr/bin/env bash
@@ -298,7 +298,7 @@ install-windows when="":
         # Every running ctxloom of the home asked to stop first, by the new
         # binary, as `just install` does (OD-62), and not replaced on a
         # decline.
-        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$USERPROFILE\\.ctxloom-rs" {{quote(when)}}
+        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$USERPROFILE\\.ctxloom-rs\\.ctxloom" {{quote(when)}}
         rm -f "$program.old" 2>/dev/null || true
         [ -e "$program" ] && mv -f "$program" "$program.old"
         cp "$built" "$program.new"
@@ -313,12 +313,12 @@ install-windows when="":
         MSYS2_ARG_CONV_EXCL='*' reg query 'HKCU\Environment' /v "$1" 2>/dev/null | tr -d '\r' |
             awk -v name="$1" 'toupper($1) == toupper(name) { $1 = ""; $2 = ""; sub(/^ +/, ""); print }'
     }
-    home="$USERPROFILE\\.ctxloom-rs"
-    if [ "$(user_var CTXLOOM_DAEMON_ROOT)" = "$home" ]; then
-        echo "ok   unchanged CTXLOOM_DAEMON_ROOT=$home (user)"
+    home="$USERPROFILE\\.ctxloom-rs\\.ctxloom"
+    if [ "$(user_var CTXLOOM_HOME)" = "$home" ]; then
+        echo "ok   unchanged CTXLOOM_HOME=$home (user)"
     else
-        MSYS2_ARG_CONV_EXCL='*' setx CTXLOOM_DAEMON_ROOT "$home" >/dev/null
-        echo "ok   set CTXLOOM_DAEMON_ROOT=$home (user; a new terminal sees it)"
+        MSYS2_ARG_CONV_EXCL='*' setx CTXLOOM_HOME "$home" >/dev/null
+        echo "ok   set CTXLOOM_HOME=$home (user; a new terminal sees it)"
     fi
     case ":$PATH:" in
         *":$dir:"*) echo "ok   on PATH $win_dir" ;;

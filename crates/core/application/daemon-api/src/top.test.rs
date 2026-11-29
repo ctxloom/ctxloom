@@ -442,7 +442,7 @@ fn session_at(state: v1::session::State, start: i64, end: Option<i64>) -> v1::Se
 }
 
 #[test]
-fn test_the_timelines_latest_status_entry_is_the_state_change_time() {
+fn test_the_timelines_newest_entry_is_the_state_change_time() {
     let session = session_at(v1::session::State::Live, 100, None);
     let latest = Some(angzarr_embedded::Timestamp {
         seconds: 250,
@@ -467,6 +467,24 @@ fn test_with_no_status_entry_an_ended_session_changed_state_when_it_ended() {
 fn test_an_ended_session_with_no_end_time_falls_back_to_its_start() {
     let session = session_at(v1::session::State::Ended, 100, None);
     assert_eq!(super::state_change_time(None, &session), stamped(100));
+}
+
+#[test]
+fn test_a_live_session_is_working_with_a_turn_in_flight_else_idle() {
+    use v1::session::Activity;
+    let live = session_at(v1::session::State::Live, 100, None);
+    assert_eq!(super::activity(true, &live), Activity::Working);
+    assert_eq!(super::activity(false, &live), Activity::Idle);
+}
+
+#[test]
+fn test_a_session_that_is_not_live_has_no_activity() {
+    use v1::session::Activity;
+    for state in [v1::session::State::Ended, v1::session::State::Unknown] {
+        let session = session_at(state, 100, Some(200));
+        assert_eq!(super::activity(true, &session), Activity::Unspecified);
+        assert_eq!(super::activity(false, &session), Activity::Unspecified);
+    }
 }
 
 #[tokio::test]

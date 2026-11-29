@@ -216,6 +216,7 @@ fn every_field_of_a_session() -> v1::Session {
         state_change_time: at(1_784_309_800, 5_000),
         transcript_captured: true,
         transcript_bytes: 4_096,
+        activity: v1::session::Activity::Working as i32,
     }
 }
 

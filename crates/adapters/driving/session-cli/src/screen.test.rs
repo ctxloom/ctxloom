@@ -322,6 +322,32 @@ fn a_filter_typed_narrows_the_rows_and_an_empty_one_widens_them() {
     assert_eq!(names(&screen).len(), 3);
 }
 
+fn filtered_by_state(value: &str) -> Vec<String> {
+    use v1::session::Activity;
+    let mut screen = screen_of(
+        vec![
+            active(session("amber-quiet-heron", "", "", 10), Activity::Working),
+            active(session("brisk-copper-moth", "", "", 10), Activity::Idle),
+            session("quiet-silver-fern", "", "", 10),
+        ],
+        vec![],
+    );
+    screen.key(Key::Char('f'));
+    screen.key(Key::Text(format!("state={value}")));
+    names(&screen)
+}
+
+#[test]
+fn a_state_filter_of_working_or_idle_selects_live_sessions_by_their_activity() {
+    assert_eq!(filtered_by_state("working"), ["amber-quiet-heron"]);
+    assert_eq!(filtered_by_state("idle"), ["brisk-copper-moth"]);
+}
+
+#[test]
+fn a_state_filter_of_live_selects_every_live_session() {
+    assert_eq!(filtered_by_state("live").len(), 3);
+}
+
 #[test]
 fn a_filter_typed_key_by_key_ends_on_enter() {
     let mut screen = tree();
@@ -671,6 +697,37 @@ fn test_the_state_is_followed_by_the_time_since_it_changed() {
     screen.tick(1_000 + 3 * 60 + 20);
     let row = &screen.frame().rows[0];
     assert!(row.contains("live 3m"), "{row}");
+}
+
+fn active(mut session: v1::Session, activity: v1::session::Activity) -> v1::Session {
+    session.activity = activity as i32;
+    session
+}
+
+#[test]
+fn test_a_live_session_says_working_or_idle_by_its_activity() {
+    use v1::session::Activity;
+    let screen = screen_of(
+        vec![
+            active(session("amber-quiet-heron", "", "", 10), Activity::Working),
+            active(session("brisk-copper-moth", "", "", 10), Activity::Idle),
+        ],
+        vec![],
+    );
+    let rows = screen.frame().rows;
+    assert!(rows[0].contains("working"), "{}", rows[0]);
+    assert!(rows[1].contains("idle"), "{}", rows[1]);
+}
+
+#[test]
+fn test_an_ended_session_keeps_its_word_whatever_its_activity() {
+    let mut ended = active(
+        session("amber-quiet-heron", "", "", 10),
+        v1::session::Activity::Working,
+    );
+    ended.state = v1::session::State::Ended as i32;
+    let row = screen_of(vec![ended], vec![]).frame().rows[0].clone();
+    assert!(row.contains("ended") && !row.contains("working"), "{row}");
 }
 
 #[test]

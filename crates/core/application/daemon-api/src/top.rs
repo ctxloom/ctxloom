@@ -176,11 +176,14 @@ impl Scene {
             .filter(|record| scoped.contains(&record.id))
             .map(|record| {
                 let mut session = state_resource(self.states.as_ref(), &index, record).0;
-                let latest = self
-                    .timelines
+                let timelines = self.timelines.as_ref().map(|held| held.index());
+                let latest = timelines
                     .as_ref()
-                    .and_then(|timelines| timelines.index().state_changed_at(&record.id));
+                    .and_then(|timelines| timelines.last_activity_at(&record.id));
                 session.state_change_time = state_change_time(latest, &session);
+                if let Some(timelines) = &timelines {
+                    session.activity = activity(timelines.is_working(&record.id), &session) as i32;
+                }
                 session
             })
             .filter(|session| self.matches(session))
@@ -337,8 +340,18 @@ pub struct TopStream {
     ended: bool,
 }
 
-/// When `session`'s status last changed: the timeline's latest lifecycle or
-/// ask entry, else, for a session the timeline holds none of, its end time
+/// What a live session is doing: working while a turn is in flight, else
+/// idle; a session that is not live has no activity.
+fn activity(working: bool, session: &v1::Session) -> v1::session::Activity {
+    use v1::session::Activity;
+    match (session.state == v1::session::State::Live as i32, working) {
+        (false, _) => Activity::Unspecified,
+        (true, true) => Activity::Working,
+        (true, false) => Activity::Idle,
+    }
+}
+
+/// When `session` was last active: the timeline's newest entry, else, for a session the timeline holds none of, its end time
 /// once it has ended, else its start time.
 fn state_change_time(
     latest: Option<angzarr_embedded::Timestamp>,

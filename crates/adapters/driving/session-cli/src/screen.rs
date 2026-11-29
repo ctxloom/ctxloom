@@ -213,6 +213,19 @@ fn state_word(session: &v1::Session) -> String {
         .unwrap_or_default()
 }
 
+/// The state a row says: a live session's activity (`working` while a turn
+/// is in flight, else `idle`) where the daemon gave it, else the session's
+/// own state word (`ended`, or `live` with no activity said).
+fn state_shown(session: &v1::Session) -> String {
+    use v1::session::{Activity, State};
+    let live = session.state == State::Live as i32;
+    match Activity::try_from(session.activity) {
+        Ok(Activity::Working) if live => "working".to_string(),
+        Ok(Activity::Idle) if live => "idle".to_string(),
+        _ => state_word(session),
+    }
+}
+
 impl Screen {
     /// A screen of `scope` (a words for the header), sorted by `sort`, none
     /// meaning the owner tree.
@@ -379,7 +392,7 @@ impl Screen {
                 "profile" => has(&session.profiles),
                 "tag" => has(&session.tags),
                 "owner" => last(&session.owner) == value,
-                "state" => state_word(session) == *value,
+                "state" => state_shown(session) == *value || state_word(session) == *value,
                 _ => true,
             }
         })
@@ -659,7 +672,7 @@ impl Screen {
     /// display's.
     fn state_cell(&self, session: &v1::Session) -> String {
         let state = match self.asking(session) {
-            0 => state_word(session),
+            0 => state_shown(session),
             1 => format!("{} ASK", self.icon),
             waiting => format!("{} ASK x{waiting}", self.icon),
         };

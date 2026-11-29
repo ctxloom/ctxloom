@@ -501,6 +501,22 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When "brisk-copper-moth" says "the migration is reversible"
       Then within 10 seconds a line reports "log.entry.words.text" as "the migration is reversible"
 
+    Scenario: Each log entry moves the session's change time
+      # new: owner 2026-11-27: the age is the time since the last activity, so every entry
+      # (prompt, words, tool call, turn end) resets it. The change time is the time of the
+      # newest entry, said in the json.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+      And I start "ctxloom top --format json --log brisk-copper-moth" and read its output as it streams
+      When "brisk-copper-moth" is given the prompt "build it"
+      Then within 10 seconds a line reports "session_changed.session.activity" as "WORKING"
+      And the change time of "brisk-copper-moth" in that line is the time of the log line holding "build it"
+      When "brisk-copper-moth" says "all built"
+      Then within 10 seconds a line reports "session_changed.session.activity" as "WORKING"
+      And the change time of "brisk-copper-moth" in that line is the time of the log line holding "all built"
+      When the turn of "brisk-copper-moth" ends
+      Then within 10 seconds a line reports "session_changed.session.activity" as "IDLE"
+
     Scenario Outline: The daemon's events for a session are in its log
       # new: DRAFT; the events the owner named: started, exited, re-hosted, an ask arriving or settling.
       Given an initialized ctxloom project
@@ -688,7 +704,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     line is `<field>=<value>`, an empty one clears), `q` (quit). A frame is:
     a header line naming the scope, the filter and the sort, an inbox table (its
     header row `NAME STATE AGENT PROFILES ENGINE OWNER` and one row
-    per session, the selected one marked `>`, a row an ask waits on in the state `! ASK`, and `! ASK x2` when two wait; each state is followed by the time since the session's last status change, `live 3m`, `! ASK 12s`, rounded down to the largest whole unit: `s`, `m`, `h`, `d`), a line `--- asks of <harp>`,
+    per session, the selected one marked `>`, a row an ask waits on in the state `! ASK`, and `! ASK x2` when two wait; a live session's state is `working` while a turn is in flight (a prompt with no turn end after it) and `idle` otherwise, and each state is followed by the time since the session's last activity (any log entry), `idle 3m`, `! ASK 12s`, rounded down to the largest whole unit: `s`, `m`, `h`, `d`), a line `--- asks of <harp>`,
     its asks, a line `--- log of <harp>`, and its log entries oldest first.
     A real terminal's drawing, its alternate screen and its restoring on
     exit are the one pty scenario's, below.
@@ -743,18 +759,45 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       When I start "ctxloom top --format text" in a terminal and read its frames
       Then the frame's row for "brisk-copper-moth" shows the state "! ASK"
-      And the frame's row for "amber-quiet-heron" shows the state "live"
+      And the frame's row for "amber-quiet-heron" shows the state "idle"
 
     Scenario: A row's state carries the time since its last status change
-      # new: the state cell is the state word and the time since the session's last lifecycle or
-      # ask entry, rounded down to its largest whole unit (`12s`, `3m`, `5h`, `2d`); owner
+      # new: the state cell is the state word and the time since the session's last log entry (owner 2026-11-27: activity), rounded down to its largest whole unit (`12s`, `3m`, `5h`, `2d`); owner
       # 2026-11-24; DRAFT. The clock is `CTXLOOM_TEST_CLOCK_OFFSET`, the one every ctxloom clock reads under test-support, so
       # no scenario waits.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And the clock is moved on by "3h"
       When I start "ctxloom top --format text" in a terminal and read its frames
-      Then the frame's row for "brisk-copper-moth" shows the state "live 3h"
+      Then the frame's row for "brisk-copper-moth" shows the state "idle 3h"
+
+    Scenario: A live session is working while a turn is in flight, and idle once it ends
+      # new: owner 2026-11-27; DRAFT. Working is a prompt with no turn end after it.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      Then the frame's row for "brisk-copper-moth" shows the state "idle"
+      When "brisk-copper-moth" is given the prompt "build it"
+      Then the frame's row for "brisk-copper-moth" shows the state "working"
+      When the turn of "brisk-copper-moth" ends
+      Then the frame's row for "brisk-copper-moth" shows the state "idle"
+
+    Scenario: A session working when the screen opens is shown working, with the time since its prompt
+      # new: DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose hooks delivered the prompt "build it"
+      And the clock is moved on by "3h"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      Then the frame's row for "brisk-copper-moth" shows the state "working 3h"
+
+    Scenario: An ask waiting wins over working
+      # new: owner ruling 2026-11-24 still holds; DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose hooks delivered the prompt "build it"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      Then the frame's row for "brisk-copper-moth" shows the state "working"
+      When the engine of "brisk-copper-moth" asks to run "Bash" with "rm -rf build/"
+      Then the frame's row for "brisk-copper-moth" shows the state "! ASK"
 
     Scenario: The ask state carries its timer too
       # new: DRAFT.
@@ -810,7 +853,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I press "1"
       Then the child's engine was told to run the tool
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-once"
-      And the frame's row for "brisk-copper-moth" shows the state "live"
+      And the frame's row for "brisk-copper-moth" shows the state "idle"
 
     Scenario: allow-always shows the config it would write and asks first, as the CLI does
       # new: DRAFT; the preview and the [y/N] are `session approvals answer`'s.

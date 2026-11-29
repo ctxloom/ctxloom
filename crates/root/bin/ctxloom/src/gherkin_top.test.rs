@@ -943,6 +943,61 @@ fn child_prompted(w: &mut World, child: String, owner: String, prompt: String) {
     );
 }
 
+#[when(expr = "{string} is given the prompt {string}")]
+fn is_given_the_prompt(w: &mut World, harp: String, prompt: String) {
+    settle_mark(w);
+    hook_of(
+        w,
+        &harp,
+        "UserPromptSubmit",
+        daemon_spec::USER_PROMPT_SUBMIT,
+        |body| body["prompt"] = Value::String(prompt),
+    );
+}
+
+#[when(expr = "the turn of {string} ends")]
+fn the_turn_ends(w: &mut World, harp: String) {
+    settle_mark(w);
+    hook_of(w, &harp, "Stop", daemon_spec::STOP, |_| {});
+}
+
+/// The time of the first `log` line read whose prompt or words hold `text`.
+fn log_time_holding(w: &World, text: &str) -> Option<Value> {
+    w.top.read.iter().find_map(|line| {
+        let entry = line.get("log")?.get("entry")?;
+        let said = entry
+            .get("prompt")
+            .or_else(|| entry.get("words"))?
+            .get("text")?
+            .as_str()?;
+        said.contains(text).then(|| line["log"]["time"].clone())
+    })
+}
+
+#[then(
+    expr = "the change time of {string} in that line is the time of the log line holding {string}"
+)]
+fn change_time_is_log_time(w: &mut World, harp: String, text: String) {
+    let line = w.top.that.clone().expect("a line was found");
+    let session = &line["session_changed"]["session"];
+    assert!(
+        session["name"]
+            .as_str()
+            .is_some_and(|n| n.ends_with(&format!("/{harp}"))),
+        "{line}"
+    );
+    // The log line may follow the change: it is read for a moment.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let logged = loop {
+        if let Some(time) = log_time_holding(w, &text) {
+            break time;
+        }
+        assert!(Instant::now() < deadline, "no log line holds {text:?}");
+        next_line(w, Duration::from_millis(500));
+    };
+    assert_eq!(session["state_change_time"], logged, "{line}");
+}
+
 /// `harp` says `text`: its words shown, and its turn ended.
 fn says(w: &mut World, harp: &str, text: &str) {
     // Its words, as the engine shows them: the first transcript entry after

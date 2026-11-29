@@ -773,7 +773,7 @@ fn rows_show_columns(w: &mut World) {
         ),
     ] {
         let row = row_of(&frame, harp);
-        for want in ["live", "claude-code"]
+        for want in ["idle", "claude-code"]
             .into_iter()
             .chain(agent)
             .chain(owner)

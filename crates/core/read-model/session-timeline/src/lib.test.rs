@@ -436,41 +436,26 @@ fn an_entry_carries_the_log_and_nothing_that_names_the_session() {
     assert!(!text.contains("claude-code"), "{text}");
 }
 
+fn turn_end() -> SessionEvent {
+    SessionEvent::TurnEnded(sessions::TurnEnded::default())
+}
+
 #[test]
-fn test_state_changed_at_is_the_latest_lifecycle_entry() {
+fn test_last_activity_at_is_the_newest_entry_of_any_kind() {
     let mut timeline = TimelineIndex::default();
     timeline
         .project(&book(
             SESSION_DOMAIN,
             1,
             0,
-            vec![
-                (100, minted()),
-                (150, prompt("hello")),
-                (200, ended("runner-exit")),
-            ],
+            vec![(100, minted()), (150, prompt("hello")), (300, turn_end())],
         ))
         .unwrap();
-    // The prompt at 150 is no status change; the exit at 200 is.
-    assert_eq!(timeline.state_changed_at(&session_id(1)), Some(at(200)));
+    assert_eq!(timeline.last_activity_at(&session_id(1)), Some(at(300)));
 }
 
 #[test]
-fn test_state_changed_at_ignores_transcript_lines_after_the_last_change() {
-    let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            0,
-            vec![(100, minted()), (300, prompt("later"))],
-        ))
-        .unwrap();
-    assert_eq!(timeline.state_changed_at(&session_id(1)), Some(at(100)));
-}
-
-#[test]
-fn test_state_changed_at_follows_an_ask_asked_and_settled() {
+fn test_last_activity_at_follows_an_ask_asked_and_settled() {
     let mut timeline = TimelineIndex::default();
     timeline
         .project(&book(SESSION_DOMAIN, 1, 0, vec![(100, minted())]))
@@ -478,7 +463,7 @@ fn test_state_changed_at_follows_an_ask_asked_and_settled() {
     timeline
         .project(&book(APPROVALS_DOMAIN, 9, 0, vec![(120, ask(1))]))
         .unwrap();
-    assert_eq!(timeline.state_changed_at(&session_id(1)), Some(at(120)));
+    assert_eq!(timeline.last_activity_at(&session_id(1)), Some(at(120)));
     timeline
         .project(&book(
             APPROVALS_DOMAIN,
@@ -490,17 +475,40 @@ fn test_state_changed_at_follows_an_ask_asked_and_settled() {
             )],
         ))
         .unwrap();
-    assert_eq!(timeline.state_changed_at(&session_id(1)), Some(at(130)));
+    assert_eq!(timeline.last_activity_at(&session_id(1)), Some(at(130)));
 }
 
 #[test]
-fn test_state_changed_at_is_none_for_a_session_with_no_entry() {
+fn test_last_activity_at_is_none_for_a_session_with_no_entry() {
     let timeline = TimelineIndex::default();
-    assert_eq!(timeline.state_changed_at(&session_id(7)), None);
+    assert_eq!(timeline.last_activity_at(&session_id(7)), None);
 }
 
 #[test]
-fn test_state_changed_at_counts_a_restart_a_rehost_and_a_close() {
+fn test_a_session_is_working_from_its_prompt_until_its_turn_ends() {
+    let mut timeline = TimelineIndex::default();
+    let id = session_id(1);
+    assert!(!timeline.is_working(&id));
+    timeline
+        .project(&book(SESSION_DOMAIN, 1, 0, vec![(100, minted())]))
+        .unwrap();
+    assert!(!timeline.is_working(&id));
+    timeline
+        .project(&book(SESSION_DOMAIN, 1, 1, vec![(110, prompt("go"))]))
+        .unwrap();
+    assert!(timeline.is_working(&id));
+    timeline
+        .project(&book(SESSION_DOMAIN, 1, 2, vec![(120, turn_end())]))
+        .unwrap();
+    assert!(!timeline.is_working(&id));
+    timeline
+        .project(&book(SESSION_DOMAIN, 1, 3, vec![(130, prompt("again"))]))
+        .unwrap();
+    assert!(timeline.is_working(&id));
+}
+
+#[test]
+fn test_the_exit_of_a_run_ends_the_turn_in_flight() {
     let mut timeline = TimelineIndex::default();
     timeline
         .project(&book(
@@ -509,43 +517,10 @@ fn test_state_changed_at_counts_a_restart_a_rehost_and_a_close() {
             0,
             vec![
                 (100, minted()),
-                (110, owed("restart")),
-                (120, owed("rehost")),
-                (
-                    130,
-                    SessionEvent::SessionClosed(SessionClosed {
-                        cause: "user".to_string(),
-                    }),
-                ),
+                (110, prompt("go")),
+                (120, ended("runner-exit")),
             ],
         ))
         .unwrap();
-    assert_eq!(timeline.state_changed_at(&session_id(1)), Some(at(130)));
-}
-
-// Only the lifecycle words that change a status count: a resume's incarnation
-// owed, a restart owed and a failed launch do not.
-#[test]
-fn test_state_changed_at_ignores_the_lifecycle_words_that_change_no_status() {
-    let mut timeline = TimelineIndex::default();
-    timeline
-        .project(&book(
-            SESSION_DOMAIN,
-            1,
-            0,
-            vec![
-                (100, minted()),
-                (110, owed("resume")),
-                (
-                    120,
-                    SessionEvent::RestartOwed(sessions::RestartOwed {
-                        reason: sessions::RestartReason::Operator,
-                        incarnation: 2,
-                        note: String::new(),
-                    }),
-                ),
-            ],
-        ))
-        .unwrap();
-    assert_eq!(timeline.state_changed_at(&session_id(1)), Some(at(100)));
+    assert!(!timeline.is_working(&session_id(1)));
 }

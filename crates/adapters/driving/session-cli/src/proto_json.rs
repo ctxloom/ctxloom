@@ -153,6 +153,13 @@ pub fn session(session: &v1::Session) -> Value {
         .time("state_change_time", session.state_change_time)
         .flag("transcript_captured", session.transcript_captured)
         .u64("transcript_bytes", session.transcript_bytes)
+        .enumeration(
+            "activity",
+            session.activity,
+            v1::session::Activity::try_from(session.activity)
+                .ok()
+                .map(|a| a.as_str_name()),
+        )
         .done()
 }
 

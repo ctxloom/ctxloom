@@ -1105,6 +1105,16 @@ message Session {
     plural: "sessions"
   };
 
+  // What a live session is doing, said in the top watch alone.
+  enum Activity {
+    // Not said: the session is not live, or no timeline told.
+    ACTIVITY_UNSPECIFIED = 0;
+    // A turn is in flight: a prompt with no turn end (or run exit) after it.
+    WORKING = 1;
+    // Live, with no turn in flight.
+    IDLE = 2;
+  }
+
   // A session's state: its lock's verdict, never its end stamp.
   enum State {
     // Unset; in a request's filter, any state.
@@ -1181,17 +1191,19 @@ message Session {
   // DRAFT: `tags`, as the owner rules: the names of the bundles its
   // profiles' loadout loaded (neither `--tag`s nor select_tags).
   repeated string tags = 26 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // DRAFT (`ctxloom top`): when the session's status last changed, the time
-  // of its latest lifecycle entry (started, exited, re-hosted, restarted,
-  // closed, reopened) or ask entry (asked, settled) in its timeline, else
-  // its end time when it has ended, else its start time. Only the top watch
-  // fills it.
+  // DRAFT (`ctxloom top`): when the session was last active, the time of
+  // its newest entry in its timeline, of any kind (prompt, words, tool call,
+  // turn end, lifecycle, ask), else its end time when it has ended, else its
+  // start time. Only the top watch fills it.
   google.protobuf.Timestamp state_change_time = 27 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Whether its events hold a transcript; filled where a listing asks
   // (`ListSessionsRequest.transcripts`), `session transcript list`.
   bool transcript_captured = 28 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The size of that transcript as `session transcript show` prints it.
   uint64 transcript_bytes = 29 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // DRAFT (`ctxloom top`): what a live session is doing. Only the top watch
+  // fills it.
+  Activity activity = 30 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // What a run was launched with: its MCP servers' NAMES and its engine's

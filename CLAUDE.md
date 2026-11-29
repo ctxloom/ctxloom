@@ -3258,7 +3258,7 @@ watchers when it drops a hosted child's locks (`SessionIndexes::notify`) and
 a watch looks again at 100 ms, 400 ms and 1.5 s after each wake, on the edge's
 timer (`daemon_api::Timer`; a frontend's lock is let go in its own process). A
 watch is ended when the client's stream is dropped: the edge's task drops it. A session's `agent`, `profiles` and `tags` (the bundles its
-loadout loaded) are `Session` fields 24-26, from its recorded loadout. `state_change_time` is field 27.
+loadout loaded) are `Session` fields 24-26, from its recorded loadout. `state_change_time` is field 27 and `activity` field 30.
 
 The log is `core/read-model/session-timeline`: one time-ordered list per
 session of its lifecycle (started, exited with its cause, rehosted, restarted,
@@ -3307,14 +3307,20 @@ reading keys after an answer until it has drawn), so it is never cleared unseen,
 and every status text is cleaned to plain single lines (`plain`) so no
 answer's words can move the terminal's cursor. The answer path writes nothing
 to the terminal itself; its notices are said after the screen ends.
-The state cell also says how long ago the session's status last changed
-(owner ruling 2026-11-24): `live 3m`, `ended 2h`, `! ASK x2 12s`, the age
+The state cell also says how long ago the session was last ACTIVE
+(owner rulings 2026-11-24 and 2026-11-27): `idle 3m`, `working 12s`, `ended 2h`, `! ASK x2 12s`, the age
 rounded down to its largest whole unit (`s`, `m`, `h`, `d`; days the largest,
-`duration_text::format_age`). The daemon fills the OPTIONAL `Session.state_change_time`
-(field 27, additive) in the top watch from the session timeline's latest
-lifecycle or ask entry (`session_timeline::STATUS_EVENTS`: started, exited,
-rehosted, restarted, closed, reopened, approval asked, approval settled;
-`TimelineIndex::state_changed_at`), else the end time of an ended session, else
+`duration_text::format_age`). A live session's word is its ACTIVITY (owner
+2026-11-27): `working` while a turn is in flight (its latest prompt, turn end
+or run exit is a prompt: `TimelineIndex::is_working`), else `idle`; the ASK
+state still wins, and `ended` keeps its word. The on-screen `state=` filter matches the word the cell says (`working`, `idle`, `ended`) or the lock's (`live` selects every live session). The daemon fills the OPTIONAL
+`Session.activity` (field 30, additive, nested enum `Session.Activity`:
+`WORKING`, `IDLE`, unspecified for a session not live or with no timeline, which
+the screen then says `live`) and `Session.state_change_time`
+(field 27, additive) in the top watch: the time of the session timeline's
+NEWEST entry of any kind (prompt, words, tool call, turn end, lifecycle, ask;
+`TimelineIndex::last_activity_at`, so every log entry resets the age), else the
+end time of an ended session, else
 its start time (`daemon_api::top::state_change_time`); `--format json` carries
 it as any field. The model never reads the system clock: `Screen::tick` is told
 the time on every pass of the loop from `Display::now` (the system's; the seam's

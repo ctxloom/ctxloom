@@ -35,7 +35,7 @@ library-application-search-type = unknown type "{ $value }" (valid: fragment, co
 library-application-search-remote = search --remote reads the remote registry, which this build does not read yet
 library-application-search-remote-fix = search the project's own content with --local
 library-application-agent-not-found = agent "{ $name }" not found
-library-application-launch-no-agent = launch: the named agent is not found: "{ $name }"
+library-application-launch-no-agent = launch: the named agent is not found: "{ $name }" (agents defined: { $known })
 library-application-launch-no-agent-fix = create it with `ctxloom agent create <name> --profiles <profile>` (`ctxloom profile list` names the profiles)
 library-application-launch-no-project = launch: the named agent is not found: no project here, so no default agent
 library-application-launch-no-project-fix = run `ctxloom init` here to set up a project and its default agent
@@ -84,6 +84,12 @@ library-application-loadout-probe-failed = companion "{ $name }": loadout probe 
 library-application-loadout-probe-failed-fix = make the companion's `loadout --format yaml` answer (repair or reinstall it), then re-apply
 library-application-loadout-unparseable = companion "{ $name }": unparseable loadout, withholding: { $cause }
 library-application-loadout-unparseable-fix = fix the loadout the companion prints for `loadout --format yaml`, or unregister it: ctxloom companion remove { $name }
+library-application-loadout-unknown-key =
+    companion "{ $name }": its loadout has the key `{ $key }` (line { $line }, in { $site }), which this ctxloom does not know; it is skipped and the rest of the loadout is used{ $near ->
+        [1] { " — did you mean `" }{ $suggestion }{ "`?" }
+       *[other] { "" }
+    }
+library-application-loadout-unknown-key-fix = update ctxloom if the companion is newer, or fix the companion's loadout (`<program> loadout --format yaml`)
 library-application-notice-config-keyless = config file { $path } defines no keys
 library-application-notice-runtime-weakens = runtime { $runtime } replaces { $key } { $replaced }: weakens isolation
 library-application-notice-runtime-strengthens = runtime { $runtime } replaces { $key } { $replaced }: strengthens isolation

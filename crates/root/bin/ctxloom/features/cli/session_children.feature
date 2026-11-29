@@ -118,6 +118,20 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       And the output contains "needs a credential in the environment"
       And no hand-off file was left behind
 
+    Scenario: A launch naming an agent the project does not define is refused in the library's words
+      # new: the refusal is the library's own, never "configuration does not read".
+      Given an initialized ctxloom project
+      And Alice has exported her assistant's token
+      And a session "amber-quiet-heron" that is still running
+      When I run 'ctxloom session launch amber-quiet-heron --agent developer "review"'
+      Then the command exits with code 48
+      And the refusal is "library-application-launch-no-agent"
+      And the output contains "developer"
+      And the output contains "agents defined:"
+      And the output contains "ctxloom agent create"
+      And the output does not contain "does not read"
+      And no hand-off file was left behind
+
     Scenario: A child its orchestrator launches gets its credential from the owner's engine environment alone
       # new: an orchestrator's child is handed the owner's curated environment.
       Given an initialized ctxloom project

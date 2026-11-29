@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use daemon_proto::v1;
 
 use crate::server::tests::{fixture, refused, resolve, Fixture, COMMIT, PROJECT};
-use crate::{HandOffContent, HandingOff, LaunchPlans, Planned};
+use crate::{ApiError, ApiRefusal, HandOffContent, HandingOff, LaunchPlans, Planned};
 
 const PARENT: &str = "projects/calm-quiet-heron";
 const CHILD: &str = "5f0c7a52-1111-5111-8111-000000000002";
@@ -19,6 +19,8 @@ struct Kept {
     planned: Mutex<Vec<HandingOff>>,
     credential_set: bool,
     unplanned: bool,
+    /// The plan fails in the library's own refusal: an agent nobody defined.
+    undefined_agent: bool,
     /// The untrusted settings the plan says its launch reads.
     untrusted: Vec<String>,
     /// The fatal findings the plan has.
@@ -30,14 +32,25 @@ struct Kept {
 }
 
 impl LaunchPlans for Kept {
-    fn plan(&self, request: &HandingOff) -> Result<Planned, String> {
+    fn plan(&self, request: &HandingOff) -> Result<Planned, ApiError> {
         self.planned.lock().unwrap().push(request.clone());
         if let Some(scans) = &self.scans {
             let seen = scans.load(std::sync::atomic::Ordering::SeqCst);
             self.scans_at_plan.lock().unwrap().push(seen);
         }
         if self.unplanned {
-            return Err("library-application-config-unreadable".to_string());
+            return Err(ApiError::from(ApiRefusal::of(&v1::ConfigUnreadable {
+                root: crate::server::tests::ROOT.to_string(),
+                detail: "library-application-config-unreadable".to_string(),
+            })));
+        }
+        if self.undefined_agent {
+            return Err(crate::app_error(
+                &library_application::AppError::LaunchNoAgent {
+                    name: request.agent.clone(),
+                    known: "dev, ops".to_string(),
+                },
+            ));
         }
         // None asked: the agent's configured engine, here opencode.
         let engine = match request.engine.is_empty() {
@@ -219,6 +232,26 @@ async fn a_hand_off_that_cannot_be_planned_is_refused() {
     let (_, unreadable): (_, v1::ConfigUnreadable) =
         refused(api.create_hand_off(create("amber-quiet-heron")).await);
     assert_eq!(unreadable.root, crate::server::tests::ROOT);
+}
+
+// A library refusal of the plan reaches the caller as that refusal, never
+// wrapped as a configuration that does not read.
+#[tokio::test]
+async fn a_hand_off_for_an_undefined_agent_is_refused_in_the_librarys_words() {
+    let kept = Arc::new(Kept {
+        undefined_agent: true,
+        ..Kept::default()
+    });
+    let (_f, api) = with_owner(&kept).await;
+    let (_, refusal): (_, v1::LibraryLaunchNoAgent) = refused(
+        api.create_hand_off(v1::CreateHandOffRequest {
+            agent: "developer".to_string(),
+            ..create("amber-quiet-heron")
+        })
+        .await,
+    );
+    assert_eq!(refusal.name, "developer");
+    assert_eq!(refusal.known, "dev, ops");
 }
 
 // Ruling 4: an engine asked is the one the child is planned and judged on,

@@ -405,7 +405,33 @@ pub(crate) fn child_plan(
     env: &BTreeMap<String, String>,
     trusted: bool,
 ) -> Result<library_application::Previewed, String> {
-    let library = child_library(home, temp, project_dir, env)?;
+    child_plan_typed(home, temp, engine, agent, project_dir, env, trusted).map_err(|e| match e {
+        ChildPlanError::Unreadable(code) => code,
+        ChildPlanError::Library(error) => coded_diagnostic::Diagnostic::code(&error).to_string(),
+    })
+}
+
+/// Why a child's plan could not be made.
+pub(crate) enum ChildPlanError {
+    /// The project's library could not be built: its configuration does
+    /// not read (the diagnostic's code).
+    Unreadable(String),
+    /// The library's dry run declined or failed, in its own diagnostic.
+    Library(library_application::AppError),
+}
+
+/// [`child_plan`], keeping the library's own error.
+pub(crate) fn child_plan_typed(
+    home: &Path,
+    temp: &Path,
+    engine: &str,
+    agent: &str,
+    project_dir: &str,
+    env: &BTreeMap<String, String>,
+    trusted: bool,
+) -> Result<library_application::Previewed, ChildPlanError> {
+    let library =
+        child_library(home, temp, project_dir, env).map_err(ChildPlanError::Unreadable)?;
     let request = library_application::RunRequest {
         agent: agent.to_string(),
         engine: engine.to_string(),
@@ -418,7 +444,7 @@ pub(crate) fn child_plan(
     library
         .dry_run(&flags, &request)
         .result
-        .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
+        .map_err(ChildPlanError::Library)
 }
 /// The root of the session output folders of the project at
 /// `project_dir`, as a ctxloom process there reads its config with `env`

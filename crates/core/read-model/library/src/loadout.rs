@@ -3,22 +3,28 @@
 //! with two sections of different lifecycles: `run:`, a bundle consumed every
 //! session, and `init:`, typed fields consumed once at setup.
 //!
-//! Strict at every level: a key the document does not model is refused, not
-//! dropped, and a bare bundle at the top level is an unknown key, not a
-//! loadout with an empty run section. A document with neither section
-//! contributed nothing and fails loudly.
+//! Tolerant of keys, strict of structure (owner ruling 2026-11-28): a key
+//! the document does not model is skipped at every level and reported in
+//! [`Loadout::ignored`], so a companion that adds a field does not lose its
+//! loadout to a ctxloom that does not know it yet; a value of the wrong
+//! shape, a section that is no mapping and text that is no YAML are still
+//! refused. A bare bundle at the top level is all unknown keys, so a
+//! loadout with neither section: a document with neither contributed
+//! nothing and fails loudly.
 
 use angzarr_yaml::Value;
 
-use crate::document::parse_document;
+use crate::document::{self, parse_document};
 use crate::error::BundleError;
 use crate::model::Bundle;
+use crate::profile::PROFILE_KEYS;
 use crate::yamlx::{self, key_line, nearest};
 
 /// The sections a loadout may declare.
-const TOP_KEYS: [&str; 2] = ["init", "run"];
-const INIT_KEYS: [&str; 4] = ["legacy_context", "questions", "setup_guidance", "tooling"];
-const QUESTION_KEYS: [&str; 2] = ["id", "prompt"];
+pub(crate) const TOP_KEYS: [&str; 2] = ["init", "run"];
+pub(crate) const INIT_KEYS: [&str; 4] =
+    ["legacy_context", "questions", "setup_guidance", "tooling"];
+pub(crate) const QUESTION_KEYS: [&str; 2] = ["id", "prompt"];
 
 /// A companion's advertised loadout.
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
@@ -27,6 +33,23 @@ pub struct Loadout {
     pub run: Bundle,
     /// The `init:` section; zero where the document declares none.
     pub init: InitLoadout,
+    /// The keys the document has that this ctxloom does not know, skipped,
+    /// section by section (a section's own keys before its items').
+    pub ignored: Vec<IgnoredKey>,
+}
+
+/// A key of a loadout that the parser does not know and skipped.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct IgnoredKey {
+    /// The key as written.
+    pub key: String,
+    /// Where it stands, as a dotted path of the document
+    /// (`run.fragments.guide`, `init`, `run.hooks.pre_tool[]`).
+    pub site: String,
+    /// Its line in the document.
+    pub line: u64,
+    /// The known key nearest to it.
+    pub suggestion: String,
 }
 
 /// The setup-time half of a loadout, every field read by name.
@@ -77,19 +100,11 @@ pub fn parse_loadout(text: &str) -> Result<Loadout, BundleError> {
             ))
         }
     };
-    for (key, _) in sections {
-        if !TOP_KEYS.contains(&key.as_str()) {
-            return Err(unknown(
-                key,
-                &[],
-                text,
-                "the top level of the loadout",
-                &TOP_KEYS,
-            ));
-        }
-    }
+    let mut ignored = Vec::new();
+    let known = Known { text };
+    known.skip(sections, &[], "the top level", &TOP_KEYS, &mut ignored);
     let init = match root.get("init") {
-        Some(value) => init_of(value, text)?,
+        Some(value) => init_of(value, &known, &mut ignored)?,
         None => InitLoadout::default(),
     };
     let run = root.get("run").filter(|value| **value != Value::Null);
@@ -102,29 +117,187 @@ pub fn parse_loadout(text: &str) -> Result<Loadout, BundleError> {
         return Ok(Loadout {
             run: Bundle::default(),
             init,
+            ignored,
         });
     };
-    // The run section takes exactly the path every bundle takes.
-    let run = parse_document(&angzarr_yaml::write(run, usize::MAX))?;
-    Ok(Loadout { run, init })
+    // The run section takes exactly the path every bundle takes, once the
+    // keys it does not know are taken out.
+    let run = known.prune_run(run, &mut ignored);
+    let run = parse_document(&angzarr_yaml::write(&run, usize::MAX))?;
+    Ok(Loadout { run, init, ignored })
 }
 
-fn init_of(value: &Value, text: &str) -> Result<InitLoadout, BundleError> {
-    let fields = match value {
+/// The document's text, to place the keys it skips.
+struct Known<'a> {
+    text: &'a str,
+}
+
+impl Known<'_> {
+    /// Notes each key of `entries` (at `path`) that is not in `valid`.
+    fn skip(
+        &self,
+        entries: &[(String, Value)],
+        path: &[&str],
+        site: &str,
+        valid: &[&str],
+        ignored: &mut Vec<IgnoredKey>,
+    ) {
+        for (key, _) in entries {
+            if valid.contains(&key.as_str()) {
+                continue;
+            }
+            let mut full: Vec<&str> = path.to_vec();
+            full.push(key);
+            ignored.push(IgnoredKey {
+                key: key.clone(),
+                site: site.to_string(),
+                line: key_line(self.text, &full),
+                suggestion: nearest(key, valid),
+            });
+        }
+    }
+
+    /// `value` with the keys of `valid` alone, where it is a mapping; any
+    /// other value as it is (its shape is refused where it is read).
+    fn keep(
+        &self,
+        value: &Value,
+        path: &[&str],
+        site: &str,
+        valid: &[&str],
+        ignored: &mut Vec<IgnoredKey>,
+    ) -> Value {
+        let Value::Map(entries) = value else {
+            return value.clone();
+        };
+        self.skip(entries, path, site, valid, ignored);
+        Value::Map(
+            entries
+                .iter()
+                .filter(|(key, _)| valid.contains(&key.as_str()))
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// The items of `kind` (`fragments`, ...) each held to `valid`.
+    fn keep_items(
+        &self,
+        items: &Value,
+        kind: &str,
+        valid: &[&str],
+        ignored: &mut Vec<IgnoredKey>,
+    ) -> Value {
+        let Value::Map(entries) = items else {
+            return items.clone();
+        };
+        Value::Map(
+            entries
+                .iter()
+                .map(|(name, item)| {
+                    let site = format!("run.{kind}.{name}");
+                    let item = self.keep(item, &["run", kind, name], &site, valid, ignored);
+                    (name.clone(), item)
+                })
+                .collect(),
+        )
+    }
+
+    /// The `run:` bundle without the keys the bundle format does not have, at
+    /// every level it reads keys.
+    fn prune_run(&self, run: &Value, ignored: &mut Vec<IgnoredKey>) -> Value {
+        let run = self.keep(run, &["run"], "run", &document::TOP_KEYS, ignored);
+        let Value::Map(entries) = run else {
+            return run;
+        };
+        Value::Map(
+            entries
+                .into_iter()
+                .map(|(key, value)| {
+                    let value = match key.as_str() {
+                        "fragments" => {
+                            self.keep_items(&value, &key, &document::FRAGMENT_KEYS, ignored)
+                        }
+                        "commands" => {
+                            self.keep_items(&value, &key, &document::COMMAND_KEYS, ignored)
+                        }
+                        "mcp" => self.keep_items(&value, &key, &document::MCP_KEYS, ignored),
+                        "skills" => self.keep_items(&value, &key, &document::SKILL_KEYS, ignored),
+                        "profiles" => self.keep_items(&value, &key, &PROFILE_KEYS, ignored),
+                        "requires" => self.keep(
+                            &value,
+                            &["run", "requires"],
+                            "run.requires",
+                            &document::REQUIRES_KEYS,
+                            ignored,
+                        ),
+                        "hooks" => self.prune_hooks(&value, ignored),
+                        _ => value,
+                    };
+                    (key, value)
+                })
+                .collect(),
+        )
+    }
+
+    fn prune_hooks(&self, hooks: &Value, ignored: &mut Vec<IgnoredKey>) -> Value {
+        let hooks = self.keep(
+            hooks,
+            &["run", "hooks"],
+            "run.hooks",
+            &document::HOOKS_KEYS,
+            ignored,
+        );
+        let Value::Map(events) = hooks else {
+            return hooks;
+        };
+        Value::Map(
+            events
+                .into_iter()
+                .map(|(event, list)| {
+                    let list = match list {
+                        Value::Seq(items) => {
+                            let site = format!("run.hooks.{event}[]");
+                            Value::Seq(
+                                items
+                                    .iter()
+                                    .map(|item| {
+                                        self.keep(
+                                            item,
+                                            &["run", "hooks", &event, "[]"],
+                                            &site,
+                                            &document::HOOK_KEYS,
+                                            ignored,
+                                        )
+                                    })
+                                    .collect(),
+                            )
+                        }
+                        other => other,
+                    };
+                    (event, list)
+                })
+                .collect(),
+        )
+    }
+}
+
+fn init_of(
+    value: &Value,
+    known: &Known<'_>,
+    ignored: &mut Vec<IgnoredKey>,
+) -> Result<InitLoadout, BundleError> {
+    match value {
         Value::Null => return Ok(InitLoadout::default()),
-        Value::Map(entries) => entries,
+        Value::Map(_) => {}
         other => {
             return Err(bad(
                 "init",
                 format!("expected a mapping, found {}", yamlx::kind(other)),
             ))
         }
-    };
-    for (key, _) in fields {
-        if !INIT_KEYS.contains(&key.as_str()) {
-            return Err(unknown(key, &["init"], text, "`init`", &INIT_KEYS));
-        }
     }
+    let value = &known.keep(value, &["init"], "init", &INIT_KEYS, ignored);
     let scalar = |key: &str| -> Result<String, BundleError> {
         match value.get(key) {
             Some(v) => yamlx::string(v).map_err(|detail| bad(format!("init.{key}"), detail)),
@@ -140,13 +313,17 @@ fn init_of(value: &Value, text: &str) -> Result<InitLoadout, BundleError> {
         tooling: scalar("tooling")?,
         legacy_context,
         questions: match value.get("questions") {
-            Some(v) => questions_of(v, text)?,
+            Some(v) => questions_of(v, known, ignored)?,
             None => Vec::new(),
         },
     })
 }
 
-fn questions_of(value: &Value, text: &str) -> Result<Vec<InitQuestion>, BundleError> {
+fn questions_of(
+    value: &Value,
+    known: &Known<'_>,
+    ignored: &mut Vec<IgnoredKey>,
+) -> Result<Vec<InitQuestion>, BundleError> {
     let items = match value {
         Value::Null => return Ok(Vec::new()),
         Value::Seq(items) => items,
@@ -160,23 +337,19 @@ fn questions_of(value: &Value, text: &str) -> Result<Vec<InitQuestion>, BundleEr
     items
         .iter()
         .map(|item| {
-            let Value::Map(fields) = item else {
+            if !matches!(item, Value::Map(_)) {
                 return Err(bad(
                     "init.questions[]",
                     format!("expected a mapping, found {}", yamlx::kind(item)),
                 ));
-            };
-            for (key, _) in fields {
-                if !QUESTION_KEYS.contains(&key.as_str()) {
-                    return Err(unknown(
-                        key,
-                        &["init", "questions", "[]"],
-                        text,
-                        "`init.questions[]`",
-                        &QUESTION_KEYS,
-                    ));
-                }
             }
+            let item = &known.keep(
+                item,
+                &["init", "questions", "[]"],
+                "init.questions[]",
+                &QUESTION_KEYS,
+                ignored,
+            );
             let field = |key: &str| -> Result<String, BundleError> {
                 match item.get(key) {
                     Some(v) => yamlx::string(v)
@@ -196,18 +369,6 @@ fn bad(path: impl Into<String>, detail: impl Into<String>) -> BundleError {
     BundleError::BadValue {
         path: path.into(),
         detail: detail.into(),
-    }
-}
-
-fn unknown(key: &str, path: &[&str], text: &str, site: &str, valid: &[&str]) -> BundleError {
-    let mut full: Vec<&str> = path.to_vec();
-    full.push(key);
-    BundleError::UnknownKey {
-        key: key.to_string(),
-        line: key_line(text, &full),
-        site: site.to_string(),
-        suggestion: nearest(key, valid),
-        valid: valid.join(", "),
     }
 }
 

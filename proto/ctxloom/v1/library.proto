@@ -5066,6 +5066,8 @@ message LibraryLaunchNoAgent {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `name`, as the diagnostic says it.
   string name = 1;
+  // `known`: the agents the project defines, comma separated, or `none`.
+  string known = 2;
 }
 
 // `library-application-launch-no-project`: A launch with no project, so no default agent to bind.

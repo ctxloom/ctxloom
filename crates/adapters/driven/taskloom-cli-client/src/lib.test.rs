@@ -122,6 +122,30 @@ fn deferred_tasks_are_read_with_and_without_deferred_since() {
 }
 
 #[test]
+fn a_task_names_its_text_by_title_or_by_the_older_text() {
+    if !runs_scripts() {
+        return;
+    }
+    for (body, want) in [
+        (r#"[{"harp_id":"a-b","title":"New","body":"more"}]"#, "New"),
+        (r#"[{"harp_id":"a-b","text":"Old"}]"#, "Old"),
+        (r#"[{"harp_id":"a-b","title":"New","text":"Old"}]"#, "New"),
+    ] {
+        let (_dir, cli) = stub(&prints(body));
+        assert_eq!(cli.deferred().unwrap()[0].text, want, "{body}");
+    }
+}
+
+#[test]
+fn a_task_with_neither_title_nor_text_is_unparsable() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_dir, cli) = stub(&prints(r#"[{"harp_id":"a-b"}]"#));
+    assert!(matches!(cli.deferred(), Err(TasksError::Unparsable { .. })));
+}
+
+#[test]
 fn a_null_deferred_since_and_missing_optional_fields_are_none_and_empty() {
     if !runs_scripts() {
         return;

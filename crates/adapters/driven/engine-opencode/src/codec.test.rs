@@ -455,7 +455,7 @@ fn test_a_result_is_five_lines_and_a_bash_exit_is_kept() {
     assert_eq!(extra["opencode.exit"], "3");
 }
 
-// Stays red until `secret_mask::mask` is the seam (the repin).
+// A result is masked through `secret_mask::mask`, the seam.
 #[test]
 fn test_a_result_is_masked_before_it_is_recorded() {
     let marker = format!("[masked:{}]", TOKEN.len());

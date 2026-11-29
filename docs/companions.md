@@ -60,7 +60,8 @@ a companion write replaces the section.
 A companion's `loadout --format yaml` prints one document with a `run:`
 section (a bundle, consumed every session) and an `init:` section (typed
 fields consumed once at setup); either may be omitted, a document with
-neither is refused, and a key the document does not model is refused.
+neither is refused, and a key the document does not model is skipped with a
+warning (see [companion-loadout.md](companion-loadout.md)).
 
 This build delivers the `run:` bundle's fragments, in every assembly
 (`materialize`, `context assemble`, `run`): after the profile-selected
@@ -92,11 +93,14 @@ profile's curation of commands does not remove a companion's.
   carries no skill files (only a tree-form bundle does), so there is nothing
   of a skill to deliver. Go delivers none either.
 
+Every key of both sections, its type and what is done with it, is in
+[companion-loadout.md](companion-loadout.md) (a draft).
+
 `--no-companions` delivers none of it. Of the `init:` section,
 `setup_guidance` is composed into the setup interview `ctxloom init` opens
 with, after ctxloom's own, each enabled companion's as it wrote it, and
-`tooling` is what `container tooling` reads; the rest is parsed and not yet
-used.
+`tooling` is what `container tooling` reads; `legacy_context` and `questions`
+are parsed and not yet used.
 
 ### At a first init
 
@@ -117,6 +121,7 @@ says why that companion contributed nothing:
 | exited with a status | it ran and offers no loadout (an older companion) | none |
 | probe failed | killed by a signal, timed out, could not be started, or printed nothing | `loadout-probe-failed` |
 | unparseable | it printed a loadout that does not parse | `loadout-unparseable` |
+| unknown key | its loadout has a key this ctxloom does not know: the key is skipped, the rest used | `loadout-unknown-key`, one a key |
 
 Warnings are warnings under `--strict`-style runs too.
 

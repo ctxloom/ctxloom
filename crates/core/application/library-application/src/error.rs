@@ -99,8 +99,9 @@ pub enum AppError {
     SearchRemote,
     /// An agent nobody defined.
     AgentNotFound { name: String },
-    /// A launch naming an agent nobody defined.
-    LaunchNoAgent { name: String },
+    /// A launch naming an agent nobody defined; `known` lists the agents the
+    /// project defines.
+    LaunchNoAgent { name: String, known: String },
     /// A launch with no project, so no default agent to bind.
     LaunchNoProject,
     /// A launch with agents but no default among them.
@@ -333,9 +334,13 @@ impl Diagnostic for AppError {
                 ("known", known.as_str().into()),
             ],
             AppError::SearchType { value } => vec![("value", value.as_str().into())],
-            AppError::AgentNotFound { name }
-            | AppError::LaunchNoAgent { name }
-            | AppError::McpNotFound { name } => vec![("name", name.as_str().into())],
+            AppError::AgentNotFound { name } | AppError::McpNotFound { name } => {
+                vec![("name", name.as_str().into())]
+            }
+            AppError::LaunchNoAgent { name, known } => vec![
+                ("name", name.as_str().into()),
+                ("known", known.as_str().into()),
+            ],
             AppError::UnknownEngine { engine, known } => vec![
                 ("engine", engine.as_str().into()),
                 ("known", known.as_str().into()),
@@ -439,6 +444,15 @@ pub enum Notice {
     LoadoutProbeFailed { name: String, detail: String },
     /// A registered companion whose loadout does not parse.
     LoadoutUnparseable { name: String, cause: BundleError },
+    /// A key of a companion's loadout this ctxloom does not know: skipped,
+    /// the rest of the loadout used. One notice a key.
+    LoadoutUnknownKey {
+        name: String,
+        key: String,
+        site: String,
+        line: u64,
+        suggestion: String,
+    },
     /// An agent's runtime that replaces another layer's: never silent.
     /// `replaced_key` is the key that would have stood.
     RuntimeOverride {
@@ -543,6 +557,7 @@ impl Diagnostic for Notice {
             Notice::CompanionNotOnPath { .. } => code!("companion-not-on-path"),
             Notice::LoadoutProbeFailed { .. } => code!("loadout-probe-failed"),
             Notice::LoadoutUnparseable { .. } => code!("loadout-unparseable"),
+            Notice::LoadoutUnknownKey { .. } => code!("loadout-unknown-key"),
             Notice::DefaultEngineBlock { .. } => code!("notice-default-engine-block"),
             Notice::UserSettingsLeftOut { .. } => code!("notice-user-settings-left-out"),
             Notice::NoEditor { template, .. } => {
@@ -603,6 +618,13 @@ impl Diagnostic for Notice {
                 ("name", name.as_str().into()),
                 ("detail", detail.as_str().into()),
             ],
+            Notice::LoadoutUnknownKey {
+                name,
+                key,
+                site,
+                line,
+                suggestion,
+            } => unknown_key_args(name, key, (site, *line), suggestion),
             Notice::LoadoutUnparseable { name, cause } => vec![
                 ("name", name.as_str().into()),
                 ("cause", Arg::Nested(Box::new(cause.clone()))),
@@ -768,7 +790,10 @@ fn error_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(AppError::SearchType { value: s("widget") }),
         Box::new(AppError::SearchRemote),
         Box::new(AppError::AgentNotFound { name: s("x") }),
-        Box::new(AppError::LaunchNoAgent { name: s("x") }),
+        Box::new(AppError::LaunchNoAgent {
+            name: s("x"),
+            known: s("y"),
+        }),
         Box::new(AppError::LaunchNoProject),
         Box::new(AppError::LaunchNoDefault),
         Box::new(AppError::LaunchNoAgents),
@@ -911,10 +936,34 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             name: s("reprise"),
             detail: s("exit status: 3"),
         }),
+        Box::new(Notice::LoadoutUnknownKey {
+            name: s("reprise"),
+            key: s("toling"),
+            site: s("init"),
+            line: 4,
+            suggestion: s("tooling"),
+        }),
         Box::new(Notice::LoadoutUnparseable {
             name: s("reprise"),
             cause: BundleError::LoadoutEmpty { bytes: 0 },
         }),
+    ]
+}
+
+/// The args of [`Notice::LoadoutUnknownKey`].
+fn unknown_key_args<'a>(
+    name: &'a str,
+    key: &'a str,
+    (site, line): (&'a str, u64),
+    suggestion: &'a str,
+) -> Vec<(&'static str, Arg)> {
+    vec![
+        ("name", name.into()),
+        ("key", key.into()),
+        ("site", site.into()),
+        ("line", line.into()),
+        ("suggestion", suggestion.into()),
+        ("near", Arg::Uint(u64::from(!suggestion.is_empty()))),
     ]
 }
 

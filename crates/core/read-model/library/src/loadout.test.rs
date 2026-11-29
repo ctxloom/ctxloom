@@ -1,5 +1,5 @@
 //! Go's `bundles.ParseLoadout` (`loadout_test.go`): one document, two
-//! sections, strict at every level.
+//! sections, tolerant of unknown keys at every level and strict of structure.
 
 use super::*;
 
@@ -79,71 +79,134 @@ fn a_document_with_neither_section_is_refused() {
 }
 
 #[test]
-fn a_bare_bundle_at_the_top_is_refused_as_an_unknown_key() {
-    let BundleError::UnknownKey {
-        key,
-        line,
-        site,
-        valid,
-        ..
-    } = refused("version: 1.0.0\nfragments:\n  a:\n    content: x\n")
-    else {
-        panic!("unknown key");
-    };
-    assert_eq!((key.as_str(), line), ("version", 1));
-    assert_eq!(site, "the top level of the loadout");
-    assert_eq!(valid, "init, run");
+fn a_bare_bundle_at_the_top_is_all_unknown_keys_and_no_loadout() {
+    // Every key is skipped, so neither section is there: refused as empty.
+    assert!(matches!(
+        refused("version: 1.0.0\nfragments:\n  a:\n    content: x\n"),
+        BundleError::LoadoutEmpty { .. }
+    ));
 }
 
 #[test]
-fn a_misspelled_top_key_says_what_was_meant() {
-    let BundleError::UnknownKey { suggestion, .. } = refused("rum:\n  version: 1\n") else {
-        panic!("unknown key");
-    };
-    assert_eq!(suggestion, "run");
+fn an_unknown_top_key_is_skipped_beside_a_section() {
+    let lo = parse("rum:\n  version: 1\nrun:\n  version: 1\n");
+    assert_eq!(lo.run.version, "1");
+    assert_eq!(
+        lo.ignored,
+        [IgnoredKey {
+            key: "rum".to_string(),
+            site: "the top level".to_string(),
+            line: 1,
+            suggestion: "run".to_string(),
+        }]
+    );
 }
 
 #[test]
-fn a_misspelled_init_key_is_refused() {
-    let BundleError::UnknownKey {
-        key,
-        line,
-        site,
-        suggestion,
-        valid,
-    } = refused("run:\n  version: 1\ninit:\n  toling: jq\n")
-    else {
-        panic!("unknown key");
-    };
-    assert_eq!((key.as_str(), line), ("toling", 4));
-    assert_eq!(site, "`init`");
-    assert_eq!(suggestion, "tooling");
-    assert_eq!(valid, "legacy_context, questions, setup_guidance, tooling");
+fn an_unknown_init_key_is_skipped_and_said() {
+    let lo = parse("run:\n  version: 1\ninit:\n  toling: jq\n  tooling: jq2\n");
+    assert_eq!(lo.init.tooling, "jq2");
+    assert_eq!(
+        lo.ignored,
+        [IgnoredKey {
+            key: "toling".to_string(),
+            site: "init".to_string(),
+            line: 4,
+            suggestion: "tooling".to_string(),
+        }]
+    );
 }
 
 #[test]
-fn a_misspelled_question_key_is_refused() {
-    let BundleError::UnknownKey { key, site, .. } =
-        refused("init:\n  questions:\n    - id: a\n      promt: x\n")
-    else {
-        panic!("unknown key");
-    };
-    assert_eq!(key, "promt");
-    assert_eq!(site, "`init.questions[]`");
+fn an_unknown_question_key_is_skipped_and_said() {
+    let lo = parse("init:\n  questions:\n    - id: a\n      promt: x\n      prompt: y\n");
+    assert_eq!(lo.init.questions[0].prompt, "y");
+    assert_eq!(lo.ignored.len(), 1);
+    assert_eq!(lo.ignored[0].key, "promt");
+    assert_eq!(lo.ignored[0].site, "init.questions[]");
+    assert_eq!(lo.ignored[0].suggestion, "prompt");
 }
 
 #[test]
-fn a_run_section_is_judged_as_any_bundle_is() {
-    // An unknown key inside run: is refused by the bundle's own strictness.
-    let BundleError::UnknownKey { key, .. } = refused("run:\n  version: 1\n  frags: {}\n") else {
-        panic!("unknown key");
-    };
-    assert_eq!(key, "frags");
-    // And a run section that declares nothing is an empty bundle: refused,
-    // unless init carries the document.
+fn unknown_keys_are_skipped_at_every_level_of_the_run_section() {
+    let text = "run:
+  version: 1.0.0
+  frags: {}
+  fragments:
+    guide:
+      content: hi
+      wording: x
+  commands:
+    go:
+      content: do
+      mood: x
+  mcp:
+    s:
+      command: serve
+      port: 1
+  skills:
+    k:
+      path: p
+      kind: x
+  profiles:
+    p:
+      description: d
+      colour: x
+  requires:
+    commands: [jq]
+    versions: x
+  hooks:
+    pre_tool:
+      - command: guard
+        severity: x
+    on_fire:
+      - command: x
+";
+    let lo = parse(text);
+    // What is known is read as ever.
+    assert_eq!(lo.run.fragments["guide"].body.content, "hi");
+    assert!(!lo.run.hooks.is_empty());
+    let said: Vec<(&str, &str)> = lo
+        .ignored
+        .iter()
+        .map(|i| (i.site.as_str(), i.key.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("run", "frags"),
+            ("run.fragments.guide", "wording"),
+            ("run.commands.go", "mood"),
+            ("run.mcp.s", "port"),
+            ("run.skills.k", "kind"),
+            ("run.profiles.p", "colour"),
+            ("run.requires", "versions"),
+            ("run.hooks", "on_fire"),
+            ("run.hooks.pre_tool[]", "severity"),
+        ]
+    );
+    let lines: Vec<u64> = lo.ignored.iter().map(|i| i.line).collect();
+    assert_eq!(lines, [3, 7, 11, 15, 19, 23, 26, 31, 30]);
+}
+
+#[test]
+fn a_loadout_with_nothing_unknown_says_nothing() {
+    assert!(parse("run:\n  version: 1\ninit:\n  tooling: jq\n")
+        .ignored
+        .is_empty());
+}
+
+#[test]
+fn a_run_section_is_judged_as_any_bundle_is_for_shape() {
+    // Tolerance is for keys alone: a run section that declares nothing is an
+    // empty bundle, refused, and a value of the wrong shape is refused.
     assert!(matches!(
         refused("run:\n  description: only\n"),
         BundleError::Empty { .. }
+    ));
+    assert!(matches!(
+        refused("run:\n  version: 1\n  fragments:\n    a:\n      content:\n        - x\n"),
+        BundleError::BadValue { .. }
     ));
 }
 
@@ -167,4 +230,89 @@ fn values_of_the_wrong_shape_are_refused() {
 #[test]
 fn text_the_yaml_reader_refuses_is_a_syntax_error() {
     assert!(matches!(refused("run: [\n"), BundleError::Syntax { .. }));
+}
+
+/// The spec page of the loadout document, `docs/companion-loadout.md`.
+const SPEC: &str = include_str!("../../../../../docs/companion-loadout.md");
+
+/// The keys the spec page lists under `<!-- keys: <table> -->`: the first
+/// cell of each row of the table that follows, in backticks.
+fn spec_keys(table: &str) -> Vec<String> {
+    let marker = format!("<!-- keys: {table} -->");
+    let after = SPEC
+        .split_once(&marker)
+        .unwrap_or_else(|| panic!("the spec has no `{marker}`"))
+        .1;
+    let mut keys: Vec<String> = after
+        .lines()
+        .skip(1)
+        .take_while(|line| line.starts_with('|'))
+        .skip(2)
+        .map(|row| {
+            let cell = row.split('|').nth(1).expect("a first cell").trim();
+            cell.strip_prefix('`')
+                .and_then(|c| c.strip_suffix('`'))
+                .unwrap_or_else(|| panic!("`{cell}` is not a key in backticks"))
+                .to_string()
+        })
+        .collect();
+    keys.sort();
+    keys
+}
+
+fn sorted(keys: &[&str]) -> Vec<String> {
+    let mut keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
+    keys.sort();
+    keys
+}
+
+#[test]
+fn the_spec_lists_exactly_the_keys_the_parser_accepts() {
+    use crate::{document, loadout, profile};
+    let held: [(&str, &[&str]); 12] = [
+        ("top", &loadout::TOP_KEYS),
+        ("init", &loadout::INIT_KEYS),
+        ("question", &loadout::QUESTION_KEYS),
+        ("run", &document::TOP_KEYS),
+        ("fragment", &document::FRAGMENT_KEYS),
+        ("command", &document::COMMAND_KEYS),
+        ("mcp", &document::MCP_KEYS),
+        ("skill", &document::SKILL_KEYS),
+        ("hooks", &document::HOOKS_KEYS),
+        ("hook", &document::HOOK_KEYS),
+        ("requires", &document::REQUIRES_KEYS),
+        ("profile", &profile::PROFILE_KEYS),
+    ];
+    for (table, parser) in held {
+        assert_eq!(
+            spec_keys(table),
+            sorted(parser),
+            "the spec's `{table}` keys and the parser's differ"
+        );
+    }
+}
+
+#[test]
+fn every_spec_table_is_held_to_the_parser() {
+    let marked = SPEC.matches("<!-- keys: ").count();
+    assert_eq!(
+        marked, 12,
+        "a table was added to the spec and not held here"
+    );
+}
+
+#[test]
+fn a_key_the_spec_lists_is_read_and_one_it_does_not_is_skipped_and_said() {
+    for key in spec_keys("init") {
+        let text = match key.as_str() {
+            "legacy_context" => "init:\n  legacy_context: [a]\n".to_string(),
+            "questions" => "init:\n  questions: [{id: a, prompt: b}]\n".to_string(),
+            _ => format!("init:\n  {key}: x\n"),
+        };
+        assert!(parse(&text).ignored.is_empty(), "{key}");
+    }
+    let lo = parse("init:\n  tooling: x\n  not_in_the_spec: y\n");
+    assert_eq!(lo.init.tooling, "x");
+    assert_eq!(lo.ignored.len(), 1);
+    assert_eq!(lo.ignored[0].key, "not_in_the_spec");
 }

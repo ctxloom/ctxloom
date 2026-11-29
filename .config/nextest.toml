@@ -73,7 +73,7 @@ filter = 'package(ctxloom)'
 setup = 'build-binaries-windows'
 
 [profile.default]
-# 12 tests at once, not one a core (20): measured 2026-11-18, 12 threads with 2 scenarios at once matched 20x3 on a quiet host (85 s vs 84-92 s) and beat it under the other slots' load (142 s vs 163-187 s) at ~60% of its load average; 8 or 6 were slower.
+# 12 tests at once, not one a core (20): measured 2026-11-18, 12 threads with 2 scenarios at once matched 20x3 on a quiet host (85 s vs 84-92 s) and beat it under a loaded host (142 s vs 163-187 s) at ~60% of its load average; 8 or 6 were slower.
 test-threads = 12
 
 # Retries stay OFF (ruling 144): a retry passes a flaky test ("treated as

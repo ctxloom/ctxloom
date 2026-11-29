@@ -115,7 +115,20 @@ impl Project {
             let program = companion.program();
             match port.loadout(&program, &self.probe_site) {
                 CompanionLoadout::Loaded(text) => match parse_loadout(&text) {
-                    Ok(loadout) => loaded.push((name, loadout)),
+                    Ok(loadout) => {
+                        // A key it does not know is said, one notice each;
+                        // the rest of the loadout is used.
+                        for key in &loadout.ignored {
+                            self.notices.push(Notice::LoadoutUnknownKey {
+                                name: name.clone(),
+                                key: key.key.clone(),
+                                site: key.site.clone(),
+                                line: key.line,
+                                suggestion: key.suggestion.clone(),
+                            });
+                        }
+                        loaded.push((name, loadout));
+                    }
                     Err(cause) => self
                         .notices
                         .push(Notice::LoadoutUnparseable { name, cause }),

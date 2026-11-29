@@ -33,7 +33,10 @@ pub fn launch_plans(
 }
 
 impl daemon_api::LaunchPlans for ApiLaunchPlans {
-    fn plan(&self, request: &daemon_api::HandingOff) -> Result<daemon_api::Planned, String> {
+    fn plan(
+        &self,
+        request: &daemon_api::HandingOff,
+    ) -> Result<daemon_api::Planned, daemon_api::ApiError> {
         // Keyed as the platform compares names (uppercase on Windows), as a
         // run's environment is (`os::Flavor::env_key`).
         let flavor = os::host().flavor();
@@ -42,7 +45,7 @@ impl daemon_api::LaunchPlans for ApiLaunchPlans {
             .iter()
             .map(|(name, value)| (flavor.env_key(name), value.clone()))
             .collect();
-        let previewed = crate::child_plan(
+        let previewed = crate::child_plan_typed(
             &self.home,
             &self.temp,
             &request.engine,
@@ -50,7 +53,17 @@ impl daemon_api::LaunchPlans for ApiLaunchPlans {
             &request.root,
             &caller,
             request.trusted,
-        )?;
+        )
+        .map_err(|e| match e {
+            // A library's own refusal is said as every library read says it.
+            crate::ChildPlanError::Library(error) => daemon_api::app_error(&error),
+            crate::ChildPlanError::Unreadable(detail) => daemon_api::ApiError::from(
+                daemon_api::ApiRefusal::of(&daemon_proto::v1::ConfigUnreadable {
+                    root: request.root.clone(),
+                    detail,
+                }),
+            ),
+        })?;
         // None asked: the engine the plan resolved for the agent (its own,
         // else the config's default engine).
         let engine = match request.engine.is_empty() {

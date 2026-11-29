@@ -230,8 +230,21 @@ impl Project {
             }),
             None if !name.is_empty() => Err(AppError::LaunchNoAgent {
                 name: name.to_string(),
+                known: self.known_agents(),
             }),
             None => Err(self.no_default_agent()),
+        }
+    }
+
+    /// The agents the project defines, sorted, comma separated; `none` where
+    /// it defines none.
+    fn known_agents(&self) -> String {
+        let agents = self.config.agents();
+        let names: Vec<&str> = agents.iter().map(|agent| agent.name.as_str()).collect();
+        if names.is_empty() {
+            "none".to_string()
+        } else {
+            names.join(", ")
         }
     }
 

@@ -6,7 +6,7 @@
 //! environment, else `taskloom` on that environment's `PATH`; the run is
 //! bounded in time and the program given exactly that environment.
 //!
-//! taskloom's list is an array of task objects (`harp_id`, `text`, `status`,
+//! taskloom's list is an array of task objects (`harp_id`, `title` (`text` before it was renamed), `status`,
 //! `checked`, `text_hash`, `trigger`, `origin_session`, `tags`, `created_at`,
 //! `derived_priority`, and `deferred_since` where this taskloom emits it);
 //! only the fields a `DeferredTask` holds are read, the rest ignored. A
@@ -126,7 +126,12 @@ impl Tasks for TaskloomCli {
 #[derive(Deserialize)]
 struct TaskJson {
     harp_id: String,
-    text: String,
+    /// The task's headline: `title` from a taskloom that has one, else the
+    /// older `text`.
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
     #[serde(default)]
     trigger: Option<String>,
     #[serde(default)]
@@ -148,9 +153,13 @@ fn parse(stdout: &[u8]) -> Result<Vec<DeferredTask>, String> {
                         .map_err(|e| format!("{}: deferred_since {at:?}: {e}", task.harp_id))
                 })
                 .transpose()?;
+            let text = task
+                .title
+                .or(task.text)
+                .ok_or_else(|| format!("{}: neither title nor text", task.harp_id))?;
             Ok(DeferredTask {
                 harp_id: task.harp_id,
-                text: task.text,
+                text,
                 trigger: task.trigger.unwrap_or_default(),
                 tags: task.tags,
                 deferred_since,

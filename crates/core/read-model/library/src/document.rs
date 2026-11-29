@@ -21,7 +21,7 @@ use crate::yamlx::{self, key_line, nearest};
 pub const CURRENT: u32 = 4;
 
 /// The keys a bundle document may declare at its top level.
-const TOP_KEYS: [&str; 15] = [
+pub(crate) const TOP_KEYS: [&str; 15] = [
     "author",
     "commands",
     "description",
@@ -38,7 +38,7 @@ const TOP_KEYS: [&str; 15] = [
     "tags",
     "version",
 ];
-const FRAGMENT_KEYS: [&str; 9] = [
+pub(crate) const FRAGMENT_KEYS: [&str; 9] = [
     "content",
     "content_hash",
     "distilled",
@@ -49,7 +49,7 @@ const FRAGMENT_KEYS: [&str; 9] = [
     "premise",
     "tags",
 ];
-const COMMAND_KEYS: [&str; 10] = [
+pub(crate) const COMMAND_KEYS: [&str; 10] = [
     "content",
     "content_hash",
     "description",
@@ -61,7 +61,7 @@ const COMMAND_KEYS: [&str; 10] = [
     "notes",
     "tags",
 ];
-const MCP_KEYS: [&str; 9] = [
+pub(crate) const MCP_KEYS: [&str; 9] = [
     "args",
     "command",
     "env",
@@ -72,8 +72,8 @@ const MCP_KEYS: [&str; 9] = [
     "tags",
     "url",
 ];
-const SKILL_KEYS: [&str; 4] = ["exports", "notes", "path", "tags"];
-const HOOKS_KEYS: [&str; 8] = [
+pub(crate) const SKILL_KEYS: [&str; 4] = ["exports", "notes", "path", "tags"];
+pub(crate) const HOOKS_KEYS: [&str; 8] = [
     "post_file_edit",
     "post_tool",
     "pre_shell",
@@ -83,7 +83,7 @@ const HOOKS_KEYS: [&str; 8] = [
     "turn_end",
     "turn_start",
 ];
-const HOOK_KEYS: [&str; 10] = [
+pub(crate) const HOOK_KEYS: [&str; 10] = [
     "args",
     "async",
     "command",
@@ -95,7 +95,7 @@ const HOOK_KEYS: [&str; 10] = [
     "tool",
     "type",
 ];
-const REQUIRES_KEYS: [&str; 1] = ["commands"];
+pub(crate) const REQUIRES_KEYS: [&str; 1] = ["commands"];
 
 /// The neutral tool classes a hook may narrow to.
 pub const TOOL_CLASSES: [&str; 3] = ["shell", "file_edit", "skill"];

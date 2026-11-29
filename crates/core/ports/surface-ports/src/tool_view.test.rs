@@ -53,7 +53,7 @@ fn engine_data_names_what_is_said_under_the_engine() {
     assert!(engine_data("claude-code", "", "", None).is_empty());
 }
 
-// The masking seam is `secret_mask::mask`: these stay red until it is wired.
+// The masking seam is `secret_mask::mask`: a recorded text goes through it.
 #[test]
 fn a_token_in_a_summary_or_a_result_is_masked_before_it_is_kept() {
     let marker = format!("[masked:{}]", TOKEN.len());

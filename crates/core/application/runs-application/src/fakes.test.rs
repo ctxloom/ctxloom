@@ -5,8 +5,7 @@
 //! test.
 //!
 //! The doubles do NOT stand in for the domains: the world is built through the
-//! real `sessions` and `runs` aggregates, so these tests are red until those
-//! are implemented too.
+//! real `sessions` and `runs` aggregates.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};

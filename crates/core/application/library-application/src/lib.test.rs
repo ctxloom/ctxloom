@@ -698,10 +698,18 @@ fn test_a_run_with_no_agent_says_why() {
         agent: "nosuch".to_string(),
         ..RunRequest::default()
     };
-    assert!(matches!(
-        library.dry_run(&plain(), &named).result,
-        Err(AppError::LaunchNoAgent { .. })
-    ));
+    // It names the agent asked for and those the project defines.
+    let Err(AppError::LaunchNoAgent { name, known }) = library.dry_run(&plain(), &named).result
+    else {
+        panic!("an undefined agent is refused");
+    };
+    assert_eq!((name.as_str(), known.as_str()), ("nosuch", "none"));
+    let Err(AppError::LaunchNoAgent { known, .. }) =
+        setup(&layers).library().dry_run(&plain(), &named).result
+    else {
+        panic!("an undefined agent is refused");
+    };
+    assert_eq!(known, "dev");
     let home = Setup {
         home_only: true,
         layers: &[CONFIG],

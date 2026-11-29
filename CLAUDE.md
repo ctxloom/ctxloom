@@ -2606,7 +2606,7 @@ checking BEFORE it writes anything, so a refused launch leaves nothing: the
 owner in the warm index (else the sessions domain's `SessionUnknown`,
 "there is no session named ..."), the child's plan (its project's dry run
 for the agent on the engine, its agent's when none is named, in the
-launch's environment; one that cannot be made is `ConfigUnreadable`), and
+launch's environment; one whose configuration does not read is `ConfigUnreadable`, and one the library declines, an agent nobody defined among them, is the library's own typed refusal, `LaunchPlans::plan` answering the `ApiError`, `library-application-launch-no-agent` naming the agent and the agents defined), and
 its credential as its enqueue will judge it (the runs aggregate's own
 checks, `runs::pre_launch_refusal`, refused with the typed refusal the
 enqueue would answer, under its message's status); then it answers, writing
@@ -4546,7 +4546,7 @@ is registered by NAME alone (`companions.<n>: {state: enabled|disabled}`,
 config schema 9, `enabled` the default; a hard migrate from the command form
 an earlier build wrote, whose `command:` is now an unknown key, and
 `Companion.command` field 3 is reserved; Go's generation-8 name list is
-migrated in memory, each name enabled). Its program is
+migrated in memory, each name enabled). Its loadout document is read tolerantly (owner ruling 2026-11-28; `docs/companion-loadout.md`): a key `library::loadout` does not know is skipped at every level and said as the notice `library-application-loadout-unknown-key`, one a key (`Loadout::ignored`), the rest used; a wrong type, bad YAML or a document with neither section is still refused, `loadout-unparseable`. Its program is
 `library::companion::program` (`ltk`, `taskloom`, `reprise` their own, any
 other `ctxloom-companion-<n>`), found where it is asked. ONE probe,
 `companion-probe`'s `ProcessProbe` behind `ctxloom_ports::CompanionProbe`

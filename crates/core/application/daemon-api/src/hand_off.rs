@@ -128,9 +128,10 @@ pub struct Planned {
 
 /// The child's plan, outside the core: the root's.
 pub trait LaunchPlans: Send + Sync {
-    /// The child's plan (its project's dry run); the plan's error code where
-    /// it cannot be made.
-    fn plan(&self, request: &HandingOff) -> Result<Planned, String>;
+    /// The child's plan (its project's dry run); where it cannot be made,
+    /// the refusal or failure to answer with: a library's own typed
+    /// refusal, or `ConfigUnreadable` for a configuration that does not read.
+    fn plan(&self, request: &HandingOff) -> Result<Planned, ApiError>;
 }
 
 /// The project a child works in: the one its launch named (`project`),
@@ -282,12 +283,7 @@ impl<E: run_ports::Edge> Api<E> {
                 .map(|var| (var.name, var.value))
                 .collect(),
         };
-        let planned = plans.plan(&handing).map_err(|code| {
-            ApiError::from(ApiRefusal::of(&v1::ConfigUnreadable {
-                root: target_row.root.clone(),
-                detail: code,
-            }))
-        })?;
+        let planned = plans.plan(&handing)?;
         let checks = runs::EnqueueRun {
             session: child.clone(),
             incarnation: 1,

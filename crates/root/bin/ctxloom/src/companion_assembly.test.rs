@@ -235,7 +235,11 @@ fn a_loadout_that_will_not_parse_is_a_warning_never_the_command() {
     }
     // `companion add` asks only that something be printed; what it prints is
     // judged where it is used.
-    for bad in ["not: a loadout\n", "run: [\n", "init:\n  toling: x\n"] {
+    for bad in [
+        "not: a loadout\n",
+        "run: [\n",
+        "init:\n  tooling:\n    - a\n",
+    ] {
         let (project, _stub, _dir) = world(bad);
         let ran = assembled(&project, &[], &[]);
         ran.succeeds().contains("unparseable loadout");
@@ -244,6 +248,26 @@ fn a_loadout_that_will_not_parse_is_a_warning_never_the_command() {
             "{bad:?}"
         );
     }
+}
+
+#[test]
+fn a_loadout_with_a_key_ctxloom_does_not_know_is_used_and_the_key_said() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let loadout = format!("{LOADOUT}  frobnicate: yes\ninit:\n  toling: x\n");
+    let (project, _stub, _dir) = world(&loadout);
+    let ran = assembled(&project, &[], &[]);
+    ran.succeeds();
+    let context = ran.json()["context"].as_str().unwrap().to_string();
+    assert!(
+        context.contains(OWN) && context.contains(MARKER),
+        "{context}"
+    );
+    for key in ["frobnicate", "toling"] {
+        assert!(ran.stderr.contains(key), "{}", ran.stderr);
+    }
+    assert!(!ran.stderr.contains("unparseable"), "{}", ran.stderr);
 }
 
 #[test]

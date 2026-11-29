@@ -161,9 +161,10 @@ pub(crate) fn typed(error: &AppError) -> Option<ApiRefusal> {
         AppError::AgentNotFound { name } => {
             ApiRefusal::of(&v1::LibraryAgentNotFound { name: name.clone() })
         }
-        AppError::LaunchNoAgent { name } => {
-            ApiRefusal::of(&v1::LibraryLaunchNoAgent { name: name.clone() })
-        }
+        AppError::LaunchNoAgent { name, known } => ApiRefusal::of(&v1::LibraryLaunchNoAgent {
+            name: name.clone(),
+            known: known.clone(),
+        }),
         AppError::LaunchNoProject => ApiRefusal::of(&v1::LibraryLaunchNoProject {}),
         AppError::LaunchNoDefault => ApiRefusal::of(&v1::LibraryLaunchNoDefault {}),
         AppError::LaunchNoAgents => ApiRefusal::of(&v1::LibraryLaunchNoAgents {}),
@@ -358,7 +359,9 @@ pub fn rejection(refusal: &Any) -> Option<Report> {
         }
         "ctxloom.v1.LibraryLaunchNoAgent" => {
             let r = decode::<v1::LibraryLaunchNoAgent>(refusal)?;
-            Report::new(code("launch-no-agent")).arg("name", Arg::Str(r.name))
+            Report::new(code("launch-no-agent"))
+                .arg("name", Arg::Str(r.name))
+                .arg("known", Arg::Str(r.known))
         }
         "ctxloom.v1.LibraryLaunchNoProject" => {
             decode::<v1::LibraryLaunchNoProject>(refusal)?;
@@ -661,6 +664,7 @@ pub(crate) fn every() -> Vec<AppError> {
         },
         AppError::LaunchNoAgent {
             name: "name-x".to_string(),
+            known: "known-x".to_string(),
         },
         AppError::LaunchNoProject,
         AppError::LaunchNoDefault,

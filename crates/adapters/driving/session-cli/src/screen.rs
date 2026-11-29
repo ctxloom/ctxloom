@@ -15,6 +15,18 @@ use crate::approvals::AlwaysPlan;
 use crate::log_text::{text_of, Of};
 use crate::top::Sort;
 
+/// How many settled asks the asks section keeps in view under the waiting ones.
+const SETTLED_SHOWN: usize = 3;
+
+/// `text` as one line of a terminal: a control character (a newline, a tab,
+/// an escape) is a space, so no text of an answer can move the cursor or
+/// leave its line.
+fn plain(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
 /// What the status line says while no daemon serves.
 pub const WAITING: &str = "waiting for a ctxloom daemon";
 
@@ -435,14 +447,22 @@ impl Screen {
             .collect()
     }
 
-    /// The asks section's asks for `session`: waiting, then settled.
+    /// The asks section's asks for `session`: every waiting one, then the
+    /// last few settled, newest first. Settled asks stay only to say what
+    /// became of an answer, so a few are enough: more would bury the waiting
+    /// ones under asks nobody needs to read again.
     fn shown_asks(&self, session: &str) -> Vec<&v1::Approval> {
         let mut asks = self.waiting_asks(session);
-        asks.extend(
-            self.settled
-                .values()
-                .filter(|ask| ask.child == session && !self.asks.contains_key(&ask.name)),
-        );
+        let mut settled: Vec<&v1::Approval> = self
+            .settled
+            .values()
+            .filter(|ask| ask.child == session && !self.asks.contains_key(&ask.name))
+            .collect();
+        settled.sort_by(|a, b| {
+            let when = |ask: &v1::Approval| ask.ask_time.as_ref().map_or(0, |t| t.seconds);
+            when(b).cmp(&when(a)).then_with(|| a.name.cmp(&b.name))
+        });
+        asks.extend(settled.into_iter().take(SETTLED_SHOWN));
         asks
     }
 
@@ -713,7 +733,8 @@ impl Screen {
             status.push(format!("filter (field=value): {typed}"));
         }
         if let Some(notice) = &self.notice {
-            status.push(notice.clone());
+            // One status line each, whatever the words hold.
+            status.extend(notice.lines().map(plain));
         }
         let asks = selected_name
             .as_deref()
@@ -750,34 +771,53 @@ impl Screen {
     }
 
     fn preview(&self, pending: &Pending) -> Vec<String> {
+        let document = pending
+            .plan
+            .document
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         vec![
-            format!(
+            plain(&format!(
                 "allow-always would write {} to {}",
                 pending.plan.rule, pending.plan.path
-            ),
-            format!("  {}: {}", pending.plan.key, pending.plan.document),
+            )),
+            plain(&format!("  {}: {document}", pending.plan.key)),
             "answer? [y/N]".to_string(),
         ]
     }
 
     fn ask_lines(&self, session: &str) -> Vec<String> {
         let mut lines = Vec::new();
+        let focus = self.ask_in_focus(session).map(|ask| ask.name.clone());
         for ask in self.shown_asks(session) {
             let name = last(&ask.name);
             if ask.state == "waiting" || ask.state.is_empty() {
-                lines.push(format!("  {name} {} {}", ask.tool_name, ask.input_excerpt));
+                // `>` marks the ask the digit keys answer, as the table
+                // marks its selected row.
+                let mark = if focus.as_deref() == Some(ask.name.as_str()) {
+                    '>'
+                } else {
+                    ' '
+                };
+                lines.push(plain(&format!(
+                    "{mark} {name} {} {}",
+                    ask.tool_name, ask.input_excerpt
+                )));
                 for (at, option) in ask.options.iter().enumerate() {
-                    lines.push(format!("    {} {}", at + 1, option.id));
+                    lines.push(plain(&format!("    {} {}", at + 1, option.id)));
                 }
             } else {
+                // The state comes before the excerpt, which is the part a
+                // narrow terminal cuts.
                 let how = match ask.option.is_empty() {
                     true => ask.state.clone(),
                     false => format!("{} {}", ask.state, ask.option),
                 };
-                lines.push(format!(
-                    "  {name} {} {}: {how}",
+                lines.push(plain(&format!(
+                    "  {name} {how} {} {}",
                     ask.tool_name, ask.input_excerpt
-                ));
+                )));
             }
         }
         lines

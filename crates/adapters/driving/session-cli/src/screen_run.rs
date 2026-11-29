@@ -153,17 +153,27 @@ pub fn drive(
                     None => continue,
                 },
             };
-            match screen.key(key) {
+            let answered = match screen.key(key) {
                 Some(Effect::Quit) => return Ok(Done::default()),
-                Some(Effect::Choose { ask, option }) => match answers.preview(&ask, &option) {
-                    Ok(Some(plan)) => screen.confirm(ask, &option, plan),
-                    Ok(None) => said(&mut screen, answers.answer(&ask, &option, false)),
-                    Err(why) => screen.say(&why),
-                },
+                Some(Effect::Choose { ask, option }) => {
+                    match answers.preview(&ask, &option) {
+                        Ok(Some(plan)) => screen.confirm(ask, &option, plan),
+                        Ok(None) => said(&mut screen, answers.answer(&ask, &option, false)),
+                        Err(why) => screen.say(&why),
+                    }
+                    true
+                }
                 Some(Effect::Confirmed { ask, option }) => {
                     said(&mut screen, answers.answer(&ask, &option, true));
+                    true
                 }
-                None => {}
+                None => false,
+            };
+            if answered {
+                // An answer takes as long as the daemon does, and keys typed
+                // meanwhile wait here. What it said is drawn before the next
+                // key, which clears it, is read: the person always sees why.
+                break;
             }
         }
         match feed.as_mut() {

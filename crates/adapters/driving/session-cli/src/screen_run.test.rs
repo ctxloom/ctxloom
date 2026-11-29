@@ -600,3 +600,53 @@ fn the_text_seam_says_in_every_frame_how_many_input_lines_were_consumed() {
         "keys closes its frame: {text}"
     );
 }
+
+/// Answers that are all refused, so what the screen says of a refusal is seen.
+struct Refusing;
+
+impl TopAnswers for Refusing {
+    fn preview(&self, _: &v1::Approval, _: &str) -> Result<Option<AlwaysPlan>, String> {
+        Ok(None)
+    }
+
+    fn answer(&self, _: &v1::Approval, _: &str, _: bool) -> Result<String, String> {
+        Err("ask-a is not answerable here".to_string())
+    }
+}
+
+#[test]
+fn a_refused_answer_is_drawn_even_when_a_key_was_typed_while_it_was_made() {
+    let (send, keys) = channel();
+    let mut display = Scripted {
+        frames: Vec::new(),
+        // After the first frame: the answering digit and, behind it in the
+        // same breath, a key that would clear what the answer said.
+        script: vec![
+            vec![
+                key(Key::Down),
+                key(Key::Tab),
+                key(Key::Digit(1)),
+                key(Key::Tab),
+            ],
+            vec![quit()],
+        ]
+        .into_iter(),
+        send,
+    };
+    drive(
+        &command(&[]),
+        &Source::default(),
+        &Refusing,
+        &keys,
+        &mut display,
+    )
+    .unwrap();
+    assert!(
+        display
+            .frames
+            .iter()
+            .any(|f| f.status.iter().any(|l| l == "ask-a is not answerable here")),
+        "{:?}",
+        display.frames.iter().map(|f| &f.status).collect::<Vec<_>>()
+    );
+}

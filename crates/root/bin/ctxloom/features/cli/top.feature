@@ -829,6 +829,33 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the file ".ctxloom/config.yaml" contains "Bash(rm -rf build/)"
       And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
 
+    Scenario: An ask of another project's session is answered from top --all, through its own project
+      # new: DRAFT; the answer is `session approvals answer`'s, made in the ask's own project.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
+      When I start "ctxloom top --format text --all" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "tab"
+      And I press "1"
+      Then the child's engine was told to run the tool
+      And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-once"
+
+    Scenario: allow-always of another project's ask writes its rule into that project, and nothing is said outside the frames
+      # new: DRAFT; the rule takes effect where the asking agent's project defines it.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
+      When I start "ctxloom top --format text --all" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "tab"
+      And I press "3"
+      Then the frame shows "Bash(rm -rf build/)" and "[y/N]" and "answer?"
+      When I press "y"
+      Then the file ".ctxloom/config.yaml" of the project "api" contains "Bash(rm -rf build/)"
+      And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
+      And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
+      When I press "q"
+      Then nothing was written outside the frames
+
     Scenario: An answer to an ask that was settled meanwhile is said on the screen, and nothing else changes
       # new: DRAFT; the refusal is `approvals-approval-settled`'s.
       Given an initialized ctxloom project

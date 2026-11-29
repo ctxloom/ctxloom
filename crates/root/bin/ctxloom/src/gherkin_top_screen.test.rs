@@ -436,6 +436,16 @@ fn answered_elsewhere(w: &mut World, option: String) {
     });
 }
 
+#[then("nothing was written outside the frames")]
+fn nothing_outside_frames(w: &mut World) {
+    let ran = w.common.ran();
+    assert!(
+        ran.stderr.trim().is_empty(),
+        "the screen wrote outside its frames: {:?}",
+        ran.stderr
+    );
+}
+
 #[then(expr = "the first frame's header row is {string}")]
 fn header_row(w: &mut World, want: String) {
     let frame = parts(&first(w));

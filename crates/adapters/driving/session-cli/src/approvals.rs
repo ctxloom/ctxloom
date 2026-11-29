@@ -45,9 +45,11 @@ pub struct AlwaysPlan {
 /// library's writer (the root composes it).
 pub trait AlwaysRules {
     /// `rule` written into `agent`'s permissions for `engine` (`apply`), or
-    /// what would be.
+    /// what would be: in the project rooted at `root` when the ask is of
+    /// another project than the command's own, else in the command's own.
     fn allow_always(
         &self,
+        root: Option<&str>,
         agent: &str,
         engine: &str,
         rule: &str,
@@ -130,6 +132,13 @@ async fn answered<A: ApprovalAnswers>(
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     let approval = answers.approval(&args.target).await.map_err(call_failure)?;
+    // The rule takes effect in the asking agent's project, which the command
+    // may not be run from.
+    let root = answers
+        .project_root(&approval)
+        .await
+        .map_err(call_failure)?;
+    let root = root.as_deref();
     let ask = daemon_api_client::ask_of(&approval).to_string();
     let message = args.message.clone().unwrap_or_default();
     let always = approval
@@ -144,7 +153,8 @@ async fn answered<A: ApprovalAnswers>(
         if let Some(settled) = settled_refusal(&approval) {
             return Err(call_failure(settled));
         }
-        let plan = rules.allow_always(&approval.agent, &approval.engine, &option.rule, false)?;
+        let plan =
+            rules.allow_always(root, &approval.agent, &approval.engine, &option.rule, false)?;
         if !args.yes {
             let apply = format!(
                 "ctxloom session approvals answer {ask} {} --yes",
@@ -175,7 +185,13 @@ async fn answered<A: ApprovalAnswers>(
                 });
             }
         }
-        kept = Some(rules.allow_always(&approval.agent, &approval.engine, &option.rule, true)?);
+        kept = Some(rules.allow_always(
+            root,
+            &approval.agent,
+            &approval.engine,
+            &option.rule,
+            true,
+        )?);
     }
     let answered = match answers.answer(&approval, &args.option, &message).await {
         Ok(answered) => answered,
@@ -194,15 +210,34 @@ async fn answered<A: ApprovalAnswers>(
             }));
         }
     };
+    answer_said(
+        &answered.approval,
+        &ask,
+        &args.option,
+        kept.as_ref(),
+        format,
+        out,
+    )
+}
+
+/// An answer, said.
+fn answer_said(
+    approval: &v1::Approval,
+    ask: &str,
+    option: &str,
+    kept: Option<&AlwaysPlan>,
+    format: Format,
+    out: &mut dyn Write,
+) -> Result<Done, Failure> {
     wrote(match format {
-        Format::Json => write_json(out, &answered.approval),
-        Format::Text => match &kept {
+        Format::Json => write_json(out, approval),
+        Format::Text => match kept {
             Some(plan) => writeln!(
                 out,
                 "{}",
                 Text::AnsweredWritten {
-                    ask: ask.clone(),
-                    option: args.option.clone(),
+                    ask: ask.to_string(),
+                    option: option.to_string(),
                     rule: plan.rule.clone(),
                     path: plan.path.clone(),
                 }
@@ -212,8 +247,8 @@ async fn answered<A: ApprovalAnswers>(
                 out,
                 "{}",
                 Text::Answered {
-                    ask: ask.clone(),
-                    option: args.option.clone(),
+                    ask: ask.to_string(),
+                    option: option.to_string(),
                 }
                 .said()
             ),

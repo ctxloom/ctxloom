@@ -14,6 +14,8 @@ use crate::{noun, Asking, Failure, Session};
 
 struct Fake {
     approval: v1::Approval,
+    /// The root of the ask's project when it is not the command's own.
+    elsewhere: Option<String>,
     /// Settle the ask before the answer reaches it.
     settled_meanwhile: bool,
     calls: RefCell<Vec<String>>,
@@ -49,6 +51,7 @@ fn waiting(option: (&str, &str, &str)) -> v1::Approval {
 fn fake(approval: v1::Approval) -> Fake {
     Fake {
         approval,
+        elsewhere: None,
         settled_meanwhile: false,
         calls: RefCell::new(Vec::new()),
     }
@@ -66,6 +69,10 @@ impl ApprovalAnswers for Fake {
             approvals: vec![self.approval.clone()],
             ..v1::ListApprovalsResponse::default()
         })
+    }
+
+    async fn project_root(&self, _: &v1::Approval) -> Result<Option<String>, CallError> {
+        Ok(self.elsewhere.clone())
     }
 
     async fn approval(&self, word: &str) -> Result<v1::Approval, CallError> {
@@ -102,14 +109,16 @@ struct Rules<'a>(&'a RefCell<Vec<String>>);
 impl AlwaysRules for Rules<'_> {
     fn allow_always(
         &self,
+        root: Option<&str>,
         agent: &str,
         engine: &str,
         rule: &str,
         apply: bool,
     ) -> Result<AlwaysPlan, Failure> {
-        self.0
-            .borrow_mut()
-            .push(format!("rule {agent} {engine} {rule} {apply}"));
+        self.0.borrow_mut().push(match root {
+            Some(root) => format!("rule in {root} {agent} {engine} {rule} {apply}"),
+            None => format!("rule {agent} {engine} {rule} {apply}"),
+        });
         Ok(AlwaysPlan {
             path: "/work/.ctxloom/config.yaml".to_string(),
             key: format!("agents.{agent}.engines.{engine}.permissions"),
@@ -219,6 +228,7 @@ fn bare_it_lists_the_waiting_asks_under_a_root_when_named() {
 fn an_empty_listing_says_nothing_waits() {
     let fake = Fake {
         approval: v1::Approval::default(),
+        elsewhere: None,
         settled_meanwhile: false,
         calls: RefCell::new(Vec::new()),
     };
@@ -449,4 +459,34 @@ fn a_settled_answer_without_a_written_rule_is_the_settled_refusal() {
         Format::Text,
     );
     assert_eq!(done, Err("approvals-approval-settled".to_string()));
+}
+
+#[test]
+fn an_ask_of_another_project_is_answered_by_its_full_name_and_its_rule_written_there() {
+    let mut other = fake(waiting(ALWAYS));
+    other.approval.name = "projects/stipulate-unmade-pedicure/approvals/ask-broken-pursuit".into();
+    other.elsewhere = Some("/work/versionator".to_string());
+    let name = other.approval.name.clone();
+    let (done, _) = ran(
+        &["answer", &name, "allow-always", "--yes"],
+        &other,
+        &Person {
+            there: false,
+            answer: false,
+        },
+        Format::Json,
+    );
+    assert_eq!(done, Ok(false));
+    let calls = other.calls.borrow();
+    assert_eq!(calls[0], format!("approval {name}"));
+    assert!(
+        calls
+            .iter()
+            .any(|c| c == "rule in /work/versionator default claude-code Bash(rm -rf build/) true"),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.starts_with("rule default")),
+        "{calls:?}"
+    );
 }

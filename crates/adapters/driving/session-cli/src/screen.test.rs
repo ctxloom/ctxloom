@@ -729,3 +729,104 @@ fn test_an_ended_session_says_ended_and_its_time() {
     screen.tick(1_000 + 2 * 86_400 + 1);
     assert!(screen.frame().rows[0].contains("ended 2d"));
 }
+
+fn settle(screen: &mut Screen, name: &str, state: &str, option: &str, time: i64) {
+    screen.apply(v1::TopEvent {
+        event: Some(v1::top_event::Event::ApprovalSettled(
+            v1::TopApprovalSettled {
+                approval: Some(v1::Approval {
+                    state: state.to_string(),
+                    option: option.to_string(),
+                    ask_time: Some(daemon_proto::google::protobuf::Timestamp {
+                        seconds: time,
+                        nanos: 0,
+                    }),
+                    input_excerpt: "a very long command ".repeat(20),
+                    ..ask(name, "brisk-copper-moth")
+                }),
+            },
+        )),
+    });
+}
+
+#[test]
+fn a_settled_ask_says_its_state_right_after_its_name_before_the_excerpt() {
+    let mut screen = tree();
+    settle(&mut screen, "ask-a", "answered", "allow-once", 1);
+    settle(&mut screen, "ask-b", "expired", "", 2);
+    screen.key(Key::Down);
+    let asks = screen.frame().asks;
+    let a = asks.iter().find(|l| l.contains("ask-a")).unwrap();
+    let b = asks.iter().find(|l| l.contains("ask-b")).unwrap();
+    assert!(a.starts_with("  ask-a answered allow-once Bash "), "{a}");
+    assert!(b.starts_with("  ask-b expired Bash "), "{b}");
+    // Narrow: what a terminal keeps of the line still says the state.
+    assert!(a.chars().take(40).collect::<String>().contains("answered"));
+}
+
+#[test]
+fn only_the_last_few_settled_asks_stay_in_view_under_the_waiting_ones() {
+    let mut screen = tree();
+    for (n, name) in ["ask-1", "ask-2", "ask-3", "ask-4", "ask-5"]
+        .iter()
+        .enumerate()
+    {
+        settle(&mut screen, name, "answered", "deny", n as i64);
+    }
+    screen.key(Key::Down);
+    let asks = screen.frame().asks;
+    let named: Vec<&str> = ["ask-1", "ask-2", "ask-3", "ask-4", "ask-5"]
+        .into_iter()
+        .filter(|n| asks.iter().any(|l| l.contains(n)))
+        .collect();
+    assert_eq!(named, ["ask-3", "ask-4", "ask-5"], "{asks:?}");
+}
+
+#[test]
+fn the_ask_the_digit_keys_answer_is_marked_with_an_arrow() {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![
+            ask("ask-a", "brisk-copper-moth"),
+            ask("ask-b", "brisk-copper-moth"),
+        ],
+    ));
+    screen.key(Key::Tab);
+    let marked = |screen: &Screen| -> Vec<String> {
+        screen
+            .frame()
+            .asks
+            .into_iter()
+            .filter(|l| l.starts_with('>'))
+            .collect()
+    };
+    let first = marked(&screen);
+    assert_eq!(first.len(), 1, "{first:?}");
+    screen.key(Key::Down);
+    let second = marked(&screen);
+    assert_eq!(second.len(), 1);
+    assert_ne!(first, second);
+}
+
+#[test]
+fn what_an_answer_says_never_leaves_its_line_or_moves_the_cursor() {
+    let mut screen = tree();
+    screen.say("it failed\n  fix: do \u{1b}[2J this\tnow");
+    let status = screen.frame().status;
+    assert!(
+        status.iter().all(|l| !l.chars().any(char::is_control)),
+        "{status:?}"
+    );
+    assert!(status.iter().any(|l| l.contains("fix: do")), "{status:?}");
+    screen.confirm(
+        ask("ask-a", "brisk-copper-moth"),
+        "allow-always",
+        AlwaysPlan {
+            document: "{\n  \"allow\": [\n    \"Bash\"\n  ]\n}".to_string(),
+            ..AlwaysPlan::default()
+        },
+    );
+    let status = screen.frame().status;
+    assert!(status.iter().all(|l| !l.contains('\n')), "{status:?}");
+}

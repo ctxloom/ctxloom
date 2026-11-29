@@ -41,8 +41,17 @@ impl DaemonApi for Fake {
     async fn resolve_project(&self, _: v1::ResolveProjectRequest) -> Result<v1::Project, Called> {
         unreachable!()
     }
-    async fn get_project(&self, _: v1::GetProjectRequest) -> Result<v1::Project, Called> {
-        unreachable!()
+    async fn get_project(&self, r: v1::GetProjectRequest) -> Result<v1::Project, Called> {
+        self.0
+            .lock()
+            .unwrap()
+            .asked
+            .push(format!("project {}", r.name));
+        Ok(v1::Project {
+            root: format!("/srv/{}", r.name.trim_start_matches("projects/")),
+            name: r.name,
+            ..v1::Project::default()
+        })
     }
     async fn get_session(&self, _: v1::GetSessionRequest) -> Result<v1::Session, Called> {
         unreachable!()
@@ -538,3 +547,65 @@ fn a_settled_approval_says_how_and_a_waiting_one_nothing() {
 }
 
 // ------------------------------------------------------------- the client
+
+const OTHER: &str = "projects/stipulate-unmade-pedicure";
+
+#[tokio::test]
+async fn an_ask_of_another_project_is_named_by_its_full_name_and_read_there() {
+    let (caller, seen) = user();
+    let name = format!("{OTHER}/approvals/ask-broken-pursuit");
+    let got = caller.approval(&name).await.unwrap();
+    assert_eq!(got.name, name);
+    assert_eq!(seen.lock().unwrap().asked, [format!("get {name}")]);
+    // A name of no shape is still refused as one.
+    let bad = caller.approval("projects/x/approvals").await.unwrap_err();
+    assert!(matches!(api_refusal(bad), ApiRejection::NameInvalid { .. }));
+}
+
+#[tokio::test]
+async fn a_refused_answer_to_another_projects_ask_reads_the_ask_back_where_it_is() {
+    let (caller, seen) = user();
+    let mut ask = waiting("ask-broken-pursuit", CHILD_NAME);
+    ask.name = format!("{OTHER}/approvals/ask-broken-pursuit");
+    let mut now = ask.clone();
+    now.state = "answered".to_string();
+    now.option = "deny".to_string();
+    {
+        let mut seen = seen.lock().unwrap();
+        seen.got = vec![now];
+        seen.refuse = Some(prost_types::Any {
+            type_url: "type.googleapis.com/ctxloom.approvals.v1.ApprovalIsSettled".to_string(),
+            value: Vec::new(),
+        });
+    }
+    let refused = caller.answer_approval(&ask, "deny", "").await.unwrap_err();
+    assert_eq!(
+        approvals_refusal(refused),
+        ApprovalsRejection::ApprovalSettled {
+            ask_id: "ask-broken-pursuit".to_string(),
+            how: "answered (deny)".to_string()
+        }
+    );
+    assert!(
+        seen.lock()
+            .unwrap()
+            .asked
+            .contains(&format!("get {OTHER}/approvals/ask-broken-pursuit")),
+        "{:?}",
+        seen.lock().unwrap().asked
+    );
+}
+
+#[tokio::test]
+async fn the_root_of_an_asks_project_is_none_for_ours_and_the_daemons_for_another() {
+    let (caller, seen) = user();
+    let own = waiting("ask-a-b", CHILD_NAME);
+    assert_eq!(caller.project_root(&own).await.unwrap(), None);
+    assert!(seen.lock().unwrap().asked.is_empty());
+    let mut other = own.clone();
+    other.name = format!("{OTHER}/approvals/ask-a-b");
+    assert_eq!(
+        caller.project_root(&other).await.unwrap(),
+        Some("/srv/stipulate-unmade-pedicure".to_string())
+    );
+}

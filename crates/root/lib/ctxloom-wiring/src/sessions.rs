@@ -70,18 +70,33 @@ impl session_cli::Asking for TrustTerminal {
 /// through the library over this project as a command finds it.
 struct LibraryRules<'a> {
     wiring: &'a Wiring,
+    /// The command's environment, which an ask of another project's rule is
+    /// written under the root of.
+    env: &'a Arc<process_env::EnvSnapshot>,
     flags: library_application::Flags,
 }
 
 impl session_cli::AlwaysRules for LibraryRules<'_> {
     fn allow_always(
         &self,
+        root: Option<&str>,
         agent: &str,
         engine: &str,
         rule: &str,
         apply: bool,
     ) -> Result<session_cli::AlwaysPlan, session_cli::Failure> {
-        let library = crate::library::build(self.wiring).map_err(session_cli::Failure::of)?;
+        // The rule takes effect in the asking agent's project: an ask of
+        // another project is written there, never into this one.
+        let there = match root {
+            Some(root) => {
+                let env = crate::root_flag::applied(self.env, Some(root))
+                    .map_err(session_cli::Failure::of)?;
+                Some(Wiring::new(env).map_err(session_cli::Failure::of)?)
+            }
+            None => None,
+        };
+        let wiring = there.as_ref().unwrap_or(self.wiring);
+        let library = crate::library::build(wiring).map_err(session_cli::Failure::of)?;
         let written = library
             .allow_always(&self.flags, agent, engine, rule, apply)
             .result
@@ -108,6 +123,16 @@ struct TopAnswering<'a, A> {
     runtime: tokio::runtime::Runtime,
 }
 
+impl<A: daemon_api_client::ApprovalAnswers> TopAnswering<'_, A> {
+    /// The daemon's caller, made at the first answer.
+    fn answers_of(&self) -> Result<&A, String> {
+        match self.answers.get_or_init(|| (self.make)()) {
+            Ok(answers) => Ok(answers),
+            Err(why) => Err(why.clone()),
+        }
+    }
+}
+
 impl<A: daemon_api_client::ApprovalAnswers> session_cli::TopAnswers for TopAnswering<'_, A> {
     fn preview(
         &self,
@@ -121,8 +146,14 @@ impl<A: daemon_api_client::ApprovalAnswers> session_cli::TopAnswers for TopAnswe
         else {
             return Ok(None);
         };
+        let answers = self.answers_of()?;
+        let root = self
+            .runtime
+            .block_on(answers.project_root(ask))
+            .map_err(|error| self.catalog.message(&error))?;
         session_cli::AlwaysRules::allow_always(
             &self.rules,
+            root.as_deref(),
             &ask.agent,
             &ask.engine,
             &rule.rule,
@@ -139,17 +170,14 @@ impl<A: daemon_api_client::ApprovalAnswers> session_cli::TopAnswers for TopAnswe
         write_rule: bool,
     ) -> Result<String, String> {
         let ask_id = daemon_api_client::ask_of(ask).to_string();
-        let answers = match self.answers.get_or_init(|| (self.make)()) {
-            Ok(answers) => answers,
-            Err(why) => return Err(why.clone()),
-        };
+        let answers = self.answers_of()?;
         // The order of `session approvals answer` (Q3): the ask is checked
         // waiting, the rule written, then the ask answered.
         let mut kept = None;
         if write_rule {
             let current = self
                 .runtime
-                .block_on(answers.approval(&ask_id))
+                .block_on(answers.approval(&ask.name))
                 .map_err(|error| self.catalog.message(&error))?;
             if let Some(settled) = daemon_api_client::settled_refusal(&current) {
                 return Err(self.catalog.message(&settled));
@@ -160,9 +188,14 @@ impl<A: daemon_api_client::ApprovalAnswers> session_cli::TopAnswers for TopAnswe
                 .find(|o| o.id == option)
                 .map(|o| o.rule.clone())
                 .unwrap_or_default();
+            let root = self
+                .runtime
+                .block_on(answers.project_root(ask))
+                .map_err(|error| self.catalog.message(&error))?;
             kept = Some(
                 session_cli::AlwaysRules::allow_always(
                     &self.rules,
+                    root.as_deref(),
                     &ask.agent,
                     &ask.engine,
                     &rule,
@@ -329,6 +362,7 @@ impl Commands {
             make: &make,
             rules: LibraryRules {
                 wiring: &wiring,
+                env: &self.env,
                 flags: call.globals.clone(),
             },
             catalog,
@@ -388,6 +422,7 @@ impl Commands {
             let caller = crate::daemon::child_caller(&wiring, &self.version)?;
             let rules = LibraryRules {
                 wiring: &wiring,
+                env: &self.env,
                 flags: call.globals.clone(),
             };
             let asking = TrustTerminal {

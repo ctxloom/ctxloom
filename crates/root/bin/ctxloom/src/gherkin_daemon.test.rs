@@ -5116,6 +5116,68 @@ fn child_of_idle_beside(w: &mut World, child: String, owner: String, name: Strin
     w.daemon_spec.turns_before = Some(turns(w).len());
 }
 
+/// A child of the project `name` beside this one, hosted there and open, and
+/// its engine's ask (the harness's pair, as `child_of_idle_beside` hosts it).
+#[given(
+    regex = r#"^a child "([^"]+)" of "([^"]+)" in the project "([^"]+)" whose engine has asked to run "([^"]+)" with "((?:[^"\\]|\\.)*)"$"#
+)]
+fn child_asking_beside(
+    w: &mut World,
+    child: String,
+    owner: String,
+    name: String,
+    tool: String,
+    input: String,
+) {
+    // The owner and its child are the project's own: the ask belongs to its
+    // root's project, which is this one and not the scenario's first.
+    second_project_beside(w, name.clone());
+    hosting_daemon(w);
+    let dir = w.common.project.home().join("fake-claude");
+    let seeded = run_in_beside(w, &name, &["test", "seed-session", &owner]);
+    assert_eq!(seeded.code, 0, "{}", seeded.said());
+    let mut env = env_of(w);
+    env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let launched = w.common.project.run_in_with(
+        &beside(w, &name),
+        &env,
+        &["session", "launch", &owner, "--name", &child, "a task"],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.said());
+    until(w, "the child's first turn", DAEMON_WAIT, |_| {
+        files::exists(dir.join("child-turn")).then_some(())
+    });
+    let me = format!("{}/sessions/{child}", beside_name(w, &name));
+    ask_of_session(w, &me, Some(&name), &tool, &input);
+}
+
+#[then(expr = "the file {string} of the project {string} contains {string}")]
+fn beside_file_contains(w: &mut World, rel: String, name: String, text: String) {
+    let file = beside(w, &name).join(&rel);
+    let held = files::read(&file).unwrap_or_default();
+    assert!(held.contains(&text), "{} holds:\n{held}", file.display());
+}
+
+#[then(expr = "the file {string} of the project {string} does not contain {string}")]
+fn beside_file_lacks(w: &mut World, rel: String, name: String, text: String) {
+    let file = beside(w, &name).join(&rel);
+    let held = files::read(&file).unwrap_or_default();
+    assert!(!held.contains(&text), "{} holds:\n{held}", file.display());
+}
+
+#[given(expr = "I note the full name of the ask named by {string} as {string}")]
+#[when(expr = "I note the full name of the ask named by {string} as {string}")]
+#[then(expr = "I note the full name of the ask named by {string} as {string}")]
+fn note_ask_name(w: &mut World, path: String, label: String) {
+    let doc = w.common.json();
+    let name = crate::tests::library::at(&doc, &path)
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| panic!("no name at {path}: {}", w.ran().said()))
+        .to_string();
+    w.common.note(&label, &name);
+}
+
 #[given(expr = "an empty directory {string} beside this project")]
 fn empty_directory_beside(w: &mut World, name: String) {
     files::mkdirs(beside(w, &name));
@@ -7232,12 +7294,26 @@ fn waiting_asks(w: &World, root: Option<&str>) -> Vec<Value> {
 /// for until the ask is listed or, settled at once, answered.
 pub(super) fn ask(w: &mut World, child: &str, tool: &str, text: &str) {
     let me = session_name(w, child);
+    ask_of_session(w, &me, None, tool, text);
+}
+
+/// `ask`, of the session `me` (its full name), whose project is the one
+/// `beside` names (this one's when none): the asks counted are that project's.
+fn ask_of_session(w: &mut World, me: &str, beside: Option<&str>, tool: &str, text: &str) {
     let env = env_of(w);
     let mut mcp =
-        crate::tests::mcp_serve::Mcp::for_session(&w.common.project, &me, &env_pairs(&env));
+        crate::tests::mcp_serve::Mcp::for_session(&w.common.project, me, &env_pairs(&env));
     let input = ask_input(tool, text);
     let n = w.daemon_spec.asks.len() + 1;
-    let before = waiting_asks(w, None).len();
+    let waiting = |w: &World| match beside {
+        None => waiting_asks(w, None).len(),
+        Some(name) => {
+            let ran = run_in_beside(w, name, &["session", "approvals", "--format", "json"]);
+            assert_eq!(ran.code, 0, "{}", ran.said());
+            ran.json()["approvals"].as_array().map_or(0, Vec::len)
+        }
+    };
+    let before = waiting(w);
     let id = mcp.start_call(
         "approval_prompt",
         json!({"tool_name": tool, "input": input, "tool_use_id": format!("toolu_{n}")}),
@@ -7251,7 +7327,7 @@ pub(super) fn ask(w: &mut World, child: &str, tool: &str, text: &str) {
     });
     let deadline = Instant::now() + DAEMON_WAIT;
     loop {
-        if waiting_asks(w, None).len() > before {
+        if waiting(w) > before {
             return;
         }
         let ask = w.daemon_spec.asks.last_mut().expect("the ask");

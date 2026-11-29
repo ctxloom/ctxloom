@@ -86,6 +86,13 @@ pub trait ApprovalAnswers {
         option: &str,
         message: &str,
     ) -> Result<Answered, CallError>;
+
+    /// The registered root of the project `approval` belongs to, when that
+    /// is not this caller's own project (whose root the caller already
+    /// stands in); none for an ask of this project.
+    async fn project_root(&self, _approval: &v1::Approval) -> Result<Option<String>, CallError> {
+        Ok(None)
+    }
 }
 
 /// `rejection`, an approvals refusal the coordinator named by its type
@@ -135,6 +142,33 @@ impl<D: Daemons> Caller<D> {
         .await
     }
 
+    /// The ask named `name`, a full resource name, in whatever project it
+    /// belongs to.
+    async fn got_named(&self, api: &D::Api, name: &str) -> Result<v1::Approval, Called> {
+        api.get_approval(v1::GetApprovalRequest {
+            name: name.to_string(),
+        })
+        .await
+    }
+
+    /// The registered root of the project `approval` belongs to, none when
+    /// it is this caller's own.
+    pub async fn project_root(&self, approval: &v1::Approval) -> Result<Option<String>, CallError> {
+        let Some(name) = ApprovalName::parse(&approval.name) else {
+            return Ok(None);
+        };
+        if name.project == self.project.harp() {
+            return Ok(None);
+        }
+        let project = format!("projects/{}", name.project);
+        let found = on_daemon!(self, |api| api
+            .get_project(v1::GetProjectRequest {
+                name: project.clone(),
+            })
+            .await)?;
+        Ok(Some(found.root))
+    }
+
     /// `session approvals [<harp>]`: this project's waiting asks, under the
     /// root session `root` names when it names one.
     pub async fn list_approvals(
@@ -154,9 +188,14 @@ impl<D: Daemons> Caller<D> {
         on_daemon!(self, |api| api.list_approvals(request.clone()).await)
     }
 
-    /// The ask `word` names: an ask's own name (`ask-...`), or the harp of
-    /// the session that asked while exactly one of its asks waits.
+    /// The ask `word` names: an ask's own name (`ask-...`), its full
+    /// resource name (`projects/{p}/approvals/{ask}`, of any project), or the
+    /// harp of the session that asked while exactly one of its asks waits.
     pub async fn approval(&self, word: &str) -> Result<v1::Approval, CallError> {
+        if let Some(name) = ApprovalName::parse(word) {
+            let name = name.to_string();
+            return on_daemon!(self, |api| self.got_named(api, &name).await);
+        }
         if is_ask_name(word) {
             return on_daemon!(self, |api| self.got(api, word).await);
         }
@@ -202,7 +241,7 @@ impl<D: Daemons> Caller<D> {
             .await?;
         let approval = match synced.projection::<v1::Approval>(PENDING_APPROVALS) {
             Some(approval) => approval,
-            None => self.got(api, ask_of(approval)).await?,
+            None => self.got_named(api, &approval.name).await?,
         };
         Ok(Answered {
             approval,
@@ -246,7 +285,7 @@ impl<D: Daemons> Caller<D> {
             .await);
         match answered {
             Err(CallError::Refused(Rejection::Approvals(rejection))) => {
-                let now = on_daemon!(self, |api| self.got(api, ask_of(approval)).await)
+                let now = on_daemon!(self, |api| self.got_named(api, &approval.name).await)
                     .unwrap_or_else(|_| approval.clone());
                 Err(CallError::Refused(Rejection::Approvals(filled(
                     rejection, &now, option,
@@ -340,6 +379,10 @@ impl<D: Daemons> ApprovalAnswers for Caller<D> {
         message: &str,
     ) -> Result<Answered, CallError> {
         Caller::answer_approval(self, approval, option, message).await
+    }
+
+    async fn project_root(&self, approval: &v1::Approval) -> Result<Option<String>, CallError> {
+        Caller::project_root(self, approval).await
     }
 }
 

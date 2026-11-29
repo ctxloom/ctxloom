@@ -3250,6 +3250,15 @@ with a waiting ask says `ASK` after an icon (`ASK x2` when two wait; the raised
 hand `screen::ICON_UTF8`, two columns wide, where the locale is UTF-8, else
 `!`, `ICON_ASCII`; the display chooses it, `Screen::with_icon`, and the text seam
 always says `!`), in place of its own state word, and there is no ASKS column.
+The asks pane lists the selected session's waiting asks first (the one the
+digit keys answer is marked `>`, as the table marks its row), then at most
+`SETTLED_SHOWN` (3) settled ones, newest first, each `<ask> <state> <option>
+<tool> <excerpt>` so a narrow terminal cuts the excerpt and not the state. A
+refused answer's notice is drawn before the next key is read (the loop stops
+reading keys after an answer until it has drawn), so it is never cleared unseen,
+and every status text is cleaned to plain single lines (`plain`) so no
+answer's words can move the terminal's cursor. The answer path writes nothing
+to the terminal itself; its notices are said after the screen ends.
 The state cell also says how long ago the session's status last changed
 (owner ruling 2026-11-24): `live 3m`, `ended 2h`, `! ASK x2 12s`, the age
 rounded down to its largest whole unit (`s`, `m`, `h`, `d`; days the largest,
@@ -3496,7 +3505,17 @@ kept); the preview names the file. Q3's order: the ask checked
 waiting, the rule written, then the ask answered; off a terminal without
 `--yes` it previews (exit 17 under `--detailed-exitcode`), at one it asks
 `[y/N]`; a rule written for an ask settled meanwhile stays,
-`daemon-api-contract-approval-rule-kept` (exit 48). A new session's chosen name may not begin `ask-`
+`daemon-api-contract-approval-rule-kept` (exit 48).
+AN ASK IS ANSWERED IN ITS OWN PROJECT, whatever project the command or
+`ctxloom top --all` runs from: `session approvals answer` takes the ask's
+full name `projects/{p}/approvals/{ask}` (`Caller::approval`; the bare
+`ask-...` name and a session's harp are still this project's), and an
+`allow-always` writes its rule under the root of the ASK's project
+(`ApprovalAnswers::project_root`, the daemon's `GetProject`, none for the
+caller's own; `AlwaysRules::allow_always`'s `root`, the wiring building the
+library over `CTXLOOM_ROOT` set to it), into that project's definition of the
+agent, else the home's, never into where the command is run. `top`'s screen
+answers each ask through its name the same way. A new session's chosen name may not begin `ask-`
 (`sessions::validate_session_name`, `sessions-harp-invalid` reason
 `reserved`, refused by the caller before anything is written); an existing
 one keeps its name (Q-B).

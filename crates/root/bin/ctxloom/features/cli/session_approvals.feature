@@ -170,6 +170,16 @@ Feature: session approvals — a child's permission ask, answered by the user
       Then the command succeeds
       And the child's engine was told to run the tool
 
+    Scenario: An ask of another project is answered by its full name, from this project
+      # new: DRAFT; the ask is answered in its own project, whatever project the command runs from.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
+      When I run "ctxloom session approvals --format json" in the project "api"
+      And I note the full name of the ask named by "approvals[0].name" as "the full name"
+      And I run "ctxloom session approvals answer {the full name} allow-once"
+      Then the command exits with code 0
+      And the child's engine was told to run the tool
+
     Scenario: A harp with two asks waiting names neither, and the answer is refused naming both
       # new: an ask named by its harp, or by its own name.
       Given an initialized ctxloom project

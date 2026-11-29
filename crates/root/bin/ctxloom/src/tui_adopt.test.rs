@@ -58,6 +58,11 @@ struct Rig {
     project: Project,
     bin: PathBuf,
     path: String,
+    /// The blockers `block_daemons` started (pids), ended by the drop.
+    blockers: std::cell::RefCell<Vec<u32>>,
+    /// When the rig was made: the blocker's and the stub's own limits (120 s)
+    /// are measured from about here.
+    made: Instant,
 }
 
 /// A project with a `dev` profile, the TUI stub as `claude` leading the
@@ -76,7 +81,13 @@ fn rig() -> Option<Rig> {
         Some(host) => format!("{}:{}", bin.display(), host.to_string_lossy()),
         None => bin.display().to_string(),
     };
-    let rig = Rig { project, bin, path };
+    let rig = Rig {
+        project,
+        bin,
+        path,
+        blockers: std::cell::RefCell::new(Vec::new()),
+        made: Instant::now(),
+    };
     rig.git(&["init", "-q"]);
     rig.git(&["add", "-A"]);
     rig.git(&["commit", "-q", "-m", "the project"]);
@@ -242,13 +253,15 @@ impl Rig {
     fn block_daemons(&self) -> Child {
         let blocker = self.bin.join("blocks-daemons");
         files::put_program(&blocker, &blocks_daemons());
-        std::process::Command::new(&blocker)
+        let child = std::process::Command::new(&blocker)
             .args([
                 self.home_file("daemon/daemon.lock").as_os_str(),
                 self.bin.join("unblock").as_os_str(),
             ])
             .spawn()
-            .expect("the blocker starts")
+            .expect("the blocker starts");
+        self.blockers.borrow_mut().push(child.id());
+        child
     }
 
     /// Wait for the single-instance lock to be held: by the blocker, as
@@ -274,14 +287,56 @@ impl Rig {
     }
 }
 
+impl Rig {
+    /// What a failing run leaves to read: the daemon's log, the session's
+    /// events, the held files, and whether the blocker's and the stub's own
+    /// 120 s limits had passed.
+    fn dump(&self) {
+        let age = self.made.elapsed();
+        eprintln!(
+            "--- tui_adopt failure dump: the rig is {age:?} old; the blocker's and the \
+             stub's 120 s limits have {}passed",
+            if age >= Duration::from_secs(120) {
+                ""
+            } else {
+                "not "
+            }
+        );
+        eprintln!("--- daemon log:\n{}", self.log());
+        let held = self.home_file("held");
+        eprintln!("--- held: {:?}", files::children(&held));
+        if let Ok(harp) = files::read(self.bin.join("tui-harp")) {
+            let harp = harp.trim().to_string();
+            eprintln!("--- session events: {:?}", self.events(&harp, false));
+            eprintln!("--- run events: {:?}", self.events(&harp, true));
+        }
+    }
+}
+
 impl Drop for Rig {
     /// A failing test lets its TUI and its blocker end (each runs until a
     /// file beside it says so); its project then ends what it started that
     /// still runs (`Project`'s drop) and removes the home, on which any
     /// daemon left exits.
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.dump();
+        }
         files::put(self.bin.join("release"), "go");
         files::put(self.bin.join("unblock"), "go");
+        // A blocker holds the test's inherited output until it ends, which
+        // nextest reads as a leak: end each, bounded.
+        let pids: Vec<u32> = self.blockers.borrow().clone();
+        for pid in pids {
+            let pid = u64::from(pid);
+            if alive(pid) {
+                send(pid, "-KILL");
+            }
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while alive(pid) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
     }
 }
 
@@ -857,4 +912,35 @@ fn test_two_sigterms_stop_the_daemon_of_a_live_tui() {
 #[test]
 fn test_two_sigterms_stop_the_daemon_of_a_live_tui_whose_home_was_removed() {
     two_sigterms_under_a_live_tui(true);
+}
+
+// A failing test must leave no blocker running (it holds nextest's pipes: a
+// LEAK beside the failure): the rig ends it when it is dropped, a panic's
+// unwinding too.
+#[test]
+#[allow(
+    clippy::zombie_processes,
+    reason = "the test panics on purpose; the rig's drop ends the blocker"
+)]
+fn test_a_rig_dropped_by_a_panic_leaves_no_blocker_alive() {
+    let pid = std::sync::atomic::AtomicU32::new(0);
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(rig) = rig() else {
+            return;
+        };
+        // The blocker opens its lock file, so its directory is there.
+        files::mkdirs(rig.home_file("daemon"));
+        let _blocking = rig.block_daemons();
+        rig.daemons_blocked();
+        pid.store(_blocking.id(), std::sync::atomic::Ordering::SeqCst);
+        panic!("a failing test, on purpose");
+    }));
+    let pid = u64::from(pid.load(std::sync::atomic::Ordering::SeqCst));
+    if pid == 0 {
+        return; // no scripts on this host
+    }
+    assert!(outcome.is_err(), "the closure panicked");
+    // No wait: the drop itself ended it (nextest reads a child still holding
+    // the test's output 200 ms after the test as a leak).
+    assert!(!alive(pid), "the blocker {pid} outlived its rig");
 }

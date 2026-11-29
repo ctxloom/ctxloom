@@ -34,10 +34,11 @@ user-settings.workspace = true
 library-tree.workspace = true
 
 [dev-dependencies]
+pending-launches.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 run-launcher = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 
 [features]
 # `diagnostic_samples`, for other crates' catalog tests.

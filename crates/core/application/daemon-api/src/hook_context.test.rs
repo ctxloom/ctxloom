@@ -122,7 +122,6 @@ async fn test_two_hooks_within_one_round_may_both_carry_a_message_and_neither_lo
     f.catch_up_pending().await;
     let after = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
     assert!(after.offered.is_empty(), "{after:?}");
-    assert_eq!(*f.hosting.freshened.lock().unwrap(), 0, "no round awaited");
 }
 
 // (c) A message the budget leaves out stays pending, its id unoffered and
@@ -276,7 +275,6 @@ async fn test_a_session_the_index_does_not_hold_is_refused_without_a_round() {
         matches!(refused, Err(crate::ApiError::Refused(_))),
         "{refused:?}"
     );
-    assert_eq!(*f.hosting.freshened.lock().unwrap(), 0, "no round awaited");
 }
 
 // Who a message is from (coordinator ruling 2026-11-19): a notice the

@@ -1514,7 +1514,11 @@ async fn a_sweep_racing_a_normal_end_ends_the_run_once_by_its_exit() {
     *locks.before.lock().unwrap() = Some(Box::new(move || {
         now(as_the_runner(
             &owner_edge,
-            runs_application::RunnerFact::RunExited(runs::RecordRunExited { code: 0, signal: 0 }),
+            runs_application::RunnerFact::RunExited(runs::RecordRunExited {
+                code: 0,
+                signal: 0,
+                diagnosis: Default::default(),
+            }),
         ));
         now(
             runs_application::Facts::new(Arc::clone(&owner_edge)).incarnation_ended(

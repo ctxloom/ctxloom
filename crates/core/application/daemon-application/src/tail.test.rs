@@ -1,0 +1,308 @@
+//! A watch follows its stream from a position (pattern 2, P4). Each test
+//! fails today: [`RunTail`] is a skeleton that reports nothing, and the
+//! one-shot table's `Watch` (the row it replaces) blocks a thread per
+//! watcher on a `Condvar`.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use daemon_proto::v1;
+use run_application::client::answered;
+
+use super::{stop_requested, BoxFuture, Logged, RunLog, RunTail};
+
+const RUN: &str = "run-1";
+
+/// A run's stream as a vector, and the commit signal a store's would be.
+#[derive(Default)]
+struct Stream {
+    events: Mutex<Vec<Logged>>,
+    grew: tokio::sync::Notify,
+}
+
+impl Stream {
+    fn append(&self, event: v1::run_event::Event) {
+        let mut events = self.events.lock().unwrap();
+        let sequence = events.last().map_or(0, |last| last.sequence + 1);
+        events.push(Logged {
+            sequence,
+            event: v1::RunEvent {
+                event: Some(event),
+                ..Default::default()
+            },
+        });
+        drop(events);
+        self.grew.notify_waiters();
+    }
+
+    /// One page of the stream telling several events: they share its sequence.
+    fn page(&self, events: Vec<v1::run_event::Event>) {
+        let mut held = self.events.lock().unwrap();
+        let sequence = held.last().map_or(0, |last| last.sequence + 1);
+        for event in events {
+            held.push(Logged {
+                sequence,
+                event: v1::RunEvent {
+                    event: Some(event),
+                    position: sequence,
+                },
+            });
+        }
+        drop(held);
+        self.grew.notify_waiters();
+    }
+
+    fn reply(&self, text: &str) {
+        self.append(v1::run_event::Event::Reply(text.to_string()));
+    }
+
+    fn end(&self) {
+        self.append(v1::run_event::Event::End(answered()));
+    }
+}
+
+impl RunLog for Stream {
+    fn read<'a>(&'a self, _run: &'a str, from: u64) -> BoxFuture<'a, Vec<Logged>> {
+        Box::pin(async move {
+            let events = self.events.lock().unwrap();
+            events
+                .iter()
+                .filter(|e| e.sequence >= from)
+                .cloned()
+                .collect()
+        })
+    }
+
+    fn over<'a>(&'a self, _run: &'a str, from: u64) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            self.events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e.sequence < from && is_end(e))
+        })
+    }
+
+    fn grown<'a>(&'a self, _run: &'a str, from: u64) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            loop {
+                let notified = self.grew.notified();
+                if self
+                    .events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| e.sequence >= from)
+                {
+                    return;
+                }
+                notified.await;
+            }
+        })
+    }
+}
+
+fn notice() -> v1::run_event::Event {
+    v1::run_event::Event::Notice(v1::Notice {
+        code: "n".to_string(),
+        ..Default::default()
+    })
+}
+
+fn is_end(logged: &Logged) -> bool {
+    matches!(logged.event.event, Some(v1::run_event::Event::End(_)))
+}
+
+#[tokio::test]
+async fn test_a_watch_reports_its_streams_events_in_order_and_ends_at_the_end() {
+    let stream = Arc::new(Stream::default());
+    stream.reply("one");
+    stream.reply("two");
+    stream.end();
+    let mut tail = RunTail::new(stream, RUN, 0);
+    let mut sequences = Vec::new();
+    while let Some(logged) = tail.next().await {
+        sequences.push(logged.sequence);
+    }
+    assert_eq!(sequences, vec![0, 1, 2]);
+}
+
+#[tokio::test]
+async fn test_a_watch_resumed_at_its_position_reports_what_follows_once() {
+    // Row removed: one_shot.rs `table`/`ended` (a watch a restart cannot
+    // resume): a client that heard two events resumes at `position()`, and
+    // hears the rest, none twice and none lost.
+    let stream = Arc::new(Stream::default());
+    stream.reply("one");
+    stream.reply("two");
+    let mut first = RunTail::new(stream.clone(), RUN, 0);
+    assert_eq!(first.next().await.map(|l| l.sequence), Some(0));
+    assert_eq!(first.next().await.map(|l| l.sequence), Some(1));
+    assert_eq!(first.position(), 2, "the next sequence it owes");
+    drop(first);
+
+    stream.reply("three");
+    stream.end();
+    let mut resumed = RunTail::new(stream, RUN, 2);
+    let mut heard = Vec::new();
+    while let Some(logged) = resumed.next().await {
+        heard.push(logged.sequence);
+    }
+    assert_eq!(heard, vec![2, 3]);
+}
+
+#[tokio::test]
+async fn test_a_watch_of_an_ended_run_is_served_from_its_stream_alone() {
+    // Row removed: one_shot.rs `table` (and `ENDED_KEPT`): the stream is the
+    // record, so a run the daemon never hosted, or forgot, is still watched.
+    let stream = Arc::new(Stream::default());
+    stream.reply("MOCK-REPLY");
+    stream.end();
+    let mut tail = RunTail::new(stream, "a-run-no-table-holds", 0);
+    let first = tail.next().await.expect("the reply");
+    assert_eq!(
+        first.event.event,
+        Some(v1::run_event::Event::Reply("MOCK-REPLY".to_string()))
+    );
+    assert!(is_end(&tail.next().await.expect("the end")));
+    assert!(tail.next().await.is_none());
+}
+
+#[tokio::test]
+async fn test_a_watch_waits_for_an_event_without_a_thread_and_hears_it() {
+    // Row removed: one_shot.rs `changed: Condvar` (a wake channel).
+    let stream = Arc::new(Stream::default());
+    let mut tail = RunTail::new(stream.clone(), RUN, 0);
+    let waiting = tokio::spawn(async move { tail.next().await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    stream.reply("late");
+    let heard = tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .expect("the watch hears an event appended while it waits")
+        .unwrap();
+    assert_eq!(heard.map(|l| l.sequence), Some(0));
+}
+
+#[test]
+fn test_many_concurrent_watches_hold_no_blocking_thread() {
+    // Rows removed: the blocking-pool pump per watch (`spawn_blocking` in
+    // daemon-api-grpc) and `Watch::next_event`'s `Condvar::wait`: a watch is
+    // a task. The runtime has ONE blocking thread and two workers; 256
+    // watches that each parked a blocking thread could not all hear.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(1)
+        .enable_time()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let stream = Arc::new(Stream::default());
+        let watches: Vec<_> = (0..256)
+            .map(|_| {
+                let mut tail = RunTail::new(stream.clone(), RUN, 0);
+                tokio::spawn(async move { tail.next().await })
+            })
+            .collect();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        stream.reply("to all");
+        for watch in watches {
+            let heard = tokio::time::timeout(Duration::from_secs(10), watch)
+                .await
+                .expect("every watch hears it")
+                .unwrap();
+            assert_eq!(heard.map(|l| l.sequence), Some(0));
+        }
+    });
+}
+
+fn stop(stream: &Stream, reason: &str) {
+    stream.append(v1::run_event::Event::Stop(v1::RunStop {
+        reason: reason.to_string(),
+        grace_ms: 5_000,
+    }));
+}
+
+#[tokio::test]
+async fn test_a_stop_is_followed_from_the_run_stream_when_it_is_recorded() {
+    // Row removed: one_shot.rs `table` as a table of stop handles (D4): the
+    // hosting thread learns of a stop from `StopRequested` on its run's
+    // stream, so the stop of a run another daemon hosted still reaches it.
+    let stream = Arc::new(Stream::default());
+    let following = {
+        let stream = stream.clone();
+        tokio::spawn(async move { stop_requested(&*stream, RUN, 0).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    stop(&stream, "SIGTERM");
+    let reason = tokio::time::timeout(Duration::from_secs(5), following)
+        .await
+        .expect("a recorded stop is heard")
+        .unwrap();
+    assert_eq!(reason.as_deref(), Some("SIGTERM"));
+}
+
+#[tokio::test]
+async fn test_a_stop_already_recorded_is_found_by_a_follower_that_starts_late() {
+    let stream = Arc::new(Stream::default());
+    stream.reply("one");
+    stop(&stream, "SIGINT");
+    let reason = stop_requested(&*stream, RUN, 0).await;
+    assert_eq!(reason.as_deref(), Some("SIGINT"));
+}
+
+#[tokio::test]
+async fn test_a_stop_follower_of_a_run_that_ended_unstopped_ends_with_none() {
+    // A run that ended with no stop leaves its follower nothing to wait for.
+    // (Green today: the skeleton answers none; it holds the rule once the
+    // follower is real, so a follower that waits past the end fails it.)
+    let stream = Arc::new(Stream::default());
+    stream.reply("one");
+    stream.end();
+    let reason = tokio::time::timeout(Duration::from_secs(5), stop_requested(&*stream, RUN, 0))
+        .await
+        .expect("a follower of an ended run does not wait");
+    assert_eq!(reason, None);
+}
+
+// Pages are discrete (owner 2026-11-27): a page's events are one unit, so a
+// watch's position moves past a page only once all of it was reported, and a
+// resume right after a page with several events repeats none and loses none.
+#[tokio::test]
+async fn test_a_resume_right_after_a_page_of_several_events_repeats_none_and_skips_none() {
+    let stream = Arc::new(Stream::default());
+    stream.reply("before");
+    stream.page(vec![
+        notice(),
+        v1::run_event::Event::Reply("MOCK".to_string()),
+        v1::run_event::Event::End(answered()),
+    ]);
+    let mut first = RunTail::new(stream.clone(), RUN, 0);
+    assert_eq!(first.next().await.map(|l| l.sequence), Some(0));
+    assert_eq!(first.position(), 1);
+    // Heard the page's first event only: the page is not complete.
+    assert_eq!(first.next().await.map(|l| l.sequence), Some(1));
+    assert_eq!(first.position(), 1, "a page half heard is still owed");
+    assert_eq!(first.next().await.map(|l| l.sequence), Some(1));
+    assert_eq!(first.position(), 1, "its last event is still to come");
+    // The end is the last event of the page: the watch ends there, and the
+    // page is complete.
+    assert!(first.next().await.is_some_and(|l| is_end(&l)));
+    assert_eq!(first.position(), 2, "the page was all heard");
+    assert!(first.next().await.is_none());
+
+    // Cut after the page's first event: the client keeps the last complete
+    // page (the first reply's), and the resume brings the whole page again.
+    let mut cut = RunTail::new(stream.clone(), RUN, 1);
+    assert_eq!(cut.next().await.map(|l| l.sequence), Some(1));
+    drop(cut);
+    let mut again = RunTail::new(stream.clone(), RUN, 1);
+    let mut heard = Vec::new();
+    while let Some(logged) = again.next().await {
+        heard.push((logged.sequence, logged.event.position));
+    }
+    assert_eq!(heard, vec![(1, 1), (1, 1), (1, 1)]);
+
+    // Resumed after the whole page: nothing is repeated.
+    let mut after = RunTail::new(stream, RUN, 2);
+    assert!(after.next().await.is_none());
+}

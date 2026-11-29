@@ -51,14 +51,41 @@ pub(crate) fn budget_of(asked: u32) -> usize {
     }
 }
 
-/// A library's changes as a watcher drains them (step 10c G7): each call
-/// answers those recorded since the last, oldest first, none when none
-/// was. It is called when its [`Wake`] is (the catch-up's signal, step 10c
-/// U13 rework: no poll, no log).
-pub type LibraryPoll = Box<dyn FnMut() -> Vec<v1::LibraryChange> + Send>;
+/// A library's changes as `WatchLibrary` reads them (step 10c G7): from a
+/// cursor on the checkout model's log of what it recorded, awaited as a
+/// future on the model's position (no wake callback, no thread parked): each
+/// call answers those recorded since the last, oldest first, waiting while
+/// none was. A watch is "from now on": a client that must not lose a change
+/// across a restart lists again, every change carrying its tree's sequence.
+pub struct LibraryTail {
+    checkouts: library_checkout::LibraryCheckouts,
+    parent: String,
+    cursor: u64,
+}
 
-/// What wakes a watcher once a change of the library is recorded.
-pub type Wake = library_checkout::Wake;
+impl LibraryTail {
+    /// The next changes of the watched trees, awaited.
+    pub async fn next_changes(&mut self) -> Vec<v1::LibraryChange> {
+        loop {
+            // The position is read before the log, so a change recorded in
+            // between is awaited, not lost.
+            let position = self.checkouts.position();
+            let told = self.checkouts.checkouts().since(self.cursor);
+            if let Some(last) = told.last() {
+                self.cursor = last.at;
+            }
+            let ours: Vec<v1::LibraryChange> = told
+                .iter()
+                .filter(|recorded| watches(&self.parent, &recorded.tree))
+                .map(notice_of)
+                .collect();
+            if !ours.is_empty() {
+                return ours;
+            }
+            self.checkouts.changed(position).await;
+        }
+    }
+}
 
 /// Whether a watcher of `parent` (`projects/{p}`, or `users/me`) is told
 /// of the tree `tree`'s changes: every checkout of the project, or the
@@ -103,13 +130,12 @@ pub(crate) fn notice_of(recorded: &library_checkout::Recorded) -> v1::LibraryCha
 
 impl<E: Edge> Api<E> {
     /// `WatchLibrary` (G7): the changes of the trees `request.parent` names
-    /// recorded from now on, drained each time `wake` is called; a daemon
-    /// that observes no library fails it. Never content.
+    /// recorded from now on; a daemon that observes no library fails it.
+    /// Never content.
     pub fn watch_library(
         &self,
         request: &v1::WatchLibraryRequest,
-        wake: Wake,
-    ) -> Result<LibraryPoll, ApiError> {
+    ) -> Result<LibraryTail, ApiError> {
         let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
             detail: "this daemon observes no library".to_string(),
         })?;
@@ -120,14 +146,13 @@ impl<E: Edge> Api<E> {
                 reason: "shape".to_string(),
             })));
         }
-        let heard = observations.checkouts().checkouts().watch(wake);
-        Ok(Box::new(move || {
-            heard
-                .try_iter()
-                .filter(|recorded| watches(&parent, &recorded.tree))
-                .map(|recorded| notice_of(&recorded))
-                .collect()
-        }))
+        let checkouts = observations.checkouts().clone();
+        let cursor = checkouts.checkouts().last();
+        Ok(LibraryTail {
+            checkouts,
+            parent,
+            cursor,
+        })
     }
 
     /// `RedeliverContext`: what the live session `request.name` names is

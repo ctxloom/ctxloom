@@ -232,7 +232,11 @@ fn queue_turn() -> QueueTurn {
 }
 
 fn exited(code: i32) -> RecordRunExited {
-    RecordRunExited { code, signal: 0 }
+    RecordRunExited {
+        code,
+        signal: 0,
+        diagnosis: Default::default(),
+    }
 }
 
 // NEW-DESIGN (plan 3.3), owner ruling s4-Q3: the event holds the session,
@@ -463,6 +467,7 @@ fn the_first_terminal_input_ends_the_run_and_a_second_records_nothing() {
         RecordLaunchFailed {
             deterministic: true,
             detail: String::new(),
+            diagnosis: Default::default(),
         },
         "launch:r:1",
     );
@@ -493,6 +498,11 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
             cause: EndCause::RunnerLoss,
             exit_code: None,
             detail: String::new(),
+            code: String::new(),
+            args: Vec::new(),
+            refusals: Vec::new(),
+            notices: Vec::new(),
+            exit_status: 0,
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::RunnerLoss));
@@ -515,6 +525,11 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
             cause: EndCause::LaunchOrphaned,
             exit_code: None,
             detail: String::new(),
+            code: String::new(),
+            args: Vec::new(),
+            refusals: Vec::new(),
+            notices: Vec::new(),
+            exit_status: 0,
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::LaunchOrphaned));
@@ -565,6 +580,7 @@ fn every_end_revokes_the_credential_whatever_the_cause() {
             RecordLaunchFailed {
                 deterministic: false,
                 detail: "boom".to_string(),
+                diagnosis: Default::default(),
             },
             "launch:r:1",
         );
@@ -758,6 +774,7 @@ fn facts() -> Vec<(CommandBook, &'static str)> {
                 RecordLaunchFailed {
                     deterministic: false,
                     detail: String::new(),
+                    diagnosis: Default::default(),
                 },
                 "launch",
             ),
@@ -1473,4 +1490,99 @@ fn a_distills_outcome_is_recorded_once_for_an_answered_distill_run_alone() {
         "turn:r:1:completed",
     );
     assert!(plain.fact(outcome(), "distill:r").is_empty());
+}
+
+// P4 (owner ruling 2026-11-27): one event says the run ended and why. The
+// diagnosis a hosted run's host gives its end fact is recorded on the
+// `RunEnded` itself, and a run ended without one records none.
+#[test]
+fn the_diagnosis_an_end_fact_carries_is_recorded_on_the_run_ended() {
+    let diagnosis = || crate::RunDiagnosis {
+        exit_status: 48,
+        code: "run-application-turn-failed".to_string(),
+        args: vec![crate::DiagnosticArg {
+            name: "class".to_string(),
+            text: "rate-limited".to_string(),
+        }],
+        refusals: vec![crate::RunDiagnostic {
+            code: "runs-no-prompt".to_string(),
+            args: Vec::new(),
+        }],
+        notices: vec![crate::RunDiagnostic {
+            code: "a-notice".to_string(),
+            args: Vec::new(),
+        }],
+    };
+    let mut run = Run::enqueued();
+    let events = run.fact(
+        RecordRunExited {
+            code: 1,
+            signal: 0,
+            diagnosis: diagnosis(),
+        },
+        "exit:r",
+    );
+    let [crate::RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one end: {events:?}");
+    };
+    let d = diagnosis();
+    assert_eq!(ended.exit_status, d.exit_status);
+    assert_eq!(ended.code, d.code);
+    assert_eq!(
+        (ended.args.clone(), ended.refusals.clone()),
+        (d.args, d.refusals)
+    );
+    assert_eq!(ended.notices, d.notices);
+    assert_eq!(ended.exit_code, Some(1), "the engine's own exit is kept");
+
+    let mut failed = Run::enqueued();
+    let events = failed.fact(
+        RecordLaunchFailed {
+            deterministic: false,
+            detail: "d".to_string(),
+            diagnosis: diagnosis(),
+        },
+        "failed:r",
+    );
+    let [crate::RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one end: {events:?}");
+    };
+    assert_eq!(ended.code, "run-application-turn-failed");
+    assert_eq!(ended.detail, "d");
+
+    // A sweep's end, and an end with no diagnosis, say none.
+    let mut plain = Run::enqueued();
+    let events = plain.fact(exited(0), "exit:r");
+    let [crate::RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one end: {events:?}");
+    };
+    assert!((ended.code.is_empty() && ended.exit_status == 0) && ended.notices.is_empty());
+}
+
+// P4 (owner ruling 2026-11-28): what the daemon says of a run after its end is
+// one fact of its own, recorded once, apart from the run's one end.
+#[test]
+fn what_is_said_after_the_end_is_recorded_once_and_apart_from_the_end() {
+    let said = || crate::RecordRunNoticed {
+        notices: vec![crate::RunDiagnostic {
+            code: "library-application-notice-checkout-left".to_string(),
+            args: Vec::new(),
+        }],
+    };
+    let mut none = Run::new();
+    assert!(
+        none.fact(said(), "noticed:r").is_empty(),
+        "a run never enqueued says nothing"
+    );
+    let mut run = Run::enqueued();
+    run.fact(exited(0), "exit:r");
+    let events = run.fact(said(), "noticed:r");
+    assert!(
+        matches!(events.as_slice(), [crate::RunEvent::RunNoticed(n)] if n.notices.len() == 1),
+        "{events:?}"
+    );
+    assert!(
+        run.fact(said(), "noticed:r:again").is_empty(),
+        "once, however it is keyed"
+    );
 }

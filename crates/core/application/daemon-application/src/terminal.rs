@@ -27,11 +27,13 @@
 //! [`Terminals::watch`] streams what came after: a stop, what the run
 //! noticed, its end.
 
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
+use crate::reports::{after_exit, events_of, RunRecord};
 use daemon_proto::v1;
+use run_application::Done;
 use run_ports::{
     Exit, Launch, LaunchAt, LaunchFailure, LaunchKind, Limits, LockProbe, ProgramNotFound,
     RunLocks, RunnerLauncher, Running, TurnCommand, TurnOutput,
@@ -47,9 +49,6 @@ pub const POLL: Duration = Duration::from_millis(100);
 /// The signal a frontend that died without reporting is said ended by.
 const KILLED: i32 = 9;
 
-/// How many ended sessions are kept for a late watch.
-const ENDED_KEPT: usize = 16;
-
 /// A session to prepare: what a hosted one-shot is asked (its project,
 /// where and in what its client runs, S7, and what it asks), the run
 /// interactive.
@@ -59,7 +58,7 @@ pub type TerminalRequest = crate::HostRequest;
 /// own over the daemon's store with a [`Frontended`] launcher telling
 /// `told`, and tells `told` its end.
 pub trait TerminalHost: Send + Sync {
-    fn host(&self, request: TerminalRequest, told: Told);
+    fn host(&self, request: TerminalRequest, told: Told) -> Option<JoinHandle<()>>;
 
     /// The launch recorded on `run`'s stream for its frontend (its secrets
     /// opened here); none when the stream holds none.
@@ -101,73 +100,95 @@ pub trait Waits: Send + Sync {
 }
 
 /// A session's run as the API names it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Placed {
     /// The run's id (text).
     pub run: String,
     /// The session's resource name (`projects/{project}/sessions/{harp}`).
     pub name: String,
     pub engine: String,
+    /// What the session said before its terminal starts (its plan's, its
+    /// sign-in's, what its launch left out): its frontend says them once the
+    /// terminal is over. The frontend's exit is the run's end, which this
+    /// daemon cannot add to.
+    pub notices: Vec<v1::Notice>,
 }
 
-#[derive(Default)]
-struct State {
-    prepared: Option<Placed>,
-    events: Vec<v1::RunEvent>,
-    ended: bool,
-    /// Its frontend was told to stop.
-    stopped: bool,
-}
-
-#[derive(Default)]
-struct Entry {
-    state: Mutex<State>,
-    changed: Condvar,
-}
-
-impl Entry {
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn change(&self, change: impl FnOnce(&mut State)) {
-        change(&mut self.state());
-        self.changed.notify_all();
-    }
+/// What a `create` waits for.
+enum Heard {
+    Prepared(Placed),
+    Ended(Vec<v1::RunEvent>),
 }
 
 /// What a prepared session tells the daemon of itself.
 #[derive(Clone)]
-pub struct Told(Arc<Entry>);
+pub struct Told {
+    /// The creating call's own reply (a rendezvous within one call, not a
+    /// hand-off between components); the creator is unparked when it is
+    /// filled.
+    reply: Arc<Mutex<Option<Heard>>>,
+    creator: std::thread::Thread,
+    prepared: Arc<Mutex<Option<Placed>>>,
+    /// What its plan said by the time it was placed.
+    noticed: Arc<Mutex<Option<Vec<v1::Notice>>>>,
+    /// Its frontend was told to stop.
+    stopped: Arc<std::sync::atomic::AtomicBool>,
+    record: Arc<dyn RunRecord>,
+}
 
 impl Told {
+    fn answer(&self, heard: Heard) {
+        *self.reply.lock().unwrap_or_else(PoisonError::into_inner) = Some(heard);
+        self.creator.unpark();
+    }
+
+    /// What it has said by the time its run is placed.
+    pub fn noticed(&self, notices: Vec<v1::Notice>) {
+        *self.noticed.lock().unwrap_or_else(PoisonError::into_inner) = Some(notices);
+    }
+
     /// Its launch is recorded, ready for its frontend.
-    pub fn prepared(&self, placed: Placed) {
-        self.0.change(|state| state.prepared = Some(placed));
+    pub fn prepared(&self, mut placed: Placed) {
+        let mut said = self
+            .noticed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .unwrap_or_default();
+        said.append(&mut placed.notices);
+        placed.notices = said;
+        *self.prepared.lock().unwrap_or_else(PoisonError::into_inner) = Some(placed.clone());
+        self.answer(Heard::Prepared(placed));
     }
 
-    /// Its frontend is to stop its TUI, for `reason`, once.
+    /// Its frontend is to stop its TUI, for `reason`, once: recorded as the
+    /// run's stop, which its watch tails.
     pub fn stop(&self, reason: &str) {
-        self.0.change(|state| {
-            if state.stopped || state.ended {
-                return;
-            }
-            state.stopped = true;
-            state.events.push(v1::RunEvent {
-                event: Some(v1::run_event::Event::Stop(v1::RunStop {
-                    reason: reason.to_string(),
-                    grace_ms: u32::try_from(run_ports::STOP_GRACE.as_millis()).unwrap_or(u32::MAX),
-                })),
-            });
-        });
+        let placed = self
+            .prepared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let Some(placed) = placed else { return };
+        if !self.stopped.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            self.record.stop(&placed.run, reason);
+        }
     }
 
-    /// It is over: what it noticed, then its end.
-    pub fn done(&self, events: Vec<v1::RunEvent>) {
-        self.0.change(|state| {
-            state.events.extend(events);
-            state.ended = true;
-        });
+    /// It is over. A session whose launch was ready ended on its own stream
+    /// (its frontend's exit report is its `RunEnded`, which its watch tails);
+    /// one that was not is told to the call that asked for it: what it
+    /// noticed, then its end.
+    pub fn done<T>(&self, done: &Done<T>) {
+        let placed = self
+            .prepared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        match placed {
+            Some(placed) => self.record.noticed(&placed.run, &after_exit(&done.notices)),
+            None => self.answer(Heard::Ended(events_of(done, None))),
+        }
     }
 }
 
@@ -180,149 +201,76 @@ pub enum Created {
     Ended(Vec<v1::RunEvent>),
 }
 
-/// A session's events after its launch, from the first, as they come.
-pub struct Watch {
-    entry: Arc<Entry>,
-    next: usize,
-}
-
-impl Iterator for Watch {
-    type Item = v1::RunEvent;
-
-    /// The next event, waited for; none once its end was given. Blocks (the
-    /// API's edge runs it on a blocking thread).
-    fn next(&mut self) -> Option<v1::RunEvent> {
-        let mut state = self.entry.state();
-        loop {
-            if let Some(event) = state.events.get(self.next) {
-                self.next += 1;
-                return Some(event.clone());
-            }
-            if state.ended {
-                return None;
-            }
-            state = self
-                .entry
-                .changed
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-}
-
-/// The sessions the daemon prepares, by their run's id (text).
+/// The sessions the daemon prepares: the threads that run them, which it
+/// counts; everything else about a run is its stream's.
 pub struct Terminals {
     host: Box<dyn TerminalHost>,
-    table: Mutex<BTreeMap<String, Arc<Entry>>>,
-    ended: Mutex<VecDeque<String>>,
-    creating: Mutex<usize>,
+    record: Arc<dyn RunRecord>,
+    /// The hosting threads, the runner's own: counted for the daemon's
+    /// idleness.
+    threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Terminals {
-    pub fn new(host: Box<dyn TerminalHost>) -> Terminals {
+    pub fn new(host: Box<dyn TerminalHost>, record: Arc<dyn RunRecord>) -> Terminals {
         Terminals {
             host,
-            table: Mutex::new(BTreeMap::new()),
-            ended: Mutex::new(VecDeque::new()),
-            creating: Mutex::new(0),
+            record,
+            threads: Mutex::new(Vec::new()),
         }
     }
 
-    fn table(&self) -> MutexGuard<'_, BTreeMap<String, Arc<Entry>>> {
-        self.table.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn creating(&self) -> MutexGuard<'_, usize> {
-        self.creating.lock().unwrap_or_else(PoisonError::into_inner)
+    fn threads(&self) -> MutexGuard<'_, Vec<JoinHandle<()>>> {
+        self.threads.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Prepare `request`, and answer once its launch is ready or it ended.
     /// Blocks until then (the API's edge runs it on a blocking thread).
     pub fn create(&self, request: TerminalRequest) -> Created {
-        let entry = Arc::new(Entry::default());
-        *self.creating() += 1;
-        self.host.host(request, Told(Arc::clone(&entry)));
-        let prepared = {
-            let mut state = entry.state();
-            while state.prepared.is_none() && !state.ended {
-                state = entry
-                    .changed
-                    .wait(state)
-                    .unwrap_or_else(PoisonError::into_inner);
-            }
-            state.prepared.clone()
+        let reply: Arc<Mutex<Option<Heard>>> = Arc::default();
+        let told = Told {
+            reply: Arc::clone(&reply),
+            creator: std::thread::current(),
+            prepared: Arc::default(),
+            noticed: Arc::default(),
+            stopped: Arc::default(),
+            record: Arc::clone(&self.record),
         };
-        let created = match prepared {
-            Some(placed) => {
-                self.table().insert(placed.run.clone(), Arc::clone(&entry));
-                match self.host.launch_of(&placed.run) {
-                    Some(launch) => Created::Prepared(placed, Box::new(launch)),
-                    None => Created::Ended(vec![v1::RunEvent {
-                        event: Some(v1::run_event::Event::End(run_application::client::end_of(
-                            &run_application::RunError::NotStarted {
-                                detail: "the session's launch was not on its run's stream"
-                                    .to_string(),
-                            },
-                        ))),
-                    }]),
-                }
-            }
-            None => Created::Ended(entry.state().events.clone()),
-        };
-        *self.creating() -= 1;
-        self.forget_ended();
-        created
-    }
-
-    /// Forget the oldest ended sessions past [`ENDED_KEPT`].
-    fn forget_ended(&self) {
-        let mut table = self.table();
-        let mut ended = self.ended.lock().unwrap_or_else(PoisonError::into_inner);
-        for (run, entry) in table.iter() {
-            if entry.state().ended && !ended.contains(run) {
-                ended.push_back(run.clone());
-            }
+        if let Some(thread) = self.host.host(request, told) {
+            let mut threads = self.threads();
+            threads.retain(|thread| !thread.is_finished());
+            threads.push(thread);
         }
-        while ended.len() > ENDED_KEPT {
-            if let Some(run) = ended.pop_front() {
-                table.remove(&run);
+        let heard = loop {
+            let heard = reply.lock().unwrap_or_else(PoisonError::into_inner).take();
+            match heard {
+                Some(heard) => break heard,
+                None => std::thread::park(),
             }
+        };
+        match heard {
+            Heard::Prepared(placed) => match self.host.launch_of(&placed.run) {
+                Some(launch) => Created::Prepared(placed, Box::new(launch)),
+                None => Created::Ended(vec![v1::RunEvent {
+                    event: Some(v1::run_event::Event::End(run_application::client::end_of(
+                        &run_application::RunError::NotStarted {
+                            detail: "the session's launch was not on its run's stream".to_string(),
+                        },
+                    ))),
+                    ..Default::default()
+                }]),
+            },
+            Heard::Ended(events) => Created::Ended(events),
         }
     }
 
-    /// The prepared session of `run`, if the daemon prepared (or kept) it.
-    pub fn get(&self, run: &str) -> Option<Placed> {
-        let entry = self.table().get(run).cloned()?;
-        let state = entry.state();
-        state.prepared.clone()
-    }
-
-    /// The events of `run`'s session, from its first.
-    pub fn watch(&self, run: &str) -> Option<Watch> {
-        let entry = self.table().get(run).cloned()?;
-        Some(Watch { entry, next: 0 })
-    }
-
-    /// How many it prepares or holds open now: asked for, or prepared and
-    /// not ended (each is a client the daemon serves, for its idleness).
+    /// How many it prepares or holds open now: threads running a session
+    /// (each is a client the daemon serves, for its idleness).
     pub fn hosting(&self) -> usize {
-        let open = self
-            .table()
-            .values()
-            .filter(|entry| !entry.state().ended)
-            .count();
-        *self.creating() + open
-    }
-
-    /// Tell `run`'s frontend to stop its TUI, for `reason`. Whether the
-    /// daemon holds it open.
-    pub fn stop(&self, run: &str, reason: &str) -> bool {
-        let Some(entry) = self.table().get(run).cloned() else {
-            return false;
-        };
-        let open = !entry.state().ended;
-        Told(entry).stop(reason);
-        open
+        self.threads()
+            .iter()
+            .filter(|thread| !thread.is_finished())
+            .count()
     }
 }
 
@@ -388,6 +336,10 @@ impl RunnerLauncher for Frontended {
             run: launch.at.run.clone(),
             name,
             engine: launch.engine.clone(),
+            notices: run_application::launch_notices(&launch.ignored, &launch.left_out)
+                .iter()
+                .map(run_application::client::notice_of)
+                .collect(),
         };
         let at = launch.at.clone();
         self.launches.record(&launch)?;

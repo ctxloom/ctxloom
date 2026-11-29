@@ -1305,6 +1305,19 @@ Feature: run — assembling a project's context and handing it to an engine
       And the next daemon took her session over, and her session's exit ended it once
       And her session's checkout was let go
 
+    Scenario: A session that leaves work in its checkout ends, and her frontend says the checkout was left
+      # new: P4 (owner ruling 2026-11-28): what the daemon says after the exit
+      # (the checkout it could not take) is a fact of the run, told to her.
+      Given Alice has a project that has never used ctxloom
+      And Alice has set ctxloom up in her project
+      When Alice runs her assistant interactively in a worktree, and it leaves work in its checkout:
+        """
+        ctxloom run --workspace worktree
+        """
+      Then the command succeeds
+      And the output contains "was left in place"
+      And the output contains "ended; resume it with: ctxloom run --session"
+
     Scenario: A daemon killed before her assistant starts leaves her session to start
       # new: owner ruling OD-59 (2026-11-15): the start-report race orphans nothing.
       Given Alice has a project that has never used ctxloom

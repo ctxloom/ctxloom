@@ -126,11 +126,15 @@ impl Calls for Scripted {
     }
 
     fn watch_run(&self, _: v1::WatchRunRequest) -> Answer<'_, daemon_api::RunStream> {
-        Box::pin(async { Ok(Box::new(run_events().into_iter()) as daemon_api::RunStream) })
+        Box::pin(async { Ok(daemon_api::RunStream::told(run_events())) })
     }
 
-    fn watch_session(&self, _: v1::WatchSessionRequest) -> Answer<'_, daemon_api::SessionStream> {
-        Box::pin(async { Ok(Box::new(session_signals().into_iter()) as daemon_api::SessionStream) })
+    fn watch_session(&self, _: v1::WatchSessionRequest) -> Answer<'_, daemon_api::SessionTail> {
+        Box::pin(async {
+            Ok(daemon_api::SessionTail::idle(
+                std::time::Duration::from_millis(50),
+            ))
+        })
     }
 
     fn get_transcript(&self, request: v1::GetTranscriptRequest) -> Answer<'_, v1::Transcript> {
@@ -329,7 +333,10 @@ async fn watched(stream: &mut tonic::Streaming<v1::RunEvent>) -> Vec<v1::RunEven
 /// A run's events as the scripted `WatchRun` streams them: two, then its
 /// end, each as the stream is read.
 fn run_events() -> Vec<v1::RunEvent> {
-    let event = |event| v1::RunEvent { event: Some(event) };
+    let event = |event| v1::RunEvent {
+        event: Some(event),
+        ..Default::default()
+    };
     vec![
         event(v1::run_event::Event::Notice(v1::Notice {
             code: "n".to_string(),
@@ -870,11 +877,22 @@ async fn the_runs_are_served_and_a_watch_streams_every_event() {
         .into_inner();
     assert_eq!(got.name, run.name);
     let mut stream = client
-        .watch_run(with_bearer(v1::WatchRunRequest { name: run.name }, BEARER))
+        .watch_run(with_bearer(
+            v1::WatchRunRequest {
+                name: run.name,
+                ..Default::default()
+            },
+            BEARER,
+        ))
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(watched(&mut stream).await, run_events());
+    let positioned: Vec<_> = run_events()
+        .into_iter()
+        .zip(0..)
+        .map(|(event, position)| v1::RunEvent { position, ..event })
+        .collect();
+    assert_eq!(watched(&mut stream).await, positioned);
 }
 
 // A watch is gated as every call is: without the user bearer, a bare
@@ -890,18 +908,9 @@ async fn a_watch_without_the_user_bearer_is_unauthenticated() {
 }
 
 /// A session's signals as the scripted `WatchSession` streams them.
-fn session_signals() -> Vec<v1::SessionSignal> {
-    vec![
-        v1::SessionSignal::default(),
-        v1::SessionSignal {
-            wakes: vec!["m1".to_string()],
-            outstanding_wake: String::new(),
-        },
-    ]
-}
-
-// The terminal wake: WatchSession streams each signal its use case gives,
-// behind the user bearer as every call is.
+// The terminal wake: WatchSession streams its tail's signals (the opening
+// one, then each keepalive again) behind the user bearer as every call is, on
+// a task: the stream stays open, and its end is the client's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_session_watch_streams_its_signals_behind_the_bearer() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -913,11 +922,10 @@ async fn a_session_watch_streams_its_signals_behind_the_bearer() {
         .await
         .unwrap()
         .into_inner();
-    let mut heard = Vec::new();
-    while let Some(signal) = stream.message().await.unwrap() {
-        heard.push(signal);
+    for _ in 0..3 {
+        let signal = stream.message().await.unwrap().expect("a signal");
+        assert_eq!(signal, v1::SessionSignal::default());
     }
-    assert_eq!(heard, session_signals());
     let status = client
         .watch_session(Request::new(request()))
         .await

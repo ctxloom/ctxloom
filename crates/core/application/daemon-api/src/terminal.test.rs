@@ -4,11 +4,13 @@
 
 use std::sync::{Arc, Mutex};
 
-use daemon_application::{HostRequest, TerminalHost, TerminalPlaced, TerminalTold, Terminals};
+use daemon_application::{
+    HostRequest, RunRecord, TerminalHost, TerminalPlaced, TerminalTold, Terminals,
+};
 use daemon_proto::v1;
 use run_ports::{Launch, LaunchKind, Stdio, TurnCommand};
 
-use crate::server::tests::{fixture, watched};
+use crate::server::tests::fixture;
 
 const ROOT: &str = "0195f0a4-7b1e-7000-8000-000000000001";
 const SESSION: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
@@ -18,7 +20,6 @@ const SESSION: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
 struct Scripted {
     refuse: bool,
     asked: Arc<Mutex<Vec<HostRequest>>>,
-    told: Arc<Mutex<Vec<TerminalTold>>>,
 }
 
 fn launch() -> Launch {
@@ -34,38 +35,47 @@ fn launch() -> Launch {
     launch
 }
 
-fn end(code: &str) -> v1::RunEvent {
-    v1::RunEvent {
-        event: Some(v1::run_event::Event::End(v1::RunEnd {
-            exit: 48,
-            code: code.to_string(),
-            ..v1::RunEnd::default()
-        })),
-    }
+/// What the hosting threads record: nothing a test reads here.
+struct Silent;
+
+impl RunRecord for Silent {
+    fn noticed(&self, _: &str, _: &[&library_application::Notice]) {}
+
+    fn stop(&self, _: &str, _: &str) {}
 }
 
-fn notice(text: &str) -> v1::RunEvent {
-    v1::RunEvent {
-        event: Some(v1::run_event::Event::Notice(v1::Notice {
-            text: text.to_string(),
-            ..v1::Notice::default()
-        })),
+/// A session that never started: the refusal that ended it first.
+fn refused_before_launch() -> run_application::Done<()> {
+    run_application::Done {
+        result: Err(run_application::RunError::Refused(
+            runs::RunRejection::NoPrompt,
+        )),
+        notices: vec![library_application::Notice::text("before")],
     }
 }
 
 impl TerminalHost for Scripted {
-    fn host(&self, request: HostRequest, told: TerminalTold) {
+    fn host(
+        &self,
+        request: HostRequest,
+        told: TerminalTold,
+    ) -> Option<std::thread::JoinHandle<()>> {
         self.asked.lock().unwrap().push(request);
         if self.refuse {
-            told.done(vec![notice("before"), end("runs-no-credential")]);
+            told.done(&refused_before_launch());
         } else {
             told.prepared(TerminalPlaced {
                 run: ROOT.to_string(),
                 name: SESSION.to_string(),
                 engine: "claude-code".to_string(),
+                notices: vec![v1::Notice {
+                    code: "said-before-the-terminal".to_string(),
+                    ..Default::default()
+                }],
             });
         }
-        self.told.lock().unwrap().push(told);
+        let _ = told;
+        None
     }
 
     fn launch_of(&self, _: &str) -> Option<run_ports::Launch> {
@@ -76,22 +86,18 @@ impl TerminalHost for Scripted {
 struct Rig {
     terminals: Arc<Terminals>,
     asked: Arc<Mutex<Vec<HostRequest>>>,
-    told: Arc<Mutex<Vec<TerminalTold>>>,
 }
 
 fn terminals(refuse: bool) -> Rig {
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let told = Arc::new(Mutex::new(Vec::new()));
-    let terminals = Arc::new(Terminals::new(Box::new(Scripted {
-        refuse,
-        asked: Arc::clone(&asked),
-        told: Arc::clone(&told),
-    })));
-    Rig {
-        terminals,
-        asked,
-        told,
-    }
+    let terminals = Arc::new(Terminals::new(
+        Box::new(Scripted {
+            refuse,
+            asked: Arc::clone(&asked),
+        }),
+        Arc::new(Silent),
+    ));
+    Rig { terminals, asked }
 }
 
 fn terminal(parent: &str) -> v1::CreateRunRequest {
@@ -150,6 +156,15 @@ async fn a_terminal_run_is_prepared_in_its_project_and_answered_with_its_launch(
     assert_eq!(run.engine, "projects/calm-quiet-heron/engines/claude-code");
     assert_eq!(run.agent, "dev");
     assert!(run.end.is_none());
+    // What it said before its terminal started is told with its launch: its
+    // frontend says it once the terminal is over.
+    assert_eq!(
+        run.notices
+            .iter()
+            .map(|n| n.code.as_str())
+            .collect::<Vec<_>>(),
+        ["said-before-the-terminal"]
+    );
     let wired = run.launch.expect("its launch");
     assert_eq!(
         daemon_api_contract::launch::from_wire(&wired),
@@ -164,23 +179,6 @@ async fn a_terminal_run_is_prepared_in_its_project_and_answered_with_its_launch(
     assert_eq!(request.cwd, "/work/sub");
     assert_eq!(request.env.get("TERM").map(String::as_str), Some("xterm"));
     assert_eq!(request.request.run.agent, "dev");
-    let got = api
-        .get_run(v1::GetRunRequest { name: name.clone() })
-        .await
-        .unwrap();
-    assert_eq!(got.session, SESSION);
-    assert_eq!(got.mode, v1::run::Mode::Terminal as i32);
-    assert!(got.launch.is_none(), "a read never carries the launch");
-    // The session is closed, then its frontend reports the exit.
-    rig.terminals.stop(ROOT, "closed");
-    rig.told.lock().unwrap()[0].done(vec![notice("after")]);
-    let events = watched(api.watch_run(v1::WatchRunRequest { name }).await.unwrap());
-    assert_eq!(events.len(), 2, "{events:?}");
-    assert!(matches!(
-        &events[0].event,
-        Some(v1::run_event::Event::Stop(stop)) if stop.reason == "closed" && stop.grace_ms == 5000
-    ));
-    assert_eq!(events[1], notice("after"));
 }
 
 #[tokio::test]
@@ -198,10 +196,7 @@ async fn a_terminal_run_that_ended_before_its_launch_answers_its_end() {
     assert_eq!(run.name, "projects/calm-quiet-heron/runs/-");
     assert!(run.launch.is_none());
     assert_eq!(run.notices.len(), 1);
-    assert_eq!(
-        run.end.map(|e| e.code),
-        Some("runs-no-credential".to_string())
-    );
+    assert_eq!(run.end.map(|e| e.code), Some("runs-no-prompt".to_string()));
 }
 
 #[tokio::test]
@@ -217,21 +212,6 @@ async fn a_daemon_that_prepares_no_session_fails_a_terminal_run() {
         matches!(failed, crate::ApiError::Failed { .. }),
         "{failed:?}"
     );
-    assert!(api.get_terminal("projects/p/runs/x").is_none());
-    assert!(api.watch_terminal("projects/p/runs/x").is_none());
-}
-
-#[tokio::test]
-async fn a_watch_of_a_run_the_terminals_do_not_hold_is_not_theirs() {
-    let f = resolved().await;
-    let rig = terminals(false);
-    let api = f.restarted().await.preparing_terminals(rig.terminals);
-    assert!(api
-        .get_terminal("projects/calm-quiet-heron/runs/other")
-        .is_none());
-    assert!(api
-        .watch_terminal("projects/calm-quiet-heron/runs/other")
-        .is_none());
 }
 
 // U5's start-report race: the run lock the frontend took before it asked

@@ -159,12 +159,10 @@ async fn recorded(
         })
 }
 
-fn notice(text: &str) -> v1::RunEvent {
-    v1::RunEvent {
-        event: Some(v1::run_event::Event::Notice(v1::Notice {
-            text: text.to_string(),
-            ..v1::Notice::default()
-        })),
+fn notice_of(text: &str) -> v1::Notice {
+    v1::Notice {
+        text: text.to_string(),
+        ..v1::Notice::default()
     }
 }
 
@@ -175,23 +173,68 @@ fn event_end(exit: i32, code: &str) -> v1::RunEvent {
             code: code.to_string(),
             ..v1::RunEnd::default()
         })),
+        ..Default::default()
     }
 }
 
-/// The watch of `session`'s run over `inner`, read to its end.
-async fn watched_distill(
+/// How the run ended, recorded on its stream as its host records it (the
+/// exit fact carrying the diagnosis): the run's `notices` (each by its code)
+/// and its end (none: it answered).
+async fn reported(
     f: &crate::server::tests::Fixture,
     session: &str,
-    inner: Vec<v1::RunEvent>,
-) -> Vec<v1::RunEvent> {
-    let watch = DistillWatch::new(
-        Box::new(inner.into_iter()),
-        Arc::clone(&f.world),
-        (&run_text(session), FRAGMENT),
-    );
-    tokio::task::spawn_blocking(move || watch.collect::<Vec<_>>())
+    notices: &[&str],
+    end: Option<v1::RunEnd>,
+) {
+    let end = end.unwrap_or_default();
+    let fact = runs::RecordRunExited {
+        code: 0,
+        signal: 0,
+        diagnosis: runs::RunDiagnosis {
+            exit_status: end.exit,
+            code: end.code.clone(),
+            args: end
+                .args
+                .iter()
+                .map(|arg| runs::DiagnosticArg {
+                    name: arg.name.clone(),
+                    text: arg.value.clone(),
+                })
+                .collect(),
+            refusals: Vec::new(),
+            notices: notices
+                .iter()
+                .map(|code| runs::RunDiagnostic {
+                    code: (*code).to_string(),
+                    args: Vec::new(),
+                })
+                .collect(),
+        },
+    };
+    f.world
+        .handle(sessions::fact_book(
+            run_cover(session),
+            &fact,
+            &format!("exit:{session}"),
+        ))
         .await
-        .unwrap()
+        .unwrap();
+    f.catch_up().await;
+}
+
+/// The watch of `session`'s run, from the first, read to its end.
+async fn watched_distill(f: &crate::server::tests::Fixture, session: &str) -> Vec<v1::RunEvent> {
+    let mut watch =
+        crate::RunStream::of(Arc::clone(&f.world), f.board.clone(), &run_text(session), 0);
+    let mut told = Vec::new();
+    while let Some(event) =
+        tokio::time::timeout(std::time::Duration::from_secs(5), watch.next_event())
+            .await
+            .expect("the watch ends")
+    {
+        told.push(event);
+    }
+    told
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -235,12 +278,18 @@ async fn a_stale_source_is_recorded_as_the_refusal_that_ends_the_runs_watch() {
     assert_eq!(end.exit, i32::from(Exit::REFUSED.code(false)));
     // The run itself ended well; its watch ends as the write was refused,
     // after the notices it had said.
-    let events = watched_distill(&f, SESSION_ID, vec![notice("before"), event_end(0, "")]).await;
-    assert_eq!(events.len(), 2, "{events:?}");
-    let Some(v1::run_event::Event::End(ended)) = &events[1].event else {
+    reported(&f, SESSION_ID, &["before"], None).await;
+    f.catch_up().await;
+    let events = watched_distill(&f, SESSION_ID).await;
+    let ended = events.last().expect("an end");
+    let Some(v1::run_event::Event::End(ended)) = &ended.event else {
         panic!("an end: {events:?}");
     };
     assert_eq!(ended.code, "library-application-distill-source-moved");
+    assert!(
+        matches!(&events[0].event, Some(v1::run_event::Event::Notice(n)) if n.code == "before"),
+        "what the run said comes first: {events:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -255,25 +304,30 @@ async fn a_written_distills_watch_says_its_notices_then_ends_as_the_run_did() {
         .record_outcome(&run_text(SESSION_ID), Ok(vec![said.clone()]))
         .await
         .unwrap();
-    let events = watched_distill(&f, SESSION_ID, vec![event_end(0, "")]).await;
-    assert_eq!(events.len(), 2, "{events:?}");
-    assert_eq!(
-        events[0].event,
-        Some(v1::run_event::Event::Notice(said)),
-        "the write's notice first"
+    reported(&f, SESSION_ID, &[], None).await;
+    f.catch_up().await;
+    let events = watched_distill(&f, SESSION_ID).await;
+    let kinds: Vec<_> = events.iter().map(|e| e.event.clone()).collect();
+    assert!(
+        kinds.contains(&Some(v1::run_event::Event::Notice(said))),
+        "the write's notice: {events:?}"
     );
-    assert_eq!(events[1], event_end(0, ""), "then the run's own end");
+    let Some(v1::run_event::Event::End(end)) = &events.last().unwrap().event else {
+        panic!("an end");
+    };
+    assert_eq!(end.exit, 0, "then the run's own end");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_distill_run_that_failed_ends_as_a_failed_distill_without_waiting() {
     let f = crate::server::tests::fixture(Vec::new());
-    let events = watched_distill(
-        &f,
-        SESSION_ID,
-        vec![event_end(32, "run-application-engine-failed")],
-    )
-    .await;
+    answered_run(&f, SESSION_ID).await;
+    let failed = match event_end(32, "run-application-engine-failed").event {
+        Some(v1::run_event::Event::End(end)) => end,
+        _ => unreachable!(),
+    };
+    reported(&f, SESSION_ID, &[], Some(failed)).await;
+    let events = watched_distill(&f, SESSION_ID).await;
     let [only] = events.as_slice() else {
         panic!("one end: {events:?}");
     };
@@ -282,4 +336,45 @@ async fn a_distill_run_that_failed_ends_as_a_failed_distill_without_waiting() {
     };
     assert_eq!(end.code, "library-application-distill-failed");
     assert_eq!(end.exit, 32);
+}
+
+// A distill's watch parks on the stream, no thread and no poll, once its run
+// reported its end, until the policy records what the answer came to: forced,
+// the outcome recorded only once the watch is seen parked on the board.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_distills_watch_parks_on_its_stream_until_the_outcome_is_recorded() {
+    let f = crate::server::tests::fixture(Vec::new());
+    answered_run(&f, SESSION_ID).await;
+    reported(&f, SESSION_ID, &["before"], None).await;
+    let mut watch = crate::RunStream::of(
+        Arc::clone(&f.world),
+        f.board.clone(),
+        &run_text(SESSION_ID),
+        0,
+    );
+    let first = watch.next_event().await.expect("what the run said");
+    assert!(matches!(first.event, Some(v1::run_event::Event::Notice(_))));
+    let reply = watch.next_event().await.expect("its reply");
+    assert!(matches!(reply.event, Some(v1::run_event::Event::Reply(_))));
+    let board = f.board.clone();
+    let ending = tokio::spawn(async move { (watch.next_event().await, watch) });
+    while board.awaiting() == 0 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!ending.is_finished(), "the end is held for the outcome");
+    f.api
+        .record_outcome(&run_text(SESSION_ID), Ok(vec![notice_of("distilled")]))
+        .await
+        .unwrap();
+    f.catch_up().await;
+    let (told, mut watch) = tokio::time::timeout(std::time::Duration::from_secs(5), ending)
+        .await
+        .expect("the outcome wakes the watch")
+        .unwrap();
+    assert!(
+        matches!(told.expect("its notice").event, Some(v1::run_event::Event::Notice(n)) if n.text == "distilled")
+    );
+    let end = watch.next_event().await.expect("then its end");
+    assert!(matches!(end.event, Some(v1::run_event::Event::End(_))));
+    assert!(watch.next_event().await.is_none(), "and nothing after it");
 }

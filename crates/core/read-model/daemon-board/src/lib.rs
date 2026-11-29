@@ -340,6 +340,17 @@ impl Board {
             .collect()
     }
 
+    /// The runs of `mode` enqueued and not ended, each as its session's id
+    /// and its run's root (text), in run order: what a daemon hosting
+    /// one-shots counts and stops, from the record and no table of its own.
+    pub fn live_runs(&self, mode: runs::RunMode) -> Vec<(String, String)> {
+        self.runs
+            .iter()
+            .filter(|(_, fold)| fold.live() && fold.state.mode == Some(mode))
+            .map(|(run, fold)| (fold.state.session.clone(), run.clone()))
+            .collect()
+    }
+
     /// The run whose stream root is `root` (text), if the board holds it.
     pub fn run_of_root(&self, root: &str) -> Option<&RunFold> {
         self.runs.get(root)
@@ -389,6 +400,24 @@ impl Boards {
     /// The board, locked.
     pub fn board(&self) -> Lock<'_, Board> {
         self.0.lock()
+    }
+
+    /// The model's position: it moves each time a change is announced, so a
+    /// reader that read the model at a position awaits [`Self::changed`]
+    /// from it and loses no change in between.
+    pub fn position(&self) -> u64 {
+        self.0.position()
+    }
+
+    /// How many tasks await [`Self::changed`] now (a test's forcing point).
+    pub fn awaiting(&self) -> usize {
+        self.0.awaiting()
+    }
+
+    /// Resolves, with the new position, once the model's position is past
+    /// `since`: a future, so a watch is a task and parks no thread.
+    pub fn changed(&self, since: u64) -> held_projection::Changed<'_, Board> {
+        self.0.changed(since)
     }
 }
 

@@ -228,7 +228,6 @@ impl<E: run_ports::Edge> Api<E> {
             .sealing
             .as_ref()
             .ok_or_else(|| failed("this daemon seals nothing".to_string()))?;
-        self.parts.hosting.fresh().await;
         let (row, target, target_row, owner) = {
             let index = self.parts.index.index();
             let row = index.project_named_by(project.harp()).ok_or_else(|| {

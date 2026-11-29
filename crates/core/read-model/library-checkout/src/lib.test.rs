@@ -339,15 +339,9 @@ fn an_export_is_known_by_its_request_id_with_what_it_answered() {
 // folds the stream afresh logs nothing it logged before; other events are
 // no change.
 #[test]
-fn each_recorded_change_is_told_to_each_watcher_once_in_order() {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    use std::sync::Arc;
+fn each_recorded_change_is_read_from_a_cursor_once_in_order() {
     let mut model = LibraryCheckout::new();
-    let woken = Arc::new(AtomicU32::new(0));
-    let wake = Arc::clone(&woken);
-    let heard = model.watch(Arc::new(move || {
-        wake.fetch_add(1, Ordering::SeqCst);
-    }));
+    let from = model.last();
     model
         .project(&on(
             LIBRARY_DOMAIN,
@@ -372,9 +366,8 @@ fn each_recorded_change_is_told_to_each_watcher_once_in_order() {
     model
         .project(&on(LIBRARY_DOMAIN, 2, vec![applied]))
         .unwrap();
-    let told: Vec<super::Recorded> = heard.try_iter().collect();
+    let told: Vec<super::Recorded> = model.since(from);
     assert_eq!(told.len(), 2, "the intent is no change: {told:?}");
-    assert_eq!(woken.load(Ordering::SeqCst), 2, "woken at each change");
     let (first, second) = (&told[0], &told[1]);
     assert_eq!(first.tree, TREE);
     assert_eq!((first.at, first.sequence), (1, 0));
@@ -399,18 +392,15 @@ fn each_recorded_change_is_told_to_each_watcher_once_in_order() {
             ("content/bundles/v2/demo/fragments/new.md", "added")
         ]
     );
-    // A watcher from now on is told only what is recorded from now on.
-    let later = model.watch(Arc::new(|| {}));
-    assert!(later.try_iter().next().is_none());
-    // Folded afresh from sequence 0 (a catch-up): nothing is told again.
+    // A cursor from now on reads only what is recorded from now on.
+    let later = model.last();
+    assert!(model.since(later).is_empty());
+    // Folded afresh from sequence 0 (a catch-up): nothing is recorded again.
     model
         .project(&on(LIBRARY_DOMAIN, 0, vec![observed(true, &[(FILE, "a")])]))
         .unwrap();
-    assert!(heard.try_iter().next().is_none());
-    assert!(later.try_iter().next().is_none());
-    // A watcher gone is let go at the next change: nothing is kept for it.
-    drop(heard);
-    drop(later);
+    assert!(model.since(later).is_empty());
+    // A later change is read from either cursor.
     model
         .project(&on(
             LIBRARY_DOMAIN,
@@ -418,6 +408,26 @@ fn each_recorded_change_is_told_to_each_watcher_once_in_order() {
             vec![observed(false, &[(FILE, "d")])],
         ))
         .unwrap();
-    assert_eq!(model.watching(), 0);
-    assert_eq!(woken.load(Ordering::SeqCst), 2, "no watcher, nobody woken");
+    assert_eq!(model.since(later).len(), 1);
+    assert_eq!(model.since(from).len(), 3);
+}
+
+#[test]
+fn the_log_keeps_the_last_few_thousand_changes_and_no_more() {
+    let mut model = LibraryCheckout::new();
+    model
+        .project(&on(LIBRARY_DOMAIN, 0, vec![observed(true, &[(FILE, "a")])]))
+        .unwrap();
+    for n in 1..=(super::LOG_KEPT as u64 + 10) {
+        let oid = format!("o{n}");
+        model
+            .project(&on(
+                LIBRARY_DOMAIN,
+                n,
+                vec![observed(false, &[(FILE, oid.as_str())])],
+            ))
+            .unwrap();
+    }
+    assert_eq!(model.since(0).len(), super::LOG_KEPT);
+    assert_eq!(model.since(0).last().map(|r| r.at), Some(model.last()));
 }

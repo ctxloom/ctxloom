@@ -46,6 +46,18 @@ use tonic::{Code, Request, Response, Status};
 /// How many of a watched run's events wait for its caller to read them.
 const WATCH_BUFFER: usize = 16;
 
+/// The application's wait, on this runtime's timer.
+struct TokioTimer;
+
+impl daemon_api::Timer for TokioTimer {
+    fn sleep(
+        &self,
+        wait: std::time::Duration,
+    ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+        Box::pin(tokio::time::sleep(wait))
+    }
+}
+
 /// The service's own name, as a router routes it.
 pub use daemon_proto::service::ctxloom_server::SERVICE_NAME;
 
@@ -548,24 +560,28 @@ impl Ctxloom for Served {
         .await
     }
 
-    /// The run's events, pumped from a blocking thread (each waited for
-    /// there, M10) into the response stream, until its end or until the
-    /// caller is gone; a caller that goes changes nothing of the run (owner
-    /// s4-Q7).
+    /// The run's events, awaited on a task of its own as its stream tells
+    /// them (no thread parked), until its end or until the caller is gone; a
+    /// caller that goes changes nothing of the run (owner s4-Q7).
     async fn watch_run(
         &self,
         request: Request<v1::WatchRunRequest>,
     ) -> Result<Response<BoxStream<v1::RunEvent>>, Status> {
-        let events = self
+        let mut events = self
             .answer(request, |calls, message| async move {
                 calls.watch_run(message).await
             })
             .await?
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
-        tokio::task::spawn_blocking(move || {
-            for event in events {
-                if tell.blocking_send(Ok(event)).is_err() {
+        tokio::spawn(async move {
+            loop {
+                let next = tokio::select! {
+                    next = events.next_event() => next,
+                    () = tell.closed() => return,
+                };
+                let Some(event) = next else { return };
+                if tell.send(Ok(event)).await.is_err() {
                     return;
                 }
             }
@@ -573,57 +589,61 @@ impl Ctxloom for Served {
         Ok(Response::new(Box::pin(ReceiverStream::new(heard))))
     }
 
-    /// The named trees' changes (step 10c G7), drained on a task of their
-    /// own into the response stream each time the catch-up signals one
-    /// recorded (step 10c U13 rework: no poll), until the caller is gone.
+    /// The named trees' changes (step 10c G7), awaited on a task of its own
+    /// as the checkout model records them (no wake callback, no thread
+    /// parked), until the caller is gone.
     async fn watch_library(
         &self,
         request: Request<v1::WatchLibraryRequest>,
     ) -> Result<Response<BoxStream<v1::LibraryChange>>, Status> {
-        let signal = std::sync::Arc::new(tokio::sync::Notify::new());
-        let woken = std::sync::Arc::clone(&signal);
-        let wake: daemon_api::Wake = std::sync::Arc::new(move || woken.notify_one());
-        let mut poll = self
+        let mut tail = self
             .answer(request, |calls, message| async move {
-                calls.watch_library(message, wake).await
+                calls.watch_library(message).await
             })
             .await?
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
         tokio::spawn(async move {
             loop {
-                for change in poll() {
+                let changes = tokio::select! {
+                    changes = tail.next_changes() => changes,
+                    () = tell.closed() => return,
+                };
+                for change in changes {
                     if tell.send(Ok(change)).await.is_err() {
                         return;
                     }
-                }
-                tokio::select! {
-                    () = signal.notified() => {}
-                    () = tell.closed() => return,
                 }
             }
         });
         Ok(Response::new(Box::pin(ReceiverStream::new(heard))))
     }
 
-    /// The session's signals (the terminal wake), pumped from a blocking
-    /// thread as a run's events are, until the caller is gone: the next
-    /// signal (a keepalive at the latest) that cannot be sent ends the
-    /// pump, and so the watch.
+    /// The session's signals (the terminal wake), awaited on a task of its
+    /// own (no thread parked): the first at once, then each change, and the
+    /// same signal again each keepalive, so a client that is gone is noticed
+    /// when the next send cannot be made.
     async fn watch_session(
         &self,
         request: Request<v1::WatchSessionRequest>,
     ) -> Result<Response<BoxStream<v1::SessionSignal>>, Status> {
-        let signals = self
+        let mut tail = self
             .answer(request, |calls, message| async move {
                 calls.watch_session(message).await
             })
             .await?
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
-        tokio::task::spawn_blocking(move || {
-            for signal in signals {
-                if tell.blocking_send(Ok(signal)).is_err() {
+        tokio::spawn(async move {
+            loop {
+                let keepalive = tail.keepalive();
+                let signal = tokio::select! {
+                    changed = tokio::time::timeout(keepalive, tail.next_change()) => {
+                        changed.unwrap_or_else(|_| tail.current())
+                    }
+                    () = tell.closed() => return,
+                };
+                if tell.send(Ok(signal)).await.is_err() {
                     return;
                 }
             }
@@ -632,35 +652,30 @@ impl Ctxloom for Served {
     }
 
     /// `ctxloom top`'s watch (DRAFT): the snapshot, then each change as the
-    /// daemon's models push it, pumped from a blocking thread until the
-    /// caller is gone or the watch ends (its one session destroyed).
+    /// daemon's models push it, awaited on a task of its own (no thread
+    /// parked) until the caller is gone or the watch ends (its one session
+    /// destroyed). Dropping the response stream ends it.
     async fn watch_top(
         &self,
         request: Request<v1::WatchTopRequest>,
     ) -> Result<Response<BoxStream<v1::TopEvent>>, Status> {
-        let events = self
+        let mut events = self
             .answer(request, |calls, message| async move {
                 calls.watch_top(message).await
             })
             .await?
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
-        // A watch with nothing to say never fails a send: it is ended when
-        // the client's stream is dropped, not left parked on its models.
-        let (stop, closed) = (events.stopper(), tell.clone());
-        let pump = tokio::task::spawn_blocking(move || {
-            for event in events {
-                if tell.blocking_send(Ok(event)).is_err() {
+        tokio::spawn(async move {
+            loop {
+                let next = tokio::select! {
+                    next = events.next_event(&TokioTimer) => next,
+                    () = tell.closed() => return,
+                };
+                let Some(event) = next else { return };
+                if tell.send(Ok(event)).await.is_err() {
                     return;
                 }
-            }
-        });
-        // The watch is ended when the client's stream is dropped; and the
-        // stream is ended when the watch is, the sender here let go with it.
-        tokio::spawn(async move {
-            tokio::select! {
-                () = closed.closed() => stop.stop(),
-                _ = pump => {}
             }
         });
         Ok(Response::new(Box::pin(ReceiverStream::new(heard))))

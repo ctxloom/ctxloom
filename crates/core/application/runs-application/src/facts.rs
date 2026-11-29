@@ -101,6 +101,7 @@ pub fn launch_failed_book(run: &Uuid, deterministic: bool, detail: &str) -> Comm
     let fact = runs::RecordLaunchFailed {
         deterministic,
         detail: detail.to_string(),
+        diagnosis: Default::default(),
     };
     book_of(cover, any_of(&fact), format!("launch-failed:{}", text(run)))
 }
@@ -221,7 +222,11 @@ impl RunnerFact {
                 detail: String::new(),
                 message_ids: Vec::new(),
             }),
-            RunnerFact::RunExited(runs::RecordRunExited { code: 0, signal: 0 }),
+            RunnerFact::RunExited(runs::RecordRunExited {
+                code: 0,
+                signal: 0,
+                diagnosis: Default::default(),
+            }),
             RunnerFact::EngineSessionBound(sessions::BindEngineSession {
                 native_id: "native-1".to_string(),
                 transcript_path: "/t".to_string(),
@@ -365,9 +370,23 @@ impl<E: Edge> Facts<E> {
         deterministic: bool,
         detail: &str,
     ) -> Result<Recorded, AppError> {
+        self.launch_failed_as(run, deterministic, detail, runs::RunDiagnosis::default())
+            .await
+    }
+
+    /// As [`Facts::launch_failed`], the end saying how its host tells it
+    /// (`diagnosis`): a hosted one-shot's end carries its diagnostic.
+    pub async fn launch_failed_as(
+        &self,
+        run: &Uuid,
+        deterministic: bool,
+        detail: &str,
+        diagnosis: runs::RunDiagnosis,
+    ) -> Result<Recorded, AppError> {
         let fact = runs::RecordLaunchFailed {
             deterministic,
             detail: detail.to_string(),
+            diagnosis,
         };
         self.of_the_core(run, &fact, "launch-failed").await
     }

@@ -4,11 +4,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use daemon_application::{HostRequest, OneShotControl, OneShotHost, OneShots, Told};
+use daemon_application::{HostRequest, OneShotHost, OneShots, Told};
 use daemon_proto::v1;
 use run_application::{Answer, Done, Placement, RunError};
+use run_ports::Edge as _;
 
-use crate::server::tests::{fixture, refused, watched};
+use crate::server::tests::{fixture, refused};
 use crate::ApiError;
 
 const ROOT: &str = "0195f0a4-7b1e-7000-8000-000000000001";
@@ -21,14 +22,8 @@ struct Scripted {
     asked: Arc<Mutex<Vec<HostRequest>>>,
 }
 
-struct Nothing;
-
-impl OneShotControl for Nothing {
-    fn stop(&self) {}
-}
-
 impl OneShotHost for Scripted {
-    fn host(&self, request: HostRequest, told: Told) -> Box<dyn OneShotControl> {
+    fn host(&self, request: HostRequest, told: Told) -> Option<std::thread::JoinHandle<()>> {
         self.asked.lock().unwrap().push(request);
         if self.refuse {
             told.done(Done {
@@ -54,7 +49,7 @@ impl OneShotHost for Scripted {
                 notices: Vec::new(),
             });
         }
-        Box::new(Nothing)
+        None
     }
 }
 
@@ -129,18 +124,6 @@ async fn a_one_shot_is_hosted_in_its_project_and_answered_once_placed() {
     assert_eq!(request.cwd, "/work/sub");
     assert_eq!(request.env.get("PATH").map(String::as_str), Some("/bin"));
     assert_eq!(request.request.run.prompt, "hi");
-    let got = api
-        .get_run(v1::GetRunRequest { name: name.clone() })
-        .await
-        .unwrap();
-    assert_eq!(got.session, SESSION);
-    assert_eq!(got.name, name);
-    let events = watched(api.watch_run(v1::WatchRunRequest { name }).await.unwrap());
-    assert_eq!(events.len(), 2, "its reply and its end: {events:?}");
-    assert_eq!(
-        events[0].event,
-        Some(v1::run_event::Event::Reply("HELLO".to_string()))
-    );
 }
 
 #[tokio::test]
@@ -224,7 +207,12 @@ async fn a_run_it_does_not_host_is_not_found() {
     let (_, missing): (_, v1::RunNotFound) =
         refused(api.get_run(v1::GetRunRequest { name: name.clone() }).await);
     assert_eq!(missing.name, name);
-    let watched = api.watch_run(v1::WatchRunRequest { name }).await;
+    let watched = api
+        .watch_run(v1::WatchRunRequest {
+            name,
+            ..Default::default()
+        })
+        .await;
     assert!(matches!(watched, Err(ApiError::Refused(_))), "not found");
 }
 
@@ -236,54 +224,233 @@ async fn a_daemon_that_hosts_no_one_shot_fails_its_runs() {
         matches!(answered, Err(ApiError::Failed { .. })),
         "{answered:?}"
     );
-    let answered = f
-        .api
-        .get_run(v1::GetRunRequest {
-            name: "x".to_string(),
-        })
-        .await;
-    assert!(
-        matches!(answered, Err(ApiError::Failed { .. })),
-        "{answered:?}"
-    );
 }
 
-/// A host that places each one-shot and keeps it running, its `Told` kept
-/// for the test to end it when it chooses.
-struct Placing(Arc<Mutex<Option<Told>>>);
-
-impl OneShotHost for Placing {
-    fn host(&self, _: HostRequest, told: Told) -> Box<dyn OneShotControl> {
-        told.placed(&Placement {
-            run: ROOT.to_string(),
-            session: "s".to_string(),
-            name: SESSION.to_string(),
-            harp: "amber-quiet-heron".to_string(),
-            engine: "claude-code".to_string(),
-            ..Default::default()
-        });
-        *self.0.lock().unwrap() = Some(told);
-        Box::new(Nothing)
+/// A run of the record: its session minted and its run enqueued, its turn
+/// answered `HELLO`, as the launcher records them. Its name.
+async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
+    use angzarr_embedded::CommandBookExt as _;
+    f.api
+        .resolve_project(crate::server::tests::resolve(
+            crate::server::tests::COMMIT,
+            "",
+        ))
+        .await
+        .unwrap();
+    f.catch_up().await;
+    f.mint("amber-quiet-heron").await;
+    let session = sessions::SessionName::parse(SESSION).unwrap().uid();
+    let cover = angzarr_embedded::v1::Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(&session, 1)),
+        edition: None,
+    };
+    let enqueue = runs::EnqueueRun {
+        session: session.clone(),
+        incarnation: 1,
+        mode: runs::RunMode::OneShot,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: runs::CredentialEvidence::default(),
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        launcher_lock: String::new(),
+        untrusted_settings: Vec::new(),
+        grant: None,
+        spec: None,
+    };
+    let queue = runs::QueueTurn {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: Vec::new(),
+        urgency: runs::TurnUrgency::Wake,
+    };
+    for command in [
+        runs::RunCommand::from(enqueue),
+        runs::RunCommand::from(queue),
+    ] {
+        f.world
+            .handle(angzarr_embedded::v1::CommandBook::command_of(
+                cover.clone(),
+                &command,
+            ))
+            .await
+            .unwrap();
     }
+    let completed = runs::RecordTurnCompleted {
+        turn: 1,
+        answer: "HELLO".to_string(),
+        ..Default::default()
+    };
+    f.world
+        .handle(sessions::fact_book(cover, &completed, "turn:r:1:completed"))
+        .await
+        .unwrap();
+    f.catch_up().await;
+    let run = uuid::Uuid::from_slice(&runs::run_root(&session, 1).value).unwrap();
+    format!("projects/calm-quiet-heron/runs/{run}")
 }
 
-// The drain/`WatchRun` race (2026-11-15's flake of
-// `a_one_shot_still_running_after_the_period_is_stopped`, exit 48 not
-// 143): the one-shot's client watches its run only once `CreateRun` has
-// answered, so a drain asked in between came first. A watch of a run the
-// daemon already hosts starts no work (OD-62 refuses NEW invocations), so
-// the draining daemon serves it, and the client hears its run stopped at
-// the period, its end as the stop says.
+/// How the run ended, recorded as its host records it: the exit fact with
+/// `notices` notices said.
+async fn reported(f: &crate::server::tests::Fixture, name: &str, notices: usize) {
+    let run = name.rsplit('/').next().unwrap();
+    let root = uuid::Uuid::parse_str(run).unwrap();
+    let cover = angzarr_embedded::v1::Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
+        edition: None,
+    };
+    let fact = runs::RecordRunExited {
+        code: 0,
+        signal: 0,
+        diagnosis: runs::RunDiagnosis {
+            notices: (0..notices)
+                .map(|n| runs::RunDiagnostic {
+                    code: format!("n{n}"),
+                    args: Vec::new(),
+                })
+                .collect(),
+            ..Default::default()
+        },
+    };
+    f.world
+        .handle(sessions::fact_book(cover, &fact, "exit:r"))
+        .await
+        .unwrap();
+    f.catch_up().await;
+}
+
+/// A run's watch, read to its end.
+async fn told(mut watch: crate::RunStream) -> Vec<v1::RunEvent> {
+    let mut told = Vec::new();
+    while let Some(event) =
+        tokio::time::timeout(std::time::Duration::from_secs(5), watch.next_event())
+            .await
+            .expect("the watch ends")
+    {
+        told.push(event);
+    }
+    told
+}
+
+// A run is named and watched from the record, whichever daemon hosted it:
+// its session and engine as the index says them, its events from its own
+// stream, each at the sequence it came from, resumable from a position.
 #[tokio::test]
-async fn a_draining_daemon_serves_the_watch_of_a_run_it_already_hosts() {
+async fn a_run_of_the_record_is_got_and_watched_from_its_stream() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let name = a_run_of_the_record(&f).await;
+    let api = &f.api;
+    let got = api
+        .get_run(v1::GetRunRequest { name: name.clone() })
+        .await
+        .unwrap();
+    assert_eq!(
+        (got.name.as_str(), got.session.as_str()),
+        (name.as_str(), SESSION)
+    );
+    assert_eq!(got.engine, "claude-code");
+    assert_eq!(got.mode, v1::run::Mode::OneShot as i32);
+    stopped(&f, &name).await;
+    reported(&f, &name, 1).await;
+    let events = told(
+        api.watch_run(v1::WatchRunRequest {
+            name: name.clone(),
+            ..Default::default()
+        })
+        .await
+        .unwrap(),
+    )
+    .await;
+    let kinds: Vec<_> = events
+        .iter()
+        .map(|e| match e.event {
+            Some(v1::run_event::Event::Stop(_)) => "stop",
+            Some(v1::run_event::Event::Notice(_)) => "notice",
+            Some(v1::run_event::Event::Reply(_)) => "reply",
+            Some(v1::run_event::Event::End(_)) => "end",
+            None => "none",
+        })
+        .collect();
+    assert_eq!(kinds, ["stop", "notice", "reply", "end"], "{events:?}");
+    assert_eq!(
+        events[2].event,
+        Some(v1::run_event::Event::Reply("HELLO".to_string()))
+    );
+    assert!(events[0].position < events[1].position, "{events:?}");
+    // Resumed past the stop it heard: what follows, none twice, none lost.
+    let resumed = told(
+        api.watch_run(v1::WatchRunRequest {
+            name: name.clone(),
+            from_position: events[0].position + 1,
+        })
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(resumed, events[1..], "the stop is not told again");
+    // The notice, the reply and the end are ONE page (pages are discrete):
+    // they share a position, a client that heard the notice alone asks for
+    // the page again and is told it whole, and one that heard all of it,
+    // asking after it, is told nothing and the watch ends.
+    let page = events[1].position;
+    assert!(events[1..].iter().all(|e| e.position == page), "{events:?}");
+    let again = told(
+        api.watch_run(v1::WatchRunRequest {
+            name: name.clone(),
+            from_position: page,
+        })
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(again, events[1..], "the page is told whole");
+    let past = told(
+        api.watch_run(v1::WatchRunRequest {
+            name,
+            from_position: page + 1,
+        })
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert!(past.is_empty(), "nothing repeated: {past:?}");
+}
+
+/// The run is asked to stop, as its client's `RequestStop` records it.
+async fn stopped(f: &crate::server::tests::Fixture, name: &str) {
+    use angzarr_embedded::CommandBookExt as _;
+    let run = name.rsplit('/').next().unwrap();
+    let root = uuid::Uuid::parse_str(run).unwrap();
+    let cover = angzarr_embedded::v1::Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
+        edition: None,
+    };
+    f.world
+        .handle(angzarr_embedded::v1::CommandBook::command_of(
+            cover,
+            &runs::RunCommand::from(runs::RequestStop {
+                reason: "SIGTERM".to_string(),
+            }),
+        ))
+        .await
+        .unwrap();
+    f.catch_up().await;
+}
+
+// The drain/`WatchRun` race (2026-11-15's flake): the one-shot's client
+// watches its run only once `CreateRun` has answered, so a drain asked in
+// between came first. A watch of a run of the record starts no work (OD-62
+// refuses NEW invocations), so the draining daemon serves it.
+#[tokio::test]
+async fn a_draining_daemon_serves_the_watch_of_a_run_of_its_record() {
     use crate::Calls;
-    let f = fixture(vec![]);
-    let told = Arc::new(Mutex::new(None));
-    let hosted = Arc::new(OneShots::new(Box::new(Placing(Arc::clone(&told)))));
-    let api = f.restarted().await.hosting_one_shots(Arc::clone(&hosted));
-    let calls: &dyn Calls = &api;
-    let run = calls.create_run(one_shot("users/me")).await.unwrap();
-    assert!(run.end.is_none(), "placed, still running");
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let name = a_run_of_the_record(&f).await;
+    let calls: &dyn Calls = &f.api;
     calls
         .stop_daemon(v1::StopDaemonRequest {
             drain: true,
@@ -291,41 +458,23 @@ async fn a_draining_daemon_serves_the_watch_of_a_run_it_already_hosts() {
         })
         .await
         .unwrap();
-    let watch = calls
+    calls
         .watch_run(v1::WatchRunRequest {
-            name: run.name.clone(),
+            name,
+            ..Default::default()
         })
         .await
         .map_err(|error| format!("{error:?}"))
-        .expect("a draining daemon serves the watch of a run it hosts");
-    assert!(hosted.stop(ROOT, "SIGTERM"));
-    told.lock().unwrap().take().expect("hosted").done(Done {
-        result: Err(RunError::EmptyAnswer),
-        notices: Vec::new(),
-    });
-    let events = watched(watch);
-    assert!(
-        matches!(
-            events.first().and_then(|e| e.event.as_ref()),
-            Some(v1::run_event::Event::Stop(_))
-        ),
-        "its stop first: {events:?}"
-    );
-    let Some(v1::run_event::Event::End(end)) = events.last().and_then(|e| e.event.clone()) else {
-        panic!("its end last: {events:?}");
-    };
-    assert_eq!(end.code, "run-application-stopped", "{end:?}");
-    assert_eq!(end.exit, 143, "{end:?}");
+        .expect("a draining daemon serves the watch of a run it holds");
 }
 
-// A watch of a run the draining daemon does not host is told the run is
-// not found, as an open daemon tells it: nothing is started either way.
+// A watch of a run the record does not hold is told the run is not found,
+// open or draining: nothing is started either way.
 #[tokio::test]
-async fn a_draining_daemon_answers_the_watch_of_a_run_it_does_not_host_not_found() {
+async fn a_draining_daemon_answers_the_watch_of_a_run_not_of_its_record_not_found() {
     use crate::Calls;
     let f = fixture(vec![]);
-    let (hosted, _) = one_shots(false);
-    let api = f.restarted().await.hosting_one_shots(hosted);
+    let api = f.restarted().await;
     let calls: &dyn Calls = &api;
     calls
         .stop_daemon(v1::StopDaemonRequest {
@@ -336,7 +485,10 @@ async fn a_draining_daemon_answers_the_watch_of_a_run_it_does_not_host_not_found
         .unwrap();
     let name = "projects/calm-quiet-heron/runs/nope".to_string();
     let watch = calls
-        .watch_run(v1::WatchRunRequest { name: name.clone() })
+        .watch_run(v1::WatchRunRequest {
+            name: name.clone(),
+            ..Default::default()
+        })
         .await
         .map(|_| "a watch");
     let (_, missing): (_, v1::RunNotFound) = refused(watch);

@@ -211,6 +211,7 @@ impl Top {
             owners: self.owner.clone(),
             log_session,
             all_logs: false,
+            ..Default::default()
         })
     }
 }

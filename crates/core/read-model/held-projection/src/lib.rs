@@ -157,8 +157,17 @@ pub struct Held<M> {
 struct Inner<M> {
     guarded: Mutex<Guarded<M>>,
     fill: Option<Arc<dyn Fill>>,
-    /// Who is woken when the fold changes the model: each watcher's channel.
-    watchers: Mutex<Vec<std::sync::mpsc::Sender<()>>>,
+    /// The model's position and who awaits its change: a future's waker, so
+    /// a watch is a task, not a thread parked on a channel.
+    following: Mutex<Following>,
+}
+
+/// The model's position (how many times a change was announced: a fold that
+/// changed it, or a [`Held::notify`]) and the tasks awaiting a change.
+#[derive(Default)]
+struct Following {
+    position: u64,
+    wakers: Vec<std::task::Waker>,
 }
 
 impl<M> Clone for Held<M> {
@@ -193,7 +202,7 @@ impl<M: Model> Held<M> {
             inner: Arc::new(Inner {
                 guarded: Mutex::new(Guarded::default()),
                 fill,
-                watchers: Mutex::new(Vec::new()),
+                following: Mutex::new(Following::default()),
             }),
         }
     }
@@ -210,44 +219,86 @@ impl<M: Model> Held<M> {
         Lock(self.guarded())
     }
 
-    /// A watcher of the model: woken (one unit sent) each time a book the
-    /// fold takes changes it, whichever driver handed it. It is told nothing
-    /// of what changed: it reads the model, which is the truth. Dropping the
-    /// receiver lets it go. A push, never a poll.
-    pub fn watch(&self) -> std::sync::mpsc::Receiver<()> {
-        let (wake, woken) = std::sync::mpsc::channel();
-        self.watch_into(wake);
-        woken
-    }
-
-    /// As [`Held::watch`], woken through `wake`, so one receiver can wait on
-    /// several models at once.
-    pub fn watch_into(&self, wake: std::sync::mpsc::Sender<()>) {
-        self.watchers_locked().push(wake);
-    }
-
-    /// How many watchers are woken.
-    pub fn watching(&self) -> usize {
-        self.watchers_locked().len()
-    }
-
-    fn watchers_locked(&self) -> MutexGuard<'_, Vec<std::sync::mpsc::Sender<()>>> {
-        self.inner
-            .watchers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Wake each watcher without a fold: what the model reads from beyond its
+    /// Announce a change without a fold: what the model reads from beyond its
     /// events (a lock let go) has changed.
     pub fn notify(&self) {
         self.wake();
     }
 
-    /// Wake each watcher, letting go one whose receiver is gone.
+    /// Move the position and wake every task awaiting [`Held::changed`].
     fn wake(&self) {
-        self.watchers_locked()
-            .retain(|watcher| watcher.send(()).is_ok());
+        let wakers = {
+            let mut following = self.following();
+            following.position += 1;
+            std::mem::take(&mut following.wakers)
+        };
+        for waker in wakers {
+            waker.wake();
+        }
+    }
+
+    fn following(&self) -> MutexGuard<'_, Following> {
+        self.inner
+            .following
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The model's position: it moves each time a change is announced, never
+    /// back. A reader that read the model at a position awaits
+    /// [`Held::changed`] from it, so no change between its read and its wait
+    /// is lost.
+    pub fn position(&self) -> u64 {
+        self.following().position
+    }
+
+    /// Resolves, with the new position, once the model's position is past
+    /// `since`: at once when it already is. A future: nothing parks a thread
+    /// on it, and a dropped one leaves nothing behind.
+    pub fn changed(&self, since: u64) -> Changed<'_, M> {
+        Changed { held: self, since }
+    }
+
+    /// How many tasks await [`Held::changed`] now: what a test forces a
+    /// parked watch by, never waiting for it to happen.
+    pub fn awaiting(&self) -> usize {
+        self.following().wakers.len()
+    }
+
+    /// The next sequence the fold is owed on the stream `domain`/`root`
+    /// (zero for one it has seen nothing of): where the model is on that
+    /// stream, ordered, so a read that needs a stream's events up to a head
+    /// compares its head with this.
+    pub fn next_of(&self, domain: &str, root: &[u8]) -> u64 {
+        self.guarded()
+            .seen
+            .iter()
+            .filter(|((seen_domain, seen_root, _), _)| seen_domain == domain && seen_root == root)
+            .map(|(_, seen)| seen.next)
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+/// [`Held::changed`]'s future.
+pub struct Changed<'h, M> {
+    held: &'h Held<M>,
+    since: u64,
+}
+
+impl<M: Model> std::future::Future for Changed<'_, M> {
+    type Output = u64;
+
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<u64> {
+        let mut following = self.held.following();
+        if following.position > self.since {
+            return std::task::Poll::Ready(following.position);
+        }
+        following.wakers.push(cx.waker().clone());
+        std::task::Poll::Pending
     }
 }
 

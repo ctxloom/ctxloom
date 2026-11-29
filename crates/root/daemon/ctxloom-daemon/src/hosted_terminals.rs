@@ -16,10 +16,9 @@ use daemon_application::{
     FrontendReports, Frontended, HostRequest, PreparedLaunches, Seen, TerminalHost, TerminalTold,
     Waits,
 };
-use daemon_proto::v1;
 use host_launcher::HostLauncher;
 use prost::Message as _;
-use run_application::{client, Done, Ended, RunError};
+use run_application::{Done, Ended, RunError};
 use run_ports::{Edge, Launch, LaunchAt, LaunchFailure};
 use session_ports::{Held, LockError, SessionLock};
 
@@ -56,7 +55,11 @@ impl TerminalHost for HostedTerminals {
     // Spawns the thread a prepared session runs on; the acceptance tests
     // drive it (run.feature's daemon Rule, j002700).
     #[cfg_attr(test, mutants::skip)]
-    fn host(&self, request: HostRequest, told: TerminalTold) {
+    fn host(
+        &self,
+        request: HostRequest,
+        told: TerminalTold,
+    ) -> Option<std::thread::JoinHandle<()>> {
         let core = self.core.clone();
         let runtime = self.runtime.clone();
         let (home, temp) = (self.home.clone(), self.temp.clone());
@@ -83,36 +86,22 @@ impl TerminalHost for HostedTerminals {
                         }),
                         notices: Vec::new(),
                     });
-                    told.done(events_of(&done));
+                    told.done(&done);
                 }
             });
-        if let Err(e) = spawned {
-            told.done(events_of(&Done {
-                result: Err(RunError::NotStarted {
-                    detail: format!("no thread for the session: {e}"),
-                }),
-                notices: Vec::new(),
-            }));
+        match spawned {
+            Ok(thread) => Some(thread),
+            Err(e) => {
+                told.done(&Done::<Ended> {
+                    result: Err(RunError::NotStarted {
+                        detail: format!("no thread for the session: {e}"),
+                    }),
+                    notices: Vec::new(),
+                });
+                None
+            }
         }
     }
-}
-
-/// What a prepared session's end says on its watch: what it noticed, then
-/// its end (exit 0 and no code for a session that ended; its error's
-/// otherwise).
-pub(crate) fn events_of(done: &Done<Ended>) -> Vec<v1::RunEvent> {
-    let event = |event| v1::RunEvent { event: Some(event) };
-    let mut events: Vec<v1::RunEvent> = done
-        .notices
-        .iter()
-        .map(|notice| event(v1::run_event::Event::Notice(client::notice_of(notice))))
-        .collect();
-    let end = match &done.result {
-        Ok(_) => client::answered(),
-        Err(error) => client::end_of(error),
-    };
-    events.push(event(v1::run_event::Event::End(end)));
-    events
 }
 
 /// A session's lock the daemon does not take: its frontend does.
@@ -153,6 +142,7 @@ async fn host_terminal(
     let fs = wiring.fs();
     let project_dir = wiring.project_dir();
     let locks = liveness::LockFiles::new(Arc::clone(&fs), project_dir.clone());
+    let said = told.clone();
     let runner = Frontended {
         told,
         project_harp: project.1.clone(),
@@ -184,7 +174,10 @@ async fn host_terminal(
         core,
         project,
         &program,
-    );
+    )
+    .telling(Box::new(move |placement| {
+        said.noticed(placement.notices.clone());
+    }));
     // U5's start-report race: the run's own lock is its frontend's.
     runs.held_by_frontend(request.launcher_lock.clone());
     let mut done = runs.interactive(&request.flags, &request.request).await;

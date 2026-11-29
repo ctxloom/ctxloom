@@ -396,18 +396,21 @@ fn notice(code: &str) -> v1::RunEvent {
             }],
             text: String::new(),
         })),
+        ..Default::default()
     }
 }
 
 fn reply(text: &str) -> v1::RunEvent {
     v1::RunEvent {
         event: Some(v1::run_event::Event::Reply(text.to_string())),
+        ..Default::default()
     }
 }
 
 fn end(end: v1::RunEnd) -> v1::RunEvent {
     v1::RunEvent {
         event: Some(v1::run_event::Event::End(end)),
+        ..Default::default()
     }
 }
 
@@ -614,4 +617,37 @@ fn test_no_daemon_ends_the_command_as_the_reach_says() {
     ))));
     assert_eq!(declined.exit(), Exit::REFUSED);
     assert_eq!(declined.code(), "x-y");
+}
+
+// Pages are discrete: a client keeps the last COMPLETE page it was given, so a
+// stream cut right after a page with several events resumes at that page,
+// takes none of its events twice and loses none.
+#[test]
+fn test_a_resume_right_after_a_page_of_several_events_takes_each_event_once() {
+    let mut pages = Pages::default();
+    // Page 3 tells three events; the stream breaks after two.
+    assert!(pages.admit(3));
+    assert!(pages.admit(3));
+    assert_eq!(pages.resume(), 0, "no page is complete yet");
+    pages.reconnect();
+    // The resume asks for the page again, and is told it whole.
+    assert!(!pages.admit(3), "the first was taken");
+    assert!(!pages.admit(3), "the second was taken");
+    assert!(pages.admit(3), "the third is new");
+    // The next page completes it.
+    assert!(pages.admit(4));
+    assert_eq!(pages.resume(), 4, "page 3 is complete, 4 is being told");
+    pages.finish();
+    assert_eq!(pages.resume(), 5);
+}
+
+#[test]
+fn test_a_stream_cut_between_pages_resumes_after_the_last_complete_one() {
+    let mut pages = Pages::default();
+    assert!(pages.admit(1));
+    assert!(pages.admit(2));
+    assert_eq!(pages.resume(), 2, "page 1 is complete");
+    pages.reconnect();
+    assert!(!pages.admit(2), "page 2's one event was taken");
+    assert!(pages.admit(3), "what follows is new");
 }

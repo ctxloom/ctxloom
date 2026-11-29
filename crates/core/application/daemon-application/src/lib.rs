@@ -39,25 +39,28 @@ mod ports;
 pub mod positions;
 pub mod reactions;
 mod rehost;
+mod reports;
+mod tail;
 mod terminal;
 mod watches;
 
 pub use daemon::{Daemon, Folds, Place, Ports, Taken, HAND_OVER_PERIOD};
 pub use one_shot::{
-    Created, HostProject, HostRequest, Hosted, OneShotControl, OneShotHost, OneShots, Told, Watch,
-    STOP_GRACE_MS,
+    Created, HostProject, HostRequest, OneShotHost, OneShots, Told, STOP_GRACE_MS, STOP_SIGNAL,
 };
 pub use ports::{
     child_env_field, ChildHomes, ChildInputs, ChildPlans, ChildWorkspaces, Distilling, Ears,
     ForLaunch, HoldFlushed, HostedEngine, Monotonic, Program, StartHolds, Transcripts,
 };
+pub use reports::RunRecord;
 pub use run_launcher::{Sweeper, Swept};
+pub use tail::{stop_requested, BoxFuture, Logged, RunLog, RunTail};
 pub use terminal::{
     Created as TerminalCreated, FrontendReports, Frontended, Placed as TerminalPlaced,
     PreparedLaunches, Seen, TerminalHost, TerminalRequest, Terminals, Told as TerminalTold, Waits,
-    Watch as TerminalWatch, POLL, START_WITHIN,
+    POLL, START_WITHIN,
 };
-pub use watches::{signal_of, SessionWatch, SessionWatches, KEEPALIVE};
+pub use watches::{signal_of, OpenWatch, SessionWatches, KEEPALIVE};
 
 #[cfg(test)]
 #[path = "daemon.test.rs"]

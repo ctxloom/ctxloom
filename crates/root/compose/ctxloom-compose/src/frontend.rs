@@ -682,6 +682,7 @@ fn report_book(launch: &Launch, report: &Report) -> CommandBook {
             runs_application::RunnerFact::RunExited(runs::RecordRunExited {
                 code: code.unwrap_or(0),
                 signal: signal.unwrap_or(0),
+                diagnosis: Default::default(),
             })
             .book(&who)
         }
@@ -743,12 +744,15 @@ async fn follow(
     followed: &Mutex<Followed>,
 ) {
     let mut until: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.and_last_word());
+    let mut pages = client::Pages::default();
     loop {
+        let from_position = pages.resume();
         let opened = async {
             let api = reach.reach().await.ok()?;
             Some(
                 api.watch_run(v1::WatchRunRequest {
                     name: name.to_string(),
+                    from_position,
                 })
                 .await,
             )
@@ -767,12 +771,13 @@ async fn follow(
                 continue;
             }
         };
-        if heard_out(events, stop, &mut until, followed).await {
+        if heard_out(events, stop, &mut until, (followed, &mut pages)).await {
             return;
         }
         if over.is_set() {
             return;
         }
+        pages.reconnect();
         tokio::time::sleep(WATCH_AGAIN).await;
     }
 }
@@ -783,7 +788,7 @@ async fn heard_out(
     mut events: Box<dyn RunEvents>,
     stop: &host_launcher::Stop,
     until: &mut Pin<Box<dyn Future<Output = ()> + Send + '_>>,
-    followed: &Mutex<Followed>,
+    (followed, pages): (&Mutex<Followed>, &mut client::Pages),
 ) -> bool {
     loop {
         let next = match first(events.next(), until).await {
@@ -793,6 +798,9 @@ async fn heard_out(
         let Some(Ok(event)) = next else {
             return false;
         };
+        if !pages.admit(event.position) {
+            continue;
+        }
         let mut followed = followed.lock().unwrap_or_else(|e| e.into_inner());
         match event.event {
             Some(v1::run_event::Event::Stop(_)) => stop.request(),
@@ -801,6 +809,7 @@ async fn heard_out(
             }
             Some(v1::run_event::Event::End(end)) => {
                 followed.end = Some(end);
+                pages.finish();
                 return true;
             }
             Some(v1::run_event::Event::Reply(_)) | None => {}

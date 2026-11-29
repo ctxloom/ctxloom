@@ -66,6 +66,11 @@ pub(super) fn engine_ended() -> Any {
         cause: EndCause::RunnerExit,
         exit_code: Some(0),
         detail: String::new(),
+        code: String::new(),
+        args: Vec::new(),
+        refusals: Vec::new(),
+        notices: Vec::new(),
+        exit_status: 0,
     }))
 }
 

@@ -39,6 +39,7 @@ fn the_noun_is_hidden_and_has_a_verb_for_each_test_command() {
             "session-events",
             "library-events",
             "watch-library",
+            "watch-run",
             "record",
             "seed-rehosts",
             "hold-lock"

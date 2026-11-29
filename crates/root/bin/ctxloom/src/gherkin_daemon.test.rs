@@ -1015,6 +1015,13 @@ fn hosted_child(w: &mut World) {
     let dir = stub_claude(w, &child_stub());
     let seeded = run_now(w, &["test", "seed-session", "amber-quiet-heron"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    // The seed wrote the store from a process of its own, which no real
+    // command does (the daemon is the one writer): the daemon sees it at its
+    // next poll, so the launch waits until it does.
+    until(w, "the daemon to see the seeded owner", DAEMON_WAIT, |w| {
+        let ran = run_now(w, &["session", "show", "amber-quiet-heron"]);
+        (ran.code == 0).then_some(())
+    });
     let mut env = env_of(w);
     env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -1110,6 +1117,14 @@ pub(super) fn claims(w: &mut World, step: &cucumber::gherkin::Step) -> bool {
         return true;
     }
     if text.contains("through her daemon") {
+        tui_session(w, step, false);
+        return true;
+    }
+    if text.contains("in a worktree, and it leaves work in its checkout") {
+        // The assistant writes a file in its checkout and ends: the daemon
+        // cannot take a checkout that holds work, and says so after the exit.
+        w.git_backed();
+        files::put(assistant_dir(w).join("leaves-work"), "yes");
         tui_session(w, step, false);
         return true;
     }
@@ -1461,6 +1476,7 @@ trap 'echo asked > "$p/asked"' TERM
 : > "$p/tui-started"
 i=0
 while [ ! -e "$here/release" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+[ ! -e "$here/leaves-work" ] || echo work > "$PWD/unfinished.txt"
 exit "$(cat "$here/tui-exit" 2>/dev/null || echo 0)"
 "#,
         records = records_itself()
@@ -5590,7 +5606,11 @@ fn exits_uncancelled(w: &mut World, _child: String) {
 /// variable's value by its name.
 fn child_env(w: &World) -> std::collections::BTreeMap<String, String> {
     let env = until(w, "the child's environment", DAEMON_WAIT, |w| {
-        files::read(stub_dir(w).join("child-env")).ok()
+        // The stub makes the file before it fills it: what is read is what
+        // it wrote once it ended its last line.
+        files::read(stub_dir(w).join("child-env"))
+            .ok()
+            .filter(|text| text.ends_with('\n'))
     });
     env.lines()
         .filter_map(|line| line.split_once('='))

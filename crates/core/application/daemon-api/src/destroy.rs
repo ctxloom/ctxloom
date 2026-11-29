@@ -645,7 +645,6 @@ impl<E: Edge> Api<E> {
         let name = SessionName::parse(&request.name)
             .map_err(|rejection| invalid(&request.name, &rejection))?;
         let write = !request.validate_only;
-        self.parts.hosting.fresh().await;
         // O2: a retry of a removal still open resumes it where it got to,
         // never judged again (its own trash would refuse it: no lock).
         if write && !request.request_id.is_empty() {

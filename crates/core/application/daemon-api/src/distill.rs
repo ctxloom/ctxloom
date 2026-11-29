@@ -31,8 +31,6 @@
 
 use std::sync::Arc;
 
-use angzarr_embedded::Payload as _;
-
 use coded_diagnostic::Report;
 use daemon_proto::v1;
 use exit_code::{Exit, ExitClass};
@@ -202,159 +200,20 @@ pub(crate) struct Distilling {
     pub(crate) notices: Vec<v1::Notice>,
 }
 
-/// How long a distill's watch waits, past its run's own end, for what its
-/// answer came to before it ends as the run did.
-const OUTCOME_WITHIN: std::time::Duration = std::time::Duration::from_secs(120);
-
-/// How often it looks at the run's stream meanwhile.
-const OUTCOME_LOOK: std::time::Duration = std::time::Duration::from_millis(100);
-
-/// A distill run's watch: the run's own events, its end held until the
-/// policy has recorded what the answer came to, then the notices the write
-/// said and the end it came to (the run's own when it was written). A run
-/// that ended in failure has no answer to write, and ends as it did.
-pub(crate) struct DistillWatch<E> {
-    inner: crate::RunStream,
-    edge: Arc<E>,
-    runtime: tokio::runtime::Handle,
-    run: String,
-    /// The item's reference, said when its run fails.
-    reference: String,
-    queued: std::collections::VecDeque<v1::RunEvent>,
-    over: bool,
-}
-
-impl<E: Edge + 'static> DistillWatch<E> {
-    pub(crate) fn new(
-        inner: crate::RunStream,
-        edge: Arc<E>,
-        (run, reference): (&str, &str),
-    ) -> DistillWatch<E> {
-        DistillWatch {
-            inner,
-            edge,
-            runtime: tokio::runtime::Handle::current(),
-            run: run.to_string(),
+/// A run that came to no answer is a distill that failed, its cause the
+/// run's end: `end` said as the distill of `reference` failing.
+pub(crate) fn failed_end(reference: &str, end: v1::RunEnd) -> v1::RunEnd {
+    let Some(cause) = run_application::client::error_of(&end) else {
+        return end;
+    };
+    let failed = hosted(
+        Report::of(&library_application::AppError::DistillFailed {
             reference: reference_of(reference),
-            queued: std::collections::VecDeque::new(),
-            over: false,
-        }
-    }
-
-    /// What the run's stream records of the write, when it does: its end
-    /// (empty: written) and its notices.
-    fn outcome(&self) -> Option<(Vec<u8>, Vec<Vec<u8>>)> {
-        let root = uuid::Uuid::parse_str(&self.run).ok()?;
-        let cover = angzarr_embedded::v1::Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
-            root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
-            edition: None,
-        };
-        let edge = Arc::clone(&self.edge);
-        let (tell, heard) = std::sync::mpsc::channel();
-        self.runtime.spawn(async move {
-            let _ = tell.send(edge.events(&cover, 0).await.unwrap_or_default());
-        });
-        heard.recv().ok()?.into_iter().find_map(|page| {
-            let Some(angzarr_embedded::v1::event_page::Body::Event(any)) = page.body else {
-                return None;
-            };
-            match runs::RunEvent::from_any(&any) {
-                Ok(runs::RunEvent::DistillWritten(written)) => Some((written.end, written.notices)),
-                _ => None,
-            }
-        })
-    }
-
-    /// The events that stand for the run's end `end`, once what the write
-    /// came to is in.
-    fn ending(&mut self, end: v1::RunEvent) {
-        let failed = matches!(
-            &end.event,
-            Some(v1::run_event::Event::End(run_end)) if run_end.exit != 0
-        );
-        let outcome = (!failed).then(|| self.waited_for_outcome()).flatten();
-        let Some((written_end, notices)) = outcome else {
-            let end = match failed {
-                true => self.failed(end),
-                false => end,
-            };
-            self.queued.push_back(end);
-            return;
-        };
-        for notice in notices {
-            if let Ok(notice) = <v1::Notice as prost::Message>::decode(notice.as_slice()) {
-                self.queued.push_back(v1::RunEvent {
-                    event: Some(v1::run_event::Event::Notice(notice)),
-                });
-            }
-        }
-        let replaced = <v1::RunEnd as prost::Message>::decode(written_end.as_slice())
-            .ok()
-            .filter(|_| !written_end.is_empty());
-        self.queued.push_back(match replaced {
-            Some(run_end) => v1::RunEvent {
-                event: Some(v1::run_event::Event::End(run_end)),
-            },
-            None => end,
-        });
-    }
-
-    /// A run that came to no answer is a distill that failed, its cause the
-    /// run's end.
-    fn failed(&self, end: v1::RunEvent) -> v1::RunEvent {
-        let Some(v1::run_event::Event::End(run_end)) = &end.event else {
-            return end;
-        };
-        let Some(cause) = run_application::client::error_of(run_end) else {
-            return end;
-        };
-        let failed = hosted(
-            Report::of(&library_application::AppError::DistillFailed {
-                reference: self.reference.clone(),
-                cause: Report::of(&cause),
-            }),
-            cause.exit(),
-        );
-        v1::RunEvent {
-            event: Some(v1::run_event::Event::End(run_application::client::end_of(
-                &failed,
-            ))),
-        }
-    }
-
-    /// What the write came to, once the policy records it, within
-    /// [`OUTCOME_WITHIN`].
-    fn waited_for_outcome(&self) -> Option<(Vec<u8>, Vec<Vec<u8>>)> {
-        let looks = OUTCOME_WITHIN.as_millis() / OUTCOME_LOOK.as_millis();
-        for _ in 0..looks {
-            if let Some(outcome) = self.outcome() {
-                return Some(outcome);
-            }
-            std::thread::sleep(OUTCOME_LOOK);
-        }
-        None
-    }
-}
-
-impl<E: Edge + 'static> Iterator for DistillWatch<E> {
-    type Item = v1::RunEvent;
-
-    fn next(&mut self) -> Option<v1::RunEvent> {
-        if let Some(event) = self.queued.pop_front() {
-            return Some(event);
-        }
-        if self.over {
-            return None;
-        }
-        let event = self.inner.next()?;
-        if matches!(event.event, Some(v1::run_event::Event::End(_))) {
-            self.over = true;
-            self.ending(event);
-            return self.queued.pop_front();
-        }
-        Some(event)
-    }
+            cause: Report::of(&cause),
+        }),
+        cause.exit(),
+    );
+    run_application::client::end_of(&failed)
 }
 
 impl<E: Edge + 'static> Api<E> {

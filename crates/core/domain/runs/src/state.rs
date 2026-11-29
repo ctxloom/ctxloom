@@ -42,6 +42,8 @@ pub struct RunState {
     pub answer: Option<String>,
     /// A distill's answer was written, or refused, and recorded as such.
     pub distill_written: bool,
+    /// What the daemon said of the run after its end was recorded.
+    pub noticed: bool,
 }
 
 /// A turn queued and not yet ended (S-b).
@@ -101,6 +103,7 @@ fn fold(state: &mut RunState, event: &RunEvent, sequence: u64) {
         RunEvent::SummaryReportedRecorded(_) => state.summaries += 1,
         RunEvent::FinalReportedRecorded(reported) => state.final_reported = Some(reported.turn),
         RunEvent::RunEnded(ended) => state.ended = Some(ended.cause),
+        RunEvent::RunNoticed(_) => state.noticed = true,
     }
 }
 

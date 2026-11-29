@@ -46,7 +46,7 @@ fn a_childs_home_and_its_files_are_in_its_projects_session_directory() {
 // order said.
 #[test]
 fn a_childs_observations_are_heard_by_run_in_order() {
-    let pumps = Pumps::new();
+    let pumps = Pumps::new(Arc::new(tokio::sync::Notify::new()));
     let said = vec![
         ChildObservation::Started {
             native_id: "n1".to_string(),
@@ -226,117 +226,107 @@ fn the_kill_switch_is_taken_by_the_step_it_names_alone() {
     assert!(!files.take_die_at("turn"), "taken once");
 }
 
-// ---------------------- a read catches up first (owner, H3's condition)
+// ---------------------- the loop's rounds are counted, no read waits on them
 
-/// Whether `future` is ready on one poll (a waker that wakes nothing: the
-/// test drives the loop's rounds itself, never a timer).
-fn ready<F: std::future::Future + ?Sized>(future: &mut std::pin::Pin<Box<F>>) -> bool {
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    future.as_mut().poll(&mut cx).is_ready()
-}
-
-// A read of the API (`Hosting::fresh`, which every projection query the
-// daemon serves awaits first: GetSession, ListSessions, SearchSessions,
-// GetTranscript, GetProject, AssembleContext) answers only once a round
-// that STARTED after it was asked has finished, so its catch-up read what
-// was committed before the read; a round already running when it was asked
-// does not do. Forced: the rounds are the test's.
+// A read answers from the folds as they are: every projector the kernel
+// registers is folded in the call that commits a book, before it is
+// answered, so there is no round to wait for. The count is what a
+// test-support daemon says of itself, the last round finished.
 #[tokio::test]
-async fn a_read_waits_for_a_round_started_after_it_was_asked() {
+async fn the_rounds_a_daemon_reports_are_the_last_one_finished() {
     use daemon_api::Hosting;
-    let one_shots = Arc::new(daemon_application::OneShots::new(Box::new(Kept(
-        Arc::default(),
-    ))));
     let shared = super::Shared::new(
         session_index::SessionIndexes::default(),
-        one_shots,
+        daemon_board::Boards::default(),
         unsaid(),
     );
+    assert_eq!(shared.rounds(), 0);
     let running = shared.round_starts();
-    let mut read = shared.fresh();
-    assert!(!ready(&mut read), "no round since it was asked");
+    assert_eq!(shared.rounds(), 0, "started, not finished");
     shared.round_done(running);
-    assert!(
-        !ready(&mut read),
-        "the round running when it was asked is not enough"
-    );
+    assert_eq!(shared.rounds(), 1);
     let next = shared.round_starts();
-    assert!(!ready(&mut read), "a round started, not finished");
     shared.round_done(next);
-    assert!(ready(&mut read), "the round after it finished: caught up");
+    assert_eq!(shared.rounds(), 2);
 }
 
-/// A host whose one-shot is placed at once and ended when the test says,
-/// through the `Told` it keeps.
-struct Kept(Arc<Mutex<Vec<daemon_application::Told>>>);
-
-struct NoStop;
-
-impl daemon_application::OneShotControl for NoStop {
-    fn stop(&self) {}
-}
-
-impl daemon_application::OneShotHost for Kept {
-    fn host(
-        &self,
-        _: daemon_application::HostRequest,
-        told: daemon_application::Told,
-    ) -> Box<dyn daemon_application::OneShotControl> {
-        told.placed(&run_application::Placement {
-            run: "0195f0a4-7b1e-7000-8000-000000000001".to_string(),
-            session: SESSION.to_string(),
-            name: "projects/calm-otter/sessions/harp-1".to_string(),
-            harp: "harp-1".to_string(),
-            engine: "claude-code".to_string(),
-            ..Default::default()
-        });
-        self.0.lock().unwrap().push(told);
-        Box::new(NoStop)
-    }
-}
-
-// askew-glitter: a one-shot's client hears its reply the moment it ends
-// (`Told::done`), and may ask the daemon to stop at once. What the API
-// says it hosts is the one-shots as they are NOW, never the loop's last
-// round's copy: the round below saw it live, it then ended before the
-// next, and a stop between them is not refused for it.
+// What the API says the daemon hosts: the loop's children, and the
+// one-shots the RECORD says are live (the board's runs of the one-shot mode
+// enqueued and not ended), never a copy of an earlier round.
 #[test]
-fn a_one_shot_that_ended_is_not_hosted_before_the_loops_next_round() {
+fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_the_record() {
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
+    use angzarr_embedded::{Payload as _, ProjectorHandler as _};
     use daemon_api::Hosting;
     use daemon_proto::v1::hosted_run::Kind;
-    let told = Arc::new(Mutex::new(Vec::new()));
-    let one_shots = Arc::new(daemon_application::OneShots::new(Box::new(Kept(
-        Arc::clone(&told),
-    ))));
+    let board = daemon_board::Boards::default();
+    let root = Uuid::from_bytes([1; 16]);
+    let page = |sequence, event: runs::RunEvent| EventPage {
+        sequence,
+        body: Some(event_page::Body::Event(event.to_any())),
+        ..Default::default()
+    };
+    let hand = |pages: Vec<EventPage>| {
+        angzarr_embedded::testing::block_on_ready(board.dispatch(&ProjectRequest {
+            events: Some(EventBook {
+                cover: Some(Cover {
+                    domain: runs::RUN_DOMAIN.to_string(),
+                    root: Some(root.clone()),
+                    edition: None,
+                }),
+                next_sequence: pages.last().map_or(0, |p| p.sequence + 1),
+                pages,
+                snapshot: None,
+            }),
+        }))
+        .unwrap();
+    };
     let shared = super::Shared::new(
         session_index::SessionIndexes::default(),
-        Arc::clone(&one_shots),
+        board.clone(),
         unsaid(),
     );
-    one_shots.create(daemon_application::HostRequest::default());
+    hand(vec![page(
+        0,
+        runs::RunEvent::RunEnqueued(runs::RunEnqueued {
+            session: SESSION.to_string(),
+            incarnation: 1,
+            mode: runs::RunMode::OneShot,
+            launcher_lock: String::new(),
+            grant: None,
+            spec: None,
+        }),
+    )]);
     // The round, as the loop tells it: its children.
     let child = (
         SESSION.to_string(),
         "0195f0a4-7b1e-7000-8000-000000000009".to_string(),
     );
     shared.tell(vec![child], std::time::Instant::now());
-    assert_eq!(
-        kinds(&shared.hosted()),
-        [
-            ("000000000009", Kind::Child),
-            ("000000000001", Kind::OneShot)
-        ],
-        "the round's child, and the one-shot live"
+    let listed = shared.hosted();
+    let hosted = kinds(&listed);
+    assert!(
+        hosted.contains(&("000000000009", Kind::Child)),
+        "{hosted:?}"
     );
-    told.lock().unwrap()[0].done(run_application::Done {
-        result: Ok(run_application::Answer {
-            harp: "harp-1".to_string(),
-            session: SESSION.to_string(),
-            engine: "claude-code".to_string(),
-            answer: "HELLO".to_string(),
+    assert!(
+        hosted.iter().any(|(_, kind)| *kind == Kind::OneShot),
+        "the one-shot live in the record: {hosted:?}"
+    );
+    hand(vec![page(
+        1,
+        runs::RunEvent::RunEnded(runs::RunEnded {
+            cause: runs::EndCause::RunnerExit,
+            exit_code: Some(0),
+            detail: String::new(),
+            code: String::new(),
+            args: Vec::new(),
+            refusals: Vec::new(),
+            notices: Vec::new(),
+            exit_status: 0,
         }),
-        notices: Vec::new(),
-    });
+    )]);
     assert_eq!(
         kinds(&shared.hosted()),
         [("000000000009", Kind::Child)],
@@ -373,12 +363,9 @@ fn the_shared_round_says_the_daemons_home_is_gone_once_it_is_removed() {
     let home = root.root().join("home").join(".ctxloom");
     let files = DaemonFiles::new(fixtures::fs(), &home);
     let _held = files.hold_instance(Duration::ZERO).expect("the lock");
-    let one_shots = Arc::new(daemon_application::OneShots::new(Box::new(Kept(
-        Arc::default(),
-    ))));
     let shared = super::Shared::new(
         session_index::SessionIndexes::default(),
-        one_shots,
+        daemon_board::Boards::default(),
         unsaid(),
     )
     .watching(DaemonFiles::new(fixtures::fs(), &home));
@@ -395,16 +382,11 @@ fn the_shared_round_says_the_daemons_home_is_gone_once_it_is_removed() {
 fn a_drains_period_is_the_requests_else_the_configs_else_the_default() {
     use daemon_api::Hosting;
     use std::sync::atomic::{AtomicU64, Ordering};
-    let one_shots = || {
-        Arc::new(daemon_application::OneShots::new(Box::new(Kept(
-            Arc::default(),
-        ))))
-    };
     let said = Arc::new(AtomicU64::new(0));
     let config = Arc::clone(&said);
     let shared = super::Shared::new(
         session_index::SessionIndexes::default(),
-        one_shots(),
+        daemon_board::Boards::default(),
         super::Period {
             default: Duration::from_secs(300),
             configured: Box::new(move || match config.load(Ordering::SeqCst) {
@@ -426,7 +408,7 @@ fn a_drains_period_is_the_requests_else_the_configs_else_the_default() {
     assert_eq!(shared.hand_over_seconds(), 5);
     let asked = super::Shared::new(
         session_index::SessionIndexes::default(),
-        one_shots(),
+        daemon_board::Boards::default(),
         super::Period {
             default: Duration::from_secs(300),
             configured: Box::new(|| Some(Duration::from_secs(60))),

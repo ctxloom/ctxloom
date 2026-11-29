@@ -84,7 +84,6 @@ impl<E: run_ports::Edge> crate::Api<E> {
     pub async fn get_trust(&self, request: v1::GetTrustRequest) -> Result<v1::Trust, ApiError> {
         let name = TrustName::parse(&request.name).ok_or_else(|| not_a_trust(&request.name))?;
         let trusting = self.trusting_ports()?;
-        self.parts.hosting.fresh().await;
         let row = self
             .parts
             .index
@@ -116,7 +115,6 @@ impl<E: run_ports::Edge> crate::Api<E> {
     ) -> Result<v1::ListTrustsResponse, ApiError> {
         let _ = request;
         let trusting = self.trusting_ports()?;
-        self.parts.hosting.fresh().await;
         let trusts = trusting
             .index
             .index()

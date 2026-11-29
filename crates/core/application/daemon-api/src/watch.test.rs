@@ -73,7 +73,7 @@ async fn a_watch_opens_with_the_sessions_signal_and_makes_it_wakeable_while_open
     .await;
     f.catch_up().await;
     let mut stream = f.api.watch_session(watch_of(NAME)).await.unwrap();
-    let first = stream.next().expect("the signal it opened with");
+    let first = stream.next_change().await;
     assert_eq!(first.outstanding_wake, NONCE);
     assert!(shown(&f).await.wakeable);
     let uid = shown(&f).await.uid;
@@ -99,6 +99,31 @@ async fn a_watch_of_a_session_nobody_holds_or_of_no_name_is_refused() {
             .map(|_| ()),
     );
     assert_eq!(invalid.reason, "shape");
+}
+
+// A watch is a future: with nothing changed it is pending (on a runtime of
+// one thread, which a thread parked on a condvar would block), and a change
+// the projections fold wakes it with the new signal.
+#[tokio::test]
+async fn a_watch_awaits_a_change_without_a_thread_and_yields_it() {
+    let (f, _watches) = watched().await;
+    let mut stream = f.api.watch_session(watch_of(NAME)).await.unwrap();
+    assert_eq!(stream.next_change().await, stream.current());
+    let waiting = tokio::time::timeout(Duration::from_millis(100), stream.next_change()).await;
+    assert!(waiting.is_err(), "nothing changed: the watch waits");
+    on_session(
+        &f,
+        &sessions::IssueWake {
+            nonce: NONCE.to_string(),
+        },
+        "wake:1",
+    )
+    .await;
+    f.catch_up().await;
+    let changed = tokio::time::timeout(Duration::from_secs(5), stream.next_change())
+        .await
+        .expect("the change wakes the watch");
+    assert_eq!(changed.outstanding_wake, NONCE);
 }
 
 // `session show` says a wake was sent and not answered: disarmed, nothing
@@ -169,4 +194,45 @@ async fn a_watch_waiting_for_the_board_holds_no_pending_messages() {
         !stalled,
         "a reader of the pending messages stalled behind a watch waiting for the board (read {waited} times)"
     );
+}
+
+/// Replaces the reads that waited for the loop's round: a book the kernel
+/// folded is visible to the very next read, with no round awaited. Forced:
+/// commit, then read at once, the index never caught up by anything but the
+/// kernel's own call.
+#[tokio::test]
+async fn test_a_book_the_kernel_folded_is_visible_to_the_very_next_read() {
+    let index = session_index::SessionIndexes::default();
+    let world = crate::server::tests::World::folding(Some(index.clone()));
+    let name = "projects/calm-quiet-heron/sessions/amber-swift-owl";
+    let root = sessions::SessionName::parse(name).unwrap().root();
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(root),
+        edition: None,
+    };
+    let mint = sessions::MintSession {
+        harp: "amber-swift-owl".to_string(),
+        project_id: "p".to_string(),
+        project_dir: "/work".to_string(),
+        output_dir: "/work/ctxloom/amber-swift-owl".to_string(),
+        engine: "claude-code".to_string(),
+        origin: sessions::Origin::Session,
+        started_at: None,
+        depth: 0,
+        owner: None,
+        workspace: None,
+    };
+    let uid = sessions::SessionName::parse(name).unwrap().uid();
+    assert!(index.index().find_by_id(&uid).is_none(), "nothing yet");
+    world
+        .handle(sessions::keyed_book(cover, &mint, "mint:amber-swift-owl"))
+        .await
+        .unwrap();
+    let position = index.position();
+    assert!(
+        index.index().find_by_id(&uid).is_some(),
+        "the committed session is in the index, no catch-up and no round between"
+    );
+    assert!(position > 0, "and the fold moved the index's position");
 }

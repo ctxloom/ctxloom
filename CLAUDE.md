@@ -592,8 +592,10 @@ session's state goes through angzarr-embedded over the ONE per-user
 angzarr-store-sqlite"), every project's streams in it, each rooted on its
 resource name (below), every hook's fact an event when it is delivered. `session list`, `search` and `show`
 are the daemon's reads (slice 2 step 6, "The daemon's API"), from the session
-index it keeps warm, each waiting for the daemon's next round so it answers
-what was committed before it was asked; `transcript show` is one too
+index it keeps warm, answered from the folds as they are (no read waits for a
+round: the kernel folds every projector it registers in the call that commits
+a book, before the call is answered, so a read asked after a write answered
+sees it; angzarr-embedded's `project_all`); `transcript show` is one too
 (`GetTranscript`, owner's H3 follow-up); so a live session shows what was delivered so far; nothing projects the events into a file (no
 `transcripts/transcript.jsonl`, `records/*.jsonl`, position file or
 `metadata.json`). A session's directory, `.ctxloom/sessions/<harp>/` in the
@@ -1191,8 +1193,44 @@ aggregate refusal's refusals, and the exit crosses as its code
 to its end under the daemon (owner s4-Q7: the tokens are spent for nobody;
 its reply is in the run's facts, its words in the transcript); a daemon
 killed mid-turn fails the command (10, the stream broken: S8(a), a one-shot
-is not run again). `GetRun` and `WatchRun` of a run the daemon does not
-host are `RunNotFound`. The daemon counts its one-shots as what it hosts
+is not run again). `GetRun` and `WatchRun` are answered from the run's OWN
+stream and the board (P4): `WatchRun` tails the stream from
+`WatchRunRequest.from_position` (the stream sequence of the next page owed;
+each `RunEvent.position` is its page's sequence, and pages are discrete: a
+page's events are told together, as consecutive events sharing the position,
+and a client keeps the last COMPLETE page it was given, `run_application::
+client::Pages`, resuming at that page plus one; none given, from the first), `daemon_api::RunStream`
+over `StreamRunLog`, an async task that holds no thread, and a daemon that
+did not host the run, or has forgotten it, serves it alike; a run the board
+has none of is `RunNotFound`. ONE EVENT SAYS A RUN ENDED AND WHY (owner
+2026-11-27): a hosted one-shot's end is its `RunEnded`, which carries the
+exit status its command ends with, the diagnostic's code and args, an
+aggregate refusal's refusals and the notices the run said (`RunDiagnosis`, on
+`RecordRunExited` and `RecordLaunchFailed`, copied to `RunEnded`). They are
+known only once the run's result is, so the launcher does not record a
+one-shot's end (`Launcher::deferring_ends`, set where the daemon builds its
+run use cases; the human's session, whose frontend reports its own exit,
+still ends as before): it returns the exit (`Launched::end`, a `PendingEnd`)
+and `Runs::run` records ONE end fact with the diagnosis, after the engine's
+checkout is let go and BEFORE it lets the session's lock go. Until then the
+run is live with its lock held, so a sweep that finds the engine gone finds
+the lock held and leaves it to its host (forced in run-application's
+`a_sweep_between_the_engines_exit_and_the_hosts_end_does_not_end_the_run`).
+A stop asked of the run is `RequestStop` on its own stream, read from it by
+the host that records the end, whose diagnostic is then `run-application-
+stopped`. A watch's reply is the answer its `TurnCompletedRecorded` holds,
+told with the end's page; a run no host diagnosed (a session's, a sweep's)
+ends as its cause and exit say. A TERMINAL session's end is its frontend's
+exit report, which cannot carry what the daemon says after it: the checkout it
+could not take and the workspace it could not have. The daemon records those
+as a fact of the run's own, `RecordRunNoticed` (event `RunNoticed`, keyed
+`noticed:<run>`, recorded once, after the exit, where the checkout is let
+go), apart from the one end; a watch of a terminal run holds its end until
+that fact and tells the notices and the end as one page, so the frontend,
+which reads for up to 10 s after the TUI, prints them. What the session said
+before its terminal started (its plan's, its sign-in's, its launch's) rides
+the `CreateRun` answer's `Run.notices`. The daemon counts its one-shots as what it hosts, read from the board's live
+`ONE_SHOT` runs (`Board::live_runs`), not a table
 (idle, `GetDaemon`'s `runs` as ONE_SHOT, a `StopDaemon` refusal), stops
 them with its children (`end_all`, as a SIGTERM) and waits for each to end
 before its store is closed.
@@ -1313,8 +1351,9 @@ to end in j001000. A HOSTED one-shot's stop crosses to its daemon (U4): the
 command sends the run's `runs.RequestStop{reason: <signal>}` through the
 coordinator (keyed `stop:<run>`, so a second is a DUPLICATE; one heard
 before the run is placed is sent once it is; the user gate admits
-`RequestStop`), the daemon's tick finds the `StopRequested` in the run's
-stream (`Daemon`'s stop step) and requests the run's `Stop`, says `stop` on
+`RequestStop`), the hosting task follows the run's stream for the
+`StopRequested` (`daemon_application::stop_requested`; no stop-handle
+table), requests the run's `Stop`, says `stop` on
 `WatchRun`, and ends the run `run-application-stopped` for that signal; the
 command keeps reading to the end and exits 128 plus the signal's number. A
 stop that cannot reach the daemon is said as a notice; the engine then runs
@@ -1783,7 +1822,12 @@ projection updates the worker agents"):
    positions in the store, `CatchUp::stored`).
 4. Every READ answers from a projection (the session index, the library
    checkouts, the board), never by folding a stream or observing per call
-   beyond its own need.
+   beyond its own need. ONE exception, by ruling (owner 2026-11-27, P4):
+   a WATCH of one run follows that run's OWN stream from a sequence (the
+   resume token a client holds): tailing one stream is not a list read, so
+   no projection of every run's events stands between the stream and its
+   watcher (`daemon_application::RunTail`; a list read, or a read that must
+   be fresh, still answers from a projection).
 5. Event HANDLERS (a projector, or the agent runner that hosts the
    sessions) consume those events, possibly batching them, and drive work
    outward: the runner sets or delivers what a session is owed, and the
@@ -1804,8 +1848,10 @@ projection updates the worker agents"):
    the positions its re-assemblies covered; `sessions::owes`,
    `sessions::touched`) and records the existing `ContextOwed` event; the
    session index folds it, and the hook only COLLECTS (`RedeliverContext`).
-   `WatchLibrary` is woken by the fold itself (`LibraryCheckout::watch`),
-   never polled. `RecordLibraryChanged` is on the user allowlist as every
+   `WatchLibrary` reads the checkout model's log of recorded changes from a
+   cursor and awaits the model's position (`LibraryTail`,
+   `LibraryCheckouts::changed`), never polled and no thread parked.
+   `RecordLibraryChanged` is on the user allowlist as every
    session fact is (the allowlist is read from the aggregate), though no
    client sends it: it is the daemon's own, like `RecordContextOwed`, which
    nothing sends any more but the aggregate still handles.
@@ -1962,8 +2008,8 @@ legacy code):
   hand-off the design replaces (naming its inventory row,
   `.plan/messages-only.plan.md`, and ending with the phase that removes it,
   P3, P4 or P5: an entry naming P2 or no phase fails), else the runner's own
-  state. Today 34 hits:
-  11 debt, 23 runner state or test fakes. An entry that covers nothing fails.
+  state. Today 28 hits:
+  2 debt, 26 runner state or test fakes. An entry that covers nothing fails.
   Heuristic: it errs loud and misses other shapes (`Mutex<Option<..>>`, a
   `Held` handle). Self-tests: `scripts/handoff-check.selftest.sh`,
   `scripts/one-writer-check.selftest.sh` (`just selftest`).
@@ -2761,8 +2807,8 @@ the WARM `session-index` the kernel keeps (a session's state its lock's,
 `SessionStates`); never by replaying the store per call. What the loop
 knows (its endpoint, the runs it hosts, its idle time, a stop asked) is the
 `Hosting` port, `ctxloom-daemon`'s `Shared`, told at each round, except its
-one-shots, read live from `OneShots` at each call (askew-glitter: a one-shot
-ends on its own thread, its client told its reply in the same change, so a
+one-shots, read from the board's live `ONE_SHOT` runs at each call (a
+one-shot's end is a fact the kernel folds before its client is told, so a
 `StopDaemon` asked right after its reply never counts it); the old stop
 FILE is gone (`daemon stop` is `StopDaemon`). The gRPC edge is
 `adapters/serving/daemon-api-grpc` (tonic stubs generated by
@@ -3200,16 +3246,18 @@ carries a scope (the project's list, one session, or its subtree:
 project must have, else `SessionNotFound`) and filters (states, default LIVE
 alone; agents, profiles, tags, engines, owners), which are the DAEMON's;
 sorting (`--sort`, `session_cli::top::Sort`) orders the snapshot and is the
-client's. The watch is PUSHED, not polled: `daemon_api::top`'s `TopWatch`
-waits on the wake `held_projection::Held::watch_into` sends when a fold
-changes `SessionIndexes`, `PendingApprovals` or the timelines, reads them and
-says what differs from what it last said. A session's state is its lock's
+client's. The watch is PUSHED, not polled: `daemon_api::top`'s `TopStream`
+(a future, `next_event`) awaits the POSITIONS of `SessionIndexes`,
+`PendingApprovals` and the timelines (`held_projection::Held::position` and
+`changed`, moved when a fold changes a model), reads them and says what
+differs from what it last said; the edge drives it on a task, so no thread is
+parked per watch. `WatchTopRequest.log_from_seq` resumes a log from a
+timeline `seq`. A session's state is its lock's
 verdict and a lock let go is no event, so the daemon tells the index's
 watchers when it drops a hosted child's locks (`SessionIndexes::notify`) and
-a watch looks again at 100 ms, 400 ms and 1.5 s after each wake (a frontend's
-lock is let go in its own process). A watch is ended when the client's stream
-is dropped (`TopStream::stopper`, fired by daemon-api-grpc) and its stream
-ends with it. A session's `agent`, `profiles` and `tags` (the bundles its
+a watch looks again at 100 ms, 400 ms and 1.5 s after each wake, on the edge's
+timer (`daemon_api::Timer`; a frontend's lock is let go in its own process). A
+watch is ended when the client's stream is dropped: the edge's task drops it. A session's `agent`, `profiles` and `tags` (the bundles its
 loadout loaded) are `Session` fields 24-26, from its recorded loadout. `state_change_time` is field 27.
 
 The log is `core/read-model/session-timeline`: one time-ordered list per
@@ -4545,8 +4593,7 @@ delivers none (a primary is offered no steer). A hook asks the daemon ONCE
 p95, `just hook-latency`): `DeliverHookContext` (additive, daemon.proto;
 setup-application's `HookContexts`, the wiring's `DaemonHookContexts`, a
 `Caller` of the hook's own session, `Caller::hook_context`), answered from
-the projections with NO round awaited (`GetSession`'s `Hosting::fresh` is
-not on the hook path): the pending messages of the urgencies the hook
+the projections with NO round awaited (no read awaits one): the pending messages of the urgencies the hook
 names, fitted by `messages_context`, each in an element
 `<message id=".." from=".." urgency="..">text</message>` with the text and
 the attribute values XML-escaped (`delivery::escaped`), so a sender's text
@@ -4594,8 +4641,10 @@ acknowledged, so redeemed); a human's prompt never is. One hook answer has ONE 1
 the skill mates line (the hook's own), then the daemon's part: the messages
 (given what is left; past it they wait behind a pointer to `session show`),
 then U13's re-delivered context. The
-daemon publishes each watched session's `SessionSignal` every round (its
-pending wakes, its outstanding wake) and repeats it every 5 s, so a gone
+`WatchSession` reads each watched session's `SessionSignal` (its pending wakes,
+its outstanding wake) from the pending messages and the board and awaits their
+positions (`daemon_api::SessionTail`, a future on a task of the edge: no thread
+is parked per watch), and sends it again every 5 s (`KEEPALIVE`), so a gone
 watcher is noticed. A primary takes `Wake` (never `Steer`) only while
 watched (`session_policies::supported(session, wakeable)`, `GetSession`'s
 `wakeable`); a wake to one nobody watches (a `--no-context` session has no
@@ -4824,8 +4873,8 @@ answer under 2% of the source `library-application-distill-truncated`
 write came to is recorded on the run's stream, `RecordDistillWritten` (event
 `DistillWritten`, keyed `distill:<run>`: the end its watchers are told, empty
 when written, and the notices the write said), and `WatchRun` of a distill
-run (`daemon_api::distill::DistillWatch`) holds the run's own end until it,
-then says the notices and the end it came to, which the CLI says as the
+run (`RunStream`'s derive, either order of the two facts) holds the run's
+own end until it, then says the notices and the end it came to, which the CLI says as the
 command's; a run that came to no answer is `library-application-distill-
 failed`, its cause the run's end. A daemon that restarts mid-write finds the
 run due again from the record and writes it, once. 

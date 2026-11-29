@@ -106,6 +106,17 @@ pub enum Outcome {
     ProgramNotFound(run_ports::ProgramNotFound),
 }
 
+/// The end of a launch its launcher did not record, because its host
+/// records it once it can say how the run ended (a hosted one-shot's:
+/// [`Launcher::deferring_ends`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PendingEnd {
+    /// The engine's command ran and exited: the `RecordRunExited` owed.
+    Exited { code: i32, signal: i32 },
+    /// Nothing ran, or the wait broke: the `RecordLaunchFailed` owed.
+    Failed { deterministic: bool, detail: String },
+}
+
 /// A run launched, and its turn's outcome.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launched {
@@ -130,6 +141,10 @@ pub struct Launched {
     /// Why a worktree asked for could not be had: the engine worked in the
     /// project, and the run says so.
     pub workspace_warning: Option<String>,
+    /// The run's end, owed by its host: none unless the launcher defers ends
+    /// and the run is not the human's session. Until it is recorded the run
+    /// is live, and the locks its host holds say so to a sweep.
+    pub end: Option<PendingEnd>,
 }
 
 /// The launcher: the engines it can drive, the way a command is run, the
@@ -156,6 +171,9 @@ pub struct Launcher<E: Edge, L: RunnerLauncher, R: SessionRecords> {
     /// parked for it, never an async worker); none: on the calling thread,
     /// which only a test without a runtime of workers should do.
     parks: Option<Arc<dyn run_ports::Parks>>,
+    /// Whether the end of a run that is not the human's session is left to
+    /// its host ([`Launcher::deferring_ends`]).
+    defers_ends: bool,
 }
 
 impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
@@ -182,6 +200,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             locks: None,
             workspaces: None,
             parks: None,
+            defers_ends: false,
         }
     }
 
@@ -197,6 +216,16 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
 
     /// The launcher, waiting for each command's end where `parks` says
     /// ([`run_ports::Parks`]): the composition root's, a blocking thread.
+    /// The end of a run that is not the human's session is its host's to
+    /// record, not this launcher's: a launch that ran returns its exit, one
+    /// that never started its failure, as [`Launched::end`], and the run
+    /// stays live until the host records ONE end fact carrying how it ended
+    /// (a hosted one-shot's, before it lets its locks go).
+    pub fn deferring_ends(mut self) -> Self {
+        self.defers_ends = true;
+        self
+    }
+
     pub fn with_parks(mut self, parks: Arc<dyn run_ports::Parks>) -> Self {
         self.parks = Some(parks);
         self
@@ -399,12 +428,17 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             checkout: checkout.clone(),
             checkout_files: checkout_files.clone(),
             workspace_warning: workspace_warning.clone(),
+            end: None,
         };
+        let deferred = self.defers_ends && !order.interactive;
         let (engine, made) = match prepared {
             Ok(prepared) => prepared,
             Err(unprepared) => {
-                let outcome = self.unprepared(&who, &launch, unprepared).await?;
-                return Ok(done(outcome));
+                let (outcome, end) = self.unprepared(&who, &launch, unprepared, deferred).await?;
+                return Ok(Launched {
+                    end,
+                    ..done(outcome)
+                });
             }
         };
         self.record(&who, attached()).await?;
@@ -421,7 +455,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         // stream is read below for the reply and the turn's outcome only.
         let running = match self.runner.start(&made, &self.limits) {
             Ok(running) => running,
-            Err(failure) => return self.never_started(&who, failure, done).await,
+            Err(failure) => return self.never_started(&who, failure, deferred, done).await,
         };
         self.record(&who, runner_started(&order, cwd.as_deref(), running.pid()))
             .await?;
@@ -430,10 +464,15 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         self.record(&who, turn_started()).await?;
         let output = match self.park(running).await {
             Ok(output) => output,
-            Err(failure) => return self.never_started(&who, failure, done).await,
+            Err(failure) => return self.never_started(&who, failure, deferred, done).await,
         };
-        let outcome = self.turn_ended(&who, engine.as_ref(), &output).await?;
-        Ok(done(outcome))
+        let (outcome, end) = self
+            .turn_ended(&who, engine.as_ref(), &output, deferred)
+            .await?;
+        Ok(Launched {
+            end,
+            ..done(outcome)
+        })
     }
 
     /// The turn's command is over: what the engine reads of it recorded (its
@@ -444,7 +483,8 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         who: &Identity,
         engine: &dyn Engine,
         output: &run_ports::TurnOutput,
-    ) -> Result<Outcome, LaunchError> {
+        deferred: bool,
+    ) -> Result<(Outcome, Option<PendingEnd>), LaunchError> {
         let outcome = engine.finish_turn(output);
         let code = output.exit.code.unwrap_or(0);
         let outcome = match outcome {
@@ -485,15 +525,20 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 Outcome::Failed { class, detail }
             }
         };
+        let signal = output.exit.signal.unwrap_or(0);
+        if deferred {
+            return Ok((outcome, Some(PendingEnd::Exited { code, signal })));
+        }
         self.record(
             who,
             RunnerFact::RunExited(runs::RecordRunExited {
                 code,
-                signal: output.exit.signal.unwrap_or(0),
+                signal,
+                diagnosis: Default::default(),
             }),
         )
         .await?;
-        Ok(outcome)
+        Ok((outcome, None))
     }
 
     /// The human's session: the command is given her terminal and runs until
@@ -508,14 +553,14 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
     ) -> Result<Launched, LaunchError> {
         let running = match self.runner.start(made, &self.limits) {
             Ok(running) => running,
-            Err(failure) => return self.never_started(who, failure, done).await,
+            Err(failure) => return self.never_started(who, failure, false, done).await,
         };
         self.record(who, runner_started(order, cwd, running.pid()))
             .await?;
         self.claims.release(&who_session(who), who.incarnation);
         let output = match self.park(running).await {
             Ok(output) => output,
-            Err(failure) => return self.never_started(who, failure, done).await,
+            Err(failure) => return self.never_started(who, failure, false, done).await,
         };
         // Nothing is bound or observed at the exit (owner 2026-11-15): the
         // engine's own conversation is the one its SessionStart bound,
@@ -526,6 +571,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             RunnerFact::RunExited(runs::RecordRunExited {
                 code: output.exit.code.unwrap_or(0),
                 signal: output.exit.signal.unwrap_or(0),
+                diagnosis: Default::default(),
             }),
         )
         .await?;
@@ -541,7 +587,8 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         who: &Identity,
         launch: &PendingLaunch,
         unprepared: NotLaunched,
-    ) -> Result<Outcome, LaunchError> {
+        deferred: bool,
+    ) -> Result<(Outcome, Option<PendingEnd>), LaunchError> {
         let (detail, outcome) = match unprepared {
             NotLaunched::Failed(detail) => (detail.clone(), Outcome::NotStarted { detail }),
             NotLaunched::TooLong(refusal) => (refusal.to_string(), Outcome::TooLong(refusal)),
@@ -552,9 +599,9 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 (missing.to_string(), Outcome::ProgramNotFound(missing))
             }
         };
-        self.not_started(who, true, &detail).await?;
+        let end = self.not_started(who, true, &detail, deferred).await?;
         self.claims.release(&launch.session, launch.incarnation);
-        Ok(outcome)
+        Ok((outcome, end))
     }
 
     /// The command did not run: record why, and end the launch.
@@ -562,14 +609,19 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         &self,
         who: &Identity,
         failure: run_ports::LaunchFailure,
+        deferred: bool,
         done: impl Fn(Outcome) -> Launched,
     ) -> Result<Launched, LaunchError> {
-        self.not_started(who, failure.deterministic, &failure.detail)
+        let end = self
+            .not_started(who, failure.deterministic, &failure.detail, deferred)
             .await?;
         self.claims.release(&who_session(who), who.incarnation);
-        Ok(done(Outcome::NotStarted {
-            detail: failure.detail,
-        }))
+        Ok(Launched {
+            end,
+            ..done(Outcome::NotStarted {
+                detail: failure.detail,
+            })
+        })
     }
 
     fn engine(&self, name: &str) -> Option<Arc<dyn Engine>> {
@@ -695,11 +747,18 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         who: &Identity,
         deterministic: bool,
         detail: &str,
-    ) -> Result<(), LaunchError> {
+        deferred: bool,
+    ) -> Result<Option<PendingEnd>, LaunchError> {
+        if deferred {
+            return Ok(Some(PendingEnd::Failed {
+                deterministic,
+                detail: detail.to_string(),
+            }));
+        }
         self.facts
             .launch_failed(&who.run, deterministic, detail)
             .await
-            .map(drop)
+            .map(|_| None)
             .map_err(|e| LaunchError::Fact {
                 reason: e.to_string(),
             })

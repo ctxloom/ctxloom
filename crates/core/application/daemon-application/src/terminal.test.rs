@@ -12,10 +12,13 @@ use run_ports::{
     RunLocks, RunnerLauncher, Stdio, TurnCommand,
 };
 
+use run_application::{Done, RunError};
+
 use super::{
     Created, FrontendReports, Frontended, Placed, PreparedLaunches, Seen, TerminalHost,
     TerminalRequest, Terminals, Told, Waits, START_WITHIN,
 };
+use crate::reports::RunRecord;
 
 /// Reports as the run's stream holds them at each read, in turn; the last
 /// is held after.
@@ -93,22 +96,27 @@ impl RunnerLauncher for Finder {
     }
 }
 
-/// At most this many of a watch's events are read: more is a watch that
-/// never ends.
-const WATCH_BOUND: usize = 16;
+/// What the hosting threads recorded: the stops, in order.
+#[derive(Default)]
+struct Recording {
+    noticed: Mutex<Vec<(String, usize)>>,
+    stops: Mutex<Vec<(String, String)>>,
+}
 
-/// A watch's events, read to its end, which must come within
-/// [`WATCH_BOUND`] of them. Bounded, so a watch that never ends (its cursor
-/// stuck, or an event made up each call) fails its test at once instead of
-/// growing a `Vec` until the machine has no memory left: such a mutant did
-/// that twice on 2026-11-15, to about 70 GB.
-fn watched(watch: impl Iterator<Item = v1::RunEvent>) -> Vec<v1::RunEvent> {
-    let events: Vec<v1::RunEvent> = watch.take(WATCH_BOUND).collect();
-    assert!(
-        events.len() < WATCH_BOUND,
-        "the watch never ended: {events:?}"
-    );
-    events
+impl RunRecord for Recording {
+    fn noticed(&self, run: &str, notices: &[&library_application::Notice]) {
+        self.noticed
+            .lock()
+            .unwrap()
+            .push((run.to_string(), notices.len()));
+    }
+
+    fn stop(&self, run: &str, reason: &str) {
+        self.stops
+            .lock()
+            .unwrap()
+            .push((run.to_string(), reason.to_string()));
+    }
 }
 
 /// A host that tells, inside its own call, what it is scripted to: each
@@ -122,12 +130,13 @@ struct Host {
 }
 
 impl TerminalHost for Arc<Host> {
-    fn host(&self, _: TerminalRequest, told: Told) {
+    fn host(&self, _: TerminalRequest, told: Told) -> Option<std::thread::JoinHandle<()>> {
         match self.script.lock().unwrap().pop_front().flatten() {
             Some(run) => told.prepared(placed(&run)),
-            None => told.done(vec![end(20)]),
+            None => told.done(&not_started()),
         }
         self.told.lock().unwrap().push(told);
+        None
     }
 
     fn launch_of(&self, _: &str) -> Option<Launch> {
@@ -151,6 +160,7 @@ fn placed(run: &str) -> Placed {
         run: run.to_string(),
         name: "projects/p/sessions/amber-quiet-heron".to_string(),
         engine: "claude-code".to_string(),
+        notices: Vec::new(),
     }
 }
 
@@ -196,8 +206,30 @@ fn limits() -> Limits {
     Limits::new(Duration::from_secs(1))
 }
 
+/// A session prepared as `run-1`, whose reports and stops go to `record`.
+fn told_in(record: &Arc<Recording>) -> Told {
+    Told {
+        reply: Arc::default(),
+        creator: std::thread::current(),
+        prepared: Arc::new(Mutex::new(Some(placed("run-1")))),
+        noticed: Arc::default(),
+        stopped: Arc::default(),
+        record: Arc::clone(record) as Arc<dyn RunRecord>,
+    }
+}
+
 fn told() -> Told {
-    Told(Arc::default())
+    told_in(&Arc::default())
+}
+
+/// A session that ended before its launch was ready.
+fn not_started() -> Done<()> {
+    Done {
+        result: Err(RunError::NotStarted {
+            detail: "no thread".to_string(),
+        }),
+        notices: Vec::new(),
+    }
 }
 
 fn started(pid: u32) -> Seen {
@@ -227,14 +259,14 @@ fn test_the_launch_is_handed_over_with_the_session_lock_and_its_start_is_the_fro
     assert_eq!(running.pid(), 4242);
     // It waited for the report, polling.
     assert_eq!(clock.elapsed(), super::POLL * 2);
-    let state = told.0.state();
-    let placed = state.prepared.clone().unwrap();
+    let placed = told.prepared.lock().unwrap().clone().unwrap();
     assert_eq!(
         placed,
         Placed {
             run: "run-1".to_string(),
             name: "projects/calm-quiet-otter/sessions/amber-quiet-heron".to_string(),
             engine: "claude-code".to_string(),
+            notices: Vec::new(),
         }
     );
     let mut expected = launch();
@@ -305,7 +337,8 @@ fn test_an_exit_reported_as_the_frontend_lets_its_lock_go_is_its_exit() {
 
 #[test]
 fn test_the_session_closed_tells_the_frontend_to_stop_once() {
-    let told = told();
+    let record = Arc::new(Recording::default());
+    let told = told_in(&record);
     let closed = Seen {
         started: Some(7),
         closed: true,
@@ -323,15 +356,10 @@ fn test_the_session_closed_tells_the_frontend_to_stop_once() {
     let (frontended, _) = frontended(told.clone(), reports, LockProbe::Held);
     let running = frontended.start(&launch(), &limits()).unwrap();
     assert_eq!(running.finish().unwrap().exit.code, Some(143));
-    let events = told.0.state().events.clone();
     assert_eq!(
-        events,
-        [v1::RunEvent {
-            event: Some(v1::run_event::Event::Stop(v1::RunStop {
-                reason: "closed".to_string(),
-                grace_ms: 5000,
-            })),
-        }]
+        *record.stops.lock().unwrap(),
+        [("run-1".to_string(), "closed".to_string())],
+        "recorded on the run's stream, once"
     );
 }
 
@@ -355,20 +383,15 @@ fn test_a_turn_or_a_child_is_not_this_launcher_s() {
     );
 }
 
-fn end(exit: i32) -> v1::RunEvent {
-    v1::RunEvent {
-        event: Some(v1::run_event::Event::End(v1::RunEnd {
-            exit,
-            ..v1::RunEnd::default()
-        })),
-    }
-}
-
-fn host(script: Vec<Option<&str>>) -> (Arc<Host>, Terminals) {
+fn host(script: Vec<Option<&str>>) -> (Arc<Host>, Terminals, Arc<Recording>) {
     let host = Arc::new(Host::default());
     *host.script.lock().unwrap() = script.into_iter().map(|r| r.map(str::to_string)).collect();
-    let terminals = Terminals::new(Box::new(Arc::clone(&host)));
-    (host, terminals)
+    let record = Arc::new(Recording::default());
+    let terminals = Terminals::new(
+        Box::new(Arc::clone(&host)),
+        Arc::clone(&record) as Arc<dyn RunRecord>,
+    );
+    (host, terminals, record)
 }
 
 fn last_told(host: &Host) -> Told {
@@ -376,70 +399,75 @@ fn last_told(host: &Host) -> Told {
 }
 
 #[test]
-fn test_create_answers_the_prepared_launch_and_its_watch_streams_the_stop_and_the_end() {
-    let (host, terminals) = host(vec![Some("run-1")]);
+fn test_create_answers_the_prepared_launch_and_a_stop_is_recorded_on_the_run() {
+    let (host, terminals, record) = host(vec![Some("run-1")]);
     let created = terminals.create(TerminalRequest::default());
     assert_eq!(
         created,
         Created::Prepared(placed("run-1"), Box::new(launch()))
     );
-    assert_eq!(terminals.get("run-1"), Some(placed("run-1")));
-    // Prepared and not ended: a client the daemon serves.
-    assert_eq!(terminals.hosting(), 1);
-    assert!(terminals.stop("run-1", "closed"));
     let told = last_told(&host);
-    told.done(vec![end(0)]);
-    let events = watched(terminals.watch("run-1").unwrap());
-    assert_eq!(events.len(), 2);
-    assert!(matches!(
-        events[0].event,
-        Some(v1::run_event::Event::Stop(_))
-    ));
-    assert_eq!(events[1], end(0));
-    assert_eq!(terminals.hosting(), 0);
-    // Ended, it is told no stop.
-    assert!(!terminals.stop("run-1", "closed"));
-    assert!(terminals.watch("run-2").is_none());
-    assert!(terminals.get("run-2").is_none());
-    assert!(!terminals.stop("run-2", "closed"));
+    told.stop("closed");
+    told.done(&Done::<()> {
+        result: Ok(()),
+        notices: Vec::new(),
+    });
+    assert_eq!(
+        *record.stops.lock().unwrap(),
+        [("run-1".to_string(), "closed".to_string())]
+    );
 }
 
 #[test]
 fn test_a_stop_told_twice_is_one_stop() {
-    let (host, terminals) = host(vec![Some("run-1")]);
+    let (host, terminals, record) = host(vec![Some("run-1")]);
     terminals.create(TerminalRequest::default());
-    assert!(terminals.stop("run-1", "closed"));
-    assert!(terminals.stop("run-1", "closed"));
-    last_told(&host).done(Vec::new());
-    assert_eq!(watched(terminals.watch("run-1").unwrap()).len(), 1);
+    let told = last_told(&host);
+    told.stop("closed");
+    told.stop("closed");
+    assert_eq!(record.stops.lock().unwrap().len(), 1);
 }
 
 #[test]
-fn test_a_session_that_ended_before_its_launch_answers_its_end() {
-    let (_, terminals) = host(vec![None]);
+fn test_a_session_that_ended_before_its_launch_answers_its_end_and_records_nothing() {
+    let (_, terminals, record) = host(vec![None]);
+    let Created::Ended(events) = terminals.create(TerminalRequest::default()) else {
+        panic!("it ended");
+    };
+    assert_eq!(events.len(), 1);
+    assert!(matches!(
+        events[0].event,
+        Some(v1::run_event::Event::End(_))
+    ));
+    let _ = record;
+}
+
+// What the daemon says after its frontend's exit is the run's own fact, once:
+// the checkout it could not take and the workspace it could not have, and
+// nothing it said before the terminal started.
+#[test]
+fn test_what_a_session_says_after_its_exit_is_recorded_on_its_run() {
+    use library_application::Notice;
+    let (host, terminals, record) = host(vec![Some("run-1")]);
+    terminals.create(TerminalRequest::default());
+    let told = last_told(&host);
+    told.done(&Done::<()> {
+        result: Ok(()),
+        notices: vec![
+            Notice::text("said before the terminal started"),
+            Notice::CheckoutLeft {
+                path: "/work/wt".to_string(),
+                branch: "ctxloom/h/a".to_string(),
+                reason: "it holds work".to_string(),
+            },
+            Notice::WorkspaceUnavailable {
+                reason: "not a repository".to_string(),
+            },
+        ],
+    });
     assert_eq!(
-        terminals.create(TerminalRequest::default()),
-        Created::Ended(vec![end(20)])
+        *record.noticed.lock().unwrap(),
+        [("run-1".to_string(), 2)],
+        "the two said after the exit, on its run"
     );
-    assert_eq!(terminals.hosting(), 0);
-}
-
-#[test]
-fn test_only_the_newest_ended_sessions_are_kept() {
-    let runs: Vec<String> = (0..=super::ENDED_KEPT + 1)
-        .map(|n| format!("run-{n:02}"))
-        .collect();
-    let mut script: Vec<Option<&str>> = runs.iter().map(|r| Some(r.as_str())).collect();
-    script.push(None);
-    let (host, terminals) = host(script);
-    for _ in &runs {
-        terminals.create(TerminalRequest::default());
-        last_told(&host).done(vec![end(0)]);
-    }
-    // One more create forgets the oldest past the bound.
-    terminals.create(TerminalRequest::default());
-    assert!(terminals.get("run-00").is_none());
-    assert!(terminals.get("run-01").is_none());
-    assert!(terminals.get("run-02").is_some());
-    assert!(terminals.get("run-17").is_some());
 }

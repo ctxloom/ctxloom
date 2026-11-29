@@ -9,24 +9,29 @@
 //! the launcher share of them:
 //!
 //! - [`OneShots::create`]: the run hosted, answered once it is placed (its
-//!   client then watches it) or ended before that;
-//! - [`OneShots::watch`]: its events, in order, as they come: what it
-//!   noticed, its reply, a stop, its end. A client that watched none, or
-//!   stopped watching, changes nothing: the run goes on to its end (owner
-//!   s4-Q7);
-//! - [`OneShots::stop`]: its engine stopped (the daemon's `Step::Stop`, once
-//!   its run's stream holds a `StopRequested`): its tree asked to stop, then
-//!   killed after the grace, and its end the stop's
+//!   client then watches it) or ended before that. The answer is the call's
+//!   own reply, on a channel local to the call;
+//! - the hosting thread tells its run's watchers what the run noticed, its
+//!   reply and its end by RECORDING them on the run's own stream
+//!   ([`RunRecord::report`]); a watch tails that stream (`RunTail`), so a
+//!   client that watched none, or stopped watching, changes nothing: the run
+//!   goes on to its end (owner s4-Q7), and a daemon that did not host it
+//!   serves its watch as well;
+//! - a stop is `RequestStop` on the same stream, which the hosting thread
+//!   follows (`stop_requested`) and answers by stopping its engine: its tree
+//!   asked to stop, then killed after the grace, and its end the stop's
 //!   (`run-application-stopped`, 128 plus the signal's number).
+//!   [`Told::stopping`] tells the end why.
 
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 
 use daemon_proto::v1;
 use library_application::Flags;
-use run_application::client::{answered, end_of, notice_of, status_of};
-use run_application::{Answer, Done, OneShot, Placement, RunError};
+use run_application::{Answer, Done, OneShot, Placement};
+
+use crate::reports::events_of;
 
 /// How long a stopped one-shot's tree has before it is killed (the
 /// launcher's `stop_grace`), as its client is told.
@@ -36,9 +41,6 @@ pub const STOP_GRACE_MS: u32 = 5_000;
 /// end, `--even-if-live`, or a drain's period passed): its client exits
 /// 128 plus its number.
 pub const STOP_SIGNAL: &str = "SIGTERM";
-
-/// How many ended one-shots are kept for a late watch.
-const ENDED_KEPT: usize = 16;
 
 /// The project a hosted one-shot is in, as the daemon's index knows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -69,95 +71,59 @@ pub struct HostRequest {
 
 /// What hosts a one-shot: the root's, which runs it on a thread of its own
 /// over the daemon's store, telling `told` where it was placed and how it
-/// ended, and answers how to stop its engine.
+/// ended; the thread is the runner's own, joined when the daemon exits.
 pub trait OneShotHost: Send + Sync {
-    fn host(&self, request: HostRequest, told: Told) -> Box<dyn OneShotControl>;
+    fn host(&self, request: HostRequest, told: Told) -> Option<JoinHandle<()>>;
 }
 
-/// How a hosted one-shot's engine is stopped.
-pub trait OneShotControl: Send + Sync {
-    /// Ask its engine to stop (its tree asked, then killed after the
-    /// grace); the run then ends as any whose engine exited.
-    fn stop(&self);
-}
-
-/// A one-shot as its entry holds it.
-#[derive(Default)]
-struct State {
-    placement: Option<Placement>,
-    events: Vec<v1::RunEvent>,
-    ended: bool,
-    /// Why its engine is being stopped, once it is.
-    stopping: Option<String>,
-    control: Option<Box<dyn OneShotControl>>,
-}
-
-#[derive(Default)]
-struct Entry {
-    state: Mutex<State>,
-    changed: Condvar,
-}
-
-impl Entry {
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Change the state, and wake whoever waits on it.
-    fn change(&self, change: impl FnOnce(&mut State)) {
-        change(&mut self.state());
-        self.changed.notify_all();
-    }
+/// What a hosted one-shot's `create` waits for.
+enum Heard {
+    Placed(Placement),
+    Ended(Vec<v1::RunEvent>),
 }
 
 /// What a hosted one-shot tells the daemon of itself: where it was placed,
 /// and how it ended.
 #[derive(Clone)]
-pub struct Told(Arc<Entry>);
+pub struct Told {
+    /// The creating call's own reply (a rendezvous within one call, not a
+    /// hand-off between components): placed, or ended before it was; the
+    /// creator is unparked when it is filled.
+    reply: Arc<Mutex<Option<Heard>>>,
+    creator: std::thread::Thread,
+    placed: Arc<Mutex<Option<Placement>>>,
+}
 
 impl Told {
     /// It was placed: its run and session made, its engine about to start.
     pub fn placed(&self, placement: &Placement) {
-        let placement = placement.clone();
-        self.0.change(|state| state.placement = Some(placement));
+        *self.placed.lock().unwrap_or_else(PoisonError::into_inner) = Some(placement.clone());
+        self.answer(Heard::Placed(placement.clone()));
     }
 
-    /// It is over: what it noticed, then its reply and its end. A one-shot
-    /// whose engine the daemon stopped ends as the stop says, whatever its
-    /// turn came to (ruling 114).
+    fn answer(&self, heard: Heard) {
+        *self.reply.lock().unwrap_or_else(PoisonError::into_inner) = Some(heard);
+        self.creator.unpark();
+    }
+
+    /// It is over. A run that was placed ended on its own stream (its end is
+    /// the `RunEnded` its host recorded, and its watchers tail it); one that
+    /// was not is told to the call that asked for it.
     pub fn done(&self, done: Done<Answer>) {
-        let Done {
-            mut result,
-            notices,
-        } = done;
-        if let Some(signal) = &self.0.state().stopping {
-            result = Err(RunError::Stopped {
-                signal: signal.clone(),
-                status: status_of(signal),
-            });
+        let placed = self
+            .placed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some();
+        if !placed {
+            self.answer(Heard::Ended(events_of(
+                &done,
+                done.result
+                    .as_ref()
+                    .ok()
+                    .map(|answer| answer.answer.as_str()),
+            )));
         }
-        self.0.change(|state| {
-            let event = |event| v1::RunEvent { event: Some(event) };
-            state.events.extend(
-                notices
-                    .iter()
-                    .map(|notice| event(v1::run_event::Event::Notice(notice_of(notice)))),
-            );
-            match &result {
-                Ok(answer) => {
-                    state
-                        .events
-                        .push(event(v1::run_event::Event::Reply(answer.answer.clone())));
-                    state
-                        .events
-                        .push(event(v1::run_event::Event::End(answered())));
-                }
-                Err(error) => state
-                    .events
-                    .push(event(v1::run_event::Event::End(end_of(error)))),
-            }
-            state.ended = true;
-        });
     }
 }
 
@@ -170,218 +136,63 @@ pub enum Created {
     Ended(Vec<v1::RunEvent>),
 }
 
-/// A hosted one-shot as `GetRun` reads it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Hosted {
-    pub placement: Placement,
-    pub ended: bool,
-}
-
-/// A hosted one-shot's events, from its first, as they come.
-pub struct Watch {
-    entry: Arc<Entry>,
-    next: usize,
-}
-
-impl Watch {
-    /// The next event, waited for; none once its end was given. Blocks
-    /// until there is one (the API's edge runs it on a blocking thread).
-    pub fn next_event(&mut self) -> Option<v1::RunEvent> {
-        let mut state = self.entry.state();
-        loop {
-            if let Some(event) = state.events.get(self.next) {
-                self.next += 1;
-                return Some(event.clone());
-            }
-            if state.ended {
-                return None;
-            }
-            state = self
-                .entry
-                .changed
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-}
-
-impl Iterator for Watch {
-    type Item = v1::RunEvent;
-
-    fn next(&mut self) -> Option<v1::RunEvent> {
-        self.next_event()
-    }
-}
-
-/// The one-shots the daemon hosts, by their run's root (text).
+/// The one-shots the daemon hosts: the threads that run them, which it
+/// counts and joins; everything else about a run is its stream's.
 pub struct OneShots {
     host: Box<dyn OneShotHost>,
-    table: Mutex<BTreeMap<String, Arc<Entry>>>,
-    /// The ended ones, oldest first, kept for a late watch.
-    ended: Mutex<VecDeque<String>>,
-    /// The ones asked for and not yet placed or ended.
-    creating: Mutex<usize>,
+    /// The hosting threads, the runner's own: counted for the daemon's
+    /// idleness and joined when it exits.
+    threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl OneShots {
     pub fn new(host: Box<dyn OneShotHost>) -> OneShots {
         OneShots {
             host,
-            table: Mutex::new(BTreeMap::new()),
-            ended: Mutex::new(VecDeque::new()),
-            creating: Mutex::new(0),
+            threads: Mutex::new(Vec::new()),
         }
     }
 
-    fn table(&self) -> MutexGuard<'_, BTreeMap<String, Arc<Entry>>> {
-        self.table.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn creating(&self) -> MutexGuard<'_, usize> {
-        self.creating.lock().unwrap_or_else(PoisonError::into_inner)
+    fn threads(&self) -> std::sync::MutexGuard<'_, Vec<JoinHandle<()>>> {
+        self.threads.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Host `request`, and answer once it is placed or ended. Blocks until
     /// then (the API's edge runs it on a blocking thread).
     pub fn create(&self, request: HostRequest) -> Created {
-        self.hosted(request)
-    }
-
-    fn hosted(&self, request: HostRequest) -> Created {
-        let entry = Arc::new(Entry::default());
-        *self.creating() += 1;
-        let control = self.host.host(request, Told(Arc::clone(&entry)));
-        entry.change(|state| state.control = Some(control));
-        let placed = {
-            let mut state = entry.state();
-            while state.placement.is_none() && !state.ended {
-                state = entry
-                    .changed
-                    .wait(state)
-                    .unwrap_or_else(PoisonError::into_inner);
-            }
-            state.placement.clone()
+        let reply: Arc<Mutex<Option<Heard>>> = Arc::default();
+        let told = Told {
+            reply: Arc::clone(&reply),
+            creator: std::thread::current(),
+            placed: Arc::default(),
         };
-        let created = match placed {
-            Some(placement) => {
-                self.table()
-                    .insert(placement.run.clone(), Arc::clone(&entry));
-                Created::Placed(placement)
-            }
-            None => Created::Ended(entry.state().events.clone()),
-        };
-        *self.creating() -= 1;
-        self.forget_ended();
-        created
-    }
-
-    /// Forget the oldest ended one-shots past [`ENDED_KEPT`].
-    fn forget_ended(&self) {
-        let mut table = self.table();
-        let mut ended = self.ended.lock().unwrap_or_else(PoisonError::into_inner);
-        for (run, entry) in table.iter() {
-            if entry.state().ended && !ended.contains(run) {
-                ended.push_back(run.clone());
-            }
+        if let Some(thread) = self.host.host(request, told) {
+            let mut threads = self.threads();
+            threads.retain(|thread| !thread.is_finished());
+            threads.push(thread);
         }
-        while ended.len() > ENDED_KEPT {
-            if let Some(run) = ended.pop_front() {
-                table.remove(&run);
+        loop {
+            let heard = reply.lock().unwrap_or_else(PoisonError::into_inner).take();
+            match heard {
+                Some(Heard::Placed(placement)) => return Created::Placed(placement),
+                Some(Heard::Ended(events)) => return Created::Ended(events),
+                None => std::thread::park(),
             }
         }
     }
 
-    /// The hosted one-shot of `run`, if the daemon hosts (or kept) it.
-    pub fn get(&self, run: &str) -> Option<Hosted> {
-        let entry = self.table().get(run).cloned()?;
-        let state = entry.state();
-        Some(Hosted {
-            placement: state.placement.clone()?,
-            ended: state.ended,
-        })
-    }
-
-    /// The events of `run`'s one-shot, from its first.
-    pub fn watch(&self, run: &str) -> Option<Watch> {
-        let entry = self.table().get(run).cloned()?;
-        Some(Watch { entry, next: 0 })
-    }
-
-    /// How many it hosts now: asked for, placed or running, and not ended.
+    /// How many it hosts now: threads running a one-shot.
     pub fn hosting(&self) -> usize {
-        *self.creating() + self.live().len()
-    }
-
-    /// The placed ones not ended, in run order.
-    pub fn live(&self) -> Vec<Placement> {
-        self.table()
-            .values()
-            .filter_map(|entry| {
-                let state = entry.state();
-                (!state.ended).then(|| state.placement.clone()).flatten()
-            })
-            .collect()
-    }
-
-    /// The runs of the live ones whose engine is not being stopped yet.
-    pub fn unstopped(&self) -> Vec<String> {
-        self.table()
+        self.threads()
             .iter()
-            .filter(|(_, entry)| {
-                let state = entry.state();
-                !state.ended && state.stopping.is_none()
-            })
-            .map(|(run, _)| run.clone())
-            .collect()
+            .filter(|thread| !thread.is_finished())
+            .count()
     }
 
-    /// Stop `run`'s engine for `reason` (the signal its client heard), once:
-    /// its watchers told (a `stop` event), its control asked. Whether this
-    /// stopped it (false: not hosted, ended, or stopping already).
-    pub fn stop(&self, run: &str, reason: &str) -> bool {
-        let Some(entry) = self.table().get(run).cloned() else {
-            return false;
-        };
-        let mut stopped = false;
-        entry.change(|state| {
-            if state.ended || state.stopping.is_some() {
-                return;
-            }
-            state.stopping = Some(reason.to_string());
-            state.events.push(v1::RunEvent {
-                event: Some(v1::run_event::Event::Stop(v1::RunStop {
-                    reason: reason.to_string(),
-                    grace_ms: STOP_GRACE_MS,
-                })),
-            });
-            if let Some(control) = &state.control {
-                control.stop();
-            }
-            stopped = true;
-        });
-        stopped
-    }
-
-    /// Stop every live one (the daemon is asked to stop even if live), as a
-    /// SIGTERM would.
-    pub fn stop_all(&self) {
-        for run in self.unstopped() {
-            self.stop(&run, STOP_SIGNAL);
-        }
-    }
-
-    /// Wait, at most `within` for each, until every live one has ended.
-    /// Whether all did.
-    pub fn wait_ended(&self, within: Duration) -> bool {
-        let entries: Vec<Arc<Entry>> = self.table().values().cloned().collect();
-        entries.iter().all(|entry| {
-            let state = entry.state();
-            let (state, _) = entry
-                .changed
-                .wait_timeout_while(state, within, |state| !state.ended)
-                .unwrap_or_else(PoisonError::into_inner);
-            state.ended
-        })
+    /// The hosting threads, handed over to whoever joins them (the daemon's
+    /// exit: the root times the wait, the core reads no clock).
+    pub fn take_threads(&self) -> Vec<JoinHandle<()>> {
+        std::mem::take(&mut *self.threads())
     }
 }
 

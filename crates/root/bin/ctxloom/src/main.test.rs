@@ -582,6 +582,9 @@ mod version;
 #[path = "workspace.test.rs"]
 mod workspace;
 
+#[path = "watches_tail.test.rs"]
+mod watches_tail;
+
 #[path = "launch_spec.test.rs"]
 mod launch_spec;
 

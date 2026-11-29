@@ -327,12 +327,17 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
 /// Enqueue `CHILD`'s first run (its lock `RUN_LOCK`), and start it when
 /// `started`.
 async fn a_run(edge: &Arc<TestEdge>, started: bool) {
+    a_run_in(edge, started, runs::RunMode::Interactive).await;
+}
+
+/// `a_run` of the given mode.
+async fn a_run_in(edge: &Arc<TestEdge>, started: bool, mode: runs::RunMode) {
     mint(edge, CHILD, "kid", "claude-code", None).await;
     runs_application::Enqueuer::new(Arc::clone(edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
             incarnation: 1,
-            mode: runs::RunMode::Interactive,
+            mode,
             evidence: runs_application::Evidence::passing("claude-code"),
             launcher_lock: RUN_LOCK.to_string(),
             grant: None,
@@ -608,18 +613,6 @@ async fn a_refused_step_is_retried_once_the_store_changed() {
     assert_eq!(refusals(&said), 2, "retried");
 }
 
-/// A one-shot host whose one-shot is placed as `CHILD`'s first run and
-/// runs until told otherwise; the stops its control was asked.
-struct PlacedHost(Arc<std::sync::atomic::AtomicUsize>);
-
-struct Stops(Arc<std::sync::atomic::AtomicUsize>);
-
-impl crate::OneShotControl for Stops {
-    fn stop(&self) {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
 /// `CHILD`'s first run's root, as text.
 fn child_run() -> String {
     uuid::Uuid::from_slice(&runs::run_root(CHILD, 1).value)
@@ -627,102 +620,71 @@ fn child_run() -> String {
         .to_string()
 }
 
-impl crate::OneShotHost for PlacedHost {
-    fn host(&self, _: crate::HostRequest, told: crate::Told) -> Box<dyn crate::OneShotControl> {
-        told.placed(&run_application::Placement {
-            run: child_run(),
-            session: CHILD.to_string(),
-            name: "projects/calm-otter/sessions/kid".to_string(),
-            harp: "kid".to_string(),
-            engine: "claude-code".to_string(),
-            ..Default::default()
-        });
-        Box::new(Stops(Arc::clone(&self.0)))
-    }
-}
-
-// U4, T7: a hosted one-shot is what the daemon hosts until it ends, and the
-// stop step stops its engine once its run's stream holds a `StopRequested`
-// (its client's, on a signal), once, for the reason recorded; a one-shot
-// whose run asks nothing is left to run.
-#[tokio::test]
-async fn a_hosted_one_shot_is_stopped_once_its_run_asks() {
-    let edge = Arc::new(TestEdge::new());
-    a_run(&edge, true).await;
-    let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let one_shots = Arc::new(crate::OneShots::new(Box::new(PlacedHost(Arc::clone(
-        &stops,
-    )))));
-    let said = Arc::new(Mutex::new(Vec::<String>::new()));
-    let log = Arc::clone(&said);
-    let mut daemon = daemon_saying(
-        &edge,
-        Vec::new(),
-        Plans::default(),
-        LockProbe::Held,
-        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
-    )
-    .hosting_one_shots(Arc::clone(&one_shots));
-    let _ = one_shots.create(crate::HostRequest::default());
-    assert_eq!(daemon.hosting(), 1, "the one-shot is hosted");
-    assert_eq!(
-        daemon.hosted_one_shots(),
-        vec![(CHILD.to_string(), child_run())]
-    );
-    assert!(!daemon.tick(&edge.store, edge.catalog(), false).await);
-    assert_eq!(
-        stops.load(std::sync::atomic::Ordering::SeqCst),
-        0,
-        "not asked"
-    );
+/// The reasons `CHILD`'s first run's stream holds a `StopRequested` for.
+async fn stops_asked(edge: &Arc<TestEdge>) -> Vec<String> {
+    use angzarr_embedded::Payload as _;
     let run = Cover {
         domain: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(CHILD, 1)),
         edition: None,
     };
-    edge.handle(CommandBook::command_of(
-        run,
-        &runs::RunCommand::from(runs::RequestStop {
-            reason: "SIGHUP".to_string(),
-        }),
-    ))
-    .await
-    .unwrap();
-    assert!(
-        daemon.tick(&edge.store, edge.catalog(), false).await,
-        "busy"
-    );
-    assert!(!daemon.tick(&edge.store, edge.catalog(), false).await);
-    assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1, "once");
-    let events: Vec<daemon_proto::v1::RunEvent> =
-        one_shots.watch(&child_run()).unwrap().take(1).collect();
-    match &events[0].event {
-        Some(daemon_proto::v1::run_event::Event::Stop(stop)) => assert_eq!(stop.reason, "SIGHUP"),
-        other => panic!("a stop: {other:?}"),
-    }
-    assert!(said.lock().unwrap().iter().any(|l| l.contains("SIGHUP")));
-    daemon.end_all();
+    edge.events(&run, 0)
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|page| match &page.body {
+            Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
+                match runs::RunEvent::from_any(any) {
+                    Ok(runs::RunEvent::StopRequested(stop)) => Some(stop.reason),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+// A one-shot the daemon hosts is what the record says is live: a run of the
+// one-shot mode enqueued and not ended, as the board folds it; a terminal
+// run is not one.
+#[tokio::test]
+async fn the_one_shots_a_daemon_hosts_are_the_live_one_shot_runs_of_its_record() {
+    let edge = Arc::new(TestEdge::new());
+    a_run_in(&edge, true, runs::RunMode::OneShot).await;
+    let mut hosting = daemon(&edge, Vec::new(), Plans::default(), LockProbe::Held);
+    hosting.tick(&edge.store, edge.catalog(), false).await;
     assert_eq!(
-        stops.load(std::sync::atomic::Ordering::SeqCst),
-        1,
-        "stopping already: the end asks nothing more"
+        hosting.hosted_one_shots(),
+        vec![(CHILD.to_string(), child_run())]
+    );
+
+    let other = Arc::new(TestEdge::new());
+    a_run(&other, true).await;
+    let mut terminal = daemon(&other, Vec::new(), Plans::default(), LockProbe::Held);
+    terminal.tick(&other.store, other.catalog(), false).await;
+    assert!(
+        terminal.hosted_one_shots().is_empty(),
+        "a terminal run is no one-shot"
     );
 }
 
-// The daemon's end stops every one-shot it hosts.
+// The daemon's end asks every one-shot it hosts to stop: `RequestStop` on its
+// run's stream, once, which its hosting thread follows.
 #[tokio::test]
-async fn the_daemons_end_stops_its_one_shots() {
+async fn the_daemons_end_asks_its_one_shots_to_stop_on_their_streams() {
     let edge = Arc::new(TestEdge::new());
-    a_run(&edge, true).await;
-    let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let one_shots = Arc::new(crate::OneShots::new(Box::new(PlacedHost(Arc::clone(
-        &stops,
-    )))));
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default(), LockProbe::Held)
-        .hosting_one_shots(Arc::clone(&one_shots));
-    let _ = one_shots.create(crate::HostRequest::default());
-    daemon.end_all();
-    assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1);
+    a_run_in(&edge, true, runs::RunMode::OneShot).await;
+    let mut daemon = daemon(&edge, Vec::new(), Plans::default(), LockProbe::Held);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert!(stops_asked(&edge).await.is_empty(), "not asked");
+    daemon.end_all().await;
+    assert_eq!(stops_asked(&edge).await, vec!["SIGTERM".to_string()]);
+    daemon.end_all().await;
+    assert_eq!(
+        stops_asked(&edge).await.len(),
+        1,
+        "once: the stop is keyed by the run"
+    );
 }
 
 /// The trust named `name`, granted by the user through `edge` (step 8 U1).
@@ -916,45 +878,4 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
         1,
         "the trust a previous daemon recorded is listed at the start"
     );
-}
-
-// The terminal wake: each round publishes a watched session's signal (its
-// pending wakes, then its outstanding wake), what its ctxloom MCP server's
-// `WatchSession` streams. A session nobody watches is published nothing.
-#[tokio::test]
-async fn each_round_publishes_a_watched_sessions_signal() {
-    let edge = Arc::new(TestEdge::new());
-    mint(&edge, OWNER, "boss", "claude-code", None).await;
-    let watches = crate::SessionWatches::new(std::time::Duration::from_secs(600));
-    let mut watch = watches.watch(OWNER, daemon_proto::v1::SessionSignal::default());
-    assert!(watch.poll().is_some(), "what it opened with");
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default(), LockProbe::Unproven)
-        .watching(std::sync::Arc::clone(&watches));
-    command(
-        &edge,
-        OWNER,
-        sessions::SessionCommand::from(sessions::SendMessage {
-            message_id: "m1".to_string(),
-            urgency: sessions::Urgency::Wake,
-            text: "child kid finished its turn".to_string(),
-            requester: None,
-            supported: vec![sessions::Urgency::Inform, sessions::Urgency::Wake],
-        }),
-    )
-    .await;
-    daemon.tick(&edge.store, edge.catalog(), false).await;
-    let signal = watch.poll().expect("its pending wake was published");
-    assert_eq!(signal.wakes, ["m1"]);
-    assert_eq!(signal.outstanding_wake, "");
-    command(
-        &edge,
-        OWNER,
-        sessions::SessionCommand::from(sessions::IssueWake {
-            nonce: "0123456789abcdef".to_string(),
-        }),
-    )
-    .await;
-    daemon.tick(&edge.store, edge.catalog(), false).await;
-    let signal = watch.poll().expect("its outstanding wake was published");
-    assert_eq!(signal.outstanding_wake, "0123456789abcdef");
 }

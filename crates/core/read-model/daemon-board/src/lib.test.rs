@@ -494,6 +494,11 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             cause: runs::EndCause::LaunchFailed,
             exit_code: None,
             detail: "program not found: claude".to_string(),
+            code: String::new(),
+            args: Vec::new(),
+            refusals: Vec::new(),
+            notices: Vec::new(),
+            exit_status: 0,
         })
         .to_any(),
     ];
@@ -622,4 +627,59 @@ fn a_distill_run_is_due_its_write_once_answered_and_until_its_outcome_is_recorde
         .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, run_events()))
         .unwrap();
     assert!(plain.distills_due().is_empty());
+}
+
+// A daemon hosts the runs of the record of a mode enqueued and not ended:
+// each as its session and its run's root, none once its end is recorded, and
+// none of another mode.
+#[test]
+fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
+    let board = Boards::default();
+    let enqueued = |mode| {
+        RunEvent::RunEnqueued(RunEnqueued {
+            session: ID.to_string(),
+            incarnation: 1,
+            mode,
+            launcher_lock: String::new(),
+            grant: None,
+            spec: None,
+        })
+        .to_any()
+    };
+    let hand = |root: Uuid, events: Vec<Any>| {
+        angzarr_embedded::testing::block_on_ready(board.dispatch(
+            &angzarr_embedded::angzarr_router::hpb::ProjectRequest {
+                events: Some(book(RUN_DOMAIN, root, 0, events)),
+            },
+        ))
+        .unwrap();
+    };
+    hand(Uuid::from_bytes([1; 16]), vec![enqueued(RunMode::OneShot)]);
+    hand(
+        Uuid::from_bytes([2; 16]),
+        vec![enqueued(RunMode::Interactive)],
+    );
+    hand(
+        Uuid::from_bytes([3; 16]),
+        vec![
+            enqueued(RunMode::OneShot),
+            RunEvent::RunEnded(runs::RunEnded {
+                cause: runs::EndCause::RunnerExit,
+                exit_code: Some(0),
+                detail: String::new(),
+                code: String::new(),
+                args: Vec::new(),
+                refusals: Vec::new(),
+                notices: Vec::new(),
+                exit_status: 0,
+            })
+            .to_any(),
+        ],
+    );
+    let one = uuid::Uuid::from_bytes([1; 16]).to_string();
+    assert_eq!(
+        board.board().live_runs(RunMode::OneShot),
+        vec![(ID.to_string(), one)]
+    );
+    assert_eq!(board.board().live_runs(RunMode::Interactive).len(), 1);
 }

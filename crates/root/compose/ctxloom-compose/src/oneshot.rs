@@ -168,7 +168,9 @@ where
         Arc::clone(&sealing),
         Limits::new(TURN_DEADLINE),
     );
-    let launcher = equipped(launcher, (&run_locks, workspaces, wiring.os_name()));
+    // A one-shot's end is its host's to record, once it can say how the run
+    // ended: the run stays live, its session's lock held, until then.
+    let launcher = equipped(launcher, (&run_locks, workspaces, wiring.os_name())).deferring_ends();
     let enqueuer = Enqueuer::new(core.edge());
     let output_root = output_root(&project_dir, output_dir);
     Runs::new(Parts {

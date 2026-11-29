@@ -210,7 +210,12 @@ impl Ctxloom for Fake {
     ) -> Result<Response<tonic::codegen::BoxStream<v1::RunEvent>>, Status> {
         self.admit(&request)?;
         let broken = request.into_inner().name == "broken";
-        let event = |event| Ok(v1::RunEvent { event: Some(event) });
+        let event = |event| {
+            Ok(v1::RunEvent {
+                event: Some(event),
+                ..Default::default()
+            })
+        };
         let mut events = vec![
             event(v1::run_event::Event::Reply("HELLO".to_string())),
             event(v1::run_event::Event::End(v1::RunEnd::default())),
@@ -835,7 +840,10 @@ async fn a_run_is_created_read_and_watched() {
         .unwrap();
     assert_eq!(got.name, run.name);
     let mut events = client
-        .watch_run(v1::WatchRunRequest { name: run.name })
+        .watch_run(v1::WatchRunRequest {
+            name: run.name,
+            ..Default::default()
+        })
         .await
         .unwrap();
     let first = events.next().await.unwrap().unwrap();
@@ -849,6 +857,7 @@ async fn a_run_is_created_read_and_watched() {
     let mut broken = client
         .watch_run(v1::WatchRunRequest {
             name: "broken".to_string(),
+            ..Default::default()
         })
         .await
         .unwrap();

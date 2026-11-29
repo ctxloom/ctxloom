@@ -210,6 +210,7 @@ impl Rig {
                 runs_application::RunnerFact::RunExited(runs::RecordRunExited {
                     code: 0,
                     signal: 0,
+                    diagnosis: Default::default(),
                 }),
             )
             .await
@@ -506,7 +507,11 @@ impl Rig {
 }
 
 fn exited_with(code: i32) -> Option<runs::RecordRunExited> {
-    Some(runs::RecordRunExited { code, signal: 0 })
+    Some(runs::RecordRunExited {
+        code,
+        signal: 0,
+        diagnosis: Default::default(),
+    })
 }
 
 /// The exit code each of the run's ends carries.

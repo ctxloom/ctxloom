@@ -71,6 +71,7 @@ mod legacy_stores;
 mod library_reads;
 pub mod library_writes;
 mod reactions;
+mod run_log;
 mod runs;
 mod server;
 mod setup_reads;
@@ -99,21 +100,21 @@ pub use imports::Imports;
 pub use legacy_stores::LegacyStores;
 pub use library_api::premise::{render_premise_index, Shown};
 pub use library_reads::{Libraries, LibraryRequest};
-pub use reactions::{Deliveries, LibraryPoll, Wake};
+pub use reactions::{Deliveries, LibraryTail};
+pub use run_log::{RunStream, StreamRunLog};
 pub use run_ports::{wake_line, wake_nonce, WakePost};
 /// The infrastructure tree's one root (owner, 2026-11-14), for the daemon's
 /// service, which answers an error that is no refusal through it.
 pub use run_ports::{Infrastructure, DIAGNOSED};
-pub use runs::RunStream;
 pub use server::{About, Answer, Api, Calls, Harps, Hosting, Observing, Parts, SessionStates};
 /// The one joiner and placer of a log's words, for the screen and `session
 /// transcript show` alike (`session_index::conversation`).
 pub use session_index::conversation;
 pub use setup_reads::{SetupAnswer, SetupRead, SetupReads};
 pub use start_up::StartUpIncomplete;
-pub use top::{TopStop, TopStream};
+pub use top::{Timer, TopStream};
 pub use trust::{etag_of, Trusting, Trusts};
-pub use watch::SessionStream;
+pub use watch::SessionTail;
 
 /// What a call can come to, and why no daemon could be called: the port's,
 /// as a driving adapter names them (it sees the application alone).

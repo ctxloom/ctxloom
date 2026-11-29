@@ -472,6 +472,9 @@ mod library_changes;
 #[path = "gherkin_writes.test.rs"]
 mod writes;
 
+#[path = "gherkin_watches.test.rs"]
+mod watches;
+
 #[path = "gherkin_launch_spec.test.rs"]
 mod launch_spec;
 

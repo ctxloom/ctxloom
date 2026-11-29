@@ -31,5 +31,6 @@ pub use error::{HostedEnd, RunError, EN_US};
 pub use hosted::{hosted_child, HostedChild};
 pub use loadout::loadout_of_plan;
 pub use one_shot::{
-    Answer, Core, Done, Ended, OneShot, Parts, Place, Placement, Planner, RunService, Runs, Telling,
+    launch_notices, Answer, Core, Done, Ended, OneShot, Parts, Place, Placement, Planner,
+    RunService, Runs, Telling,
 };

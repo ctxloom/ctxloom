@@ -8,6 +8,23 @@ use session_index::State;
 
 const PROJECT: &str = "projects/calm-quiet-heron";
 
+/// The wait the application is given, on the test's runtime.
+struct Wall;
+
+impl crate::Timer for Wall {
+    fn sleep(
+        &self,
+        wait: std::time::Duration,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        Box::pin(tokio::time::sleep(wait))
+    }
+}
+
+/// The next event of `stream`, awaited.
+async fn next_of(stream: &mut crate::TopStream) -> Option<v1::TopEvent> {
+    stream.next_event(&Wall).await
+}
+
 async fn opened(harps: &[&str]) -> Fixture {
     let f = fixture(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
@@ -44,7 +61,7 @@ fn names(snapshot: &v1::TopSnapshot) -> Vec<String> {
 async fn the_first_event_is_a_snapshot_of_the_projects_live_sessions() {
     let f = opened(&["amber-swift-owl", "ended-quiet-wren"]).await;
     let mut stream = f.api.watch_top(request()).await.unwrap();
-    let snapshot = snapshot_of(stream.next().unwrap());
+    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
     assert_eq!(names(&snapshot), vec![session_name("amber-swift-owl")]);
     assert_eq!(snapshot.sessions[0].state, v1::session::State::Live as i32);
 }
@@ -53,10 +70,10 @@ async fn the_first_event_is_a_snapshot_of_the_projects_live_sessions() {
 async fn a_session_that_is_minted_after_arrives_as_session_changed_when_the_index_folds() {
     let f = opened(&["amber-swift-owl"]).await;
     let mut stream = f.api.watch_top(request()).await.unwrap();
-    snapshot_of(stream.next().unwrap());
+    snapshot_of(next_of(&mut stream).await.unwrap());
     f.mint("brisk-copper-moth").await;
     f.catch_up().await;
-    match stream.next().unwrap().event {
+    match next_of(&mut stream).await.unwrap().event {
         Some(v1::top_event::Event::SessionChanged(changed)) => {
             assert_eq!(
                 changed.session.unwrap().name,
@@ -71,11 +88,10 @@ async fn a_session_that_is_minted_after_arrives_as_session_changed_when_the_inde
 async fn a_lock_let_go_just_after_the_fold_that_woke_the_watch_is_still_seen() {
     let f = opened(&["amber-swift-owl"]).await;
     let mut stream = f.api.watch_top(request()).await.unwrap();
-    let stop = stream.stopper();
-    snapshot_of(stream.next().unwrap());
-    let (told, events) = std::sync::mpsc::channel();
-    let reading = tokio::task::spawn_blocking(move || {
-        for event in stream {
+    snapshot_of(next_of(&mut stream).await.unwrap());
+    let (told, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let reading = tokio::spawn(async move {
+        while let Some(event) = next_of(&mut stream).await {
             if told.send(event).is_err() {
                 return;
             }
@@ -93,7 +109,9 @@ async fn a_lock_let_go_just_after_the_fold_that_woke_the_watch_is_still_seen() {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
     let mut removed = false;
     while !removed && tokio::time::Instant::now() < deadline {
-        if let Ok(event) = events.recv_timeout(std::time::Duration::from_millis(100)) {
+        if let Ok(Some(event)) =
+            tokio::time::timeout(std::time::Duration::from_millis(100), events.recv()).await
+        {
             removed = matches!(
                 event.event,
                 Some(v1::top_event::Event::SessionRemoved(ref gone))
@@ -102,8 +120,7 @@ async fn a_lock_let_go_just_after_the_fold_that_woke_the_watch_is_still_seen() {
         }
     }
     drop(events);
-    stop.stop();
-    reading.await.unwrap();
+    reading.abort();
     assert!(removed, "the released lock was never seen");
 }
 
@@ -111,11 +128,10 @@ async fn a_lock_let_go_just_after_the_fold_that_woke_the_watch_is_still_seen() {
 async fn a_lock_let_go_long_after_every_fold_is_seen_when_the_index_is_told() {
     let f = opened(&["amber-swift-owl"]).await;
     let mut stream = f.api.watch_top(request()).await.unwrap();
-    let stop = stream.stopper();
-    snapshot_of(stream.next().unwrap());
-    let (told, events) = std::sync::mpsc::channel();
-    let reading = tokio::task::spawn_blocking(move || {
-        for event in stream {
+    snapshot_of(next_of(&mut stream).await.unwrap());
+    let (told, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let reading = tokio::spawn(async move {
+        while let Some(event) = next_of(&mut stream).await {
             if told.send(event).is_err() {
                 return;
             }
@@ -129,15 +145,16 @@ async fn a_lock_let_go_long_after_every_fold_is_seen_when_the_index_is_told() {
         .unwrap()
         .insert("amber-swift-owl".to_string(), State::Ended);
     assert!(
-        events
-            .recv_timeout(std::time::Duration::from_millis(300))
+        tokio::time::timeout(std::time::Duration::from_millis(300), events.recv())
+            .await
             .is_err(),
         "nothing told it yet"
     );
     f.index.notify();
-    let event = events
-        .recv_timeout(std::time::Duration::from_secs(3))
-        .expect("the notice woke the watch");
+    let event = tokio::time::timeout(std::time::Duration::from_secs(3), events.recv())
+        .await
+        .expect("the notice woke the watch")
+        .expect("an event");
     assert!(
         matches!(
             event.event,
@@ -147,15 +164,14 @@ async fn a_lock_let_go_long_after_every_fold_is_seen_when_the_index_is_told() {
         "{event:?}"
     );
     drop(events);
-    stop.stop();
-    reading.await.unwrap();
+    reading.abort();
 }
 
 #[tokio::test]
 async fn a_session_that_stops_matching_is_removed_with_the_reason_left_filter() {
     let f = opened(&["amber-swift-owl"]).await;
     let mut stream = f.api.watch_top(request()).await.unwrap();
-    snapshot_of(stream.next().unwrap());
+    snapshot_of(next_of(&mut stream).await.unwrap());
     f.locks
         .0
         .lock()
@@ -165,7 +181,9 @@ async fn a_session_that_stops_matching_is_removed_with_the_reason_left_filter() 
     f.catch_up().await;
     let mut removed = None;
     for _ in 0..2 {
-        if let Some(v1::top_event::Event::SessionRemoved(gone)) = stream.next().unwrap().event {
+        if let Some(v1::top_event::Event::SessionRemoved(gone)) =
+            next_of(&mut stream).await.unwrap().event
+        {
             removed = Some(gone);
         }
     }
@@ -188,7 +206,7 @@ async fn a_view_that_asks_for_ended_sessions_has_them() {
         })
         .await
         .unwrap();
-    let snapshot = snapshot_of(stream.next().unwrap());
+    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
     assert_eq!(names(&snapshot), vec![session_name("ended-quiet-wren")]);
 }
 
@@ -203,26 +221,24 @@ async fn a_one_session_scope_holds_that_session_alone() {
         })
         .await
         .unwrap();
-    let snapshot = snapshot_of(stream.next().unwrap());
+    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
     assert_eq!(names(&snapshot), vec![session_name("brisk-copper-moth")]);
 }
 
 #[tokio::test]
-async fn a_watch_whose_client_is_gone_ends_though_nothing_changes() {
+async fn a_watch_whose_client_is_gone_ends_with_its_drop_though_nothing_changes() {
     let f = opened(&["amber-swift-owl"]).await;
     let mut stream = f.api.watch_top(request()).await.unwrap();
-    let stop = stream.stopper();
-    let _snapshot = stream.next().unwrap();
-    // It parks on the models, which say nothing more.
-    let parked = tokio::task::spawn_blocking(move || stream.next());
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    assert!(!parked.is_finished(), "it ended with nothing said");
-    stop.stop();
-    let ended = tokio::time::timeout(std::time::Duration::from_secs(5), parked)
-        .await
-        .expect("the stopped watch ends")
-        .unwrap();
-    assert!(ended.is_none());
+    let _snapshot = next_of(&mut stream).await.unwrap();
+    // It awaits the models, which say nothing more: pending, on a runtime of
+    // one thread, and dropped with its task when the client goes.
+    let parked =
+        tokio::time::timeout(std::time::Duration::from_millis(300), next_of(&mut stream)).await;
+    assert!(
+        parked.is_err(),
+        "it ended or said something with nothing changed"
+    );
+    drop(stream);
 }
 
 #[tokio::test]
@@ -285,7 +301,7 @@ async fn a_filter_on_an_agent_keeps_only_sessions_whose_loadout_names_it() {
         })
         .await
         .unwrap();
-    let snapshot = snapshot_of(stream.next().unwrap());
+    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
     assert!(snapshot.sessions.is_empty(), "no loadout, no agent");
 }
 
@@ -293,7 +309,7 @@ async fn a_filter_on_an_agent_keeps_only_sessions_whose_loadout_names_it() {
 async fn the_snapshot_of_a_project_with_nothing_hosted_is_empty() {
     let f = opened(&[]).await;
     let mut stream = f.api.watch_top(request()).await.unwrap();
-    let snapshot = snapshot_of(stream.next().unwrap());
+    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
     assert!(snapshot.sessions.is_empty() && snapshot.approvals.is_empty());
 }
 
@@ -314,42 +330,36 @@ fn log_event(event: &Option<v1::top_event::Event>) -> Option<&v1::TopLog> {
     }
 }
 
-/// A watch read on a thread of its own, so a news that never comes fails the
+/// A watch read on a task of its own, so a news that never comes fails the
 /// test instead of hanging it.
 struct Read {
-    events: std::sync::mpsc::Receiver<v1::TopEvent>,
-    stop: crate::TopStop,
+    events: tokio::sync::mpsc::UnboundedReceiver<v1::TopEvent>,
     reading: tokio::task::JoinHandle<()>,
 }
 
 impl Read {
-    fn of(stream: crate::TopStream) -> Read {
-        let stop = stream.stopper();
-        let (told, events) = std::sync::mpsc::channel();
-        let reading = tokio::task::spawn_blocking(move || {
-            for event in stream {
+    fn of(mut stream: crate::TopStream) -> Read {
+        let (told, events) = tokio::sync::mpsc::unbounded_channel();
+        let reading = tokio::spawn(async move {
+            while let Some(event) = next_of(&mut stream).await {
                 if told.send(event).is_err() {
                     return;
                 }
             }
         });
-        Read {
-            events,
-            stop,
-            reading,
-        }
+        Read { events, reading }
     }
 
-    fn next(&self) -> v1::TopEvent {
-        self.events
-            .recv_timeout(std::time::Duration::from_secs(5))
+    async fn next(&mut self) -> v1::TopEvent {
+        tokio::time::timeout(std::time::Duration::from_secs(5), self.events.recv())
+            .await
             .expect("the watch told nothing more")
+            .expect("an event")
     }
 
     async fn end(self) {
         drop(self.events);
-        self.stop.stop();
-        self.reading.await.unwrap();
+        self.reading.abort();
     }
 }
 
@@ -364,9 +374,9 @@ fn watching_every_log() -> v1::WatchTopRequest {
 async fn a_leaving_sessions_pending_log_entries_are_told_before_its_removal() {
     let f = opened(&["amber-swift-owl"]).await;
     let mut stream = f.api.watch_top(watching_every_log()).await.unwrap();
-    snapshot_of(stream.next().unwrap());
-    let read = Read::of(stream);
-    let started = read.next();
+    snapshot_of(next_of(&mut stream).await.unwrap());
+    let mut read = Read::of(stream);
+    let started = read.next().await;
     assert!(log_event(&started.event).is_some_and(|log| lifecycle_of(log) == Some(Kind::Started)));
     // Its last word is folded into the timeline in the very look that finds
     // its lock let go: the entry is pending as the session leaves.
@@ -377,7 +387,7 @@ async fn a_leaving_sessions_pending_log_entries_are_told_before_its_removal() {
         .unwrap()
         .insert("amber-swift-owl".to_string(), State::Ended);
     f.catch_up_timelines().await;
-    let told = [read.next().event, read.next().event];
+    let told = [read.next().await.event, read.next().await.event];
     read.end().await;
     assert!(
         log_event(&told[0]).is_some_and(|log| lifecycle_of(log) == Some(Kind::Closed)),
@@ -394,9 +404,9 @@ async fn a_leaving_sessions_pending_log_entries_are_told_before_its_removal() {
 async fn a_log_entry_folded_after_its_session_left_is_still_told() {
     let f = opened(&["amber-swift-owl"]).await;
     let mut stream = f.api.watch_top(watching_every_log()).await.unwrap();
-    snapshot_of(stream.next().unwrap());
-    stream.next().unwrap();
-    let read = Read::of(stream);
+    snapshot_of(next_of(&mut stream).await.unwrap());
+    next_of(&mut stream).await.unwrap();
+    let mut read = Read::of(stream);
     // The lock is let go first; the word that explains it is folded later.
     f.locks
         .0
@@ -404,14 +414,14 @@ async fn a_log_entry_folded_after_its_session_left_is_still_told() {
         .unwrap()
         .insert("amber-swift-owl".to_string(), State::Ended);
     f.index.notify();
-    let gone = read.next();
+    let gone = read.next().await;
     assert!(matches!(
         gone.event,
         Some(v1::top_event::Event::SessionRemoved(_))
     ));
     f.close("amber-swift-owl").await;
     f.catch_up_timelines().await;
-    let log = read.next();
+    let log = read.next().await;
     read.end().await;
     let told = log_event(&log.event).unwrap_or_else(|| panic!("not a log line: {log:?}"));
     assert_eq!(lifecycle_of(told), Some(Kind::Closed));
@@ -464,13 +474,52 @@ async fn test_the_snapshot_carries_the_time_of_the_sessions_started_entry() {
     let f = opened(&["amber-swift-owl"]).await;
     f.catch_up_timelines().await;
     let mut stream = f.api.watch_top(watching_every_log()).await.unwrap();
-    let snapshot = snapshot_of(stream.next().unwrap());
-    let read = Read::of(stream);
-    let started = read.next();
+    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
+    let mut read = Read::of(stream);
+    let started = read.next().await;
     let log = log_event(&started.event)
         .expect("the started entry")
         .clone();
     read.end().await;
     assert_eq!(lifecycle_of(&log), Some(Kind::Started));
     assert_eq!(snapshot.sessions[0].state_change_time, log.time);
+}
+
+// A watch resumed at a `seq` (owner 2026-11-27, Q5) tells the entries from it
+// on: what it heard before is not told again, and nothing after is lost.
+#[tokio::test]
+async fn test_a_watch_resumed_at_a_log_seq_tells_the_entries_from_it_on() {
+    let f = opened(&["amber-swift-owl"]).await;
+    f.close("amber-swift-owl").await;
+    f.catch_up_timelines().await;
+    let mut stream = f.api.watch_top(watching_every_log()).await.unwrap();
+    snapshot_of(next_of(&mut stream).await.unwrap());
+    let mut read = Read::of(stream);
+    let first = log_event(&read.next().await.event)
+        .expect("started")
+        .clone();
+    let second = log_event(&read.next().await.event).expect("closed").clone();
+    read.end().await;
+    let (started, closed) = (first.entry.unwrap(), second.entry.unwrap());
+    assert!(started.seq < closed.seq);
+
+    let mut resumed = f
+        .api
+        .watch_top(v1::WatchTopRequest {
+            log_from_seq: closed.seq,
+            ..watching_every_log()
+        })
+        .await
+        .unwrap();
+    snapshot_of(next_of(&mut resumed).await.unwrap());
+    let mut read = Read::of(resumed);
+    let told = log_event(&read.next().await.event)
+        .expect("a log entry")
+        .clone();
+    read.end().await;
+    assert_eq!(
+        told.entry.unwrap().seq,
+        closed.seq,
+        "the started entry is not told again"
+    );
 }

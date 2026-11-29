@@ -488,6 +488,10 @@ message RecordRunExited {
 
   int32 code = 1;
   int32 signal = 2;
+  // How the run's host says it ended (additive): recorded on `RunEnded`. A
+  // hosted one-shot's launcher does not record its end; its host does, once
+  // the diagnostic is known.
+  RunDiagnosis diagnosis = 3;
 }
 
 message RecordLaunchFailed {
@@ -498,6 +502,20 @@ message RecordLaunchFailed {
 
   bool deterministic = 1;
   string detail = 2;
+  // As `RecordRunExited.diagnosis` (additive).
+  RunDiagnosis diagnosis = 3;
+}
+
+// How a hosted run ended, as its watchers are told (additive): the exit
+// status its command ends with, the diagnostic's code and args, an aggregate
+// refusal's refusals in check order, and the notices the run said. The end's
+// own record, `RunEnded`, carries them.
+message RunDiagnosis {
+  int32 exit_status = 1;
+  string code = 2;
+  repeated DiagnosticArg args = 3;
+  repeated RunDiagnostic refusals = 4;
+  repeated RunDiagnostic notices = 5;
 }
 
 // A STARTED run whose owner is gone (its session's lock free, rulings 93,
@@ -640,6 +658,26 @@ message DistillWritten {
   repeated bytes notices = 2;
 }
 
+// What the daemon said of a run AFTER its end (additive): the notices of a
+// session whose end its frontend reported (the checkout it left, the
+// workspace it could not have), which the end itself could not carry. Keyed
+// `noticed:<run>`, so a resend is a DUPLICATE; one event, apart from the
+// run's one end.
+message RecordRunNoticed {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.RunNoticed"]
+  };
+
+  repeated RunDiagnostic notices = 1;
+}
+
+message RunNoticed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  repeated RunDiagnostic notices = 1;
+}
+
 message RunnerStartedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 
@@ -694,6 +732,9 @@ message TurnCompletedRecorded {
   // reaction, now a policy on this fact, finds it. `answer_ref` stays for
   // an answer kept elsewhere.
   string answer = 6;
+  // What the turn said besides its answer (additive), each a notice as the
+  // run's watchers are told it, so a watch tails them from the stream.
+  repeated RunDiagnostic notices = 7;
 }
 
 message TurnFailedRecorded {
@@ -734,6 +775,30 @@ message RunEnded {
   EndCause cause = 1;
   optional int32 exit_code = 2;
   string detail = 3;
+  // The end as a client is told it (additive): the diagnostic's code and its
+  // args flattened as angzarr flattens a cause, each refusal of an aggregate
+  // refusal in check order, and the notices the run said before it ended. A
+  // run recorded before reports its end from `cause`, `exit_code` and
+  // `detail`.
+  string code = 4;
+  repeated DiagnosticArg args = 5;
+  repeated RunDiagnostic refusals = 6;
+  repeated RunDiagnostic notices = 7;
+  // The exit status the run's command ends with (additive); zero for a run
+  // that answered.
+  int32 exit_status = 8;
+}
+
+// One argument of a diagnostic, its value as text.
+message DiagnosticArg {
+  string name = 1;
+  string text = 2;
+}
+
+// A diagnostic as the run's watchers are told it: a code and its args.
+message RunDiagnostic {
+  string code = 1;
+  repeated DiagnosticArg args = 2;
 }
 
 // endregion events

@@ -269,6 +269,7 @@ impl<E: Edge> Daemon<E> {
         let fact = RunnerFact::RunExited(runs::RecordRunExited {
             code: 0,
             signal: KILLED,
+            diagnosis: Default::default(),
         });
         match Facts::new(Arc::clone(&self.edge)).record(&who, fact).await {
             Ok(_) => (self.say)(&format!(

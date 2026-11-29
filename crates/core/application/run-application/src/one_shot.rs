@@ -99,26 +99,29 @@ fn ours(launched: Vec<Launched>, session: &str) -> Option<Launched> {
         .find(|l: &Launched| l.session == session)
 }
 
+/// What a launch said of itself: the permits it did not follow and the user
+/// settings its home was not started from.
+pub fn launch_notices(
+    ignored: &[run_ports::Ignored],
+    left_out: &[run_ports::LeftOut],
+) -> Vec<Notice> {
+    let mut notices: Vec<Notice> = ignored
+        .iter()
+        .map(crate::credential::ignored_permit)
+        .collect();
+    notices.extend(left_out.iter().map(|left_out| Notice::UserSettingsLeftOut {
+        engine: left_out.engine.clone(),
+        path: left_out.path.clone(),
+    }));
+    notices
+}
+
 /// The permits the launcher did not follow, said by the permit's name (owner
 /// rulings 78, 78b), the user's own settings files the session home was not
 /// started from, by path (owner ruling 169), and a worktree asked for that
 /// could not be had.
 fn said_permits(launched: &Launched, notices: &mut Vec<Notice>) {
-    notices.extend(
-        launched
-            .ignored
-            .iter()
-            .map(crate::credential::ignored_permit),
-    );
-    notices.extend(
-        launched
-            .left_out
-            .iter()
-            .map(|left_out| Notice::UserSettingsLeftOut {
-                engine: left_out.engine.clone(),
-                path: left_out.path.clone(),
-            }),
-    );
+    notices.extend(launch_notices(&launched.ignored, &launched.left_out));
     // A worktree asked for and not had: the engine worked in the project.
     notices.extend(
         launched
@@ -231,6 +234,9 @@ pub struct Runs<K: Core, L: RunnerLauncher, R: SessionRecords> {
     /// launcher lock instead of one of the use cases' own, while it reads
     /// held; none, they take their own.
     pub(crate) frontend_lock: Option<String>,
+    /// What the host noticed before the run was planned (a pull's notices):
+    /// said first, among the run's own, and recorded with its end.
+    pub(crate) prior: Vec<Notice>,
 }
 
 /// What is told where each run was placed ([`Runs::telling`]).
@@ -239,7 +245,7 @@ pub type Telling = Box<dyn FnMut(&Placement) + Send>;
 /// Where a run was placed, once its run is enqueued, its session made and
 /// its order placed, before its engine is launched: what the daemon that
 /// hosts it tells its client (U4).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Placement {
     /// The run's root, as text.
     pub run: String,
@@ -258,6 +264,10 @@ pub struct Placement {
     /// The human's terminal session: its asks are hers to answer at her
     /// terminal (S28), never routed.
     pub interactive: bool,
+    /// What the run has said by now (its plan's, the sign-in's): the notices
+    /// of a session told to its frontend before its terminal starts, which
+    /// has no end the daemon can say them at.
+    pub notices: Vec<daemon_proto::v1::Notice>,
 }
 
 /// The agent `plan` is for: the one it was asked for, else the default
@@ -281,6 +291,14 @@ struct Started {
     /// for a resume (owner ruling 115).
     incarnation: u32,
     lock: session_ports::Held,
+}
+
+/// The run an end is recorded for.
+struct Who<'a> {
+    run: &'a Uuid,
+    session: &'a str,
+    incarnation: u32,
+    harp: &'a str,
 }
 
 /// A session a run resumes (owner ruling 115): its id and name, its engine,
@@ -407,6 +425,7 @@ where
             git_user: parts.git_user,
             told: None,
             frontend_lock: None,
+            prior: Vec::new(),
         }
     }
 
@@ -435,6 +454,14 @@ where
         self
     }
 
+    /// The use cases, with `notices` the host said before the run: they head
+    /// the run's own, recorded with its end.
+    #[must_use]
+    pub fn beside(mut self, notices: Vec<Notice>) -> Runs<K, L, R> {
+        self.prior = notices;
+        self
+    }
+
     /// The core, every other part let go: the enqueuer's and the launcher's
     /// edges dropped with them, so what reaches the core's
     /// store afterwards is the core alone, and what its runtime still runs
@@ -452,7 +479,8 @@ where
         };
         let request = &request;
         let planned = self.plan(flags, request);
-        let mut notices = planned.notices;
+        let mut notices = std::mem::take(&mut self.prior);
+        notices.extend(planned.notices);
         let result = match planned.result {
             Err(error) => Err(RunError::Plan(Box::new(error))),
             Ok(previewed) => self.run(previewed, request, resume, &mut notices).await,
@@ -686,7 +714,13 @@ where
             Ok(harp) => harp,
             Err(error) => {
                 return Err(self
-                    .abandon(&enqueued.run, &session, incarnation, false, error)
+                    .abandon(
+                        &enqueued.run,
+                        &session,
+                        incarnation,
+                        false,
+                        (error, notices),
+                    )
                     .await)
             }
         };
@@ -696,7 +730,7 @@ where
             .await
         {
             return Err(self
-                .abandon(&enqueued.run, &session, incarnation, true, error)
+                .abandon(&enqueued.run, &session, incarnation, true, (error, notices))
                 .await);
         }
         let lock = match self.locks.hold(&harp) {
@@ -704,12 +738,16 @@ where
             Err(lock) => {
                 let error = RunError::Lock(lock);
                 return Err(self
-                    .abandon(&enqueued.run, &session, incarnation, true, error)
+                    .abandon(&enqueued.run, &session, incarnation, true, (error, notices))
                     .await);
             }
         };
         let agent = planned_agent(&previewed.plan);
         let started = self.start(&previewed, request, placed, &enqueued, lock);
+        // The primary is handed her login before her engine starts.
+        if interactive {
+            notices.extend(self.sign_in(&settings, &started));
+        }
         let placement = Placement {
             run: text(&started.run),
             session: started.session.clone(),
@@ -722,13 +760,10 @@ where
             agent,
             approval_timeout: settings.approval_timeout,
             interactive,
+            notices: notices.iter().map(crate::client::notice_of).collect(),
         };
         if let Some(told) = self.told.as_mut() {
             told(&placement);
-        }
-        // The primary is handed her login before her engine starts.
-        if interactive {
-            notices.extend(self.sign_in(&settings, &started));
         }
         Ok(started)
     }
@@ -801,7 +836,11 @@ where
         };
         self.incarnation_ended(&started.session, started.incarnation, cause)
             .await;
-        self.ended(&started.run).await?;
+        // A run whose end its launcher left to its host (a one-shot's) is
+        // ended by the host, after the diagnostic is known.
+        if ours.end.is_none() {
+            self.ended(&started.run).await?;
+        }
         Ok(ours)
     }
 
@@ -1061,10 +1100,13 @@ where
         session: &str,
         incarnation: u32,
         minted: bool,
-        error: RunError,
+        (error, notices): (RunError, &[Notice]),
     ) -> RunError {
         let facts = runs_application::Facts::new(self.core.edge());
-        let _ = facts.launch_failed(run, false, error.code()).await;
+        let diagnosis = crate::client::diagnosis_of(Some(&error), notices);
+        let _ = facts
+            .launch_failed_as(run, false, error.code(), diagnosis)
+            .await;
         self.claims.release(session, incarnation);
         // A resume's incarnation was owed before its run was enqueued: its
         // callers pass `minted` for it.
@@ -1262,19 +1304,21 @@ where
             .await?;
         let ours = self.drive(&started, notices).await?;
         said_permits(&ours, notices);
+        let end = ours.end.clone();
+        let outcome = ours.outcome;
         let Started {
             session,
             harp,
             engine,
             lock,
-            ..
+            run,
+            incarnation,
         } = started;
-        drop(lock);
-        match ours.outcome {
+        let result = match outcome {
             Turn::Answered { answer, .. } if answer.trim().is_empty() => Err(RunError::EmptyAnswer),
             Turn::Answered { answer, .. } => Ok(Answer {
-                harp,
-                session,
+                harp: harp.clone(),
+                session: session.clone(),
                 engine,
                 answer,
             }),
@@ -1287,7 +1331,108 @@ where
                 class: run_ports::FailureClass::EngineError,
                 detail: "a turn ended as a session".to_string(),
             }),
+        };
+        // The run's end, ONE fact carrying the exit and how the run ended,
+        // recorded while the session's lock is still held: a sweep that
+        // finds the engine gone finds the lock held, and leaves the run to
+        // its host.
+        let result = match end {
+            Some(end) => {
+                let result = self.stopped(&run, result).await;
+                let said = Who {
+                    run: &run,
+                    session: &session,
+                    incarnation,
+                    harp: &harp,
+                };
+                self.end_run(said, end, &result, notices).await?;
+                self.ended(&run).await?;
+                result
+            }
+            None => result,
+        };
+        drop(lock);
+        result
+    }
+
+    /// A run asked to stop ends as the stop says, whatever its turn came to
+    /// (ruling 114): read from its own stream, where `RequestStop` recorded
+    /// it, so no table of stops stands between the request and the end.
+    async fn stopped(
+        &self,
+        run: &Uuid,
+        result: Result<Answer, RunError>,
+    ) -> Result<Answer, RunError> {
+        let cover = Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(run.clone()),
+            edition: None,
+        };
+        let Ok(pages) = self.core.edge().events(&cover, 0).await else {
+            return result;
+        };
+        use angzarr_embedded::Payload as _;
+        let reason =
+            event_bodies(&pages)
+                .into_iter()
+                .find_map(|any| match runs::RunEvent::from_any(any) {
+                    Ok(runs::RunEvent::StopRequested(stop)) => Some(stop.reason),
+                    _ => None,
+                });
+        match reason {
+            Some(signal) => Err(RunError::Stopped {
+                status: crate::client::status_of(&signal),
+                signal,
+            }),
+            None => result,
         }
+    }
+
+    /// Record the end the launcher left to this host, with how it came out.
+    async fn end_run(
+        &self,
+        who: Who<'_>,
+        end: run_launcher::PendingEnd,
+        result: &Result<Answer, RunError>,
+        notices: &[Notice],
+    ) -> Result<(), RunError> {
+        let facts = runs_application::Facts::new(self.core.edge());
+        let diagnosis = crate::client::diagnosis_of(result.as_ref().err(), notices);
+        let recorded = match end {
+            run_launcher::PendingEnd::Exited { code, signal } => {
+                let session = uuid::Uuid::parse_str(who.session).unwrap_or_default();
+                let identity = runs_application::Identity {
+                    run: who.run.clone(),
+                    session: Uuid::from_bytes(*session.as_bytes()),
+                    incarnation: who.incarnation,
+                    harp: who.harp.to_string(),
+                    depth: 0,
+                };
+                facts
+                    .record(
+                        &identity,
+                        runs_application::RunnerFact::RunExited(runs::RecordRunExited {
+                            code,
+                            signal,
+                            diagnosis,
+                        }),
+                    )
+                    .await
+            }
+            run_launcher::PendingEnd::Failed {
+                deterministic,
+                detail,
+            } => {
+                facts
+                    .launch_failed_as(who.run, deterministic, &detail, diagnosis)
+                    .await
+            }
+        };
+        recorded.map(drop).map_err(|e| {
+            RunError::Session(CoreError::Failed {
+                reason: e.to_string(),
+            })
+        })
     }
 
     /// Claim the chosen name and mint the session on it: its harp. A name

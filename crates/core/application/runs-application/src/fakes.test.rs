@@ -306,7 +306,11 @@ impl World {
     pub(crate) async fn end(&self, party: &Party) {
         let book = fact_book(
             party.identity.run_cover(),
-            runs::RecordRunExited { code: 0, signal: 0 },
+            runs::RecordRunExited {
+                code: 0,
+                signal: 0,
+                diagnosis: Default::default(),
+            },
             "exit:fixture",
         );
         self.edge.handle(book).await.unwrap();

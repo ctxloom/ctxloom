@@ -305,47 +305,79 @@ fn counted(held: &Held<Counted>) -> usize {
     model.0
 }
 
-#[test]
-fn a_watcher_is_woken_when_a_book_is_folded_and_not_before() {
-    let held = Held::<Pages>::default();
-    let woken = held.watch();
-    assert!(
-        woken.try_recv().is_err(),
-        "nothing folded yet, nothing told"
-    );
-    hand(&held, book(1, 0..1, "a"));
-    assert!(woken.try_recv().is_ok(), "a folded book wakes the watcher");
-    assert!(woken.try_recv().is_err(), "one fold, one wake");
+/// A waker that counts how many times it was woken.
+struct Counting(std::sync::atomic::AtomicUsize);
+
+impl std::task::Wake for Counting {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn poll_once<F: std::future::Future + Unpin>(
+    future: &mut F,
+    counting: &Arc<Counting>,
+) -> std::task::Poll<F::Output> {
+    let waker = std::task::Waker::from(Arc::clone(counting));
+    let mut cx = std::task::Context::from_waker(&waker);
+    std::future::Future::poll(std::pin::Pin::new(future), &mut cx)
 }
 
 #[test]
-fn a_notice_wakes_the_watchers_with_nothing_folded() {
-    let held = Held::<Pages>::default();
-    let woken = held.watch();
+fn test_a_change_awaited_resolves_when_a_fold_moves_the_position_and_wakes_its_task() {
+    let held: Held<Pages> = Held::default();
+    let counting = Arc::new(Counting(std::sync::atomic::AtomicUsize::new(0)));
+    let since = held.position();
+    let mut changed = held.changed(since);
+    assert!(poll_once(&mut changed, &counting).is_pending());
+    hand(&held, book(1, 0..1, "a"));
+    assert_eq!(counting.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        poll_once(&mut changed, &counting),
+        std::task::Poll::Ready(held.position())
+    );
+    assert!(held.position() > since);
+}
+
+#[test]
+fn test_a_change_between_a_read_and_the_wait_is_not_lost() {
+    let held: Held<Pages> = Held::default();
+    let counting = Arc::new(Counting(std::sync::atomic::AtomicUsize::new(0)));
+    let read_at = held.position();
+    hand(&held, book(1, 0..1, "a"));
+    let mut changed = held.changed(read_at);
+    assert!(poll_once(&mut changed, &counting).is_ready());
+}
+
+#[test]
+fn test_a_book_the_fold_passes_over_wakes_no_task_and_moves_no_position() {
+    let held: Held<Pages> = Held::default();
+    hand(&held, book(1, 0..2, "a"));
+    let counting = Arc::new(Counting(std::sync::atomic::AtomicUsize::new(0)));
+    let at = held.position();
+    let mut changed = held.changed(at);
+    assert!(poll_once(&mut changed, &counting).is_pending());
+    hand(&held, book(1, 0..2, "a"));
+    assert_eq!(held.position(), at);
+    assert_eq!(counting.0.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[test]
+fn test_a_notify_moves_the_position_and_wakes_a_task() {
+    let held: Held<Pages> = Held::default();
+    let counting = Arc::new(Counting(std::sync::atomic::AtomicUsize::new(0)));
+    let mut changed = held.changed(held.position());
+    assert!(poll_once(&mut changed, &counting).is_pending());
     held.notify();
-    assert!(woken.try_recv().is_ok(), "a lock let go wakes the watcher");
-    assert!(woken.try_recv().is_err(), "one notice, one wake");
+    assert!(poll_once(&mut changed, &counting).is_ready());
 }
 
 #[test]
-fn every_watcher_is_woken_and_one_gone_is_let_go() {
-    let held = Held::<Pages>::default();
-    let first = held.watch();
-    let second = held.watch();
-    drop(second);
-    hand(&held, book(1, 0..1, "a"));
-    assert!(first.try_recv().is_ok());
-    assert_eq!(held.watching(), 1, "the dropped watcher is let go");
-}
-
-#[test]
-fn a_book_the_model_already_has_wakes_nobody() {
-    let held = Held::<Pages>::default();
-    hand(&held, book(1, 0..2, "a"));
-    let woken = held.watch();
-    hand(&held, book(1, 0..2, "a"));
-    assert!(
-        woken.try_recv().is_err(),
-        "a page folded already changes nothing"
-    );
+fn test_the_next_sequence_owed_on_a_stream_is_ordered_and_zero_for_one_unseen() {
+    let held: Held<Pages> = Held::default();
+    assert_eq!(held.next_of("d", &[1; 16]), 0);
+    hand(&held, book(1, 0..3, "a"));
+    assert_eq!(held.next_of("d", &[1; 16]), 3);
+    assert_eq!(held.next_of("d", &[2; 16]), 0);
+    assert_eq!(held.next_of("other", &[1; 16]), 0);
 }

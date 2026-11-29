@@ -137,7 +137,6 @@ impl<E: Edge> Api<E> {
         request: v1::CreateApprovalRequest,
     ) -> Result<v1::Approval, ApiError> {
         let approving = self.approving_ports()?.clone();
-        self.parts.hosting.fresh().await;
         if let Some(made) = approving
             .index
             .index()
@@ -370,7 +369,6 @@ impl<E: Edge> Api<E> {
     ) -> Result<v1::Approval, ApiError> {
         let approving = self.approving_ports()?;
         let name = ApprovalName::parse(&request.name).ok_or_else(|| unknown(&request.name))?;
-        self.parts.hosting.fresh().await;
         let row = approving.index.index().named(&name.to_string());
         row.map(|row| row.resource())
             .ok_or_else(|| unknown(&name.ask))
@@ -384,7 +382,6 @@ impl<E: Edge> Api<E> {
         request: v1::ListApprovalsRequest,
     ) -> Result<v1::ListApprovalsResponse, ApiError> {
         let approving = self.approving_ports()?;
-        self.parts.hosting.fresh().await;
         let root = Some(request.root.as_str()).filter(|root| !root.is_empty());
         let approvals = approving
             .index
@@ -400,8 +397,9 @@ impl<E: Edge> Api<E> {
     }
 
     /// `WaitApproval` (S27): the ask `request.name` names, answered once it
-    /// is settled, read afresh at each of the loop's rounds. It waits as
-    /// long as its caller does: a caller that hangs up drops it.
+    /// is settled, awaited on the approval index's position (a settle is a
+    /// fold, which moves it): no thread, no round. It waits as long as its
+    /// caller does: a caller that hangs up drops it.
     pub async fn wait_approval(
         &self,
         request: v1::WaitApprovalRequest,
@@ -409,12 +407,15 @@ impl<E: Edge> Api<E> {
         let approving = self.approving_ports()?;
         let name = ApprovalName::parse(&request.name).ok_or_else(|| unknown(&request.name))?;
         loop {
-            self.parts.hosting.fresh().await;
+            // The position is read before the row, so a settle in between is
+            // awaited, not lost.
+            let position = approving.index.position();
             let row = approving.index.index().named(&name.to_string());
             let row = row.ok_or_else(|| unknown(&name.ask))?;
             if row.state != pending_approvals::State::Waiting {
                 return Ok(row.resource());
             }
+            approving.index.changed(position).await;
         }
     }
 }

@@ -151,7 +151,8 @@ mod distill {
         assert_eq!(
             asks.requests::<v1::WatchRunRequest>(),
             [v1::WatchRunRequest {
-                name: run.to_string()
+                name: run.to_string(),
+                ..Default::default()
             }],
             "its run followed"
         );

@@ -37,6 +37,13 @@ pub(crate) struct World {
 
 impl World {
     fn new() -> Arc<World> {
+        World::folding(None)
+    }
+
+    /// The kernel with `index` registered as an inline projector, as the
+    /// daemon's kernel registers it: it is folded in the call that commits a
+    /// book, before the call is answered.
+    pub(crate) fn folding(index: Option<SessionIndexes>) -> Arc<World> {
         let mut registry = Registry::new();
         registry
             .aggregate::<sessions::SessionAggregate>(sessions::SessionAggregate::default)
@@ -71,6 +78,11 @@ impl World {
         registry
             .projector_handler(&library_checkout::SOURCES, checkouts.clone())
             .unwrap();
+        if let Some(index) = index {
+            registry
+                .projector_handler(&session_index::SOURCES, index)
+                .unwrap();
+        }
         Arc::new(World {
             registry,
             store: MemoryStore::default(),
@@ -129,13 +141,8 @@ pub(crate) struct Loop {
     drained: Mutex<u32>,
     /// The timeouts each drain was asked with, in order.
     within: Mutex<Vec<Option<std::time::Duration>>>,
-    /// How many reads asked for a fresh round.
-    pub(crate) freshened: Mutex<u32>,
     /// Why its start-up catch-up failed, while it stands (OD-52).
     start_up: Mutex<Option<String>>,
-    /// What each read asking for a fresh round brings, in turn (a round's
-    /// catch-up, as a test stands it in).
-    pub(crate) rounds: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     /// The daemon's home's ctxloom directory, once a test removed it.
     pub(crate) home_gone: Mutex<Option<String>>,
 }
@@ -168,18 +175,6 @@ impl Hosting for Loop {
 
     fn hand_over_seconds(&self) -> u64 {
         300
-    }
-
-    fn fresh(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
-        *self.freshened.lock().unwrap() += 1;
-        let round = {
-            let mut rounds = self.rounds.lock().unwrap();
-            (!rounds.is_empty()).then(|| rounds.remove(0))
-        };
-        if let Some(round) = round {
-            round();
-        }
-        Box::pin(async {})
     }
 
     fn start_up_failed(&self) -> Option<String> {
@@ -421,24 +416,6 @@ pub(crate) fn resolve(commit: &str, name: &str) -> v1::ResolveProjectRequest {
         git_common_dir: COMMON.to_string(),
         root_commit: commit.to_string(),
     }
-}
-
-/// At most this many of a watch's events are read: more is a watch that
-/// never ends.
-const WATCH_BOUND: usize = 16;
-
-/// A watch's events, read to its end, which must come within
-/// [`WATCH_BOUND`] of them. Bounded, as daemon-application's tests read
-/// theirs, so a watch that never ends fails its test at once instead of
-/// growing a `Vec` until the machine has no memory left (a mutant did that
-/// twice on 2026-11-15, to about 70 GB).
-pub(crate) fn watched(watch: impl Iterator<Item = v1::RunEvent>) -> Vec<v1::RunEvent> {
-    let events: Vec<v1::RunEvent> = watch.take(WATCH_BOUND).collect();
-    assert!(
-        events.len() < WATCH_BOUND,
-        "the watch never ended: {events:?}"
-    );
-    events
 }
 
 /// The typed refusal of an error, decoded as `T`, and its code.
@@ -921,9 +898,6 @@ async fn get_project_answers_the_registered_project() {
         .await
         .unwrap();
     assert_eq!(got, resolved);
-    // Read fresh (slice 3: a session's call retried on a daemon just
-    // started finds what was registered before it).
-    assert_eq!(*f.hosting.freshened.lock().unwrap(), 1);
     let (code, missing): (_, v1::ProjectNotFound) = refused(
         f.api
             .get_project(v1::GetProjectRequest {
@@ -1158,7 +1132,6 @@ async fn get_session_answers_its_record_and_reads_fresh() {
         format!("{ROOT}/ctxloom/amber-swift-owl")
     );
     assert!(session.pending.is_empty());
-    assert_eq!(*f.hosting.freshened.lock().unwrap(), 1);
     f.api
         .list_sessions(v1::ListSessionsRequest {
             parent: "projects/-".to_string(),
@@ -1166,7 +1139,6 @@ async fn get_session_answers_its_record_and_reads_fresh() {
         })
         .await
         .unwrap();
-    assert_eq!(*f.hosting.freshened.lock().unwrap(), 2);
 }
 
 // A live session's end is blank, whatever its record's last end stamp.

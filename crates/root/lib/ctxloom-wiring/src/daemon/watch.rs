@@ -107,6 +107,60 @@ pub fn watch_library(
     })?
 }
 
+/// One run event as `test watch-run` prints it: the stream position it came
+/// from (the token a resumed watch is given) and the event's own JSON.
+pub fn run_event_line(event: &v1::RunEvent) -> Value {
+    let mut body = serde_json::to_value(event).unwrap_or(Value::Null);
+    if let Some(fields) = body.as_object_mut() {
+        fields.remove("position");
+    }
+    json!({"position": event.position, "event": body})
+}
+
+/// `ctxloom test watch-run <run> [--from <position>]` (test-support only):
+/// open `WatchRun` on the run (its root, or its resource name) from
+/// `from`, print each event as one JSON line, and end once the run's end
+/// was printed.
+pub fn watch_run(
+    wiring: &Wiring,
+    stamp: &str,
+    run: &str,
+    from: Option<u64>,
+    out: &mut dyn Write,
+) -> Result<(), Failure> {
+    let parent = library_parent(wiring, stamp, crate::Minting::AtRoot)?;
+    let name = match run.contains('/') {
+        true => run.to_string(),
+        false => format!("{parent}/runs/{run}"),
+    };
+    block_on(async {
+        let reach = Reach::new(wiring, stamp);
+        let api = reach
+            .reach()
+            .await
+            .map_err(|unreached| called(daemon_api_client::CallError::Unreached(unreached)))?;
+        let mut events = api
+            .watch_run(v1::WatchRunRequest {
+                name,
+                from_position: from.unwrap_or_default(),
+            })
+            .await
+            .map_err(|call| called(call.into()))?;
+        loop {
+            match events.next().await {
+                None => return Ok(()),
+                Some(Err(call)) => return Err(called(call.into())),
+                Some(Ok(event)) => {
+                    output(writeln!(out, "{}", run_event_line(&event)).and_then(|()| out.flush()))?;
+                    if matches!(event.event, Some(v1::run_event::Event::End(_))) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    })?
+}
+
 #[cfg(test)]
 #[path = "watch.test.rs"]
 mod tests;

@@ -656,6 +656,7 @@ impl Served for Asks {
                 "",
                 v1::WatchRunRequest {
                     name: run.to_string(),
+                    ..Default::default()
                 },
             ),
         }

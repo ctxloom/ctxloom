@@ -9,6 +9,8 @@
 use std::sync::Arc;
 
 use daemon_application::{Created, HostProject, HostRequest, OneShots};
+
+use crate::run_log::RunStream;
 use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use run_ports::Edge;
@@ -16,10 +18,6 @@ use sessions::ProjectName;
 
 use crate::server::{invalid, Api};
 use daemon_api_contract::{ApiError, ApiRefusal};
-
-/// A hosted run's events, as `WatchRun` streams them: each in order, waited
-/// for, until its end (the API's edge runs it on a blocking thread).
-pub type RunStream = Box<dyn Iterator<Item = v1::RunEvent> + Send>;
 
 /// The run's resource name a hosted run is known by, under the session's
 /// project: `projects/{project}/runs/{run}`.
@@ -162,7 +160,6 @@ impl<E: Edge + 'static> Api<E> {
             return Ok(None);
         }
         let name = ProjectName::parse(parent).map_err(|rejection| invalid(parent, &rejection))?;
-        self.parts.hosting.fresh().await;
         let row = self.parts.index.index().project_named_by(name.harp());
         let row = row.ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::ProjectNotFound {
@@ -176,50 +173,47 @@ impl<E: Edge + 'static> Api<E> {
         }))
     }
 
-    /// `GetRun`: a run the daemon hosts (or keeps, ended), by its name.
+    /// `GetRun`: a run of the record, by its name: its session and engine
+    /// as the record says them, whichever daemon hosted it.
     pub async fn get_run(&self, request: v1::GetRunRequest) -> Result<v1::Run, ApiError> {
-        if let Some(run) = self.get_terminal(&request.name) {
-            return Ok(run);
-        }
-        let hosted = self
-            .one_shots()?
-            .get(run_of(&request.name))
-            .ok_or_else(|| not_found(&request.name))?;
-        Ok(v1::Run {
-            name: run_name(&hosted.placement.name, &hosted.placement.run),
-            mode: v1::run::Mode::OneShot as i32,
-            session: hosted.placement.name.clone(),
-            engine: hosted.placement.engine,
-            ..v1::Run::default()
-        })
-    }
-
-    /// `WatchRun`: a hosted run's events from its first, until its end.
-    pub async fn watch_run(&self, request: v1::WatchRunRequest) -> Result<RunStream, ApiError> {
-        if let Some(watch) = self.watch_terminal(&request.name) {
-            return Ok(watch);
-        }
         let run = run_of(&request.name);
-        let watch = self
-            .one_shots()?
-            .watch(run)
-            .ok_or_else(|| not_found(&request.name))?;
-        // A distill's run is watched past its own end, to what its answer
-        // came to (owner 2026-11-28).
-        let reference = self
+        let (session, mode) = self
             .parts
             .board
             .board()
             .run_of_root(run)
-            .and_then(|fold| fold.state.distill.as_ref().map(|d| d.reference.clone()));
-        Ok(match reference {
-            Some(reference) => Box::new(crate::distill::DistillWatch::new(
-                Box::new(watch),
-                Arc::clone(&self.parts.edge),
-                (run, &reference),
-            )),
-            None => Box::new(watch),
+            .map(|fold| (fold.state.session.clone(), fold.state.mode))
+            .ok_or_else(|| not_found(&request.name))?;
+        let index = self.parts.index.index();
+        let record = index
+            .find_by_id(&session)
+            .ok_or_else(|| not_found(&request.name))?;
+        let name = index.name_of(&record);
+        Ok(v1::Run {
+            name: run_name(&name, run),
+            mode: match mode {
+                Some(runs::RunMode::Interactive) => v1::run::Mode::Terminal,
+                _ => v1::run::Mode::OneShot,
+            } as i32,
+            session: name,
+            engine: record.engine.clone(),
+            ..v1::Run::default()
         })
+    }
+
+    /// `WatchRun`: a run's events from a position (its first, none given)
+    /// until its end, read from the run's own stream.
+    pub async fn watch_run(&self, request: v1::WatchRunRequest) -> Result<RunStream, ApiError> {
+        let run = run_of(&request.name);
+        if self.parts.board.board().run_of_root(run).is_none() {
+            return Err(not_found(&request.name));
+        }
+        Ok(RunStream::of(
+            Arc::clone(&self.parts.edge),
+            self.parts.board.clone(),
+            run,
+            request.from_position,
+        ))
     }
 }
 

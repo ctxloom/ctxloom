@@ -83,7 +83,7 @@ sessions-application = { workspace = true, features = ["purge"] }
 daemon-api = { path = ".", features = ["purge"] }
 mutants.workspace = true
 run-ports = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 prost-types.workspace = true
 # The trust commands' wire form, which a test decodes a sent book's into.
 trust-proto.workspace = true

@@ -1,14 +1,15 @@
 //! `WatchTop` (`ctxloom top`, DRAFT): what the daemon hosts, live. A watch
 //! is a snapshot of its scope, then the changes the daemon's read models
-//! make, PUSHED: it waits on the models' own wake (`SessionIndexes::watch_into`,
-//! `PendingApprovals::watch_into`, sent when a fold changes them) and, woken,
-//! reads them and says what differs from what it last said. It never polls.
+//! make, PUSHED: it awaits the models' own positions (`SessionIndexes::
+//! changed`, `PendingApprovals::changed`, moved when a fold changes them)
+//! and, woken, reads them and says what differs from what it last said. It
+//! is a task, never a thread parked on a channel, and it never polls.
 //!
 //! Filtering and scope are the daemon's, here; sorting is the client's.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,44 +30,10 @@ const SETTLE: [Duration; 3] = [
     Duration::from_millis(1500),
 ];
 
-/// A watch's events, as `WatchTop` streams them: the snapshot, then each
-/// change as it is pushed; waited for (the edge runs it on a blocking
-/// thread). The watch ends when it is dropped, or when the one session it
-/// is scoped to is destroyed.
-pub struct TopStream {
-    events: Box<dyn Iterator<Item = v1::TopEvent> + Send>,
-    stop: TopStop,
-}
-
-impl Iterator for TopStream {
-    type Item = v1::TopEvent;
-
-    fn next(&mut self) -> Option<v1::TopEvent> {
-        self.events.next()
-    }
-}
-
-impl TopStream {
-    /// What ends the watch from another thread: the edge uses it when the
-    /// client has gone, so a watch with nothing to say is not parked for ever.
-    pub fn stopper(&self) -> TopStop {
-        self.stop.clone()
-    }
-}
-
-/// Ends a watch, wherever it is waiting.
-#[derive(Clone)]
-pub struct TopStop {
-    gone: Arc<AtomicBool>,
-    wake: Sender<()>,
-}
-
-impl TopStop {
-    /// The watch ends at its next look, which is woken now.
-    pub fn stop(&self) {
-        self.gone.store(true, Ordering::SeqCst);
-        let _ = self.wake.send(());
-    }
+/// A time to wait, which the edge gives (the application owns no runtime).
+pub trait Timer: Send + Sync {
+    /// Resolves after `wait`.
+    fn sleep(&self, wait: Duration) -> Pin<Box<dyn Future<Output = ()> + Send>>;
 }
 
 impl<E: Edge> Api<E> {
@@ -81,7 +48,6 @@ impl<E: Edge> Api<E> {
                     .to_string(),
             ),
         };
-        self.parts.hosting.fresh().await;
         self.owners_exist(&request, project.as_deref())?;
         let scope = match request.session.as_str() {
             "" => None,
@@ -128,27 +94,7 @@ impl<E: Edge> Api<E> {
             scope,
             request,
         };
-        // Registered before the snapshot is read, so a change in between
-        // wakes the watch rather than being lost.
-        let (wake, woken) = channel();
-        let gone = Arc::new(AtomicBool::new(false));
-        let stop = TopStop {
-            gone: Arc::clone(&gone),
-            wake: wake.clone(),
-        };
-        scene.index.watch_into(wake.clone());
-        if let Some(approvals) = &scene.approvals {
-            approvals.watch_into(wake.clone());
-        }
-        if scene.log.is_some() || scene.all_logs {
-            if let Some(timelines) = &scene.timelines {
-                timelines.watch_into(wake);
-            }
-        }
-        Ok(TopStream {
-            events: Box::new(TopWatch::open(scene, woken, gone)),
-            stop,
-        })
+        Ok(TopStream::open(scene))
     }
 }
 
@@ -343,7 +289,7 @@ impl Scene {
                     .map(|record| index.name_of(&record))
                     .unwrap_or_default()
             };
-            let after = said.get(&id).copied().unwrap_or(0);
+            let after = said.get(&id).copied().unwrap_or(self.request.log_from_seq);
             let entries = timelines.index().after(&id, after);
             if let Some(newest) = entries.iter().map(|entry| entry.n).max() {
                 said.insert(id, newest);
@@ -360,12 +306,23 @@ impl Scene {
     }
 }
 
-/// A watch: what it last said, and what it is owed.
-struct TopWatch {
+/// The positions of the models a watch reads, as they stood when it last
+/// read them: a change after is a position past these, so none is lost
+/// between a read and the wait.
+#[derive(Clone, Copy, Default)]
+struct Positions {
+    index: u64,
+    approvals: u64,
+    timelines: u64,
+}
+
+/// A watch's events, as `WatchTop` streams them: the snapshot, then each
+/// change as it is pushed, awaited as a future (the edge drives it on a
+/// task). What it last said, and what it is owed. The watch ends when it is
+/// dropped, or when the one session it is scoped to is destroyed.
+pub struct TopStream {
     scene: Scene,
-    woken: Receiver<()>,
-    /// The client is gone: the watch ends.
-    gone: Arc<AtomicBool>,
+    seen: Positions,
     said_sessions: BTreeMap<String, v1::Session>,
     said_asks: BTreeMap<String, v1::Approval>,
     owed: VecDeque<v1::TopEvent>,
@@ -406,8 +363,9 @@ fn event(event: v1::top_event::Event) -> v1::TopEvent {
     v1::TopEvent { event: Some(event) }
 }
 
-impl TopWatch {
-    fn open(scene: Scene, woken: Receiver<()>, gone: Arc<AtomicBool>) -> TopWatch {
+impl TopStream {
+    fn open(scene: Scene) -> TopStream {
+        let seen = scene.positions();
         let view = scene.view();
         let snapshot = v1::TopSnapshot {
             sessions: view.sessions.values().cloned().collect(),
@@ -420,10 +378,9 @@ impl TopWatch {
             told.into_iter()
                 .map(|log| event(v1::top_event::Event::Log(log))),
         );
-        TopWatch {
+        TopStream {
             scene,
-            woken,
-            gone,
+            seen,
             said_sessions: view.sessions,
             said_asks: view.asks,
             owed,
@@ -434,9 +391,11 @@ impl TopWatch {
         }
     }
 
-    /// Say what differs between what was last said and the scene now.
+    /// Say what differs between what was last said and the scene now. The
+    /// positions are read first, so a change during the read is awaited next.
     fn refresh(&mut self) {
         use v1::top_event::Event;
+        self.seen = self.scene.positions();
         let view = self.scene.view();
         // What a session said is told while the watch still has it and after
         // it left (the word that explains its leaving is folded about the
@@ -537,40 +496,93 @@ impl TopWatch {
     }
 }
 
-impl Iterator for TopWatch {
-    type Item = v1::TopEvent;
-
-    fn next(&mut self) -> Option<v1::TopEvent> {
+impl TopStream {
+    /// The next event, awaited: what is owed, else the next change of a
+    /// model it reads. A session's lock is let go just after the fold that
+    /// says its run ended, and nothing folds that: after a wake the watch
+    /// looks again a few times at set instants (`timer`), then awaits. None
+    /// once the session scoped to is destroyed and its last event is read.
+    pub async fn next_event(&mut self, timer: &dyn Timer) -> Option<v1::TopEvent> {
         loop {
             if let Some(next) = self.owed.pop_front() {
                 return Some(next);
             }
-            if self.ended || self.gone.load(Ordering::SeqCst) {
+            if self.ended {
                 return None;
             }
-            // Parked until a model's fold wakes it; a wake is all it is told.
-            // A session's lock is let go just after the fold that says its
-            // run ended, and nothing folds that: after a wake the watch
-            // looks again a few times at set instants, then parks.
-            let woken = match self.settle.front().copied() {
-                Some(wait) => self.woken.recv_timeout(wait),
-                None => self
-                    .woken
-                    .recv()
-                    .map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected),
-            };
-            match woken {
-                Ok(()) => {
-                    while self.woken.try_recv().is_ok() {}
+            let moved = self.scene.moved(self.seen);
+            match self.settle.front().copied() {
+                Some(wait) => {
+                    let mut moved = std::pin::pin!(moved);
+                    let mut slept = timer.sleep(wait);
+                    let woken = std::future::poll_fn(|cx| {
+                        if moved.as_mut().poll(cx).is_ready() {
+                            return std::task::Poll::Ready(true);
+                        }
+                        match slept.as_mut().poll(cx) {
+                            std::task::Poll::Ready(()) => std::task::Poll::Ready(false),
+                            std::task::Poll::Pending => std::task::Poll::Pending,
+                        }
+                    })
+                    .await;
+                    match woken {
+                        true => self.settle = SETTLE.into_iter().collect(),
+                        false => {
+                            self.settle.pop_front();
+                        }
+                    }
+                }
+                None => {
+                    moved.await;
                     self.settle = SETTLE.into_iter().collect();
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    self.settle.pop_front();
-                }
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
             }
             self.refresh();
         }
+    }
+}
+
+impl Scene {
+    /// Where the models this scene reads are now.
+    fn positions(&self) -> Positions {
+        Positions {
+            index: self.index.position(),
+            approvals: self
+                .approvals
+                .as_ref()
+                .map_or(0, PendingApprovals::position),
+            timelines: match (&self.timelines, self.log.is_some() || self.all_logs) {
+                (Some(timelines), true) => timelines.position(),
+                _ => 0,
+            },
+        }
+    }
+
+    /// Resolves once a model the scene reads is past `seen`.
+    async fn moved(&self, seen: Positions) {
+        let mut index = std::pin::pin!(self.index.changed(seen.index));
+        let mut approvals = self
+            .approvals
+            .as_ref()
+            .map(|a| Box::pin(a.changed(seen.approvals)));
+        let mut timelines = match (&self.timelines, self.log.is_some() || self.all_logs) {
+            (Some(timelines), true) => Some(Box::pin(timelines.changed(seen.timelines))),
+            _ => None,
+        };
+        std::future::poll_fn(|cx| {
+            let mut ready = index.as_mut().poll(cx).is_ready();
+            if let Some(approvals) = approvals.as_mut() {
+                ready |= approvals.as_mut().poll(cx).is_ready();
+            }
+            if let Some(timelines) = timelines.as_mut() {
+                ready |= timelines.as_mut().poll(cx).is_ready();
+            }
+            match ready {
+                true => std::task::Poll::Ready(()),
+                false => std::task::Poll::Pending,
+            }
+        })
+        .await;
     }
 }
 

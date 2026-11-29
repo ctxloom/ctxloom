@@ -36,10 +36,10 @@ pub struct LibraryCheckout {
     /// Every export recorded, by its request id (AIP-155), with its tree's
     /// root: what an export's retry is answered with.
     exports: BTreeMap<String, (Vec<u8>, library_tree::BundleExported)>,
-    /// Who is told each change as it is recorded (step 10c U13 rework,
-    /// `WatchLibrary`): no log is kept; a watcher is told what is recorded
-    /// from when it watched, and woken by its own signal.
-    watchers: std::sync::Mutex<Vec<Watcher>>,
+    /// The changes recorded, newest last, the last [`LOG_KEPT`] of them: what
+    /// a `WatchLibrary` reads from its cursor (`at`), awaiting the model's
+    /// position for more. The model's own fold, so it is every reader's.
+    log: std::collections::VecDeque<Recorded>,
     /// Each tree's last sequence told, by its root, so a stream folded
     /// afresh (a catch-up) tells nothing twice.
     logged: BTreeMap<Vec<u8>, u64>,
@@ -47,14 +47,9 @@ pub struct LibraryCheckout {
     last: u64,
 }
 
-/// What wakes a watcher once a change is told it: the catch-up's signal.
-pub type Wake = Arc<dyn Fn() + Send + Sync>;
-
-/// One watcher: where its changes go, and what wakes it.
-struct Watcher {
-    told: std::sync::mpsc::Sender<Recorded>,
-    wake: Wake,
-}
+/// How many recorded changes the model keeps for a watch to read from its
+/// cursor; a watch that fell further behind is told what is left.
+pub const LOG_KEPT: usize = 4096;
 
 /// One recorded change of a tree (step 10c U13, G7; protos.md §4.1): a
 /// `TreeObserved` or a `StepApplied`, as a thin notice. Never content.
@@ -309,35 +304,24 @@ impl LibraryCheckout {
             changes,
             recorded_at,
         };
-        // A watcher gone is let go here; each other is told, then woken.
-        let mut watchers = self
-            .watchers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        watchers.retain(|watcher| watcher.told.send(recorded.clone()).is_ok());
-        for watcher in watchers.iter() {
-            (watcher.wake)();
+        self.log.push_back(recorded);
+        while self.log.len() > LOG_KEPT {
+            self.log.pop_front();
         }
     }
 
-    /// A watcher of every change recorded from now on, oldest first: told
-    /// each as it is folded and woken by `wake` (step 10c U13 rework: the
-    /// catch-up's signal, no poll and no log).
-    pub fn watch(&self, wake: Wake) -> std::sync::mpsc::Receiver<Recorded> {
-        let (told, heard) = std::sync::mpsc::channel();
-        self.watchers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(Watcher { told, wake });
-        heard
+    /// The place of the last change recorded: a watch from now on starts here.
+    pub fn last(&self) -> u64 {
+        self.last
     }
 
-    /// How many watchers are told.
-    pub fn watching(&self) -> usize {
-        self.watchers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len()
+    /// The changes recorded after place `at`, oldest first.
+    pub fn since(&self, at: u64) -> Vec<Recorded> {
+        self.log
+            .iter()
+            .filter(|recorded| recorded.at > at)
+            .cloned()
+            .collect()
     }
 
     /// The export recorded under `request_id`, in any tree (AIP-155).
@@ -397,6 +381,17 @@ impl LibraryCheckouts {
     /// The model, locked.
     pub fn checkouts(&self) -> Lock<'_, LibraryCheckout> {
         self.0.lock()
+    }
+
+    /// The model's position: it moves each time a fold changes it.
+    pub fn position(&self) -> u64 {
+        self.0.position()
+    }
+
+    /// Resolves, with the new position, once the model is past `since`: a
+    /// future, so a watch is a task and parks no thread.
+    pub fn changed(&self, since: u64) -> held_projection::Changed<'_, LibraryCheckout> {
+        self.0.changed(since)
     }
 }
 

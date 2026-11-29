@@ -358,29 +358,28 @@ async fn a_wait_is_answered_once_its_ask_is_settled_and_not_before() {
         }),
     );
     let later = index.clone();
-    // Two rounds still waiting; the third settles it.
-    let before = *f.hosting.freshened.lock().unwrap();
-    *f.hosting.rounds.lock().unwrap() = vec![
-        Box::new(|| {}),
-        Box::new(|| {}),
-        Box::new(move || {
-            use angzarr_embedded::ProjectorHandler as _;
-            angzarr_embedded::testing::block_on_ready(later.dispatch(
-                &angzarr_embedded::angzarr_router::hpb::ProjectRequest {
-                    events: Some(settled),
-                },
-            ))
+    // The wait is pending while the ask waits, on a runtime of one thread,
+    // and a fold that settles it resolves it.
+    let waiting = api.wait_approval(v1::WaitApprovalRequest {
+        name: made.name.clone(),
+    });
+    let settle = async {
+        use angzarr_embedded::ProjectorHandler as _;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        later
+            .dispatch(&angzarr_embedded::angzarr_router::hpb::ProjectRequest {
+                events: Some(settled),
+            })
+            .await
             .unwrap();
-        }),
-    ];
-    let got = api
-        .wait_approval(v1::WaitApprovalRequest {
-            name: made.name.clone(),
-        })
-        .await
-        .unwrap();
+    };
+    let (got, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(waiting, settle)
+    })
+    .await
+    .expect("the settling fold resolves the wait");
+    let got = got.unwrap();
     assert_eq!(got.state, "withdrawn");
-    assert_eq!(*f.hosting.freshened.lock().unwrap() - before, 3);
 }
 
 #[tokio::test]

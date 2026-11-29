@@ -344,10 +344,17 @@ impl SessionTimelines {
         self.0.lock()
     }
 
-    /// As the other read models': woken through `wake` each time a fold
-    /// changes it.
-    pub fn watch_into(&self, wake: std::sync::mpsc::Sender<()>) {
-        self.0.watch_into(wake);
+    /// The model's position: it moves each time a change is announced, so a
+    /// reader that read the model at a position awaits [`Self::changed`]
+    /// from it and loses no change in between.
+    pub fn position(&self) -> u64 {
+        self.0.position()
+    }
+
+    /// Resolves, with the new position, once the model's position is past
+    /// `since`: a future, so a watch is a task and parks no thread.
+    pub fn changed(&self, since: u64) -> held_projection::Changed<'_, TimelineIndex> {
+        self.0.changed(since)
     }
 }
 

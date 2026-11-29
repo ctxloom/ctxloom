@@ -255,6 +255,45 @@ pub fn end_of(error: &RunError) -> v1::RunEnd {
     }
 }
 
+/// How a run ended, as its end records it for its watchers (the diagnostic's
+/// code, args and refusals, the exit its command ends with, the notices it
+/// said): none for a run that answered. What the run's watch tells back is
+/// [`v1::RunEnd`], its text left to the watcher's own catalog.
+pub fn diagnosis_of<'a>(
+    error: Option<&RunError>,
+    notices: impl IntoIterator<Item = &'a Notice>,
+) -> runs::RunDiagnosis {
+    let said = |code: &str, args: Vec<v1::NeedArg>| runs::RunDiagnostic {
+        code: code.to_string(),
+        args: args.into_iter().map(arg_of).collect(),
+    };
+    let mut diagnosis = runs::RunDiagnosis {
+        notices: notices
+            .into_iter()
+            .map(|notice| said(notice.code(), flat_args(notice)))
+            .collect(),
+        ..runs::RunDiagnosis::default()
+    };
+    if let Some(error) = error {
+        diagnosis.exit_status = i32::from(error.exit().code(true));
+        diagnosis.code = error.code().to_string();
+        diagnosis.args = flat_args(error).into_iter().map(arg_of).collect();
+        diagnosis.refusals = error
+            .refusals()
+            .iter()
+            .map(|refusal| said(refusal.code(), flat_args(refusal.as_ref())))
+            .collect();
+    }
+    diagnosis
+}
+
+fn arg_of(arg: v1::NeedArg) -> runs::DiagnosticArg {
+    runs::DiagnosticArg {
+        name: arg.name,
+        text: arg.value,
+    }
+}
+
 /// The end of a run that answered.
 pub fn answered() -> v1::RunEnd {
     v1::RunEnd::default()
@@ -290,6 +329,57 @@ pub fn notice_of(notice: &Notice) -> v1::Notice {
 /// args, rendered by the command's catalog.
 pub fn noticed(notice: &v1::Notice) -> Notice {
     Notice::Engine(Box::new(report_of(&notice.code, &notice.args)))
+}
+
+/// Which pages of a run's stream a watching client was given, so it can
+/// resume (`WatchRunRequest.from_position`) after a broken stream and be told
+/// nothing twice. Pages are discrete: a page's events share a `position` and
+/// are told together, so a client keeps the last COMPLETE page it was given;
+/// the events it already took from a page that was cut are skipped when the
+/// resume tells the page whole again.
+#[derive(Debug, Default)]
+pub struct Pages {
+    /// The first page not yet complete: where a resume starts.
+    owed: u64,
+    /// The page being told, and how many of its events were heard.
+    open: Option<(u64, usize)>,
+    /// A page a cut stream left part-told, and how many of its events were
+    /// taken before: the first that many of its replay are not new.
+    skip: Option<(u64, usize)>,
+}
+
+impl Pages {
+    /// The position to resume from: the page after the last complete one.
+    pub fn resume(&self) -> u64 {
+        self.owed
+    }
+
+    /// An event at `position` came: whether it is new (to be taken), not one
+    /// of the events of a cut page already taken.
+    pub fn admit(&mut self, position: u64) -> bool {
+        if let Some((page, _)) = self.open.filter(|(page, _)| position > *page) {
+            self.owed = page + 1;
+            self.open = None;
+        }
+        let heard = match self.open {
+            Some((page, heard)) if page == position => heard,
+            _ => 0,
+        };
+        self.open = Some((position, heard + 1));
+        !matches!(self.skip, Some((page, taken)) if page == position && heard < taken)
+    }
+
+    /// The run's end came: its page is complete.
+    pub fn finish(&mut self) {
+        if let Some((page, _)) = self.open.take() {
+            self.owed = page + 1;
+        }
+    }
+
+    /// The stream broke: the page being told is told again from its start.
+    pub fn reconnect(&mut self) {
+        self.skip = self.open.take();
+    }
 }
 
 /// What a one-shot's events came to, gathered as they come.
@@ -456,6 +546,7 @@ async fn follow<A: DaemonApi>(
     let mut events = api
         .watch_run(v1::WatchRunRequest {
             name: run.name.clone(),
+            ..Default::default()
         })
         .await
         .map_err(|called| RunError::Called(Box::new(called)))?;

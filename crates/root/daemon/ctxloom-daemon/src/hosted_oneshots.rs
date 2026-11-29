@@ -70,18 +70,8 @@ pub(crate) struct HostedOneShots {
     pub(crate) temp: std::path::PathBuf,
     /// Seals the secrets of each run's record; the daemon's own key.
     pub(crate) sealing: Arc<dyn run_ports::Sealing>,
-}
-
-/// A hosted one-shot's engine, stopped through its launcher's [`Stop`]
-/// (its tree asked to stop, killed after the grace).
-///
-/// [`Stop`]: host_launcher::Stop
-struct Stopping(host_launcher::Stop);
-
-impl daemon_application::OneShotControl for Stopping {
-    fn stop(&self) {
-        self.0.request();
-    }
+    /// The run streams a hosted one-shot follows for the stop asked of it.
+    pub(crate) log: Arc<dyn daemon_application::RunLog>,
 }
 
 impl daemon_application::OneShotHost for HostedOneShots {
@@ -92,13 +82,13 @@ impl daemon_application::OneShotHost for HostedOneShots {
         &self,
         request: daemon_application::HostRequest,
         told: daemon_application::Told,
-    ) -> Box<dyn daemon_application::OneShotControl> {
+    ) -> Option<std::thread::JoinHandle<()>> {
         let stop = host_launcher::Stop::new();
-        let control = Box::new(Stopping(stop.clone()));
         let core = self.core.clone();
         let runtime = self.runtime.clone();
         let (home, temp) = (self.home.clone(), self.temp.clone());
         let sealing = Arc::clone(&self.sealing);
+        let log = Arc::clone(&self.log);
         let spawned = std::thread::Builder::new()
             .name("ctxloom-one-shot".to_string())
             // The whole run is driven on it (the plan, the enqueue with its
@@ -114,7 +104,7 @@ impl daemon_application::OneShotHost for HostedOneShots {
                             (&home, &temp),
                             request,
                             stop,
-                            (told.clone(), sealing),
+                            (told.clone(), sealing, log),
                         ))
                     }));
                     let panicked = || Done {
@@ -127,15 +117,18 @@ impl daemon_application::OneShotHost for HostedOneShots {
                     told.done(done);
                 }
             });
-        if let Err(e) = spawned {
-            told.done(Done {
-                result: Err(RunError::NotStarted {
-                    detail: format!("no thread for the one-shot: {e}"),
-                }),
-                notices: Vec::new(),
-            });
+        match spawned {
+            Ok(thread) => Some(thread),
+            Err(e) => {
+                told.done(Done {
+                    result: Err(RunError::NotStarted {
+                        detail: format!("no thread for the one-shot: {e}"),
+                    }),
+                    notices: Vec::new(),
+                });
+                None
+            }
         }
-        control
     }
 }
 
@@ -243,7 +236,11 @@ async fn host_one_shot(
     places: (&Path, &Path),
     request: daemon_application::HostRequest,
     stop: host_launcher::Stop,
-    (told, sealing): (daemon_application::Told, Arc<dyn run_ports::Sealing>),
+    (told, sealing, log): (
+        daemon_application::Told,
+        Arc<dyn run_ports::Sealing>,
+        Arc<dyn daemon_application::RunLog>,
+    ),
 ) -> Done<Answer> {
     let hosted = match hosted_setup(places, &request, &core.edge()).await {
         Ok(hosted) => hosted,
@@ -262,6 +259,8 @@ async fn host_one_shot(
         project,
         program,
     } = hosted;
+    let stop_handle = stop.clone();
+    let follower: Arc<std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>> = Arc::default();
     let mut runs = runs_over(
         &wiring,
         library,
@@ -271,13 +270,37 @@ async fn host_one_shot(
         project,
         &program,
     )
-    .telling(Box::new(move |placed| told.placed(placed)));
-    let mut done = runs.one_shot(&request.flags, &request.request).await;
+    .beside(synced)
+    .telling(Box::new({
+        let follower = Arc::clone(&follower);
+        move |placed| {
+            told.placed(placed);
+            // Its stop is `RequestStop` on its run's stream: followed here,
+            // and answered by stopping its engine, its end the stop's.
+            let (log, run, stop) = (Arc::clone(&log), placed.run.clone(), stop_handle.clone());
+            *follower
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(tokio::spawn(async move {
+                    if daemon_application::stop_requested(&*log, &run, 0)
+                        .await
+                        .is_some()
+                    {
+                        stop.request();
+                    }
+                }));
+        }
+    }));
+    let done = runs.one_shot(&request.flags, &request.request).await;
+    if let Some(follower) = follower
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+    {
+        follower.abort();
+    }
     // Every part of the run let go (its edges) before it is told over: the daemon closes its store once its one-shots have ended.
     drop(runs);
-    let mut notices = synced;
-    notices.append(&mut done.notices);
-    done.notices = notices;
     done
 }
 

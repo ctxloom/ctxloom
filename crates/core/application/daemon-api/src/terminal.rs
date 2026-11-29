@@ -17,7 +17,6 @@ use daemon_proto::Carries as _;
 use run_ports::Edge;
 
 use crate::server::Api;
-use crate::RunStream;
 use daemon_api_contract::ApiError;
 
 /// The run's resource name under the session's project:
@@ -25,11 +24,6 @@ use daemon_api_contract::ApiError;
 fn run_name(session: &str, run: &str) -> String {
     let project = session.split("/sessions/").next().unwrap_or_default();
     format!("{project}/runs/{run}")
-}
-
-/// The run's id a run's resource name ends with.
-fn run_of(name: &str) -> &str {
-    name.rsplit('/').next().unwrap_or_default()
 }
 
 impl<E: Edge + 'static> Api<E> {
@@ -86,6 +80,7 @@ impl<E: Edge + 'static> Api<E> {
                 engine: crate::runs::engine_name(&request.parent, &placed.engine),
                 session: placed.name,
                 launch: Some(daemon_api_contract::launch::to_wire(&launch)),
+                notices: placed.notices,
                 ..run
             },
             TerminalCreated::Ended(events) => {
@@ -103,26 +98,6 @@ impl<E: Edge + 'static> Api<E> {
                 ended
             }
         })
-    }
-
-    /// The terminal run `name` names, as `GetRun` answers it; none when the
-    /// daemon prepared no such run (or prepares none).
-    pub fn get_terminal(&self, name: &str) -> Option<v1::Run> {
-        let placed = self.terminals.as_ref()?.get(run_of(name))?;
-        Some(v1::Run {
-            name: run_name(&placed.name, &placed.run),
-            mode: v1::run::Mode::Terminal as i32,
-            session: placed.name,
-            engine: placed.engine,
-            ..v1::Run::default()
-        })
-    }
-
-    /// `WatchRun` of a terminal run: its events from its first, until its
-    /// end; none when the daemon prepared no such run (or prepares none).
-    pub fn watch_terminal(&self, name: &str) -> Option<RunStream> {
-        let watch = self.terminals.as_ref()?.watch(run_of(name))?;
-        Some(Box::new(watch))
     }
 }
 

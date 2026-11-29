@@ -149,8 +149,8 @@ pub(crate) fn serve(
         // A project's seal key is its own `.env`'s, once it is trusted (owner
         // ruling 2026-11-27): the daemon holds one key set per project.
         let sealing = project_sealing(&fs, (&kept, &core.edge()), &env);
-        let one_shots = one_shots_over(&core, home, &temp, &sealing);
-        let shared = shared_over(&kept, &one_shots, (&fs, home), pace);
+        let one_shots = one_shots_over(&core, &kept, (home, &temp), &sealing);
+        let shared = shared_over(&kept, (&fs, home), pace);
         let terminals = terminals_over(&core, home, &temp, &sealing);
         // Listening for SIGTERM BEFORE it advertises: a signal sent as the
         // advertisement is seen must not meet the default disposition.
@@ -209,11 +209,11 @@ pub(crate) fn serve(
         // which holds the store through its gap fill (`StoreFill`) for as
         // long as any copy of it lives; the kernel's copies go with the
         // core.
-        launcher.end_all();
-        // The one-shots it hosts were stopped with its children: each is
-        // waited for, so its run's end is recorded and its copy of the core
-        // let go before the store closes.
-        if !one_shots.wait_ended(ONE_SHOT_END_WAIT) {
+        launcher.end_all().await;
+        // The one-shots it hosts were asked to stop with its children: each
+        // thread is waited for, so its run's end is recorded and its copy of
+        // the core let go before the store closes.
+        if !joined(one_shots.take_threads(), ONE_SHOT_END_WAIT) {
             said(
                 &say,
                 "a one-shot did not end in time: its run is left to the next sweep",
@@ -366,18 +366,32 @@ async fn lifelong_ended(
     }
 }
 
+/// Whether every thread of `threads` finished within `within` (each joined
+/// as it does); the ones that did not are left running.
+fn joined(threads: Vec<std::thread::JoinHandle<()>>, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    let mut all = true;
+    for thread in threads {
+        while !thread.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        match thread.is_finished() {
+            true => {
+                let _ = thread.join();
+            }
+            false => all = false,
+        }
+    }
+    all
+}
+
 /// What the loop shares with its API, its drain's period read from
 /// `pace`'s default and `home`'s config.
-fn shared_over(
-    kept: &Projectors,
-    one_shots: &Arc<OneShots>,
-    (fs, home): (&Arc<dyn Fs>, &Path),
-    pace: Pace,
-) -> Arc<Shared> {
+fn shared_over(kept: &Projectors, (fs, home): (&Arc<dyn Fs>, &Path), pace: Pace) -> Arc<Shared> {
     Arc::new(
         Shared::new(
             kept.index.clone().unwrap_or_default(),
-            Arc::clone(one_shots),
+            kept.board.clone().unwrap_or_default(),
             Period {
                 default: pace.hand_over,
                 configured: configured_drain_timeout(fs, home),
@@ -580,17 +594,23 @@ fn seconds_now() -> i64 {
 /// watches them, the launcher stops them.
 fn one_shots_over(
     core: &InProcessCore<SqliteStore>,
-    home: &Path,
-    temp: &Path,
+    kept: &Projectors,
+    (home, temp): (&Path, &Path),
     sealing: &Arc<dyn run_ports::Sealing>,
 ) -> Arc<daemon_application::OneShots> {
+    let runtime = tokio::runtime::Handle::current();
+    let log = Arc::new(daemon_api::StreamRunLog::new(
+        core.edge(),
+        kept.board.clone().unwrap_or_default(),
+    ));
     Arc::new(daemon_application::OneShots::new(Box::new(
         crate::hosted_oneshots::HostedOneShots {
             core: core.share(),
-            runtime: tokio::runtime::Handle::current(),
+            runtime,
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
             sealing: Arc::clone(sealing),
+            log,
         },
     )))
 }
@@ -612,15 +632,20 @@ fn terminals_over(
     temp: &Path,
     sealing: &Arc<dyn run_ports::Sealing>,
 ) -> Arc<daemon_application::Terminals> {
-    Arc::new(daemon_application::Terminals::new(Box::new(
-        crate::hosted_terminals::HostedTerminals {
+    let runtime = tokio::runtime::Handle::current();
+    Arc::new(daemon_application::Terminals::new(
+        Box::new(crate::hosted_terminals::HostedTerminals {
             core: core.share(),
-            runtime: tokio::runtime::Handle::current(),
+            runtime: runtime.clone(),
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
             sealing: Arc::clone(sealing),
-        },
-    )))
+        }),
+        Arc::new(crate::run_record::EdgeRunRecord {
+            edge: core.edge(),
+            runtime,
+        }),
+    ))
 }
 
 /// The daemon started (its bearer and certificate minted, its listener
@@ -723,7 +748,7 @@ async fn start(
         &edge,
         kept,
         (engines, user_home.clone(), env),
-        (told(home, os, user_home), sealing),
+        (told(home, os, user_home), sealing, shared.wake()),
         Arc::clone(say),
     )
     .hosting_one_shots(Arc::clone(one_shots))
@@ -1212,7 +1237,7 @@ fn launcher(
         Option<PathBuf>,
         &Arc<process_env::EnvSnapshot>,
     ),
-    (told, sealing): (Told, &Arc<dyn run_ports::Sealing>),
+    (told, sealing, wake): (Told, &Arc<dyn run_ports::Sealing>, Arc<tokio::sync::Notify>),
     say: Say,
 ) -> Daemon<CoreEdge> {
     Daemon::new(Ports {
@@ -1225,7 +1250,7 @@ fn launcher(
         }),
         sealing: Arc::clone(sealing),
         homes: Box::new(Homes(Arc::clone(fs))),
-        ears: Box::new(Pumps::new()),
+        ears: Box::new(Pumps::new(wake)),
         run_locks: Arc::new(liveness::RunLockFiles::new(
             Arc::clone(fs),
             home.to_path_buf(),
@@ -1320,7 +1345,7 @@ async fn run<E: run_ports::Edge>(
         if let Some(end_hosted) = shared.take_stop().filter(|_| !deaf) {
             if end_hosted {
                 said(say, "asked to stop even if live: ending what it hosts");
-                launcher.end_all();
+                launcher.end_all().await;
             }
             stopping = true;
             staying.plain = true;
@@ -1329,7 +1354,7 @@ async fn run<E: run_ports::Edge>(
         // stop even if live: what it hosts ended, then it exits.
         if !stopping && lifeline.cut() {
             said(say, "its test is gone: ending what it hosts");
-            launcher.end_all();
+            launcher.end_all().await;
             stopping = true;
             staying.plain = true;
         }
@@ -1411,7 +1436,7 @@ async fn run<E: run_ports::Edge>(
         // daemon's own writes, its listener's hooks) wakes the next round at
         // once; another process's (a CLI command's) is seen by the poll on
         // `change_token` (S-N4: the required fallback).
-        // A read of the API asking for a fresh round wakes it too.
+        // A child's word (its pump) and a drain or a stop wake it too.
         let _ = tokio::time::timeout(pace.poll, either(commit, shared.wake.notified())).await;
     }
 }
@@ -1525,10 +1550,6 @@ async fn either(a: impl std::future::Future, b: impl std::future::Future) {
     .await;
 }
 
-/// How long a read of the API waits for the loop's next round (its catch-up)
-/// before it answers from the folds as they are.
-const FRESH_WAIT: Duration = Duration::from_secs(2);
-
 /// What the loop shares with its API's use cases (slice 2 step 5): where
 /// it serves, the children it hosts and since when it has been quiet, as of
 /// its last round, and whether it was asked to stop. Its one-shots are read
@@ -1537,14 +1558,17 @@ const FRESH_WAIT: Duration = Duration::from_secs(2);
 /// still count it for a stop asked at once.
 struct Shared {
     index: session_index::SessionIndexes,
-    one_shots: Arc<daemon_application::OneShots>,
+    board: daemon_board::Boards,
     state: Mutex<Round>,
-    /// The rounds the loop has started.
-    started: Mutex<u64>,
-    /// The last round the loop finished.
-    done: tokio::sync::watch::Sender<u64>,
-    /// Wakes the loop for a round a read asked for.
-    wake: tokio::sync::Notify,
+    /// The rounds the loop has started, and the last it finished: what a
+    /// test-support daemon says of itself (`GetDaemon`'s rounds). No read
+    /// waits on them: every projector the kernel registers is folded in
+    /// the call that commits a book, before the call is answered, so a read
+    /// asked after a write answered sees it.
+    started: std::sync::atomic::AtomicU64,
+    done: std::sync::atomic::AtomicU64,
+    /// Wakes the loop for a round (a drain or a stop asked).
+    wake: Arc<tokio::sync::Notify>,
     /// The loop's progress, which `grpc.health.v1` says (heartbeat.rs).
     heartbeat: Arc<crate::heartbeat::Heartbeat>,
     /// Why its start-up catch-up (or its sweep) failed, while no later one
@@ -1589,17 +1613,17 @@ struct Period {
 impl Shared {
     fn new(
         index: session_index::SessionIndexes,
-        one_shots: Arc<daemon_application::OneShots>,
+        board: daemon_board::Boards,
         period: Period,
     ) -> Shared {
         Shared {
             index,
-            one_shots,
+            board,
             period,
             state: Mutex::new(Round::default()),
-            started: Mutex::new(0),
-            done: tokio::sync::watch::Sender::new(0),
-            wake: tokio::sync::Notify::new(),
+            started: std::sync::atomic::AtomicU64::new(0),
+            done: std::sync::atomic::AtomicU64::new(0),
+            wake: Arc::new(tokio::sync::Notify::new()),
             heartbeat: Arc::default(),
             start_up: Mutex::new(None),
             home_gone: Box::new(|| None),
@@ -1614,18 +1638,23 @@ impl Shared {
         }
     }
 
+    /// What wakes the loop for a round: a drain, a stop, a child's word.
+    fn wake(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.wake)
+    }
+
     /// A round starts: its number.
     fn round_starts(&self) -> u64 {
         self.heartbeat.beat();
-        let mut started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
-        *started += 1;
-        *started
+        self.started
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1
     }
 
-    /// The round `round` is done: a read waiting for it answers.
+    /// The round `round` is done.
     fn round_done(&self, round: u64) {
         self.heartbeat.beat();
-        self.done.send_replace(round);
+        self.done.store(round, std::sync::atomic::Ordering::SeqCst);
     }
 
     fn round(&self) -> std::sync::MutexGuard<'_, Round> {
@@ -1672,10 +1701,11 @@ impl daemon_api::Hosting for Shared {
         use daemon_proto::v1::hosted_run::Kind;
         let children = self.round().children.clone();
         let one_shots = self
-            .one_shots
-            .live()
+            .board
+            .board()
+            .live_runs(runs::RunMode::OneShot)
             .into_iter()
-            .map(|placed| (placed.session, placed.run, Kind::OneShot));
+            .map(|(session, run)| (session, run, Kind::OneShot));
         let index = self.index.index();
         children
             .into_iter()
@@ -1703,6 +1733,10 @@ impl daemon_api::Hosting for Shared {
     fn stop(&self, end_hosted: bool) {
         let mut round = self.round();
         round.stop = Some(end_hosted || round.stop.unwrap_or(false));
+        drop(round);
+        // A stop is a round owed at once, not at the poll's end: the daemon
+        // is gone, its discovery withdrawn, before the next command looks.
+        self.wake.notify_one();
     }
 
     fn drain(&self, within: Option<Duration>) {
@@ -1711,6 +1745,8 @@ impl daemon_api::Hosting for Shared {
             round.drain = true;
             round.drain_within = within;
         }
+        drop(round);
+        self.wake.notify_one();
     }
 
     fn hand_over_seconds(&self) -> u64 {
@@ -1729,18 +1765,7 @@ impl daemon_api::Hosting for Shared {
     /// runs", step 10c U13): a plain daemon's status is as it was.
     #[cfg(feature = "test-support")]
     fn rounds(&self) -> u32 {
-        u32::try_from(*self.done.borrow()).unwrap_or(u32::MAX)
-    }
-
-    /// The next round to START after this call (so its catch-up reads what
-    /// was committed before it), waited for within [`FRESH_WAIT`].
-    fn fresh(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
-        Box::pin(async move {
-            let mut done = self.done.subscribe();
-            let need = *self.started.lock().unwrap_or_else(PoisonError::into_inner) + 1;
-            self.wake.notify_one();
-            let _ = tokio::time::timeout(FRESH_WAIT, done.wait_for(|round| *round >= need)).await;
-        })
+        u32::try_from(self.done.load(std::sync::atomic::Ordering::SeqCst)).unwrap_or(u32::MAX)
     }
 
     fn start_up_failed(&self) -> Option<String> {
@@ -1992,14 +2017,18 @@ impl daemon_application::ChildWorkspaces for Workspaces {
 struct Pumps {
     tell: Mutex<Sender<(String, ChildObservation)>>,
     heard: Mutex<Receiver<(String, ChildObservation)>>,
+    /// The loop's wake: an observation told is a round owed, whether or not
+    /// anything else commits or is asked.
+    wake: Arc<tokio::sync::Notify>,
 }
 
 impl Pumps {
-    fn new() -> Pumps {
+    fn new(wake: Arc<tokio::sync::Notify>) -> Pumps {
         let (tell, heard) = channel();
         Pumps {
             tell: Mutex::new(tell),
             heard: Mutex::new(heard),
+            wake,
         }
     }
 }
@@ -2011,11 +2040,13 @@ impl Ears for Pumps {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
+        let wake = Arc::clone(&self.wake);
         std::thread::spawn(move || {
             for observation in observations {
                 if tell.send((run.clone(), observation)).is_err() {
                     return;
                 }
+                wake.notify_one();
             }
         });
     }

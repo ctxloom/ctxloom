@@ -279,6 +279,19 @@ impl PendingMessages {
     pub fn pending(&self) -> Lock<'_, Pending> {
         self.0.lock()
     }
+
+    /// The model's position: it moves each time a change is announced, so a
+    /// reader that read the model at a position awaits [`Self::changed`]
+    /// from it and loses no change in between.
+    pub fn position(&self) -> u64 {
+        self.0.position()
+    }
+
+    /// Resolves, with the new position, once the model's position is past
+    /// `since`: a future, so a watch is a task and parks no thread.
+    pub fn changed(&self, since: u64) -> held_projection::Changed<'_, Pending> {
+        self.0.changed(since)
+    }
 }
 
 impl ProjectorHandler for PendingMessages {

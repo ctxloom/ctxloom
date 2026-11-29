@@ -1734,6 +1734,10 @@ message WatchTopRequest {
   // Carry the log of every session in view, not of one: a screen that moves
   // between sessions keeps one watch. Additive.
   bool all_logs = 11 [(google.api.field_behavior) = OPTIONAL];
+  // Resume the logs carried from this `LogEntry.seq` (the timeline's order
+  // of receipt): the entries at it and after are told, those before are not.
+  // Zero, the whole log. Additive.
+  uint64 log_from_seq = 12 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // DRAFT: one line of `ctxloom top`'s stream, exactly one field set.
@@ -2246,6 +2250,12 @@ message GetRunRequest {
 message WatchRunRequest {
   // The Run to watch, `projects/{project}/runs/{run}`.
   string name = 1 [(google.api.field_behavior) = REQUIRED];
+  // Resume from this page: the run stream's next sequence a client is owed,
+  // the `position` of the last COMPLETE page it was given, plus one. Pages
+  // are discrete: all of a page's events are told together, as consecutive
+  // events with the same `position`, so a client that heard part of a page
+  // asks for it again. Zero, from the first. Additive.
+  uint64 from_position = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A one-shot's end. Stopped by `RequestStop`: exit 128 plus the signal's
@@ -2291,6 +2301,11 @@ message RunEvent {
     // The daemon is stopping the run's engine.
     RunStop stop = 4;
   }
+  // The sequence of the run stream's page this event comes from: the events
+  // of one page share it, and the position of the last complete page, plus
+  // one, is where a watch resumes (`WatchRunRequest.from_position`).
+  // Additive.
+  uint64 position = 5;
 }
 
 // (-- endregion --)

@@ -91,7 +91,11 @@ impl World {
 use angzarr_embedded::v1::CommandBook;
 
 fn exited() -> RunnerFact {
-    RunnerFact::RunExited(runs::RecordRunExited { code: 0, signal: 0 })
+    RunnerFact::RunExited(runs::RecordRunExited {
+        code: 0,
+        signal: 0,
+        diagnosis: Default::default(),
+    })
 }
 
 // NEW-DESIGN (plan 6.2 "one code path": run_id in S4 and the run domain's

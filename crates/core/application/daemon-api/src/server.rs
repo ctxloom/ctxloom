@@ -56,11 +56,6 @@ pub trait Hosting: Send + Sync {
     /// How long the drain in progress waits for a busy child, in seconds
     /// (the period the loop last read; OD-54, owner 2026-11-15).
     fn hand_over_seconds(&self) -> u64;
-    /// Wait for its next round, which catches its read models up with what
-    /// other processes committed, so a read answers what was committed
-    /// before it was asked (bounded: a round that does not come is waited
-    /// for no longer than the loop's own pace allows).
-    fn fresh(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
     /// Why its start-up catch-up (or its sweep) failed, while no later
     /// catch-up has succeeded (OD-52): it serves anyway, and says so.
     fn start_up_failed(&self) -> Option<String>;
@@ -190,14 +185,12 @@ pub trait Calls: Send + Sync {
         Box::pin(async { Err(not_served("CreateHandOff")) })
     }
     /// `WatchLibrary` (step 10c G7): the named trees' changes from now on,
-    /// drained by the poll each time `wake` is called (the catch-up's
-    /// signal, step 10c U13 rework); as `GetTranscript`.
+    /// awaited; as `GetTranscript`.
     fn watch_library(
         &self,
         request: v1::WatchLibraryRequest,
-        wake: crate::reactions::Wake,
-    ) -> Answer<'_, crate::reactions::LibraryPoll> {
-        let _ = (request, wake);
+    ) -> Answer<'_, crate::reactions::LibraryTail> {
+        let _ = request;
         Box::pin(async { Err(not_served("WatchLibrary")) })
     }
     /// `RedeliverContext` (step 10c U13); as `GetTranscript`.
@@ -290,7 +283,7 @@ pub trait Calls: Send + Sync {
     }
     /// `WatchSession` (the terminal wake): the session's signals, a stream
     /// the edge pumps from a blocking thread.
-    fn watch_session(&self, request: v1::WatchSessionRequest) -> Answer<'_, crate::SessionStream> {
+    fn watch_session(&self, request: v1::WatchSessionRequest) -> Answer<'_, crate::SessionTail> {
         let _ = request;
         Box::pin(async { Err(not_served("WatchSession")) })
     }
@@ -419,7 +412,7 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
-    fn watch_session(&self, request: v1::WatchSessionRequest) -> Answer<'_, crate::SessionStream> {
+    fn watch_session(&self, request: v1::WatchSessionRequest) -> Answer<'_, crate::SessionTail> {
         Box::pin(async move {
             self.open()?;
             Api::watch_session(self, request).await
@@ -526,11 +519,10 @@ impl<E: Edge + 'static> Calls for Api<E> {
     fn watch_library(
         &self,
         request: v1::WatchLibraryRequest,
-        wake: crate::reactions::Wake,
-    ) -> Answer<'_, crate::reactions::LibraryPoll> {
+    ) -> Answer<'_, crate::reactions::LibraryTail> {
         Box::pin(async move {
             self.open()?;
-            Api::watch_library(self, &request, wake)
+            Api::watch_library(self, &request)
         })
     }
 
@@ -1290,7 +1282,6 @@ impl<E: Edge> Api<E> {
             .unwrap_or(request.name.as_str());
         let name =
             SessionName::parse(session).map_err(|rejection| invalid(&request.name, &rejection))?;
-        self.parts.hosting.fresh().await;
         let index = self.parts.index.index();
         let record = index.find_by_id(&name.uid()).ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::SessionNotFound {
@@ -1342,7 +1333,6 @@ impl<E: Edge> Api<E> {
         &self,
         name: &ProjectName,
     ) -> Result<(String, String), ApiError> {
-        self.parts.hosting.fresh().await;
         let row = self.parts.index.index().project_named_by(name.harp());
         let row = row.filter(|row| !row.root.is_empty());
         row.map(|row| (row.root, row.project_id)).ok_or_else(|| {
@@ -1626,7 +1616,6 @@ impl<E: Edge> Api<E> {
             .map_err(|rejection| invalid(&request.name, &rejection))?;
         // Read fresh, as every read is: a daemon just started answers what
         // was registered before it (a session's MCP call retried on it).
-        self.parts.hosting.fresh().await;
         let row = self.parts.index.index().project_named_by(name.harp());
         let row = row.ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::ProjectNotFound {
@@ -1650,7 +1639,6 @@ impl<E: Edge> Api<E> {
     ) -> Result<v1::Session, ApiError> {
         let name = SessionName::parse(&request.name)
             .map_err(|rejection| invalid(&request.name, &rejection))?;
-        self.parts.hosting.fresh().await;
         let index = self.parts.index.index();
         let record = index.find_by_id(&name.uid()).ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::SessionNotFound {
@@ -1723,7 +1711,6 @@ impl<E: Edge> Api<E> {
                     .to_string(),
             ),
         };
-        self.parts.hosting.fresh().await;
         let index = self.parts.index.index();
         Ok(index
             .records()

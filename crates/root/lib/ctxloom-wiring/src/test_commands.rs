@@ -92,6 +92,15 @@ enum TestVerb {
         #[arg(long)]
         count: Option<u32>,
     },
+    /// Watch a run through the daemon's WatchRun from a position, printing
+    /// each event as json (`{"position", "event"}`) until the run's end
+    WatchRun {
+        /// The run's root or resource name
+        run: String,
+        /// The stream position to resume from
+        #[arg(long)]
+        from: Option<u64>,
+    },
     /// Print every stream of the one store, as json: each event's type,
     /// its payload's bytes, and what the record's readers ask of it
     Record,
@@ -258,10 +267,12 @@ pub fn run(
             StoreVerb::LibraryEvents { home },
             out,
         ),
-        TestVerb::WatchLibrary { home, count } => {
-            let wiring = wiring().map_err(failed)?;
-            crate::daemon::watch::watch_library(&wiring, version, home, count, out)
-        }
+        TestVerb::WatchLibrary { home, count } => watched(wiring, version, out, |w, v, o| {
+            crate::daemon::watch::watch_library(w, v, home, count, o)
+        }),
+        TestVerb::WatchRun { run, from } => watched(wiring, version, out, |w, v, o| {
+            crate::daemon::watch::watch_run(w, v, &run, from, o)
+        }),
         TestVerb::Record => stored(wiring, store_tests, version, StoreVerb::Record, out),
         TestVerb::SeedRehosts { harp, count } => stored(
             wiring,
@@ -270,16 +281,7 @@ pub fn run(
             StoreVerb::SeedRehosts { harp, count },
             out,
         ),
-        TestVerb::HoldLock { path } => {
-            // The platform's lock, not `flock(1)`, which macOS has not
-            // (CI, 2026-11-19).
-            let fs = wiring().map_err(failed)?.fs();
-            let held = file_lock::lock_within(&*fs, &path, HOLD_WAIT).map_err(failed)?;
-            output(writeln!(out, "held").and_then(|()| out.flush()))?;
-            std::thread::sleep(HOLD_FOR);
-            drop(held);
-            Ok(())
-        }
+        TestVerb::HoldLock { path } => hold_lock(wiring, &path, out),
         TestVerb::OpenStore { project } => stored(
             wiring,
             store_tests,
@@ -289,6 +291,35 @@ pub fn run(
         ),
     }
     .map(|()| Exit::OK)
+}
+
+/// `test hold-lock`: the platform's lock, not `flock(1)`, which macOS has
+/// not (CI, 2026-11-19).
+fn hold_lock(
+    wiring: impl FnOnce() -> Result<Wiring, LibError>,
+    path: &std::path::Path,
+    out: &mut dyn Write,
+) -> Result<(), Failure> {
+    let fs = wiring().map_err(failed)?.fs();
+    let held = file_lock::lock_within(&*fs, path, HOLD_WAIT).map_err(failed)?;
+    output(writeln!(out, "held").and_then(|()| out.flush()))?;
+    std::thread::sleep(HOLD_FOR);
+    drop(held);
+    Ok(())
+}
+
+/// A watch command: the wiring built, then the watch run on it.
+fn watched<W>(
+    wiring: impl FnOnce() -> Result<Wiring, LibError>,
+    version: &str,
+    out: &mut dyn Write,
+    watch: W,
+) -> Result<(), Failure>
+where
+    W: FnOnce(&Wiring, &str, &mut dyn Write) -> Result<(), Failure>,
+{
+    let wiring = wiring().map_err(failed)?;
+    watch(&wiring, version, out)
 }
 
 fn sample(empty: bool) -> Vec<Row> {

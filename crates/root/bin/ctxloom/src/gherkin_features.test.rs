@@ -529,6 +529,7 @@ mod features {
             trust,
             util,
             version,
+            watches,
         );
     }
 

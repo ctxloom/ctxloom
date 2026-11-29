@@ -49,6 +49,19 @@ struct Seen {
     /// The session's loadout refused (sent to a stream no domain serves):
     /// the launch must fail, never go on without it.
     loadout_refused: AtomicBool,
+    /// Where the run's end fact is held, when a test forces what lies between
+    /// the engine's exit and that fact.
+    hold_end: Mutex<Option<Arc<HoldEnd>>>,
+}
+
+/// A gate on the end fact: `reached` says the host is about to record it and
+/// waits there until the test `release`s it.
+#[derive(Default)]
+struct HoldEnd {
+    /// The facts it holds the host at; none: the run's end.
+    at: Vec<&'static str>,
+    reached: AtomicBool,
+    release: tokio::sync::Notify,
 }
 
 /// What happened, in order, across the edge (`EnqueueRun refused`,
@@ -86,9 +99,31 @@ fn sent(book: &CommandBook) -> String {
     url.rsplit('.').next().unwrap_or_default().to_string()
 }
 
+impl Seen {
+    /// The host at its end fact: held there while a test holds it.
+    async fn held(&self, what: &str) {
+        let hold = self.hold_end.lock().unwrap().clone();
+        let ends = ["RecordRunExited", "RecordLaunchFailed"];
+        if let Some(hold) = hold.filter(|hold| match hold.at.is_empty() {
+            true => ends.contains(&what),
+            false => hold.at.contains(&what),
+        }) {
+            self.timeline.lock().unwrap().push("end held".to_string());
+            hold.reached.store(true, Ordering::SeqCst);
+            hold.release.notified().await;
+        }
+    }
+}
+
 impl Edge for Seen {
     async fn serve(&self, book: CommandBook, arrival: Arrival) -> Result<Answered, Unserved> {
-        self.edge.serve(book, arrival).await
+        let what = sent(&book);
+        self.held(&what).await;
+        let answered = self.edge.serve(book, arrival).await;
+        if answered.is_ok() {
+            self.timeline.lock().unwrap().push(what);
+        }
+        answered
     }
 
     async fn handle(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
@@ -151,6 +186,7 @@ impl Edge for Seen {
                 ))
                 .await;
         }
+        self.held(&what).await;
         let answered = self.edge.handle(book).await;
         let outcome = if answered.is_ok() { "" } else { " refused" };
         self.timeline
@@ -589,7 +625,8 @@ fn rig(script: Script) -> Rig {
         Arc::new(run_ports::TestSealing),
         Limits::new(std::time::Duration::from_secs(5)),
     )
-    .on_os(script.os);
+    .on_os(script.os)
+    .deferring_ends();
     let launcher = placing_through(launcher, script.workspaces.clone());
     let run_locks = RunLocks {
         timeline: Arc::clone(&timeline),
@@ -3559,4 +3596,201 @@ async fn a_resume_launches_in_the_directory_its_session_was_minted_in() {
         seen[1].cwd, seen[0].cwd,
         "the resume ran in the caller's directory"
     );
+}
+
+// ---------------------------------------------------------------------------
+// P4 (owner ruling 2026-11-27): a hosted one-shot's end is ONE fact its host
+// records, carrying the exit and how the run ended, while its session's lock
+// is still held.
+
+/// The session locks as the fake `Locks` took and let them go: held while
+/// more were taken than let go for that harp.
+struct HeldNow(Locks);
+
+impl run_ports::RunLocks for HeldNow {
+    fn hold_run(&self, _: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
+        unreachable!("a sweep takes no lock")
+    }
+
+    fn probe(&self, _: &str) -> run_ports::LockProbe {
+        run_ports::LockProbe::Unproven
+    }
+
+    fn session(&self, _: &str, harp: &str) -> run_ports::LockProbe {
+        let count = |taken: &Mutex<Vec<(String, usize)>>| {
+            taken
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(h, _)| h == harp)
+                .count()
+        };
+        match count(&self.0.held) > count(&self.0.released) {
+            true => run_ports::LockProbe::Held,
+            false => run_ports::LockProbe::Free,
+        }
+    }
+}
+
+/// The run stream's `RunEnded`, once there is one.
+async fn ended_of(edge: &TestEdge, session: &str) -> Option<runs::RunEnded> {
+    run_events(edge, session)
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            runs::RunEvent::RunEnded(ended) => Some(ended),
+            _ => None,
+        })
+}
+
+fn session_of(harp: &str) -> String {
+    sessions::SessionName::new(PROJECT_HARP, harp)
+        .unwrap()
+        .uid()
+}
+
+// The race a deferred end opens: between the engine's exit and the end fact
+// the run is live, its engine gone. A sweep that runs THEN must not end it as
+// runner-lost, because the session's lock is still held; the host's end,
+// recorded after, is the run's one end, and the lock is let go after it.
+// Forced, never waited for: the host is held AT its end fact.
+#[tokio::test]
+async fn a_sweep_between_the_engines_exit_and_the_hosts_end_does_not_end_the_run() {
+    let mut rig = rig(Script::answering());
+    let hold = Arc::new(HoldEnd::default());
+    let seen = rig.runs.core.edge();
+    *seen.hold_end.lock().unwrap() = Some(Arc::clone(&hold));
+    let session = session_of("amber-swift-owl");
+    let (edge, locks) = (Arc::clone(&rig.edge), rig.locks.clone());
+    let (flags, request) = (Flags::default(), ask());
+    let probe = async {
+        while !hold.reached.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        // The engine has exited and the host is at its end fact.
+        assert!(
+            ended_of(&edge, &session).await.is_none(),
+            "the run is live: its end is not recorded yet"
+        );
+        let mut pending = pending_launches::catch_up();
+        pending.step(&edge.store, edge.catalog()).await.unwrap();
+        let (owed, started) = {
+            let model = pending.projector().pending();
+            (model.launches(), model.started())
+        };
+        assert_eq!(started.len(), 1, "the run started and has not ended");
+        let swept = run_launcher::Sweeper::new(Arc::clone(&edge), Arc::new(HeldNow(locks.clone())))
+            .sweep(&owed, &started)
+            .await
+            .unwrap();
+        assert!(swept.is_empty(), "the lock is held: {swept:?}");
+        assert!(
+            ended_of(&edge, &session).await.is_none(),
+            "the sweep ended nothing: no runner-lost"
+        );
+        hold.release.notify_one();
+    };
+    let (done, ()) = tokio::join!(rig.runs.one_shot(&flags, &request), probe);
+    assert_eq!(done.result.unwrap().answer, "THE-ANSWER");
+    let ended = ended_of(&edge, &session).await.expect("the host ended it");
+    assert_eq!(ended.cause, runs::EndCause::RunnerExit, "not runner loss");
+    assert_eq!(
+        event_names(&run_events(&edge, &session).await).last(),
+        Some(&"RunEnded")
+    );
+    // The end fact came before the lock was let go.
+    let timeline = rig.timeline.lock().unwrap().clone();
+    let end = timeline
+        .iter()
+        .position(|t| t == "RecordRunExited")
+        .unwrap();
+    let unlock = timeline
+        .iter()
+        .position(|t| t == "unlock amber-swift-owl")
+        .unwrap();
+    assert!(end < unlock, "{timeline:?}");
+}
+
+// What the end carries: the notices the run said, and, for a run that did
+// not answer, the exit its command ends with and the diagnostic.
+#[tokio::test]
+async fn the_end_a_host_records_carries_how_the_run_ended_and_what_it_said() {
+    let mut answering = rig(Script::answering());
+    let done = answering.runs.one_shot(&Flags::default(), &ask()).await;
+    assert!(done.result.is_ok());
+    let session = session_of("amber-swift-owl");
+    let ended = ended_of(&answering.edge, &session).await.unwrap();
+    assert!(ended.code.is_empty() && ended.exit_status == 0, "{ended:?}");
+    assert_eq!(
+        ended.notices.len(),
+        done.notices.len(),
+        "each notice the run said rides its end: {ended:?}"
+    );
+    assert!(!ended.notices.is_empty());
+
+    let engine = ScriptedEngine {
+        outcome: TurnOutcome::Failed {
+            class: FailureClass::RateLimited,
+            detail: "slow down".to_string(),
+            native_id: None,
+        },
+        ..ScriptedEngine::answering("", None)
+    };
+    let mut failing = rig(Script {
+        engine,
+        ..Script::answering()
+    });
+    let done = failing.runs.one_shot(&Flags::default(), &ask()).await;
+    let error = done.result.unwrap_err();
+    let ended = ended_of(&failing.edge, &session_of("amber-swift-owl"))
+        .await
+        .unwrap();
+    assert_eq!(ended.code, error.code());
+    assert_eq!(ended.exit_status, i32::from(error.exit().code(true)));
+}
+
+// A stop asked of the run (`RequestStop`, on its own stream) is its end's
+// diagnostic, whatever its turn came to (ruling 114): read from the stream
+// by the host that records the end.
+#[tokio::test]
+async fn a_stop_recorded_on_the_run_is_how_its_end_says_it_ended() {
+    let mut rig = rig(Script::answering());
+    let hold = Arc::new(HoldEnd {
+        at: vec!["RecordTurnCompleted"],
+        ..HoldEnd::default()
+    });
+    *rig.runs.core.edge().hold_end.lock().unwrap() = Some(Arc::clone(&hold));
+    let session = session_of("amber-swift-owl");
+    let edge = Arc::clone(&rig.edge);
+    let (flags, request) = (Flags::default(), ask());
+    let probe = async {
+        while !hold.reached.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        let book = CommandBook::command_of(
+            Cover {
+                domain: runs::RUN_DOMAIN.to_string(),
+                root: Some(runs::run_root(&session, 1)),
+                edition: None,
+            },
+            &runs::RunCommand::from(runs::RequestStop {
+                reason: "SIGTERM".to_string(),
+            }),
+        );
+        Edge::handle(&*edge, book).await.unwrap();
+        assert!(
+            run_events(&edge, &session)
+                .await
+                .iter()
+                .any(|event| matches!(event, runs::RunEvent::StopRequested(_))),
+            "the stop is on the run's stream"
+        );
+        hold.release.notify_one();
+    };
+    let (done, ()) = tokio::join!(rig.runs.one_shot(&flags, &request), probe);
+    let error = done.result.unwrap_err();
+    assert!(matches!(error, RunError::Stopped { .. }), "{error:?}");
+    let ended = ended_of(&edge, &session).await.unwrap();
+    assert_eq!(ended.code, "run-application-stopped");
+    assert_eq!(ended.exit_status, 143);
 }

@@ -1401,7 +1401,7 @@ async fn a_hosted_childs_home_is_set_up_as_every_sessions_is() {
 #[tokio::test]
 async fn ending_all_ends_each_hosted_child() {
     let mut world = World::hosting().await;
-    world.daemon.end_all();
+    world.daemon.end_all().await;
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
 }
 
@@ -2689,105 +2689,96 @@ async fn the_next_daemon_rehosts_a_drained_child_resuming_its_conversation() {
 #[tokio::test]
 async fn a_child_ended_by_an_escalation_is_not_handed_over() {
     let mut world = idle_bound_child().await;
-    world.daemon.end_all();
+    world.daemon.end_all().await;
     world.say(exited());
     world.tick().await;
     assert_eq!(ended(&world, CHILD).await, [(1, "runner-exit".to_string())]);
 }
 
-/// A one-shot host whose one-shot is placed and runs until stopped; how
-/// many times its control was asked to stop.
-struct Working(Arc<std::sync::atomic::AtomicUsize>);
+/// The one-shot's session and its run root, as text.
+const ONE_SHOT_SESSION: &str = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
 
-struct Stopped(Arc<std::sync::atomic::AtomicUsize>);
-
-impl crate::OneShotControl for Stopped {
-    fn stop(&self) {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }
+/// A one-shot run of the record: its session minted and its run enqueued.
+async fn a_hosted_one_shot(world: &mut World) -> String {
+    world.mint(ONE_SHOT_SESSION, "quick-fox", None).await;
+    runs_application::Enqueuer::new(Arc::clone(&world.edge))
+        .enqueue(runs_application::EnqueueRequest {
+            session: ONE_SHOT_SESSION.to_string(),
+            incarnation: 1,
+            mode: runs::RunMode::OneShot,
+            evidence: runs_application::Evidence::passing(ENGINE),
+            launcher_lock: "/h/.ctxloom/runs/q.lock".to_string(),
+            grant: None,
+            spec: None,
+        })
+        .await
+        .unwrap();
+    world.tick().await;
+    uuid::Uuid::from_slice(&runs::run_root(ONE_SHOT_SESSION, 1).value)
+        .unwrap()
+        .to_string()
 }
 
-/// The hosted one-shot's run root, as text.
-const ONE_SHOT_RUN: &str = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a";
-
-impl crate::OneShotHost for Working {
-    fn host(&self, _: crate::HostRequest, told: crate::Told) -> Box<dyn crate::OneShotControl> {
-        told.placed(&run_application::Placement {
-            run: ONE_SHOT_RUN.to_string(),
-            session: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b".to_string(),
-            name: "projects/calm-quiet-heron/sessions/quick-fox".to_string(),
-            harp: "quick-fox".to_string(),
-            engine: ENGINE.to_string(),
-            ..Default::default()
-        });
-        Box::new(Stopped(Arc::clone(&self.0)))
-    }
-}
-
-impl World {
-    /// The world, its daemon hosting the one-shots of `one_shots`.
-    fn hosting_one_shots(self, one_shots: Arc<crate::OneShots>) -> World {
-        let World {
-            edge,
-            engine,
-            homes,
-            daemon,
-            clock,
-            said,
-            inputs,
-            distilled,
-        } = self;
-        World {
-            daemon: daemon.hosting_one_shots(one_shots),
-            edge,
-            engine,
-            homes,
-            clock,
-            said,
-            inputs,
-            distilled,
-        }
-    }
+/// How many `StopRequested` the one-shot's run stream holds, and for what.
+async fn one_shot_stops(world: &World) -> Vec<String> {
+    use angzarr_embedded::Payload as _;
+    use run_ports::Edge as _;
+    let run = angzarr_embedded::v1::Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(ONE_SHOT_SESSION, 1)),
+        edition: None,
+    };
+    world
+        .edge
+        .events(&run, 0)
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|page| match &page.body {
+            Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
+                match runs::RunEvent::from_any(any) {
+                    Ok(runs::RunEvent::StopRequested(stop)) => Some(stop.reason),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 // U8c (owner, 2026-11-15): a one-shot a draining daemon hosts is left to
 // run within the hand-over's period, and once the period has passed on
-// the daemon's clock, still running, it is stopped as `daemon stop
-// --even-if-live` stops one (SIGTERM, so its caller exits 143), once, and
-// said in the log.
+// the daemon's clock, still running, it is asked to stop as `daemon stop
+// --even-if-live` asks one (SIGTERM, so its caller exits 143): a
+// `RequestStop` on its run's stream, once, said in the log. Its hosting
+// thread follows the stream and stops its engine.
 #[tokio::test]
-async fn a_one_shot_still_running_after_the_period_is_stopped() {
+async fn a_one_shot_still_running_after_the_period_is_asked_to_stop() {
     let period = std::time::Duration::from_secs(2);
-    let world = World::built_within(
+    let mut world = World::built_within(
         Box::new(Plans),
         LockProbe::Unproven,
         Inputs::of(BTreeMap::new()),
         Some(period),
     );
-    let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let one_shots = Arc::new(crate::OneShots::new(Box::new(Working(Arc::clone(&stops)))));
-    let mut world = world.hosting_one_shots(Arc::clone(&one_shots));
-    let _ = one_shots.create(crate::HostRequest::default());
-    assert_eq!(world.daemon.hosting(), 1, "the one-shot is hosted");
+    let run = a_hosted_one_shot(&mut world).await;
+    assert_eq!(
+        world.daemon.hosted_one_shots(),
+        vec![(ONE_SHOT_SESSION.to_string(), run)],
+        "the one-shot is hosted: live in the record"
+    );
     world.daemon.hand_over();
     world.tick().await;
     world
         .clock
         .pass(period - std::time::Duration::from_millis(1));
     world.tick().await;
-    let asked = || stops.load(std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(asked(), 0, "within the period");
+    assert!(one_shot_stops(&world).await.is_empty(), "within the period");
     world.clock.pass(std::time::Duration::from_millis(1));
-    assert!(world.tick().await, "busy: it stopped one");
-    assert_eq!(asked(), 1, "at its end");
+    assert!(world.tick().await, "busy: it asked one to stop");
+    assert_eq!(one_shot_stops(&world).await, vec!["SIGTERM".to_string()]);
     world.tick().await;
-    assert_eq!(asked(), 1, "once");
-    let events: Vec<daemon_proto::v1::RunEvent> =
-        one_shots.watch(ONE_SHOT_RUN).unwrap().take(1).collect();
-    match &events[0].event {
-        Some(daemon_proto::v1::run_event::Event::Stop(stop)) => assert_eq!(stop.reason, "SIGTERM"),
-        other => panic!("a stop: {other:?}"),
-    }
+    assert_eq!(one_shot_stops(&world).await.len(), 1, "once");
     let log = world.said.lock().unwrap().join("\n");
     assert!(
         log.contains("quick-fox: a one-shot still running after 2s: its engine stopped (SIGTERM)"),

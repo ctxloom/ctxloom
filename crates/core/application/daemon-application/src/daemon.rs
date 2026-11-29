@@ -243,6 +243,8 @@ pub struct Daemon<E: Edge> {
     /// The one-shots it hosts (U4), shared with its API; none, it hosts
     /// none.
     one_shots: Option<Arc<OneShots>>,
+    /// The one-shots a stop was asked of (a drain's period passed), once each.
+    asked_to_stop: BTreeSet<String>,
     /// The sessions whose ctxloom MCP server watches them (the terminal
     /// wake), shared with its API's `WatchSession`: their signals are
     /// published each round, and a primary among them takes a wake; none,
@@ -399,6 +401,7 @@ impl<E: Edge> Daemon<E> {
             complained: BTreeSet::new(),
             finder: None,
             one_shots: None,
+            asked_to_stop: BTreeSet::new(),
             workspaces: None,
             handing_over: false,
             drained: BTreeSet::new(),
@@ -444,26 +447,11 @@ impl<E: Edge> Daemon<E> {
         busy
     }
 
-    /// The daemon, publishing each watched session's signal to `watches`
-    /// each round (the terminal wake), and planning a wake for a primary
-    /// among them.
+    /// The daemon, planning a wake for a primary among the sessions
+    /// `watches` holds open (the terminal wake).
     pub fn watching(mut self, watches: Arc<crate::SessionWatches>) -> Daemon<E> {
         self.watches = Some(watches);
         self
-    }
-
-    /// Each watched session's signal, as the board and the pending
-    /// messages stand now.
-    fn publish_signals(&self) {
-        let Some(watches) = self.watches.as_ref() else {
-            return;
-        };
-        let board = self.board.projector().board();
-        let pending = self.pending.projector().pending();
-        for session in watches.watched() {
-            let signal = crate::signal_of(&pending.pending(&session), board.session(&session));
-            watches.publish(&session, signal);
-        }
     }
 
     /// The sessions watched now (stable ids).
@@ -572,18 +560,13 @@ impl<E: Edge> Daemon<E> {
     }
 
     /// The one-shots it hosts, each as its session's stable id and its
-    /// run's root (text), in run order.
+    /// run's root (text), in run order: the runs of the record enqueued and
+    /// not ended, as the board folds them.
     pub fn hosted_one_shots(&self) -> Vec<(String, String)> {
-        self.one_shots
-            .as_ref()
-            .map(|one_shots| {
-                one_shots
-                    .live()
-                    .into_iter()
-                    .map(|placed| (placed.session, placed.run))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.board
+            .projector()
+            .board()
+            .live_runs(runs::RunMode::OneShot)
     }
 
     /// The runs it hosts, each as its session's stable id and its run's
@@ -947,7 +930,7 @@ impl<E: Edge> Daemon<E> {
     /// one-shot still running is stopped (U8c, owner 2026-11-15), as the
     /// daemon's end stops one ([`STOP_SIGNAL`]). Whether it ended or
     /// stopped any.
-    fn hand_over_the_overdue(&mut self) -> bool {
+    async fn hand_over_the_overdue(&mut self) -> bool {
         let (Some(clock), Some(began)) = (&self.clock, self.hand_over_began) else {
             return false;
         };
@@ -971,7 +954,7 @@ impl<E: Edge> Daemon<E> {
                 let _ = hosted.control.end(END_GRACE);
             }
         }
-        let stopped = self.stop_the_overdue_one_shots();
+        let stopped = self.stop_the_overdue_one_shots().await;
         !overdue.is_empty() || stopped
     }
 
@@ -1009,23 +992,44 @@ impl<E: Edge> Daemon<E> {
     }
 
     /// Each one-shot still running once the hand-over's period has passed
-    /// stopped, once, and said. Whether it stopped any.
-    fn stop_the_overdue_one_shots(&mut self) -> bool {
-        let Some(one_shots) = self.one_shots.clone() else {
-            return false;
-        };
-        let mut stopped = false;
-        for placed in one_shots.live() {
-            if one_shots.stop(&placed.run, STOP_SIGNAL) {
+    /// asked to stop, once, and said: `RequestStop` on its run's stream,
+    /// which its hosting thread follows. Whether it asked any.
+    async fn stop_the_overdue_one_shots(&mut self) -> bool {
+        let mut asked = false;
+        for (session, run) in self.hosted_one_shots() {
+            if self.asked_to_stop.insert(run.clone()) {
+                self.ask_stop(&run, STOP_SIGNAL).await;
+                let harp = self
+                    .board
+                    .projector()
+                    .board()
+                    .session(&session)
+                    .map_or(session, |state| state.harp.clone());
                 (self.say)(&format!(
-                    "{}: a one-shot still running after {}: its engine stopped ({STOP_SIGNAL})",
-                    placed.harp,
+                    "{harp}: a one-shot still running after {}: its engine stopped ({STOP_SIGNAL})",
                     duration_text::format_exact(self.hand_over_period)
                 ));
-                stopped = true;
+                asked = true;
             }
         }
-        stopped
+        asked
+    }
+
+    /// `RequestStop` on `run`'s stream, for `reason`, keyed by the run so a
+    /// second is a duplicate.
+    async fn ask_stop(&mut self, run: &str, reason: &str) {
+        let cover = angzarr_embedded::v1::Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(root_of(run)),
+            edition: None,
+        };
+        let command = runs::RequestStop {
+            reason: reason.to_string(),
+        };
+        let book = sessions::keyed_book(cover, &command, &format!("stop:{run}"));
+        if let Err(error) = self.edge.handle(book).await {
+            (self.say)(&format!("{run}: its stop was not recorded: {error:?}"));
+        }
     }
 
     /// Catch up the read models a round's plan does not read: the index,
@@ -1053,7 +1057,6 @@ impl<E: Edge> Daemon<E> {
     ) -> bool {
         let draining = draining || self.handing_over;
         let mut busy = self.hear().await;
-        busy |= self.stop_one_shots().await;
         busy |= self.end_the_adopted(store, catalog).await;
         let board = self.board.step_if_changed(store, catalog).await;
         let pending = self.pending.step_if_changed(store, catalog).await;
@@ -1073,8 +1076,6 @@ impl<E: Edge> Daemon<E> {
         if any_handed(handed(&board), handed(&pending)) {
             self.refused.clear();
         }
-        // What would wake each watched session now (the terminal wake).
-        self.publish_signals();
         // The Active to Idle edge of an agent owed a restart (step 10e Stage
         // 2a): its engine is ended, and its next incarnation resumed by the
         // plan's re-host once it has exited.
@@ -1083,7 +1084,7 @@ impl<E: Edge> Daemon<E> {
         if self.handing_over {
             busy |= self.guide_the_busy().await;
             busy |= self.end_the_idle();
-            busy |= self.hand_over_the_overdue();
+            busy |= self.hand_over_the_overdue().await;
         }
         for (project_id, step) in self.plan() {
             // Draining, it starts no child and gives none a turn but the
@@ -1774,14 +1775,21 @@ impl<E: Edge> Daemon<E> {
         session: &str,
         owner: Option<&str>,
     ) -> Result<ChildInputs, run_ports::SealingError> {
-        let board = self.board.projector().board();
-        // A child not minted yet is known by the owner its mint names.
-        let launched = match owner {
-            Some(owner) => board.launch_from(owner, session),
-            None => board.launch_of(session),
+        // A child not minted yet is known by the owner its mint names. What
+        // the board says is copied out and its lock let go BEFORE the seals
+        // are opened: opening one reads the session index, and a read of the
+        // index holds that lock while it reads the board, so holding the
+        // board's across it is a lock-order inversion between this loop and
+        // any call (no read waits for a round to keep them apart).
+        let launched = {
+            let board = self.board.projector().board();
+            match owner {
+                Some(owner) => board.launch_from(owner, session).cloned(),
+                None => board.launch_of(session).cloned(),
+            }
         };
         match launched {
-            Some(launched) => ChildInputs::of_launched(launched, self.sealing.as_ref()),
+            Some(launched) => ChildInputs::of_launched(&launched, self.sealing.as_ref()),
             None => Ok(ChildInputs::default()),
         }
     }
@@ -2056,6 +2064,7 @@ impl<E: Edge> Daemon<E> {
                         RunnerFact::RunExited(runs::RecordRunExited {
                             code: exit.code.unwrap_or(-1),
                             signal: exit.signal.unwrap_or(0),
+                            diagnosis: Default::default(),
                         }),
                     )
                     .await;
@@ -2094,55 +2103,14 @@ impl<E: Edge> Daemon<E> {
     }
 
     /// End every child still hosted (the daemon exits), each given its
-    /// grace, and stop every one-shot it hosts.
-    pub fn end_all(&mut self) {
+    /// grace, and ask every one-shot it hosts to stop (`RequestStop` on its
+    /// run's stream).
+    pub async fn end_all(&mut self) {
         for hosted in self.hosted.values() {
             let _ = hosted.control.end(END_GRACE);
         }
-        if let Some(one_shots) = &self.one_shots {
-            one_shots.stop_all();
+        for (_, run) in self.hosted_one_shots() {
+            self.ask_stop(&run, STOP_SIGNAL).await;
         }
-    }
-
-    /// The stop step (U4, T7): each hosted one-shot whose run's stream holds
-    /// a `StopRequested` (its client's `RequestStop`, on a signal) has its
-    /// engine stopped, for the reason recorded. Whether it stopped any.
-    async fn stop_one_shots(&mut self) -> bool {
-        let Some(one_shots) = self.one_shots.clone() else {
-            return false;
-        };
-        let mut stopped = false;
-        for run in one_shots.unstopped() {
-            let Some(reason) = self.stop_asked(&run).await else {
-                continue;
-            };
-            if one_shots.stop(&run, &reason) {
-                (self.say)(&format!(
-                    "{run}: asked to stop ({reason}): stopping its engine"
-                ));
-                stopped = true;
-            }
-        }
-        stopped
-    }
-
-    /// Why `run`'s stream asks it to stop, if it does.
-    async fn stop_asked(&self, run: &str) -> Option<String> {
-        use angzarr_embedded::Payload;
-        let cover = angzarr_embedded::v1::Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
-            root: Some(root_of(run)),
-            edition: None,
-        };
-        let pages = self.edge.events(&cover, 0).await.ok()?;
-        pages.iter().find_map(|page| match &page.body {
-            Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
-                match runs::RunEvent::from_any(any) {
-                    Ok(runs::RunEvent::StopRequested(stop)) => Some(stop.reason),
-                    _ => None,
-                }
-            }
-            _ => None,
-        })
     }
 }

@@ -21,12 +21,12 @@ use crate::refusal::refuse;
 use crate::{
     apply, run_root, DistillWritten, EndCause, EnqueueRun, FinalReportedRecorded, LaunchPrepared,
     QueueTurn, RecordDistillWritten, RecordFinalReported, RecordLaunchFailed, RecordLaunchOrphaned,
-    RecordLaunchPrepared, RecordRunExited, RecordRunnerAttached, RecordRunnerLost,
-    RecordRunnerStarted, RecordSummaryReported, RecordTurnCompleted, RecordTurnFailed,
-    RecordTurnStarted, RequestStop, RunCommand, RunEnded, RunEnqueued, RunEvent, RunRejection,
-    RunState, RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested,
-    SummaryReportedRecorded, TurnCompletedRecorded, TurnFailedRecorded, TurnQueued,
-    TurnStartedRecorded,
+    RecordLaunchPrepared, RecordRunExited, RecordRunNoticed, RecordRunnerAttached,
+    RecordRunnerLost, RecordRunnerStarted, RecordSummaryReported, RecordTurnCompleted,
+    RecordTurnFailed, RecordTurnStarted, RequestStop, RunCommand, RunDiagnosis, RunEnded,
+    RunEnqueued, RunEvent, RunNoticed, RunRejection, RunState, RunnerAttachedRecorded,
+    RunnerStartedRecorded, StopRequested, SummaryReportedRecorded, TurnCompletedRecorded,
+    TurnFailedRecorded, TurnQueued, TurnStartedRecorded,
 };
 use crate::{AlreadyEnqueued, NoRun, NotItsStream, RunIsEnded, TurnInFlight};
 use crate::{
@@ -112,11 +112,22 @@ impl RunAggregate {
     }
 
     /// The end of the run, once: `None` when it is not live.
-    fn end(&self, cause: EndCause, exit_code: Option<i32>, detail: String) -> Option<RunEnded> {
+    fn end(
+        &self,
+        cause: EndCause,
+        exit_code: Option<i32>,
+        detail: String,
+        diagnosis: RunDiagnosis,
+    ) -> Option<RunEnded> {
         self.live().then_some(RunEnded {
             cause,
             exit_code,
             detail,
+            code: diagnosis.code,
+            args: diagnosis.args,
+            refusals: diagnosis.refusals,
+            notices: diagnosis.notices,
+            exit_status: diagnosis.exit_status,
         })
     }
 }
@@ -448,6 +459,22 @@ impl RunAggregate {
         apply(&mut self.run, &event.into(), page.sequence);
     }
 
+    /// What the daemon says of a run after its end: recorded once, for a run
+    /// that was enqueued, apart from the end.
+    #[handles_fact(RecordRunNoticed)]
+    fn run_noticed(&self, fact: RecordRunNoticed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        let due = self.run.mode.is_some() && !self.run.noticed;
+        recorded(due.then_some(RunNoticed {
+            notices: fact.notices,
+        }))
+    }
+
+    #[applies(RunNoticed)]
+    fn run_noticed_recorded(&mut self, event: RunNoticed, page: &PageContext) {
+        apply(&mut self.run, &event.into(), page.sequence);
+    }
+
     /// The launcher made the runner's process: recorded while the run is live.
     #[handles_fact(RecordRunnerStarted)]
     fn runner_started(
@@ -487,6 +514,7 @@ impl RunAggregate {
             exit_code: fact.exit_code,
             message_ids: fact.message_ids,
             answer: fact.answer,
+            ..Default::default()
         }))
     }
 
@@ -505,7 +533,12 @@ impl RunAggregate {
     #[handles_fact(RecordRunExited)]
     fn run_exited(&self, fact: RecordRunExited, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.end(EndCause::RunnerExit, Some(fact.code), String::new()))
+        recorded(self.end(
+            EndCause::RunnerExit,
+            Some(fact.code),
+            String::new(),
+            fact.diagnosis,
+        ))
     }
 
     #[handles_fact(RecordLaunchFailed)]
@@ -515,7 +548,7 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.end(EndCause::LaunchFailed, None, fact.detail))
+        recorded(self.end(EndCause::LaunchFailed, None, fact.detail, fact.diagnosis))
     }
 
     /// A started run whose owner is gone (rulings 93, 95): it ends for
@@ -523,7 +556,12 @@ impl RunAggregate {
     #[handles_fact(RecordRunnerLost)]
     fn runner_lost(&self, fact: RecordRunnerLost, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = (fact, ctx);
-        recorded(self.end(EndCause::RunnerLoss, None, String::new()))
+        recorded(self.end(
+            EndCause::RunnerLoss,
+            None,
+            String::new(),
+            RunDiagnosis::default(),
+        ))
     }
 
     /// A run owed a runner whose launcher died before starting one (ruling
@@ -535,7 +573,12 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = (fact, ctx);
-        recorded(self.end(EndCause::LaunchOrphaned, None, String::new()))
+        recorded(self.end(
+            EndCause::LaunchOrphaned,
+            None,
+            String::new(),
+            RunDiagnosis::default(),
+        ))
     }
 
     /// A model's claim: advisory evidence, recorded and nothing else (owner

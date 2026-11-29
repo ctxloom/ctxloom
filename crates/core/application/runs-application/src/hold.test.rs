@@ -1229,7 +1229,11 @@ fn run_report(incarnation: u32, started: bool) -> RunReport {
             workspace: "/work".to_string(),
             pid: 4242,
         }),
-        false => crate::RunnerFact::RunExited(runs::RecordRunExited { code: 0, signal: 0 }),
+        false => crate::RunnerFact::RunExited(runs::RecordRunExited {
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        }),
     };
     RunReport {
         external_id: fact.external_id(&who),

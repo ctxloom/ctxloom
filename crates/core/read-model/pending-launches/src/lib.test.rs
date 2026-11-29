@@ -95,6 +95,11 @@ fn ended_by(cause: EndCause) -> RunEvent {
         cause,
         exit_code: None,
         detail: String::new(),
+        code: String::new(),
+        args: Vec::new(),
+        refusals: Vec::new(),
+        notices: Vec::new(),
+        exit_status: 0,
     })
 }
 

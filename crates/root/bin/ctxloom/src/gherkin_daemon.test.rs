@@ -1741,13 +1741,27 @@ fn second_project(w: &mut World, name: String) {
     w.daemon_spec.second = Some(dir);
 }
 
+/// The round period of a daemon whose steps race its folds.
+const SLOW_ROUND_MS: u64 = 2000;
+
 #[given(regex = r#"^Alice's session "([^"]+)" is running$"#)]
 fn alices_session_running(w: &mut World, harp: String) {
     // Her session: recorded and running; her daemon serves, and her
     // environment holds a credential a child of claude takes.
+    // Her daemon looks at the store only once a round, and a slow round
+    // makes the race this step must not lose happen every time.
+    if w.daemon_spec.poll_ms.is_none() {
+        w.daemon_spec.poll_ms = Some(SLOW_ROUND_MS);
+    }
     hosting_daemon(w);
     let seeded = run_now(w, &["test", "seed-session", &harp]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    // The seed wrote the store beside the daemon, which knows the session
+    // only once a round has folded it. Nothing launches before it does.
+    until(w, &format!("the daemon to know {harp}"), DAEMON_WAIT, |w| {
+        let shown = run_now(w, &["session", "show", &harp, "--format", "json"]);
+        (shown.code == 0).then_some(())
+    });
     w.common.set_env("ANTHROPIC_API_KEY", "a-key".to_string()); // gitleaks:allow
     w.daemon_spec.orchestrator = Some(harp);
 }

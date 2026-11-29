@@ -22,6 +22,13 @@ ignore = [
   # when those drop chrono or a vulnerability advisory lands; delete them then.
   { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no CVE; transitive via rmcp, schemars, serde_with, cucumber; revisit when they drop chrono or a vulnerability advisory lands" },
   { id = "RUSTSEC-2026-0542", reason = "humantime unmaintained (wraps chrono), no safe upgrade, no CVE; transitive via cucumber; revisit when it drops chrono or a vulnerability advisory lands" },
+  # RUSTSEC-2026-0620: curve25519-dalek's AVX-512 backend can miscompute a scalar
+  # multiplication on an attacker-chosen Edwards or Ristretto point. In 4.1.3 that
+  # backend exists only on nightly with runtime AVX-512 selection; ctxloom builds on
+  # stable. Its only user here is angzarr-sealed through x25519-dalek, whose x-only
+  # multiplication the advisory names unaffected. Owner ruling 2026-11-29. Revisit
+  # when angzarr-sealed moves to a fixed curve25519-dalek; delete this entry then.
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend only (nightly in 4.1.3; we build stable); reached only via x25519-dalek, which the advisory says is unaffected" },
 ]
 
 [licenses]

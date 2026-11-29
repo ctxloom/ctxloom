@@ -34,14 +34,17 @@ const IDLE_VARIABLE: &str = "CTXLOOM_DAEMON_IDLE_SECONDS";
 const IDLE_SECONDS: u64 = 2;
 
 /// The idle time of a daemon a busy scenario starts ("a ctxloom daemon is
-/// serving for this home, with <busy>"), which it must outlive: long enough
-/// for the steps that make it busy (a session seeded and launched, a few
-/// commands) to finish within it on a loaded host. Its daemon's idle clock
-/// runs from its start, and a request does not reset it, so at
-/// [`IDLE_SECONDS`] a busy step that took over 2 s found it already gone
-/// (land of 2026-11-18, load 20 and more). "The daemon's idle time passes"
-/// waits this one out, so "it still serves" is still asked after it.
-const BUSY_IDLE_SECONDS: u64 = 8;
+/// serving for this home, with <busy>"): so long that no step of the setup,
+/// however slow the host, can outlast it. "The daemon's idle time passes"
+/// then FORCES the transition: it writes the daemon's `test-idle-seconds`
+/// switch (the limit now [`PASSED_IDLE_SECONDS`]) and waits for the daemon's
+/// log to say it reached that limit and was kept, so "it still serves" is
+/// asked after the idle limit was reached, never after a sleep that a slow
+/// machine may cut short (the race rule).
+const BUSY_IDLE_SECONDS: u64 = 3600;
+
+/// The idle limit a busy daemon is forced to by the switch: reached at once.
+const PASSED_IDLE_SECONDS: u64 = 0;
 
 /// The idle time of a daemon a scenario's command starts: long enough to
 /// outlive the scenario's steps, short enough to leave nothing for long.
@@ -65,8 +68,8 @@ pub(super) struct State {
     /// The process holding the scenario's own lifeline, when a step gave
     /// its commands one (the lifeline's forcing test).
     holder: Option<Child>,
-    /// The idle time "the daemon's idle time passes" waits out, when not
-    /// [`IDLE_SECONDS`]: a busy daemon's [`BUSY_IDLE_SECONDS`].
+    /// Set for a busy daemon: "the daemon's idle time passes" forces its
+    /// idle limit down to this many seconds by the switch ([`BUSY_IDLE_SECONDS`]).
     idle_wait: Option<u64>,
     run: Option<Child>,
     /// The file whose presence lets the stub engine end.
@@ -2042,7 +2045,7 @@ fn serving_idle(w: &mut World) {
 
 #[given(regex = r"^a ctxloom daemon is serving for this home, with (.+)$")]
 fn serving_busy(w: &mut World, busy: String) {
-    w.daemon_spec.idle_wait = Some(BUSY_IDLE_SECONDS);
+    w.daemon_spec.idle_wait = Some(PASSED_IDLE_SECONDS);
     let start_daemon = |w: &mut World| start_daemon_idling(w, BUSY_IDLE_SECONDS);
     match busy.as_str() {
         // The session's daemon is the one serving (U5: a `run` prepares
@@ -2512,9 +2515,23 @@ fn her_idle_passes(w: &mut World) {
 
 #[when("the daemon's idle time passes")]
 fn idle_passes(w: &mut World) {
-    // Its idle time, and a margin for its poll and its last round.
-    let idle = w.daemon_spec.idle_wait.unwrap_or(IDLE_SECONDS);
-    std::thread::sleep(Duration::from_secs(idle + 2));
+    // An idle daemon's own limit ([`IDLE_SECONDS`]) is the behaviour under
+    // test: the step that follows waits, bounded, for it to exit.
+    let Some(limit) = w.daemon_spec.idle_wait else {
+        return;
+    };
+    // A busy one is forced: its limit is set down now that its setup is
+    // done, and its log says it looked at the limit and was kept.
+    files::put(daemon_dir(w).join("test-idle-seconds"), limit.to_string());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !daemon_log_text(w).contains("idle limit passed: kept by") {
+        assert!(
+            Instant::now() < deadline,
+            "the daemon never reached its idle limit; its log:\n{}",
+            daemon_log_text(w)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[when(expr = "two commands are run at once, {string} and {string}")]
@@ -4826,8 +4843,16 @@ fn listed_trusted(w: &mut World) {
 /// bounded, until none is waiting any more.
 #[when("the ask's time runs out")]
 fn ask_expires(w: &mut World) {
-    // The time passes now: the alarm held since the ask is let go.
-    files::remove(alarms_hold(w));
+    // The time passes now: the scheduler's clock, held since the ask, is
+    // moved a day on (the hold's own line, so the alarm is due at once and
+    // the test waits for nothing on the wall clock).
+    let held: Option<i64> = files::read(alarms_hold(w))
+        .ok()
+        .and_then(|line| line.trim().parse().ok());
+    match held {
+        Some(held) => files::put(alarms_hold(w), (held + 86_400).to_string()),
+        None => files::remove(alarms_hold(w)),
+    }
     until(w, "the ask's time to run out", DAEMON_WAIT, |w| {
         waiting_asks(w, None).is_empty().then_some(())
     });
@@ -6530,7 +6555,7 @@ fn import_converged(w: &mut World, bundle: String) {
 
 /// The hand-over's period a scenario's daemon is given, in seconds: what
 /// stands for the five minutes (`daemon serve --hand-over-seconds`).
-const HAND_OVER_SECONDS: &str = "2";
+const HAND_OVER_SECONDS: &str = "1";
 
 /// The drain's guidance, as the daemon steers a busy child with it.
 const DRAIN_GUIDANCE: &str = "ctxloom is being upgraded: finish the step you are on and end your turn; you will be resumed in this conversation.";

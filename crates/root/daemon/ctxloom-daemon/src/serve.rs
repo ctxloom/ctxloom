@@ -1383,9 +1383,11 @@ async fn run<E: run_ports::Edge>(
         shared.round_done(round);
         // A session it prepares (asked for, or its frontend's TUI running)
         // keeps it: its frontend is a client it serves (U5).
+        let idle = idle_limit(files, pace);
         if busy || launcher.hosting() > 0 || terminals.hosting() > 0 {
             quiet_since = Instant::now();
-        } else if quiet_since.elapsed() >= pace.idle {
+            said_idle_passed(files, say, "what it hosts");
+        } else if quiet_since.elapsed() >= idle {
             // M9: a run any process started and has not ended (an
             // interactive session the CLI runs) keeps it, once the runs
             // whose owner is gone are ended; asked only at the idle limit,
@@ -1395,7 +1397,10 @@ async fn run<E: run_ports::Edge>(
                     said(say, "idle: exiting");
                     return Ok(());
                 }
-                Ok(_) => quiet_since = Instant::now(),
+                Ok(_) => {
+                    quiet_since = Instant::now();
+                    said_idle_passed(files, say, "a live run");
+                }
                 Err(detail) => {
                     said(say, &format!("the live runs cannot be read: {detail}"));
                     quiet_since = Instant::now();
@@ -1410,6 +1415,32 @@ async fn run<E: run_ports::Edge>(
         let _ = tokio::time::timeout(pace.poll, either(commit, shared.wake.notified())).await;
     }
 }
+
+/// The idle limit of this round: the pace's; under test-support, the
+/// switch's while it is there (`test-idle-seconds`).
+#[cfg(feature = "test-support")]
+fn idle_limit(files: &DaemonFiles, pace: Pace) -> Duration {
+    files.idle_override().unwrap_or(pace.idle)
+}
+
+#[cfg(not(feature = "test-support"))]
+fn idle_limit(_: &DaemonFiles, pace: Pace) -> Duration {
+    pace.idle
+}
+
+/// Under test-support, while the idle switch is there, the log says each
+/// round the daemon was kept by something (`why`), so the test that forced
+/// the idle limit down learns the daemon looked at it and stayed: the
+/// evidence of "it still serves", never a wait for time to pass.
+#[cfg(feature = "test-support")]
+fn said_idle_passed(files: &DaemonFiles, say: &Say, why: &str) {
+    if files.idle_override().is_some() {
+        said(say, &format!("idle limit passed: kept by {why}"));
+    }
+}
+
+#[cfg(not(feature = "test-support"))]
+fn said_idle_passed(_: &DaemonFiles, _: &Say, _: &str) {}
 
 /// What a draining daemon that hosts nothing stays for: the live frontends
 /// of its home ([`stays_for`]).

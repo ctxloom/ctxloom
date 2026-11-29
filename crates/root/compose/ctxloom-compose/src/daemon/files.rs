@@ -350,6 +350,20 @@ impl DaemonFiles {
         Some(std::time::Duration::from_secs(seconds))
     }
 
+    /// The test-support switch that replaces the daemon's idle limit
+    /// (`test-idle-seconds`, its one line whole seconds, `0` allowed), read
+    /// again each round: a test that stands for "the idle time passes"
+    /// starts the daemon with a long limit, makes it busy, then writes this,
+    /// so the transition is forced once the setup is done and never waited
+    /// for on a loaded host (the race rule). None, or a line that is no
+    /// number, is the daemon's own limit.
+    #[cfg(feature = "test-support")]
+    pub fn idle_override(&self) -> Option<std::time::Duration> {
+        let bytes = self.fs.read(&self.path(IDLE_SECONDS)).ok()?;
+        let seconds = String::from_utf8_lossy(&bytes).trim().parse().ok()?;
+        Some(std::time::Duration::from_secs(seconds))
+    }
+
     /// The test-support switch that fails the daemon's start-up catch-up
     /// (OD-52, `test-start-up-fails`): while it is there, every start-up
     /// attempt (the start's, and each round's again) fails, its why the
@@ -381,6 +395,10 @@ const HOLD_ALARMS: &str = "test-hold-alarms";
 /// The longest a write is held at a point.
 #[cfg(feature = "test-support")]
 const HOLD_MOST: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The test-support switch that replaces the daemon's idle limit.
+#[cfg(feature = "test-support")]
+const IDLE_SECONDS: &str = "test-idle-seconds";
 
 /// The test-support switch that fails a daemon's start-up catch-up (OD-52).
 #[cfg(feature = "test-support")]

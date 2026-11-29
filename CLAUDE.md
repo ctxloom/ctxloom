@@ -3068,7 +3068,7 @@ this session will be stopped in <span>; finish and exit") and both stop
 sentences are DRAFTS (OD-63). Under `test-support`, the daemon directory's
 `test-deaf-to-stop` makes a daemon take a stop and a drain and ignore them,
 and `test-shutdown-stop-wait` (seconds) shortens `STOP_WAIT`, so a test
-sees the exit 32. Its `test-hold-alarms` (one line, seconds since the
+sees the exit 32. Its `test-idle-seconds` (one line, whole seconds, `0` allowed, read again each round) replaces the daemon's idle limit while it is there, so a scenario starts a daemon with a long limit, makes it busy, and then forces the limit down; the daemon's log then says `idle limit passed: kept by <what it hosts|a live run>` each round it stays (daemon.feature's "a daemon with something to do stays"; no sleep stands for the idle time). Its `test-hold-alarms` (one line, seconds since the
 epoch) holds the scheduler's clock at that instant while it is there
 (`DaemonFiles::alarms_held_at`, serve's `HeldAlarms`), so no alarm armed
 since comes due until the test removes it: session_approvals.feature's

@@ -122,6 +122,9 @@ fixture-program.workspace = true
 # and session tests need it) without turning it on for the `ctxloom` binary:
 # the feature adds code here and changes no trait another crate implements.
 ctxloom-compose = { workspace = true, features = ["test-support"] }
+# `TestSealing`, which hosted_oneshots.test.rs builds a launcher with: this
+# crate's tests built alone (test-staged) found it missing.
+run-ports = { workspace = true, features = ["test-support"] }
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
 deps-application = { workspace = true, features = ["test-support"] }

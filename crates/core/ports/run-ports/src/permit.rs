@@ -143,6 +143,21 @@ pub fn permits_for(env: &BTreeMap<String, String>, names: &[&str]) -> BTreeMap<S
         .collect()
 }
 
+/// The first spelling among `names` that `is_set` says holds a value: the
+/// name itself, else its permit (`CTXLOOM_PERMIT_<name>`, which the launch
+/// applies as the name). The one judgement of whether a credential is held,
+/// shared by a run's evidence and by `auth status` and doctor; a name, never a
+/// value.
+pub fn credential_set(names: &[String], is_set: impl Fn(&str) -> bool) -> Option<String> {
+    names.iter().find_map(|name| {
+        if is_set(name) {
+            return Some(name.clone());
+        }
+        let permit = format!("{PERMIT_PREFIX}{name}");
+        is_set(&permit).then_some(permit)
+    })
+}
+
 #[cfg(test)]
 #[path = "permit.test.rs"]
 mod tests;

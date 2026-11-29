@@ -186,7 +186,7 @@ impl Auth {
                     usable_by: PRIMARY.to_string(),
                 };
             }
-            let found = need.vars.iter().find(|v| self.env.is_exported(v)).cloned();
+            let found = self.held(&need.vars);
             if found.is_none() && !need.required {
                 return Row {
                     engine: need.engine.clone(),
@@ -217,6 +217,15 @@ impl Auth {
         .collect()
     }
 
+    /// The spelling of the first of `vars` that is set non-empty, as the
+    /// launch judges it (`run_application::credential::holds`): the name, else
+    /// its permit (`CTXLOOM_PERMIT_<name>`, which the launch applies as the
+    /// name; a session carries its token so, claude withholding its own).
+    /// A name, never a value.
+    fn held(&self, vars: &[String]) -> Option<String> {
+        run_ports::credential_set(vars, |name| self.env.is_exported(name))
+    }
+
     /// Whether the credential the delegated agents authenticate with is
     /// exported, by the effective `engines.<engine>.auth` of each engine the
     /// agents use (`layers` as for [`Auth::status`]). Never its value.
@@ -225,7 +234,7 @@ impl Auth {
         needs(&config, &engines::engines_in_use(&config))
             .iter()
             .filter(|need| need.required && need.file.is_none())
-            .all(|need| need.vars.iter().any(|v| self.env.is_exported(v)))
+            .all(|need| self.held(&need.vars).is_some())
     }
 
     /// The engines the delegated agents use whose effective `auth` is a file
@@ -250,7 +259,7 @@ impl Auth {
         needs(&config, engines)
             .into_iter()
             .map(|need| {
-                let exported = need.vars.iter().any(|v| self.env.is_exported(v));
+                let exported = self.held(&need.vars).is_some();
                 let keyless = need.file.is_none() && !need.required && !exported;
                 let ready = need.file.is_some() || !need.required || exported;
                 let signs_in = (!ready).then_some(need.login).flatten();

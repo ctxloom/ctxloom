@@ -199,3 +199,20 @@ fn permits_for_names_only_what_it_is_asked_for() {
     let caller = env(&[("ANTHROPIC_AUTH_TOKEN", "primary-only")]);
     assert!(permits_for(&caller, &["CLAUDE_CODE_OAUTH_TOKEN"]).is_empty());
 }
+
+#[test]
+fn a_credential_is_set_by_its_name_else_by_its_permit_and_the_spelling_is_said() {
+    let names = vec!["A".to_string(), "B".to_string()];
+    let held = |set: &'static [&'static str]| move |n: &str| set.contains(&n);
+    assert_eq!(credential_set(&names, held(&["A"])), Some("A".to_string()));
+    assert_eq!(
+        credential_set(&names, held(&["CTXLOOM_PERMIT_B"])),
+        Some("CTXLOOM_PERMIT_B".to_string())
+    );
+    assert_eq!(
+        credential_set(&names, held(&["CTXLOOM_PERMIT_A", "A"])),
+        Some("A".to_string())
+    );
+    assert_eq!(credential_set(&names, held(&["C"])), None);
+    assert_eq!(credential_set(&[], held(&["A"])), None);
+}

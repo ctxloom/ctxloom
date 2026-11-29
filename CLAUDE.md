@@ -5391,7 +5391,11 @@ text, OQ-16), and `resolved.engine` the engine's. So are the dry run's
 configured text where the project has no name yet.
 init's no-token notice is `setup-cli-token-not-exported` (`CliFault::TokenNotExported`, args `variables`, `export`, `command`; `-fix` in the same catalog), a code a script can key on: the json warning line carries `code`, `warning` and `remedy` as every notice.
 `auth status` and doctor read the effective source (`auth-application`; any
-one variable authenticates, `via` names it). A source that is a FILE alone
+one variable authenticates, `via` names it: a variable counts when set
+non-empty under its name or its permit spelling `CTXLOOM_PERMIT_<name>`, as
+the launch judges it, `run_ports::credential_set`, so inside a
+session, where the token is a permit, the row is present and `via` is the
+permit; both call `run_ports::credential_set`, the one judgement). A source that is a FILE alone
 (owner ruling 53) authenticates no child: a child launch (`claude -p`,
 `opencode run`) on it is the typed `runs-file-only-credential` (proto
 `FileOnlyCredential`, its fix names the built-in variables to put in

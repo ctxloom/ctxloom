@@ -9,6 +9,7 @@ use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::time::Duration;
 
+use angzarr_embedded::angzarr_bus::drain_to_heads;
 use angzarr_embedded::angzarr_bus::{Bus as _, Credit, Following, Scope, Subscription};
 use angzarr_embedded::angzarr_router::router::DynProjectorHandler;
 use angzarr_embedded::testing::MemoryStore;
@@ -23,6 +24,9 @@ use crate::{Agent, Boards};
 
 /// The longest a test waits for the bus to drain; never the pace of a pass.
 const BOUND: Duration = Duration::from_secs(10);
+
+/// The subscription's name on the bus (the board's).
+const NAME: &str = "daemon-board";
 
 /// A timer that never fires: the bus is drained once and stops.
 struct Never;
@@ -58,7 +62,7 @@ async fn append<S: Store + Sync>(store: &S, b: &EventBook) {
 }
 
 /// Serve `boards` from `store` as an ephemeral subscription until the bus is
-/// idle once, then stop: what a process that starts now does.
+/// has handled what it held once, then stop: what a process that starts now does.
 #[allow(
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
@@ -71,9 +75,14 @@ async fn serve(store: &MemoryStore, boards: &Boards) {
     let projector: Box<dyn DynProjectorHandler> = Box::new(boards.clone());
     let credit = Credit::new(NonZeroUsize::new(2).expect("some instances"));
     let scope = Scope::of(SESSION_DOMAIN, &[RUN_DOMAIN]);
+    // The serve ends once the subscription has handled every event the
+    // store held when it began: the bus has no idle to stop at.
+    let (stop, report) = drain_to_heads(store, &[(NAME, &scope)])
+        .await
+        .expect("the heads are read");
     bus.subscribe(Subscription::projector(scope, credit, projector).ephemeral())
         .expect("the subscription is accepted");
-    tokio::time::timeout(BOUND, bus.serve(|_| false))
+    tokio::time::timeout(BOUND, bus.serve(stop, report))
         .await
         .expect("the bus drained")
         .expect("the bus served");

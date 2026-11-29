@@ -25,9 +25,11 @@
 //!
 //! The race rule: a test that waits for the bus forces the interleaving it
 //! is about. The driver of a live serve runs inside the serve's own
-//! `select!`, wakes only on the bus's idle (`more` is asked each time it is
-//! idle), and its wait is bounded (`BOUND`), so a bus that stalls with events
-//! owed fails with what was owed, never hangs.
+//! `select!`, wakes only when a delivery settles (the serve's report), and
+//! its wait is bounded (`BOUND`), so a bus that stalls with events owed
+//! fails with what was owed, never hangs. A serve has no idle: a drain ends
+//! when `drain_to_heads` says the subscription has handled what the store
+//! held at the start.
 
 use std::future::Future;
 use std::num::NonZeroUsize;
@@ -36,7 +38,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use angzarr_embedded::angzarr_bus::{Bus as _, Credit, Following, Scope, Subscription};
+use angzarr_embedded::angzarr_bus::{
+    drain_to_heads, stop, Bus as _, Credit, Following, Scope, Subscription,
+};
 use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
@@ -57,7 +61,7 @@ use super::*;
 use crate::{Owed, PendingLaunch, PendingModel, StartedRun};
 
 /// The longest a test waits for a bus to deliver what it owes. Never the
-/// pace of a passing test (it waits on the bus's idle, not on a clock).
+/// pace of a passing test (it waits on the bus's reports, not on a clock).
 const BOUND: Duration = Duration::from_secs(10);
 
 /// The model's name on the bus, and so the name its positions would be
@@ -354,7 +358,7 @@ fn subscribe(
         .expect("the subscription is accepted");
 }
 
-/// What the bus's idles told a driver.
+/// What the bus's reports (a delivery settled) told a driver.
 #[derive(Default)]
 struct Idles {
     count: AtomicUsize,
@@ -362,14 +366,14 @@ struct Idles {
 }
 
 impl Idles {
-    /// The bus is idle: nothing in flight, nothing owed but what failed.
+    /// A delivery settled.
     fn mark(&self) {
         self.count.fetch_add(1, Ordering::SeqCst);
         self.note.notify_one();
     }
 
-    /// Wait, at the bus's idles and for at most `BOUND`, until `holds`. A
-    /// bus that is idle with events owed and never woken again fails here,
+    /// Wait, at the bus's reports and for at most `BOUND`, until `want`. A
+    /// bus that stalls with events owed and never reports again fails here,
     /// saying what it was owed.
     async fn until<T: std::fmt::Debug + PartialEq>(
         &self,
@@ -388,7 +392,7 @@ impl Idles {
         .await;
         if waited.is_err() {
             panic!(
-                "BUS STALL at {what}: after {} idles the bus never delivered what it was owed.\n  model: {:?}\n  owed:  {want:?}",
+                "BUS STALL at {what}: after {} reports the bus never delivered what it was owed.\n  model: {:?}\n  owed:  {want:?}",
                 self.count.load(Ordering::SeqCst),
                 view()
             );
@@ -431,10 +435,9 @@ async fn live<S: Backend, D: Future>(
     subscribe(&mut bus, shared, instances);
     let idles = Arc::new(Idles::default());
     let marks = Arc::clone(&idles);
-    let serve = bus.serve(move |_| {
-        marks.mark();
-        true
-    });
+    // Never fired: the serve ends when the driver does (a crash).
+    let (_handle, never) = stop();
+    let serve = bus.serve(never, move |_| marks.mark());
     tokio::select! {
         biased;
         out = driver(idles) => out,
@@ -442,8 +445,8 @@ async fn live<S: Backend, D: Future>(
     }
 }
 
-/// Serve `shared` from `store` until the bus is idle once, then stop: what
-/// a process does that reads the whole store into a model, once.
+/// Serve `shared` from `store` until it has handled what the store held, then
+/// stop: what a process does that reads the whole store into a model, once.
 #[allow(
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
@@ -465,7 +468,11 @@ async fn drain<S: Backend>(store: &S, rig: Rig, shared: &Shared, instances: usiz
     }
     let mut bus = Bus::new(host);
     subscribe(&mut bus, shared, instances);
-    tokio::time::timeout(BOUND, bus.serve(|_| false))
+    let scope = Scope::of(SESSION_DOMAIN, &[RUN_DOMAIN]);
+    let (stop, report) = drain_to_heads(store, &[(NAME, &scope)])
+        .await
+        .expect("the heads are read");
+    tokio::time::timeout(BOUND, bus.serve(stop, report))
         .await
         .expect("the bus drained")
         .expect("the bus served");
@@ -720,7 +727,7 @@ async fn stall_probe_on<S: Backend>(store: &S, writer: &S, rig: Rig) {
         idles
             .until("the later events", || snap(&model), &want)
             .await;
-        // And one more, after the bus has been idle with nothing owed.
+        // And one more, after the bus has delivered everything owed.
         append(writer, &later(5, 1, 1, started())).await;
         let last = oracle.step(store).await;
         assert_ne!(last, want);

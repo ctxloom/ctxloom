@@ -94,15 +94,19 @@ pub(crate) fn closed(
     }))
 }
 
-/// What a message records: refused on a closed session, from a session that
-/// is not the owner, and with an urgency the engine cannot honour (S-c); a
+/// What a message records: refused on a closed session, a steer from
+/// a session that is not the owner, and with an urgency the engine cannot honour (S-c); a
 /// wake to a session with no incarnation open also owes the next (M2).
 pub(crate) fn message_sent(
     held: &SessionState,
     send: &SendMessage,
 ) -> Result<(MessageSent, Option<IncarnationOwed>), SessionRejection> {
     let held = open(live(held)?)?;
-    owner_may(held, send.requester.as_ref())?;
+    // An inform or a wake reaches any session from any session; a steer
+    // interrupts its target's turn, so it stays the owner's.
+    if send.urgency == Urgency::Steer {
+        owner_may(held, send.requester.as_ref())?;
+    }
     if !send.supported.contains(&send.urgency) {
         return Err(SessionRejection::UrgencyUnsupported {
             urgency: urgency_word(send.urgency).to_string(),
@@ -120,6 +124,7 @@ pub(crate) fn message_sent(
             urgency: send.urgency,
             text: send.text.clone(),
             sender: send.requester.clone(),
+            in_reply_to: send.in_reply_to.clone(),
         },
         owed,
     ))

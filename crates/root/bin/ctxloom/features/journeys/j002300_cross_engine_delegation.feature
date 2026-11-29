@@ -14,7 +14,7 @@ Feature: Delegation — each child sees only its own context, and hears from and
   the team's documents live, and a "cartographer" that knows the codebase's
   layout. Each child works from its own profile, never the orchestrator's or
   its sibling's, and the orchestrator and its children talk as the work goes
-  on: the orchestrator sends a child a message (`child_send`, with an
+  on: the orchestrator sends a child a message (`message_send`, with an
   urgency: `inform` waits for the child's next turn, `wake` starts one,
   `steer` interrupts the turn in flight), each turn a child ends is told to
   the orchestrator without its asking, and a child that cannot start says
@@ -54,10 +54,10 @@ Feature: Delegation — each child sees only its own context, and hears from and
 
   # The orchestrator sends a child a message, and the child's next turn takes
   # it up.
-  Scenario: A message the orchestrator sends via child_send reaches its child, verified in the child's own next turn
-    # substitution: `agent_send` is `child_send`, with the urgency said (S19)
+  Scenario: A message the orchestrator sends via message_send reaches its child, verified in the child's own next turn
+    # substitution: `agent_send` is `message_send`, with the urgency said (S19)
     Given Alice's orchestrator has launched "brisk-copper-moth" on "librarian", which is open and idle
-    When the engine of "amber-quiet-heron" calls "child_send" for "brisk-copper-moth" with wake "J002300-ROUNDTRIP-ECHO-TOKEN-6d2e73"
+    When the engine of "amber-quiet-heron" calls "message_send" for "brisk-copper-moth" with wake "J002300-ROUNDTRIP-ECHO-TOKEN-6d2e73"
     Then the tool answered with the child's session as the daemon's read model has it after the message
     And "brisk-copper-moth"'s next turn was "J002300-ROUNDTRIP-ECHO-TOKEN-6d2e73"
 
@@ -103,7 +103,7 @@ Feature: Delegation — each child sees only its own context, and hears from and
   # child a fresh value, and the child gives that back too.
   @live-only @every-runtime @delegation @pending
   Scenario Outline: A delegated child on a real <engine> reports back a marker only its own composed context could supply
-    # substitution: delegation is `child_launch` and the message `child_send`; the child reports by ending its turn, told to its owner, since a child sends nothing to its owner
+    # substitution: delegation is `child_launch` and the message `message_send`; the child reports by ending its turn, told to its owner, since a child sends nothing to its owner
     Given a real "<engine>" engine is available for a delegated child carrying marker "<marker>"
     When Alice's orchestrator launches "brisk-copper-moth" on "delegate" to "send back the marker phrase you find in your context"
     Then "amber-quiet-heron" lists "child brisk-copper-moth finished its turn" as waiting for a turn
@@ -125,7 +125,7 @@ Feature: Delegation — each child sees only its own context, and hears from and
     Given a real "<engine>" engine is available for a mid-turn-mail child
     When Alice's orchestrator launches "brisk-copper-moth" on "delegate" to "do one long task"
     And "brisk-copper-moth" is in the middle of its long turn
-    And the engine of "amber-quiet-heron" calls "child_send" for "brisk-copper-moth" with steer "J002300-MIDTURN-CODE-4b9e21"
+    And the engine of "amber-quiet-heron" calls "message_send" for "brisk-copper-moth" with steer "J002300-MIDTURN-CODE-4b9e21"
     Then the child's turn in flight was interrupted, and its next turn was "J002300-MIDTURN-CODE-4b9e21"
     And "brisk-copper-moth"'s reply holds "J002300-MIDTURN-CODE-4b9e21"
 

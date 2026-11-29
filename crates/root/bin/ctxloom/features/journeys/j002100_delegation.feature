@@ -7,7 +7,7 @@
 #   (the daemon has no pause, and `session send` replaces the ask, S19); the
 #   reserved-kind refusal and agent_stop's idempotence, which are
 #   cli/coordination_contract.feature's (rewritten for S46, 2026-11-18: no
-#   kind is reserved, there being no kinds; an urgency outside child_send's
+#   kind is reserved, there being no kinds; an urgency outside message_send's
 #   vocabulary is refused, and child_close is idempotent). Every scenario is
 #   told again in the daemon's vocabulary (OD-44, amended 2026-11-17).
 
@@ -25,7 +25,7 @@ Feature: Orchestrator delegates isolated work
 
   Her session delegates through ctxloom's MCP server, which every session's
   engine is given: `child_launch` starts a child, a session of its own that
-  her daemon runs and keeps open between tasks; `child_send` gives it more
+  her daemon runs and keeps open between tasks; `message_send` gives it more
   work, with an urgency; `child_clear` starts its conversation again;
   `child_close` ends it for good. Alice can do each herself from any
   terminal, as `session launch`, `session send`, `session clear` and
@@ -91,9 +91,9 @@ Feature: Orchestrator delegates isolated work
   # The fixer's answer is its next turn; when that turn ends, the
   # orchestrator is told, and reads the answer from the fixer's transcript.
   Scenario: A message to a child returns at once, and the child's answer reaches the orchestrator when its turn ends
-    # substitution: `session ask` is `child_send` with an urgency (S19); the answer is the child's turn, its end told to the owner, and read through `transcript_show`
+    # substitution: `session ask` is `message_send` with an urgency (S19); the answer is the child's turn, its end told to the owner, and read through `transcript_show`
     Given Alice's orchestrator has launched "quiet-silver-fern" on "fixer", which is idle and will answer its next message "the reversible one"
-    When the engine of "amber-quiet-heron" calls "child_send" for "quiet-silver-fern" with wake "which migration path?"
+    When the engine of "amber-quiet-heron" calls "message_send" for "quiet-silver-fern" with wake "which migration path?"
     Then the tool answered with the child's session as the daemon's read model has it after the message
     And "quiet-silver-fern"'s next turn was "which migration path?"
     And "amber-quiet-heron" lists "child quiet-silver-fern finished its turn" as waiting for a turn
@@ -106,7 +106,7 @@ Feature: Orchestrator delegates isolated work
   Scenario: A child that runs into its rate limit fails its turn, is not tried again on its own, and Alice resumes it
     # new: holds are dropped (OD-45): a rate-limited child fails and the human resumes it
     Given Alice's orchestrator has launched "brisk-copper-moth" on "reviewer", which is idle and whose next turn runs into its rate limit
-    When the engine of "amber-quiet-heron" calls "child_send" for "brisk-copper-moth" with wake "review the migration"
+    When the engine of "amber-quiet-heron" calls "message_send" for "brisk-copper-moth" with wake "review the migration"
     Then "amber-quiet-heron" lists "child brisk-copper-moth failed its turn" as waiting for a turn
     When Alice looks at the child:
       """
@@ -133,7 +133,7 @@ Feature: Orchestrator delegates isolated work
       """
     Then "brisk-copper-moth" is listed as a child of "amber-quiet-heron", run by her daemon
     And "quiet-silver-fern" is listed as a child of "amber-quiet-heron", run by her daemon
-    When the engine of "amber-quiet-heron" calls "child_send" for "quiet-silver-fern" with wake "now fix the finding"
+    When the engine of "amber-quiet-heron" calls "message_send" for "quiet-silver-fern" with wake "now fix the finding"
     Then "quiet-silver-fern"'s next turn was "now fix the finding"
     And "amber-quiet-heron" lists "child quiet-silver-fern finished its turn" as waiting for a turn
 

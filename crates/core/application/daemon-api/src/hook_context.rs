@@ -113,6 +113,7 @@ impl<E: Edge> Api<E> {
                     id: message.message_id,
                     urgency: sessions::urgency_word(message.urgency).to_string(),
                     text: message.text,
+                    in_reply_to: message.in_reply_to,
                 })
                 .collect()
         };

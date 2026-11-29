@@ -606,6 +606,7 @@ async fn a_refused_step_is_retried_once_the_store_changed() {
             text: "an inform".to_string(),
             requester: None,
             supported: vec![sessions::Urgency::Inform],
+            in_reply_to: None,
         }),
     )
     .await;
@@ -822,6 +823,7 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
             text: "an inform".to_string(),
             requester: None,
             supported: vec![sessions::Urgency::Inform],
+            in_reply_to: None,
         }),
     )
     .await;

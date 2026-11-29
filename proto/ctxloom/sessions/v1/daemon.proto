@@ -99,6 +99,9 @@ message SendMessage {
   // the sending application asked its adapter. None proves nothing: every
   // urgency is refused.
   repeated Urgency supported = 5;
+  // The id of the message this one answers, when it is an answer: a question
+  // is a send, its answer a send back naming it (additive).
+  optional string in_reply_to = 6;
 }
 
 // Ask the session to clear its conversation between tasks (D16, D17, M1):
@@ -309,6 +312,8 @@ message MessageSent {
   string text = 3;
   // Who sent it, when a session did; absent: the user.
   optional SessionRef sender = 4;
+  // The id of the message it answers, when it is an answer.
+  optional string in_reply_to = 5;
 }
 
 message ClearRequested {

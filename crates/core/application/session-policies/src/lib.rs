@@ -279,6 +279,7 @@ pub fn notice(
             ),
             requester: None,
             supported: supported.to_vec(),
+            in_reply_to: None,
         },
     })
 }
@@ -314,6 +315,7 @@ pub fn drain_guidance(
             text: DRAIN_GUIDANCE.to_string(),
             requester: None,
             supported: supported.to_vec(),
+            in_reply_to: None,
         },
     })
 }

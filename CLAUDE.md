@@ -5277,12 +5277,30 @@ refused, `mcp-server-no-session` (exit 48). `initialize` and `tools/list`
 reach no daemon. The command line holds stdout locked, so the server's
 lines reach it through a channel and are written on the command's thread
 (`mcp_server::serve(server, out)`). Its tools (`mcp_server::TOOL_NAMES`)
-are `session_list`, `session_show`, `transcript_show`, `context_assemble`
+are `session_list` (its `all` option is `ListSessions` under `projects/-`,
+as `top --all`: every project's sessions, each with its full name, title,
+agent and state), `message_send` (ONE messaging system, owner 2026-11-24:
+any-to-any, replacing `child_send` and the peer tools' `session_send`, no
+alias; `to` is a harp of the caller's project, a full name in any project, or
+`parent` for the caller's owner (`Caller::parent`); `urgency` defaults to
+inform; the optional `in_reply_to` names the message an answer answers, so a
+question is a send and its answer a send back, and `message_ask`, the
+blocking form, waits for the child-channel rewrite. `in_reply_to` is an
+additive optional field of `SendMessage` (6), `MessageSent` (5) and the API's
+`PendingMessage` (5), held by `pending-messages`, shown by `session show` and
+as an `in_reply_to` attribute of a hook-delivered `<message>` element; a
+hosted child's fed turn does not carry it yet. Who may send what is the
+domain's (`sessions::message_sent`): an inform comes from any session to any
+session, attributed to its sender; so is a wake (owner 2026-11-29); a steer
+stays the owner's, `sessions-not-owner` otherwise (the client's wake-inform-only
+check still refuses a wake of a session that cannot be woken at all);
+`message_send.md` is the owner's approved text (2026-11-29),
+`session_show`, `transcript_show`, `context_assemble`
 (its `bundles` argument is `AssembleContext`'s `fragments`), `child_launch`
 (slice 4 U3, s4-Q1: `name`, `agent`, `task`, all optional; the session's
 own child, as `session launch` is the user's; its description the owner's
 approved text, which tells the engine to give a child its task and to
-prefer such children to its own subagents), `child_send`, `child_close` and `child_clear`, each
+prefer such children to its own subagents), `child_close` and `child_clear`, each
 described in the owner's approved words (2026-11-14), one Markdown file per
 tool beside the crate (`mcp-server/tools/<tool>.md`), embedded by
 `include_str!` at compile time and offered without the file's closing

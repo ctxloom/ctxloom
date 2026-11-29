@@ -23,8 +23,8 @@ const TOOLS: [&str; 9] = [
     "child_clear",
     "child_close",
     "child_launch",
-    "child_send",
     "context_assemble",
+    "message_send",
     "session_list",
     "session_show",
     "transcript_show",
@@ -338,6 +338,32 @@ impl World {
     fn session(&self, harp: &str) -> String {
         format!("{}/sessions/{harp}", self.project_name())
     }
+
+    /// A second project in this world's home, made and initialized beside
+    /// the first, with one session `harp` recorded in it: its directory and
+    /// the session's full name.
+    fn other_project(&self, harp: &str) -> (std::path::PathBuf, String) {
+        let dir = self.project.home().join("other-project");
+        super::files::mkdirs(&dir);
+        let git = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&dir)
+            .status()
+            .expect("git runs");
+        assert!(git.success());
+        let made = self.project.run_in_with(&dir, &[IDLE], &["init"]);
+        assert_eq!(made.code, 0, "{}", made.said());
+        let seeded = self
+            .project
+            .run_in_with(&dir, &[IDLE], &["test", "seed-session", harp]);
+        assert_eq!(seeded.code, 0, "{}", seeded.said());
+        let named = self
+            .project
+            .run_in_with(&dir, &[IDLE], &["test", "project-name"]);
+        assert_eq!(named.code, 0, "{}", named.said());
+        let name = format!("{}/sessions/{harp}", named.stdout.trim());
+        (dir, name)
+    }
 }
 
 impl Drop for World {
@@ -438,6 +464,77 @@ fn test_session_list_and_show_answer_the_daemons_sessions() {
     }
     let missing = mcp.call("session_show", json!({"session": "no-such-harp"}));
     assert_eq!(missing["isError"], true, "{missing}");
+    let (code, err) = mcp.finish();
+    assert_eq!(code, 0, "{err}");
+}
+
+// Peer tools: `session_list` with `all` lists every project's sessions, each
+// with its full name, and `message_send` informs one of another project by
+// that name, from the calling session. The recipient holds the message
+// pending as an inform, attributed to its sender by full name. A wake to a
+// session that is no child is refused, and a reply carries the id it answers.
+#[test]
+fn test_a_session_lists_and_informs_a_session_of_another_project() {
+    let world = World::new();
+    world.seed("amber-quiet-heron", &[]);
+    let (_, peer) = world.other_project("brisk-copper-moth");
+    let me = world.session("amber-quiet-heron");
+    let mut mcp = Mcp::for_session(&world.project, &me, &[]);
+    let own = answered_json(&mcp.call("session_list", json!({})));
+    assert!(!own.to_string().contains(&peer), "{own}");
+    let all = answered_json(&mcp.call("session_list", json!({"all": true})));
+    let names: Vec<&str> = all["sessions"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no sessions: {all}"))
+        .iter()
+        .filter_map(|s| s["name"].as_str())
+        .collect();
+    assert!(names.contains(&peer.as_str()), "{all}");
+    assert!(names.contains(&me.as_str()), "{all}");
+    // A wake to a session that is no child of this one is refused (the
+    // domain's `sessions-not-owner` where the session could be woken at
+    // all), and nothing is sent.
+    let woken = mcp.call(
+        "message_send",
+        json!({"to": peer, "text": "wake up", "urgency": "wake"}),
+    );
+    assert_eq!(woken["isError"], true, "{woken}");
+    let sent = mcp.call(
+        "message_send",
+        json!({"to": peer, "text": "the parser is yours", "in_reply_to": "q-17"}),
+    );
+    assert_ne!(sent["isError"], true, "{sent}");
+    let shown = answered_json(&mcp.call("session_show", json!({"session": peer})));
+    let [message] = shown["pending"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no pending: {shown}"))
+        .as_slice()
+    else {
+        panic!("one message pending: {shown}");
+    };
+    assert_eq!(message["text"], "the parser is yours", "{shown}");
+    assert_eq!(message["urgency"], "inform", "{shown}");
+    assert_eq!(message["sender"], me, "{shown}");
+    assert_eq!(message["in_reply_to"], "q-17", "{shown}");
+    let (code, err) = mcp.finish();
+    assert_eq!(code, 0, "{err}");
+}
+
+// Peer tools: a full name no session holds is refused in the domain's words.
+#[test]
+fn test_message_send_to_an_unknown_full_name_is_refused_as_not_found() {
+    let world = World::new();
+    world.seed("amber-quiet-heron", &[]);
+    let (_, peer) = world.other_project("brisk-copper-moth");
+    let missing = peer.replace("brisk-copper-moth", "no-such-harp");
+    let me = world.session("amber-quiet-heron");
+    let mut mcp = Mcp::for_session(&world.project, &me, &[]);
+    let refused = mcp.call("message_send", json!({"to": missing, "text": "hello"}));
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(
+        refused.to_string().contains("session-not-found"),
+        "{refused}"
+    );
     let (code, err) = mcp.finish();
     assert_eq!(code, 0, "{err}");
 }

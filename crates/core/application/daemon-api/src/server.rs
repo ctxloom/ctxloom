@@ -1660,6 +1660,7 @@ impl<E: Edge> Api<E> {
                     .sender
                     .map(|sender| index.name_of_ref(&sender))
                     .unwrap_or_default(),
+                in_reply_to: message.in_reply_to,
             })
             .collect();
         // What its latest run was given and how it failed (step 9).

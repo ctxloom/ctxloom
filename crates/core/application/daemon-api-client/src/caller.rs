@@ -335,6 +335,20 @@ impl<D: Daemons> Caller<D> {
         parsed.map_err(|rejection| not_a_name(target, &reason_of(&rejection)))
     }
 
+    /// The full name of this caller's owner, the target `parent` stands for:
+    /// refused as unknown when it has none (a top-level session).
+    pub async fn parent(&self) -> Result<String, CallError> {
+        let me = self
+            .me
+            .clone()
+            .ok_or_else(|| not_a_name("parent", "the user is no session with an owner"))?;
+        let held = on_daemon!(self, |api| self.read(api, &me).await)?;
+        match held.owner.is_empty() {
+            true => Err(not_a_name("parent", "this session has no owner")),
+            false => Ok(held.owner),
+        }
+    }
+
     /// `session_list`: this project's sessions (`all`: every project's).
     pub async fn list_sessions(&self, all: bool) -> Result<v1::ListSessionsResponse, CallError> {
         let parent = match all {
@@ -569,6 +583,7 @@ impl<D: Daemons> Caller<D> {
         message_id: &str,
         urgency: Urgency,
         text: &str,
+        in_reply_to: Option<&str>,
     ) -> Result<Option<(v1::Session, bool)>, Called> {
         let held = self.read(api, target).await?;
         if held.closed {
@@ -589,6 +604,7 @@ impl<D: Daemons> Caller<D> {
                 &held.engine,
                 held.wakeable,
             ),
+            in_reply_to: in_reply_to.map(str::to_string),
         };
         self.write(api, target, &command, message_id)
             .await
@@ -616,13 +632,28 @@ impl<D: Daemons> Caller<D> {
         text: &str,
         id: Option<&str>,
     ) -> Result<Written, CallError> {
+        self.message(target, urgency, text, id, None).await
+    }
+
+    /// `message_send`: `text` to `target`, at `urgency`, answering the
+    /// message `in_reply_to` when it names one (a question is a send, its
+    /// answer a send back). `target` is a harp of this caller's project or
+    /// a full name; the domain judges who may send what.
+    pub async fn message(
+        &self,
+        target: &str,
+        urgency: Urgency,
+        text: &str,
+        id: Option<&str>,
+        in_reply_to: Option<&str>,
+    ) -> Result<Written, CallError> {
         let name = self.target(target)?;
         let message_id = match id.filter(|id| !id.is_empty()) {
             Some(id) => id.to_string(),
             None => (self.ids)(),
         };
         let sent = on_daemon!(self, |api| self
-            .sent(api, &name, &message_id, urgency, text)
+            .sent(api, &name, &message_id, urgency, text, in_reply_to)
             .await)?;
         let Some((session, applied)) = sent else {
             return Err(CallError::Refused(Rejection::Api(

@@ -1353,6 +1353,7 @@ async fn a_queued_turn_is_fed_informs_first() {
         text: format!("text of {id}"),
         requester: None,
         supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
+        in_reply_to: None,
     };
     world.handle(CHILD, send("m-wake", Urgency::Wake)).await;
     world.handle(CHILD, send("m-inform", Urgency::Inform)).await;
@@ -2269,6 +2270,7 @@ async fn a_hosted_childs_turn_is_in_flight_until_it_ends() {
                 text: "go".to_string(),
                 requester: None,
                 supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
+                in_reply_to: None,
             },
         )
         .await;
@@ -2324,6 +2326,7 @@ fn wake(id: &str) -> sessions::SendMessage {
         text: format!("text of {id}"),
         requester: None,
         supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
+        in_reply_to: None,
     }
 }
 
@@ -3177,6 +3180,7 @@ async fn a_parked_child_takes_a_steer_and_holds_an_inform_for_the_resumed_sessio
                 text: "fyi".to_string(),
                 requester: None,
                 supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
+                in_reply_to: None,
             },
         )
         .await;
@@ -3194,6 +3198,7 @@ async fn a_parked_child_takes_a_steer_and_holds_an_inform_for_the_resumed_sessio
                 text: "stop".to_string(),
                 requester: None,
                 supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
+                in_reply_to: None,
             },
         )
         .await;

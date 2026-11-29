@@ -451,7 +451,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             detail: "the transport closed".to_string(),
         }),
         Box::new(tools::ToolArgs::Missing {
-            tool: "child_send".to_string(),
+            tool: "message_send".to_string(),
             argument: "text".to_string(),
         }),
         Box::new(tools::ToolArgs::Unknown {

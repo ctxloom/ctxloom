@@ -432,6 +432,7 @@ fn a_reopened_session_takes_messages_again() {
         text: "after the reopen".to_string(),
         requester: None,
         supported: vec![crate::Urgency::Inform],
+        in_reply_to: None,
     });
     assert!(sent.is_ok(), "{sent:?}");
 }

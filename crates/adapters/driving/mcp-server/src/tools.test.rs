@@ -34,11 +34,17 @@ fn the_tools_offered_are_the_built_ones_each_with_an_object_schema() {
     }
     let launch = offered.iter().find(|t| t.name == "child_launch").unwrap();
     assert_eq!(launch.input_schema["required"], json!([]));
-    let send = offered.iter().find(|t| t.name == "child_send").unwrap();
+    // One messaging system: the urgency defaults to inform, so only the
+    // addressee and the text are required; a reply names the message it
+    // answers.
+    let send = offered.iter().find(|t| t.name == "message_send").unwrap();
+    assert_eq!(send.input_schema["required"], json!(["to", "text"]));
     assert_eq!(
-        send.input_schema["required"],
-        json!(["child", "urgency", "text"])
+        send.input_schema["properties"]["urgency"]["enum"],
+        json!(["inform", "wake", "steer"])
     );
+    assert!(send.input_schema["properties"].get("in_reply_to").is_some());
+    assert!(!names.contains(&"child_send") && !names.contains(&"session_send"));
     let assemble = offered
         .iter()
         .find(|t| t.name == "context_assemble")
@@ -90,12 +96,12 @@ fn a_list_argument_is_its_texts_and_absent_only_where_optional() {
 fn each_argument_error_reports_its_args() {
     use coded_diagnostic::Diagnostic;
     let missing = ToolArgs::Missing {
-        tool: "child_send".to_string(),
+        tool: "message_send".to_string(),
         argument: "text".to_string(),
     };
     assert_eq!(
         missing.to_string(),
-        "mcp-server-argument-missing tool=child_send argument=text"
+        "mcp-server-argument-missing tool=message_send argument=text"
     );
     assert_eq!(
         ToolArgs::Unknown {
@@ -120,12 +126,12 @@ fn each_argument_error_reports_its_args() {
 #[test]
 fn every_tool_offered_is_described_in_the_approved_words() {
     let approved = [
-        ("session_list", "List this project's sessions (all: every project's), as the daemon's session index has them."),
+        ("session_list", "List sessions: this project's, or with `all` every project's. Each has its full name, title, agent and state; give a full name to session_show or message_send to reach a session of another project."),
         ("session_show", "Show one session as the daemon has it: its state, owner, children and pending messages."),
         ("transcript_show", "Show a session's transcript, its lines as its hooks have delivered them so far."),
         ("context_assemble", "Load the fragments you chose from this project's premise index, by the names it lists."),
         ("child_launch", "Launch a child of yours: a session of its own, run by the user's daemon, that takes its task as its first turn and stays open between tasks until you close it. Give it its task when you launch it, or send it one after: a child with no task sits idle. To have it work in another ctxloom project, give that project's directory as `project` (relative to your own project's root); it runs there on that project's own config, and only once the user has trusted that project. Prefer children launched this way to your engine's own subagents; each is a recorded, resumable session of its own that the user can see and steer."),
-        ("child_send", "Send one of your children a message: inform (read at its next turn), wake (start a turn) or steer (interrupt its turn)."),
+        ("message_send", "Send a message to a session: one of your children, your owner (`to` is `parent`), or any session in any project by its full name (as session_list gives it). Urgency is inform (read at its next turn), wake (start a turn) or steer (interrupt its turn), inform by default; steer is for your own children, and any other session refuses it. To answer a message, send back with its id as `in_reply_to`."),
         ("child_close", "Close one of your children: its engine is ended, and it takes no more messages."),
         ("child_clear", "Clear one of your children's conversation, as its engine's own /clear does."),
         // texts.md §1 (step 8 U4, D14), accepted verbatim (owner,

@@ -17,6 +17,7 @@ fn message(id: &str, urgency: &str, text: &str) -> HookMessage {
         urgency: urgency.to_string(),
         text: text.to_string(),
         sender: String::new(),
+        in_reply_to: None,
     }
 }
 

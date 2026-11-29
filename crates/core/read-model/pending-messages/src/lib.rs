@@ -40,6 +40,8 @@ pub struct PendingMessage {
     pub text: String,
     /// The session that sent it; `None`: the user.
     pub sender: Option<SessionRef>,
+    /// The id of the message it answers.
+    pub in_reply_to: Option<String>,
 }
 
 /// One session's messages, as its stream holds them.
@@ -148,6 +150,7 @@ impl Pending {
                         urgency: sent.urgency,
                         text: sent.text,
                         sender: sent.sender,
+                        in_reply_to: sent.in_reply_to,
                     });
             }
             SessionEvent::SessionClosed(_) => {
@@ -244,6 +247,7 @@ fn view_of(pending: &Pending, cover: &Cover) -> Option<Any> {
                 urgency: sessions::urgency_word(message.urgency).to_string(),
                 text: message.text,
                 sender: String::new(),
+                in_reply_to: message.in_reply_to,
             })
             .collect(),
         ..daemon_proto::v1::Session::default()

@@ -51,6 +51,7 @@ fn message(id: &str, urgency: Urgency) -> PendingMessage {
             project_id: "calm-otter".to_string(),
             session: "owner".to_string(),
         }),
+        in_reply_to: None,
     }
 }
 
@@ -70,6 +71,7 @@ fn sent(of: &PendingMessage) -> SessionEvent {
         urgency: of.urgency,
         text: of.text.clone(),
         sender: of.sender.clone(),
+        in_reply_to: of.in_reply_to.clone(),
     })
 }
 
@@ -113,6 +115,20 @@ fn a_message_sent_is_pending_in_the_order_sent() {
         .unwrap();
     assert_eq!(pending.pending(&session(1).1), vec![m1, m2]);
     assert!(pending.pending(&session(2).1).is_empty());
+}
+
+// One messaging system: the id a message answers is held with it.
+#[test]
+fn a_message_holds_the_id_it_answers() {
+    let answer = PendingMessage {
+        in_reply_to: Some("q1".to_string()),
+        ..message("a1", Urgency::Inform)
+    };
+    let mut pending = Pending::new();
+    pending
+        .project(&on_session(1, 0, vec![sent(&answer)]))
+        .unwrap();
+    assert_eq!(pending.pending(&session(1).1), vec![answer]);
 }
 
 // K3: a turn that carries a message consumes it.

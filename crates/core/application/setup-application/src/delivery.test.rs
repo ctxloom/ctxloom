@@ -8,7 +8,31 @@ fn message(id: &str, urgency: &str, text: &str, sender: &str) -> HookMessage {
         urgency: urgency.to_string(),
         text: text.to_string(),
         sender: sender.to_string(),
+        in_reply_to: None,
     }
+}
+
+// One messaging system: an answer's element names the message it answers,
+// escaped as any attribute, and a plain message's names none.
+#[test]
+fn an_answers_element_names_the_message_it_answers() {
+    let answer = HookMessage {
+        in_reply_to: Some("q\"1".to_string()),
+        ..message("a1", "inform", "yes", "projects/p/sessions/kid")
+    };
+    let said = messages_context(&[answer], &["inform"], "h", HOOK_CONTEXT_BUDGET).context;
+    assert!(
+        said.contains("urgency=\"inform\" in_reply_to=\"q&quot;1\">yes</message>"),
+        "{said}"
+    );
+    let plain = messages_context(
+        &[message("m", "inform", "x", "")],
+        &["inform"],
+        "h",
+        HOOK_CONTEXT_BUDGET,
+    )
+    .context;
+    assert!(!plain.contains("in_reply_to"), "{plain}");
 }
 
 #[test]

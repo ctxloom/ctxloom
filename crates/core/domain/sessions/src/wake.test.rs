@@ -151,6 +151,7 @@ fn sent(session: &mut Session, ids: &[&str]) {
             urgency: crate::Urgency::Inform,
             text: format!("text of {id}"),
             sender: None,
+            in_reply_to: None,
         })]);
     }
 }

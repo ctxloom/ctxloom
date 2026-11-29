@@ -37,7 +37,7 @@ pub const TOOL_NAMES: [&str; 9] = [
     "transcript_show",
     "context_assemble",
     "child_launch",
-    "child_send",
+    "message_send",
     "child_close",
     "child_clear",
     APPROVAL_PROMPT,
@@ -75,7 +75,7 @@ const CONTEXT_ASSEMBLE: &str = include_str!("../tools/context_assemble.md");
 // The owner's approved text (slice 4 U3), with step 8's sentence on
 // `project` (texts.md §7, D14), accepted verbatim (owner, 2026-11-16; reviewed before release).
 const CHILD_LAUNCH: &str = include_str!("../tools/child_launch.md");
-const CHILD_SEND: &str = include_str!("../tools/child_send.md");
+const MESSAGE_SEND: &str = include_str!("../tools/message_send.md");
 const CHILD_CLOSE: &str = include_str!("../tools/child_close.md");
 const CHILD_CLEAR: &str = include_str!("../tools/child_clear.md");
 // texts.md §1 (D14), accepted verbatim (owner, 2026-11-16; reviewed before release).
@@ -139,15 +139,16 @@ pub fn tools() -> Vec<Tool> {
             ),
         ),
         Tool::new(
-            "child_send",
-            describe(CHILD_SEND),
+            "message_send",
+            describe(MESSAGE_SEND),
             schema(
                 json!({
-                    "child": session_property("The child"),
-                    "urgency": {"type": "string", "enum": ["inform", "wake", "steer"]},
-                    "text": {"type": "string", "description": "The message"}
+                    "to": {"type": "string", "description": "Who gets it: a session's harp in this project, its full name projects/<project>/sessions/<session>, or `parent` for your owner"},
+                    "text": {"type": "string", "description": "The message"},
+                    "urgency": {"type": "string", "enum": ["inform", "wake", "steer"], "description": "Default inform"},
+                    "in_reply_to": {"type": "string", "description": "The id of the message you answer"}
                 }),
-                &["child", "urgency", "text"],
+                &["to", "text"],
             ),
         ),
         Tool::new(
@@ -357,16 +358,31 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
             let written = caller.launch(&launch).await.map_err(failed)?;
             Ok(vec![json_text(&written.session)])
         }
-        "child_send" => {
-            let child = text(tool, args, "child").map_err(refused)?;
-            let word = text(tool, args, "urgency").map_err(refused)?;
-            let urgency = daemon_api_client::urgency_of(word).ok_or_else(|| {
+        "message_send" => {
+            let to = text(tool, args, "to").map_err(refused)?;
+            let body = text(tool, args, "text").map_err(refused)?;
+            let urgency = match args.get("urgency").and_then(Value::as_str) {
+                None => daemon_api_client::urgency_of("inform"),
+                Some(word) => daemon_api_client::urgency_of(word),
+            }
+            .ok_or_else(|| {
                 refused(ToolArgs::Urgency {
-                    given: word.to_string(),
+                    given: args
+                        .get("urgency")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
                 })
             })?;
-            let body = text(tool, args, "text").map_err(refused)?;
-            let written = caller.send(child, urgency, body).await.map_err(failed)?;
+            let reply = args.get("in_reply_to").and_then(Value::as_str);
+            let target = match to {
+                "parent" => caller.parent().await.map_err(failed)?,
+                other => other.to_string(),
+            };
+            let written = caller
+                .message(&target, urgency, body, None, reply)
+                .await
+                .map_err(failed)?;
             Ok(vec![
                 json_text(&written.session),
                 json!({"message_id": written.id}).to_string(),

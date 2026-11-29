@@ -164,6 +164,7 @@ impl<E: Edge> Daemon<E> {
                 text: budget_notice(harp, recent),
                 requester: None,
                 supported,
+                in_reply_to: None,
             },
         });
         match self.send(&told).await {

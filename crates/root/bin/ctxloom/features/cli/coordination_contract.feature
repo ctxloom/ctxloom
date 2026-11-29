@@ -3,7 +3,7 @@
 # Ported from journeys/j002100_delegation.feature (rev f36e8dfb2) (the last Rule)
 #   rewritten for the daemon's tools (owner, 2026-11-18, "Go-era MCP
 #   specs") as DRAFT text, accepted under the standing ruling and reviewed
-#   in full before release. Go's `agent_send` is `child_send`, its message
+#   in full before release. Go's `agent_send` is `message_send`, its message
 #   `kind` is the message's urgency, and Go's `agent_stop` is `child_close`
 #   (S46).
 # NOT ported: "agent_send advertises the kind field, not a kind convention
@@ -21,7 +21,7 @@
 Feature: The coordination tools advertise a closed vocabulary, and refuse what is not theirs to accept
 
   An orchestrating agent knows what it may ask of a child only because
-  ctxloom's MCP server tells it. A message to a child is `child_send`'s
+  ctxloom's MCP server tells it. A message to a child is `message_send`'s
   text and its urgency: inform (read at the child's next turn), wake (start
   a turn) or steer (interrupt the turn in flight). The urgency is a closed
   vocabulary, enumerated in the tool's own schema, and a word outside it is
@@ -35,16 +35,16 @@ Feature: The coordination tools advertise a closed vocabulary, and refuse what i
     # The vocabulary is CLOSED, and closed means enumerated: a word not on
     # this list cannot be named at all, and one added without a decision
     # shows up here rather than in a model's context.
-    Scenario: child_send advertises exactly the three urgencies, and requires one
-      # substitution: Go's "the advertised vocabulary is exactly the declared one", and the REQUIRED of "the surface states the rejection behaviour": the kind enum is child_send's urgency enum (S46, S19)
+    Scenario: message_send advertises exactly the three urgencies, and defaults to inform
+      # substitution: Go's "the advertised vocabulary is exactly the declared one", and the REQUIRED of "the surface states the rejection behaviour": the kind enum is message_send's urgency enum (S46, S19)
       Given an initialized ctxloom project
       And a session "amber-quiet-heron" that is still running
-      When its engine reads the "child_send" tool's input contract
+      When its engine reads the "message_send" tool's input contract
       Then its "urgency" argument's vocabulary is exactly:
         | inform |
         | wake   |
         | steer  |
-      And it requires the arguments "child", "urgency" and "text"
+      And it requires the arguments "to" and "text"
 
     # Some harnesses surface the description and elide the argument docs, so
     # the description names each urgency and what it does.
@@ -52,7 +52,7 @@ Feature: The coordination tools advertise a closed vocabulary, and refuse what i
       # substitution: Go's "the tool description itself states the vocabulary is closed": the description names the three urgencies, the owner's approved tool text (2026-11-14)
       Given an initialized ctxloom project
       And a session "amber-quiet-heron" that is still running
-      When its engine reads the "child_send" tool's description
+      When its engine reads the "message_send" tool's description
       Then it says "inform (read at its next turn)"
       And it says "wake (start a turn)"
       And it says "steer (interrupt its turn)"
@@ -66,10 +66,10 @@ Feature: The coordination tools advertise a closed vocabulary, and refuse what i
       # substitution: Go's "A sender cannot claim a coordinator-reserved message kind", less its reserved kinds (none exist): a word outside the vocabulary is refused naming it, and a word of it goes through; the child is the daemon's (step 9), not agent_run's
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
-      When the engine of "amber-quiet-heron" calls "child_send" for "brisk-copper-moth" with the urgency "made_up_urgency" and "check the tests"
+      When the engine of "amber-quiet-heron" calls "message_send" for "brisk-copper-moth" with the urgency "made_up_urgency" and "check the tests"
       Then the tool failed with "mcp-server-urgency-invalid", naming "made_up_urgency"
       And no message "check the tests" was sent to "brisk-copper-moth"
-      When the engine of "amber-quiet-heron" calls "child_send" for "brisk-copper-moth" with wake "check the tests"
+      When the engine of "amber-quiet-heron" calls "message_send" for "brisk-copper-moth" with wake "check the tests"
       Then the tool answered with the child's session as the daemon's read model has it after the message
       And the message was sent once, under the id the server chose
 
@@ -93,12 +93,12 @@ Feature: The coordination tools advertise a closed vocabulary, and refuse what i
     # nothing reaches the child.
     # DRAFT (2026-11-19): added with the sessions-not-owner scenario the
     # night report tracked; the owner reviews it with the rest of the file.
-    Scenario: A session that is not a child's owner cannot send it a message
-      # substitution: no Go counterpart; the daemon's ownership rule (sessions-not-owner) seen through child_send
+    Scenario: A session that is not a child's owner cannot steer it
+      # substitution: no Go counterpart; the daemon's ownership rule (sessions-not-owner) seen through message_send
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And a child "olive-quiet-finch" of "brisk-copper-moth" that is open and idle
-      When the engine of "olive-quiet-finch" calls "child_send" for "brisk-copper-moth" with wake "check the tests"
+      When the engine of "olive-quiet-finch" calls "message_send" for "brisk-copper-moth" with steer "check the tests"
       Then the tool failed with "sessions-not-owner", naming "only its owner may do that"
       # DRAFT (2026-11-19): the refusal names the requester by its stable id
       # (it once read "session  is not this session's owner", the coordinator

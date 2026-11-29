@@ -6260,7 +6260,7 @@ fn tool_send(
         w,
         &owner,
         &tool,
-        json!({"child": child, "urgency": urgency, "text": text}),
+        json!({"to": child, "urgency": urgency, "text": text}),
     );
 }
 
@@ -7859,7 +7859,7 @@ fn description_says(w: &mut World, text: String) {
 }
 
 #[when(
-    regex = r#"^the engine of "([^"]+)" calls "child_send" for "([^"]+)" with the urgency "([^"]*)" and "([^"]*)"$"#
+    regex = r#"^the engine of "([^"]+)" calls "message_send" for "([^"]+)" with the urgency "([^"]*)" and "([^"]*)"$"#
 )]
 fn tool_send_any_urgency(
     w: &mut World,
@@ -7872,9 +7872,21 @@ fn tool_send_any_urgency(
     engine_calls(
         w,
         &owner,
-        "child_send",
-        json!({"child": child, "urgency": urgency, "text": text}),
+        "message_send",
+        json!({"to": child, "urgency": urgency, "text": text}),
     );
+}
+
+#[then(expr = "{string} holds the message {string} from {string}")]
+fn holds_message_from(w: &mut World, harp: String, text: String, from: String) {
+    let sender = session_name(w, &from);
+    let held = shown(w, &harp);
+    let found = held["pending"].as_array().is_some_and(|pending| {
+        pending
+            .iter()
+            .any(|m| m["text"] == text.as_str() && m["sender"] == sender.as_str())
+    });
+    assert!(found, "{harp} holds no {text:?} from {sender}: {held}");
 }
 
 #[then(expr = "no message {string} was sent to {string}")]

@@ -302,6 +302,7 @@ fn prompt(child: &SessionRef, state: &SessionState, wakeable: bool, text: &str) 
                 text: text.to_string(),
                 requester: None,
                 supported: supported(state, wakeable),
+                in_reply_to: None,
             },
         }
         .into(),
@@ -391,6 +392,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                             ),
                             requester: None,
                             supported: owner_takes.clone(),
+                            in_reply_to: None,
                         },
                     }
                     .into(),

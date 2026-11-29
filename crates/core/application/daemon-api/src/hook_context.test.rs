@@ -29,6 +29,7 @@ async fn send(f: &Fixture, id: &str, text: &str) {
         text: text.to_string(),
         requester: None,
         supported: vec![sessions::Urgency::Inform, sessions::Urgency::Wake],
+        in_reply_to: None,
     };
     let book = sessions::keyed_book(cover, &send, &format!("send:{id}"));
     f.world.handle(book).await.unwrap();

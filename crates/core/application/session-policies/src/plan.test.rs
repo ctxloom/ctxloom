@@ -108,6 +108,7 @@ fn sent(id: &str, urgency: Urgency, text: &str) -> SessionEvent {
         urgency,
         text: text.to_string(),
         sender: None,
+        in_reply_to: None,
     })
 }
 

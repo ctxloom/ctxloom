@@ -1094,6 +1094,8 @@ message PendingMessage {
   string text = 3;
   // A sender session's resource name; absent, the user.
   string sender = 4;
+  // The id of the message it answers; absent, it answers none.
+  optional string in_reply_to = 5;
 }
 
 // A session (the session index's record).

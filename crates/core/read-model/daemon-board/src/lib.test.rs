@@ -318,6 +318,7 @@ fn a_session_keeps_its_launches_messages_and_clears() {
             urgency: Urgency::Wake,
             text: "hello".to_string(),
             sender: None,
+            in_reply_to: None,
         })
         .to_any(),
         SessionEvent::ClearRequested(ClearRequested {

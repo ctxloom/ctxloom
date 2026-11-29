@@ -63,6 +63,7 @@ fn every_guarded_command_is_stamped_with_the_credentials_requester() {
             text: String::new(),
             requester: forged(),
             supported: Vec::new(),
+            in_reply_to: None,
         }
         .into(),
         ClearChild {

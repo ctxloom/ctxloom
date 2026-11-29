@@ -55,6 +55,7 @@ fn send(id: &str, urgency: Urgency, requester: Option<&str>) -> SendMessage {
         text: format!("text of {id}"),
         requester: requester.map(at),
         supported: every_urgency(),
+        in_reply_to: None,
     }
 }
 
@@ -186,21 +187,67 @@ fn a_message_records_its_id_urgency_text_and_sender() {
             urgency: Urgency::Inform,
             text: "text of m1".to_string(),
             sender: Some(at(OWNER)),
+            in_reply_to: None,
         })]
     );
 }
 
 // D11, S-f: only the owner and the user send a session mail.
 #[test]
-fn a_message_from_a_session_that_is_not_the_owner_is_refused() {
+fn a_steer_from_a_session_that_is_not_the_owner_is_refused() {
     let mut session = child();
     let (code, _) = session
-        .run(send("m1", Urgency::Wake, Some(STRANGER)))
+        .run(send("m1", Urgency::Steer, Some(STRANGER)))
         .unwrap_err();
     assert_eq!(code, "sessions-not-owner");
     let mut top = Session::minted();
-    let (code, _) = top.run(send("m1", Urgency::Wake, Some(OWNER))).unwrap_err();
+    let (code, _) = top
+        .run(send("m1", Urgency::Steer, Some(OWNER)))
+        .unwrap_err();
     assert_eq!(code, "sessions-not-owner");
+}
+
+// An INFORM or a WAKE may come from any session (recording its sender); a
+// steer, which interrupts the target's turn, stays the owner's and the
+// user's.
+#[test]
+fn an_inform_or_a_wake_from_any_session_is_recorded_with_its_sender_and_a_steer_is_not() {
+    let mut session = child();
+    let events = session
+        .run(send("m1", Urgency::Inform, Some(STRANGER)))
+        .unwrap();
+    assert_eq!(
+        events,
+        vec![SessionEvent::MessageSent(MessageSent {
+            message_id: "m1".to_string(),
+            urgency: Urgency::Inform,
+            text: "text of m1".to_string(),
+            sender: Some(at(STRANGER)),
+            in_reply_to: None,
+        })]
+    );
+    let woken = session
+        .run(send("m2", Urgency::Wake, Some(STRANGER)))
+        .unwrap();
+    assert!(
+        matches!(
+            woken.first(),
+            Some(SessionEvent::MessageSent(sent))
+                if sent.urgency == Urgency::Wake && sent.sender == Some(at(STRANGER))
+        ),
+        "{woken:?}"
+    );
+    let (code, _) = session
+        .run(send("m4", Urgency::Steer, Some(STRANGER)))
+        .unwrap_err();
+    assert_eq!(code, "sessions-not-owner");
+    let mut top = Session::minted();
+    assert_eq!(
+        top.run(send("m3", Urgency::Inform, Some(OWNER)))
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]

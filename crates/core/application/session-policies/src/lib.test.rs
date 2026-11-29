@@ -33,6 +33,7 @@ fn message(id: &str, urgency: Urgency) -> PendingMessage {
         urgency,
         text: String::new(),
         sender: None,
+        in_reply_to: None,
     }
 }
 

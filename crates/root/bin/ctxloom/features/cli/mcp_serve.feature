@@ -60,7 +60,7 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
       Given an initialized ctxloom project
       And a session "amber-quiet-heron" that is still running
       When its engine lists the tools of ctxloom's MCP server
-      Then the tools are "child_launch", "child_send", "child_close", "child_clear", "session_list", "session_show", "transcript_show", "context_assemble" and "approval_prompt"
+      Then the tools are "child_launch", "message_send", "child_close", "child_clear", "session_list", "session_show", "transcript_show", "context_assemble" and "approval_prompt"
 
     Scenario: The server answers claude's discovery probe before it is initialized
       # new: claude sends `server/discover`, with a string id, before `initialize`.
@@ -76,9 +76,17 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
       # new: the same path as the CLI.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
-      When the engine of "amber-quiet-heron" calls "child_send" for "brisk-copper-moth" with wake "check the tests"
+      When the engine of "amber-quiet-heron" calls "message_send" for "brisk-copper-moth" with wake "check the tests"
       Then the tool answered with the child's session as the daemon's read model has it after the message
       And the message was sent once, under the id the server chose
+
+    Scenario: message_send to parent informs the session's owner, attributed to the sender
+      # new: one messaging system; `parent` is the caller's owner, and an inform may come from any session.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+      And a child "olive-quiet-finch" of "brisk-copper-moth" that is open and idle
+      When the engine of "olive-quiet-finch" calls "message_send" for "parent" with inform "the tests pass"
+      Then "brisk-copper-moth" holds the message "the tests pass" from "olive-quiet-finch"
 
     Scenario: child_launch with a project launches the child to work in that project
       # new: the child_launch tool's project (step 8: the cross-repository surface).

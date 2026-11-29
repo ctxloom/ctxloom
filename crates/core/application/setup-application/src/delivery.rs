@@ -26,6 +26,8 @@ pub struct HookMessage {
     pub text: String,
     /// The sender's resource name; empty: the user.
     pub sender: String,
+    /// The id of the message it answers, when it is an answer.
+    pub in_reply_to: Option<String>,
 }
 
 /// What a hook delivers: the context it gives, and the ids it gave.
@@ -79,8 +81,12 @@ fn element(message: &HookMessage, body: &str) -> String {
         "" => "the user",
         sender => sender,
     };
+    let reply = match &message.in_reply_to {
+        Some(id) => format!(" in_reply_to=\"{}\"", attribute(id)),
+        None => String::new(),
+    };
     format!(
-        "<message id=\"{}\" from=\"{}\" urgency=\"{}\">{body}</message>",
+        "<message id=\"{}\" from=\"{}\" urgency=\"{}\"{reply}>{body}</message>",
         attribute(&message.id),
         attribute(from),
         attribute(&message.urgency),
@@ -102,6 +108,7 @@ pub fn contained_reply(id: &str, from: &str, body: &str) -> String {
         urgency: "reply".to_string(),
         text: body.to_string(),
         sender: from.to_string(),
+        in_reply_to: None,
     };
     format!("{REPLY_NOTE}\n{}", element(&message, &escaped(body)))
 }

@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use daemon_proto::v1;
 
 use crate::approvals::AlwaysPlan;
-use crate::log_text::{text_of, Of};
+use crate::log_text::{text_of, tone_of, Of};
 use crate::top::Sort;
 
 /// How many settled asks the asks section keeps in view under the waiting ones.
@@ -143,8 +143,47 @@ pub struct Screen {
     now: Option<i64>,
 }
 
+/// What a span of a line is, as a fact: the display decides how that looks
+/// (a colour where the terminal has one, else a weight), the seam says none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    /// A session whose run is live.
+    Live,
+    /// A session that has ended.
+    Ended,
+    /// An ask waits on it.
+    Ask,
+    /// Said for the record: an age, a clock time, a lifecycle line, a settled ask.
+    Quiet,
+    /// A line the person's eye is to land on: a prompt, the confirmation.
+    Strong,
+    /// A tool call.
+    Tool,
+    /// A failure.
+    Fault,
+    /// The mark and the numbers the keys answer by.
+    Cursor,
+}
+
+/// A line that names the project of the rows after it, drawn before the row
+/// at index `before` (an index into `Frame::rows`, which holds real rows
+/// only: `selected` and `alerts` never name a group line).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    pub before: usize,
+    pub text: String,
+}
+
+/// A span of a line, in characters from its start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub at: usize,
+    pub len: usize,
+    pub tone: Tone,
+}
+
 /// A screen's drawing: its lines in sections.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Frame {
     pub header: String,
     /// The status line and a pending confirmation, when there are any.
@@ -161,6 +200,19 @@ pub struct Frame {
     pub alerts: Vec<usize>,
     /// Whether this frame is drawn for a new ask: the terminal rings.
     pub bell: bool,
+    /// The tones of each line of `status`, `rows`, `asks` and `log`, one
+    /// list a line, spans in characters of the line as the frame says it.
+    /// Facts for the display; the seam's text holds none.
+    pub status_marks: Vec<Vec<Mark>>,
+    pub row_marks: Vec<Vec<Mark>>,
+    pub ask_marks: Vec<Vec<Mark>>,
+    pub log_marks: Vec<Vec<Mark>>,
+    /// Whether the asks, not the table, have the focus: the display's key
+    /// help follows it.
+    pub asks_focused: bool,
+    /// The project lines among the rows, where the rows of several projects
+    /// are in view and in tree order.
+    pub groups: Vec<Group>,
 }
 
 impl Frame {
@@ -181,6 +233,12 @@ impl Frame {
         }
         lines.push(format!("  {}", self.columns));
         for (at, row) in self.rows.iter().enumerate() {
+            lines.extend(
+                self.groups
+                    .iter()
+                    .filter(|group| group.before == at)
+                    .map(|group| group.text.clone()),
+            );
             let mark = if self.selected == Some(at) {
                 "> "
             } else {
@@ -205,6 +263,11 @@ fn columns_of(text: &str) -> usize {
 
 fn last(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or_default()
+}
+
+/// The project a session's name is under (`projects/{project}/sessions/..`).
+fn project_of(name: &str) -> &str {
+    name.split('/').nth(1).unwrap_or_default()
 }
 
 fn state_word(session: &v1::Session) -> String {
@@ -420,9 +483,19 @@ impl Screen {
         });
         let names: Vec<&str> = in_view.iter().map(|s| s.name.as_str()).collect();
         let mut rows = Vec::new();
-        let roots = in_view
+        let mut roots: Vec<&&v1::Session> = in_view
             .iter()
-            .filter(|s| s.owner.is_empty() || !names.contains(&s.owner.as_str()));
+            .filter(|s| s.owner.is_empty() || !names.contains(&s.owner.as_str()))
+            .collect();
+        // A project's roots together, the projects in the order of their
+        // newest root: one project's order is unchanged.
+        let mut projects: Vec<&str> = Vec::new();
+        for root in &roots {
+            if !projects.contains(&project_of(&root.name)) {
+                projects.push(project_of(&root.name));
+            }
+        }
+        roots.sort_by_key(|root| projects.iter().position(|p| *p == project_of(&root.name)));
         for root in roots {
             Self::descend(&in_view, root, 0, &mut rows);
         }
@@ -671,15 +744,56 @@ impl Screen {
     /// while an ask waits on it. Plain words and a glyph: the colour is the
     /// display's.
     fn state_cell(&self, session: &v1::Session) -> String {
-        let state = match self.asking(session) {
-            0 => state_shown(session),
-            1 => format!("{} ASK", self.icon),
-            waiting => format!("{} ASK x{waiting}", self.icon),
-        };
-        match self.since(session) {
-            Some(elapsed) => format!("{state} {}", duration_text::format_age(elapsed)),
+        let (state, _, age) = self.state_parts(session);
+        match age {
+            Some(age) => format!("{state} {age}"),
             None => state,
         }
+    }
+
+    /// A row's state cell in its parts: the state's words, its tone and the
+    /// age after it.
+    fn state_parts(&self, session: &v1::Session) -> (String, Option<Tone>, Option<String>) {
+        let (state, tone) = match self.asking(session) {
+            0 => {
+                let shown = state_shown(session);
+                // A turn in flight is green, an idle session plain, an ended
+                // one dim; a live one the daemon said no activity of, green.
+                let tone = match (v1::session::State::try_from(session.state), shown.as_str()) {
+                    (_, "idle") => None,
+                    (Ok(v1::session::State::Live), _) => Some(Tone::Live),
+                    (Ok(v1::session::State::Ended), _) => Some(Tone::Ended),
+                    _ => None,
+                };
+                (shown, tone)
+            }
+            1 => (format!("{} ASK", self.icon), Some(Tone::Ask)),
+            waiting => (format!("{} ASK x{waiting}", self.icon), Some(Tone::Ask)),
+        };
+        let age = self.since(session).map(duration_text::format_age);
+        (state, tone, age)
+    }
+
+    /// The tones of a row's state cell, which starts `start` characters in.
+    fn state_marks(&self, session: &v1::Session, start: usize) -> Vec<Mark> {
+        let (state, tone, age) = self.state_parts(session);
+        let len = state.chars().count();
+        let mut marks: Vec<Mark> = tone
+            .map(|tone| Mark {
+                at: start,
+                len,
+                tone,
+            })
+            .into_iter()
+            .collect();
+        if let Some(age) = age {
+            marks.push(Mark {
+                at: start + len + 1,
+                len: age.chars().count(),
+                tone: Tone::Quiet,
+            });
+        }
+        marks
     }
 
     /// The time since the session's last status change, by the screen's
@@ -735,25 +849,15 @@ impl Screen {
             .map(|(at, _)| at)
             .collect();
         let harp = selected_name.as_deref().map(last).unwrap_or_default();
-        let mut status = Vec::new();
-        if self.waiting {
-            status.push(WAITING.to_string());
-        }
-        if let Some(pending) = &self.pending {
-            status.extend(self.preview(pending));
-        }
-        if let Some(typed) = &self.prompt {
-            status.push(format!("filter (field=value): {typed}"));
-        }
-        if let Some(notice) = &self.notice {
-            // One status line each, whatever the words hold.
-            status.extend(notice.lines().map(plain));
-        }
-        let asks = selected_name
+        let (status, status_marks): (Vec<String>, Vec<Vec<Mark>>) =
+            self.status_lines().into_iter().unzip();
+        let (asks, ask_marks): (Vec<String>, Vec<Vec<Mark>>) = selected_name
             .as_deref()
             .map(|name| self.ask_lines(name))
-            .unwrap_or_default();
-        let log = selected_name
+            .unwrap_or_default()
+            .into_iter()
+            .unzip();
+        let (log, log_marks): (Vec<String>, Vec<Vec<Mark>>) = selected_name
             .as_deref()
             .and_then(|name| self.logs.get(name))
             .map(|entries| {
@@ -765,9 +869,16 @@ impl Screen {
                 entries
                     .iter()
                     .flat_map(|entry| log_lines(entry, &of))
-                    .collect()
+                    .collect::<Vec<_>>()
             })
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into_iter()
+            .unzip();
+        let name_width = widths[0];
+        let row_marks = rows
+            .iter()
+            .map(|(_, session)| self.state_marks(session, name_width + 1))
+            .collect();
         Frame {
             header: self.header(),
             status,
@@ -780,45 +891,130 @@ impl Screen {
             log,
             alerts,
             bell: false,
+            status_marks,
+            row_marks,
+            ask_marks,
+            log_marks,
+            asks_focused: self.focus == Focus::Asks,
+            groups: self.groups(&rows),
         }
     }
 
-    fn preview(&self, pending: &Pending) -> Vec<String> {
+    /// The status lines, each with its tones: the waiting notice, a pending
+    /// confirmation, a filter being typed, the last notice.
+    /// The project lines: one before the first row and before each row of a
+    /// project other than the row above, when the rows are in tree order and
+    /// are of more than one project. Sorted flat, rows are not grouped.
+    fn groups(&self, rows: &[(usize, &v1::Session)]) -> Vec<Group> {
+        let first = rows.first().map(|(_, s)| project_of(&s.name));
+        let several = rows.iter().any(|(_, s)| Some(project_of(&s.name)) != first);
+        if self.sort.is_some() || !several {
+            return Vec::new();
+        }
+        let mut groups = Vec::new();
+        let mut above = None;
+        for (at, (_, session)) in rows.iter().enumerate() {
+            let project = project_of(&session.name);
+            if above != Some(project) {
+                groups.push(Group {
+                    before: at,
+                    text: format!("  [{project}]"),
+                });
+                above = Some(project);
+            }
+        }
+        groups
+    }
+
+    fn status_lines(&self) -> Vec<(String, Vec<Mark>)> {
+        let mut status: Vec<(String, Vec<Mark>)> = Vec::new();
+        let said = |line: String| (line, Vec::new());
+        if self.waiting {
+            status.push(said(WAITING.to_string()));
+        }
+        if let Some(pending) = &self.pending {
+            status.extend(self.preview(pending));
+        }
+        if let Some(typed) = &self.prompt {
+            status.push(said(format!("filter (field=value): {typed}")));
+        }
+        if let Some(notice) = &self.notice {
+            // One status line each, whatever the words hold.
+            status.extend(notice.lines().map(|line| said(plain(line))));
+        }
+        status
+    }
+
+    fn preview(&self, pending: &Pending) -> Vec<(String, Vec<Mark>)> {
         let document = pending
             .plan
             .document
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
+        let prompt = "answer? [y/N]";
         vec![
-            plain(&format!(
-                "allow-always would write {} to {}",
-                pending.plan.rule, pending.plan.path
-            )),
-            plain(&format!("  {}: {document}", pending.plan.key)),
-            "answer? [y/N]".to_string(),
+            (
+                plain(&format!(
+                    "allow-always would write {} to {}",
+                    pending.plan.rule, pending.plan.path
+                )),
+                Vec::new(),
+            ),
+            (
+                plain(&format!("  {}: {document}", pending.plan.key)),
+                Vec::new(),
+            ),
+            (
+                prompt.to_string(),
+                vec![Mark {
+                    at: 0,
+                    len: prompt.chars().count(),
+                    tone: Tone::Strong,
+                }],
+            ),
         ]
     }
 
-    fn ask_lines(&self, session: &str) -> Vec<String> {
+    fn ask_lines(&self, session: &str) -> Vec<(String, Vec<Mark>)> {
         let mut lines = Vec::new();
         let focus = self.ask_in_focus(session).map(|ask| ask.name.clone());
+        let cursor = |at: usize, len: usize| Mark {
+            at,
+            len,
+            tone: Tone::Cursor,
+        };
         for ask in self.shown_asks(session) {
             let name = last(&ask.name);
             if ask.state == "waiting" || ask.state.is_empty() {
                 // `>` marks the ask the digit keys answer, as the table
                 // marks its selected row.
-                let mark = if focus.as_deref() == Some(ask.name.as_str()) {
-                    '>'
-                } else {
-                    ' '
-                };
-                lines.push(plain(&format!(
-                    "{mark} {name} {} {}",
-                    ask.tool_name, ask.input_excerpt
-                )));
+                let focused = focus.as_deref() == Some(ask.name.as_str());
+                let mark = if focused { '>' } else { ' ' };
+                lines.push((
+                    plain(&format!(
+                        "{mark} {name} {} {}",
+                        ask.tool_name, ask.input_excerpt
+                    )),
+                    if focused {
+                        vec![cursor(0, 1)]
+                    } else {
+                        Vec::new()
+                    },
+                ));
+                // The options are one line, each number its own mark.
+                let mut options = "    ".to_string();
+                let mut marks = Vec::new();
                 for (at, option) in ask.options.iter().enumerate() {
-                    lines.push(plain(&format!("    {} {}", at + 1, option.id)));
+                    if at > 0 {
+                        options.push_str("   ");
+                    }
+                    let number = (at + 1).to_string();
+                    marks.push(cursor(options.chars().count(), number.len()));
+                    options.push_str(&format!("{number} {}", option.id));
+                }
+                if !ask.options.is_empty() {
+                    lines.push((plain(&options), marks));
                 }
             } else {
                 // The state comes before the excerpt, which is the part a
@@ -827,10 +1023,16 @@ impl Screen {
                     true => ask.state.clone(),
                     false => format!("{} {}", ask.state, ask.option),
                 };
-                lines.push(plain(&format!(
+                let line = plain(&format!(
                     "  {name} {how} {} {}",
                     ask.tool_name, ask.input_excerpt
-                )));
+                ));
+                let all = Mark {
+                    at: 0,
+                    len: line.chars().count(),
+                    tone: Tone::Quiet,
+                };
+                lines.push((line, vec![all]));
             }
         }
         lines
@@ -838,8 +1040,9 @@ impl Screen {
 }
 
 /// A log entry as lines: its time and the first line of what it says (plain
-/// words), then the rest of it, each under the first's words.
-fn log_lines(log: &v1::TopLog, of: &Of<'_>) -> Vec<String> {
+/// words), then the rest of it, each under the first's words. The time is
+/// quiet; the words take the entry's tone.
+fn log_lines(log: &v1::TopLog, of: &Of<'_>) -> Vec<(String, Vec<Mark>)> {
     let seconds = log
         .time
         .as_ref()
@@ -855,11 +1058,36 @@ fn log_lines(log: &v1::TopLog, of: &Of<'_>) -> Vec<String> {
         .entry
         .as_ref()
         .map_or_else(String::new, |entry| text_of(entry, of));
+    let tone = log.entry.as_ref().and_then(|entry| tone_of(entry, of));
     let mut lines = said.lines();
     let first = lines.next().unwrap_or_default();
     let indent = " ".repeat(clock.len() + 3);
-    std::iter::once(format!("  {clock} {first}"))
-        .chain(lines.map(|line| format!("{indent}{line}")))
+    let words = |text: &str, at: usize| {
+        tone.map(|tone| Mark {
+            at,
+            len: text.chars().count(),
+            tone,
+        })
+    };
+    let clock_mark = Mark {
+        at: 2,
+        len: clock.chars().count(),
+        tone: Tone::Quiet,
+    };
+    let at = indent.len();
+    let head = (
+        format!("  {clock} {first}"),
+        std::iter::once(clock_mark)
+            .chain(words(first, at))
+            .collect(),
+    );
+    std::iter::once(head)
+        .chain(lines.map(|line| {
+            (
+                format!("{indent}{line}"),
+                words(line, at).into_iter().collect(),
+            )
+        }))
         .collect()
 }
 

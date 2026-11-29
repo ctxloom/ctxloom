@@ -3333,7 +3333,47 @@ colour or escape, and the seam names those rows in a line `highlighted: <harp>,
 ...`; `tui.rs` paints an alert row bold and, only when `tui::colour_wanted`
 (no `NO_COLOR` set non-empty, `TERM` set and not `dumb`), red. The icon and the colour are the display's `tui::Look`, judged from the caller's
 environment (`utf8_wanted`: the first of `LC_ALL`, `LC_CTYPE`, `LANG` set non-empty
-names UTF-8). The json stream
+names UTF-8).
+
+TONES AND MARKS (owner 2026-11-28): the frame also says WHAT a span of a line
+is, never how it looks: a `Mark {at, len, tone}` (characters from the line's
+start) with a `Tone` (`Live`, `Ended`, `Ask`, `Quiet`, `Strong`, `Tool`,
+`Fault`, `Cursor`), one list a line in `Frame.status_marks`, `row_marks`,
+`ask_marks` and `log_marks`. The model decides them (`state_marks`: the state
+word by what it says (`working` and a live one the daemon gave no activity
+of `Live`, `idle` no tone, `ended` `Ended`), `ASK` for a waiting ask, its age
+quiet;
+`ask_lines`: the `>` and each option number `Cursor`, a settled ask `Quiet`,
+the `answer? [y/N]` prompt `Strong`; `log_text::tone_of`: a prompt `Strong`, a
+tool call `Tool`, `Fault` for a tool error or a nonzero exit, a gap or a failed
+launch, the lifecycle, compaction, clear and turn-end lines `Quiet`, the
+clock `Quiet`); `tui::style_of` chooses the look: green, dim grey, red and
+bold, cyan, yellow and bold under `colour_wanted`, and only a weight (bold or
+dim) without, so no foreground or background is set under `NO_COLOR`. The
+selected row is reversed whole and takes no tones. The seam ignores the marks.
+
+THE SCREEN'S LAYOUT (owner 2026-11-28, `docs/plans/top-ux.md`): the display
+adds, from the frame alone and never in the seam: a key-help line at the
+bottom that follows the focus (`Frame.asks_focused`, `help_of`), the section
+titles drawn as rules across the pane (`rule`: the model's `--- asks of <harp>`
+is kept for the seam, the display strips its dashes; box-drawing lines where
+the terminal is UTF-8, hyphens else), the table cut to the width with an
+ellipsis in its last column (`fit`) and without the PROFILES column when no
+row has a profile (`without_empty_profiles`), `(no asks)` and `(nothing logged
+yet)` in a selected session's empty panes, and a header that counts the
+sessions in view and those asking (`header_of`; the model's header is the rest
+of it). The model changes two things the seam shows: an ask's options are ONE
+line, `    1 allow-once   2 allow-session   3 allow-always   4 deny` (the steps
+read them as substrings or as number-name pairs, so none changed), and, where
+the rows in view are of more than one project and in tree order (not sorted),
+the rows are grouped by project and `Frame.groups` holds a project line
+`  [<project>]` before each group (`Group {before, text}`, `before` an index
+into `rows`); `rows`, `selected` and `alerts` index real rows only, so the
+selection steps over a project line, the seam writes the lines between the
+rows, and the feature runner's `parts()` keeps them out of its rows. The
+pseudo-terminal scenario holds that nothing but the screen's own painting
+reaches the terminal while it is up (no line break between entering and
+leaving the alternate screen). The json stream
 carries no colour. A NEW ask rings the terminal's bell once: `Screen`
 keeps every ask it has been shown (a snapshot's, each daemon's, is not news)
 and an `approval_asked` for a waiting ask not among them sets the bell

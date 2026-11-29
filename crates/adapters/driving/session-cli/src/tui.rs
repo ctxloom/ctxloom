@@ -12,12 +12,12 @@ use std::time::Duration;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::DefaultTerminal;
 
 use crate::run::Failure;
-use crate::screen::{Frame, Key};
+use crate::screen::{Frame, Key, Mark, Tone};
 use crate::screen_run::{drawing, Display, Input};
 
 /// How long a key read waits before it looks at whether it is to stop.
@@ -109,37 +109,151 @@ impl Display for Tui {
                 .and_then(|()| out.flush())
                 .map_err(|e| drawing(&e))?;
         }
-        let colour = self.look.colour;
+        let look = self.look;
         self.terminal
-            .draw(|screen| paint(screen, frame, colour))
+            .draw(|screen| paint(screen, frame, &look))
             .map(|_| ())
             .map_err(|e| drawing(&e))
     }
 }
 
+/// The reading pane: the asks keep their place; the log takes what is left
+/// and shows its newest lines.
+fn paint_pane(
+    screen: &mut ratatui::Frame<'_>,
+    frame: &Frame,
+    look: &Look,
+    pane: ratatui::layout::Rect,
+) {
+    let colour = look.colour;
+    let marks_of = |all: &'_ Vec<Vec<Mark>>, at: usize| all.get(at).cloned().unwrap_or_default();
+    let asks_lines = frame.asks.len().max(usize::from(frame.selected.is_some()));
+    let asks_height = (1 + asks_lines).min(usize::from(pane.height) / 2).max(1) as u16;
+    let [asks_area, log_area] =
+        Layout::vertical([Constraint::Length(asks_height), Constraint::Min(1)]).areas(pane);
+    let mut asks = vec![rule(&frame.asks_title, asks_area.width, look)];
+    for (at, line) in frame.asks.iter().enumerate() {
+        asks.push(toned(
+            line,
+            &marks_of(&frame.ask_marks, at),
+            Style::default(),
+            colour,
+        ));
+    }
+    if frame.asks.is_empty() && frame.selected.is_some() {
+        asks.push(Line::styled("  (no asks)", style_of(Tone::Quiet, colour)));
+    }
+    screen.render_widget(Paragraph::new(asks), asks_area);
+    let mut log = vec![rule(&frame.log_title, log_area.width, look)];
+    let room = usize::from(log_area.height).saturating_sub(1);
+    let hidden = frame.log.len().saturating_sub(room);
+    for (at, line) in frame.log.iter().enumerate().skip(hidden) {
+        log.push(toned(
+            line,
+            &marks_of(&frame.log_marks, at),
+            Style::default(),
+            colour,
+        ));
+    }
+    if frame.log.is_empty() && frame.selected.is_some() {
+        log.push(Line::styled(
+            "  (nothing logged yet)",
+            style_of(Tone::Quiet, colour),
+        ));
+    }
+    screen.render_widget(Paragraph::new(log), log_area);
+}
+
+/// How a tone looks: a colour where `colour`, else only a weight, so a plain
+/// terminal still tells the strong from the quiet.
+fn style_of(tone: Tone, colour: bool) -> Style {
+    let (fg, weight) = match tone {
+        Tone::Live => (Color::Green, Modifier::empty()),
+        Tone::Ended | Tone::Quiet => (Color::DarkGray, Modifier::DIM),
+        Tone::Ask => (Color::Red, Modifier::BOLD),
+        Tone::Strong => (Color::Reset, Modifier::BOLD),
+        Tone::Tool => (Color::Cyan, Modifier::empty()),
+        Tone::Fault => (Color::Red, Modifier::empty()),
+        Tone::Cursor => (Color::Yellow, Modifier::BOLD),
+    };
+    let style = Style::default().add_modifier(weight);
+    match colour && fg != Color::Reset {
+        true => style.fg(fg),
+        false => style,
+    }
+}
+
+/// `text` as a line, each of its `marks` in its tone over `base`.
+fn toned(text: &str, marks: &[Mark], base: Style, colour: bool) -> Line<'static> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut tones: Vec<Option<Tone>> = vec![None; chars.len()];
+    for mark in marks {
+        for slot in tones.iter_mut().skip(mark.at).take(mark.len) {
+            *slot = Some(mark.tone);
+        }
+    }
+    let mut spans = Vec::new();
+    let mut start = 0;
+    while start < chars.len() {
+        let tone = tones[start];
+        let mut end = start;
+        while end < chars.len() && tones[end] == tone {
+            end += 1;
+        }
+        let style = match tone {
+            Some(tone) => base.patch(style_of(tone, colour)),
+            None => base,
+        };
+        let piece: String = chars[start..end].iter().collect();
+        spans.push(Span::styled(piece, style));
+        start = end;
+    }
+    Line::from(spans)
+}
+
 /// `frame` on `screen` (in colour when `colour`): the header and status, the table above and the
 /// reading pane below, its newest log lines kept in view.
-fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, colour: bool) {
-    let top = (frame.rows.len() + 2).min(usize::from(screen.area().height) * 2 / 5) as u16;
-    let [header, table, pane] = Layout::vertical([
+fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
+    let colour = look.colour;
+    let marks_of = |all: &'_ Vec<Vec<Mark>>, at: usize| all.get(at).cloned().unwrap_or_default();
+    let top = (frame.rows.len() + frame.groups.len() + 2)
+        .min(usize::from(screen.area().height) * 2 / 5) as u16;
+    let [header, table, pane, help] = Layout::vertical([
         Constraint::Length(1 + frame.status.len() as u16),
         Constraint::Length(top.max(2)),
         Constraint::Min(1),
+        Constraint::Length(1),
     ])
     .areas(screen.area());
-    let mut head = vec![Line::styled(
-        frame.header.clone(),
-        Style::default().add_modifier(Modifier::BOLD),
-    )];
-    head.extend(frame.status.iter().cloned().map(Line::from));
+    let mut head = vec![header_of(frame, colour)];
+    for (at, line) in frame.status.iter().enumerate() {
+        head.push(toned(
+            line,
+            &marks_of(&frame.status_marks, at),
+            Style::default(),
+            colour,
+        ));
+    }
     screen.render_widget(Paragraph::new(head), header);
 
+    let (columns, shown_rows) = without_empty_profiles(&frame.columns, &frame.rows);
+    let width = usize::from(table.width);
     let mut rows = vec![Line::styled(
-        format!("  {}", frame.columns),
+        fit(&format!("  {columns}"), width),
         Style::default().add_modifier(Modifier::UNDERLINED),
     )];
-    for (at, row) in frame.rows.iter().enumerate() {
+    let mut chosen_line = 0;
+    for (at, row) in shown_rows.iter().enumerate() {
+        for group in frame.groups.iter().filter(|group| group.before == at) {
+            rows.push(Line::styled(
+                fit(&group.text, width),
+                style_of(Tone::Quiet, colour).add_modifier(Modifier::BOLD),
+            ));
+        }
         let chosen = frame.selected == Some(at);
+        if chosen {
+            chosen_line = rows.len();
+        }
         let mut style = match chosen {
             true => Style::default().add_modifier(Modifier::REVERSED),
             false => Style::default(),
@@ -152,10 +266,23 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, colour: bool) {
             }
         }
         let mark = if chosen { "> " } else { "  " };
-        rows.push(Line::styled(format!("{mark}{row}"), style));
+        // The chosen row is reversed whole: its tones would only muddy it.
+        let marks = match chosen {
+            true => Vec::new(),
+            false => marks_of(&frame.row_marks, at)
+                .into_iter()
+                .map(|m| Mark { at: m.at + 2, ..m })
+                .collect(),
+        };
+        rows.push(toned(
+            &fit(&format!("{mark}{row}"), width),
+            &marks,
+            style,
+            colour,
+        ));
     }
     let kept = usize::from(table.height).saturating_sub(1);
-    let skip = frame.selected.map_or(0, |at| (at + 1).saturating_sub(kept));
+    let skip = chosen_line.saturating_sub(kept);
     let shown: Vec<Line> = rows
         .into_iter()
         .enumerate()
@@ -164,27 +291,135 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, colour: bool) {
         .collect();
     screen.render_widget(Paragraph::new(shown), table);
 
-    // The asks keep their place; the log takes what is left and shows its
-    // newest lines.
-    let asks_height = (1 + frame.asks.len())
-        .min(usize::from(pane.height) / 2)
-        .max(1) as u16;
-    let [asks_area, log_area] =
-        Layout::vertical([Constraint::Length(asks_height), Constraint::Min(1)]).areas(pane);
-    let mut asks = vec![Line::styled(
-        frame.asks_title.clone(),
-        Style::default().add_modifier(Modifier::BOLD),
-    )];
-    asks.extend(frame.asks.iter().cloned().map(Line::from));
-    screen.render_widget(Paragraph::new(asks), asks_area);
-    let mut log = vec![Line::styled(
-        frame.log_title.clone(),
-        Style::default().add_modifier(Modifier::BOLD),
-    )];
-    let room = usize::from(log_area.height).saturating_sub(1);
-    let hidden = frame.log.len().saturating_sub(room);
-    log.extend(frame.log.iter().skip(hidden).cloned().map(Line::from));
-    screen.render_widget(Paragraph::new(log), log_area);
+    paint_pane(screen, frame, look, pane);
+    screen.render_widget(
+        Paragraph::new(Line::styled(
+            help_of(frame.asks_focused),
+            style_of(Tone::Quiet, colour),
+        )),
+        help,
+    );
+}
+
+/// How many terminal columns `text` takes: a wide character is two.
+fn columns_of(text: &str) -> usize {
+    Span::raw(text).width()
+}
+
+/// `text` cut to `width` columns, an ellipsis in the last one where it is cut.
+fn fit(text: &str, width: usize) -> String {
+    if columns_of(text) <= width {
+        return text.to_string();
+    }
+    let mut kept = String::new();
+    for c in text.chars() {
+        if columns_of(&kept) + columns_of(&c.to_string()) + 1 > width {
+            break;
+        }
+        kept.push(c);
+    }
+    kept.push('\u{2026}');
+    kept
+}
+
+/// `text` without the columns `from` up to `to` (terminal columns).
+fn without_columns(text: &str, from: usize, to: usize) -> String {
+    let mut at = 0;
+    text.chars()
+        .filter(|c| {
+            let start = at;
+            at += columns_of(&c.to_string());
+            start < from || start >= to
+        })
+        .collect()
+}
+
+/// Whether nothing is in the columns `from` up to `to` of `text`.
+fn blank_between(text: &str, from: usize, to: usize) -> bool {
+    let mut at = 0;
+    text.chars().all(|c| {
+        let start = at;
+        at += columns_of(&c.to_string());
+        c == ' ' || start < from || start >= to
+    })
+}
+
+/// The table's header and rows without the PROFILES column, when no row
+/// has anything in it: most sessions have no profile, and its width is
+/// better spent on the columns that say something.
+fn without_empty_profiles(columns: &str, rows: &[String]) -> (String, Vec<String>) {
+    let (Some(from), Some(to)) = (columns.find("PROFILES"), columns.find("ENGINE")) else {
+        return (columns.to_string(), rows.to_vec());
+    };
+    if from >= to || !rows.iter().all(|row| blank_between(row, from, to)) {
+        return (columns.to_string(), rows.to_vec());
+    }
+    (
+        without_columns(columns, from, to),
+        rows.iter()
+            .map(|row| without_columns(row, from, to))
+            .collect(),
+    )
+}
+
+/// The header: the screen's name bold, then how many sessions are in view
+/// and how many of them ask, then the scope, filter and sort the model says.
+fn header_of(frame: &Frame, colour: bool) -> Line<'static> {
+    let quiet = style_of(Tone::Quiet, colour);
+    let Some(rest) = frame.header.strip_prefix("ctxloom top") else {
+        return Line::styled(
+            frame.header.clone(),
+            Style::default().add_modifier(Modifier::BOLD),
+        );
+    };
+    let sessions = frame.rows.len();
+    let counted = format!(
+        "  {sessions} {}",
+        if sessions == 1 { "session" } else { "sessions" }
+    );
+    let mut spans = vec![
+        Span::styled("ctxloom top", Style::default().add_modifier(Modifier::BOLD)),
+        Span::styled(counted, quiet),
+    ];
+    if !frame.alerts.is_empty() {
+        spans.push(Span::styled(
+            format!(", {} asking", frame.alerts.len()),
+            style_of(Tone::Ask, colour),
+        ));
+    }
+    spans.push(Span::styled(rest.to_string(), quiet));
+    Line::from(spans)
+}
+
+/// A section's title as a rule across `width` columns, the title bold in
+/// it: `── asks of brisk ────`, `--- asks of brisk ----` where the terminal
+/// is not UTF-8. The model's titles keep their `--- ` for the seam.
+fn rule(title: &str, width: u16, look: &Look) -> Line<'static> {
+    let (lead, bar) = match look.utf8 {
+        true => ("\u{2500}\u{2500} ", "\u{2500}"),
+        false => ("--- ", "-"),
+    };
+    let body = title.strip_prefix("--- ").unwrap_or(title);
+    let used = lead.chars().count() + body.chars().count() + 1;
+    let tail = format!(" {}", bar.repeat(usize::from(width).saturating_sub(used)));
+    let quiet = style_of(Tone::Quiet, look.colour);
+    Line::from(vec![
+        Span::styled(lead, quiet),
+        Span::styled(
+            body.to_string(),
+            Style::default().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(tail, quiet),
+    ])
+}
+
+/// The keys the screen answers to, as the bottom line says them: those of
+/// the table, or of the asks while they have the focus.
+fn help_of(asks_focused: bool) -> &'static str {
+    match asks_focused {
+        true => " up/down ask  1-9 answer  tab table  q quit",
+        false => " up/down select  tab asks  1-9 answer  f filter  s sort  r reverse  q quit",
+    }
 }
 
 /// The keys of the terminal, read on a thread of their own until `stop`.

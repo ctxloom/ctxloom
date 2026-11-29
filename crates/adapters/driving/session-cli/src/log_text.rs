@@ -2,6 +2,7 @@
 //! said what, or what the daemon did. Display only: the entry is the data,
 //! and nothing of its JSON, its engine data or its session shows here.
 
+use crate::screen::Tone;
 use daemon_proto::v1::{
     self, log_ask, log_compaction, log_entry::Entry as Arm, log_lifecycle, log_tool,
 };
@@ -35,6 +36,35 @@ pub(crate) fn text_of(entry: &v1::LogEntry, of: &Of<'_>) -> String {
         Some(Arm::Lifecycle(lifecycle)) => lifecycle_text(lifecycle),
         Some(Arm::Ask(ask)) => ask_text(ask),
         None => "(an entry this ctxloom cannot read)".to_string(),
+    }
+}
+
+/// The tone of what `entry` says: a prompt strong, a tool call its own (a
+/// failure, a fault), the record of what the daemon did quiet.
+pub(crate) fn tone_of(entry: &v1::LogEntry, of: &Of<'_>) -> Option<Tone> {
+    match &entry.entry {
+        Some(Arm::Prompt(_)) => Some(Tone::Strong),
+        Some(Arm::Tool(tool)) => {
+            let errored =
+                tool.status.map(log_tool::Status::try_from) == Some(Ok(log_tool::Status::Error));
+            let exit = entry.extra.get(&format!("{}.exit", of.engine));
+            let failed = exit.is_some_and(|code| code.trim().parse::<i64>().is_ok_and(|c| c != 0));
+            Some(if errored || failed {
+                Tone::Fault
+            } else {
+                Tone::Tool
+            })
+        }
+        Some(Arm::Gap(_)) => Some(Tone::Fault),
+        Some(Arm::Lifecycle(lifecycle)) => Some(
+            if lifecycle.kind == log_lifecycle::Kind::LaunchFailed as i32 {
+                Tone::Fault
+            } else {
+                Tone::Quiet
+            },
+        ),
+        Some(Arm::TurnEnd(_) | Arm::Compaction(_) | Arm::Clear(_)) => Some(Tone::Quiet),
+        Some(Arm::Words(_) | Arm::Ask(_)) | None => None,
     }
 }
 

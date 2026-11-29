@@ -7,7 +7,15 @@ use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
 
 use super::{colour_wanted, named, paint, utf8_wanted, Look};
-use crate::screen::{Frame, Key};
+use crate::screen::{Frame, Key, Mark, Tone};
+
+fn look(colour: bool) -> Look {
+    Look {
+        colour,
+        utf8: true,
+        ahead: 0,
+    }
+}
 
 fn frame() -> Frame {
     Frame {
@@ -22,13 +30,14 @@ fn frame() -> Frame {
         log: (0..30).map(|n| format!("  entry {n}")).collect(),
         alerts: vec![],
         bell: false,
+        ..Frame::default()
     }
 }
 
 fn painted(width: u16, height: u16) -> Vec<String> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
     terminal
-        .draw(|screen| paint(screen, &frame(), true))
+        .draw(|screen| paint(screen, &frame(), &look(true)))
         .expect("it paints");
     let buffer = terminal.backend().buffer().clone();
     (0..height)
@@ -46,11 +55,8 @@ fn painted(width: u16, height: u16) -> Vec<String> {
 fn the_table_is_above_the_pane_and_the_selected_row_is_marked() {
     let lines = painted(80, 20);
     let at = |needle: &str| lines.iter().position(|l| l.contains(needle));
-    assert!(at("NAME STATE") < at("--- asks of brisk"), "{lines:#?}");
-    assert!(
-        at("--- asks of brisk") < at("--- log of brisk"),
-        "{lines:#?}"
-    );
+    assert!(at("NAME STATE") < at("asks of brisk"), "{lines:#?}");
+    assert!(at("asks of brisk") < at("log of brisk"), "{lines:#?}");
     assert!(
         lines.iter().any(|l| l.starts_with("> brisk live")),
         "{lines:#?}"
@@ -95,7 +101,7 @@ fn painted_buffer(colour: bool) -> ratatui::buffer::Buffer {
     alerted.alerts = vec![0];
     let mut terminal = Terminal::new(TestBackend::new(80, 20)).expect("a test terminal");
     terminal
-        .draw(|screen| paint(screen, &alerted, colour))
+        .draw(|screen| paint(screen, &alerted, &look(colour)))
         .expect("it paints");
     terminal.backend().buffer().clone()
 }
@@ -202,4 +208,475 @@ fn test_the_look_is_each_part_judged_alone() {
             ahead: 0
         }
     );
+}
+
+// The display paints the tones the frame carries, in colour only where
+// colour is wanted.
+
+fn toned() -> Frame {
+    let mark = |at, len, tone| Mark { at, len, tone };
+    Frame {
+        status: vec!["answer? [y/N]".to_string()],
+        status_marks: vec![vec![mark(0, 13, Tone::Strong)]],
+        columns: "NAME STATE".to_string(),
+        rows: vec![
+            "amber live 3m".to_string(),
+            "brisk ended 2h".to_string(),
+            "cobalt ! ASK 9s".to_string(),
+        ],
+        row_marks: vec![
+            vec![mark(6, 4, Tone::Live), mark(11, 2, Tone::Quiet)],
+            vec![mark(6, 5, Tone::Ended), mark(12, 2, Tone::Quiet)],
+            vec![mark(7, 5, Tone::Ask), mark(13, 2, Tone::Quiet)],
+        ],
+        selected: None,
+        asks: vec![
+            "> ask-a Bash rm".to_string(),
+            "    1 allow-once".to_string(),
+            "  ask-b answered deny".to_string(),
+        ],
+        ask_marks: vec![
+            vec![mark(0, 1, Tone::Cursor)],
+            vec![mark(4, 1, Tone::Cursor)],
+            vec![mark(0, 22, Tone::Quiet)],
+        ],
+        log: vec![
+            "  01:01:01 user: hi".to_string(),
+            "  01:01:02 tool Bash: make".to_string(),
+            "  01:01:03 tool Bash: make (exit 2)".to_string(),
+            "  01:01:04 started".to_string(),
+        ],
+        log_marks: vec![
+            vec![mark(2, 8, Tone::Quiet), mark(11, 8, Tone::Strong)],
+            vec![mark(2, 8, Tone::Quiet), mark(11, 14, Tone::Tool)],
+            vec![mark(2, 8, Tone::Quiet), mark(11, 22, Tone::Fault)],
+            vec![mark(2, 8, Tone::Quiet), mark(11, 7, Tone::Quiet)],
+        ],
+        ..frame()
+    }
+}
+
+fn buffer_of(frame: &Frame, colour: bool) -> ratatui::buffer::Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("a test terminal");
+    terminal
+        .draw(|screen| paint(screen, frame, &look(colour)))
+        .expect("it paints");
+    terminal.backend().buffer().clone()
+}
+
+fn cell_of(buffer: &ratatui::buffer::Buffer, line: &str, column: u16) -> ratatui::buffer::Cell {
+    let y = (0..24)
+        .find(|&y| {
+            (0..80)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .contains(line)
+        })
+        .unwrap_or_else(|| panic!("no line {line}"));
+    buffer[(column, y)].clone()
+}
+
+#[test]
+fn test_the_state_words_are_green_grey_and_red_and_their_ages_grey() {
+    let buffer = buffer_of(&toned(), true);
+    // Rows are painted after a two-column mark.
+    assert_eq!(cell_of(&buffer, "amber live", 2 + 6).fg, Color::Green);
+    assert_eq!(cell_of(&buffer, "amber live", 2 + 11).fg, Color::DarkGray);
+    assert_eq!(cell_of(&buffer, "amber live", 2).fg, Color::Reset);
+    assert_eq!(cell_of(&buffer, "brisk ended", 2 + 6).fg, Color::DarkGray);
+    let ask = cell_of(&buffer, "cobalt ! ASK", 2 + 7);
+    assert_eq!(ask.fg, Color::Red);
+    assert!(ask.modifier.contains(Modifier::BOLD));
+    assert_eq!(cell_of(&buffer, "cobalt ! ASK", 2 + 13).fg, Color::DarkGray);
+}
+
+#[test]
+fn test_the_asks_cursor_and_numbers_are_highlighted_and_settled_asks_are_grey() {
+    let buffer = buffer_of(&toned(), true);
+    assert_eq!(cell_of(&buffer, "> ask-a", 0).fg, Color::Yellow);
+    assert_eq!(cell_of(&buffer, "> ask-a", 2).fg, Color::Reset);
+    assert_eq!(cell_of(&buffer, "1 allow-once", 4).fg, Color::Yellow);
+    assert_eq!(cell_of(&buffer, "ask-b answered", 4).fg, Color::DarkGray);
+}
+
+#[test]
+fn test_the_confirmation_prompt_is_bold() {
+    let buffer = buffer_of(&toned(), true);
+    assert!(cell_of(&buffer, "answer? [y/N]", 3)
+        .modifier
+        .contains(Modifier::BOLD));
+}
+
+#[test]
+fn test_log_entries_are_painted_by_kind() {
+    let buffer = buffer_of(&toned(), true);
+    assert_eq!(cell_of(&buffer, "01:01:01", 3).fg, Color::DarkGray);
+    assert!(cell_of(&buffer, "user: hi", 12)
+        .modifier
+        .contains(Modifier::BOLD));
+    assert_eq!(cell_of(&buffer, "tool Bash: make", 12).fg, Color::Cyan);
+    assert_eq!(cell_of(&buffer, "(exit 2)", 12).fg, Color::Red);
+    assert_eq!(cell_of(&buffer, "01:01:04 started", 12).fg, Color::DarkGray);
+}
+
+#[test]
+fn test_with_no_colour_no_tone_is_painted_in_a_colour_and_the_strong_ones_stay_bold() {
+    let buffer = buffer_of(&toned(), false);
+    for y in 0..24 {
+        for x in 0..80 {
+            let cell = &buffer[(x, y)];
+            assert_eq!(cell.fg, Color::Reset, "fg at {x},{y}");
+            assert_eq!(cell.bg, Color::Reset, "bg at {x},{y}");
+        }
+    }
+    assert!(cell_of(&buffer, "cobalt ! ASK", 2 + 7)
+        .modifier
+        .contains(Modifier::BOLD));
+    assert!(cell_of(&buffer, "answer? [y/N]", 3)
+        .modifier
+        .contains(Modifier::BOLD));
+}
+
+#[test]
+fn test_the_marks_change_nothing_the_seam_says() {
+    let marked = toned();
+    let bare = Frame {
+        status_marks: vec![],
+        row_marks: vec![],
+        ask_marks: vec![],
+        log_marks: vec![],
+        ..toned()
+    };
+    assert_eq!(marked.text(), bare.text());
+}
+
+fn last_line(frame: &Frame) -> String {
+    let buffer = buffer_of(frame, true);
+    (0..80)
+        .map(|x| buffer[(x, 23)].symbol())
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+#[test]
+fn test_the_bottom_line_names_the_tables_keys() {
+    let line = last_line(&toned());
+    for key in [
+        "up/down select",
+        "tab asks",
+        "1-9 answer",
+        "f filter",
+        "s sort",
+        "r reverse",
+        "q quit",
+    ] {
+        assert!(line.contains(key), "{key} in {line:?}");
+    }
+}
+
+#[test]
+fn test_the_bottom_line_follows_the_focus_to_the_asks() {
+    let line = last_line(&Frame {
+        asks_focused: true,
+        ..toned()
+    });
+    assert!(
+        line.contains("up/down ask") && line.contains("tab table"),
+        "{line:?}"
+    );
+    assert!(!line.contains("filter"), "{line:?}");
+}
+
+#[test]
+fn test_the_bottom_line_is_dim_and_the_seam_never_says_it() {
+    let buffer = buffer_of(&toned(), true);
+    assert_eq!(buffer[(2, 23)].fg, Color::DarkGray);
+    assert!(!toned().text().contains("q quit"));
+}
+
+fn line_of(buffer: &ratatui::buffer::Buffer, needle: &str) -> String {
+    (0..24)
+        .map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+        .find(|line| line.contains(needle))
+        .unwrap_or_else(|| panic!("no line {needle}"))
+}
+
+#[test]
+fn test_a_section_title_is_a_rule_across_the_pane() {
+    let buffer = buffer_of(&toned(), true);
+    let asks = line_of(&buffer, "asks of brisk");
+    assert!(
+        asks.starts_with("\u{2500}\u{2500} asks of brisk \u{2500}"),
+        "{asks:?}"
+    );
+    assert!(asks.ends_with('\u{2500}'), "{asks:?}");
+    assert!(!asks.contains("---"), "{asks:?}");
+    assert!(line_of(&buffer, "log of brisk").starts_with("\u{2500}\u{2500} log of brisk \u{2500}"));
+}
+
+#[test]
+fn test_the_title_is_bold_in_a_dim_rule() {
+    let buffer = buffer_of(&toned(), true);
+    let at = |text: &str, col| cell_of(&buffer, text, col);
+    assert!(at("asks of brisk", 4).modifier.contains(Modifier::BOLD));
+    assert_eq!(at("asks of brisk", 0).fg, Color::DarkGray);
+    assert_eq!(at("asks of brisk", 79).fg, Color::DarkGray);
+}
+
+#[test]
+fn test_a_terminal_that_is_not_utf8_gets_a_rule_of_hyphens() {
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("a test terminal");
+    let ascii = Look {
+        utf8: false,
+        ..look(true)
+    };
+    terminal
+        .draw(|screen| paint(screen, &toned(), &ascii))
+        .expect("it paints");
+    let line = line_of(terminal.backend().buffer(), "asks of brisk");
+    assert!(line.starts_with("--- asks of brisk -"), "{line:?}");
+    assert!(line.is_ascii(), "{line:?}");
+}
+
+fn table(columns: &str, rows: &[&str]) -> Frame {
+    Frame {
+        columns: columns.to_string(),
+        rows: rows.iter().map(|r| r.to_string()).collect(),
+        row_marks: vec![vec![]; rows.len()],
+        selected: None,
+        ..frame()
+    }
+}
+
+fn painted_rows(frame: &Frame, width: u16) -> Vec<String> {
+    let mut terminal = Terminal::new(TestBackend::new(width, 24)).expect("a test terminal");
+    terminal
+        .draw(|screen| paint(screen, frame, &look(false)))
+        .expect("it paints");
+    let buffer = terminal.backend().buffer().clone();
+    (0..24)
+        .map(|y| {
+            (0..width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+const WITH: &str = "NAME   STATE AGENT    PROFILES ENGINE OWNER";
+
+#[test]
+fn test_the_profiles_column_goes_when_no_row_has_a_profile() {
+    let lines = painted_rows(
+        &table(WITH, &["amber  live  reviewer          claude amber"]),
+        80,
+    );
+    assert!(lines.iter().all(|l| !l.contains("PROFILES")), "{lines:#?}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("  NAME   STATE AGENT    ENGINE OWNER")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("  amber  live  reviewer claude amber")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn test_the_profiles_column_stays_when_a_row_has_one() {
+    let lines = painted_rows(
+        &table(
+            WITH,
+            &[
+                "amber  live  reviewer default  claude amber",
+                "brisk  live  fixer             claude amber",
+            ],
+        ),
+        80,
+    );
+    assert!(lines.iter().any(|l| l.contains("PROFILES")), "{lines:#?}");
+    assert!(lines.iter().any(|l| l.contains("default")), "{lines:#?}");
+}
+
+#[test]
+fn test_a_row_wider_than_the_terminal_ends_in_an_ellipsis_in_its_last_column() {
+    let lines = painted_rows(
+        &table(
+            WITH,
+            &["amber  live  reviewer          claude amber-quiet-heron-with-a-long-name"],
+        ),
+        40,
+    );
+    let row = lines
+        .iter()
+        .find(|l| l.contains("amber  live"))
+        .expect("the row");
+    assert_eq!(row.chars().count(), 40, "{row:?}");
+    assert!(row.ends_with('\u{2026}'), "{row:?}");
+    assert!(row.contains("claude amber-q"), "{row:?}");
+}
+
+#[test]
+fn test_a_row_that_fits_is_not_cut() {
+    let lines = painted_rows(&table(WITH, &["amber live"]), 40);
+    assert!(lines.iter().all(|l| !l.contains('\u{2026}')), "{lines:#?}");
+}
+
+#[test]
+fn test_a_wide_icon_is_counted_in_columns_when_the_row_is_cut() {
+    let cut = super::fit(
+        "amber  \u{270b} ASK 5s reviewer  claude amber-quiet-heron",
+        30,
+    );
+    assert!(cut.ends_with('\u{2026}'), "{cut:?}");
+    assert_eq!(
+        ratatui::text::Span::raw(cut.as_str()).width(),
+        30,
+        "{cut:?}"
+    );
+}
+
+fn empty_panes(selected: Option<usize>) -> Frame {
+    Frame {
+        asks: vec![],
+        ask_marks: vec![],
+        log: vec![],
+        log_marks: vec![],
+        selected,
+        ..frame()
+    }
+}
+
+#[test]
+fn test_an_empty_asks_pane_and_an_empty_log_say_so_in_dim_words() {
+    let buffer = buffer_of(&empty_panes(Some(1)), true);
+    assert_eq!(cell_of(&buffer, "(no asks)", 3).fg, Color::DarkGray);
+    assert_eq!(
+        cell_of(&buffer, "(nothing logged yet)", 3).fg,
+        Color::DarkGray
+    );
+}
+
+#[test]
+fn test_the_placeholders_are_said_in_the_panes_of_a_selected_session_only() {
+    let lines = painted_rows(&empty_panes(None), 80);
+    assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
+    assert!(
+        lines.iter().all(|l| !l.contains("nothing logged")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn test_a_pane_that_has_lines_says_no_placeholder_and_the_seam_never_does() {
+    let lines = painted_rows(&toned(), 80);
+    assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
+    assert!(!empty_panes(Some(1)).text().contains("(no asks)"));
+}
+
+#[test]
+fn test_the_header_counts_the_sessions_in_view() {
+    let lines = painted_rows(&frame(), 100);
+    assert_eq!(
+        lines[0],
+        "ctxloom top  2 sessions  scope: this project  filter: none  sort: tree"
+    );
+}
+
+#[test]
+fn test_the_header_says_how_many_sessions_ask_and_a_lone_session_is_singular() {
+    let one = Frame {
+        rows: vec!["amber live".to_string()],
+        row_marks: vec![vec![]],
+        alerts: vec![0],
+        ..frame()
+    };
+    let lines = painted_rows(&one, 100);
+    assert!(
+        lines[0].starts_with("ctxloom top  1 session, 1 asking  scope:"),
+        "{:?}",
+        lines[0]
+    );
+}
+
+#[test]
+fn test_the_header_is_bold_for_the_name_dim_for_the_facts_and_red_for_the_asking() {
+    let one = Frame {
+        alerts: vec![0],
+        ..frame()
+    };
+    let buffer = buffer_of(&one, true);
+    assert!(buffer[(0, 0)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buffer[(13, 0)].fg, Color::DarkGray);
+    let at = (0..80)
+        .find(|&x| {
+            buffer[(x, 0)].symbol() == "a"
+                && buffer[(x + 1, 0)].symbol() == "s"
+                && buffer[(x + 2, 0)].symbol() == "k"
+                && buffer[(x - 1, 0)].symbol() == " "
+        })
+        .expect("asking");
+    assert_eq!(buffer[(at, 0)].fg, Color::Red);
+}
+
+#[test]
+fn test_the_seam_header_is_the_models_alone() {
+    assert!(frame().text().starts_with("ctxloom top  scope:"));
+}
+
+#[test]
+fn test_project_lines_are_drawn_before_their_rows_and_the_selection_is_a_real_row() {
+    use crate::screen::Group;
+    let grouped = Frame {
+        columns: "NAME STATE".to_string(),
+        rows: vec!["amber live".to_string(), "tidy live".to_string()],
+        row_marks: vec![vec![]; 2],
+        groups: vec![
+            Group {
+                before: 0,
+                text: "  [api]".to_string(),
+            },
+            Group {
+                before: 1,
+                text: "  [web]".to_string(),
+            },
+        ],
+        selected: Some(1),
+        ..frame()
+    };
+    let lines = painted_rows(&grouped, 60);
+    let at = |needle: &str| lines.iter().position(|l| l.contains(needle)).expect(needle);
+    assert!(
+        at("[api]") < at("amber live") && at("amber live") < at("[web]"),
+        "{lines:#?}"
+    );
+    assert!(at("[web]") < at("tidy live"), "{lines:#?}");
+    assert!(lines[at("tidy live")].starts_with("> tidy"), "{lines:#?}");
+    assert!(!lines[at("[web]")].starts_with('>'), "{lines:#?}");
+}
+
+#[test]
+fn test_a_project_line_is_dim_and_bold() {
+    use crate::screen::Group;
+    let grouped = Frame {
+        rows: vec!["amber live".to_string()],
+        row_marks: vec![vec![]],
+        groups: vec![Group {
+            before: 0,
+            text: "  [api]".to_string(),
+        }],
+        selected: None,
+        ..frame()
+    };
+    let buffer = buffer_of(&grouped, true);
+    let cell = cell_of(&buffer, "[api]", 3);
+    assert_eq!(cell.fg, Color::DarkGray);
+    assert!(cell.modifier.contains(Modifier::BOLD));
 }

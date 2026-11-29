@@ -90,12 +90,21 @@ fn parts(frame: &[String]) -> Parts {
         header: frame[0].clone(),
         status: frame[1..columns].to_vec(),
         columns: frame[columns].clone(),
-        rows: frame[columns + 1..asks].to_vec(),
+        rows: frame[columns + 1..asks]
+            .iter()
+            .filter(|l| !is_project_line(l))
+            .cloned()
+            .collect(),
         asks_title: frame[asks].clone(),
         asks: frame[asks + 1..log].to_vec(),
         log_title: frame[log].clone(),
         log: frame[log + 1..].to_vec(),
     }
+}
+
+/// A project line (`  [api]`): between the rows, under `--all`, and no row.
+fn is_project_line(line: &str) -> bool {
+    line.starts_with("  [") && line.ends_with(']')
 }
 
 /// A row's name cell, its indent kept, and its other cells.
@@ -1064,6 +1073,54 @@ fn typed_on_pty(w: &mut World, text: String) {
             stdout: String::new(),
             stderr: String::new(),
         });
+    }
+}
+
+/// The bytes a terminal takes for a key the scenarios name.
+fn key_bytes(name: &str) -> &'static str {
+    match name {
+        "down" => "\x1b[B",
+        "up" => "\x1b[A",
+        "tab" => "\t",
+        "1" => "1",
+        "2" => "2",
+        "3" => "3",
+        "4" => "4",
+        "y" => "y",
+        "n" => "n",
+        other => panic!("no key named {other:?}"),
+    }
+}
+
+#[when(expr = "I type the keys {string} on it")]
+fn typed_keys_on_pty(w: &mut World, names: String) {
+    let pty = w.top_screen.pty.as_mut().expect("a terminal was started");
+    for name in names.split_whitespace() {
+        pty.keys
+            .write_all(key_bytes(name).as_bytes())
+            .and_then(|()| pty.keys.flush())
+            .expect("the terminal takes keys");
+        // A key at a time: the screen answers each before the next.
+        std::thread::sleep(Duration::from_millis(400));
+    }
+}
+
+#[then("the terminal drew nothing but by cursor addressing while the screen was up")]
+fn drew_only_by_addressing(w: &mut World) {
+    let text = shown(w.top_screen.pty.as_ref().expect("a terminal was started"));
+    let entered = text
+        .rfind(ENTER_ALTERNATE)
+        .expect("it entered the alternate screen");
+    let up = &text[entered..];
+    let up = up.find(LEAVE_ALTERNATE).map_or(up, |left| &up[..left]);
+    // The screen paints cells at cursor positions; a line break is a line
+    // somebody else wrote under it, which lands wherever the cursor is.
+    if let Some(at) = up.find(['\n', '\r']) {
+        let from = up[..at].char_indices().rev().nth(60).map_or(0, |(i, _)| i);
+        panic!(
+            "text outside the screen's painting: {:?}",
+            &up[from..(at + 80).min(up.len())]
+        );
     }
 }
 

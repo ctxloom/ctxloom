@@ -993,8 +993,25 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And a unix host with a pseudo-terminal
       When I start "ctxloom top" on a pseudo-terminal of 100 columns and 30 rows
-      Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "--- asks of"
+      Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "asks of"
       And the terminal is on its alternate screen
       When I type "q" on it
       Then the command exits with code 0
       And the terminal is back on its main screen, its modes as they were before
+
+    Scenario: On a real pseudo-terminal, answering an allow-always ask leaves no stray text on the screen
+      # new: DRAFT; after the owner saw text at the top of the screen. The screen
+      # paints cells at cursor positions only, so no line break may reach the
+      # terminal while the screen is up.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
+      And a unix host with a pseudo-terminal
+      When I start "ctxloom top" on a pseudo-terminal of 100 columns and 30 rows
+      Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "asks of"
+      When I type the keys "down tab 3" on it
+      Then within 10 seconds the terminal shows the row "answer?" and the line "[y/N]"
+      When I type the keys "y" on it
+      Then within 10 seconds the terminal shows the row "answered" and the line "allow-always"
+      And the terminal drew nothing but by cursor addressing while the screen was up
+      When I type "q" on it
+      Then the command exits with code 0

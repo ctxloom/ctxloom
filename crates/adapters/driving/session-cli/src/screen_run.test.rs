@@ -160,6 +160,7 @@ impl Display for Scripted {
             log: frame.log.clone(),
             alerts: frame.alerts.clone(),
             bell: frame.bell,
+            ..Frame::default()
         });
         if frame.rows.is_empty() {
             return Ok(());
@@ -377,6 +378,7 @@ impl Display for Clocked {
             log: frame.log.clone(),
             alerts: frame.alerts.clone(),
             bell: frame.bell,
+            ..Frame::default()
         });
         let _ = self.quit.send(quit());
         Ok(())

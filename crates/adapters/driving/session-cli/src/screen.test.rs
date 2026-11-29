@@ -4,7 +4,7 @@
 use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
-use super::{Effect, Key, Screen, ICON_ASCII, ICON_UTF8, WAITING};
+use super::{Effect, Group, Key, Mark, Screen, Tone, ICON_ASCII, ICON_UTF8, WAITING};
 use crate::approvals::AlwaysPlan;
 use crate::top::Sort;
 
@@ -886,4 +886,402 @@ fn what_an_answer_says_never_leaves_its_line_or_moves_the_cursor() {
     );
     let status = screen.frame().status;
     assert!(status.iter().all(|l| !l.contains('\n')), "{status:?}");
+}
+
+// What the display needs to paint, as facts of the frame: tones over spans
+// of the lines, never a colour or an escape.
+
+fn painted_with(line: &str, marks: &[Mark], tone: Tone) -> Vec<String> {
+    marks
+        .iter()
+        .filter(|mark| mark.tone == tone)
+        .map(|mark| line.chars().skip(mark.at).take(mark.len).collect())
+        .collect()
+}
+
+#[test]
+fn test_a_live_rows_state_word_is_live_and_its_age_is_quiet() {
+    let mut screen = screen_of(
+        vec![changed_at(session("amber-quiet-heron", "", "", 10), 1_000)],
+        vec![],
+    );
+    screen.tick(1_000 + 3 * 60);
+    let frame = screen.frame();
+    let (row, marks) = (&frame.rows[0], &frame.row_marks[0]);
+    assert_eq!(painted_with(row, marks, Tone::Live), ["live"], "{row}");
+    assert_eq!(painted_with(row, marks, Tone::Quiet), ["3m"], "{row}");
+}
+
+#[test]
+fn test_an_ended_rows_state_is_ended_toned_and_a_row_without_a_timer_has_no_quiet_span() {
+    let mut ended = session("amber-quiet-heron", "", "", 10);
+    ended.state = v1::session::State::Ended as i32;
+    let frame = screen_of(vec![ended], vec![]).frame();
+    let (row, marks) = (&frame.rows[0], &frame.row_marks[0]);
+    assert_eq!(painted_with(row, marks, Tone::Ended), ["ended"], "{row}");
+    assert!(painted_with(row, marks, Tone::Quiet).is_empty(), "{row}");
+}
+
+#[test]
+fn test_an_ask_state_is_ask_toned_with_its_count_and_its_age_quiet() {
+    let mut screen = screen_of(
+        vec![changed_at(
+            session("brisk-copper-moth", "", "reviewer", 20),
+            1_000,
+        )],
+        vec![ask("ask-a", "brisk-copper-moth")],
+    );
+    screen.apply(asked("ask-b", "brisk-copper-moth"));
+    screen.tick(1_012);
+    let frame = screen.frame();
+    let (row, marks) = (&frame.rows[0], &frame.row_marks[0]);
+    assert_eq!(
+        painted_with(row, marks, Tone::Ask),
+        [format!("{ICON_ASCII} ASK x2")],
+        "{row}"
+    );
+    assert_eq!(painted_with(row, marks, Tone::Quiet), ["12s"], "{row}");
+}
+
+#[test]
+fn test_every_line_has_marks_of_its_own_and_the_text_seam_does_not_show_them() {
+    let frame = tree().frame();
+    assert_eq!(frame.row_marks.len(), frame.rows.len());
+    assert_eq!(frame.asks.len(), frame.ask_marks.len());
+    assert_eq!(frame.log.len(), frame.log_marks.len());
+    assert_eq!(frame.status.len(), frame.status_marks.len());
+    let text = frame.text();
+    assert!(!text.contains('\u{1b}'), "{text}");
+}
+
+#[test]
+fn test_the_asks_cursor_and_option_numbers_are_cursor_toned() {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    let frame = screen.frame();
+    let cursor: Vec<String> = frame
+        .asks
+        .iter()
+        .zip(&frame.ask_marks)
+        .flat_map(|(line, marks)| painted_with(line, marks, Tone::Cursor))
+        .collect();
+    assert_eq!(cursor, [">", "1", "2", "3", "4"], "{:?}", frame.asks);
+}
+
+#[test]
+fn test_a_settled_ask_is_quiet_all_through() {
+    let mut screen = screen_of(vec![session("brisk-copper-moth", "", "", 10)], vec![]);
+    screen.apply(asked("ask-a", "brisk-copper-moth"));
+    settle(&mut screen, "ask-a", "answered", "allow-once", 5);
+    let frame = screen.frame();
+    let at = frame
+        .asks
+        .iter()
+        .position(|l| l.contains("answered"))
+        .expect("a settled line");
+    let (line, marks) = (&frame.asks[at], &frame.ask_marks[at]);
+    assert_eq!(
+        painted_with(line, marks, Tone::Quiet),
+        std::slice::from_ref(line)
+    );
+}
+
+#[test]
+fn test_the_confirmation_prompt_is_strong() {
+    let mut screen = tree();
+    screen.confirm(
+        ask("ask-a", "brisk-copper-moth"),
+        "allow-always",
+        AlwaysPlan {
+            path: ".ctxloom/config.yaml".to_string(),
+            key: "agents.x".to_string(),
+            rule: "Bash(rm -rf build/)".to_string(),
+            document: "{}".to_string(),
+        },
+    );
+    let frame = screen.frame();
+    let strong: Vec<String> = frame
+        .status
+        .iter()
+        .zip(&frame.status_marks)
+        .flat_map(|(line, marks)| painted_with(line, marks, Tone::Strong))
+        .collect();
+    assert_eq!(strong, ["answer? [y/N]"], "{:?}", frame.status);
+}
+
+fn logged(entry: v1::log_entry::Entry, extra: &[(&str, &str)]) -> v1::TopEvent {
+    v1::TopEvent {
+        event: Some(v1::top_event::Event::Log(v1::TopLog {
+            session: "projects/p/sessions/brisk-copper-moth".to_string(),
+            time: Some(daemon_proto::google::protobuf::Timestamp {
+                seconds: 3_661,
+                nanos: 0,
+            }),
+            entry: Some(v1::LogEntry {
+                entry: Some(entry),
+                extra: extra
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                ..v1::LogEntry::default()
+            }),
+        })),
+    }
+}
+
+fn log_of(events: Vec<v1::TopEvent>) -> super::Frame {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    for event in events {
+        screen.apply(event);
+    }
+    screen.frame()
+}
+
+fn tool(status: Option<v1::log_tool::Status>) -> v1::log_entry::Entry {
+    v1::log_entry::Entry::Tool(v1::LogTool {
+        name: "Bash".to_string(),
+        status: status.map(|s| s as i32),
+        ..v1::LogTool::default()
+    })
+}
+
+#[test]
+fn test_a_log_lines_clock_is_quiet_and_its_words_take_the_entrys_tone() {
+    use v1::log_entry::Entry;
+    let frame = log_of(vec![
+        logged(
+            Entry::Prompt(v1::LogPrompt {
+                text: "fix it".to_string(),
+                ..v1::LogPrompt::default()
+            }),
+            &[],
+        ),
+        logged(tool(None), &[("claude-code.summary", "make")]),
+        logged(Entry::TurnEnd(v1::LogTurnEnd::default()), &[]),
+    ]);
+    let toned = |i: usize, tone: Tone| painted_with(&frame.log[i], &frame.log_marks[i], tone);
+    assert_eq!(toned(0, Tone::Quiet), ["01:01:01"], "{:?}", frame.log);
+    assert_eq!(toned(0, Tone::Strong), ["user: fix it"]);
+    assert_eq!(toned(1, Tone::Tool), ["tool Bash: make"]);
+    assert_eq!(toned(2, Tone::Quiet), ["01:01:01", "turn ended"]);
+}
+
+#[test]
+fn test_a_failed_tool_a_nonzero_exit_and_a_failed_launch_are_faults() {
+    use v1::log_entry::Entry;
+    let failed = log_of(vec![
+        logged(tool(Some(v1::log_tool::Status::Error)), &[]),
+        logged(
+            tool(None),
+            &[("claude-code.summary", "make"), ("claude-code.exit", "2")],
+        ),
+        logged(
+            tool(None),
+            &[("claude-code.summary", "make"), ("claude-code.exit", "0")],
+        ),
+        logged(
+            Entry::Lifecycle(v1::LogLifecycle {
+                kind: Kind::LaunchFailed as i32,
+                cause: "no program".to_string(),
+                ..v1::LogLifecycle::default()
+            }),
+            &[],
+        ),
+    ]);
+    let fault =
+        |i: usize| !painted_with(&failed.log[i], &failed.log_marks[i], Tone::Fault).is_empty();
+    assert!(
+        fault(0) && fault(1) && !fault(2) && fault(3),
+        "{:?}",
+        failed.log
+    );
+}
+
+#[test]
+fn test_a_lifecycle_line_is_quiet_and_a_tools_result_lines_keep_its_tone() {
+    let frame = log_of(vec![
+        lifecycle_log("brisk-copper-moth", Kind::Started),
+        logged(
+            tool(None),
+            &[
+                ("claude-code.summary", "make"),
+                ("claude-code.result", "one"),
+            ],
+        ),
+    ]);
+    assert_eq!(
+        painted_with(&frame.log[0], &frame.log_marks[0], Tone::Quiet).len(),
+        2
+    );
+    let result = frame.log.len() - 1;
+    assert_eq!(
+        painted_with(&frame.log[result], &frame.log_marks[result], Tone::Tool),
+        ["  one"]
+    );
+}
+
+#[test]
+fn test_an_asks_options_are_one_line_with_each_number_marked() {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    let frame = screen.frame();
+    assert_eq!(frame.asks.len(), 2, "{:?}", frame.asks);
+    let options = "    1 allow-once   2 allow-session   3 allow-always   4 deny";
+    assert_eq!(frame.asks[1], options);
+    assert_eq!(
+        painted_with(&frame.asks[1], &frame.ask_marks[1], Tone::Cursor),
+        ["1", "2", "3", "4"]
+    );
+}
+
+#[test]
+fn test_two_waiting_asks_are_two_lines_each() {
+    let mut screen = tree();
+    screen.apply(asked("ask-b", "brisk-copper-moth"));
+    screen.key(Key::Down);
+    assert_eq!(screen.frame().asks.len(), 4, "{:?}", screen.frame().asks);
+}
+
+fn in_project(project: &str, harp: &str, owner: &str, started: i64) -> v1::Session {
+    let mut one = session(harp, owner, "", started);
+    one.name = format!("projects/{project}/sessions/{harp}");
+    if !owner.is_empty() {
+        one.owner = format!("projects/{project}/sessions/{owner}");
+    }
+    one
+}
+
+fn two_projects() -> Screen {
+    screen_of(
+        vec![
+            in_project("web", "tidy-green-otter", "", 10),
+            in_project("api", "amber-quiet-heron", "", 20),
+            in_project("api", "brisk-copper-moth", "amber-quiet-heron", 30),
+        ],
+        vec![],
+    )
+}
+
+#[test]
+fn test_rows_of_several_projects_are_grouped_under_a_line_for_each() {
+    let frame = two_projects().frame();
+    assert_eq!(
+        names(&two_projects()),
+        ["amber-quiet-heron", "brisk-copper-moth", "tidy-green-otter"]
+    );
+    assert_eq!(
+        frame.groups,
+        [
+            Group {
+                before: 0,
+                text: "  [api]".to_string()
+            },
+            Group {
+                before: 2,
+                text: "  [web]".to_string()
+            },
+        ]
+    );
+    let text = frame.text();
+    let at = |needle: &str| text.find(needle).expect(needle);
+    assert!(at("[api]") < at("amber-quiet-heron"), "{text}");
+    assert!(at("brisk-copper-moth") < at("[web]"), "{text}");
+    assert!(at("[web]") < at("tidy-green-otter"), "{text}");
+}
+
+#[test]
+fn test_one_project_has_no_project_line() {
+    let frame = tree().frame();
+    assert!(frame.groups.is_empty());
+    assert!(!frame.text().contains("[p]"));
+}
+
+#[test]
+fn test_the_selection_steps_over_a_project_line_and_indexes_real_rows() {
+    let mut screen = two_projects();
+    let selected = |screen: &Screen| screen.frame().selected;
+    assert_eq!(selected(&screen), Some(0));
+    screen.key(Key::Down);
+    assert_eq!(selected(&screen), Some(1));
+    // The next row is the first of the next project: the line between is no stop.
+    screen.key(Key::Down);
+    assert_eq!(selected(&screen), Some(2));
+    assert!(screen.frame().text().contains("> tidy-green-otter"));
+    screen.key(Key::Up);
+    assert_eq!(selected(&screen), Some(1));
+    let frame = screen.frame();
+    assert_eq!(frame.rows.len(), 3);
+    assert!(
+        frame.rows.iter().all(|row| !row.contains('[')),
+        "{:?}",
+        frame.rows
+    );
+}
+
+#[test]
+fn test_an_ask_alerts_the_real_row_and_not_the_line_above_it() {
+    let mut screen = two_projects();
+    screen.apply(asked_in("web", "ask-w", "tidy-green-otter"));
+    let frame = screen.frame();
+    assert_eq!(frame.alerts, [2], "{:?}", frame.rows);
+    assert!(frame.text().contains("highlighted: tidy-green-otter"));
+}
+
+fn asked_in(project: &str, name: &str, child: &str) -> v1::TopEvent {
+    let mut one = ask(name, child);
+    one.child = format!("projects/{project}/sessions/{child}");
+    v1::TopEvent {
+        event: Some(v1::top_event::Event::ApprovalAsked(v1::TopApprovalAsked {
+            approval: Some(one),
+        })),
+    }
+}
+
+#[test]
+fn test_sorted_flat_rows_are_not_grouped() {
+    let mut screen = Screen::new("every project", Some(Sort::of(None).expect("a sort")));
+    screen.apply(snapshot(
+        vec![
+            in_project("web", "tidy-green-otter", "", 10),
+            in_project("api", "amber-quiet-heron", "", 20),
+        ],
+        vec![],
+    ));
+    assert!(screen.frame().groups.is_empty());
+}
+
+#[test]
+fn test_a_working_session_is_live_toned_and_an_idle_one_has_no_tone() {
+    let mut working = session("amber-quiet-heron", "", "", 10);
+    working.activity = v1::session::Activity::Working as i32;
+    let mut idle = session("brisk-copper-moth", "", "", 20);
+    idle.activity = v1::session::Activity::Idle as i32;
+    let frame = screen_of(vec![working, idle], vec![]).frame();
+    let at = |harp: &str| {
+        names_of(&frame)
+            .iter()
+            .position(|n| n == harp)
+            .expect("a row")
+    };
+    let (w, i) = (at("amber-quiet-heron"), at("brisk-copper-moth"));
+    assert_eq!(
+        painted_with(&frame.rows[w], &frame.row_marks[w], Tone::Live),
+        ["working"]
+    );
+    assert!(frame.rows[i].contains("idle"), "{}", frame.rows[i]);
+    assert!(frame.row_marks[i].is_empty(), "{:?}", frame.row_marks[i]);
+}
+
+fn names_of(frame: &super::Frame) -> Vec<String> {
+    frame
+        .rows
+        .iter()
+        .map(|row| {
+            row.split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        })
+        .collect()
 }

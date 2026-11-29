@@ -218,3 +218,16 @@ purge-binary`): the local default flavour is purge (owner ruling 2026-11-27),
 so the gate builds `--features purge` and holds the binary to the real
 engines and to HAVING the destroy verbs. The plain flavour's checks are the
 recipe `build-plain`, which CI runs. No hook is added or removed.
+
+## A passed tree is not tested again (2026-11-28)
+
+A repository copying it takes `gates/tree-stamp.sh` (record and check of a
+passed tree id, in the git directory), the stamp check at the top of
+`test-commit` and in `push-check`'s loop in `gates/gates.just` (before
+`_require-nextest`), and a recording at the end of its landing gate
+(ctxloom's `scripts/closeout-ratchet.sh`: after a pass whose `test` gate ran
+with no red scenario, `tree-stamp.sh record <repo> <git write-tree> <name> 0
+<gates>`). A fixture self-test that copies `gates/*.sh` gets it with them
+(`scripts/tree-stamp.selftest.sh` is the one that holds it). The landing
+script is to stage the squash, run the landing gate, and only then commit.
+No variable or flag reaches the check.

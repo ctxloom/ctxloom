@@ -6175,3 +6175,39 @@ pipe buffer). On main the base has no red
 scenario, so the ratchet is the plain closeout. Exit 0, 1 (a gate, a new red,
 or no base list), 2 (usage). Held by `scripts/closeout-ratchet.selftest.sh`
 (`just selftest`).
+
+THE BASE'S LIST IS BUILT ONLY WHEN IT IS NEEDED (owner, 2026-11-28):
+`closeout-ratchet.sh` builds `ratchet-base` (6-10 minutes) only when the
+branch's own full feature run lists a red scenario, or when that run is not
+known (no `test` gate ran before a gate that needs it, or the run listed
+nothing). A run with no red scenario cannot add a red or break a green, so
+its ratchet line is `ok   ratchet (no red scenario here; the base's list is
+not needed)`, its `mutants-batch` is the plain gate and its summary says
+`list not needed, no red here`: always so on main, which carries no red.
+With red, nothing changes: the base's list (the cached one first, by sha),
+the re-confirmation, the judge.
+
+A TREE THAT PASSED IS NOT TESTED AGAIN (owner, 2026-11-28; `gates/tree-stamp.sh`,
+`scripts/tree-stamp.selftest.sh`). A `closeout-ratchet` or `land-ratchet` that
+passes with its `test` gate run, a feature list with no red scenario, a
+working tree that is exactly the index (no unstaged change, no untracked file
+that is not ignored) and every gate green records the index's TREE id
+(`git write-tree`, which is HEAD's tree when nothing is staged) in a stamp,
+`<git dir>/ctxloom-passed-trees/<tree>` (the checkout's own git directory,
+never a variable or a flag: the file is the only way in, written by the
+recording and by nothing else). Two hooks read it, and only by the tree id:
+`push-check` skips its whole-workspace run for a pushed commit whose tree is
+stamped and says so (`ok   push-check (tree <id> passed land-ratchet at
+<time>)`), and `test-commit` skips `test-staged` for a staged tree that is
+stamped (`ok   test-commit (tree <id> passed ...)`). A stamp that is missing,
+unreadable, of another tree (one byte off is another tree), older than two
+days, of another format, red or naming no `test` gate is no stamp: the hook
+runs its tests as ever (no gate fails open; `scripts/tree-stamp.selftest.sh`
+holds each). A tree with red (an integration branch) is never stamped.
+So a landing tests its content ONCE: the land script stages the squash
+(`git merge --squash`, uncommitted), runs `just land-ratchet <base>` on that
+working tree (it judges the squash against the base as it does a commit), and
+only then runs `git commit` through the hooks, whose `test-commit` finds the
+stamp; `git push` finds the same tree stamped (a commit made before the
+ratchet gets only the push's saving). The other pre-commit gates (fmt,
+secrets, path-deps, clippy, purge-binary, deps) still run on the commit.

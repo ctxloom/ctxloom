@@ -340,6 +340,13 @@ lint-staged:
 test-commit:
     #!/usr/bin/env bash
     set -euo pipefail
+    # The staged tree already passed the landing gate's whole workspace run
+    # (gates/tree-stamp.sh, recorded by land-ratchet before the commit): the
+    # same content is not tested twice. Any other tree tests as ever.
+    if stamp=$('{{gates_root}}/gates/tree-stamp.sh' check '{{gates_root}}' "$(git -C '{{gates_root}}' write-tree 2>/dev/null)" 2>/dev/null); then
+        echo "ok   test-commit ($stamp)"
+        exit 0
+    fi
     rc=0 allowed=0
     where=$(just --justfile '{{gates_root}}/justfile' _red-allowed) || allowed=$?
     if [ "$allowed" -eq 0 ]; then
@@ -974,6 +981,14 @@ push-check remote *lefthook:
         [ "${local_sha//0/}" = "" ] && continue  # a deletion
         if [ -n "$default" ] && [ "$remote_ref" != "refs/heads/$default" ]; then continue; fi
         target=${remote_ref#refs/heads/}
+        # The pushed commit's tree already passed the landing gate's whole
+        # workspace run (gates/tree-stamp.sh): the same content is not tested
+        # twice. Any other tree, or a stamp that is not whole, tests as ever.
+        if stamp=$("$root/gates/tree-stamp.sh" check "$root" "$(git -C "$root" rev-parse "$local_sha^{tree}")"); then
+            echo "ok   push-check ($stamp)"
+            tested=1
+            continue
+        fi
         just --justfile "$root/justfile" _require-nextest push-check
         rc=0
         just --justfile "$root/justfile" _commit-tree "$local_sha" _test-workspace push-check \

@@ -150,6 +150,8 @@ test:
     @cp "$STUB_LIST" "$GHERKIN_RATCHET"; [ "${STUB_TEST_RC:-0}" = 0 ] || { echo "FAIL test: tests failed: 1 failed (full log: x)" >&2; exit "$STUB_TEST_RC"; }; echo "ok   test (stub) 0.1s"
 mutants-batch base="":
     @echo "ok   mutants-batch (base=[{{base}}] ratchet=[${GHERKIN_RATCHET:-}] judged=[${GHERKIN_RATCHET_BASE:-}]) 0.1s"
+ratchet-base sha:
+    @echo called >> "$BASE_MARK"; [ "${STUB_BASE_FAIL:-0}" = 0 ] || exit 1; mkdir -p target/ratchet; cp "$STUB_BASE" "target/ratchet/{{sha}}.list"
 lint-deps:
     @echo "ok   lint-deps (stub) 0.1s"
 lint-os:
@@ -299,6 +301,91 @@ grep -q '^FAIL land-ratchet: 1 failed: ratchet ' <<< "$out" || fail "land-ratche
 rc=0; out=$( (cd "$r" && "$here/closeout-ratchet.sh" --no-mutation 2>&1) ) || rc=$?
 [ "$rc" -eq 2 ] || fail "land-ratchet with no base exited $rc: $out"
 grep -q '^FAIL land-ratchet: usage: land-ratchet <base>' <<< "$out" || fail "land-ratchet usage: $out"
+# The base's list is made only when the branch's own run has red (cut B), and
+# the tree that passed is stamped for the hooks after it (cut A, C). RATCHET_BASE_LIST
+# is unset here: the fixture's `ratchet-base` stands in for the real one and
+# records each call in $BASE_MARK.
+printf 'target/\n' > "$r/.git/info/exclude"
+mark=$tmp/base-called
+# The base reproduces each colour it is asked again (no real base is built).
+cat > "$tmp/reproduce" <<'R'
+#!/usr/bin/env bash
+while IFS= read -r id; do printf 'green\tgreen\t%s\n' "$id"; done < "$2" > "$3"
+R
+chmod +x "$tmp/reproduce"
+lazy() { rm -f "$mark"; (cd "$r" && env RATCHET_RECONFIRM="$tmp/reproduce" STUB_LIST="$tmp/slice.list" STUB_BASE="$tmp/base.list" BASE_MARK="$mark" "$@" \
+    "$here/closeout-ratchet.sh" --no-mutation integration 2>&1); }
+lazyfull() { rm -f "$mark"; (cd "$r" && env RATCHET_GATES="build lint test mutants-batch" STUB_LIST="$tmp/slice.list" \
+    STUB_BASE="$tmp/base.list" BASE_MARK="$mark" "$@" "$here/closeout-ratchet.sh" integration 2>&1); }
+stamps=$(git -C "$r" rev-parse --absolute-git-dir)/ctxloom-passed-trees
+list "$tmp/base.list" "red:f/a.feature :: one" "red:f/a.feature :: two" "green:f/b.feature :: three"
+# 0 red: no base list is built, the ratchet passes, and the tree is stamped.
+list "$tmp/slice.list" "green:f/a.feature :: one" "green:f/a.feature :: two" "green:f/b.feature :: three"
+rm -rf "$stamps"
+rc=0; out=$(lazy) || rc=$?
+[ "$rc" -eq 0 ] || fail "a landing with no red exited $rc: $out"
+[ ! -e "$mark" ] || fail "a landing with no red built the base's list"
+grep -q "^ok   ratchet (no red scenario here; the base's list is not needed)" <<< "$out" || fail "no-red ratchet line: $out"
+grep -q '^ok   land-ratchet (5 gates; base [0-9a-f]\{7\}: list not needed, no red here) ' <<< "$out" || fail "no-red summary: $out"
+head_tree=$(git -C "$r" rev-parse 'HEAD^{tree}')
+"$here/../gates/tree-stamp.sh" check "$r" "$head_tree" | grep -q "^tree $head_tree passed land-ratchet at " \
+    || fail "a passed landing stamped no tree: $(ls "$stamps" 2>&1)"
+# The full closeout with no red builds no base list either, and judges nothing against one.
+rm -rf "$stamps"
+rc=0; out=$(lazyfull) || rc=$?
+[ "$rc" -eq 0 ] || fail "a closeout with no red exited $rc: $out"
+[ ! -e "$mark" ] || fail "a closeout with no red built the base's list"
+grep -q "base=\[$fork\] ratchet=\[\] judged=\[\]" <<< "$out" || fail "mutants-batch without a base: $out"
+# The staged squash (index differs from HEAD, working tree is the index): that tree is stamped.
+echo y > "$r/y"; git -C "$r" add y
+staged=$(git -C "$r" write-tree)
+rm -rf "$stamps"
+rc=0; out=$(lazy) || rc=$?
+[ "$rc" -eq 0 ] || fail "a staged landing exited $rc: $out"
+"$here/../gates/tree-stamp.sh" check "$r" "$staged" > /dev/null || fail "the staged tree was not stamped"
+! "$here/../gates/tree-stamp.sh" check "$r" "$head_tree" > /dev/null || fail "HEAD's tree was stamped for a staged landing"
+# A working tree that is not the index is not stamped; the landing still passes.
+echo changed > "$r/y"
+rm -rf "$stamps"
+rc=0; out=$(lazy) || rc=$?
+[ "$rc" -eq 0 ] || fail "a landing of a dirty tree exited $rc: $out"
+[ ! -d "$stamps" ] || [ -z "$(ls "$stamps")" ] || fail "a dirty working tree was stamped"
+git -C "$r" reset -q --hard
+rm -f "$r/y"
+# A failed gate stamps nothing.
+rm -rf "$stamps"
+rc=0; out=$(lazy STUB_LINT=1) || rc=$?
+[ "$rc" -eq 1 ] || fail "a failing gate passed"
+[ ! -d "$stamps" ] || [ -z "$(ls "$stamps")" ] || fail "a failed landing stamped a tree"
+# A run with red is judged against the base's list, built now, and stamps nothing.
+list "$tmp/slice.list" "red:f/a.feature :: one" "red:f/a.feature :: two" "green:f/b.feature :: three"
+rm -rf "$stamps"
+rc=0; out=$(lazy) || rc=$?
+[ "$rc" -eq 0 ] || fail "a landing with the base's red exited $rc: $out"
+[ "$(cat "$mark" 2>/dev/null)" = called ] || fail "a landing with red did not build the base's list once: $(cat "$mark" 2>/dev/null)"
+grep -q '^ok   ratchet (base 2 red; here 2 red, 0 turned green)' <<< "$out" || fail "red was not judged against the base: $out"
+[ ! -d "$stamps" ] || [ -z "$(ls "$stamps")" ] || fail "a tree with red was stamped"
+# ... and a new red against it still fails.
+list "$tmp/slice.list" "red:f/a.feature :: one" "red:f/b.feature :: three"
+rc=0; out=$(lazy) || rc=$?
+[ "$rc" -eq 1 ] || fail "a new red passed with a lazily built base: $out"
+grep -q '^FAIL ratchet: 1 new red scenarios: 1 broke green, 0 added red ' <<< "$out" || fail "lazy new-red line: $out"
+# The closeout's mutants-batch is judged against the lazily built base's red.
+list "$tmp/slice.list" "red:f/a.feature :: one" "red:f/a.feature :: two" "green:f/b.feature :: three"
+rm -rf "$r/target/ratchet"
+rc=0; out=$(lazyfull) || rc=$?
+[ "$rc" -eq 0 ] || fail "a closeout with the base's red exited $rc: $out"
+grep -q "judged=\[$r/target/ratchet/$(git -C "$r" rev-parse integration).list\]" <<< "$out" || fail "mutants-batch not given the built base: $out"
+# A base that cannot be made, where it is needed, fails the landing.
+rm -rf "$r/target/ratchet"
+rc=0; out=$(lazy STUB_BASE_FAIL=1) || rc=$?
+[ "$rc" -eq 1 ] || fail "an unmakeable base passed: $out"
+grep -q "the base's scenario list could not be made" <<< "$out" || fail "unmakeable base not said: $out"
+# A run that listed nothing is no run with no red: it needs the base and fails the judge.
+: > "$tmp/slice.list"
+rc=0; out=$(lazy) || rc=$?
+[ "$rc" -eq 1 ] || fail "an empty list passed: $out"
+rm -rf "$r/target/ratchet"
 # The end of a landing sweeps what it grew, pass or fail, and keeps the
 # cached lists (the sweep's own cases: land-sweep.selftest.sh).
 grow() {

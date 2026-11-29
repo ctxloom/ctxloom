@@ -10,7 +10,13 @@
 #
 #   1. The base's list: `just ratchet-base <base>` (scripts/ratchet-base.sh,
 #      the feature runner on the base's tip in a throwaway worktree, cached by
-#      its sha). Without it nothing can be judged: FAIL, exit 1, at once.
+#      its sha), made ONLY WHEN IT IS NEEDED: when the branch's own full
+#      feature run has a red scenario (then it is judged against the base's),
+#      or when that run is not known (no `test` gate before the one that
+#      needs it, or one that listed nothing). A run with no red scenario
+#      cannot add a red or break a green, so it needs no base: always so on
+#      main, which carries no red. Where it is needed and cannot be made,
+#      nothing can be judged: FAIL.
 #   2. Every gate runs, so one report shows everything that is red. `test` is
 #      `just test` with GHERKIN_RATCHET naming target/logs/ratchet/slice.list:
 #      the feature runner writes its scenario list there and passes; every
@@ -36,7 +42,13 @@
 #      4 turned green) 812s`, or `FAIL closeout-ratchet: ...`.
 #
 # On a base with no red scenario (main) the ratchet is the plain closeout: the
-# slice may have none either.
+# slice may have none either, and the base's list is never built.
+#
+# A pass that ran the `test` gate with a full feature list and no red scenario
+# records the index's tree id as passed (gates/tree-stamp.sh, in the git
+# directory), so the commit hook and the push hook do not run the same whole
+# workspace's tests on the same content again. It records nothing when the
+# tree has red, the working tree differs from the index, or a gate failed.
 #
 # `--no-mutation` before the base is the landing gate, `just land-ratchet
 # <base>` (owner ruling of 2026-11-13): every gate above but mutants-batch
@@ -91,23 +103,40 @@ sweep_caches() { "${RATCHET_SWEEP:-$here/land-sweep.sh}" "$top" 2>&1 || echo "FA
 trap sweep_caches EXIT
 
 base_list=${RATCHET_BASE_LIST:-$top/target/ratchet/$base_sha.list}
-if [ -z "${RATCHET_BASE_LIST:-}" ]; then
-    if ! just --justfile "$top/justfile" ratchet-base "$base_sha" 2>&1; then
-        echo "FAIL $name: the base's scenario list could not be made, so nothing can be judged" >&2
-        exit 1
+base_built=
+# The base's list, made the first time something needs it (see above).
+ensure_base_list() {
+    [ -z "$base_built" ] || return "$([ "$base_built" = yes ] && echo 0 || echo 1)"
+    base_built=no
+    if [ -z "${RATCHET_BASE_LIST:-}" ]; then
+        if ! just --justfile "$top/justfile" ratchet-base "$base_sha" 2>&1; then
+            echo "FAIL $name: the base's scenario list could not be made, so nothing can be judged" >&2
+            return 1
+        fi
     fi
-fi
+    base_built=yes
+}
 dir=$top/target/logs/ratchet
 mkdir -p "$dir"
 reconfirm_cache=${RATCHET_RECONFIRM_CACHE:-$top/target/ratchet/$base_sha.reconfirm}
 slice_list=$dir/slice.list
 rm -f "$slice_list"
 
+# The branch's own feature run listed scenarios and none is red.
+no_red_here() { [ -s "$slice_list" ] && ! grep -q '^red' "$slice_list"; }
+
 # The ratchet's verdict, each difference from the base's list re-confirmed
 # on the base first (owner, 2026-11-14): `ratchet-base.sh --reconfirm`, or
 # RATCHET_RECONFIRM (the self-test's seam, given the same arguments); with
 # RATCHET_BASE_LIST and no RATCHET_RECONFIRM nothing is re-confirmed.
 judge_ratchet() {
+    # A full run with no red scenario adds no red and breaks no green: it is
+    # judged without the base's list.
+    if no_red_here; then
+        echo "ok   ratchet (no red scenario here; the base's list is not needed)"
+        return 0
+    fi
+    ensure_base_list || return 1
     local ids=$dir/differ.ids reconfirmed=$dir/reconfirmed.list
     rm -f "$reconfirmed" "$reconfirmed.failures"
     if [ -s "$slice_list" ]; then
@@ -200,7 +229,15 @@ for gate in "${gates[@]}"; do
             ;;
         mutants-batch)
             judged=()
-            ! grep -q '^red' "$base_list" || judged=("GHERKIN_RATCHET_BASE=$base_list")
+            if ! no_red_here; then
+                # Not known to be green: the baseline is judged against the base's red.
+                if ensure_base_list; then
+                    ! grep -q '^red' "$base_list" || judged=("GHERKIN_RATCHET_BASE=$base_list")
+                else
+                    failed+=(mutants-batch)
+                    continue
+                fi
+            fi
             env "${judged[@]}" just --justfile "$top/justfile" mutants-batch "$fork" 2>&1 \
                 || failed+=(mutants-batch)
             ;;
@@ -212,13 +249,28 @@ done
 secs=$(($(date +%s) - start))
 red_count() { { grep -c '^red' "$1" 2>/dev/null || true; } | head -n 1; }
 fixed=0
-if [ -s "$slice_list" ]; then
+if [ "$base_built" = yes ] && [ -s "$slice_list" ]; then
     fixed=$(LC_ALL=C comm -23 <(sed -n 's/^red\t//p' "$base_list" | LC_ALL=C sort -u) \
         <(sed -n 's/^red\t//p' "$slice_list" | LC_ALL=C sort -u) | grep -c '' || true)
 fi
 if [ "${#failed[@]}" -eq 0 ]; then
-    printf 'ok   %s (%d gates; base %s: %s red, %s turned green) %ds\n' \
-        "$name" "${#gates[@]}" "${base_sha:0:7}" "$(red_count "$base_list")" "$fixed" "$secs"
+    if [ "$base_built" = yes ]; then
+        printf 'ok   %s (%d gates; base %s: %s red, %s turned green) %ds\n' \
+            "$name" "${#gates[@]}" "${base_sha:0:7}" "$(red_count "$base_list")" "$fixed" "$secs"
+    else
+        printf 'ok   %s (%d gates; base %s: list not needed, no red here) %ds\n' \
+            "$name" "${#gates[@]}" "${base_sha:0:7}" "$secs"
+    fi
+    # The tree that passed, for the hooks after it (gates/tree-stamp.sh): only
+    # a full run (the `test` gate, a listed run with no red) of a working tree
+    # that is its index. A stamp that cannot be made says why and changes no verdict.
+    case " ${gates[*]} " in
+        *" test "*)
+            if no_red_here && tree=$(git -C "$top" write-tree 2>/dev/null); then
+                "$here/../gates/tree-stamp.sh" record "$top" "$tree" "$name" 0 "${gates[@]}" || true
+            fi
+            ;;
+    esac
     exit 0
 fi
 printf 'FAIL %s: %d failed: %s (base %s; logs: target/logs/)\n' \

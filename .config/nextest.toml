@@ -354,9 +354,9 @@ filter = '''
 slow-timeout = { period = "30s", terminate-after = 5, grace-period = "10s" }
 
 # `ctxloom top`'s feature has the most scenarios of any, most of which wait on
-# a daemon's push; 300 s (30 s x 10) on Linux (not measured elsewhere).
+# a daemon's push; 300 s (30 s x 10) everywhere (macOS timed out at the default
+# 120 s in CI run 46344123362; Windows ran it with its scenarios skipped).
 [[profile.default.overrides]]
-platform = 'cfg(target_os = "linux")'
 filter = 'package(ctxloom) & test(=tests::gherkin_features::features::cli::top)'
 slow-timeout = { period = "30s", terminate-after = 10, grace-period = "10s" }
 
@@ -384,6 +384,7 @@ default-filter = '''
     | rdeps(ctxloom)
     | rdeps(ctxloom-compose)
     | rdeps(ctxloom-daemon)
+    | rdeps(ctxloom-sealing)
     | rdeps(ctxloom-store-sqlite)
     | rdeps(ctxloom-wiring)
     | rdeps(deps-files)

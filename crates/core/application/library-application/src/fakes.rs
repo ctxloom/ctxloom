@@ -101,6 +101,12 @@ fn tree_of(files: &[(&str, &str)]) -> BTreeMap<String, File> {
         .collect()
 }
 
+/// The fake keys its files by `/`-separated text; a path a use case joined
+/// on a Windows host may carry `\`, which is the same place.
+fn slashed(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
 impl Mem {
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().expect("the fake's lock")
@@ -109,7 +115,7 @@ impl Mem {
     /// Put a user file (as typed) in place.
     pub fn put_user(&self, path: &str, bytes: &[u8], exec: bool) {
         self.lock().user.insert(
-            path.to_string(),
+            slashed(path),
             File {
                 bytes: bytes.to_vec(),
                 exec,
@@ -119,6 +125,7 @@ impl Mem {
 
     /// A user file's text.
     pub fn user_text(&self, path: &str) -> Option<String> {
+        let path = &slashed(path);
         self.lock()
             .user
             .get(path)
@@ -127,6 +134,7 @@ impl Mem {
 
     /// A user file's bytes and exec bit.
     pub fn user_file(&self, path: &str) -> Option<(Vec<u8>, bool)> {
+        let path = &slashed(path);
         self.lock()
             .user
             .get(path)
@@ -495,17 +503,20 @@ impl ConfigFiles for Mem {
 
 impl UserFiles for Mem {
     fn exists(&self, path: &str) -> Result<bool, Failure> {
+        let path = &slashed(path);
         let state = self.lock();
         let dir = format!("{path}/");
         Ok(state.user.contains_key(path) || state.user.keys().any(|p| p.starts_with(&dir)))
     }
 
     fn is_dir(&self, path: &str) -> Result<bool, Failure> {
+        let path = &slashed(path);
         let dir = format!("{path}/");
         Ok(self.lock().user.keys().any(|p| p.starts_with(&dir)))
     }
 
     fn read_file(&self, path: &str) -> Result<Vec<u8>, Failure> {
+        let path = &slashed(path);
         match self.lock().user.get(path) {
             Some(f) => Ok(f.bytes.clone()),
             None => fail(&format!("no file {path}")),
@@ -513,6 +524,7 @@ impl UserFiles for Mem {
     }
 
     fn read_tree(&self, dir: &str) -> Result<TreeFiles, Failure> {
+        let dir = &slashed(dir);
         let state = self.lock();
         let prefix = format!("{dir}/");
         let found: TreeFiles = state
@@ -530,6 +542,7 @@ impl UserFiles for Mem {
     }
 
     fn write_file(&self, path: &str, bytes: &[u8], overwrite: bool) -> Result<bool, Failure> {
+        let path = &slashed(path);
         let mut state = self.lock();
         if !overwrite && state.user.contains_key(path) {
             return Ok(false);
@@ -546,6 +559,7 @@ impl UserFiles for Mem {
     }
 
     fn write_tree(&self, dir: &str, files: &[Put]) -> Result<(), Failure> {
+        let dir = &slashed(dir);
         let mut state = self.lock();
         state.log.push(format!("write_tree {dir}"));
         for put in files {

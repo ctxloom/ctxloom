@@ -746,7 +746,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 [[package]]
 name = "cli-support"
 version = "0.2.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "clap",
  "coded-diagnostic",
@@ -758,7 +758,7 @@ dependencies = [
 [[package]]
 name = "coded-diagnostic"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 
 [[package]]
 name = "colorchoice"
@@ -1997,7 +1997,7 @@ checksum = "669a445ee724c5c69b1b06fe0b63e70a1c84bc9bb7d9696cd4f4e3ec45050408"
 [[package]]
 name = "duration-text"
 version = "0.2.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "coded-diagnostic",
  "jiff",
@@ -2138,7 +2138,7 @@ dependencies = [
 [[package]]
 name = "exit-code"
 version = "0.2.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 
 [[package]]
 name = "fact-spool"
@@ -2170,7 +2170,7 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 [[package]]
 name = "file-lock"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "coded-diagnostic",
  "file-system",
@@ -2180,7 +2180,7 @@ dependencies = [
 [[package]]
 name = "file-system"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "coded-diagnostic",
  "os",
@@ -2202,7 +2202,7 @@ checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
 [[package]]
 name = "fixture-program"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "file-system",
  "os",
@@ -2273,7 +2273,7 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 [[package]]
 name = "fnv-hash"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 
 [[package]]
 name = "foldhash"
@@ -3788,7 +3788,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 [[package]]
 name = "os"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "fs4",
  "junction",
@@ -4115,7 +4115,7 @@ dependencies = [
 [[package]]
 name = "presentation"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "coded-diagnostic",
  "fluent-bundle",
@@ -4158,7 +4158,7 @@ dependencies = [
 [[package]]
 name = "process-env"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "os",
 ]
@@ -4177,7 +4177,7 @@ dependencies = [
 [[package]]
 name = "project-dir"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "coded-diagnostic",
  "file-system",
@@ -4711,7 +4711,7 @@ dependencies = [
 [[package]]
 name = "run-within"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "coded-diagnostic",
  "file-system",
@@ -5043,7 +5043,7 @@ dependencies = [
 [[package]]
 name = "secret-mask"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 
 [[package]]
 name = "security-framework"
@@ -5990,7 +5990,7 @@ dependencies = [
 [[package]]
 name = "test-dir"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 
 [[package]]
 name = "textwrap"
@@ -6046,7 +6046,7 @@ dependencies = [
 [[package]]
 name = "tidemark"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "coded-diagnostic",
 ]
@@ -6054,7 +6054,7 @@ dependencies = [
 [[package]]
 name = "tidemark-prost"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=a23f001a25048d01e67f033770ccbfb6971b45fd#a23f001a25048d01e67f033770ccbfb6971b45fd"
+source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=602054ca07ae4acf1ff3c946d5c9bd01865bf2c0#602054ca07ae4acf1ff3c946d5c9bd01865bf2c0"
 dependencies = [
  "prost",
  "tidemark",

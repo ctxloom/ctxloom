@@ -3,6 +3,7 @@
 use daemon_proto::v1;
 use library_application::fakes::{plain, Setup, CONFIG, ENVELOPE};
 use library_application::BundleCreated;
+use std::path::Path;
 
 use super::{create_bundle, Wrote};
 
@@ -1185,7 +1186,10 @@ fn test_a_bundle_import_reads_its_source_from_the_callers_directory() {
     )
     .result
     .unwrap();
-    assert_eq!(imported.source, "/work/demo/exported/notes");
+    assert_eq!(
+        Path::new(&imported.source),
+        Path::new("/work/demo/exported/notes")
+    );
     let planned = recorder.take();
     assert!(
         matches!(
@@ -1541,7 +1545,7 @@ fn test_a_bundle_export_plans_its_tree_below_the_callers_directory_and_answers_i
     else {
         panic!("{planned:?}")
     };
-    assert_eq!(dir, "/work/exported/demo");
+    assert_eq!(Path::new(dir), Path::new("/work/exported/demo"));
     assert!(files.iter().any(|f| f.path == "fragments/example.md"));
     let answered = super::export_bundle::respond(&request, wrote(Some(done)));
     assert_eq!(answered.destination, "exported/demo");
@@ -1598,13 +1602,14 @@ fn test_a_bundle_move_plans_its_one_move_and_answers_where_it_landed_as_typed() 
     let done = super::move_bundle::plan(&library, &plain(), &request, true)
         .result
         .unwrap();
-    assert_eq!(
-        recorder.take(),
-        [library_application::write::recording::Planned::MovedInto {
-            bundle: "demo".to_string(),
-            app_dir: "/work/other/.ctxloom".to_string(),
-        }]
-    );
+    let planned = recorder.take();
+    let [library_application::write::recording::Planned::MovedInto { bundle, app_dir }] =
+        &planned[..]
+    else {
+        panic!("{planned:?}")
+    };
+    assert_eq!(bundle, "demo");
+    assert_eq!(Path::new(app_dir), Path::new("/work/other/.ctxloom"));
     let answered = super::move_bundle::respond(&request, wrote(Some(done)));
     assert_eq!(answered.path, "other/.ctxloom/content/bundles/v2/demo");
     assert!(

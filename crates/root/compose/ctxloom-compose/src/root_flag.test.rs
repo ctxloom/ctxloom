@@ -1,9 +1,21 @@
 use super::*;
+use std::path::Path;
 
 fn env() -> Arc<EnvSnapshot> {
     Arc::new(
-        EnvSnapshot::of([("HOME", "/home/u"), ("CTXLOOM_ROOT", "/other")]).with_cwd("/work/here"),
+        EnvSnapshot::of([
+            ("HOME", "/home/u"),
+            ("USERPROFILE", "/home/u"),
+            ("CTXLOOM_ROOT", "/other"),
+        ])
+        .with_cwd("/work/here"),
     )
+}
+
+/// The joined directory is the host's: `\` joins on Windows, so the paths are
+/// compared as paths, which take either separator there.
+fn assert_same_path(got: Option<&str>, want: &str) {
+    assert_eq!(got.map(Path::new), Some(Path::new(want)));
 }
 
 #[test]
@@ -22,13 +34,13 @@ fn test_a_given_directory_wins_over_ctxloom_root() {
 #[test]
 fn test_a_relative_directory_is_resolved_against_the_working_directory() {
     let applied = applied(&env(), Some("sub")).expect("applied");
-    assert_eq!(applied.utf8("CTXLOOM_ROOT"), Some("/work/here/sub"));
+    assert_same_path(applied.utf8("CTXLOOM_ROOT"), "/work/here/sub");
 }
 
 #[test]
 fn test_a_bare_flag_names_the_users_home() {
     let applied = applied(&env(), Some("")).expect("applied");
-    assert_eq!(applied.utf8("CTXLOOM_ROOT"), Some("/home/u"));
+    assert_same_path(applied.utf8("CTXLOOM_ROOT"), "/home/u");
 }
 
 #[test]
@@ -62,7 +74,7 @@ fn test_a_given_daemon_root_wins_over_the_variable() {
 #[test]
 fn test_a_relative_daemon_root_is_resolved_against_the_working_directory() {
     let applied = home_dir_applied(&daemon_env(), Some("sub"));
-    assert_eq!(applied.utf8("CTXLOOM_HOME"), Some("/work/here/sub"));
+    assert_same_path(applied.utf8("CTXLOOM_HOME"), "/work/here/sub");
 }
 
 #[test]

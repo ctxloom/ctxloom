@@ -115,6 +115,10 @@ allow-git = [
   # presentation, os, file-system, file-lock, test-dir) and the driving-edge
   # shims (cli-support), the environment snapshot (process-env) and the rest.
   "https://github.com/benjaminabbitt/rust-support",
+  # TEMPORARY, with Cargo.toml's [patch]: cargo refuses a patch of a source to
+  # itself, so the patched copy of rust-support is reached through this host
+  # alias until the pin moves past the Windows fixture-program form.
+  "https://www.github.com/benjaminabbitt/rust-support",
   # harp-core: the word lists ids are minted from.
   "https://github.com/benjaminabbitt/harp",
 ]

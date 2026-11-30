@@ -2030,7 +2030,13 @@ async fn a_worktree_agents_child_is_minted_on_its_axis_and_works_in_its_checkout
         .collect();
     assert_eq!(minted, [Some("worktree".to_string())]);
     assert_eq!(
-        checkouts.asked.lock().unwrap().first().map(String::as_str),
+        checkouts
+            .asked
+            .lock()
+            .unwrap()
+            .first()
+            .map(|asked| asked.replace('\\', "/"))
+            .as_deref(),
         Some("prepare /work /home/u/.ctxloom/worktrees/calm-otter/kid dev")
     );
     let started = world.engine.started.lock().unwrap().clone();

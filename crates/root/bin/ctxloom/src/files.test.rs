@@ -9,21 +9,31 @@ use std::sync::Arc;
 use file_system::{Fs, Kind, Open, Perms, Rooted};
 use os::Mode;
 
-/// Whether this host runs the tests' fake programs: unix, the one flavor
-/// `fixture_program::install_program` does not refuse as `Unsupported`, with
-/// the `sh` (and links) they need. Elsewhere the asking test is skipped and
-/// says so on stderr, `SKIP <test>: <why>`, never silently; the same test
-/// runs unchanged on unix.
+/// Whether this host runs the tests' fake programs: unix, or Windows with a
+/// Git Bash `sh` on the PATH (`fixture_program::install_program` makes a
+/// `.cmd` there that runs the script with it). Elsewhere the asking test is
+/// skipped and says so on stderr, `SKIP <test>: <why>`, never silently.
 pub(crate) fn runs_scripts() -> bool {
-    if os::host().flavor() == os::Flavor::Unix {
+    if os::host().flavor() == os::Flavor::Unix || has_sh() {
         return true;
     }
     let test = std::thread::current();
     eprintln!(
-        "SKIP {}: its fake programs are sh scripts (unix only)",
+        "SKIP {}: its fake programs are sh scripts and no sh is on the PATH",
         test.name().unwrap_or("a test")
     );
     false
+}
+
+/// Whether `sh` runs: found on the PATH as the fake programs' `.cmd` finds it.
+fn has_sh() -> bool {
+    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS.get_or_init(|| {
+        std::process::Command::new("sh")
+            .args(["-c", "exit 0"])
+            .status()
+            .is_ok_and(|status| status.success())
+    })
 }
 
 /// The variable that picks the flavour the acceptance tests build and run:
@@ -151,8 +161,8 @@ pub(crate) fn put_mode(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>, mode: u3
 /// and linked to a shim, so no file the test wrote is exec'd (ETXTBSY). The
 /// only way a test makes a file to run; its directory made.
 ///
-/// Where the host cannot run one (`install_program` refuses `Unsupported`,
-/// off unix) it panics with [`UNSUPPORTED`] and the reason: a plain test asks
+/// Where the host cannot run one (`install_program` refuses `Unsupported`)
+/// it panics with [`UNSUPPORTED`] and the reason: a plain test asks
 /// [`runs_scripts`] first and never gets here, and the feature runner calls
 /// the scenario whose step did skipped (`gherkin_common::run_feature`).
 pub(crate) fn put_program(path: impl AsRef<Path>, text: &str) {

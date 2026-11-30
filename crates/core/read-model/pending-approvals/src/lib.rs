@@ -303,6 +303,12 @@ impl PendingApprovals {
     }
 }
 
+impl held_projection::Behindness for PendingApprovals {
+    fn behind(&self) -> Vec<held_projection::Behind> {
+        self.0.behind()
+    }
+}
+
 impl ProjectorHandler for PendingApprovals {
     fn name(&self) -> &str {
         self.0.name()

@@ -395,6 +395,12 @@ impl LibraryCheckouts {
     }
 }
 
+impl held_projection::Behindness for LibraryCheckouts {
+    fn behind(&self) -> Vec<held_projection::Behind> {
+        self.0.behind()
+    }
+}
+
 impl ProjectorHandler for LibraryCheckouts {
     fn name(&self) -> &str {
         self.0.name()

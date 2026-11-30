@@ -170,6 +170,12 @@ impl TrustIndexes {
     }
 }
 
+impl held_projection::Behindness for TrustIndexes {
+    fn behind(&self) -> Vec<held_projection::Behind> {
+        self.0.behind()
+    }
+}
+
 impl ProjectorHandler for TrustIndexes {
     fn name(&self) -> &str {
         self.0.name()

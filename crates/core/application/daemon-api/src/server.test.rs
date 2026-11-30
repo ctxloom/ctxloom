@@ -160,6 +160,8 @@ pub(crate) struct Loop {
     within: Mutex<Vec<Option<std::time::Duration>>>,
     /// Why its start-up catch-up failed, while it stands (OD-52).
     start_up: Mutex<Option<String>>,
+    /// The streams a projector is behind on.
+    pub(crate) behind: Mutex<Vec<held_projection::Behind>>,
     /// The daemon's home's ctxloom directory, once a test removed it.
     pub(crate) home_gone: Mutex<Option<String>>,
 }
@@ -196,6 +198,10 @@ impl Hosting for Loop {
 
     fn start_up_failed(&self) -> Option<String> {
         self.start_up.lock().unwrap().clone()
+    }
+
+    fn projections_behind(&self) -> Vec<held_projection::Behind> {
+        self.behind.lock().unwrap().clone()
     }
 
     fn home_gone(&self) -> Option<String> {
@@ -513,6 +519,107 @@ async fn the_calls_warnings_are_the_daemons_standing_ones() {
     *f.hosting.start_up.lock().unwrap() = None;
     f.hosting.hosted.lock().unwrap().clear();
     assert!(Calls::warnings(&f.api).is_empty());
+}
+
+// A projector behind (a gap fill failed, no fold has passed it) is a standing
+// warning: GetDaemon says it, so does what the edge attaches to every other
+// answer, and both stop saying it once the projector has caught up.
+#[tokio::test]
+async fn a_projection_behind_is_a_standing_warning_until_it_catches_up() {
+    let f = fixture(vec![]);
+    assert!(Calls::warnings(&f.api).is_empty());
+    let behind = held_projection::Behind {
+        projector: "session-index",
+        domain: "sessions".to_string(),
+        root: "0123456789abcdef0123456789abcdef".to_string(),
+        from: 3,
+        to: 7,
+        as_of: None,
+    };
+    *f.hosting.behind.lock().unwrap() = vec![behind.clone()];
+    let expected = crate::ProjectionBehind::from(behind).notice();
+    let daemon = f.api.get_daemon().await.unwrap();
+    assert_eq!(daemon.warnings, std::slice::from_ref(&expected));
+    assert_eq!(daemon.warnings[0].code, "daemon-api-projection-behind");
+    assert_eq!(Calls::warnings(&f.api), [expected]);
+    f.hosting.behind.lock().unwrap().clear();
+    assert!(Calls::warnings(&f.api).is_empty());
+    assert!(f.api.get_daemon().await.unwrap().warnings.is_empty());
+}
+
+// A plain read of a session says when its stream last changed as the index
+// folded it, in the session's existing `state_change_time`; a listing and a
+// search say it for each session they list.
+#[tokio::test]
+async fn a_sessions_reads_say_when_its_stream_last_changed_as_folded() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.catch_up().await;
+    let name = "projects/calm-quiet-heron/sessions/amber-swift-owl";
+    let got = f
+        .api
+        .get_session(v1::GetSessionRequest {
+            name: name.to_string(),
+        })
+        .await
+        .unwrap();
+    let folded = f
+        .index
+        .last_recorded(&got.uid)
+        .expect("the index folded it");
+    assert_eq!(got.state_change_time, Some(folded.into()));
+    let listed = f
+        .api
+        .list_sessions(v1::ListSessionsRequest {
+            parent: "projects/calm-quiet-heron".to_string(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(listed.sessions.len(), 1);
+    assert_eq!(listed.sessions[0].state_change_time, got.state_change_time);
+    let searched = f
+        .api
+        .search_sessions(v1::SearchSessionsRequest {
+            parent: "projects/calm-quiet-heron".to_string(),
+            words: vec!["amber".to_string()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        searched.sessions[0].state_change_time,
+        got.state_change_time
+    );
+}
+
+// The as-of notice is the edge's for a read of a projection that is behind,
+// and only then: nothing behind, nothing; behind, the newest instant folded.
+#[tokio::test]
+async fn a_read_carries_its_as_of_notice_only_while_its_projection_is_behind() {
+    let f = fixture(vec![]);
+    assert!(Calls::as_of(&f.api, &["session-index"]).is_empty());
+    *f.hosting.behind.lock().unwrap() = vec![held_projection::Behind {
+        projector: "session-index",
+        domain: "sessions".to_string(),
+        root: "00".to_string(),
+        from: 1,
+        to: 4,
+        as_of: Some(Timestamp {
+            seconds: 300,
+            nanos: 0,
+        }),
+    }];
+    let said = Calls::as_of(&f.api, &["session-index"]);
+    assert_eq!(said.len(), 1);
+    assert_eq!(said[0].code, "daemon-api-as-of");
+    assert!(
+        Calls::as_of(&f.api, &["trust-index"]).is_empty(),
+        "not its read"
+    );
+    f.hosting.behind.lock().unwrap().clear();
+    assert!(Calls::as_of(&f.api, &["session-index"]).is_empty());
 }
 
 // StopDaemon with nothing hosted: asked to drain.

@@ -144,6 +144,7 @@ pub(crate) fn serve(
             kept.clone()
         })
         .await;
+        says_failed_projectors(&core.edge(), &say);
         // Under test-support, the kill switch at a step (U6), on every book
         // the core applies: the launcher's, its one-shots', its clients'.
         #[cfg(feature = "test-support")]
@@ -421,7 +422,8 @@ fn shared_over(kept: &Projectors, (fs, home): (&Arc<dyn Fs>, &Path), pace: Pace)
                 configured: configured_drain_timeout(fs, home),
             },
         )
-        .watching(DaemonFiles::new(Arc::clone(fs), home)),
+        .watching(DaemonFiles::new(Arc::clone(fs), home))
+        .looking_behind(kept.behindness()),
     )
 }
 
@@ -1184,6 +1186,19 @@ impl<E: run_ports::Edge + 'static> run_ports::Edge for Dying<E> {
     }
 }
 
+/// A projector that fails after a commit is said in the log, once per
+/// failure, naming it and its cause: the commit stands, the caller is answered
+/// the failure, and nothing else would say it here.
+fn says_failed_projectors(edge: &Arc<CoreEdge>, say: &Say) {
+    let say = Arc::clone(say);
+    edge.failing(Box::new(move |projector, cause| {
+        said(
+            &say,
+            &format!("ERROR: the projector {projector} failed after a commit: {cause}"),
+        );
+    }));
+}
+
 /// Under test-support (U6): the core's `edge` tells each book it applied to
 /// the kill switch, which kills the daemon outright once a book of the step
 /// it names is applied, before it is answered: `enqueued` (a run's
@@ -1713,6 +1728,8 @@ struct Shared {
     start_up: Mutex<Option<String>>,
     /// Where a drain's period comes from.
     period: Period,
+    /// The read models, asked where each is behind (a standing warning).
+    behindness: Vec<Arc<dyn held_projection::Behindness>>,
     /// The daemon's home's ctxloom directory, once it is gone (OD-60, owner
     /// 2026-11-17), looked at each time it is asked.
     home_gone: HomeGone,
@@ -1764,7 +1781,16 @@ impl Shared {
             wake: Arc::new(tokio::sync::Notify::new()),
             heartbeat: Arc::default(),
             start_up: Mutex::new(None),
+            behindness: Vec::new(),
             home_gone: Box::new(|| None),
+        }
+    }
+
+    /// The same, asking `models` where each is behind.
+    fn looking_behind(self, models: Vec<Arc<dyn held_projection::Behindness>>) -> Shared {
+        Shared {
+            behindness: models,
+            ..self
         }
     }
 
@@ -1916,6 +1942,13 @@ impl daemon_api::Hosting for Shared {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    fn projections_behind(&self) -> Vec<held_projection::Behind> {
+        self.behindness
+            .iter()
+            .flat_map(|model| model.behind())
+            .collect()
     }
 }
 

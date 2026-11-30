@@ -1,5 +1,6 @@
 //! One fold fed by two drivers: each page reaches the model once (S32).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::angzarr_ports::{tombstone, BoxFuture};
@@ -66,7 +67,7 @@ fn page(sequence: u64, cause: &str) -> EventPage {
                 })
             }),
             recorded_at: Some(Timestamp {
-                seconds: 1,
+                seconds: 1 + i64::try_from(sequence).unwrap(),
                 nanos: 0,
             }),
             ..EventMeta::default()
@@ -137,7 +138,7 @@ fn a_stream_closed_by_a_tombstone_is_folded_afresh_from_it() {
 fn a_tombstone_past_the_fold_is_no_gap() {
     let store = Arc::new(Store {
         reads: Mutex::new(Vec::new()),
-        fails: false,
+        fails: AtomicBool::new(false),
     });
     let held = Held::<Pages>::new(Some(store.clone()));
     hand(&held, book(1, 0..2, "a"));
@@ -181,7 +182,7 @@ fn a_gap_with_no_fill_waits_for_the_catch_up() {
 /// The store's pages, as a fill reads them; each read is recorded.
 struct Store {
     reads: Mutex<Vec<(u64, u64)>>,
-    fails: bool,
+    fails: AtomicBool,
 }
 
 impl Fill for Store {
@@ -192,7 +193,7 @@ impl Fill for Store {
         to: u64,
     ) -> BoxFuture<'a, Result<Vec<EventPage>, StoreError>> {
         self.reads.lock().unwrap().push((from, to));
-        let fails = self.fails;
+        let fails = self.fails.load(Ordering::SeqCst);
         Box::pin(async move {
             if fails {
                 return Err(StoreError::Unavailable(
@@ -209,7 +210,7 @@ impl Fill for Store {
 fn a_gap_is_filled_from_the_store_first() {
     let store = Arc::new(Store {
         reads: Mutex::new(Vec::new()),
-        fails: false,
+        fails: AtomicBool::new(false),
     });
     let held = Held::<Pages>::new(Some(store.clone()));
     hand(&held, book(1, 0..1, "a"));
@@ -219,16 +220,53 @@ fn a_gap_is_filled_from_the_store_first() {
     assert_eq!(view.value, [4]);
 }
 
-// A fill that fails folds nothing out of order, and fails nothing.
+// A fill that fails folds nothing out of order and says so, loudly: the
+// handler's error is the coded `held-projection-gap-unfilled` (the kernel
+// reports it and dead-letters the book), the model keeps its state, and the
+// next book, with a fill that works, folds the gap. Nothing panics.
 #[test]
-fn a_fill_that_fails_waits_for_the_catch_up() {
+fn a_fill_that_fails_is_said_and_the_next_book_retries_it() {
     let store = Arc::new(Store {
         reads: Mutex::new(Vec::new()),
-        fails: true,
+        fails: AtomicBool::new(true),
     });
-    let held = Held::<Pages>::new(Some(store));
-    hand(&held, book(1, 3..4, "a"));
-    assert_eq!(folded(&held), Vec::<(u8, u64)>::new());
+    let held = Held::<Pages>::new(Some(store.clone()));
+    hand(&held, book(1, 0..1, "a"));
+    let failed = block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 3..4, "a")),
+    }))
+    .expect_err("a gap the store cannot fill is the handler's error");
+    assert_eq!(
+        failed.extras.get("cause").map(String::as_str),
+        Some("held-projection-gap-unfilled")
+    );
+    for (name, value) in [
+        ("cause.projector", "pages"),
+        ("cause.domain", "d"),
+        ("cause.root", "01010101010101010101010101010101"),
+        ("cause.from", "1"),
+        ("cause.to", "3"),
+    ] {
+        assert_eq!(
+            failed.extras.get(name).map(String::as_str),
+            Some(value),
+            "{name}: {failed:?}"
+        );
+    }
+    assert!(
+        failed
+            .extras
+            .get("cause.ext_err_txt")
+            .is_some_and(|t| !t.is_empty()),
+        "{failed:?}"
+    );
+    assert_eq!(folded(&held), [(1, 0)], "the model is as it was");
+    assert_eq!(held.position(), 1, "nothing changed, nobody woken");
+
+    // The next book of the stream retries the fill, the store being well.
+    store.fails.store(false, Ordering::SeqCst);
+    hand(&held, book(1, 4..5, "a"));
+    assert_eq!(folded(&held), [(1, 0), (1, 1), (1, 2), (1, 3), (1, 4)]);
 }
 
 #[test]
@@ -455,4 +493,114 @@ fn test_projections_locked_one_after_the_other_are_free() {
     }
     drop(pages.lock());
     drop(other.lock());
+}
+
+// A projector whose gap fill failed is BEHIND on that stream: the mark names
+// the stream and the missing range, is state of the fold itself, and is gone
+// once a later fold has filled the range. A gap with no fill to ask is not
+// a failure and is no mark.
+#[test]
+fn a_projector_behind_after_a_failed_fill_says_where_until_a_fold_fills_it() {
+    let store = Arc::new(Store {
+        reads: Mutex::new(Vec::new()),
+        fails: AtomicBool::new(true),
+    });
+    let held = Held::<Pages>::new(Some(store.clone()));
+    assert!(held.behind().is_empty());
+    hand(&held, book(1, 0..1, "a"));
+    let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 3..4, "a")),
+    }))
+    .expect_err("the fill fails");
+    let behind = held.behind();
+    assert_eq!(behind.len(), 1, "{behind:?}");
+    assert_eq!(behind[0].projector, "pages");
+    assert_eq!(behind[0].domain, "d");
+    assert_eq!(behind[0].root, "01010101010101010101010101010101");
+    assert_eq!((behind[0].from, behind[0].to), (1, 3));
+
+    // Still failing: still behind, the range as asked now.
+    let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 4..5, "a")),
+    }))
+    .expect_err("the fill fails again");
+    assert_eq!(held.behind().len(), 1);
+
+    // The store recovers and the next book folds the gap: no longer behind.
+    store.fails.store(false, Ordering::SeqCst);
+    hand(&held, book(1, 5..6, "a"));
+    assert!(held.behind().is_empty(), "{:?}", held.behind());
+}
+
+#[test]
+fn a_gap_nobody_fills_is_no_mark() {
+    let held = Held::<Pages>::default();
+    hand(&held, book(1, 0..1, "a"));
+    hand(&held, book(1, 3..4, "a"));
+    assert!(held.behind().is_empty());
+}
+
+// A stream the catch-up hands whole again recovers the projector too.
+#[test]
+fn a_catch_up_that_hands_the_stream_whole_clears_the_mark() {
+    let store = Arc::new(Store {
+        reads: Mutex::new(Vec::new()),
+        fails: AtomicBool::new(true),
+    });
+    let held = Held::<Pages>::new(Some(store));
+    hand(&held, book(1, 0..1, "a"));
+    let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 3..4, "a")),
+    }));
+    assert_eq!(held.behind().len(), 1);
+    hand(&held, book(1, 0..4, "a"));
+    assert!(held.behind().is_empty());
+}
+
+fn at(seconds: i64) -> Option<Timestamp> {
+    Some(Timestamp { seconds, nanos: 0 })
+}
+
+// The fold keeps, per stream, the newest instant its events were recorded:
+// how current the model is on that stream. A stream it has folded nothing of
+// has none.
+#[test]
+fn the_newest_instant_folded_is_kept_per_stream() {
+    let held = Held::<Pages>::default();
+    assert_eq!(held.last_recorded("d", &[1; 16]), None);
+    hand(&held, book(1, 0..3, "a"));
+    hand(&held, book(2, 0..1, "b"));
+    assert_eq!(held.last_recorded("d", &[1; 16]), at(3));
+    assert_eq!(held.last_recorded("d", &[2; 16]), at(1));
+    assert_eq!(held.last_recorded("d", &[3; 16]), None);
+    assert_eq!(held.last_recorded("other", &[1; 16]), None);
+    hand(&held, book(1, 3..5, "a"));
+    assert_eq!(held.last_recorded("d", &[1; 16]), at(5));
+}
+
+// A page folded again, or passed over, moves nothing back.
+#[test]
+fn a_book_handed_again_does_not_move_the_instant() {
+    let held = Held::<Pages>::default();
+    hand(&held, book(1, 0..4, "a"));
+    hand(&held, book(1, 0..2, "a"));
+    assert_eq!(held.last_recorded("d", &[1; 16]), at(4));
+}
+
+// A projector behind says how current it is on the stream: the newest
+// instant it folded there.
+#[test]
+fn a_projector_behind_says_the_instant_it_folded_to() {
+    let store = Arc::new(Store {
+        reads: Mutex::new(Vec::new()),
+        fails: AtomicBool::new(true),
+    });
+    let held = Held::<Pages>::new(Some(store));
+    hand(&held, book(1, 0..2, "a"));
+    let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 5..6, "a")),
+    }));
+    let behind = held.behind();
+    assert_eq!(behind.len(), 1);
+    assert_eq!(behind[0].as_of, at(2));
 }

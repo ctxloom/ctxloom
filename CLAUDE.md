@@ -2456,6 +2456,47 @@ the pace. The start's sweep runs BEFORE the daemon is advertised (its
 discovery file published), so the first command that finds a new daemon
 finds the record whole (T18).
 
+A COMMAND OR FACT THAT COMMITTED IS ANSWERED SUCCESS WHEN ONLY A PROJECTOR
+FAILED AFTER THE COMMIT (owner ruling 2026-11-30): angzarr reports a failed
+projector as `Failure::Projection` (a chain) or `SyncProjectionFailed` (a
+simple call's named one) although the events are committed, and a retry is a
+DUPLICATE; `embedded-edge`'s `EmbeddedEdge` (`handle`, `serve`, `serve_sync`:
+so the hook listener, the daemon's service and the in-process `EdgeSink` alike)
+answers the success the caller would have had (`committed_despite`: the
+committed events, delivery Applied; a `HandleSync` whose named projector
+failed answers the stream with no events and NO projection, which its callers
+already read back from `GetSession` as when none comes back; a retried commit
+is reported Applied too, an accepted imprecision) and the failure is still
+logged (`ERROR: the projector <name> failed after a commit: ...`). A
+PROJECTOR BEHIND is said, not hidden: when a gap fill fails
+(`held-projection-gap-unfilled`, the handler's error) `Held` keeps the
+missing range per stream (`Held::behind`, `held_projection::Behind`: projector,
+stream, `from..to`, and `as_of`, the newest instant folded there) until a
+later fold passes it, state of the fold itself. Every read model implements
+`held_projection::Behindness`, the daemon lists them (`Projectors::behindness`,
+`Shared`'s `behindness`, `Hosting::projections_behind`), and `Api::warnings`
+chains one notice per stream behind (`daemon-api-projection-behind`, args
+`projector`, `domain`, `root`, `from`, `to`, with a `-fix`; wording a DRAFT)
+between the start-up's and the hand-over's, so it rides `Daemon.warnings` and
+every answer's `WARNING_METADATA` and clears when the projector catches up.
+HOW CURRENT A READ IS (owner ruling 2026-11-30, "sessions now; as-of only when
+behind"): the fold keeps, per stream, the newest `recorded_at` it folded
+(`Held::last_recorded(domain, root)`, `SessionIndexes::last_recorded(id)`).
+`Session.state_change_time` (field 27) has TWO meanings: on `GetSession`,
+`ListSessions` and `SearchSessions` it is when the session's stream LAST
+CHANGED AS THE INDEX FOLDED IT ("last event folded"); in the `ctxloom top`
+watch it is the session's LAST ACTIVITY from the timeline (below), which
+`top` keeps and overwrites. Any other read of a projection (the session reads'
+`session-index`, `pending-messages` and `daemon-board`, the approvals' and
+trusts') carries an "as of" notice ONLY WHILE its projection is behind:
+`daemon-api-as-of`, args `projector` and `time` (RFC 3339, UTC; wording a
+DRAFT), the newest instant that projector folded on the streams it is behind
+on (`daemon_api::AsOf`, `Calls::as_of`, attached by `daemon_api_grpc`'s
+`answer_as_of` as `NOTICE_METADATA`), which the client hears like a warning
+(`DaemonClient::heard_notices`) and the command says once on stderr; a normal
+answer carries none. The library reads read the files, not a projection, and
+carry none.
+
 SWEEP, RE-HOST AND T21 (slice 4 U6; T18, T19, S18, S47, OD-19). The start's
 sweep releases a lost run's checkout WIP-safe (`LostCheckouts`: only one
 under ctxloom's own `<home>/.ctxloom/worktrees/`, never the project; the
@@ -3426,7 +3467,8 @@ state still wins, and `ended` keeps its word. The on-screen `state=` filter matc
 `Session.activity` (field 30, additive, nested enum `Session.Activity`:
 `WORKING`, `IDLE`, unspecified for a session not live or with no timeline, which
 the screen then says `live`) and `Session.state_change_time`
-(field 27, additive) in the top watch: the time of the session timeline's
+(field 27, additive; on a plain session read it means the stream's last event
+folded, above) in the top watch: the time of the session timeline's
 NEWEST entry of any kind (prompt, words, tool call, turn end, lifecycle, ask;
 `TimelineIndex::last_activity_at`, so every log entry resets the age), else the
 end time of an ended session, else

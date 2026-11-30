@@ -43,7 +43,8 @@ pub(crate) fn text_of(entry: &v1::LogEntry, of: &Of<'_>) -> String {
 /// failure, a fault), the record of what the daemon did quiet.
 pub(crate) fn tone_of(entry: &v1::LogEntry, of: &Of<'_>) -> Option<Tone> {
     match &entry.entry {
-        Some(Arm::Prompt(_)) => Some(Tone::Strong),
+        Some(Arm::Prompt(_)) => Some(Tone::User),
+        Some(Arm::Words(_)) => Some(Tone::Assistant),
         Some(Arm::Tool(tool)) => {
             let errored =
                 tool.status.map(log_tool::Status::try_from) == Some(Ok(log_tool::Status::Error));
@@ -64,7 +65,7 @@ pub(crate) fn tone_of(entry: &v1::LogEntry, of: &Of<'_>) -> Option<Tone> {
             },
         ),
         Some(Arm::TurnEnd(_) | Arm::Compaction(_) | Arm::Clear(_)) => Some(Tone::Quiet),
-        Some(Arm::Words(_) | Arm::Ask(_)) | None => None,
+        Some(Arm::Ask(_)) | None => None,
     }
 }
 

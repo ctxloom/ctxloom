@@ -245,12 +245,14 @@ fn toned() -> Frame {
             "  01:01:02 tool Bash: make".to_string(),
             "  01:01:03 tool Bash: make (exit 2)".to_string(),
             "  01:01:04 started".to_string(),
+            "  01:01:05 assistant: ok".to_string(),
         ],
         log_marks: vec![
-            vec![mark(2, 8, Tone::Quiet), mark(11, 8, Tone::Strong)],
+            vec![mark(2, 8, Tone::Quiet), mark(11, 8, Tone::User)],
             vec![mark(2, 8, Tone::Quiet), mark(11, 14, Tone::Tool)],
             vec![mark(2, 8, Tone::Quiet), mark(11, 22, Tone::Fault)],
             vec![mark(2, 8, Tone::Quiet), mark(11, 7, Tone::Quiet)],
+            vec![mark(2, 8, Tone::Quiet), mark(11, 13, Tone::Assistant)],
         ],
         ..frame()
     }
@@ -317,6 +319,30 @@ fn test_log_entries_are_painted_by_kind() {
     assert_eq!(cell_of(&buffer, "tool Bash: make", 12).fg, Color::Cyan);
     assert_eq!(cell_of(&buffer, "(exit 2)", 12).fg, Color::Red);
     assert_eq!(cell_of(&buffer, "01:01:04 started", 12).fg, Color::DarkGray);
+}
+
+#[test]
+fn test_the_users_words_are_bold_blue_and_the_assistants_plain_amber_neither_dim() {
+    let buffer = buffer_of(&toned(), true);
+    let user = cell_of(&buffer, "user: hi", 12);
+    assert_eq!(user.fg, Color::Indexed(31));
+    assert!(user.modifier.contains(Modifier::BOLD));
+    assert!(!user.modifier.contains(Modifier::DIM));
+    let assistant = cell_of(&buffer, "assistant: ok", 12);
+    assert_eq!(assistant.fg, Color::Indexed(130));
+    assert!(!assistant.modifier.contains(Modifier::BOLD));
+    assert!(!assistant.modifier.contains(Modifier::DIM));
+}
+
+#[test]
+fn test_with_no_colour_the_user_and_the_assistant_differ_by_weight_alone() {
+    let buffer = buffer_of(&toned(), false);
+    let user = cell_of(&buffer, "user: hi", 12);
+    let assistant = cell_of(&buffer, "assistant: ok", 12);
+    assert!(user.modifier.contains(Modifier::BOLD));
+    assert!(!assistant.modifier.contains(Modifier::BOLD));
+    assert!(!user.modifier.contains(Modifier::DIM));
+    assert!(!assistant.modifier.contains(Modifier::DIM));
 }
 
 #[test]

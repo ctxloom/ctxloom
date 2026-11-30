@@ -173,12 +173,22 @@ fn paint_pane(
 
 /// How a tone looks: a colour where `colour`, else only a weight, so a plain
 /// terminal still tells the strong from the quiet.
+///
+/// The user's and the assistant's words differ by weight (the user's bold)
+/// and by a blue against an amber, the pair deuteranopia and protanopia keep
+/// apart; neither is dim. Each is a fixed xterm-256 colour of middling
+/// luminance, so it reads on a dark and a light background alike: 31
+/// (#0087af) at 5.1:1 on black and 4.1:1 on white, 130 (#af5f00) at 4.5:1
+/// and 4.7:1. A named colour would follow the theme's palette, whose yellow
+/// and cyan fade on a light background.
 fn style_of(tone: Tone, colour: bool) -> Style {
     let (fg, weight) = match tone {
         Tone::Live => (Color::Green, Modifier::empty()),
         Tone::Ended | Tone::Quiet => (Color::DarkGray, Modifier::DIM),
         Tone::Ask => (Color::Red, Modifier::BOLD),
         Tone::Strong => (Color::Reset, Modifier::BOLD),
+        Tone::User => (Color::Indexed(31), Modifier::BOLD),
+        Tone::Assistant => (Color::Indexed(130), Modifier::empty()),
         Tone::Tool => (Color::Cyan, Modifier::empty()),
         Tone::Fault => (Color::Red, Modifier::empty()),
         Tone::Cursor => (Color::Yellow, Modifier::BOLD),

@@ -14,7 +14,6 @@ fn request() -> EnqueueRequest {
         incarnation: 1,
         mode: runs::RunMode::Interactive,
         evidence: Evidence::passing("claude-code"),
-        launcher_lock: "/home/u/.ctxloom/runs/run-1.lock".to_string(),
         grant: None,
         spec: None,
     }
@@ -160,37 +159,6 @@ async fn a_run_is_enqueued_before_its_session_is_minted() {
     assert_eq!(enqueued.run, runs::run_root(SESSION_ME, 1));
 }
 
-// Rulings 86, 92: the enqueue journals the run's own lock, which its launcher
-// holds.
-#[tokio::test]
-async fn the_enqueue_journals_the_lock_its_launcher_holds() {
-    let edge = Arc::new(KernelEdge::new());
-    minted(&edge).await;
-    let enqueuer = Enqueuer::new(Arc::clone(&edge));
-    let enqueued = enqueuer.enqueue(request()).await.unwrap();
-    let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
-        root: Some(enqueued.run.clone()),
-        edition: None,
-    };
-    let pages = edge.events(&cover, 0).await.unwrap();
-    let launcher = pages.iter().find_map(|page| match &page.body {
-        Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
-            match runs::RunEvent::from_any(any) {
-                Ok(runs::RunEvent::RunEnqueued(enqueued)) => Some(enqueued.launcher_lock),
-                _ => None,
-            }
-        }
-        _ => None,
-    });
-    assert_eq!(
-        launcher.as_deref(),
-        Some("/home/u/.ctxloom/runs/run-1.lock")
-    );
-}
-
-// Step 9 (owner ruling 2026-11-17): what a run is given is journaled in its
-// RunEnqueued, as the request says it.
 #[tokio::test]
 async fn the_enqueue_journals_what_the_run_was_given() {
     let edge = Arc::new(KernelEdge::new());

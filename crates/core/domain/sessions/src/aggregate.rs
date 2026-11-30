@@ -46,6 +46,7 @@ use crate::{
     RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordTurnEnded,
     SessionEnded, SessionReopened, ToolCalled, TurnEnded,
 };
+use crate::{RecordWatchClosed, RecordWatchOpened, WatchClosed, WatchOpened};
 
 /// The session aggregate: one session, folded from its stream.
 #[derive(Clone, Debug, Default)]
@@ -626,6 +627,38 @@ impl SessionAggregate {
             bundles: fact.bundles,
             paths: fact.paths,
         }))
+    }
+
+    /// A watch of the session was opened.
+    #[handles_fact(RecordWatchOpened)]
+    fn watch_opened_fact(
+        &self,
+        fact: RecordWatchOpened,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(wake::watch_opened(&self.session, &fact))
+    }
+
+    /// A watch of the session ended.
+    #[handles_fact(RecordWatchClosed)]
+    fn watch_closed_fact(
+        &self,
+        fact: RecordWatchClosed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(wake::watch_closed(&self.session, &fact))
+    }
+
+    #[applies(WatchOpened)]
+    fn applied_watchopened(&mut self, event: WatchOpened, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    #[applies(WatchClosed)]
+    fn applied_watchclosed(&mut self, event: WatchClosed, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
     }
 
     /// RecordLibraryChanged (owner ruling 2026-11-27): a library change the

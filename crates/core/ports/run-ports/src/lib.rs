@@ -25,12 +25,13 @@ mod host;
 mod infrastructure;
 mod launch;
 mod launcher;
-mod locks;
+mod lease;
 mod login;
 mod permit;
 mod program;
 mod records;
 mod sealing;
+mod session_hold;
 mod settings;
 mod sink;
 mod tls;
@@ -85,7 +86,9 @@ pub use launcher::{
     Exit, LaunchEvent, LaunchFailure, Limits, Parks, RunnerLauncher, Running, TurnCommand,
     TurnLaunch, TurnOutput,
 };
-pub use locks::{HeldLock, LockError, LockProbe, RunLocks};
+pub use lease::{
+    lease_seconds, renew_every, LEASE_SECONDS, RENEWALS_PER_LEASE, TEST_LEASE_VARIABLE,
+};
 pub use login::{LinkState, LoginLinks};
 pub use permit::{
     carried, carriers_for, credential_set, owned_names, permits, Permits, CARRIER_PREFIX,
@@ -99,6 +102,7 @@ pub use sealing::{
     KeyInfo, KeySet, KeysSeen, ProjectEvidence, ProjectFacts, ProjectSecrets, Sealer, Sealing,
     SealingError,
 };
+pub use session_hold::{HeldLock, LockError, NamedLocks};
 pub use settings::{
     AuthSetting, CredentialPolicy, EngineSettings, SessionHome, APPROVAL_TIMEOUT_DEFAULT,
 };

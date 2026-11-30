@@ -23,10 +23,6 @@ pub struct EnqueueRequest {
     pub mode: runs::RunMode,
     /// What the run's pre-launch checks are judged on (rulings 73e, 73f).
     pub evidence: Evidence,
-    /// The run's own lock file, which the enqueuing process holds until the
-    /// runner is started (rulings 86, 92): journaled, so a later process can
-    /// tell when its launcher died.
-    pub launcher_lock: String,
     /// What the run is given (step 9: the grant record, journaled): its MCP
     /// servers by name and its permissions document; none, no record.
     pub grant: Option<runs::Grant>,
@@ -136,7 +132,6 @@ impl<E: Edge> Enqueuer<E> {
                 .into_iter()
                 .map(|runs::LaunchFinding { text, remedy }| runs::FatalFinding { text, remedy })
                 .collect(),
-            launcher_lock: request.launcher_lock,
             untrusted_settings: request.evidence.untrusted_settings,
             grant: request.grant,
             spec: request.spec,

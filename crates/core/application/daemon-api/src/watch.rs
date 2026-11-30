@@ -8,7 +8,6 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use daemon_application::OpenWatch;
 use daemon_board::Boards;
 use daemon_proto::v1;
 use pending_messages::PendingMessages;
@@ -29,7 +28,8 @@ pub struct SessionTail {
     keepalive: Duration,
     /// The signal last yielded, none before the first.
     last: Option<v1::SessionSignal>,
-    _open: OpenWatch,
+    /// Records the watch closed when the tail is dropped.
+    _open: Option<Box<dyn std::any::Any + Send + Sync>>,
 }
 
 impl SessionTail {
@@ -37,14 +37,13 @@ impl SessionTail {
     /// on, over empty projections, with `keepalive`: the signal it yields is
     /// the empty one, again each keepalive. What an edge's own test serves.
     pub fn idle(keepalive: Duration) -> SessionTail {
-        let watches = daemon_application::SessionWatches::new(keepalive);
         SessionTail {
             pending: PendingMessages::default(),
             board: Boards::default(),
             session: String::new(),
             keepalive,
             last: None,
-            _open: watches.open(""),
+            _open: None,
         }
     }
 
@@ -99,24 +98,40 @@ pub(crate) fn wake_of(state: Option<&SessionState>) -> &'static str {
     }
 }
 
-impl<E: Edge> Api<E> {
-    /// The API, its `WatchSession` watching through `watches` (shared with
-    /// the daemon's loop, which publishes).
-    pub fn watching(self, watches: Arc<daemon_application::SessionWatches>) -> Api<E> {
+/// A watch recorded open, recorded closed when dropped: the stream of the
+/// watcher's `WatchSession` ended, whoever ended it.
+struct Recorded<E: Edge + 'static> {
+    edge: Arc<E>,
+    session: String,
+    watcher: String,
+}
+
+impl<E: Edge + 'static> Drop for Recorded<E> {
+    fn drop(&mut self) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let edge = Arc::clone(&self.edge);
+        let book = sessions::watch_closed_book(&self.session, &self.watcher, "dropped");
+        runtime.spawn(async move {
+            let _ = edge.handle(book).await;
+        });
+    }
+}
+
+impl<E: Edge + 'static> Api<E> {
+    /// The API, its `WatchSession` paced by `watches` (the daemon's loop
+    /// publishes at the same keepalive).
+    pub fn watching(self, watches: Arc<daemon_application::WatchPace>) -> Api<E> {
         Api {
             watches: Some(watches),
             ..self
         }
     }
 
-    /// Whether `session`'s (its stable id) ctxloom MCP server watches it.
-    pub(crate) fn wakeable(&self, session: &str) -> bool {
-        self.watches
-            .as_ref()
-            .is_some_and(|watches| watches.is_watched(session))
-    }
-
-    /// `WatchSession`: the session `request` names, watched from now.
+    /// `WatchSession`: the session `request` names, watched from now; the
+    /// watch is recorded open on the session, and closed when the stream is
+    /// dropped.
     pub async fn watch_session(
         &self,
         request: v1::WatchSessionRequest,
@@ -132,12 +147,25 @@ impl<E: Edge> Api<E> {
                 name: request.name.clone(),
             })));
         }
+        let watcher = format!("mcp:{}", uuid::Uuid::now_v7());
+        self.parts
+            .edge
+            .handle(sessions::watch_opened_book(&session, &watcher))
+            .await
+            .map_err(|failure| ApiError::Failed {
+                detail: format!("the watch was not recorded: {failure:?}"),
+            })?;
+        let recorded = Recorded {
+            edge: Arc::clone(&self.parts.edge),
+            session: session.clone(),
+            watcher,
+        };
         Ok(SessionTail {
             pending: self.parts.pending.clone(),
             board: self.parts.board.clone(),
             keepalive: watches.keepalive(),
             last: None,
-            _open: watches.open(&session),
+            _open: Some(Box::new(recorded)),
             session,
         })
     }

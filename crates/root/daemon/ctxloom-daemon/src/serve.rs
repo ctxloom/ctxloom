@@ -21,7 +21,6 @@
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -159,7 +158,7 @@ pub(crate) fn serve(
         let terminals = terminals_over(&core, home, &temp, &sealing);
         // Listening for SIGTERM BEFORE it advertises: a signal sent as the
         // advertisement is seen must not meet the default disposition.
-        let terminated = hear_terminate((&fs, home), &shared, &say);
+        let terminated = hear_terminate(&fs, &shared, &say);
         let started = start(
             &fs,
             (home, &temp),
@@ -194,11 +193,10 @@ pub(crate) fn serve(
         let scheduler = scheduler_over(&core, &kept, (pace, &files), &say);
         // A SIGTERM is a drain (owner, 2026-11-15), a second one the plain
         // stop (`--even-if-live`); heard for the daemon's life.
-        let frontends = liveness::FrontendLocks::new(Arc::clone(&fs), home);
         let result = run(
             &mut launcher,
             &core,
-            (&files, &own, &held, &frontends),
+            (&files, &own, &held),
             (pace, &shared, &terminals, lifeline.as_ref()),
             &say,
         )
@@ -597,25 +595,18 @@ const LIFELINE_GRACE: Duration = Duration::from_secs(10);
 #[cfg(feature = "test-support")]
 const LIFELINE_EXIT: i32 = 32;
 
-/// How often a SIGTERM's drain looks again at its timeout, to tell the live
-/// frontends a changed one.
-const RETELL_LOOK: Duration = Duration::from_secs(1);
-
 /// Hear SIGTERM for the daemon's life (owner, 2026-11-15): the first asks
 /// it to drain within its configured timeout, as
 /// `daemon stop --drain` does; a second is the plain stop, ending what it
 /// hosts (`--even-if-live`, ruling 114's stop of each engine). None heard
 /// when the platform cannot listen (said in the log).
 ///
-/// The drain also TELLS each live interactive frontend of `home` at once
-/// (owner, 2026-11-15, OD-63) when it will be stopped: at the drain's
-/// timeout from its start, by itself (its notice's `stop_at`), as nothing
-/// else asks it then. The draining daemon stays while a live frontend
-/// remains ([`stays_for`]), so the frontend's last reports reach it. A
-/// timeout changed while the drain runs is told again while the daemon
-/// lives.
+/// The drain's loop, not this task, tells the live frontends when they
+/// will be stopped and asks them to stop then: both are commands on their
+/// runs' streams (`NotifyHolder`, `RequestStop`), sent through the daemon's
+/// own edge.
 fn hear_terminate(
-    (fs, home): (&Arc<dyn Fs>, &Path),
+    fs: &Arc<dyn Fs>,
     shared: &Arc<Shared>,
     say: &Say,
 ) -> Option<tokio::task::JoinHandle<()>> {
@@ -630,53 +621,16 @@ fn hear_terminate(
         }
     };
     let (shared, say) = (Arc::clone(shared), Arc::clone(say));
-    let frontends = liveness::FrontendLocks::new(Arc::clone(fs), home);
     Some(tokio::spawn(async move {
         let _ = signals.recv().await;
         said(&say, "SIGTERM: asked to drain");
         daemon_api::Hosting::drain(shared.as_ref(), None);
         shared.wake.notify_one();
-        let started = super::drain::epoch_seconds();
-        let mut told = None;
-        loop {
-            let period = shared.drain_period();
-            if told != Some(period) {
-                told = Some(period);
-                tell_frontends(&frontends, started + period.as_secs(), &say);
-            }
-            // `recv` is a poll of the signal source: cancelled by the
-            // timeout, it loses no signal.
-            if tokio::time::timeout(RETELL_LOOK, signals.recv())
-                .await
-                .is_ok()
-            {
-                break;
-            }
-        }
+        let _ = signals.recv().await;
         said(&say, "SIGTERM again: asked to stop even if live");
         daemon_api::Hosting::stop(shared.as_ref(), true);
         shared.wake.notify_one();
     }))
-}
-
-/// Tell each live frontend that it will be stopped at `stop_at` (seconds
-/// since the epoch), by itself; each said in the log.
-fn tell_frontends(frontends: &liveness::FrontendLocks, stop_at: u64, say: &Say) {
-    let left =
-        std::time::Duration::from_secs(stop_at.saturating_sub(super::drain::epoch_seconds()));
-    for pid in frontends.live() {
-        let notice = liveness::FrontendNotice {
-            text: super::drain::notice_text(left),
-            stop_at: Some(stop_at),
-        };
-        match frontends.tell(pid, &notice) {
-            Ok(()) => said(
-                say,
-                &format!("told the frontend pid {pid}: {}", notice.text),
-            ),
-            Err(e) => said(say, &format!("cannot tell the frontend pid {pid}: {e}")),
-        }
-    }
 }
 
 /// What the daemon says of itself, fixed at its start (`started_at` its
@@ -695,7 +649,7 @@ fn about(stamp: &str, started_at: i64, pace: Pace) -> daemon_api::About {
 
 /// The launcher, its drain's period `pace.hand_over` timed by this process's
 /// clock (OD-54).
-fn timed<E: run_ports::Edge>(launcher: Daemon<E>, pace: Pace) -> Daemon<E> {
+fn timed<E: run_ports::Edge + 'static>(launcher: Daemon<E>, pace: Pace) -> Daemon<E> {
     launcher
         .clocked(Arc::new(ProcessClock(Instant::now())))
         .handing_over_within(pace.hand_over)
@@ -812,7 +766,7 @@ async fn start(
     let started_at = seconds_now();
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
-    let watches = daemon_application::SessionWatches::new(daemon_application::KEEPALIVE);
+    let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
     let api = daemon_api::Api::new(daemon_api::Parts {
         edge: Arc::clone(&edge),
         index: kept.index.clone().unwrap_or_default(),
@@ -833,18 +787,16 @@ async fn start(
             .map(|hosted| Arc::clone(&hosted.engine))
             .collect(),
     )))
-    .watching(Arc::clone(&watches));
+    .watching(watches);
     #[cfg(feature = "purge")]
-    let api = api
-        .destroying(
-            Arc::new(super::places::ProjectPlaces {
-                fs: Arc::clone(fs),
-                home: home.to_path_buf(),
-                temp: temp.to_path_buf(),
-            }),
-            Arc::new(super::places::StorePurges(core.store_handle())),
-        )
-        .on_os(&os);
+    let api = api.destroying(
+        Arc::new(super::places::ProjectPlaces {
+            fs: Arc::clone(fs),
+            home: home.to_path_buf(),
+            temp: temp.to_path_buf(),
+        }),
+        Arc::new(super::places::StorePurges(core.store_handle())),
+    );
     let calls = served(
         api,
         (fs, files, trash_clock(env)?),
@@ -883,8 +835,7 @@ async fn start(
         Arc::clone(say),
     )
     .hosting_one_shots(Arc::clone(one_shots))
-    .distilling(Arc::new(DistillWrites(distilling)))
-    .watching(watches);
+    .distilling(Arc::new(DistillWrites(distilling)));
     let launcher = timed(launcher, pace)
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
@@ -959,7 +910,7 @@ fn incomplete_line(detail: &str) -> String {
 /// While the start-up has failed (OD-52), it is tried again (its catch-up
 /// and its sweep, as at the start): once it succeeds the warning is
 /// cleared and the log says so; failing again, its why is the latest.
-async fn started_up_again<E: run_ports::Edge>(
+async fn started_up_again<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
     core: &InProcessCore<SqliteStore>,
     (files, shared): (&DaemonFiles, &Shared),
@@ -983,7 +934,7 @@ async fn started_up_again<E: run_ports::Edge>(
 /// The launcher's start-up (T18): its read models caught up with the
 /// store's log, then its sweep.
 #[cfg(not(feature = "test-support"))]
-async fn started_up<E: run_ports::Edge>(
+async fn started_up<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
     core: &InProcessCore<SqliteStore>,
     _: &DaemonFiles,
@@ -995,7 +946,7 @@ async fn started_up<E: run_ports::Edge>(
 /// ([`DaemonFiles::start_up_fails`]) is there, its why the switch's line
 /// (OD-52).
 #[cfg(feature = "test-support")]
-async fn started_up<E: run_ports::Edge>(
+async fn started_up<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
     core: &InProcessCore<SqliteStore>,
     files: &DaemonFiles,
@@ -1193,7 +1144,7 @@ pub(crate) struct Dying<E> {
 }
 
 #[cfg(feature = "test-support")]
-impl<E: run_ports::Edge> run_ports::Edge for Dying<E> {
+impl<E: run_ports::Edge + 'static> run_ports::Edge for Dying<E> {
     async fn serve(
         &self,
         book: angzarr_embedded::v1::CommandBook,
@@ -1340,6 +1291,16 @@ fn told(home: &Path, os: String, user_home: Option<PathBuf>) -> Told {
     }
 }
 
+/// The id of this daemon's start: its pid and the millisecond it began.
+/// What its grace of the leases a start finds is keyed by, so a later start
+/// grants its own.
+fn start_id() -> String {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
+    format!("{}-{millis}", std::process::id())
+}
+
 /// The launcher (T18), composed: its ports over this process's home, the
 /// core's `edge` (`home` and `temp` the process's), the folds `kept`
 /// registered in the kernel, the daemon's
@@ -1357,6 +1318,7 @@ fn launcher(
     (told, sealing, wake): (Told, &Arc<dyn run_ports::Sealing>, Arc<tokio::sync::Notify>),
     say: Say,
 ) -> Daemon<CoreEdge> {
+    let lease_seconds = ctxloom_compose::daemon::lease_seconds(env);
     Daemon::new(Ports {
         edge: Arc::clone(edge),
         engines,
@@ -1367,11 +1329,14 @@ fn launcher(
         }),
         sealing: Arc::clone(sealing),
         homes: Box::new(Homes(Arc::clone(fs))),
-        ears: Box::new(Pumps::new(wake)),
-        run_locks: Arc::new(liveness::RunLockFiles::new(
-            Arc::clone(fs),
-            home.to_path_buf(),
+        ears: Box::new(Pumps::new(
+            tokio::runtime::Handle::current(),
+            wake,
+            Arc::clone(&say),
         )),
+        holder: format!("daemon:{}", std::process::id()),
+        start_id: start_id(),
+        lease_seconds,
         place: told,
         folds: Folds {
             board: kept.board.clone().unwrap_or_default(),
@@ -1426,15 +1391,10 @@ fn stays_for(live: &[u32], within: bool, plain: bool) -> bool {
 /// excludes nobody), its home's ctxloom directory is gone, another daemon's discovery replaced its own (`own`, in
 /// `files`) or was removed, or it has had nothing to do for its idle time
 /// ([`why_it_exits`]). It never advertises itself again (owner, 2026-11-17).
-async fn run<E: run_ports::Edge>(
+async fn run<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
     core: &InProcessCore<SqliteStore>,
-    (files, own, held, frontends): (
-        &DaemonFiles,
-        &Discovery,
-        &Instance,
-        &liveness::FrontendLocks,
-    ),
+    (files, own, held): (&DaemonFiles, &Discovery, &Instance),
     (pace, shared, terminals, lifeline): (
         Pace,
         &Arc<Shared>,
@@ -1449,9 +1409,13 @@ async fn run<E: run_ports::Edge>(
     // when asked to drain (s4-Q4).
     let mut stopping = false;
     let mut handing_over = false;
-    let mut staying = Staying::for_the(frontends);
+    let mut staying = Staying::new();
     loop {
-        shared.tell(launcher.hosted_runs(), quiet_since);
+        shared.tell(
+            launcher.hosted_runs(),
+            launcher.frontend_pids(),
+            quiet_since,
+        );
         if let Some(why) = why_it_exits(files, own, held) {
             said(say, why);
             return Ok(());
@@ -1507,15 +1471,27 @@ async fn run<E: run_ports::Edge>(
                 );
                 launcher.hand_over_within(period);
             }
+            // A drain tells each live frontend, as a command on its run's
+            // stream, when it will be stopped (told again when the timeout
+            // changes), and asks it to stop once the drain's time has passed.
+            staying.tell_and_stop(launcher, period, say).await;
         }
         let draining = stopping;
         // A drain's daemon stays for the live frontends of its home (owner
         // ruling, 2026-11-16), so their last reports reach it.
-        if draining
-            && launcher.hosting() == 0
-            && !staying.stays(handing_over, shared.drain_period(), say)
-        {
-            return Ok(());
+        if draining {
+            let live = launcher.frontend_pids();
+            // A session it prepared is hosted on a thread that holds the
+            // core until it sees its run end: the daemon exits once those
+            // are done too (a plain stop does not wait: it ends them), or
+            // its store would close under a holder.
+            let prepared = terminals.hosting() > 0 && !staying.plain;
+            if launcher.hosting() == 0
+                && !staying.stays(handing_over, shared.drain_period(), live, say)
+                && !prepared
+            {
+                return Ok(());
+            }
         }
         // Armed before the round reads (S-N2): a commit during it is not
         // missed.
@@ -1594,32 +1570,66 @@ fn said_idle_passed(_: &DaemonFiles, _: &Say, _: &str) {}
 
 /// What a draining daemon that hosts nothing stays for: the live frontends
 /// of its home ([`stays_for`]).
-struct Staying<'a> {
-    frontends: &'a liveness::FrontendLocks,
+struct Staying {
     /// When its drain began, on this process's clock.
     began: Option<Instant>,
     /// Asked the plain stop (never a drain's): it stays for no frontend.
     plain: bool,
     /// The live frontends it last said it stays for.
     said_for: Vec<u32>,
+    /// The timeout the frontends were last told of.
+    told: Option<Duration>,
+    /// Whether the frontends were asked to stop.
+    stopped: bool,
 }
 
-impl<'a> Staying<'a> {
-    fn for_the(frontends: &'a liveness::FrontendLocks) -> Staying<'a> {
+impl Staying {
+    fn new() -> Staying {
         Staying {
-            frontends,
             began: None,
             plain: false,
             said_for: Vec::new(),
+            told: None,
+            stopped: false,
+        }
+    }
+
+    /// Tell each live frontend how long it has (again when the timeout
+    /// changed), and ask each to stop once `period` has passed since the
+    /// drain began.
+    async fn tell_and_stop<E: run_ports::Edge + 'static>(
+        &mut self,
+        launcher: &mut Daemon<E>,
+        period: Duration,
+        say: &Say,
+    ) {
+        let Some(began) = self.began else { return };
+        if self.told != Some(period) {
+            self.told = Some(period);
+            // Told in whole seconds, as the shutdown says it.
+            let left = Duration::from_secs(
+                period.saturating_sub(began.elapsed()).as_secs_f64().round() as u64,
+            );
+            let text = super::drain::notice_text(left);
+            for pid in launcher.notify_frontends(&text).await {
+                said(say, &format!("told the frontend pid {pid}: {text}"));
+            }
+        }
+        if !self.stopped && began.elapsed() >= period {
+            self.stopped = true;
+            for pid in launcher.stop_frontends("drain").await {
+                said(say, &format!("asked the frontend pid {pid} to stop"));
+            }
         }
     }
 
     /// Whether the daemon, hosting nothing and `handing_over` (a drain) or
-    /// stopping, stays this round, its drain's time `period`; said in the
-    /// log as the frontends it stays for change, and when it leaves any.
-    fn stays(&mut self, handing_over: bool, period: Duration, say: &Say) -> bool {
+    /// stopping, stays this round, its drain's time `period` and the
+    /// frontends `live`; said in the log as the frontends it stays for
+    /// change, and when it leaves any.
+    fn stays(&mut self, handing_over: bool, period: Duration, live: Vec<u32>, say: &Say) -> bool {
         let live = match handing_over && !self.plain {
-            true => self.frontends.live(),
+            true => live,
             false => Vec::new(),
         };
         let within = self
@@ -1635,6 +1645,11 @@ impl<'a> Staying<'a> {
                         duration_text::format_exact(FRONTENDS_GRACE),
                         pids_said(&live)
                     ),
+                );
+            } else if self.said_for.is_empty() && !self.plain {
+                said(
+                    say,
+                    "draining: no live frontend and nothing hosted: exiting",
                 );
             }
             return false;
@@ -1714,6 +1729,7 @@ struct Round {
     endpoint: String,
     /// Each hosted child's session id and run root.
     children: Vec<(String, String)>,
+    frontends: Vec<u32>,
     quiet_since: Option<Instant>,
     /// Asked to stop; `true` to end what it hosts first.
     stop: Option<bool>,
@@ -1792,9 +1808,10 @@ impl Shared {
 
     /// What the round found it hosts: its children, each its session id
     /// and run root.
-    fn tell(&self, children: Vec<(String, String)>, quiet_since: Instant) {
+    fn tell(&self, children: Vec<(String, String)>, frontends: Vec<u32>, quiet_since: Instant) {
         let mut round = self.round();
         round.children = children;
+        round.frontends = frontends;
         round.quiet_since = Some(quiet_since);
     }
 
@@ -1847,6 +1864,10 @@ impl daemon_api::Hosting for Shared {
                 }
             })
             .collect()
+    }
+
+    fn frontends(&self) -> Vec<u32> {
+        self.round().frontends.clone()
     }
 
     fn idle_seconds(&self) -> u64 {
@@ -2137,48 +2158,44 @@ impl daemon_application::ChildWorkspaces for Workspaces {
     }
 }
 
-/// Each child's observations pumped from a thread of its own onto one
-/// channel the launcher drains.
+/// Each child's observations pumped from a thread of its own, each handed
+/// to the child's recording as it is said: the run's and the session's facts
+/// are written by the thread that heard them, so nothing waits in memory for
+/// the loop to take up.
 struct Pumps {
-    tell: Mutex<Sender<(String, ChildObservation)>>,
-    heard: Mutex<Receiver<(String, ChildObservation)>>,
-    /// The loop's wake: an observation told is a round owed, whether or not
+    /// The loop's runtime: what records a fact is async, driven from the
+    /// pump's thread.
+    runtime: tokio::runtime::Handle,
+    /// The loop's wake: a fact recorded is a round owed, whether or not
     /// anything else commits or is asked.
     wake: Arc<tokio::sync::Notify>,
+    say: Say,
 }
 
 impl Pumps {
-    fn new(wake: Arc<tokio::sync::Notify>) -> Pumps {
-        let (tell, heard) = channel();
-        Pumps {
-            tell: Mutex::new(tell),
-            heard: Mutex::new(heard),
-            wake,
-        }
+    fn new(runtime: tokio::runtime::Handle, wake: Arc<tokio::sync::Notify>, say: Say) -> Pumps {
+        Pumps { runtime, wake, say }
     }
 }
 
 impl Ears for Pumps {
-    fn listen(&self, run: String, observations: Box<dyn Iterator<Item = ChildObservation> + Send>) {
-        let tell = self
-            .tell
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+    fn listen(
+        &self,
+        _run: String,
+        observations: Box<dyn Iterator<Item = ChildObservation> + Send>,
+        recording: Box<dyn daemon_application::Recording>,
+    ) {
+        let runtime = self.runtime.clone();
         let wake = Arc::clone(&self.wake);
+        let say = Arc::clone(&self.say);
         std::thread::spawn(move || {
             for observation in observations {
-                if tell.send((run.clone(), observation)).is_err() {
-                    return;
+                if let Some(line) = runtime.block_on(recording.record(observation)) {
+                    said(&say, &line);
                 }
                 wake.notify_one();
             }
         });
-    }
-
-    fn heard(&self) -> Vec<(String, ChildObservation)> {
-        let heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
-        std::iter::from_fn(|| heard.try_recv().ok()).collect()
     }
 }
 

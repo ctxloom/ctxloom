@@ -18,7 +18,7 @@ use run_launcher::fakes::{
     names as event_names, run_events, session_events, Credentialed, MemoryRecords, ScriptedEngine,
     ScriptedRunner, TestEdge,
 };
-use run_launcher::{Launcher, RunLockTable};
+use run_launcher::Launcher;
 use run_ports::{
     Arrival, Credentials, Edge, FailureClass, Limits, LinkState, LoginLinks, RecordsError,
     TurnOutcome, Unserved,
@@ -396,65 +396,7 @@ impl session_ports::SessionLock for Locks {
     }
 }
 
-/// The run locks, in memory: a hold and its let-go are said on the timeline
-/// (`run-lock`, `run-unlock`), the let-go with how many launches the runner
-/// had seen by then, so a test reads the order off the run.
-#[derive(Clone, Default)]
-struct RunLocks {
-    timeline: Timeline,
-    runner: Option<ScriptedRunner>,
-    /// Each let-go: the launches seen by then.
-    released: Arc<Mutex<Vec<usize>>>,
-    /// The harps whose session lock another process holds.
-    live: Arc<Mutex<Vec<String>>>,
-}
-
-/// The path the fake run lock is at.
-const RUN_LOCK: &str = "/home/u/.ctxloom/runs/the-run.lock";
-
-struct FakeRunHeld(RunLocks);
-
-impl Drop for FakeRunHeld {
-    fn drop(&mut self) {
-        let launches = self.0.runner.as_ref().map_or(0, |r| {
-            r.seen.lock().unwrap().len() + r.seen_terminal.lock().unwrap().len()
-        });
-        self.0.released.lock().unwrap().push(launches);
-        self.0
-            .timeline
-            .lock()
-            .unwrap()
-            .push("run-unlock".to_string());
-    }
-}
-
-impl run_ports::RunLocks for RunLocks {
-    fn hold_run(&self, _: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
-        self.timeline.lock().unwrap().push("run-lock".to_string());
-        Ok(run_ports::HeldLock::new(
-            RUN_LOCK.to_string(),
-            FakeRunHeld(self.clone()),
-        ))
-    }
-
-    fn probe(&self, path: &str) -> run_ports::LockProbe {
-        match path == FRONTEND_LOCK {
-            true => run_ports::LockProbe::Held,
-            false => run_ports::LockProbe::Unproven,
-        }
-    }
-
-    fn session(&self, _: &str, harp: &str) -> run_ports::LockProbe {
-        if self.live.lock().unwrap().iter().any(|h| h == harp) {
-            run_ports::LockProbe::Held
-        } else {
-            run_ports::LockProbe::Unproven
-        }
-    }
-}
-
 struct Rig {
-    run_locks: RunLocks,
     locks: Locks,
     timeline: Timeline,
     runs: Runs<TestCore, ScriptedRunner, MemoryRecords>,
@@ -605,7 +547,6 @@ fn rig(script: Script) -> Rig {
     let place = place(&script);
     let edge = Arc::new(TestEdge::new());
     let records = MemoryRecords::default();
-    let claims = Arc::new(RunLockTable::new());
     let asked = Arc::new(Mutex::new(Vec::new()));
     let timeline = Timeline::default();
     let seen = Arc::new(Seen {
@@ -622,18 +563,13 @@ fn rig(script: Script) -> Rig {
         script.runner.clone(),
         records.clone(),
         vec![Arc::new(Credentialed(script.engine, script.credentials))],
-        Arc::clone(&claims),
+        HOLDER.to_string(),
         Arc::new(run_ports::TestSealing),
         Limits::new(std::time::Duration::from_secs(5)),
     )
     .on_os(script.os)
     .deferring_ends();
     let launcher = placing_through(launcher, script.workspaces.clone());
-    let run_locks = RunLocks {
-        timeline: Arc::clone(&timeline),
-        runner: Some(script.runner.clone()),
-        ..RunLocks::default()
-    };
     let locks = Locks {
         timeline: Arc::clone(&timeline),
         runner: Some(script.runner.clone()),
@@ -663,7 +599,6 @@ fn rig(script: Script) -> Rig {
         enqueuer: Enqueuer::new(Arc::clone(&seen)),
         launcher,
         dirs: Box::new(records.clone()),
-        claims,
         sealing: Arc::new(run_ports::TestSealing),
         place,
         env: script
@@ -674,11 +609,9 @@ fn rig(script: Script) -> Rig {
         links: Box::new(links.clone()),
         os: script.os.to_string(),
         locks: Box::new(locks.clone()),
-        run_locks: Arc::new(run_locks.clone()),
         git_user: script.git_user.clone(),
     });
     Rig {
-        run_locks,
         locks,
         timeline,
         runs,
@@ -1116,7 +1049,10 @@ async fn a_project_that_cannot_be_told_starts_nothing() {
     // The proposal for ruling 73f: the project is told once the run is
     // enqueued, and a project that cannot be told ends the run it enqueued, so
     // no run is left owed a runner; no name was claimed and nothing served.
-    assert_eq!(edge_timeline(&rig), ["EnqueueRun", "RecordLaunchFailed"]);
+    assert_eq!(
+        edge_timeline(&rig),
+        ["EnqueueRun", "RecordLeaseTaken", "RecordLaunchFailed"]
+    );
 }
 
 // The mint is the first thing that can fail, and the name is claimed first: a
@@ -1412,7 +1348,7 @@ async fn a_claim_refused_for_another_reason_is_not_tried_again_with_another_name
     assert!(rig.runner.seen.lock().unwrap().is_empty());
     assert_eq!(
         edge_timeline(&rig),
-        ["EnqueueRun", "RecordLaunchFailed"],
+        ["EnqueueRun", "RecordLeaseTaken", "RecordLaunchFailed"],
         "the enqueued run is ended"
     );
 }
@@ -2565,10 +2501,10 @@ async fn a_run_is_enqueued_then_named_and_minted() {
                 .unwrap();
         }
         let timeline = edge_timeline(&rig);
-        let first: Vec<&str> = timeline.iter().take(3).map(String::as_str).collect();
+        let first: Vec<&str> = timeline.iter().take(4).map(String::as_str).collect();
         assert_eq!(
             first,
-            ["EnqueueRun", "ClaimName", "MintSession"],
+            ["EnqueueRun", "RecordLeaseTaken", "ClaimName", "MintSession"],
             "interactive {interactive}"
         );
     }
@@ -2853,96 +2789,6 @@ async fn a_refused_run_has_no_incarnation_to_close() {
     assert!(session_events(&rig.edge, &session).await.is_empty());
 }
 
-// Rulings 86, 92: the run's own lock is taken BEFORE its enqueue is visible
-// (so no other process ever sees it owed a runner with its lock free), the
-// enqueue journals its path, and it is let go once the runner is started
-// (the session's lock covers the run from then on, ruling 93).
-#[tokio::test]
-async fn the_run_lock_is_held_from_before_the_enqueue_until_the_runner_starts() {
-    for interactive in [false, true] {
-        let mut rig = rig(Script::answering());
-        if interactive {
-            rig.runs
-                .interactive(&Flags::default(), &ask())
-                .await
-                .result
-                .unwrap();
-        } else {
-            rig.runs
-                .one_shot(&Flags::default(), &ask())
-                .await
-                .result
-                .unwrap();
-        }
-        let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
-        assert_eq!(
-            enqueued.launcher_lock, RUN_LOCK,
-            "interactive={interactive}"
-        );
-        let timeline = rig.timeline.lock().unwrap().clone();
-        let at = |what: &str| timeline.iter().position(|t| t == what);
-        assert!(
-            at("run-lock").is_some() && at("run-lock") < at("EnqueueRun"),
-            "taken before the enqueue: {timeline:?}"
-        );
-        assert_eq!(
-            *rig.run_locks.released.lock().unwrap(),
-            [1],
-            "interactive={interactive}: let go once, after the engine's spawn"
-        );
-    }
-}
-
-/// The run lock a frontend took before it asked (U5's start-report race),
-/// which the fake reads held.
-const FRONTEND_LOCK: &str = "/home/u/.ctxloom/runs/0193a8f0-request.lock";
-
-// U5's start-report race (owner 2026-11-14): a terminal run whose FRONTEND
-// holds the run's own lock journals that lock as its launcher lock and takes
-// none of its own, so a daemon started before the start report reads the
-// frontend alive; one not held (an older frontend's, or a path given and
-// let go) is passed over, and the run's own taken as before.
-#[tokio::test]
-async fn a_lock_the_frontend_holds_is_journaled_and_none_of_its_own_taken() {
-    for (given, journaled, taken) in [
-        (FRONTEND_LOCK, FRONTEND_LOCK, false),
-        ("/home/u/.ctxloom/runs/let-go.lock", RUN_LOCK, true),
-        ("", RUN_LOCK, true),
-    ] {
-        let mut rig = rig(Script::answering());
-        rig.runs.held_by_frontend(Some(given.to_string()));
-        rig.runs
-            .interactive(&Flags::default(), &ask())
-            .await
-            .result
-            .unwrap();
-        let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
-        assert_eq!(enqueued.launcher_lock, journaled, "given {given:?}");
-        let timeline = rig.timeline.lock().unwrap().clone();
-        assert_eq!(
-            timeline.iter().any(|t| t == "run-lock"),
-            taken,
-            "given {given:?}: {timeline:?}"
-        );
-    }
-}
-
-// Ruling 92: a refused run lets its run lock go (it made nothing else).
-#[tokio::test]
-async fn a_refused_run_lets_its_run_lock_go() {
-    let mut rig = rig(Script {
-        prompt: "",
-        ..Script::answering()
-    });
-    let _ = rig.runs.one_shot(&Flags::default(), &ask()).await;
-    let timeline = rig.timeline.lock().unwrap().clone();
-    assert_eq!(
-        timeline,
-        ["run-lock", "EnqueueRun refused", "run-unlock"],
-        "taken, refused, let go"
-    );
-}
-
 // Ruling 85: a run whose engine's command never started closes its
 // incarnation as a launch that failed, not as a runner that exited.
 #[tokio::test]
@@ -3120,27 +2966,6 @@ async fn a_resume_of_a_destroyed_session_is_refused() {
         .unwrap_err();
     assert_eq!(refused_code(&error), "sessions-session-destroyed");
     assert!(rig.runner.seen.lock().unwrap().is_empty());
-}
-
-// A session whose lock another process holds is live: not resumed.
-#[tokio::test]
-async fn a_resume_of_a_live_session_is_refused() {
-    let mut rig = rig(Script::answering());
-    let first = rig
-        .runs
-        .one_shot(&Flags::default(), &ask())
-        .await
-        .result
-        .unwrap();
-    rig.run_locks.live.lock().unwrap().push(first.harp.clone());
-    let error = rig
-        .runs
-        .one_shot(&Flags::default(), &resume(&first.harp))
-        .await
-        .result
-        .unwrap_err();
-    assert_eq!(refused_code(&error), "sessions-session-running");
-    assert_eq!(rig.runner.seen.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -3601,32 +3426,39 @@ async fn a_resume_launches_in_the_directory_its_session_was_minted_in() {
 // records, carrying the exit and how the run ended, while its session's lock
 // is still held.
 
-/// The session locks as the fake `Locks` took and let them go: held while
-/// more were taken than let go for that harp.
-struct HeldNow(Locks);
+/// The holder the rig's launcher is.
+const HOLDER: &str = "daemon:7";
 
-impl run_ports::RunLocks for HeldNow {
-    fn hold_run(&self, _: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
-        unreachable!("a sweep takes no lock")
-    }
-
-    fn probe(&self, _: &str) -> run_ports::LockProbe {
-        run_ports::LockProbe::Unproven
-    }
-
-    fn session(&self, _: &str, harp: &str) -> run_ports::LockProbe {
-        let count = |taken: &Mutex<Vec<(String, usize)>>| {
-            taken
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|(h, _)| h == harp)
-                .count()
-        };
-        match count(&self.0.held) > count(&self.0.released) {
-            true => run_ports::LockProbe::Held,
-            false => run_ports::LockProbe::Free,
+// P5: the process that enqueues a run takes its lease at once, so it is the
+// run's holder (and launches it); the lease is the first fact after the
+// enqueue, never a lock file.
+#[tokio::test]
+async fn the_process_that_enqueues_a_run_takes_its_lease() {
+    for interactive in [false, true] {
+        let mut rig = rig(Script::answering());
+        if interactive {
+            rig.runs
+                .interactive(&Flags::default(), &ask())
+                .await
+                .result
+                .unwrap();
+        } else {
+            rig.runs
+                .one_shot(&Flags::default(), &ask())
+                .await
+                .result
+                .unwrap();
         }
+        let timeline = edge_timeline(&rig);
+        assert_eq!(
+            timeline
+                .iter()
+                .take(2)
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["EnqueueRun", "RecordLeaseTaken"],
+            "interactive={interactive}: {timeline:?}"
+        );
     }
 }
 
@@ -3647,56 +3479,22 @@ fn session_of(harp: &str) -> String {
         .uid()
 }
 
-// The race a deferred end opens: between the engine's exit and the end fact
-// the run is live, its engine gone. A sweep that runs THEN must not end it as
-// runner-lost, because the session's lock is still held; the host's end,
-// recorded after, is the run's one end, and the lock is let go after it.
-// Forced, never waited for: the host is held AT its end fact.
+// The end a deferred host records is the run's one end, recorded BEFORE its
+// session's lock is let go (the session reads live until the end is known).
 #[tokio::test]
-async fn a_sweep_between_the_engines_exit_and_the_hosts_end_does_not_end_the_run() {
+async fn the_hosts_end_is_recorded_before_the_session_lock_is_let_go() {
     let mut rig = rig(Script::answering());
-    let hold = Arc::new(HoldEnd::default());
-    let seen = rig.runs.core.edge();
-    *seen.hold_end.lock().unwrap() = Some(Arc::clone(&hold));
     let session = session_of("amber-swift-owl");
-    let (edge, locks) = (Arc::clone(&rig.edge), rig.locks.clone());
-    let (flags, request) = (Flags::default(), ask());
-    let probe = async {
-        while !hold.reached.load(Ordering::SeqCst) {
-            tokio::task::yield_now().await;
-        }
-        // The engine has exited and the host is at its end fact.
-        assert!(
-            ended_of(&edge, &session).await.is_none(),
-            "the run is live: its end is not recorded yet"
-        );
-        let mut pending = pending_launches::catch_up();
-        pending.step(&edge.store, edge.catalog()).await.unwrap();
-        let (owed, started) = {
-            let model = pending.projector().pending();
-            (model.launches(), model.started())
-        };
-        assert_eq!(started.len(), 1, "the run started and has not ended");
-        let swept = run_launcher::Sweeper::new(Arc::clone(&edge), Arc::new(HeldNow(locks.clone())))
-            .sweep(&owed, &started)
-            .await
-            .unwrap();
-        assert!(swept.is_empty(), "the lock is held: {swept:?}");
-        assert!(
-            ended_of(&edge, &session).await.is_none(),
-            "the sweep ended nothing: no runner-lost"
-        );
-        hold.release.notify_one();
-    };
-    let (done, ()) = tokio::join!(rig.runs.one_shot(&flags, &request), probe);
+    let done = rig.runs.one_shot(&Flags::default(), &ask()).await;
     assert_eq!(done.result.unwrap().answer, "THE-ANSWER");
-    let ended = ended_of(&edge, &session).await.expect("the host ended it");
+    let ended = ended_of(&rig.edge, &session)
+        .await
+        .expect("the host ended it");
     assert_eq!(ended.cause, runs::EndCause::RunnerExit, "not runner loss");
     assert_eq!(
-        event_names(&run_events(&edge, &session).await).last(),
+        event_names(&run_events(&rig.edge, &session).await).last(),
         Some(&"RunEnded")
     );
-    // The end fact came before the lock was let go.
     let timeline = rig.timeline.lock().unwrap().clone();
     let end = timeline
         .iter()

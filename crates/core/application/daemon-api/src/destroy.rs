@@ -98,7 +98,7 @@ pub(crate) struct Removing<'a, E> {
     per_harp: bool,
 }
 
-impl<E: Edge> Removing<'_, E> {
+impl<E: Edge + 'static> Removing<'_, E> {
     /// The record of `harp` of the project `project` names (any, when none).
     fn find(&self, project: Option<&str>, harp: &str) -> Result<SessionRecord, AppError> {
         self.records
@@ -259,7 +259,7 @@ impl<E: Edge> Removing<'_, E> {
     }
 }
 
-impl<E: Edge> Removals for Removing<'_, E> {
+impl<E: Edge + 'static> Removals for Removing<'_, E> {
     async fn remove(&mut self, request: RemoveRequest) -> Result<Removal, AppError> {
         let record = self.find(request.project.as_deref(), &request.harp)?;
         let mut files = self.api.places().files(&record.project_dir);
@@ -271,18 +271,12 @@ impl<E: Edge> Removals for Removing<'_, E> {
             .states
             .state(&record.project_dir, &record.harp);
         let now = self.api.places().now();
-        let mut evidence = evidence(
+        let evidence = evidence(
             &record,
             lock,
             last_active,
             (now, self.retention.get(&record.project_id).copied()),
         );
-        evidence.blocking_lock = blocking_lock(&self.api.os, lock, || {
-            self.api
-                .parts
-                .states
-                .lock(&record.project_dir, &record.harp)
-        });
         let removal = Removal {
             harp: record.harp.clone(),
             applied: false,
@@ -393,18 +387,6 @@ fn evidence(
         retained,
         spared: 0,
         skipped: 0,
-        blocking_lock: String::new(),
-    }
-}
-
-/// The lock that keeps a session's directory from being renamed into the
-/// trash on the platform `os` (`std::env::consts::OS`'s name): its lock,
-/// `path`, when it is held on Windows, where a directory holding an open
-/// file cannot be moved (D18); none anywhere else, nor for a lock not held.
-pub(crate) fn blocking_lock(os: &str, lock: State, path: impl FnOnce() -> String) -> String {
-    match os == run_ports::WINDOWS && lock == State::Live {
-        true => path(),
-        false => String::new(),
     }
 }
 
@@ -460,7 +442,7 @@ struct Removed {
     harp: String,
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// The projects' places a destroy reaches; wired by [`Api::destroying`].
     fn places(&self) -> &dyn Places {
         self.destroyers
@@ -478,7 +460,7 @@ impl<E: Edge> Api<E> {
     }
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// The steps of the removal `removed` from `start` (O2,
     /// [`sessions::REMOVAL_STEPS`]), each recorded done: its worktrees
     /// (reclaim's, already made when it was intended: made again, WIP-safe,
@@ -633,7 +615,7 @@ fn env_of(env: Option<&v1::EnvVars>) -> Vec<(String, String)> {
     .unwrap_or_default()
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// `DeleteSession` (`session remove`, a `purge` build's, M5):
     /// the session by its resource name, removed whole or not at all
     /// ([`reclaim_application::remove`]); `validate_only` is the plan.

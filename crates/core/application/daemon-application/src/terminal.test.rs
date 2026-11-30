@@ -1,6 +1,8 @@
 //! A session the daemon prepares: its launch handed over and answered, its
-//! start and exit the frontend's reports, its close told as a stop, and a
-//! frontend gone without a word, each forced by the script.
+//! start and exit the frontend's reports and its close told as a stop, each
+//! forced by the script. A frontend gone without a word is its run's lease
+//! lapsing, which the scheduler's alarm records as the run's end (the
+//! daemon's tests), never anything this launcher probes.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -8,8 +10,8 @@ use std::time::Duration;
 
 use daemon_proto::v1;
 use run_ports::{
-    Exit, Launch, LaunchAt, LaunchFailure, LaunchKind, Limits, LockProbe, ProgramNotFound,
-    RunLocks, RunnerLauncher, Stdio, TurnCommand,
+    Exit, Launch, LaunchAt, LaunchFailure, LaunchKind, Limits, ProgramNotFound, RunnerLauncher,
+    Stdio, TurnCommand,
 };
 
 use run_application::{Done, RunError};
@@ -51,24 +53,6 @@ impl Waits for Clock {
 
     fn wait(&self, pause: Duration) {
         *self.0.lock().unwrap() += pause;
-    }
-}
-
-/// The session's lock as the frontend holds it: held, or let go.
-struct Locks(LockProbe);
-
-impl RunLocks for Locks {
-    fn hold_run(&self, _: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
-        unreachable!()
-    }
-
-    fn probe(&self, _: &str) -> LockProbe {
-        unreachable!()
-    }
-
-    fn session(&self, project_dir: &str, harp: &str) -> LockProbe {
-        assert_eq!((project_dir, harp), ("/work", "amber-quiet-heron"));
-        self.0
     }
 }
 
@@ -176,16 +160,12 @@ fn launch() -> Launch {
     launch
 }
 
-fn frontended(told: Told, reports: Arc<Script>, lock: LockProbe) -> (Frontended, Arc<Clock>) {
-    let (frontended, clock, _) = recording(told, reports, lock);
+fn frontended(told: Told, reports: Arc<Script>) -> (Frontended, Arc<Clock>) {
+    let (frontended, clock, _) = recording(told, reports);
     (frontended, clock)
 }
 
-fn recording(
-    told: Told,
-    reports: Arc<Script>,
-    lock: LockProbe,
-) -> (Frontended, Arc<Clock>, Arc<Recorded>) {
+fn recording(told: Told, reports: Arc<Script>) -> (Frontended, Arc<Clock>, Arc<Recorded>) {
     let recorded = Arc::new(Recorded::default());
     let clock = Arc::new(Clock::default());
     let frontended = Frontended {
@@ -194,8 +174,6 @@ fn recording(
         reports,
         launches: Arc::clone(&recorded) as Arc<dyn PreparedLaunches>,
         waits: Arc::clone(&clock) as Arc<dyn Waits>,
-        locks: Arc::new(Locks(lock)),
-        project_dir: "/work".to_string(),
         lock_path: Arc::new(|harp: &str| format!("/work/.ctxloom/sessions/{harp}/session.lock")),
         finder: Arc::new(Finder),
     };
@@ -254,7 +232,7 @@ fn exited(code: i32) -> Seen {
 fn test_the_launch_is_handed_over_with_the_session_lock_and_its_start_is_the_frontend_s_pid() {
     let told = told();
     let reports = Script::of(vec![Seen::default(), Seen::default(), started(4242)]);
-    let (frontended, clock, recorded) = recording(told.clone(), reports, LockProbe::Held);
+    let (frontended, clock, recorded) = recording(told.clone(), reports);
     let running = frontended.start(&launch(), &limits()).unwrap();
     assert_eq!(running.pid(), 4242);
     // It waited for the report, polling.
@@ -288,7 +266,7 @@ fn test_a_launch_the_frontend_never_started_is_its_failure() {
         }),
         ..Seen::default()
     }]);
-    let (frontended, _) = frontended(told(), reports, LockProbe::Held);
+    let (frontended, _) = frontended(told(), reports);
     let failure = frontended.start(&launch(), &limits()).err().unwrap();
     assert!(failure.deterministic);
     assert_eq!(failure.detail, "no such program");
@@ -297,7 +275,7 @@ fn test_a_launch_the_frontend_never_started_is_its_failure() {
 #[test]
 fn test_a_frontend_that_never_reports_its_start_is_given_up_after_the_bound() {
     let reports = Script::of(vec![Seen::default()]);
-    let (frontended, clock) = frontended(told(), reports, LockProbe::Free);
+    let (frontended, clock) = frontended(told(), reports);
     let failure = frontended.start(&launch(), &limits()).err().unwrap();
     assert!(!failure.deterministic);
     assert!(failure.detail.contains("within 1m"), "{}", failure.detail);
@@ -308,31 +286,11 @@ fn test_a_frontend_that_never_reports_its_start_is_given_up_after_the_bound() {
 #[test]
 fn test_the_exit_is_the_frontend_s_report() {
     let reports = Script::of(vec![started(7), started(7), exited(3)]);
-    let (frontended, _) = frontended(told(), reports, LockProbe::Held);
+    let (frontended, _) = frontended(told(), reports);
     let running = frontended.start(&launch(), &limits()).unwrap();
     let output = running.finish().unwrap();
     assert_eq!(output.exit.code, Some(3));
     assert_eq!(output.exit.signal, None);
-}
-
-#[test]
-fn test_a_frontend_gone_without_its_exit_report_ended_as_a_kill() {
-    let reports = Script::of(vec![started(7)]);
-    let (frontended, _) = frontended(told(), reports, LockProbe::Free);
-    let running = frontended.start(&launch(), &limits()).unwrap();
-    let output = running.finish().unwrap();
-    assert_eq!(output.exit.code, None);
-    assert_eq!(output.exit.signal, Some(9));
-}
-
-#[test]
-fn test_an_exit_reported_as_the_frontend_lets_its_lock_go_is_its_exit() {
-    // The frontend records its exit, then lets go: a read that found the
-    // lock free reads again, and finds the exit.
-    let reports = Script::of(vec![started(7), started(7), exited(0)]);
-    let (frontended, _) = frontended(told(), reports, LockProbe::Free);
-    let running = frontended.start(&launch(), &limits()).unwrap();
-    assert_eq!(running.finish().unwrap().exit.code, Some(0));
 }
 
 #[test]
@@ -353,7 +311,7 @@ fn test_the_session_closed_tells_the_frontend_to_stop_once() {
             ..exited(143)
         },
     ]);
-    let (frontended, _) = frontended(told.clone(), reports, LockProbe::Held);
+    let (frontended, _) = frontended(told.clone(), reports);
     let running = frontended.start(&launch(), &limits()).unwrap();
     assert_eq!(running.finish().unwrap().exit.code, Some(143));
     assert_eq!(
@@ -365,7 +323,7 @@ fn test_the_session_closed_tells_the_frontend_to_stop_once() {
 
 #[test]
 fn test_a_turn_or_a_child_is_not_this_launcher_s() {
-    let (frontended, _) = frontended(told(), Script::of(Vec::new()), LockProbe::Held);
+    let (frontended, _) = frontended(told(), Script::of(Vec::new()));
     let mut child = launch();
     child.kind = LaunchKind::Child;
     assert!(frontended.start(&child, &limits()).is_err());

@@ -10,8 +10,6 @@
 # that covers nothing fails: this list only shrinks.
 
 # --- debt: the hand-offs of the inventory --------------------------------------
-crates/core/application/run-launcher/src/order.rs | held: Mutex<BTreeMap | debt: Orders (the run's own lock, and which runs this process enqueued), replaced by the lease facts of pattern 3 (P5)
-crates/root/daemon/ctxloom-daemon/src/serve.rs | tell: Mutex<Sender<(String, ChildObservation)>> | debt: N9, a hosted child's observations buffered in an in-memory channel (lost on a crash); recorded as facts on delivery by the pump (pattern 3, P5)
 
 # --- runner state: its own, handing nothing to another component ----------------
 crates/core/application/daemon-application/src/daemon.rs | say: Box<dyn FnMut(&str) + Send> | the daemon loop's own log line sink; nothing is decided from what it writes

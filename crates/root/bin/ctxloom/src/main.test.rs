@@ -607,6 +607,9 @@ mod version;
 #[path = "workspace.test.rs"]
 mod workspace;
 
+#[path = "leases_structure.test.rs"]
+mod leases_structure;
+
 #[path = "watches_tail.test.rs"]
 mod watches_tail;
 

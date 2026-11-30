@@ -28,12 +28,23 @@ use crate::{
     RunnerStartedRecorded, StopRequested, SummaryReportedRecorded, TurnCompletedRecorded,
     TurnFailedRecorded, TurnQueued, TurnStartedRecorded,
 };
+use crate::{lease_alarm, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 use crate::{AlreadyEnqueued, NoRun, NotItsStream, RunIsEnded, TurnInFlight};
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
     RunMode, UnknownEngine, UntrustedProjectSettings,
 };
-use crate::{InterruptRequested, LaunchFinding, TurnUrgency};
+use crate::{
+    HolderNotified, InterruptRequested, LaunchFinding, LeaseGraced, LeaseReleased, LeaseRenewed,
+    LeaseTaken, NotifyHolder, RecordLeaseGraced, RecordLeaseReleased, RecordLeaseRenewed,
+    RecordLeaseTaken, TurnUrgency,
+};
+use scheduler::RecordAlarmReached;
+
+/// The instant the page was recorded.
+fn recorded_of(page: &PageContext) -> Option<angzarr_embedded::Timestamp> {
+    page.meta.and_then(|meta| meta.recorded_at)
+}
 
 /// The run aggregate: one run, folded from its stream.
 #[derive(Clone, Debug, Default)]
@@ -67,6 +78,14 @@ impl RunAggregate {
     /// Whether the run can still take an observation: enqueued, not ended.
     fn live(&self) -> bool {
         self.enqueued() && self.run.ended.is_none()
+    }
+
+    /// The lease, when it is held by `holder` on a live run.
+    fn held_by(&self, holder: &str) -> Option<&crate::Lease> {
+        self.run
+            .lease
+            .as_ref()
+            .filter(|lease| self.live() && lease.holder == holder)
     }
 
     /// The turn gate (S-b): none after the end; one turn in flight, behind
@@ -151,7 +170,6 @@ fn decide_enqueue(
         session: cmd.session,
         incarnation: cmd.incarnation,
         mode: cmd.mode,
-        launcher_lock: cmd.launcher_lock,
         grant: cmd.grant,
         spec: cmd.spec,
     })
@@ -403,6 +421,34 @@ impl RunAggregate {
         })
     }
 
+    /// Tell the run's holder something for its human: once per distinct
+    /// text, while the run lives.
+    #[handles_cmd(NotifyHolder, refuses(NoRun, RunIsEnded))]
+    fn notify_holder(
+        &self,
+        cmd: NotifyHolder,
+        ctx: &Context,
+    ) -> Result<Option<HolderNotified>, Failed<Refuses<Self, NotifyHolder>>> {
+        let _ = ctx;
+        let refused = if !self.enqueued() {
+            Some(RunRejection::NoRun)
+        } else if self.run.ended.is_some() {
+            Some(RunRejection::Ended)
+        } else {
+            None
+        };
+        if let Some(rejection) = refused {
+            return Err(refuse!(
+                RunRejection,
+                rejection,
+                Refuses<Self, NotifyHolder>,
+                [NoRun => NoRun, Ended => RunIsEnded]
+            ));
+        }
+        let again = self.run.told.as_deref() == Some(cmd.text.as_str());
+        Ok((!again).then_some(HolderNotified { text: cmd.text }))
+    }
+
     #[handles_fact(RecordRunnerAttached)]
     fn runner_attached(
         &self,
@@ -434,7 +480,12 @@ impl RunAggregate {
 
     #[applies(LaunchPrepared)]
     fn launch_prepared_recorded(&mut self, event: LaunchPrepared, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     /// What a distill run's answer came to: recorded once, for a run whose
@@ -456,7 +507,12 @@ impl RunAggregate {
 
     #[applies(DistillWritten)]
     fn distill_written_recorded(&mut self, event: DistillWritten, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     /// What the daemon says of a run after its end: recorded once, for a run
@@ -472,7 +528,12 @@ impl RunAggregate {
 
     #[applies(RunNoticed)]
     fn run_noticed_recorded(&mut self, event: RunNoticed, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     /// The launcher made the runner's process: recorded while the run is live.
@@ -533,11 +594,22 @@ impl RunAggregate {
     #[handles_fact(RecordRunExited)]
     fn run_exited(&self, fact: RecordRunExited, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.end(
+        let ended = self.end(
             EndCause::RunnerExit,
             Some(fact.code),
             String::new(),
             fact.diagnosis,
+        );
+        // The run's orderly end lets its holder's lease go first, so no
+        // lapse follows an exit.
+        let released = ended
+            .as_ref()
+            .and(self.run.lease.as_ref())
+            .map(|_| pack_message(&LeaseReleased {}));
+        Ok(FactEmit::of(
+            released
+                .into_iter()
+                .chain(ended.map(|ended| pack_message(&ended))),
         ))
     }
 
@@ -613,24 +685,149 @@ impl RunAggregate {
         }))
     }
 
+    /// A holder took the run's lease, replacing any (the last take holds).
+    #[handles_fact(RecordLeaseTaken)]
+    fn lease_taken(&self, fact: RecordLeaseTaken, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(
+            (self.live() && fact.ttl_seconds > 0 && !fact.holder.is_empty()).then_some(
+                LeaseTaken {
+                    holder: fact.holder,
+                    ttl_seconds: fact.ttl_seconds,
+                },
+            ),
+        )
+    }
+
+    /// The holder renewed it: for the lease's own time, never another
+    /// holder's, never after its release or the run's end.
+    #[handles_fact(RecordLeaseRenewed)]
+    fn lease_renewed(
+        &self,
+        fact: RecordLeaseRenewed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.held_by(&fact.holder).map(|lease| LeaseRenewed {
+            ttl_seconds: lease.ttl_seconds,
+        }))
+    }
+
+    /// The holder let it go.
+    #[handles_fact(RecordLeaseReleased)]
+    fn lease_released(
+        &self,
+        fact: RecordLeaseReleased,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.held_by(&fact.holder).map(|_| LeaseReleased {}))
+    }
+
+    /// A started daemon granted every open lease one more period.
+    #[handles_fact(RecordLeaseGraced)]
+    fn lease_graced(&self, fact: RecordLeaseGraced, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = (fact, ctx);
+        recorded(
+            self.run
+                .lease
+                .as_ref()
+                .filter(|_| self.live())
+                .map(|lease| LeaseGraced {
+                    ttl_seconds: lease.ttl_seconds,
+                }),
+        )
+    }
+
+    /// The scheduler reached an alarm of this run: the lease's own alarm, at
+    /// the instant the lease last armed it, ends a run whose holder stopped
+    /// renewing (runner loss when its runner was started, orphaned when it
+    /// never was). Any other alarm, or an instant a renewal moved, ends
+    /// nothing.
+    #[handles_fact(RecordAlarmReached)]
+    fn alarm_reached(
+        &self,
+        fact: RecordAlarmReached,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        let ours =
+            fact.alarm_id == lease_alarm(&run_root(&self.run.session, self.run.incarnation).value);
+        // A lease the daemon holds is no alarm's to end: a daemon that died
+        // leaves it to the next one's start (which holds `daemon.lock`), and
+        // one alive renews it on its own monotonic clock, which a jump of the
+        // scheduler's wall clock does not move.
+        let due = self.run.lease.as_ref().is_some_and(|lease| {
+            lease.expires == Some(fact.at) && !lease.holder.starts_with(DAEMON_HOLDERS)
+        });
+        let cause = match self.run.runner_started {
+            Some(_) => EndCause::RunnerLoss,
+            None => EndCause::LaunchOrphaned,
+        };
+        if !(ours && due) {
+            return Ok(FactEmit::of(None));
+        }
+        let Some(ended) = self.end(
+            cause,
+            None,
+            LEASE_EXPIRED.to_string(),
+            RunDiagnosis::default(),
+        ) else {
+            return Ok(FactEmit::of(None));
+        };
+        // The turns still open are failed first (S18: after the run's end it
+        // records no turn's end), so their owner is told of each.
+        let failed = self.run.turns.iter().map(|open| {
+            pack_message(&TurnFailedRecorded {
+                turn: open.turn,
+                class: crate::TurnFailureClass::RunnerLost,
+                detail: LOST_TURN.to_string(),
+                message_ids: open.message_ids.clone(),
+            })
+        });
+        Ok(FactEmit::of(
+            failed.chain(std::iter::once(pack_message(&ended))),
+        ))
+    }
+
     #[applies(RunEnqueued)]
     fn run_enqueued(&mut self, event: RunEnqueued, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(RunnerAttachedRecorded)]
     fn runner_attached_recorded(&mut self, event: RunnerAttachedRecorded, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(RunnerStartedRecorded)]
     fn runner_started_recorded(&mut self, event: RunnerStartedRecorded, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(TurnQueued)]
     fn turn_queued(&mut self, event: TurnQueued, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     // A turn starting changes nothing the run decides on: its fold is empty, so
@@ -638,42 +835,132 @@ impl RunAggregate {
     #[cfg_attr(test, mutants::skip)]
     #[applies(InterruptRequested)]
     fn interrupt_requested(&mut self, event: InterruptRequested, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(TurnStartedRecorded)]
     fn turn_started_recorded(&mut self, event: TurnStartedRecorded, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(TurnCompletedRecorded)]
     fn turn_completed_recorded(&mut self, event: TurnCompletedRecorded, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(TurnFailedRecorded)]
     fn turn_failed_recorded(&mut self, event: TurnFailedRecorded, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(StopRequested)]
     fn stop_requested(&mut self, event: StopRequested, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(SummaryReportedRecorded)]
     fn summary_reported_recorded(&mut self, event: SummaryReportedRecorded, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(FinalReportedRecorded)]
     fn final_reported_recorded(&mut self, event: FinalReportedRecorded, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(HolderNotified)]
+    fn holder_notified(&mut self, event: HolderNotified, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(LeaseTaken)]
+    fn lease_taken_applied(&mut self, event: LeaseTaken, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(LeaseRenewed)]
+    fn lease_renewed_applied(&mut self, event: LeaseRenewed, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(LeaseReleased)]
+    fn lease_released_applied(&mut self, event: LeaseReleased, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(LeaseGraced)]
+    fn lease_graced_applied(&mut self, event: LeaseGraced, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(RunEnded)]
     fn run_ended(&mut self, event: RunEnded, page: &PageContext) {
-        apply(&mut self.run, &event.into(), page.sequence);
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 }
 

@@ -58,7 +58,7 @@ pub struct Trusting {
     pub index: trust_index::TrustIndexes,
 }
 
-impl<E: run_ports::Edge> crate::Api<E> {
+impl<E: run_ports::Edge + 'static> crate::Api<E> {
     /// Where its trusts are read; none, `GetTrust` and `ListTrusts` fail.
     fn trusting_ports(&self) -> Result<&Trusting, ApiError> {
         self.trusting.as_ref().ok_or_else(|| ApiError::Failed {

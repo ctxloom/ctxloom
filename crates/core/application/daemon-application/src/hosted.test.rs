@@ -12,14 +12,15 @@ use library_application::{AuthSource, DryRun, Previewed, Source, Sourced};
 use run_launcher::fakes::{session_cover, TestEdge};
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation, ChildSpec, Edge, Ended,
-    Engine, EngineError, Exit, HomeFile, LockProbe, PrepareRequest, Prepared, Queued, RunLocks,
-    StartedChild, TurnCommand, TurnOutcome, TurnOutput, TurnRequest, Urgency as ChildUrgency,
+    Engine, EngineError, Exit, HomeFile, PrepareRequest, Prepared, Queued, StartedChild,
+    TurnCommand, TurnOutcome, TurnOutput, TurnRequest, Urgency as ChildUrgency,
 };
 use runs::{RunEvent, TurnUrgency};
 use sessions::{SessionEvent, SessionRef, Urgency};
 
 use crate::{
     child_env_field, ChildHomes, ChildPlans, Daemon, Ears, Folds, HostedEngine, Place, Ports,
+    Recording,
 };
 
 const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
@@ -474,71 +475,62 @@ impl ChildHomes for Homes {
     }
 }
 
-/// The locks as the files would say them once a session's lock file was
-/// left free by an earlier run (a CLI `run --session` of the child, say):
-/// every run lock held (the daemon holds its children's), and a session's
-/// held only while [`Homes`] holds it.
-struct LeftLocks(SessionsHeld);
-
-impl RunLocks for LeftLocks {
-    fn hold_run(&self, run: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
-        Ok(run_ports::HeldLock::new(format!("/locks/{run}.lock"), ()))
-    }
-
-    fn probe(&self, _: &str) -> LockProbe {
-        LockProbe::Held
-    }
-
-    fn session(&self, project_dir: &str, harp: &str) -> LockProbe {
-        match self
-            .0
-            .lock()
-            .unwrap()
-            .contains(&format!("{project_dir}/{harp}"))
-        {
-            true => LockProbe::Held,
-            false => LockProbe::Free,
-        }
-    }
-}
-
 /// A child's observations, as the launcher hands them to its ears.
 type Observations = Box<dyn Iterator<Item = ChildObservation> + Send>;
 
-/// Ears that read each child's observations when asked.
-#[derive(Default)]
-struct Listening(Mutex<Vec<(String, Observations)>>);
+/// What the ears were told to listen to: a run's observations and what
+/// records each.
+type Listened = Vec<(String, Observations, Box<dyn Recording>)>;
+
+thread_local! {
+    /// The children the daemon of this test thread has its ears on. Each test
+    /// runs in a thread of its own, so what is listened to here is its own.
+    static LISTENED: std::cell::RefCell<Listened> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Ears that keep each child's observations and its recording, until the
+/// test's round hears them ([`hear`]), as the root's pump hears them as they
+/// come.
+struct Listening;
 
 impl Ears for Listening {
-    fn listen(&self, run: String, observations: Box<dyn Iterator<Item = ChildObservation> + Send>) {
-        self.0.lock().unwrap().push((run, observations));
+    fn listen(
+        &self,
+        run: String,
+        observations: Box<dyn Iterator<Item = ChildObservation> + Send>,
+        recording: Box<dyn Recording>,
+    ) {
+        LISTENED.with(|listened| listened.borrow_mut().push((run, observations, recording)));
     }
+}
 
-    fn heard(&self) -> Vec<(String, ChildObservation)> {
-        let mut heard = Vec::new();
-        for (run, observations) in self.0.lock().unwrap().iter_mut() {
-            heard.extend(observations.map(|o| (run.clone(), o)));
+/// Hand every observation the children have said so far to its recording.
+/// Whether there was one.
+async fn hear() -> bool {
+    let mut listened = LISTENED.with(|listened| std::mem::take(&mut *listened.borrow_mut()));
+    let mut heard = false;
+    for (_, observations, recording) in &mut listened {
+        for observation in observations.by_ref() {
+            heard = true;
+            recording.record(observation).await;
         }
-        heard
     }
+    LISTENED.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        listened.append(&mut kept);
+        *kept = listened;
+    });
+    heard
 }
 
-/// Every lock probes as told: unproven, unless a test says otherwise.
-struct Locks(LockProbe);
-
-impl RunLocks for Locks {
-    fn hold_run(&self, run: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
-        Ok(run_ports::HeldLock::new(format!("/locks/{run}.lock"), ()))
-    }
-
-    fn probe(&self, _: &str) -> LockProbe {
-        self.0
-    }
-
-    fn session(&self, _: &str, _: &str) -> LockProbe {
-        self.0
-    }
-}
+/// The daemon's lease holder in these tests, its start's id and how long its
+/// leases last.
+const HOLDER: &str = "daemon:1";
+const START: &str = "start-1";
+const LEASE_SECONDS: u32 = 30;
+/// The daemon started after it was killed.
+const NEXT_HOLDER: &str = "daemon:2";
+const NEXT_START: &str = "start-2";
 
 struct World {
     edge: Arc<TestEdge>,
@@ -573,14 +565,8 @@ impl crate::Monotonic for Moving {
 
 impl World {
     fn new(plans: Box<dyn ChildPlans>) -> World {
-        World::probing(plans, LockProbe::Unproven)
-    }
-
-    /// A world whose every lock probes as `locks`.
-    fn probing(plans: Box<dyn ChildPlans>, locks: LockProbe) -> World {
         World::built(
             plans,
-            locks,
             Inputs::of(BTreeMap::from([
                 ("PATH".to_string(), "/usr/bin".to_string()),
                 ("SECRET".to_string(), "v".to_string()),
@@ -589,14 +575,13 @@ impl World {
     }
 
     /// A world whose children are launched with `inputs`.
-    fn built(plans: Box<dyn ChildPlans>, locks: LockProbe, inputs: Inputs) -> World {
-        World::built_within(plans, locks, inputs, None)
+    fn built(plans: Box<dyn ChildPlans>, inputs: Inputs) -> World {
+        World::built_within(plans, inputs, None)
     }
 
     /// [`World::built`], its hand-over's period `period` when one is given.
     fn built_within(
         plans: Box<dyn ChildPlans>,
-        locks: LockProbe,
         inputs: Inputs,
         period: Option<std::time::Duration>,
     ) -> World {
@@ -618,8 +603,10 @@ impl World {
             plans,
             sealing: Arc::new(run_ports::TestSealing),
             homes: Box::new(homes.clone()),
-            ears: Box::new(Listening::default()),
-            run_locks: Arc::new(Locks(locks)),
+            ears: Box::new(Listening),
+            holder: HOLDER.to_string(),
+            start_id: START.to_string(),
+            lease_seconds: LEASE_SECONDS,
             place: Place {
                 home: "/home/u".to_string(),
                 program_dir: Some("/opt/ctx".to_string()),
@@ -650,10 +637,23 @@ impl World {
         }
     }
 
+    /// One round: what the children said is recorded first, as their pumps
+    /// record it as it comes, then the daemon's round. Whether either did
+    /// anything.
     async fn tick(&mut self) -> bool {
-        self.daemon
+        let heard = hear().await;
+        let mut did = self
+            .daemon
             .tick(&self.edge.store, self.edge.catalog(), false)
-            .await
+            .await;
+        if heard {
+            // What was recorded is on the board a round later, as in the loop.
+            did |= self
+                .daemon
+                .tick(&self.edge.store, self.edge.catalog(), false)
+                .await;
+        }
+        heard || did
     }
 
     /// The project named `calm-quiet-heron`, as a registration names it.
@@ -846,8 +846,10 @@ async fn started_on(os: &str, path: &str, user_home: Option<&str>) -> run_ports:
         plans: Box::new(Plans),
         sealing: Arc::new(run_ports::TestSealing),
         homes: Box::new(Homes::default()),
-        ears: Box::new(Listening::default()),
-        run_locks: Arc::new(Locks(LockProbe::Unproven)),
+        ears: Box::new(Listening),
+        holder: HOLDER.to_string(),
+        start_id: START.to_string(),
+        lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
             program_dir: Some("/opt/ctx".to_string()),
@@ -931,8 +933,10 @@ async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() 
         plans: Box::new(Plans),
         sealing: Arc::new(run_ports::TestSealing),
         homes: Box::new(Homes::default()),
-        ears: Box::new(Listening::default()),
-        run_locks: Arc::new(Locks(LockProbe::Unproven)),
+        ears: Box::new(Listening),
+        holder: HOLDER.to_string(),
+        start_id: START.to_string(),
+        lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
             program_dir: Some("/opt/ctx".to_string()),
@@ -1155,8 +1159,10 @@ async fn each_launch_is_composed_from_its_launchers_places() {
         plans: Box::new(Plans),
         sealing: Arc::new(run_ports::TestSealing),
         homes: Box::new(world.homes.clone()),
-        ears: Box::new(Listening::default()),
-        run_locks: Arc::new(Locks(LockProbe::Unproven)),
+        ears: Box::new(Listening),
+        holder: HOLDER.to_string(),
+        start_id: START.to_string(),
+        lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
             program_dir: None,
@@ -1221,8 +1227,10 @@ async fn launched_running(
         plans: Box::new(Plans),
         sealing: Arc::new(run_ports::TestSealing),
         homes: Box::new(world.homes.clone()),
-        ears: Box::new(Listening::default()),
-        run_locks: Arc::new(Locks(LockProbe::Unproven)),
+        ears: Box::new(Listening),
+        holder: HOLDER.to_string(),
+        start_id: START.to_string(),
+        lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
             program_dir: Some("/daemon/bin".to_string()),
@@ -1514,7 +1522,7 @@ async fn the_hosted_runs_are_named_by_session_and_run() {
 // probe: it is never swept as another process's whose owner is gone.
 #[tokio::test]
 async fn a_hosted_child_is_live_and_never_swept_as_another_processs() {
-    let mut world = World::probing(Box::new(Plans), LockProbe::Free);
+    let mut world = World::new(Box::new(Plans));
     world.mint(OWNER, "boss", None).await;
     world.mint(CHILD, "kid", Some(OWNER)).await;
     world.tick().await;
@@ -1570,12 +1578,7 @@ async fn hosting_from(plans: &ForAgent) -> World {
 
 /// [`hosting_from`], its hand-over's period `period` when one is given.
 async fn hosting_from_within(plans: &ForAgent, period: Option<std::time::Duration>) -> World {
-    let mut world = World::built_within(
-        Box::new(plans.clone()),
-        LockProbe::Unproven,
-        Inputs::reviewing(),
-        period,
-    );
+    let mut world = World::built_within(Box::new(plans.clone()), Inputs::reviewing(), period);
     world.name_project().await;
     world.mint(OWNER, "boss", None).await;
     world.mint(CHILD, "kid", Some(OWNER)).await;
@@ -1658,41 +1661,56 @@ async fn a_hosted_childs_run_asked_to_stop_is_ended_and_the_child_stays_open() {
 
 // ---------------------------------------------------------------- U6
 
-/// The pending launches' runs, owed and started, as the store holds them.
-async fn runs_now(
-    edge: &Arc<TestEdge>,
-) -> (
-    Vec<pending_launches::PendingLaunch>,
-    Vec<pending_launches::StartedRun>,
-) {
-    let mut pending = pending_launches::catch_up();
-    pending.step(&edge.store, edge.catalog()).await.unwrap();
-    let model = pending.projector().pending();
-    (model.launches(), model.started())
+/// The lease events the child's first run holds, in order: who took it, and
+/// each renewal.
+async fn lease_events(world: &World) -> Vec<String> {
+    world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::LeaseTaken(taken) => {
+                Some(format!("taken {} {}", taken.holder, taken.ttl_seconds))
+            }
+            RunEvent::LeaseRenewed(renewed) => Some(format!("renewed {}", renewed.ttl_seconds)),
+            RunEvent::LeaseReleased(_) => Some("released".to_string()),
+            _ => None,
+        })
+        .collect()
 }
 
-// U6 (owner ruling on U4): a hosted child holds its session's lock for its
-// life, so another launcher's sweep (a hosted one-shot's, in the daemon's
-// own process) does not take it for lost, even where its session's lock
-// file was left free by an earlier run. Forced: the sweep runs while the
-// child is hosted, its lock file free but for the daemon's hold.
+// A hosted child's run is held by its daemon's lease from its enqueue, and
+// the daemon renews it each cadence of its own clock (never before), so the
+// run is not taken for lost while it is hosted, whatever else a process
+// does to the session's files.
 #[tokio::test]
-async fn a_one_shots_sweep_while_a_child_is_hosted_leaves_the_child() {
-    let world = World::hosting().await;
-    assert!(
-        world.homes.1.lock().unwrap().contains("/work/kid"),
-        "the child's session lock is held while it is hosted"
+async fn test_a_hosted_childs_lease_is_the_daemons_and_renewed_each_cadence() {
+    let mut world = World::hosting().await;
+    assert_eq!(
+        lease_events(&world).await,
+        [format!("taken {HOLDER} {LEASE_SECONDS}")]
     );
-    let (owed, started) = runs_now(&world.edge).await;
-    assert_eq!(started.len(), 1, "the child's run is started");
-    let swept = run_launcher::Sweeper::new(
-        Arc::clone(&world.edge),
-        Arc::new(LeftLocks(Arc::clone(&world.homes.1))),
-    )
-    .sweep(&owed, &started)
-    .await
-    .unwrap();
-    assert!(swept.is_empty(), "nothing swept: {swept:?}");
+    let cadence = run_ports::renew_every(LEASE_SECONDS);
+    world
+        .clock
+        .pass(cadence - std::time::Duration::from_millis(1));
+    world.tick().await;
+    assert_eq!(
+        lease_events(&world).await.len(),
+        1,
+        "not before its cadence"
+    );
+    world.clock.pass(std::time::Duration::from_millis(1));
+    assert!(world.tick().await, "renewing is something done");
+    assert_eq!(
+        lease_events(&world).await,
+        [
+            format!("taken {HOLDER} {LEASE_SECONDS}"),
+            format!("renewed {LEASE_SECONDS}")
+        ]
+    );
+    world.tick().await;
+    assert_eq!(lease_events(&world).await.len(), 2, "once a cadence");
     assert!(
         !world
             .run_events()
@@ -1701,16 +1719,25 @@ async fn a_one_shots_sweep_while_a_child_is_hosted_leaves_the_child() {
             .any(|event| matches!(event, RunEvent::RunEnded(_))),
         "the hosted child's run is not ended"
     );
-    // Once let go (here: the daemon is gone), the same sweep ends it.
-    drop(world.daemon);
-    let swept = run_launcher::Sweeper::new(
-        Arc::clone(&world.edge),
-        Arc::new(LeftLocks(Arc::clone(&world.homes.1))),
-    )
-    .sweep(&owed, &started)
-    .await
-    .unwrap();
+}
+
+// Once its daemon is gone (killed: nothing renews), the next daemon's start
+// holds `daemon.lock`, so the lease a daemon held is no one's: the run is
+// lost and ended at once.
+#[tokio::test]
+async fn test_a_child_no_daemon_holds_is_lost_at_the_next_start() {
+    let world = World::hosting().await;
+    let mut next = restarted(&world);
+    let swept = next
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
     assert_eq!(swept.len(), 1, "a child no one holds is lost");
+    assert!(world
+        .run_events()
+        .await
+        .iter()
+        .any(|event| matches!(event, RunEvent::RunEnded(_))));
 }
 
 // U6: its session's lock is let go once it exits; one another holds keeps
@@ -1963,8 +1990,10 @@ async fn in_a_worktree(removal: isolation_ports::Removal) -> (World, Arc<Checkou
         // Her launcher's environment holds her ssh agent.
         sealing: Arc::new(run_ports::TestSealing),
         homes: Box::new(world.homes.clone()),
-        ears: Box::new(Listening::default()),
-        run_locks: Arc::new(Locks(LockProbe::Unproven)),
+        ears: Box::new(Listening),
+        holder: HOLDER.to_string(),
+        start_id: START.to_string(),
+        lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u/.ctxloom".to_string(),
             program_dir: None,
@@ -2094,16 +2123,18 @@ async fn the_starts_sweep_releases_a_lost_childs_checkout_and_never_the_project(
     let (world, checkouts, said) = in_a_worktree(isolation_ports::Removal::Removed).await;
     let World { edge, homes, .. } = world;
     drop(homes);
-    // The daemon is killed: a new one starts over the same store, its locks
-    // saying the child's run is lost.
+    // The daemon is killed: a new one starts over the same store, whose lease
+    // the child's run holds no longer.
     let mut next = Daemon::new(Ports {
         edge: Arc::clone(&edge),
         engines: Vec::new(),
         plans: Box::new(WorktreePlans),
         sealing: Arc::new(run_ports::TestSealing),
         homes: Box::new(Homes::default()),
-        ears: Box::new(Listening::default()),
-        run_locks: Arc::new(Locks(LockProbe::Free)),
+        ears: Box::new(Listening),
+        holder: NEXT_HOLDER.to_string(),
+        start_id: NEXT_START.to_string(),
+        lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u/.ctxloom".to_string(),
             program_dir: None,
@@ -2127,13 +2158,15 @@ async fn the_starts_sweep_releases_a_lost_childs_checkout_and_never_the_project(
 }
 
 /// A daemon started over `world`'s store, engine and session homes, after
-/// the world's own was killed, its locks probing as `locks`.
-fn restarted(world: &World, locks: LockProbe) -> Daemon<TestEdge> {
-    restarted_on(world, locks, Box::new(Plans))
+/// the world's own was killed.
+fn restarted(world: &World) -> Daemon<TestEdge> {
+    restarted_on(world, Box::new(Plans))
 }
 
 /// [`restarted`], planning children with `plans`.
-fn restarted_on(world: &World, locks: LockProbe, plans: Box<dyn ChildPlans>) -> Daemon<TestEdge> {
+fn restarted_on(world: &World, plans: Box<dyn ChildPlans>) -> Daemon<TestEdge> {
+    // The killed daemon's children are heard by no one now.
+    LISTENED.with(|listened| listened.borrow_mut().clear());
     Daemon::new(Ports {
         edge: Arc::clone(&world.edge),
         engines: vec![HostedEngine {
@@ -2145,8 +2178,10 @@ fn restarted_on(world: &World, locks: LockProbe, plans: Box<dyn ChildPlans>) -> 
         plans,
         sealing: Arc::new(run_ports::TestSealing),
         homes: Box::new(world.homes.clone()),
-        ears: Box::new(Listening::default()),
-        run_locks: Arc::new(Locks(locks)),
+        ears: Box::new(Listening),
+        holder: NEXT_HOLDER.to_string(),
+        start_id: NEXT_START.to_string(),
+        lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u/.ctxloom".to_string(),
             program_dir: None,
@@ -2166,7 +2201,7 @@ async fn killed_with_a_bound_child() -> World {
         native_id: "n1".to_string(),
     });
     world.tick().await;
-    world.daemon = restarted(&world, LockProbe::Unproven);
+    world.daemon = restarted(&world);
     world
 }
 
@@ -2189,7 +2224,7 @@ async fn owed(world: &World) -> Vec<(u32, String)> {
 #[tokio::test]
 async fn a_killed_daemons_child_is_rehosted_resuming_its_own_conversation() {
     let mut world = killed_with_a_bound_child().await;
-    world.daemon = restarted(&world, LockProbe::Free);
+    world.daemon = restarted(&world);
     let swept = world
         .daemon
         .start_up(&world.edge.store, world.edge.catalog())
@@ -2236,7 +2271,7 @@ async fn a_child_past_its_rehost_budget_stays_ended_and_its_owner_is_told() {
         .incarnation_ended(CHILD, 61, "orphaned")
         .await
         .unwrap();
-    world.daemon = restarted(&world, LockProbe::Free);
+    world.daemon = restarted(&world);
     world
         .daemon
         .start_up(&world.edge.store, world.edge.catalog())
@@ -2559,7 +2594,7 @@ async fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut() {
     world.say(exited());
     world.tick().await;
     assert_eq!(ended(&world, CHILD).await, [(1, "drained".to_string())]);
-    world.daemon = restarted(&world, LockProbe::Free);
+    world.daemon = restarted(&world);
     world
         .daemon
         .start_up(&world.edge.store, world.edge.catalog())
@@ -2680,7 +2715,7 @@ async fn the_next_daemon_rehosts_a_drained_child_resuming_its_conversation() {
     world.tick().await;
     world.say(exited());
     world.tick().await;
-    world.daemon = restarted(&world, LockProbe::Free);
+    world.daemon = restarted(&world);
     world
         .daemon
         .start_up(&world.edge.store, world.edge.catalog())
@@ -2722,7 +2757,6 @@ async fn a_hosted_one_shot(world: &mut World) -> String {
             incarnation: 1,
             mode: runs::RunMode::OneShot,
             evidence: runs_application::Evidence::passing(ENGINE),
-            launcher_lock: "/h/.ctxloom/runs/q.lock".to_string(),
             grant: None,
             spec: None,
         })
@@ -2770,12 +2804,7 @@ async fn one_shot_stops(world: &World) -> Vec<String> {
 #[tokio::test]
 async fn a_one_shot_still_running_after_the_period_is_asked_to_stop() {
     let period = std::time::Duration::from_secs(2);
-    let mut world = World::built_within(
-        Box::new(Plans),
-        LockProbe::Unproven,
-        Inputs::of(BTreeMap::new()),
-        Some(period),
-    );
+    let mut world = World::built_within(Box::new(Plans), Inputs::of(BTreeMap::new()), Some(period));
     let run = a_hosted_one_shot(&mut world).await;
     assert_eq!(
         world.daemon.hosted_one_shots(),
@@ -3256,7 +3285,7 @@ async fn a_parked_child_takes_a_steer_and_holds_an_inform_for_the_resumed_sessio
 async fn a_restart_owed_survives_the_daemon_and_is_honoured_once() {
     let mut world = killed_with_a_bound_child().await;
     world.handle(CHILD, restart_request()).await;
-    world.daemon = restarted(&world, LockProbe::Free);
+    world.daemon = restarted(&world);
     world
         .daemon
         .start_up(&world.edge.store, world.edge.catalog())
@@ -3273,7 +3302,7 @@ async fn a_restart_owed_survives_the_daemon_and_is_honoured_once() {
     assert_eq!(started.len(), 2, "started again, once");
     assert_eq!(started[1].resume.as_deref(), Some("n1"));
     // A fresh fold of the same stream asks for nothing more.
-    world.daemon = restarted(&world, LockProbe::Unproven);
+    world.daemon = restarted(&world);
     for _ in 0..3 {
         world.tick().await;
     }
@@ -3335,7 +3364,7 @@ async fn a_draining_daemon_hands_a_child_owed_a_restart_over_and_restarts_none()
         1,
         "not started again"
     );
-    world.daemon = restarted(&world, LockProbe::Free);
+    world.daemon = restarted(&world);
     world
         .daemon
         .start_up(&world.edge.store, world.edge.catalog())
@@ -3375,7 +3404,6 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
             incarnation: 1,
             mode: runs::RunMode::Interactive,
             evidence: runs_application::Evidence::passing(ENGINE),
-            launcher_lock: "/h/.ctxloom/runs/p.lock".to_string(),
             grant: None,
             spec: None,
         })
@@ -3495,11 +3523,7 @@ impl ChildPlans for Remodelled {
 #[tokio::test]
 async fn a_rehost_after_a_config_edit_records_its_own_plan_and_leaves_the_first() {
     let mut world = killed_with_a_bound_child().await;
-    world.daemon = restarted_on(
-        &world,
-        LockProbe::Free,
-        Box::new(Remodelled("sonnet".to_string())),
-    );
+    world.daemon = restarted_on(&world, Box::new(Remodelled("sonnet".to_string())));
     world
         .daemon
         .start_up(&world.edge.store, world.edge.catalog())
@@ -3567,7 +3591,6 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         credential: runs::CredentialEvidence::default(),
         fatal_findings: 0,
         fatal: Vec::new(),
-        launcher_lock: String::new(),
         untrusted_settings: Vec::new(),
         grant: None,
         spec: Some(runs::LaunchSpec {

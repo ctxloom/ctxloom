@@ -61,7 +61,7 @@ pub(crate) fn budget_notice(harp: &str, recent: u32) -> String {
     )
 }
 
-impl<E: Edge> Daemon<E> {
+impl<E: Edge + 'static> Daemon<E> {
     /// The re-host of the lost child `at` names (its next incarnation):
     /// `RehostSession` with its recent re-hosts, keyed by the incarnation it
     /// owes. Refused for the budget, its owner is told and the step is done
@@ -140,7 +140,7 @@ impl<E: Edge> Daemon<E> {
         let Some(owner_state) = board.session(&owner.session).filter(|o| !o.closed) else {
             return Taken::Done;
         };
-        let supported = supported(owner_state, self.wakeable().contains(&owner.session));
+        let supported = supported(owner_state, sessions::wakeable(owner_state));
         let urgency = match supported.contains(&Urgency::Wake) {
             true => Urgency::Wake,
             false => Urgency::Inform,

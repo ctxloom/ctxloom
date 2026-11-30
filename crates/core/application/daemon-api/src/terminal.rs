@@ -64,9 +64,9 @@ impl<E: Edge + 'static> Api<E> {
             cwd: request.caller_cwd().to_string(),
             env,
             program: crate::program_of(request.caller_client()),
+            holder: Some(request.holder.clone()).filter(|holder| !holder.is_empty()),
             flags,
             request: asked,
-            launcher_lock: Some(request.launcher_lock.clone()).filter(|lock| !lock.is_empty()),
         });
         let run = v1::Run {
             mode: v1::run::Mode::Terminal as i32,

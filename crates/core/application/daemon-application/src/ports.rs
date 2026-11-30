@@ -219,15 +219,24 @@ pub trait ChildWorkspaces: Send + Sync {
     ) -> Arc<dyn isolation_ports::Workspaces + Send + Sync>;
 }
 
-/// What hosted children say, heard off the launcher's thread: the root
-/// pumps each child's observations (a blocking iterator) and hands them back
-/// as they come, by run.
-pub trait Ears: Send + Sync {
-    /// Listen to `observations`, the child of `run`'s.
-    fn listen(&self, run: String, observations: Box<dyn Iterator<Item = ChildObservation> + Send>);
+/// What records a hosted child's observations as they are said: the facts
+/// of its run and session, through the daemon's edge. It answers what is
+/// worth saying in the log.
+pub trait Recording: Send + Sync {
+    fn record(&self, observation: ChildObservation) -> run_ports::BoxFuture<'_, Option<String>>;
+}
 
-    /// What was heard since last asked, in the order heard.
-    fn heard(&self) -> Vec<(String, ChildObservation)>;
+/// What hosted children say, heard off the launcher's thread: the root
+/// pumps each child's observations (a blocking iterator) and hands each, as
+/// it comes, to the child's [`Recording`]; nothing is kept for later.
+pub trait Ears: Send + Sync {
+    /// Listen to `observations`, the child of `run`'s, recording each.
+    fn listen(
+        &self,
+        run: String,
+        observations: Box<dyn Iterator<Item = ChildObservation> + Send>,
+        recording: Box<dyn Recording>,
+    );
 }
 
 /// The daemon's monotonic clock (OD-54): how long since some fixed instant

@@ -231,7 +231,7 @@ fn answered_init(
     }
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// `InitProject`: its preview's needs, or its apply (module docs).
     pub(crate) async fn init_project(
         &self,

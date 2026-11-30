@@ -4,8 +4,7 @@
 //! checkout go once its frontend reported the TUI's exit; killed, nobody
 //! would. So a new daemon ADOPTS, at its start ([`Daemon::start_up`]), every
 //! run its sweep leaves (a run owed a runner or started, whose owner its
-//! locks say is alive: a live frontend, holding the session's lock, or the
-//! run's own lock it took before it asked, U5's start-report race), and
+//! lease says is alive: a live frontend's, given a grace at the start), and
 //! takes over its END PATH, as the original daemon's would have run it:
 //!
 //! - the frontend's exit report (its `RecordRunExited`, or its `RecordLaunchFailed`)
@@ -13,35 +12,26 @@
 //!   `launch-failed` for one never started) and its checkout let go
 //!   WIP-safe (a clean one removed, one holding work left and said; never
 //!   forced, never a prune);
-//! - a frontend gone without reporting (the session's lock free and the
-//!   run's own lock not held, no end in the run's stream once that was seen:
-//!   a frontend records its exit before it lets its locks go) is a kill, as
-//!   the original daemon's `Frontended` read it: `RecordRunExited{signal: 9}`,
-//!   keyed `exit:<run>` as the frontend's own, so a late report of it is a
-//!   DUPLICATE, then the same end;
-//! - a run never started whose own lock is left free (its frontend died
-//!   before its start) is the sweep's, `launch-orphaned`.
+//! - a frontend gone without reporting stops renewing its lease, and the
+//!   scheduler's alarm ends the run (runner loss, or orphaned when it never
+//!   started): what follows that end (its incarnation ended `orphaned`, its
+//!   checkout let go) is [`Daemon::follow_up_lapsed`]'s, for every run.
 //!
 //! Adoption is the start's only: a run a later daemon round sees is this
 //! daemon's own or already adopted. A draining daemon hands over its
 //! children and leaves its TUIs untouched; the daemon after it adopts them
 //! at its start, so the two never act on one run.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use angzarr_embedded::v1::{event_page, EventPage, Uuid};
 use angzarr_embedded::{Catalog, Payload, Processed, ReadStore, Store};
 use pending_launches::{PendingLaunch, StartedRun};
-use run_ports::{Edge, LockProbe};
-use runs_application::{Facts, Identity, RunnerFact};
+use run_ports::Edge;
+use runs_application::Facts;
 
 use crate::daemon::Daemon;
 use run_launcher::{Released, Swept};
-
-/// The signal a frontend gone without reporting is said ended by, as the
-/// original daemon's `Frontended` says it.
-const KILLED: i32 = 9;
 
 /// Why an adopted run's incarnation ended: its engine ran and exited, or it
 /// never started.
@@ -59,7 +49,6 @@ pub(crate) struct Adopted {
     pub(crate) incarnation: u32,
     pub(crate) project_dir: String,
     pub(crate) harp: String,
-    pub(crate) launcher_lock: String,
 }
 
 /// The run's stream, as far as its end path reads it.
@@ -94,7 +83,7 @@ fn read(pages: &[EventPage]) -> Read {
     read
 }
 
-impl<E: Edge> Daemon<E> {
+impl<E: Edge + 'static> Daemon<E> {
     /// Adopt every run the start's sweep left (`owed`, `started`): their
     /// owner is alive, or not proven gone, and none is this daemon's.
     pub(crate) fn adopt(&mut self, owed: &[PendingLaunch], started: &[StartedRun]) {
@@ -105,7 +94,6 @@ impl<E: Edge> Daemon<E> {
                 incarnation: launch.incarnation,
                 project_dir: launch.project_dir.clone(),
                 harp: launch.harp.clone(),
-                launcher_lock: launch.launcher_lock.clone(),
             });
         }
         for run in started {
@@ -115,7 +103,6 @@ impl<E: Edge> Daemon<E> {
                 incarnation: run.incarnation,
                 project_dir: run.project_dir.clone(),
                 harp: run.harp.clone(),
-                launcher_lock: run.launcher_lock.clone(),
             });
         }
     }
@@ -133,7 +120,8 @@ impl<E: Edge> Daemon<E> {
     }
 
     /// The runs it adopted, by their run's root (text).
-    pub(crate) fn adopted_runs(&self) -> &BTreeMap<String, Adopted> {
+    #[cfg(test)]
+    pub(crate) fn adopted_runs(&self) -> &std::collections::BTreeMap<String, Adopted> {
         &self.adopted
     }
 
@@ -173,69 +161,19 @@ impl<E: Edge> Daemon<E> {
         busy
     }
 
-    /// One adopted run's round: whether it did anything.
+    /// One adopted run's round: whether it did anything. A run its frontend
+    /// ended (its exit report, or its failed launch) has its incarnation
+    /// ended and its checkout let go; one the lease's alarm ended is
+    /// [`Daemon::follow_up_lapsed`]'s, and is no longer adopted.
     async fn end_one(&mut self, run: &str, adopted: &Adopted) -> bool {
         let Some(read) = self.run_read(adopted).await else {
             return false;
         };
-        if let Some(cause) = read.ended {
-            self.ended(run, adopted, &read, cause).await;
-            return true;
-        }
-        let own_held = !adopted.launcher_lock.is_empty()
-            && self.run_locks.probe(&adopted.launcher_lock) == LockProbe::Held;
-        if own_held {
+        let Some(cause) = read.ended else {
             return false;
-        }
-        match read.started {
-            Some(_) => {
-                let session_free = !adopted.harp.is_empty()
-                    && self.run_locks.session(&adopted.project_dir, &adopted.harp)
-                        == LockProbe::Free;
-                if !session_free {
-                    return false;
-                }
-                // A frontend records its exit before it lets its locks go:
-                // read once more, after the probe.
-                let Some(again) = self.run_read(adopted).await else {
-                    return false;
-                };
-                if again.ended.is_none() {
-                    self.killed(adopted).await;
-                }
-                true
-            }
-            None => {
-                let own_free = !adopted.launcher_lock.is_empty()
-                    && self.run_locks.probe(&adopted.launcher_lock) == LockProbe::Free;
-                if !own_free {
-                    return false;
-                }
-                // Its frontend died before its start: the sweep's.
-                let owed = [PendingLaunch {
-                    run: adopted.run.clone(),
-                    session: adopted.session.clone(),
-                    incarnation: adopted.incarnation,
-                    mode: runs::RunMode::Interactive,
-                    launcher_lock: adopted.launcher_lock.clone(),
-                    project_dir: adopted.project_dir.clone(),
-                    project_id: String::new(),
-                    harp: adopted.harp.clone(),
-                    spec: None,
-                    grant: None,
-                    engine: String::new(),
-                    workspace: None,
-                    agent: String::new(),
-                    resume: None,
-                }];
-                if let Err(why) = self.swept(&owed, &[]).await {
-                    (self.say)(&format!("{}: its sweep failed: {why}", adopted.session));
-                    return false;
-                }
-                self.adopted.remove(run);
-                true
-            }
-        }
+        };
+        self.ended(run, adopted, &read, cause).await;
+        true
     }
 
     /// `adopted`'s run stream, as its end path reads it; none (said) when it
@@ -255,36 +193,14 @@ impl<E: Edge> Daemon<E> {
         }
     }
 
-    /// The frontend gone without reporting: its run ended as a kill, keyed
-    /// as the frontend's own exit report.
-    async fn killed(&mut self, adopted: &Adopted) {
-        let session = uuid::Uuid::parse_str(&adopted.session).unwrap_or_default();
-        let who = Identity {
-            run: adopted.run.clone(),
-            session: Uuid::from_bytes(*session.as_bytes()),
-            incarnation: adopted.incarnation,
-            harp: adopted.harp.clone(),
-            depth: 0,
-        };
-        let fact = RunnerFact::RunExited(runs::RecordRunExited {
-            code: 0,
-            signal: KILLED,
-            diagnosis: Default::default(),
-        });
-        match Facts::new(Arc::clone(&self.edge)).record(&who, fact).await {
-            Ok(_) => (self.say)(&format!(
-                "{}: its frontend is gone without reporting; its run ended as a kill",
-                adopted.session
-            )),
-            Err(e) => (self.say)(&format!("{}: its kill not recorded: {e}", adopted.session)),
-        }
-    }
-
     /// The adopted run `run` ended (`cause`): its incarnation ended, its
     /// checkout let go WIP-safe, and it is no longer adopted.
     async fn ended(&mut self, run: &str, adopted: &Adopted, read: &Read, cause: runs::EndCause) {
-        let orphaned = cause == runs::EndCause::LaunchOrphaned;
-        if !orphaned {
+        let lapsed = matches!(
+            cause,
+            runs::EndCause::LaunchOrphaned | runs::EndCause::RunnerLoss
+        );
+        if !lapsed {
             let why = match read.started {
                 Some(_) => RUNNER_EXIT,
                 None => LAUNCH_FAILED,

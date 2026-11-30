@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use run_ports::{
-    BoxFuture, Delivery, Exit, HeldLock, Launch, LaunchFailure, LaunchKind, Limits, Running, Stdio,
+    BoxFuture, Delivery, Exit, Launch, LaunchFailure, LaunchKind, Limits, Running, Stdio,
     TurnCommand, TurnOutput,
 };
 use session_ports::{Held, LockError, SessionLock};
@@ -107,10 +107,23 @@ impl Terminal for Tty {
 struct Daemon {
     timeline: Timeline,
     script: Mutex<VecDeque<Reported>>,
+    /// The lease reports it was told, in order, off the timeline: `taken`
+    /// says where in it each came.
+    leases: Mutex<Vec<String>>,
 }
 
 impl Reports for Daemon {
     fn deliver<'a>(&'a self, _: &'a Launch, report: &'a Report) -> BoxFuture<'a, Reported> {
+        let lease = match report {
+            Report::LeaseTaken { holder, seconds } => Some(format!("taken {holder} {seconds}")),
+            Report::LeaseRenewed { holder, n } => Some(format!("renewed {holder} {n}")),
+            _ => None,
+        };
+        if let Some(lease) = lease {
+            let at = self.timeline.lock().unwrap().len();
+            self.leases.lock().unwrap().push(format!("{at}:{lease}"));
+            return Box::pin(async { Reported::Delivered(Delivery::Applied) });
+        }
         let reported = self
             .script
             .lock()
@@ -130,6 +143,8 @@ fn name(report: &Report) -> &'static str {
         Report::Started { .. } => "started",
         Report::Exited { .. } => "exited",
         Report::NotStarted { .. } => "not-started",
+        Report::LeaseTaken { .. } => "lease-taken",
+        Report::LeaseRenewed { .. } => "lease-renewed",
     }
 }
 
@@ -150,15 +165,6 @@ fn held() -> Reported {
     Reported::Held {
         why: "no ctxloom daemon could be reached or started".to_string(),
     }
-}
-
-/// The run's own lock the frontend took before it asked: says when it is
-/// let go.
-fn run_lock(timeline: &Timeline) -> HeldLock {
-    HeldLock::new(
-        "/home/u/.ctxloom/runs/request.lock".to_string(),
-        Guard(Arc::clone(timeline), "run".to_string()),
-    )
 }
 
 fn prepared() -> Prepared {
@@ -184,8 +190,6 @@ struct Rig {
     locks: Locks,
     tty: Tty,
     daemon: Daemon,
-    /// Whether the frontend took the run's own lock before it asked.
-    run_lock: bool,
 }
 
 fn rig(script: Vec<Reported>) -> Rig {
@@ -207,20 +211,20 @@ fn rig(script: Vec<Reported>) -> Rig {
         daemon: Daemon {
             timeline: Arc::clone(&timeline),
             script: Mutex::new(script.into()),
+            leases: Mutex::new(Vec::new()),
         },
-        run_lock: false,
         timeline,
     }
 }
 
 async fn run(rig: &mut Rig) -> super::Started {
-    let run_lock = rig.run_lock.then(|| run_lock(&rig.timeline));
     let mut frontend = Frontend {
         locks: &mut rig.locks,
         terminal: &rig.tty,
         reports: &rig.daemon,
         limits: Limits::new(Duration::from_secs(1)),
-        run_lock,
+        holder: HOLDER.to_string(),
+        lease_seconds: 60,
     };
     frontend.run(&prepared()).await
 }
@@ -301,37 +305,20 @@ async fn test_a_launch_that_does_not_start_is_reported_and_its_lock_let_go() {
     );
 }
 
-// U5's start-report race: the run's own lock, taken before the frontend
-// asked, is held until its start report is recorded, and no longer.
+const HOLDER: &str = "frontend:4242";
+
+// The frontend takes the run's lease before its TUI starts; the exit it
+// reports is what lets the lease go (the run's own end), so it says no
+// release of its own.
 #[tokio::test]
-async fn test_the_runs_own_lock_is_let_go_once_the_start_is_recorded() {
+async fn test_the_lease_is_taken_before_the_tui_starts_and_its_exit_alone_ends_it() {
     let mut rig = rig(Vec::new());
-    rig.run_lock = true;
     let done = run(&mut rig).await;
     assert!(done.result.is_ok());
-    assert_eq!(
-        timeline(&rig),
-        [
-            "lock amber-quiet-heron",
-            "spawn",
-            "report started applied",
-            "unlock run",
-            "exited",
-            "report exited applied",
-            "unlock amber-quiet-heron",
-        ]
-    );
-}
-
-// A start the daemon already had (it recorded it too) is as recorded.
-#[tokio::test]
-async fn test_a_duplicate_start_lets_the_runs_lock_go() {
-    let mut rig = rig(vec![Reported::Delivered(Delivery::Duplicate)]);
-    rig.run_lock = true;
-    let _ = run(&mut rig).await;
     let line = timeline(&rig);
     let at = |what: &str| line.iter().position(|t| t == what).unwrap();
-    assert!(at("unlock run") < at("exited"), "{line:?}");
+    let leases = rig.daemon.leases.lock().unwrap().clone();
+    assert_eq!(leases, [format!("{}:taken frontend:4242 60", at("spawn"))]);
 }
 
 // No daemon takes the start: it is HELD (one attempt, no retry), the run's
@@ -341,7 +328,6 @@ async fn test_a_duplicate_start_lets_the_runs_lock_go() {
 #[tokio::test]
 async fn test_a_held_start_keeps_the_runs_lock_until_the_exit_is_reported() {
     let mut rig = rig(vec![held()]);
-    rig.run_lock = true;
     let done = run(&mut rig).await;
     assert!(done.result.is_ok());
     assert_eq!(
@@ -352,7 +338,6 @@ async fn test_a_held_start_keeps_the_runs_lock_until_the_exit_is_reported() {
             "report started held",
             "exited",
             "report exited applied",
-            "unlock run",
             "unlock amber-quiet-heron",
         ]
     );
@@ -397,10 +382,9 @@ async fn test_a_report_neither_recorded_nor_held_is_said() {
 #[tokio::test]
 async fn test_a_lock_another_holds_lets_the_runs_lock_go_after_the_report() {
     let mut rig = rig(Vec::new());
-    rig.run_lock = true;
     rig.locks.held_by_another = true;
     let _ = run(&mut rig).await;
-    assert_eq!(timeline(&rig), ["report not-started applied", "unlock run"]);
+    assert_eq!(timeline(&rig), ["report not-started applied"]);
 }
 
 // A launch that does not start lets the run's own lock go after reporting
@@ -408,7 +392,6 @@ async fn test_a_lock_another_holds_lets_the_runs_lock_go_after_the_report() {
 #[tokio::test]
 async fn test_a_launch_that_does_not_start_lets_both_locks_go_after_the_report() {
     let mut rig = rig(Vec::new());
-    rig.run_lock = true;
     rig.tty.refuse = true;
     let _ = run(&mut rig).await;
     assert_eq!(
@@ -416,7 +399,6 @@ async fn test_a_launch_that_does_not_start_lets_both_locks_go_after_the_report()
         [
             "lock amber-quiet-heron",
             "report not-started applied",
-            "unlock run",
             "unlock amber-quiet-heron",
         ]
     );
@@ -512,13 +494,13 @@ async fn test_a_session_that_binds_no_native_session_is_not_told_to_resume() {
     let mut rig = rig(Vec::new());
     let mut prepared = prepared();
     prepared.launch.engine = "opencode".to_string();
-    let run_lock = None;
     let mut frontend = Frontend {
         locks: &mut rig.locks,
         terminal: &rig.tty,
         reports: &rig.daemon,
         limits: Limits::new(Duration::from_secs(1)),
-        run_lock,
+        holder: HOLDER.to_string(),
+        lease_seconds: 60,
     };
     let started = frontend.run(&prepared).await;
     assert!(ended_notices(&started).is_empty());

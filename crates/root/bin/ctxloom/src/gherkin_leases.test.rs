@@ -1,0 +1,298 @@
+//! The steps of the leases' spec (`cli/leases.feature`, P5): a run held by
+//! recorded lease facts, a frontend stopped and told by commands, a watch
+//! recorded as a fact. Each scenario is red today because the record holds
+//! none of those events (a lock file and a `<pid>.stop` stand in), not
+//! because a step is missing: the steps read `ctxloom test record`, which
+//! exists. The lease's time reaches the daemon and the frontend as
+//! `CTXLOOM_TEST_LEASE_SECONDS`, which nothing reads yet.
+
+use std::time::{Duration, Instant};
+
+use cucumber::{given, then, when};
+use serde_json::Value;
+
+use super::World;
+
+const LEASE_SECONDS: &str = "CTXLOOM_TEST_LEASE_SECONDS";
+const WAIT: Duration = Duration::from_secs(15);
+
+fn run_now(w: &World, args: &[&str]) -> crate::tests::Ran {
+    let env = super::daemon_spec::env_of(w);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    w.common.project.run_with(&env, args)
+}
+
+/// Every stream of the one store, as `ctxloom test record` prints it.
+fn record(w: &World) -> Vec<Value> {
+    let ran = run_now(w, &["test", "record"]);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    ran.json().as_array().cloned().unwrap_or_default()
+}
+
+/// The root of the session `harp`, from its mint.
+fn session_root(record: &[Value], harp: &str) -> Option<String> {
+    record
+        .iter()
+        .filter(|s| s["domain"] == "sessions")
+        .find(|s| {
+            s["events"].as_array().is_some_and(|e| {
+                e.iter()
+                    .any(|e| e["type"] == "SessionMinted" && e["harp"] == harp)
+            })
+        })
+        .and_then(|s| s["root"].as_str().map(str::to_string))
+}
+
+fn events_of(stream: &Value) -> Vec<Value> {
+    stream["events"].as_array().cloned().unwrap_or_default()
+}
+
+/// The events of the session `harp`'s own stream.
+fn session_events(record: &[Value], harp: &str) -> Vec<Value> {
+    let root = session_root(record, harp);
+    record
+        .iter()
+        .filter(|s| s["domain"] == "sessions" && s["root"].as_str() == root.as_deref())
+        .flat_map(events_of)
+        .collect()
+}
+
+/// The events of the session `harp`'s latest run.
+fn run_events(record: &[Value], harp: &str) -> Vec<Value> {
+    let Some(root) = session_root(record, harp) else {
+        return Vec::new();
+    };
+    record
+        .iter()
+        .rfind(|s| {
+            s["domain"] == "runs"
+                && events_of(s)
+                    .iter()
+                    .any(|e| e["type"] == "RunEnqueued" && e["session"] == root.as_str())
+        })
+        .map(events_of)
+        .unwrap_or_default()
+}
+
+fn types(events: &[Value]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| e["type"].as_str().map(str::to_string))
+        .collect()
+}
+
+fn position(events: &[Value], kind: &str) -> Option<usize> {
+    types(events).iter().position(|t| t == kind)
+}
+
+/// Poll `ready` until it answers, bounded.
+fn eventually<T>(what: &str, within: Duration, mut ready: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + within;
+    loop {
+        if let Some(found) = ready() {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "{what} never came");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The harp of the scenario's session: the one its step named last.
+fn harp_of(record: &[Value]) -> String {
+    record
+        .iter()
+        .filter(|s| s["domain"] == "sessions")
+        .flat_map(events_of)
+        .filter(|e| e["type"] == "SessionMinted")
+        .filter_map(|e| e["harp"].as_str().map(str::to_string))
+        .next_back()
+        .expect("a session was minted")
+}
+
+fn signal(pid: u32, name: &str) {
+    let status = std::process::Command::new("kill")
+        .args([&format!("-{name}"), &pid.to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(status.success(), "kill -{name} {pid}");
+}
+
+// ------------------------------------------------------------------ given
+
+#[given(expr = "the lease of a run lasts {int} seconds")]
+fn lease_lasts(w: &mut World, seconds: u32) {
+    w.common.set_env(LEASE_SECONDS, seconds.to_string());
+}
+
+#[given("the session's run records a lease taken by its frontend")]
+fn lease_taken(w: &mut World) {
+    let record_now = || record(w);
+    let held = eventually("the run's lease taken", WAIT, || {
+        let record = record_now();
+        let harp = harp_of(&record);
+        position(&run_events(&record, &harp), "LeaseTaken")
+    });
+    assert!(held < 3, "taken with the first facts after the enqueue");
+}
+
+// ------------------------------------------------------------------- when
+
+#[when("the session's frontend is frozen, its file locks still held")]
+fn frontend_frozen(w: &mut World) {
+    signal(super::daemon_spec::frontend_pid(w), "STOP");
+}
+
+#[when("the daemon is killed and the next command starts another")]
+fn daemon_restarted(w: &mut World) {
+    super::daemon_spec::kill_daemon(w);
+    let ran = run_now(w, &["session", "list"]);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+}
+
+#[given("the daemon is killed")]
+fn daemon_killed(w: &mut World) {
+    super::daemon_spec::kill_daemon(w);
+}
+
+#[then("the session's run records the stop requested")]
+fn stop_recorded(w: &mut World) {
+    eventually("the run's stop", WAIT, || {
+        let record = record(w);
+        position(&run_events(&record, &harp_of(&record)), "StopRequested")
+    });
+}
+
+#[when("her engine ends and its server's input closes")]
+fn her_engine_ends(w: &mut World) {
+    super::daemon_spec::end_her_server(w);
+}
+
+// ------------------------------------------------------------------- then
+
+#[then(
+    expr = "within {int} seconds the session's run is ended for runner loss, its detail saying the lease expired"
+)]
+fn ended_by_lapse(w: &mut World, seconds: u64) {
+    let ended = eventually("the run's end", Duration::from_secs(seconds), || {
+        let record = record(w);
+        let harp = harp_of(&record);
+        run_events(&record, &harp)
+            .into_iter()
+            .find(|e| e["type"] == "RunEnded")
+    });
+    // Thaw the frontend, so its process can be ended with the scenario.
+    signal(super::daemon_spec::frontend_pid(w), "CONT");
+    assert_eq!(ended["cause"], "RunnerLoss", "{ended}");
+    assert_eq!(ended["detail"], "lease expired", "{ended}");
+}
+
+#[then("the run's stream records no lease released")]
+fn no_release(w: &mut World) {
+    let record = record(w);
+    let events = run_events(&record, &harp_of(&record));
+    assert_eq!(
+        position(&events, "LeaseReleased"),
+        None,
+        "{:?}",
+        types(&events)
+    );
+}
+
+#[then("the run's stream records the lease released, then the run's end for its runner's exit")]
+fn released_then_ended(w: &mut World) {
+    let record = eventually("the run's end", WAIT, || {
+        let record = record(w);
+        let events = run_events(&record, &harp_of(&record));
+        position(&events, "RunEnded").map(|_| record)
+    });
+    let events = run_events(&record, &harp_of(&record));
+    let released = position(&events, "LeaseReleased");
+    let ended = position(&events, "RunEnded").expect("ended");
+    assert!(released.is_some_and(|r| r < ended), "{:?}", types(&events));
+    assert_eq!(events[ended]["cause"], "RunnerExit", "{:?}", events[ended]);
+}
+
+#[then("the session's run records a grace granted by the daemon that started")]
+fn grace_recorded(w: &mut World) {
+    eventually("the grace", WAIT, || {
+        let record = record(w);
+        position(&run_events(&record, &harp_of(&record)), "LeaseGraced")
+    });
+}
+
+#[then("the session's run records its frontend's renewal after that grace")]
+fn renewal_after_grace(w: &mut World) {
+    eventually("a renewal after the grace", WAIT, || {
+        let record = record(w);
+        let events = run_events(&record, &harp_of(&record));
+        let grace = position(&events, "LeaseGraced")?;
+        types(&events)
+            .iter()
+            .enumerate()
+            .any(|(at, t)| at > grace && t == "LeaseRenewed")
+            .then_some(())
+    });
+}
+
+#[then("the session's run has not ended")]
+fn not_ended(w: &mut World) {
+    let record = record(w);
+    let events = run_events(&record, &harp_of(&record));
+    assert_eq!(position(&events, "RunEnded"), None, "{:?}", types(&events));
+}
+
+#[then("the session's run records the holder told, then the stop requested, in that order")]
+fn told_then_stopped(w: &mut World) {
+    let events = eventually("the run's stop", WAIT, || {
+        let record = record(w);
+        let events = run_events(&record, &harp_of(&record));
+        position(&events, "StopRequested").map(|_| events)
+    });
+    let told = position(&events, "HolderNotified");
+    let stop = position(&events, "StopRequested").expect("a stop");
+    assert!(told.is_some_and(|t| t < stop), "{:?}", types(&events));
+}
+
+#[then("the session's stream records a watch opened")]
+fn watch_opened(w: &mut World) {
+    eventually("a watch opened", WAIT, || {
+        let record = record(w);
+        position(&session_events(&record, &harp_of(&record)), "WatchOpened")
+    });
+}
+
+#[then("the session's stream records that watch closed")]
+fn watch_closed(w: &mut World) {
+    eventually("the watch closed", WAIT, || {
+        let record = record(w);
+        position(&session_events(&record, &harp_of(&record)), "WatchClosed")
+    });
+}
+
+#[then("the session's stream records that watch closed by the daemon's start")]
+fn watch_closed_by_start(w: &mut World) {
+    eventually("the watch closed by the daemon's start", WAIT, || {
+        let record = record(w);
+        session_events(&record, &harp_of(&record))
+            .into_iter()
+            .find(|e| e["type"] == "WatchClosed" && e["cause"] == "daemon-start")
+    });
+}
+
+fn wakeable(w: &World, harp: &str) -> bool {
+    let ran = run_now(w, &["session", "show", harp, "--format", "json"]);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    ran.json()["wakeable"] == true
+}
+
+#[then(expr = "{string} is wakeable")]
+fn is_wakeable(w: &mut World, harp: String) {
+    assert!(wakeable(w, &harp), "{harp} is not wakeable");
+}
+
+#[then(expr = "{string} is not wakeable")]
+fn is_not_wakeable(w: &mut World, harp: String) {
+    eventually("the session unwakeable", WAIT, || {
+        (!wakeable(w, &harp)).then_some(())
+    });
+}

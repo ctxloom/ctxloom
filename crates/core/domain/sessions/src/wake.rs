@@ -9,8 +9,9 @@
 //! ends with the wake answered when its turn did start.
 
 use crate::{
-    live, DeliverMessages, DisarmWake, IssueWake, MessagesDelivered, SessionEvent,
-    SessionRejection, SessionState, WakeDisarmed, WakeIssued, WakeRedeemed,
+    live, DeliverMessages, DisarmWake, IssueWake, MessagesDelivered, RecordWatchClosed,
+    RecordWatchOpened, SessionEvent, SessionRejection, SessionState, WakeDisarmed, WakeIssued,
+    WakeRedeemed, WatchClosed, WatchOpened,
 };
 
 /// What a wake's issue records: refused on a closed session and while
@@ -102,8 +103,36 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
                 .pending_messages
                 .retain(|id| !delivered.message_ids.contains(id));
         }
+        SessionEvent::WatchOpened(opened) => {
+            if !state.watchers.contains(&opened.watcher) {
+                state.watchers.push(opened.watcher.clone());
+            }
+        }
+        SessionEvent::WatchClosed(closed) => state.watchers.retain(|w| *w != closed.watcher),
         _ => {}
     }
+}
+
+/// Whether a watch of the session is recorded open: what a wake is offered
+/// on.
+pub fn wakeable(held: &SessionState) -> bool {
+    !held.watchers.is_empty()
+}
+
+/// What a watch's opening records: once per watcher, on a live session.
+pub(crate) fn watch_opened(held: &SessionState, fact: &RecordWatchOpened) -> Option<WatchOpened> {
+    let open = held.watchers.contains(&fact.watcher);
+    (live(held).is_ok() && !open && !fact.watcher.is_empty()).then(|| WatchOpened {
+        watcher: fact.watcher.clone(),
+    })
+}
+
+/// What a watch's end records: the close of a watcher that holds one open.
+pub(crate) fn watch_closed(held: &SessionState, fact: &RecordWatchClosed) -> Option<WatchClosed> {
+    held.watchers.contains(&fact.watcher).then(|| WatchClosed {
+        watcher: fact.watcher.clone(),
+        cause: fact.cause.clone(),
+    })
 }
 
 #[cfg(test)]

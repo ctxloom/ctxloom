@@ -482,6 +482,8 @@ mod launch_spec;
 
 #[path = "gherkin_cli.test.rs"]
 mod cli;
+#[path = "gherkin_leases.test.rs"]
+mod leases;
 #[path = "gherkin_reactions.test.rs"]
 mod reactions;
 #[path = "gherkin_top.test.rs"]

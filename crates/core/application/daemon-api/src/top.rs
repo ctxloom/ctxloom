@@ -36,7 +36,7 @@ pub trait Timer: Send + Sync {
     fn sleep(&self, wait: Duration) -> Pin<Box<dyn Future<Output = ()> + Send>>;
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// `WatchTop`: the scope `request` names, filtered, watched from now.
     pub async fn watch_top(&self, request: v1::WatchTopRequest) -> Result<TopStream, ApiError> {
         let project = match request.parent.as_str() {
@@ -98,7 +98,7 @@ impl<E: Edge> Api<E> {
     }
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// Every session `--owner` names is one the project has.
     fn owners_exist(
         &self,

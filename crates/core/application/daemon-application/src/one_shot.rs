@@ -63,10 +63,9 @@ pub struct HostRequest {
     /// statusline run and its engine's `PATH` leads with; none, the
     /// daemon's own.
     pub program: Option<crate::Program>,
-    /// A terminal run's own lock, held by its frontend since before it
-    /// asked (U5's start-report race): the run journals it as its launcher
-    /// lock while it reads held. None: a one-shot, or an older frontend.
-    pub launcher_lock: Option<String>,
+    /// Who holds the run's lease from its enqueue (`frontend:<pid>`), as the
+    /// client names itself; none, the daemon's own.
+    pub holder: Option<String>,
 }
 
 /// What hosts a one-shot: the root's, which runs it on a thread of its own

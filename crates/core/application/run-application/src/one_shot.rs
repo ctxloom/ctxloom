@@ -25,7 +25,7 @@ use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CommandBookExt, Failure, Payload, Processed, ReadStore, Store};
 use library_application::{AppError as PlanError, Flags, Notice, Outcome, Previewed, RunRequest};
 use ports::{Names, Project, ProjectIdentity};
-use run_launcher::{Launched, Launcher, Order, Outcome as Turn, RunLockTable};
+use run_launcher::{Launched, Launcher, Order, Outcome as Turn};
 use run_ports::{Edge, LoginLinks, RunnerLauncher, SessionRecords};
 use runs_application::{
     AppError as CoreError, EnqueueError, EnqueueRequest, Enqueued, Enqueuer, Evidence,
@@ -215,7 +215,6 @@ pub struct Runs<K: Core, L: RunnerLauncher, R: SessionRecords> {
     pub(crate) enqueuer: Enqueuer<K::Edge>,
     pub(crate) launcher: Launcher<K::Edge, L, R>,
     pub(crate) dirs: Box<dyn SessionRecords>,
-    pub(crate) claims: Arc<RunLockTable>,
     pub(crate) sealing: Arc<dyn run_ports::Sealing>,
     /// The user's settings files, recorded as their stream's facts at each
     /// enqueue; none, no stream is touched and the spec names no sequence.
@@ -225,16 +224,10 @@ pub struct Runs<K: Core, L: RunnerLauncher, R: SessionRecords> {
     pub(crate) links: Box<dyn LoginLinks>,
     pub(crate) os: String,
     pub(crate) locks: Box<dyn session_ports::SessionLock>,
-    pub(crate) run_locks: Arc<dyn run_ports::RunLocks>,
     pub(crate) git_user: Option<run_ports::GitUser>,
     /// Told once the run is placed (U4: the daemon that hosts a one-shot
     /// answers its client then); none, nobody is told.
     pub(crate) told: Option<Telling>,
-    /// The run's own lock, held by its FRONTEND at this path since before
-    /// it asked (the start-report race, U5): journaled as the run's
-    /// launcher lock instead of one of the use cases' own, while it reads
-    /// held; none, they take their own.
-    pub(crate) frontend_lock: Option<String>,
     /// What the host noticed before the run was planned (a pull's notices):
     /// said first, among the run's own, and recorded with its end.
     pub(crate) prior: Vec<Notice>,
@@ -374,9 +367,6 @@ pub struct Parts<K: Core, L: RunnerLauncher, R: SessionRecords> {
     pub launcher: Launcher<K::Edge, L, R>,
     /// The session directories, asked whether a harp's exists (defect 3).
     pub dirs: Box<dyn SessionRecords>,
-    /// The runs this process enqueues and so launches: the same the
-    /// launcher holds.
-    pub claims: Arc<RunLockTable>,
     /// Seals the secrets of a launch for the record (the environment's
     /// values, an MCP server's credentials); the launcher opens them.
     pub sealing: Arc<dyn run_ports::Sealing>,
@@ -391,9 +381,6 @@ pub struct Parts<K: Core, L: RunnerLauncher, R: SessionRecords> {
     /// The session's liveness lock, which the run holds for its life
     /// (defect 1), so the session reads live to every other process.
     pub locks: Box<dyn session_ports::SessionLock>,
-    /// The run's own lock, which this process holds from before the enqueue
-    /// is visible until the runner is started (rulings 86, 92).
-    pub run_locks: Arc<dyn run_ports::RunLocks>,
     /// The user's git identity in the project, which a session home is
     /// seeded with (owner ruling 112); none known, none is seeded.
     pub git_user: Option<run_ports::GitUser>,
@@ -414,7 +401,6 @@ where
             enqueuer: parts.enqueuer,
             launcher: parts.launcher,
             dirs: parts.dirs,
-            claims: parts.claims,
             sealing: parts.sealing,
             settings: None,
             place: parts.place,
@@ -422,21 +408,10 @@ where
             links: parts.links,
             os: parts.os,
             locks: parts.locks,
-            run_locks: parts.run_locks,
             git_user: parts.git_user,
             told: None,
-            frontend_lock: None,
             prior: Vec::new(),
         }
-    }
-
-    /// Journal `lock` (the path of the run lock its
-    /// FRONTEND took before it asked, U5's start-report race) as the run's
-    /// launcher lock, instead of taking one of their own, when it reads
-    /// held; one that does not (none, or an older frontend's) is passed
-    /// over and their own is taken, as before.
-    pub fn held_by_frontend(&mut self, lock: Option<String>) {
-        self.frontend_lock = lock.filter(|path| !path.is_empty());
     }
 
     /// The use cases, the user's settings files recorded through `files` at
@@ -572,11 +547,6 @@ where
         let state = self.session_state(&session).await?;
         if state.harp.is_empty() {
             return Err(refuse(SessionRejection::SessionDestroyed {
-                harp: harp.to_string(),
-            }));
-        }
-        if self.run_locks.session(&self.place.project_dir, harp) == run_ports::LockProbe::Held {
-            return Err(refuse(SessionRejection::SessionRunning {
                 harp: harp.to_string(),
             }));
         }
@@ -920,28 +890,11 @@ where
             fatal: Vec::new(),
             untrusted_settings: previewed.plan.untrusted.clone(),
         };
-        // The run's own lock, taken before its enqueue is visible (ruling 92):
-        // no other process ever sees it owed a runner with its lock free.
-        // A frontend's, held since before it asked (U5): journaled, and
-        // let go by the frontend once its start report is recorded.
-        let frontend = self
-            .frontend_lock
-            .take()
-            .filter(|path| self.run_locks.probe(path) == run_ports::LockProbe::Held);
-        let (launcher_lock, own) = match frontend {
-            Some(path) => (path, None),
-            None => {
-                let run = text(&runs::run_root(session, incarnation));
-                let lock = self.run_locks.hold_run(&run).map_err(RunError::Lock)?;
-                (lock.path().to_string(), Some(lock))
-            }
-        };
         let request = EnqueueRequest {
             session: session.to_string(),
             incarnation,
             mode,
             evidence,
-            launcher_lock,
             // What the run is given, journaled for every kind alike.
             grant: Some(crate::hosted::grant_of(
                 &previewed.plan.surfaces,
@@ -949,14 +902,23 @@ where
             )),
             spec: Some(spec),
         };
-        // This process enqueues the run, so it launches it: claimed before the
-        // enqueue is visible, holding the run's own lock until the runner is
-        // started (a frontend's is its own, and none is held here).
-        self.claims.claim(session, incarnation, own);
+        // This process enqueues the run, so it launches it: it takes the
+        // run's lease, which says so (P5), and renews it while it hosts it.
         let enqueued = self.enqueuer.enqueue(request).await;
-        if enqueued.is_err() {
-            self.claims.release(session, incarnation);
-        }
+        let enqueued = match enqueued {
+            Ok(enqueued) => match self.launcher.take_lease(&enqueued.run).await {
+                Ok(()) => Ok(enqueued),
+                Err(error) => {
+                    let _ = runs_application::Facts::new(self.core.edge())
+                        .launch_failed(&enqueued.run, false, &error.to_string())
+                        .await;
+                    return Err(RunError::NotStarted {
+                        detail: error.to_string(),
+                    });
+                }
+            },
+            Err(error) => Err(error),
+        };
         enqueued.map_err(|error| match error {
             EnqueueError::Refused(runs::RunRejection::LaunchRefused { refusals, .. })
                 if refusals.is_empty() =>
@@ -1108,7 +1070,6 @@ where
         let _ = facts
             .launch_failed_as(run, false, error.code(), diagnosis)
             .await;
-        self.claims.release(session, incarnation);
         // A resume's incarnation was owed before its run was enqueued: its
         // callers pass `minted` for it.
         if minted {

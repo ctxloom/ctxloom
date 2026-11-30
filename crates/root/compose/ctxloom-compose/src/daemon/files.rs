@@ -266,8 +266,8 @@ impl DaemonFiles {
     }
 
     /// The run locks a launch's lock is among (`daemon_api_client::launch_lock_name`).
-    pub fn launch_locks(&self) -> liveness::RunLockFiles {
-        liveness::RunLockFiles::new(Arc::clone(&self.fs), self.home.clone())
+    pub fn launch_locks(&self) -> liveness::LaunchLocks {
+        liveness::LaunchLocks::new(Arc::clone(&self.fs), self.home.clone())
     }
 
     /// The log file's path.

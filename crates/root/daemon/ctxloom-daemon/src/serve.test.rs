@@ -43,11 +43,31 @@ fn a_childs_home_and_its_files_are_in_its_projects_session_directory() {
     ));
 }
 
-// What a child says is pumped off its own thread and heard, by run, in the
-// order said.
+/// A recording that keeps what it is told, in order.
+struct Kept(Arc<Mutex<Vec<ChildObservation>>>);
+
+impl daemon_application::Recording for Kept {
+    fn record(&self, observation: ChildObservation) -> run_ports::BoxFuture<'_, Option<String>> {
+        self.0.lock().unwrap().push(observation);
+        Box::pin(std::future::ready(None))
+    }
+}
+
+// What a child says is handed, off its own thread, to its recording as it is
+// said, in the order said: nothing waits in the pump for the loop.
 #[test]
-fn a_childs_observations_are_heard_by_run_in_order() {
-    let pumps = Pumps::new(Arc::new(tokio::sync::Notify::new()));
+fn a_childs_observations_are_recorded_as_said_in_order() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let line: Say = Arc::new(Mutex::new(Box::new(|_: &str| {})));
+    let pumps = Pumps::new(
+        runtime.handle().clone(),
+        Arc::new(tokio::sync::Notify::new()),
+        line,
+    );
     let said = vec![
         ChildObservation::Started {
             native_id: "n1".to_string(),
@@ -60,18 +80,21 @@ fn a_childs_observations_are_heard_by_run_in_order() {
             detail: String::new(),
         },
     ];
-    pumps.listen("run-1".to_string(), Box::new(said.clone().into_iter()));
+    let kept = Arc::new(Mutex::new(Vec::new()));
+    pumps.listen(
+        "run-1".to_string(),
+        Box::new(said.clone().into_iter()),
+        Box::new(Kept(Arc::clone(&kept))),
+    );
     let mut heard = Vec::new();
     for _ in 0..200 {
-        heard.extend(pumps.heard());
+        heard = kept.lock().unwrap().clone();
         if heard.len() == said.len() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    let expected: Vec<(String, ChildObservation)> =
-        said.into_iter().map(|o| ("run-1".to_string(), o)).collect();
-    assert_eq!(heard, expected);
+    assert_eq!(heard, said);
 }
 
 // The log is the one writer the loop and the launcher share.
@@ -294,7 +317,6 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
             session: SESSION.to_string(),
             incarnation: 1,
             mode: runs::RunMode::OneShot,
-            launcher_lock: String::new(),
             grant: None,
             spec: None,
         }),
@@ -304,7 +326,7 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
         SESSION.to_string(),
         "0195f0a4-7b1e-7000-8000-000000000009".to_string(),
     );
-    shared.tell(vec![child], std::time::Instant::now());
+    shared.tell(vec![child], Vec::new(), std::time::Instant::now());
     let listed = shared.hosted();
     let hosted = kinds(&listed);
     assert!(

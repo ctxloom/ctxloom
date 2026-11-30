@@ -146,9 +146,9 @@ impl<E: Edge + 'static> Api<E> {
             cwd: request.caller_cwd().to_string(),
             env,
             program: crate::program_of(request.caller_client()),
+            holder: None,
             flags,
             request: one_shot,
-            launcher_lock: None,
         })
     }
 

@@ -93,7 +93,7 @@ struct Asking {
     approval_timeout: std::time::Duration,
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// Where its asks are; none, the approvals calls fail.
     fn approving_ports(&self) -> Result<&Approving, ApiError> {
         self.approving.as_ref().ok_or_else(|| ApiError::Failed {

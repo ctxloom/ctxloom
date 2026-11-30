@@ -148,23 +148,23 @@ const CHILD: &str = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
 
 #[test]
 fn two_launches_of_one_child_cannot_both_hold_its_launch_lock() {
-    use run_ports::RunLocks;
+    use run_ports::NamedLocks;
     let (root, home) = home();
     let files = files(&root, &home);
     let held = files
         .launch_locks()
-        .hold_run(&daemon_api_client::launch_lock_name(CHILD))
+        .hold_named(&daemon_api_client::launch_lock_name(CHILD))
         .unwrap();
     assert!(matches!(
         files
             .launch_locks()
-            .hold_run(&daemon_api_client::launch_lock_name(CHILD)),
+            .hold_named(&daemon_api_client::launch_lock_name(CHILD)),
         Err(run_ports::LockError::Held(_))
     ));
     drop(held);
     assert!(files
         .launch_locks()
-        .hold_run(&daemon_api_client::launch_lock_name(CHILD))
+        .hold_named(&daemon_api_client::launch_lock_name(CHILD))
         .is_ok());
 }
 

@@ -250,7 +250,6 @@ impl World {
                     incarnation: 1,
                     mode: runs::RunMode::Interactive,
                     evidence: runs_application::Evidence::passing("claude-code"),
-                    launcher_lock: String::new(),
                     grant: None,
                     spec: None,
                 })

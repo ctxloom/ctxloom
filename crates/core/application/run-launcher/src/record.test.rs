@@ -145,7 +145,6 @@ fn launch(order: &Order, spec: Option<runs::LaunchSpec>) -> PendingLaunch {
         session: "5f0c7a52-1111-5111-8111-000000000001".to_string(),
         incarnation: 2,
         mode: runs::RunMode::Interactive,
-        launcher_lock: String::new(),
         project_dir: order.cwd.clone().unwrap(),
         project_id: "demo".to_string(),
         harp: order.harp.clone(),

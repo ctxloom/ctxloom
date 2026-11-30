@@ -255,7 +255,6 @@ async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
         credential: runs::CredentialEvidence::default(),
         fatal_findings: 0,
         fatal: Vec::new(),
-        launcher_lock: String::new(),
         untrusted_settings: Vec::new(),
         grant: None,
         spec: None,
@@ -368,6 +367,7 @@ async fn a_run_of_the_record_is_got_and_watched_from_its_stream() {
         .iter()
         .map(|e| match e.event {
             Some(v1::run_event::Event::Stop(_)) => "stop",
+            Some(v1::run_event::Event::Told(_)) => "told",
             Some(v1::run_event::Event::Notice(_)) => "notice",
             Some(v1::run_event::Event::Reply(_)) => "reply",
             Some(v1::run_event::Event::End(_)) => "end",

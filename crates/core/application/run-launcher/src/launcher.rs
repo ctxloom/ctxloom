@@ -55,7 +55,7 @@ use runs_application::{Facts, Identity, RunnerFact};
 
 use crate::error::LaunchError;
 use crate::launch::{LaunchEngines, LaunchRequest, NotLaunched, Unprepared};
-use crate::order::{Order, RunLockTable};
+use crate::order::Order;
 use crate::record::{order_of, RecordError};
 use crate::workspace::Placement;
 
@@ -150,20 +150,21 @@ pub struct Launched {
 /// The launcher: the engines it can drive, the way a command is run, the
 /// session directory it writes, and the pending launches it catches up on.
 pub struct Launcher<E: Edge, L: RunnerLauncher, R: SessionRecords> {
-    edge: Arc<E>,
     facts: Facts<E>,
     runner: L,
     records: R,
     engines: Vec<Arc<dyn Engine>>,
-    claims: Arc<RunLockTable>,
+    /// How long a lease this process takes lasts, in seconds.
+    lease_seconds: u32,
+    /// This process's lease holder identity: the runs whose lease it holds
+    /// are the runs it launches.
+    holder: String,
     sealing: Arc<dyn run_ports::Sealing>,
     limits: Limits,
     /// The OS name the commands are measured for (`std::env::consts::OS`,
     /// as the composition root takes it); none, nothing is measured.
     os: String,
     pending: CatchUp<PendingModel>,
-    /// The locks other processes' runs are judged by; none: no sweep.
-    locks: Option<Arc<dyn run_ports::RunLocks>>,
     /// Where a worktree is made; none: a run asking for one works in the
     /// project, and says so.
     workspaces: Option<Arc<dyn isolation_ports::Workspaces + Send + Sync>>,
@@ -182,26 +183,55 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         runner: L,
         records: R,
         engines: Vec<Arc<dyn Engine>>,
-        claims: Arc<RunLockTable>,
+        holder: String,
         sealing: Arc<dyn run_ports::Sealing>,
         limits: Limits,
     ) -> Launcher<E, L, R> {
         Launcher {
-            facts: Facts::new(Arc::clone(&edge)),
-            edge,
+            facts: Facts::new(edge),
             runner,
             records,
             engines,
-            claims,
+            holder,
+            lease_seconds: run_ports::LEASE_SECONDS,
             sealing,
             limits,
             os: String::new(),
             pending: catch_up(),
-            locks: None,
             workspaces: None,
             parks: None,
             defers_ends: false,
         }
+    }
+
+    /// The launcher, taking leases that last `seconds`.
+    #[must_use]
+    pub fn leasing_for(mut self, seconds: u32) -> Self {
+        self.lease_seconds = seconds;
+        self
+    }
+
+    /// This process's lease holder identity.
+    pub fn holder(&self) -> &str {
+        &self.holder
+    }
+
+    /// How long the leases this process takes last, in seconds.
+    pub fn lease_seconds(&self) -> u32 {
+        self.lease_seconds
+    }
+
+    /// Take the lease of `run`, just enqueued, for this process: the run is
+    /// then this process's to launch, and a renewal each round keeps it.
+    pub async fn take_lease(&self, run: &Uuid) -> Result<(), LaunchError> {
+        let book = runs_application::lease_taken_book(run, &self.holder, self.lease_seconds);
+        self.facts
+            .lease(book)
+            .await
+            .map(drop)
+            .map_err(|e| LaunchError::Fact {
+                reason: e.to_string(),
+            })
     }
 
     /// The launcher, placing a run that asks for a worktree in a checkout
@@ -246,16 +276,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             Some(parks) => parks.park(running).await,
             None => running.finish(),
         }
-    }
-
-    /// The launcher, probing `locks` for the owners of other processes' runs:
-    /// a run still owed a runner whose own lock is free has lost its launcher
-    /// (rulings 86, 92), and a started run whose session's lock is free has
-    /// lost its owner (ruling 93). Whichever process catches up on it first
-    /// records it ended: `RecordLaunchOrphaned` or `RecordRunnerLost` (rulings 95, 100).
-    pub fn with_locks(mut self, locks: Arc<dyn run_ports::RunLocks>) -> Self {
-        self.locks = Some(locks);
-        self
     }
 
     /// The launcher, measuring each command against the command line of
@@ -310,19 +330,25 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 ext_err_txt: failure.to_string(),
             });
         }
-        let (owed, launchable, started) = {
+        let (owed, launchable, mine) = {
             let pending = self.pending.projector().pending();
-            (pending.launches(), pending.launchable(), pending.started())
+            let mine: Vec<(String, u32)> = pending
+                .leases()
+                .into_iter()
+                .filter(|lease| lease.holder == self.holder)
+                .map(|lease| (lease.session, lease.incarnation))
+                .collect();
+            (pending.launches(), pending.launchable(), mine)
         };
         let mut launched = Vec::new();
-        let mut others = Vec::new();
         for launch in owed {
-            if !self.claims.holds(&launch.session, launch.incarnation) {
-                others.push(launch);
+            // Ours when this process holds its lease; any other's is its
+            // holder's to launch (or the lease's alarm to end).
+            if !mine.contains(&(launch.session.clone(), launch.incarnation)) {
                 continue;
             }
-            // Ours, and launched once the record says it may be: its mint
-            // and its loadout are in the session's stream.
+            // Launched once the record says it may be: its mint and its
+            // loadout are in the session's stream.
             let ready = launchable
                 .iter()
                 .any(|l| l.run == launch.run && l.incarnation == launch.incarnation);
@@ -336,11 +362,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 };
                 launched.push(self.launch(launch, order).await?);
             }
-        }
-        if let Some(locks) = &self.locks {
-            Sweeper::new(Arc::clone(&self.edge), Arc::clone(locks))
-                .sweep(&others, &started)
-                .await?;
         }
         Ok(launched)
     }
@@ -380,7 +401,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             .map_err(|e| LaunchError::Fact {
                 reason: e.to_string(),
             })?;
-        self.claims.release(&launch.session, launch.incarnation);
         Ok(())
     }
 
@@ -434,7 +454,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         let (engine, made) = match prepared {
             Ok(prepared) => prepared,
             Err(unprepared) => {
-                let (outcome, end) = self.unprepared(&who, &launch, unprepared, deferred).await?;
+                let (outcome, end) = self.unprepared(&who, unprepared, deferred).await?;
                 return Ok(Launched {
                     end,
                     ..done(outcome)
@@ -459,8 +479,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         };
         self.record(&who, runner_started(&order, cwd.as_deref(), running.pid()))
             .await?;
-        // Started: the run's own lock has done its work (ruling 92).
-        self.claims.release(&launch.session, launch.incarnation);
         self.record(&who, turn_started()).await?;
         let output = match self.park(running).await {
             Ok(output) => output,
@@ -557,7 +575,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         };
         self.record(who, runner_started(order, cwd, running.pid()))
             .await?;
-        self.claims.release(&who_session(who), who.incarnation);
         let output = match self.park(running).await {
             Ok(output) => output,
             Err(failure) => return self.never_started(who, failure, false, done).await,
@@ -585,7 +602,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
     async fn unprepared(
         &self,
         who: &Identity,
-        launch: &PendingLaunch,
         unprepared: NotLaunched,
         deferred: bool,
     ) -> Result<(Outcome, Option<PendingEnd>), LaunchError> {
@@ -600,7 +616,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             }
         };
         let end = self.not_started(who, true, &detail, deferred).await?;
-        self.claims.release(&launch.session, launch.incarnation);
         Ok((outcome, end))
     }
 
@@ -615,7 +630,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         let end = self
             .not_started(who, failure.deterministic, &failure.detail, deferred)
             .await?;
-        self.claims.release(&who_session(who), who.incarnation);
         Ok(Launched {
             end,
             ..done(Outcome::NotStarted {
@@ -802,13 +816,6 @@ fn bound(native_id: &str) -> RunnerFact {
     })
 }
 
-/// The session `who` acts for, as its id's text.
-fn who_session(who: &Identity) -> String {
-    uuid::Uuid::from_slice(&who.session.value)
-        .map(|id| id.hyphenated().to_string())
-        .unwrap_or_default()
-}
-
 fn failure_class(class: FailureClass) -> runs::TurnFailureClass {
     match class {
         FailureClass::RateLimited => runs::TurnFailureClass::RateLimited,
@@ -818,18 +825,60 @@ fn failure_class(class: FailureClass) -> runs::TurnFailureClass {
     }
 }
 
-/// The sweep of the runs other processes left (rulings 86, 92, 93, 95, 100):
-/// what every launcher's step runs over the runs it holds no order for, and
-/// the daemon's FIRST step at its start (T18), before it hosts anything. A
-/// run still owed a runner whose own lock is free has lost its launcher; a
-/// started run whose session's lock is free, or whose own lock (held for its
-/// life by a host such as the daemon) is free, has lost its owner. Each is
-/// ended, keyed by the run, so a second sweeper's end is a DUPLICATE.
-pub struct Sweeper<E: Edge> {
+/// What follows a run's loss (the lease's lapse, or a dead daemon's runs
+/// proven so by the instance lock), once it is ended: its open turns failed
+/// `runner-lost`, its session's incarnation ended `orphaned`, its checkout
+/// let go. Nothing here judges a run lost: the lease's alarm does (the run
+/// aggregate ends a run whose holder stopped renewing), or the daemon that
+/// starts, for the runs of a daemon it proves dead. Every fact is keyed by
+/// the run, so a second reaper's is a DUPLICATE.
+pub struct Reaper<E: Edge> {
     edge: Arc<E>,
     facts: Facts<E>,
-    locks: Arc<dyn run_ports::RunLocks>,
     releases: Option<Arc<dyn Releases>>,
+}
+
+/// A run found lost: where it is, whether it ever started, and whether its
+/// end is recorded already (the lease's lapse recorded it) or is owed.
+#[derive(Clone, Debug)]
+pub struct LostRun {
+    pub run: Uuid,
+    pub session: String,
+    pub incarnation: u32,
+    pub harp: String,
+    pub project_dir: String,
+    /// Its runner was started (runner loss), else it is orphaned.
+    pub started: bool,
+    /// Its `RunEnded` is recorded: only what follows it is owed.
+    pub ended: bool,
+}
+
+impl LostRun {
+    /// A run still owed a runner, not ended.
+    pub fn owed(launch: &PendingLaunch) -> LostRun {
+        LostRun {
+            run: launch.run.clone(),
+            session: launch.session.clone(),
+            incarnation: launch.incarnation,
+            harp: launch.harp.clone(),
+            project_dir: launch.project_dir.clone(),
+            started: false,
+            ended: false,
+        }
+    }
+
+    /// A started run, not ended.
+    pub fn started(run: &StartedRun) -> LostRun {
+        LostRun {
+            run: run.run.clone(),
+            session: run.session.clone(),
+            incarnation: run.incarnation,
+            harp: run.harp.clone(),
+            project_dir: run.project_dir.clone(),
+            started: true,
+            ended: false,
+        }
+    }
 }
 
 /// A run a sweep ended, and how.
@@ -871,66 +920,41 @@ pub trait Releases: Send + Sync {
     fn release(&self, swept: &Swept) -> Released;
 }
 
-impl<E: Edge> Sweeper<E> {
-    pub fn new(edge: Arc<E>, locks: Arc<dyn run_ports::RunLocks>) -> Sweeper<E> {
-        Sweeper {
+impl<E: Edge> Reaper<E> {
+    pub fn new(edge: Arc<E>) -> Reaper<E> {
+        Reaper {
             facts: Facts::new(Arc::clone(&edge)),
             edge,
-            locks,
             releases: None,
         }
     }
 
-    /// The sweeper, letting go through `releases` of what each run it ends
-    /// held (OD-19: the daemon's start).
-    pub fn releasing(mut self, releases: Arc<dyn Releases>) -> Sweeper<E> {
+    /// The reaper, letting go through `releases` of what each run it follows
+    /// up held (OD-19).
+    pub fn releasing(mut self, releases: Arc<dyn Releases>) -> Reaper<E> {
         self.releases = Some(releases);
         self
     }
 
-    /// Sweep `owed` (runs owed a runner that this process does not launch)
-    /// and `started` (runs started and not ended): the ones whose owner is
-    /// gone are ended, and answered.
-    pub async fn sweep(
-        &self,
-        owed: &[PendingLaunch],
-        started: &[StartedRun],
-    ) -> Result<Vec<Swept>, LaunchError> {
+    /// Follow up each of `lost`, ending the ones whose end is owed, and
+    /// answer the ones it did.
+    pub async fn reap(&self, lost: &[LostRun]) -> Result<Vec<Swept>, LaunchError> {
         let mut swept = Vec::new();
-        for launch in owed.iter().filter(|launch| self.launcher_lost(launch)) {
-            let lost = Lost {
-                run: &launch.run,
-                session: &launch.session,
-                incarnation: launch.incarnation,
-                harp: "",
-                started: false,
-            };
-            if let Some(workspace) = self.orphaned(&lost).await? {
-                swept.push(self.released(Swept {
-                    run: launch.run.clone(),
-                    session: launch.session.clone(),
-                    incarnation: launch.incarnation,
-                    started: false,
-                    project_dir: String::new(),
-                    workspace,
-                    released: Released::Nothing,
-                }));
-            }
-        }
-        for run in started.iter().filter(|run| self.owner_lost(run)) {
+        for run in lost {
             let lost = Lost {
                 run: &run.run,
                 session: &run.session,
                 incarnation: run.incarnation,
                 harp: &run.harp,
-                started: true,
+                started: run.started,
+                ended: run.ended,
             };
             if let Some(workspace) = self.orphaned(&lost).await? {
                 swept.push(self.released(Swept {
                     run: run.run.clone(),
                     session: run.session.clone(),
                     incarnation: run.incarnation,
-                    started: true,
+                    started: run.started,
                     project_dir: run.project_dir.clone(),
                     workspace,
                     released: Released::Nothing,
@@ -946,25 +970,6 @@ impl<E: Edge> Sweeper<E> {
             swept.released = releases.release(&swept);
         }
         swept
-    }
-
-    /// Whether the launcher of `launch` (another process's: this one holds no
-    /// order for it) has died: its run lock, journaled, is free.
-    fn launcher_lost(&self, launch: &PendingLaunch) -> bool {
-        !launch.launcher_lock.is_empty()
-            && self.locks.probe(&launch.launcher_lock) == run_ports::LockProbe::Free
-    }
-
-    /// Whether the owner of the started `run` has died: its session's lock is
-    /// free (ruling 93), or its own lock is (a host that held it for the
-    /// run's life is gone; a primary lets its own go, file and all, once its
-    /// runner started, which proves nothing).
-    fn owner_lost(&self, run: &StartedRun) -> bool {
-        let session = !run.harp.is_empty()
-            && self.locks.session(&run.project_dir, &run.harp) == run_ports::LockProbe::Free;
-        let host = !run.launcher_lock.is_empty()
-            && self.locks.probe(&run.launcher_lock) == run_ports::LockProbe::Free;
-        session || host
     }
 
     /// End the run `lost` names, whose owner was found gone, unless its
@@ -995,7 +1000,7 @@ impl<E: Edge> Sweeper<E> {
             }
             _ => false,
         });
-        if since {
+        if since && !lost.ended {
             return Ok(None);
         }
         let state = folded(&pages);
@@ -1005,11 +1010,13 @@ impl<E: Edge> Sweeper<E> {
         if lost.started {
             self.turns_lost(lost, &state).await.map_err(failed)?;
         }
-        let ended = match lost.started {
-            true => self.facts.runner_lost(lost.run).await,
-            false => self.facts.launch_orphaned(lost.run).await,
-        };
-        ended.map_err(failed)?;
+        if !lost.ended {
+            let ended = match lost.started {
+                true => self.facts.runner_lost(lost.run).await,
+                false => self.facts.launch_orphaned(lost.run).await,
+            };
+            ended.map_err(failed)?;
+        }
         self.facts
             .incarnation_ended(lost.session, lost.incarnation, ORPHANED)
             .await
@@ -1057,13 +1064,14 @@ impl<E: Edge> Sweeper<E> {
 /// What a turn its run's host lost is failed with.
 const LOST_TURN: &str = "its host was lost while the turn was in flight";
 
-/// A run a sweep found its owner gone of.
+/// A run found its owner gone of.
 struct Lost<'a> {
     run: &'a Uuid,
     session: &'a str,
     incarnation: u32,
     harp: &'a str,
     started: bool,
+    ended: bool,
 }
 
 /// The run's state, folded from its `pages` as its aggregate folds them.
@@ -1073,7 +1081,12 @@ fn folded(pages: &[angzarr_embedded::v1::EventPage]) -> runs::RunState {
     for page in pages {
         if let Some(angzarr_embedded::v1::event_page::Body::Event(any)) = &page.body {
             if let Ok(event) = runs::RunEvent::from_any(any) {
-                runs::apply(&mut state, &event, page.sequence);
+                runs::apply(
+                    &mut state,
+                    &event,
+                    page.sequence,
+                    page.meta.as_ref().and_then(|meta| meta.recorded_at),
+                );
             }
         }
     }

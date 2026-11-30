@@ -35,8 +35,8 @@ use crate::reports::{after_exit, events_of, RunRecord};
 use daemon_proto::v1;
 use run_application::Done;
 use run_ports::{
-    Exit, Launch, LaunchAt, LaunchFailure, LaunchKind, Limits, LockProbe, ProgramNotFound,
-    RunLocks, RunnerLauncher, Running, TurnCommand, TurnOutput,
+    Exit, Launch, LaunchAt, LaunchFailure, LaunchKind, Limits, ProgramNotFound, RunnerLauncher,
+    Running, TurnCommand, TurnOutput,
 };
 
 /// How long a prepared session waits for its frontend's start report before
@@ -45,9 +45,6 @@ pub const START_WITHIN: Duration = Duration::from_secs(60);
 
 /// How often a waiting session reads its run for the frontend's reports.
 pub const POLL: Duration = Duration::from_millis(100);
-
-/// The signal a frontend that died without reporting is said ended by.
-const KILLED: i32 = 9;
 
 /// A session to prepare: what a hosted one-shot is asked (its project,
 /// where and in what its client runs, S7, and what it asks), the run
@@ -287,9 +284,6 @@ pub struct Frontended {
     /// Where its launch is recorded for the frontend.
     pub launches: Arc<dyn PreparedLaunches>,
     pub waits: Arc<dyn Waits>,
-    pub locks: Arc<dyn RunLocks>,
-    /// The project the session's lock is in.
-    pub project_dir: String,
     /// The path of the lock of the session of a harp, which its frontend
     /// takes.
     pub lock_path: Arc<dyn Fn(&str) -> String + Send + Sync>,
@@ -357,8 +351,6 @@ impl RunnerLauncher for Frontended {
                     told: self.told.clone(),
                     reports: Arc::clone(&self.reports),
                     waits: Arc::clone(&self.waits),
-                    locks: Arc::clone(&self.locks),
-                    project_dir: self.project_dir.clone(),
                 }));
             }
             if self.waits.elapsed().saturating_sub(since) >= START_WITHIN {
@@ -382,8 +374,6 @@ struct Frontend {
     told: Told,
     reports: Arc<dyn FrontendReports>,
     waits: Arc<dyn Waits>,
-    locks: Arc<dyn RunLocks>,
-    project_dir: String,
 }
 
 fn output(exit: Exit) -> TurnOutput {
@@ -403,9 +393,9 @@ impl Running for Frontend {
     }
 
     /// The exit its frontend reports; the session's close told to the
-    /// frontend as a stop on the way. A frontend gone without reporting (its
-    /// session's lock free, and no exit recorded once that was seen: a
-    /// frontend records its exit before it lets the lock go) is a kill.
+    /// frontend as a stop on the way. A frontend gone without reporting stops
+    /// renewing its run's lease, and the scheduler's alarm ends the run:
+    /// that end is read here as the run's exit.
     fn finish(self: Box<Self>) -> Result<TurnOutput, LaunchFailure> {
         loop {
             let seen = self.reports.seen(&self.at);
@@ -414,13 +404,6 @@ impl Running for Frontend {
             }
             if seen.closed {
                 self.told.stop("closed");
-            }
-            if self.locks.session(&self.project_dir, &self.at.harp) == LockProbe::Free {
-                let exit = self.reports.seen(&self.at).exited.unwrap_or(Exit {
-                    code: None,
-                    signal: Some(KILLED),
-                });
-                return Ok(output(exit));
             }
             self.waits.wait(POLL);
         }

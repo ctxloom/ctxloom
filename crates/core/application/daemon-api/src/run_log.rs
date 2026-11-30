@@ -198,6 +198,9 @@ pub(crate) fn derive(pages: &[EventPage]) -> Vec<Logged> {
                 }),
                 at,
             )),
+            runs::RunEvent::HolderNotified(notified) => {
+                told.push(event_of(Event::Told(notified.text), at));
+            }
             runs::RunEvent::RunEnded(ended) => {
                 for notice in &ended.notices {
                     told.push(event_of(

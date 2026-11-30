@@ -281,6 +281,38 @@ message RecordChildLaunchFailed {
   string reason = 2;
 }
 
+// A WATCH of the session was opened (P5, pattern 3 of the messages-only
+// design): a primary terminal session's ctxloom MCP server follows the
+// session's stream to post its engine's wake, and says so. A session is
+// WAKEABLE while a watch of it is recorded open, which is what a wake is
+// offered on (`session_policies::supported`); the daemon's memory of its
+// open `WatchSession` calls is gone. Keyed `watch:<session>:<watcher>:open`;
+// a watch opened twice by one watcher is one. Recorded only on a live session.
+message RecordWatchOpened {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.WatchOpened"]
+  };
+
+  // The watcher's identity as it names itself, `mcp:<pid>`.
+  string watcher = 1;
+}
+
+// The watch ended: the watcher said so, or the daemon serving it saw its
+// stream drop, or a started daemon closed what the daemon before it left
+// open (`cause`, free text for the log: `ended`, `dropped`, `daemon-start`).
+// Keyed `watch:<session>:<watcher>:close:<n>`. Records nothing for a watcher
+// that holds none open.
+message RecordWatchClosed {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.WatchClosed"]
+  };
+
+  string watcher = 1;
+  string cause = 2;
+}
+
 // endregion facts
 
 // region events
@@ -386,6 +418,21 @@ message MessagesDelivered {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
   repeated string message_ids = 1;
+}
+
+// A watch of the session was opened by `watcher`.
+message WatchOpened {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string watcher = 1;
+}
+
+// A watch of the session ended.
+message WatchClosed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string watcher = 1;
+  string cause = 2;
 }
 
 // endregion events

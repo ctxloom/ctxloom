@@ -1,4 +1,5 @@
-//! The sessions watched for the terminal wake (owner ruling 2026-11-18).
+//! The pace and signal of a watch for the terminal wake (owner ruling
+//! 2026-11-18); whether a session is watched is its recorded watchers.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,9 +8,8 @@ use daemon_proto::v1::SessionSignal;
 use pending_messages::PendingMessage;
 use sessions::{SessionState, Urgency};
 
-use crate::watches::{signal_of, SessionWatches};
+use crate::watches::{signal_of, WatchPace};
 
-const S: &str = "07070707-0707-0707-0707-070707070707";
 const LONG: Duration = Duration::from_secs(600);
 
 fn signal(wakes: &[&str], outstanding: &str) -> SessionSignal {
@@ -20,23 +20,8 @@ fn signal(wakes: &[&str], outstanding: &str) -> SessionSignal {
 }
 
 #[test]
-fn a_session_is_watched_while_a_watch_of_it_is_open() {
-    let watches = SessionWatches::new(LONG);
-    assert!(!watches.is_watched(S));
-    let first = watches.open(S);
-    let second = watches.open(S);
-    assert!(watches.is_watched(S));
-    assert_eq!(watches.watched(), [S.to_string()].into());
-    drop(first);
-    assert!(watches.is_watched(S), "another watch is still open");
-    drop(second);
-    assert!(!watches.is_watched(S));
-    assert!(watches.watched().is_empty());
-}
-
-#[test]
-fn the_keepalive_is_the_one_the_registry_was_given() {
-    assert_eq!(SessionWatches::new(LONG).keepalive(), LONG);
+fn test_keepalive_is_the_one_the_pace_was_given() {
+    assert_eq!(WatchPace::new(LONG).keepalive(), LONG);
 }
 
 fn pending(id: &str, urgency: Urgency) -> PendingMessage {
@@ -69,9 +54,8 @@ fn the_signal_is_the_pending_wakes_in_order_and_the_outstanding_wake() {
 }
 
 #[test]
-fn the_watches_are_shared() {
-    let watches: Arc<SessionWatches> = SessionWatches::new(LONG);
-    let again = Arc::clone(&watches);
-    let _watch = watches.open(S);
-    assert!(again.is_watched(S));
+fn test_pace_is_shared_between_watches() {
+    let pace: Arc<WatchPace> = WatchPace::new(LONG);
+    let again = Arc::clone(&pace);
+    assert_eq!(again.keepalive(), pace.keepalive());
 }

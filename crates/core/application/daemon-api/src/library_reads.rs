@@ -115,7 +115,7 @@ pub(crate) fn read_error(error: &AppError) -> ApiError {
     daemon_api_contract::app_error(error)
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// Answer `request` (step 10a U2): its project resolved, its trees
     /// observed, then `answer` over the library at its directory, under
     /// the parent it was asked under. Its notices are the observation's
@@ -329,7 +329,6 @@ impl<E: Edge + 'static> Api<E> {
                 },
                 fatal_findings: u32::try_from(previewed.fatal.len()).unwrap_or(u32::MAX),
                 fatal: Vec::new(),
-                launcher_lock: String::new(),
                 grant: None,
                 untrusted_settings: plan.untrusted.clone(),
                 spec: None,

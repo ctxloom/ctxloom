@@ -25,21 +25,19 @@
 //! held, in order. A report held or not delivered is said, and changes
 //! nothing of the TUI.
 //!
-//! The start-report race (U5, owner 2026-11-14): the run's OWN lock (its
-//! launcher lock) is the frontend's, taken BEFORE it asked the daemon to
-//! plan ([`Frontend::run_lock`]), so a daemon started between the plan and
-//! the start report reads the run's owner alive and sweeps nothing; it is
-//! let go once the start report is recorded, or, when it never is, at the
-//! frontend's end.
+//! The run's LEASE (P5): the frontend takes it before its TUI starts
+//! ([`Report::LeaseTaken`], replacing the daemon's launch-phase lease: the
+//! last take holds), renews it while the TUI runs (the composition root's
+//! timer, [`Report::LeaseRenewed`], delivered or dropped, never held) and
+//! lets it go once its exit is reported. A frontend that dies, or is frozen,
+//! stops renewing, and the scheduler's alarm ends the run.
 //!
 //! The concurrency (the TUI waited for while the daemon's watch is read for
 //! a stop) is the composition root's: this is the order of the steps, over
 //! ports, so a test forces each race it is about.
 
 use library_application::Notice;
-use run_ports::{
-    BoxFuture, Delivery, HeldLock, Launch, LaunchFailure, Limits, Running, TurnOutput,
-};
+use run_ports::{BoxFuture, Delivery, Launch, LaunchFailure, Limits, Running, TurnOutput};
 use session_ports::{Held, SessionLock};
 
 use crate::error::RunError;
@@ -58,6 +56,13 @@ pub enum Report {
     /// The engine was never started: `deterministic` says a retry would fail
     /// the same way.
     NotStarted { deterministic: bool, detail: String },
+    /// The frontend takes the run's lease: it is the run's holder from
+    /// here, in the daemon's stead, for `seconds` from each renewal.
+    LeaseTaken { holder: String, seconds: u32 },
+    /// The `n`th renewal of the lease: delivered to the daemon serving or
+    /// dropped, never held (a renewal flushed late would extend a lease on
+    /// stale evidence).
+    LeaseRenewed { holder: String, n: u64 },
 }
 
 /// What the daemon prepared: the session's run, its resource names, and the
@@ -107,11 +112,10 @@ pub struct Frontend<'a> {
     pub terminal: &'a dyn Terminal,
     pub reports: &'a dyn Reports,
     pub limits: Limits,
-    /// The run's own lock, which the frontend took before it asked the
-    /// daemon to plan (the start-report race, U5): let go once the start
-    /// report is recorded, else at the frontend's end. None: the daemon
-    /// holds its own.
-    pub run_lock: Option<HeldLock>,
+    /// Who the frontend is as a lease holder (`frontend:<pid>`), and how
+    /// long the lease it takes lasts, in seconds.
+    pub holder: String,
+    pub lease_seconds: u32,
 }
 
 /// What the TUI came to, before the daemon's last word: its end, and what the
@@ -141,20 +145,22 @@ impl Frontend<'_> {
                     detail: error.report().to_string(),
                 };
                 self.report(launch, &report, notices).await;
-                self.run_lock.take();
                 return Err(RunError::Lock(error));
             }
         };
+        // The frontend holds the run from here: the lease it takes replaces
+        // the daemon's launch-phase one, and the daemon renews no more of it.
+        let leased = Report::LeaseTaken {
+            holder: self.holder.clone(),
+            seconds: self.lease_seconds,
+        };
+        self.report(launch, &leased, notices).await;
         let running = match self.terminal.start(launch, &self.limits) {
             Ok(running) => running,
             Err(failure) => return Err(self.not_started(launch, failure, lock, notices).await),
         };
         let started = Report::Started { pid: running.pid() };
-        if self.report(launch, &started, notices).await {
-            // Its start is recorded: the session's lock alone says its
-            // owner is alive from here on.
-            self.run_lock.take();
-        }
+        self.report(launch, &started, notices).await;
         let output = match self.terminal.wait(running).await {
             Ok(output) => output,
             Err(failure) => return Err(self.not_started(launch, failure, lock, notices).await),
@@ -165,7 +171,6 @@ impl Frontend<'_> {
         };
         self.report(launch, &exited, notices).await;
         // Let go only now: the session reads live until its exit is known.
-        self.run_lock.take();
         drop(lock);
         if resumable(&launch.engine) {
             notices.push(Notice::SessionEnded {
@@ -194,7 +199,6 @@ impl Frontend<'_> {
             detail: failure.detail.clone(),
         };
         self.report(launch, &report, notices).await;
-        self.run_lock.take();
         drop(lock);
         RunError::NotStarted {
             detail: failure.detail,
@@ -221,7 +225,7 @@ impl Frontend<'_> {
                         "could not tell the daemon {}, nor hold it: {why}",
                         what(report)
                     ),
-                    remedy: "the next daemon's start ends the session's run once its lock is free"
+                    remedy: "the next daemon's start gives the session's run a grace, or ends it once its lease lapsed"
                         .to_string(),
                 });
                 false
@@ -243,6 +247,8 @@ fn what(report: &Report) -> &'static str {
         Report::Started { .. } => "the session's start",
         Report::Exited { .. } => "the session's exit",
         Report::NotStarted { .. } => "that the session never started",
+        Report::LeaseTaken { .. } => "that it holds the session's run",
+        Report::LeaseRenewed { .. } => "that it still holds the session's run",
     }
 }
 
@@ -267,7 +273,7 @@ fn undelivered(report: &Report, delivery: &Delivery) -> Notice {
     };
     Notice::Finding {
         text: format!("could not tell the daemon {what}: {why}"),
-        remedy: "the next daemon's start ends the session's run once its lock is free".to_string(),
+        remedy: "the next daemon's start gives the session's run a grace, or ends it once its lease lapsed".to_string(),
     }
 }
 

@@ -43,12 +43,6 @@ pub fn removal_refused(evidence: &RemovalEvidence, even_if_live: bool) -> Option
             reason: evidence.not_ended.clone(),
         });
     }
-    if !evidence.blocking_lock.is_empty() {
-        return Some(SessionRejection::SessionLockHeld {
-            harp,
-            lock: evidence.blocking_lock.clone(),
-        });
-    }
     if evidence.kept {
         return Some(SessionRejection::SessionKept { harp });
     }

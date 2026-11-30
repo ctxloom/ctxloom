@@ -97,6 +97,10 @@ message SessionState {
   // `ContextRedelivered` events, so the session itself decides what a library
   // change owes it; absent until a loadout is recorded. Additive.
   optional ContextHanded context = 32;
+  // P5: the watchers with a watch of the session open (`WatchOpened` adds,
+  // `WatchClosed` removes), in the order opened. The session is wakeable
+  // while one is. Additive.
+  repeated string watchers = 33;
 }
 
 // What a session's context covers (see `SessionState.context`).

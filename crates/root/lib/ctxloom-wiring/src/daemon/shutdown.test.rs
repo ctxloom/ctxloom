@@ -13,7 +13,9 @@ use run_ports::{Delivery, FactSink, Held, HeldFact, HeldFacts};
 use runs_application::{observe, Undelivered};
 use surface_ports::HookEvent;
 
-use super::{holds_said, undelivered_in, verdict, Running, ShutdownError};
+use super::{
+    asked_to_stop, holds_said, undelivered_in, verdict, watch_frontends, Running, ShutdownError,
+};
 use crate::capture::Deadline;
 use crate::daemon::flush::{flush_with, Flushed};
 
@@ -300,4 +302,93 @@ fn an_undelivered_hold_is_a_decline_that_outranks_what_still_runs() {
         let args = format!("{:?}", declined.cause.args());
         assert!(args.contains("amber-swift-owl (3 facts)"), "{args}");
     }
+}
+
+// The frontends the shutdown says it asked to stop are those it saw still
+// running when its drain's time passed, whether or not each has ended by the
+// time the stop is made: the daemon asks at that same instant, and a TUI
+// that stops at once is gone before the shutdown looks again.
+#[test]
+fn test_a_frontend_seen_running_is_said_asked_though_it_ended_meanwhile() {
+    assert_eq!(asked_to_stop(&[7, 9], &[]), [7, 9]);
+    assert_eq!(asked_to_stop(&[7], &[9, 7]), [7, 9]);
+    assert_eq!(asked_to_stop(&[], &[]), Vec::<u32>::new());
+}
+
+fn runs(frontends: &[u32]) -> Result<Running, cli_support::Failure> {
+    Ok(Running {
+        daemon: Some(42),
+        frontends: frontends.to_vec(),
+    })
+}
+
+// The interleaving the landing saw: the daemon stops the TUI at its drain's
+// end, the shutdown's poll lands a few tens of milliseconds after that, and
+// the TUI is already gone. Its time is up, so it was stopped by the period,
+// not ended on its own.
+#[test]
+fn test_frontends_gone_at_the_drains_end_were_stopped_by_it() {
+    let start = std::time::Instant::now();
+    let deadline = start + Duration::from_secs(2);
+    let clock = std::cell::Cell::new(start);
+    let looks = std::cell::Cell::new(0);
+    let mut live = vec![7];
+    let watched = watch_frontends(
+        deadline,
+        &mut live,
+        || {
+            looks.set(looks.get() + 1);
+            // The first look sees it; the one after the pause (which ends
+            // past the deadline) finds it gone.
+            runs(if looks.get() == 1 { &[7] } else { &[] })
+        },
+        |_| clock.set(deadline + Duration::from_millis(70)),
+        || clock.get(),
+    )
+    .unwrap();
+    assert!(watched.stopped_by_the_period);
+    assert!(!watched.ended_on_their_own);
+    assert_eq!(live, [7]);
+}
+
+// A TUI that ends well before the drain's time ended on its own.
+#[test]
+fn test_frontends_gone_before_the_drains_end_ended_on_their_own() {
+    let start = std::time::Instant::now();
+    let deadline = start + Duration::from_secs(2);
+    let clock = std::cell::Cell::new(start);
+    let looks = std::cell::Cell::new(0);
+    let mut live = vec![7];
+    let watched = watch_frontends(
+        deadline,
+        &mut live,
+        || {
+            looks.set(looks.get() + 1);
+            runs(if looks.get() == 1 { &[7] } else { &[] })
+        },
+        |_| clock.set(start + Duration::from_millis(500)),
+        || clock.get(),
+    )
+    .unwrap();
+    assert!(watched.ended_on_their_own);
+    assert!(!watched.stopped_by_the_period);
+}
+
+// Still running at the deadline: neither.
+#[test]
+fn test_frontends_still_running_at_the_deadline_are_neither() {
+    let start = std::time::Instant::now();
+    let deadline = start + Duration::from_secs(2);
+    let clock = std::cell::Cell::new(start);
+    let mut live = vec![7];
+    let watched = watch_frontends(
+        deadline,
+        &mut live,
+        || runs(&[7]),
+        |_| clock.set(deadline),
+        || clock.get(),
+    )
+    .unwrap();
+    assert!(!watched.ended_on_their_own && !watched.stopped_by_the_period);
+    assert_eq!(watched.last.frontends, [7]);
 }

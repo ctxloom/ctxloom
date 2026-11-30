@@ -82,7 +82,19 @@ pub type AlarmConsumer = fn(&mut Registry);
 /// (owner ruling 2026-11-16: the daemon commits every trigger, an ask and
 /// its answer or withdrawal alike) and resumed at its start: the approvals'
 /// expiry (step 8 U5, D12). A CLI command's core registers none.
-pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[approvals_expiry];
+pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[approvals_expiry, runs_lease];
+
+/// A run's lease (P5): a take, renewal or grace arms `run-lease:<run>` at
+/// its instant plus the lease's time, a release or the run's end cancels it,
+/// and the alarm reached is delivered to the run, which ends if its holder
+/// stopped renewing.
+fn runs_lease(registry: &mut Registry) {
+    registry
+        .policy(runs::ArmsLeaseExpiry)
+        .expect("the runs' lease arming registers")
+        .policy(runs::DeliverToRuns)
+        .expect("the runs' lease delivery registers");
+}
 
 /// The approvals' expiry (step 8 U5): an ask arms `approval-expiry:<ask>`
 /// for its time, its answer or withdrawal cancels it, and the alarm reached

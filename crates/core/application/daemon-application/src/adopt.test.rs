@@ -1,59 +1,26 @@
 //! A daemon dying under a live TUI (owner, 2026-11-14): a new daemon adopts,
 //! at its start, the runs its sweep leaves, and takes over their end path,
-//! over the real aggregates (run-launcher's `TestEdge`) and locks a test
-//! turns from held to free.
+//! over the real aggregates (run-launcher's `TestEdge`) and the leases the
+//! runs hold: a frontend's is adopted, a lapse is the scheduler's alarm,
+//! delivered by the test.
 
 use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::Payload;
 use run_launcher::fakes::{uuid, TestEdge};
-use run_ports::{LockProbe, RunLocks};
 use runs::RunEvent;
 
-use crate::tests::{ended, events, mint, session_events, Deaf, NoHomes, Plans};
-use crate::{Daemon, Folds, Place, Ports};
+use crate::tests::{ended, events, lapse, mint, ports, session_events, take_lease, Plans};
+use crate::{Daemon, Folds, Ports};
 
 const TUI: &str = "5f0c7a52-3333-5333-8333-000000000003";
-/// The run lock the frontend took before it asked (U5's race).
-const FRONTEND_LOCK: &str = "/home/u/.ctxloom/runs/0193a8f0-request.lock";
+/// The lease holder the frontend is, from before it asked (U5's race).
+const FRONTEND: &str = "frontend:4242";
+/// The daemon that prepared the session and was killed.
+const KILLED: &str = "daemon:9";
 /// The session's checkout, under ctxloom's own worktrees.
 const CHECKOUT: &str = "/home/u/.ctxloom/worktrees/calm-otter/tui/dev";
-
-/// The frontend's locks, as a test turns them: the run's own (taken before
-/// it asked) and the session's.
-#[derive(Clone)]
-struct Frontend(Arc<Mutex<(LockProbe, LockProbe)>>);
-
-impl Frontend {
-    fn holding(run: LockProbe, session: LockProbe) -> Frontend {
-        Frontend(Arc::new(Mutex::new((run, session))))
-    }
-
-    fn set(&self, run: LockProbe, session: LockProbe) {
-        *self.0.lock().unwrap() = (run, session);
-    }
-}
-
-impl RunLocks for Frontend {
-    fn hold_run(&self, run: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
-        Ok(run_ports::HeldLock::new(format!("/locks/{run}.lock"), ()))
-    }
-
-    fn probe(&self, path: &str) -> LockProbe {
-        match path == FRONTEND_LOCK {
-            true => self.0.lock().unwrap().0,
-            false => LockProbe::Unproven,
-        }
-    }
-
-    fn session(&self, project_dir: &str, harp: &str) -> LockProbe {
-        match (project_dir, harp) {
-            ("/work", "tui") => self.0.lock().unwrap().1,
-            _ => LockProbe::Unproven,
-        }
-    }
-}
 
 /// The project's workspaces: what each was asked to remove, and why it
 /// leaves one (work in it), when it does.
@@ -117,16 +84,14 @@ impl crate::ChildWorkspaces for AllCheckouts {
 
 struct Rig {
     edge: Arc<TestEdge>,
-    locks: Frontend,
     checkouts: Arc<Checkouts>,
     said: Arc<Mutex<Vec<String>>>,
 }
 
 impl Rig {
-    fn new(run: LockProbe, session: LockProbe) -> Rig {
+    fn new() -> Rig {
         Rig {
             edge: Arc::new(TestEdge::new()),
-            locks: Frontend::holding(run, session),
             checkouts: Arc::new(Checkouts::default()),
             said: Arc::default(),
         }
@@ -137,21 +102,19 @@ impl Rig {
     fn daemon(&self) -> Daemon<TestEdge> {
         let said = Arc::clone(&self.said);
         Daemon::new(Ports {
-            edge: Arc::clone(&self.edge),
-            engines: Vec::new(),
-            plans: Box::new(Plans::default()),
-            sealing: std::sync::Arc::new(run_ports::TestSealing),
-            homes: Box::new(NoHomes),
-            ears: Box::new(Deaf),
-            run_locks: Arc::new(self.locks.clone()),
-            place: Place {
+            place: crate::Place {
                 home: "/home/u/.ctxloom".to_string(),
                 program_dir: None,
                 os: "linux".to_string(),
                 user_home: None,
             },
             folds: Folds::default(),
-            say: Box::new(move |line| said.lock().unwrap().push(line.to_string())),
+            ..ports(
+                &self.edge,
+                Vec::new(),
+                Plans::default(),
+                Box::new(move |line| said.lock().unwrap().push(line.to_string())),
+            )
         })
         .placing(Arc::new(AllCheckouts(Arc::clone(&self.checkouts))))
     }
@@ -166,9 +129,14 @@ impl Rig {
         }
     }
 
-    /// The prepared session's run, enqueued with the frontend's run lock,
+    /// The prepared session's run, enqueued and held by the frontend's lease,
     /// its start recorded when `started`.
     async fn prepared(&self, started: bool) {
+        self.prepared_by(FRONTEND, started).await;
+    }
+
+    /// The prepared session's run, its lease taken by `holder`.
+    async fn prepared_by(&self, holder: &str, started: bool) {
         mint(&self.edge, TUI, "tui", "claude-code", None).await;
         runs_application::Enqueuer::new(Arc::clone(&self.edge))
             .enqueue(runs_application::EnqueueRequest {
@@ -176,12 +144,12 @@ impl Rig {
                 incarnation: 1,
                 mode: runs::RunMode::Interactive,
                 evidence: runs_application::Evidence::passing("claude-code"),
-                launcher_lock: FRONTEND_LOCK.to_string(),
                 grant: None,
                 spec: None,
             })
             .await
             .unwrap();
+        take_lease(&self.edge, TUI, holder).await;
         if started {
             self.report_started().await;
         }
@@ -217,14 +185,17 @@ impl Rig {
             .unwrap();
     }
 
-    /// The run's ends, as its stream holds them.
-    async fn run_ends(&self) -> Vec<RunEvent> {
-        let run = Cover {
+    fn run(&self) -> Cover {
+        Cover {
             domain: runs::RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(TUI, 1)),
             edition: None,
-        };
-        events(&self.edge, &run)
+        }
+    }
+
+    /// The run's ends, as its stream holds them.
+    async fn run_ends(&self) -> Vec<RunEvent> {
+        events(&self.edge, &self.run())
             .await
             .into_iter()
             .map(|any| RunEvent::from_any(&any).unwrap())
@@ -251,19 +222,20 @@ fn causes(ends: &[RunEvent]) -> Vec<runs::EndCause> {
 }
 
 // (1) A daemon killed under a live TUI: the next daemon's start finds the
-// session's lock held (its frontend alive), sweeps nothing and adopts the
-// run; the frontend's exit report then ends the incarnation `runner-exit`
-// and lets the checkout go WIP-safe, as the first daemon would have.
+// run's lease a live frontend's, ends nothing and adopts the run; the
+// frontend's exit report then ends the incarnation `runner-exit` and lets the
+// checkout go WIP-safe, as the first daemon would have.
 #[tokio::test]
-async fn a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnation_and_the_checkout() {
-    let rig = Rig::new(LockProbe::Unproven, LockProbe::Held);
+async fn test_a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnation_and_the_checkout(
+) {
+    let rig = Rig::new();
     rig.prepared(true).await;
     let mut daemon = rig.daemon();
     let swept = daemon
         .start_up(&rig.edge.store, rig.edge.catalog())
         .await
         .unwrap();
-    assert!(swept.is_empty(), "its owner is alive: {swept:?}");
+    assert!(swept.is_empty(), "its frontend holds its lease: {swept:?}");
     assert_eq!(daemon.adopted_runs().len(), 1, "adopted");
     // While the TUI runs, nothing is ended.
     assert!(
@@ -273,9 +245,8 @@ async fn a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnation_a
     );
     assert!(rig.run_ends().await.is_empty());
     assert!(rig.incarnations_ended().await.is_empty());
-    // The frontend reports the exit, then lets the session's lock go.
+    // The frontend reports the exit.
     rig.report_exited().await;
-    rig.locks.set(LockProbe::Unproven, LockProbe::Free);
     assert!(
         daemon
             .end_the_adopted(&rig.edge.store, rig.edge.catalog())
@@ -299,14 +270,33 @@ async fn a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnation_a
     assert!(said.contains("adopted"), "{said}");
 }
 
+// The adopted run's lease is given a grace by the start (one more period, in
+// which its live frontend renews to the new daemon), recorded once.
+#[tokio::test]
+async fn test_a_new_daemon_gives_an_adopted_runs_lease_a_grace() {
+    let rig = Rig::new();
+    rig.prepared(true).await;
+    let mut daemon = rig.daemon();
+    daemon
+        .start_up(&rig.edge.store, rig.edge.catalog())
+        .await
+        .unwrap();
+    let graced = events(&rig.edge, &rig.run())
+        .await
+        .into_iter()
+        .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::LeaseGraced(_))))
+        .count();
+    assert_eq!(graced, 1);
+}
+
 // U5's start-report race, forced: the daemon is killed between the
 // frontend's plan request and its start report. The frontend took the run's
-// own lock BEFORE it asked, so the next daemon's start reads it held: the
-// run is not orphaned but adopted, and once the frontend reports its start
-// and its exit the incarnation ends `runner-exit`.
+// lease BEFORE it asked, so the next daemon's start reads it a frontend's:
+// the run is not orphaned but adopted, and once the frontend reports its
+// start and its exit the incarnation ends `runner-exit`.
 #[tokio::test]
-async fn a_daemon_started_between_the_plan_and_the_start_report_reads_the_frontend_alive() {
-    let rig = Rig::new(LockProbe::Held, LockProbe::Unproven);
+async fn test_a_daemon_started_between_the_plan_and_the_start_report_reads_the_frontend_alive() {
+    let rig = Rig::new();
     rig.prepared(false).await;
     let mut daemon = rig.daemon();
     let swept = daemon
@@ -315,7 +305,7 @@ async fn a_daemon_started_between_the_plan_and_the_start_report_reads_the_fronte
         .unwrap();
     assert!(
         swept.is_empty(),
-        "its frontend holds the run's lock: {swept:?}"
+        "its frontend holds the run's lease: {swept:?}"
     );
     assert!(
         !daemon
@@ -323,18 +313,14 @@ async fn a_daemon_started_between_the_plan_and_the_start_report_reads_the_fronte
             .await
     );
     assert!(rig.run_ends().await.is_empty(), "not orphaned");
-    // Its frontend starts the TUI (the session's lock taken), reports the
-    // start and lets the run's lock go; then the TUI exits.
-    rig.locks.set(LockProbe::Held, LockProbe::Held);
+    // Its frontend starts the TUI and reports the start; then the TUI exits.
     rig.report_started().await;
-    rig.locks.set(LockProbe::Unproven, LockProbe::Held);
     assert!(
         !daemon
             .end_the_adopted(&rig.edge.store, rig.edge.catalog())
             .await
     );
     rig.report_exited().await;
-    rig.locks.set(LockProbe::Unproven, LockProbe::Free);
     assert!(
         daemon
             .end_the_adopted(&rig.edge.store, rig.edge.catalog())
@@ -348,58 +334,65 @@ async fn a_daemon_started_between_the_plan_and_the_start_report_reads_the_fronte
     assert_eq!(rig.removed(), [format!("/work {CHECKOUT}")]);
 }
 
-// A frontend gone without reporting (the session's lock free, no exit in
-// the run's stream) is a kill, as the first daemon's `Frontended` read it:
-// its run's exit is recorded (signal 9), keyed as the frontend's own exit,
-// and then its incarnation ends `runner-exit`.
+// A frontend gone without reporting stops renewing its lease; the
+// scheduler's alarm ends the run (runner loss, the TUI having started), and
+// what follows is the daemon's follow-up of every lapsed run: the adoption
+// lets the run go, and the incarnation ends `orphaned` with the checkout
+// let go.
 #[tokio::test]
-async fn an_adopted_frontend_gone_without_reporting_ends_as_a_kill() {
-    let rig = Rig::new(LockProbe::Unproven, LockProbe::Held);
+async fn test_an_adopted_frontend_that_stops_renewing_has_its_run_ended_by_the_lapse() {
+    let rig = Rig::new();
     rig.prepared(true).await;
     let mut daemon = rig.daemon();
     daemon
         .start_up(&rig.edge.store, rig.edge.catalog())
         .await
         .unwrap();
-    rig.locks.set(LockProbe::Unproven, LockProbe::Free);
+    lapse(&rig.edge, TUI).await;
     assert!(
         daemon
             .end_the_adopted(&rig.edge.store, rig.edge.catalog())
             .await
     );
-    assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerExit]);
+    assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerLoss]);
+    assert!(daemon.adopted_runs().is_empty());
+    assert!(rig.incarnations_ended().await.is_empty());
     assert!(
         daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
+            .tick(&rig.edge.store, rig.edge.catalog(), false)
             .await
     );
     assert_eq!(
         rig.incarnations_ended().await,
-        [(1, "runner-exit".to_string())]
+        [(1, "orphaned".to_string())]
     );
-    // Its late exit report is the same fact: a duplicate, nothing more.
+    assert_eq!(rig.removed(), [format!("/work {CHECKOUT}")]);
+    // Its late exit report records nothing more.
     rig.report_exited().await;
-    assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerExit]);
+    assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerLoss]);
 }
 
-// A frontend that died before its start (the run's own lock left free, no
-// start recorded) leaves its run to the sweep: `launch-orphaned`, its
-// incarnation `orphaned`.
+// A frontend that died before its start (its lease lapsing, no start
+// recorded) leaves its run orphaned, its incarnation `orphaned`, and nothing
+// to release: it never had a checkout.
 #[tokio::test]
-async fn an_adopted_run_whose_frontend_died_before_its_start_is_orphaned() {
-    let rig = Rig::new(LockProbe::Held, LockProbe::Unproven);
+async fn test_an_adopted_run_whose_frontend_died_before_its_start_is_orphaned() {
+    let rig = Rig::new();
     rig.prepared(false).await;
     let mut daemon = rig.daemon();
     daemon
         .start_up(&rig.edge.store, rig.edge.catalog())
         .await
         .unwrap();
-    rig.locks.set(LockProbe::Free, LockProbe::Unproven);
+    lapse(&rig.edge, TUI).await;
     assert!(
         daemon
             .end_the_adopted(&rig.edge.store, rig.edge.catalog())
             .await
     );
+    daemon
+        .tick(&rig.edge.store, rig.edge.catalog(), false)
+        .await;
     assert_eq!(
         causes(&rig.run_ends().await),
         [runs::EndCause::LaunchOrphaned]
@@ -412,18 +405,17 @@ async fn an_adopted_run_whose_frontend_died_before_its_start_is_orphaned() {
     assert!(rig.removed().is_empty(), "it never had a checkout");
 }
 
-// The idle count's sweep never takes an adopted run: its end path is the
-// adoption's (a kill, its exit, then `runner-exit`), never `runner-lost`.
+// The idle count never takes an adopted run: its end path is the adoption's,
+// and counting runs judges none.
 #[tokio::test]
-async fn the_idle_sweep_leaves_an_adopted_run_to_its_end_path() {
-    let rig = Rig::new(LockProbe::Unproven, LockProbe::Held);
+async fn test_the_idle_count_leaves_an_adopted_run_to_its_end_path() {
+    let rig = Rig::new();
     rig.prepared(true).await;
     let mut daemon = rig.daemon();
     daemon
         .start_up(&rig.edge.store, rig.edge.catalog())
         .await
         .unwrap();
-    rig.locks.set(LockProbe::Unproven, LockProbe::Free);
     assert_eq!(
         daemon.live_runs(&rig.edge.store, rig.edge.catalog()).await,
         Ok(1)
@@ -431,10 +423,30 @@ async fn the_idle_sweep_leaves_an_adopted_run_to_its_end_path() {
     assert!(rig.run_ends().await.is_empty(), "not swept as lost");
 }
 
+// A run its daemon held the lease of (the daemon that prepared it, killed
+// before its frontend took over) has no live holder: the start loses it.
+#[tokio::test]
+async fn test_a_run_the_killed_daemon_held_is_lost_at_the_start_not_adopted() {
+    let rig = Rig::new();
+    rig.prepared_by(KILLED, true).await;
+    let mut daemon = rig.daemon();
+    let swept = daemon
+        .start_up(&rig.edge.store, rig.edge.catalog())
+        .await
+        .unwrap();
+    assert_eq!(swept.len(), 1, "{swept:?}");
+    assert!(daemon.adopted_runs().is_empty());
+    assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerLoss]);
+    assert_eq!(
+        rig.incarnations_ended().await,
+        [(1, "orphaned".to_string())]
+    );
+}
+
 // Adoption is the start's: a start tried again adopts nothing twice.
 #[tokio::test]
 async fn a_start_tried_again_adopts_a_run_once() {
-    let rig = Rig::new(LockProbe::Unproven, LockProbe::Held);
+    let rig = Rig::new();
     rig.prepared(true).await;
     let mut daemon = rig.daemon();
     for _ in 0..2 {
@@ -528,13 +540,13 @@ async fn exit_codes(rig: &Rig) -> Vec<Option<i32>> {
 
 // OD-59 (2), owner 2026-11-16 ("ALLOW the check"): a TUI frontend that
 // exited while no daemon served left its exit report in its session's hold,
-// and its locks free. The next daemon's start delivers that session's hold
+// and its frontend's lease still its own. The next daemon's start delivers that session's hold
 // BEFORE its sweep judges the run, so the run ends as the report says (its
 // exit code, `runner-exit`, through the adoption's end path: the incarnation
 // ended and the checkout let go), never `runner-lost`.
 #[tokio::test]
 async fn the_start_delivers_a_held_exit_report_before_it_judges_the_run() {
-    let rig = Rig::new(LockProbe::Unproven, LockProbe::Free);
+    let rig = Rig::new();
     rig.prepared(true).await;
     let hold = rig.hold(
         exited_with(3),
@@ -574,12 +586,13 @@ async fn the_start_delivers_a_held_exit_report_before_it_judges_the_run() {
 }
 
 // A hold the start cannot deliver whole (a record of a newer ctxloom, one
-// that does not read, one set aside) leaves the run to the sweep as before:
-// `runner-lost`, and the log says why the hold did not save it.
+// that does not read, one set aside) leaves a run no frontend holds the
+// lease of to the sweep: `runner-lost`, and the log says why the hold did
+// not save it.
 #[tokio::test]
 async fn a_hold_the_start_cannot_deliver_leaves_the_run_lost_and_says_so() {
-    let rig = Rig::new(LockProbe::Unproven, LockProbe::Free);
-    rig.prepared(true).await;
+    let rig = Rig::new();
+    rig.prepared_by(KILLED, true).await;
     let hold = rig.hold(
         None,
         crate::HoldFlushed {
@@ -619,7 +632,7 @@ async fn a_hold_the_start_cannot_deliver_leaves_the_run_lost_and_says_so() {
 // hold that held nothing says nothing.
 #[tokio::test]
 async fn the_start_asks_only_the_judged_runs_holds_and_an_empty_one_says_nothing() {
-    let rig = Rig::new(LockProbe::Unproven, LockProbe::Held);
+    let rig = Rig::new();
     let hold = rig.hold(None, crate::HoldFlushed::default());
     let mut daemon = rig
         .daemon()
@@ -646,20 +659,21 @@ async fn the_start_asks_only_the_judged_runs_holds_and_an_empty_one_says_nothing
 }
 
 /// A rig whose checkouts are left (work in them) when `left` says why.
-fn rig_leaving(run: LockProbe, session: LockProbe, left: Option<&str>) -> Rig {
-    let mut rig = Rig::new(run, session);
+fn rig_leaving(left: Option<&str>) -> Rig {
+    let mut rig = Rig::new();
     rig.checkouts = Arc::new(Checkouts(Mutex::default(), left.map(str::to_string)));
     rig
 }
 
 /// The run owed a runner whose frontend's start report AND exit report were
-/// both held while no daemon served (found by OD-59 (2)): its locks free,
+/// both held while no daemon served (found by OD-59 (2)): its lease its
+/// frontend's still,
 /// the next daemon's start flushes both, so the run is started and ended
 /// before its sweep judges it, and it is adopted from the list of runs OWED
 /// a runner. Its end path ends its incarnation and lets its checkout go,
 /// in the session's own project directory (its mint's).
 async fn both_reports_held(left: Option<&str>) -> (Rig, Daemon<TestEdge>) {
-    let rig = rig_leaving(LockProbe::Free, LockProbe::Free, left);
+    let rig = rig_leaving(left);
     rig.prepared(false).await;
     let hold = Arc::new(Hold {
         edge: Arc::clone(&rig.edge),

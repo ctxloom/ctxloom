@@ -9,18 +9,25 @@ use angzarr_embedded::{CommandBookExt, Payload};
 use library_application::Previewed;
 use run_launcher::fakes::{session_cover, uuid, TestEdge};
 use run_ports::{
-    ChildEngine, ChildError, ChildObservation, ChildSpec, Edge, Engine, EngineError, LockProbe,
-    PrepareRequest, Prepared, RunLocks, StartedChild, TurnCommand, TurnOutcome, TurnOutput,
-    TurnRequest,
+    ChildEngine, ChildError, ChildObservation, ChildSpec, Edge, Engine, EngineError,
+    PrepareRequest, Prepared, StartedChild, TurnCommand, TurnOutcome, TurnOutput, TurnRequest,
 };
 use runs::RunEvent;
 use sessions::{SessionEvent, SessionRef};
 
-use crate::{ChildHomes, ChildPlans, Daemon, Ears, Folds, HostedEngine, Place, Ports, Swept};
+use crate::{
+    ChildHomes, ChildPlans, Daemon, Ears, Folds, HostedEngine, Place, Ports, Recording, Swept,
+};
 
 const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
 const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
-const RUN_LOCK: &str = "/home/u/.ctxloom/runs/child-1.lock";
+/// This daemon as a lease holder, its start, and how long its leases last.
+pub(crate) const HOLDER: &str = "daemon:1";
+pub(crate) const START: &str = "start-1";
+pub(crate) const LEASE_SECONDS: u32 = 30;
+/// A daemon that was killed, and a frontend of another process.
+const KILLED: &str = "daemon:9";
+const FRONTEND: &str = "frontend:42";
 
 /// An engine of `name` that is never driven here.
 struct Named(&'static str);
@@ -119,58 +126,32 @@ impl ChildHomes for NoHomes {
 pub(crate) struct Deaf;
 
 impl Ears for Deaf {
-    fn listen(&self, _: String, _: Box<dyn Iterator<Item = ChildObservation> + Send>) {}
-
-    fn heard(&self) -> Vec<(String, ChildObservation)> {
-        Vec::new()
+    fn listen(
+        &self,
+        _: String,
+        _: Box<dyn Iterator<Item = ChildObservation> + Send>,
+        _: Box<dyn Recording>,
+    ) {
     }
 }
 
-/// The locks: `RUN_LOCK` probes as told, every other unproven.
-struct Locks(LockProbe);
-
-impl RunLocks for Locks {
-    fn hold_run(&self, run: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
-        Ok(run_ports::HeldLock::new(format!("/locks/{run}.lock"), ()))
-    }
-
-    fn probe(&self, path: &str) -> LockProbe {
-        match path == RUN_LOCK {
-            true => self.0,
-            false => LockProbe::Unproven,
-        }
-    }
-
-    fn session(&self, _: &str, _: &str) -> LockProbe {
-        LockProbe::Unproven
-    }
-}
-
-fn daemon(
+/// The ports of a daemon over `edge`, its log `say`.
+pub(crate) fn ports(
     edge: &Arc<TestEdge>,
     engines: Vec<HostedEngine>,
     plans: Plans,
-    locks: LockProbe,
-) -> Daemon<TestEdge> {
-    daemon_saying(edge, engines, plans, locks, Box::new(|_| {}))
-}
-
-/// A daemon whose log is `say`.
-fn daemon_saying(
-    edge: &Arc<TestEdge>,
-    engines: Vec<HostedEngine>,
-    plans: Plans,
-    locks: LockProbe,
     say: Box<dyn FnMut(&str) + Send>,
-) -> Daemon<TestEdge> {
-    Daemon::new(Ports {
+) -> Ports<TestEdge> {
+    Ports {
         edge: Arc::clone(edge),
         engines,
         plans: Box::new(plans),
         sealing: std::sync::Arc::new(run_ports::TestSealing),
         homes: Box::new(NoHomes),
         ears: Box::new(Deaf),
-        run_locks: Arc::new(Locks(locks)),
+        holder: HOLDER.to_string(),
+        start_id: START.to_string(),
+        lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
             program_dir: None,
@@ -179,7 +160,74 @@ fn daemon_saying(
         },
         folds: Folds::default(),
         say,
-    })
+    }
+}
+
+fn daemon(edge: &Arc<TestEdge>, engines: Vec<HostedEngine>, plans: Plans) -> Daemon<TestEdge> {
+    daemon_saying(edge, engines, plans, Box::new(|_| {}))
+}
+
+/// A daemon whose log is `say`.
+fn daemon_saying(
+    edge: &Arc<TestEdge>,
+    engines: Vec<HostedEngine>,
+    plans: Plans,
+    say: Box<dyn FnMut(&str) + Send>,
+) -> Daemon<TestEdge> {
+    Daemon::new(ports(edge, engines, plans, say))
+}
+
+/// `holder` takes the lease of `session`'s first run, as its enqueue's
+/// owner does.
+pub(crate) async fn take_lease(edge: &TestEdge, session: &str, holder: &str) {
+    edge.handle(runs_application::lease_taken_book(
+        &runs::run_root(session, 1),
+        holder,
+        LEASE_SECONDS,
+    ))
+    .await
+    .unwrap();
+}
+
+/// The lease of `session`'s first run runs out: the scheduler's alarm, at the
+/// instant the lease last armed it, is delivered to the run as the fact the
+/// scheduler's delivery policy hands it.
+pub(crate) async fn lapse(edge: &TestEdge, session: &str) {
+    let root = runs::run_root(session, 1);
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(root.clone()),
+        edition: None,
+    };
+    let mut at = None;
+    for page in edge.events(&cover, 0).await.unwrap() {
+        let Some(event_page::Body::Event(any)) = &page.body else {
+            continue;
+        };
+        let ttl = match RunEvent::from_any(any) {
+            Ok(RunEvent::LeaseTaken(taken)) => taken.ttl_seconds,
+            Ok(RunEvent::LeaseRenewed(renewed)) => renewed.ttl_seconds,
+            Ok(RunEvent::LeaseGraced(graced)) => graced.ttl_seconds,
+            _ => continue,
+        };
+        let recorded = page
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.recorded_at)
+            .unwrap();
+        at = Some(runs::lease_expires(recorded, ttl));
+    }
+    let alarm = scheduler::RecordAlarmReached {
+        alarm_id: runs::lease_alarm(&root.value),
+        at: at.expect("the run holds a lease"),
+    };
+    edge.handle(runs_application::lease_book(
+        &root,
+        &alarm,
+        &format!("alarm:{}", runs::lease_alarm(&root.value)),
+    ))
+    .await
+    .unwrap();
 }
 
 /// Mint `session` in project calm-otter, owned by `owner` when given.
@@ -242,7 +290,7 @@ pub(crate) fn ended(events: &[SessionEvent]) -> Vec<(u32, String)> {
 }
 
 // T18: the daemon's FIRST step is the sweep. A child a killed daemon hosted
-// (started, its run lock left free) is ended `RecordRunnerLost` and its
+// (started, its lease the dead daemon's) is ended `RecordRunnerLost` and its
 // incarnation closed, before anything is hosted; a second start ends
 // nothing again.
 #[tokio::test]
@@ -255,7 +303,6 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
             incarnation: 1,
             mode: runs::RunMode::Structured,
             evidence: runs_application::Evidence::passing("claude-code"),
-            launcher_lock: RUN_LOCK.to_string(),
             grant: None,
             spec: None,
         })
@@ -269,6 +316,7 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
         depth: 0,
     };
     let _ = enqueued;
+    take_lease(&edge, CHILD, KILLED).await;
     runs_application::Facts::new(Arc::clone(&edge))
         .record(
             &who,
@@ -280,12 +328,7 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
         )
         .await
         .unwrap();
-    let mut daemon = daemon(
-        &edge,
-        vec![hosted("claude-code")],
-        Plans::default(),
-        LockProbe::Free,
-    );
+    let mut daemon = daemon(&edge, vec![hosted("claude-code")], Plans::default());
     let swept = daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
     assert_eq!(
         swept,
@@ -324,8 +367,8 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
         .is_empty());
 }
 
-/// Enqueue `CHILD`'s first run (its lock `RUN_LOCK`), and start it when
-/// `started`.
+/// Enqueue `CHILD`'s first run (its lease a frontend's of another process),
+/// and start it when `started`.
 async fn a_run(edge: &Arc<TestEdge>, started: bool) {
     a_run_in(edge, started, runs::RunMode::Interactive).await;
 }
@@ -339,12 +382,12 @@ async fn a_run_in(edge: &Arc<TestEdge>, started: bool, mode: runs::RunMode) {
             incarnation: 1,
             mode,
             evidence: runs_application::Evidence::passing("claude-code"),
-            launcher_lock: RUN_LOCK.to_string(),
             grant: None,
             spec: None,
         })
         .await
         .unwrap();
+    take_lease(edge, CHILD, FRONTEND).await;
     if !started {
         return;
     }
@@ -368,14 +411,18 @@ async fn a_run_in(edge: &Arc<TestEdge>, started: bool, mode: runs::RunMode) {
         .unwrap();
 }
 
-/// How `CHILD`'s first run ended, each time.
-async fn run_ends(edge: &TestEdge) -> Vec<runs::EndCause> {
-    let run = Cover {
+/// `CHILD`'s first run's stream.
+fn run_cover() -> Cover {
+    Cover {
         domain: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(CHILD, 1)),
         edition: None,
-    };
-    events(edge, &run)
+    }
+}
+
+/// How `CHILD`'s first run ended, each time.
+async fn run_ends(edge: &TestEdge) -> Vec<runs::EndCause> {
+    events(edge, &run_cover())
         .await
         .into_iter()
         .filter_map(|any| match RunEvent::from_any(&any).unwrap() {
@@ -391,21 +438,30 @@ async fn run_ends(edge: &TestEdge) -> Vec<runs::EndCause> {
 async fn a_run_another_process_started_and_has_not_ended_is_live() {
     let edge = Arc::new(TestEdge::new());
     a_run(&edge, true).await;
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default(), LockProbe::Held);
+    let mut daemon = daemon(&edge, Vec::new(), Plans::default());
     assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(1));
     assert!(run_ends(&edge).await.is_empty(), "nothing is ended");
 }
 
-// M9: one whose owner is gone is ended as the start's sweep would, and
-// keeps nobody busy.
+// M9: one whose lease lapsed is ended by the scheduler's alarm, its incarnation
+// ended once the daemon follows it up, and keeps nobody busy.
 #[tokio::test]
-async fn a_run_whose_owner_is_gone_is_ended_and_is_not_live() {
+async fn test_a_run_whose_lease_lapsed_is_ended_and_is_not_live() {
     let edge = Arc::new(TestEdge::new());
     a_run(&edge, true).await;
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default(), LockProbe::Free);
-    assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(0));
+    let mut daemon = daemon(&edge, Vec::new(), Plans::default());
+    assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(1));
+    lapse(&edge, CHILD).await;
     assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
     assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(0));
+    assert!(daemon.tick(&edge.store, edge.catalog(), false).await);
+    assert_eq!(
+        ended(&session_events(&edge, CHILD).await),
+        [(1, "orphaned".to_string())],
+        "what follows the lapse"
+    );
+    assert!(!daemon.tick(&edge.store, edge.catalog(), false).await);
+    assert_eq!(ended(&session_events(&edge, CHILD).await).len(), 1, "once");
 }
 
 // M9: a run still owed a runner has not started: it is not live yet.
@@ -413,14 +469,35 @@ async fn a_run_whose_owner_is_gone_is_ended_and_is_not_live() {
 async fn a_run_not_started_is_not_live() {
     let edge = Arc::new(TestEdge::new());
     a_run(&edge, false).await;
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default(), LockProbe::Held);
+    let mut daemon = daemon(&edge, Vec::new(), Plans::default());
     assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(0));
 }
 
-// A host still holding a child's run lock is alive: the start sweeps
-// nothing.
+// A run a live frontend holds the lease of is not lost at the start: it is
+// given a grace, and adopted.
 #[tokio::test]
-async fn the_start_leaves_a_child_whose_host_holds_its_lock() {
+async fn test_the_start_gives_a_frontends_run_a_grace_and_ends_nothing() {
+    let edge = Arc::new(TestEdge::new());
+    a_run(&edge, false).await;
+    let mut daemon = daemon(&edge, Vec::new(), Plans::default());
+    assert!(daemon
+        .start_up(&edge.store, edge.catalog())
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(run_ends(&edge).await.is_empty());
+    let graced = events(&edge, &run_cover())
+        .await
+        .into_iter()
+        .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::LeaseGraced(_))))
+        .count();
+    assert_eq!(graced, 1);
+}
+
+// A run that holds no lease has no holder to say it is looked after: the
+// start ends it (the daemon's lock proves any earlier daemon dead).
+#[tokio::test]
+async fn test_the_start_ends_a_run_that_holds_no_lease() {
     let edge = Arc::new(TestEdge::new());
     mint(&edge, CHILD, "kid", "claude-code", None).await;
     runs_application::Enqueuer::new(Arc::clone(&edge))
@@ -429,18 +506,15 @@ async fn the_start_leaves_a_child_whose_host_holds_its_lock() {
             incarnation: 1,
             mode: runs::RunMode::Structured,
             evidence: runs_application::Evidence::passing("claude-code"),
-            launcher_lock: RUN_LOCK.to_string(),
             grant: None,
             spec: None,
         })
         .await
         .unwrap();
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default(), LockProbe::Held);
-    assert!(daemon
-        .start_up(&edge.store, edge.catalog())
-        .await
-        .unwrap()
-        .is_empty());
+    let mut daemon = daemon(&edge, Vec::new(), Plans::default());
+    let swept = daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert_eq!(swept.len(), 1);
+    assert_eq!(run_ends(&edge).await, [runs::EndCause::LaunchOrphaned]);
 }
 
 // T18: a child's engine is resolved by NAME through the registry the root
@@ -457,7 +531,6 @@ async fn a_child_is_planned_on_its_own_engine_by_name() {
         &edge,
         vec![hosted("claude-code"), hosted("opencode")],
         plans.clone(),
-        LockProbe::Unproven,
     );
     assert_eq!(daemon.engines(), ["claude-code", "opencode"]);
     assert!(daemon.tick(&edge.store, edge.catalog(), false).await);
@@ -477,12 +550,7 @@ async fn a_child_on_an_engine_with_no_child_engine_ends_its_incarnation() {
     mint(&edge, OWNER, "boss", "claude-code", None).await;
     mint(&edge, CHILD, "kid", "mock", Some(OWNER)).await;
     let plans = Plans::default();
-    let mut daemon = daemon(
-        &edge,
-        vec![hosted("claude-code")],
-        plans.clone(),
-        LockProbe::Unproven,
-    );
+    let mut daemon = daemon(&edge, vec![hosted("claude-code")], plans.clone());
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert!(plans.0.lock().unwrap().is_empty(), "not planned");
     assert_eq!(
@@ -498,12 +566,7 @@ async fn a_draining_daemon_starts_no_child() {
     mint(&edge, OWNER, "boss", "claude-code", None).await;
     mint(&edge, CHILD, "kid", "claude-code", Some(OWNER)).await;
     let plans = Plans::default();
-    let mut daemon = daemon(
-        &edge,
-        vec![hosted("claude-code")],
-        plans.clone(),
-        LockProbe::Unproven,
-    );
+    let mut daemon = daemon(&edge, vec![hosted("claude-code")], plans.clone());
     daemon.tick(&edge.store, edge.catalog(), true).await;
     assert!(plans.0.lock().unwrap().is_empty());
     assert!(ended(&session_events(&edge, CHILD).await).is_empty());
@@ -561,7 +624,6 @@ async fn a_refused_first_task(edge: &Arc<TestEdge>) -> (Daemon<TestEdge>, Arc<Mu
         edge,
         Vec::new(),
         Plans::default(),
-        LockProbe::Unproven,
         Box::new(move |line| log.lock().unwrap().push(line.to_string())),
     );
     (daemon, said)
@@ -652,7 +714,7 @@ async fn stops_asked(edge: &Arc<TestEdge>) -> Vec<String> {
 async fn the_one_shots_a_daemon_hosts_are_the_live_one_shot_runs_of_its_record() {
     let edge = Arc::new(TestEdge::new());
     a_run_in(&edge, true, runs::RunMode::OneShot).await;
-    let mut hosting = daemon(&edge, Vec::new(), Plans::default(), LockProbe::Held);
+    let mut hosting = daemon(&edge, Vec::new(), Plans::default());
     hosting.tick(&edge.store, edge.catalog(), false).await;
     assert_eq!(
         hosting.hosted_one_shots(),
@@ -661,7 +723,7 @@ async fn the_one_shots_a_daemon_hosts_are_the_live_one_shot_runs_of_its_record()
 
     let other = Arc::new(TestEdge::new());
     a_run(&other, true).await;
-    let mut terminal = daemon(&other, Vec::new(), Plans::default(), LockProbe::Held);
+    let mut terminal = daemon(&other, Vec::new(), Plans::default());
     terminal.tick(&other.store, other.catalog(), false).await;
     assert!(
         terminal.hosted_one_shots().is_empty(),
@@ -675,7 +737,7 @@ async fn the_one_shots_a_daemon_hosts_are_the_live_one_shot_runs_of_its_record()
 async fn the_daemons_end_asks_its_one_shots_to_stop_on_their_streams() {
     let edge = Arc::new(TestEdge::new());
     a_run_in(&edge, true, runs::RunMode::OneShot).await;
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default(), LockProbe::Held);
+    let mut daemon = daemon(&edge, Vec::new(), Plans::default());
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert!(stops_asked(&edge).await.is_empty(), "not asked");
     daemon.end_all().await;
@@ -745,21 +807,13 @@ async fn a_fresh_daemon_holds_the_library_trees_observed_before_its_first_round(
     let tree = observed(&edge).await;
     let folds = Folds::default();
     let mut daemon = Daemon::new(Ports {
-        edge: Arc::clone(&edge),
-        engines: vec![hosted("claude-code")],
-        plans: Box::new(Plans::default()),
-        sealing: std::sync::Arc::new(run_ports::TestSealing),
-        homes: Box::new(NoHomes),
-        ears: Box::new(Deaf),
-        run_locks: Arc::new(Locks(LockProbe::Free)),
-        place: Place {
-            home: "/home/u".to_string(),
-            program_dir: None,
-            os: "linux".to_string(),
-            user_home: None,
-        },
         folds: folds.clone(),
-        say: Box::new(|_| {}),
+        ..ports(
+            &edge,
+            vec![hosted("claude-code")],
+            Plans::default(),
+            Box::new(|_| {}),
+        )
     });
     let token = || {
         folds
@@ -831,21 +885,13 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
     // them: empty, none of them registered in this kernel.
     let folds = Folds::default();
     let mut daemon = Daemon::new(Ports {
-        edge: Arc::clone(&edge),
-        engines: vec![hosted("claude-code")],
-        plans: Box::new(Plans::default()),
-        sealing: std::sync::Arc::new(run_ports::TestSealing),
-        homes: Box::new(NoHomes),
-        ears: Box::new(Deaf),
-        run_locks: Arc::new(Locks(LockProbe::Free)),
-        place: Place {
-            home: "/home/u".to_string(),
-            program_dir: None,
-            os: "linux".to_string(),
-            user_home: None,
-        },
         folds: folds.clone(),
-        say: Box::new(|_| {}),
+        ..ports(
+            &edge,
+            vec![hosted("claude-code")],
+            Plans::default(),
+            Box::new(|_| {}),
+        )
     });
     assert!(
         folds.index.index().records().is_empty(),

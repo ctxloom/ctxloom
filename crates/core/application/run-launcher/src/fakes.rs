@@ -23,7 +23,7 @@ use run_ports::{
 use runs::{RunEvent, RunMode};
 use sessions::{Origin, SessionEvent};
 
-use crate::{spec_of, Order, Recording, RunLockTable};
+use crate::{spec_of, Order, Recording};
 use run_ports::TestSealing;
 
 pub const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
@@ -225,9 +225,9 @@ async fn session_recorded(edge: &TestEdge, session: &str, harp: &str, order: Opt
     }
 }
 
-/// [`enqueued`], its launcher holding the run lock at `launcher_lock` (rulings
-/// 86, 92; empty: none).
-pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, launcher_lock: &str) {
+/// [`enqueued`], its lease taken by `holder` (empty: none is taken, the run
+/// is no one's).
+pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &str) {
     let order = edge.recorded.lock().unwrap().clone();
     session_recorded(edge, session, harp, order.as_ref()).await;
     let spec = order.as_ref().map(|order| {
@@ -266,7 +266,6 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, launcher_lo
         },
         fatal_findings: 0,
         fatal: Vec::new(),
-        launcher_lock: launcher_lock.to_string(),
         grant,
         untrusted_settings: Vec::new(),
         spec,
@@ -275,6 +274,19 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, launcher_lo
     edge.handle(command_book(run_cover(session), enqueue.to_any()))
         .await
         .unwrap();
+    let holder = match (holder.is_empty(), order.is_some()) {
+        (false, _) => holder,
+        (true, true) => HOLDER,
+        (true, false) => return,
+    };
+    let run = runs::run_root(session, 1);
+    edge.handle(runs_application::lease_taken_book(
+        &run,
+        holder,
+        run_ports::LEASE_SECONDS,
+    ))
+    .await
+    .unwrap();
 }
 
 /// The run stream's events, decoded.
@@ -314,6 +326,9 @@ fn events_of(pages: Vec<EventPage>) -> Vec<angzarr_embedded::Any> {
 pub fn names(events: &[RunEvent]) -> Vec<&'static str> {
     events
         .iter()
+        // The lease is the rig's own setup and the exit's own release, not
+        // the launcher's doing.
+        .filter(|event| !matches!(event, RunEvent::LeaseTaken(_) | RunEvent::LeaseReleased(_)))
         .map(|event| match event {
             RunEvent::RunEnqueued(_) => "RunEnqueued",
             RunEvent::RunnerAttachedRecorded(_) => "RunnerAttached",
@@ -940,24 +955,29 @@ pub fn launcher(
         runner,
         records,
         engines,
-        placed.claims,
+        placed.holder,
         Arc::new(TestSealing),
         Limits::new(std::time::Duration::from_secs(5)),
     )
 }
 
-/// The order a test's run is of, and the claim that makes the rig's launcher
-/// the one that launches it.
+/// The lease holder the rig's launcher is, and the one its enqueued run's
+/// lease is taken by when the run is the rig's own.
+pub const HOLDER: &str = "daemon:1";
+
+/// The order a test's run is of, and the holder the rig's launcher is: its
+/// run's lease is its own only when the order is given.
 pub struct Placed {
-    pub claims: Arc<RunLockTable>,
+    pub holder: String,
     pub order: Option<Order>,
 }
 
 impl Placed {
-    /// A rig whose launcher claims no run: every run is another process's.
+    /// A rig whose launcher holds no run's lease: every run is another
+    /// process's.
     pub fn none() -> Placed {
         Placed {
-            claims: Arc::new(RunLockTable::new()),
+            holder: HOLDER.to_string(),
             order: None,
         }
     }
@@ -966,10 +986,8 @@ impl Placed {
 /// `order` is the plan of the run [`enqueued`] records, which this process
 /// enqueued.
 pub fn orders_with(order: Order) -> Placed {
-    let claims = Arc::new(RunLockTable::new());
-    claims.claim(SESSION, 1, None);
     Placed {
-        claims,
+        holder: HOLDER.to_string(),
         order: Some(order),
     }
 }

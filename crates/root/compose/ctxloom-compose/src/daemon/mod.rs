@@ -226,6 +226,24 @@ pub fn clock_offset(
     Ok(std::time::Duration::ZERO)
 }
 
+/// How long a run's lease lasts in seconds, as `env` says it: under
+/// test-support `CTXLOOM_TEST_LEASE_SECONDS`, else (and always in the shipped
+/// binary) [`run_ports::LEASE_SECONDS`]. The ONE reader of the variable.
+#[cfg(feature = "test-support")]
+pub fn lease_seconds(env: &process_env::EnvSnapshot) -> u32 {
+    run_ports::lease_seconds(
+        env.non_empty(run_ports::TEST_LEASE_VARIABLE)
+            .map(|text| text.to_string_lossy().into_owned())
+            .as_deref(),
+    )
+}
+
+/// The shipped binary's leases last [`run_ports::LEASE_SECONDS`].
+#[cfg(not(feature = "test-support"))]
+pub fn lease_seconds(_: &process_env::EnvSnapshot) -> u32 {
+    run_ports::LEASE_SECONDS
+}
+
 /// The test-support variable naming a test's LIFELINE: a lock file the
 /// test process holds for its life (the harness's `tests::lifeline`). A
 /// daemon given it that can take that lock has outlived its test (one
@@ -1100,9 +1118,9 @@ pub fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-/// The launch locks a launch from `wiring`'s home holds (T6): its daemon's
-/// run locks, which its sweep probes.
-pub fn launch_locks(wiring: &Wiring) -> Arc<dyn run_ports::RunLocks> {
+/// The launch locks a launch from `wiring`'s home holds (T6): mutual
+/// exclusion over one child's launch, never liveness.
+pub fn launch_locks(wiring: &Wiring) -> Arc<dyn run_ports::NamedLocks> {
     Arc::new(files_of(wiring).launch_locks())
 }
 
@@ -1271,6 +1289,14 @@ pub fn ensure_within(wiring: &Wiring, env: &EnvSnapshot, wait: Duration) -> Opti
     #[cfg(feature = "test-support")]
     if let Some(span) = env.non_empty(CLOCK_OFFSET_VARIABLE) {
         kept.push((CLOCK_OFFSET_VARIABLE.into(), span.to_os_string()));
+    }
+    // A test's lease time is the daemon's and its frontends' (P5).
+    #[cfg(feature = "test-support")]
+    if let Some(seconds) = env.non_empty(run_ports::TEST_LEASE_VARIABLE) {
+        kept.push((
+            run_ports::TEST_LEASE_VARIABLE.into(),
+            seconds.to_os_string(),
+        ));
     }
     // A test's stamp is the daemon its client starts (M3's skew on demand):
     // the daemon admits only a client of its own version (owner,

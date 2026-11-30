@@ -72,6 +72,9 @@ pub fn user_allowlist() -> Allowlist {
         url::<runs::RecordRunnerStarted>(),
         url::<runs::RecordRunExited>(),
         url::<runs::RecordLaunchFailed>(),
+        url::<runs::RecordLeaseTaken>(),
+        url::<runs::RecordLeaseRenewed>(),
+        url::<runs::RecordLeaseReleased>(),
     ]
     .into_iter()
     .map(|url| (BodyKind::Fact, url));

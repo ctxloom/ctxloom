@@ -16,14 +16,10 @@
 //! read as free on the next probe), and holds nothing past its answer.
 //!
 //! The run holds its session's lock for its life ([`SessionLock`], defect 1),
-//! taken with the platform's `file-lock`, at once or not at all. A run's own
-//! lock, `<home>/.ctxloom/runs/<run>.lock` ([`RunLockFiles`], rulings 86, 92,
-//! 93), is held by its enqueuer until its runner is started; its file is
-//! removed when it is let go, so it is a dead holder's alone that reads free.
-
-mod frontends;
-
-pub use frontends::{FrontendHeld, FrontendLocks, FrontendNotice};
+//! taken with the platform's `file-lock`, at once or not at all. A launch
+//! lock ([`LaunchLocks`]) keeps two processes from launching one child at
+//! once. Neither says whether a RUN is alive: that is its lease's (recorded
+//! as facts, P5).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -106,40 +102,39 @@ impl SessionLock for LockFiles {
     }
 }
 
-/// The run locks (rulings 86, 92, 93): a run's own lock at
-/// `<home>/.ctxloom/runs/<run>.lock` (machine-local, beside the projects'
-/// stores, so a refused run leaves nothing in the project), and a session's
-/// lock as [`LockFiles`] has it.
-///
-pub struct RunLockFiles {
+/// Named locks under ctxloom's home (`<home>/.ctxloom/runs/<name>.lock`,
+/// machine-local, so a refused launch leaves nothing in the project): what a
+/// child's launch holds while it is made, so a second launch of one child is
+/// refused. Mutual exclusion between processes, never liveness.
+pub struct LaunchLocks {
     fs: Arc<dyn Fs>,
     home: PathBuf,
 }
 
-impl RunLockFiles {
-    /// The run locks under ctxloom's home `home`, through `fs`.
-    pub fn new(fs: Arc<dyn Fs>, home: impl Into<PathBuf>) -> RunLockFiles {
-        RunLockFiles {
+impl LaunchLocks {
+    /// The launch locks under ctxloom's home `home`, through `fs`.
+    pub fn new(fs: Arc<dyn Fs>, home: impl Into<PathBuf>) -> LaunchLocks {
+        LaunchLocks {
             fs,
             home: home.into(),
         }
     }
 
-    /// Where run `run`'s lock is.
-    pub fn path(&self, run: &str) -> PathBuf {
-        self.home.join("runs").join(format!("{run}.lock"))
+    /// Where the lock `name` is.
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.home.join("runs").join(format!("{name}.lock"))
     }
 }
 
-/// A run's lock held: its file is removed, then the lock let go, when it is
+/// A launch lock held: its file is removed, then the lock let go, when it is
 /// dropped (so it is only a dead holder's lock file that is ever left).
-struct RunHeld {
+struct LaunchHeld {
     fs: Arc<dyn Fs>,
     path: PathBuf,
     locked: Option<file_lock::Locked>,
 }
 
-impl Drop for RunHeld {
+impl Drop for LaunchHeld {
     fn drop(&mut self) {
         // Removed while still held: no other taker can lock the file between
         // the two (a taker re-checks the file is still at its path).
@@ -148,35 +143,18 @@ impl Drop for RunHeld {
     }
 }
 
-fn probe_of(state: LockState) -> run_ports::LockProbe {
-    match state {
-        LockState::Held => run_ports::LockProbe::Held,
-        LockState::Free => run_ports::LockProbe::Free,
-        LockState::Unproven => run_ports::LockProbe::Unproven,
-    }
-}
-
-impl run_ports::RunLocks for RunLockFiles {
-    fn hold_run(&self, run: &str) -> Result<run_ports::HeldLock, LockError> {
-        let path = self.path(run);
+impl run_ports::NamedLocks for LaunchLocks {
+    fn hold_named(&self, name: &str) -> Result<run_ports::HeldLock, LockError> {
+        let path = self.path(name);
         let locked = take(&*self.fs, &path)?;
         Ok(run_ports::HeldLock::new(
             path.display().to_string(),
-            RunHeld {
+            LaunchHeld {
                 fs: Arc::clone(&self.fs),
                 path,
                 locked: Some(locked),
             },
         ))
-    }
-
-    fn probe(&self, path: &str) -> run_ports::LockProbe {
-        probe_of(probe(&*self.fs, Path::new(path)))
-    }
-
-    fn session(&self, project_dir: &str, harp: &str) -> run_ports::LockProbe {
-        let locks = LockFiles::new(Arc::clone(&self.fs), project_dir);
-        probe_of(probe(&*self.fs, &locks.path(harp)))
     }
 }
 

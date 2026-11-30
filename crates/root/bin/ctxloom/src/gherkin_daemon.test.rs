@@ -505,10 +505,26 @@ pub(super) fn serving_draining(w: &mut World, child: String) {
 
 /// The daemon the scenario started is killed outright.
 pub(super) fn kill_daemon(w: &mut World) {
-    if let Some(daemon) = w.daemon_spec.daemon.as_mut() {
-        let _ = daemon.kill();
+    match w.daemon_spec.daemon.as_mut() {
+        Some(daemon) => {
+            let _ = daemon.kill();
+            daemon_gone(w);
+        }
+        // A daemon a command started detached (a session's frontend's) is
+        // no child of the scenario: it is killed by the pid it advertises.
+        None => {
+            let pid = daemon_pid(w);
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
+                .status();
+            let deadline = Instant::now() + DAEMON_WAIT;
+            while alive(pid) {
+                assert!(Instant::now() < deadline, "the daemon was never killed");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            w.daemon_spec.killed = true;
+        }
     }
-    daemon_gone(w);
 }
 
 /// The daemon the scenario started has drained and exited.
@@ -9420,4 +9436,22 @@ fn terminal_shown_no_line(w: &mut World) {
         "{}",
         session.said()
     );
+}
+
+/// The process id of the frontend (`ctxloom run --session`) the scenario's
+/// terminal step started.
+pub(super) fn frontend_pid(w: &World) -> u32 {
+    w.daemon_spec
+        .run
+        .as_ref()
+        .expect("the scenario started a session's frontend")
+        .id()
+}
+
+/// Her engine ends: the ctxloom MCP server it started sees its input close
+/// and exits.
+pub(super) fn end_her_server(w: &mut World) {
+    let server = w.daemon_spec.engine.take().expect("her server");
+    let (code, err) = server.finish();
+    assert_eq!(code, 0, "her server at the end of its input: {err}");
 }

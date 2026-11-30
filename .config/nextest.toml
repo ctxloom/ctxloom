@@ -204,10 +204,14 @@ filter = '''
         | test(=tests::gherkin_features::features::cli::run)
         | test(=tests::gherkin_features::features::cli::trust)
         | test(=tests::gherkin_features::features::cli::session_approvals)
+        | test(=tests::gherkin_features::features::cli::top)
         | test(=tests::gherkin_features::features::cli::atomic_writes)
     )
 '''
-slow-timeout = { period = "60s", terminate-after = 8, grace-period = "10s" }
+# cli/daemon and cli/top ran past 480 s and 300 s on Windows once their
+# scenarios ran there (CI run 46374402456): their fixtures start a daemon
+# and an `sh` per scenario, about 2 s a start on windows-latest.
+slow-timeout = { period = "60s", terminate-after = 16, grace-period = "10s" }
 
 [[profile.default.overrides]]
 platform = 'cfg(target_os = "macos")'

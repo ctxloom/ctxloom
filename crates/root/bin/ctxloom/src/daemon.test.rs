@@ -403,7 +403,7 @@ fn clears_and_runs_on_the_new_conversation(world: &World) {
 // the daemon or the fake's records say.
 #[test]
 fn a_childs_ask_waits_on_the_users_answer_through_the_approval_prompt() {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return;
     }
     let world = World::new();
@@ -1077,8 +1077,11 @@ fn a_client_on_another_ctxloom_home_is_refused_naming_both_and_starts_no_daemon(
             .project
             .run_with(&elsewhere, &["daemon", verb, "--format", "json"]);
         assert_eq!(ran.code, 48, "{verb}: {}", ran.said());
+        // The envelope is JSON: a Windows path in it has its backslashes
+        // doubled.
+        let said = ran.stderr.replace("\\\\", "\\");
         assert!(
-            ran.stderr.contains(&home) && ran.stderr.contains(other_text),
+            said.contains(&home) && said.contains(other_text),
             "{verb} names both homes: {}",
             ran.said()
         );

@@ -221,6 +221,14 @@ pub(super) fn reports_login(w: &mut World, step: &cucumber::gherkin::Step) -> bo
 
 #[cucumber::then("opencode's data directory held a link to her opencode login, not a copy")]
 fn opencode_login_linked(w: &mut World) {
+    if os::host().flavor() == os::Flavor::Windows {
+        // A symlink needs a privilege a Windows user lacks: her login is
+        // copied there (ruling 80), never linked.
+        panic!(
+            "{}Windows copies the login where unix links it",
+            files::UNSUPPORTED
+        );
+    }
     let login = w
         .common
         .project

@@ -40,7 +40,11 @@ pub(crate) fn tree_bundle(name: &str) -> String {
 /// A git command in `dir`, in an environment of its own: nothing of the
 /// test's, an identity as a user's own configuration gives.
 pub(crate) fn git_in(dir: &Path, args: &[&str]) -> String {
+    // `core.autocrlf` is Git for Windows' system default (true): a checkout
+    // would rewrite the files ctxloom writes with `\n`, and a pull then finds
+    // "local changes".
     let output = Command::new("git")
+        .args(["-c", "core.autocrlf=false"])
         .args(args)
         .current_dir(dir)
         .env_clear()

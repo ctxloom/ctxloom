@@ -437,6 +437,14 @@ fn bob_guided(w: &mut World) {
 
 #[then("Bob's session offers the team's command, MCP server and hook")]
 fn bob_offered(w: &mut World) {
+    if os::host().flavor() == os::Flavor::Windows {
+        // opencode's plugin runs an authored hook through the platform's
+        // shell, `cmd.exe` there, and the team's hook is `sh`.
+        panic!(
+            "{}the opencode plugin runs the team's `sh` hook through cmd.exe",
+            files::UNSUPPORTED
+        );
+    }
     let harp = w.session_on("opencode");
     let home = w.config_dir(&harp);
     let commands = World::markdown_below(&home.join("commands"));

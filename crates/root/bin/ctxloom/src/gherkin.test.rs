@@ -273,6 +273,8 @@ impl World {
                 "-c",
                 "commit.gpgsign=false",
                 "-c",
+                "core.autocrlf=false",
+                "-c",
                 "init.defaultBranch=main",
             ])
             .args(crate::tests::library::NO_MAINTENANCE)

@@ -3054,6 +3054,19 @@ fn ran_as_prepared(w: &mut World) {
     );
     for line in recorded.lines() {
         let (name, value) = line.split_once('=').expect("a variable");
+        // Git Bash's `sh` shows a Windows path as `/c/..` and a PATH as a
+        // list of its own: the paths are compared as paths, and the PATH
+        // list (rewritten entry by entry) is not compared there.
+        if os::host().flavor() == os::Flavor::Windows {
+            if name != "PATH" {
+                assert_eq!(
+                    launch["env"][name].as_str().map(files::path_key),
+                    Some(files::path_key(value)),
+                    "{name} is the launch's"
+                );
+            }
+            continue;
+        }
         assert_eq!(
             launch["env"][name].as_str(),
             Some(value),
@@ -3061,7 +3074,11 @@ fn ran_as_prepared(w: &mut World) {
         );
     }
     let cwd = files::read(assistant_dir(w).join("engine-cwd")).unwrap_or_default();
-    assert_eq!(Some(cwd.trim()), launch["cwd"].as_str(), "its directory");
+    assert_eq!(
+        Some(files::path_key(cwd.trim())),
+        launch["cwd"].as_str().map(files::path_key),
+        "its directory"
+    );
 }
 
 #[then(
@@ -4563,6 +4580,12 @@ fn primary_running_on(w: &mut World, harp: String, stub: &str) {
 
 #[then("the assistant on its terminal was asked to stop, then killed once its grace had passed")]
 fn terminal_stopped(w: &mut World) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!(
+            "{}Windows has no graceful stop to ask a TUI for (`request_stop` is SIGTERM): it is killed outright",
+            files::UNSUPPORTED
+        );
+    }
     w.ran().succeeds();
     // The frontend was told to stop its TUI: it asked (the stub said so,
     // and went on), then killed it once the grace had passed; the command
@@ -5031,6 +5054,12 @@ fn home_names_mcp(w: &mut World) {
 /// renamed, so the stub never reads half of it). The stub asks through
 /// ctxloom's approval prompt itself; nothing here records an ask.
 fn script_ask(w: &mut World, tool: &str, text: &str) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!(
+            "{}the fake engine asks through a named pipe (`mkfifo`) that a native `ctxloom mcp serve` cannot open: unix only",
+            files::UNSUPPORTED
+        );
+    }
     let arguments = json!({
         "tool_name": tool,
         "input": ask_input(tool, text),
@@ -7153,6 +7182,12 @@ fn frontend_asked_after_the_drain(w: &mut World) {
 
 #[then("the session's engine was stopped and its end recorded")]
 fn engine_stopped_and_recorded(w: &mut World) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!(
+            "{}Windows has no graceful stop to ask a TUI for (`request_stop` is SIGTERM): it is killed outright",
+            files::UNSUPPORTED
+        );
+    }
     let session = session_ran(w);
     assert!(
         session

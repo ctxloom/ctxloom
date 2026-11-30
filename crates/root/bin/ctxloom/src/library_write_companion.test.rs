@@ -339,7 +339,7 @@ fn test_list_answers_each_names_program_and_whether_it_resolves_after_add() {
     // Off the PATH it was found on, it no longer resolves (OD-10: the name
     // is found where it is asked).
     let elsewhere = project.run_with(
-        &[("PATH", "/usr/bin:/bin")],
+        &[("PATH", project.dir().to_str().expect("utf-8"))],
         &["companion", "list", "--format", "json"],
     );
     assert_eq!(

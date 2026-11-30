@@ -4314,11 +4314,22 @@ thread's fork holds a copy of the writer: "text file busy", ETXTBSY); the
 program is instead a link to a committed shim that `sh` runs the script
 beside it through, so no file the test wrote is exec'd. No crate keeps a
 helper of its own for this (a thin wrapper that only shapes the call is fine).
-On Windows (no symlink privilege) the program is a `<name>.cmd` written whole,
-which runs the script beside it with Git Bash's `sh`; the PATH search finds it
-through PATHEXT, and `files::runs_scripts()` (the binary's tests) is true there
-when `sh` runs. Other crates' own `runs_scripts()` still skip off unix.
-`just lint-fixtures` (`scripts/exec-mode-check.sh`, part of `just lint`) fails
+On Windows (no symlink privilege) the program is `<name>.exe`, a small
+executable fixture-program embeds, which runs the script beside it with Git
+Bash's `sh` (a `Command` finds `git` as `git.exe`, and it takes an argument
+holding a line break); `put_program` returns that path, and a test that runs
+the program by path runs the returned one. `files::runs_scripts()` (the
+binary's tests) is true there when `sh` runs, `files::unix_only()` asks for
+POSIX signals and processes (a test or step that needs them is skipped
+there, named: `UNSUPPORTED`), and what `sh` shows of a path (`/c/Users/..`)
+is compared through `files::path_key`. A lock a fixture holds is the
+binary's own `ctxloom test hold-lock` (`procs::holds_lock`: the platform's
+lock, not perl's). Other crates' own `runs_scripts()` still skip off unix:
+their tests drive process semantics (signals, process groups, deadlines)
+that do not hold through the `sh` hop. A test that seeds a session
+(`test seed-session`) waits, bounded, until a serving daemon of its version
+knows it (`tests::await_known_by`: the daemon folds the store only at its
+next round). `just lint-fixtures` (`scripts/exec-mode-check.sh`, part of `just lint`) fails
 a test line that gives a file an executable mode, unless
 `scripts/exec-mode-allow.txt` lists it with why (a mode that is data: the bit
 git commits, a listing reports, a PATH search wants). Its self-test is

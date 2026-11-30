@@ -164,6 +164,15 @@ fn first(w: &mut World) -> Vec<String> {
     screen(w).seen[0].clone()
 }
 
+/// What a terminal too small for the screen shows instead of it.
+const TOO_SMALL: &str = "terminal too small (needs 40x10)";
+
+/// The frame's parts, none for the one line of a terminal too small, which
+/// holds no table to read.
+fn parsed(frame: &[String]) -> Option<Parts> {
+    (frame.first().map(String::as_str) != Some(TOO_SMALL)).then(|| parts(frame))
+}
+
 /// A frame of `screen` that satisfies `ok`, waiting for more frames until
 /// one does: only the newest frame seen when `newest`, else any frame seen
 /// or to come. The screen redraws as its timers count, so a frame that
@@ -182,8 +191,8 @@ fn find(
         }
         let mut candidates = screen.seen.iter().rev();
         let found = match newest {
-            true => candidates.next().map(|f| parts(f)).filter(|p| ok(p)),
-            false => candidates.map(|f| parts(f)).find(|p| ok(p)),
+            true => candidates.next().and_then(|f| parsed(f)).filter(|p| ok(p)),
+            false => candidates.filter_map(|f| parsed(f)).find(|p| ok(p)),
         };
         if let Some(found) = found {
             return Ok(found);
@@ -426,6 +435,20 @@ fn pressed_and_typed_nothing(w: &mut World, key: String) {
     press_key(w, &key);
     press_key(w, "");
     after_keys(screen(w), WAIT).expect("the screen reads what was typed");
+}
+
+#[when(expr = "I resize the terminal to {int} columns and {int} rows")]
+fn resized(w: &mut World, columns: u16, rows: u16) {
+    press_key(w, &format!("resize {columns}x{rows}"));
+    after_keys(screen(w), WAIT).expect("the screen reads the resize");
+}
+
+#[then(expr = "the screen shows that line alone")]
+fn shows_the_small_line_alone(w: &mut World) {
+    // The frame the resize step waited for is the newest seen.
+    let frame = screen(w).seen.last().cloned().expect("a frame was drawn");
+    let lines: Vec<&String> = frame.iter().filter(|l| !l.starts_with("keys: ")).collect();
+    assert_eq!(lines, [TOO_SMALL], "{frame:#?}");
 }
 
 #[when(expr = "the ask is answered from another terminal with {string}")]

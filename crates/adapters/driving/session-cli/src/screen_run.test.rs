@@ -160,6 +160,7 @@ impl Display for Scripted {
             log: frame.log.clone(),
             alerts: frame.alerts.clone(),
             bell: frame.bell,
+            small: frame.small.clone(),
             ..Frame::default()
         });
         if frame.rows.is_empty() {
@@ -651,4 +652,110 @@ fn a_refused_answer_is_drawn_even_when_a_key_was_typed_while_it_was_made() {
         "{:?}",
         display.frames.iter().map(|f| &f.status).collect::<Vec<_>>()
     );
+}
+
+fn small_said() -> Option<String> {
+    Some("terminal too small (needs 40x10)".to_string())
+}
+
+#[test]
+fn test_a_resize_is_drawn_at_once_though_the_screen_says_the_same() {
+    let script = vec![
+        vec![Input::Resize(100, 30)],
+        vec![Input::Resize(101, 30)],
+        vec![quit()],
+    ];
+    let (frames, ..) = run(&[], script);
+    // The snapshot's frame, then one for each resize: none waits for news.
+    assert_eq!(frames.len(), 3, "{} frames", frames.len());
+}
+
+#[test]
+fn test_a_terminal_made_too_small_and_big_again_says_so_and_then_draws_all() {
+    let script = vec![
+        vec![Input::Resize(100, 30)],
+        vec![Input::Resize(30, 8)],
+        vec![Input::Resize(100, 30)],
+        vec![quit()],
+    ];
+    let (frames, ..) = run(&[], script);
+    assert_eq!(frames[0].small, None);
+    assert_eq!(frames[1].small, None);
+    assert_eq!(frames[2].small, small_said());
+    assert_eq!(frames[3].small, None);
+    assert_eq!(frames[3].rows.len(), 2, "the table is back");
+}
+
+#[test]
+fn test_a_seam_line_names_a_resize() {
+    let script = vec![
+        vec![Input::Line("resize 20x5".to_string())],
+        vec![Input::Line("resize 80x24".to_string())],
+        vec![quit()],
+    ];
+    let (frames, ..) = run(&[], script);
+    assert_eq!(frames[1].small, small_said());
+    assert_eq!(frames[2].small, None);
+}
+
+#[test]
+fn test_a_prompt_open_while_the_terminal_is_resized_is_still_open_after() {
+    let script = vec![
+        vec![key(Key::Char('f'))],
+        vec![Input::Line("resize 20x5".to_string())],
+        vec![Input::Line("resize 80x24".to_string())],
+        vec![Input::Line("agent=reviewer".to_string())],
+        vec![quit()],
+    ];
+    let (frames, ..) = run(&[], script);
+    let filtered = frames.last().expect("a frame");
+    assert_eq!(filtered.rows.len(), 1, "{:?}", filtered.rows);
+    assert!(
+        filtered.header.contains("agent=reviewer"),
+        "{}",
+        filtered.header
+    );
+}
+
+/// A scripted display that has a size of its own from the start.
+struct Sized(Scripted, (u16, u16));
+
+impl Display for Sized {
+    fn size(&self) -> Option<(u16, u16)> {
+        Some(self.1)
+    }
+
+    fn draw(&mut self, frame: &Frame) -> Result<(), Failure> {
+        self.0.draw(frame)
+    }
+}
+
+#[test]
+fn test_a_display_that_starts_too_small_draws_the_message_first() {
+    let (send, keys) = channel();
+    let scripted = Scripted {
+        frames: Vec::new(),
+        script: vec![vec![quit()]].into_iter(),
+        send,
+    };
+    let mut display = Sized(scripted, (10, 3));
+    drive(
+        &command(&[]),
+        &Source::default(),
+        &Answers::default(),
+        &keys,
+        &mut display,
+    )
+    .unwrap();
+    assert_eq!(display.0.frames[0].small, small_said());
+}
+
+#[test]
+fn test_resize_lines_are_not_mistaken_for_malformed_ones() {
+    use super::resized;
+    assert_eq!(resized("resize 80x24"), Some((80, 24)));
+    assert_eq!(resized("resize 80"), None);
+    assert_eq!(resized("resize axb"), None);
+    assert_eq!(resized("80x24"), None);
+    assert_eq!(resized("resize 70000x24"), None);
 }

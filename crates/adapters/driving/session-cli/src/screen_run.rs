@@ -37,6 +37,8 @@ pub enum Input {
     Key(Key),
     /// A line of the seam's input: a key's name, or the answer to a prompt.
     Line(String),
+    /// The terminal is now this many columns by rows.
+    Resize(u16, u16),
 }
 
 /// The system's clock, whole seconds since the epoch.
@@ -67,6 +69,12 @@ pub trait Display {
     /// says it in every frame (`keys: <n>`), so a test that sent a key knows
     /// which frame is drawn after it was read; the real display ignores it.
     fn consumed(&mut self, _lines: usize) {}
+
+    /// The size of the display now, in columns and rows, where it has one
+    /// of its own to tell (the terminal's); the seam is told by its input.
+    fn size(&self) -> Option<(u16, u16)> {
+        None
+    }
 
     fn draw(&mut self, frame: &Frame) -> Result<(), Failure>;
 }
@@ -132,6 +140,9 @@ pub fn drive(
         None => None,
     };
     let mut screen = Screen::new(&scope_of(command), sort).with_icon(display.icon());
+    if let Some((width, height)) = display.size() {
+        screen.resize(width, height);
+    }
     let mut feed: Option<Box<dyn TopFeed>> = None;
     let mut looked: Option<Instant> = None;
     let mut idle = 0;
@@ -145,13 +156,8 @@ pub fn drive(
         screen.tick(display.now());
         while let Ok(input) = keys.try_recv() {
             taken += 1;
-            let key = match input {
-                Input::Key(key) => key,
-                Input::Line(line) if screen.prompting() => Key::Text(line),
-                Input::Line(line) => match Key::named(line.trim()) {
-                    Some(key) => key,
-                    None => continue,
-                },
+            let Some(key) = key_of(input, &mut screen) else {
+                continue;
             };
             let answered = match screen.key(key) {
                 Some(Effect::Quit) => return Ok(Done::default()),
@@ -225,6 +231,34 @@ pub fn drive(
             }
         }
     }
+}
+
+/// The key an input is, or none when it is no key: a resize (a terminal's
+/// event or the seam's line) is told to the screen. Either way it was read,
+/// so the next frame is drawn though the model's text may not have changed.
+fn key_of(input: Input, screen: &mut Screen) -> Option<Key> {
+    let input = match input {
+        Input::Line(line) => match resized(&line) {
+            Some((width, height)) => Input::Resize(width, height),
+            None => Input::Line(line),
+        },
+        other => other,
+    };
+    match input {
+        Input::Key(key) => Some(key),
+        Input::Resize(width, height) => {
+            screen.resize(width, height);
+            None
+        }
+        Input::Line(line) if screen.prompting() => Some(Key::Text(line)),
+        Input::Line(line) => Key::named(line.trim()),
+    }
+}
+
+/// The size a seam line `resize <columns>x<rows>` names.
+fn resized(line: &str) -> Option<(u16, u16)> {
+    let (width, height) = line.strip_prefix("resize ")?.trim().split_once('x')?;
+    Some((width.parse().ok()?, height.parse().ok()?))
 }
 
 /// How a pass over the watch left it.

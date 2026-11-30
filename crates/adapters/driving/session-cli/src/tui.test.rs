@@ -680,3 +680,83 @@ fn test_a_project_line_is_dim_and_bold() {
     assert_eq!(cell.fg, Color::DarkGray);
     assert!(cell.modifier.contains(Modifier::BOLD));
 }
+
+/// `frame` painted on a `width` x `height` terminal that stays, drawn
+/// again at each of `sizes` in turn (a resize), the lines the last shows.
+fn repainted(frame: &Frame, sizes: &[(u16, u16)]) -> Vec<String> {
+    let (width, height) = sizes[0];
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
+    for &(width, height) in sizes {
+        terminal.backend_mut().resize(width, height);
+        terminal
+            .draw(|screen| paint(screen, frame, &look(true)))
+            .expect("it paints");
+    }
+    let buffer = terminal.backend().buffer().clone();
+    let (width, height) = *sizes.last().expect("a size");
+    (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| buffer[(x, y)].symbol().to_string())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn test_painting_at_any_size_never_panics_and_never_overflows_the_terminal() {
+    let mut asking = frame();
+    asking.status = vec!["filter: ".to_string(), "second status line".to_string()];
+    asking.asks = vec!["  1 allow-once".to_string(); 6];
+    asking.alerts = vec![1];
+    for width in 0..=60 {
+        for height in 0..=30 {
+            let lines = repainted(&asking, &[(width, height)]);
+            assert_eq!(lines.len(), usize::from(height));
+            for line in &lines {
+                assert!(
+                    line.chars().count() <= usize::from(width),
+                    "{width}x{height}: {line:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_a_terminal_resized_and_back_paints_what_it_painted_at_that_size_before() {
+    let wide = repainted(&frame(), &[(80, 24)]);
+    let there_and_back = repainted(&frame(), &[(80, 24), (30, 8), (120, 40), (80, 24)]);
+    assert_eq!(there_and_back, wide);
+}
+
+#[test]
+fn test_a_terminal_smaller_than_the_minimum_shows_one_line_saying_so() {
+    let lines = repainted(&frame(), &[(80, 24), (39, 10)]);
+    let said: Vec<&String> = lines.iter().filter(|l| !l.is_empty()).collect();
+    assert_eq!(said.len(), 1, "{lines:#?}");
+    assert_eq!(said[0], "terminal too small (needs 40x10)");
+    let lines = repainted(&frame(), &[(80, 24), (40, 9)]);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l == "terminal too small (needs 40x10)"),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn test_the_minimum_size_is_painted_whole() {
+    let lines = repainted(&frame(), &[(40, 10)]);
+    assert!(!lines.iter().any(|l| l.contains("too small")), "{lines:#?}");
+    assert!(lines.iter().any(|l| l.contains("brisk live")), "{lines:#?}");
+}
+
+#[test]
+fn test_a_message_wider_than_the_terminal_is_cut_to_it() {
+    let lines = repainted(&frame(), &[(20, 5)]);
+    assert_eq!(lines[0].chars().count(), 20, "{lines:#?}");
+    assert!(lines[0].starts_with("terminal too small"), "{lines:#?}");
+}

@@ -17,7 +17,7 @@ use ratatui::widgets::Paragraph;
 use ratatui::DefaultTerminal;
 
 use crate::run::Failure;
-use crate::screen::{Frame, Key, Mark, Tone};
+use crate::screen::{too_small, Frame, Key, Mark, Tone};
 use crate::screen_run::{drawing, Display, Input};
 
 /// How long a key read waits before it looks at whether it is to stop.
@@ -99,6 +99,13 @@ impl Display for Tui {
             true => crate::screen::ICON_UTF8,
             false => crate::screen::ICON_ASCII,
         }
+    }
+
+    fn size(&self) -> Option<(u16, u16)> {
+        self.terminal
+            .size()
+            .ok()
+            .map(|size| (size.width, size.height))
     }
 
     fn draw(&mut self, frame: &Frame) -> Result<(), Failure> {
@@ -214,6 +221,14 @@ fn toned(text: &str, marks: &[Mark], base: Style, colour: bool) -> Line<'static>
 /// `frame` on `screen` (in colour when `colour`): the header and status, the table above and the
 /// reading pane below, its newest log lines kept in view.
 fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
+    let area = screen.area();
+    // The size is the terminal's now, not the model's last told: a resize
+    // the model has not heard of yet is still drawn right.
+    if let Some(said) = too_small(area.width, area.height) {
+        let line = fit(&said, usize::from(area.width));
+        screen.render_widget(Paragraph::new(line), area);
+        return;
+    }
     let colour = look.colour;
     let marks_of = |all: &'_ Vec<Vec<Mark>>, at: usize| all.get(at).cloned().unwrap_or_default();
     let top = (frame.rows.len() + frame.groups.len() + 2)
@@ -433,8 +448,15 @@ pub fn keys(stop: &Arc<AtomicBool>) -> Receiver<Input> {
                 Ok(false) => continue,
                 Err(_) => return,
             }
-            let Ok(Event::Key(key)) = event::read() else {
-                continue;
+            let key = match event::read() {
+                Ok(Event::Key(key)) => key,
+                Ok(Event::Resize(width, height)) => {
+                    if send.send(Input::Resize(width, height)).is_err() {
+                        return;
+                    }
+                    continue;
+                }
+                _ => continue,
             };
             if key.kind == KeyEventKind::Release {
                 continue;

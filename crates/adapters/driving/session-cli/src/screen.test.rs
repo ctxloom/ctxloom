@@ -1285,3 +1285,59 @@ fn names_of(frame: &super::Frame) -> Vec<String> {
         })
         .collect()
 }
+
+#[test]
+fn test_a_screen_told_no_size_is_never_too_small() {
+    assert_eq!(tree().frame().small, None);
+}
+
+#[test]
+fn test_a_size_below_the_minimum_is_one_line_saying_so() {
+    let mut screen = tree();
+    screen.resize(39, 10);
+    let frame = screen.frame();
+    assert_eq!(
+        frame.small.as_deref(),
+        Some("terminal too small (needs 40x10)")
+    );
+    assert_eq!(frame.text(), "terminal too small (needs 40x10)\n---\n");
+}
+
+#[test]
+fn test_the_minimum_size_and_up_is_drawn_whole() {
+    let mut screen = tree();
+    for (width, height) in [(40, 10), (41, 10), (40, 11), (500, 500)] {
+        screen.resize(width, height);
+        assert_eq!(screen.frame().small, None, "{width}x{height}");
+    }
+    for (width, height) in [(39, 10), (40, 9), (0, 0), (500, 9)] {
+        screen.resize(width, height);
+        assert!(screen.frame().small.is_some(), "{width}x{height}");
+    }
+}
+
+#[test]
+fn test_a_screen_resized_and_back_makes_the_frame_it_made_before() {
+    let mut screen = tree();
+    screen.resize(80, 24);
+    let before = screen.frame().text();
+    screen.resize(20, 5);
+    assert_ne!(screen.frame().text(), before);
+    screen.resize(200, 60);
+    screen.resize(80, 24);
+    assert_eq!(screen.frame().text(), before);
+}
+
+#[test]
+fn test_what_was_typed_and_chosen_survives_a_resize_through_a_size_too_small() {
+    let mut screen = tree();
+    screen.resize(80, 24);
+    screen.key(Key::Down);
+    screen.key(Key::Char('f'));
+    screen.resize(10, 3);
+    assert!(screen.prompting());
+    screen.resize(80, 24);
+    assert!(screen.prompting());
+    screen.key(Key::Text("agent=reviewer".to_string()));
+    assert_eq!(names(&screen), ["brisk-copper-moth"]);
+}

@@ -3409,7 +3409,7 @@ the time on every pass of the loop from `Display::now` (the system's; the seam's
 `Frames` adds `Look::ahead`, which a test-support build takes from
 `CTXLOOM_TEST_CLOCK_OFFSET`, the variable every ctxloom clock reads, so a
 scenario reads hours with no waiting), and a row the daemon gave no change time shows no timer.
-Columns are measured in terminal columns, not characters. Colour is the DISPLAY's alone: the model's `Frame` carries facts
+A RESIZE is an input like a key (`Input::Resize`, from crossterm's `Event::Resize` in `tui::keys`, or the seam's line `resize <columns>x<rows>`; the display's own size at the start, `Display::size`): the loop counts it as read and draws the next frame though the model's text did not change, and the painter lays the table, pane and help out from the terminal's size at each draw, never a remembered one. Below `screen::MIN_WIDTH` x `MIN_HEIGHT` (40x10) the frame is the one line `terminal too small (needs 40x10)` (`Frame.small`, a DRAFT wording; `screen::too_small`, which `tui::paint` asks of the real area too), and the model's prompt, selection and filters are kept for the size that fits again. Columns are measured in terminal columns, not characters. Colour is the DISPLAY's alone: the model's `Frame` carries facts
 (`Frame.alerts`, the rows an ask waits on; `bell`) and plain words, never a
 colour or escape, and the seam names those rows in a line `highlighted: <harp>,
 ...`; `tui.rs` paints an alert row bold and, only when `tui::colour_wanted`

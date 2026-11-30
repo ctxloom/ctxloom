@@ -706,6 +706,10 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     header row `NAME STATE AGENT PROFILES ENGINE OWNER` and one row
     per session, the selected one marked `>`, a row an ask waits on in the state `! ASK`, and `! ASK x2` when two wait; a live session's state is `working` while a turn is in flight (a prompt with no turn end after it) and `idle` otherwise, and each state is followed by the time since the session's last activity (any log entry), `idle 3m`, `! ASK 12s`, rounded down to the largest whole unit: `s`, `m`, `h`, `d`), a line `--- asks of <harp>`,
     its asks, a line `--- log of <harp>`, and its log entries oldest first.
+    A line `resize <columns>x<rows>` tells the screen the terminal's size (a
+    real terminal's resize is the same input); below 40 columns or 10 rows
+    the frame is the one line `terminal too small (needs 40x10)` (DRAFT
+    wording), and the screen's state (a prompt, the selection) is kept.
     A real terminal's drawing, its alternate screen and its restoring on
     exit are the one pty scenario's, below.
 
@@ -964,6 +968,17 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And the row for "quiet-silver-fern" is above the row for "brisk-copper-moth"
       When I press "r"
       Then the row for "brisk-copper-moth" is above the row for "quiet-silver-fern"
+
+    Scenario: A terminal too small for the screen shows one line saying so, and the screen is back when it grows
+      # new: DRAFT wording. The seam's input `resize <columns>x<rows>` is the
+      # terminal's size changing; a real terminal's resize is the same input.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I resize the terminal to 30 columns and 8 rows
+      Then the screen shows that line alone
+      When I resize the terminal to 100 columns and 30 rows
+      Then the frame has a row for "brisk-copper-moth" again
 
     Scenario: q ends the screen, exit 0, and the daemon is left as it was
       # new: DRAFT.

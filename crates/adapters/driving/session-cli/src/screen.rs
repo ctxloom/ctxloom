@@ -141,6 +141,8 @@ pub struct Screen {
     /// told it ([`Screen::tick`]); none until told, and no timer before.
     /// The model never reads the system clock.
     now: Option<i64>,
+    /// The terminal's size as last told: none until a display says it.
+    size: Option<(u16, u16)>,
 }
 
 /// What a span of a line is, as a fact: the display decides how that looks
@@ -213,11 +215,30 @@ pub struct Frame {
     /// The project lines among the rows, where the rows of several projects
     /// are in view and in tree order.
     pub groups: Vec<Group>,
+    /// Set when the terminal is smaller than the screen can be drawn in:
+    /// the one line to show instead of the rest (DRAFT wording).
+    pub small: Option<String>,
+}
+
+/// The fewest columns the screen is drawn in.
+pub const MIN_WIDTH: u16 = 40;
+/// The fewest rows the screen is drawn in.
+pub const MIN_HEIGHT: u16 = 10;
+
+/// What to say instead of the screen on a terminal of `width` x `height`,
+/// when it is smaller than [`MIN_WIDTH`] x [`MIN_HEIGHT`]. DRAFT wording,
+/// the owner's to review.
+pub fn too_small(width: u16, height: u16) -> Option<String> {
+    (width < MIN_WIDTH || height < MIN_HEIGHT)
+        .then(|| format!("terminal too small (needs {MIN_WIDTH}x{MIN_HEIGHT})"))
 }
 
 impl Frame {
     /// The frame as the seam writes it: plain lines, ended by a line `---`.
     pub fn text(&self) -> String {
+        if let Some(said) = &self.small {
+            return format!("{said}\n---\n");
+        }
         let mut lines = vec![self.header.clone()];
         lines.extend(self.status.iter().cloned());
         if !self.alerts.is_empty() {
@@ -314,6 +335,7 @@ impl Screen {
             pending: None,
             notice: None,
             now: None,
+            size: None,
         }
     }
 
@@ -321,6 +343,12 @@ impl Screen {
     /// counts up to. The loop tells it on every pass; a test drives it.
     pub fn tick(&mut self, now: i64) {
         self.now = Some(now);
+    }
+
+    /// The terminal is now `width` x `height`. Nothing else of the screen
+    /// changes: its prompt, selection and filters wait for a size it fits.
+    pub fn resize(&mut self, width: u16, height: u16) {
+        self.size = Some((width, height));
     }
 
     /// The screen with `icon` before `ASK`: the display says which its
@@ -897,6 +925,9 @@ impl Screen {
             log_marks,
             asks_focused: self.focus == Focus::Asks,
             groups: self.groups(&rows),
+            small: self
+                .size
+                .and_then(|(width, height)| too_small(width, height)),
         }
     }
 

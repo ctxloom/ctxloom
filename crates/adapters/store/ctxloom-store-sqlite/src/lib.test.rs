@@ -686,53 +686,23 @@ fn test_the_samples_carry_this_crates_errors_and_the_openers() {
 
 // ------------------------------------------------------- the store at rest
 
-const WAL: &str = "/home/u/.ctxloom/ctxloom.db-wal";
-
-#[test]
-fn test_a_store_whose_log_goes_while_waited_for_is_at_rest() {
+#[tokio::test]
+async fn test_a_store_whose_log_stays_held_by_another_connection_is_not_at_rest_after_the_grace() {
     let fs = Arc::new(Rooted::temp().unwrap());
     let stores = Stores::new(fs.clone(), at("/home/u/.ctxloom"));
-    fs.create_dir_all(Path::new("/home/u/.ctxloom"), os::Mode::from_bits(0o700))
-        .unwrap();
-    fs.write_atomic(
-        Path::new(WAL),
-        b"",
-        file_system::Perms::Exact(os::Mode::from_bits(0o600)),
-    )
-    .unwrap();
-    // Another connection's close, still on its driver's thread, takes the
-    // log away a moment after the store's own close returned.
-    let later = fs.clone();
-    let closing = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(60));
-        later.remove_file(Path::new(WAL)).unwrap();
-    });
-    assert!(stores.at_rest(std::time::Duration::from_secs(30)));
-    closing.join().unwrap();
-}
-
-#[test]
-fn test_a_store_whose_log_stays_is_not_at_rest_after_the_grace() {
-    let fs = Arc::new(Rooted::temp().unwrap());
-    let stores = Stores::new(fs.clone(), at("/home/u/.ctxloom"));
-    fs.create_dir_all(Path::new("/home/u/.ctxloom"), os::Mode::from_bits(0o700))
-        .unwrap();
-    fs.write_atomic(
-        Path::new(WAL),
-        b"",
-        file_system::Perms::Exact(os::Mode::from_bits(0o600)),
-    )
-    .unwrap();
+    let holder = stores.open().await.unwrap();
     let began = std::time::Instant::now();
-    assert!(!stores.at_rest(std::time::Duration::from_millis(80)));
+    assert!(!stores.settle(std::time::Duration::from_millis(80)).await);
     assert!(began.elapsed() >= std::time::Duration::from_millis(80));
+    holder.close().await.unwrap();
+    assert!(stores.settle(std::time::Duration::ZERO).await);
 }
 
-#[test]
-fn test_a_store_with_no_log_is_at_rest_at_once() {
+#[tokio::test]
+async fn test_a_store_with_no_log_is_at_rest_at_once() {
     let fs = Arc::new(Rooted::temp().unwrap());
     let stores = Stores::new(fs, at("/home/u/.ctxloom"));
-    assert!(stores.at_rest(std::time::Duration::ZERO));
+    assert!(stores.settle(std::time::Duration::ZERO).await);
 }
 
 #[tokio::test]
@@ -773,5 +743,23 @@ async fn test_a_log_nothing_holds_is_taken_away_by_the_explaining_close() {
             .any(|l| l.contains("took the log away") || l.contains("still there")),
         "{lines:?}"
     );
-    assert!(stores.at_rest(std::time::Duration::from_secs(10)));
+    assert!(stores.settle(std::time::Duration::from_secs(10)).await);
+}
+
+#[tokio::test]
+async fn test_a_reader_closing_after_the_writer_leaves_a_log_that_settling_removes() {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let stores = Stores::new(fs.clone(), at("/home/u/.ctxloom"));
+    stores.open().await.unwrap().close().await.unwrap();
+    let writer = stores.open().await.unwrap();
+    let reader = stores.open_existing().await.unwrap().unwrap();
+    writer.close().await.unwrap();
+    reader.close().await.unwrap();
+    let wal = Path::new("/home/u/.ctxloom/ctxloom.db-wal");
+    assert!(
+        fs.exists(wal).unwrap(),
+        "the last close was a read-only connection's, which removes no log"
+    );
+    assert!(stores.settle(std::time::Duration::from_secs(10)).await);
+    assert!(!fs.exists(wal).unwrap());
 }

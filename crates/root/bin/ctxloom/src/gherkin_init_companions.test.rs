@@ -49,7 +49,7 @@ impl World {
     /// assistant (the stub) and her token, and a `PATH` of the stub's
     /// directory and the companions'.
     fn setup_machine(&mut self) {
-        if files::exists(self.adopt_scratch().join("bin/claude")) {
+        if files::program_exists(self.adopt_scratch().join("bin/claude")) {
             return;
         }
         // A fresh project, as the scenario's Given made it: in git when it

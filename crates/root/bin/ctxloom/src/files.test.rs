@@ -212,6 +212,15 @@ pub(crate) fn put_program(path: impl AsRef<Path>, text: &str) -> PathBuf {
     }
 }
 
+/// Whether a program [`put_program`] made at `path` is there: the file
+/// itself, or (Windows) its `<path>.exe`.
+pub(crate) fn program_exists(path: impl AsRef<Path>) -> bool {
+    let path = path.as_ref();
+    let mut exe = path.as_os_str().to_owned();
+    exe.push(".exe");
+    exists(path) || exists(PathBuf::from(exe))
+}
+
 /// How [`put_program`]'s panic begins where the host runs no fake program:
 /// what follows it is the reason a skipped scenario is said with.
 pub(crate) const UNSUPPORTED: &str = "unsupported on this host: ";
@@ -371,7 +380,7 @@ pub(crate) fn path_without_shipped_companions(first: &[PathBuf]) -> String {
     paths.extend(search_path(&host).into_iter().filter(|dir| {
         !["ltk", "taskloom", "reprise"]
             .iter()
-            .any(|program| exists(dir.join(program)))
+            .any(|program| program_exists(dir.join(program)))
     }));
     std::env::join_paths(paths)
         .expect("a PATH")

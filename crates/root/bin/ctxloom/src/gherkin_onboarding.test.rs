@@ -96,10 +96,10 @@ impl World {
     /// of his own; the last is the one the next step sees.
     fn bob_types(&mut self, lines: &str) {
         let bin = self.bob_bin();
-        if !files::exists(bin.join("claude")) {
+        if !files::program_exists(bin.join("claude")) {
             files::put_program(bin.join("claude"), CLAUDE_STUB);
         }
-        if !files::exists(bin.join("opencode")) {
+        if !files::program_exists(bin.join("opencode")) {
             files::put_program(bin.join("opencode"), OPENCODE_STUB);
         }
         let mut first = vec![bin];

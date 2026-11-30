@@ -196,8 +196,10 @@ _extract-plain-binary log rc:
 # the released archives alone are `ctxloom-purge-*`), in the profile `just build` uses (the workspace
 # defines no release profile of its own), as
 # ~/.local/lib/ctxloom/ctxloom, and the wrapper ~/.local/bin/ctxloom (ahead of
-# a Go ctxloom in ~/go/bin on PATH) that runs it with its own home,
-# ~/.ctxloom-rs, so Go's ~/.ctxloom is never read. Its hooks call `ctxloom`,
+# a Go ctxloom in ~/go/bin on PATH) that runs it with the default home,
+# CTXLOOM_HOME=~/.ctxloom (owner, 2026-11-30: Go is retired; its files there
+# were archived and ~/.ctxloom-rs/.ctxloom moved in), named so a stale value
+# inherited from an older install never wins. Its hooks call `ctxloom`,
 # the running binary's file name (ruling 163), which leads the engine's PATH.
 # Idempotent: a file already as it should be is left alone and said so. One
 # line per action. One ctxloom version runs at a time (owner, OD-62): before
@@ -212,7 +214,7 @@ _extract-plain-binary log rc:
 # binary is NOT replaced (scripts/install-shutdown.sh, its self-test in
 # `just selftest`).
 [group('install')]
-[doc("Build the purge-flavour binary and install it as ~/.local/bin/ctxloom (home ~/.ctxloom-rs): install [when], when a duration or now")]
+[doc("Build the purge-flavour binary and install it as ~/.local/bin/ctxloom (home ~/.ctxloom): install [when], when a duration or now")]
 [no-exit-message]
 install when="":
     #!/usr/bin/env bash
@@ -236,14 +238,14 @@ install when="":
         # Every running ctxloom of the home asked to stop first, by the new
         # binary (an older one may know no `shutdown`); a decline (held
         # facts no daemon took) leaves the installed binary as it is.
-        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$HOME/.ctxloom-rs/.ctxloom" {{quote(when)}}
+        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$HOME/.ctxloom" {{quote(when)}}
         # Beside it, then renamed over it: a running ctxloom keeps its file.
         install -m 0755 "$built" "$program.new"
         mv -f "$program.new" "$program"
         echo "ok   installed $program"
     fi
     text='#!/bin/sh
-    export CTXLOOM_HOME="$HOME/.ctxloom-rs/.ctxloom"
+    export CTXLOOM_HOME="$HOME/.ctxloom"
     exec "$HOME/.local/lib/ctxloom/ctxloom" "$@"'
     text=$(sed 's/^    //' <<< "$text")
     if [ -f "$wrapper" ] && [ "$(cat "$wrapper")" = "$text" ] && [ "$(stat -c %a "$wrapper")" = 755 ]; then
@@ -261,7 +263,7 @@ install when="":
 # Install the Rust ctxloom on Windows (owner ruling: the exe on PATH and a
 # user CTXLOOM_HOME), under Git Bash: the PLAIN binary (`cargo build` of the
 # package, no feature named), as %LOCALAPPDATA%\Programs\ctxloom\ctxloom.exe,
-# and the USER variable CTXLOOM_HOME set to %USERPROFILE%\.ctxloom-rs\.ctxloom with
+# and the USER variable CTXLOOM_HOME set to %USERPROFILE%\.ctxloom (the default, named) with
 # `setx`, only when the user's own value (HKCU\Environment) is not that
 # already. There is no wrapper: the home is the variable, which every new
 # terminal and every engine's hook process (ruling 112's CTXLOOM_HOME) sees.
@@ -303,7 +305,7 @@ install-windows when="":
         # Every running ctxloom of the home asked to stop first, by the new
         # binary, as `just install` does (OD-62), and not replaced on a
         # decline.
-        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$USERPROFILE\\.ctxloom-rs\\.ctxloom" {{quote(when)}}
+        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$USERPROFILE\\.ctxloom" {{quote(when)}}
         rm -f "$program.old" 2>/dev/null || true
         [ -e "$program" ] && mv -f "$program" "$program.old"
         cp "$built" "$program.new"
@@ -318,7 +320,7 @@ install-windows when="":
         MSYS2_ARG_CONV_EXCL='*' reg query 'HKCU\Environment' /v "$1" 2>/dev/null | tr -d '\r' |
             awk -v name="$1" 'toupper($1) == toupper(name) { $1 = ""; $2 = ""; sub(/^ +/, ""); print }'
     }
-    home="$USERPROFILE\\.ctxloom-rs\\.ctxloom"
+    home="$USERPROFILE\\.ctxloom"
     if [ "$(user_var CTXLOOM_HOME)" = "$home" ]; then
         echo "ok   unchanged CTXLOOM_HOME=$home (user)"
     else

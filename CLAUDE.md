@@ -2770,7 +2770,7 @@ file is published once; so a daemon whose home was deleted exits and leaves
 nothing there. It also exits, each tick, once its home's ctxloom
 directory (`<home>/.ctxloom`, its store's) is gone (`DaemonFiles::home_gone`,
 OD-60), because the lock may be elsewhere: the account's, while
-`CTXLOOM_HOME` names another home (`just install`'s `~/.ctxloom-rs`), or a
+`CTXLOOM_HOME` names another home, or a
 test's own place. A call that would create files under its home
 (`CreateRun`, `CreateHandOff`: run locks, a session's directory and
 checkout) passes one gate first,
@@ -5786,10 +5786,10 @@ binary refuses to start with one not of the shape (`ctxloom-unstamped`, exit
 `install`) builds the PURGE binary (owner ruling 2026-11-27) and installs it,
 under the name `ctxloom`, no `-purge` suffix, as
 `~/.local/lib/ctxloom/ctxloom` with the wrapper `~/.local/bin/ctxloom` (ahead of a Go ctxloom in `~/go/bin` on PATH)
-(`CTXLOOM_HOME="$HOME/.ctxloom-rs/.ctxloom"`), idempotently, one line per action. On
+(`CTXLOOM_HOME="$HOME/.ctxloom"`, the default named, owner 2026-11-30), idempotently, one line per action. On
 Windows, under Git Bash, `just install-windows` builds the purge binary and
 installs it as `%LOCALAPPDATA%\Programs\ctxloom\ctxloom.exe`, sets the user
-variable `CTXLOOM_HOME` to `%USERPROFILE%\.ctxloom-rs\.ctxloom` with `setx` (only when
+variable `CTXLOOM_HOME` to `%USERPROFILE%\.ctxloom` with `setx` (only when
 the registry's value differs), and says how to add the directory to the user
 `Path` when it is not on PATH (no registry edit for it); unverified on
 Windows. The checks are `just build` (purge flavour; CI adds `just

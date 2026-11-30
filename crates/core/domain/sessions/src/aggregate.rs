@@ -46,6 +46,9 @@ use crate::{
     RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted,
     RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
+use crate::{Notified, RecordNotified};
+use crate::{RecordSubagentStarted, SubagentStarted};
+use crate::{RecordSubagentStopped, SubagentStopped};
 use crate::{RecordToolFailed, ToolFailed};
 use crate::{RecordTurnFailed, TurnFailed};
 use crate::{RecordWatchClosed, RecordWatchOpened, WatchClosed, WatchOpened};
@@ -590,6 +593,57 @@ impl SessionAggregate {
         }))
     }
 
+    /// RecordSubagentStarted: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordSubagentStarted)]
+    fn hook_subagent_started(
+        &self,
+        fact: RecordSubagentStarted,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| SubagentStarted {
+            prompt_id: fact.prompt_id,
+            agent_id: fact.agent_id,
+            agent_type: fact.agent_type,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordSubagentStopped: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordSubagentStopped)]
+    fn hook_subagent_stopped(
+        &self,
+        fact: RecordSubagentStopped,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| SubagentStopped {
+            prompt_id: fact.prompt_id,
+            agent_id: fact.agent_id,
+            agent_type: fact.agent_type,
+            message_bytes: fact.message_bytes,
+            message_sha256: fact.message_sha256,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordNotified: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordNotified)]
+    fn hook_notified(&self, fact: RecordNotified, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| Notified {
+            prompt_id: fact.prompt_id,
+            notification_type: fact.notification_type,
+            title: fact.title,
+            message_bytes: fact.message_bytes,
+            message_sha256: fact.message_sha256,
+            extra: fact.extra,
+        }))
+    }
+
     /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a live session, nothing on a stream with none.
     #[handles_fact(RecordTurnEnded)]
@@ -833,6 +887,30 @@ impl SessionAggregate {
     #[cfg_attr(test, mutants::skip)]
     #[applies(TurnEnded)]
     fn applied_turnended(&mut self, event: TurnEnded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(Notified)]
+    fn applied_notified(&mut self, event: Notified, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(SubagentStopped)]
+    fn applied_subagent_stopped(&mut self, event: SubagentStopped, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(SubagentStarted)]
+    fn applied_subagent_started(&mut self, event: SubagentStarted, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

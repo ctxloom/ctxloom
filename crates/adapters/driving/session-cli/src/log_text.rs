@@ -4,7 +4,7 @@
 
 use crate::screen::Tone;
 use daemon_proto::v1::{
-    self, log_ask, log_compaction, log_entry::Entry as Arm, log_lifecycle, log_tool,
+    self, log_ask, log_compaction, log_entry::Entry as Arm, log_lifecycle, log_subagent, log_tool,
 };
 
 /// What a log is the log of, as an entry's text needs it: the session's
@@ -30,7 +30,27 @@ pub(crate) fn text_of(entry: &v1::LogEntry, of: &Of<'_>) -> String {
                 None => said,
             }
         }
-        Some(Arm::ToolFailed(failed)) => {
+        Some(Arm::TurnEnd(_)) => "turn ended".to_string(),
+        Some(Arm::Compaction(compaction)) => {
+            let phase = match log_compaction::Phase::try_from(compaction.phase) {
+                Ok(log_compaction::Phase::After) => "after",
+                _ => "before",
+            };
+            format!("compacted ({phase}, {})", compaction.trigger)
+        }
+        Some(Arm::Clear(_)) => "conversation cleared".to_string(),
+        Some(Arm::Gap(gap)) => format!("gap: {} not recorded ({})", gap.dropped, gap.why),
+        Some(Arm::Lifecycle(lifecycle)) => lifecycle_text(lifecycle),
+        Some(Arm::Ask(ask)) => ask_text(ask),
+        Some(arm) => recorded_text(arm, entry, of),
+        None => "(an entry this ctxloom cannot read)".to_string(),
+    }
+}
+
+/// What an entry of the capture kinds beyond the transcript's own says.
+fn recorded_text(arm: &Arm, entry: &v1::LogEntry, of: &Of<'_>) -> String {
+    match arm {
+        Arm::ToolFailed(failed) => {
             let what = if failed.is_interrupt {
                 "interrupted"
             } else {
@@ -49,7 +69,7 @@ pub(crate) fn text_of(entry: &v1::LogEntry, of: &Of<'_>) -> String {
                 })
                 .unwrap_or(first)
         }
-        Some(Arm::TurnFailed(failed)) => {
+        Arm::TurnFailed(failed) => {
             let first = format!("turn failed: {}", failed.error);
             entry
                 .extra
@@ -61,19 +81,27 @@ pub(crate) fn text_of(entry: &v1::LogEntry, of: &Of<'_>) -> String {
                 })
                 .unwrap_or(first)
         }
-        Some(Arm::TurnEnd(_)) => "turn ended".to_string(),
-        Some(Arm::Compaction(compaction)) => {
-            let phase = match log_compaction::Phase::try_from(compaction.phase) {
-                Ok(log_compaction::Phase::After) => "after",
-                _ => "before",
+        Arm::Subagent(sub) => {
+            let kind = match log_subagent::State::try_from(sub.state) {
+                Ok(log_subagent::State::Stopped) => "finished",
+                _ => "started",
             };
-            format!("compacted ({phase}, {})", compaction.trigger)
+            match sub.agent_type.as_str() {
+                "" => format!("subagent {kind}"),
+                agent => format!("subagent {agent} {kind}"),
+            }
         }
-        Some(Arm::Clear(_)) => "conversation cleared".to_string(),
-        Some(Arm::Gap(gap)) => format!("gap: {} not recorded ({})", gap.dropped, gap.why),
-        Some(Arm::Lifecycle(lifecycle)) => lifecycle_text(lifecycle),
-        Some(Arm::Ask(ask)) => ask_text(ask),
-        None => "(an entry this ctxloom cannot read)".to_string(),
+        Arm::Notified(note) => {
+            let said = entry
+                .extra
+                .get(&format!("{}.summary", of.engine))
+                .map_or(note.title.as_str(), String::as_str);
+            match said {
+                "" => format!("notification ({})", note.notification_type),
+                said => format!("notification ({}): {said}", note.notification_type),
+            }
+        }
+        _ => "(an entry this ctxloom cannot read)".to_string(),
     }
 }
 
@@ -95,8 +123,6 @@ pub(crate) fn tone_of(entry: &v1::LogEntry, of: &Of<'_>) -> Option<Tone> {
             })
         }
         Some(Arm::ToolStarted(_)) => Some(Tone::Tool),
-        Some(Arm::ToolFailed(_)) => Some(Tone::Fault),
-        Some(Arm::TurnFailed(_)) => Some(Tone::Fault),
         Some(Arm::Gap(_)) => Some(Tone::Fault),
         Some(Arm::Lifecycle(lifecycle)) => Some(
             if lifecycle.kind == log_lifecycle::Kind::LaunchFailed as i32 {
@@ -106,7 +132,19 @@ pub(crate) fn tone_of(entry: &v1::LogEntry, of: &Of<'_>) -> Option<Tone> {
             },
         ),
         Some(Arm::TurnEnd(_) | Arm::Compaction(_) | Arm::Clear(_)) => Some(Tone::Quiet),
-        Some(Arm::Ask(_)) | None => None,
+        Some(arm) => recorded_tone(arm),
+        None => None,
+    }
+}
+
+/// The tone of an entry of the capture kinds beyond the transcript's own.
+fn recorded_tone(arm: &Arm) -> Option<Tone> {
+    match arm {
+        Arm::ToolFailed(_) => Some(Tone::Fault),
+        Arm::TurnFailed(_) => Some(Tone::Fault),
+        Arm::Subagent(_) => Some(Tone::Tool),
+        Arm::Notified(_) => Some(Tone::Strong),
+        _ => None,
     }
 }
 

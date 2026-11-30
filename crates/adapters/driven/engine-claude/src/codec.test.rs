@@ -542,3 +542,44 @@ fn test_turn_failed_decodes_its_payload() {
     // A failed turn is no Stop: it is its own event.
     assert_ne!(ev.event, "turn_end");
 }
+
+#[test]
+fn test_subagent_started_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"SubagentStart","prompt_id":"p1","agent_id":"a1","agent_type":"Explore"}"#,
+    );
+    assert_eq!(ev.event, "subagent_start");
+    assert_eq!(ev.agent_id, "a1");
+    assert_eq!(
+        ev.details.get("agent_type").map(String::as_str),
+        Some("Explore")
+    );
+}
+
+#[test]
+fn test_subagent_stopped_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"SubagentStop","prompt_id":"p1","agent_id":"a1","agent_type":"Explore","stop_hook_active":false,"agent_transcript_path":"/t/a1.jsonl","last_assistant_message":"found it"}"#,
+    );
+    // Owner 2026-11-30: a sub-agent's stop is its own event, never the session's
+    // turn end.
+    assert_eq!(ev.event, "subagent_stop");
+    assert_ne!(ev.event, "turn_end");
+    assert_eq!(ev.agent_id, "a1");
+    assert_eq!(ev.last_assistant_message, "found it");
+}
+
+#[test]
+fn test_notified_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"Notification","prompt_id":"p1","message":"Claude needs your permission to use Bash","title":"Permission","notification_type":"permission_prompt"}"#,
+    );
+    assert_eq!(ev.event, "notification");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("notification_type"), Some("permission_prompt"));
+    assert_eq!(detail("title"), Some("Permission"));
+    assert_eq!(
+        ev.extra.get("claude-code.summary").map(String::as_str),
+        Some("Claude needs your permission to use Bash")
+    );
+}

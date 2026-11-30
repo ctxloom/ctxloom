@@ -120,33 +120,6 @@ fn arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
             }),
             called.extra.clone().into_iter().collect(),
         ),
-        SessionEvent::ToolStarted(started) => (
-            Arm::ToolStarted(v1::LogToolStarted {
-                prompt_id: started.prompt_id.clone(),
-                tool_use_id: started.tool_use_id.clone(),
-                name: started.tool.clone(),
-            }),
-            started.extra.clone().into_iter().collect(),
-        ),
-        SessionEvent::ToolFailed(e) => (
-            Arm::ToolFailed(v1::LogToolFailed {
-                prompt_id: e.prompt_id.clone(),
-                tool_use_id: e.tool_use_id.clone(),
-                name: e.tool.clone(),
-                error_bytes: e.error_bytes,
-                error_sha256: e.error_sha256.clone(),
-                is_interrupt: e.is_interrupt,
-                duration_ms: e.duration_ms,
-            }),
-            e.extra.clone().into_iter().collect(),
-        ),
-        SessionEvent::TurnFailed(e) => (
-            Arm::TurnFailed(v1::LogTurnFailed {
-                prompt_id: e.prompt_id.clone(),
-                error: e.error.clone(),
-            }),
-            e.extra.clone().into_iter().collect(),
-        ),
         SessionEvent::TurnEnded(ended) => (
             Arm::TurnEnd(v1::LogTurnEnd {
                 prompt_id: ended.prompt_id.clone(),
@@ -182,6 +155,68 @@ fn arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
                 dropped_at: Some(gap.dropped_at.into()),
             }),
             BTreeMap::new(),
+        ),
+        _ => return recorded_arm_of(event),
+    })
+}
+
+/// The arm of an event of the capture kinds beyond the transcript's own
+/// (a tool's start and failure, a failed turn, a sub-agent, a notification...):
+/// each a plain entry.
+fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
+    Some(match event {
+        SessionEvent::ToolStarted(started) => (
+            Arm::ToolStarted(v1::LogToolStarted {
+                prompt_id: started.prompt_id.clone(),
+                tool_use_id: started.tool_use_id.clone(),
+                name: started.tool.clone(),
+            }),
+            started.extra.clone().into_iter().collect(),
+        ),
+        SessionEvent::ToolFailed(e) => (
+            Arm::ToolFailed(v1::LogToolFailed {
+                prompt_id: e.prompt_id.clone(),
+                tool_use_id: e.tool_use_id.clone(),
+                name: e.tool.clone(),
+                error_bytes: e.error_bytes,
+                error_sha256: e.error_sha256.clone(),
+                is_interrupt: e.is_interrupt,
+                duration_ms: e.duration_ms,
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
+        SessionEvent::TurnFailed(e) => (
+            Arm::TurnFailed(v1::LogTurnFailed {
+                prompt_id: e.prompt_id.clone(),
+                error: e.error.clone(),
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
+        SessionEvent::SubagentStarted(e) => (
+            Arm::Subagent(v1::LogSubagent {
+                prompt_id: e.prompt_id.clone(),
+                agent_id: e.agent_id.clone(),
+                agent_type: e.agent_type.clone(),
+                state: v1::log_subagent::State::Started as i32,
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
+        SessionEvent::SubagentStopped(e) => (
+            Arm::Subagent(v1::LogSubagent {
+                prompt_id: e.prompt_id.clone(),
+                agent_id: e.agent_id.clone(),
+                agent_type: e.agent_type.clone(),
+                state: v1::log_subagent::State::Stopped as i32,
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
+        SessionEvent::Notified(e) => (
+            Arm::Notified(v1::LogNotified {
+                prompt_id: e.prompt_id.clone(),
+                notification_type: e.notification_type.clone(),
+                title: e.title.clone(),
+            }),
+            e.extra.clone().into_iter().collect(),
         ),
         _ => return None,
     })

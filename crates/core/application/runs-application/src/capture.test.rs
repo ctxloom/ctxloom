@@ -1036,3 +1036,93 @@ fn turn_failed_observes_its_fact() {
         format!("hook:turn-failed:{S}:p1")
     );
 }
+
+#[test]
+fn subagent_started_observes_its_fact() {
+    let ev = HookEvent {
+        event: "subagent_start".to_string(),
+        prompt_id: "p1".to_string(),
+        agent_id: "a1".to_string(),
+        details: [("agent_type".to_string(), "Explore".to_string())].into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::SubagentStarted(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.agent_id.as_str(), f.agent_type.as_str()),
+        ("a1", "Explore")
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:subagent-start:{S}:a1")
+    );
+    assert!(observe(&HookEvent {
+        agent_id: String::new(),
+        ..ev
+    })
+    .is_empty());
+}
+
+#[test]
+fn subagent_stopped_observes_its_fact() {
+    let ev = HookEvent {
+        event: "subagent_stop".to_string(),
+        prompt_id: "p1".to_string(),
+        agent_id: "a1".to_string(),
+        last_assistant_message: "found it".to_string(),
+        details: [("agent_type".to_string(), "Explore".to_string())].into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::SubagentStopped(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(f.message_bytes, 8);
+    assert_eq!(
+        f.message_sha256,
+        format!("{:x}", Sha256::digest(b"found it"))
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:subagent-stop:{S}:a1")
+    );
+    // A sub-agent's stop is never the session's turn end.
+    assert!(!held.iter().any(|o| matches!(o, Observation::TurnEnded(_))));
+    let inner_stop = HookEvent {
+        event: "turn_end".to_string(),
+        agent_id: "a1".to_string(),
+        ..HookEvent::default()
+    };
+    assert!(observe(&inner_stop).is_empty());
+}
+
+#[test]
+fn notified_observes_its_fact() {
+    let ev = HookEvent {
+        event: "notification".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("notification_type".to_string(), "idle_prompt".to_string()),
+            ("title".to_string(), "Idle".to_string()),
+            ("message".to_string(), "waiting".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::Notified(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.notification_type.as_str(), f.title.as_str()),
+        ("idle_prompt", "Idle")
+    );
+    assert_eq!(f.message_bytes, 7);
+    let digest = format!("{:x}", Sha256::digest(b"waiting"));
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:notify:{S}:p1:{}", &digest[..16])
+    );
+}

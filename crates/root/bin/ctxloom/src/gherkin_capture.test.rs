@@ -473,6 +473,8 @@ fn child_registered(w: &mut World) {
             "PreToolUse",
             "Stop",
             "StopFailure",
+            "SubagentStart",
+            "SubagentStop",
             "UserPromptSubmit",
         ]
     );

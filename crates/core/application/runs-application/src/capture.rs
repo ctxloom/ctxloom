@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 
 use angzarr_embedded::v1::{CommandBook, Uuid};
 use run_ports::{Delivery, FactSink};
-use surface_ports::{HookEvent, ToolStatus};
+use surface_ports::{tool_view, HookEvent, ToolStatus};
 
 /// One thing a hook observed, as the fact that records it.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +33,9 @@ pub enum Observation {
     /// A tool call began (the engine's pre-tool event); closed by the
     /// [`Observation::ToolCall`] of the same call id.
     ToolStarted(sessions::RecordToolStarted),
+    Notified(sessions::RecordNotified),
+    SubagentStopped(sessions::RecordSubagentStopped),
+    SubagentStarted(sessions::RecordSubagentStarted),
     TurnFailed(sessions::RecordTurnFailed),
     ToolFailed(sessions::RecordToolFailed),
     TurnEnded(sessions::RecordTurnEnded),
@@ -137,6 +140,24 @@ pub fn observe(event: &HookEvent) -> Vec<Observation> {
                 extra: event.extra.clone(),
             })]
         }
+        // A sub-agent's own stop is SubagentStop, never this: an inner one is not the turn's end.
+        "turn_end" if event.agent_id.is_empty() => {
+            vec![Observation::TurnEnded(sessions::RecordTurnEnded {
+                prompt_id: event.prompt_id.clone(),
+                extra: event.extra.clone(),
+            })]
+        }
+        "session_start" => session_start(event),
+        "compaction_before" => vec![compaction(event, sessions::CompactionPhase::Before)],
+        "compaction_after" => vec![compaction(event, sessions::CompactionPhase::After)],
+        _ => observe_recorded(event),
+    }
+}
+
+/// The observations of the capture kinds beyond the transcript's own (a
+/// failure, a sub-agent, a notification...): each a plain record.
+fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
+    match event.event.as_str() {
         "post_tool_failure" if !event.tool_use_id.is_empty() => {
             let error = detail(event, "error");
             vec![Observation::ToolFailed(sessions::RecordToolFailed {
@@ -160,13 +181,40 @@ pub fn observe(event: &HookEvent) -> Vec<Observation> {
                 extra: event.extra.clone(),
             })]
         }
-        "turn_end" => vec![Observation::TurnEnded(sessions::RecordTurnEnded {
-            prompt_id: event.prompt_id.clone(),
-            extra: event.extra.clone(),
-        })],
-        "session_start" => session_start(event),
-        "compaction_before" => vec![compaction(event, sessions::CompactionPhase::Before)],
-        "compaction_after" => vec![compaction(event, sessions::CompactionPhase::After)],
+        "subagent_start" if !event.agent_id.is_empty() => {
+            vec![Observation::SubagentStarted(
+                sessions::RecordSubagentStarted {
+                    prompt_id: event.prompt_id.clone(),
+                    agent_id: event.agent_id.clone(),
+                    agent_type: detail(event, "agent_type").to_string(),
+                    extra: event.extra.clone(),
+                },
+            )]
+        }
+        "subagent_stop" if !event.agent_id.is_empty() => {
+            let said = &event.last_assistant_message;
+            vec![Observation::SubagentStopped(
+                sessions::RecordSubagentStopped {
+                    prompt_id: event.prompt_id.clone(),
+                    agent_id: event.agent_id.clone(),
+                    agent_type: detail(event, "agent_type").to_string(),
+                    message_bytes: said.len() as u64,
+                    message_sha256: digest(said),
+                    extra: event.extra.clone(),
+                },
+            )]
+        }
+        "notification" => {
+            let message = detail(event, "message");
+            vec![Observation::Notified(sessions::RecordNotified {
+                prompt_id: event.prompt_id.clone(),
+                notification_type: detail(event, "notification_type").to_string(),
+                title: tool_view::summary_line(detail(event, "title")),
+                message_bytes: message.len() as u64,
+                message_sha256: digest(message),
+                extra: event.extra.clone(),
+            })]
+        }
         _ => Vec::new(),
     }
 }
@@ -259,6 +307,17 @@ impl Observation {
             Observation::ToolStarted(f) => format!("hook:tool-start:{session}:{}", f.tool_use_id),
             Observation::ToolFailed(f) => format!("hook:tool-failed:{session}:{}", f.tool_use_id),
             Observation::TurnFailed(f) => format!("hook:turn-failed:{session}:{}", f.prompt_id),
+            Observation::SubagentStarted(f) => {
+                format!("hook:subagent-start:{session}:{}", f.agent_id)
+            }
+            Observation::SubagentStopped(f) => {
+                format!("hook:subagent-stop:{session}:{}", f.agent_id)
+            }
+            Observation::Notified(f) => format!(
+                "hook:notify:{session}:{}:{}",
+                f.prompt_id,
+                f.message_sha256.get(..16).unwrap_or(&f.message_sha256)
+            ),
             Observation::TurnEnded(f) => format!("hook:turn-end:{session}:{}", f.prompt_id),
             Observation::Cleared(f) => format!("hook:clear:{session}:{}", f.native_session),
             // As `sessions::bind_book` keys it, so the hook's bind and any
@@ -297,6 +356,9 @@ impl Observation {
             Observation::AssistantText(f) => any(f),
             Observation::ToolCall(f) => any(f),
             Observation::ToolStarted(f) => any(f),
+            Observation::Notified(f) => any(f),
+            Observation::SubagentStopped(f) => any(f),
+            Observation::SubagentStarted(f) => any(f),
             Observation::TurnFailed(f) => any(f),
             Observation::ToolFailed(f) => any(f),
             Observation::TurnEnded(f) => any(f),
@@ -381,6 +443,9 @@ fn is_capture_fact(book: &CommandBook) -> bool {
             url::<sessions::RecordAssistantText>(),
             url::<sessions::RecordToolCall>(),
             url::<sessions::RecordToolStarted>(),
+            url::<sessions::RecordNotified>(),
+            url::<sessions::RecordSubagentStopped>(),
+            url::<sessions::RecordSubagentStarted>(),
             url::<sessions::RecordTurnFailed>(),
             url::<sessions::RecordToolFailed>(),
             url::<sessions::RecordTurnEnded>(),

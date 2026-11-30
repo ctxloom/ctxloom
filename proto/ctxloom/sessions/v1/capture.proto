@@ -519,3 +519,77 @@ message TurnFailed {
   string details_sha256 = 4;
   map<string, string> extra = 5;
 }
+
+// One of the engine's own sub-agents started (claude's SubagentStart). external_id `hook:subagent-start:<session>:<agent_id>`.
+message RecordSubagentStarted {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.SubagentStarted"]
+  };
+
+  string prompt_id = 1;
+  string agent_id = 2;
+  string agent_type = 3;
+  map<string, string> extra = 4;
+}
+
+message SubagentStarted {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string agent_id = 2;
+  string agent_type = 3;
+  map<string, string> extra = 4;
+}
+
+// One of the engine's own sub-agents stopped (claude's SubagentStop, not the session's Stop): its last message as size and SHA-256 only. external_id `hook:subagent-stop:<session>:<agent_id>`.
+message RecordSubagentStopped {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.SubagentStopped"]
+  };
+
+  string prompt_id = 1;
+  string agent_id = 2;
+  string agent_type = 3;
+  uint64 message_bytes = 4;
+  string message_sha256 = 5;
+  map<string, string> extra = 6;
+}
+
+message SubagentStopped {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string agent_id = 2;
+  string agent_type = 3;
+  uint64 message_bytes = 4;
+  string message_sha256 = 5;
+  map<string, string> extra = 6;
+}
+
+// The engine notified the user (claude's Notification: it waits on a permission, on input, an authentication finished): the notification's type word, its title (masked, one line) and its message as size and SHA-256 only (its first line, masked, rides `extra` as `<engine>.summary`). Two identical notifications of one turn are one fact. external_id `hook:notify:<session>:<prompt_id>:<message digest>`.
+message RecordNotified {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.Notified"]
+  };
+
+  string prompt_id = 1;
+  string notification_type = 2;
+  string title = 3;
+  uint64 message_bytes = 4;
+  string message_sha256 = 5;
+  map<string, string> extra = 6;
+}
+
+message Notified {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string notification_type = 2;
+  string title = 3;
+  uint64 message_bytes = 4;
+  string message_sha256 = 5;
+  map<string, string> extra = 6;
+}

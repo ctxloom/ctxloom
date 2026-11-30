@@ -1473,3 +1473,52 @@ fn turn_failed_is_recorded_on_a_live_session_once() {
         .fact(fact(), "hook:turn-failed:s:p1")
         .is_empty());
 }
+
+#[test]
+fn subagent_started_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordSubagentStarted {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:subagent-start:s:a1");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::SubagentStarted(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:subagent-start:s:a1").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:subagent-start:s:a1")
+        .is_empty());
+}
+
+#[test]
+fn subagent_stopped_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordSubagentStopped {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:subagent-stop:s:a1");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::SubagentStopped(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:subagent-stop:s:a1").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:subagent-stop:s:a1")
+        .is_empty());
+}
+
+#[test]
+fn notified_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordNotified {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:notify:s:p1:x");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::Notified(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:notify:s:p1:x").is_empty());
+    assert!(Session::new().fact(fact(), "hook:notify:s:p1:x").is_empty());
+}

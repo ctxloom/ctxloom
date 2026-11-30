@@ -466,3 +466,62 @@ fn turn_failed_is_a_log_entry() {
         }))
     );
 }
+
+#[test]
+fn subagent_started_is_a_log_entry() {
+    let started = sessions::SubagentStarted {
+        prompt_id: "p1".to_string(),
+        agent_id: "a1".to_string(),
+        agent_type: "Explore".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::SubagentStarted(started))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::Subagent(v1::LogSubagent {
+            prompt_id: "p1".to_string(),
+            agent_id: "a1".to_string(),
+            agent_type: "Explore".to_string(),
+            state: v1::log_subagent::State::Started as i32,
+        }))
+    );
+}
+
+#[test]
+fn subagent_stopped_is_a_log_entry() {
+    let stopped = sessions::SubagentStopped {
+        agent_id: "a1".to_string(),
+        agent_type: "Explore".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::SubagentStopped(stopped))
+        .expect("an entry");
+    assert!(matches!(
+        entry.entry,
+        Some(Arm::Subagent(ref sub)) if sub.state == v1::log_subagent::State::Stopped as i32
+    ));
+}
+
+#[test]
+fn notified_is_a_log_entry() {
+    let note = sessions::Notified {
+        prompt_id: "p1".to_string(),
+        notification_type: "permission_prompt".to_string(),
+        title: "Permission".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::Notified(note))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::Notified(v1::LogNotified {
+            prompt_id: "p1".to_string(),
+            notification_type: "permission_prompt".to_string(),
+            title: "Permission".to_string(),
+        }))
+    );
+}

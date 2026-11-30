@@ -364,6 +364,8 @@ fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
             "PreToolUse",
             "Stop",
             "StopFailure",
+            "SubagentStart",
+            "SubagentStop",
             "UserPromptSubmit",
         ]
     );
@@ -378,6 +380,7 @@ fn an_interactive_home_registers_the_session_start_too() {
         registered_events(&prepared(true)),
         [
             "MessageDisplay",
+            "Notification",
             "PostCompact",
             "PostToolBatch",
             "PostToolUseFailure",
@@ -386,6 +389,8 @@ fn an_interactive_home_registers_the_session_start_too() {
             "SessionStart",
             "Stop",
             "StopFailure",
+            "SubagentStart",
+            "SubagentStop",
             "UserPromptSubmit",
         ]
     );

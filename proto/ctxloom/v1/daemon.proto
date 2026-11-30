@@ -1841,6 +1841,8 @@ message LogEntry {
     LogToolStarted tool_started = 12;
     LogToolFailed tool_failed = 13;
     LogTurnFailed turn_failed = 14;
+    LogSubagent subagent = 16;
+    LogNotified notified = 17;
   }
   // The engine's own data for this entry that no common arm holds, as its
   // adapter attached it to the observation: keys namespaced by engine
@@ -1918,6 +1920,26 @@ message LogToolFailed {
 message LogTurnFailed {
   string prompt_id = 1;
   string error = 2;
+}
+
+// One of the engine's own sub-agents started or stopped (claude's SubagentStart and SubagentStop). The sub-agent's last message is not recorded here (its size and SHA-256 are on the fact). This is a plain entry: the session is not read as waiting for it; the outer Task call is the wait.
+message LogSubagent {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STARTED = 1;
+    STOPPED = 2;
+  }
+  string prompt_id = 1;
+  string agent_id = 2;
+  string agent_type = 3;
+  State state = 4;
+}
+
+// The engine notified the user. The message is not recorded: its first line, masked, is the entry's `extra`. A plain entry: nothing reacts to it.
+message LogNotified {
+  string prompt_id = 1;
+  string notification_type = 2;
+  string title = 3;
 }
 
 // The assistant's turn ended. It carries no text: the words are LogWords.

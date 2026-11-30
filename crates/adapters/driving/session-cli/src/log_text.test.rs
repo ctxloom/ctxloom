@@ -424,3 +424,52 @@ fn turn_failed_reads_as_words() {
     );
     assert_eq!(super::tone_of(&failed, &of), Some(Tone::Fault));
 }
+
+#[test]
+fn subagent_started_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let sub = |state, agent_type: &str| {
+        entry(Arm::Subagent(v1::LogSubagent {
+            agent_type: agent_type.to_string(),
+            state: state as i32,
+            ..v1::LogSubagent::default()
+        }))
+    };
+    let started = sub(v1::log_subagent::State::Started, "Explore");
+    assert_eq!(words_of(&started, &of), "subagent Explore started");
+    assert_eq!(
+        words_of(&sub(v1::log_subagent::State::Stopped, "Explore"), &of),
+        "subagent Explore finished"
+    );
+    assert_eq!(
+        words_of(&sub(v1::log_subagent::State::Started, ""), &of),
+        "subagent started"
+    );
+    assert_eq!(super::tone_of(&started, &of), Some(Tone::Tool));
+}
+
+#[test]
+fn notified_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let mut note = entry(Arm::Notified(v1::LogNotified {
+        notification_type: "idle_prompt".to_string(),
+        title: "Idle".to_string(),
+        ..v1::LogNotified::default()
+    }));
+    assert_eq!(words_of(&note, &of), "notification (idle_prompt): Idle");
+    note.extra.insert(
+        "claude-code.summary".to_string(),
+        "waiting for you".to_string(),
+    );
+    assert_eq!(
+        words_of(&note, &of),
+        "notification (idle_prompt): waiting for you"
+    );
+    assert_eq!(super::tone_of(&note, &of), Some(Tone::Strong));
+}

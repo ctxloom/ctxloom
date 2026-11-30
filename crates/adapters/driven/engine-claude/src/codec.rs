@@ -29,6 +29,9 @@ fn unified(native: &str) -> String {
         "MessageDisplay" => "message_display",
         "PostToolUseFailure" => "post_tool_failure",
         "StopFailure" => "turn_failure",
+        "SubagentStart" => "subagent_start",
+        "SubagentStop" => "subagent_stop",
+        "Notification" => "notification",
         "PreCompact" => "compaction_before",
         "PostCompact" => "compaction_after",
         other => other,
@@ -215,6 +218,9 @@ const DETAIL_KEYS: &[(&str, &[&str])] = &[
         &["error", "is_interrupt", "duration_ms"],
     ),
     ("StopFailure", &["error", "error_details"]),
+    ("SubagentStart", &["agent_type"]),
+    ("SubagentStop", &["agent_type"]),
+    ("Notification", &["message", "title", "notification_type"]),
     // details-table: one row a native event
 ];
 
@@ -301,6 +307,13 @@ impl HookCodec for Codec {
                     NAME,
                     "",
                     &tool_view::result_lines(&text(&doc, "error_details")),
+                    None,
+                ),
+                // What it said, masked, one line.
+                "Notification" => tool_view::engine_data(
+                    NAME,
+                    &tool_view::summary_line(&text(&doc, "message")),
+                    "",
                     None,
                 ),
                 _ => BTreeMap::new(),

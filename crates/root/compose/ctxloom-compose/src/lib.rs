@@ -281,6 +281,7 @@ impl Wiring {
             cwd: self.env.cwd().unwrap_or_else(|_| PathBuf::from(".")),
             home: self.home.clone(),
             user_home: self.user_home.clone(),
+            root_pinned: self.env.non_empty(root_flag::PINNED).is_some(),
             temp_root: self.env.temp_dir().to_path_buf(),
         }
     }
@@ -293,6 +294,13 @@ impl Wiring {
         app.path
             .parent()
             .map_or_else(|| self.home.clone(), std::path::Path::to_path_buf)
+    }
+
+    /// Where `CTXLOOM_ROOT` gave way to the working directory, which is in
+    /// another repository (owner ruling 2026-11-29); the command says it on
+    /// stderr.
+    pub fn root_overridden(&self) -> Option<config_files::RootOverride> {
+        config_files::root_overridden(self.fs.as_ref(), &self.surroundings())
     }
 
     /// The surroundings, and the app dir found in them.

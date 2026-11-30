@@ -4485,7 +4485,19 @@ form, the global `--root[=<dir>]` (`--root=<dir>` names it, a bare `--root`
 makes the user's home directory the project root; the flag wins over the
 variable; `ctxloom_compose::root_flag::applied` puts it in the environment
 snapshot as `CTXLOOM_ROOT` before anything is wired, so the daemon, which
-reads the caller's whole environment, sees it); ctxloom's HOME DIRECTORY is
+reads the caller's whole environment, sees it, and sets `CTXLOOM_ROOT_PINNED=1`
+beside it, `root_flag::PINNED`, `Surroundings::root_pinned`, on no engine
+allowlist); a CTXLOOM_ROOT that is only INHERITED (a session's) gives way to
+the working directory across git roots (owner ruling 2026-11-29, "cwd wins
+across git roots"): it applies only when the working directory is inside it
+or in a git worktree sharing its repository's common directory (ctxloom's
+scratch checkouts are such worktrees; `config_files::root_overridden`, which
+reads `.git` and `commondir` through the `Fs` seam), and a working directory
+in another repository resolves from itself, said once on stderr, `ctxloom:
+notice: the working directory is in another repository than CTXLOOM_ROOT
+(<root>); using <repository>` (a DRAFT; `Commands::run`); a working directory
+in no repository leaves CTXLOOM_ROOT as it was, and a pinned root is never
+given way; ctxloom's HOME DIRECTORY is
 `CTXLOOM_HOME` (owner ruling 2026-11-27, as CARGO_HOME names `~/.cargo`: the
 `.ctxloom` directory ITSELF, holding the store, the daemon's directory, the
 `users/me` library; where this file writes `<home>/.ctxloom/x` for a file of it, it is `$CTXLOOM_HOME/x`), else `<HOME>/.ctxloom`, or its flag form, the global

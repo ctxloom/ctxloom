@@ -47,6 +47,7 @@ fn around(root_env: Option<&str>, cwd: &str) -> Surroundings {
         cwd: PathBuf::from(cwd),
         home: PathBuf::from(at("/home/u/.ctxloom")),
         user_home: None,
+        root_pinned: false,
         temp_root: PathBuf::from("/tmp"),
     }
 }
@@ -844,13 +845,88 @@ fn test_a_repository_root_holding_the_project_is_the_project() {
     assert_eq!(found.path, Path::new("/work/plain/.ctxloom"));
 }
 
+// Owner ruling 2026-11-29, "cwd wins across git roots": CTXLOOM_ROOT applies
+// only where the working directory is inside it or in a worktree of its
+// repository; a directory in another repository resolves from itself.
 #[test]
-fn test_ctxloom_root_still_wins_inside_a_nested_repository() {
+fn test_a_working_directory_inside_ctxloom_root_resolves_it() {
     let fs = rooted();
-    dir(&fs, "/work/outer/inner/.git");
+    dir(&fs, "/work/proj/.git");
+    dir(&fs, "/work/proj/.ctxloom");
+    dir(&fs, "/work/proj/a/b");
+    let found = find_app_dir(&*fs, &around(Some("/work/proj"), "/work/proj/a/b"));
+    assert_eq!(found.path, Path::new("/work/proj/.ctxloom"));
+    assert_eq!(
+        root_overridden(&*fs, &around(Some("/work/proj"), "/work/proj/a/b")),
+        None
+    );
+}
+
+#[test]
+fn test_a_working_directory_in_a_worktree_of_ctxloom_roots_repository_resolves_it() {
+    let fs = rooted();
+    dir(&fs, "/work/proj/.git/worktrees/scratch");
+    dir(&fs, "/work/proj/.ctxloom");
+    file(
+        &fs,
+        "/work/proj/.git/worktrees/scratch/commondir",
+        "../..\n",
+    );
+    file(
+        &fs,
+        "/scratch/wt/.git",
+        "gitdir: /work/proj/.git/worktrees/scratch\n",
+    );
+    dir(&fs, "/scratch/wt/sub");
+    // The checkout holds the tracked `.ctxloom`; CTXLOOM_ROOT still names the live one.
+    dir(&fs, "/scratch/wt/.ctxloom");
+    let surroundings = around(Some("/work/proj"), "/scratch/wt/sub");
+    let found = find_app_dir(&*fs, &surroundings);
+    assert_eq!(found.path, Path::new("/work/proj/.ctxloom"));
+    assert_eq!(root_overridden(&*fs, &surroundings), None);
+}
+
+#[test]
+fn test_a_working_directory_in_another_repository_resolves_that_repository() {
+    let fs = rooted();
+    dir(&fs, "/work/proj/.git");
+    dir(&fs, "/work/proj/.ctxloom");
+    dir(&fs, "/work/other/.git");
+    dir(&fs, "/work/other/.ctxloom");
+    dir(&fs, "/work/other/sub");
+    let surroundings = around(Some("/work/proj"), "/work/other/sub");
+    let found = find_app_dir(&*fs, &surroundings);
+    assert_eq!(found.path, Path::new("/work/other/.ctxloom"));
+    assert_eq!(
+        root_overridden(&*fs, &surroundings),
+        Some(RootOverride {
+            ctxloom_root: PathBuf::from("/work/proj"),
+            cwd_repository: PathBuf::from("/work/other"),
+        })
+    );
+    // A root named on purpose (`--root`) is not given way.
+    let pinned = Surroundings {
+        root_pinned: true,
+        ..surroundings
+    };
+    assert_eq!(root_overridden(&*fs, &pinned), None);
+    assert_eq!(
+        find_app_dir(&*fs, &pinned).path,
+        Path::new("/work/proj/.ctxloom")
+    );
+}
+
+#[test]
+fn test_a_working_directory_outside_any_repository_resolves_ctxloom_root() {
+    let fs = rooted();
     dir(&fs, "/named");
-    let found = find_app_dir(&*fs, &around(Some("/named"), "/work/outer/inner"));
-    assert_eq!(found.path, Path::new("/named/.ctxloom"));
+    dir(&fs, "/work/plain");
+    let surroundings = around(Some("/named"), "/work/plain");
+    assert_eq!(
+        find_app_dir(&*fs, &surroundings).path,
+        Path::new("/named/.ctxloom")
+    );
+    assert_eq!(root_overridden(&*fs, &surroundings), None);
 }
 
 // ---- the project's `.env`: read only, from the live project's root ----

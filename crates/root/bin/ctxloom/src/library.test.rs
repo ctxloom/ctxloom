@@ -624,6 +624,23 @@ impl Project {
             .expect("ctxloom starts")
     }
 
+    /// As [`start_in_with`](Project::start_in_with), its stdin piped: the
+    /// keys of a screen started where no project is.
+    pub(crate) fn start_in_with_input(
+        &self,
+        dir: &Path,
+        env: &[(&str, &str)],
+        args: &[&str],
+    ) -> std::process::Child {
+        self.process(dir, env, args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map(|child| self.started(child))
+            .expect("ctxloom starts")
+    }
+
     /// As [`start_with`](Project::start_with), its stdin piped too: a
     /// process the test talks to (ctxloom's MCP server, line by line).
     pub(crate) fn start_talking(&self, env: &[(&str, &str)], args: &[&str]) -> std::process::Child {

@@ -1349,3 +1349,77 @@ fn test_what_was_typed_and_chosen_survives_a_resize_through_a_size_too_small() {
     screen.key(Key::Text("agent=reviewer".to_string()));
     assert_eq!(names(&screen), ["brisk-copper-moth"]);
 }
+
+fn waiting_with(input: &str, tool: &str) -> Screen {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![v1::Approval {
+            input_excerpt: input.to_string(),
+            tool_name: tool.to_string(),
+            ..ask("ask-a", "brisk-copper-moth")
+        }],
+    ));
+    screen.key(Key::Down);
+    screen
+}
+
+#[test]
+fn test_the_selected_asks_bash_command_keeps_its_own_line_breaks() {
+    let screen = waiting_with(r#"{"command":"cd build\nmake -j4\nmake install"}"#, "Bash");
+    let asks = screen.frame().asks;
+    assert_eq!(asks[0], "> ask-a Bash cd build", "{asks:?}");
+    assert!(asks[1].starts_with("    1 allow-once"), "{asks:?}");
+    assert_eq!(asks[2..], ["    make -j4", "    make install"], "{asks:?}");
+}
+
+#[test]
+fn test_the_selected_asks_json_input_is_pretty_printed_over_lines() {
+    let screen = waiting_with(r#"{"file_path":"/a/b.rs","old_string":"x"}"#, "Edit");
+    let asks = screen.frame().asks;
+    assert_eq!(asks[0], "> ask-a Edit", "{asks:?}");
+    assert!(asks.contains(&"    {".to_string()), "{asks:?}");
+    assert!(
+        asks.contains(&r#"      "file_path": "/a/b.rs","#.to_string()),
+        "{asks:?}"
+    );
+}
+
+#[test]
+fn test_an_input_past_the_cap_ends_with_a_marker_naming_the_lines_left() {
+    let input = (0..100)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let json = serde_json::json!({ "command": input }).to_string();
+    let asks = waiting_with(&json, "Bash").frame().asks;
+    let last = asks.last().unwrap();
+    assert!(
+        last.starts_with("    \u{2026} (") && last.ends_with(" more lines)"),
+        "{last}"
+    );
+    assert!(asks.len() < 60, "{}", asks.len());
+}
+
+#[test]
+fn test_an_ask_that_is_not_selected_stays_one_line() {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![
+            v1::Approval {
+                input_excerpt: r#"{"command":"a\nb\nc"}"#.to_string(),
+                ..ask("ask-a", "brisk-copper-moth")
+            },
+            v1::Approval {
+                input_excerpt: r#"{"command":"x\ny\nz"}"#.to_string(),
+                ..ask("ask-b", "brisk-copper-moth")
+            },
+        ],
+    ));
+    screen.key(Key::Down);
+    let asks = screen.frame().asks;
+    let other = asks.iter().find(|l| l.contains("ask-b")).unwrap();
+    assert!(!asks.iter().any(|l| l == "    y"), "{asks:?}");
+    assert!(other.starts_with("  ask-b Bash"), "{other}");
+}

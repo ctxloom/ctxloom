@@ -786,3 +786,44 @@ fn test_a_message_wider_than_the_terminal_is_cut_to_it() {
     assert_eq!(lines[0].chars().count(), 20, "{lines:#?}");
     assert!(lines[0].starts_with("terminal too small"), "{lines:#?}");
 }
+
+fn painted_asks(asks: Vec<String>, width: u16, height: u16) -> Vec<String> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
+    let frame = Frame { asks, ..frame() };
+    terminal
+        .draw(|screen| paint(screen, &frame, &look(true)))
+        .expect("it paints");
+    let buffer = terminal.backend().buffer().clone();
+    (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| buffer[(x, y)].symbol().to_string())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn test_a_long_line_of_an_ask_is_wrapped_and_not_cut_at_the_terminals_edge() {
+    let long = format!("    {}", "word ".repeat(30));
+    let lines = painted_asks(vec!["> ask-a Bash".to_string(), long], 40, 40);
+    let kept: String = lines.concat();
+    assert_eq!(kept.matches("word").count(), 30, "{lines:#?}");
+}
+
+#[test]
+fn test_an_ask_taller_than_the_pane_ends_with_a_marker_naming_the_lines_hidden() {
+    let asks: Vec<String> = (0..60).map(|n| format!("    input {n}")).collect();
+    let lines = painted_asks(asks, 60, 24);
+    let marker = lines
+        .iter()
+        .find(|l| l.contains(" more lines)"))
+        .unwrap_or_else(|| panic!("{lines:#?}"));
+    assert!(marker.trim_start().starts_with('\u{2026}'), "{marker}");
+    assert!(
+        lines.iter().any(|l| l.contains("log of brisk")),
+        "{lines:#?}"
+    );
+}

@@ -271,8 +271,13 @@ fn started(w: &mut World, line: String) {
     let mut env = daemon_spec::env_of(w);
     env.push(("CTXLOOM_TEST_TERMINAL".to_string(), "1".to_string()));
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    daemon_spec::hold_owner_live(w, "amber-quiet-heron");
-    let mut child = w.common.project.start_with_input(&env, &args);
+    let mut child = match w.common.elsewhere.clone() {
+        Some(dir) => w.common.project.start_in_with_input(&dir, &env, &args),
+        None => {
+            daemon_spec::hold_owner_live(w, "amber-quiet-heron");
+            w.common.project.start_with_input(&env, &args)
+        }
+    };
     let stdout = child.stdout.take().expect("stdout is piped");
     let keys = child.stdin.take().expect("stdin is piped");
     let (tx, frames) = channel();

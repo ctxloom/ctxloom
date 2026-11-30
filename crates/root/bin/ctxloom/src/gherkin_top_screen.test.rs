@@ -625,7 +625,8 @@ fn asks_answered(w: &mut World, harp: String, option: String) {
 #[then(regex = r#"^the frame shows "([^"]+)" and "([^"]+)" and "([^"]+)"$"#)]
 fn frame_shows(w: &mut World, a: String, b: String, c: String) {
     until(w, "showing all three", |p| {
-        let text = joined(p);
+        // A path in a frame is the host's: `\` joins on Windows.
+        let text = joined(p).replace('\\', "/");
         [&a, &b, &c].iter().all(|t| text.contains(t.as_str()))
     });
 }
@@ -977,6 +978,12 @@ fn shown(pty: &Pty) -> String {
 
 #[given("a unix host with a pseudo-terminal")]
 fn unix_host(_w: &mut World) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!(
+            "{}a pseudo-terminal is a unix device",
+            crate::tests::files::UNSUPPORTED
+        );
+    }
     let ok = std::process::Command::new("python3")
         .args(["-I", "-c", "import pty"])
         .status()

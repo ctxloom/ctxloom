@@ -185,7 +185,7 @@ case "$*" in
 esac
 for a in "$@"; do
   printf '%s\n' "$a" >> "$rec"
-  [ -f "$a" ] && cat "$a" >> "$rec"
+  f=$(cygpath -u "$a" 2>/dev/null || printf %s "$a"); [ -f "$f" ] && cat "$f" >> "$rec"
 done
 if [ -n "${{CLAUDE_CONFIG_DIR:-}}" ] && [ -d "$CLAUDE_CONFIG_DIR" ]; then
   find "$CLAUDE_CONFIG_DIR" -type f -exec cat {{}} + >> "$rec" 2>/dev/null

@@ -47,7 +47,7 @@ const ANSWER: &str =
 const MODEL_STUB: &str = r#"here="$(dirname "$0")"
 given=""
 for a in "$@"; do
-  [ -f "$a" ] && given="$given$(cat "$a")
+  f=$(cygpath -u "$a" 2>/dev/null || printf %s "$a"); [ -f "$f" ] && given="$given$(cat "$f")
 "
 done
 settings=""

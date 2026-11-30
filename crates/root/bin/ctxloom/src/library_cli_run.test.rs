@@ -111,7 +111,7 @@ fn test_a_run_that_is_not_a_dry_run_launches_the_engine_with_the_context_and_the
     let bin = project.home().join("stub-bin");
     files::put_program(
         bin.join("claude"),
-        "for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"$(dirname \"$0\")/launch\"; [ -f \"$a\" ] && cat \"$a\" >> \"$(dirname \"$0\")/launch\"; done\nexit 0\n",
+        "for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"$(dirname \"$0\")/launch\"; f=$(cygpath -u \"$a\" 2>/dev/null || printf %s \"$a\"); [ -f \"$f\" ] && cat \"$f\" >> \"$(dirname \"$0\")/launch\"; done\nexit 0\n",
     );
     let path = files::path_led_by(&bin, &crate::tests::host_var("PATH").unwrap_or_default());
     let ran = project.run_with(&[("PATH", &path)], &["run", "--profile", "dev", "hello"]);
@@ -156,7 +156,7 @@ fn test_a_dry_run_honours_premised_from_the_config_file() {
 /// prompt among them) in `given`, then answers its turn.
 const RECORDING_CHILD: &str = r#"here="$(dirname "$0")"
 for a in "$@"; do
-  [ -f "$a" ] && cat "$a" >> "$here/given"
+  f=$(cygpath -u "$a" 2>/dev/null || printf %s "$a"); [ -f "$f" ] && cat "$f" >> "$here/given"
 done
 cat > /dev/null
 echo '{"type":"system","subtype":"init","session_id":"9d764b45-a56a-48d7-ac9d-c2a16c5669f1"}'

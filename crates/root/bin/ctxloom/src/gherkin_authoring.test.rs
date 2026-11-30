@@ -89,7 +89,7 @@ rec="$here/claude-launch"
 printf '%s\n' "${CLAUDE_CONFIG_DIR:-}" > "$here/claude-home"
 for a in "$@"; do
   printf '%s\n' "$a" >> "$rec"
-  [ -f "$a" ] && cat "$a" >> "$rec"
+  f=$(cygpath -u "$a" 2>/dev/null || printf %s "$a"); [ -f "$f" ] && cat "$f" >> "$rec"
 done
 input=""
 [ -t 0 ] || input="$(cat)"

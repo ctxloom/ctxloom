@@ -373,3 +373,33 @@ fn a_tools_start_says_the_tool_and_its_summary() {
     assert_eq!(words_of(&started, &other), "tool Bash started");
     assert_eq!(super::tone_of(&started, &of), Some(Tone::Tool));
 }
+
+#[test]
+fn tool_failed_reads_as_what_failed_and_why() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let mut failed = entry(Arm::ToolFailed(v1::LogToolFailed {
+        name: "Bash".to_string(),
+        ..v1::LogToolFailed::default()
+    }));
+    assert_eq!(words_of(&failed, &of), "tool Bash failed");
+    failed
+        .extra
+        .insert("claude-code.summary".to_string(), "cargo build".to_string());
+    failed
+        .extra
+        .insert("claude-code.result".to_string(), "exit 2\nboom".to_string());
+    assert_eq!(
+        words_of(&failed, &of),
+        "tool Bash failed: cargo build\n  exit 2\n  boom"
+    );
+    assert_eq!(super::tone_of(&failed, &of), Some(Tone::Fault));
+    let interrupted = entry(Arm::ToolFailed(v1::LogToolFailed {
+        name: "Bash".to_string(),
+        is_interrupt: true,
+        ..v1::LogToolFailed::default()
+    }));
+    assert_eq!(words_of(&interrupted, &of), "tool Bash interrupted");
+}

@@ -46,6 +46,7 @@ use crate::{
     RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted,
     RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
+use crate::{RecordToolFailed, ToolFailed};
 use crate::{RecordWatchClosed, RecordWatchOpened, WatchClosed, WatchOpened};
 
 /// The session aggregate: one session, folded from its stream.
@@ -549,6 +550,27 @@ impl SessionAggregate {
         }))
     }
 
+    /// RecordToolFailed: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordToolFailed)]
+    fn hook_tool_failed(
+        &self,
+        fact: RecordToolFailed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ToolFailed {
+            prompt_id: fact.prompt_id,
+            tool_use_id: fact.tool_use_id,
+            tool: fact.tool,
+            error_bytes: fact.error_bytes,
+            error_sha256: fact.error_sha256,
+            is_interrupt: fact.is_interrupt,
+            duration_ms: fact.duration_ms,
+            extra: fact.extra,
+        }))
+    }
+
     /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a live session, nothing on a stream with none.
     #[handles_fact(RecordTurnEnded)]
@@ -792,6 +814,14 @@ impl SessionAggregate {
     #[cfg_attr(test, mutants::skip)]
     #[applies(TurnEnded)]
     fn applied_turnended(&mut self, event: TurnEnded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(ToolFailed)]
+    fn applied_tool_failed(&mut self, event: ToolFailed, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

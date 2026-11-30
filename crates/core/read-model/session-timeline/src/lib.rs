@@ -332,6 +332,7 @@ impl TimelineIndex {
                     break
                 }
                 Some(Arm::Tool(tool)) => closed.push(&tool.tool_use_id),
+                Some(Arm::ToolFailed(tool)) => closed.push(&tool.tool_use_id),
                 Some(Arm::ToolStarted(tool)) => {
                     started.push((&tool.tool_use_id, &tool.name, entry.time));
                 }

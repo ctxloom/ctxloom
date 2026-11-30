@@ -128,6 +128,18 @@ fn arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
             }),
             started.extra.clone().into_iter().collect(),
         ),
+        SessionEvent::ToolFailed(e) => (
+            Arm::ToolFailed(v1::LogToolFailed {
+                prompt_id: e.prompt_id.clone(),
+                tool_use_id: e.tool_use_id.clone(),
+                name: e.tool.clone(),
+                error_bytes: e.error_bytes,
+                error_sha256: e.error_sha256.clone(),
+                is_interrupt: e.is_interrupt,
+                duration_ms: e.duration_ms,
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
         SessionEvent::TurnEnded(ended) => (
             Arm::TurnEnd(v1::LogTurnEnd {
                 prompt_id: ended.prompt_id.clone(),

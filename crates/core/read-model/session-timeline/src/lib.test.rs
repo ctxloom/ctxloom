@@ -659,3 +659,22 @@ fn test_a_tool_start_is_an_entry_of_the_timeline() {
         Some(120)
     );
 }
+
+// A tool that failed (claude's PostToolUseFailure) ends its wait as a recorded
+// call does, by the call's id.
+#[test]
+fn test_a_failed_tool_ends_its_wait() {
+    let failed = SessionEvent::ToolFailed(sessions::ToolFailed {
+        tool_use_id: "t1".to_string(),
+        tool: "Bash".to_string(),
+        ..Default::default()
+    });
+    let timeline = timeline_of(vec![
+        (100, minted()),
+        (110, prompt("go")),
+        (120, started("t1", "Bash")),
+        (121, started("t2", "WebFetch")),
+        (130, failed),
+    ]);
+    assert_eq!(waiting(&timeline), Some(("WebFetch".to_string(), 121)));
+}

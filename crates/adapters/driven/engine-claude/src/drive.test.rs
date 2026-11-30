@@ -359,10 +359,11 @@ fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
             "MessageDisplay",
             "PostCompact",
             "PostToolBatch",
+            "PostToolUseFailure",
             "PreCompact",
             "PreToolUse",
             "Stop",
-            "UserPromptSubmit"
+            "UserPromptSubmit",
         ]
     );
 }
@@ -378,11 +379,12 @@ fn an_interactive_home_registers_the_session_start_too() {
             "MessageDisplay",
             "PostCompact",
             "PostToolBatch",
+            "PostToolUseFailure",
             "PreCompact",
             "PreToolUse",
             "SessionStart",
             "Stop",
-            "UserPromptSubmit"
+            "UserPromptSubmit",
         ]
     );
 }

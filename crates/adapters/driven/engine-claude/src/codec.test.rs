@@ -505,3 +505,22 @@ fn test_a_pre_tool_use_inside_a_sub_agent_names_it() {
     );
     assert_eq!(ev.agent_id, "a1");
 }
+
+#[test]
+fn test_tool_failed_decodes_the_failure_and_its_masked_summary() {
+    let ev = decode(
+        r#"{"hook_event_name":"PostToolUseFailure","prompt_id":"p1","tool_name":"Bash","tool_use_id":"toolu_1","tool_input":{"command":"cargo build"},"error":"exit 2\nboom","is_interrupt":false,"duration_ms":1500}"#,
+    );
+    assert_eq!(ev.event, "post_tool_failure");
+    assert_eq!(
+        (ev.tool.as_str(), ev.tool_use_id.as_str()),
+        ("Bash", "toolu_1")
+    );
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("error"), Some("exit 2\nboom"));
+    assert_eq!(detail("is_interrupt"), Some("false"));
+    assert_eq!(detail("duration_ms"), Some("1500"));
+    let extra = |k: &str| ev.extra.get(k).map(String::as_str);
+    assert_eq!(extra("claude-code.summary"), Some("cargo build"));
+    assert_eq!(extra("claude-code.result"), Some("exit 2\nboom"));
+}

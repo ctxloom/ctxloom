@@ -27,6 +27,7 @@ fn unified(native: &str) -> String {
         "PermissionRequest" => "permission_ask",
         "PostToolBatch" => "post_tool_batch",
         "MessageDisplay" => "message_display",
+        "PostToolUseFailure" => "post_tool_failure",
         "PreCompact" => "compaction_before",
         "PostCompact" => "compaction_after",
         other => other,
@@ -205,6 +206,32 @@ fn tool_calls(doc: &Json) -> Vec<ToolCall> {
         .unwrap_or_default()
 }
 
+/// The payload fields each capture-only event keeps as text
+/// ([`HookEvent::details`]): scalars as written, a document compact.
+const DETAIL_KEYS: &[(&str, &[&str])] = &[
+    (
+        "PostToolUseFailure",
+        &["error", "is_interrupt", "duration_ms"],
+    ),
+    // details-table: one row a native event
+];
+
+fn details_of(native: &str, doc: &Json) -> BTreeMap<String, String> {
+    let keys = DETAIL_KEYS
+        .iter()
+        .find(|(name, _)| *name == native)
+        .map_or(&[][..], |(_, keys)| *keys);
+    keys.iter()
+        .filter_map(|key| {
+            let value = doc.get(key)?;
+            let text = value
+                .as_str()
+                .map_or_else(|| compact(value), str::to_string);
+            Some(((*key).to_string(), text))
+        })
+        .collect()
+}
+
 /// The piece of text a MessageDisplay shows; none for any other event.
 fn message_display(native: &str, doc: &Json) -> Option<MessageDisplay> {
     if native != "MessageDisplay" {
@@ -254,11 +281,20 @@ impl HookCodec for Codec {
             skill: skill_of(&tool, input),
             tool_use_id: text(&doc, "tool_use_id"),
             agent_id: text(&doc, "agent_id"),
-            extra: if native == "PreToolUse" {
+            details: details_of(&native, &doc),
+            extra: match native.as_str() {
                 // What the call was asked to do, masked, never its input.
-                engine_data(&tool, input, None)
-            } else {
-                BTreeMap::new()
+                "PreToolUse" => engine_data(&tool, input, None),
+                // ... and the first lines of why it failed, masked.
+                "PostToolUseFailure" => {
+                    let mut data = engine_data(&tool, input, None);
+                    let lines = tool_view::result_lines(&text(&doc, "error"));
+                    if !lines.is_empty() {
+                        data.insert(format!("{NAME}.result"), lines);
+                    }
+                    data
+                }
+                _ => BTreeMap::new(),
             },
             tool,
             path,

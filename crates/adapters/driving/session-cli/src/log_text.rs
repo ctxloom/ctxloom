@@ -30,6 +30,25 @@ pub(crate) fn text_of(entry: &v1::LogEntry, of: &Of<'_>) -> String {
                 None => said,
             }
         }
+        Some(Arm::ToolFailed(failed)) => {
+            let what = if failed.is_interrupt {
+                "interrupted"
+            } else {
+                "failed"
+            };
+            let data = |name: &str| entry.extra.get(&format!("{}.{name}", of.engine));
+            let first = match data("summary") {
+                Some(summary) => format!("tool {} {what}: {summary}", failed.name),
+                None => format!("tool {} {what}", failed.name),
+            };
+            data("result")
+                .map(|result| {
+                    result
+                        .lines()
+                        .fold(first.clone(), |said, line| format!("{said}\n  {line}"))
+                })
+                .unwrap_or(first)
+        }
         Some(Arm::TurnEnd(_)) => "turn ended".to_string(),
         Some(Arm::Compaction(compaction)) => {
             let phase = match log_compaction::Phase::try_from(compaction.phase) {
@@ -64,6 +83,7 @@ pub(crate) fn tone_of(entry: &v1::LogEntry, of: &Of<'_>) -> Option<Tone> {
             })
         }
         Some(Arm::ToolStarted(_)) => Some(Tone::Tool),
+        Some(Arm::ToolFailed(_)) => Some(Tone::Fault),
         Some(Arm::Gap(_)) => Some(Tone::Fault),
         Some(Arm::Lifecycle(lifecycle)) => Some(
             if lifecycle.kind == log_lifecycle::Kind::LaunchFailed as i32 {

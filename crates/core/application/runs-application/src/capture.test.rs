@@ -978,3 +978,36 @@ fn a_tool_start_has_its_own_id_apart_from_the_calls() {
     );
     assert_ne!(start.external_id(&session), call.external_id(&session));
 }
+
+fn failure_event(id: &str) -> HookEvent {
+    HookEvent {
+        event: "post_tool_failure".to_string(),
+        prompt_id: "p1".to_string(),
+        tool: "Bash".to_string(),
+        tool_use_id: id.to_string(),
+        details: [
+            ("error".to_string(), "exit 2".to_string()),
+            ("is_interrupt".to_string(), "true".to_string()),
+            ("duration_ms".to_string(), "1500".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    }
+}
+
+#[test]
+fn tool_failed_observes_one_failure_with_the_errors_size_and_digest_only() {
+    let held = observe(&failure_event("toolu_1"));
+    let [Observation::ToolFailed(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(f.error_bytes, 6);
+    assert_eq!(f.error_sha256, format!("{:x}", Sha256::digest(b"exit 2")));
+    assert!(f.is_interrupt);
+    assert_eq!(f.duration_ms, Some(1500));
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:tool-failed:{S}:toolu_1")
+    );
+    assert!(observe(&failure_event("")).is_empty());
+}

@@ -33,6 +33,7 @@ pub enum Observation {
     /// A tool call began (the engine's pre-tool event); closed by the
     /// [`Observation::ToolCall`] of the same call id.
     ToolStarted(sessions::RecordToolStarted),
+    ToolFailed(sessions::RecordToolFailed),
     TurnEnded(sessions::RecordTurnEnded),
     Compaction(sessions::RecordCompaction),
     /// The engine started a new conversation in the session (claude's
@@ -135,6 +136,19 @@ pub fn observe(event: &HookEvent) -> Vec<Observation> {
                 extra: event.extra.clone(),
             })]
         }
+        "post_tool_failure" if !event.tool_use_id.is_empty() => {
+            let error = detail(event, "error");
+            vec![Observation::ToolFailed(sessions::RecordToolFailed {
+                prompt_id: event.prompt_id.clone(),
+                tool_use_id: event.tool_use_id.clone(),
+                tool: event.tool.clone(),
+                error_bytes: error.len() as u64,
+                error_sha256: digest(error),
+                is_interrupt: detail(event, "is_interrupt") == "true",
+                duration_ms: detail(event, "duration_ms").parse().ok(),
+                extra: event.extra.clone(),
+            })]
+        }
         "turn_end" => vec![Observation::TurnEnded(sessions::RecordTurnEnded {
             prompt_id: event.prompt_id.clone(),
             extra: event.extra.clone(),
@@ -187,6 +201,18 @@ fn session_start(event: &HookEvent) -> Vec<Observation> {
     held
 }
 
+/// The event's own text field `key` ([`HookEvent::details`]); empty when the
+/// payload had none.
+fn detail<'a>(event: &'a HookEvent, key: &str) -> &'a str {
+    event.details.get(key).map_or("", String::as_str)
+}
+
+/// The SHA-256 (lowercase hex) of `text`: what free text is recorded as
+/// beside its size.
+fn digest(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
 /// The SessionStart source of a clear (claude's `/clear`).
 const CLEAR: &str = "clear";
 
@@ -220,6 +246,7 @@ impl Observation {
             }
             Observation::ToolCall(f) => format!("hook:tool:{session}:{}", f.tool_use_id),
             Observation::ToolStarted(f) => format!("hook:tool-start:{session}:{}", f.tool_use_id),
+            Observation::ToolFailed(f) => format!("hook:tool-failed:{session}:{}", f.tool_use_id),
             Observation::TurnEnded(f) => format!("hook:turn-end:{session}:{}", f.prompt_id),
             Observation::Cleared(f) => format!("hook:clear:{session}:{}", f.native_session),
             // As `sessions::bind_book` keys it, so the hook's bind and any
@@ -258,6 +285,7 @@ impl Observation {
             Observation::AssistantText(f) => any(f),
             Observation::ToolCall(f) => any(f),
             Observation::ToolStarted(f) => any(f),
+            Observation::ToolFailed(f) => any(f),
             Observation::TurnEnded(f) => any(f),
             Observation::Compaction(f) => any(f),
             Observation::Cleared(f) => any(f),
@@ -340,6 +368,7 @@ fn is_capture_fact(book: &CommandBook) -> bool {
             url::<sessions::RecordAssistantText>(),
             url::<sessions::RecordToolCall>(),
             url::<sessions::RecordToolStarted>(),
+            url::<sessions::RecordToolFailed>(),
             url::<sessions::RecordTurnEnded>(),
             url::<sessions::RecordCompaction>(),
             url::<sessions::RecordConversationCleared>(),

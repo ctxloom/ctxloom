@@ -1440,3 +1440,19 @@ fn a_tool_start_is_recorded_on_a_live_session_once() {
     let mut none = Session::new();
     assert!(none.fact(fact(), "hook:tool-start:x").is_empty());
 }
+
+#[test]
+fn tool_failed_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordToolFailed {
+        tool_use_id: "t".to_string(),
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:tool-failed:s:t");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::ToolFailed(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:tool-failed:s:t").is_empty());
+    assert!(Session::new().fact(fact(), "hook:tool-failed:x").is_empty());
+}

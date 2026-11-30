@@ -468,10 +468,11 @@ fn child_registered(w: &mut World) {
             "PostCompact",
             "PostToolBatch",
             "PostToolUse",
+            "PostToolUseFailure",
             "PreCompact",
             "PreToolUse",
             "Stop",
-            "UserPromptSubmit"
+            "UserPromptSubmit",
         ]
     );
 }

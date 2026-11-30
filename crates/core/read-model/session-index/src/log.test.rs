@@ -404,3 +404,38 @@ fn a_tool_start_is_an_entry_of_its_own_with_no_input() {
         }))
     );
 }
+
+#[test]
+fn tool_failed_is_a_log_entry_with_the_calls_names_and_the_errors_size_and_digest() {
+    let failed = sessions::ToolFailed {
+        prompt_id: "p1".to_string(),
+        tool_use_id: "t1".to_string(),
+        tool: "Bash".to_string(),
+        error_bytes: 6,
+        error_sha256: "ab".to_string(),
+        is_interrupt: true,
+        duration_ms: Some(9),
+        extra: [("claude-code.result".to_string(), "boom".to_string())]
+            .into_iter()
+            .collect(),
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::ToolFailed(failed))
+        .expect("an entry");
+    assert_eq!(
+        entry.extra.get("claude-code.result").map(String::as_str),
+        Some("boom")
+    );
+    assert_eq!(
+        entry.entry,
+        Some(Arm::ToolFailed(v1::LogToolFailed {
+            prompt_id: "p1".to_string(),
+            tool_use_id: "t1".to_string(),
+            name: "Bash".to_string(),
+            error_bytes: 6,
+            error_sha256: "ab".to_string(),
+            is_interrupt: true,
+            duration_ms: Some(9),
+        }))
+    );
+}

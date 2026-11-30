@@ -1055,6 +1055,7 @@ dependencies = [
  "forge-github",
  "futures",
  "harp-core",
+ "held-projection",
  "hook-cli",
  "hook-listener",
  "hook-tls",
@@ -2645,6 +2646,7 @@ name = "held-projection"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
+ "coded-diagnostic",
  "mutants",
 ]
 

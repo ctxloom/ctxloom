@@ -1,5 +1,6 @@
 //! One fold fed by two drivers: each page reaches the model once (S32).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::angzarr_ports::{tombstone, BoxFuture};
@@ -137,7 +138,7 @@ fn a_stream_closed_by_a_tombstone_is_folded_afresh_from_it() {
 fn a_tombstone_past_the_fold_is_no_gap() {
     let store = Arc::new(Store {
         reads: Mutex::new(Vec::new()),
-        fails: false,
+        fails: AtomicBool::new(false),
     });
     let held = Held::<Pages>::new(Some(store.clone()));
     hand(&held, book(1, 0..2, "a"));
@@ -181,7 +182,7 @@ fn a_gap_with_no_fill_waits_for_the_catch_up() {
 /// The store's pages, as a fill reads them; each read is recorded.
 struct Store {
     reads: Mutex<Vec<(u64, u64)>>,
-    fails: bool,
+    fails: AtomicBool,
 }
 
 impl Fill for Store {
@@ -192,7 +193,7 @@ impl Fill for Store {
         to: u64,
     ) -> BoxFuture<'a, Result<Vec<EventPage>, StoreError>> {
         self.reads.lock().unwrap().push((from, to));
-        let fails = self.fails;
+        let fails = self.fails.load(Ordering::SeqCst);
         Box::pin(async move {
             if fails {
                 return Err(StoreError::Unavailable(
@@ -209,7 +210,7 @@ impl Fill for Store {
 fn a_gap_is_filled_from_the_store_first() {
     let store = Arc::new(Store {
         reads: Mutex::new(Vec::new()),
-        fails: false,
+        fails: AtomicBool::new(false),
     });
     let held = Held::<Pages>::new(Some(store.clone()));
     hand(&held, book(1, 0..1, "a"));
@@ -219,16 +220,53 @@ fn a_gap_is_filled_from_the_store_first() {
     assert_eq!(view.value, [4]);
 }
 
-// A fill that fails folds nothing out of order, and fails nothing.
+// A fill that fails folds nothing out of order and says so, loudly: the
+// handler's error is the coded `held-projection-gap-unfilled` (the kernel
+// reports it and dead-letters the book), the model keeps its state, and the
+// next book, with a fill that works, folds the gap. Nothing panics.
 #[test]
-fn a_fill_that_fails_waits_for_the_catch_up() {
+fn a_fill_that_fails_is_said_and_the_next_book_retries_it() {
     let store = Arc::new(Store {
         reads: Mutex::new(Vec::new()),
-        fails: true,
+        fails: AtomicBool::new(true),
     });
-    let held = Held::<Pages>::new(Some(store));
-    hand(&held, book(1, 3..4, "a"));
-    assert_eq!(folded(&held), Vec::<(u8, u64)>::new());
+    let held = Held::<Pages>::new(Some(store.clone()));
+    hand(&held, book(1, 0..1, "a"));
+    let failed = block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 3..4, "a")),
+    }))
+    .expect_err("a gap the store cannot fill is the handler's error");
+    assert_eq!(
+        failed.extras.get("cause").map(String::as_str),
+        Some("held-projection-gap-unfilled")
+    );
+    for (name, value) in [
+        ("cause.projector", "pages"),
+        ("cause.domain", "d"),
+        ("cause.root", "01010101010101010101010101010101"),
+        ("cause.from", "1"),
+        ("cause.to", "3"),
+    ] {
+        assert_eq!(
+            failed.extras.get(name).map(String::as_str),
+            Some(value),
+            "{name}: {failed:?}"
+        );
+    }
+    assert!(
+        failed
+            .extras
+            .get("cause.ext_err_txt")
+            .is_some_and(|t| !t.is_empty()),
+        "{failed:?}"
+    );
+    assert_eq!(folded(&held), [(1, 0)], "the model is as it was");
+    assert_eq!(held.position(), 1, "nothing changed, nobody woken");
+
+    // The next book of the stream retries the fill, the store being well.
+    store.fails.store(false, Ordering::SeqCst);
+    hand(&held, book(1, 4..5, "a"));
+    assert_eq!(folded(&held), [(1, 0), (1, 1), (1, 2), (1, 3), (1, 4)]);
 }
 
 #[test]

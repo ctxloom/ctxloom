@@ -41,6 +41,8 @@ angzarr-embedded-runner = { git = "https://github.com/angzarr-io/angzarr", rev =
 # taskloom pins it.
 angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
 coded-diagnostic = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+# tidemark (rust-support): the migration registry for on-disk forms; the config generations.
+tidemark = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
 # angzarr-yaml, the one reader for every config and Go-written file (owner
 # ruling, 2026-10-31): versioned documents migrated on read, strict decode.
 angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }

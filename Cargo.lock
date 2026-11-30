@@ -3389,6 +3389,7 @@ dependencies = [
  "secret-mask",
  "sha2 0.10.9",
  "strsim",
+ "tidemark",
  "zip",
 ]
 

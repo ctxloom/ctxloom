@@ -2241,7 +2241,7 @@ shutdown` flushes the holds before an install (no alias table).
 The lock holds ONE `angzarr-embedded`, `angzarr-proto`, `angzarr-ports`,
 `sqlite-store-opener` and, of rust-support's, `coded-diagnostic`,
 `presentation`, `os`, `file-system`, `file-lock`, `duration-text`, `cli-support`,
-`process-env` and `exit-code` (a test reads Cargo.lock), and every crate of one
+`process-env`, `exit-code` and `tidemark` (a test reads Cargo.lock), and every crate of one
 repository (angzarr, rust-support) at ONE commit
 (`test_every_crate_of_one_repository_is_locked_at_one_commit`). Every pin in
 `Cargo.toml` is a full commit. The angzarr pins are one commit of one
@@ -5627,6 +5627,24 @@ fix rendered from the runs catalog, auth-application's `InRunsWords`). The prima
 warns of each engine in use on a file alone (ruling 64, `Auth::file_only`) in
 the words of the refusal itself (`runs-file-only-credential` and its fix,
 through auth-application's `FileOnly`), exit 0 as ever.
+
+## The config's generations are tidemark's registry
+
+A config layer is carried from the generation it declares up to `CURRENT`
+by rust-support's `tidemark` (pure, in memory, nothing written back): the
+library read model's `config::generations` has one type per generation
+(`Generation7` to `Generation10`, each the document tree) and one forward step
+`From` between each pair (7 to 8 drops `essence_max_chars`, 8 to 9 turns the
+companion list into a mapping, 9 to 10 turns an `env` name list into
+pass-through templates), each stamping the generation it reaches; `registry()`
+checks the chain when built. `layer::read` asks `generations::readable` for
+the newer/older verdict (the `Note`s that `library-application` refuses, D15,
+exit 48) and a stamp that is no integer stays `Note::NotInteger`; the layer
+module keeps the stamp's parse, because tidemark's own detection belongs to its
+form crates (`tidemark-yaml`, an adapter) and the core reads no file. A step
+runs only from its own generation: a generation 9 file holding a companion name
+list is left for the strict decode to refuse. A new generation is a new type, a
+new `From` and a `forward` row.
 
 ## Config holds words, never booleans (rulings 59, 60, 106, 108)
 

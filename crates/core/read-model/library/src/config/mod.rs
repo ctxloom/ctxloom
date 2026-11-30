@@ -6,11 +6,12 @@
 //! Precedence, lowest first: the home's `config.yaml`, the project's,
 //! `CTXLOOM_CONFIG_<PATH>` variables, `--config-set path=value`. Every file is
 //! a mapping stamped `schema_version` (this build reads [`OLDEST`] to
-//! [`CURRENT`]; an older generation is migrated in memory, nothing is written
-//! back). Every value is its text: the reader keeps no types, and the
+//! [`CURRENT`]; an older generation is migrated in memory by tidemark's
+//! registry, `generations`, nothing is written back). Every value is its text: the reader keeps no types, and the
 //! [`schema`] says what each key holds.
 
 pub mod engines;
+mod generations;
 pub mod layer;
 pub mod overrides;
 pub mod schema;

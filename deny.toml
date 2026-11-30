@@ -117,4 +117,6 @@ allow-git = [
   "https://github.com/benjaminabbitt/rust-support",
   # harp-core: the word lists ids are minted from.
   "https://github.com/benjaminabbitt/harp",
+  # tagma: the tag grammar coded-diagnostic (rust-support) depends on.
+  "https://github.com/benjaminabbitt/tagma",
 ]

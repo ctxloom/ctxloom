@@ -193,8 +193,8 @@ fn auth(
     say_v1(&answered.notices, format, catalog, err);
     let rows = setup_api::wire::rows_of(&answered.rows);
     match format {
-        Format::Json => write_json(out, &rows),
         Format::Text => text::auth(&rows, out),
+        _ => write_json(out, &rows),
     }
     .map_err(output)?;
     Ok(Exit::OK)
@@ -221,8 +221,8 @@ fn clean(
     say_notices(&said, PROG, format, catalog, err);
     let report = report_of(&answered);
     match format {
-        Format::Json => write_json(out, &report),
         Format::Text => text::clean(&report, out),
+        _ => write_json(out, &report),
     }
     .map_err(output)?;
     if !yes {
@@ -279,8 +279,8 @@ fn doctor(
     say_v1(&answered.notices, format, catalog, err);
     let report = setup_api::wire::report(&answered.checks);
     match format {
-        Format::Json => write_json(out, &report),
         Format::Text => text::doctor(&report, sub.get_flag("all"), out),
+        _ => write_json(out, &report),
     }
     .map_err(output)?;
     // A failing row ends the run with run's own status for a fatal finding,

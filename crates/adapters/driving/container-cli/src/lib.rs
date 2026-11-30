@@ -74,8 +74,8 @@ pub fn run<G>(
                 .check(m.get_one::<String>("backend").map(String::as_str))
                 .map_err(app)?;
             match format {
-                Format::Json => write_json(out, &report),
                 Format::Text => text::check(&report, out),
+                _ => write_json(out, &report),
             }
             .map_err(output)?;
         }
@@ -107,8 +107,8 @@ pub fn run<G>(
         Some(("tooling", _)) => {
             let report = uses.tooling().map_err(app)?;
             match format {
-                Format::Json => write_json(out, &report),
                 Format::Text => text::tooling(&report, out),
+                _ => write_json(out, &report),
             }
             .map_err(output)?;
         }

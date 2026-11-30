@@ -186,7 +186,8 @@ struct Version<'a> {
 /// version.
 fn version(context: &Context, format: Format, out: &mut dyn Write) -> Result<(), CliError> {
     let written = match format {
-        Format::Json => write_json(
+        Format::Text => writeln!(out, "{}", context.version),
+        _ => write_json(
             out,
             &Version {
                 name: PROG,
@@ -194,7 +195,6 @@ fn version(context: &Context, format: Format, out: &mut dyn Write) -> Result<(),
                 lock_protocol: context.lock_protocol,
             },
         ),
-        Format::Text => writeln!(out, "{}", context.version),
     };
     written.map_err(|e| CliError::Output {
         detail: e.to_string(),

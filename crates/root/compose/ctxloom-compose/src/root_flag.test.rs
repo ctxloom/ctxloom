@@ -70,3 +70,11 @@ fn test_the_daemon_root_flag_leaves_the_project_root_alone() {
     let applied = home_dir_applied(&env(), Some("/elsewhere"));
     assert_eq!(applied.utf8("CTXLOOM_ROOT"), Some("/other"));
 }
+
+#[test]
+fn test_a_root_named_by_the_flag_is_pinned_and_one_inherited_is_not() {
+    let given = applied(&env(), Some("/proj")).expect("applied");
+    assert_eq!(given.utf8(PINNED), Some("1"));
+    let omitted = applied(&env(), None).expect("applied");
+    assert_eq!(omitted.utf8(PINNED), None);
+}

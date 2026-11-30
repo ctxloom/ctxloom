@@ -14,6 +14,12 @@ use crate::LibError;
 
 const VARIABLE: &str = "CTXLOOM_ROOT";
 
+/// Set (to `1`) beside `CTXLOOM_ROOT` when `--root` names it: a root named
+/// on purpose is never given way to the working directory's repository
+/// (owner ruling 2026-11-29), unlike one a session inherits. Not on any
+/// engine allowlist, so no session passes it on.
+pub const PINNED: &str = "CTXLOOM_ROOT_PINNED";
+
 /// `env` with `CTXLOOM_ROOT` as `--root` says it: `given` is the flag's
 /// value, `Some("")` for a bare `--root` (the user's home directory), a
 /// directory resolved against the working directory when relative; `None`
@@ -36,7 +42,11 @@ pub fn applied(env: &Arc<EnvSnapshot>, given: Option<&str>) -> Result<Arc<EnvSna
             _ => named,
         }
     };
-    Ok(with_variable(env, VARIABLE, root))
+    Ok(with_variable(
+        &with_variable(env, VARIABLE, root),
+        PINNED,
+        PathBuf::from("1"),
+    ))
 }
 
 /// `env` with `CTXLOOM_HOME` as `--home-dir` says it: the DAEMON

@@ -58,6 +58,9 @@ pub struct Surroundings {
     /// ctxloom's data directory only when `CTXLOOM_HOME` names none): the walk never adopts its
     /// `.ctxloom` as a project. `CTXLOOM_ROOT` (or `--root`) naming it does.
     pub user_home: Option<PathBuf>,
+    /// `CTXLOOM_ROOT` was named on purpose (`--root`), not inherited from a
+    /// session: it is never given way to the working directory.
+    pub root_pinned: bool,
     /// The OS temporary directory.
     pub temp_root: PathBuf,
 }
@@ -71,11 +74,72 @@ pub struct AppDir {
     pub ignored_root: Option<String>,
 }
 
+/// `CTXLOOM_ROOT` given way to the working directory's repository.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RootOverride {
+    /// `CTXLOOM_ROOT`, as given.
+    pub ctxloom_root: PathBuf,
+    /// The root of the repository the working directory is in.
+    pub cwd_repository: PathBuf,
+}
+
+/// Where `CTXLOOM_ROOT` gives way (owner ruling 2026-11-29, "cwd wins across
+/// git roots"): it names a directory, was not named on purpose, and the
+/// working directory is neither inside it nor in a git repository it is
+/// also in (a linked worktree shares its repository's common directory:
+/// ctxloom's scratch checkouts are such worktrees of the project), but is in
+/// another. A working directory in no repository never overrides it.
+pub fn root_overridden(fs: &dyn Fs, around: &Surroundings) -> Option<RootOverride> {
+    let root = Path::new(around.root_env.as_deref().filter(|r| !r.is_empty())?);
+    if around.root_pinned || !fs.metadata(root).is_ok_and(|m| m.kind == Kind::Dir) {
+        return None;
+    }
+    let resolved = |dir: &Path| fs.canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if resolved(&around.cwd).starts_with(resolved(root)) {
+        return None;
+    }
+    let cwd_repository = around
+        .cwd
+        .ancestors()
+        .find(|d| project_dir::holds_entry(fs, d, GIT_MARKER))?;
+    let same =
+        repository_of(fs, root).is_some_and(|r| Some(r) == repository_of(fs, cwd_repository));
+    (!same).then(|| RootOverride {
+        ctxloom_root: root.to_path_buf(),
+        cwd_repository: cwd_repository.to_path_buf(),
+    })
+}
+
+/// The git directory shared by the repository `dir` is in: its own `.git`,
+/// or a linked worktree's common directory, canonical.
+fn repository_of(fs: &dyn Fs, dir: &Path) -> Option<PathBuf> {
+    let top = dir
+        .ancestors()
+        .find(|d| project_dir::holds_entry(fs, d, GIT_MARKER))?;
+    let dot_git = top.join(GIT_MARKER);
+    let resolved = |p: &Path| fs.canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if fs.metadata(&dot_git).is_ok_and(|m| m.kind == Kind::Dir) {
+        return Some(resolved(&dot_git));
+    }
+    let text = String::from_utf8(fs.read(&dot_git).ok()?).ok()?;
+    let git_dir = top.join(text.trim().strip_prefix("gitdir:")?.trim());
+    Some(match fs.read(&git_dir.join("commondir")) {
+        Ok(bytes) => resolved(&git_dir.join(String::from_utf8_lossy(&bytes).trim())),
+        Err(_) => resolved(&git_dir),
+    })
+}
+
 /// Find the app dir.
 pub fn find_app_dir(fs: &dyn Fs, around: &Surroundings) -> AppDir {
     let is_dir = |path: &Path| fs.metadata(path).is_ok_and(|m| m.kind == Kind::Dir);
     let mut ignored_root = None;
-    if let Some(root) = around.root_env.as_deref().filter(|r| !r.is_empty()) {
+    let overridden = root_overridden(fs, around).is_some();
+    // Given way, the working directory's own repository is found below.
+    if let Some(root) = around
+        .root_env
+        .as_deref()
+        .filter(|r| !r.is_empty() && !overridden)
+    {
         if is_dir(Path::new(root)) {
             return AppDir {
                 path: Path::new(root).join(APP_DIR_NAME),

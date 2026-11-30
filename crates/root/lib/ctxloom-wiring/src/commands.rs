@@ -265,6 +265,21 @@ impl Extension for Commands {
                 .flatten()
                 .map(String::as_str),
         );
+        // A working directory in another repository than CTXLOOM_ROOT's
+        // resolves from itself (owner ruling 2026-11-29): said once, on
+        // stderr, naming both.
+        if let Some(over) = Wiring::new(Arc::clone(&self.env))
+            .ok()
+            .and_then(|wiring| wiring.root_overridden())
+        {
+            let _ = writeln!(
+                err,
+                "{}: notice: the working directory is in another repository than CTXLOOM_ROOT ({}); using {}",
+                ctxloom_cli::PROG,
+                over.ctxloom_root.display(),
+                over.cwd_repository.display()
+            );
+        }
         let ran = self.run_noun(noun, call, catalog, out, err);
         // What the flush on the way in set aside (s4-Q14, H3), said once
         // a session as the command ends.

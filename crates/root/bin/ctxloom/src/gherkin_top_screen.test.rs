@@ -357,65 +357,27 @@ fn pressed_until(w: &mut World, key: String, harp: String) {
             return;
         }
         press_key(w, &key);
-        // The key's effect is the frame that marks another row. A frame the
-        // daemon's own news drew meanwhile (a log line) is not it, and a key
-        // pressed again on it would move the mark twice.
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match screen(w).frames.recv_timeout(left) {
-                Ok(next) => {
-                    let moved = moves_the_mark(&before, &next);
-                    screen(w).seen.push(next);
-                    if moved {
-                        break;
-                    }
-                }
-                Err(e) => {
-                    let log = daemon_spec::daemon_log_text(w);
-                    let frames = screen(w).seen.clone();
-                    panic!(
-                        "the key {key} moved no mark ({e}); the frames so far: {frames:#?}\n{log}"
-                    )
-                }
-            }
+        // The key's effect is the first frame drawn after the loop read it
+        // (`keys: <n>`): a frame drawn meanwhile, by a timer or the daemon's
+        // news, says nothing of the key. The verdict is first in the message:
+        // the failure dump is cut short where it is read.
+        let sent = screen(w).sent;
+        let Ok(drawn) = after_keys(screen(w), WAIT) else {
+            let log = daemon_spec::daemon_log_text(w);
+            let frames = screen(w).seen.clone();
+            panic!(
+                "the key {key} (input line {sent}) was never read by the screen; marked before: {before:?}; the frames: {frames:#?}\n{log}"
+            )
+        };
+        if marked_in(&drawn) == before {
+            let log = daemon_spec::daemon_log_text(w);
+            let frames = screen(w).seen.clone();
+            panic!(
+                "the key {key} (input line {sent}) was read and moved no mark off {before:?}; the frame it drew: {drawn:#?}; the frames: {frames:#?}\n{log}"
+            )
         }
     }
     panic!("{harp} was never marked");
-}
-
-/// Whether `frame` is the effect of a key that moved the mark off `before`:
-/// a frame the daemon's own news drew (a log line) marks what it marked.
-fn moves_the_mark(before: &[String], frame: &[String]) -> bool {
-    marked_in(frame) != before
-}
-
-#[test]
-fn test_a_frame_drawn_by_news_is_not_the_effect_of_a_key() {
-    let frame = |marked: &str, log: &str| -> Vec<String> {
-        [
-            "ctxloom top  scope: this project  filter: none  sort: tree".to_string(),
-            "  NAME              STATE AGENT OWNER".to_string(),
-            format!(
-                "{} amber-quiet-heron live",
-                if marked == "a" { ">" } else { " " }
-            ),
-            format!(
-                "{} brisk-copper-moth live",
-                if marked == "b" { ">" } else { " " }
-            ),
-            "--- asks of x".to_string(),
-            "--- log of x".to_string(),
-            log.to_string(),
-        ]
-        .to_vec()
-    };
-    let before = marked_in(&frame("a", ""));
-    assert!(
-        !moves_the_mark(&before, &frame("a", "  06:40:30 started")),
-        "the log line's frame is the news, not the key"
-    );
-    assert!(moves_the_mark(&before, &frame("b", "")));
 }
 
 /// The rows a frame marks.

@@ -1139,9 +1139,27 @@ U7 watches and wake: the edge records opened/closed; `supported` reads
 U8 pumps: the pump records each observation as a fact keyed by its id; the
    loop no longer drains a channel. Allow row removed: `serve.rs tell`.
 U9 owner channel on the one messaging system: rework `child_channel.feature`
-   (33 scenarios) and its tool texts to `send` with `in_reply_to`;
-   `owner_ask_timeout` as a second alarm consumer; the post-tool steer for a
-   primary; then green.
+   (33 scenarios, draft on branch `spec/owner-channel`, whose tool texts are
+   obsolete) and its tool texts to `send` with `in_reply_to`;
+   `owner_ask_timeout` as a second alarm consumer; then green.
+   Owner rulings (2026-11-24 Q1, Q4, Q8 still hold; 2026-11-30 below):
+   - A child may INFORM and WAKE its parent, never STEER it (steer stays the
+     owner's, `sessions::message_sent`). STRIKES 2026-11-24 Q3 ("a question
+     steers a hosted owner") and with it the post-tool steer for a primary.
+   - The blocking ask (`message_ask`: send to the parent, wait for a reply
+     `in_reply_to` it, up to `engines.<e>.owner_ask_timeout`, default 10m)
+     reaches the owner as a WAKE: an idle owner starts a turn, a busy one
+     takes it at its next turn. Accepted cost: the child may wait out the
+     owner's turn, bounded by the timeout.
+   - A person answers with `session send <harp> <urgency> <text>
+     --in-reply-to <id>` (additive flag); `session show` marks a message
+     awaiting a reply. No `session questions`/`session answer` noun, no
+     project-wide listing (accepted cost: a question is found from its
+     session).
+   - ONE size cap on every send, `message_send` and `session send` alike:
+     8,000 characters, refused up front with a typed refusal (shorten it, or
+     write a file and send its path); no unread-count limit.
+   - Gap to close: a hosted child's fed turn does not carry `in_reply_to`.
 U10 CLAUDE.md: the locks paragraph ("The locks a run is judged by"), adoption,
    the sweep, DRAIN, SHUTDOWN, the terminal wake and the G3 counts rewritten;
    `handoff-allow.txt` holds runner state only; test-support (`test-hold-alarms`

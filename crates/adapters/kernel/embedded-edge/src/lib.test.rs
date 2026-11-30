@@ -1,9 +1,12 @@
 //! The edge adapter's pure conversions. RED (S5): stubs.
 
+use angzarr_embedded::coded_diagnostic::Report;
+use angzarr_embedded::v1::Cover;
+use angzarr_embedded::Rejected;
 use angzarr_embedded::{Failure, KernelError, Malformed};
 use run_ports::Arrival;
 
-use crate::{host_arrival, unserved};
+use crate::{host_arrival, projector_failures, unserved};
 
 // NEW-DESIGN (review question 6: the core's own Arrival, converted here).
 #[test]
@@ -53,6 +56,31 @@ fn a_kernel_failure_is_passed_as_it_is() {
     let failure = Failure::Kernel(KernelError::ChainTooDeep { limit: 8 });
     let converted = unserved(angzarr_embedded_host::Unserved::Failed(failure.clone()));
     assert_eq!(converted, run_ports::Unserved::Failed(failure));
+}
+
+// A projector's failure after its commit is named: the one a chain's
+// `Failure::Projection` holds, or a simple call's `SyncProjectionFailed`; no
+// other failure names one.
+#[test]
+fn a_projectors_failure_is_named_with_its_cause() {
+    let cause = Report::new("held-projection-gap-unfilled").arg("projector", "board");
+    let chain: Failure<Rejected> = Failure::Projection {
+        committed: Vec::new(),
+        failures: vec![("board".to_string(), cause.clone())],
+        dead_letters: Vec::new(),
+    };
+    assert_eq!(
+        projector_failures(&chain),
+        [("board".to_string(), cause.clone())]
+    );
+    let simple: Failure<Rejected> = Failure::Kernel(KernelError::SyncProjectionFailed {
+        stream: Cover::default(),
+        projector: "index".to_string(),
+        cause: cause.clone(),
+    });
+    assert_eq!(projector_failures(&simple), [("index".to_string(), cause)]);
+    let other: Failure<Rejected> = Failure::Kernel(KernelError::ChainTooDeep { limit: 8 });
+    assert!(projector_failures(&other).is_empty());
 }
 
 // The wrappers over a real `App`, with a tiny aggregate defined here so the

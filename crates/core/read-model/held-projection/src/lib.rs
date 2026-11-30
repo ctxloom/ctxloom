@@ -16,8 +16,10 @@
 //! - a book that starts past where the fold is (the kernel's inline book of
 //!   a stream another process wrote meanwhile) is a gap: the pages between
 //!   are read through [`Fill`], when one is given, and folded first; with
-//!   none, or a read that fails, the book waits for the catch-up, which
-//!   hands the stream in order.
+//!   none the book waits for the catch-up, which hands the stream in order;
+//!   a read that FAILS is said, [`GapUnfilled`], as the handler's error (the
+//!   kernel reports it), the model unchanged, the stream's next book asking
+//!   again.
 //!
 //! What a [`Model`] answers for a book's stream ([`Model::view`]) is the
 //! projection (`Projection.projection`): the resource message a `Get` of it
@@ -372,12 +374,27 @@ impl<M: Model> ProjectorHandler for Held<M> {
         let before = self.guarded().folds;
         let admitted = self.guarded().admit(&book).map_err(|e| bug(&e))?;
         if let (Admitted::Gap { from, to }, Some(fill)) = (admitted, &self.inner.fill) {
-            // A gap the store cannot fill now waits for the catch-up, which
-            // hands the stream in order: nothing is folded out of order.
-            if let Ok(mut pages) = fill.pages(&cover, from, to).await {
-                pages.extend(book.pages.iter().cloned());
-                let whole = EventBook { pages, ..book };
-                self.guarded().admit(&whole).map_err(|e| bug(&e))?;
+            // A gap the store cannot fill is SAID, as the handler's error: the
+            // kernel reports it and dead-letters the book, as any fold that
+            // failed. The model keeps its state (nothing is folded out of
+            // order) and the stream's next book asks the fill again.
+            match fill.pages(&cover, from, to).await {
+                Ok(mut pages) => {
+                    pages.extend(book.pages.iter().cloned());
+                    let whole = EventBook { pages, ..book };
+                    self.guarded().admit(&whole).map_err(|e| bug(&e))?;
+                }
+                Err(error) => {
+                    return Err(GapUnfilled {
+                        projector: M::NAME,
+                        domain: cover.domain.clone(),
+                        root: hex(cover.root.as_ref().map_or(&[][..], |root| &root.value)),
+                        from,
+                        to,
+                        ext_err_txt: error.to_string(),
+                    }
+                    .coded());
+                }
             }
         }
         let (folded, projection) = {
@@ -389,6 +406,88 @@ impl<M: Model> ProjectorHandler for Held<M> {
         }
         Ok(ProjectResponse { projection })
     }
+}
+
+/// A projector's gap fill failed: the store could not give the pages between
+/// where the model is on a stream and where a book starts, so the model did
+/// not fold the book. Said as the handler's error, never a panic: the model is
+/// as it was and the stream's next book retries the fill.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct GapUnfilled {
+    /// The projector's name (`Model::NAME`).
+    pub projector: &'static str,
+    /// The stream's domain.
+    pub domain: String,
+    /// The stream's root, in hex.
+    pub root: String,
+    /// The first sequence missing.
+    pub from: u64,
+    /// The sequence the book starts at, not missing.
+    pub to: u64,
+    /// The store's own text.
+    pub ext_err_txt: String,
+}
+
+impl GapUnfilled {
+    /// This as the projector port's bug: its code and args.
+    fn coded(&self) -> CodedError {
+        use angzarr_embedded::coded_diagnostic::{Arg, Diagnostic as _};
+        let args = self.args().into_iter().filter_map(|(name, arg)| match arg {
+            Arg::Str(value) => Some((name.to_string(), value)),
+            _ => None,
+        });
+        CodedError::bug(self.code(), args)
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
+}
+
+impl std::fmt::Display for GapUnfilled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl coded_diagnostic::Diagnostic for GapUnfilled {
+    fn code(&self) -> &str {
+        coded_diagnostic::code!("gap-unfilled")
+    }
+
+    fn args(&self) -> Vec<(&str, coded_diagnostic::Arg)> {
+        vec![
+            ("projector", self.projector.into()),
+            ("domain", self.domain.as_str().into()),
+            ("root", self.root.as_str().into()),
+            ("from", self.from.to_string().as_str().into()),
+            ("to", self.to.to_string().as_str().into()),
+            ("ext_err_txt", self.ext_err_txt.as_str().into()),
+        ]
+    }
+}
+
+/// This crate's en-US messages, its name first.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
+
+/// One value of every diagnostic, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
+    vec![Box::new(GapUnfilled {
+        projector: "session-index",
+        domain: "sessions".to_string(),
+        root: "0123456789abcdef0123456789abcdef".to_string(),
+        from: 3,
+        to: 7,
+        ext_err_txt: "the store is unavailable".to_string(),
+    })]
 }
 
 /// `error`, an event the model cannot read, as the projector port's bug: its

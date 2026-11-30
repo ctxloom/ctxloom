@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
+use angzarr_embedded::coded_diagnostic::Report;
 use angzarr_embedded::v1::{CommandBook, Cover, EventBook, EventPage};
 use angzarr_embedded::{Answered, Failure, Handled, KernelError, Rejected, Sampled, StoreError};
 use angzarr_embedded_host::config::Expose;
@@ -64,6 +65,7 @@ pub struct EmbeddedEdge<R: Stores<Key = ()>> {
     exposed: BTreeMap<String, Expose>,
     applied: OnceLock<Applied>,
     heard: OnceLock<Heard>,
+    failed: OnceLock<Failed>,
 }
 
 /// What is told of each book the edge applied, once it is applied and
@@ -74,6 +76,23 @@ pub type Applied = Box<dyn Fn(&CommandBook, Arrival) + Send + Sync>;
 /// What is told of each book the edge RECEIVES, before it is judged: the
 /// book alone (a refused one too).
 pub type Heard = Box<dyn Fn(&CommandBook) + Send + Sync>;
+
+/// What is told of each projector that failed after a commit: its name and
+/// its cause. The call's own answer is the failure; this is for the log.
+pub type Failed = Box<dyn Fn(&str, &Report) + Send + Sync>;
+
+/// The projectors `failure` says failed after a commit, each with its cause:
+/// a chain's `Failure::Projection`, or a simple call's named projector
+/// (`SyncProjectionFailed`). Any other failure names none.
+pub fn projector_failures(failure: &Failure<Rejected>) -> Vec<(String, Report)> {
+    match failure {
+        Failure::Projection { failures, .. } => failures.clone(),
+        Failure::Kernel(KernelError::SyncProjectionFailed {
+            projector, cause, ..
+        }) => vec![(projector.clone(), cause.clone())],
+        _ => Vec::new(),
+    }
+}
 
 impl<R: Stores<Key = ()>> EmbeddedEdge<R> {
     /// An edge over `app`; `sample` gives each call its instant and command id
@@ -88,6 +107,7 @@ impl<R: Stores<Key = ()>> EmbeddedEdge<R> {
             exposed: BTreeMap::new(),
             applied: OnceLock::new(),
             heard: OnceLock::new(),
+            failed: OnceLock::new(),
         }
     }
 
@@ -105,6 +125,30 @@ impl<R: Stores<Key = ()>> EmbeddedEdge<R> {
     /// is answered.
     pub fn hearing(&self, heard: Heard) -> bool {
         self.heard.set(heard).is_ok()
+    }
+
+    /// Tell `failed` of each projector that fails after a commit this edge
+    /// made, as the call's failure goes back to its caller (the composition
+    /// root's: the daemon's log, where nothing else says it). Set once; whether
+    /// this one was set is answered.
+    pub fn failing(&self, failed: Failed) -> bool {
+        self.failed.set(failed).is_ok()
+    }
+
+    /// Say `failure`'s failed projectors, if it names any.
+    fn said(&self, failure: &Failure<Rejected>) {
+        if let Some(failed) = self.failed.get() {
+            for (projector, cause) in projector_failures(failure) {
+                failed(&projector, &cause);
+            }
+        }
+    }
+
+    fn said_unserved(&self, unserved: Unserved) -> Unserved {
+        if let Unserved::Failed(failure) = &unserved {
+            self.said(failure);
+        }
+        unserved
     }
 
     fn hear(&self, book: &CommandBook) {
@@ -153,7 +197,8 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
             .app
             .serve(book, host_arrival(arrival), &(self.sample)())
             .await
-            .map_err(unserved)?;
+            .map_err(unserved)
+            .map_err(|unserved| self.said_unserved(unserved))?;
         if let Some(book) = told {
             self.applied(&book, arrival);
         }
@@ -164,7 +209,11 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
         self.hear(&book);
         let cover = book.cover.clone();
         let told = self.applied.get().map(|_| book.clone());
-        let handled = self.app.handle(book, &(self.sample)()).await?;
+        let handled = self
+            .app
+            .handle(book, &(self.sample)())
+            .await
+            .inspect_err(|failure| self.said(failure))?;
         if let Some(book) = told {
             self.applied(&book, Arrival::Loopback);
         }
@@ -194,7 +243,8 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
             .kernel()
             .handle_sync(&store, book, &projectors, &(self.sample)())
             .await
-            .map_err(Unserved::Failed)?;
+            .map_err(Unserved::Failed)
+            .map_err(|unserved| self.said_unserved(unserved))?;
         if let Some(book) = told {
             self.applied(&book, arrival);
         }

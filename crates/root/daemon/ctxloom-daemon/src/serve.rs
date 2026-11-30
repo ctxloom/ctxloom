@@ -144,6 +144,7 @@ pub(crate) fn serve(
             kept.clone()
         })
         .await;
+        says_failed_projectors(&core.edge(), &say);
         // Under test-support, the kill switch at a step (U6), on every book
         // the core applies: the launcher's, its one-shots', its clients'.
         #[cfg(feature = "test-support")]
@@ -1182,6 +1183,19 @@ impl<E: run_ports::Edge + 'static> run_ports::Edge for Dying<E> {
     ) -> Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError> {
         self.inner.events(cover, from).await
     }
+}
+
+/// A projector that fails after a commit is said in the log, once per
+/// failure, naming it and its cause: the commit stands, the caller is answered
+/// the failure, and nothing else would say it here.
+fn says_failed_projectors(edge: &Arc<CoreEdge>, say: &Say) {
+    let say = Arc::clone(say);
+    edge.failing(Box::new(move |projector, cause| {
+        said(
+            &say,
+            &format!("ERROR: the projector {projector} failed after a commit: {cause}"),
+        );
+    }));
 }
 
 /// Under test-support (U6): the core's `edge` tells each book it applied to

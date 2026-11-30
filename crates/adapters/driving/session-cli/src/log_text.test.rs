@@ -546,3 +546,82 @@ fn elicitation_asked_reads_as_words() {
     assert_eq!(words_of(&answered, &of), "elicitation by github: accept");
     assert_eq!(super::tone_of(&answered, &of), Some(Tone::Tool));
 }
+
+#[test]
+fn prompt_expanded_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let expanded = |kind: &str, name: &str| {
+        entry(Arm::PromptExpanded(v1::LogPromptExpanded {
+            expansion_type: kind.to_string(),
+            command_name: name.to_string(),
+            expansion_bytes: 2100,
+            ..v1::LogPromptExpanded::default()
+        }))
+    };
+    assert_eq!(
+        words_of(&expanded("slash_command", "review"), &of),
+        "expanded /review (slash_command), 2.1 KB"
+    );
+    assert_eq!(
+        words_of(&expanded("mcp_prompt", "mcp__git__commit"), &of),
+        "expanded mcp__git__commit (mcp_prompt), 2.1 KB"
+    );
+    assert_eq!(
+        super::tone_of(&expanded("slash_command", "x"), &of),
+        Some(Tone::Quiet)
+    );
+}
+
+#[test]
+fn instructions_loaded_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let loaded = entry(Arm::InstructionsLoaded(v1::LogInstructionsLoaded {
+        file_path: "/p/docs/CLAUDE.md".to_string(),
+        memory_type: "Project".to_string(),
+        load_reason: "nested_traversal".to_string(),
+        ..v1::LogInstructionsLoaded::default()
+    }));
+    let under = Of {
+        project_root: "/p",
+        engine: "claude-code",
+    };
+    assert_eq!(
+        words_of(&loaded, &under),
+        "instructions loaded: docs/CLAUDE.md (Project, nested_traversal)"
+    );
+    assert_eq!(super::tone_of(&loaded, &of), Some(Tone::Quiet));
+}
+
+#[test]
+fn task_created_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let task = |state| {
+        entry(Arm::Task(v1::LogTask {
+            task_id: "t1".to_string(),
+            subject: "Write the tests".to_string(),
+            state: state as i32,
+            ..v1::LogTask::default()
+        }))
+    };
+    assert_eq!(
+        words_of(&task(v1::log_task::State::Created), &of),
+        "task created: Write the tests"
+    );
+    assert_eq!(
+        words_of(&task(v1::log_task::State::Completed), &of),
+        "task completed: Write the tests"
+    );
+    assert_eq!(
+        super::tone_of(&task(v1::log_task::State::Created), &of),
+        Some(Tone::Quiet)
+    );
+}

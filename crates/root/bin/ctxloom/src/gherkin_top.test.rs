@@ -1079,6 +1079,33 @@ fn started_the_tool(w: &mut World, harp: String, tool: String, command: String) 
     });
 }
 
+/// `harp`'s tool call failed: a PostToolUseFailure, as its engine fires it.
+#[when(expr = "{string} had the tool {string} fail with {string}")]
+fn had_the_tool_fail(w: &mut World, harp: String, tool: String, error: String) {
+    settle_mark(w);
+    hook_of(
+        w,
+        &harp,
+        "PostToolUseFailure",
+        daemon_spec::PRE_TOOL_USE,
+        |body| {
+            body["hook_event_name"] = Value::String("PostToolUseFailure".to_string());
+            body["tool_name"] = Value::String(tool);
+            body["error"] = Value::String(error);
+        },
+    );
+}
+
+/// `harp`'s turn failed: a StopFailure, as its engine fires it.
+#[when(expr = "the turn of {string} fails with {string}")]
+fn the_turn_fails(w: &mut World, harp: String, error: String) {
+    settle_mark(w);
+    hook_of(w, &harp, "StopFailure", daemon_spec::STOP, |body| {
+        body["hook_event_name"] = Value::String("StopFailure".to_string());
+        body["error"] = Value::String(error);
+    });
+}
+
 /// `harp`'s run ended, as the user stops it.
 fn run_ends_of(w: &mut World, harp: &str) {
     let env = daemon_spec::env_of(w);

@@ -5,7 +5,7 @@
 use crate::screen::Tone;
 use daemon_proto::v1::{
     self, log_ask, log_compaction, log_elicitation, log_entry::Entry as Arm, log_lifecycle,
-    log_subagent, log_tool,
+    log_subagent, log_task, log_tool,
 };
 
 /// What a log is the log of, as an entry's text needs it: the session's
@@ -116,6 +116,14 @@ fn recorded_text(arm: &Arm, entry: &v1::LogEntry, of: &Of<'_>) -> String {
             "" => "engine session ended".to_string(),
             reason => format!("engine session ended ({reason})"),
         },
+        _ => interaction_text(arm, entry, of),
+    }
+}
+
+/// What an entry of the interaction kinds (an elicitation, an expansion, the
+/// instructions loaded, a task) says.
+fn interaction_text(arm: &Arm, entry: &v1::LogEntry, of: &Of<'_>) -> String {
+    match arm {
         Arm::Elicitation(asked) => {
             let answered = log_elicitation::State::try_from(asked.state)
                 == Ok(log_elicitation::State::Answered);
@@ -127,6 +135,36 @@ fn recorded_text(arm: &Arm, entry: &v1::LogEntry, of: &Of<'_>) -> String {
                     Some(summary) => format!("{first}: {summary}"),
                     None => first,
                 }
+            }
+        }
+        Arm::PromptExpanded(expanded) => {
+            let name = match (
+                expanded.expansion_type.as_str(),
+                expanded.command_name.as_str(),
+            ) {
+                ("slash_command", name) if !name.starts_with('/') => format!("/{name}"),
+                (_, name) => name.to_string(),
+            };
+            format!(
+                "expanded {name} ({}), {}",
+                expanded.expansion_type,
+                size_text(expanded.expansion_bytes)
+            )
+        }
+        Arm::InstructionsLoaded(loaded) => format!(
+            "instructions loaded: {} ({}, {})",
+            shown_path(&loaded.file_path, of.project_root),
+            loaded.memory_type,
+            loaded.load_reason
+        ),
+        Arm::Task(task) => {
+            let kind = match log_task::State::try_from(task.state) {
+                Ok(log_task::State::Completed) => "completed",
+                _ => "created",
+            };
+            match task.subject.as_str() {
+                "" => format!("task {kind}"),
+                subject => format!("task {kind}: {subject}"),
             }
         }
         _ => "(an entry this ctxloom cannot read)".to_string(),
@@ -175,6 +213,9 @@ fn recorded_tone(arm: &Arm) -> Option<Tone> {
         Arm::ToolDenied(_) => Some(Tone::Fault),
         Arm::EngineSessionEnd(_) => Some(Tone::Quiet),
         Arm::Elicitation(_) => Some(Tone::Tool),
+        Arm::PromptExpanded(_) => Some(Tone::Quiet),
+        Arm::InstructionsLoaded(_) => Some(Tone::Quiet),
+        Arm::Task(_) => Some(Tone::Quiet),
         _ => None,
     }
 }

@@ -38,6 +38,10 @@ fn route(unified: &str) -> Option<(&'static str, Option<&'static str>, bool)> {
         "permission_denied" => ("PermissionDenied", None, true),
         "elicitation" => ("Elicitation", None, false),
         "elicitation_result" => ("ElicitationResult", None, false),
+        "prompt_expansion" => ("UserPromptExpansion", None, false),
+        "instructions_loaded" => ("InstructionsLoaded", None, false),
+        "task_created" => ("TaskCreated", None, false),
+        "task_completed" => ("TaskCompleted", None, false),
         _ => return None,
     })
 }
@@ -134,6 +138,10 @@ const HOME_EVENTS: &[&str] = &[
     "session_end",
     "elicitation",
     "elicitation_result",
+    "prompt_expansion",
+    "instructions_loaded",
+    "task_created",
+    "task_completed",
 ];
 
 /// The unified events a child's home is installed to call ctxloom for (owner
@@ -155,6 +163,9 @@ const CHILD_EVENTS: &[&str] = &[
     "permission_denied",
     "elicitation",
     "elicitation_result",
+    "prompt_expansion",
+    "task_created",
+    "task_completed",
 ];
 
 /// The `settings.json` of a session home: every one of [`HOME_EVENTS`] (the

@@ -607,3 +607,85 @@ fn elicitation_answered_is_a_log_entry() {
             && e.state == v1::log_elicitation::State::Answered as i32
     ));
 }
+
+#[test]
+fn prompt_expanded_is_a_log_entry() {
+    let expanded = sessions::PromptExpanded {
+        prompt_id: "p1".to_string(),
+        expansion_type: "slash_command".to_string(),
+        command_name: "review".to_string(),
+        args_bytes: 10,
+        expansion_bytes: 18,
+        expansion_sha256: "ab".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::PromptExpanded(expanded))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::PromptExpanded(v1::LogPromptExpanded {
+            prompt_id: "p1".to_string(),
+            expansion_type: "slash_command".to_string(),
+            command_name: "review".to_string(),
+            args_bytes: 10,
+            expansion_bytes: 18,
+            expansion_sha256: "ab".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn instructions_loaded_is_a_log_entry() {
+    let loaded = sessions::InstructionsLoaded {
+        file_path: "/p/CLAUDE.md".to_string(),
+        memory_type: "Project".to_string(),
+        load_reason: "session_start".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::InstructionsLoaded(loaded))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::InstructionsLoaded(v1::LogInstructionsLoaded {
+            file_path: "/p/CLAUDE.md".to_string(),
+            memory_type: "Project".to_string(),
+            load_reason: "session_start".to_string(),
+            trigger_file_path: String::new(),
+            parent_file_path: String::new(),
+        }))
+    );
+}
+
+#[test]
+fn task_created_is_a_log_entry() {
+    let task = sessions::TaskCreated {
+        task_id: "t1".to_string(),
+        subject: "Write the tests".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::TaskCreated(task))
+        .expect("an entry");
+    assert!(matches!(
+        entry.entry,
+        Some(Arm::Task(ref t)) if t.task_id == "t1" && t.state == v1::log_task::State::Created as i32
+    ));
+}
+
+#[test]
+fn task_completed_is_a_log_entry() {
+    let task = sessions::TaskCompleted {
+        task_id: "t1".to_string(),
+        subject: "Write the tests".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::TaskCompleted(task))
+        .expect("an entry");
+    assert!(matches!(
+        entry.entry,
+        Some(Arm::Task(ref t)) if t.task_id == "t1" && t.state == v1::log_task::State::Completed as i32
+    ));
+}

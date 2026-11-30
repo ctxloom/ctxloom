@@ -33,6 +33,10 @@ pub enum Observation {
     /// A tool call began (the engine's pre-tool event); closed by the
     /// [`Observation::ToolCall`] of the same call id.
     ToolStarted(sessions::RecordToolStarted),
+    TaskCompleted(sessions::RecordTaskCompleted),
+    TaskCreated(sessions::RecordTaskCreated),
+    InstructionsLoaded(sessions::RecordInstructionsLoaded),
+    PromptExpanded(sessions::RecordPromptExpanded),
     ElicitationAnswered(sessions::RecordElicitationAnswered),
     ElicitationAsked(sessions::RecordElicitationAsked),
     EngineSessionEnded(sessions::RecordEngineSessionEnded),
@@ -272,6 +276,52 @@ fn observe_more(event: &HookEvent) -> Vec<Observation> {
                 },
             )]
         }
+        "prompt_expansion" => {
+            let args = detail(event, "command_args");
+            vec![Observation::PromptExpanded(
+                sessions::RecordPromptExpanded {
+                    prompt_id: event.prompt_id.clone(),
+                    expansion_type: detail(event, "expansion_type").to_string(),
+                    command_name: detail(event, "command_name").to_string(),
+                    command_source: detail(event, "command_source").to_string(),
+                    args_bytes: args.len() as u64,
+                    args_sha256: digest(args),
+                    expansion_bytes: event.prompt.len() as u64,
+                    expansion_sha256: digest(&event.prompt),
+                    extra: event.extra.clone(),
+                },
+            )]
+        }
+        "instructions_loaded" => vec![Observation::InstructionsLoaded(
+            sessions::RecordInstructionsLoaded {
+                prompt_id: event.prompt_id.clone(),
+                file_path: detail(event, "file_path").to_string(),
+                memory_type: detail(event, "memory_type").to_string(),
+                load_reason: detail(event, "load_reason").to_string(),
+                globs: detail(event, "globs").lines().map(str::to_string).collect(),
+                trigger_file_path: detail(event, "trigger_file_path").to_string(),
+                parent_file_path: detail(event, "parent_file_path").to_string(),
+                extra: event.extra.clone(),
+            },
+        )],
+        "task_created" if !detail(event, "task_id").is_empty() => {
+            vec![Observation::TaskCreated(sessions::RecordTaskCreated {
+                prompt_id: event.prompt_id.clone(),
+                task_id: detail(event, "task_id").to_string(),
+                subject: tool_view::summary_line(detail(event, "task_subject")),
+                teammate_name: detail(event, "teammate_name").to_string(),
+                extra: event.extra.clone(),
+            })]
+        }
+        "task_completed" if !detail(event, "task_id").is_empty() => {
+            vec![Observation::TaskCompleted(sessions::RecordTaskCompleted {
+                prompt_id: event.prompt_id.clone(),
+                task_id: detail(event, "task_id").to_string(),
+                subject: tool_view::summary_line(detail(event, "task_subject")),
+                teammate_name: detail(event, "teammate_name").to_string(),
+                extra: event.extra.clone(),
+            })]
+        }
         _ => Vec::new(),
     }
 }
@@ -398,6 +448,15 @@ impl Observation {
                 "hook:elicit-result:{session}:{}",
                 keyed(&f.elicitation_id, &f.content_sha256)
             ),
+            Observation::PromptExpanded(f) => {
+                format!("hook:expand:{session}:{}:{}", f.prompt_id, f.command_name)
+            }
+            Observation::InstructionsLoaded(f) => format!(
+                "hook:instructions:{session}:{}:{}:{}",
+                f.prompt_id, f.load_reason, f.file_path
+            ),
+            Observation::TaskCreated(f) => format!("hook:task-created:{session}:{}", f.task_id),
+            Observation::TaskCompleted(f) => format!("hook:task-completed:{session}:{}", f.task_id),
             Observation::TurnEnded(f) => format!("hook:turn-end:{session}:{}", f.prompt_id),
             Observation::Cleared(f) => format!("hook:clear:{session}:{}", f.native_session),
             // As `sessions::bind_book` keys it, so the hook's bind and any
@@ -436,6 +495,10 @@ impl Observation {
             Observation::AssistantText(f) => any(f),
             Observation::ToolCall(f) => any(f),
             Observation::ToolStarted(f) => any(f),
+            Observation::TaskCompleted(f) => any(f),
+            Observation::TaskCreated(f) => any(f),
+            Observation::InstructionsLoaded(f) => any(f),
+            Observation::PromptExpanded(f) => any(f),
             Observation::ElicitationAnswered(f) => any(f),
             Observation::ElicitationAsked(f) => any(f),
             Observation::EngineSessionEnded(f) => any(f),
@@ -527,6 +590,10 @@ fn is_capture_fact(book: &CommandBook) -> bool {
             url::<sessions::RecordAssistantText>(),
             url::<sessions::RecordToolCall>(),
             url::<sessions::RecordToolStarted>(),
+            url::<sessions::RecordTaskCompleted>(),
+            url::<sessions::RecordTaskCreated>(),
+            url::<sessions::RecordInstructionsLoaded>(),
+            url::<sessions::RecordPromptExpanded>(),
             url::<sessions::RecordElicitationAnswered>(),
             url::<sessions::RecordElicitationAsked>(),
             url::<sessions::RecordEngineSessionEnded>(),

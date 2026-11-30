@@ -695,3 +695,113 @@ message ElicitationAnswered {
   string content_sha256 = 7;
   map<string, string> extra = 8;
 }
+
+// A slash command or MCP prompt expanded the user's prompt (claude's UserPromptExpansion): what was expanded, by name and type, and the arguments and the expansion as size and SHA-256 only, never their text. external_id `hook:expand:<session>:<prompt_id>:<command name>`.
+message RecordPromptExpanded {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.PromptExpanded"]
+  };
+
+  string prompt_id = 1;
+  string expansion_type = 2;
+  string command_name = 3;
+  string command_source = 4;
+  uint64 args_bytes = 5;
+  string args_sha256 = 6;
+  uint64 expansion_bytes = 7;
+  string expansion_sha256 = 8;
+  map<string, string> extra = 9;
+}
+
+message PromptExpanded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string expansion_type = 2;
+  string command_name = 3;
+  string command_source = 4;
+  uint64 args_bytes = 5;
+  string args_sha256 = 6;
+  uint64 expansion_bytes = 7;
+  string expansion_sha256 = 8;
+  map<string, string> extra = 9;
+}
+
+// The engine loaded an instruction file or memory into its context (claude's InstructionsLoaded): its path, its kind (`User`, `Project`, `Local`, `Managed`), why it was loaded and what triggered it. Never its content (the payload carries none; its size and digest are not read from the file). external_id `hook:instructions:<session>:<prompt_id>:<reason>:<path>`.
+message RecordInstructionsLoaded {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.InstructionsLoaded"]
+  };
+
+  string prompt_id = 1;
+  string file_path = 2;
+  string memory_type = 3;
+  string load_reason = 4;
+  repeated string globs = 5;
+  string trigger_file_path = 6;
+  string parent_file_path = 7;
+  map<string, string> extra = 8;
+}
+
+message InstructionsLoaded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string file_path = 2;
+  string memory_type = 3;
+  string load_reason = 4;
+  repeated string globs = 5;
+  string trigger_file_path = 6;
+  string parent_file_path = 7;
+  map<string, string> extra = 8;
+}
+
+// One of the engine's own tasks was created (claude's TaskCreated): its id, its subject (masked, one line) and the teammate that owns it; the description is not recorded. external_id `hook:task-created:<session>:<task id>`.
+message RecordTaskCreated {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.TaskCreated"]
+  };
+
+  string prompt_id = 1;
+  string task_id = 2;
+  string subject = 3;
+  string teammate_name = 4;
+  map<string, string> extra = 5;
+}
+
+message TaskCreated {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string task_id = 2;
+  string subject = 3;
+  string teammate_name = 4;
+  map<string, string> extra = 5;
+}
+
+// One of the engine's own tasks was completed (claude's TaskCompleted): its id, its subject (masked, one line) and the teammate that owns it; the description is not recorded. external_id `hook:task-completed:<session>:<task id>`.
+message RecordTaskCompleted {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.TaskCompleted"]
+  };
+
+  string prompt_id = 1;
+  string task_id = 2;
+  string subject = 3;
+  string teammate_name = 4;
+  map<string, string> extra = 5;
+}
+
+message TaskCompleted {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string task_id = 2;
+  string subject = 3;
+  string teammate_name = 4;
+  map<string, string> extra = 5;
+}

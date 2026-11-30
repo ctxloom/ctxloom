@@ -35,6 +35,10 @@ fn unified(native: &str) -> String {
         "PermissionDenied" => "permission_denied",
         "Elicitation" => "elicitation",
         "ElicitationResult" => "elicitation_result",
+        "UserPromptExpansion" => "prompt_expansion",
+        "InstructionsLoaded" => "instructions_loaded",
+        "TaskCreated" => "task_created",
+        "TaskCompleted" => "task_completed",
         "PreCompact" => "compaction_before",
         "PostCompact" => "compaction_after",
         other => other,
@@ -240,6 +244,31 @@ const DETAIL_KEYS: &[(&str, &[&str])] = &[
             "content",
         ],
     ),
+    (
+        "UserPromptExpansion",
+        &[
+            "expansion_type",
+            "command_name",
+            "command_args",
+            "command_source",
+        ],
+    ),
+    (
+        "InstructionsLoaded",
+        &[
+            "file_path",
+            "memory_type",
+            "load_reason",
+            "globs",
+            "trigger_file_path",
+            "parent_file_path",
+        ],
+    ),
+    ("TaskCreated", &["task_id", "task_subject", "teammate_name"]),
+    (
+        "TaskCompleted",
+        &["task_id", "task_subject", "teammate_name"],
+    ),
     // details-table: one row a native event
 ];
 
@@ -251,9 +280,19 @@ fn details_of(native: &str, doc: &Json) -> BTreeMap<String, String> {
     keys.iter()
         .filter_map(|key| {
             let value = doc.get(key)?;
-            let text = value
-                .as_str()
-                .map_or_else(|| compact(value), str::to_string);
+            // A list of strings (a glob list) is one per line; any other
+            // document compact.
+            let text = value.as_str().map_or_else(
+                || match value.as_array() {
+                    Some(items) if items.iter().all(|i| i.as_str().is_some()) => items
+                        .iter()
+                        .filter_map(Json::as_str)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    _ => compact(value),
+                },
+                str::to_string,
+            );
             Some(((*key).to_string(), text))
         })
         .collect()

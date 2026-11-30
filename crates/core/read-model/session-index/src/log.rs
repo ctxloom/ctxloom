@@ -234,6 +234,14 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
             }),
             e.extra.clone().into_iter().collect(),
         ),
+        _ => return interaction_arm_of(event),
+    })
+}
+
+/// The arm of an event of the interaction kinds (an elicitation, an expansion,
+/// the instructions loaded, a task): each a plain entry.
+fn interaction_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
+    Some(match event {
         SessionEvent::ElicitationAsked(e) => (
             Arm::Elicitation(v1::LogElicitation {
                 mcp_server: e.mcp_server.clone(),
@@ -251,6 +259,47 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
                 elicitation_id: e.elicitation_id.clone(),
                 action: e.action.clone(),
                 state: v1::log_elicitation::State::Answered as i32,
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
+        SessionEvent::PromptExpanded(e) => (
+            Arm::PromptExpanded(v1::LogPromptExpanded {
+                prompt_id: e.prompt_id.clone(),
+                expansion_type: e.expansion_type.clone(),
+                command_name: e.command_name.clone(),
+                args_bytes: e.args_bytes,
+                expansion_bytes: e.expansion_bytes,
+                expansion_sha256: e.expansion_sha256.clone(),
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
+        SessionEvent::InstructionsLoaded(e) => (
+            Arm::InstructionsLoaded(v1::LogInstructionsLoaded {
+                file_path: e.file_path.clone(),
+                memory_type: e.memory_type.clone(),
+                load_reason: e.load_reason.clone(),
+                trigger_file_path: e.trigger_file_path.clone(),
+                parent_file_path: e.parent_file_path.clone(),
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
+        SessionEvent::TaskCreated(e) => (
+            Arm::Task(v1::LogTask {
+                prompt_id: e.prompt_id.clone(),
+                task_id: e.task_id.clone(),
+                subject: e.subject.clone(),
+                teammate_name: e.teammate_name.clone(),
+                state: v1::log_task::State::Created as i32,
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
+        SessionEvent::TaskCompleted(e) => (
+            Arm::Task(v1::LogTask {
+                prompt_id: e.prompt_id.clone(),
+                task_id: e.task_id.clone(),
+                subject: e.subject.clone(),
+                teammate_name: e.teammate_name.clone(),
+                state: v1::log_task::State::Completed as i32,
             }),
             e.extra.clone().into_iter().collect(),
         ),

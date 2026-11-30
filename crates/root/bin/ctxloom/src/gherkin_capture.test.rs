@@ -478,6 +478,9 @@ fn child_registered(w: &mut World) {
             "StopFailure",
             "SubagentStart",
             "SubagentStop",
+            "TaskCompleted",
+            "TaskCreated",
+            "UserPromptExpansion",
             "UserPromptSubmit",
         ]
     );

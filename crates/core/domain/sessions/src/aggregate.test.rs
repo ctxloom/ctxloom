@@ -1602,3 +1602,69 @@ fn elicitation_answered_is_recorded_on_a_live_session_once() {
         .fact(fact(), "hook:elicit-result:s:e")
         .is_empty());
 }
+
+#[test]
+fn prompt_expanded_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordPromptExpanded {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:expand:s:p:c");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::PromptExpanded(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:expand:s:p:c").is_empty());
+    assert!(Session::new().fact(fact(), "hook:expand:s:p:c").is_empty());
+}
+
+#[test]
+fn instructions_loaded_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordInstructionsLoaded {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:instructions:s:p:r:f");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::InstructionsLoaded(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:instructions:s:p:r:f").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:instructions:s:p:r:f")
+        .is_empty());
+}
+
+#[test]
+fn task_created_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordTaskCreated {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:task-created:s:t1");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::TaskCreated(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:task-created:s:t1").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:task-created:s:t1")
+        .is_empty());
+}
+
+#[test]
+fn task_completed_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordTaskCompleted {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:task-completed:s:t1");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::TaskCompleted(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:task-completed:s:t1").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:task-completed:s:t1")
+        .is_empty());
+}

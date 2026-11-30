@@ -809,6 +809,30 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And "brisk-copper-moth" started the tool "Bash" with the command "cargo build --release"
       Then a later frame's log section ends with "tool Bash started: cargo build --release"
 
+    Scenario: A failed tool ends the wait and the log says it failed and why
+      # new: owner 2026-11-30; DRAFT. PostToolUseFailure closes the tool's start by its call id and is a log entry
+      # of its own (nothing else is wired to it).
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose hooks delivered the prompt "build it"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And "brisk-copper-moth" started the tool "Bash" with the command "make"
+      Then the frame's row for "brisk-copper-moth" shows the state "waiting"
+      When "brisk-copper-moth" had the tool "Bash" fail with "exit 2"
+      Then the frame's row for "brisk-copper-moth" shows the state "working"
+      And a later frame's log section ends with "exit 2"
+
+    Scenario: A failed turn ends the turn and the log says why
+      # new: owner 2026-11-30; DRAFT. StopFailure is a log entry that ends the turn in the fold; the session reads idle.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose hooks delivered the prompt "build it"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      Then the frame's row for "brisk-copper-moth" shows the state "working"
+      When the turn of "brisk-copper-moth" fails with "rate_limit"
+      Then the frame's row for "brisk-copper-moth" shows the state "idle"
+      And a later frame's log section ends with "turn failed: rate_limit"
+
     Scenario: A session working when the screen opens is shown working, with the time since its prompt
       # new: DRAFT.
       Given an initialized ctxloom project

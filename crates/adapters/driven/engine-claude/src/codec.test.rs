@@ -638,3 +638,52 @@ fn test_elicitation_answered_decodes_its_payload() {
     assert_eq!(detail("action"), Some("accept"));
     assert_eq!(detail("content"), Some(r#"{"repo":"x/y"}"#));
 }
+
+#[test]
+fn test_prompt_expanded_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"UserPromptExpansion","prompt_id":"p1","expansion_type":"slash_command","command_name":"review","command_args":"main..HEAD","command_source":"project","prompt":"Review the diff..."}"#,
+    );
+    assert_eq!(ev.event, "prompt_expansion");
+    assert_eq!(ev.prompt, "Review the diff...");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("command_name"), Some("review"));
+    assert_eq!(detail("command_args"), Some("main..HEAD"));
+    assert_eq!(detail("expansion_type"), Some("slash_command"));
+}
+
+#[test]
+fn test_instructions_loaded_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"InstructionsLoaded","file_path":"/p/CLAUDE.md","memory_type":"Project","load_reason":"session_start","globs":["src/**","docs/**"]}"#,
+    );
+    assert_eq!(ev.event, "instructions_loaded");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("file_path"), Some("/p/CLAUDE.md"));
+    assert_eq!(detail("memory_type"), Some("Project"));
+    assert_eq!(detail("globs"), Some("src/**\ndocs/**"));
+}
+
+#[test]
+fn test_task_created_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"TaskCreated","prompt_id":"p1","task_id":"t1","task_subject":"Write the tests","task_description":"long text","teammate_name":"bob"}"#,
+    );
+    assert_eq!(ev.event, "task_created");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("task_id"), Some("t1"));
+    assert_eq!(detail("task_subject"), Some("Write the tests"));
+    assert_eq!(detail("task_description"), None);
+}
+
+#[test]
+fn test_task_completed_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"TaskCompleted","prompt_id":"p1","task_id":"t1","task_subject":"Write the tests","task_description":"long text","teammate_name":"bob"}"#,
+    );
+    assert_eq!(ev.event, "task_completed");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("task_id"), Some("t1"));
+    assert_eq!(detail("task_subject"), Some("Write the tests"));
+    assert_eq!(detail("task_description"), None);
+}

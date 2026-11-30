@@ -49,9 +49,13 @@ use crate::{
 use crate::{ElicitationAnswered, RecordElicitationAnswered};
 use crate::{ElicitationAsked, RecordElicitationAsked};
 use crate::{EngineSessionEnded, RecordEngineSessionEnded};
+use crate::{InstructionsLoaded, RecordInstructionsLoaded};
 use crate::{Notified, RecordNotified};
+use crate::{PromptExpanded, RecordPromptExpanded};
 use crate::{RecordSubagentStarted, SubagentStarted};
 use crate::{RecordSubagentStopped, SubagentStopped};
+use crate::{RecordTaskCompleted, TaskCompleted};
+use crate::{RecordTaskCreated, TaskCreated};
 use crate::{RecordToolDenied, ToolDenied};
 use crate::{RecordToolFailed, ToolFailed};
 use crate::{RecordTurnFailed, TurnFailed};
@@ -723,6 +727,85 @@ impl SessionAggregate {
         }))
     }
 
+    /// RecordPromptExpanded: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordPromptExpanded)]
+    fn hook_prompt_expanded(
+        &self,
+        fact: RecordPromptExpanded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| PromptExpanded {
+            prompt_id: fact.prompt_id,
+            expansion_type: fact.expansion_type,
+            command_name: fact.command_name,
+            command_source: fact.command_source,
+            args_bytes: fact.args_bytes,
+            args_sha256: fact.args_sha256,
+            expansion_bytes: fact.expansion_bytes,
+            expansion_sha256: fact.expansion_sha256,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordInstructionsLoaded: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordInstructionsLoaded)]
+    fn hook_instructions_loaded(
+        &self,
+        fact: RecordInstructionsLoaded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| InstructionsLoaded {
+            prompt_id: fact.prompt_id,
+            file_path: fact.file_path,
+            memory_type: fact.memory_type,
+            load_reason: fact.load_reason,
+            globs: fact.globs,
+            trigger_file_path: fact.trigger_file_path,
+            parent_file_path: fact.parent_file_path,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordTaskCreated: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordTaskCreated)]
+    fn hook_task_created(
+        &self,
+        fact: RecordTaskCreated,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| TaskCreated {
+            prompt_id: fact.prompt_id,
+            task_id: fact.task_id,
+            subject: fact.subject,
+            teammate_name: fact.teammate_name,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordTaskCompleted: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordTaskCompleted)]
+    fn hook_task_completed(
+        &self,
+        fact: RecordTaskCompleted,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| TaskCompleted {
+            prompt_id: fact.prompt_id,
+            task_id: fact.task_id,
+            subject: fact.subject,
+            teammate_name: fact.teammate_name,
+            extra: fact.extra,
+        }))
+    }
+
     /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a live session, nothing on a stream with none.
     #[handles_fact(RecordTurnEnded)]
@@ -966,6 +1049,38 @@ impl SessionAggregate {
     #[cfg_attr(test, mutants::skip)]
     #[applies(TurnEnded)]
     fn applied_turnended(&mut self, event: TurnEnded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(TaskCompleted)]
+    fn applied_task_completed(&mut self, event: TaskCompleted, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(TaskCreated)]
+    fn applied_task_created(&mut self, event: TaskCreated, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(InstructionsLoaded)]
+    fn applied_instructions_loaded(&mut self, event: InstructionsLoaded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(PromptExpanded)]
+    fn applied_prompt_expanded(&mut self, event: PromptExpanded, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

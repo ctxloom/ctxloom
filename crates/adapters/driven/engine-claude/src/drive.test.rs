@@ -274,12 +274,16 @@ fn an_interactive_home_gets_settings_whose_hooks_call_ctxloom_execute() {
     for event in [
         "Elicitation",
         "ElicitationResult",
+        "InstructionsLoaded",
         "MessageDisplay",
         "PostCompact",
         "PostToolBatch",
         "PreCompact",
         "SessionStart",
         "Stop",
+        "TaskCompleted",
+        "TaskCreated",
+        "UserPromptExpansion",
         "UserPromptSubmit",
     ] {
         let group = hooks
@@ -371,6 +375,9 @@ fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
             "StopFailure",
             "SubagentStart",
             "SubagentStop",
+            "TaskCompleted",
+            "TaskCreated",
+            "UserPromptExpansion",
             "UserPromptSubmit",
         ]
     );
@@ -386,6 +393,7 @@ fn an_interactive_home_registers_the_session_start_too() {
         [
             "Elicitation",
             "ElicitationResult",
+            "InstructionsLoaded",
             "MessageDisplay",
             "Notification",
             "PermissionDenied",
@@ -400,6 +408,9 @@ fn an_interactive_home_registers_the_session_start_too() {
             "StopFailure",
             "SubagentStart",
             "SubagentStop",
+            "TaskCompleted",
+            "TaskCreated",
+            "UserPromptExpansion",
             "UserPromptSubmit",
         ]
     );

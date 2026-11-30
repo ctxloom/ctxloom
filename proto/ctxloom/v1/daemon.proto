@@ -1846,6 +1846,9 @@ message LogEntry {
     LogToolDenied tool_denied = 18;
     LogEngineSessionEnd engine_session_end = 19;
     LogElicitation elicitation = 20;
+    LogPromptExpanded prompt_expanded = 21;
+    LogInstructionsLoaded instructions_loaded = 22;
+    LogTask task = 23;
   }
   // The engine's own data for this entry that no common arm holds, as its
   // adapter attached it to the observation: keys namespaced by engine
@@ -1970,6 +1973,39 @@ message LogElicitation {
   string mode = 2;
   string elicitation_id = 3;
   string action = 4;
+  State state = 5;
+}
+
+// A command expanded a prompt. The command by name and type, the expansion as size and SHA-256 (lowercase hex); never its text or arguments.
+message LogPromptExpanded {
+  string prompt_id = 1;
+  string expansion_type = 2;
+  string command_name = 3;
+  uint64 args_bytes = 4;
+  uint64 expansion_bytes = 5;
+  string expansion_sha256 = 6;
+}
+
+// The engine loaded an instruction file or memory. The path and why; never the content: this is the context's provenance.
+message LogInstructionsLoaded {
+  string file_path = 1;
+  string memory_type = 2;
+  string load_reason = 3;
+  string trigger_file_path = 4;
+  string parent_file_path = 5;
+}
+
+// One of the engine's own tasks was created or completed (claude's TaskCreated and TaskCompleted): its id and its subject (masked, one line); the description is not recorded.
+message LogTask {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    CREATED = 1;
+    COMPLETED = 2;
+  }
+  string prompt_id = 1;
+  string task_id = 2;
+  string subject = 3;
+  string teammate_name = 4;
   State state = 5;
 }
 

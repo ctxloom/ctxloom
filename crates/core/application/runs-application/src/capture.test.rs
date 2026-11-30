@@ -1235,3 +1235,118 @@ fn elicitation_answered_observes_its_fact() {
         format!("hook:elicit-result:{S}:e1")
     );
 }
+
+#[test]
+fn prompt_expanded_observes_its_fact() {
+    let ev = HookEvent {
+        event: "prompt_expansion".to_string(),
+        prompt_id: "p1".to_string(),
+        prompt: "Review the diff...".to_string(),
+        details: [
+            ("expansion_type".to_string(), "slash_command".to_string()),
+            ("command_name".to_string(), "review".to_string()),
+            ("command_args".to_string(), "main..HEAD".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::PromptExpanded(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.command_name.as_str(), f.args_bytes, f.expansion_bytes),
+        ("review", 10, 18)
+    );
+    assert_eq!(
+        f.expansion_sha256,
+        format!("{:x}", Sha256::digest(b"Review the diff..."))
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:expand:{S}:p1:review")
+    );
+}
+
+#[test]
+fn instructions_loaded_observes_its_fact() {
+    let ev = HookEvent {
+        event: "instructions_loaded".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("file_path".to_string(), "/p/CLAUDE.md".to_string()),
+            ("memory_type".to_string(), "Project".to_string()),
+            ("load_reason".to_string(), "session_start".to_string()),
+            ("globs".to_string(), "a\nb".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::InstructionsLoaded(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(f.globs, ["a", "b"]);
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:instructions:{S}:p1:session_start:/p/CLAUDE.md")
+    );
+}
+
+#[test]
+fn task_created_observes_its_fact() {
+    let ev = HookEvent {
+        event: "task_created".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("task_id".to_string(), "t1".to_string()),
+            (
+                "task_subject".to_string(),
+                "Write the tests\nmore".to_string(),
+            ),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::TaskCreated(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.task_id.as_str(), f.subject.as_str()),
+        ("t1", "Write the tests")
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:task-created:{S}:t1")
+    );
+}
+
+#[test]
+fn task_completed_observes_its_fact() {
+    let ev = HookEvent {
+        event: "task_completed".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("task_id".to_string(), "t1".to_string()),
+            (
+                "task_subject".to_string(),
+                "Write the tests\nmore".to_string(),
+            ),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::TaskCompleted(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.task_id.as_str(), f.subject.as_str()),
+        ("t1", "Write the tests")
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:task-completed:{S}:t1")
+    );
+}

@@ -308,6 +308,46 @@ impl TimelineIndex {
         })
     }
 
+    /// The tool the session waits on, and since when: while a turn is in
+    /// flight, the oldest tool call that started and whose call is not
+    /// recorded, paired by the call's id (a start that arrives after its
+    /// call, as a held fact does, closes nothing). Nothing is in flight past
+    /// the turn's end, a new prompt, a run's exit or a clear, so a call whose
+    /// record never arrived cannot strand the state.
+    pub fn waiting_on(&self, session: &str) -> Option<(String, Timestamp)> {
+        let timeline = self.sessions.get(session)?;
+        let mut started: Vec<(&str, &str, Timestamp)> = Vec::new();
+        let mut closed: Vec<&str> = Vec::new();
+        let mut working = false;
+        for entry in timeline.entries.iter().rev() {
+            match &entry.log.entry {
+                Some(Arm::Prompt(_)) => {
+                    working = true;
+                    break;
+                }
+                Some(Arm::TurnEnd(_) | Arm::Clear(_)) => break,
+                Some(Arm::Lifecycle(lifecycle))
+                    if lifecycle.kind == log_lifecycle::Kind::Exited as i32 =>
+                {
+                    break
+                }
+                Some(Arm::Tool(tool)) => closed.push(&tool.tool_use_id),
+                Some(Arm::ToolStarted(tool)) => {
+                    started.push((&tool.tool_use_id, &tool.name, entry.time));
+                }
+                _ => {}
+            }
+        }
+        if !working {
+            return None;
+        }
+        started
+            .into_iter()
+            .rev()
+            .find(|(id, _, _)| !closed.contains(id))
+            .map(|(_, name, since)| (name.to_string(), since))
+    }
+
     /// The entries of `session` received after `n`, oldest first.
     pub fn after(&self, session: &str, n: u64) -> Vec<Entry> {
         self.entries(session)

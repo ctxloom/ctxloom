@@ -524,3 +524,138 @@ fn test_the_exit_of_a_run_ends_the_turn_in_flight() {
         .unwrap();
     assert!(!timeline.is_working(&session_id(1)));
 }
+
+fn started(id: &str, tool: &str) -> SessionEvent {
+    SessionEvent::ToolStarted(sessions::ToolStarted {
+        prompt_id: "p1".to_string(),
+        tool_use_id: id.to_string(),
+        tool: tool.to_string(),
+        ..Default::default()
+    })
+}
+
+fn called(id: &str, tool: &str) -> SessionEvent {
+    SessionEvent::ToolCalled(sessions::ToolCalled {
+        prompt_id: "p1".to_string(),
+        tool_use_id: id.to_string(),
+        tool: tool.to_string(),
+        ..Default::default()
+    })
+}
+
+fn timeline_of(events: Vec<(i64, SessionEvent)>) -> TimelineIndex {
+    let mut timeline = TimelineIndex::default();
+    timeline
+        .project(&book(SESSION_DOMAIN, 1, 0, events))
+        .unwrap();
+    timeline
+}
+
+fn waiting(timeline: &TimelineIndex) -> Option<(String, i64)> {
+    timeline
+        .waiting_on(&session_id(1))
+        .map(|(tool, since)| (tool, since.seconds))
+}
+
+// Owner 2026-11-30: a turn in flight whose tool started and did not end is a
+// wait, from the tool's start; the call's record ends it.
+#[test]
+fn test_a_started_tool_is_a_wait_until_its_call_is_recorded() {
+    let mut timeline = timeline_of(vec![
+        (100, minted()),
+        (110, prompt("go")),
+        (120, started("t1", "Bash")),
+    ]);
+    assert_eq!(waiting(&timeline), Some(("Bash".to_string(), 120)));
+    timeline
+        .project(&book(
+            SESSION_DOMAIN,
+            1,
+            3,
+            vec![(150, called("t1", "Bash"))],
+        ))
+        .unwrap();
+    assert_eq!(waiting(&timeline), None);
+    assert!(timeline.is_working(&session_id(1)));
+}
+
+#[test]
+fn test_a_parallel_batch_waits_on_the_oldest_call_still_in_flight() {
+    let timeline = timeline_of(vec![
+        (100, minted()),
+        (110, prompt("go")),
+        (120, started("t1", "Bash")),
+        (121, started("t2", "WebFetch")),
+        (130, called("t1", "Bash")),
+    ]);
+    assert_eq!(waiting(&timeline), Some(("WebFetch".to_string(), 121)));
+    let both = timeline_of(vec![
+        (100, minted()),
+        (110, prompt("go")),
+        (120, started("t1", "Bash")),
+        (121, started("t2", "WebFetch")),
+    ]);
+    assert_eq!(waiting(&both), Some(("Bash".to_string(), 120)));
+}
+
+// The turn's end, the next prompt and a run's exit leave nothing in flight
+// (a dropped PostToolBatch must not strand the state).
+#[test]
+fn test_nothing_is_in_flight_past_the_turns_end_a_new_prompt_or_the_runs_exit() {
+    for closer in [turn_end(), ended("runner-exit")] {
+        let timeline = timeline_of(vec![
+            (100, minted()),
+            (110, prompt("go")),
+            (120, started("t1", "Bash")),
+            (130, closer),
+        ]);
+        assert_eq!(waiting(&timeline), None);
+    }
+    let timeline = timeline_of(vec![
+        (100, minted()),
+        (110, prompt("go")),
+        (120, started("t1", "Bash")),
+        (130, turn_end()),
+        (140, prompt("again")),
+    ]);
+    assert_eq!(waiting(&timeline), None);
+    assert!(timeline.is_working(&session_id(1)));
+}
+
+// A start delivered late (a held fact) lands after its call in time order and
+// still closes: the call's id is the pairing, not the order.
+#[test]
+fn test_a_start_that_arrives_after_its_call_waits_on_nothing() {
+    let timeline = timeline_of(vec![
+        (100, minted()),
+        (110, prompt("go")),
+        (130, called("t1", "Bash")),
+        (140, started("t1", "Bash")),
+    ]);
+    assert_eq!(waiting(&timeline), None);
+}
+
+#[test]
+fn test_a_session_that_is_not_working_waits_on_nothing() {
+    let timeline = timeline_of(vec![(100, minted()), (120, started("t1", "Bash"))]);
+    assert_eq!(waiting(&timeline), None);
+    assert_eq!(waiting(&TimelineIndex::default()), None);
+}
+
+#[test]
+fn test_a_tool_start_is_an_entry_of_the_timeline() {
+    let timeline = timeline_of(vec![
+        (100, minted()),
+        (110, prompt("go")),
+        (120, started("t1", "Bash")),
+    ]);
+    let entries = timeline.entries(&session_id(1));
+    assert!(matches!(
+        entries.last().and_then(|e| e.log.entry.as_ref()),
+        Some(Arm::ToolStarted(s)) if s.name == "Bash"
+    ));
+    assert_eq!(
+        timeline.last_activity_at(&session_id(1)).map(|t| t.seconds),
+        Some(120)
+    );
+}

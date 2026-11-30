@@ -75,9 +75,10 @@ impl session_cli::TopSource for DaemonTop<'_> {
         // A session named by its harp alone is a session of the project the
         // command is in: where there is none, it is refused (as `session
         // show` refuses it), before any daemon is looked for.
-        if !all && !matches!(self.wiring.registration(), Ok(Some(_))) {
+        if !matches!(self.wiring.registration(), Ok(Some(_))) {
             let request = make("", "")?;
-            if !request.session.is_empty() && !request.session.starts_with("projects/") {
+            let by_harp = |name: &str| name.starts_with("/sessions/");
+            if by_harp(&request.session) || by_harp(&request.log_session) {
                 let cwd = self
                     .wiring
                     .env()

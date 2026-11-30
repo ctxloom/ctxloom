@@ -408,10 +408,21 @@ fn test_the_bottom_line_follows_the_focus_to_the_asks() {
         ..toned()
     });
     assert!(
-        line.contains("up/down ask") && line.contains("tab table"),
+        line.contains("up/down ask") && line.contains("tab log"),
         "{line:?}"
     );
     assert!(!line.contains("filter"), "{line:?}");
+}
+
+#[test]
+fn test_the_bottom_line_names_the_scrolling_keys_while_the_log_has_the_focus() {
+    let line = last_line(&Frame {
+        log_focused: true,
+        ..toned()
+    });
+    for key in ["pgup/pgdn", "home", "end", "tab table"] {
+        assert!(line.contains(key), "{key} in {line:?}");
+    }
 }
 
 #[test]
@@ -826,4 +837,13 @@ fn test_an_ask_taller_than_the_pane_ends_with_a_marker_naming_the_lines_hidden()
         lines.iter().any(|l| l.contains("log of brisk")),
         "{lines:#?}"
     );
+}
+
+#[test]
+fn test_the_line_above_the_bottom_one_names_the_keys_that_act_on_the_session() {
+    let buffer = buffer_of(&toned(), true);
+    let above: String = (0..80).map(|x| buffer[(x, 22)].symbol()).collect();
+    for key in ["m message", "c close", "x stop"] {
+        assert!(above.contains(key), "{key} in {above:?}");
+    }
 }

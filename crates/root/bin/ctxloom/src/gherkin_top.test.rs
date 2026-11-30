@@ -963,7 +963,14 @@ fn is_given_the_prompt(w: &mut World, harp: String, prompt: String) {
         &harp,
         "UserPromptSubmit",
         daemon_spec::USER_PROMPT_SUBMIT,
-        |body| body["prompt"] = Value::String(prompt),
+        |body| {
+            // Each prompt its own: one id would make every later one a
+            // redelivery of the first.
+            let id: u64 = prompt.bytes().fold(7, |h, b| h * 31 + u64::from(b));
+            body["prompt_id"] =
+                Value::from(format!("7e000000-0000-4000-8000-{id:012x}")[..36].to_string());
+            body["prompt"] = Value::String(prompt);
+        },
     );
 }
 

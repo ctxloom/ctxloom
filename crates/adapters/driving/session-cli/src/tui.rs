@@ -9,7 +9,10 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+    MouseEventKind,
+};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -81,6 +84,8 @@ impl Tui {
     /// Take the terminal over, looking as `look` says.
     pub fn take(look: Look) -> Result<Tui, Failure> {
         let terminal = ratatui::try_init().map_err(|e| drawing(&e))?;
+        // The wheel scrolls the log.
+        crossterm::execute!(std::io::stdout(), EnableMouseCapture).map_err(|e| drawing(&e))?;
         Ok(Tui { terminal, look })
     }
 }
@@ -89,6 +94,7 @@ impl Drop for Tui {
     // Puts the person's terminal back; nothing a unit test can observe.
     #[cfg_attr(test, mutants::skip)]
     fn drop(&mut self) {
+        let _ = crossterm::execute!(std::io::stdout(), DisableMouseCapture);
         ratatui::restore();
     }
 }
@@ -269,7 +275,7 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
         Constraint::Length(1 + frame.status.len() as u16),
         Constraint::Length(top.max(2)),
         Constraint::Min(1),
-        Constraint::Length(1),
+        Constraint::Length(2),
     ])
     .areas(screen.area());
     let mut head = vec![header_of(frame, colour)];
@@ -340,10 +346,16 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
 
     paint_pane(screen, frame, look, pane);
     screen.render_widget(
-        Paragraph::new(Line::styled(
-            help_of(frame.asks_focused),
-            style_of(Tone::Quiet, colour),
-        )),
+        Paragraph::new(vec![
+            Line::styled(
+                session_keys_of(frame.asks_focused, frame.log_focused),
+                style_of(Tone::Quiet, colour),
+            ),
+            Line::styled(
+                help_of(frame.asks_focused, frame.log_focused),
+                style_of(Tone::Quiet, colour),
+            ),
+        ]),
         help,
     );
 }
@@ -502,12 +514,24 @@ fn rule(title: &str, width: u16, look: &Look) -> Line<'static> {
     ])
 }
 
+/// The keys that act on the selected session, said above the bottom line
+/// while the table has the focus.
+fn session_keys_of(asks_focused: bool, log_focused: bool) -> &'static str {
+    match asks_focused || log_focused {
+        true => "",
+        false => " m message  c close (asks first)  x stop its run (asks first)",
+    }
+}
+
 /// The keys the screen answers to, as the bottom line says them: those of
 /// the table, or of the asks while they have the focus.
-fn help_of(asks_focused: bool) -> &'static str {
-    match asks_focused {
-        true => " up/down ask  1-9 answer  tab table  q quit",
-        false => " up/down select  tab asks  1-9 answer  f filter  s sort  r reverse  q quit",
+fn help_of(asks_focused: bool, log_focused: bool) -> &'static str {
+    match (asks_focused, log_focused) {
+        (_, true) => " pgup/pgdn page  home oldest  end newest  wheel scroll  tab table  q quit",
+        (true, false) => " up/down ask  1-9 answer  tab log  q quit",
+        (false, false) => {
+            " up/down select  tab asks  1-9 answer  f filter  s sort  r reverse  q quit"
+        }
     }
 }
 
@@ -524,6 +548,17 @@ pub fn keys(stop: &Arc<AtomicBool>) -> Receiver<Input> {
             }
             let key = match event::read() {
                 Ok(Event::Key(key)) => key,
+                Ok(Event::Mouse(mouse)) => {
+                    let wheel = match mouse.kind {
+                        MouseEventKind::ScrollUp => Key::WheelUp,
+                        MouseEventKind::ScrollDown => Key::WheelDown,
+                        _ => continue,
+                    };
+                    if send.send(Input::Key(wheel)).is_err() {
+                        return;
+                    }
+                    continue;
+                }
                 Ok(Event::Resize(width, height)) => {
                     if send.send(Input::Resize(width, height)).is_err() {
                         return;
@@ -560,6 +595,10 @@ fn named(code: KeyCode, modifiers: KeyModifiers) -> Option<Key> {
         KeyCode::Enter => Key::Enter,
         KeyCode::Backspace => Key::Backspace,
         KeyCode::Esc => Key::Esc,
+        KeyCode::PageUp => Key::PageUp,
+        KeyCode::PageDown => Key::PageDown,
+        KeyCode::Home => Key::Home,
+        KeyCode::End => Key::End,
         _ => return None,
     })
 }

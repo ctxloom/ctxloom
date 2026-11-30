@@ -120,6 +120,8 @@ impl TopSource for Source {
 #[derive(Default)]
 struct Answers {
     answered: RefCell<Vec<(String, bool)>>,
+    /// `send`, `close` and `stop` as they were asked.
+    acted: RefCell<Vec<String>>,
 }
 
 impl TopAnswers for Answers {
@@ -137,6 +139,23 @@ impl TopAnswers for Answers {
             .borrow_mut()
             .push((option.to_string(), write_rule));
         Ok(format!("answered {option}"))
+    }
+
+    fn send(&self, session: &str, urgency: &str, text: &str) -> Result<String, String> {
+        self.acted
+            .borrow_mut()
+            .push(format!("send {session} {urgency} {text}"));
+        Ok("m-1 recorded".to_string())
+    }
+
+    fn close(&self, session: &str) -> Result<String, String> {
+        self.acted.borrow_mut().push(format!("close {session}"));
+        Ok("closed".to_string())
+    }
+
+    fn stop(&self, session: &str) -> Result<String, String> {
+        self.acted.borrow_mut().push(format!("stop {session}"));
+        Err("brisk-copper-moth has no run to stop".to_string())
     }
 }
 
@@ -760,4 +779,45 @@ fn test_resize_lines_are_not_mistaken_for_malformed_ones() {
     assert_eq!(resized("resize axb"), None);
     assert_eq!(resized("80x24"), None);
     assert_eq!(resized("resize 70000x24"), None);
+}
+
+#[test]
+fn test_message_close_and_stop_are_asked_of_the_daemon_and_said_as_the_status() {
+    let script = vec![
+        vec![
+            key(Key::Down),
+            key(Key::Char('m')),
+            Input::Line("hello".to_string()),
+            Input::Line("wake".to_string()),
+        ],
+        vec![key(Key::Char('c')), key(Key::Char('y'))],
+        vec![key(Key::Char('x')), key(Key::Char('y'))],
+        vec![quit()],
+    ];
+    let (frames, _, answers) = run(&[], script);
+    let acted = answers.acted.borrow();
+    assert_eq!(acted.len(), 3, "{acted:?}");
+    assert!(
+        acted[0].starts_with("send projects/p/sessions/") && acted[0].ends_with(" wake hello"),
+        "{acted:?}"
+    );
+    assert!(
+        acted[1].starts_with("close projects/p/sessions/"),
+        "{acted:?}"
+    );
+    assert!(
+        acted[2].starts_with("stop projects/p/sessions/"),
+        "{acted:?}"
+    );
+    let said: Vec<&str> = frames
+        .iter()
+        .flat_map(|f| f.status.iter().map(String::as_str))
+        .collect();
+    for line in [
+        "m-1 recorded",
+        "closed",
+        "brisk-copper-moth has no run to stop",
+    ] {
+        assert!(said.contains(&line), "{line} in {said:?}");
+    }
 }

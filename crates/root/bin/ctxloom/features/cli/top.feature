@@ -617,6 +617,13 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the command exits with code 48
       And the refusal is "daemon-api-contract-project-unknown"
 
+    Scenario: Outside a ctxloom project a log named by its harp alone is refused, as a session is
+      # new: DRAFT.
+      Given a directory that is in no ctxloom project
+      When I run "ctxloom top --log brisk-copper-moth --format json"
+      Then the command exits with code 48
+      And the refusal is "daemon-api-contract-project-unknown"
+
     Scenario: A session of another project is watched by its full name
       # new: DRAFT; `projects/{p}/sessions/{s}` is a spelling of the scope.
       Given an initialized ctxloom project
@@ -921,6 +928,67 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When I press "q"
       Then nothing was written outside the frames
 
+    Scenario: m sends a message to the selected session, asking its text then its urgency, as `session send` does
+      # new: DRAFT (owner ruling 2026-11-30). The urgency's default is inform.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" that is open and idle
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "m" and type "check the tests"
+      Then the status says "urgency to brisk-copper-moth"
+      When I press "wake"
+      Then the status says "recorded"
+      And the child ran a turn on "check the tests"
+
+    Scenario: A message with no urgency typed is an inform
+      # new: DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" that is open and idle
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "m" and type "check the tests"
+      And I press "inform"
+      Then the status says "recorded"
+      And the child ran no turn, and lists "check the tests" as waiting for one
+
+    Scenario: c asks before it closes the selected session, and the default is no
+      # new: DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" that is open and idle
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "c"
+      Then the status says "close brisk-copper-moth? [y/N]"
+      When I press "n"
+      Then the status says "not closed"
+      When I press "c"
+      And I press "y"
+      Then the status says "closed"
+      And the child "brisk-copper-moth" is listed as closed, its engine has exited and its hand-off file is gone
+
+    Scenario: x asks before it stops the selected session's run, which stays open
+      # new: DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" that is in the middle of a turn
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "x"
+      Then the status says "stop brisk-copper-moth? [y/N]"
+      When I press "y"
+      Then the status says "asked to stop"
+      And "brisk-copper-moth"'s assistant was asked to stop, and has exited
+
+    Scenario: The hotkeys act from a directory in no ctxloom project, on the session's own project
+      # new: DRAFT; the session is addressed by its full name.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" that is open and idle
+      And a directory that is in no ctxloom project
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "c"
+      And I press "y"
+      Then the status says "closed"
+
     Scenario: top run from a directory in no ctxloom project answers an ask through its own project
       # new: DRAFT; the owner's ruling 2026-11-30: approvals work from any directory.
       Given an initialized ctxloom project
@@ -966,6 +1034,40 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the log section has "started" and then "review the migration"
       When "brisk-copper-moth" says "the migration is reversible"
       Then a later frame's log section ends with "the migration is reversible"
+
+    Scenario: The log scrolls back with the keys, holds its view while entries arrive, and follows again at the end
+      # new: DRAFT (owner ruling 2026-11-30). The seam names the keys pgup, pgdn, home and end.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose hooks delivered the prompt "review the migration"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And "brisk-copper-moth" is given the prompt "line 01"
+      And "brisk-copper-moth" is given the prompt "line 02"
+      And "brisk-copper-moth" is given the prompt "line 03"
+      And "brisk-copper-moth" is given the prompt "line 04"
+      And "brisk-copper-moth" is given the prompt "line 05"
+      And "brisk-copper-moth" is given the prompt "line 06"
+      And "brisk-copper-moth" is given the prompt "line 07"
+      And "brisk-copper-moth" is given the prompt "line 08"
+      And "brisk-copper-moth" is given the prompt "line 09"
+      And "brisk-copper-moth" is given the prompt "line 10"
+      And "brisk-copper-moth" is given the prompt "line 11"
+      And "brisk-copper-moth" is given the prompt "line 12"
+      And "brisk-copper-moth" is given the prompt "line 13"
+      And "brisk-copper-moth" is given the prompt "line 14"
+      Then a later frame's log section ends with "line 14"
+      When I press "tab"
+      And I press "tab"
+      And I press "pgup"
+      Then the log section never shows "line 14"
+      When "brisk-copper-moth" is given the prompt "late news"
+      Then a later frame's log section ends with "1 new"
+      And the log section never shows "late news"
+      When I press "end"
+      Then a later frame's log section ends with "late news"
+      When I press "home"
+      Then the log section never shows "late news"
+      And the log section has "started" and then "review the migration"
 
     Scenario: The log section says a tool call by its summary and the first lines of its result, masked
       # new: DRAFT (owner ruling 2026-11-25: a tool's one meaningful input field and

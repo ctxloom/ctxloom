@@ -312,10 +312,15 @@ fn pressed(w: &mut World, key: String) {
     if key.len() == 1 && "123456789yn".contains(key.as_str()) {
         let frame = after_keys(screen(w), WAIT)
             .unwrap_or_else(|_| panic!("the key {key} was never read by the screen"));
-        // A confirmed answer says it was made, or why not.
+        // A confirmed answer says it was made, or why not; a confirmed
+        // close or stop says what it came to.
         if key == "y" {
             assert!(
-                frame.iter().any(|line| line.contains("answered")),
+                frame.iter().any(
+                    |line| ["answered", "closed", "asked to stop", "no run of it"]
+                        .iter()
+                        .any(|word| line.contains(word))
+                ),
                 "the confirmed answer was not made; the screen says:\n{}",
                 frame.join("\n")
             );
@@ -395,6 +400,13 @@ fn pressed_and_typed(w: &mut World, key: String, text: String) {
     press_key(w, &key);
     press_key(w, &text);
     after_keys(screen(w), WAIT).expect("the screen reads what was typed");
+}
+
+#[then(expr = "the status says {string}")]
+fn status_says(w: &mut World, text: String) {
+    until(w, "with that status", |p| {
+        p.status.iter().any(|line| line.contains(&text))
+    });
 }
 
 #[when(expr = "I press {string} and type nothing")]

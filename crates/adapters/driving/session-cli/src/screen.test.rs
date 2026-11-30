@@ -1423,3 +1423,322 @@ fn test_an_ask_that_is_not_selected_stays_one_line() {
     assert!(!asks.iter().any(|l| l == "    y"), "{asks:?}");
     assert!(other.starts_with("  ask-b Bash"), "{other}");
 }
+
+fn said(n: usize) -> v1::TopEvent {
+    logged(
+        v1::log_entry::Entry::Prompt(v1::LogPrompt {
+            text: format!("entry-{n:03}"),
+            ..v1::LogPrompt::default()
+        }),
+        &[],
+    )
+}
+
+/// A screen with the log focused over `count` entries.
+fn scrolling(count: usize) -> Screen {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    for n in 0..count {
+        screen.apply(said(n));
+    }
+    screen.key(Key::Tab);
+    screen.key(Key::Tab);
+    screen
+}
+
+fn last_log(screen: &Screen) -> String {
+    screen.frame().log.last().cloned().unwrap_or_default()
+}
+
+#[test]
+fn test_the_seams_keys_for_scrolling_are_named() {
+    assert_eq!(Key::named("pgup"), Some(Key::PageUp));
+    assert_eq!(Key::named("pgdn"), Some(Key::PageDown));
+    assert_eq!(Key::named("home"), Some(Key::Home));
+    assert_eq!(Key::named("end"), Some(Key::End));
+}
+
+#[test]
+fn test_a_second_tab_focuses_the_log_and_a_third_goes_back_to_the_table() {
+    let mut screen = scrolling(3);
+    assert!(screen.frame().log_focused);
+    screen.key(Key::Tab);
+    assert!(!screen.frame().log_focused);
+    assert!(!screen.frame().asks_focused);
+}
+
+#[test]
+fn test_the_log_follows_new_entries_until_it_is_scrolled_up() {
+    let mut screen = scrolling(20);
+    assert!(last_log(&screen).contains("entry-019"));
+    screen.apply(said(20));
+    assert!(last_log(&screen).contains("entry-020"));
+}
+
+#[test]
+fn test_page_up_holds_the_view_and_a_new_entry_is_counted_not_shown() {
+    let mut screen = scrolling(20);
+    screen.key(Key::PageUp);
+    let held = last_log(&screen);
+    assert!(!held.contains("entry-019"), "{held}");
+    screen.apply(said(20));
+    screen.apply(said(21));
+    assert_eq!(last_log(&screen), "  \u{2193} 2 new");
+    assert!(
+        screen.frame().log.iter().all(|l| !l.contains("entry-02")),
+        "{:?}",
+        screen.frame().log
+    );
+}
+
+#[test]
+fn test_end_resumes_following_and_drops_the_marker() {
+    let mut screen = scrolling(20);
+    screen.key(Key::PageUp);
+    screen.apply(said(20));
+    screen.key(Key::End);
+    assert!(
+        last_log(&screen).contains("entry-020"),
+        "{}",
+        last_log(&screen)
+    );
+    assert!(screen.frame().log.iter().all(|l| !l.contains("new")));
+}
+
+#[test]
+fn test_page_down_moves_back_toward_the_newest_and_follows_at_the_end() {
+    let mut screen = scrolling(40);
+    screen.key(Key::PageUp);
+    screen.key(Key::PageUp);
+    let twice = last_log(&screen);
+    screen.key(Key::PageDown);
+    assert_ne!(last_log(&screen), twice);
+    screen.key(Key::PageDown);
+    screen.key(Key::PageDown);
+    assert!(last_log(&screen).contains("entry-039"));
+}
+
+#[test]
+fn test_home_goes_to_the_oldest_entries() {
+    let mut screen = scrolling(40);
+    screen.key(Key::Home);
+    let log = screen.frame().log;
+    assert!(log.first().unwrap().contains("entry-000"), "{log:?}");
+    assert!(!log.iter().any(|l| l.contains("entry-039")), "{log:?}");
+}
+
+#[test]
+fn test_page_keys_do_nothing_while_the_table_has_the_focus() {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    for n in 0..20 {
+        screen.apply(said(n));
+    }
+    screen.key(Key::PageUp);
+    assert!(last_log(&screen).contains("entry-019"));
+}
+
+#[test]
+fn test_the_mouse_wheel_scrolls_the_log_whatever_has_the_focus() {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    for n in 0..20 {
+        screen.apply(said(n));
+    }
+    screen.key(Key::WheelUp);
+    assert!(!last_log(&screen).contains("entry-019"));
+    screen.key(Key::WheelDown);
+    assert!(last_log(&screen).contains("entry-019"));
+}
+
+#[test]
+fn test_scrolling_past_either_end_stays_in_bounds() {
+    let mut screen = scrolling(5);
+    for _ in 0..10 {
+        screen.key(Key::PageUp);
+    }
+    assert!(!screen.frame().log.is_empty());
+    for _ in 0..10 {
+        screen.key(Key::PageDown);
+    }
+    assert!(last_log(&screen).contains("entry-004"));
+}
+
+#[test]
+fn test_each_session_keeps_its_own_scroll() {
+    let mut screen = scrolling(20);
+    screen.key(Key::PageUp);
+    screen.key(Key::Tab);
+    screen.key(Key::Up);
+    screen.key(Key::Down);
+    // Back on the first session the view is where it was left.
+    assert!(!last_log(&screen).contains("entry-019"));
+}
+
+const MOTH: &str = "projects/p/sessions/brisk-copper-moth";
+
+fn selected_moth() -> Screen {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    screen
+}
+
+fn status(screen: &Screen) -> String {
+    screen.frame().status.join("\n")
+}
+
+#[test]
+fn test_m_asks_for_the_text_then_the_urgency_and_defaults_to_inform() {
+    let mut screen = selected_moth();
+    assert_eq!(screen.key(Key::Char('m')), None);
+    assert!(screen.prompting());
+    assert!(
+        status(&screen).contains("message to brisk-copper-moth"),
+        "{}",
+        status(&screen)
+    );
+    assert_eq!(screen.key(Key::Text("check the logs".to_string())), None);
+    assert!(status(&screen).contains("urgency"), "{}", status(&screen));
+    assert_eq!(
+        screen.key(Key::Text(String::new())),
+        Some(Effect::Send {
+            session: MOTH.to_string(),
+            urgency: "inform".to_string(),
+            text: "check the logs".to_string(),
+        })
+    );
+    assert!(!screen.prompting());
+}
+
+#[test]
+fn test_the_urgency_typed_is_the_one_sent() {
+    for word in ["wake", "steer"] {
+        let mut screen = selected_moth();
+        screen.key(Key::Char('m'));
+        screen.key(Key::Text("go".to_string()));
+        assert_eq!(
+            screen.key(Key::Text(word.to_string())),
+            Some(Effect::Send {
+                session: MOTH.to_string(),
+                urgency: word.to_string(),
+                text: "go".to_string(),
+            })
+        );
+    }
+}
+
+#[test]
+fn test_an_urgency_that_is_none_is_said_and_nothing_is_sent() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('m'));
+    screen.key(Key::Text("go".to_string()));
+    assert_eq!(screen.key(Key::Text("loudly".to_string())), None);
+    assert!(status(&screen).contains("loudly"), "{}", status(&screen));
+    assert!(!screen.prompting());
+}
+
+#[test]
+fn test_escape_leaves_either_message_prompt_and_an_empty_text_sends_nothing() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('m'));
+    assert_eq!(screen.key(Key::Esc), None);
+    assert!(!screen.prompting());
+    screen.key(Key::Char('m'));
+    assert_eq!(screen.key(Key::Text(String::new())), None);
+    assert!(!screen.prompting());
+    screen.key(Key::Char('m'));
+    screen.key(Key::Text("go".to_string()));
+    assert_eq!(screen.key(Key::Esc), None);
+    assert!(!screen.prompting());
+}
+
+#[test]
+fn test_text_typed_by_keys_is_the_message_too() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('m'));
+    for c in "hi".chars() {
+        screen.key(Key::Char(c));
+    }
+    screen.key(Key::Enter);
+    assert_eq!(
+        screen.key(Key::Enter),
+        Some(Effect::Send {
+            session: MOTH.to_string(),
+            urgency: "inform".to_string(),
+            text: "hi".to_string(),
+        })
+    );
+}
+
+#[test]
+fn test_close_and_stop_ask_first_and_default_to_no() {
+    for (key, word, effect) in [
+        (
+            'c',
+            "close",
+            Effect::Close {
+                session: MOTH.to_string(),
+            },
+        ),
+        (
+            'x',
+            "stop",
+            Effect::Stop {
+                session: MOTH.to_string(),
+            },
+        ),
+    ] {
+        let mut screen = selected_moth();
+        assert_eq!(screen.key(Key::Char(key)), None);
+        let said = status(&screen);
+        assert!(
+            said.contains(&format!("{word} brisk-copper-moth? [y/N]")),
+            "{said}"
+        );
+        assert_eq!(screen.key(Key::Char('y')), Some(effect));
+        // Not confirmed: nothing happens, whichever way.
+        for no in [Key::Char('n'), Key::Esc, Key::Enter] {
+            let mut screen = selected_moth();
+            screen.key(Key::Char(key));
+            assert_eq!(screen.key(no), None);
+            assert!(!status(&screen).contains("[y/N]"));
+        }
+    }
+}
+
+#[test]
+fn test_digits_do_not_answer_asks_while_a_close_is_asked() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('c'));
+    assert_eq!(screen.key(Key::Digit(1)), None);
+    assert!(status(&screen).contains("[y/N]"));
+}
+
+#[test]
+fn test_the_hotkeys_need_a_selected_session() {
+    let mut screen = Screen::new("this project", None);
+    for key in ['m', 'c', 'x'] {
+        assert_eq!(screen.key(Key::Char(key)), None);
+        assert!(!screen.prompting());
+        assert!(!status(&screen).contains("[y/N]"));
+    }
+}
+
+#[test]
+fn test_the_confirmation_is_strong_toned() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('x'));
+    let frame = screen.frame();
+    let strong: Vec<String> = frame
+        .status
+        .iter()
+        .zip(&frame.status_marks)
+        .flat_map(|(line, marks)| painted_with(line, marks, Tone::Strong))
+        .collect();
+    assert_eq!(
+        strong,
+        ["stop brisk-copper-moth? [y/N]"],
+        "{:?}",
+        frame.status
+    );
+}

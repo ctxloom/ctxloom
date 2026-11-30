@@ -64,6 +64,10 @@ pub struct Folds {
     /// The library trees as last observed (step 10a U0): what a read
     /// reconciles against and answers each resource's etag from (U2).
     pub checkouts: library_checkout::LibraryCheckouts,
+    /// The runs owed a runner and the runs started and not ended: what the
+    /// runner reads for the leases, the sweep, the adoption and its idle
+    /// count.
+    pub launches: pending_launches::PendingLaunches,
 }
 
 /// A child the daemon hosts: its run, the runner's identity, its control and
@@ -571,6 +575,12 @@ impl<E: Edge + 'static> Daemon<E> {
         catalog: &Catalog,
     ) -> Result<usize, String> {
         Ok(self.caught_up_launches(store, catalog).await?.1.len())
+    }
+
+    /// How many runs are started and not ended, read from the pending
+    /// launches' held fold: no store is walked.
+    pub fn live_run_count(&self) -> usize {
+        unimplemented!("read the held pending launches")
     }
 
     /// The engines it can host a child on, by name.

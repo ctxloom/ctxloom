@@ -1346,6 +1346,7 @@ fn launcher(
             approvals: kept.approvals.clone().unwrap_or_default(),
             timelines: kept.timelines.clone().unwrap_or_default(),
             checkouts: kept.checkouts.clone().unwrap_or_default(),
+            launches: kept.launches.clone().unwrap_or_default(),
         },
         say: Box::new(move |line: &str| said(&say, line)),
     })

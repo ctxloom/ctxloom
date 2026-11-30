@@ -27,6 +27,8 @@ mod leases;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use held_projection::{Held, Lock, Model};
+
 use angzarr_embedded::angzarr_ports::tombstone;
 use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
@@ -400,6 +402,50 @@ impl ProjectorHandler for PendingModel {
         Ok(ProjectResponse { projection: None })
     }
 }
+
+impl Model for Pending {
+    const NAME: &'static str = "pending-launches";
+
+    fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
+        Pending::project(self, book)
+    }
+
+    /// The model answers no resource for a stream: it is read by the runner.
+    fn view(&self, _: &angzarr_embedded::v1::Cover) -> Option<angzarr_embedded::Any> {
+        None
+    }
+}
+
+/// The pending launches as a held projection: every clone is the same fold
+/// ([`Held`]), so the kernel's inline fold and the daemon's start-up
+/// catch-up drive one instance, as the board's.
+#[derive(Clone, Default)]
+pub struct PendingLaunches(Held<Pending>);
+
+impl PendingLaunches {
+    /// An empty model whose gaps are read through `fill`.
+    pub fn filled(fill: std::sync::Arc<dyn held_projection::Fill>) -> PendingLaunches {
+        PendingLaunches(Held::new(Some(fill)))
+    }
+
+    /// The model, locked.
+    pub fn pending(&self) -> Lock<'_, Pending> {
+        self.0.lock()
+    }
+}
+
+impl ProjectorHandler for PendingLaunches {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {
+        self.0.dispatch(request).await
+    }
+}
+
+/// The domains the pending launches fold.
+pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, RUN_DOMAIN];
 
 /// An empty model on the projector port, held in memory, to catch up from a
 /// store.

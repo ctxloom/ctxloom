@@ -208,6 +208,9 @@ impl Harness<'_> {
                 {
                     row["message_id"] = sent.message_id.into();
                     row["text"] = sent.text.into();
+                    if let Some(sender) = sent.sender {
+                        row["sender"] = sender.session.into();
+                    }
                 }
                 // What a re-assembly handed the engine, by size and digest
                 // (step 10c U13), and what a loadout names.

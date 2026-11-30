@@ -14,7 +14,7 @@ use os::Mode;
 /// `.cmd` there that runs the script with it). Elsewhere the asking test is
 /// skipped and says so on stderr, `SKIP <test>: <why>`, never silently.
 pub(crate) fn runs_scripts() -> bool {
-    if os::host().flavor() == os::Flavor::Unix || has_sh() {
+    if fixture_program::runs_scripts() {
         return true;
     }
     let test = std::thread::current();
@@ -23,17 +23,6 @@ pub(crate) fn runs_scripts() -> bool {
         test.name().unwrap_or("a test")
     );
     false
-}
-
-/// Whether `sh` runs: found on the PATH as the fake programs' `.cmd` finds it.
-fn has_sh() -> bool {
-    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *HAS.get_or_init(|| {
-        std::process::Command::new("sh")
-            .args(["-c", "exit 0"])
-            .status()
-            .is_ok_and(|status| status.success())
-    })
 }
 
 /// The variable that picks the flavour the acceptance tests build and run:

@@ -95,6 +95,16 @@ jobs:
         with:
           path: ~/.cargo/ctxloom-arch-lint
           key: arch-lint-${{ runner.os }}-${{ hashFiles('justfile') }}
+      # ast-grep, for `just lint-handoffs` and `lint-projectors` (no prebuilt
+      # install action carries it): built once at the version the rules were
+      # written against, and kept in the cache.
+      - id: ast-grep-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/ast-grep
+          key: ast-grep-0.40.4-${{ runner.os }}
+      - if: steps.ast-grep-cache.outputs.cache-hit != 'true'
+        run: cargo install ast-grep --version 0.40.4 --locked
       # The purge flavour is `just build`'s (owner ruling 2026-11-27); the plain
       # one, held to no destroy, is built here (`just build-plain`).
       - run: just build

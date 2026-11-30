@@ -25,12 +25,12 @@ pub fn root() -> Rooted {
 /// says so on stderr, `SKIP <test>: <why>`, never silently; the same test
 /// runs unchanged on unix.
 pub fn runs_scripts() -> bool {
-    if os::host().flavor() == os::Flavor::Unix {
+    if fixture_program::runs_scripts() {
         return true;
     }
     let test = std::thread::current();
     eprintln!(
-        "SKIP {}: its fake programs are sh scripts (unix only)",
+        "SKIP {}: its fake programs are sh scripts and no sh runs here",
         test.name().unwrap_or("a test")
     );
     false

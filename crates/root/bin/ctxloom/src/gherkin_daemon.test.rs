@@ -7932,16 +7932,18 @@ fn tool_send_any_urgency(
     );
 }
 
+/// The message was SENT to `harp` by `from`: a `MessageSent` event of its
+/// stream. Not that it is still pending: a daemon hosting the session may
+/// deliver it (clearing it from the pending list) before the check runs, so
+/// the pending list is a race; the event is the durable fact.
 #[then(expr = "{string} holds the message {string} from {string}")]
 fn holds_message_from(w: &mut World, harp: String, text: String, from: String) {
-    let sender = session_name(w, &from);
-    let held = shown(w, &harp);
-    let found = held["pending"].as_array().is_some_and(|pending| {
-        pending
-            .iter()
-            .any(|m| m["text"] == text.as_str() && m["sender"] == sender.as_str())
-    });
-    assert!(found, "{harp} holds no {text:?} from {sender}: {held}");
+    let events = session_events(w, &harp);
+    let sender = shown(w, &from)["uid"].clone();
+    let found = events
+        .iter()
+        .any(|e| e["type"] == "MessageSent" && e["text"] == text.as_str() && e["sender"] == sender);
+    assert!(found, "{harp} was sent no {text:?} from {from}: {events:?}");
 }
 
 #[then(expr = "no message {string} was sent to {string}")]

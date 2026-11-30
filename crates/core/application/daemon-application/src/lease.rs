@@ -8,7 +8,6 @@
 use std::sync::Arc;
 
 use angzarr_embedded::v1::Uuid;
-use angzarr_embedded::{Catalog, Processed, ReadStore, Store};
 use run_launcher::{LostRun, Reaper, Released, Swept};
 use run_ports::Edge;
 use runs_application::Facts;
@@ -38,11 +37,7 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// Renew each lease this daemon holds, once per cadence of its clock.
     /// Whether it renewed any.
-    pub(crate) async fn renew_leases<S: ReadStore + Store + Processed>(
-        &mut self,
-        store: &S,
-        catalog: &Catalog,
-    ) -> bool {
+    pub(crate) async fn renew_leases(&mut self) -> bool {
         let Some(clock) = self.clock.as_ref() else {
             return false;
         };
@@ -55,9 +50,6 @@ impl<E: Edge + 'static> Daemon<E> {
             return false;
         }
         self.renewed_at = Some(now);
-        if self.caught_up_launches(store, catalog).await.is_err() {
-            return false;
-        }
         let mine: Vec<(String, u32)> = self
             .launches
             .projector()

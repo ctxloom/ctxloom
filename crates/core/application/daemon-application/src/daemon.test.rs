@@ -158,7 +158,10 @@ pub(crate) fn ports(
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds::default(),
+        folds: Folds {
+            launches: edge.launches(),
+            ..Folds::default()
+        },
         say,
     }
 }
@@ -438,8 +441,8 @@ async fn run_ends(edge: &TestEdge) -> Vec<runs::EndCause> {
 async fn a_run_another_process_started_and_has_not_ended_is_live() {
     let edge = Arc::new(TestEdge::new());
     a_run(&edge, true).await;
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default());
-    assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(1));
+    let daemon = daemon(&edge, Vec::new(), Plans::default());
+    assert_eq!(daemon.live_run_count(), 1);
     assert!(run_ends(&edge).await.is_empty(), "nothing is ended");
 }
 
@@ -498,6 +501,49 @@ async fn the_runner_reads_the_launches_the_kernel_folded_and_walks_no_store() {
     assert_eq!(daemon.live_run_count(), 0);
 }
 
+/// A clock a test moves by hand.
+#[derive(Clone, Default)]
+struct Passing(Arc<Mutex<std::time::Duration>>);
+
+impl crate::Monotonic for Passing {
+    fn now(&self) -> std::time::Duration {
+        *self.0.lock().unwrap()
+    }
+}
+
+/// How many renewals `CHILD`'s first run holds.
+async fn renewals(edge: &TestEdge) -> usize {
+    events(edge, &run_cover())
+        .await
+        .iter()
+        .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::LeaseRenewed(_))))
+        .count()
+}
+
+// A round renews the leases the held fold says this daemon holds, and
+// walks no store to find them: a lease the store holds that the fold has not
+// been handed is not renewed, and is once the kernel's fold has it.
+#[tokio::test]
+async fn a_round_renews_the_leases_the_fold_holds_and_walks_no_store() {
+    let edge = Arc::new(TestEdge::new());
+    a_run(&edge, false).await;
+    take_lease(&edge, CHILD, HOLDER).await;
+    let folds = Folds::default();
+    let clock = Passing::default();
+    let mut daemon = Daemon::new(Ports {
+        folds: folds.clone(),
+        ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+    })
+    .clocked(Arc::new(clock.clone()));
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(renewals(&edge).await, 0, "the fold holds no lease");
+    folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+    *clock.0.lock().unwrap() += run_ports::renew_every(LEASE_SECONDS);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(renewals(&edge).await, 1, "renewed from the fold");
+}
+
 // M9: one whose lease lapsed is ended by the scheduler's alarm, its incarnation
 // ended once the daemon follows it up, and keeps nobody busy.
 #[tokio::test]
@@ -505,10 +551,10 @@ async fn test_a_run_whose_lease_lapsed_is_ended_and_is_not_live() {
     let edge = Arc::new(TestEdge::new());
     a_run(&edge, true).await;
     let mut daemon = daemon(&edge, Vec::new(), Plans::default());
-    assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(1));
+    assert_eq!(daemon.live_run_count(), 1);
     lapse(&edge, CHILD).await;
     assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
-    assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(0));
+    assert_eq!(daemon.live_run_count(), 0);
     assert!(daemon.tick(&edge.store, edge.catalog(), false).await);
     assert_eq!(
         ended(&session_events(&edge, CHILD).await),
@@ -524,8 +570,8 @@ async fn test_a_run_whose_lease_lapsed_is_ended_and_is_not_live() {
 async fn a_run_not_started_is_not_live() {
     let edge = Arc::new(TestEdge::new());
     a_run(&edge, false).await;
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default());
-    assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(0));
+    let daemon = daemon(&edge, Vec::new(), Plans::default());
+    assert_eq!(daemon.live_run_count(), 0);
 }
 
 // A run a live frontend holds the lease of is not lost at the start: it is

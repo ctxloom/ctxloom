@@ -108,7 +108,10 @@ impl Rig {
                 os: "linux".to_string(),
                 user_home: None,
             },
-            folds: Folds::default(),
+            folds: Folds {
+                launches: self.edge.launches(),
+                ..Folds::default()
+            },
             ..ports(
                 &self.edge,
                 Vec::new(),
@@ -238,20 +241,12 @@ async fn test_a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnat
     assert!(swept.is_empty(), "its frontend holds its lease: {swept:?}");
     assert_eq!(daemon.adopted_runs().len(), 1, "adopted");
     // While the TUI runs, nothing is ended.
-    assert!(
-        !daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
-            .await
-    );
+    assert!(!daemon.end_the_adopted().await);
     assert!(rig.run_ends().await.is_empty());
     assert!(rig.incarnations_ended().await.is_empty());
     // The frontend reports the exit.
     rig.report_exited().await;
-    assert!(
-        daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
-            .await
-    );
+    assert!(daemon.end_the_adopted().await);
     assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerExit]);
     assert_eq!(
         rig.incarnations_ended().await,
@@ -260,11 +255,7 @@ async fn test_a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnat
     assert_eq!(rig.removed(), [format!("/work {CHECKOUT}")]);
     assert!(daemon.adopted_runs().is_empty(), "its end path is done");
     // Nothing more, round after round.
-    assert!(
-        !daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
-            .await
-    );
+    assert!(!daemon.end_the_adopted().await);
     assert_eq!(rig.removed().len(), 1);
     let said = rig.said.lock().unwrap().join("\n");
     assert!(said.contains("adopted"), "{said}");
@@ -307,25 +298,13 @@ async fn test_a_daemon_started_between_the_plan_and_the_start_report_reads_the_f
         swept.is_empty(),
         "its frontend holds the run's lease: {swept:?}"
     );
-    assert!(
-        !daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
-            .await
-    );
+    assert!(!daemon.end_the_adopted().await);
     assert!(rig.run_ends().await.is_empty(), "not orphaned");
     // Its frontend starts the TUI and reports the start; then the TUI exits.
     rig.report_started().await;
-    assert!(
-        !daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
-            .await
-    );
+    assert!(!daemon.end_the_adopted().await);
     rig.report_exited().await;
-    assert!(
-        daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
-            .await
-    );
+    assert!(daemon.end_the_adopted().await);
     assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerExit]);
     assert_eq!(
         rig.incarnations_ended().await,
@@ -349,11 +328,7 @@ async fn test_an_adopted_frontend_that_stops_renewing_has_its_run_ended_by_the_l
         .await
         .unwrap();
     lapse(&rig.edge, TUI).await;
-    assert!(
-        daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
-            .await
-    );
+    assert!(daemon.end_the_adopted().await);
     assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerLoss]);
     assert!(daemon.adopted_runs().is_empty());
     assert!(rig.incarnations_ended().await.is_empty());
@@ -385,11 +360,7 @@ async fn test_an_adopted_run_whose_frontend_died_before_its_start_is_orphaned() 
         .await
         .unwrap();
     lapse(&rig.edge, TUI).await;
-    assert!(
-        daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
-            .await
-    );
+    assert!(daemon.end_the_adopted().await);
     daemon
         .tick(&rig.edge.store, rig.edge.catalog(), false)
         .await;
@@ -416,10 +387,7 @@ async fn test_the_idle_count_leaves_an_adopted_run_to_its_end_path() {
         .start_up(&rig.edge.store, rig.edge.catalog())
         .await
         .unwrap();
-    assert_eq!(
-        daemon.live_runs(&rig.edge.store, rig.edge.catalog()).await,
-        Ok(1)
-    );
+    assert_eq!(daemon.live_run_count(), 1);
     assert!(rig.run_ends().await.is_empty(), "not swept as lost");
 }
 
@@ -564,11 +532,7 @@ async fn the_start_delivers_a_held_exit_report_before_it_judges_the_run() {
         .unwrap();
     assert!(swept.is_empty(), "its exit was held, not lost: {swept:?}");
     assert_eq!(*hold.asked.lock().unwrap(), [TUI.to_string()]);
-    assert!(
-        daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
-            .await
-    );
+    assert!(daemon.end_the_adopted().await);
     assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerExit]);
     assert_eq!(
         exit_codes(&rig).await,
@@ -702,11 +666,7 @@ async fn both_reports_held(left: Option<&str>) -> (Rig, Daemon<TestEdge>) {
         "its reports were held, not lost: {swept:?}"
     );
     assert_eq!(daemon.adopted_runs().len(), 1, "adopted");
-    assert!(
-        daemon
-            .end_the_adopted(&rig.edge.store, rig.edge.catalog())
-            .await
-    );
+    assert!(daemon.end_the_adopted().await);
     assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerExit]);
     assert_eq!(
         rig.incarnations_ended().await,

@@ -26,7 +26,7 @@ enum DaemonVerb {
         #[arg(long, default_value_t = 600)]
         idle_seconds: u64,
         /// How often to look at the stores, in milliseconds
-        #[arg(long, default_value_t = 100)]
+        #[arg(long, default_value_t = 500)]
         poll_ms: u64,
         /// How long a drain waits for a busy child, in seconds, before it
         /// hands it over anyway, its turn cut

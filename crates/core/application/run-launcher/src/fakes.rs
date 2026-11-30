@@ -37,6 +37,7 @@ pub struct TestEdge {
     /// The order the run [`enqueued_by`] records is of, as the plan of that
     /// run decided it: its mint's engine, its loadout, its spec.
     pub recorded: Mutex<Option<Order>>,
+    launches: pending_launches::PendingLaunches,
 }
 
 impl Default for TestEdge {
@@ -69,12 +70,26 @@ impl TestEdge {
         registry
             .aggregate::<library_tree::LibraryAggregate>(library_tree::LibraryAggregate::default)
             .unwrap();
+        // The pending launches, folded inline as the daemon's kernel folds
+        // them: what the runner under test reads.
+        let launches = pending_launches::PendingLaunches::default();
+        registry
+            .projector_handler(&pending_launches::SOURCES, launches.clone())
+            .unwrap();
         TestEdge {
             registry,
+            launches,
             store: MemoryStore::default(),
             samples: Mutex::new(Samples::starting_at(1_000)),
             recorded: Mutex::new(None),
         }
+    }
+
+    /// The pending launches this edge's kernel folds inline.
+    // A test double shipped for tests only; its tests are the callers', not its own.
+    #[cfg_attr(test, mutants::skip)]
+    pub fn launches(&self) -> pending_launches::PendingLaunches {
+        self.launches.clone()
     }
 
     // A test double shipped for tests only; its tests are the callers', not its own.

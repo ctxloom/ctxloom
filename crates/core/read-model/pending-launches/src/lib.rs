@@ -19,15 +19,14 @@
 //! session to run does that, so the launcher acts on [`Pending::launches`]
 //! only.
 //!
-//! It is HELD in memory ([`catch_up`] is a `CatchUp::new`), rebuilt from each
-//! stream's start by a process's first step. No clock, no soft ceiling.
+//! It is a held projection ([`PendingLaunches`]): the daemon's kernel folds it
+//! inline after each commit, and a process's first [`catch_up`] step rebuilds
+//! it from each stream's start. No clock, no soft ceiling.
 
 mod leases;
 
-use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-
 use held_projection::{Held, Lock, Model};
+use std::collections::BTreeMap;
 
 use angzarr_embedded::angzarr_ports::tombstone;
 use angzarr_embedded::angzarr_router::error::CodedError;
@@ -378,31 +377,6 @@ fn steps(book: &EventBook) -> impl Iterator<Item = Step<'_>> {
     })
 }
 
-/// The model on angzarr-embedded's projector port.
-#[derive(Default)]
-pub struct PendingModel(Mutex<Pending>);
-
-impl PendingModel {
-    /// The model, locked.
-    pub fn pending(&self) -> MutexGuard<'_, Pending> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-impl ProjectorHandler for PendingModel {
-    fn name(&self) -> &str {
-        "pending-launches"
-    }
-
-    async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {
-        let events = request.events.clone().unwrap_or_default();
-        self.pending()
-            .project(&events)
-            .map_err(|error| bug(&error))?;
-        Ok(ProjectResponse { projection: None })
-    }
-}
-
 impl Model for Pending {
     const NAME: &'static str = "pending-launches";
 
@@ -449,9 +423,14 @@ pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, RUN_DOMAIN];
 
 /// An empty model on the projector port, held in memory, to catch up from a
 /// store.
-pub fn catch_up() -> CatchUp<PendingModel> {
-    CatchUp::new(&[SESSION_DOMAIN, RUN_DOMAIN], PendingModel::default())
-        .expect("the pending launches read the session and run domains")
+pub fn catch_up() -> CatchUp<PendingLaunches> {
+    caught_up(PendingLaunches::default())
+}
+
+/// `launches` caught up from a store: its catch-up, sharing its fold with
+/// the kernel's inline one.
+pub fn caught_up(launches: PendingLaunches) -> CatchUp<PendingLaunches> {
+    CatchUp::new(&SOURCES, launches).expect("the pending launches read the session and run domains")
 }
 
 /// `error`, an event the model cannot read, as the projector port's bug: its

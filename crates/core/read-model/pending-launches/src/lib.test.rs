@@ -8,7 +8,7 @@ use runs::{
 };
 use sessions::{IncarnationOwed, SessionEvent, SESSION_DOMAIN};
 
-use crate::{catch_up, Owed, Pending, PendingLaunch, PendingModel, StartedRun};
+use crate::{catch_up, Owed, Pending, PendingLaunch, PendingLaunches, StartedRun};
 
 /// The session stream root `n`, and its text as a run names its session.
 fn session_root(n: u8) -> (Uuid, String) {
@@ -318,7 +318,7 @@ fn another_domains_event_is_not_this_models() {
 
 #[test]
 fn the_model_is_a_projector_that_reads_both_domains() {
-    let model = PendingModel::default();
+    let model = PendingLaunches::default();
     assert_eq!(model.name(), "pending-launches");
     let request = ProjectRequest {
         events: Some(enqueued(1, 1, RunMode::OneShot)),
@@ -330,7 +330,7 @@ fn the_model_is_a_projector_that_reads_both_domains() {
 
 #[test]
 fn an_unreadable_event_fails_the_projector_with_a_code_and_the_type_url() {
-    let model = PendingModel::default();
+    let model = PendingLaunches::default();
     let (root, _) = session_root(1);
     let stranger = page(
         0,

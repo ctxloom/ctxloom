@@ -613,7 +613,10 @@ impl World {
                 os: "linux".to_string(),
                 user_home: None,
             },
-            folds: Folds::default(),
+            folds: Folds {
+                launches: edge.launches(),
+                ..Folds::default()
+            },
             say: Box::new(move |line: &str| log.lock().unwrap().push(line.to_string())),
         })
         .clocked(Arc::new(clock.clone()))
@@ -856,7 +859,10 @@ async fn started_on(os: &str, path: &str, user_home: Option<&str>) -> run_ports:
             os: os.to_string(),
             user_home: user_home.map(str::to_string),
         },
-        folds: Folds::default(),
+        folds: Folds {
+            launches: world.edge.launches(),
+            ..Folds::default()
+        },
         say: Box::new(|_| {}),
     });
     world.mint(OWNER, "boss", None).await;
@@ -943,7 +949,10 @@ async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() 
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds::default(),
+        folds: Folds {
+            launches: world.edge.launches(),
+            ..Folds::default()
+        },
         say: Box::new(|_| {}),
     })
     .finding(Arc::new(Finds));
@@ -1169,7 +1178,10 @@ async fn each_launch_is_composed_from_its_launchers_places() {
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds::default(),
+        folds: Folds {
+            launches: world.edge.launches(),
+            ..Folds::default()
+        },
         say: Box::new(|_| {}),
     });
     world.mint(OWNER, "boss", None).await;
@@ -1237,7 +1249,10 @@ async fn launched_running(
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds::default(),
+        folds: Folds {
+            launches: world.edge.launches(),
+            ..Folds::default()
+        },
         say: Box::new(|_| {}),
     });
     world.mint(OWNER, "boss", None).await;
@@ -1527,11 +1542,7 @@ async fn a_hosted_child_is_live_and_never_swept_as_another_processs() {
     world.mint(CHILD, "kid", Some(OWNER)).await;
     world.tick().await;
     assert_eq!(world.daemon.hosting(), 1, "hosted");
-    let live = world
-        .daemon
-        .live_runs(&world.edge.store, world.edge.catalog())
-        .await;
-    assert_eq!(live, Ok(1));
+    assert_eq!(world.daemon.live_run_count(), 1);
     assert_eq!(world.daemon.hosting(), 1, "still hosted");
 }
 
@@ -2000,7 +2011,10 @@ async fn in_a_worktree(removal: isolation_ports::Removal) -> (World, Arc<Checkou
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds::default(),
+        folds: Folds {
+            launches: world.edge.launches(),
+            ..Folds::default()
+        },
         say: Box::new(move |line: &str| log.lock().unwrap().push(line.to_string())),
     })
     .placing(Arc::new(AllCheckouts(Arc::clone(&checkouts))));
@@ -2141,7 +2155,10 @@ async fn the_starts_sweep_releases_a_lost_childs_checkout_and_never_the_project(
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds::default(),
+        folds: Folds {
+            launches: edge.launches(),
+            ..Folds::default()
+        },
         say: Box::new(|_| {}),
     })
     .placing(Arc::new(AllCheckouts(Arc::clone(&checkouts))));
@@ -2188,7 +2205,10 @@ fn restarted_on(world: &World, plans: Box<dyn ChildPlans>) -> Daemon<TestEdge> {
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds::default(),
+        folds: Folds {
+            launches: world.edge.launches(),
+            ..Folds::default()
+        },
         say: Box::new(|_| {}),
     })
 }

@@ -1519,18 +1519,14 @@ async fn run<E: run_ports::Edge + 'static>(
             // interactive session the CLI runs) keeps it, once the runs
             // whose owner is gone are ended; asked only at the idle limit,
             // which is when it matters.
-            match launcher.live_runs(core.store(), core.catalog()).await {
-                Ok(0) => {
+            match launcher.live_run_count() {
+                0 => {
                     said(say, "idle: exiting");
                     return Ok(());
                 }
-                Ok(_) => {
+                _ => {
                     quiet_since = Instant::now();
                     said_idle_passed(files, say, "a live run");
-                }
-                Err(detail) => {
-                    said(say, &format!("the live runs cannot be read: {detail}"));
-                    quiet_since = Instant::now();
                 }
             }
         }

@@ -46,7 +46,7 @@ use std::sync::Arc;
 
 use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Catalog, CatchUp, Processed, ReadStore, Store};
-use pending_launches::{catch_up, PendingLaunch, PendingModel, StartedRun};
+use pending_launches::{catch_up, PendingLaunch, PendingLaunches, StartedRun};
 use run_ports::{
     Edge, Engine, FailureClass, Launch, LaunchAt, LaunchKind, Limits, RunnerLauncher,
     SessionRecords, TurnOutcome,
@@ -164,7 +164,7 @@ pub struct Launcher<E: Edge, L: RunnerLauncher, R: SessionRecords> {
     /// The OS name the commands are measured for (`std::env::consts::OS`,
     /// as the composition root takes it); none, nothing is measured.
     os: String,
-    pending: CatchUp<PendingModel>,
+    pending: CatchUp<PendingLaunches>,
     /// Where a worktree is made; none: a run asking for one works in the
     /// project, and says so.
     workspaces: Option<Arc<dyn isolation_ports::Workspaces + Send + Sync>>,

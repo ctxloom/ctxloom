@@ -3458,12 +3458,12 @@ words `Assistant`, a tool call `Tool`, `Fault` for a tool error or a nonzero exi
 launch, the lifecycle, compaction, clear and turn-end lines `Quiet`, the
 clock `Quiet`); `tui::style_of` chooses the look, each colour one of the
 terminal's 16 ANSI names or its own default foreground, so it follows the
-theme (no fixed 256 value; owner 2026-11-30): `Live` green; `Ended` and
+theme (no fixed 256 value; owner 2026-11-30): `Live` ANSI blue (the table's state cell; the assistant's log words are the same blue, in another pane; a blue Live keeps red/green apart for the colour-blind, owner 2026-11-30); `Ended` and
 `Quiet` the default foreground dimmed (no palette grey: a theme's bright
 black can vanish); `Ask` red and bold; `Fault` red; `Strong` bold default
 foreground; `User` (the human's words) the DEFAULT foreground in bold;
 `Assistant` ANSI blue, plain; `Tool` yellow, plain; `Cursor` magenta and bold
-(not yellow or blue, which would blur `Tool` and `Assistant`). Red is for
+(not yellow or blue, which would blur `Tool` and `Assistant`). A `Fault` line leads with a glyph, inside its mark, so colour is not its only cue: `x` in the seam and where the terminal is not UTF-8, `✗` on a UTF-8 display (`screen::FAULT_ASCII`, `FAULT_UTF8`; `Screen::with_fault_icon`, `Display::fault_icon`, chosen as the ask icon is). Red is for
 what needs the person or went wrong, and only that. Under `colour_wanted`
 false (NO_COLOR, or TERM unset or dumb) only the weight stays (bold or dim),
 so no foreground or background is set; the user's words stay bold and the

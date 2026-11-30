@@ -915,7 +915,7 @@ impl Screen {
                 };
                 entries
                     .iter()
-                    .flat_map(|entry| log_lines(entry, &of))
+                    .flat_map(|entry| log_lines(entry, &of, self.fault_icon))
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default()
@@ -1091,8 +1091,9 @@ impl Screen {
 
 /// A log entry as lines: its time and the first line of what it says (plain
 /// words), then the rest of it, each under the first's words. The time is
-/// quiet; the words take the entry's tone.
-fn log_lines(log: &v1::TopLog, of: &Of<'_>) -> Vec<(String, Vec<Mark>)> {
+/// quiet; the words take the entry's tone, and a fault's first line leads
+/// with `fault_icon` (inside its mark), so colour is not its only cue.
+fn log_lines(log: &v1::TopLog, of: &Of<'_>, fault_icon: &str) -> Vec<(String, Vec<Mark>)> {
     let seconds = log
         .time
         .as_ref()
@@ -1111,6 +1112,11 @@ fn log_lines(log: &v1::TopLog, of: &Of<'_>) -> Vec<(String, Vec<Mark>)> {
     let tone = log.entry.as_ref().and_then(|entry| tone_of(entry, of));
     let mut lines = said.lines();
     let first = lines.next().unwrap_or_default();
+    let first = match tone {
+        Some(Tone::Fault) => format!("{fault_icon} {first}"),
+        _ => first.to_string(),
+    };
+    let first = first.as_str();
     let indent = " ".repeat(clock.len() + 3);
     let words = |text: &str, at: usize| {
         tone.map(|tone| Mark {

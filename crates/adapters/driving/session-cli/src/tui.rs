@@ -186,14 +186,14 @@ fn paint_pane(
 /// and a light background alike; no fixed 256 or truecolour value is used.
 /// The user's words are the default foreground in bold, the assistant's
 /// ANSI blue, a tool call's yellow; red is kept for what needs the person
-/// (a waiting ask) or went wrong (a fault); green is a live session; the
+/// (a waiting ask) or went wrong (a fault); blue is a live session (the table's state cell; the assistant's log words are the same blue, in another pane); the
 /// quiet and the ended are the default foreground dimmed, never a grey of
 /// the palette (a theme's bright black can vanish into its background).
 /// Colour is never the only cue: each tone also differs in weight or in its
 /// words, which is all that is left under `NO_COLOR`.
 fn style_of(tone: Tone, colour: bool) -> Style {
     let (fg, weight) = match tone {
-        Tone::Live => (Color::Green, Modifier::empty()),
+        Tone::Live => (Color::Blue, Modifier::empty()),
         Tone::Ended | Tone::Quiet => (Color::Reset, Modifier::DIM),
         Tone::Ask => (Color::Red, Modifier::BOLD),
         Tone::Strong => (Color::Reset, Modifier::BOLD),

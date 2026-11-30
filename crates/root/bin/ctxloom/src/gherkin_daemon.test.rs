@@ -8844,9 +8844,14 @@ fn given_permissions(w: &World, child: &str) -> Value {
     let dir = env
         .lines()
         .find_map(|line| line.strip_prefix("CLAUDE_CONFIG_DIR="))
-        .expect("its claude config dir");
+        .unwrap_or_else(|| {
+            panic!(
+                "its claude config dir is not in what {} recorded of its environment: {env:?}",
+                child_rec(w, child).display()
+            )
+        });
     let settings: Value = serde_json::from_str(
-        &files::read(Path::new(dir).join("settings.json")).expect("its settings"),
+        &files::read(Path::new(&files::path_key(dir)).join("settings.json")).expect("its settings"),
     )
     .expect("JSON");
     let mut permissions = settings["permissions"].clone();

@@ -175,7 +175,15 @@ pub(super) fn runs(w: &mut World, step: &Step) -> bool {
             } else {
                 w.before_run();
                 w.common.run_lines(line, "");
-                w.common.ran().succeeds();
+                let ran = w.common.ran();
+                assert_eq!(
+                    ran.code,
+                    0,
+                    "{line}: {}\nthe companions' directory {} holds {:?}",
+                    ran.said(),
+                    w.companions_bin().display(),
+                    files::children(w.companions_bin())
+                );
             }
         }
         return true;
@@ -237,9 +245,25 @@ fn takes_interview(w: &mut World) {
 #[then("the setup interview includes ctxloom's own setup guidance")]
 fn includes_own(w: &mut World) {
     let interview = w.interview();
+    // Where the system prompt file the interview was given is, and what it
+    // holds now: told when the guidance is not in the record.
+    let context = interview
+        .lines()
+        .skip_while(|line| *line != "--append-system-prompt-file")
+        .nth(1)
+        .map(|path| {
+            let path = files::path_key(path);
+            let text = files::read(&path).unwrap_or_default();
+            format!(
+                "{path}: {} bytes, starting {:?}",
+                text.len(),
+                text.chars().take(120).collect::<String>()
+            )
+        })
+        .unwrap_or_default();
     assert!(
         interview.contains("Phase 5 \u{2014} Close"),
-        "the interview lacks ctxloom's own: {interview}"
+        "the interview lacks ctxloom's own ({context}): {interview}"
     );
 }
 

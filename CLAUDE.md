@@ -932,10 +932,10 @@ Every engine process is made by THE ONE LAUNCH (T10):
 `run_launcher::launch_of` makes a `run_ports::Launch` (the domain value of
 `ctxloom.v1.Launch`: its run, kind, engine, found program, args, whole env,
 cwd, session home and lock, stdio and stop; beside it, never on the wire,
-its input and what it said: the ignored permits and the settings left out)
+its input and what it said: the environment entries unset or not applied, the retired permits and the settings left out)
 in one order, set up (`set_up_launch`), the engine's command (the
 terminal's `drive_interactive`, a one-shot's `drive_turn`, owner ruling
-s4-Q8, or a child's `ChildEngine::command`), the permits, the program
+s4-Q8, or a child's `ChildEngine::command`), the environment entries, the program
 found, the batch check, the length check, each refusing at its step
 (`Unprepared`, carrying what the steps before said). `Launcher::prepare`
 only calls it, and so does the daemon's `Daemon::spawn_child`; the
@@ -943,7 +943,7 @@ launcher starts what it made through `RunnerLauncher::start` (a one-shot's
 as a turn, a terminal's or an editor's on the terminal, a child refused),
 and a child is started by its engine as made (`ChildEngine::start(&spec,
 &launch)`, which only spawns it and speaks the protocol: engine-claude's
-child applies no permit of its own any more). daemon-api's `launch`
+child applies no environment entry of its own). daemon-api's `launch`
 converts it to and from the wire. The old turn answer enum is
 `run_ports::TurnLaunch`.
 A command's program is FOUND before it is spawned, a child's turn, the
@@ -989,7 +989,7 @@ the user's own, passed on); the system's `SYSTEMROOT`, `SYSTEMDRIVE`,
 (`WINDOWS_STARTUP_VARIABLES`). Every one is on all four allowlists and none
 is set on unix. The run's environment is keyed as the platform compares
 names (the wiring's `run_env`, `os::Flavor::env_key`: uppercase on Windows,
-so `Path` is `PATH` to the allowlists, the run's `PATH` and the permits; the
+so `Path` is `PATH` to the allowlists, the run's `PATH` and the entries; the
 spelling is not kept). The user's own home is resolved ONCE, the
 platform's home variable (`HOME`, `USERPROFILE` on Windows; the wiring's
 `Wiring::user_home`), and carried as a value (`Place::user_home`,
@@ -1001,23 +1001,22 @@ ctxloom's home reaches its hook processes as
 FIRST, before `HOME`, and names the resolved home in a run's env; both
 allowlists pass it on). The live project reaches them as `CTXLOOM_ROOT`
 (`run_ports::ROOT_VARIABLE`, set by `run_launcher::set_up_launch` to the
-launch's project, over any the caller had, owned so no permit replaces it, on both
+launch's project, over any the caller had, owned so no entry replaces it, on both
 engines' allowlists), so a hook or the agent's own `ctxloom` call from a
 checkout resolves the project (`find_app_dir` honours it before the walk;
 the checkout's `.ctxloom` is the tracked config alone; without it a scratch
 checkout is a git root and the walk ends there, never at an enclosing
 project). The tools that find their data through `HOME` keep the USER's data
 (owner, 2026-11-22): the launch names `RUSTUP_HOME`, `CARGO_HOME`,
-`npm_config_cache` and `TASKLOOM_HOME` to the engine (`run_ports::tool_homes`, set by
+`npm_config_cache` to the engine (`run_ports::tool_homes`, set by
 `run_launcher::launch::give_tool_homes` in `launch_of`, so every launch kind
 and both engines alike), each the value the user's own environment sets when
 non-empty (npm's `NPM_CONFIG_CACHE` spelling counts), else the tool's default
-under `Place::user_home` (`<user home>/.rustup`, `/.cargo`, `/.npm`, and
-`/.ctxloom` for taskloom's data directory, `TASKLOOM_HOME`: the owner ruling
-of 2026-11-27, every application's own home variable names its own data
-directory and is passed back like the others), none
-where neither exists. The names are owned (the order's `owned`, so no permit
-replaces one, ruling 78b) and on all four engine allowlists. Under
+under `Place::user_home` (`<user home>/.rustup`, `/.cargo`, `/.npm`), none
+where neither exists. The names are owned (the order's `owned`, so no entry
+replaces one, ruling 78b) and on all four engine allowlists. A companion's
+data directory is no row of it: the config's entry over `${ctxloom:...}`
+(above). Under
 `session_home: host` the launch adds none (HOME is hers). Accepted cost: a
 session can change her shared toolchain and caches.
 The session home is seeded, once (one there is left
@@ -1417,7 +1416,8 @@ or garbled certificate is `HookSink::Refused`, `hook-cli-not-recorded` naming
 variables, the certificate's codec and the bind table are pure functions in
 `run-ports` (`hook.rs`, `tls.rs`, `bind.rs`). Credential values never render:
 the `Debug` of every type that carries an engine environment (`TurnCommand`,
-`TurnRequest` and `Order`, through `run_ports::RedactedEnv`; `Permits`) prints
+`TurnRequest` and `Order`, through `run_ports::RedactedEnv`; `Permits`,
+`ProjectDotenv`, a template) prints
 the variables' NAMES and withholds EVERY value, whatever the name, so there is
 no list of sensitive names to keep in sync, and `Bearer` and `Token` never
 render (redaction keeps the user's secrets out of output the model and her
@@ -1722,48 +1722,123 @@ The engine block reaches the drive (engines track 4). The plan's `DryRun.drive`
 `env`) becomes `run_ports::EngineSettings`
 (owned, names and paths only, never a credential value) in the `Order` and the
 `TurnRequest`. engine-claude runs the configured `command` (default `claude`);
-passes the curated allowlist plus `engines.<e>.env`, the configured auth
-variables: a bounded, enumerable set the container runtime will read. There is
+passes the curated allowlist and the configured auth variables, and the
+launch sets what `engines.<e>.env` says (below): a bounded, enumerable set the
+container runtime will read. There is
 no `env_host` (owner ruling: no mode passes the host environment whole, and no
 boolean config keys; `env_host` is an ordinary unknown key, no alias). The
-`ANTHROPIC_AUTH_TOKEN` is not passed to a child whatever the config says (so a
-child bills the account its config names; it does not hide the token from a
-child, which runs as the user), unless a permit names it (the `CTXLOOM_*` hook variables are a child's too since
-ruling 51, always the run's own). The escape hatch is `CTXLOOM_PERMIT_<NAME>`
-(owner rulings 78, 78a): `CTXLOOM_PERMIT_<NAME>=v` in the caller's
-environment reaches the engine as `<NAME>=v`, every engine, a child's turn
-and the terminal alike, over whatever the allowlist, a block (opencode's
-`OPENCODE_*`) or the config said; it is applied in one place, the one
-launch (`run_launcher::launch_of`, a hosted child's too), after the engine
-built the command (`run_ports::apply_permits`). The
-`CTXLOOM_PERMIT_*` variable is never passed on; a permit for a `CTXLOOM_*`
-name is ignored and the run says so as a notice (by the permit's name, never
-its value); no value renders in a `Debug` (every environment value is
-withheld, see the credentials paragraph). An explicit `CTXLOOM_PERMIT_ANTHROPIC_AUTH_TOKEN` does give a
-child the primary's token (78a): the cost is that such a child holds the
-primary's own token, no distinct per-child credential. A terminal session's
-launch (`LaunchKind::Terminal` alone, `run_launcher::launch_of`, after the
-permits above are applied) also puts `CTXLOOM_PERMIT_<N>=v` in the engine's
-environment for each of the engine's child-credential names `N`
-(`CredentialPolicy::child_env`, so never `ANTHROPIC_AUTH_TOKEN`) the user's
-environment holds non-empty (`run_ports::permits_for`; a permit the caller
-already set stays): claude withholds its own token from the `ctxloom mcp
-serve` it starts, which inherits the permit, so a `child_launch` call's
-environment carries it into the launch's sealed environment, and the child's credential evidence
-counts the permit spelling (`run_application::credential::holds`). A child's
-turn, a one-shot and a hook carry none.
-A permit never
-replaces what ctxloom itself sets for the engine (ruling 78b: a DENYLIST
-DERIVED from what was set, never an allowlist): `run_ports::owned_names` is
-every name in the engine's command whose value is not the caller's as passed
-through (what the adapter computed: `HOME` and the XDG bases relocated,
-`CLAUDE_CONFIG_DIR`, `OPENCODE_CONFIG_DIR`, ...) plus the order's `owned`,
-the names the run set before the engine saw the environment (`HOME`,
-ctxloom's own home, which its hook processes' wiring reads first, and the
-`PATH` it builds with the program's directory first); a denied permit is
-ignored with the same notice (said from the launch, `Launched::ignored`). A
-name the adapter merely passes through (`LANG`) stays permittable, as does an
-XDG base under `session_home: host` (passed through, not relocated). Claude
+`ANTHROPIC_AUTH_TOKEN` is not passed to a child whatever the allowlist says
+(so a child bills the account its config names; it does not hide the token
+from a child, which runs as the user), unless an `env` entry names it (the
+`CTXLOOM_*` hook variables are a child's too since ruling 51, always the run's
+own).
+
+THE ENGINE'S ENVIRONMENT IS A TEMPLATE (owner ruling 2026-11-27, tasks
+folic-kennel, threefold-canyon, dragonish-clubhouse; spec
+`docs/plans/engine-env-templating.plan.md`, scenarios `features/cli/
+engine_env.feature`). `engines.<e>.env` and `agents.<a>.env` are mappings
+`VARIABLE: "<template>"` (config schema 10): the key is the variable the
+engine receives, the value says where it comes from. The grammar is
+`env-template`'s (`crates/core/domain/env-template`, pure): `${env:NAME}` the
+caller's variable, else the project's `.env`; `${dotenv:NAME}` the `.env`
+alone; `${env:NAME:-default}`; `${ctxloom:<value>}` with `user_home`,
+`project_root`, `session_home`, `ctxloom_home` and `taskloom_home` (the
+user's own `CTXLOOM_HOME`/`TASKLOOM_HOME`, else `<user home>/.ctxloom`:
+`env_template::World`, the one place those are defined); `$$` is a `$`. A
+value is never scanned again; an empty value is unset; a template's `Debug`
+names its references and says `literal` for any text (a literal can be a
+secret). The agent's entry of a variable replaces the engine's whole, key by
+key (ruling 66); layers merge key by key and a higher layer never deletes a
+lower one's. The schema (`library::config::schema`, `Node::EnvMap`) refuses
+an `env` that is a list, a key that is not a variable name or begins
+`CTXLOOM_`, and a template that does not parse (an unknown namespace or
+`ctxloom:` value says which); `env` literals that `secret_mask` judges
+random are refused in a PROJECT config and said (`library-application-notice-
+env-secret-literal`) of the home's. A project layer's `env` joins ruling 46's
+held-back settings (each key `engines.<e>.env.<VARIABLE>`, its value in the
+trust preview only where it comes from: `env:MY_KEY`, `literal`), so an
+untrusted project's entries are not applied and a launch that reads one is
+`runs-untrusted-project-settings`.
+
+The launch applies the entries in ONE place (`run_launcher::launch_of`,
+`environment_of`, step 3; a hosted child's too), after the engine built its
+command: `run_ports::apply_env` resolves each over a `env_template::World`
+(the caller's environment, the project's `.env`, the user's real home, the
+live project root, the session home) and sets it over what the engine passed.
+An entry whose reference is unset is OMITTED and its variable REMOVED even
+where the allowlist passed the caller's own (fail closed), said by
+`library-application-notice-env-unset` (names, never a value). A name ctxloom
+sets for the engine is never replaced (ruling 78b: a DENYLIST DERIVED from what
+was set, never an allowlist): `run_ports::owned_names` is every name in the
+engine's command whose value is not the caller's as passed through (what the
+adapter computed: `HOME` and the XDG bases relocated, `CLAUDE_CONFIG_DIR`,
+`OPENCODE_CONFIG_DIR`, ...) plus the order's `owned` (`HOME`, `PATH`, the tool
+homes, `CTXLOOM_ROOT`), and a `CTXLOOM_*` key; an entry for one is not applied
+and said (`library-application-notice-env-not-passed`, "env HOME was not
+passed on"). The engine adapters pass the curated allowlist and the credential's
+variables; they apply no entry (their `passes` knows none), and what a
+launching client sends the daemon of its environment for a child
+(`engine_claude::launcher_environment`, `child_may_have`) adds the variables
+the entries read (`EngineSettings::referenced_names`). Credential evidence is
+judged on the caller's environment as before.
+
+`CTXLOOM_PERMIT_<NAME>` (rulings 78, 78a) is RETIRED, a hard migrate: a
+variable of that spelling reaches no engine, is stripped from every command,
+and the run says so once each (`library-application-notice-permit-retired`,
+naming the entry that replaces it). `run_ports::permits` only recognises the
+spelling; nothing is forwarded (`Permits::forwarded` stays empty). What a
+terminal session offered its MCP server (the child-credential variables, so a
+`child_launch` call is judged and handed the credential) rides the run's own
+`CTXLOOM_CHILD_<NAME>` carriers now (`run_ports::carriers_for`, only the
+engine's child-credential names, never `ANTHROPIC_AUTH_TOKEN`); a child's
+launch applies a carrier as its name (`run_ports::carried`) and the evidence
+counts the spelling (`run_ports::credential_set`, `run_application::
+credential::holds`). Open question Q1 of the spec (claude expanding
+`${NAME}` in the MCP server's `env`, no carrier at all) is not probed.
+
+The project's `.env` (owner rulings 2026-11-27) is a template SOURCE and
+nothing else: read-only, only once the project is TRUSTED, from the LIVE
+project (`ConfigFiles::project_dotenv`, `config-files`' `dotenv_of`: the file at
+the project root, which for a linked git worktree is its primary checkout's,
+found through the worktree's `.git`; a regular file of at most 64 KiB, text,
+a link only inside the root; never `~/.env`), parsed by `env_template::dotenv`
+(the common subset; a malformed line is skipped and said by its number). The
+plan reads it (`library_application::Project::dotenv_of`, `DryRun.dotenv`) when
+a template reads it, and carries only the names the templates reference
+(`run_ports::ProjectDotenv`: `Absent`, `HeldBack`, `Read`; a `Debug` shows
+names) in the `Order` (`LaunchSpec.dotenv`, sealed like `env`, and
+`dotenv_held_back`, additive; `LaunchSpec.engine_env` is `VARIABLE=<template>`
+lines, a bare name read as a pass-through); an untrusted project's file is not
+opened, said once (`library-application-notice-untrusted-dotenv`); a name the
+run owns, and any `CTXLOOM_*`, is never taken from it. A project's seal key is
+ctxloom's own, generated (below); the `.env` only overrides it once trusted.
+
+A tool ctxloom knows nothing of is given its data directory by the config,
+never by a row of the launch (dragonish-clubhouse): `run_ports::tool_homes`
+names rustup's, cargo's and npm's alone, and `library::config::engines::
+DEFAULT_ENV` is the one default entry beneath every engine's config,
+`TASKLOOM_HOME: ${ctxloom:taskloom_home}` (a config entry of the same key
+replaces it; it is no entry of `engine show`, only of the drive), so sessions
+still see the user's tasks with no config edit. `test_no_companion_name_remains_in_
+launch_code` holds the launch's sources free of a companion's name. Init
+writing a companion's requested mapping into the home config is
+unbounded-modulator's.
+
+Schema 10's migration: `library::config::layer::migrate` reads a generation-9
+`env` list as pass-through entries in memory (`N` becomes `N: "${env:N}"`),
+by hand until rust-support's tidemark is pinned (task liable-wad, which moves
+the whole 7-to-10 chain there); a config write into an older file that holds an
+`env` brings the whole file to 10 (`library::write::section::upgraded`, no
+backup yet); a write into one that holds none leaves its stamp.
+
+A terminal session's launch (`LaunchKind::Terminal` alone, `run_launcher::
+launch_of`) also puts `CTXLOOM_CHILD_<N>=v` in the engine's environment for each
+of the engine's child-credential names `N` (`CredentialPolicy::child_env`, so
+never `ANTHROPIC_AUTH_TOKEN`) the user's environment holds non-empty: claude
+withholds its own token from the `ctxloom mcp serve` it starts, which inherits
+the carrier, so a `child_launch` call's environment carries it into the
+launch's sealed environment. A child's turn, a one-shot and a hook carry none.
+Claude
 stays token-only on Windows (ruling 82); `session_home: host` sets `CLAUDE_CONFIG_DIR`
 to `<her home>/.claude` (no home is `run-ports-engine-no-host-home`), links no
 login there; the hooks still fire, because the launch (the terminal's and a
@@ -2622,18 +2697,26 @@ later step reads the record. A re-host is a NEW enqueue, planned then
 (T21), from the same launch inputs (still on the session's `ChildLaunched`);
 the first run's record stands. There is no hand-off file, no `HandOffs`
 port, no claim sweep and no program cache (`HandedPrograms`). SEAL KEYS ARE PER PROJECT
-(owner rulings 2026-11-27, task threefold-canyon): the daemon holds one key
-set per project, sourced from that project's root `.env`
-(`CTXLOOM_SEAL_KEY`, 64 hex digits; `CTXLOOM_SEAL_KEY_PREVIOUS`,
-comma-separated, opened but never sealed to, for rotation), read ONLY once the
-project is trusted and never written. The layering (owner 2026-11-27): the
+(owner rulings 2026-11-27, task threefold-canyon, reworked): the daemon holds
+one key set per project. ctxloom GENERATES the key at the project's first
+sealing and keeps it itself, `<CTXLOOM_HOME>/projects/<project id>/seal.key`
+(a random 256-bit key as 64 hex digits, mode 0600, never in the repository;
+written beside itself and moved in NOREPLACE, so two first launches racing make
+ONE key, and each reads back the one that stands: `ctxloom-sealing`'s
+`DotenvSecrets::generate`, forced by `concurrent_first_sealings_make_one_key`);
+a TRUSTED project's root `.env` OVERRIDES it when it sets `CTXLOOM_SEAL_KEY`
+(64 hex digits; `CTXLOOM_SEAL_KEY_PREVIOUS`, comma-separated, opened but never
+sealed to, for rotation; the generated key, if there is one, is opened too, so
+an override set later loses nothing), read only and never written. An
+untrusted project's `.env` is simply held back, so a launch proceeds on the
+generated key, and a missing or keyless `.env` is no refusal. The layering (owner 2026-11-27): the
 `projects` aggregate records `RecordSealKeySeen{key_id, fingerprint, current}`
 (the ids of a project's keys, never key material; `ProjectRow` folds them);
 `run_ports::ProjectSecrets` gives a project's opaque `KeySet` (its `Debug`
 withholds the keys) from the evidence the application gathers first
-(`ProjectFacts`: the registered root and the trust), and `run_ports::Sealer`
+(`ProjectFacts`: the project's id, its registered root and the trust), and `run_ports::Sealer`
 seals and opens with it; `ctxloom-sealing` holds the driven adapters,
-`DotenvSecrets` (the smallest `.env` reader) and `AngzarrSealer` (the OS
+`DotenvSecrets` (the generated key's file and the smallest `.env` reader) and `AngzarrSealer` (the OS
 random source); `sealing-application`'s `ProjectSealing` is the `Sealing` the
 use cases call, and tells a key set's ids once (`KeysSeen`, sent through the
 core's edge by `ctxloom-daemon`'s `project_secrets.rs`, which also holds the
@@ -2643,19 +2726,18 @@ scanner's memo). A value sealed to a key the project's set no longer holds is
 open names the project its value belongs to (`run_ports::Sealing`: the run's,
 the child's target project, a library tree's checkout; the user's settings
 stream is sealed with the launching project's; a project is told by its harp
-or its id alike); a project that is not
-trusted, has no `.env` or names no key refuses to seal or open
-(`run-ports-sealing-no-key`, exit 48, naming the project and its `.env`), a
-key that is no key is `run-ports-sealing-bad-key`, and nothing is ever
+or its id alike); a key that cannot be had or made
+refuses to seal or open (`run-ports-sealing-seal`, a project with no
+registered root `run-ports-sealing-no-key`), a trusted `.env`'s key that is no
+key is `run-ports-sealing-bad-key`, naming the project and its file, and nothing is ever
 written in the clear instead (a library tree's MCP file is then recorded by
 its content id alone, the home's library, which has no project, always). No
 seal key crosses to the detached daemon's environment (`daemon_env` passes
 none). Only the daemon seals and opens (`ctxloom-sealing`'s
 `ProjectSealing`, over angzarr-sealed: HPKE, each value bound to its
-field's name); a client only carries the bytes it was given. Under
-test-support alone, `CTXLOOM_TEST_SEAL_KEY` is the key of a project with no
-`.env` at all (the acceptance harness's projects have none and are not
-trusted); a project WITH a `.env` is judged by it as every project is.
+field's name); a client only carries the bytes it was given. The
+acceptance harness gives no key: its projects' keys are generated in its
+temporary home as every project's are (`CTXLOOM_TEST_SEAL_KEY` is gone).
 Accepted cost: a child's API key lies in the store, sealed, for the child's life. Not yet:
 a hosted child's workspace axis (s4-Q11), the root session's persisted
 launcher places for `child_launch` (s4-Q1; a session's call sends its
@@ -2663,7 +2745,7 @@ engine's environment, whose settings places are its session home's). A
 running interactive session closed stops its TUI (U5, above). A hosted child's session home is prepared with its agent's
 permissions document for the engine, verbatim (rulings 133-137,
 `run_application::HostedChild::permissions`). A hosted child is made by the
-one launch (`launch_of`, T10) like every other: its permits applied (the
+one launch (`launch_of`, T10) like every other: its environment entries applied (the
 `HOME` and `PATH` the daemon sets owned), its program found, its command
 measured (it carries no prompt: its turns are fed over the child's
 stream).
@@ -5402,8 +5484,8 @@ own login out); none there is said nothing of
 the file, only variables: its built-in source (`token`) is the provider keys
 `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, each optional and on both
 allowlists (Go's `CTXLOOM_OPENCODE_API_KEY` is removed, ruling 79, hard
-migrate; another provider's key is the config's `env`, or a permit for one
-the `OPENCODE_*` block withholds, `CTXLOOM_PERMIT_OPENCODE_API_KEY`); no child
+migrate; another provider's key is the config's `env`, an entry such as
+`OPENCODE_API_KEY: "${env:NAME}"` for one the `OPENCODE_*` block withholds); no child
 is refused for want of one, and a file-only source refuses an opencode child as it does
 claude's. The bundle (1.18.4, read not run) writes `auth.json` with
 `writeFile` and `chmod`, no rename, so a refresh writes through the link: not
@@ -5461,8 +5543,8 @@ plan at every launch and re-host (T21) into run-application's `HostedChild`
 one-shot's, never the terminal's) is given `MCP_TOOL_TIMEOUT`, the timeout
 plus 60 s in milliseconds, only when the timeout is over 300 s (owner ruling
 Q12; `engine_claude::mcp_tool_timeout`), set in `drive::environment`, so it
-is owned (ruling 78b: a permit for it is ignored); at 300 s or under it is
-not set, and a permit may give one. `docs/config/permissions.md` is the page.
+is owned (ruling 78b: an `env` entry for it is not applied); at 300 s or under it is
+not set, and an entry may give one. `docs/config/permissions.md` is the page.
 Its asks reach ctxloom's approval prompt (U4's tool, U6's
 `--permission-prompt-tool`). `auth` is THE auth setting: `none`, `login` (the
 human's own login shared in place), `token` (the engine's built-in variables),
@@ -5473,9 +5555,12 @@ are ordinary unknown keys (hard migrate: no alias, no reader, no migration). The
 An agent's `engine`, `model`, `effort` and `permissions` are its own, and
 `library::config::engines::effective` answers each value with the layer that
 said it (agent > engine > project > default; a list replaces, except `env`,
-which MERGES, ruling 66: the engine block's names, then the agent's own added
-key by key, each name with its layer in `env_keys` / the JSON's
-`env.keys`; an agent can no longer narrow the engine's list; an agent's
+which MERGES, ruling 66: the engine block's entries, then the agent's own added
+key by key (an agent's entry of a variable replaces the engine's whole), each
+variable with its layer in `env_keys` and the entry behind it in
+`env_entries` / the JSON's `env.keys` (`variable`, `source`, and `from`, where
+its value comes from by names alone: `env:MY_KEY`, `ctxloom:user_home`,
+`literal`); an agent can no longer narrow the engine's list; an agent's
 runtime is used exactly and `Override::Replaced` says what it weakened).
 Per-engine blocks (owner ruling 57): `agents.<n>.engine` is the agent's
 default engine and `agents.<n>.engines.<e>: {model, effort, permissions}`
@@ -5524,10 +5609,10 @@ configured text where the project has no name yet.
 init's no-token notice is `setup-cli-token-not-exported` (`CliFault::TokenNotExported`, args `variables`, `export`, `command`; `-fix` in the same catalog), a code a script can key on: the json warning line carries `code`, `warning` and `remedy` as every notice.
 `auth status` and doctor read the effective source (`auth-application`; any
 one variable authenticates, `via` names it: a variable counts when set
-non-empty under its name or its permit spelling `CTXLOOM_PERMIT_<name>`, as
+non-empty under its name or its carrier spelling `CTXLOOM_CHILD_<name>`, as
 the launch judges it, `run_ports::credential_set`, so inside a
-session, where the token is a permit, the row is present and `via` is the
-permit; both call `run_ports::credential_set`, the one judgement). A source that is a FILE alone
+session, where the token is a carrier, the row is present and `via` is the
+carrier; both call `run_ports::credential_set`, the one judgement). A source that is a FILE alone
 (owner ruling 53) authenticates no child: a child launch (`claude -p`,
 `opencode run`) on it is the typed `runs-file-only-credential` (proto
 `FileOnlyCredential`, its fix names the built-in variables to put in

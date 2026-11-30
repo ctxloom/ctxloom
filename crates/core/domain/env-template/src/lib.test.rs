@@ -1,0 +1,239 @@
+use std::collections::BTreeMap;
+
+use super::*;
+
+#[derive(Default)]
+struct Fake {
+    env: BTreeMap<&'static str, &'static str>,
+    dotenv: BTreeMap<&'static str, &'static str>,
+}
+
+impl Lookup for Fake {
+    fn env(&self, name: &str) -> Option<String> {
+        self.env.get(name).map(|v| v.to_string())
+    }
+    fn dotenv(&self, name: &str) -> Option<String> {
+        self.dotenv.get(name).map(|v| v.to_string())
+    }
+    fn ctxloom(&self, value: Ctx) -> Option<String> {
+        (value == Ctx::UserHome).then(|| "/home/a".to_string())
+    }
+}
+
+fn resolved(text: &str, world: &Fake) -> Result<String, Unset> {
+    Template::parse(text).unwrap().resolve(world)
+}
+
+#[test]
+fn test_a_literal_resolves_to_itself_and_says_literal() {
+    let t = Template::parse("strict").unwrap();
+    assert!(t.is_literal());
+    assert_eq!(t.from(), "literal");
+    assert_eq!(t.literal_text().as_deref(), Some("strict"));
+    assert_eq!(t.resolve(&Fake::default()).unwrap(), "strict");
+}
+
+#[test]
+fn test_two_dollars_are_one_and_a_lone_dollar_is_literal() {
+    assert_eq!(resolved("a$$b", &Fake::default()).unwrap(), "a$b");
+    assert_eq!(resolved("cost $5", &Fake::default()).unwrap(), "cost $5");
+    assert_eq!(resolved("$", &Fake::default()).unwrap(), "$");
+}
+
+#[test]
+fn test_env_reads_the_real_environment_then_the_dotenv() {
+    let mut w = Fake::default();
+    w.dotenv.insert("K", "from-file");
+    assert_eq!(resolved("${env:K}", &w).unwrap(), "from-file");
+    w.env.insert("K", "real");
+    assert_eq!(resolved("${env:K}", &w).unwrap(), "real");
+    // dotenv reads the file alone, even where the environment sets the name.
+    assert_eq!(resolved("${dotenv:K}", &w).unwrap(), "from-file");
+}
+
+#[test]
+fn test_an_empty_value_is_unset_and_a_default_stands_in() {
+    let mut w = Fake::default();
+    w.env.insert("K", "");
+    assert_eq!(
+        resolved("${env:K}", &w),
+        Err(Unset {
+            namespace: "env",
+            name: "K".to_string()
+        })
+    );
+    assert_eq!(resolved("${env:K:-eu}", &w).unwrap(), "eu");
+    assert_eq!(resolved("${env:NOPE:-}", &w).unwrap(), "");
+}
+
+#[test]
+fn test_a_composed_value_names_the_first_reference_unset() {
+    let mut w = Fake::default();
+    w.env.insert("HOST", "h");
+    assert_eq!(
+        resolved("http://${env:HOST}:80", &w).unwrap(),
+        "http://h:80"
+    );
+    let unset = resolved("${env:HOST}-${dotenv:GONE}", &w).unwrap_err();
+    assert_eq!((unset.namespace, unset.name.as_str()), ("dotenv", "GONE"));
+}
+
+#[test]
+fn test_a_ctxloom_value_resolves_and_unprovided_is_unset() {
+    let w = Fake::default();
+    assert_eq!(
+        resolved("${ctxloom:user_home}/.x", &w).unwrap(),
+        "/home/a/.x"
+    );
+    let unset = resolved("${ctxloom:project_root}", &w).unwrap_err();
+    assert_eq!(unset.namespace, "ctxloom");
+}
+
+#[test]
+fn test_a_resolved_value_is_never_scanned_again() {
+    let mut w = Fake::default();
+    w.env.insert("K", "${env:OTHER}");
+    w.env.insert("OTHER", "x");
+    assert_eq!(resolved("${env:K}", &w).unwrap(), "${env:OTHER}");
+}
+
+#[test]
+fn test_what_does_not_parse_is_refused_by_word() {
+    let p = |t: &str| Template::parse(t).unwrap_err();
+    assert_eq!(p("${env:K"), TemplateError::Unclosed);
+    assert_eq!(p("${K}"), TemplateError::NoNamespace);
+    assert_eq!(
+        p("${shell:K}"),
+        TemplateError::UnknownNamespace("shell".into())
+    );
+    assert_eq!(
+        p("${ctxloom:nope}"),
+        TemplateError::UnknownCtxloom("nope".into())
+    );
+    assert_eq!(p("${env:a b}"), TemplateError::BadName("a b".into()));
+    assert_eq!(p("${env:}"), TemplateError::BadName(String::new()));
+    assert_eq!(
+        p("${ctxloom:user_home:-x}"),
+        TemplateError::CtxloomDefault("user_home".into())
+    );
+    assert!(p("${ctxloom:nope}").to_string().contains("nope"));
+}
+
+#[test]
+fn test_every_ctxloom_value_parses_by_its_name() {
+    for ctx in Ctx::ALL {
+        let t = Template::parse(&format!("${{ctxloom:{}}}", ctx.name())).unwrap();
+        assert_eq!(t.from(), format!("ctxloom:{}", ctx.name()));
+    }
+}
+
+#[test]
+fn test_from_names_where_a_value_comes_from_never_a_value() {
+    assert_eq!(
+        Template::parse("${env:MY_KEY}").unwrap().from(),
+        "env:MY_KEY"
+    );
+    assert_eq!(
+        Template::parse("${env:A}${env:B}").unwrap().from(),
+        "env:A,B"
+    );
+    assert_eq!(
+        Template::parse("${env:A}-${env:A}").unwrap().from(),
+        "env:A"
+    );
+    assert_eq!(Template::parse("${dotenv:K}").unwrap().from(), "dotenv:K");
+    assert_eq!(
+        Template::parse("${env:A}${dotenv:B}").unwrap().from(),
+        "env:A dotenv:B"
+    );
+}
+
+#[test]
+fn test_debug_shows_names_and_withholds_a_literal() {
+    let t = Template::parse("sk-secret-literal${env:K}").unwrap();
+    let shown = format!("{t:?}");
+    assert!(
+        shown.contains("${env:K}") && shown.contains("literal"),
+        "{shown}"
+    );
+    assert!(!shown.contains("sk-secret"), "{shown}");
+    let entry = Entry {
+        variable: "V".into(),
+        template: t,
+    };
+    assert!(!format!("{entry:?}").contains("sk-secret"));
+}
+
+#[test]
+fn test_caller_names_and_dotenv_reach() {
+    let t = Template::parse("${env:A}${dotenv:B}${env:A}${ctxloom:user_home}").unwrap();
+    assert_eq!(t.caller_names(), vec!["A"]);
+    // a ctxloom value the user's own variable moves reads that variable
+    let moved =
+        Template::parse("${ctxloom:taskloom_home}${ctxloom:ctxloom_home}${ctxloom:user_home}")
+            .unwrap();
+    assert_eq!(moved.caller_names(), vec!["TASKLOOM_HOME", "CTXLOOM_HOME"]);
+    assert!(t.reads_dotenv());
+    assert!(!Template::parse("${ctxloom:user_home}")
+        .unwrap()
+        .reads_dotenv());
+    assert!(!Template::parse("x").unwrap().reads_dotenv());
+    assert!(Template::parse("${env:A}").unwrap().reads_dotenv());
+    assert_eq!(
+        Template::pass_through("N"),
+        Template::parse("${env:N}").unwrap()
+    );
+    assert_eq!(Template::parse("${env:A}").unwrap().literal_text(), None);
+}
+
+#[test]
+fn test_variable_names() {
+    assert!(is_variable_name("A_1"));
+    assert!(is_variable_name("_x"));
+    assert!(!is_variable_name("1A"));
+    assert!(!is_variable_name(""));
+    assert!(!is_variable_name("A-B"));
+}
+
+fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+#[test]
+fn test_the_world_provides_the_users_places_and_the_data_directories() {
+    let caller = map(&[("TASKLOOM_HOME", "/data/tl"), ("CTXLOOM_HOME", "")]);
+    let dotenv = map(&[("K", "file")]);
+    let world = World {
+        caller: &caller,
+        dotenv: Some(&dotenv),
+        user_home: Some("/home/a/"),
+        project_root: Some("/p"),
+        session_home: None,
+    };
+    let got = |ctx| world.ctxloom(ctx);
+    assert_eq!(got(Ctx::UserHome).as_deref(), Some("/home/a/"));
+    assert_eq!(got(Ctx::ProjectRoot).as_deref(), Some("/p"));
+    assert_eq!(got(Ctx::SessionHome), None, "none under session_home: host");
+    // the user's own variable moves a data directory; empty is unset
+    assert_eq!(got(Ctx::TaskloomHome).as_deref(), Some("/data/tl"));
+    assert_eq!(got(Ctx::CtxloomHome).as_deref(), Some("/home/a/.ctxloom"));
+    assert_eq!(world.env("TASKLOOM_HOME").as_deref(), Some("/data/tl"));
+    assert_eq!(world.dotenv("K").as_deref(), Some("file"));
+    assert_eq!(world.dotenv("NOPE"), None);
+    // no file read: dotenv answers nothing
+    let none = World {
+        dotenv: None,
+        ..world
+    };
+    assert_eq!(none.dotenv("K"), None);
+    // no home at all: nothing to default under
+    let homeless = World {
+        user_home: None,
+        caller: &BTreeMap::new(),
+        ..world
+    };
+    assert_eq!(homeless.ctxloom(Ctx::TaskloomHome), None);
+}

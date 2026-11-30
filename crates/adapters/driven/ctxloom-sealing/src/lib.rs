@@ -1,7 +1,9 @@
 //! The driven adapters of per-project seal keys (owner ruling 2026-11-27):
-//! [`DotenvSecrets`], which reads a TRUSTED project's keys from its `.env`
-//! (the live project root, read only, `CTXLOOM_SEAL_KEY` and
-//! `CTXLOOM_SEAL_KEY_PREVIOUS`) into an opaque [`run_ports::KeySet`], and
+//! [`DotenvSecrets`], which gives a project the key ctxloom generated and
+//! keeps for it (`<home>/projects/<id>/seal.key`, made at its first sealing)
+//! unless its TRUSTED `.env` (the live project root, read only,
+//! `CTXLOOM_SEAL_KEY` and `CTXLOOM_SEAL_KEY_PREVIOUS`) names its own, as an
+//! opaque [`run_ports::KeySet`], and
 //! [`AngzarrSealer`], which seals and opens with one over angzarr-sealed
 //! (RFC 9180 HPKE to the key's own public half, the OS random source). All
 //! key material and crypto are here and nowhere else.
@@ -88,25 +90,96 @@ pub fn values_of(text: &str, names: &[&str]) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// A project's seal keys from its `.env`.
+/// The file ctxloom keeps a project's generated key in, under the project's
+/// own directory of ctxloom's home.
+pub const GENERATED_KEY_FILE: &str = "seal.key";
+
+/// A project's seal keys: the key ctxloom GENERATES for it at its first
+/// sealing and keeps itself (`<home>/projects/<id>/seal.key`, a random 256-bit
+/// key, mode 0600, never in the repository), which a TRUSTED project's `.env`
+/// `CTXLOOM_SEAL_KEY` (and `_PREVIOUS`) OVERRIDES when it names one. The
+/// generated key still opens what it sealed once an override is set.
 pub struct DotenvSecrets {
     fs: Arc<dyn Fs>,
-    /// The key text of a project with no `.env` at all (the test build's
-    /// acceptance projects have none); a project WITH one is judged by it.
-    fallback: Option<String>,
+    /// ctxloom's home: the directory `projects/<id>/` is under.
+    home: std::path::PathBuf,
 }
 
 impl DotenvSecrets {
-    pub fn new(fs: Arc<dyn Fs>) -> DotenvSecrets {
-        DotenvSecrets { fs, fallback: None }
+    pub fn new(fs: Arc<dyn Fs>, home: &Path) -> DotenvSecrets {
+        DotenvSecrets {
+            fs,
+            home: home.to_path_buf(),
+        }
     }
 
-    /// These secrets, a project with no `.env` given `key` (test-support).
-    #[must_use]
-    pub fn with_fallback(self, key: Option<String>) -> DotenvSecrets {
-        DotenvSecrets {
-            fallback: key,
-            ..self
+    /// Where `project`'s generated key is, or why it has no place.
+    fn key_path(
+        &self,
+        project: &str,
+        evidence: &ProjectEvidence,
+    ) -> Result<std::path::PathBuf, SealingError> {
+        let id = if evidence.project_id.is_empty() {
+            project
+        } else {
+            evidence.project_id.as_str()
+        };
+        if id.is_empty() || id.contains(['/', '\\']) || id == "." || id == ".." {
+            return Err(SealingError::Seal {
+                field: String::new(),
+                ext_err_txt: "the project has no name a directory can take".to_string(),
+            });
+        }
+        Ok(self.home.join("projects").join(id).join(GENERATED_KEY_FILE))
+    }
+
+    /// The text of the generated key at `path`, none where there is none.
+    fn generated(&self, path: &Path) -> Option<String> {
+        let bytes = self.fs.read(path).ok()?;
+        Some(String::from_utf8_lossy(&bytes).trim().to_string())
+    }
+
+    /// The generated key of `project`, made now if it is not there yet. A
+    /// first launch that races another makes ONE key: it is written beside
+    /// its place and moved in without replacing (a file already there wins),
+    /// and what is read back is the one that stands.
+    fn generate(&self, project: &str, path: &Path) -> Result<String, SealingError> {
+        let failed = |why: String| SealingError::Seal {
+            field: String::new(),
+            ext_err_txt: why,
+        };
+        if let Some(held) = self.generated(path) {
+            return Ok(held);
+        }
+        let dir = path
+            .parent()
+            .ok_or_else(|| failed("no directory".to_string()))?;
+        self.fs
+            .create_dir_all(dir, os::Mode::from_bits(0o700))
+            .map_err(|e| failed(e.to_string()))?;
+        let fresh = RecipientPrivateKey::generate().map_err(|e| failed(e.to_string()))?;
+        let text = hex::encode(fresh.expose_secret());
+        let mut nonce = [0u8; 8];
+        getrandom::fill(&mut nonce).map_err(|e| failed(e.to_string()))?;
+        let beside = dir.join(format!("{GENERATED_KEY_FILE}.{}.tmp", hex::encode(nonce)));
+        self.fs
+            .write_atomic(
+                &beside,
+                text.as_bytes(),
+                file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+            )
+            .map_err(|e| failed(e.to_string()))?;
+        let placed = self.fs.rename_noreplace(&beside, path);
+        let _ = self.fs.remove_file(&beside);
+        match placed {
+            Ok(()) => Ok(text),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                self.generated(path).ok_or_else(|| SealingError::BadKey {
+                    project: project.to_string(),
+                    file: path.display().to_string(),
+                })
+            }
+            Err(e) => Err(failed(e.to_string())),
         }
     }
 }
@@ -138,33 +211,27 @@ impl ProjectSecrets for DotenvSecrets {
         project: &str,
         evidence: &ProjectEvidence,
     ) -> Result<run_ports::KeySet, SealingError> {
-        let path = Path::new(&evidence.root).join(KEY_FILE);
-        let no_key = || SealingError::NoKey {
-            project: project.to_string(),
-            file: path.display().to_string(),
-        };
-        let Ok(bytes) = self.fs.read(&path) else {
-            return match &self.fallback {
-                Some(key) => set_of(project, key, &[]),
-                None => Err(no_key()),
-            };
-        };
-        if !evidence.trusted {
-            return Err(no_key());
+        let path = self.key_path(project, evidence)?;
+        // A trusted project's own key, over the generated one.
+        if evidence.trusted {
+            if let Ok(bytes) = self.fs.read(&Path::new(&evidence.root).join(KEY_FILE)) {
+                let found = values_of(
+                    &String::from_utf8_lossy(&bytes),
+                    &[SEAL_KEY_VARIABLE, PREVIOUS_KEYS_VARIABLE],
+                );
+                if let Some(current) = found.get(SEAL_KEY_VARIABLE).filter(|k| !k.is_empty()) {
+                    let mut previous: Vec<String> = found
+                        .get(PREVIOUS_KEYS_VARIABLE)
+                        .map(|keys| keys.split(',').map(|k| k.trim().to_string()).collect())
+                        .unwrap_or_default();
+                    // What the generated key sealed still opens.
+                    previous.extend(self.generated(&path));
+                    return set_of(project, current, &previous);
+                }
+            }
         }
-        let found = values_of(
-            &String::from_utf8_lossy(&bytes),
-            &[SEAL_KEY_VARIABLE, PREVIOUS_KEYS_VARIABLE],
-        );
-        let current = found
-            .get(SEAL_KEY_VARIABLE)
-            .filter(|key| !key.is_empty())
-            .ok_or_else(no_key)?;
-        let previous: Vec<String> = found
-            .get(PREVIOUS_KEYS_VARIABLE)
-            .map(|keys| keys.split(',').map(|k| k.trim().to_string()).collect())
-            .unwrap_or_default();
-        set_of(project, current, &previous)
+        let generated = self.generate(project, &path)?;
+        set_of(project, &generated, &[])
     }
 }
 

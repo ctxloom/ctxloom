@@ -47,6 +47,7 @@ fn a_projects_key_set_is_read_once_until_its_env_or_its_trust_moves() {
         Arc::clone(&inner) as Arc<dyn ProjectSecrets>,
     );
     let evidence = ProjectEvidence {
+        project_id: "p-1".to_string(),
         root: root.root().display().to_string(),
         trusted: true,
     };

@@ -18,7 +18,7 @@ fn texts(doc: &str) -> Vec<String> {
 // the fixture `cfg/v8`: every key of the schema, correctly used
 #[test]
 fn test_a_config_using_every_key_correctly_has_no_violation() {
-    let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\nisolation_images:\n  claude-code: example.com/img:1\nisolation_base: ctxloom\nisolation_memory_limit: 4g\nisolation_pids_limit: 512\noutput:\n  dir: /var/out\nisolation_engines: [claude-code]\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nnon_tty_format: json\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime: host\n    driving: oneshot\n    env: [ALPHA]\ndefault_agent: dev\nengines:\n  claude-code:\n    auth: login\n";
+    let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\nisolation_images:\n  claude-code: example.com/img:1\nisolation_base: ctxloom\nisolation_memory_limit: 4g\nisolation_pids_limit: 512\noutput:\n  dir: /var/out\nisolation_engines: [claude-code]\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nnon_tty_format: json\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime: host\n    driving: oneshot\n    env: {ALPHA: '${env:ALPHA}'}\ndefault_agent: dev\nengines:\n  claude-code:\n    auth: login\n";
     assert_eq!(texts(doc), Vec::<String>::new());
 }
 
@@ -187,7 +187,7 @@ fn test_the_sections_are_the_top_level_keys_in_go_s_order() {
 // the string patterns the schema writes, each accepting and refusing
 #[test]
 fn test_each_string_pattern_accepts_and_refuses() {
-    let cases: [(Pat, &[&str], &[&str]); 5] = [
+    let cases: [(Pat, &[&str], &[&str]); 4] = [
         (
             Pat::PrefixKey,
             &["ctrl-b", "ctrl+x"],
@@ -208,7 +208,6 @@ fn test_each_string_pattern_accepts_and_refuses() {
             &["512", "  8 ", "unlimited", "UNLIMITED"],
             &["", " ", "a1", "-1", "1.5"],
         ),
-        (Pat::NoEquals, &["a", "a b"], &["", "a=b", "a\nb"]),
     ];
     for (pat, good, bad) in cases {
         for s in good {
@@ -329,7 +328,7 @@ fn test_a_companion_is_registered_by_name_with_a_state_word() {
 
 // ---- RED (awaiting review): the engines schema, owner rulings 40-44 ----
 
-const ENGINES_DOC: &str = "schema_version: 9\nengines:\n  claude-code:\n    command: claude\n    session_home: session\n    auth:\n      env: [CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY]\n    runtime: container-rootless\n    env: [HTTPS_PROXY]\n  opencode:\n    auth: none\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n        effort: low\n        permissions:\n          mode: plan\n      opencode:\n        model: opencode/big-pickle\n    profiles: [p1]\n    runtime: host\n    env: [ALPHA]\n";
+const ENGINES_DOC: &str = "schema_version: 9\nengines:\n  claude-code:\n    command: claude\n    session_home: session\n    auth:\n      env: [CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY]\n    runtime: container-rootless\n    env: {HTTPS_PROXY: '${env:HTTPS_PROXY}'}\n  opencode:\n    auth: none\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n        effort: low\n        permissions:\n          mode: plan\n      opencode:\n        model: opencode/big-pickle\n    profiles: [p1]\n    runtime: host\n    env: {ALPHA: '${env:ALPHA}'}\n";
 
 #[test]
 fn test_the_engines_block_and_an_agent_s_engine_model_and_effort_are_legal() {
@@ -381,7 +380,7 @@ fn test_the_engine_block_refuses_values_the_schema_does_not_give() {
         let doc = format!("schema_version: 9\nengines:\n  claude-code:\n    {key}: {value}\n");
         assert_eq!(texts(&doc).len(), 1, "{key}: {value}: {:?}", texts(&doc));
     }
-    let said = texts("schema_version: 9\nengines:\n  claude-code:\n    env: [\"A=b\"]\n");
+    let said = texts("schema_version: 9\nengines:\n  claude-code:\n    env: {\"A=b\": x}\n");
     assert_eq!(said.len(), 1, "{said:?}");
 }
 
@@ -782,4 +781,49 @@ fn test_an_engines_approval_timeout_is_a_span_or_now() {
     // under `permissions` is gone; this one is the engine's).
     let agent = parse("agents:\n  a:\n    approval_timeout: 5m\n");
     assert_eq!(validate(&agent).len(), 1);
+}
+
+// RED (docs/plans/engine-env-templating.plan.md, folic-kennel): `env` is a mapping
+// of templates at schema 10 (one shape per version).
+#[test]
+fn test_an_env_mapping_of_templates_has_no_violation() {
+    let doc = "schema_version: 10\nengines:\n  claude-code:\n    env:\n      ANTHROPIC_API_KEY: \"${env:MY_KEY}\"\n      TEAM_MODE: strict\n      DATA: \"${ctxloom:user_home}/.x\"\n      SECRET: \"${dotenv:SECRET}\"\n      PROXY: \"http://${env:H:-localhost}:80\"\nagents:\n  dev:\n    env:\n      ALPHA: \"${env:ALPHA}\"\n";
+    assert_eq!(texts(doc), Vec::<String>::new());
+}
+
+#[test]
+fn test_an_env_list_is_refused_at_schema_10() {
+    let said = texts("schema_version: 10\nengines:\n  claude-code:\n    env: [HTTPS_PROXY]\n");
+    assert!(
+        said.iter().any(|s| s.contains("engines.claude-code.env")),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn test_an_env_key_of_the_runs_own_names_is_refused() {
+    let said = texts("schema_version: 10\nengines:\n  opencode:\n    env:\n      CTXLOOM_RUN: x\n");
+    assert!(
+        said.iter()
+            .any(|s| s.contains("engines.opencode.env.CTXLOOM_RUN")),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn test_an_unknown_ctxloom_value_in_a_template_is_refused() {
+    let said = texts(
+        "schema_version: 10\nengines:\n  opencode:\n    env:\n      X: \"${ctxloom:nope}\"\n",
+    );
+    assert!(said.iter().any(|s| s.contains("nope")), "{said:?}");
+}
+
+#[test]
+fn test_a_literal_that_looks_like_a_secret_is_found_and_a_reference_is_not() {
+    let doc = parse("engines:\n  claude-code:\n    env:\n      KEY: sk-ant-oat01-Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6\n      TEAM_MODE: strict\n      VIA: \"${env:MY_KEY}\"\nagents:\n  dev:\n    env:\n      TOKEN: Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6Pq0Sy\n"); // gitleaks:allow
+    assert_eq!(
+        secret_literals(&doc),
+        ["engines.claude-code.env.KEY", "agents.dev.env.TOKEN"]
+    );
+    assert!(secret_literals(&parse("agents:\n  dev:\n    engine: claude-code\n")).is_empty());
 }

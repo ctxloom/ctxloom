@@ -588,16 +588,20 @@ impl Project {
             put(&mut entry, "roots", pairs_map(roots));
         }
         if let Some(env) = &request.env {
-            let names: Vec<Value> = env
+            // `NAME` is the pass-through `NAME: "${env:NAME}"`; `NAME=TEMPLATE`
+            // is the entry as written (the config's `env` is a mapping).
+            let entries: Vec<(String, Value)> = env
                 .iter()
                 .filter(|n| !n.is_empty())
-                .map(|n| text(n))
+                .map(|n| match n.split_once('=') {
+                    Some((variable, template)) => (variable.to_string(), text(template)),
+                    None => (n.clone(), text(&format!("${{env:{n}}}"))),
+                })
                 .collect();
-            let list = Value::Seq(names);
             put(
                 &mut entry,
                 "env",
-                (!matches!(&list, Value::Seq(l) if l.is_empty())).then_some(list),
+                (!entries.is_empty()).then_some(Value::Map(entries)),
             );
         }
         self.check_written(name, &entry)?;
@@ -620,10 +624,26 @@ impl Project {
             }
             .into()
         };
-        if let Some(entry) = agent.env.iter().find(|e| e.contains('=')) {
-            return Err(bad(format!(
-                "env entry \"{entry}\" must be a bare variable name, not NAME=value"
-            )));
+        if let Some(Value::Map(entries)) = entry.get("env") {
+            for (variable, template) in entries {
+                if !library::config::engines::is_env_name(variable) {
+                    return Err(bad(format!(
+                        "env variable \"{variable}\" is not an environment variable name"
+                    )));
+                }
+                if variable.starts_with("CTXLOOM_") {
+                    return Err(bad(format!(
+                        "env variable \"{variable}\" is one of the run's own (CTXLOOM_*) and cannot be set"
+                    )));
+                }
+                if let Err(why) =
+                    env_template::Template::parse(template.as_str().unwrap_or_default())
+                {
+                    return Err(bad(format!(
+                        "env entry for \"{variable}\" is not a template: {why}"
+                    )));
+                }
+            }
         }
         Ok(())
     }

@@ -355,11 +355,33 @@ pub fn spec_of(
         },
         user_settings_sequence: None,
         workspace_dir: workspace_dir.to_string(),
-        engine_env: settings.env.clone(),
+        engine_env: settings
+            .env
+            .iter()
+            .map(|entry| format!("{}={}", entry.variable, entry.template.source()))
+            .collect(),
+        dotenv: match order.dotenv.entries() {
+            Some(entries) => sealed_map(keyed, "dotenv:", entries)?,
+            None => Vec::new(),
+        },
+        dotenv_held_back: order.dotenv.view() == run_ports::Dotenv::HeldBack,
         distill,
         owned: order.owned.clone(),
         user_home: order.user_home.clone().unwrap_or_default(),
     })
+}
+
+/// One recorded environment entry, `VARIABLE=<template>`; a bare name (a
+/// record from before templates) is the pass-through of that name. One that
+/// does not parse is left out: this build wrote every line it reads.
+fn entry_of(line: &str) -> Option<env_template::Entry> {
+    match line.split_once('=') {
+        Some((variable, template)) => Some(env_template::Entry {
+            variable: variable.to_string(),
+            template: env_template::Template::parse(template).ok()?,
+        }),
+        None => Some(env_template::Entry::pass_through(line)),
+    }
 }
 
 /// The order a launch is made from: the run's recorded spec and what its
@@ -397,12 +419,23 @@ pub fn order_of(launch: &PendingLaunch, sealing: &dyn Sealing) -> Result<Order, 
                 SessionHome::Session
             },
             auth: auth_of(spec),
-            env: spec.engine_env.clone(),
+            env: spec
+                .engine_env
+                .iter()
+                .filter_map(|line| entry_of(line))
+                .collect(),
             approval_timeout: spec
                 .approval_timeout_seconds
                 .map_or(APPROVAL_TIMEOUT_DEFAULT, |s| {
                     Duration::from_secs(u64::from(s))
                 }),
+        },
+        dotenv: if spec.dotenv_held_back {
+            run_ports::ProjectDotenv::HeldBack
+        } else if spec.dotenv.is_empty() {
+            run_ports::ProjectDotenv::Absent
+        } else {
+            run_ports::ProjectDotenv::Read(opened(keyed, "dotenv:", &spec.dotenv)?)
         },
         owned: spec.owned.clone(),
         git_user: (!spec.git_user.name.is_empty() || !spec.git_user.email.is_empty()).then(|| {

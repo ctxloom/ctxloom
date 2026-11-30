@@ -26,7 +26,7 @@ const DEFAULT_REMOTES: &str = library::write::scaffold::DEFAULT_REMOTES;
 /// (owner ruling 117).
 const SEED_PROFILE: &str = library::write::scaffold::SEED_PROFILE;
 
-const CLAUDE_CONFIG: &str = "agents:\n  default:\n    engine: claude-code\n    profiles:\n      - default\n    runtime: host\ndefault_agent: default\nschema_version: 9\n";
+const CLAUDE_CONFIG: &str = "agents:\n  default:\n    engine: claude-code\n    profiles:\n      - default\n    runtime: host\ndefault_agent: default\nschema_version: 10\n";
 
 // config.feature: Scenario: Create scaffolds the config, the remotes registry
 // and the seeded profile
@@ -89,7 +89,7 @@ fn test_create_records_the_engine_it_is_given_and_refuses_one_nobody_knows() {
             .succeeds();
         let written = project.read(CONFIG).expect("the config");
         let expected = format!(
-            "agents:\n  default:\n    engine: {engine}\n    profiles:\n      - default\n    runtime: host\ndefault_agent: default\nschema_version: 9\n"
+            "agents:\n  default:\n    engine: {engine}\n    profiles:\n      - default\n    runtime: host\ndefault_agent: default\nschema_version: 10\n"
         );
         assert_eq!(written, expected);
     }
@@ -286,7 +286,7 @@ fn test_a_config_write_never_heals_a_corrupt_file() {
 // rewritten either; the refusal says what to do.
 #[test]
 fn test_a_config_write_refuses_a_config_of_another_generation() {
-    for body in ["schema_version: 10\n", "schema_version: 1\n"] {
+    for body in ["schema_version: 11\n", "schema_version: 1\n"] {
         let project = Project::initialized();
         project.write(CONFIG, body);
         project.run(&["agent", "default", "x"]).fails();

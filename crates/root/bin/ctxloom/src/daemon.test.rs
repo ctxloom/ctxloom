@@ -195,7 +195,7 @@ impl World {
         project.write_home(
             ".ctxloom/config.yaml",
             &format!(
-                "schema_version: 9\neditor:\n  command: \"true\"\nengines:\n  claude-code:\n    command: {}\n",
+                "schema_version: 10\neditor:\n  command: \"true\"\nengines:\n  claude-code:\n    command: {}\n    env:\n      ACME_TOKEN: \"${{env:ACME_SOURCE}}\"\n",
                 stub_dir.join("claude").display()
             ),
         );
@@ -312,7 +312,7 @@ fn spawn_then_launch(world: &World) -> String {
         &[
             ("ANTHROPIC_API_KEY", "launchers-key"), // gitleaks:allow
             ("SECRET_ELSE", "not-for-a-child"),
-            ("CTXLOOM_PERMIT_ACME_TOKEN", "permitted"),
+            ("ACME_SOURCE", "permitted"),
         ],
         &[
             "session",
@@ -340,7 +340,7 @@ fn spawn_then_launch(world: &World) -> String {
 /// S6 and D18: what the child started with.
 fn sees_its_launchers_environment_and_its_projects_context(world: &World) {
     // S6: the child's environment is its launcher's (what a child may be
-    // given, and its permits), never the daemon's own.
+    // given, and the variables its env entries read), never the daemon's own.
     let env = world
         .of("env", CHILD)
         .expect("the child wrote its environment");
@@ -1942,7 +1942,7 @@ fn a_one_shot_still_running_after_the_period_is_stopped() {
     world.project.write_home(
         ".ctxloom/config.yaml",
         &format!(
-            "schema_version: 9\neditor:\n  command: \"true\"\nengines:\n  claude-code:\n    command: {}\n",
+            "schema_version: 10\neditor:\n  command: \"true\"\nengines:\n  claude-code:\n    command: {}\n    env:\n      ACME_TOKEN: \"${{env:ACME_SOURCE}}\"\n",
             dir.join("claude").display()
         ),
     );

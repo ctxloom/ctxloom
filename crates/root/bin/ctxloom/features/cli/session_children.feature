@@ -20,7 +20,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
   WHAT A CHILD IS LAUNCHED WITH. The launching command sends its own
   environment with the launch; the daemon plans what the child may be given
   of it (the engine's allowlist, the engine block's `env`, the credential
-  source's variables, the permits) and answers it SEALED to the project's key;
+  source's variables, the variables its env entries read, the credentials a session carried) and answers it SEALED to the project's key;
   the command puts it on the owner's `LaunchChild`, so it rides the events
   that record the launch. Nothing is kept in a file: each start of the child
   reads the record, including a start after a daemon restart, which resumes

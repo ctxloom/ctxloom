@@ -69,7 +69,7 @@ mod read {
             serde_json::json!({
                 "value": ["HTTPS_PROXY"],
                 "source": "engine",
-                "keys": [{"variable": "HTTPS_PROXY", "source": "engine"}],
+                "keys": [{"variable": "HTTPS_PROXY", "source": "engine", "from": "env:HTTPS_PROXY"}],
             })
         );
         assert_eq!(resolved["command"], "/opt/claude");

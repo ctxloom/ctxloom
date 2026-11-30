@@ -1135,25 +1135,33 @@ async fn a_terminal_sessions_exit_records_its_runs_end_and_nothing_of_the_sessio
     );
 }
 
-// Ruling 78: the caller's CTXLOOM_PERMIT_<NAME> reaches the engine's command
-// as <NAME>, a child's turn and the terminal alike, whatever the engine passed;
-// the permit itself is not passed, and the value is withheld from a Debug.
+// Owner ruling 2026-11-27: the engine's environment entries (templates) reach
+// the engine's command under the variable they name, a child's turn and the
+// terminal alike, whatever the engine passed; a retired CTXLOOM_PERMIT_<NAME>
+// reaches nothing, and the value is withheld from a Debug.
 #[tokio::test]
-async fn a_permit_reaches_the_command_under_its_own_name() {
+async fn an_entry_reaches_the_command_and_a_permit_reaches_nothing() {
     for interactive in [false, true] {
         let mut placed = order("fake");
         placed.interactive = interactive;
         placed.env.insert(
             "CTXLOOM_PERMIT_SECRET_KEY".to_string(),
-            "permitted-value".to_string(),
+            "retired-value".to_string(),
         );
+        placed
+            .env
+            .insert("MY_KEY".to_string(), "entry-value".to_string());
+        placed.settings.env = vec![env_template::Entry {
+            variable: "SECRET_KEY".to_string(),
+            template: env_template::Template::parse("${env:MY_KEY}").unwrap(),
+        }];
         let mut rig = rig(
             ScriptedEngine::answering("A", None),
             ScriptedRunner::exits(0),
             orders_with(placed),
         );
         enqueued(&rig.edge, SESSION, HARP).await;
-        rig.step().await;
+        let launched = rig.step().await;
         let seen = if interactive {
             rig.runner.seen_terminal.lock().unwrap().clone()
         } else {
@@ -1162,31 +1170,38 @@ async fn a_permit_reaches_the_command_under_its_own_name() {
         let command = &seen[0];
         assert_eq!(
             command.env.get("SECRET_KEY").map(String::as_str),
-            Some("permitted-value"),
+            Some("entry-value"),
             "{interactive}"
         );
         assert!(!command.env.contains_key("CTXLOOM_PERMIT_SECRET_KEY"));
-        assert!(!format!("{command:?}").contains("permitted-value"));
+        assert!(!format!("{command:?}").contains("entry-value"));
+        assert!(!format!("{command:?}").contains("retired-value"));
+        assert_eq!(
+            launched[0].ignored,
+            vec![run_ports::Ignored::PermitRetired {
+                permit: "CTXLOOM_PERMIT_SECRET_KEY".to_string(),
+                engine: "fake".to_string(),
+                variable: "SECRET_KEY".to_string(),
+            }]
+        );
     }
 }
 
-// Ruling 78b: a permit never replaces what the engine's adapter computed (here
+// Ruling 78b: an entry never replaces what the engine's adapter computed (here
 // a config dir it relocates) nor a name the run set (the order's `owned`); the
-// launch says each it ignored, and a name merely passed through stays
-// permittable.
+// launch says each it ignored.
 #[tokio::test]
-async fn a_permit_never_replaces_what_the_adapter_or_the_run_set() {
+async fn an_entry_never_replaces_what_the_adapter_or_the_run_set() {
     let mut placed = order("fake");
-    placed.env.insert(
-        "CTXLOOM_PERMIT_FAKE_CONFIG_DIR".to_string(),
-        "/x".to_string(),
-    );
-    placed
-        .env
-        .insert("CTXLOOM_PERMIT_PATH".to_string(), "/evil".to_string());
-    placed
-        .env
-        .insert("CTXLOOM_PERMIT_SECRET_KEY".to_string(), "v".to_string());
+    let entry = |variable: &str, template: &str| env_template::Entry {
+        variable: variable.to_string(),
+        template: env_template::Template::parse(template).unwrap(),
+    };
+    placed.settings.env = vec![
+        entry("FAKE_CONFIG_DIR", "/x"),
+        entry("PATH", "/evil"),
+        entry("SECRET_KEY", "v"),
+    ];
     placed.owned = vec!["PATH".to_string()];
     let mut rig = rig(
         crate::fakes::Relocating(ScriptedEngine::answering("A", None)),
@@ -1206,10 +1221,10 @@ async fn a_permit_never_replaces_what_the_adapter_or_the_run_set() {
         launched[0].ignored,
         vec![
             run_ports::Ignored::Owned {
-                permit: "CTXLOOM_PERMIT_FAKE_CONFIG_DIR".to_string()
+                variable: "FAKE_CONFIG_DIR".to_string()
             },
             run_ports::Ignored::Owned {
-                permit: "CTXLOOM_PERMIT_PATH".to_string()
+                variable: "PATH".to_string()
             },
         ]
     );
@@ -2040,7 +2055,7 @@ async fn a_launcher_with_no_workspaces_leaves_a_checkout() {
 
 // A placed engine works outside the project: the launch names the live
 // project to it, and so to its hook processes and the agent's own `ctxloom`
-// calls, as CTXLOOM_ROOT, over any the caller had, and no permit replaces it.
+// calls, as CTXLOOM_ROOT, over any the caller had, and no entry replaces it.
 #[tokio::test]
 async fn the_engine_is_told_the_live_project_whatever_its_workspace() {
     use crate::fakes::{worktree_checkout, worktree_order, ScriptedWorkspaces};
@@ -2049,10 +2064,10 @@ async fn the_engine_is_told_the_live_project_whatever_its_workspace() {
         run_ports::ROOT_VARIABLE.to_string(),
         "/elsewhere".to_string(),
     );
-    order.env.insert(
-        "CTXLOOM_PERMIT_CTXLOOM_ROOT".to_string(),
-        "/permitted".to_string(),
-    );
+    order.settings.env = vec![env_template::Entry {
+        variable: run_ports::ROOT_VARIABLE.to_string(),
+        template: env_template::Template::parse("/permitted").unwrap(),
+    }];
     let workspaces = Arc::new(ScriptedWorkspaces::new(worktree_checkout));
     let mut rig = rig_placing(order, workspaces);
     enqueued(&rig.edge, SESSION, HARP).await;

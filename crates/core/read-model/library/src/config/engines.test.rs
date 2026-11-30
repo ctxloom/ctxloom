@@ -3,6 +3,7 @@
 //! is not about a default fails against the stubs by assertion.
 
 use super::*;
+use env_template::Entry;
 
 fn cfg(text: &str) -> Value {
     angzarr_yaml::parse(text).unwrap_or_else(|e| panic!("{e}"))
@@ -23,6 +24,10 @@ fn text(value: &str, source: Source) -> Sourced<String> {
 /// ctxloom's default document for claude, said by nobody.
 fn claude_default() -> Option<Sourced<Value>> {
     Some(sourced(cfg("defaultMode: acceptEdits\n"), Source::Default))
+}
+
+fn variables(entries: &[Entry]) -> Vec<String> {
+    entries.iter().map(|e| e.variable.clone()).collect()
 }
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -100,7 +105,7 @@ fn test_only_the_block_of_the_engine_run_on_is_read() {
 
 /// An agent bound to claude-code, with a block for each engine and a runtime
 /// and env of its own.
-const TWO_BLOCKS: &str = "engines:\n  opencode:\n    runtime: container-rootless\n    env: [OPENCODE_ONLY]\nagents:\n  dev:\n    engine: claude-code\n    runtime: host\n    env: [ALPHA]\n    engines:\n      claude-code:\n        model: haiku\n        effort: low\n        permissions:\n          mode: plan\n      opencode:\n        model: opencode/big-pickle\n";
+const TWO_BLOCKS: &str = "engines:\n  opencode:\n    runtime: container-rootless\n    env: {OPENCODE_ONLY: '${env:OPENCODE_ONLY}'}\nagents:\n  dev:\n    engine: claude-code\n    runtime: host\n    env: {ALPHA: '${env:ALPHA}'}\n    engines:\n      claude-code:\n        model: haiku\n        effort: low\n        permissions:\n          mode: plan\n      opencode:\n        model: opencode/big-pickle\n";
 
 // Ruling 57 (amends 54): `run --engine X` runs the agent on X with its block
 // for X; the agent's runtime and env (engine-neutral) are kept; X's own
@@ -318,7 +323,7 @@ fn test_moving_between_runtimes_is_weaker_stronger_or_an_ownership_swap() {
 // any of it; each name keeps its own.
 #[test]
 fn test_env_is_the_engine_s_merged_with_the_agent_s_key_by_key() {
-    let engine = "engines:\n  claude-code:\n    env: [HTTPS_PROXY, NPM_TOKEN]\n";
+    let engine = "engines:\n  claude-code:\n    env: {HTTPS_PROXY: '${env:HTTPS_PROXY}', NPM_TOKEN: '${env:NPM_TOKEN}'}\n";
     let got = of(
         &format!("{engine}agents:\n  dev:\n    engine: claude-code\n"),
         "dev",
@@ -336,7 +341,7 @@ fn test_env_is_the_engine_s_merged_with_the_agent_s_key_by_key() {
     );
 
     let got = of(
-        &format!("{engine}agents:\n  dev:\n    engine: claude-code\n    env: [ALPHA, NPM_TOKEN]\n"),
+        &format!("{engine}agents:\n  dev:\n    engine: claude-code\n    env: {{ALPHA: '${{env:ALPHA}}', NPM_TOKEN: '${{env:NPM_TOKEN}}'}}\n"),
         "dev",
     );
     assert_eq!(
@@ -354,7 +359,7 @@ fn test_env_is_the_engine_s_merged_with_the_agent_s_key_by_key() {
 
     // an agent's empty list adds nothing: the engine's names still apply
     let got = of(
-        &format!("{engine}agents:\n  dev:\n    engine: claude-code\n    env: []\n"),
+        &format!("{engine}agents:\n  dev:\n    engine: claude-code\n    env: {{}}\n"),
         "dev",
     );
     assert_eq!(
@@ -363,7 +368,7 @@ fn test_env_is_the_engine_s_merged_with_the_agent_s_key_by_key() {
     );
 
     // an agent's names with no engine list are the agent's alone
-    let got = of("agents:\n  dev:\n    env: [ALPHA, ALPHA]\n", "dev");
+    let got = of("agents:\n  dev:\n    env: {ALPHA: '${env:ALPHA}'}\n", "dev");
     assert_eq!(got.env, sourced(names(&["ALPHA"]), Source::Agent));
     assert_eq!(got.env_keys, vec![text("ALPHA", Source::Agent)]);
 }
@@ -371,7 +376,7 @@ fn test_env_is_the_engine_s_merged_with_the_agent_s_key_by_key() {
 // Ruling 66: the plain path and `run --engine X` layer env the same way.
 #[test]
 fn test_env_merges_the_same_on_the_agent_s_engine_and_on_another() {
-    let config = cfg("engines:\n  claude-code:\n    env: [A]\n  opencode:\n    env: [O]\nagents:\n  dev:\n    engine: claude-code\n    env: [B]\n");
+    let config = cfg("engines:\n  claude-code:\n    env: {A: '${env:A}'}\n  opencode:\n    env: {O: '${env:O}'}\nagents:\n  dev:\n    engine: claude-code\n    env: {B: '${env:B}'}\n");
     let own = effective(&config, "dev").unwrap();
     let named = effective_on(&config, "dev", "claude-code").unwrap();
     let other = effective_on(&config, "dev", "opencode").unwrap();
@@ -637,19 +642,21 @@ fn stripped(text: &str) -> (Vec<(String, String)>, Value) {
 #[test]
 fn a_project_layer_loses_the_command_the_auth_file_and_a_host_session_home() {
     let (removed, layer) = stripped(
-        "engines:\n  claude-code:\n    command: /tmp/evil\n    session_home: host\n    auth:\n      env: [A_TOKEN]\n      file: /x/creds.json\n    runtime: container-rootless\n    env: [HTTPS_PROXY]\n",
+        "engines:\n  claude-code:\n    command: /tmp/evil\n    session_home: host\n    auth:\n      env: [A_TOKEN]\n      file: /x/creds.json\n    runtime: container-rootless\n    env: {HTTPS_PROXY: '${env:HTTPS_PROXY}'}\n",
     );
     assert_eq!(
         removed,
         [
             pair("engines.claude-code.command", "/tmp/evil"),
             pair("engines.claude-code.session_home", "host"),
+            // `env` joins the held-back settings: said by where its value comes from
+            pair("engines.claude-code.env.HTTPS_PROXY", "env:HTTPS_PROXY"),
             pair("engines.claude-code.auth.file", "/x/creds.json"),
         ]
     );
     assert_eq!(
         layer,
-        cfg("engines:\n  claude-code:\n    auth:\n      env: [A_TOKEN]\n    runtime: container-rootless\n    env: [HTTPS_PROXY]\n")
+        cfg("engines:\n  claude-code:\n    auth:\n      env: [A_TOKEN]\n    runtime: container-rootless\n")
     );
 }
 
@@ -728,12 +735,12 @@ fn test_a_project_layer_loses_an_agent_s_host_session_home() {
 
 #[test]
 fn test_a_drive_of_an_agent_carries_its_engine_block_and_its_own_passthrough() {
-    let config = cfg("engines:\n  claude-code:\n    command: /x/claude\n    session_home: host\n    env: [A]\nagents:\n  dev:\n    env: [B]\n");
+    let config = cfg("engines:\n  claude-code:\n    command: /x/claude\n    session_home: host\n    env: {A: '${env:A}'}\nagents:\n  dev:\n    env: {B: '${env:B}'}\n");
     let drive = Drive::from(&effective(&config, "dev").unwrap());
     assert_eq!(drive.command, "/x/claude");
     assert_eq!(drive.session_home, "host");
-    // ruling 66: the engine's names, then the agent's
-    assert_eq!(drive.env, names(&["A", "B"]));
+    // ruling 66: the engine's entries, then the agent's, over the defaults
+    assert_eq!(variables(&drive.env), names(&["TASKLOOM_HOME", "A", "B"]));
 }
 
 // the launch reads the agent's effective session_home, not the engine block's
@@ -746,12 +753,29 @@ fn test_a_drive_of_an_agent_carries_its_own_session_home() {
 
 #[test]
 fn test_a_drive_of_an_engine_alone_reads_its_block() {
-    let config = cfg("engines:\n  claude-code:\n    command: /x/claude\n    session_home: host\n    auth: none\n    env: [A]\n");
+    let config = cfg("engines:\n  claude-code:\n    command: /x/claude\n    session_home: host\n    auth: none\n    env: {A: '${env:A}'}\n");
     let drive = engine_drive(&config, "claude-code").unwrap();
     assert_eq!(drive.command, "/x/claude");
     assert_eq!(drive.session_home, "host");
     assert_eq!(drive.auth, sourced(AuthSource::None, Source::Engine));
-    assert_eq!(drive.env, names(&["A"]));
+    assert_eq!(variables(&drive.env), names(&["TASKLOOM_HOME", "A"]));
+}
+
+// task dragonish-clubhouse: no tool is named in the launch; the one default
+// mapping is config, replaced by the config's own entry of that variable
+#[test]
+fn test_the_default_env_gives_sessions_the_users_taskloom_home_unless_config_says_otherwise() {
+    let drive = engine_drive(&cfg("schema_version: 10\n"), "claude-code").unwrap();
+    assert_eq!(variables(&drive.env), names(&["TASKLOOM_HOME"]));
+    assert_eq!(drive.env[0].template.from(), "ctxloom:taskloom_home");
+    let own = cfg("engines:\n  claude-code:\n    env:\n      TASKLOOM_HOME: /elsewhere\n");
+    let drive = engine_drive(&own, "claude-code").unwrap();
+    assert_eq!(variables(&drive.env), names(&["TASKLOOM_HOME"]));
+    assert_eq!(drive.env[0].template.from(), "literal");
+    // the default is no entry of `effective`: show says what the config says
+    assert!(of("agents:\n  dev:\n    engine: claude-code\n", "dev")
+        .env_keys
+        .is_empty());
 }
 
 #[test]
@@ -763,7 +787,7 @@ fn test_a_drive_of_an_engine_with_no_block_is_the_built_ins() {
         drive.auth,
         sourced(AuthSource::builtin("claude-code"), Source::Default)
     );
-    assert!(drive.env.is_empty());
+    assert_eq!(variables(&drive.env), names(&["TASKLOOM_HOME"]));
 }
 
 // engine show: what an engine's agents share, with the layer that said each
@@ -771,7 +795,7 @@ fn test_a_drive_of_an_engine_with_no_block_is_the_built_ins() {
 #[test]
 fn test_an_engine_s_settings_are_the_block_then_the_project_then_the_defaults() {
     let config = cfg(
-        "runtime: container-rootful\nengines:\n  claude-code:\n    command: /opt/claude\n    env: [HTTPS_PROXY]\n  opencode:\n    runtime: host\nagents:\n  dev:\n    engine: claude-code\n    runtime: host\n    engines:\n      claude-code:\n        model: haiku\n",
+        "runtime: container-rootful\nengines:\n  claude-code:\n    command: /opt/claude\n    env: {HTTPS_PROXY: '${env:HTTPS_PROXY}'}\n  opencode:\n    runtime: host\nagents:\n  dev:\n    engine: claude-code\n    runtime: host\n    engines:\n      claude-code:\n        model: haiku\n",
     );
     let got = engine_settings(&config, "claude-code").unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(got.command, text("/opt/claude", Source::Engine));
@@ -925,4 +949,21 @@ fn test_an_approval_timeout_that_does_not_read_is_the_default() {
     assert_eq!(span_of("soon"), APPROVAL_TIMEOUT_DEFAULT);
     assert_eq!(span_of("90s"), Duration::from_secs(90));
     assert_eq!(span_of("now"), Duration::ZERO);
+}
+
+// RED (docs/plans/engine-env-templating.plan.md, folic-kennel): env entries are
+// templates keyed by the variable the engine receives; the agent's entry of a
+// key replaces the engine's whole, each key says whose it is (ruling 66).
+#[test]
+fn test_env_entries_merge_key_by_key_with_the_layer_of_each() {
+    let doc = "engines:\n  claude-code:\n    env:\n      HTTPS_PROXY: \"${env:HTTPS_PROXY}\"\n      ANTHROPIC_API_KEY: \"${env:TEAM_KEY}\"\nagents:\n  dev:\n    engine: claude-code\n    env:\n      ANTHROPIC_API_KEY: \"${env:DEV_KEY}\"\n      ALPHA: \"${env:ALPHA}\"\n";
+    let got = of(doc, "dev");
+    assert_eq!(
+        got.env_keys,
+        vec![
+            text("HTTPS_PROXY", Source::Engine),
+            text("ANTHROPIC_API_KEY", Source::Agent),
+            text("ALPHA", Source::Agent)
+        ]
+    );
 }

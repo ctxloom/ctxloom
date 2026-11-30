@@ -815,6 +815,20 @@ fn names_line(key: &str, value: &SourcedValue<Vec<String>>) -> String {
     format!("{key}: {names} ({})", value.source)
 }
 
+/// An engine's env: each variable with where its value comes from, and the
+/// layer that said them (`env: A (from env:X), B (from env:B) (engine)`).
+fn env_names_line(env: &EnvSetting) -> String {
+    if env.keys.is_empty() {
+        return format!("env: none ({})", env.source);
+    }
+    let each: Vec<String> = env
+        .keys
+        .iter()
+        .map(|key| format!("{} (from {})", key.name, key.from))
+        .collect();
+    format!("env: {} ({})", each.join(", "), env.source)
+}
+
 /// An agent's env: `env: A, B (engine)` when one layer said every name,
 /// else each name with its own layer (`env: A (engine), B (agent)`).
 fn env_line(env: &EnvSetting) -> String {
@@ -841,7 +855,7 @@ fn engine_lines(out: &mut dyn Write, row: &EngineRow) -> io::Result<()> {
     writeln!(out, "  {}", sourced_line("command", &row.command))?;
     writeln!(out, "  {}", sourced_line("session_home", &row.session_home))?;
     writeln!(out, "  {}", sourced_line("runtime", &row.runtime))?;
-    writeln!(out, "  {}", names_line("env", &row.env))?;
+    writeln!(out, "  {}", env_names_line(&row.env))?;
     writeln!(
         out,
         "  {}",
@@ -1176,7 +1190,14 @@ fn dry_run_settings(
         .env
         .keys
         .iter()
-        .map(|key| format!("{}  ({})", key.name, place(key.source, false)))
+        .map(|key| {
+            format!(
+                "{} (from {})  ({})",
+                key.name,
+                key.from,
+                place(key.source, false)
+            )
+        })
         .collect();
     writeln!(out, "  {:<11}  {}", "env", each.join(", "))
 }

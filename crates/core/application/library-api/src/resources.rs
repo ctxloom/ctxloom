@@ -180,19 +180,7 @@ pub fn settings(settings: &AgentSettings) -> v1::AgentSettings {
             overrides_source: runtime.overrides_source.unwrap_or_default().to_string(),
             change: runtime.change.unwrap_or_default().to_string(),
         }),
-        env: Some(v1::EnvSetting {
-            value: settings.env.value.clone(),
-            source: settings.env.source.to_string(),
-            keys: settings
-                .env
-                .keys
-                .iter()
-                .map(|key| v1::EnvKey {
-                    variable: key.name.clone(),
-                    source: key.source.to_string(),
-                })
-                .collect(),
-        }),
+        env: Some(env_setting(&settings.env)),
         session_home: text(&settings.session_home.value, settings.session_home.source),
         approval_timeout: text(
             &settings.approval_timeout.value,
@@ -273,13 +261,28 @@ pub fn engine(parent: &str, row: &EngineRow) -> v1::Engine {
         command: text(&row.command.value, row.command.source),
         session_home: text(&row.session_home.value, row.session_home.source),
         runtime: text(&row.runtime.value, row.runtime.source),
-        env: Some(v1::SourcedList {
-            value: row.env.value.clone(),
-            source: row.env.source.to_string(),
-        }),
+        env: Some(env_setting(&row.env)),
         auth: Some(engine_auth(&row.auth)),
         agents: row.agents.iter().map(engine_agent).collect(),
         approval_timeout: text(&row.approval_timeout.value, row.approval_timeout.source),
+    }
+}
+
+/// An env as the message says it: its variables, the layer that said them
+/// and where each one's value comes from.
+fn env_setting(env: &library_application::EnvSetting) -> v1::EnvSetting {
+    v1::EnvSetting {
+        value: env.value.clone(),
+        source: env.source.to_string(),
+        keys: env
+            .keys
+            .iter()
+            .map(|key| v1::EnvKey {
+                variable: key.name.clone(),
+                source: key.source.to_string(),
+                from: key.from.clone(),
+            })
+            .collect(),
     }
 }
 

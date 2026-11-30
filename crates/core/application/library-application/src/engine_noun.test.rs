@@ -24,7 +24,13 @@ fn layered(home: &'static str, project: &'static str) -> Library {
 
 fn show(config: &'static str, engine: &str) -> EngineRow {
     library(config, &[])
-        .engine_show(&plain(), engine)
+        .engine_show(
+            &crate::Flags {
+                trusted: true,
+                ..plain()
+            },
+            engine,
+        )
         .result
         .unwrap_or_else(|e| panic!("{e:?}"))
 }
@@ -55,7 +61,13 @@ fn test_each_shared_setting_carries_the_layer_that_said_it() {
         "schema_version: 9\nengines:\n  claude-code:\n    command: /opt/claude/bin/claude\n",
         "schema_version: 9\nruntime: host\nengines:\n  claude-code:\n    env: [HTTPS_PROXY]\n",
     )
-    .engine_show(&plain(), "claude-code")
+    .engine_show(
+        &crate::Flags {
+            trusted: true,
+            ..plain()
+        },
+        "claude-code",
+    )
     .result
     .unwrap();
     assert_eq!(row.command.value, "/opt/claude/bin/claude");

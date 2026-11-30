@@ -38,7 +38,7 @@ fn previewed(engine: &str, auth: Sourced<AuthSource>, fatal: usize) -> Previewed
             permissions: None,
             drive: library_application::Drive {
                 command: "/opt/claude".to_string(),
-                env: vec!["EXTRA".to_string()],
+                env: vec![run_ports::EnvEntry::pass_through("EXTRA")],
                 auth,
                 ..library_application::Drive::default()
             },
@@ -46,6 +46,7 @@ fn previewed(engine: &str, auth: Sourced<AuthSource>, fatal: usize) -> Previewed
             settings_agent: String::new(),
             surfaces: surface_ports::Inputs::default(),
             untrusted: vec!["engines.claude-code.command".to_string()],
+            dotenv: Default::default(),
         },
         fatal: vec![row; fatal],
     }
@@ -82,7 +83,10 @@ fn the_child_is_started_with_the_plans_context_model_effort_and_settings() {
     assert_eq!(child.model, "opus");
     assert_eq!(child.effort, "high");
     assert_eq!(child.settings.command, "/opt/claude");
-    assert_eq!(child.settings.env, ["EXTRA"]);
+    assert_eq!(
+        child.settings.env,
+        [run_ports::EnvEntry::pass_through("EXTRA")]
+    );
     assert_eq!(child.settings.auth, AuthSetting::Builtin);
 }
 

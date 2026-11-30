@@ -490,6 +490,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario: A dry run's text shows each setting with the place that said it
       # new: owner ruling 72
       Given an initialized ctxloom project
+      # changed: owner ruling 2026-11-27 (folic-kennel, Q7): a project's own `env` is held back until the user trusts the project, so the scenario trusts it.
       And the project already has the file ".ctxloom/config.yaml":
         """
         schema_version: 9
@@ -505,6 +506,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
               claude-code:
                 model: sonnet
         """
+      And I run "ctxloom trust --yes"
       When I run "ctxloom run --dry-run --agent dev hello --format text"
       Then the command succeeds
       And the output contains "=== Settings ==="
@@ -514,7 +516,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And the output contains "passed to claude-code verbatim; ctxloom does not check it"
       And the output does not contain "not passed to the engine yet"
       And the output contains "runtime      host  (agents.dev)"
-      And the output contains "env          HTTPS_PROXY  (engines.claude-code), ALPHA_TOKEN  (agents.dev)"
+      And the output contains "env          HTTPS_PROXY (from env:HTTPS_PROXY)  (engines.claude-code), ALPHA_TOKEN (from env:ALPHA_TOKEN)  (agents.dev)"
 
     # Owner rulings 135, 137, 139: an agent's `permissions` block for an engine
     # IS that engine's own document, passed verbatim (opencode's becomes its
@@ -794,6 +796,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario: An agent's env is added to the engine's list, and each name says whose it is
       # new: owner ruling 66 (amends the earlier "a list replaces")
       Given an initialized ctxloom project
+      # changed: owner ruling 2026-11-27 (folic-kennel, Q7): a project's own `env` is held back until the user trusts the project, so the scenario trusts it.
       And the project already has the file ".ctxloom/config.yaml":
         """
         schema_version: 9
@@ -807,6 +810,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
             engine: claude-code
             env: [ALPHA_TOKEN]
         """
+      And I run "ctxloom trust --yes"
       When I run "ctxloom agent show narrow --format json"
       Then the command succeeds
       And the output reports "resolved.env.value" containing "ALPHA_TOKEN"

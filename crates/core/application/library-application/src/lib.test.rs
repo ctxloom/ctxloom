@@ -251,7 +251,7 @@ fn test_an_unknown_config_key_is_refused_and_degraded_drops_it_with_a_warning() 
 #[test]
 fn test_a_config_of_another_generation_is_refused() {
     for layer in [
-        "schema_version: 10\neditor:\n  command: vim\n",
+        "schema_version: 11\neditor:\n  command: vim\n",
         "schema_version: 6\neditor:\n  command: vim\n",
         "editor:\n  command: vim\n",
         "schema_version: abc\n",

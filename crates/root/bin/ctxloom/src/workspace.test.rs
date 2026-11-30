@@ -942,3 +942,53 @@ fn test_no_tracked_file_names_the_retired_daemon_root_variable() {
     assert!(scanned > 500, "scanned only {scanned} files");
     assert!(hits.is_empty(), "the retired variable is named: {hits:#?}");
 }
+
+/// The crates that make an engine's launch: its program, its environment, its
+/// command, the order it is made in and the adapters that build each engine's
+/// command. A companion's name appears in none of their sources (a
+/// `*.test.rs` file excepted): what a companion needs of a session, its data
+/// directory above all, is the config's, an entry of `engines.<e>.env` over
+/// what ctxloom provides (`${ctxloom:taskloom_home}`), never a row of the
+/// launch (task dragonish-clubhouse).
+const LAUNCH_CODE: &[&str] = &[
+    "crates/core/ports/run-ports/src",
+    "crates/core/application/run-launcher/src",
+    "crates/core/application/run-application/src",
+    "crates/core/application/daemon-application/src",
+    "crates/adapters/driven/engine-claude/src",
+    "crates/adapters/driven/engine-opencode/src",
+    "crates/adapters/driven/host-launcher/src",
+];
+
+#[test]
+fn test_no_companion_name_remains_in_launch_code() {
+    let root = super::repo_root();
+    let mut hits = Vec::new();
+    let mut scanned = 0;
+    for tree in LAUNCH_CODE {
+        let mut all = Vec::new();
+        files(&root.join(tree), &mut all);
+        for path in all {
+            let name = path.to_string_lossy().replace('\\', "/");
+            if !name.ends_with(".rs") || name.ends_with(".test.rs") {
+                continue;
+            }
+            let text = files::read(&path).unwrap_or_default();
+            scanned += 1;
+            for (at, line) in text.lines().enumerate() {
+                let lower = line.to_lowercase();
+                if ["taskloom", "ltk", "reprise"]
+                    .iter()
+                    .any(|companion| lower.contains(companion))
+                {
+                    hits.push(format!("{name}:{}", at + 1));
+                }
+            }
+        }
+    }
+    assert!(scanned > 20, "scanned only {scanned} Rust files");
+    assert!(
+        hits.is_empty(),
+        "a companion is named in launch code: {hits:#?}"
+    );
+}

@@ -1296,6 +1296,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-sealed",
  "file-system",
+ "getrandom 0.3.4",
  "hex",
  "mutants",
  "os",
@@ -2088,6 +2089,13 @@ dependencies = [
  "serde",
  "serde_json",
  "surface-ports",
+]
+
+[[package]]
+name = "env-template"
+version = "0.1.0"
+dependencies = [
+ "mutants",
 ]
 
 [[package]]
@@ -3375,8 +3383,10 @@ dependencies = [
  "coded-diagnostic",
  "crc32fast",
  "duration-text",
+ "env-template",
  "flate2",
  "presentation",
+ "secret-mask",
  "sha2 0.10.9",
  "strsim",
  "zip",
@@ -3418,6 +3428,7 @@ dependencies = [
  "ctxloom-ports",
  "deps-ports",
  "duration-text",
+ "env-template",
  "exit-code",
  "library",
  "mutants",
@@ -4660,6 +4671,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
+ "env-template",
  "isolation-ports",
  "library-tree",
  "mutants",
@@ -4685,6 +4697,7 @@ dependencies = [
  "base64 0.22.1",
  "coded-diagnostic",
  "daemon-proto",
+ "env-template",
  "mutants",
  "prost",
  "session-ports",

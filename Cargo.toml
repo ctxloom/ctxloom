@@ -99,6 +99,8 @@ trust-proto = { path = "crates/core/wire/trust-proto" }
 trust = { path = "crates/core/domain/trust" }
 user-settings-proto = { path = "crates/core/wire/user-settings-proto" }
 user-settings = { path = "crates/core/domain/user-settings" }
+# The engine environment's template grammar, pure; the config validates it and the launch resolves it.
+env-template = { path = "crates/core/domain/env-template" }
 trust-index = { path = "crates/core/read-model/trust-index" }
 library-domain-proto = { path = "crates/core/wire/library-domain-proto" }
 library-tree = { path = "crates/core/domain/library-tree" }

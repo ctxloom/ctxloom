@@ -118,6 +118,17 @@ library-application-notice-checkout-left-fix = commit or discard its work; the s
 # A DRAFT wording, the owner's to approve: said once an interactive session's
 # TUI is over and the session can be resumed.
 library-application-notice-session-ended = session { $harp } ended; resume it with: ctxloom run --session { $harp }
+# DRAFT wordings (docs/plans/engine-env-templating.plan.md), the owner's to approve.
+library-application-notice-env-secret-literal = { $path } in { $file } is a literal that looks like a secret
+library-application-notice-env-secret-literal-fix = keep the secret in your environment and name it with a reference such as { "${env:NAME}" }
+library-application-notice-env-unset = { $reference } is not set, so the engine's { $variable } was left out
+library-application-notice-env-unset-fix = set { $reference } in your environment, or in the trusted project's .env, or give the entry a default with { "${env:NAME:-default}" }
+library-application-notice-env-not-passed = env { $variable } was not passed on: ctxloom sets it for the engine
+library-application-notice-env-not-passed-fix = remove the entry; the launch owns this name
+library-application-notice-untrusted-dotenv = the project's .env is held back until you trust this project, so the env entries that read it were left out
+library-application-notice-untrusted-dotenv-fix = see what trusting the project allows with `ctxloom trust`, then say yes
+library-application-notice-permit-retired = { $permit } is no longer honoured
+library-application-notice-permit-retired-fix = add an entry for { $variable } to engines.{ $engine }.env in your config, its value a template such as { "${env:NAME}" }
 library-application-stale-distilled = the distilled form of the { $kind } { $reference } is stale: it does not match its source as it is now, or records no digest of it, so the original was used
 library-application-stale-distilled-fix = run `ctxloom { $kind } distill { $reference }` to distill it again
 library-application-notice-root-ignored = CTXLOOM_ROOT={ $root } is not a directory; ignoring it

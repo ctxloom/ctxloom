@@ -87,8 +87,8 @@ pub struct PermissionsSetting {
     pub line: String,
 }
 
-/// The names a launch passes through (owner ruling 66: the engine block's,
-/// merged with the agent's own key by key): the list, the highest layer that
+/// The variables a launch gives the engine through templates (owner ruling
+/// 66: the engine block's, merged with the agent's own key by key): the list, the highest layer that
 /// said any of it, and each name with the layer that said it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnvSetting {
@@ -97,11 +97,14 @@ pub struct EnvSetting {
     pub keys: Vec<EnvKey>,
 }
 
-/// One name of an agent's env and the layer that said it.
+/// One variable of an agent's env, the layer that said it and where its
+/// value comes from (`env:MY_KEY`, `ctxloom:user_home`, `literal`): names
+/// alone, never a value or a literal's text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnvKey {
     pub name: String,
     pub source: &'static str,
+    pub from: String,
 }
 
 /// One agent bound to an engine, with its settings.
@@ -133,7 +136,7 @@ pub struct EngineRow {
     pub command: SourcedValue<String>,
     pub session_home: SourcedValue<String>,
     pub runtime: SourcedValue<String>,
-    pub env: SourcedValue<Vec<String>>,
+    pub env: EnvSetting,
     pub auth: AuthSetting,
     /// How long an ask of the engine waits for an answer (OD-41, D16).
     pub approval_timeout: SourcedValue<String>,
@@ -191,7 +194,7 @@ impl Project {
             command: sourced(&shared.command),
             session_home: sourced(&shared.session_home),
             runtime: sourced(&shared.runtime),
-            env: sourced(&shared.env),
+            env: env_setting(&shared),
             auth: self.auth_setting(engine, &shared.auth),
             approval_timeout: sourced(&shared.approval_timeout),
             agents,
@@ -302,20 +305,29 @@ pub(crate) fn settings_of(effective: &Effective) -> AgentSettings {
             },
         },
         runtime,
-        env: EnvSetting {
-            value: effective.env.value.clone(),
-            source: effective.env.source.word(),
-            keys: effective
-                .env_keys
-                .iter()
-                .map(|key| EnvKey {
-                    name: key.value.clone(),
-                    source: key.source.word(),
-                })
-                .collect(),
-        },
+        env: env_setting(effective),
         session_home: sourced(&effective.session_home),
         approval_timeout: sourced(&effective.approval_timeout),
+    }
+}
+
+/// The engine environment `effective` gives an engine: its variables, the
+/// layer that said them and, for each, where its value comes from (names
+/// alone, never a value or a literal's text).
+fn env_setting(effective: &Effective) -> EnvSetting {
+    EnvSetting {
+        value: effective.env.value.clone(),
+        source: effective.env.source.word(),
+        keys: effective
+            .env_keys
+            .iter()
+            .zip(&effective.env_entries)
+            .map(|(key, entry)| EnvKey {
+                name: key.value.clone(),
+                source: key.source.word(),
+                from: entry.template.from(),
+            })
+            .collect(),
     }
 }
 

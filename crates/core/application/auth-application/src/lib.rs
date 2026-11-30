@@ -219,7 +219,7 @@ impl Auth {
 
     /// The spelling of the first of `vars` that is set non-empty, as the
     /// launch judges it (`run_application::credential::holds`): the name, else
-    /// its permit (`CTXLOOM_PERMIT_<name>`, which the launch applies as the
+    /// its carrier (`CTXLOOM_CHILD_<name>`, which a child's launch applies as the
     /// name; a session carries its token so, claude withholding its own).
     /// A name, never a value.
     fn held(&self, vars: &[String]) -> Option<String> {

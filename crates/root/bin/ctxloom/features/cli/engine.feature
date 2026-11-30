@@ -112,20 +112,19 @@ Feature: engine — the programs ctxloom drives, and the settings they share
     Scenario: Each shared setting carries the layer that said it
       # new: value plus source for every key of the block
       Given an initialized ctxloom project
+      # changed: owner ruling 2026-11-27 (folic-kennel, Q7): a project's own `env` is held back until the user trusts the project, so the engine block's `env` is the home layer's here (engine_env.feature holds the project's back).
       And the home already has the file ".ctxloom/config.yaml":
         """
         schema_version: 9
         engines:
           claude-code:
             command: /opt/claude/bin/claude
+            env: [HTTPS_PROXY]
         """
       And the project already has the file ".ctxloom/config.yaml":
         """
         schema_version: 9
         runtime: host
-        engines:
-          claude-code:
-            env: [HTTPS_PROXY]
         """
       When I run "ctxloom engine show claude-code --format json"
       Then the command succeeds

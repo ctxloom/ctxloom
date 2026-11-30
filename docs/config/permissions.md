@@ -99,7 +99,7 @@ stops waiting for an MCP tool call after a limit of its own. When
 the ask expires, and its call is answered, before claude gives up on the
 call. At 300 seconds or less, the variable is not set (owner ruling Q12).
 When ctxloom sets it, it is a name ctxloom owns: a
-`CTXLOOM_PERMIT_MCP_TOOL_TIMEOUT` is ignored, and the run says so. A terminal
+an `engines.claude-code.env` entry for `MCP_TOOL_TIMEOUT` is not applied, and the run says so. A terminal
 session asks at its own terminal and is never given it.
 
 ## Answering an ask: `session approvals`

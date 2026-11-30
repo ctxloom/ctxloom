@@ -250,6 +250,40 @@ pub trait ConfigFiles {
     fn ignored_root(&self) -> Option<String> {
         None
     }
+
+    /// The text of the live project's `.env`, READ ONLY, for the templates of
+    /// `engines.<e>.env` (owner rulings 2026-11-27, task threefold-canyon):
+    /// the file at the project's root, which for a git worktree is its
+    /// primary checkout's, never a copy, never `~/.env`. The caller decides
+    /// whether the project is trusted before it asks to `read`: without it
+    /// (an untrusted project) the file is not opened, and only whether there is
+    /// one is said ([`ProjectDotenvText::Withheld`]).
+    fn project_dotenv(&self, _read: bool) -> ProjectDotenvText {
+        ProjectDotenvText::Absent
+    }
+}
+
+/// What the project's `.env` came to when it was asked for.
+#[derive(Clone, PartialEq, Eq)]
+pub enum ProjectDotenvText {
+    /// There is no project, no file, or one that is not read: not a regular
+    /// file, over 64 KiB, not text, or a link out of the project.
+    Absent,
+    /// The file's text.
+    Text(String),
+    /// There is a file, and it was not opened: the project is not trusted.
+    Withheld,
+}
+
+impl std::fmt::Debug for ProjectDotenvText {
+    /// The size alone: the file holds credentials as often as not.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ProjectDotenvText::Absent => f.write_str("Absent"),
+            ProjectDotenvText::Text(text) => write!(f, "Text({} bytes)", text.len()),
+            ProjectDotenvText::Withheld => f.write_str("Withheld"),
+        }
+    }
 }
 
 /// Where a new project is made: the `.ctxloom` under the working directory

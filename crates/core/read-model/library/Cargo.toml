@@ -26,6 +26,10 @@ strsim = "0.11"
 # The one span grammar (rust-support's, S9), which `daemon.drain_timeout`
 # and `ctxloom shutdown <duration>` read, with `now` beside it (`span`).
 duration-text.workspace = true
+# The engine environment's templates (`engines.<e>.env`): parsed here, resolved by the launch.
+env-template.workspace = true
+# A random-looking literal in an `env` entry is a secret pasted where a reference belongs.
+secret-mask.workspace = true
 
 [dev-dependencies]
 # The tests hold an error's English to Go's words (english_for!).

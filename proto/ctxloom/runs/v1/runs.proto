@@ -220,8 +220,12 @@ message LaunchSpec {
   // The session's checkouts directory (`isolation_ports::session_worktrees`)
   // the plan placed the workspace axis in; empty where there is none.
   string workspace_dir = 16;
-  // The names of the caller's variables the engine block passes on besides
-  // the curated ones (`engines.<e>.env`); names alone.
+  // The engine's environment entries (`engines.<e>.env` merged with the
+  // agent's), each as `VARIABLE=<template>`: the variable the engine receives
+  // and the template that says where its value comes from (owner ruling
+  // 2026-11-27, task folic-kennel). Before that ruling an entry was a bare
+  // name; one is read as the pass-through `NAME=${env:NAME}`. A literal in a
+  // template is config, as it is in the config file.
   repeated string engine_env = 17;
   // What the run is FOR, when it is for more than its prompt: a distill's
   // item, so the run's answer is written as its distilled form by a policy
@@ -238,6 +242,13 @@ message LaunchSpec {
   // The user's own home as the composition root resolved it once (the
   // platform's home variable); empty when unset.
   string user_home = 21;
+  // The project's `.env` entries the templates of `engine_env` name, each
+  // value sealed as `env` is (additive; owner rulings 2026-11-27, task
+  // threefold-canyon): none when no template reads it, or it was held back.
+  repeated EnvEntry dotenv = 22;
+  // The project was not trusted, so its `.env` was not opened though a
+  // template would have read it: the launch says so.
+  bool dotenv_held_back = 23;
 }
 
 // A distill run's purpose: the item whose body the model was asked to

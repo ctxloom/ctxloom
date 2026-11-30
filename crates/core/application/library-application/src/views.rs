@@ -670,6 +670,12 @@ pub struct DryRun {
     /// sorted. The run's enqueue is refused on them. Not shown by a dry run.
     #[serde(skip)]
     pub untrusted: Vec<String>,
+    /// The project's `.env` as this launch's templates read it: the
+    /// referenced entries once the project is trusted, held back until then,
+    /// nothing where no template reads it or there is no file (owner rulings
+    /// 2026-11-27, task threefold-canyon). Names alone ever render.
+    #[serde(skip)]
+    pub dotenv: run_ports::ProjectDotenv,
 }
 
 /// What `context assemble` answers (Go's `assemble_context` result).

@@ -23,6 +23,7 @@ struct Facts {
 impl ProjectFacts for Facts {
     fn evidence(&self, project: &str) -> Option<ProjectEvidence> {
         (project == "demo").then(|| ProjectEvidence {
+            project_id: "p-demo".to_string(),
             root: "/work/demo".to_string(),
             trusted: self.trusted,
         })

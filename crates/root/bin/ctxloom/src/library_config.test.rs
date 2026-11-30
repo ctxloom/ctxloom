@@ -272,7 +272,7 @@ fn test_a_schema_7_config_migrates_in_memory_dropping_essence_max_chars() {
     let ran = project.run(&["config", "show", "--format", "json"]);
     ran.succeeds().lacks("essence_max_chars");
     let doc = ran.json();
-    assert_eq!(reports_as(&doc, "document.schema_version"), "9");
+    assert_eq!(reports_as(&doc, "document.schema_version"), "10");
     assert_eq!(reports_as(&doc, "document.config.content_form"), "original");
     // The file is not touched: persisting an upgrade is --write-upgrades'.
     let kept = files::read(project.dir().join(".ctxloom/config.yaml")).unwrap();
@@ -300,8 +300,8 @@ fn test_a_schema_7_config_migrates_in_memory_dropping_essence_max_chars() {
 fn test_a_config_of_another_generation_is_refused() {
     for (config, said) in [
         (
-            "schema_version: 10\neditor:\n  command: vim\n",
-            "schema_version 10: written by a newer format than this binary reads",
+            "schema_version: 11\neditor:\n  command: vim\n",
+            "schema_version 11: written by a newer format than this binary reads",
         ),
         (
             "schema_version: 6\neditor:\n  command: vim\n",

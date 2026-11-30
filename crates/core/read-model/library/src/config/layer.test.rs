@@ -159,7 +159,7 @@ fn test_a_bare_name_list_at_a_generation_before_9_is_migrated_to_names() {
             })
             .collect();
         assert_eq!(names, ["acme", "ltk"]);
-        assert_eq!(text(&r.value, "schema_version"), "9");
+        assert_eq!(text(&r.value, "schema_version"), "10");
     }
 }
 
@@ -173,7 +173,7 @@ fn test_an_empty_or_absent_companions_list_loads_and_migrates() {
         let r = read(doc).unwrap();
         assert!(r.notes.is_empty(), "{doc:?}: {:?}", r.notes);
         assert!(r.value.get("companions").is_none(), "{doc:?}");
-        assert_eq!(text(&r.value, "schema_version"), "9");
+        assert_eq!(text(&r.value, "schema_version"), "10");
     }
 }
 
@@ -184,7 +184,7 @@ fn test_a_companions_map_at_generation_8_or_9_is_left_to_the_schema() {
     assert!(r.notes.is_empty());
     assert_eq!(seq(&r.value, "companions.acme.command"), ["a"]);
     // A list at the current generation is a schema violation, not a note.
-    let r = read("schema_version: 9\ncompanions: [acme]\n").unwrap();
+    let r = read("schema_version: 10\ncompanions: [acme]\n").unwrap();
     assert!(r.notes.is_empty());
     assert!(
         r.value.get("companions").and_then(Value::as_seq).is_some(),
@@ -203,11 +203,11 @@ fn test_other_lists_are_replaced_not_joined() {
 // note naming it, and the layer is read as written
 #[test]
 fn test_a_newer_older_or_unreadable_stamp_is_a_note_and_the_layer_is_read_as_written() {
-    let newer = read("schema_version: 10\neditor:\n  command: vim\n").unwrap();
+    let newer = read("schema_version: 11\neditor:\n  command: vim\n").unwrap();
     assert_eq!(
         newer.notes,
         [Note::Newer {
-            found: 10,
+            found: 11,
             current: u64::from(CURRENT)
         }]
     );
@@ -251,7 +251,7 @@ fn test_generation_7_drops_essence_max_chars_and_the_section_it_empties() {
     assert!(get(&r.value, "config.essence_max_chars").is_none());
     assert_eq!(
         text(&r.value, "schema_version"),
-        "9",
+        "10",
         "the stamp follows the migration"
     );
 
@@ -314,9 +314,9 @@ fn notes_of(text: &str) -> Vec<Note> {
 #[test]
 fn test_the_generation_boundaries_give_these_notes_exactly() {
     assert_eq!(
-        notes_of("schema_version: 10\nk: v\n"),
+        notes_of("schema_version: 11\nk: v\n"),
         [Note::Newer {
-            found: 10,
+            found: 11,
             current: u64::from(CURRENT)
         }]
     );
@@ -349,15 +349,15 @@ fn test_a_stamp_with_spaces_around_its_number_is_read() {
 
 #[test]
 fn test_a_layer_that_gave_a_note_is_read_as_written_and_a_current_one_is_stamped() {
-    let newer = read("schema_version: 10\nk: v\n").expect("readable");
+    let newer = read("schema_version: 11\nk: v\n").expect("readable");
     assert_eq!(
         newer.value.get("schema_version").and_then(Value::as_str),
-        Some("10")
+        Some("11")
     );
     let old = read("schema_version: 7\nk: v\n").expect("readable");
     assert_eq!(
         old.value.get("schema_version").and_then(Value::as_str),
-        Some("9"),
+        Some("10"),
         "migrated in memory, stamped with the current generation"
     );
 }
@@ -394,4 +394,34 @@ fn test_merging_no_layers_is_an_empty_mapping_and_a_non_mapping_layer_adds_nothi
 fn test_generation_8_keeps_essence_max_chars_for_the_schema_to_judge() {
     let r = read("schema_version: 8\nconfig:\n  essence_max_chars: 4096\n").unwrap();
     assert_eq!(text(&r.value, "config.essence_max_chars"), "4096");
+}
+
+// RED (docs/plans/engine-env-templating.plan.md, folic-kennel): schema 10 makes
+// `env` a mapping of templates; the forward step 9 to 10 reads each name of
+// the old list as a pass-through entry, in memory, loses nothing, and stamps 10.
+#[test]
+fn test_a_v9_env_list_migrates_to_pass_through_entries() {
+    let doc = "schema_version: 9\nengines:\n  claude-code:\n    env: [HTTPS_PROXY, NPM_TOKEN]\nagents:\n  dev:\n    engine: claude-code\n    env: [ALPHA]\n";
+    let read = read(doc).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(text(&read.value, "schema_version"), "10");
+    assert_eq!(
+        text(&read.value, "engines.claude-code.env.HTTPS_PROXY"),
+        "${env:HTTPS_PROXY}"
+    );
+    assert_eq!(
+        text(&read.value, "engines.claude-code.env.NPM_TOKEN"),
+        "${env:NPM_TOKEN}"
+    );
+    assert_eq!(text(&read.value, "agents.dev.env.ALPHA"), "${env:ALPHA}");
+}
+
+#[test]
+fn test_a_v10_env_mapping_is_read_as_written() {
+    let doc = "schema_version: 10\nengines:\n  claude-code:\n    env:\n      ANTHROPIC_API_KEY: \"${env:MY_KEY}\"\n";
+    let read = read(doc).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        text(&read.value, "engines.claude-code.env.ANTHROPIC_API_KEY"),
+        "${env:MY_KEY}"
+    );
+    assert_eq!(read.notes, Vec::<Note>::new());
 }

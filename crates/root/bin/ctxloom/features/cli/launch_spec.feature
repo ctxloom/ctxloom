@@ -139,27 +139,39 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       And the record's RunEnqueued event names the user settings it read
       And the record holds "SECRET-SETTINGS-VALUE" in no event, in the clear
 
-  Rule: A project's secrets are sealed with that project's own key, from its .env once it is trusted
+  Rule: A project's secrets are sealed with that project's own key, which ctxloom generates and its trusted .env may override
 
     Background:
-      # new: owner 2026-11-27 (threefold-canyon): one seal key per project, in its root `.env`.
+      # new: owner ruling 2026-11-27 (task threefold-canyon, reworked): ctxloom GENERATES
+      # each project's key at its first sealing and keeps it itself, `$CTXLOOM_HOME/projects/<id>/seal.key`
+      # (random, 256 bits, mode 0600, never in the repository); a TRUSTED project's `.env`
+      # `CTXLOOM_SEAL_KEY` (and `_PREVIOUS`) overrides it. An untrusted project's `.env` is
+      # held back, so `run-ports-sealing-no-key` no longer arises from a missing `.env` key.
       Given an initialized ctxloom project
       And Alice has exported her assistant's token
       And the mock LLM responds "MOCK-REPLY"
 
-    Scenario: A project whose .env holds a key is refused, naming the project and its file, until it is trusted
-      # new: the seal key is the project's own (owner 2026-11-27).
+    Scenario: A project with no .env is sealed with the key ctxloom generated and keeps
+      # new: owner ruling 2026-11-29 (generated seal key); replaces the scenario that refused a project whose .env held a key until it was trusted (the .env's key is held back until then; the launch proceeds on the generated one).
+      When I run "ctxloom run --one-shot unicorn-prompt"
+      Then the command succeeds
+      And the record holds "sk-ant-oat01-acceptance-fixture-not-real" in no event, in the clear
+      And ctxloom keeps a generated seal key for the project, private to its owner
+
+    Scenario: An untrusted project's .env key is held back, and the launch is sealed with the generated one
+      # new: owner ruling 2026-11-29 (untrusted .env held back); it was "A project whose .env holds a key is refused ... until it is trusted" (exit 48, run-ports-sealing-no-key).
       Given the project already has the file ".env":
         """
         CTXLOOM_SEAL_KEY=0101010101010101010101010101010101010101010101010101010101010101
         """
       When I run "ctxloom run --one-shot unicorn-prompt"
-      Then the command exits with code 48
-      And the output contains "run-ports-sealing-no-key"
-      And the output contains ".env"
+      Then the command succeeds
+      And the output does not contain "run-ports-sealing-no-key"
+      And the record holds "sk-ant-oat01-acceptance-fixture-not-real" in no event, in the clear
+      And ctxloom keeps a generated seal key for the project, private to its owner
 
     Scenario: A trusted project's launch is sealed with the key its .env holds
-      # new: the seal key is the project's own (owner 2026-11-27).
+      # new: the seal key is the project's own (owner 2026-11-27); a trusted .env's key overrides the generated one (owner 2026-11-29).
       Given the project already has the file ".env":
         """
         CTXLOOM_SEAL_KEY=0101010101010101010101010101010101010101010101010101010101010101
@@ -169,8 +181,8 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       Then the command succeeds
       And the record holds "sk-ant-oat01-acceptance-fixture-not-real" in no event, in the clear
 
-    Scenario: A key in the .env that is no key is refused, naming the project and its file, never the value
-      # new: the seal key is the project's own (owner 2026-11-27).
+    Scenario: A key in the trusted .env that is no key is refused, naming the project and its file, never the value
+      # new: the seal key is the project's own (owner 2026-11-27); a trusted .env's key judges itself.
       Given the project already has the file ".env":
         """
         CTXLOOM_SEAL_KEY=not-a-key-at-all

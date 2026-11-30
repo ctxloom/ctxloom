@@ -7,8 +7,9 @@
 //! 2. the engine builds its command: the terminal's
 //!    ([`Engine::drive_interactive`]), a turn's ([`Engine::drive_turn`]; a
 //!    one-shot, owner ruling s4-Q8), or a child's ([`ChildEngine::command`]);
-//! 3. the caller's permits are applied over it (rulings 78, 78b), never over
-//!    a name ctxloom set;
+//! 3. the engine's environment templates (`engines.<e>.env`, owner ruling
+//!    2026-11-27) are applied over it, never over a name ctxloom set (ruling
+//!    78b), and the retired `CTXLOOM_PERMIT_*` are named and forwarded nowhere;
 //! 4. its program is found on its own `PATH` (PATHEXT's on Windows);
 //! 5. a batch file's arguments are checked (std will not hand cmd.exe a line
 //!    break);
@@ -19,6 +20,7 @@
 //! as it is: the launcher a turn or the terminal (`RunnerLauncher::start`),
 //! the daemon a child (`ChildEngine::start`).
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use isolation_ports::Workspaces;
@@ -52,6 +54,8 @@ pub struct LaunchRequest {
     pub effort: String,
     /// How the config says the engine is run.
     pub settings: EngineSettings,
+    /// The project's `.env` as the plan found it, for the templates that read it.
+    pub dotenv: run_ports::ProjectDotenv,
     /// How a child's permission requests are answered.
     pub child_permissions: ChildPermissions,
     /// The session's lock its starter takes; empty names none.
@@ -72,6 +76,7 @@ impl fmt::Debug for LaunchRequest {
             .field("model", &self.model)
             .field("effort", &self.effort)
             .field("settings", &self.settings)
+            .field("dotenv", &self.dotenv)
             .field("child_permissions", &self.child_permissions)
             .field("session_lock", &self.session_lock)
             .finish()
@@ -177,23 +182,9 @@ pub fn launch_of(
         Ok(driven) => driven,
         Err(detail) => return Err(refused(said, NotLaunched::Failed(detail))),
     };
-    // 3. The caller's CTXLOOM_PERMIT_<NAME> reaches every engine's command as
-    // <NAME>, over what the engine chose (ruling 78), never over a name
-    // ctxloom set for it (ruling 78b): the adapter's computed names, derived
-    // from the command, and the run's own.
-    said.ignored = run_ports::apply_permits(&request.setup.env, &mut command.env, &set_up.owned);
-    // 3b. The human's terminal session offers its child-credential variables
-    // to what it starts as permits (after the permits above, which strip
-    // them): its MCP server, which claude hands no token of its own, then
-    // holds them, and a child the session launches is judged and given the
-    // credential. Never a child's turn, a one-shot's or the primary-only token.
-    if request.kind == LaunchKind::Terminal {
-        let policy = request.settings.credentials(engines.engine.credentials());
-        let names: Vec<&str> = policy.child_env.iter().map(String::as_str).collect();
-        for (permit, value) in run_ports::permits_for(&request.setup.env, &names) {
-            command.env.entry(permit).or_insert(value);
-        }
-    }
+    // 3. The engine's environment, from its templates (and 3b, the credentials
+    // a session carried).
+    said.ignored = environment_of(engines, request, &set_up, &mut command.env);
     // 4. The program is found on the command's own PATH, by the names the
     // host looks it up by (PATHEXT's on Windows, which std's spawn does not
     // try), and the file found is what is spawned.
@@ -229,11 +220,92 @@ pub fn launch_of(
     })
 }
 
+/// Steps 3 and 3b: the command's environment `env`, as the engine built it,
+/// made the launch's: its templates applied over it (never over a name ctxloom
+/// set), the retired permits named, and the credentials a session carried
+/// given. What it said of it, by names.
+fn environment_of(
+    engines: LaunchEngines<'_>,
+    request: &LaunchRequest,
+    set_up: &LaunchSetUp,
+    env: &mut BTreeMap<String, String>,
+) -> Vec<Ignored> {
+    // 3. The engine's environment templates are applied over what the
+    // engine chose, never over a name ctxloom set for it (ruling 78b): the
+    // adapter's computed names, derived from the command, and the run's own.
+    // A `CTXLOOM_PERMIT_*` is retired: nothing of it is forwarded, and the
+    // run says so by name.
+    let caller = &request.setup.env;
+    let owned = run_ports::owned_names(caller, env, &set_up.owned);
+    env.retain(|name, _| !name.starts_with(run_ports::PERMIT_PREFIX));
+    // A name the run owns is never taken from the project's file, the
+    // `CTXLOOM_*` names included (a reference to one is unset).
+    let dotenv: Option<BTreeMap<String, String>> = request.dotenv.entries().map(|file| {
+        file.iter()
+            .filter(|(name, _)| !owned.contains(*name) && !name.starts_with("CTXLOOM_"))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
+    });
+    let session_home = (request.settings.session_home != run_ports::SessionHome::Host)
+        .then_some(set_up.home.home.as_str());
+    let world = env_template::World {
+        caller,
+        dotenv: dotenv.as_ref(),
+        user_home: request.user_home.as_deref(),
+        project_root: set_up.env.get(run_ports::ROOT_VARIABLE).map(String::as_str),
+        session_home,
+    };
+    let mut said = run_ports::apply_env(
+        &request.settings.env,
+        &world,
+        request.dotenv.view(),
+        env,
+        &owned,
+    );
+    said.extend(
+        run_ports::permits(caller, &owned)
+            .retired
+            .into_iter()
+            .map(|permit| {
+                let variable = permit
+                    .trim_start_matches(run_ports::PERMIT_PREFIX)
+                    .to_string();
+                Ignored::PermitRetired {
+                    permit,
+                    engine: engines.engine.name().to_string(),
+                    variable,
+                }
+            }),
+    );
+    // 3b. A child's launch is given the credential its terminal session
+    // carried to it (`CTXLOOM_CHILD_<NAME>`, the run's own spelling, set only
+    // for the engine's child-credential names): the MCP server claude starts
+    // for the session, which holds no token of claude's own, handed it on, so
+    // a child it launches is judged and given the credential. The human's
+    // terminal session, on the other hand, offers the variables it holds to
+    // what it starts. Never the primary-only token.
+    let policy = request.settings.credentials(engines.engine.credentials());
+    if request.kind == LaunchKind::Terminal {
+        let names: Vec<&str> = policy.child_env.iter().map(String::as_str).collect();
+        for (carrier, value) in run_ports::carriers_for(caller, &names) {
+            env.entry(carrier).or_insert(value);
+        }
+    } else {
+        env.retain(|name, _| !name.starts_with(run_ports::CARRIER_PREFIX));
+        for (name, value) in run_ports::carried(caller, &policy.child_env) {
+            if !owned.contains(&name) {
+                env.entry(name).or_insert(value);
+            }
+        }
+    }
+    said
+}
+
 /// The engine's HOME is its session home (owner ruling 112), so a tool that
 /// finds its data through HOME (rustup, cargo, npm) would start from nothing
 /// in every session. The launch names their real locations to the engine
 /// (`run_ports::tool_homes`: the user's own variable, else the tool's default
-/// under her home) and owns the names, so no permit replaces them. Under
+/// under her home) and owns the names, so no environment entry replaces them. Under
 /// `session_home: host` the engine's HOME is hers and nothing is added.
 fn give_tool_homes(set_up: &mut LaunchSetUp, request: &LaunchRequest) {
     if request.setup.home.session_home == run_ports::SessionHome::Host {

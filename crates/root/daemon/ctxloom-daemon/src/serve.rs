@@ -146,9 +146,10 @@ pub(crate) fn serve(
         #[cfg(feature = "test-support")]
         dies_at_steps(&core.edge(), &files, &say);
         // What the loop shares with the API's use cases (slice 2 step 5).
-        // A project's seal key is its own `.env`'s, once it is trusted (owner
-        // ruling 2026-11-27): the daemon holds one key set per project.
-        let sealing = project_sealing(&fs, (&kept, &core.edge()), &env);
+        // A project's seal key is its own (owner ruling 2026-11-27): the one
+        // ctxloom generated for it, or its trusted `.env`'s; the daemon holds
+        // one key set per project.
+        let sealing = project_sealing(&fs, (&kept, &core.edge()), home);
         let one_shots = one_shots_over(&core, &kept, (home, &temp), &sealing);
         let shared = shared_over(&kept, (&fs, home), pace);
         let terminals = terminals_over(&core, home, &temp, &sealing);
@@ -910,17 +911,16 @@ fn trusting(kept: &Projectors, (home, temp): (&Path, &Path)) -> daemon_api::Trus
     }
 }
 
-/// The daemon's sealing: each project's key set from its own `.env`, read
-/// once it is trusted and cached by the file's stat, the ids of its keys told
-/// to the project's stream through the core's own edge.
+/// The daemon's sealing: each project's key set, the key ctxloom generated for
+/// it or the one its trusted `.env` names, cached by the file's stat, the ids
+/// of its keys told to the project's stream through the core's own edge.
 fn project_sealing(
     fs: &Arc<dyn Fs>,
     (kept, edge): (&Projectors, &Arc<CoreEdge>),
-    env: &process_env::EnvSnapshot,
+    home: &Path,
 ) -> Arc<dyn run_ports::Sealing> {
     let index = kept.index.clone().unwrap_or_default();
-    let secrets =
-        ctxloom_sealing::DotenvSecrets::new(Arc::clone(fs)).with_fallback(test_seal_key(env));
+    let secrets = ctxloom_sealing::DotenvSecrets::new(Arc::clone(fs), home);
     Arc::new(sealing_application::ProjectSealing::new(
         Arc::new(super::project_secrets::Registered {
             index: index.clone(),
@@ -937,19 +937,6 @@ fn project_sealing(
             runtime: tokio::runtime::Handle::current(),
         }),
     ))
-}
-
-/// Under test-support, the key of a project with no `.env` (the harness's
-/// projects have none and are not trusted): `CTXLOOM_TEST_SEAL_KEY`; a plain
-/// build has none.
-#[cfg(feature = "test-support")]
-fn test_seal_key(env: &process_env::EnvSnapshot) -> Option<String> {
-    env.utf8("CTXLOOM_TEST_SEAL_KEY").map(str::to_string)
-}
-
-#[cfg(not(feature = "test-support"))]
-fn test_seal_key(_: &process_env::EnvSnapshot) -> Option<String> {
-    None
 }
 
 /// The API the daemon serves: `api`, a project's context assembled from its

@@ -168,10 +168,11 @@ fn test_the_engine_is_relocated_into_the_session_home() {
     }
 }
 
-// The caller's variables pass on the curated list, the engine block's `env`
-// and the configured source only. OPENCODE_PURE skips external plugins, so
-// capture would vanish silently: it never passes, whatever the config names,
-// and neither does any other variable of opencode's own.
+// The caller's variables pass on the curated list and the configured source
+// only: the engine block's `env` entries are templates the launch applies over
+// the command (`run_ports::apply_env`), the adapter passes none. OPENCODE_PURE
+// skips external plugins, so capture would vanish silently: the adapter never
+// passes it, and neither any other variable of opencode's own.
 #[test]
 fn test_only_the_curated_variables_pass_and_opencode_pure_never_does() {
     let caller = env(&[
@@ -187,7 +188,10 @@ fn test_only_the_curated_variables_pass_and_opencode_pure_never_does() {
         ("CTXLOOM_SESSION_HARP", "amber-swift-owl"),
     ]);
     let settings = EngineSettings {
-        env: vec!["NAMED".to_string(), "OPENCODE_PURE".to_string()],
+        env: vec![
+            run_ports::EnvEntry::pass_through("NAMED"),
+            run_ports::EnvEntry::pass_through("OPENCODE_PURE"),
+        ],
         ..EngineSettings::default()
     };
     for command in [
@@ -203,7 +207,7 @@ fn test_only_the_curated_variables_pass_and_opencode_pure_never_does() {
         }),
     ] {
         let names: Vec<&str> = command.env.keys().map(String::as_str).collect();
-        for passed in ["PATH", "OPENAI_API_KEY", "NAMED", "CTXLOOM_ENDPOINT"] {
+        for passed in ["PATH", "OPENAI_API_KEY", "CTXLOOM_ENDPOINT"] {
             assert!(names.contains(&passed), "{passed}: {names:?}");
         }
         for kept in [
@@ -214,6 +218,7 @@ fn test_only_the_curated_variables_pass_and_opencode_pure_never_does() {
             "OPENCODE_CONFIG",
             "OPENCODE_CONFIG_CONTENT",
             "SECRET_OF_ALICE",
+            "NAMED",
         ] {
             assert!(!names.contains(&kept), "{kept}: {names:?}");
         }
@@ -422,7 +427,10 @@ fn test_its_credentials_are_exactly_none_required_and_its_login_shared_by_the_pr
 fn test_home_and_every_xdg_and_opencode_variable_are_withheld_even_when_named() {
     let named = ["HOME", "XDG_RUNTIME_DIR", "OPENCODE_DISABLE_AUTOUPDATE"];
     let settings = EngineSettings {
-        env: named.iter().map(ToString::to_string).collect(),
+        env: named
+            .iter()
+            .map(|name| run_ports::EnvEntry::pass_through(name))
+            .collect(),
         ..EngineSettings::default()
     };
     let command = turn(&TurnRequest {

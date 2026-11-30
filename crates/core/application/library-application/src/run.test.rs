@@ -177,3 +177,118 @@ fn test_no_context_beside_a_selection_of_context_is_refused() {
         }
     }
 }
+
+// ---- the project's `.env` as the plan's templates read it (threefold-canyon) ----
+
+const DOTENV_CONFIG: &str = "schema_version: 10\nengines:\n  claude-code:\n    env:\n      A_KEY: \"${dotenv:OC_KEY}\"\n      B_KEY: \"${env:SET_BY_HER}\"\n      C_KEY: \"${env:FROM_EITHER}\"\n";
+
+fn dotenv_plan(
+    trusted: bool,
+    environ: &'static [(&'static str, &'static str)],
+) -> run_ports::ProjectDotenv {
+    dotenv_plan_of(trusted, environ, true)
+}
+
+fn dotenv_plan_of(
+    trusted: bool,
+    environ: &'static [(&'static str, &'static str)],
+    has_file: bool,
+) -> run_ports::ProjectDotenv {
+    let library = Setup {
+        bundles: &[("demo", DEMO), ("project", PROJECT)],
+        layers: &[DOTENV_CONFIG, "schema_version: 10\n"],
+        environ,
+        dotenv: has_file.then_some("OC_KEY=file-key\nFROM_EITHER=either\nSET_BY_HER=file-too\nUNNAMED=never\nbroken line\n"),
+        ..Setup::default()
+    }
+    .library();
+    let flags = crate::Flags { trusted, ..plain() };
+    let previewed = library
+        .dry_run(
+            &flags,
+            &RunRequest {
+                engine: "claude-code".to_string(),
+                profile: "dev".to_string(),
+                ..RunRequest::default()
+            },
+        )
+        .result;
+    previewed.map(|p| p.plan.dotenv).unwrap_or_default()
+}
+
+// only the names a template reads leave the plan, and `env:` references her
+// own environment satisfies read nothing of the file
+#[test]
+fn test_a_trusted_plan_carries_only_the_dotenv_entries_its_templates_name() {
+    let got = dotenv_plan(true, &[("SET_BY_HER", "hers")]);
+    let entries = got.entries().expect("the file was read");
+    assert_eq!(
+        entries.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["FROM_EITHER", "OC_KEY"]
+    );
+    assert_eq!(entries["OC_KEY"], "file-key");
+    assert!(!format!("{got:?}").contains("file-key"), "{got:?}");
+}
+
+#[test]
+fn test_an_untrusted_plan_holds_the_dotenv_back_and_reads_nothing() {
+    assert_eq!(dotenv_plan(false, &[]), run_ports::ProjectDotenv::HeldBack);
+}
+
+// an untrusted project with no `.env` has nothing held back: its references
+// are unset, and the run says which
+#[test]
+fn test_an_untrusted_plan_with_no_dotenv_holds_nothing_back() {
+    assert_eq!(
+        dotenv_plan_of(false, &[], false),
+        run_ports::ProjectDotenv::Absent
+    );
+    assert_eq!(
+        dotenv_plan_of(true, &[], false),
+        run_ports::ProjectDotenv::Absent
+    );
+}
+
+// A run that names an engine and no agent says the engine's own settings and
+// where each environment variable comes from; one that names neither has none.
+#[test]
+fn test_a_run_naming_an_engine_and_no_agent_reports_the_engines_settings() {
+    let layers = ["schema_version: 10\nengines:\n  opencode:\n    env:\n      OPENCODE_API_KEY: \"${env:MY_OC_KEY}\"\n      TEAM_MODE: literal\n", "schema_version: 10\n"];
+    let library = Setup {
+        bundles: &[("demo", DEMO), ("project", PROJECT)],
+        layers: &layers,
+        ..Setup::default()
+    }
+    .library();
+    let plan = |engine: &str| {
+        library
+            .dry_run(
+                &plain(),
+                &RunRequest {
+                    engine: engine.to_string(),
+                    profile: "dev".to_string(),
+                    ..RunRequest::default()
+                },
+            )
+            .result
+            .unwrap_or_else(|e| panic!("{e:?}"))
+            .plan
+    };
+    let named = plan("opencode");
+    let settings = named.settings.expect("the engine's settings");
+    assert_eq!(settings.env.value, ["OPENCODE_API_KEY", "TEAM_MODE"]);
+    let from: Vec<(&str, &str)> = settings
+        .env
+        .keys
+        .iter()
+        .map(|k| (k.name.as_str(), k.from.as_str()))
+        .collect();
+    assert_eq!(
+        from,
+        [
+            ("OPENCODE_API_KEY", "env:MY_OC_KEY"),
+            ("TEAM_MODE", "literal")
+        ]
+    );
+    assert!(plan("").settings.is_none());
+}

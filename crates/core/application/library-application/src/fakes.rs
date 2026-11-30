@@ -77,6 +77,8 @@ struct State {
     edits: Vec<(String, String)>,
     opened: Vec<String>,
     refuse_apply: Option<String>,
+    /// The project's `.env`, when it has one.
+    dotenv: Option<String>,
 }
 
 /// The whole world of the fakes.
@@ -453,6 +455,14 @@ impl ConfigFiles for Mem {
         Ok(self.lock().layers.clone())
     }
 
+    fn project_dotenv(&self, read: bool) -> ctxloom_ports::ProjectDotenvText {
+        match (&self.lock().dotenv, read) {
+            (Some(text), true) => ctxloom_ports::ProjectDotenvText::Text(text.clone()),
+            (Some(_), false) => ctxloom_ports::ProjectDotenvText::Withheld,
+            (None, _) => ctxloom_ports::ProjectDotenvText::Absent,
+        }
+    }
+
     fn project_layer_path(&self) -> Option<String> {
         let state = self.lock();
         let project = state.project?;
@@ -661,6 +671,8 @@ pub struct Setup<'a> {
     /// ctxloom's built-in bundles join the project's catalog, as the
     /// composition root has them (rulings 110, 111).
     pub builtins: bool,
+    /// The text of the project's `.env`; none, it has none.
+    pub dotenv: Option<&'a str>,
 }
 
 impl Setup<'_> {
@@ -688,6 +700,7 @@ impl Setup<'_> {
             edits: Vec::new(),
             opened: Vec::new(),
             refuse_apply: None,
+            dotenv: self.dotenv.map(ToString::to_string),
         };
         for (name, files) in self.bundles {
             let mut tree = tree_of(files);

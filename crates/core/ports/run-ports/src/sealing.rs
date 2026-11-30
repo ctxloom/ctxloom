@@ -97,6 +97,9 @@ impl fmt::Debug for KeySet {
 /// primary checkout) and whether the user trusts it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectEvidence {
+    /// The project's id, which names the directory of the key ctxloom
+    /// generates for it.
+    pub project_id: String,
     pub root: String,
     pub trusted: bool,
 }
@@ -107,9 +110,10 @@ pub trait ProjectFacts: Send + Sync {
     fn evidence(&self, project: &str) -> Option<ProjectEvidence>;
 }
 
-/// A project's seal keys: the driven adapter reads them from where the
-/// project keeps them (its `.env`), only for a trusted project. A project
-/// with none refuses with [`SealingError::NoKey`], naming it and the file.
+/// A project's seal keys: the driven adapter gives the key ctxloom generated
+/// and keeps for the project, at its first sealing, unless the project's
+/// trusted `.env` names its own (which overrides it). A key that cannot be had
+/// or made refuses (a [`SealingError`] naming the project, never a key).
 pub trait ProjectSecrets: Send + Sync {
     fn key_set(&self, project: &str, evidence: &ProjectEvidence) -> Result<KeySet, SealingError>;
 }
@@ -131,8 +135,8 @@ pub trait KeysSeen: Send + Sync {
 /// Why a value could not be sealed or opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SealingError {
-    /// The project has no seal key (its `.env` is not there, names none, or
-    /// the project is not trusted): nothing can be sealed or opened, and
+    /// The project has no seal key that can be read (a key set from a
+    /// `.env` that is not usable): nothing can be sealed or opened, and
     /// nothing is sent in the clear instead.
     NoKey { project: String, file: String },
     /// The key given is not a key: the project and its file, never the value.

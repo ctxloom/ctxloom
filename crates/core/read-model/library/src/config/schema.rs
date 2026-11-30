@@ -87,7 +87,6 @@ enum Pat {
     PrefixKey,
     MemoryLimit,
     PidsLimit,
-    NoEquals,
 }
 
 impl Pat {
@@ -101,7 +100,6 @@ impl Pat {
             Pat::PrefixKey => "^ctrl[-+].$",
             Pat::MemoryLimit => "^\\s*([0-9]+(\\.[0-9]+)?\\s*([kKmMgGtT]([iI]?[bB])?|[bB])?|[uU][nN][lL][iI][mM][iI][tT][eE][dD])\\s*$",
             Pat::PidsLimit => "^\\s*([0-9]+|[uU][nN][lL][iI][mM][iI][tT][eE][dD])\\s*$",
-            Pat::NoEquals => "^[^=]+$",
         }
     }
 
@@ -124,7 +122,6 @@ impl Pat {
                 t.eq_ignore_ascii_case("unlimited")
                     || (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
             }
-            Pat::NoEquals => !s.is_empty() && !s.contains('=') && !s.contains('\n'),
         }
     }
 }
@@ -220,6 +217,10 @@ enum Node {
     /// An `engines.<engine>.auth`: a word, or a source of variable names
     /// and/or a file (read by [`AuthSource::parse`], the one reading).
     Auth,
+    /// An `env` of an engine block or an agent: `VARIABLE: "<template>"`, each
+    /// key a variable name the run does not own and each value a template
+    /// (`env_template`'s grammar).
+    EnvMap,
     /// Whatever there is.
     Free,
 }
@@ -313,7 +314,7 @@ fn engine_block() -> Node {
         ("session_home", choice(SESSION_HOMES)),
         ("auth", Node::Auth),
         ("runtime", choice(RUNTIMES)),
-        ("env", list(pattern(Pat::NoEquals))),
+        ("env", Node::EnvMap),
         // OD-41 (D16): how long an ask of the engine's child waits for an
         // answer, a span or `now` (every ask denied at once); 300 s unsaid
         // ([`super::engines::APPROVAL_TIMEOUT_DEFAULT`]).
@@ -468,14 +469,7 @@ fn binding() -> Node {
             ("driving", choice(&["conversational", "oneshot"])),
             ("surfaces", map_of(string())),
             ("roots", map_of(string())),
-            (
-                "env",
-                list(Node::Str {
-                    choices: &[],
-                    pattern: Some(Pat::NoEquals),
-                    min_len: false,
-                }),
-            ),
+            ("env", Node::EnvMap),
         ],
         extra: Extra::Deny,
     }
@@ -545,6 +539,9 @@ fn child<'a>(node: &'a Node, key: &str) -> Option<std::borrow::Cow<'a, Node>> {
             Some(std::borrow::Cow::Borrowed(items.as_ref()))
         }
         Node::Free => Some(std::borrow::Cow::Owned(Node::Free)),
+        // An entry's value is its template's text: a `--config-set` of it is
+        // read as the text written.
+        Node::EnvMap => Some(std::borrow::Cow::Owned(string())),
         _ => None,
     }
 }
@@ -604,6 +601,7 @@ fn check(node: &Node, value: &Value, path: &mut Vec<String>, out: &mut Vec<Viola
     match node {
         Node::Free => {}
         Node::Auth => check_auth(value, path, out),
+        Node::EnvMap => check_env_map(value, path, out),
         Node::Str {
             choices,
             pattern,
@@ -751,6 +749,74 @@ fn site(path: &[String]) -> String {
     } else {
         format!("`{}`", dotted(path))
     }
+}
+
+/// The names a run owns and an `env` key may never be: every `CTXLOOM_*`.
+/// The rest of the owned names (HOME, PATH, the tool homes) are judged at the
+/// launch, from what the launch sets (ruling 78b), so no copy drifts here.
+const RUNS_OWN_PREFIX: &str = "CTXLOOM_";
+
+/// An `env` mapping of templates. A violation names the entry's path and why,
+/// and never echoes a literal: a secret pasted as a value must not be shown.
+fn check_env_map(value: &Value, path: &mut Vec<String>, out: &mut Vec<Violation>) {
+    let Value::Map(entries) = value else {
+        out.push(holds(path, value, "object"));
+        return;
+    };
+    for (key, entry) in entries {
+        path.push(key.clone());
+        if !env_template::is_variable_name(key) {
+            out.push(Violation::Breaks {
+                path: dotted(path),
+                detail: "is not an environment variable name".to_string(),
+            });
+        } else if key.starts_with(RUNS_OWN_PREFIX) {
+            out.push(Violation::Breaks {
+                path: dotted(path),
+                detail: format!("names a {RUNS_OWN_PREFIX}* variable, which the run sets itself"),
+            });
+        }
+        match entry {
+            Value::Scalar(text) => {
+                if let Err(why) = env_template::Template::parse(text) {
+                    out.push(Violation::Breaks {
+                        path: dotted(path),
+                        detail: format!("is not a template: {why}"),
+                    });
+                }
+            }
+            other => out.push(holds(path, other, "string")),
+        }
+        path.pop();
+    }
+}
+
+/// The dotted paths of `env` entries whose value is a literal that looks like
+/// a secret (a random-looking token: `secret_mask`'s judgement), in document
+/// order. A reference is never one; a project's config refuses them (it is
+/// committed), the home's warns.
+pub fn secret_literals(doc: &Value) -> Vec<String> {
+    let mut found = Vec::new();
+    for (section, label) in [("engines", "engines"), ("agents", "agents")] {
+        let Some(Value::Map(blocks)) = doc.get(section) else {
+            continue;
+        };
+        for (name, block) in blocks {
+            let Some(Value::Map(entries)) = block.get("env") else {
+                continue;
+            };
+            for (variable, template) in entries {
+                let literal = template
+                    .as_str()
+                    .and_then(|text| env_template::Template::parse(text).ok())
+                    .and_then(|t| t.literal_text());
+                if literal.is_some_and(|text| secret_mask::mask(&text).changed()) {
+                    found.push(format!("{label}.{name}.env.{variable}"));
+                }
+            }
+        }
+    }
+    found
 }
 
 /// An `engines.<engine>.auth`, judged by the one reading of it. A refusal

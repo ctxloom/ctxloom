@@ -26,7 +26,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ctxloom_ports::{ConfigFiles, Failure, LayerText, Put, Scaffold, Scope, Source};
+use ctxloom_ports::{
+    ConfigFiles, Failure, LayerText, ProjectDotenvText, Put, Scaffold, Scope, Source,
+};
 use file_system::{Fs, Kind, Perms};
 use os::Mode;
 
@@ -207,6 +209,18 @@ impl ConfigFiles for ConfigFilesFs {
         )
     }
 
+    fn project_dotenv(&self, read: bool) -> ProjectDotenvText {
+        let Some(root) = self
+            .app_dir
+            .path
+            .parent()
+            .filter(|_| self.app_dir.source == Source::Project)
+        else {
+            return ProjectDotenvText::Absent;
+        };
+        dotenv_of(&*self.fs, root, read)
+    }
+
     fn project_layer_path(&self) -> Option<String> {
         let home = self.home.join(CONFIG_FILE_NAME);
         let project = self.app_dir.path.join(CONFIG_FILE_NAME);
@@ -227,6 +241,72 @@ impl ConfigFiles for ConfigFilesFs {
         }
         Ok(layers)
     }
+}
+
+/// The name of the project's environment file.
+const DOTENV_NAME: &str = ".env";
+
+/// The `.env` read at most: a larger file is not read.
+const DOTENV_MAX_BYTES: u64 = 64 * 1024;
+
+/// The root a linked git worktree belongs to: its `.git` is a FILE naming the
+/// worktree's git directory (`gitdir: <path>`), whose `commondir` names the
+/// repository's, the primary checkout's `.git`; the primary's root is its
+/// parent. None where `root` is not a linked worktree, or the chain does not read.
+fn primary_root(fs: &dyn Fs, root: &Path) -> Option<PathBuf> {
+    let marker = root.join(GIT_MARKER);
+    if fs.metadata(&marker).ok()?.kind != Kind::File {
+        return None;
+    }
+    let text = fs.read_to_string(&marker).ok()?;
+    let git_dir = text.trim().strip_prefix("gitdir:")?.trim();
+    let git_dir = if Path::new(git_dir).is_absolute() {
+        PathBuf::from(git_dir)
+    } else {
+        root.join(git_dir)
+    };
+    let common = fs.read_to_string(&git_dir.join("commondir")).ok()?;
+    let common = git_dir.join(common.trim());
+    let common = fs.canonicalize(&common).ok()?;
+    common.parent().map(Path::to_path_buf)
+}
+
+/// Where the `.env` of the project at `root` is: the file at its root, or,
+/// for a linked git worktree, the primary checkout's. Only a regular file of
+/// at most 64 KiB that is a link only to a file inside the project root.
+/// Nothing is opened: this is metadata alone.
+fn dotenv_file(fs: &dyn Fs, root: &Path) -> Option<PathBuf> {
+    let usable = |dir: &Path| -> Option<PathBuf> {
+        let file = dir.join(DOTENV_NAME);
+        let real = fs.canonicalize(&file).ok()?;
+        let inside = fs
+            .canonicalize(dir)
+            .ok()
+            .is_some_and(|d| real.starts_with(d));
+        let meta = fs.metadata(&file).ok()?;
+        (inside && meta.kind == Kind::File && meta.len <= DOTENV_MAX_BYTES).then_some(file)
+    };
+    // The live project's own file; a worktree of it reads the primary's, never
+    // a copy of it.
+    primary_root(fs, root)
+        .and_then(|primary| usable(&primary))
+        .or_else(|| usable(root))
+}
+
+/// The `.env` of the project at `root`, READ ONLY: its text when `read`, of
+/// text only; else (the project is not trusted) that there is one, opened by
+/// no one.
+fn dotenv_of(fs: &dyn Fs, root: &Path, read: bool) -> ProjectDotenvText {
+    let Some(file) = dotenv_file(fs, root) else {
+        return ProjectDotenvText::Absent;
+    };
+    if !read {
+        return ProjectDotenvText::Withheld;
+    }
+    fs.read(&file)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .map_or(ProjectDotenvText::Absent, ProjectDotenvText::Text)
 }
 
 /// The `.ctxloom` of a new project: under the working directory.

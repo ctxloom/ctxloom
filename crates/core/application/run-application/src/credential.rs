@@ -34,39 +34,40 @@ fn copies_on(credentials: &CredentialPolicy, os: &str) -> bool {
     credentials.copy_on.iter().any(|copy| copy == os)
 }
 
-/// What a run says of a `CTXLOOM_PERMIT_*` it did not follow: by the permit's
-/// name, never its value (owner ruling 78).
-pub fn ignored_permit(ignored: &Ignored) -> Notice {
-    let (permit, why) = match ignored {
-        Ignored::RunsOwn { permit } => (
+/// What a run says of the environment its launch made: an entry left out
+/// because its reference is unset, a name ctxloom sets for the engine that an
+/// entry did not replace, the project's `.env` held back, a retired
+/// `CTXLOOM_PERMIT_*`. By names alone, never a value (owner rulings 78b and
+/// 2026-11-27).
+pub fn ignored_notice(ignored: &Ignored) -> Notice {
+    match ignored {
+        Ignored::Owned { variable } => Notice::EnvNotPassed {
+            variable: variable.clone(),
+        },
+        Ignored::Unset {
+            variable,
+            reference,
+        } => Notice::EnvUnset {
+            variable: variable.clone(),
+            reference: reference.clone(),
+        },
+        Ignored::UntrustedDotenv => Notice::UntrustedDotenv,
+        Ignored::PermitRetired {
             permit,
-            "the run's own CTXLOOM_* variables are never replaced by a permit".to_string(),
-        ),
-        Ignored::NoName { permit } => (
-            permit,
-            format!(
-                "what follows {} is no variable name",
-                run_ports::PERMIT_PREFIX
-            ),
-        ),
-        Ignored::Owned { permit } => (
-            permit,
-            format!(
-                "ctxloom sets {} for the engine itself",
-                permit.trim_start_matches(run_ports::PERMIT_PREFIX)
-            ),
-        ),
-    };
-    Notice::Finding {
-        text: format!("{permit} was not passed on to the agent: {why}"),
-        remedy: format!("unset {permit}"),
+            engine,
+            variable,
+        } => Notice::PermitRetired {
+            permit: permit.clone(),
+            engine: engine.clone(),
+            variable: variable.clone(),
+        },
     }
 }
 
 /// Whether the environment holds any of `names`, non-empty, as the name
-/// itself or as its permit (`CTXLOOM_PERMIT_<name>`, which the launch applies
-/// as the name: an MCP server's environment, where claude withholds its own
-/// token, carries the permit).
+/// itself or as its carrier (`CTXLOOM_CHILD_<name>`, which a child's launch
+/// applies as the name: an MCP server's environment, where claude withholds
+/// its own token, carries it).
 pub(crate) fn holds(env: &BTreeMap<String, String>, names: &[String]) -> bool {
     run_ports::credential_set(names, |name| {
         env.get(name).is_some_and(|value| !value.is_empty())

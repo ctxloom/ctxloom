@@ -518,6 +518,7 @@ fn settings_of(
                 .map(|key| EnvKey {
                     name: key.variable.clone(),
                     source: layer(&key.source),
+                    from: key.from.clone(),
                 })
                 .collect(),
         },
@@ -631,9 +632,18 @@ pub(crate) fn engine_row(engine: &v1::Engine) -> EngineRow {
         command: sourced_text(engine.command.as_ref()),
         session_home: sourced_text(engine.session_home.as_ref()),
         runtime: sourced_text(engine.runtime.as_ref()),
-        env: SourcedValue {
+        env: EnvSetting {
             value: env.value,
             source: layer(&env.source),
+            keys: env
+                .keys
+                .iter()
+                .map(|key| EnvKey {
+                    name: key.variable.clone(),
+                    source: layer(&key.source),
+                    from: key.from.clone(),
+                })
+                .collect(),
         },
         auth: auth_of(engine.auth.as_ref()),
         approval_timeout: sourced_text(engine.approval_timeout.as_ref()),
@@ -1094,6 +1104,7 @@ pub(crate) fn dry_run(run: &v1::Run) -> library_application::DryRun {
         settings_agent: run.settings_agent.clone(),
         surfaces: Default::default(),
         untrusted: Vec::new(),
+        dotenv: Default::default(),
     }
 }
 

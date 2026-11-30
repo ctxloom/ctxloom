@@ -852,3 +852,125 @@ fn test_ctxloom_root_still_wins_inside_a_nested_repository() {
     let found = find_app_dir(&*fs, &around(Some("/named"), "/work/outer/inner"));
     assert_eq!(found.path, Path::new("/named/.ctxloom"));
 }
+
+// ---- the project's `.env`: read only, from the live project's root ----
+
+fn dotenv_files(fs: &Arc<Rooted>, root: &str) -> ConfigFilesFs {
+    files_of(
+        fs.clone(),
+        AppDir {
+            path: PathBuf::from(at(root)).join(".ctxloom"),
+            source: Source::Project,
+            ignored_root: None,
+        },
+    )
+}
+
+#[test]
+fn test_the_projects_dotenv_is_its_roots_file_read_whole() {
+    let fs = rooted();
+    file(&fs, "/work/proj/.env", "A=1\nB=two\n");
+    let got = dotenv_files(&fs, "/work/proj").project_dotenv(true);
+    assert_eq!(got, ProjectDotenvText::Text("A=1\nB=two\n".to_string()));
+    // read only: nothing written, nothing else made
+    assert_eq!(
+        fs.read(Path::new("/work/proj/.env")).unwrap(),
+        b"A=1\nB=two\n"
+    );
+}
+
+#[test]
+fn test_no_file_a_directory_a_big_file_or_no_project_is_no_dotenv() {
+    let fs = rooted();
+    dir(&fs, "/work/proj");
+    assert_eq!(
+        dotenv_files(&fs, "/work/proj").project_dotenv(true),
+        ProjectDotenvText::Absent
+    );
+    dir(&fs, "/work/proj/.env");
+    assert_eq!(
+        dotenv_files(&fs, "/work/proj").project_dotenv(true),
+        ProjectDotenvText::Absent,
+        "not a regular file"
+    );
+    fs.remove_dir_all(Path::new("/work/proj/.env")).unwrap();
+    file(&fs, "/work/proj/.env", &"A=1\n".repeat(20_000));
+    assert_eq!(
+        dotenv_files(&fs, "/work/proj").project_dotenv(true),
+        ProjectDotenvText::Absent,
+        "over 64 KiB"
+    );
+    // no project: the home is the app dir
+    let home = ConfigFilesFs::new(
+        fs.clone(),
+        AppDir {
+            path: PathBuf::from(at("/home/u/.ctxloom")),
+            source: Source::Home,
+            ignored_root: None,
+        },
+        Path::new(&at("/home/u/.ctxloom")),
+    );
+    file(&fs, "/home/u/.env", "HOME_ONLY=1\n");
+    assert_eq!(
+        home.project_dotenv(true),
+        ProjectDotenvText::Absent,
+        "never ~/.env"
+    );
+}
+
+#[test]
+fn test_a_text_that_is_not_utf8_is_no_dotenv() {
+    let fs = rooted();
+    dir(&fs, "/work/proj");
+    fs.write_atomic(
+        Path::new("/work/proj/.env"),
+        &[0xff, 0xfe, b'A', b'='],
+        Perms::Exact(Mode::from_bits(0o644)),
+    )
+    .unwrap();
+    assert_eq!(
+        dotenv_files(&fs, "/work/proj").project_dotenv(true),
+        ProjectDotenvText::Absent
+    );
+}
+
+#[test]
+fn test_a_linked_worktree_reads_its_primary_checkouts_file() {
+    let fs = rooted();
+    file(&fs, "/work/main/.env", "LIVE=primary\n");
+    file(&fs, "/work/main/.git/HEAD", "ref: refs/heads/main\n");
+    file(&fs, "/work/main/.git/worktrees/wt/commondir", "../..\n");
+    file(
+        &fs,
+        "/work/wt/.git",
+        &format!("gitdir: {}\n", at("/work/main/.git/worktrees/wt")),
+    );
+    dir(&fs, "/work/wt/.ctxloom");
+    assert_eq!(
+        dotenv_files(&fs, "/work/wt").project_dotenv(true),
+        ProjectDotenvText::Text("LIVE=primary\n".to_string())
+    );
+    // a worktree whose primary has none keeps its own
+    fs.remove_file(Path::new("/work/main/.env")).unwrap();
+    file(&fs, "/work/wt/.env", "OWN=1\n");
+    assert_eq!(
+        dotenv_files(&fs, "/work/wt").project_dotenv(true),
+        ProjectDotenvText::Text("OWN=1\n".to_string())
+    );
+}
+
+#[test]
+fn test_an_untrusted_project_s_dotenv_is_said_to_be_there_and_never_opened() {
+    let fs = rooted();
+    file(&fs, "/work/proj/.env", "A=1\n");
+    assert_eq!(
+        dotenv_files(&fs, "/work/proj").project_dotenv(false),
+        ProjectDotenvText::Withheld
+    );
+    let none = rooted();
+    dir(&none, "/work/proj");
+    assert_eq!(
+        dotenv_files(&none, "/work/proj").project_dotenv(false),
+        ProjectDotenvText::Absent
+    );
+}

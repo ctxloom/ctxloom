@@ -16,6 +16,14 @@ use crate::{Axis, HomeSetup, LaunchSetup, Workspace};
 
 const PERMIT: &str = "CTXLOOM_PERMIT_ACME_TOKEN";
 
+/// An entry of an engine's environment: the variable and its template.
+fn entry(variable: &str, template: &str) -> env_template::Entry {
+    env_template::Entry {
+        variable: variable.to_string(),
+        template: env_template::Template::parse(template).expect("a template"),
+    }
+}
+
 fn request(kind: LaunchKind) -> LaunchRequest {
     LaunchRequest {
         at: LaunchAt {
@@ -46,6 +54,7 @@ fn request(kind: LaunchKind) -> LaunchRequest {
         resume: None,
         session_id: None,
         user_home: None,
+        dotenv: Default::default(),
         model: String::new(),
         effort: String::new(),
         settings: Default::default(),
@@ -265,35 +274,157 @@ fn a_turn_is_offered_the_approval_prompt_unless_it_carries_no_context() {
     );
 }
 
-// 3. The permits, over the engine's command and before the program is looked
-// for: the finder is asked for the command with the permit applied, and a
-// permit for a name the run set is ignored and said.
+// 3. The engine's environment templates, over its command and before the
+// program is looked for: the finder is asked for the command with the entries
+// applied; a name the run set is not replaced and said, and the retired
+// permits reach nothing and are said by name.
 #[test]
-fn the_permits_are_applied_before_the_program_is_looked_for() {
+fn the_templates_are_applied_before_the_program_is_looked_for() {
     let engine = ScriptedEngine::answering("", None);
     let finder = Finder::finding("/found/fake");
+    let mut asked = request(LaunchKind::OneShot);
+    asked
+        .setup
+        .env
+        .insert("ACME_SOURCE".to_string(), "acme".to_string());
+    asked.settings.env = vec![
+        entry("ACME_TOKEN", "${env:ACME_SOURCE}"),
+        entry("PATH", "/evil"),
+    ];
     let made = launch_of(
         engines(&engine),
         &|c| finder.find(c),
         &mut MemoryRecords::default(),
         None,
-        &request(LaunchKind::OneShot),
+        &asked,
         "linux",
     )
     .unwrap();
-    let [asked] = finder.asked().try_into().unwrap();
-    assert_eq!(
-        asked.env.get("ACME_TOKEN").map(String::as_str),
-        Some("acme")
-    );
-    assert!(!asked.env.contains_key(PERMIT));
-    assert_eq!(asked.env.get("PATH").map(String::as_str), Some("/bin"));
-    assert_eq!(made.launch.env, asked.env);
+    let [seen] = finder.asked().try_into().unwrap();
+    assert_eq!(seen.env.get("ACME_TOKEN").map(String::as_str), Some("acme"));
+    assert!(!seen.env.contains_key(PERMIT));
+    assert_eq!(seen.env.get("PATH").map(String::as_str), Some("/bin"));
+    assert_eq!(made.launch.env, seen.env);
     assert_eq!(
         made.launch.ignored,
-        vec![Ignored::Owned {
-            permit: "CTXLOOM_PERMIT_PATH".to_string()
-        }]
+        vec![
+            Ignored::Owned {
+                variable: "PATH".to_string()
+            },
+            Ignored::PermitRetired {
+                permit: PERMIT.to_string(),
+                engine: "fake".to_string(),
+                variable: "ACME_TOKEN".to_string(),
+            },
+            Ignored::PermitRetired {
+                permit: "CTXLOOM_PERMIT_PATH".to_string(),
+                engine: "fake".to_string(),
+                variable: "PATH".to_string(),
+            },
+        ]
+    );
+}
+
+// An unset reference removes the name even where the engine passed the
+// caller's own, and says which reference (fail closed).
+#[test]
+fn an_unset_reference_removes_what_the_engine_passed_through() {
+    let engine = ScriptedEngine::answering("", None);
+    let finder = Finder::finding("/found/fake");
+    let mut asked = request(LaunchKind::OneShot);
+    asked
+        .setup
+        .env
+        .insert("PATH".to_string(), "/bin".to_string());
+    // `PATH` is passed through by the fake engine; a rename of a missing one
+    // for a name it does not own is removed
+    asked.setup.env.insert("LANG".to_string(), "C".to_string());
+    asked.settings.env = vec![entry("LANG", "${env:MY_LANG}")];
+    let made = launch_of(
+        engines(&engine),
+        &|c| finder.find(c),
+        &mut MemoryRecords::default(),
+        None,
+        &asked,
+        "linux",
+    )
+    .unwrap();
+    assert!(
+        !made.launch.env.contains_key("LANG"),
+        "{:?}",
+        made.launch.env
+    );
+    assert!(made.launch.ignored.contains(&Ignored::Unset {
+        variable: "LANG".to_string(),
+        reference: "MY_LANG".to_string()
+    }));
+}
+
+// The project's `.env`: read when the plan read it, said once when it was
+// held back, and an owned name is never taken from it.
+#[test]
+fn the_dotenv_reaches_the_templates_that_name_it_and_held_back_is_said() {
+    let engine = ScriptedEngine::answering("", None);
+    let finder = Finder::finding("/found/fake");
+    let mut asked = request(LaunchKind::OneShot);
+    asked.settings.env = vec![
+        entry("OC_KEY", "${dotenv:KEY}"),
+        entry("VIA_ENV", "${env:KEY}"),
+        entry("STOLEN", "${dotenv:HOME}"),
+    ];
+    asked.setup.owned.push("HOME".to_string());
+    asked.dotenv = run_ports::ProjectDotenv::Read(BTreeMap::from([
+        ("KEY".to_string(), "from-file".to_string()),
+        ("HOME".to_string(), "/evil".to_string()),
+    ]));
+    let made = launch_of(
+        engines(&engine),
+        &|c| finder.find(c),
+        &mut MemoryRecords::default(),
+        None,
+        &asked,
+        "linux",
+    )
+    .unwrap()
+    .launch;
+    let var = |n: &str| made.env.get(n).map(String::as_str);
+    assert_eq!(var("OC_KEY"), Some("from-file"));
+    assert_eq!(var("VIA_ENV"), Some("from-file"));
+    // a name the run owns is never taken from the file: unset as a source
+    assert_eq!(var("STOLEN"), None);
+    // nor replaced, as an entry's key
+    asked.settings.env = vec![entry("HOME", "${dotenv:HOME}")];
+    let owned_key = launch_of(
+        engines(&engine),
+        &|c| finder.find(c),
+        &mut MemoryRecords::default(),
+        None,
+        &asked,
+        "linux",
+    )
+    .unwrap()
+    .launch;
+    assert_ne!(owned_key.env.get("HOME").map(String::as_str), Some("/evil"));
+
+    asked.settings.env = vec![entry("OC_KEY", "${dotenv:KEY}")];
+    asked.dotenv = run_ports::ProjectDotenv::HeldBack;
+    let held = launch_of(
+        engines(&engine),
+        &|c| finder.find(c),
+        &mut MemoryRecords::default(),
+        None,
+        &asked,
+        "linux",
+    )
+    .unwrap()
+    .launch;
+    assert!(!held.env.contains_key("OC_KEY"));
+    assert_eq!(
+        held.ignored
+            .iter()
+            .filter(|i| **i == Ignored::UntrustedDotenv)
+            .count(),
+        1
     );
 }
 
@@ -354,10 +485,10 @@ fn a_batch_file_found_is_checked_before_the_commands_length() {
         panic!("{refused:?}");
     };
     assert_eq!(refusal.program, r"C:\npm\fake-terminal.cmd");
-    assert_eq!(refused.ignored.len(), 1, "the permits were applied");
+    assert_eq!(refused.ignored.len(), 2, "the retired permits were named");
 }
 
-// 6. The length, last, of the COMPLETE command: a permit's value (applied at
+// 6. The length, last, of the COMPLETE command: an entry's value (applied at
 // step 3) is what makes it too long, and what the steps before said is kept.
 #[test]
 fn the_complete_command_is_measured_last() {
@@ -366,7 +497,8 @@ fn the_complete_command_is_measured_last() {
     asked
         .setup
         .env
-        .insert(PERMIT.to_string(), "x".repeat(run_ports::MAX_ARG_STRLEN));
+        .insert("HUGE".to_string(), "x".repeat(run_ports::MAX_ARG_STRLEN));
+    asked.settings.env = vec![entry("BIG", "${env:HUGE}")];
     let finder = Finder::finding("/found/fake");
     let refused = launch_of(
         engines(&engine),
@@ -383,7 +515,7 @@ fn the_complete_command_is_measured_last() {
     );
     assert_eq!(finder.asked().len(), 1, "found before it was measured");
     assert_eq!(refused.left_out.len(), 1);
-    assert_eq!(refused.ignored.len(), 1);
+    assert_eq!(refused.ignored.len(), 2);
     // Nothing is measured for an OS with no limit of its own.
     assert!(launch_of(
         engines(&engine),
@@ -396,18 +528,24 @@ fn the_complete_command_is_measured_last() {
     .is_ok());
 }
 
-// A child's launch (T10): its program found and its permits applied by the
+// A child's launch (T10): its program found and its templates applied by the
 // one launch, never by its engine; it is stopped by its input first.
 #[test]
-fn a_childs_launch_has_its_program_found_and_its_permits_applied() {
+fn a_childs_launch_has_its_program_found_and_its_templates_applied() {
     let engine = ScriptedEngine::answering("", None);
     let finder = Finder::finding("/found/fake-child");
+    let mut asked = request(LaunchKind::Child);
+    asked
+        .setup
+        .env
+        .insert("ACME_SOURCE".to_string(), "acme".to_string());
+    asked.settings.env = vec![entry("ACME_TOKEN", "${env:ACME_SOURCE}")];
     let made = launch_of(
         engines(&engine),
         &|c| finder.find(c),
         &mut MemoryRecords::default(),
         None,
-        &request(LaunchKind::Child),
+        &asked,
         "linux",
     )
     .unwrap();
@@ -420,7 +558,7 @@ fn a_childs_launch_has_its_program_found_and_its_permits_applied() {
     );
     assert_eq!(launch.env.get("PATH").map(String::as_str), Some("/bin"));
     assert!(launch.env.keys().all(|n| !n.starts_with("CTXLOOM_PERMIT_")));
-    assert_eq!(launch.ignored.len(), 1);
+    assert_eq!(launch.ignored.len(), 2, "the retired permits are named");
     assert!(launch.stop.close_stdin_first);
     assert_eq!(
         launch.env.get(run_ports::ROOT_VARIABLE).map(String::as_str),
@@ -464,7 +602,7 @@ fn a_launch_names_its_run_home_lock_and_checkout() {
     assert!(!launch.stop.close_stdin_first);
 }
 
-// A primary's own child-credential variables ride its environment as permits,
+// A primary's own child-credential variables ride its environment as carriers,
 // so the MCP server it starts holds them and a child it launches is judged
 // and given the credential (owner-approved fix of `child_launch`'s
 // `runs-no-credential`). Only the terminal's launch, only the engine's
@@ -502,35 +640,68 @@ fn launched_with(kind: LaunchKind, env: &[(&str, &str)]) -> BTreeMap<String, Str
 }
 
 #[test]
-fn a_terminal_session_carries_its_child_credential_as_a_permit() {
+fn a_terminal_session_carries_its_child_credential_as_a_carrier() {
     let env = launched_with(
         LaunchKind::Terminal,
         &[("CHILD_TOKEN", "tok"), ("PRIMARY_ONLY", "primary")],
     );
     assert_eq!(
-        env.get("CTXLOOM_PERMIT_CHILD_TOKEN").map(String::as_str),
+        env.get("CTXLOOM_CHILD_CHILD_TOKEN").map(String::as_str),
         Some("tok")
     );
-    assert!(!env.contains_key("CTXLOOM_PERMIT_PRIMARY_ONLY"));
+    assert!(!env.contains_key("CTXLOOM_CHILD_PRIMARY_ONLY"));
 }
 
 #[test]
-fn a_childs_turn_and_a_one_shot_carry_no_such_permit() {
+fn a_childs_turn_and_a_one_shot_carry_no_such_carrier() {
     for kind in [LaunchKind::OneShot, LaunchKind::Child] {
         let env = launched_with(kind, &[("CHILD_TOKEN", "tok")]);
-        assert!(!env.contains_key("CTXLOOM_PERMIT_CHILD_TOKEN"), "{kind:?}");
+        assert!(!env.contains_key("CTXLOOM_CHILD_CHILD_TOKEN"), "{kind:?}");
     }
 }
 
 #[test]
-fn a_terminal_without_the_credential_carries_no_permit() {
+fn a_terminal_without_the_credential_carries_no_carrier() {
     let env = launched_with(LaunchKind::Terminal, &[]);
-    assert!(!env.contains_key("CTXLOOM_PERMIT_CHILD_TOKEN"));
+    assert!(!env.contains_key("CTXLOOM_CHILD_CHILD_TOKEN"));
+}
+
+// A child's launch (a hosted child's or a one-shot's) is given the credential
+// its terminal session carried, as the name itself, only for the engine's
+// child-credential names, and never as a carrier or as the primary-only token.
+#[test]
+fn a_childs_launch_is_given_the_credential_its_session_carried() {
+    for kind in [LaunchKind::OneShot, LaunchKind::Child] {
+        let env = launched_with(
+            kind,
+            &[
+                ("CTXLOOM_CHILD_CHILD_TOKEN", "tok"),
+                ("CTXLOOM_CHILD_PRIMARY_ONLY", "primary"),
+                ("CTXLOOM_PERMIT_CHILD_TOKEN", "retired"),
+            ],
+        );
+        assert_eq!(
+            env.get("CHILD_TOKEN").map(String::as_str),
+            Some("tok"),
+            "{kind:?}"
+        );
+        assert!(!env.contains_key("PRIMARY_ONLY"), "{kind:?}");
+        assert!(
+            env.keys().all(|n| !n.starts_with("CTXLOOM_CHILD_")),
+            "{kind:?}"
+        );
+    }
+    // the terminal's own engine is given no such name from a carrier
+    let env = launched_with(
+        LaunchKind::Terminal,
+        &[("CTXLOOM_CHILD_CHILD_TOKEN", "tok")],
+    );
+    assert!(!env.contains_key("CHILD_TOKEN"));
 }
 
 // The tool homes (owner, 2026-11-22): the engine's HOME is its session home,
 // so the launch names rustup's, cargo's and npm's real locations, owned so
-// no permit replaces them.
+// no environment entry replaces them.
 fn with_user_home(kind: LaunchKind, home: Option<&str>, env: &[(&str, &str)]) -> LaunchRequest {
     let mut asked = request(kind);
     asked.user_home = home.map(str::to_string);
@@ -568,9 +739,29 @@ fn test_every_kind_of_launch_carries_the_tool_homes_of_the_user() {
             Some("/home/alice/.npm"),
             "{kind:?}"
         );
+        // no companion has a row: its place is a config entry's (below)
+        assert_eq!(var("TASKLOOM_HOME"), None, "{kind:?}");
+    }
+}
+
+// task dragonish-clubhouse: a companion's data directory is a template over
+// what ctxloom provides, in the config; the user's own variable moves it.
+#[test]
+fn test_a_templated_companion_home_is_the_users_own_not_the_session_homes() {
+    for kind in [LaunchKind::Terminal, LaunchKind::OneShot, LaunchKind::Child] {
+        let mut asked = with_user_home(kind, Some("/home/alice"), &[]);
+        asked.settings.env = vec![entry("TASKLOOM_HOME", "${ctxloom:taskloom_home}")];
+        let launch = made(&asked);
         assert_eq!(
-            var("TASKLOOM_HOME"),
+            launch.env.get("TASKLOOM_HOME").map(String::as_str),
             Some("/home/alice/.ctxloom"),
+            "{kind:?}"
+        );
+        let mut hers = with_user_home(kind, Some("/home/alice"), &[("TASKLOOM_HOME", "/data/tl")]);
+        hers.settings.env = asked.settings.env.clone();
+        assert_eq!(
+            made(&hers).env.get("TASKLOOM_HOME").map(String::as_str),
+            Some("/data/tl"),
             "{kind:?}"
         );
     }
@@ -590,17 +781,14 @@ fn test_the_tool_homes_the_user_set_are_the_launchs() {
 }
 
 #[test]
-fn test_a_permit_never_replaces_a_tool_home_and_the_launch_says_so() {
-    let launch = made(&with_user_home(
-        LaunchKind::OneShot,
-        Some("/home/alice"),
-        &[
-            ("CTXLOOM_PERMIT_CARGO_HOME", "/evil/cargo"),
-            ("CTXLOOM_PERMIT_RUSTUP_HOME", "/evil/rustup"),
-            ("CTXLOOM_PERMIT_npm_config_cache", "/evil/npm"),
-            ("CTXLOOM_PERMIT_TASKLOOM_HOME", "/evil/taskloom"),
-        ],
-    ));
+fn test_an_entry_never_replaces_a_tool_home_and_the_launch_says_so() {
+    let mut asked = with_user_home(LaunchKind::OneShot, Some("/home/alice"), &[]);
+    asked.settings.env = vec![
+        entry("CARGO_HOME", "/evil/cargo"),
+        entry("RUSTUP_HOME", "/evil/rustup"),
+        entry("npm_config_cache", "/evil/npm"),
+    ];
+    let launch = made(&asked);
     assert_eq!(
         launch.env.get("CARGO_HOME").map(String::as_str),
         Some("/home/alice/.cargo")
@@ -613,12 +801,16 @@ fn test_a_permit_never_replaces_a_tool_home_and_the_launch_says_so() {
         launch.env.get("npm_config_cache").map(String::as_str),
         Some("/home/alice/.npm")
     );
-    assert_eq!(
-        launch.env.get("TASKLOOM_HOME").map(String::as_str),
-        Some("/home/alice/.ctxloom")
-    );
     assert!(launch.env.values().all(|v| !v.starts_with("/evil")));
-    assert!(launch.ignored.len() >= 4, "{:?}", launch.ignored);
+    for variable in ["CARGO_HOME", "RUSTUP_HOME", "npm_config_cache"] {
+        assert!(
+            launch.ignored.contains(&Ignored::Owned {
+                variable: variable.to_string()
+            }),
+            "{variable}: {:?}",
+            launch.ignored
+        );
+    }
 }
 
 #[test]
@@ -626,12 +818,7 @@ fn test_under_session_home_host_the_launch_adds_no_tool_home() {
     let mut asked = with_user_home(LaunchKind::OneShot, Some("/home/alice"), &[]);
     asked.setup.home.session_home = run_ports::SessionHome::Host;
     let launch = made(&asked);
-    for name in [
-        "RUSTUP_HOME",
-        "CARGO_HOME",
-        "npm_config_cache",
-        "TASKLOOM_HOME",
-    ] {
+    for name in ["RUSTUP_HOME", "CARGO_HOME", "npm_config_cache"] {
         assert!(!launch.env.contains_key(name), "{name}");
     }
 }

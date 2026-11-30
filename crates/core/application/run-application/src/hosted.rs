@@ -22,6 +22,9 @@ use crate::one_shot::settings_of;
 pub struct HostedChild {
     /// How the plan says the engine is run.
     pub settings: EngineSettings,
+    /// The project's `.env` as the plan found it, for the templates of
+    /// `settings.env` that read it.
+    pub dotenv: run_ports::ProjectDotenv,
     /// The context the plan assembled for the child's project.
     pub context: String,
     /// The agent's model and effort; empty names none.
@@ -80,6 +83,7 @@ pub fn hosted_child(
         permissions: plan.permissions.clone(),
         surfaces: run_ports::LaunchSurfaces(plan.surfaces.clone()),
         settings,
+        dotenv: plan.dotenv.clone(),
         evidence,
     }
 }

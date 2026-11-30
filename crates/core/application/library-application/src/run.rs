@@ -359,6 +359,15 @@ impl Project {
                 };
                 let drive =
                     engines::engine_drive(&self.config.value, &engine).map_err(engine_error)?;
+                // A run that NAMES an engine and no agent says what every
+                // agent of that engine shares: the engine block's own
+                // settings, each with the layer that said it (owner ruling
+                // 2026-11-27: a dry run says the environment's names and
+                // where they come from). A run that names neither has none.
+                let settings = (!request.engine.is_empty())
+                    .then(|| engines::engine_settings(&self.config.value, &engine).ok())
+                    .flatten()
+                    .map(|shared| crate::engine_noun::settings_of(&shared));
                 Ok(Launch {
                     engine,
                     model: String::new(),
@@ -366,10 +375,75 @@ impl Project {
                     permissions: None,
                     runtime: None,
                     drive,
-                    settings: None,
+                    settings,
                 })
             }
         }
+    }
+
+    /// The project's `.env` for the templates `entries` hold: none where no
+    /// template reads it; held back where the project is not trusted (the
+    /// file is not opened); else the entries of the file those templates name
+    /// (the rest of the file never leaves the plan). An unreadable line is
+    /// said by its number, never its text.
+    fn dotenv_of(&mut self, entries: &[env_template::Entry]) -> run_ports::ProjectDotenv {
+        if !entries.iter().any(|e| e.template.reads_dotenv()) {
+            return run_ports::ProjectDotenv::Absent;
+        }
+        // An `env:` reference the caller's own environment satisfies reads
+        // nothing of the file: only a name it does not hold needs it.
+        let held = |name: &str| self.environ.iter().any(|(k, v)| k == name && !v.is_empty());
+        let wanted: std::collections::BTreeSet<String> = entries
+            .iter()
+            .flat_map(|e| {
+                e.template.parts().iter().filter_map(|part| match part {
+                    env_template::Part::Ref {
+                        source: env_template::Source::Dotenv,
+                        name,
+                        ..
+                    } => Some(name.clone()),
+                    env_template::Part::Ref {
+                        source: env_template::Source::Env,
+                        name,
+                        ..
+                    } if !held(name) => Some(name.clone()),
+                    _ => None,
+                })
+            })
+            .collect();
+        if wanted.is_empty() {
+            return run_ports::ProjectDotenv::Absent;
+        }
+        // Untrusted, the file is not opened: only whether there is one is
+        // asked, so a run with none says its reference is unset and not that
+        // a file was held back.
+        if !self.flags.trusted {
+            return match self.files.project_dotenv(false) {
+                ctxloom_ports::ProjectDotenvText::Withheld => run_ports::ProjectDotenv::HeldBack,
+                _ => run_ports::ProjectDotenv::Absent,
+            };
+        }
+        let ctxloom_ports::ProjectDotenvText::Text(text) = self.files.project_dotenv(true) else {
+            return run_ports::ProjectDotenv::Absent;
+        };
+        let parsed = env_template::dotenv::parse(&text);
+        if !parsed.skipped.is_empty() {
+            let lines = parsed
+                .skipped
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.notices.push(Notice::text(format!(
+                "the project's .env has lines it could not read (line {lines}); they were skipped"
+            )));
+        }
+        let read = parsed
+            .entries
+            .into_iter()
+            .filter(|(name, _)| wanted.contains(name))
+            .collect();
+        run_ports::ProjectDotenv::Read(read)
     }
 
     /// ctxloom's own MCP server keeps its name in every session (OD-6): a
@@ -459,6 +533,7 @@ impl Project {
             .map(|a| a.name.clone())
             .unwrap_or_default();
         let untrusted = read_by_launch(&self.config.held_back, &engine, &settings_agent);
+        let dotenv = self.dotenv_of(&drive.env);
         let plan = DryRun {
             agent: request.agent.clone(),
             workspace: request.workspace.clone(),
@@ -483,6 +558,7 @@ impl Project {
             settings_agent,
             surfaces,
             untrusted,
+            dotenv,
         };
         Ok(Previewed { plan, fatal })
     }

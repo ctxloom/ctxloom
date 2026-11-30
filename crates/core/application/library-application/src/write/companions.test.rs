@@ -145,7 +145,7 @@ fn test_add_makes_the_home_config_where_there_is_none() {
     library.companion_add(&plain(), "acme").result.unwrap();
     assert_eq!(
         mem.config(Scope::Home).unwrap(),
-        "schema_version: 9\ncompanions:\n  acme:\n    state: enabled\n"
+        "schema_version: 10\ncompanions:\n  acme:\n    state: enabled\n"
     );
 }
 

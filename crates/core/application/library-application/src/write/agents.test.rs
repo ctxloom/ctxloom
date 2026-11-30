@@ -96,7 +96,7 @@ fn test_create_records_every_axis_the_config_sorted_and_answers_the_binding() {
     );
     assert_eq!(
         mem.config(Scope::Project).unwrap(),
-        "schema_version: 9\nagents:\n  dev2:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n    env:\n      - A\n      - B\n    profiles:\n      - dev\n    roots:\n      mcp: project-root\n    runtime: container-rootless\n    surfaces:\n      context: system-prompt\n"
+        "schema_version: 10\nagents:\n  dev2:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n    env:\n      A: ${env:A}\n      B: ${env:B}\n    profiles:\n      - dev\n    roots:\n      mcp: project-root\n    runtime: container-rootless\n    surfaces:\n      context: system-prompt\n"
     );
 }
 
@@ -443,7 +443,7 @@ fn test_env_roots_and_surfaces_are_checked_before_anything_is_written() {
     refuses_all(vec![
         (
             AgentRequest {
-                env: Some(vec!["A=1".to_string()]),
+                env: Some(vec!["A=${env:B".to_string()]),
                 ..r()
             },
             true,

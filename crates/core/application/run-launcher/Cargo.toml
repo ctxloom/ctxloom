@@ -14,6 +14,7 @@ isolation-ports.workspace = true
 pending-launches.workspace = true
 ports.workspace = true
 run-ports.workspace = true
+env-template.workspace = true
 runs.workspace = true
 runs-application.workspace = true
 sessions.workspace = true

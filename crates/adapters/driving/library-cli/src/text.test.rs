@@ -267,6 +267,7 @@ fn test_an_agent_s_env_line_names_each_layer_when_they_differ() {
     let key = |name: &str, source: &'static str| EnvKey {
         name: name.to_string(),
         source,
+        from: format!("env:{name}"),
     };
     let env = |keys: Vec<EnvKey>, source: &'static str| EnvSetting {
         value: keys.iter().map(|k| k.name.clone()).collect(),
@@ -990,6 +991,7 @@ fn plan() -> DryRun {
         settings_agent: st("dev"),
         surfaces: Default::default(),
         untrusted: Vec::new(),
+        dotenv: Default::default(),
     }
 }
 
@@ -1018,6 +1020,7 @@ fn test_a_dry_run_prints_its_sections_and_names_the_empty_ones() {
 // place in the config that said it, as the JSON's `settings` does (by word):
 // an agent's block, the agent, the engine block, the top level, or nothing.
 #[test]
+#[allow(clippy::too_many_lines)]
 fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
     use library_application::{EnvKey, EnvSetting, RuntimeSetting, SourcedValue};
     let settings = library_application::AgentSettings {
@@ -1056,10 +1059,12 @@ fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
                 EnvKey {
                     name: st("HTTPS_PROXY"),
                     source: "engine",
+                    from: st("env:HTTPS_PROXY"),
                 },
                 EnvKey {
                     name: st("ALPHA"),
                     source: "agent",
+                    from: st("env:ALPHA"),
                 },
             ],
         },
@@ -1084,7 +1089,7 @@ fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
             "  runtime      host  (agents.dev; replaces engines.claude-code container-rootless: weakens isolation)\n",
             "  session_home  session  (default)\n",
             "  approval_timeout  5m  (default)\n",
-            "  env          HTTPS_PROXY  (engines.claude-code), ALPHA  (agents.dev)\n",
+            "  env          HTTPS_PROXY (from env:HTTPS_PROXY)  (engines.claude-code), ALPHA (from env:ALPHA)  (agents.dev)\n",
             "\n=== Profiles ===\n",
         )),
         "{shown_plan}"

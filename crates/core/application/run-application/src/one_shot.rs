@@ -99,7 +99,8 @@ fn ours(launched: Vec<Launched>, session: &str) -> Option<Launched> {
         .find(|l: &Launched| l.session == session)
 }
 
-/// What a launch said of itself: the permits it did not follow and the user
+/// What a launch said of itself: the environment it made (entries left out,
+/// names not replaced, the `.env` held back, retired permits) and the user
 /// settings its home was not started from.
 pub fn launch_notices(
     ignored: &[run_ports::Ignored],
@@ -107,7 +108,7 @@ pub fn launch_notices(
 ) -> Vec<Notice> {
     let mut notices: Vec<Notice> = ignored
         .iter()
-        .map(crate::credential::ignored_permit)
+        .map(crate::credential::ignored_notice)
         .collect();
     notices.extend(left_out.iter().map(|left_out| Notice::UserSettingsLeftOut {
         engine: left_out.engine.clone(),
@@ -116,8 +117,8 @@ pub fn launch_notices(
     notices
 }
 
-/// The permits the launcher did not follow, said by the permit's name (owner
-/// rulings 78, 78b), the user's own settings files the session home was not
+/// What the launcher said of the environment it made, by names (owner rulings
+/// 78b, 2026-11-27), the user's own settings files the session home was not
 /// started from, by path (owner ruling 169), and a worktree asked for that
 /// could not be had.
 fn said_permits(launched: &Launched, notices: &mut Vec<Notice>) {
@@ -1211,6 +1212,7 @@ where
             effort: plan.effort,
             permissions: plan.permissions,
             settings,
+            dotenv: plan.dotenv,
             owned,
             git_user: self.git_user.clone(),
             resume: placed.resume.clone(),

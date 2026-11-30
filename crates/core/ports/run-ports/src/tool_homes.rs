@@ -1,9 +1,12 @@
 //! The variables that point HOME-keyed tools at the user's real data.
 //!
 //! An engine's `HOME` is its session home (owner ruling 112), so rustup,
-//! cargo, npm and taskloom, which find their data through `HOME`, would start from
+//! cargo and npm, which find their data through `HOME`, would start from
 //! nothing in every session. A launch therefore names their real locations
-//! to the engine, and owns the names so no permit replaces them.
+//! to the engine, and owns the names so no environment entry replaces them.
+//! A tool ctxloom knows nothing of is given its place by the config instead
+//! (`engines.<e>.env`, `${ctxloom:...}`; task dragonish-clubhouse), never by a
+//! row here.
 
 use std::collections::BTreeMap;
 
@@ -13,12 +16,9 @@ pub const RUSTUP_HOME: &str = "RUSTUP_HOME";
 pub const CARGO_HOME: &str = "CARGO_HOME";
 /// npm's cache directory.
 pub const NPM_CACHE: &str = "npm_config_cache";
-/// taskloom's data directory (`projects/<id>/state.db`), named as cargo's is:
-/// its own variable, else `$HOME/.ctxloom`.
-pub const TASKLOOM_HOME: &str = "TASKLOOM_HOME";
 
 /// Every name a launch sets to the user's real tool location.
-pub const TOOL_HOME_VARIABLES: &[&str] = &[RUSTUP_HOME, CARGO_HOME, NPM_CACHE, TASKLOOM_HOME];
+pub const TOOL_HOME_VARIABLES: &[&str] = &[RUSTUP_HOME, CARGO_HOME, NPM_CACHE];
 
 /// npm reads its cache from either spelling; the lower-case one is what
 /// the launch sets.
@@ -30,7 +30,6 @@ const DEFAULTS: &[(&str, &str)] = &[
     (RUSTUP_HOME, ".rustup"),
     (CARGO_HOME, ".cargo"),
     (NPM_CACHE, ".npm"),
-    (TASKLOOM_HOME, ".ctxloom"),
 ];
 
 /// The tool homes a launch gives its engine: for each name, the value the

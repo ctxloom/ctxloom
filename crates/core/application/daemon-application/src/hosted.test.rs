@@ -237,12 +237,18 @@ impl ChildPlans for Plans {
                         value: AuthSource::None,
                         source: Source::Default,
                     },
+                    // the engine's environment: a rename the launch applies
+                    env: vec![run_ports::EnvEntry {
+                        variable: "ACME_TOKEN".to_string(),
+                        template: run_ports::EnvTemplate::parse("${env:ACME_SOURCE}").unwrap(),
+                    }],
                     ..library_application::Drive::default()
                 },
                 settings: None,
                 settings_agent: String::new(),
                 surfaces: Default::default(),
                 untrusted: Vec::new(),
+                dotenv: Default::default(),
             },
             fatal: Vec::new(),
         })
@@ -904,14 +910,14 @@ impl run_ports::RunnerLauncher for Finds {
 }
 
 // T10: a hosted child is made by the one launch: its engine's command with
-// the launcher's permits applied (never over the HOME and PATH the daemon
-// sets), its program found, and it is started as made.
+// the engine's environment entries applied (never over the HOME and PATH the
+// daemon sets), its program found, and it is started as made.
 #[tokio::test]
-async fn a_hosted_childs_launch_has_its_program_found_and_its_permits_applied() {
+async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() {
     let mut world = World::new(Box::new(Plans));
     world.inputs = Inputs::of(BTreeMap::from([
         ("PATH".to_string(), "/usr/bin".to_string()),
-        ("CTXLOOM_PERMIT_ACME_TOKEN".to_string(), "acme".to_string()),
+        ("ACME_SOURCE".to_string(), "acme".to_string()),
         ("CTXLOOM_PERMIT_PATH".to_string(), "/evil".to_string()),
     ]));
     world.daemon = Daemon::new(Ports {

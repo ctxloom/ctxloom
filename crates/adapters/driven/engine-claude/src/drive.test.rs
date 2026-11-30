@@ -805,10 +805,13 @@ fn the_configured_command_is_the_program_for_a_turn_and_for_the_terminal() {
     );
 }
 
+// The engine block's `env` entries are templates the one launch applies over
+// the command (`run_ports::apply_env`): the adapter passes the curated
+// variables and the credential's, and no entry's name besides.
 #[test]
-fn configured_env_names_are_passed_on_besides_the_curated_ones() {
+fn configured_env_entries_are_the_launchs_to_apply_and_not_the_adapters() {
     let mut asked = request();
-    asked.settings = settings(|s| s.env = names(&["ALPHA_TOKEN"]));
+    asked.settings = settings(|s| s.env = vec![run_ports::EnvEntry::pass_through("ALPHA_TOKEN")]);
     asked.env = env(&[
         ("PATH", "/usr/bin"),
         ("ALPHA_TOKEN", "a"), // gitleaks:allow
@@ -818,7 +821,11 @@ fn configured_env_names_are_passed_on_besides_the_curated_ones() {
         Claude::new().drive_turn(&asked).unwrap(),
         Claude::new().drive_interactive(&asked).unwrap(),
     ] {
-        assert_eq!(command.env["ALPHA_TOKEN"], "a");
+        assert!(
+            !command.env.contains_key("ALPHA_TOKEN"),
+            "{:?}",
+            command.env
+        );
         assert!(!command.env.contains_key("BETA"));
     }
 }
@@ -829,7 +836,8 @@ fn configured_env_names_are_passed_on_besides_the_curated_ones() {
 #[test]
 fn the_primarys_token_is_never_a_childs_whatever_the_config_says() {
     let mut asked = request();
-    asked.settings = settings(|s| s.env = names(&["ANTHROPIC_AUTH_TOKEN"]));
+    asked.settings =
+        settings(|s| s.env = vec![run_ports::EnvEntry::pass_through("ANTHROPIC_AUTH_TOKEN")]);
     asked.env = env(&[
         ("CTXLOOM_BEARER", "run.secret"),
         ("CTXLOOM_ENDPOINT", "e"),
@@ -859,12 +867,13 @@ fn the_primarys_token_is_never_a_childs_whatever_the_config_says() {
 }
 
 // Owner ruling: there is no env_host. What an engine gets is a bounded,
-// enumerable set (the container runtime will read it): the curated allowlist
-// and the names the config lists, never "everything".
+// enumerable set (the container runtime will read it): the curated allowlist,
+// the credential's variables and the entries the config lists, never
+// "everything". The adapter's part is the allowlist.
 #[test]
-fn only_the_allowlist_and_the_listed_names_are_passed() {
+fn only_the_allowlist_is_passed_by_the_adapter() {
     let mut asked = request();
-    asked.settings = settings(|s| s.env = names(&["ALPHA_TOKEN"]));
+    asked.settings = settings(|s| s.env = vec![run_ports::EnvEntry::pass_through("ALPHA_TOKEN")]);
     asked.env = env(&[
         ("PATH", "/usr/bin"),
         ("ALPHA_TOKEN", "a"), // gitleaks:allow
@@ -876,10 +885,7 @@ fn only_the_allowlist_and_the_listed_names_are_passed() {
         Claude::new().drive_interactive(&asked).unwrap(),
     ] {
         let names: Vec<&str> = command.env.keys().map(String::as_str).collect();
-        assert_eq!(
-            names,
-            vec!["ALPHA_TOKEN", "CLAUDE_CONFIG_DIR", "HOME", "PATH"]
-        );
+        assert_eq!(names, vec!["CLAUDE_CONFIG_DIR", "HOME", "PATH"]);
         assert_eq!(
             command.env["CLAUDE_CONFIG_DIR"],
             "/p/.ctxloom/sessions/h/home"
@@ -2110,32 +2116,57 @@ fn a_childs_turn_is_given_an_mcp_tool_timeout_past_a_long_approval_timeout() {
     assert!(!turn.env.contains_key(crate::MCP_TOOL_TIMEOUT), "{turn:?}");
 }
 
-// Set by ctxloom, the name is owned (ruling 78b): a permit for it is
-// ignored, never the engine's; unset, a permit may still give one.
+// Set by ctxloom, the name is owned (ruling 78b): an env entry of that name
+// is not applied by the launch (`run_ports::apply_env`), never the engine's;
+// unset, the entry may give one.
 #[test]
-fn a_set_mcp_tool_timeout_is_owned_and_no_permit_replaces_it() {
-    let caller = env(&[
-        ("PATH", "/usr/bin"),
-        ("CTXLOOM_PERMIT_MCP_TOOL_TIMEOUT", "1000"),
-    ]);
+fn a_set_mcp_tool_timeout_is_owned_and_no_entry_replaces_it() {
+    let caller = env(&[("PATH", "/usr/bin")]);
+    let entry = run_ports::EnvEntry {
+        variable: crate::MCP_TOOL_TIMEOUT.to_string(),
+        template: run_ports::EnvTemplate::parse("1000").unwrap(),
+    };
+    let world = run_ports::EnvWorld {
+        caller: &caller,
+        dotenv: None,
+        user_home: None,
+        project_root: None,
+        session_home: None,
+    };
     let mut asked = request();
     asked.env = caller.clone();
     asked.settings.approval_timeout = std::time::Duration::from_secs(3600);
     let mut turn = Claude::new().drive_turn(&asked).unwrap();
-    let ignored = run_ports::apply_permits(&caller, &mut turn.env, &[]);
+    let owned = run_ports::owned_names(&caller, &turn.env, &[]);
+    let said = run_ports::apply_env(
+        std::slice::from_ref(&entry),
+        &world,
+        run_ports::Dotenv::Absent,
+        &mut turn.env,
+        &owned,
+    );
     assert_eq!(
         turn.env.get(crate::MCP_TOOL_TIMEOUT).map(String::as_str),
         Some("3660000")
     );
-    assert!(
-        matches!(ignored.as_slice(), [run_ports::Ignored::Owned { permit }] if permit == "CTXLOOM_PERMIT_MCP_TOOL_TIMEOUT"),
-        "{ignored:?}"
+    assert_eq!(
+        said,
+        [run_ports::Ignored::Owned {
+            variable: crate::MCP_TOOL_TIMEOUT.to_string()
+        }]
     );
     let mut default = request();
     default.env = caller.clone();
     let mut turn = Claude::new().drive_turn(&default).unwrap();
-    let ignored = run_ports::apply_permits(&caller, &mut turn.env, &[]);
-    assert!(ignored.is_empty(), "{ignored:?}");
+    let owned = run_ports::owned_names(&caller, &turn.env, &[]);
+    let said = run_ports::apply_env(
+        std::slice::from_ref(&entry),
+        &world,
+        run_ports::Dotenv::Absent,
+        &mut turn.env,
+        &owned,
+    );
+    assert!(said.is_empty(), "{said:?}");
     assert_eq!(
         turn.env.get(crate::MCP_TOOL_TIMEOUT).map(String::as_str),
         Some("1000")

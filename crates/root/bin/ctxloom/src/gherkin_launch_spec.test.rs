@@ -117,6 +117,33 @@ fn record_holds_no_secret(w: &mut World, secret: String) {
     assert!(!text.contains(&hex), "an event's bytes hold {secret:?}");
 }
 
+/// ctxloom's own key of the project, generated at its first sealing: one file
+/// `projects/<id>/seal.key` in its home (the project's id names the
+/// directory), private to its owner, and none in the project's repository.
+#[then("ctxloom keeps a generated seal key for the project, private to its owner")]
+fn generated_seal_key(w: &mut World) {
+    let projects = w.common.project.home().join(".ctxloom/projects");
+    let keys: Vec<std::path::PathBuf> = files::children(&projects)
+        .into_iter()
+        .map(|dir| dir.join("seal.key"))
+        .filter(|key| files::read(key).is_ok())
+        .collect();
+    assert_eq!(keys.len(), 1, "one project, one key: {keys:?}");
+    let text = files::read(&keys[0]).expect("the key");
+    assert_eq!(text.trim().len(), 64, "a 256-bit key as 64 hex digits");
+    assert!(text.trim().chars().all(|c| c.is_ascii_hexdigit()));
+    // where the host keeps modes (none on Windows)
+    let mode = files::mode_of(&keys[0]);
+    assert!(mode.is_none_or(|mode| mode & 0o777 == 0o600), "{mode:?}");
+    let repository = w.common.project.dir();
+    assert!(
+        !files::read(repository.join(".env"))
+            .unwrap_or_default()
+            .contains(text.trim()),
+        "the key is in no file of the project"
+    );
+}
+
 // ------------------------------------------------------- the library's bytes
 
 /// The library tree's record, as `ctxloom test library-events` prints it.

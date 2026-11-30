@@ -116,8 +116,9 @@ pub struct Launch {
     pub session_lock: String,
     pub stdio: Stdio,
     pub stop: StopPolicy,
-    /// The caller's permits the launch did not follow (rulings 78, 78b), by
-    /// the permit's name: the caller says them. Never on the wire.
+    /// What the launch said of the environment it made (an entry unset or
+    /// not applied, the project's `.env` held back, a retired permit), by
+    /// names alone: the caller says them. Never on the wire.
     pub ignored: Vec<Ignored>,
     /// The user's own engine settings the session home was not started
     /// from (ruling 169), by path: the caller says them. Never on the wire.

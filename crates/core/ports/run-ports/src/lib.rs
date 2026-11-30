@@ -16,6 +16,7 @@ mod closed;
 mod discovery;
 mod edge;
 mod engine;
+mod env_apply;
 mod future;
 mod git;
 mod held;
@@ -56,6 +57,12 @@ pub use engine::{
     LaunchSurfaces, LeftOut, Planned, PrepareRequest, Prepared, TurnOutcome, TurnRequest,
     UserSettings, HOME_VARIABLE, ROOT_VARIABLE,
 };
+pub use env_apply::{apply_env, Dotenv, Ignored, ProjectDotenv};
+/// The engine environment's template vocabulary, for the adapters that hold
+/// settings and may see ports alone.
+pub use env_template::{
+    Ctx as EnvCtx, Entry as EnvEntry, Template as EnvTemplate, World as EnvWorld,
+};
 pub use future::BoxFuture;
 pub use git::{git_config, GitUser, GIT_CONFIG_FILE};
 pub use held::{
@@ -81,7 +88,8 @@ pub use launcher::{
 pub use locks::{HeldLock, LockError, LockProbe, RunLocks};
 pub use login::{LinkState, LoginLinks};
 pub use permit::{
-    apply_permits, credential_set, permits, permits_for, Ignored, Permits, PERMIT_PREFIX,
+    carried, carriers_for, credential_set, owned_names, permits, Permits, CARRIER_PREFIX,
+    PERMIT_PREFIX,
 };
 pub use program::{check_batch_arguments, is_batch_file, BatchArguments, ProgramNotFound};
 pub use records::{check_rel, RecordsError, SessionRecords};
@@ -97,9 +105,7 @@ pub use settings::{
 pub use sink::{Delivery, FactSink, NO_SUCH_SESSION};
 pub use tls::{CertError, CertMint, CertNames, HookCertificate, PublicCert};
 pub use token::{Token, TokenError, TokenHash, TokenSource, EN_US};
-pub use tool_homes::{
-    tool_homes, CARGO_HOME, NPM_CACHE, RUSTUP_HOME, TASKLOOM_HOME, TOOL_HOME_VARIABLES,
-};
+pub use tool_homes::{tool_homes, CARGO_HOME, NPM_CACHE, RUSTUP_HOME, TOOL_HOME_VARIABLES};
 pub use user_files::{SettingsFile, SettingsFileKind, SettingsFiles};
 pub use version::newer;
 pub use wake::{wake_line, wake_nonce, WakePost, NONCE_DIGITS};

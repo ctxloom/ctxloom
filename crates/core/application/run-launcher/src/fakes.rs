@@ -917,6 +917,7 @@ pub fn order(engine: &str) -> Order {
         effort: String::new(),
         permissions: None,
         settings: Default::default(),
+        dotenv: run_ports::ProjectDotenv::default(),
         owned: Vec::new(),
         git_user: None,
         resume: None,

@@ -131,12 +131,12 @@ fn test_a_binding_is_written_with_sorted_keys_and_the_rest_of_the_file_is_kept()
     assert_eq!(
         project.read(CONFIG).as_deref(),
         Some(concat!(
-            "# my config\nschema_version: 9\ncompanions:\n  acme:\n    state: disabled\n",
+            "# my config\nschema_version: 10\ncompanions:\n  acme:\n    state: disabled\n",
             "agents:\n",
             "  dev2:\n",
             "    engine: claude-code\n",
             "    engines:\n      claude-code:\n        model: haiku\n",
-            "    env:\n      - A\n      - B\n",
+            "    env:\n      A: ${env:A}\n      B: ${env:B}\n",
             "    profiles:\n      - dev\n      - dev-base\n",
             "    roots:\n      mcp: project-root\n",
             "    runtime: container-rootless\n",
@@ -467,7 +467,7 @@ fn test_an_agent_write_refuses_what_it_cannot_honour_and_writes_nothing() {
             vec!["--engine", "", "--profiles", ""],
             "an agent needs an engine or at least one profile",
         ),
-        (vec!["--env", "A=1"], "A=1"),
+        (vec!["--env", "A=${env:"], "is not a template"),
         (
             vec!["--surface-root", "context=bogus"],
             "\"bogus\" is not a root (session-home, project-root, work-dir)",

@@ -498,6 +498,7 @@ mod features {
             doctor,
             editing,
             engine,
+            engine_env,
             fragment,
             fragment_draft_premise,
             init,

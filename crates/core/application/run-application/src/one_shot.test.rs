@@ -284,6 +284,7 @@ impl Planner for ScriptedPlan {
                 ..Default::default()
             },
             untrusted: self.untrusted.clone(),
+            dotenv: Default::default(),
         };
         Outcome {
             result: Ok(Previewed {
@@ -2261,10 +2262,10 @@ async fn a_users_settings_file_left_out_of_the_home_is_said_by_its_path() {
     }
 }
 
-// Ruling 78: a permit the run does not follow is said, by the permit's name
-// and never its value, for a child and the primary alike.
+// Owner ruling 2026-11-27: a retired permit is said by its name and never its
+// value, for a child and the primary alike, and forwards nothing.
 #[tokio::test]
-async fn a_permit_of_a_run_variable_is_said_to_be_ignored_and_its_value_never_shown() {
+async fn a_retired_permit_is_said_by_name_and_its_value_never_shown() {
     for interactive in [false, true] {
         let mut script = Script::answering();
         script.env = vec![
@@ -2283,8 +2284,8 @@ async fn a_permit_of_a_run_variable_is_said_to_be_ignored_and_its_value_never_sh
         assert!(ok, "{interactive}");
         assert!(
             notices.iter().any(|n| matches!(n,
-                Notice::Finding { text, .. }
-                if text.contains("CTXLOOM_PERMIT_CTXLOOM_BEARER") && text.contains("never replaced"))),
+                Notice::PermitRetired { permit, variable, .. }
+                if permit == "CTXLOOM_PERMIT_CTXLOOM_BEARER" && variable == "CTXLOOM_BEARER")),
             "{notices:?}"
         );
         assert!(!format!("{notices:?}").contains("forged-bearer"));
@@ -2293,10 +2294,10 @@ async fn a_permit_of_a_run_variable_is_said_to_be_ignored_and_its_value_never_sh
 
 // Ruling 78b: the PATH the run builds (its program's directory first, for the
 // hooks) and HOME (ctxloom's own home, which its hook processes read) are the
-// run's: a permit for either is said to be ignored, and the engine is given
-// ctxloom's.
+// run's: a permit forwards nothing, the engine is given ctxloom's, and each
+// retired permit is said by name.
 #[tokio::test]
-async fn a_permit_for_the_path_the_run_builds_or_for_home_is_ignored() {
+async fn a_retired_permit_for_the_path_the_run_builds_or_for_home_changes_nothing() {
     for interactive in [false, true] {
         let mut script = Script::answering();
         script.env = vec![
@@ -2315,12 +2316,11 @@ async fn a_permit_for_the_path_the_run_builds_or_for_home_is_ignored() {
         } else {
             rig.runs.one_shot(&Flags::default(), &ask()).await.notices
         };
-        for name in ["PATH", "HOME"] {
+        for name in ["PATH", "HOME", "OPENCODE_API_KEY"] {
             assert!(
                 notices.iter().any(|n| matches!(n,
-                    Notice::Finding { text, .. }
-                    if text.contains(&format!("CTXLOOM_PERMIT_{name} was not passed on"))
-                        && text.contains(&format!("ctxloom sets {name}")))),
+                    Notice::PermitRetired { permit, variable, .. }
+                    if *permit == format!("CTXLOOM_PERMIT_{name}") && variable == name)),
                 "{name}: {notices:?}"
             );
         }
@@ -2334,10 +2334,8 @@ async fn a_permit_for_the_path_the_run_builds_or_for_home_is_ignored() {
             Some("/opt/ctxloom/bin:/bin")
         );
         assert_eq!(command.env.get("HOME").map(String::as_str), Some("/home/u"));
-        assert_eq!(
-            command.env.get("OPENCODE_API_KEY").map(String::as_str),
-            Some("oc-key")
-        );
+        assert!(!command.env.contains_key("OPENCODE_API_KEY"));
+        assert!(!format!("{notices:?}").contains("oc-key"));
     }
 }
 

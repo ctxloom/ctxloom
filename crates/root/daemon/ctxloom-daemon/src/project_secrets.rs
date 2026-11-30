@@ -37,6 +37,7 @@ impl ProjectFacts for Registered {
         let row = row_of(&self.index, project)?;
         Some(ProjectEvidence {
             trusted: self.trusts.index().trusts(&row.project_id),
+            project_id: row.project_id,
             root: row.root,
         })
     }

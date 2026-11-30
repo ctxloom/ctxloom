@@ -14,7 +14,7 @@ mod read {
         assert_eq!(all["name"], "projects/calm-otter/config");
         assert_eq!(all["document"]["default_agent"], "dev");
         assert_eq!(all["document"]["agents"]["dev"]["engine"], "claude-code");
-        assert_eq!(all["document"]["schema_version"], 9);
+        assert_eq!(all["document"]["schema_version"], 10);
         assert_eq!(json_of(&["config"]), all);
         assert_eq!(
             json_of(&["config", "show", "companions"]),

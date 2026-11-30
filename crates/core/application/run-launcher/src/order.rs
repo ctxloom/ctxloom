@@ -42,8 +42,11 @@ pub struct Order {
     /// How the config says the engine is run: program, session home,
     /// credential source, environment passthrough (names and paths only).
     pub settings: run_ports::EngineSettings,
+    /// The project's `.env` as the plan found it, for the templates of
+    /// `settings.env` that read it (owner rulings 2026-11-27).
+    pub dotenv: run_ports::ProjectDotenv,
     /// The names the run itself set in `env` for the engine (owner ruling
-    /// 78b): no permit replaces them (`run_ports::apply_permits`).
+    /// 78b): no environment entry replaces them (`run_ports::apply_env`).
     pub owned: Vec<String>,
     /// The user's git identity, seeded into the session home's `.gitconfig`
     /// when it has none (owner ruling 112: the engine's HOME is the session
@@ -74,6 +77,7 @@ impl fmt::Debug for Order {
             .field("effort", &self.effort)
             .field("permissions", &self.permissions)
             .field("settings", &self.settings)
+            .field("dotenv", &self.dotenv)
             .field("owned", &self.owned)
             .field("git_user", &self.git_user)
             .field("resume", &self.resume)

@@ -182,9 +182,13 @@ message EnvKey {
   string variable = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The layer that added it: the engine block's, or the agent's own.
   string source = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Where its value comes from, by names alone: `env:MY_KEY`, `env:A,B` for
+  // a composed entry, `dotenv:KEY`, `ctxloom:user_home`, or `literal`. Never
+  // a value, never a literal's text (additive; folic-kennel).
+  string from = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// The names a launch passes through (ruling 66). was: EnvSetting.
+// The variables a launch gives the engine through templates (ruling 66). was: EnvSetting.
 message EnvSetting {
   // Every variable name the launch passes through, the engine block's then
   // the agent's own added (ruling 66).
@@ -2938,8 +2942,10 @@ message Engine {
   SourcedText session_home = 3;
   // The runtime its agents run in by default.
   SourcedText runtime = 4;
-  // The variable names its block passes through.
-  SourcedList env = 5;
+  // The variables its block gives the engine, each with where its value comes
+  // from (an EnvSetting; it was a SourcedList, whose two fields it keeps at
+  // their numbers and types, so the change reads the same on the wire).
+  EnvSetting env = 5;
   // Where its credential comes from, and whether it is there.
   EngineAuth auth = 6;
   // Each agent bound to it or with a block for it, and what it resolves to

@@ -17,6 +17,7 @@
 use std::time::Duration;
 
 use angzarr_yaml::Value;
+use env_template::{Entry, Template};
 
 /// How long an ask waits for an answer when its engine's block says no
 /// `approval_timeout` (OD-41): 300 seconds.
@@ -287,13 +288,17 @@ pub struct Effective {
     pub permissions: Option<Sourced<Value>>,
     pub runtime: Sourced<String>,
     pub runtime_override: Override,
-    /// The names a launch passes through: the engine block's, then the
-    /// agent's own added (owner ruling 66: merged key by key, agent > engine).
-    /// Its source is the highest layer that said any of them.
+    /// The variables a launch gives the engine through templates: the engine
+    /// block's, then the agent's own added (owner ruling 66: merged key by
+    /// key, an agent's entry of a key replacing the engine's whole). Its
+    /// source is the highest layer that said any of them.
     pub env: Sourced<Vec<String>>,
-    /// Each name of `env`, in its order, with the layer that said it (a name
-    /// both say is the agent's).
+    /// Each variable of `env`, in its order, with the layer that said it (a
+    /// variable both say is the agent's).
     pub env_keys: Vec<Sourced<String>>,
+    /// The entries behind `env_keys`, in the same order: the variable the
+    /// engine receives and the template that says where its value comes from.
+    pub env_entries: Vec<Entry>,
     pub command: Sourced<String>,
     pub session_home: Sourced<String>,
     pub auth: Sourced<AuthSource>,
@@ -374,9 +379,9 @@ fn resolve(config: &Value, agent: &str, on: Option<&str>) -> Result<Effective, E
     };
 
     let (runtime, runtime_override) = runtime_of(config, binding, block);
-    let (env, env_keys) = env_of(
-        block.and_then(|b| names_of(b, "env")).unwrap_or_default(),
-        names_of(binding, "env").unwrap_or_default(),
+    let (env, env_keys, env_entries) = env_of(
+        block.and_then(|b| entries_of(b, "env")).unwrap_or_default(),
+        entries_of(binding, "env").unwrap_or_default(),
     );
 
     let auth = engine_auth(config, &name).map_err(|why| EngineError::Auth {
@@ -393,6 +398,7 @@ fn resolve(config: &Value, agent: &str, on: Option<&str>) -> Result<Effective, E
         runtime_override,
         env,
         env_keys,
+        env_entries,
         command: from_block("command").map_or_else(
             || default(default_command(&name)),
             |value| Sourced {
@@ -424,14 +430,15 @@ pub fn default_permissions(engine: &str) -> Option<Value> {
 
 /// What a launch of an engine is told of how to run it: the engine block's
 /// `command` and `auth`, the effective `session_home` (the agent's, else the
-/// engine block's), and the `env` passthrough (the engine's names merged with
-/// the launching agent's). A source, never a value.
+/// engine block's), and the `env` entries (the engine's merged with the
+/// launching agent's) beneath the defaults ([`DEFAULT_ENV`]). A source, never
+/// a value.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Drive {
     pub command: String,
     pub session_home: String,
     pub auth: Sourced<AuthSource>,
-    pub env: Vec<String>,
+    pub env: Vec<Entry>,
     /// How long an ask of the engine waits for an answer (OD-41); zero is
     /// `now`, every ask denied at once (D16).
     pub approval_timeout: Duration,
@@ -464,7 +471,7 @@ impl From<&Effective> for Drive {
             command: effective.command.value.clone(),
             session_home: effective.session_home.value.clone(),
             auth: effective.auth.clone(),
-            env: effective.env.value.clone(),
+            env: with_defaults(effective.env_entries.clone()),
             approval_timeout: span_of(&effective.approval_timeout.value),
         }
     }
@@ -493,7 +500,7 @@ pub fn engine_drive(config: &Value, engine: &str) -> Result<Drive, EngineError> 
             .and_then(|b| text_of(b, "session_home"))
             .unwrap_or_else(|| "session".to_string()),
         auth,
-        env: block.and_then(|b| names_of(b, "env")).unwrap_or_default(),
+        env: with_defaults(block.and_then(|b| entries_of(b, "env")).unwrap_or_default()),
         approval_timeout: span_of(&approval_timeout_of(block).value),
     })
 }
@@ -578,20 +585,30 @@ pub fn merged(layers: &[String]) -> Value {
     super::layer::merge_layers(&read)
 }
 
-/// Owner ruling 66: the engine block's names, then the agent's own added, key
-/// by key (a name both say is the agent's, in the engine's place; a name said
-/// twice is passed once). The list's source is the highest layer that said
-/// any of it.
-fn env_of(engine: Vec<String>, agent: Vec<String>) -> (Sourced<Vec<String>>, Vec<Sourced<String>>) {
+/// Owner ruling 66, for entries: the engine block's, then the agent's own
+/// added, key by key (the agent's entry of a variable replaces the engine's
+/// whole, in the engine's place; there is no per-reference merging). The
+/// list's source is the highest layer that said any of it.
+fn env_of(
+    engine: Vec<Entry>,
+    agent: Vec<Entry>,
+) -> (Sourced<Vec<String>>, Vec<Sourced<String>>, Vec<Entry>) {
     let mut keys: Vec<Sourced<String>> = Vec::new();
-    for (names, source) in [(engine, Source::Engine), (agent, Source::Agent)] {
-        for name in names {
-            match keys.iter_mut().find(|key| key.value == name) {
-                Some(key) => key.source = source,
-                None => keys.push(Sourced {
-                    value: name,
-                    source,
-                }),
+    let mut entries: Vec<Entry> = Vec::new();
+    for (said, source) in [(engine, Source::Engine), (agent, Source::Agent)] {
+        for entry in said {
+            match keys.iter().position(|key| key.value == entry.variable) {
+                Some(at) => {
+                    keys[at].source = source;
+                    entries[at] = entry;
+                }
+                None => {
+                    keys.push(Sourced {
+                        value: entry.variable.clone(),
+                        source,
+                    });
+                    entries.push(entry);
+                }
             }
         }
     }
@@ -606,7 +623,34 @@ fn env_of(engine: Vec<String>, agent: Vec<String>) -> (Sourced<Vec<String>>, Vec
         value: keys.iter().map(|k| k.value.clone()).collect(),
         source,
     };
-    (env, keys)
+    (env, keys, entries)
+}
+
+/// The entries every engine's launch has beneath its config, a lowest layer
+/// that a config entry of the same variable replaces: each is a template over
+/// what ctxloom provides, so no tool is named in the launch itself (the
+/// launch resolves templates and knows no companion).
+///
+/// `TASKLOOM_HOME`: an engine's HOME is its session home (owner ruling 112),
+/// so a companion that keeps durable state under `~` would see an empty world
+/// in every session; this gives it the user's own store, as `tool_homes` did
+/// before it (task dragonish-clubhouse).
+pub const DEFAULT_ENV: &[(&str, &str)] = &[("TASKLOOM_HOME", "${ctxloom:taskloom_home}")];
+
+/// `entries` over [`DEFAULT_ENV`], key by key.
+fn with_defaults(entries: Vec<Entry>) -> Vec<Entry> {
+    let mut all: Vec<Entry> = DEFAULT_ENV
+        .iter()
+        .filter(|(variable, _)| !entries.iter().any(|e| e.variable == *variable))
+        .filter_map(|(variable, template)| {
+            Template::parse(template).ok().map(|template| Entry {
+                variable: (*variable).to_string(),
+                template,
+            })
+        })
+        .collect();
+    all.extend(entries);
+    all
 }
 
 /// The runtime an agent runs in: its own, exactly, else the engine block's,
@@ -705,6 +749,7 @@ pub fn strip_project_only(layer: &mut Value) -> Vec<(String, String)> {
                 binding.remove("session_home");
                 removed.push((format!("agents.{agent}.session_home"), "host".to_string()));
             }
+            removed.extend(take_env(binding, &format!("agents.{agent}")));
         }
     }
     let Some(Value::Map(engines)) = layer.get_mut("engines") else {
@@ -720,6 +765,7 @@ pub fn strip_project_only(layer: &mut Value) -> Vec<(String, String)> {
             block.remove("session_home");
             removed.push((at("session_home"), "host".to_string()));
         }
+        removed.extend(take_env(block, &format!("engines.{engine}")));
         if let Some(auth @ Value::Map(_)) = block.get_mut("auth") {
             if auth.get("file").is_some() {
                 removed.push((at("auth.file"), said(auth.get("file"))));
@@ -730,6 +776,29 @@ pub fn strip_project_only(layer: &mut Value) -> Vec<(String, String)> {
             }
         }
     }
+    removed
+}
+
+/// An engine block's or an agent's `env` entries, taken out of a project
+/// layer (they join the settings held back until the user trusts the project:
+/// a rename or a composed value would hand an engine what her environment
+/// holds): each as `<place>.env.<VARIABLE>`, saying where its value comes
+/// from, never a value or a literal's text.
+fn take_env(block: &mut Value, place: &str) -> Vec<(String, String)> {
+    let Some(Value::Map(entries)) = block.get("env") else {
+        return Vec::new();
+    };
+    let removed = entries
+        .iter()
+        .map(|(variable, template)| {
+            let from = template
+                .as_str()
+                .and_then(|text| Template::parse(text).ok())
+                .map_or_else(String::new, |t| t.from());
+            (format!("{place}.env.{variable}"), from)
+        })
+        .collect();
+    block.remove("env");
     removed
 }
 
@@ -770,12 +839,20 @@ fn text_of(from: &Value, key: &str) -> Option<String> {
         .map(ToString::to_string)
 }
 
-/// The names under `key`; a list that is there but empty is still said.
-fn names_of(from: &Value, key: &str) -> Option<Vec<String>> {
-    from.get(key).and_then(Value::as_seq).map(|items| {
+/// The entries under `key` (a mapping of variable to template); a mapping
+/// that is there but empty is still said. An entry whose template does not
+/// parse is left out: the schema refuses it where the config is loaded.
+fn entries_of(from: &Value, key: &str) -> Option<Vec<Entry>> {
+    from.get(key).and_then(Value::as_map).map(|items| {
         items
             .iter()
-            .filter_map(|i| i.as_str().map(ToString::to_string))
+            .filter_map(|(variable, template)| {
+                let template = Template::parse(template.as_str()?).ok()?;
+                Some(Entry {
+                    variable: variable.clone(),
+                    template,
+                })
+            })
             .collect()
     })
 }

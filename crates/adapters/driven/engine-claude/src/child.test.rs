@@ -255,11 +255,11 @@ fn the_child_command_takes_a_childs_environment_and_its_model() {
     ));
 }
 
-// Ruling 78 on a daemon's child (S6) is the one launch's (T10,
-// `run_launcher::launch_of`): the child's own command applies no permit, and
-// passes none of the launcher's `CTXLOOM_PERMIT_*` variables on.
+// The environment entries on a daemon's child (S6) are the one launch's (T10,
+// `run_launcher::launch_of`): the child's own command applies none, and
+// passes none of the retired `CTXLOOM_PERMIT_*` variables on.
 #[test]
-fn a_childs_command_applies_no_permit_of_its_own() {
+fn a_childs_command_applies_no_entry_of_its_own() {
     let mut asked = spec("");
     for (name, value) in [
         ("CTXLOOM_PERMIT_ACME_TOKEN", "acme"),
@@ -319,14 +319,21 @@ fn a_child_starts_its_launch_as_it_is() {
 }
 
 // S6: what a launching client sends the daemon for a child is what a child
-// may be given (the allowlist, the engine block's env, the configured
-// credential's variables) and its permits; never the primary's token, the
-// caller's own hook variables (the daemon sets the child's), its HOME, or
+// may be given (the allowlist, the variables the engine block's env entries
+// read, the configured credential's variables) and the carriers of a
+// session's credentials; never the primary's token unless an entry reads it,
+// the caller's own hook variables (the daemon sets the child's), its HOME, or
 // anything else.
 #[test]
 fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
     let settings = EngineSettings {
-        env: vec!["EXTRA".to_string()],
+        env: vec![
+            run_ports::EnvEntry::pass_through("EXTRA"),
+            run_ports::EnvEntry {
+                variable: "RENAMED".to_string(),
+                template: run_ports::EnvTemplate::parse("${env:MY_SOURCE}").unwrap(),
+            },
+        ],
         auth: run_ports::AuthSetting::Source {
             env: vec!["ACME_KEY".to_string()],
             file: None,
@@ -339,7 +346,9 @@ fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
         ("EXTRA", "e"),
         ("ACME_KEY", "a"),
         ("CLAUDE_CODE_OAUTH_TOKEN", "t"),
-        ("CTXLOOM_PERMIT_FOO", "f"),
+        ("MY_SOURCE", "m"),
+        ("CTXLOOM_CHILD_FOO", "f"),
+        ("CTXLOOM_PERMIT_RETIRED", "r"),
         ("ANTHROPIC_AUTH_TOKEN", "primary"),
         ("SECRET_ELSE", "x"),
         ("HOME", "/home/u"),
@@ -360,9 +369,10 @@ fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
         [
             "ACME_KEY",
             "CLAUDE_CODE_OAUTH_TOKEN",
-            "CTXLOOM_PERMIT_FOO",
+            "CTXLOOM_CHILD_FOO",
             "EXTRA",
             "LANG",
+            "MY_SOURCE",
             "PATH"
         ]
     );

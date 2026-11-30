@@ -519,6 +519,27 @@ pub enum Notice {
     /// An interactive session's TUI is over and the session can be resumed:
     /// its harp names it for `ctxloom run --session <harp>`.
     SessionEnded { harp: String },
+    /// An `env` entry of a config's literal value looks like a secret (the
+    /// home config's: a project's is refused). By path and file, never the
+    /// value.
+    EnvSecretLiteral { path: String, file: String },
+    /// An `env` entry's reference is unset, so the entry is left out and the
+    /// engine's `variable` removed (owner ruling 2026-11-27, fail closed).
+    /// `reference` is the name that is unset, never a value.
+    EnvUnset { variable: String, reference: String },
+    /// An `env` entry's variable is one ctxloom sets for the engine itself
+    /// (HOME, PATH, a tool home, a config directory): not replaced.
+    EnvNotPassed { variable: String },
+    /// The project's `.env` is read only once the project is trusted, and a
+    /// template of this launch would have read it.
+    UntrustedDotenv,
+    /// A `CTXLOOM_PERMIT_<NAME>` in the caller's environment is no longer
+    /// read; its replacement is an entry of `engines.<engine>.env`.
+    PermitRetired {
+        permit: String,
+        engine: String,
+        variable: String,
+    },
 }
 
 impl Notice {
@@ -575,6 +596,11 @@ impl Diagnostic for Notice {
             Notice::CheckoutLeft { .. } => code!("notice-checkout-left"),
             Notice::StaleDistilled { .. } => code!("stale-distilled"),
             Notice::SessionEnded { .. } => code!("notice-session-ended"),
+            Notice::EnvSecretLiteral { .. } => code!("notice-env-secret-literal"),
+            Notice::EnvUnset { .. } => code!("notice-env-unset"),
+            Notice::EnvNotPassed { .. } => code!("notice-env-not-passed"),
+            Notice::UntrustedDotenv => code!("notice-untrusted-dotenv"),
+            Notice::PermitRetired { .. } => code!("notice-permit-retired"),
             Notice::RuntimeOverride { change, .. } => match change {
                 library::config::engines::Change::Weakens => code!("notice-runtime-weakens"),
                 library::config::engines::Change::Strengthens => {
@@ -587,6 +613,7 @@ impl Diagnostic for Notice {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             Notice::Finding { text, remedy } => vec![
@@ -681,6 +708,28 @@ impl Diagnostic for Notice {
                 ("reference", reference.as_str().into()),
             ],
             Notice::SessionEnded { harp } => vec![("harp", harp.as_str().into())],
+            Notice::EnvSecretLiteral { path, file } => vec![
+                ("path", path.as_str().into()),
+                ("file", file.as_str().into()),
+            ],
+            Notice::EnvUnset {
+                variable,
+                reference,
+            } => vec![
+                ("variable", variable.as_str().into()),
+                ("reference", reference.as_str().into()),
+            ],
+            Notice::EnvNotPassed { variable } => vec![("variable", variable.as_str().into())],
+            Notice::UntrustedDotenv => Vec::new(),
+            Notice::PermitRetired {
+                permit,
+                engine,
+                variable,
+            } => vec![
+                ("permit", permit.as_str().into()),
+                ("engine", engine.as_str().into()),
+                ("variable", variable.as_str().into()),
+            ],
         }
     }
 }
@@ -853,6 +902,7 @@ fn runtime_override(change: library::config::engines::Change) -> Notice {
 
 /// One value of every notice.
 #[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::too_many_lines)]
 fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
     let s = |text: &str| text.to_string();
     let bundle = BundleError::NoManifest { bundle: s("demo") };
@@ -920,6 +970,23 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(Notice::SessionEnded {
             harp: s("amber-quiet-heron"),
+        }),
+        Box::new(Notice::EnvSecretLiteral {
+            path: s("engines.opencode.env.OPENCODE_API_KEY"),
+            file: s("/h/.ctxloom/config.yaml"),
+        }),
+        Box::new(Notice::EnvUnset {
+            variable: s("OPENCODE_API_KEY"),
+            reference: s("MY_KEY"),
+        }),
+        Box::new(Notice::EnvNotPassed {
+            variable: s("HOME"),
+        }),
+        Box::new(Notice::UntrustedDotenv),
+        Box::new(Notice::PermitRetired {
+            permit: s("CTXLOOM_PERMIT_OPENCODE_API_KEY"),
+            engine: s("opencode"),
+            variable: s("OPENCODE_API_KEY"),
         }),
         Box::new(Notice::StaleDistilled {
             kind: s("fragment"),

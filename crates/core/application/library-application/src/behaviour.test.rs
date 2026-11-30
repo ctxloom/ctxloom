@@ -1258,7 +1258,7 @@ fn test_a_dry_run_on_another_engine_takes_the_agent_s_block_for_it() {
     let library = with(&[], &layers).library();
     let plan = |agent: &str, engine: &str| {
         ok(library.dry_run(
-            &plain(),
+            &trusted(),
             &crate::RunRequest {
                 agent: agent.to_string(),
                 engine: engine.to_string(),
@@ -1289,7 +1289,11 @@ fn test_a_dry_run_on_another_engine_takes_the_agent_s_block_for_it() {
         library::config::engines::AuthSource::None,
         "the engine's own block drives it"
     );
-    assert_eq!(other.drive.env, ["ALPHA"], "the agent's env is kept");
+    assert_eq!(
+        vars(&other.drive.env),
+        ["TASKLOOM_HOME", "ALPHA"],
+        "the agent's env is kept, over the defaults"
+    );
     // the dry run reports each value with the layer that said it
     let settings = other.settings.expect("an agent's run reports its settings");
     assert_eq!(
@@ -1399,13 +1403,13 @@ fn test_a_dry_run_carries_the_engine_block_and_the_agent_s_passthrough() {
             file: Some("~/.acme/c.json".to_string()),
         }
     );
-    assert_eq!(dev.env, vec!["E1".to_string()]);
+    assert_eq!(vars(&dev.env), ["TASKLOOM_HOME", "E1"]);
     // ruling 66: an agent's own env is added to the engine's
     let own = drive_of(crate::RunRequest {
         agent: "own".to_string(),
         ..crate::RunRequest::default()
     });
-    assert_eq!(own.env, vec!["E1".to_string(), "E2".to_string()]);
+    assert_eq!(vars(&own.env), ["TASKLOOM_HOME", "E1", "E2"]);
 }
 
 #[test]
@@ -1416,7 +1420,7 @@ fn test_a_launch_with_no_agent_takes_the_default_engine_s_block() {
     });
     assert_eq!(by_hand.command, "/h/bin/claude");
     assert_eq!(by_hand.session_home, "host");
-    assert_eq!(by_hand.env, vec!["E1".to_string()]);
+    assert_eq!(vars(&by_hand.env), ["TASKLOOM_HOME", "E1"]);
 }
 
 // `run --engine X` drives X: the plan's drive is X's own block, never the
@@ -1430,7 +1434,7 @@ fn test_an_engine_override_carries_the_overriding_engine_s_drive_not_the_agent_s
     });
     assert_eq!(other.command, "opencode");
     assert_eq!(other.session_home, "session");
-    assert!(other.env.is_empty(), "{:?}", other.env);
+    assert_eq!(vars(&other.env), ["TASKLOOM_HOME"], "{:?}", other.env);
     // naming the agent's own engine changes nothing
     let same = drive_of(crate::RunRequest {
         agent: "dev".to_string(),
@@ -1632,14 +1636,27 @@ fn test_a_run_reads_its_output_directory_and_start_sync_from_the_config() {
 }
 
 // The user daemon starts a child with its engine's block alone (no agent).
+/// Flags of a trusted project: its own `env` entries apply.
+fn trusted() -> crate::Flags {
+    crate::Flags {
+        trusted: true,
+        ..plain()
+    }
+}
+
+/// The variables of a drive's env entries.
+fn vars(entries: &[env_template::Entry]) -> Vec<&str> {
+    entries.iter().map(|e| e.variable.as_str()).collect()
+}
+
 #[test]
 fn test_the_daemon_reads_an_engines_block_from_the_config() {
     let set = ["schema_version: 9\nengines:\n  claude-code:\n    env: [EXTRA]\n"];
     let drive = with(&[], &set)
         .library()
-        .engine_drive(&plain(), "claude-code")
+        .engine_drive(&trusted(), "claude-code")
         .expect("the engine's block");
-    assert_eq!(drive.env, ["EXTRA"]);
+    assert_eq!(vars(&drive.env), ["TASKLOOM_HOME", "EXTRA"]);
     assert_eq!(drive.session_home, "session");
     assert!(with(&[], &set)
         .library()

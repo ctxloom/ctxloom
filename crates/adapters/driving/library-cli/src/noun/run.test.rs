@@ -180,7 +180,7 @@ mod read {
                 "env": {
                     "value": ["HTTPS_PROXY"],
                     "source": "engine",
-                    "keys": [{"variable": "HTTPS_PROXY", "source": "engine"}],
+                    "keys": [{"variable": "HTTPS_PROXY", "source": "engine", "from": "env:HTTPS_PROXY"}],
                 },
                 "session_home": {"value": "session", "source": "default"},
                 "approval_timeout": {"value": "5m", "source": "default"},

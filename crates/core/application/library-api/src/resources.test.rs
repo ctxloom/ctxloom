@@ -396,6 +396,7 @@ fn agent_settings() -> AgentSettings {
             keys: vec![EnvKey {
                 name: "A".into(),
                 source: "engines.claude-code",
+                from: "env:A".into(),
             }],
         },
         session_home: SourcedValue {
@@ -546,9 +547,14 @@ fn engine_row() -> EngineRow {
             value: "host".into(),
             source: "runtime",
         },
-        env: SourcedValue {
+        env: EnvSetting {
             value: strings(&["A"]),
             source: "engines.claude-code",
+            keys: vec![EnvKey {
+                name: "A".into(),
+                source: "engines.claude-code",
+                from: "env:A".into(),
+            }],
         },
         auth: auth(serde_json::json!("token"), "present"),
         approval_timeout: SourcedValue {

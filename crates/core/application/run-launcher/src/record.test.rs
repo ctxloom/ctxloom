@@ -27,6 +27,13 @@ fn hook(command: &str, tool: &str) -> Hook {
 }
 
 /// An order with every part the record holds set to something.
+fn entry(variable: &str, template: &str) -> env_template::Entry {
+    env_template::Entry {
+        variable: variable.to_string(),
+        template: env_template::Template::parse(template).expect("a template"),
+    }
+}
+
 fn order() -> Order {
     let env: BTreeMap<String, String> = [
         ("HOME", "/home/alice"),
@@ -60,9 +67,15 @@ fn order() -> Order {
                 env: vec!["ANTHROPIC_API_KEY".to_string()],
                 file: Some("/home/alice/token".to_string()),
             },
-            env: vec!["LANG".to_string()],
+            env: vec![
+                env_template::Entry::pass_through("LANG"),
+                entry("RENAMED", "${env:MY_KEY}"),
+            ],
             approval_timeout: std::time::Duration::from_secs(120),
         },
+        dotenv: run_ports::ProjectDotenv::Read(
+            [("MY_KEY".to_string(), "dotenv-value-not-real".to_string())].into(),
+        ),
         owned: vec!["HOME".to_string(), "PATH".to_string()],
         git_user: Some(GitUser {
             name: "Alice".to_string(),
@@ -186,7 +199,10 @@ fn a_spec_records_what_the_plan_decided_beside_the_order() {
     assert_eq!(spec.client_program.directory, "/opt/ctxloom");
     assert_eq!(spec.approval_timeout_seconds, Some(120));
     assert_eq!(spec.auth, "source");
-    assert_eq!(spec.engine_env, ["LANG"]);
+    assert_eq!(
+        spec.engine_env,
+        ["LANG=${env:LANG}", "RENAMED=${env:MY_KEY}"]
+    );
     assert!(spec.distill.is_none());
 }
 

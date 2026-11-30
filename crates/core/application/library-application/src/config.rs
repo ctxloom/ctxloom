@@ -95,6 +95,23 @@ pub fn load(
     let mut held_back = Vec::new();
     for layer in &layers {
         let mut value = read_layer(layer, notices)?;
+        // A literal that looks like a secret in an `env` entry: refused in the
+        // project's config (it is committed), said of the home's. Judged
+        // before anything is held back, so trusting changes nothing here.
+        let mut secrets = Vec::new();
+        for path in schema::secret_literals(&value) {
+            if project_path.as_deref() == Some(layer.path.as_str()) {
+                secrets.push(Violation::Breaks {
+                    path,
+                    detail: "holds a literal that looks like a secret; keep the secret in your environment and name it with a reference such as ${env:NAME}".to_string(),
+                });
+            } else {
+                notices.push(Notice::EnvSecretLiteral {
+                    path,
+                    file: layer.path.clone(),
+                });
+            }
+        }
         if project_path.as_deref() == Some(layer.path.as_str()) && !flags.trusted {
             // Step 10a U7 (D7): held back until the user trusts the
             // project, and said by its typed notice.
@@ -120,6 +137,7 @@ pub fn load(
                 });
             }
         }
+        home_only.extend(secrets);
         let found = judged(layer, &value, home_only, flags.degraded, notices);
         shape_failure |= found.iter().any(Violation::is_shape);
         if flags.degraded {
@@ -388,6 +406,20 @@ fn list_at(value: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The variables an `env` mapping gives the engine, in the order written.
+fn env_variables(value: &Value) -> Vec<String> {
+    value
+        .get("env")
+        .and_then(Value::as_map)
+        .map(|entries| {
+            entries
+                .iter()
+                .map(|(variable, _)| variable.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 impl Config {
     /// The text at a dotted path, empty where there is none.
     pub fn text(&self, path: &str) -> String {
@@ -531,7 +563,7 @@ impl Agent {
                 _ => Value::Map(Vec::new()),
             },
             driving: text_at(body, "driving"),
-            env: list_at(body, "env"),
+            env: env_variables(body),
             session_home: text_at(body, "session_home"),
         }
     }

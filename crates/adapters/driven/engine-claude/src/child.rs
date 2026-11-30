@@ -133,10 +133,11 @@ pub fn transcripts_of(spec: &ChildSpec) -> Option<String> {
 
 /// What a launching client sends the user daemon as a child's environment
 /// (S6, D-N45): the variables of `caller` a child may be given under
-/// `settings` (the curated allowlist, the engine block's `env`, the
-/// configured credential's variables) and its `CTXLOOM_PERMIT_*` permits
-/// (ruling 78); never the primary's token, nor `HOME` or the caller's own
-/// `CTXLOOM_*` home and hook variables, which the daemon sets for the child.
+/// `settings` (the curated allowlist, the variables the engine block's `env`
+/// entries read, the configured credential's variables) and the
+/// `CTXLOOM_CHILD_*` carriers of a session's credentials; never the primary's
+/// token unless an entry names it, nor `HOME` or the caller's own `CTXLOOM_*`
+/// home and hook variables, which the daemon sets for the child.
 pub fn launcher_environment(
     settings: &run_ports::EngineSettings,
     caller: &BTreeMap<String, String>,
@@ -149,7 +150,7 @@ pub fn launcher_environment(
     caller
         .iter()
         .filter(|(name, _)| {
-            name.starts_with(run_ports::PERMIT_PREFIX)
+            name.starts_with(run_ports::CARRIER_PREFIX)
                 || (!theirs.contains(&name.as_str())
                     && drive::child_may_have(&Claude::new(), settings, name))
         })

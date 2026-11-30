@@ -37,8 +37,8 @@ const PROGRAM: &str = "opencode";
 /// (models.dev's `env` of each, which opencode reads). Each optional: a
 /// built-in provider's free models need none, and no child is refused for
 /// want of one. Another provider's variable is the config's `env`, or, for
-/// one an `OPENCODE_*` block withholds (`OPENCODE_API_KEY`), a
-/// `CTXLOOM_PERMIT_<NAME>` (ruling 78).
+/// one an `OPENCODE_*` block withholds (`OPENCODE_API_KEY`), an `env` entry
+/// of the engine's block naming it (`OPENCODE_API_KEY: "${env:NAME}"`).
 pub const PROVIDER_KEYS: &[&str] = &["ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
 
 /// opencode's login file, in its data directory.
@@ -99,7 +99,6 @@ pub const ENV_ALLOWLIST: &[&str] = &[
     run_ports::RUSTUP_HOME,
     run_ports::CARGO_HOME,
     run_ports::NPM_CACHE,
-    run_ports::TASKLOOM_HOME,
     run_ports::ENDPOINT_VARIABLE,
     run_ports::BEARER_VARIABLE,
     run_ports::RUN_VARIABLE,
@@ -145,7 +144,6 @@ pub const INTERACTIVE_ENV_ALLOWLIST: &[&str] = &[
     run_ports::RUSTUP_HOME,
     run_ports::CARGO_HOME,
     run_ports::NPM_CACHE,
-    run_ports::TASKLOOM_HOME,
     run_ports::ENDPOINT_VARIABLE,
     run_ports::BEARER_VARIABLE,
     run_ports::RUN_VARIABLE,
@@ -326,10 +324,7 @@ pub(crate) fn environment(
     let settings = &request.settings;
     let policy = settings.credentials(engine.credentials());
     let passes = |name: &str| {
-        !withheld(name)
-            && (curated.contains(&name)
-                || settings.env.iter().any(|n| n == name)
-                || policy.child_env.iter().any(|n| n == name))
+        !withheld(name) && (curated.contains(&name) || policy.child_env.iter().any(|n| n == name))
     };
     let mut env: BTreeMap<String, String> = request
         .env

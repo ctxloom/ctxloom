@@ -1,0 +1,16 @@
+[package]
+name = "env-template"
+version = "0.1.0"
+description = "The engine environment's template grammar: ${env:NAME}, ${dotenv:NAME}, ${ctxloom:<value>}, parsed and resolved purely"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+mutants.workspace = true
+
+[lints]
+workspace = true

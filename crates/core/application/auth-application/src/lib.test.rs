@@ -130,13 +130,13 @@ fn only_the_credential_variables_are_asked_about_and_only_whether_they_are_expor
     let mut asked = env.asked.lock().unwrap().clone();
     asked.sort();
     // opencode's built-in source is its provider keys (rulings 69, 79),
-    // none exported, so each is asked, then as its permit.
+    // none exported, so each is asked, then as its carrier.
     assert_eq!(
         asked,
         [
             "ANTHROPIC_API_KEY",
-            "CTXLOOM_PERMIT_ANTHROPIC_API_KEY",
-            "CTXLOOM_PERMIT_OPENAI_API_KEY",
+            "CTXLOOM_CHILD_ANTHROPIC_API_KEY",
+            "CTXLOOM_CHILD_OPENAI_API_KEY",
             "OPENAI_API_KEY",
             "CLAUDE_CODE_OAUTH_TOKEN",
         ]
@@ -148,25 +148,25 @@ fn only_the_credential_variables_are_asked_about_and_only_whether_they_are_expor
     );
 }
 
-// A session's token arrives as the permit (claude withholds its own from what
+// A session's token arrives as the carrier (claude withholds its own from what
 // it spawns), and the launch counts it: so do status, needed and the guide.
 #[test]
-fn a_token_held_only_as_its_permit_is_present_and_via_names_the_permit() {
-    let permit = "CTXLOOM_PERMIT_CLAUDE_CODE_OAUTH_TOKEN";
-    let rows = auth(&[permit]).status(&[]);
+fn a_token_held_only_as_its_carrier_is_present_and_via_names_the_carrier() {
+    let carrier = "CTXLOOM_CHILD_CLAUDE_CODE_OAUTH_TOKEN";
+    let rows = auth(&[carrier]).status(&[]);
     assert_eq!(rows[0].present, Some(true));
-    assert_eq!(rows[0].vars, [permit]);
-    assert_eq!(rows[0].via, permit);
+    assert_eq!(rows[0].vars, [carrier]);
+    assert_eq!(rows[0].via, carrier);
     assert_eq!(rows[0].remedy, "");
-    let verdicts = auth(&[permit]).needed(&["claude-code".to_string()], &[]);
+    let verdicts = auth(&[carrier]).needed(&["claude-code".to_string()], &[]);
     assert!(verdicts[0].ready);
-    assert!(auth(&[permit]).agent_token_exported(&[]));
+    assert!(auth(&[carrier]).agent_token_exported(&[]));
 }
 
 #[test]
-fn the_name_wins_over_its_permit() {
+fn the_name_wins_over_its_carrier() {
     let both = [
-        "CTXLOOM_PERMIT_CLAUDE_CODE_OAUTH_TOKEN",
+        "CTXLOOM_CHILD_CLAUDE_CODE_OAUTH_TOKEN",
         "CLAUDE_CODE_OAUTH_TOKEN",
     ];
     assert_eq!(auth(&both).status(&[])[0].via, "CLAUDE_CODE_OAUTH_TOKEN");

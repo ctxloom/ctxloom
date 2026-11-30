@@ -21,8 +21,10 @@ pub mod typed;
 /// Generation 9 registers a companion by its name alone, with its state
 /// (`companions: {name: {state: enabled|disabled}}`, OD-9, OD-10); the
 /// bare-name list of generation 8 (the only one Go reads) is migrated in
-/// memory, each name enabled.
-pub const CURRENT: u32 = 9;
+/// memory, each name enabled. Generation 10 makes an `env` of an engine block
+/// or an agent a mapping of templates (`VARIABLE: "${env:NAME}"`); the name
+/// list of generation 9 is migrated in memory, each name a pass-through.
+pub const CURRENT: u32 = 10;
 
 /// The oldest generation it migrates.
 pub const OLDEST: u32 = 7;

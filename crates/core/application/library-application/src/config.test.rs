@@ -152,12 +152,15 @@ fn test_an_unreadable_shape_reduces_the_config_to_nothing() {
 fn test_the_loaded_document_is_stamped_with_the_current_generation() {
     let mut map = parse("editor:\n  command: vim\n").unwrap();
     stamp(&mut map);
-    assert_eq!(map.get("schema_version").and_then(Value::as_str), Some("9"));
+    assert_eq!(
+        map.get("schema_version").and_then(Value::as_str),
+        Some("10")
+    );
     let mut nothing = Value::Null;
     stamp(&mut nothing);
     assert_eq!(
         nothing.get("schema_version").and_then(Value::as_str),
-        Some("9")
+        Some("10")
     );
     assert!(matches!(nothing, Value::Map(_)));
 }
@@ -173,7 +176,7 @@ mod loading {
     use crate::fakes::Setup;
     use ctxloom_ports::ConfigFiles;
 
-    const STAMPED: &str = "schema_version: 9\neditor:\n  command: vim\n";
+    const STAMPED: &str = "schema_version: 10\neditor:\n  command: vim\n";
 
     fn loaded(
         layers: &[&str],
@@ -220,6 +223,42 @@ mod loading {
         load(files, &[], flags, &mut Vec::new()).expect("loaded")
     }
 
+    const SECRET_ENV: &str = "schema_version: 10\nengines:\n  opencode:\n    env:\n      OPENCODE_API_KEY: sk-ant-oat01-Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6\n"; // gitleaks:allow
+
+    // owner ruling 2026-11-27 (Q6): a literal that looks like a secret is
+    // refused in the project's config and said of the home's, by path alone
+    #[test]
+    fn test_a_secret_looking_literal_is_refused_in_the_project_and_said_of_the_home() {
+        let (_, mem) = Setup {
+            layers: &["schema_version: 10\n", SECRET_ENV],
+            ..Setup::default()
+        }
+        .fixture();
+        let files: &dyn ConfigFiles = mem.as_ref();
+        let refused = load(files, &[], &Flags::default(), &mut Vec::new())
+            .expect_err("a project's secret literal is refused");
+        let said = format!("{refused:?}");
+        assert!(
+            said.contains("engines.opencode.env.OPENCODE_API_KEY"),
+            "{said}"
+        );
+        assert!(!said.contains("Zx9Qw3Lm7"), "never the value: {said}"); // gitleaks:allow
+
+        let (_, mem) = Setup {
+            layers: &[SECRET_ENV, "schema_version: 10\n"],
+            ..Setup::default()
+        }
+        .fixture();
+        let files: &dyn ConfigFiles = mem.as_ref();
+        let mut notices = Vec::new();
+        load(files, &[], &Flags::default(), &mut notices).expect("the home's is a warning");
+        assert!(
+            notices.iter().any(|n| matches!(n, Notice::EnvSecretLiteral { path, .. } if path == "engines.opencode.env.OPENCODE_API_KEY")),
+            "{notices:?}"
+        );
+        assert!(!format!("{notices:?}").contains("Zx9Qw3Lm7")); // gitleaks:allow
+    }
+
     // owner ruling 2026-11-17: `--raw` (GetConfig's SET) is what the layers
     // set, home and project merged: no override, nothing filled in.
     #[test]
@@ -245,6 +284,33 @@ mod loading {
             Some("notes/")
         );
         assert!(config.value.get("sync").is_some());
+    }
+
+    // spec: a one-off entry is `--config-set 'engines.<e>.env.NAME=${env:OTHER}'`;
+    // the variable keeps its case, and a template that does not parse is refused
+    #[test]
+    fn test_a_config_set_can_name_an_environment_entry_and_keeps_its_case() {
+        let (value, said) = loaded(
+            &[STAMPED],
+            &[],
+            &flags_with(&["engines.opencode.env.OPENCODE_API_KEY=${env:MY_OC_KEY}"]),
+        );
+        assert!(said.is_empty(), "{said:?}");
+        assert_eq!(
+            value
+                .get("engines")
+                .and_then(|e| e.get("opencode"))
+                .and_then(|e| e.get("env"))
+                .and_then(|e| e.get("OPENCODE_API_KEY"))
+                .and_then(angzarr_yaml::Value::as_str),
+            Some("${env:MY_OC_KEY}")
+        );
+        let (code, violations) = refused_by(
+            &[STAMPED],
+            &flags_with(&["engines.opencode.env.OPENCODE_API_KEY=${env:"]),
+        );
+        assert_eq!(code, "library-application-config-breaks-schema");
+        assert!(violations.contains("OPENCODE_API_KEY"), "{violations}");
     }
 
     #[test]

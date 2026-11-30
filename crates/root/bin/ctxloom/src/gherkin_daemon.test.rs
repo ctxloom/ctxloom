@@ -1190,7 +1190,6 @@ fn removes_at_terminal(w: &mut World, step: &cucumber::gherkin::Step) {
         .env("USERPROFILE", project.home())
         .env("TMPDIR", crate::tests::temp_root())
         .env(crate::tests::LIFELINE, crate::tests::lifeline())
-        .env(crate::tests::SEAL_KEY, crate::tests::SEAL_KEY_VALUE)
         .env("CTXLOOM_ROOT", project.dir())
         .env("CTXLOOM_TEST_TERMINAL", "1")
         .current_dir(project.dir())

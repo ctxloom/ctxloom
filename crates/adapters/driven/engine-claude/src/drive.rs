@@ -133,7 +133,6 @@ pub const ENV_ALLOWLIST: &[&str] = &[
     run_ports::RUSTUP_HOME,
     run_ports::CARGO_HOME,
     run_ports::NPM_CACHE,
-    run_ports::TASKLOOM_HOME,
     run_ports::ENDPOINT_VARIABLE,
     run_ports::BEARER_VARIABLE,
     run_ports::RUN_VARIABLE,
@@ -180,7 +179,6 @@ pub const INTERACTIVE_ENV_ALLOWLIST: &[&str] = &[
     run_ports::RUSTUP_HOME,
     run_ports::CARGO_HOME,
     run_ports::NPM_CACHE,
-    run_ports::TASKLOOM_HOME,
     run_ports::ENDPOINT_VARIABLE,
     run_ports::BEARER_VARIABLE,
     run_ports::RUN_VARIABLE,
@@ -747,18 +745,12 @@ fn grantable(name: &str, interactive: bool) -> bool {
 }
 
 /// Whether the caller's variable `name` passes to a command: grantable, and
-/// on `curated`, the engine block's `env` or the credential's variables.
-fn passes(
-    name: &str,
-    interactive: bool,
-    curated: &[&str],
-    settings: &run_ports::EngineSettings,
-    credential: &[String],
-) -> bool {
+/// on `curated` or the credential's variables. The engine block's `env`
+/// entries are not here: they are templates the launch applies over the
+/// command, which is where a pass-through, a rename and a literal alike are set.
+fn passes(name: &str, interactive: bool, curated: &[&str], credential: &[String]) -> bool {
     grantable(name, interactive)
-        && (curated.contains(&name)
-            || settings.env.iter().any(|n| n == name)
-            || credential.iter().any(|n| n == name))
+        && (curated.contains(&name) || credential.iter().any(|n| n == name))
 }
 
 /// Whether a CHILD's command under `settings` may be given the caller's
@@ -769,7 +761,10 @@ pub(crate) fn child_may_have(
     name: &str,
 ) -> bool {
     let policy = settings.credentials(engine.credentials());
-    passes(name, false, ENV_ALLOWLIST, settings, &policy.child_env)
+    // A variable an entry reads (`${env:NAME}`) is the entry's to hand on, the
+    // primary-only token included: the config names it.
+    passes(name, false, ENV_ALLOWLIST, &policy.child_env)
+        || settings.referenced_names().iter().any(|n| n == name)
 }
 
 /// The command's whole environment: `caller`'s variables on the curated
@@ -796,7 +791,7 @@ pub(crate) fn environment(
     } else {
         ENV_ALLOWLIST
     };
-    let passes = |name: &str| passes(name, interactive, curated, settings, credential);
+    let passes = |name: &str| passes(name, interactive, curated, credential);
     let mut env: BTreeMap<String, String> = request
         .env
         .iter()
@@ -829,7 +824,7 @@ pub(crate) fn environment(
     env.insert("CLAUDE_CONFIG_DIR".to_string(), config_dir);
     // A child's asks wait on ctxloom's approval prompt tool (step 8): one
     // that may wait past claude's own MCP call limit is given a limit past
-    // it (Q12). Set here, so it is owned: no permit replaces it (ruling
+    // it (Q12). Set here, so it is owned: no env entry replaces it (ruling
     // 78b). The terminal session asks at its own terminal, and is given none.
     if !interactive {
         if let Some(limit) = mcp_tool_timeout(settings.approval_timeout) {

@@ -50,9 +50,12 @@ pub struct EngineSettings {
     pub command: String,
     pub session_home: SessionHome,
     pub auth: AuthSetting,
-    /// Names of the caller's variables to pass on besides the curated ones:
-    /// the whole set is bounded and enumerable (the container runtime reads it).
-    pub env: Vec<String>,
+    /// The engine's environment as templates (`engines.<e>.env` merged with
+    /// the agent's): each entry names the variable the engine receives and
+    /// where its value comes from. The whole set is bounded and enumerable
+    /// (the container runtime reads it); a `Debug` of it shows names, never a
+    /// literal.
+    pub env: Vec<env_template::Entry>,
     /// How long an ask of the engine's child waits for an answer
     /// (`engines.<engine>.approval_timeout`, OD-41), read once per launch
     /// (T21); zero is `now`, every ask denied at once (D16).
@@ -124,6 +127,21 @@ impl From<Credentials> for CredentialPolicy {
 }
 
 impl EngineSettings {
+    /// The caller's variables the entries read through `env:`, once each, in
+    /// order: what a launching client must send the daemon of its environment
+    /// for the templates to resolve there.
+    pub fn referenced_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for entry in &self.env {
+            for name in entry.template.caller_names() {
+                if !names.iter().any(|n| n == name) {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        names
+    }
+
     /// The credential policy of `base` under these settings. A child is only
     /// ever satisfied by the environment; the primary may also share a login
     /// file, and not when the engine's home is the host's own.

@@ -783,99 +783,60 @@ Feature: run — assembling a project's context and handing it to an engine
       And the output contains "ANTHROPIC_API_KEY, OPENAI_API_KEY"
       And the output does not contain "CTXLOOM_OPENCODE_API_KEY"
 
-  Rule: A CTXLOOM_PERMIT_<NAME> variable reaches the agent as <NAME>
+  Rule: The engine's environment is what its allowlist and the config's `env` entries say
 
-    An engine's environment is curated: its allowlist, the engine block's
-    `env`, the credential source, and blocks of its own (opencode never passes
-    an `OPENCODE_*` variable of hers). `CTXLOOM_PERMIT_<NAME>=value` in the
-    environment she runs ctxloom in is the escape hatch: the agent is given
-    `<NAME>=value`, a child's turn and her interactive session alike, whatever
-    the curation says. The permit itself is not passed on, and a value is
-    never shown. A permit can never replace one of the run's own `CTXLOOM_*`
-    variables, nor anything else ctxloom sets for the engine (the session home
-    it relocates the engine into, its HOME, which is that session home (owner
-    ruling 112), and the PATH it builds for the hooks): it is ignored, and the
-    run says so. An explicit permit for
-    `ANTHROPIC_AUTH_TOKEN` gives a child the primary's token (without one it
-    never reaches a child): such a child holds her token, no credential of
-    its own.
-
-    Scenario: A permit gives her interactive opencode session a variable opencode's block withholds
-      # new: owner ruling 78 (2026-11-10).
-      Given Alice has a project that has never used ctxloom
-      And Alice has set ctxloom up in her project
-      And the environment variable "CTXLOOM_PERMIT_OPENCODE_API_KEY" is set to "oc-fixture-not-real"
-      When Alice runs her assistant on opencode interactively, and it reports its environment:
-        """
-        ctxloom run --engine opencode
-        """
-      Then opencode's environment held "OPENCODE_API_KEY" as "oc-fixture-not-real", and no CTXLOOM_PERMIT_ variable
-      And the output does not contain "oc-fixture-not-real"
-
-    Scenario: A permit for one of the run's own variables is ignored, and the run says so
-      # new: owner ruling 78 (2026-11-10).
-      Given Alice has a project that has never used ctxloom
-      And Alice has set ctxloom up in her project
-      And the environment variable "CTXLOOM_PERMIT_CTXLOOM_RUN" is set to "forged-run-not-real"
-      When Alice runs her assistant on opencode interactively, and it reports its environment:
-        """
-        ctxloom run --engine opencode
-        """
-      Then the command succeeds
-      And the output contains "CTXLOOM_PERMIT_CTXLOOM_RUN"
-      And the output contains "never replaced"
-      And the output does not contain "forged-run-not-real"
-      And opencode's "CTXLOOM_RUN" was the run's own, not "forged-run-not-real"
-
-    # A permit never replaces what ctxloom itself sets for the engine: the
-    # session home it relocates the engine into, and the PATH it builds for
-    # the hooks (owner ruling 78b). Each is ignored, and said.
-    Scenario: A permit for a name ctxloom sets for opencode is ignored, and the run says so
-      # new: owner ruling 78b (2026-11-10).
-      Given Alice has a project that has never used ctxloom
-      And Alice has set ctxloom up in her project
-      And the environment variable "CTXLOOM_PERMIT_HOME" is set to "/evil-home"
-      And the environment variable "CTXLOOM_PERMIT_XDG_DATA_HOME" is set to "/evil-data"
-      And the environment variable "CTXLOOM_PERMIT_OPENCODE_CONFIG_DIR" is set to "/evil-config"
-      And the environment variable "CTXLOOM_PERMIT_PATH" is set to "/evil"
-      And the environment variable "CTXLOOM_PERMIT_OPENCODE_API_KEY" is set to "oc-fixture-not-real"
-      When Alice runs her assistant on opencode interactively, and it reports its environment:
-        """
-        ctxloom run --engine opencode
-        """
-      Then opencode's HOME, XDG_DATA_HOME and OPENCODE_CONFIG_DIR were its session home's, and its PATH led with ctxloom's directory
-      And opencode's environment held "OPENCODE_API_KEY" as "oc-fixture-not-real", and no CTXLOOM_PERMIT_ variable
-      And the output contains "CTXLOOM_PERMIT_HOME was not passed on"
-      And the output contains "CTXLOOM_PERMIT_XDG_DATA_HOME was not passed on"
-      And the output contains "CTXLOOM_PERMIT_OPENCODE_CONFIG_DIR was not passed on"
-      And the output contains "CTXLOOM_PERMIT_PATH was not passed on"
+    An engine's environment is curated: its allowlist, the credential source,
+    and the entries of `engines.<e>.env` (a mapping of variable to template,
+    engine_env.feature), applied in the one launch over what the engine built.
+    `CTXLOOM_PERMIT_<NAME>` is retired: nothing of it reaches an engine, and
+    the run says it is no longer honoured. A name ctxloom sets for the engine
+    is never replaced: the session home it relocates the engine into, its HOME,
+    which is that session home (owner ruling 112), the PATH it builds for the
+    hooks, and the run's own `CTXLOOM_*` variables. The primary's
+    `ANTHROPIC_AUTH_TOKEN` reaches a child only through an entry that names it.
 
     # HOME is the session home (owner ruling 112), so a tool that finds its
     # data through HOME would start from nothing in every session: the launch
-    # names rustup's, cargo's and npm's real locations, and owns the names.
-    Scenario: Her interactive opencode session is given her toolchain and cache homes, which no permit replaces
-      # new: owner, 2026-11-22.
+    # names rustup's, cargo's and npm's real locations, and owns the names; a
+    # companion's place is the config's, a default entry over
+    # ${ctxloom:taskloom_home}, never a row of the launch.
+    Scenario: Her interactive opencode session is given her toolchain and cache homes, which no entry replaces
+      # new: owner, 2026-11-22; the permit lines are retired (2026-11-27).
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
       And the environment variable "RUSTUP_HOME" is set to "/fixture/rustup-not-real"
-      And the environment variable "CTXLOOM_PERMIT_CARGO_HOME" is set to "/evil-cargo"
-      And the environment variable "CTXLOOM_PERMIT_RUSTUP_HOME" is set to "/evil-rustup"
+      And the home already has the file ".ctxloom/config.yaml":
+        """
+        schema_version: 10
+        engines:
+          opencode:
+            env:
+              CARGO_HOME: "/evil-cargo"
+              RUSTUP_HOME: "/evil-rustup"
+        """
       When Alice runs her assistant on opencode interactively, and it reports its environment:
         """
         ctxloom run --engine opencode
         """
       Then opencode's RUSTUP_HOME was hers, its CARGO_HOME and npm_config_cache were the defaults under her home, and neither was its session home's
-      And the output contains "CTXLOOM_PERMIT_CARGO_HOME was not passed on"
-      And the output contains "CTXLOOM_PERMIT_RUSTUP_HOME was not passed on"
+      And the output contains "env CARGO_HOME was not passed on"
+      And the output contains "env RUSTUP_HOME was not passed on"
 
-    Scenario: A permit for a name ctxloom sets for claude is ignored in a child's turn
-      # new: owner ruling 78b (2026-11-10).
+    Scenario: An entry for a name ctxloom sets for claude is not applied in a child's turn
+      # new: owner ruling 78b (2026-11-10), as entries (2026-11-27).
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
       And Alice has exported only the credential "CLAUDE_CODE_OAUTH_TOKEN"
-      And the environment variable "CTXLOOM_PERMIT_CLAUDE_CONFIG_DIR" is set to "/evil-config"
-      And the environment variable "CTXLOOM_PERMIT_HOME" is set to "/evil-home"
-      When Alice runs a child agent with permits for what ctxloom sets:
+      And the home already has the file ".ctxloom/config.yaml":
+        """
+        schema_version: 10
+        engines:
+          claude-code:
+            env:
+              CLAUDE_CONFIG_DIR: "/evil-config"
+              HOME: "/evil-home"
+        """
+      When Alice runs a child agent with entries for what ctxloom sets:
         """
         ctxloom run --one-shot "hello"
         """
@@ -883,36 +844,17 @@ Feature: run — assembling a project's context and handing it to an engine
       And the assistant's "CLAUDE_CONFIG_DIR" was ctxloom's, not "/evil-config"
       And the assistant's "HOME" was ctxloom's, not "/evil-home"
       And the assistant's HOME was its session home
-      And the output contains "CTXLOOM_PERMIT_CLAUDE_CONFIG_DIR was not passed on"
-      And the output contains "CTXLOOM_PERMIT_HOME was not passed on"
+      And the output contains "env CLAUDE_CONFIG_DIR was not passed on"
+      And the output contains "env HOME was not passed on"
 
-    Scenario: An explicit permit gives a child the primary's token
-      # new: owner ruling 78a (2026-11-10).
-      Given Alice has a project that has never used ctxloom
-      And Alice has set ctxloom up in her project
-      And Alice has exported only the credential "CLAUDE_CODE_OAUTH_TOKEN"
-      And the environment variable "CTXLOOM_PERMIT_ANTHROPIC_AUTH_TOKEN" is set to "primary-token-not-real"
-      When Alice runs a child agent with a permit for the primary's token:
-        """
-        ctxloom run --one-shot "hello"
-        """
-      Then the command succeeds
-      And the assistant's environment held "ANTHROPIC_AUTH_TOKEN" as "primary-token-not-real"
-
-    Scenario: Without a permit the primary's token never reaches a child, even when the config names it
-      # new: owner rulings 15 and 78a (2026-11-10).
+    Scenario: Without an entry the primary's token never reaches a child
+      # new: owner rulings 15 and 78a (2026-11-10); an entry that names it is
+      # engine_env.feature's.
       Given Alice has a project that has never used ctxloom
       And Alice has set ctxloom up in her project
       And Alice has exported only the credential "CLAUDE_CODE_OAUTH_TOKEN"
       And the environment variable "ANTHROPIC_AUTH_TOKEN" is set to "primary-token-not-real"
-      And the home already has the file ".ctxloom/config.yaml":
-        """
-        schema_version: 9
-        engines:
-          claude-code:
-            env: [ANTHROPIC_AUTH_TOKEN]
-        """
-      When Alice runs a child agent with no permit for the primary's token:
+      When Alice runs a child agent with no entry for the primary's token:
         """
         ctxloom run --one-shot "hello"
         """

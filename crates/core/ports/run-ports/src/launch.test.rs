@@ -37,7 +37,7 @@ fn a_launchs_debug_shows_its_environments_names_and_never_a_value() {
         command(),
     );
     launch.ignored = vec![Ignored::Owned {
-        permit: "CTXLOOM_PERMIT_PATH".to_string(),
+        variable: "PATH".to_string(),
     }];
     let shown = format!("{launch:?}");
     assert!(shown.contains("ANTHROPIC_API_KEY"), "{shown}");
@@ -46,7 +46,7 @@ fn a_launchs_debug_shows_its_environments_names_and_never_a_value() {
     assert!(!shown.contains("/usr/bin\""), "a value: {shown}");
     assert!(!shown.contains("planted prompt"), "the input: {shown}");
     assert!(shown.contains("stdin_bytes: 18"), "{shown}");
-    assert!(shown.contains("CTXLOOM_PERMIT_PATH"), "{shown}");
+    assert!(shown.contains("Owned { variable: \"PATH\" }"), "{shown}");
 }
 
 #[test]

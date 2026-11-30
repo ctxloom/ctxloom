@@ -163,6 +163,64 @@ pub fn stamped(existing: &str) -> Result<String, ConfigError> {
     )
 }
 
+/// Whether a block of `engines` or `agents` of `root` holds an `env`.
+fn holds_env(root: &Value) -> bool {
+    ["engines", "agents"].iter().any(|section| {
+        root.get(section)
+            .and_then(Value::as_map)
+            .is_some_and(|blocks| blocks.iter().any(|(_, block)| block.get("env").is_some()))
+    })
+}
+
+/// `existing` brought to the generation this build writes, where it must be:
+/// a file of an older generation that holds an `env` (whose shape changed at
+/// generation 10) and has just been written, so that a write never leaves a
+/// stamp that lies about what is under it. The whole file is migrated as a
+/// read migrates it ([`crate::config::layer::read`]), each top-level key that
+/// differs replaced (so only those keys' own lines change; the comments
+/// elsewhere stay) and the stamp set. A file of the current generation, one
+/// no migration reaches (older than [`crate::config::OLDEST`], newer than
+/// [`crate::config::CURRENT`], or unreadable) and one with no `env` are
+/// returned as they are: this is the explicit write-back of a migration, made
+/// only where a writer is already rewriting the file (owner, 2026-11-27).
+pub fn upgraded(existing: &str) -> Result<String, ConfigError> {
+    let (_, root, _) = read(existing)?;
+    let generation = match root.get("schema_version") {
+        Some(Value::Scalar(text)) => text.trim().parse::<u32>().ok(),
+        _ => None,
+    };
+    let reachable =
+        generation.is_some_and(|g| (crate::config::OLDEST..crate::config::CURRENT).contains(&g));
+    if !reachable || !holds_env(&root) {
+        return Ok(existing.to_string());
+    }
+    let migrated = crate::config::layer::read(existing)?.value;
+    let Value::Map(entries) = &migrated else {
+        return Ok(existing.to_string());
+    };
+    let mut text = existing.to_string();
+    for (key, value) in entries {
+        if key == "schema_version" {
+            continue;
+        }
+        if root.get(key) != Some(value) {
+            text = set_section(&text, key, value)?;
+        }
+    }
+    if let Value::Map(held) = &root {
+        for (key, _) in held {
+            if key != "schema_version" && migrated.get(key).is_none() {
+                text = remove_section(&text, key)?;
+            }
+        }
+    }
+    set_section(
+        &text,
+        "schema_version",
+        &Value::Scalar(crate::config::CURRENT.to_string()),
+    )
+}
+
 /// `existing` with the top-level `key` set to `value` (its mappings sorted, as
 /// [`sorted_section`] sorts them):
 /// replaced in place where it is, appended where it is not. Only the entry's

@@ -1426,6 +1426,7 @@ impl<E: Edge> Daemon<E> {
             effort: planned.effort.clone(),
             permissions: planned.permissions.clone(),
             settings: planned.settings.clone(),
+            dotenv: planned.dotenv.clone(),
             owned: vec!["HOME".to_string(), "PATH".to_string()],
             git_user: self.plans.git_user(start.project_dir, &handed.env),
             resume: start.resume.clone(),
@@ -1905,6 +1906,7 @@ impl<E: Edge> Daemon<E> {
             model: child.model.clone(),
             effort: child.effort.clone(),
             settings: child.settings.clone(),
+            dotenv: child.dotenv.clone(),
             // claude asks no permission over its stream: unused here.
             child_permissions: run_ports::ChildPermissions::default(),
             session_lock: String::new(),

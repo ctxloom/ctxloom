@@ -73,19 +73,15 @@ fn test_a_trailing_slash_of_the_home_is_not_doubled() {
     );
 }
 
+// task dragonish-clubhouse: no tool but rustup, cargo and npm has a row; a
+// companion's place is the config's (`${ctxloom:taskloom_home}`), never a row here
 #[test]
-fn test_taskloom_home_defaults_to_the_users_ctxloom_directory_and_the_callers_wins() {
-    let got = tool_homes(&env(&[]), Some("/home/alice"));
-    assert_eq!(
-        got.get(TASKLOOM_HOME).map(String::as_str),
-        Some("/home/alice/.ctxloom")
-    );
-    let got = tool_homes(&env(&[(TASKLOOM_HOME, "/data/tl")]), Some("/home/alice"));
-    assert_eq!(got.get(TASKLOOM_HOME).map(String::as_str), Some("/data/tl"));
-    let got = tool_homes(&env(&[(TASKLOOM_HOME, "")]), Some("/home/alice"));
-    assert_eq!(
-        got.get(TASKLOOM_HOME).map(String::as_str),
-        Some("/home/alice/.ctxloom"),
-        "set empty, unset"
-    );
+fn test_no_companion_has_a_row() {
+    let got = tool_homes(&env(&[("TASKLOOM_HOME", "/data/tl")]), Some("/home/alice"));
+    assert!(!got.contains_key("TASKLOOM_HOME"), "{got:?}");
+    assert_eq!(got.keys().map(String::as_str).collect::<Vec<_>>(), {
+        let mut names = TOOL_HOME_VARIABLES.to_vec();
+        names.sort_unstable();
+        names
+    });
 }

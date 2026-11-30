@@ -196,6 +196,7 @@ elif [ -e "$f" ]; then echo "file" > "$here/opencode-login"
 else echo "none" > "$here/opencode-login"
 fi
 env > "$here/opencode-env-all"
+pwd -P > "$here/opencode-cwd"
 "#;
 
 /// The `Alice ...:` step of ruling 69's scenario: an interactive opencode
@@ -214,8 +215,12 @@ pub(super) fn reports_login(w: &mut World, step: &cucumber::gherkin::Step) -> bo
         format!("{}:{}", bin.display(), host.to_string_lossy()),
     );
     w.common.set_env("CTXLOOM_TEST_TERMINAL", "1".to_string());
-    w.before_run();
     let lines = crate::tests::gherkin_common::doc(step);
+    // A worktree needs a repository to be made from.
+    if lines.contains("--workspace worktree") {
+        w.git_backed();
+    }
+    w.before_run();
     w.common_mut().run_lines(&lines, "");
     true
 }
@@ -443,4 +448,40 @@ fn transcript_holds(w: &mut World) {
         !whole.contains("The user wants ok."),
         "the reasoning was kept"
     );
+}
+
+// ---- engine env templating (docs/plans/engine-env-templating.plan.md, red spec)
+
+#[cucumber::then(expr = "opencode's environment did not hold {string}")]
+fn opencode_env_lacks(w: &mut World, name: String) {
+    w.ran().succeeds();
+    let env = opencode_env(w);
+    assert!(!env.contains_key(&name), "{:?}", env.keys());
+}
+
+#[cucumber::then(expr = "opencode's {string} was her home followed by {string}")]
+fn opencode_env_her_home_then(w: &mut World, name: String, tail: String) {
+    w.ran().succeeds();
+    let env = opencode_env(w);
+    let hers = w.common.project.home().to_string_lossy().to_string();
+    assert_eq!(
+        env.get(&name),
+        Some(&format!("{hers}{tail}")),
+        "{:?}",
+        env.keys()
+    );
+}
+
+#[cucumber::then(expr = "the checkout her session ran in held no {string} of its own")]
+fn opencode_checkout_lacks(w: &mut World, name: String) {
+    w.ran().succeeds();
+    let cwd = files::read(w.opencode_dir().join("opencode-cwd")).expect("opencode ran");
+    let cwd = std::path::PathBuf::from(cwd.trim());
+    assert!(
+        cwd.to_string_lossy().contains("/worktrees/"),
+        "it ran in a scratch checkout, not the live project: {}\n{}",
+        cwd.display(),
+        w.ran().said()
+    );
+    assert!(files::read(cwd.join(&name)).is_err(), "{}", cwd.display());
 }

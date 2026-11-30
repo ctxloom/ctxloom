@@ -59,6 +59,9 @@ impl Project {
             None => section::remove_section(&base, key),
         }
         .map_err(|e| corrupt(&e))?;
+        // A file of an older generation that holds an `env` is brought to
+        // this one as it is written (its shape changed at generation 10).
+        let next = section::upgraded(&next).map_err(|e| corrupt(&e))?;
         if next == text {
             return Ok(path);
         }

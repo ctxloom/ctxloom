@@ -77,7 +77,7 @@ fn what_the_launch_said_and_its_input_never_cross_the_wire() {
     let mut sent = launch(LaunchKind::OneShot, Stdio::Piped);
     sent.stdin = b"the prompt".to_vec();
     sent.ignored = vec![Ignored::Owned {
-        permit: "CTXLOOM_PERMIT_PATH".to_string(),
+        variable: "PATH".to_string(),
     }];
     sent.left_out = vec![LeftOut {
         engine: "claude-code".to_string(),

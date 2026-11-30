@@ -75,7 +75,7 @@ fn test_a_file_that_is_not_there_is_made_with_the_generation_stamp() {
     assert_eq!(out.unwrap(), "/h/.ctxloom/config.yaml");
     assert_eq!(
         mem.config(Scope::Home).unwrap(),
-        "schema_version: 9\ncompanions:\n  acme:\n    state: disabled\n"
+        "schema_version: 10\ncompanions:\n  acme:\n    state: disabled\n"
     );
     assert_eq!(mem.config(Scope::Project), None);
 }

@@ -564,7 +564,7 @@ fn agent_write(name: &'static str, about: &'static str) -> Command {
         .arg(each("surface-root", "Root selection: kind=root (repeatable)"))
         .arg(each(
             "env",
-            "Bare variable name passed through to the engine (repeatable; '' clears the list)",
+            "A variable the engine receives: NAME passes your NAME through, NAME=TEMPLATE sets it from a template such as NAME=${env:OTHER} (repeatable; '' clears the list)",
         ))
 }
 

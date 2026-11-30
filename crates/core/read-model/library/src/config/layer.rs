@@ -105,7 +105,43 @@ fn migrate(value: &mut Value, found: u64) {
         }
         _ => {}
     }
+    // 9 to 10: `env` of an engine block or an agent is a mapping of templates;
+    // each name of the old list is the pass-through entry it always meant.
+    //
+    // LOAD-BEARING: this step is pure and loses nothing (a name N becomes
+    // `N: "${env:N}"`, exactly the old meaning), so a read of any older layer
+    // is safe and never touches the file. A value that is not a sequence of
+    // strings is left as written for the strict decode to refuse. It is
+    // written by hand because rust-support's tidemark is not yet pinned; at the
+    // repin (task liable-wad) the whole chain 7 to 10 moves into tidemark's
+    // registry as typed steps and this function goes.
+    if found < 10 {
+        for section in ["engines", "agents"] {
+            if let Some(Value::Map(blocks)) = value.get_mut(section) {
+                for (_, block) in blocks.iter_mut() {
+                    pass_through_env(block);
+                }
+            }
+        }
+    }
     *value.entry("schema_version") = Value::Scalar(CURRENT.to_string());
+}
+
+/// Rewrite one block's `env` list of names as pass-through templates.
+fn pass_through_env(block: &mut Value) {
+    let Some(env) = block.get_mut("env") else {
+        return;
+    };
+    let Value::Seq(names) = env else { return };
+    if !names.iter().all(|n| matches!(n, Value::Scalar(_))) {
+        return;
+    }
+    let entries: Vec<(String, Value)> = names
+        .iter()
+        .filter_map(|n| n.as_str())
+        .map(|n| (n.to_string(), Value::Scalar(format!("${{env:{n}}}"))))
+        .collect();
+    *env = Value::Map(entries);
 }
 
 /// The layers merged, lowest first. Mappings merge key by key; anything else

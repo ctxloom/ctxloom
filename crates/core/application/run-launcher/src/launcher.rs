@@ -669,6 +669,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             resume: order.resume.clone(),
             session_id: None,
             user_home: order.user_home.clone(),
+            dotenv: order.dotenv.clone(),
             model: order.model.clone(),
             effort: order.effort.clone(),
             settings: order.settings.clone(),

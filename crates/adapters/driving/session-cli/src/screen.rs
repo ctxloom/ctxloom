@@ -35,6 +35,11 @@ pub const WAITING: &str = "waiting for a ctxloom daemon";
 pub const ICON_UTF8: &str = "\u{270b}";
 /// The icon where the terminal is not UTF-8, and in the text seam.
 pub const ICON_ASCII: &str = "!";
+/// The glyph that leads a fault's log line, on a UTF-8 terminal.
+pub const FAULT_UTF8: &str = "\u{2717}";
+/// The glyph that leads a fault's log line where the terminal is not UTF-8,
+/// and in the text seam.
+pub const FAULT_ASCII: &str = "x";
 
 /// The table's header row, the columns in order.
 pub const HEADER: [&str; 6] = ["NAME", "STATE", "AGENT", "PROFILES", "ENGINE", "OWNER"];
@@ -116,6 +121,8 @@ pub struct Screen {
     seen_asks: BTreeSet<String>,
     /// The icon of the ask state, the display's to choose.
     icon: &'static str,
+    /// The glyph that leads a fault's log line, the display's to choose.
+    fault_icon: &'static str,
     /// A new ask arrived since the bell was last taken.
     bell: bool,
     /// The log of the session the watch carries one for, oldest first.
@@ -325,6 +332,7 @@ impl Screen {
             settled: BTreeMap::new(),
             seen_asks: BTreeSet::new(),
             icon: ICON_ASCII,
+            fault_icon: FAULT_ASCII,
             bell: false,
             logs: BTreeMap::new(),
             waiting: false,
@@ -359,6 +367,13 @@ impl Screen {
     /// terminal can draw; the seam keeps [`ICON_ASCII`].
     pub fn with_icon(mut self, icon: &'static str) -> Screen {
         self.icon = icon;
+        self
+    }
+
+    /// The screen with `fault_icon` leading each fault's log line; the seam
+    /// keeps [`FAULT_ASCII`].
+    pub fn with_fault_icon(mut self, fault_icon: &'static str) -> Screen {
+        self.fault_icon = fault_icon;
         self
     }
 

@@ -4,7 +4,7 @@
 use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
-use super::{Effect, Group, Key, Mark, Screen, Tone, ICON_ASCII, ICON_UTF8, WAITING};
+use super::{Effect, Group, Key, Mark, Screen, Tone, FAULT_UTF8, ICON_ASCII, ICON_UTF8, WAITING};
 use crate::approvals::AlwaysPlan;
 use crate::top::Sort;
 
@@ -1348,4 +1348,56 @@ fn test_what_was_typed_and_chosen_survives_a_resize_through_a_size_too_small() {
     assert!(screen.prompting());
     screen.key(Key::Text("agent=reviewer".to_string()));
     assert_eq!(names(&screen), ["brisk-copper-moth"]);
+}
+
+fn faults_and_a_clean_tool(screen: Screen) -> super::Frame {
+    use v1::log_entry::Entry;
+    use v1::log_lifecycle::Kind;
+    let mut screen = screen;
+    screen.key(Key::Down);
+    for event in [
+        logged(
+            tool(None),
+            &[("claude-code.summary", "make"), ("claude-code.exit", "2")],
+        ),
+        logged(tool(None), &[("claude-code.summary", "make")]),
+        logged(
+            Entry::Lifecycle(v1::LogLifecycle {
+                kind: Kind::LaunchFailed as i32,
+                cause: "no program".to_string(),
+                ..v1::LogLifecycle::default()
+            }),
+            &[],
+        ),
+    ] {
+        screen.apply(event);
+    }
+    screen.frame()
+}
+
+#[test]
+fn test_a_fault_line_leads_with_x_in_the_seam_and_the_glyph_is_part_of_its_fault_mark() {
+    let frame = faults_and_a_clean_tool(tree());
+    assert_eq!(frame.log[0], "  01:01:01 x tool Bash: make (exit 2)");
+    assert_eq!(
+        painted_with(&frame.log[0], &frame.log_marks[0], Tone::Fault),
+        ["x tool Bash: make (exit 2)"]
+    );
+    assert!(frame.log[2].starts_with("  01:01:01 x "), "{:?}", frame.log);
+}
+
+#[test]
+fn test_a_line_that_is_no_fault_has_no_fault_glyph() {
+    let frame = faults_and_a_clean_tool(tree());
+    assert_eq!(frame.log[1], "  01:01:01 tool Bash: make");
+}
+
+#[test]
+fn test_a_display_that_draws_utf8_leads_a_fault_with_the_cross() {
+    let frame = faults_and_a_clean_tool(tree().with_fault_icon(FAULT_UTF8));
+    assert_eq!(frame.log[0], "  01:01:01 \u{2717} tool Bash: make (exit 2)");
+    assert_eq!(
+        painted_with(&frame.log[0], &frame.log_marks[0], Tone::Fault),
+        ["\u{2717} tool Bash: make (exit 2)"]
+    );
 }

@@ -279,10 +279,10 @@ fn cell_of(buffer: &ratatui::buffer::Buffer, line: &str, column: u16) -> ratatui
 }
 
 #[test]
-fn test_the_state_words_are_green_grey_and_red_and_their_ages_grey() {
+fn test_the_state_words_are_blue_dim_and_red_and_their_ages_dim() {
     let buffer = buffer_of(&toned(), true);
     // Rows are painted after a two-column mark.
-    assert_eq!(cell_of(&buffer, "amber live", 2 + 6).fg, Color::Green);
+    assert_eq!(cell_of(&buffer, "amber live", 2 + 6).fg, Color::Blue);
     assert_quiet(&cell_of(&buffer, "amber live", 2 + 11));
     assert_eq!(cell_of(&buffer, "amber live", 2).fg, Color::Reset);
     assert_quiet(&cell_of(&buffer, "brisk ended", 2 + 6));

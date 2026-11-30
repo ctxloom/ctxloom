@@ -101,6 +101,13 @@ impl Display for Tui {
         }
     }
 
+    fn fault_icon(&self) -> &'static str {
+        match self.look.utf8 {
+            true => crate::screen::FAULT_UTF8,
+            false => crate::screen::FAULT_ASCII,
+        }
+    }
+
     fn size(&self) -> Option<(u16, u16)> {
         self.terminal
             .size()

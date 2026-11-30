@@ -824,6 +824,7 @@ selftest:
     @TRIM_SWEEP_VERSION='{{cargo_sweep_version}}' {{TOP}}/scripts/trim-targets.selftest.sh
     @{{TOP}}/scripts/land-sweep.selftest.sh
     @{{TOP}}/scripts/tree-stamp.selftest.sh
+    @{{TOP}}/scripts/jobserver.selftest.sh
 
 # The terminal wake's live probe against the installed claude (owner ruling
 # 2026-11-18): re-run on each claude bump. Not a gate. One model call (haiku);

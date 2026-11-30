@@ -251,7 +251,7 @@ impl Rig {
     /// `unblock` is beside it, so no daemon can start, started now.
     fn block_daemons(&self) -> Child {
         let blocker = self.bin.join("blocks-daemons");
-        files::put_program(&blocker, &blocks_daemons());
+        let blocker = files::put_program(&blocker, &blocks_daemons());
         let child = std::process::Command::new(&blocker)
             .args([
                 self.home_file("daemon/daemon.lock").as_os_str(),

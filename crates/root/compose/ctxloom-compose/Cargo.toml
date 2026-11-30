@@ -8,8 +8,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-# The test-support fixtures ask whether this host runs a fixture program.
-fixture-program = { workspace = true, optional = true }
 coded-diagnostic.workspace = true
 angzarr-embedded = { workspace = true, features = ["sqlite"] }
 presentation.workspace = true
@@ -128,7 +126,6 @@ os = { workspace = true, features = ["test-support"] }
 # commands, mounted as an extension. All of it is added code: nothing here
 # changes what another crate must implement.
 test-support = [
-    "dep:fixture-program",
     "dep:engine-mock",
     "library-application/test-support",
     "engine-claude/test-support",

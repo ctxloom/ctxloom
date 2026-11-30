@@ -436,7 +436,7 @@ pub(super) fn second_project_running(w: &mut World, name: &str, harp: &str) {
     let dir = w.common.project.home().join(format!("lock-{harp}"));
     let lock = beside(w, name).join(format!(".ctxloom/sessions/{harp}/session.lock"));
     let holder = dir.join("holds-lock");
-    files::put_program(&holder, &holds_lock());
+    let holder = files::put_program(&holder, &holds_lock());
     let release = dir.join("release");
     let assistant = std::process::Command::new(&holder)
         .args([lock.as_os_str(), release.as_os_str()])
@@ -475,7 +475,7 @@ pub(super) fn set_up_and_running(w: &mut World, dir: &Path, harp: &str) {
     let held = w.common.project.home().join(format!("lock-{harp}"));
     let lock = dir.join(format!(".ctxloom/sessions/{harp}/session.lock"));
     let holder = held.join("holds-lock");
-    files::put_program(&holder, &holds_lock());
+    let holder = files::put_program(&holder, &holds_lock());
     let assistant = std::process::Command::new(&holder)
         .args([lock.as_os_str(), held.join("release").as_os_str()])
         .stdin(std::process::Stdio::null())
@@ -565,7 +565,7 @@ pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
     let lock = session_dir.join("session.lock");
     let release = dir.join("release");
     let holder = dir.join("holds-lock");
-    files::put_program(&holder, &holds_lock());
+    let holder = files::put_program(&holder, &holds_lock());
     let assistant = std::process::Command::new(&holder)
         .args([lock.as_os_str(), release.as_os_str()])
         .stdin(std::process::Stdio::null())
@@ -1808,7 +1808,7 @@ fn alices_session_with_child(w: &mut World, owner: String, child: String) {
         .join(format!(".ctxloom/sessions/{owner}/session.lock"));
     let release = dir.join("release");
     let holder = dir.join("holds-lock");
-    files::put_program(&holder, &holds_lock());
+    let holder = files::put_program(&holder, &holds_lock());
     let assistant = std::process::Command::new(&holder)
         .args([lock.as_os_str(), release.as_os_str()])
         .spawn()
@@ -7205,7 +7205,7 @@ fn tui_gated(w: &mut World, step: &cucumber::gherkin::Step, block: bool) {
     let blocking = block.then(|| {
         let lock = daemon_dir(w).join("daemon.lock");
         let holder = assistant_dir(w).join("blocks-daemons");
-        files::put_program(&holder, &waits_for_lock());
+        let holder = files::put_program(&holder, &waits_for_lock());
         std::process::Command::new(&holder)
             .args([lock.as_os_str(), unblock.as_os_str()])
             .spawn()
@@ -8189,7 +8189,7 @@ fn kill_and_block(w: &mut World) {
     let lock = daemon_dir(w).join("daemon.lock");
     let unblock = dir.join("unblock");
     let holder = dir.join("blocks-daemons");
-    files::put_program(&holder, &waits_for_lock());
+    let holder = files::put_program(&holder, &waits_for_lock());
     let blocker = std::process::Command::new(&holder)
         .args([lock.as_os_str(), unblock.as_os_str()])
         .spawn()

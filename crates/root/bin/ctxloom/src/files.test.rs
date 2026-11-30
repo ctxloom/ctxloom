@@ -174,18 +174,20 @@ pub(crate) fn put_mode(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>, mode: u3
 
 /// A program that runs `text`, a script for `sh`: written beside the program
 /// and linked to a shim, so no file the test wrote is exec'd (ETXTBSY). The
-/// only way a test makes a file to run; its directory made.
+/// only way a test makes a file to run; its directory made. The program's
+/// path is returned: it is the path given on unix, and `<path>.cmd` on
+/// Windows, so a test that runs it by path runs the returned one.
 ///
 /// Where the host cannot run one (`install_program` refuses `Unsupported`)
 /// it panics with [`UNSUPPORTED`] and the reason: a plain test asks
 /// [`runs_scripts`] first and never gets here, and the feature runner calls
 /// the scenario whose step did skipped (`gherkin_common::run_feature`).
-pub(crate) fn put_program(path: impl AsRef<Path>, text: &str) {
+pub(crate) fn put_program(path: impl AsRef<Path>, text: &str) -> PathBuf {
     if let Some(parent) = path.as_ref().parent() {
         mkdirs(parent);
     }
     match fixture_program::install_program(&*fs(), path.as_ref(), text) {
-        Ok(_) => {}
+        Ok(program) => program,
         Err(e) if e.kind() == std::io::ErrorKind::Unsupported => panic!("{UNSUPPORTED}{e}"),
         Err(e) => panic!("a program: {e:?}"),
     }

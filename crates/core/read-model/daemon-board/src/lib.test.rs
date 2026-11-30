@@ -189,12 +189,14 @@ fn a_run_keeps_its_state_and_the_turns_it_ended() {
             EndedTurn {
                 turn: 1,
                 message_ids: vec!["m1".to_string()],
-                failed: false
+                failed: false,
+                steered: false
             },
             EndedTurn {
                 turn: 3,
                 message_ids: vec!["m2".to_string()],
-                failed: true
+                failed: true,
+                steered: false
             },
         ]
     );
@@ -205,6 +207,45 @@ fn a_run_keeps_its_state_and_the_turns_it_ended() {
             .unwrap()
             .to_string()
     );
+}
+
+// A failure of class interrupted that follows a steer's InterruptRequested
+// for it is told apart on the record; one without, or of another class, is not.
+#[test]
+fn a_turn_a_steer_cut_is_marked_steered() {
+    use runs::InterruptRequested;
+    let failed = |class| {
+        RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+            turn: 1,
+            class,
+            detail: String::new(),
+            message_ids: vec!["m1".to_string()],
+        })
+        .to_any()
+    };
+    let cut = RunEvent::InterruptRequested(InterruptRequested {
+        turn: 1,
+        message_ids: vec!["m1".to_string()],
+    })
+    .to_any();
+    let steered_of = |events: Vec<Any>| {
+        let mut board = Board::new();
+        let mut all = run_events()[..1].to_vec();
+        all.extend(events);
+        board
+            .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, all))
+            .unwrap();
+        board.run(ID, 1).unwrap().ended_turns[0].steered
+    };
+    assert!(steered_of(vec![
+        cut.clone(),
+        failed(TurnFailureClass::Interrupted)
+    ]));
+    assert!(!steered_of(vec![failed(TurnFailureClass::Interrupted)]));
+    assert!(!steered_of(vec![
+        cut,
+        failed(TurnFailureClass::EngineError)
+    ]));
 }
 
 #[test]

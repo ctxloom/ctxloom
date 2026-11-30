@@ -378,6 +378,10 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 continue;
             };
             for ended in &run.ended_turns {
+                // A turn a steer cut was interrupted on purpose: no failure.
+                if ended.steered {
+                    continue;
+                }
                 let key = format!("{}{id}:{incarnation}:{}", crate::NOTICE_PREFIX, ended.turn);
                 let how = if ended.failed { "failed" } else { "finished" };
                 steps.push(Step::Send(

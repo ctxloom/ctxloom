@@ -30,9 +30,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
-use angzarr_embedded::v1::{Cover, DeliveryOutcome, EventBook, Uuid};
-use angzarr_embedded::{Failure, Payload, ProjectorHandler, Timestamp};
+use angzarr_embedded::v1::{Cover, DeliveryOutcome, Uuid};
+use angzarr_embedded::{Failure, Payload, Timestamp};
 use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use isolation_application::{IsolationError, Report, Verdict as Worktree, WorktreeUse};
@@ -80,7 +79,9 @@ pub trait Places: Send + Sync {
 /// The daemon's one store, as a destroy purges a stream of it whole.
 pub trait Purges: Send + Sync {
     /// Purge the stream `domain`/`root` at the head just read (retried on a
-    /// conflict); how many events it removed.
+    /// conflict), announced: every read model registered on the stream hears
+    /// its tombstone before this answers, and the caller feeds none; how many
+    /// events it removed.
     fn purge<'a>(&'a self, domain: &'a str, root: Uuid) -> Answer<'a, u64>;
 }
 
@@ -192,9 +193,9 @@ impl<E: Edge + 'static> Removing<'_, E> {
 
     /// Purge `record`'s streams (owner rulings 94, 94b, 98): its children
     /// closed and its owner told, its stream and each of its runs'
-    /// (UUIDv5(session, 1..=n)) purged from the one store, and the warm
-    /// read models told the streams are gone; how many events. The name's
-    /// claim is kept (94c).
+    /// (UUIDv5(session, 1..=n)) purged from the one store through the
+    /// kernel, which hands each tombstone to every read model registered on
+    /// the stream (`Purges`); how many events. The name's claim is kept (94c).
     async fn purge_streams(&self, record: &SessionRecord) -> Result<u64, AppError> {
         let session = uuid::Uuid::parse_str(&record.id)
             .map_err(|e| app_failed(&format!("the session id {}: {e}", record.id)))?;
@@ -213,7 +214,6 @@ impl<E: Edge + 'static> Removing<'_, E> {
                 .await
                 .map_err(|e| app_failed(&e.to_string()))?;
         }
-        self.forget(&roots).await;
         Ok(destroyed)
     }
 
@@ -280,38 +280,6 @@ impl<E: Edge + 'static> Removing<'_, E> {
             .await?;
         removal.applied = true;
         Ok(removal)
-    }
-
-    /// Tell the warm read models the purged streams are closed: the book of
-    /// each stream as the store now holds it, which ends in the purge's
-    /// tombstone, the session's to the index, the pending messages and the
-    /// board, its runs' to the board, which alone folds them.
-    async fn forget(&self, roots: &[(&str, Uuid)]) {
-        for (domain, root) in roots {
-            let cover = Cover {
-                domain: (*domain).to_string(),
-                root: Some(root.clone()),
-                edition: None,
-            };
-            // A stream the store cannot be read for is caught up anyway.
-            let Ok(pages) = self.api.parts.edge.events(&cover, 0).await else {
-                continue;
-            };
-            let request = ProjectRequest {
-                events: Some(EventBook {
-                    cover: Some(cover),
-                    next_sequence: pages.last().map_or(0, |page| page.sequence + 1),
-                    pages,
-                    snapshot: None,
-                }),
-            };
-            // A model that cannot fold it is caught up from the store anyway.
-            if *domain == SESSION_DOMAIN {
-                let _ = self.api.parts.index.dispatch(&request).await;
-                let _ = self.api.parts.pending.dispatch(&request).await;
-            }
-            let _ = self.api.parts.board.dispatch(&request).await;
-        }
     }
 }
 

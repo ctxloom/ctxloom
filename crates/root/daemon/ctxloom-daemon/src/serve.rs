@@ -795,7 +795,7 @@ async fn start(
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
         }),
-        Arc::new(super::places::StorePurges(core.store_handle())),
+        Arc::new(super::places::StorePurges(core.share())),
     );
     let calls = served(
         api,

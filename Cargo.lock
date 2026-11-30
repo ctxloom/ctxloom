@@ -5340,6 +5340,7 @@ dependencies = [
  "session-policies",
  "session-ports",
  "sessions",
+ "sessions-application",
  "time",
  "uuid",
 ]

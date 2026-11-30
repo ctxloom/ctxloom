@@ -91,3 +91,42 @@ fn a_launch_recording_no_program_gives_none() {
     let read = ChildInputs::of_launched(&sessions::ChildLaunched::default(), &TestSealing).unwrap();
     assert_eq!(read, ChildInputs::default());
 }
+
+// A program named by its file name alone (no directory) is still a program:
+// either part named is one.
+#[test]
+fn a_program_named_without_a_directory_is_still_the_program() {
+    let launched = sessions::ChildLaunched {
+        client_program: Some(sessions::ChildProgram {
+            name: "ctxloom".to_string(),
+            directory: String::new(),
+        }),
+        ..Default::default()
+    };
+    let read = ChildInputs::of_launched(&launched, &TestSealing).unwrap();
+    assert_eq!(
+        read.program,
+        Some(Program {
+            name: "ctxloom".to_string(),
+            dir: String::new(),
+        })
+    );
+}
+
+// A hold flushed whole is one with nothing set aside AND nothing left: either
+// one alone is not whole.
+#[test]
+fn a_hold_is_whole_only_with_nothing_set_aside_and_nothing_left() {
+    use super::HoldFlushed;
+    assert!(HoldFlushed::default().whole());
+    let set_aside = HoldFlushed {
+        set_aside: 1,
+        ..Default::default()
+    };
+    assert!(!set_aside.whole());
+    let left = HoldFlushed {
+        left: Some("a newer ctxloom's record".to_string()),
+        ..Default::default()
+    };
+    assert!(!left.whole());
+}

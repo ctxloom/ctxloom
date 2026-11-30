@@ -633,6 +633,22 @@ impl SessionIndexes {
         self.0.lock()
     }
 
+    /// The newest instant the index folded an event of the session `id`
+    /// (its stable id, as a record carries it): when the session's stream
+    /// last changed as the index has it. None for one it folded nothing of.
+    pub fn last_recorded(&self, id: &str) -> Option<Timestamp> {
+        let digits: Vec<u8> = id.bytes().filter(|byte| *byte != b'-').collect();
+        let root: Vec<u8> = digits
+            .chunks(2)
+            .map(|pair| {
+                std::str::from_utf8(pair)
+                    .ok()
+                    .and_then(|p| u8::from_str_radix(p, 16).ok())
+            })
+            .collect::<Option<_>>()?;
+        self.0.last_recorded(SESSION_DOMAIN, &root)
+    }
+
     /// The model's position: it moves each time a change is announced, so a
     /// reader that read the model at a position awaits [`Self::changed`]
     /// from it and loses no change in between.

@@ -34,7 +34,7 @@ use angzarr_embedded::angzarr_ports::BoxFuture;
 use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{Cover, EventBook, EventPage};
-use angzarr_embedded::{Any, PayloadError, ProjectorHandler, StoreError};
+use angzarr_embedded::{Any, PayloadError, ProjectorHandler, StoreError, Timestamp};
 
 /// A read model a [`Held`] folds: its fold, one stream's book at a time as
 /// the projector port hands it, and its view of a stream.
@@ -83,6 +83,20 @@ fn key(cover: &Cover) -> Key {
 #[derive(Clone, Debug)]
 struct Seen {
     next: u64,
+    /// The newest `recorded_at` of the pages folded on the stream.
+    at: Option<Timestamp>,
+}
+
+/// The later of two instants.
+fn later(a: Option<Timestamp>, b: Option<Timestamp>) -> Option<Timestamp> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if (b.seconds, b.nanos) > (a.seconds, a.nanos) {
+            b
+        } else {
+            a
+        }),
+        (a, b) => a.or(b),
+    }
 }
 
 /// What admitting a book came to.
@@ -145,6 +159,10 @@ impl<M: Model> Guarded<M> {
         let Some(last) = owed.last().map(|page| page.sequence) else {
             return Ok(Admitted::Folded);
         };
+        let newest = owed
+            .iter()
+            .filter_map(|page| page.meta.as_ref().and_then(|meta| meta.recorded_at))
+            .fold(None, |newest, at| later(newest, Some(at)));
         let trimmed = EventBook {
             cover: book.cover.clone(),
             pages: owed,
@@ -158,7 +176,17 @@ impl<M: Model> Guarded<M> {
         if closed.is_some() || self.behind.get(&key).is_some_and(|&(_, to)| last + 1 >= to) {
             self.behind.remove(&key);
         }
-        self.seen.insert(key, Seen { next: last + 1 });
+        let before = self.seen.get(&key).and_then(|seen| seen.at);
+        // After a tombstone the stream starts afresh; what is newest is the
+        // newest folded since, but never earlier than before (time only
+        // moves on).
+        self.seen.insert(
+            key,
+            Seen {
+                next: last + 1,
+                at: later(before, newest),
+            },
+        );
         Ok(Admitted::Folded)
     }
 }
@@ -343,17 +371,33 @@ impl<M: Model> Held<M> {
     /// is caught up as far as it knows. Derived from the fold, so a read
     /// answered from the model can say the model may be out of date.
     pub fn behind(&self) -> Vec<Behind> {
-        self.guarded()
+        let guarded = self.guarded();
+        guarded
             .behind
             .iter()
-            .map(|((domain, root, _), &(from, to))| Behind {
+            .map(|((domain, root, edition), &(from, to))| Behind {
                 projector: M::NAME,
                 domain: domain.clone(),
                 root: hex(root),
                 from,
                 to,
+                as_of: guarded
+                    .seen
+                    .get(&(domain.clone(), root.clone(), edition.clone()))
+                    .and_then(|seen| seen.at),
             })
             .collect()
+    }
+
+    /// The newest `recorded_at` of the events folded on the stream
+    /// `domain`/`root`: how current the model is on it. None for a stream it
+    /// has folded nothing of, or whose events carry no instant.
+    pub fn last_recorded(&self, domain: &str, root: &[u8]) -> Option<Timestamp> {
+        self.guarded()
+            .seen
+            .iter()
+            .filter(|((seen_domain, seen_root, _), _)| seen_domain == domain && seen_root == root)
+            .fold(None, |newest, (_, seen)| later(newest, seen.at))
     }
 
     /// The next sequence the fold is owed on the stream `domain`/`root`
@@ -453,6 +497,9 @@ pub struct Behind {
     pub from: u64,
     /// The sequence after the last missing.
     pub to: u64,
+    /// The newest instant folded on the stream: how current the model is on
+    /// it. None when it folded nothing of the stream.
+    pub as_of: Option<Timestamp>,
 }
 
 /// What a holder of a read model's handle asks to know whether it is

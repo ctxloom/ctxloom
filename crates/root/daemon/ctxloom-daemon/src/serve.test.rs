@@ -788,6 +788,7 @@ fn the_projections_behind_are_what_the_read_models_say_now() {
         root: "00".to_string(),
         from: 1,
         to: 4,
+        as_of: None,
     };
     *model.0.lock().unwrap() = vec![behind.clone()];
     assert_eq!(shared.projections_behind(), [behind]);

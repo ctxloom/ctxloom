@@ -103,6 +103,19 @@ impl DaemonClient {
         }
     }
 
+    /// The notices a plain read's `metadata` carries (a read of a projection
+    /// that is behind says how current it is, [`daemon_proto::NOTICE_METADATA`])
+    /// told to what hears, if any does: said by the command as the warnings
+    /// are. A library read's notices are its own ([`notices_in`]).
+    fn heard_notices(&self, metadata: &MetadataMap) {
+        if let Some(hears) = &self.hears {
+            let notices = notices_in(metadata);
+            if !notices.is_empty() {
+                hears(notices);
+            }
+        }
+    }
+
     /// This client, each destroy (`DeleteSession`, `SweepSessions`: its
     /// worktrees' git can outlast a read's deadline) bounded by `within`.
     pub fn destroying(self, within: Duration) -> DaemonClient {
@@ -346,6 +359,7 @@ macro_rules! call {
         match answered {
             Ok(Ok(response)) => {
                 $self.heard(response.metadata());
+                $self.heard_notices(response.metadata());
                 Ok(response.into_inner())
             }
             Ok(Err(status)) => {

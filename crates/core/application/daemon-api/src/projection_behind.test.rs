@@ -40,6 +40,7 @@ fn it_is_made_from_what_a_held_projection_says() {
         root: "0123456789abcdef0123456789abcdef".to_string(),
         from: 3,
         to: 7,
+        as_of: None,
     };
     assert_eq!(ProjectionBehind::from(from), behind());
 }

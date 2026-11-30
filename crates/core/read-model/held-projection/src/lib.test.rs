@@ -67,7 +67,7 @@ fn page(sequence: u64, cause: &str) -> EventPage {
                 })
             }),
             recorded_at: Some(Timestamp {
-                seconds: 1,
+                seconds: 1 + i64::try_from(sequence).unwrap(),
                 nanos: 0,
             }),
             ..EventMeta::default()
@@ -555,4 +555,52 @@ fn a_catch_up_that_hands_the_stream_whole_clears_the_mark() {
     assert_eq!(held.behind().len(), 1);
     hand(&held, book(1, 0..4, "a"));
     assert!(held.behind().is_empty());
+}
+
+fn at(seconds: i64) -> Option<Timestamp> {
+    Some(Timestamp { seconds, nanos: 0 })
+}
+
+// The fold keeps, per stream, the newest instant its events were recorded:
+// how current the model is on that stream. A stream it has folded nothing of
+// has none.
+#[test]
+fn the_newest_instant_folded_is_kept_per_stream() {
+    let held = Held::<Pages>::default();
+    assert_eq!(held.last_recorded("d", &[1; 16]), None);
+    hand(&held, book(1, 0..3, "a"));
+    hand(&held, book(2, 0..1, "b"));
+    assert_eq!(held.last_recorded("d", &[1; 16]), at(3));
+    assert_eq!(held.last_recorded("d", &[2; 16]), at(1));
+    assert_eq!(held.last_recorded("d", &[3; 16]), None);
+    assert_eq!(held.last_recorded("other", &[1; 16]), None);
+    hand(&held, book(1, 3..5, "a"));
+    assert_eq!(held.last_recorded("d", &[1; 16]), at(5));
+}
+
+// A page folded again, or passed over, moves nothing back.
+#[test]
+fn a_book_handed_again_does_not_move_the_instant() {
+    let held = Held::<Pages>::default();
+    hand(&held, book(1, 0..4, "a"));
+    hand(&held, book(1, 0..2, "a"));
+    assert_eq!(held.last_recorded("d", &[1; 16]), at(4));
+}
+
+// A projector behind says how current it is on the stream: the newest
+// instant it folded there.
+#[test]
+fn a_projector_behind_says_the_instant_it_folded_to() {
+    let store = Arc::new(Store {
+        reads: Mutex::new(Vec::new()),
+        fails: AtomicBool::new(true),
+    });
+    let held = Held::<Pages>::new(Some(store));
+    hand(&held, book(1, 0..2, "a"));
+    let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 5..6, "a")),
+    }));
+    let behind = held.behind();
+    assert_eq!(behind.len(), 1);
+    assert_eq!(behind[0].as_of, at(2));
 }

@@ -56,6 +56,7 @@
 
 mod admit;
 mod approvals;
+mod as_of;
 mod clean;
 mod deps_writes;
 #[cfg(feature = "purge")]
@@ -86,6 +87,7 @@ mod watch;
 pub use ::runs::{LaunchFinding, RunRejection};
 pub use admit::{admit, program_of};
 pub use approvals::{Approving, AskNames};
+pub use as_of::AsOf;
 pub use clean::Caches;
 pub use daemon_api_contract::{
     app_error, deps_error, launch, library_refusal, rejection_of, setup_error, ApiError,
@@ -137,6 +139,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut all = start_up::samples();
     all.extend(hand_over::samples());
     all.extend(projection_behind::samples());
+    all.extend(as_of::samples());
     all
 }
 

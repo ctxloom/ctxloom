@@ -397,15 +397,25 @@ pub(super) fn ended_session(w: &mut World, harp: &str) {
         ],
     );
     assert_eq!(seeded.code, 0, "{}", seeded.said());
-    let listed = run_now(
-        w,
-        &["session", "list", "--state", "ended", "--format", "json"],
-    );
-    assert!(
-        listed.stdout.contains(harp),
-        "the ended session is not listed as ended: {}",
-        listed.said()
-    );
+    // The seed wrote the store from its own process; the daemon's index
+    // takes it in at its next round, so the listing is waited for.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let listed = run_now(
+            w,
+            &["session", "list", "--state", "ended", "--format", "json"],
+        );
+        if listed.stdout.contains(harp) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the ended session is not listed as ended: {}; the daemon's log:\n{}",
+            listed.said(),
+            daemon_log_text(w)
+        );
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 }
 
 /// The harp of the project `name` beside this one, as `projects/<harp>`

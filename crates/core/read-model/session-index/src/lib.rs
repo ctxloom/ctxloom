@@ -653,6 +653,12 @@ impl SessionIndexes {
     }
 }
 
+impl held_projection::Behindness for SessionIndexes {
+    fn behind(&self) -> Vec<held_projection::Behind> {
+        self.0.behind()
+    }
+}
+
 impl ProjectorHandler for SessionIndexes {
     fn name(&self) -> &str {
         self.0.name()

@@ -64,6 +64,9 @@ pub trait Hosting: Send + Sync {
     /// Why its start-up catch-up (or its sweep) failed, while no later
     /// catch-up has succeeded (OD-52): it serves anyway, and says so.
     fn start_up_failed(&self) -> Option<String>;
+    /// Each stream a projector is behind on (a gap fill failed and no fold
+    /// has passed it since): what it answers for them may be out of date.
+    fn projections_behind(&self) -> Vec<held_projection::Behind>;
     /// The daemon's home's ctxloom directory, once it is gone (OD-60; owner
     /// ruling 2026-11-17: the daemon never makes a file in its home again
     /// once it has started); none while it is there, or cannot be told.
@@ -1365,6 +1368,13 @@ impl<E: Edge + 'static> Api<E> {
             .start_up_failed()
             .map(|why| crate::StartUpIncomplete { why }.notice())
             .into_iter()
+            .chain(
+                self.parts
+                    .hosting
+                    .projections_behind()
+                    .into_iter()
+                    .map(|behind| crate::ProjectionBehind::from(behind).notice()),
+            )
             .chain(self.handing_over())
             .collect()
     }

@@ -1524,6 +1524,7 @@ dependencies = [
  "daemon-proto",
  "deps-application",
  "exit-code",
+ "held-projection",
  "hex",
  "init-application",
  "isolation-application",

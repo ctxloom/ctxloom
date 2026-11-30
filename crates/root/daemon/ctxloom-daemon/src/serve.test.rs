@@ -758,3 +758,54 @@ fn the_lifeline_watch_exits_a_daemon_whose_test_is_gone_after_its_grace_alone() 
         "a daemon that ended itself is not ended again"
     );
 }
+
+/// A read model that says where it is behind, as a test sets it.
+#[derive(Default)]
+struct Behindly(Mutex<Vec<held_projection::Behind>>);
+
+impl held_projection::Behindness for Behindly {
+    fn behind(&self) -> Vec<held_projection::Behind> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+// The daemon says each stream a read model is behind on, as the models say it
+// now: none while they are caught up, and none again once they have caught up.
+#[test]
+fn the_projections_behind_are_what_the_read_models_say_now() {
+    use daemon_api::Hosting;
+    let model = Arc::new(Behindly::default());
+    let shared = super::Shared::new(
+        session_index::SessionIndexes::default(),
+        daemon_board::Boards::default(),
+        unsaid(),
+    )
+    .looking_behind(vec![model.clone()]);
+    assert!(shared.projections_behind().is_empty());
+    let behind = held_projection::Behind {
+        projector: "board",
+        domain: "runs".to_string(),
+        root: "00".to_string(),
+        from: 1,
+        to: 4,
+    };
+    *model.0.lock().unwrap() = vec![behind.clone()];
+    assert_eq!(shared.projections_behind(), [behind]);
+    model.0.lock().unwrap().clear();
+    assert!(shared.projections_behind().is_empty());
+}
+
+// Every read model the daemon registers is asked, whichever it is.
+#[test]
+fn every_registered_read_model_is_asked_where_it_is_behind() {
+    let store = Arc::new(angzarr_embedded::testing::MemoryStore::default());
+    assert_eq!(
+        crate::core_link::Projectors::filled(&store)
+            .behindness()
+            .len(),
+        9
+    );
+    assert!(crate::core_link::Projectors::default()
+        .behindness()
+        .is_empty());
+}

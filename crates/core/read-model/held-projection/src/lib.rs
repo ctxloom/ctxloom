@@ -455,6 +455,20 @@ pub struct Behind {
     pub to: u64,
 }
 
+/// What a holder of a read model's handle asks to know whether it is
+/// behind, without knowing the model's type: object safe, so a daemon keeps a
+/// list of them.
+pub trait Behindness: Send + Sync {
+    /// Where the projector is behind, as [`Held::behind`] says.
+    fn behind(&self) -> Vec<Behind>;
+}
+
+impl<M: Model> Behindness for Held<M> {
+    fn behind(&self) -> Vec<Behind> {
+        Held::behind(self)
+    }
+}
+
 /// A projector's gap fill failed: the store could not give the pages between
 /// where the model is on a stream and where a book starts, so the model did
 /// not fold the book. Said as the handler's error, never a panic: the model is

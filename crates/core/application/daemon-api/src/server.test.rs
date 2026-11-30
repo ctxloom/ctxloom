@@ -160,6 +160,8 @@ pub(crate) struct Loop {
     within: Mutex<Vec<Option<std::time::Duration>>>,
     /// Why its start-up catch-up failed, while it stands (OD-52).
     start_up: Mutex<Option<String>>,
+    /// The streams a projector is behind on.
+    pub(crate) behind: Mutex<Vec<held_projection::Behind>>,
     /// The daemon's home's ctxloom directory, once a test removed it.
     pub(crate) home_gone: Mutex<Option<String>>,
 }
@@ -196,6 +198,10 @@ impl Hosting for Loop {
 
     fn start_up_failed(&self) -> Option<String> {
         self.start_up.lock().unwrap().clone()
+    }
+
+    fn projections_behind(&self) -> Vec<held_projection::Behind> {
+        self.behind.lock().unwrap().clone()
     }
 
     fn home_gone(&self) -> Option<String> {
@@ -513,6 +519,31 @@ async fn the_calls_warnings_are_the_daemons_standing_ones() {
     *f.hosting.start_up.lock().unwrap() = None;
     f.hosting.hosted.lock().unwrap().clear();
     assert!(Calls::warnings(&f.api).is_empty());
+}
+
+// A projector behind (a gap fill failed, no fold has passed it) is a standing
+// warning: GetDaemon says it, so does what the edge attaches to every other
+// answer, and both stop saying it once the projector has caught up.
+#[tokio::test]
+async fn a_projection_behind_is_a_standing_warning_until_it_catches_up() {
+    let f = fixture(vec![]);
+    assert!(Calls::warnings(&f.api).is_empty());
+    let behind = held_projection::Behind {
+        projector: "session-index",
+        domain: "sessions".to_string(),
+        root: "0123456789abcdef0123456789abcdef".to_string(),
+        from: 3,
+        to: 7,
+    };
+    *f.hosting.behind.lock().unwrap() = vec![behind.clone()];
+    let expected = crate::ProjectionBehind::from(behind).notice();
+    let daemon = f.api.get_daemon().await.unwrap();
+    assert_eq!(daemon.warnings, std::slice::from_ref(&expected));
+    assert_eq!(daemon.warnings[0].code, "daemon-api-projection-behind");
+    assert_eq!(Calls::warnings(&f.api), [expected]);
+    f.hosting.behind.lock().unwrap().clear();
+    assert!(Calls::warnings(&f.api).is_empty());
+    assert!(f.api.get_daemon().await.unwrap().warnings.is_empty());
 }
 
 // StopDaemon with nothing hosted: asked to drain.

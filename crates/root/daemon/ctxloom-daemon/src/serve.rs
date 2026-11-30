@@ -422,7 +422,8 @@ fn shared_over(kept: &Projectors, (fs, home): (&Arc<dyn Fs>, &Path), pace: Pace)
                 configured: configured_drain_timeout(fs, home),
             },
         )
-        .watching(DaemonFiles::new(Arc::clone(fs), home)),
+        .watching(DaemonFiles::new(Arc::clone(fs), home))
+        .looking_behind(kept.behindness()),
     )
 }
 
@@ -1727,6 +1728,8 @@ struct Shared {
     start_up: Mutex<Option<String>>,
     /// Where a drain's period comes from.
     period: Period,
+    /// The read models, asked where each is behind (a standing warning).
+    behindness: Vec<Arc<dyn held_projection::Behindness>>,
     /// The daemon's home's ctxloom directory, once it is gone (OD-60, owner
     /// 2026-11-17), looked at each time it is asked.
     home_gone: HomeGone,
@@ -1778,7 +1781,16 @@ impl Shared {
             wake: Arc::new(tokio::sync::Notify::new()),
             heartbeat: Arc::default(),
             start_up: Mutex::new(None),
+            behindness: Vec::new(),
             home_gone: Box::new(|| None),
+        }
+    }
+
+    /// The same, asking `models` where each is behind.
+    fn looking_behind(self, models: Vec<Arc<dyn held_projection::Behindness>>) -> Shared {
+        Shared {
+            behindness: models,
+            ..self
         }
     }
 
@@ -1930,6 +1942,13 @@ impl daemon_api::Hosting for Shared {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    fn projections_behind(&self) -> Vec<held_projection::Behind> {
+        self.behindness
+            .iter()
+            .flat_map(|model| model.behind())
+            .collect()
     }
 }
 

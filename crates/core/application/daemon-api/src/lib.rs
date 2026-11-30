@@ -70,6 +70,7 @@ mod init;
 mod legacy_stores;
 mod library_reads;
 pub mod library_writes;
+mod projection_behind;
 mod reactions;
 mod run_log;
 mod runs;
@@ -100,6 +101,7 @@ pub use imports::Imports;
 pub use legacy_stores::LegacyStores;
 pub use library_api::premise::{render_premise_index, Shown};
 pub use library_reads::{Libraries, LibraryRequest};
+pub use projection_behind::ProjectionBehind;
 pub use reactions::{Deliveries, LibraryTail};
 pub use run_log::{RunStream, StreamRunLog};
 pub use run_ports::{wake_line, wake_nonce, WakePost};
@@ -134,6 +136,7 @@ pub const EN_US: (&str, &str) = (
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut all = start_up::samples();
     all.extend(hand_over::samples());
+    all.extend(projection_behind::samples());
     all
 }
 

@@ -489,6 +489,16 @@ pub(super) fn set_up_and_running(w: &mut World, dir: &Path, harp: &str) {
         .spawn()
         .expect("her assistant starts");
     w.daemon_spec.holders.push(assistant);
+    // Held before the step ends, as a perl one-liner was: the binary's own
+    // `test hold-lock` takes longer to start, and a daemon round that folds
+    // the session first sees it ended, which taking the lock after is no
+    // event to push.
+    until(
+        w,
+        "her assistant to hold the session's lock",
+        DAEMON_WAIT,
+        |_| procs::lock_held(&lock).then_some(()),
+    );
 }
 
 /// A daemon serving, draining, and hosting `child`, which does not end its

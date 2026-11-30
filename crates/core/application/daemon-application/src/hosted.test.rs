@@ -3162,6 +3162,22 @@ async fn a_restart_asked_of_a_busy_child_waits_for_its_turn_to_end() {
     assert_eq!(started[1].resume.as_deref(), Some("n1"));
 }
 
+// A destroy of a live session ends its run through the kernel (the reaper's
+// `RecordRunnerLost`) while its engine still runs: the daemon ends the engine
+// it hosts, once, and the incarnation is not ended twice.
+#[tokio::test]
+async fn a_hosted_child_whose_run_was_ended_under_it_has_its_engine_ended() {
+    let mut world = idle_bound_child().await;
+    let run = runs::run_root(CHILD, 1);
+    runs_application::Facts::new(Arc::clone(&world.edge))
+        .runner_lost(&run)
+        .await
+        .unwrap();
+    world.tick().await;
+    world.tick().await;
+    assert_eq!(world.engine.asked.lock().unwrap().ends, 1, "ended once");
+}
+
 // Asked twice, or replayed after it was carried out, it restarts once.
 #[tokio::test]
 async fn a_request_asked_twice_or_replayed_restarts_once() {

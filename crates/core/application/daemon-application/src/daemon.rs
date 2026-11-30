@@ -1983,9 +1983,14 @@ impl<E: Edge + 'static> Daemon<E> {
             self.hosted
                 .iter()
                 .filter(|(_, hosted)| {
-                    board
-                        .run(&hosted.at.session, hosted.at.incarnation)
-                        .is_some_and(|run| run.state.ended.is_some())
+                    // Ended, or gone with its session: a destroy ends a
+                    // live session's runs through the kernel and then purges
+                    // them, and its engine, which did not exit on its own,
+                    // is ended below.
+                    match board.run(&hosted.at.session, hosted.at.incarnation) {
+                        Some(run) => run.state.ended.is_some(),
+                        None => board.session(&hosted.at.session).is_none(),
+                    }
                 })
                 .map(|(run, _)| run.clone())
                 .collect()
@@ -2009,6 +2014,14 @@ impl<E: Edge + 'static> Daemon<E> {
         let facts = Facts::new(Arc::clone(&self.edge));
         // Ended to be handed over (s4-Q4): the next daemon re-hosts it.
         let cause = self.end_cause(run);
+        // Its run is over and this daemon did not end its engine: one that
+        // exited by itself is gone and this is a no-op; one whose run was
+        // ended under it (a destroy of its session) is ended now.
+        if cause == "runner-exit" {
+            if let Some(hosted) = self.hosted.get(run) {
+                let _ = hosted.control.end(END_GRACE);
+            }
+        }
         let _ = facts
             .incarnation_ended(&at.session, at.incarnation, cause)
             .await;

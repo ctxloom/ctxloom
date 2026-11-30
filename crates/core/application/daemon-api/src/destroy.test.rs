@@ -413,7 +413,9 @@ async fn a_delete_destroys_the_session_its_runs_and_its_directory() {
         + head(&f.world, runs::RUN_DOMAIN, run).await;
     let done = f.api.delete_session(delete(NAME, true)).await.unwrap();
     assert_eq!(done.applied, Some(true));
-    assert_eq!(done.events_destroyed, events);
+    // The run was enqueued and never ended: the destroy ends it (its end, and
+    // its incarnation's) through the kernel before it purges, two events more.
+    assert_eq!(done.events_destroyed, events + 2);
     assert_eq!(done.bytes_freed, 7);
     assert!(purged(&f.world, sessions::SESSION_DOMAIN, session).await);
     assert!(purged(&f.world, runs::RUN_DOMAIN, run).await);

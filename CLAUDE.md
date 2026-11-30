@@ -773,7 +773,19 @@ intent (its classification is the removal's judgement) and recorded done
 at once. Then the session's whole directory, its lock inside it (authored
 files too, a link never followed), is renamed into its checkout's
 `state/trash/<removal id>/` (`Places::operations`, content-fs's
-`TreeOperations`; the `trashed` kill point), then the session's stream and
+`TreeOperations`; the `trashed` kill point), then, in the `purge` step and
+before any stream is purged
+(`Removing::end_live_runs`; no new step, command or fact), each run of the
+session not yet ended is ended THROUGH THE KERNEL as the sweep ends a run whose
+holder is gone (`run_launcher::Reaper`: its open turns failed `runner-lost`,
+`RecordRunnerLost` or `RecordLaunchOrphaned`, which releases its lease, then
+its incarnation's end, `orphaned`; every fact keyed by its run, so a retried or
+resumed removal's are DUPLICATES), so a live session destroyed with
+`--even-if-live` leaves no run started and no lease open in the pending
+launches or the board; a session whose runs ended is passed over untouched. The
+daemon ends the engine it hosts for a run so ended (`Daemon::hear`: a hosted
+child whose run is ended, or gone with its session, and whose engine this daemon
+did not end itself, is ended). Then the session's stream and
 each run stream UUIDv5(session, 1..=n) are purged from the store, each
 guarded by the head just read (retried on a conflict), then the trash slot
 is removed (`Operation::Purge`), so none is left; the name's claim is kept,
@@ -3315,12 +3327,12 @@ looks at the fold once, before it flushes the judged holds (a held exit report
 the flush delivers ends its run in the fold, and the judgement is of the run as
 it was). The round's default period is 500 ms (`daemon serve --poll-ms`, was
 100): a commit through the daemon's own store handles wakes the loop at once, so
-the period is the fallback for a change nothing announced. Not yet through the
-kernel: a destroy's purge (`daemon-api`'s `forget` hands the tombstones to the
-index, the pending messages and the board by hand, and not to this fold, so a
-purged LIVE session's run stays started in it until the daemon restarts; an
-ended run holds no lease and is neither owed nor started, so a purge of an ended
-session leaves nothing that counts). `run_launcher::Launcher` (a hosted
+the period is the fallback for a change nothing announced. A purge
+commits through no kernel (angzarr has no such path), so a destroy ENDS what is
+live through it first (below, `session remove`): the fold has the end as any
+other, and the tombstones `forget` hands the index, the pending messages and
+the board by hand are only the tidying of streams already ended.
+`run_launcher::Launcher` (a hosted
 one-shot's or terminal's launch) still walks its own `CatchUp<PendingLaunches>`
 per step; it does not share the daemon's handle yet. The tests' `TestEdge`
 (run-launcher's fakes) folds the launches inline as the kernel does

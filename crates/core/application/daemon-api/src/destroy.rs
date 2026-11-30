@@ -28,6 +28,7 @@
 //! which carries its plan, so the client says what was not done.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
 use angzarr_embedded::v1::{Cover, DeliveryOutcome, EventBook, Uuid};
@@ -135,6 +136,60 @@ impl<E: Edge + 'static> Removing<'_, E> {
         Ok(())
     }
 
+    /// Before a destroy's purge, end what is still live of `record` THROUGH
+    /// THE KERNEL, so every registered model (the pending launches, the board)
+    /// folds the end as it folds any other and no purge is left to
+    /// hand-deliver it: each run of the session not ended is ended as the
+    /// sweep ends a run whose holder is gone (`run_launcher::Reaper`: its open
+    /// turns failed `runner-lost`, `RecordRunnerLost` or
+    /// `RecordLaunchOrphaned`, which releases its lease, then its
+    /// incarnation's end), each fact keyed by its run, so a retried or resumed
+    /// removal's are DUPLICATES. A run already ended, or never enqueued, is
+    /// passed over: a finished session's destroy is as it was. The daemon's
+    /// loop ends the engine it hosts for such a run (`Daemon::hear`).
+    async fn end_live_runs(&self, record: &SessionRecord) -> Result<(), AppError> {
+        use angzarr_embedded::v1::event_page;
+        let mut live = Vec::new();
+        for incarnation in 1..=record.incarnation.max(1) {
+            let run = runs::run_root(&record.id, incarnation);
+            let cover = Cover {
+                domain: runs::RUN_DOMAIN.to_string(),
+                root: Some(run.clone()),
+                edition: None,
+            };
+            let pages = self
+                .api
+                .parts
+                .edge
+                .events(&cover, 0)
+                .await
+                .map_err(|e| app_failed(&e.to_string()))?;
+            let said = |suffix: &str| {
+                pages.iter().any(|page| match &page.body {
+                    Some(event_page::Body::Event(any)) => any.type_url.ends_with(suffix),
+                    _ => false,
+                })
+            };
+            if pages.is_empty() || said(".RunEnded") {
+                continue;
+            }
+            live.push(run_launcher::LostRun {
+                run,
+                session: record.id.clone(),
+                incarnation,
+                harp: record.harp.clone(),
+                project_dir: record.project_dir.clone(),
+                started: said(".RunnerStartedRecorded"),
+                ended: false,
+            });
+        }
+        run_launcher::Reaper::new(Arc::clone(&self.api.parts.edge))
+            .reap(&live)
+            .await
+            .map(drop)
+            .map_err(|e| app_failed(&e.to_string()))
+    }
+
     /// Purge `record`'s streams (owner rulings 94, 94b, 98): its children
     /// closed and its owner told, its stream and each of its runs'
     /// (UUIDv5(session, 1..=n)) purged from the one store, and the warm
@@ -147,6 +202,7 @@ impl<E: Edge + 'static> Removing<'_, E> {
         for incarnation in 1..=record.incarnation.max(1) {
             roots.push((runs::RUN_DOMAIN, runs::run_root(&record.id, incarnation)));
         }
+        self.end_live_runs(record).await?;
         self.unlink(record).await?;
         let mut destroyed = 0;
         for (domain, root) in &roots {

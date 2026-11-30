@@ -399,6 +399,7 @@ fn a_launch_records_the_child_on_the_owner() {
             engine: "claude-code".to_string(),
             depth: 1,
             prompt: "port the parser".to_string(),
+            client_program: Some(crate::ChildProgram::default()),
             ..Default::default()
         })]
     );
@@ -605,9 +606,30 @@ fn a_launch_records_the_requested_agent_the_program_the_places_and_the_sealed_en
         panic!("one ChildLaunched: {events:?}");
     };
     assert_eq!(launched.agent, "reviewer");
-    assert_eq!(launched.client_program, command.client_program);
+    assert_eq!(
+        launched.client_program,
+        Some(command.client_program.clone())
+    );
     assert_eq!(launched.settings_places, command.settings_places);
     assert_eq!(launched.env, command.env);
     // A secret rides the message only sealed: no entry carries it plain.
     assert!(launched.env.iter().all(|e| e.plain.is_empty()));
+}
+
+// A ChildLaunched recorded before P3 names no client program: it still reads
+// (none, the daemon's own), so a store holding one folds and the daemon's
+// start-up catch-up does not fail on it.
+#[test]
+fn a_child_launched_recorded_before_p3_without_a_program_still_reads() {
+    let wire = sessions_proto::v1::ChildLaunched {
+        child: Some(sessions_proto::v1::SessionRef {
+            project_id: "calm-otter".to_string(),
+            session: CHILD.to_string(),
+        }),
+        harp: "old-child".to_string(),
+        ..Default::default()
+    };
+    let launched = ChildLaunched::try_from(wire).expect("an old ChildLaunched reads");
+    assert_eq!(launched.client_program, None);
+    assert_eq!(launched.harp, "old-child");
 }

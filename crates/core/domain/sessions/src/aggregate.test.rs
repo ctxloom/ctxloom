@@ -1570,3 +1570,35 @@ fn engine_session_ended_leaves_the_session_live_and_recording() {
     assert_eq!(session.fact(ended, "hook:engine-end:s:n1:clear").len(), 1);
     assert_eq!(session.fact(prompt_fact(), "hook:prompt:s:after").len(), 1);
 }
+
+#[test]
+fn elicitation_asked_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordElicitationAsked {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:elicit:s:e");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::ElicitationAsked(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:elicit:s:e").is_empty());
+    assert!(Session::new().fact(fact(), "hook:elicit:s:e").is_empty());
+}
+
+#[test]
+fn elicitation_answered_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordElicitationAnswered {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:elicit-result:s:e");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::ElicitationAnswered(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:elicit-result:s:e").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:elicit-result:s:e")
+        .is_empty());
+}

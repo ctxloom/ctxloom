@@ -33,6 +33,8 @@ pub enum Observation {
     /// A tool call began (the engine's pre-tool event); closed by the
     /// [`Observation::ToolCall`] of the same call id.
     ToolStarted(sessions::RecordToolStarted),
+    ElicitationAnswered(sessions::RecordElicitationAnswered),
+    ElicitationAsked(sessions::RecordElicitationAsked),
     EngineSessionEnded(sessions::RecordEngineSessionEnded),
     ToolDenied(sessions::RecordToolDenied),
     Notified(sessions::RecordNotified),
@@ -233,6 +235,43 @@ fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
                 extra: event.extra.clone(),
             },
         )],
+        _ => observe_more(event),
+    }
+}
+
+/// The observations of the interaction kinds (an elicitation, an expansion, the
+/// instructions loaded, a task): each a plain record.
+fn observe_more(event: &HookEvent) -> Vec<Observation> {
+    match event.event.as_str() {
+        "elicitation" => {
+            let message = detail(event, "message");
+            vec![Observation::ElicitationAsked(
+                sessions::RecordElicitationAsked {
+                    prompt_id: event.prompt_id.clone(),
+                    mcp_server: detail(event, "mcp_server_name").to_string(),
+                    mode: detail(event, "mode").to_string(),
+                    elicitation_id: detail(event, "elicitation_id").to_string(),
+                    message_bytes: message.len() as u64,
+                    message_sha256: digest(message),
+                    extra: event.extra.clone(),
+                },
+            )]
+        }
+        "elicitation_result" => {
+            let content = detail(event, "content");
+            vec![Observation::ElicitationAnswered(
+                sessions::RecordElicitationAnswered {
+                    prompt_id: event.prompt_id.clone(),
+                    mcp_server: detail(event, "mcp_server_name").to_string(),
+                    mode: detail(event, "mode").to_string(),
+                    elicitation_id: detail(event, "elicitation_id").to_string(),
+                    action: detail(event, "action").to_string(),
+                    content_bytes: content.len() as u64,
+                    content_sha256: digest(content),
+                    extra: event.extra.clone(),
+                },
+            )]
+        }
         _ => Vec::new(),
     }
 }
@@ -282,6 +321,16 @@ fn session_start(event: &HookEvent) -> Vec<Observation> {
 /// payload had none.
 fn detail<'a>(event: &'a HookEvent, key: &str) -> &'a str {
     event.details.get(key).map_or("", String::as_str)
+}
+
+/// The key an elicitation's fact is deduplicated by: its id, else (the engine
+/// gave none) the first 16 characters of its text's digest.
+fn keyed<'a>(id: &'a str, sha256: &'a str) -> &'a str {
+    if id.is_empty() {
+        sha256.get(..16).unwrap_or(sha256)
+    } else {
+        id
+    }
 }
 
 /// The SHA-256 (lowercase hex) of `text`: what free text is recorded as
@@ -341,6 +390,14 @@ impl Observation {
                 "hook:engine-end:{session}:{}:{}",
                 f.native_session, f.reason
             ),
+            Observation::ElicitationAsked(f) => format!(
+                "hook:elicit:{session}:{}",
+                keyed(&f.elicitation_id, &f.message_sha256)
+            ),
+            Observation::ElicitationAnswered(f) => format!(
+                "hook:elicit-result:{session}:{}",
+                keyed(&f.elicitation_id, &f.content_sha256)
+            ),
             Observation::TurnEnded(f) => format!("hook:turn-end:{session}:{}", f.prompt_id),
             Observation::Cleared(f) => format!("hook:clear:{session}:{}", f.native_session),
             // As `sessions::bind_book` keys it, so the hook's bind and any
@@ -379,6 +436,8 @@ impl Observation {
             Observation::AssistantText(f) => any(f),
             Observation::ToolCall(f) => any(f),
             Observation::ToolStarted(f) => any(f),
+            Observation::ElicitationAnswered(f) => any(f),
+            Observation::ElicitationAsked(f) => any(f),
             Observation::EngineSessionEnded(f) => any(f),
             Observation::ToolDenied(f) => any(f),
             Observation::Notified(f) => any(f),
@@ -468,6 +527,8 @@ fn is_capture_fact(book: &CommandBook) -> bool {
             url::<sessions::RecordAssistantText>(),
             url::<sessions::RecordToolCall>(),
             url::<sessions::RecordToolStarted>(),
+            url::<sessions::RecordElicitationAnswered>(),
+            url::<sessions::RecordElicitationAsked>(),
             url::<sessions::RecordEngineSessionEnded>(),
             url::<sessions::RecordToolDenied>(),
             url::<sessions::RecordNotified>(),

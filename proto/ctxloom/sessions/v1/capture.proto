@@ -637,3 +637,61 @@ message EngineSessionEnded {
   string reason = 2;
   map<string, string> extra = 3;
 }
+
+// An MCP server asked the user for input (claude's Elicitation): the server, the mode (`form` or `url`), the elicitation's id and the message as size and SHA-256 only. The requested schema and any URL are not recorded. external_id `hook:elicit:<session>:<elicitation id, else the message digest>`.
+message RecordElicitationAsked {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ElicitationAsked"]
+  };
+
+  string prompt_id = 1;
+  string mcp_server = 2;
+  string mode = 3;
+  string elicitation_id = 4;
+  uint64 message_bytes = 5;
+  string message_sha256 = 6;
+  map<string, string> extra = 7;
+}
+
+message ElicitationAsked {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string mcp_server = 2;
+  string mode = 3;
+  string elicitation_id = 4;
+  uint64 message_bytes = 5;
+  string message_sha256 = 6;
+  map<string, string> extra = 7;
+}
+
+// The user answered an MCP server's elicitation (claude's ElicitationResult): the server, the mode, the id and the action (`accept`, `decline`, `cancel`); the answered content as size and SHA-256 only. external_id `hook:elicit-result:<session>:<elicitation id, else the content digest>`.
+message RecordElicitationAnswered {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ElicitationAnswered"]
+  };
+
+  string prompt_id = 1;
+  string mcp_server = 2;
+  string mode = 3;
+  string elicitation_id = 4;
+  string action = 5;
+  uint64 content_bytes = 6;
+  string content_sha256 = 7;
+  map<string, string> extra = 8;
+}
+
+message ElicitationAnswered {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string mcp_server = 2;
+  string mode = 3;
+  string elicitation_id = 4;
+  string action = 5;
+  uint64 content_bytes = 6;
+  string content_sha256 = 7;
+  map<string, string> extra = 8;
+}

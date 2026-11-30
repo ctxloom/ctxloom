@@ -33,6 +33,8 @@ fn unified(native: &str) -> String {
         "SubagentStop" => "subagent_stop",
         "Notification" => "notification",
         "PermissionDenied" => "permission_denied",
+        "Elicitation" => "elicitation",
+        "ElicitationResult" => "elicitation_result",
         "PreCompact" => "compaction_before",
         "PostCompact" => "compaction_after",
         other => other,
@@ -224,6 +226,20 @@ const DETAIL_KEYS: &[(&str, &[&str])] = &[
     ("Notification", &["message", "title", "notification_type"]),
     ("PermissionDenied", &[]),
     ("SessionEnd", &[]),
+    (
+        "Elicitation",
+        &["mcp_server_name", "mode", "elicitation_id", "message"],
+    ),
+    (
+        "ElicitationResult",
+        &[
+            "mcp_server_name",
+            "mode",
+            "elicitation_id",
+            "action",
+            "content",
+        ],
+    ),
     // details-table: one row a native event
 ];
 
@@ -314,6 +330,13 @@ impl HookCodec for Codec {
                 ),
                 // What it said, masked, one line.
                 "Notification" => tool_view::engine_data(
+                    NAME,
+                    &tool_view::summary_line(&text(&doc, "message")),
+                    "",
+                    None,
+                ),
+                // What the server asked, masked, one line.
+                "Elicitation" => tool_view::engine_data(
                     NAME,
                     &tool_view::summary_line(&text(&doc, "message")),
                     "",

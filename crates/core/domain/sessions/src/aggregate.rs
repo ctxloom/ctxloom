@@ -46,6 +46,8 @@ use crate::{
     RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted,
     RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
+use crate::{ElicitationAnswered, RecordElicitationAnswered};
+use crate::{ElicitationAsked, RecordElicitationAsked};
 use crate::{EngineSessionEnded, RecordEngineSessionEnded};
 use crate::{Notified, RecordNotified};
 use crate::{RecordSubagentStarted, SubagentStarted};
@@ -680,6 +682,47 @@ impl SessionAggregate {
         }))
     }
 
+    /// RecordElicitationAsked: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordElicitationAsked)]
+    fn hook_elicitation_asked(
+        &self,
+        fact: RecordElicitationAsked,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ElicitationAsked {
+            prompt_id: fact.prompt_id,
+            mcp_server: fact.mcp_server,
+            mode: fact.mode,
+            elicitation_id: fact.elicitation_id,
+            message_bytes: fact.message_bytes,
+            message_sha256: fact.message_sha256,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordElicitationAnswered: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordElicitationAnswered)]
+    fn hook_elicitation_answered(
+        &self,
+        fact: RecordElicitationAnswered,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ElicitationAnswered {
+            prompt_id: fact.prompt_id,
+            mcp_server: fact.mcp_server,
+            mode: fact.mode,
+            elicitation_id: fact.elicitation_id,
+            action: fact.action,
+            content_bytes: fact.content_bytes,
+            content_sha256: fact.content_sha256,
+            extra: fact.extra,
+        }))
+    }
+
     /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a live session, nothing on a stream with none.
     #[handles_fact(RecordTurnEnded)]
@@ -923,6 +966,22 @@ impl SessionAggregate {
     #[cfg_attr(test, mutants::skip)]
     #[applies(TurnEnded)]
     fn applied_turnended(&mut self, event: TurnEnded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(ElicitationAnswered)]
+    fn applied_elicitation_answered(&mut self, event: ElicitationAnswered, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(ElicitationAsked)]
+    fn applied_elicitation_asked(&mut self, event: ElicitationAsked, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

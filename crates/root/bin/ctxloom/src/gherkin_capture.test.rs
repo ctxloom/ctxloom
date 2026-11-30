@@ -464,6 +464,8 @@ fn child_registered(w: &mut World) {
     assert_eq!(
         registered,
         [
+            "Elicitation",
+            "ElicitationResult",
             "MessageDisplay",
             "PermissionDenied",
             "PostCompact",

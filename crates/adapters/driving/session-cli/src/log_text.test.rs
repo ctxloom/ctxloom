@@ -516,3 +516,33 @@ fn engine_session_ended_reads_as_words() {
     assert_eq!(words_of(&ended(""), &of), "engine session ended");
     assert_eq!(super::tone_of(&ended("clear"), &of), Some(Tone::Quiet));
 }
+
+#[test]
+fn elicitation_asked_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let mut asked = entry(Arm::Elicitation(v1::LogElicitation {
+        mcp_server: "github".to_string(),
+        state: v1::log_elicitation::State::Asked as i32,
+        ..v1::LogElicitation::default()
+    }));
+    assert_eq!(words_of(&asked, &of), "elicitation by github asked");
+    asked.extra.insert(
+        "claude-code.summary".to_string(),
+        "Pick a repository".to_string(),
+    );
+    assert_eq!(
+        words_of(&asked, &of),
+        "elicitation by github asked: Pick a repository"
+    );
+    let answered = entry(Arm::Elicitation(v1::LogElicitation {
+        mcp_server: "github".to_string(),
+        action: "accept".to_string(),
+        state: v1::log_elicitation::State::Answered as i32,
+        ..v1::LogElicitation::default()
+    }));
+    assert_eq!(words_of(&answered, &of), "elicitation by github: accept");
+    assert_eq!(super::tone_of(&answered, &of), Some(Tone::Tool));
+}

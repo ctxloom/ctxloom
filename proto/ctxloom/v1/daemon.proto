@@ -1845,6 +1845,7 @@ message LogEntry {
     LogNotified notified = 17;
     LogToolDenied tool_denied = 18;
     LogEngineSessionEnd engine_session_end = 19;
+    LogElicitation elicitation = 20;
   }
   // The engine's own data for this entry that no common arm holds, as its
   // adapter attached it to the observation: keys namespaced by engine
@@ -1956,6 +1957,20 @@ message LogToolDenied {
 message LogEngineSessionEnd {
   string native_session = 1;
   string reason = 2;
+}
+
+// An MCP server asked the user for input, and what the user answered (claude's Elicitation and ElicitationResult). Neither the message nor the answered content is recorded: their sizes and SHA-256 are on the facts; the message's first line, masked, is the asked entry's `extra`.
+message LogElicitation {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    ASKED = 1;
+    ANSWERED = 2;
+  }
+  string mcp_server = 1;
+  string mode = 2;
+  string elicitation_id = 3;
+  string action = 4;
+  State state = 5;
 }
 
 // The assistant's turn ended. It carries no text: the words are LogWords.

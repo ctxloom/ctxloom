@@ -567,3 +567,43 @@ fn engine_session_ended_is_a_log_entry() {
         }))
     );
 }
+
+#[test]
+fn elicitation_asked_is_a_log_entry() {
+    let asked = sessions::ElicitationAsked {
+        mcp_server: "github".to_string(),
+        mode: "form".to_string(),
+        elicitation_id: "e1".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::ElicitationAsked(asked))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::Elicitation(v1::LogElicitation {
+            mcp_server: "github".to_string(),
+            mode: "form".to_string(),
+            elicitation_id: "e1".to_string(),
+            action: String::new(),
+            state: v1::log_elicitation::State::Asked as i32,
+        }))
+    );
+}
+
+#[test]
+fn elicitation_answered_is_a_log_entry() {
+    let answered = sessions::ElicitationAnswered {
+        mcp_server: "github".to_string(),
+        action: "decline".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::ElicitationAnswered(answered))
+        .expect("an entry");
+    assert!(matches!(
+        entry.entry,
+        Some(Arm::Elicitation(ref e)) if e.action == "decline"
+            && e.state == v1::log_elicitation::State::Answered as i32
+    ));
+}

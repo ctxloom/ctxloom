@@ -137,6 +137,8 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::AssistantTextShown(_)
         | SessionEvent::ToolCalled(_)
         | SessionEvent::ToolStarted(_)
+        | SessionEvent::ElicitationAnswered(_)
+        | SessionEvent::ElicitationAsked(_)
         | SessionEvent::EngineSessionEnded(_)
         | SessionEvent::ToolDenied(_)
         | SessionEvent::Notified(_)

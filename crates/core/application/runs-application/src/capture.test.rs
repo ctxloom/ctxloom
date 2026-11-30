@@ -1179,3 +1179,59 @@ fn engine_session_ended_observes_its_fact() {
         format!("hook:engine-end:{S}:n1:clear")
     );
 }
+
+#[test]
+fn elicitation_asked_observes_its_fact() {
+    let ev = HookEvent {
+        event: "elicitation".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("mcp_server_name".to_string(), "github".to_string()),
+            ("message".to_string(), "Pick".to_string()),
+            ("elicitation_id".to_string(), "e1".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::ElicitationAsked(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!((f.mcp_server.as_str(), f.message_bytes), ("github", 4));
+    assert_eq!(held[0].external_id(&uuid(S)), format!("hook:elicit:{S}:e1"));
+    let mut anonymous = ev.clone();
+    anonymous.details.remove("elicitation_id");
+    let digest = format!("{:x}", Sha256::digest(b"Pick"));
+    assert_eq!(
+        observe(&anonymous)[0].external_id(&uuid(S)),
+        format!("hook:elicit:{S}:{}", &digest[..16])
+    );
+}
+
+#[test]
+fn elicitation_answered_observes_its_fact() {
+    let ev = HookEvent {
+        event: "elicitation_result".to_string(),
+        details: [
+            ("mcp_server_name".to_string(), "github".to_string()),
+            ("action".to_string(), "accept".to_string()),
+            ("content".to_string(), r#"{"a":1}"#.to_string()),
+            ("elicitation_id".to_string(), "e1".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::ElicitationAnswered(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!((f.action.as_str(), f.content_bytes), ("accept", 7));
+    assert_eq!(
+        f.content_sha256,
+        format!("{:x}", Sha256::digest(br#"{"a":1}"#))
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:elicit-result:{S}:e1")
+    );
+}

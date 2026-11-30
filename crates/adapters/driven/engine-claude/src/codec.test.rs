@@ -610,3 +610,31 @@ fn test_engine_session_ended_decodes_its_payload() {
     assert_eq!(ev.native_session, "n1");
     assert_eq!(ev.reason, "prompt_input_exit");
 }
+
+#[test]
+fn test_elicitation_asked_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"Elicitation","prompt_id":"p1","mcp_server_name":"github","message":"Pick a repository","mode":"form","elicitation_id":"e1","requested_schema":{"type":"object"}}"#,
+    );
+    assert_eq!(ev.event, "elicitation");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("mcp_server_name"), Some("github"));
+    assert_eq!(detail("elicitation_id"), Some("e1"));
+    assert_eq!(detail("mode"), Some("form"));
+    assert_eq!(detail("requested_schema"), None);
+    assert_eq!(
+        ev.extra.get("claude-code.summary").map(String::as_str),
+        Some("Pick a repository")
+    );
+}
+
+#[test]
+fn test_elicitation_answered_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"ElicitationResult","mcp_server_name":"github","elicitation_id":"e1","action":"accept","content":{"repo":"x/y"}}"#,
+    );
+    assert_eq!(ev.event, "elicitation_result");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("action"), Some("accept"));
+    assert_eq!(detail("content"), Some(r#"{"repo":"x/y"}"#));
+}

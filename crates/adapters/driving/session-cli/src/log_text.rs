@@ -4,7 +4,8 @@
 
 use crate::screen::Tone;
 use daemon_proto::v1::{
-    self, log_ask, log_compaction, log_entry::Entry as Arm, log_lifecycle, log_subagent, log_tool,
+    self, log_ask, log_compaction, log_elicitation, log_entry::Entry as Arm, log_lifecycle,
+    log_subagent, log_tool,
 };
 
 /// What a log is the log of, as an entry's text needs it: the session's
@@ -115,6 +116,19 @@ fn recorded_text(arm: &Arm, entry: &v1::LogEntry, of: &Of<'_>) -> String {
             "" => "engine session ended".to_string(),
             reason => format!("engine session ended ({reason})"),
         },
+        Arm::Elicitation(asked) => {
+            let answered = log_elicitation::State::try_from(asked.state)
+                == Ok(log_elicitation::State::Answered);
+            if answered {
+                format!("elicitation by {}: {}", asked.mcp_server, asked.action)
+            } else {
+                let first = format!("elicitation by {} asked", asked.mcp_server);
+                match entry.extra.get(&format!("{}.summary", of.engine)) {
+                    Some(summary) => format!("{first}: {summary}"),
+                    None => first,
+                }
+            }
+        }
         _ => "(an entry this ctxloom cannot read)".to_string(),
     }
 }
@@ -160,6 +174,7 @@ fn recorded_tone(arm: &Arm) -> Option<Tone> {
         Arm::Notified(_) => Some(Tone::Strong),
         Arm::ToolDenied(_) => Some(Tone::Fault),
         Arm::EngineSessionEnd(_) => Some(Tone::Quiet),
+        Arm::Elicitation(_) => Some(Tone::Tool),
         _ => None,
     }
 }

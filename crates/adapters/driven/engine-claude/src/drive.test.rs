@@ -272,13 +272,15 @@ fn an_interactive_home_gets_settings_whose_hooks_call_ctxloom_execute() {
     assert!(crate::hooks::has_callback(&doc, "ctxloom"), "{doc:?}");
     let hooks = doc.get("hooks").unwrap();
     for event in [
-        "SessionStart",
-        "UserPromptSubmit",
+        "Elicitation",
+        "ElicitationResult",
         "MessageDisplay",
-        "PostToolBatch",
-        "Stop",
-        "PreCompact",
         "PostCompact",
+        "PostToolBatch",
+        "PreCompact",
+        "SessionStart",
+        "Stop",
+        "UserPromptSubmit",
     ] {
         let group = hooks
             .get(event)
@@ -356,6 +358,8 @@ fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
     assert_eq!(
         registered_events(&prepared),
         [
+            "Elicitation",
+            "ElicitationResult",
             "MessageDisplay",
             "PermissionDenied",
             "PostCompact",
@@ -380,6 +384,8 @@ fn an_interactive_home_registers_the_session_start_too() {
     assert_eq!(
         registered_events(&prepared(true)),
         [
+            "Elicitation",
+            "ElicitationResult",
             "MessageDisplay",
             "Notification",
             "PermissionDenied",

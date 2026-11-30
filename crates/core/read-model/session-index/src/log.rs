@@ -234,6 +234,26 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
             }),
             e.extra.clone().into_iter().collect(),
         ),
+        SessionEvent::ElicitationAsked(e) => (
+            Arm::Elicitation(v1::LogElicitation {
+                mcp_server: e.mcp_server.clone(),
+                mode: e.mode.clone(),
+                elicitation_id: e.elicitation_id.clone(),
+                action: String::new(),
+                state: v1::log_elicitation::State::Asked as i32,
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
+        SessionEvent::ElicitationAnswered(e) => (
+            Arm::Elicitation(v1::LogElicitation {
+                mcp_server: e.mcp_server.clone(),
+                mode: e.mode.clone(),
+                elicitation_id: e.elicitation_id.clone(),
+                action: e.action.clone(),
+                state: v1::log_elicitation::State::Answered as i32,
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
         _ => return None,
     })
 }

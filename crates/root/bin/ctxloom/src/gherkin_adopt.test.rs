@@ -214,9 +214,15 @@ fn set_up(w: &mut World) {
     while files::exists(&wal) {
         assert!(
             std::time::Instant::now() < deadline,
-            "the stopped daemon never closed its store; `daemon stop` said:\n{}\nits log:\n{}",
+            "the stopped daemon never closed its store; `daemon stop` said:\n{}\nits log:\n{}\nholders:\n{}",
             stopped.said(),
             files::read(w.common.project.home().join(".ctxloom/daemon/daemon.log"))
+                .unwrap_or_default(),
+            std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("lsof +D {} 2>&1 | head -20; ps -eo pid,stat,args | grep -F ctxloom | grep -v grep | cut -c1-200", w.common.project.home().join(".ctxloom").display()))
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
                 .unwrap_or_default()
         );
         std::thread::sleep(std::time::Duration::from_millis(50));

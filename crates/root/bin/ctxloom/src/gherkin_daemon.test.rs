@@ -4599,11 +4599,31 @@ fn orchestrator_launches(w: &mut World, child: String) {
 
 #[then(expr = "the child {string} was given ANTHROPIC_API_KEY, and not CLAUDE_CODE_OAUTH_TOKEN")]
 fn child_given_curated(w: &mut World, _child: String) {
-    let env = until(w, "the child to start", DAEMON_WAIT, |w| {
-        files::read(stub_dir(w).join("child-env")).ok()
-    });
-    assert!(env.contains("ANTHROPIC_API_KEY=the-owners-key\n"), "{env}"); // gitleaks:allow
-    assert!(!env.contains("CLAUDE_CODE_OAUTH_TOKEN"), "{env}");
+    // The stub makes the file before it fills it: only a whole file is read.
+    let env = child_env(w);
+    assert_eq!(
+        env.get("ANTHROPIC_API_KEY").map(String::as_str),
+        Some("the-owners-key"), // gitleaks:allow
+        "{env:?}"
+    );
+    assert!(!env.contains_key("CLAUDE_CODE_OAUTH_TOKEN"), "{env:?}");
+}
+
+/// The stub's environment file as read, if the stub has written it whole:
+/// `env > file` makes the file empty first and ends its last line last.
+fn written_whole(read: Option<String>) -> Option<String> {
+    read.filter(|text| text.ends_with('\n'))
+}
+
+#[test]
+fn test_a_file_the_stub_has_made_but_not_filled_is_not_its_environment() {
+    assert_eq!(written_whole(Some(String::new())), None);
+    assert_eq!(written_whole(Some("A=1\nB=".to_string())), None);
+    assert_eq!(written_whole(None), None);
+    assert_eq!(
+        written_whole(Some("A=1\n".to_string())).as_deref(),
+        Some("A=1\n")
+    );
 }
 
 // ------------------------------------------------------ trust (ruling 142)
@@ -5622,9 +5642,7 @@ fn child_env(w: &World) -> std::collections::BTreeMap<String, String> {
     let env = until(w, "the child's environment", DAEMON_WAIT, |w| {
         // The stub makes the file before it fills it: what is read is what
         // it wrote once it ended its last line.
-        files::read(stub_dir(w).join("child-env"))
-            .ok()
-            .filter(|text| text.ends_with('\n'))
+        written_whole(files::read(stub_dir(w).join("child-env")).ok())
     });
     env.lines()
         .filter_map(|line| line.split_once('='))

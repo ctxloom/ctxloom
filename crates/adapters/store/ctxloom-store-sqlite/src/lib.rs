@@ -72,6 +72,29 @@ impl Stores {
         }
     }
 
+    /// Whether the store is at rest once its handle is closed: no `-wal`
+    /// beside it, waited for up to `grace`. SQLite removes the log at the
+    /// LAST close of the file, and every read unit opens a connection of its
+    /// own that is dropped, not closed, so a read that ended just before the
+    /// handle's close leaves the last close to that connection's driver
+    /// thread: a process that exits first leaves the log behind. A caller
+    /// about to exit waits here for that close. The wait ends the moment the
+    /// log is gone; `false` is a log still there after `grace`.
+    pub fn at_rest(&self, grace: std::time::Duration) -> bool {
+        let wal = self.path().with_extension("db-wal");
+        let until = std::time::Instant::now() + grace;
+        loop {
+            // A log that cannot be looked for is not waited on.
+            if !self.fs.exists(&wal).unwrap_or(false) {
+                return true;
+            }
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     /// `<home>/projects/<project>`, the project's id checked as one plain name.
     fn project_dir(&self, project: &str) -> Result<PathBuf, project_dir::ProjectDirError> {
         project_dir::check_id(project)?;

@@ -232,9 +232,7 @@ pub(crate) fn serve(
         drop(sealing);
         said(&say, "exited");
         // Closed, not dropped (ruling 131).
-        if let Err(unclosed) = core.close().await {
-            said(&say, &format!("the store did not close: {unclosed}"));
-        }
+        store_closed(core.close().await, (&fs, home), &say);
         result
     });
     // Its runtime let go within a bound, never waited on for good: a live
@@ -246,6 +244,30 @@ pub(crate) fn serve(
     // ends with the process.
     runtime.shutdown_timeout(RUNTIME_END);
     served.map_err(Unserved::Failed)
+}
+
+/// How long the daemon waits, once its store is closed, for the last
+/// connection to the file to close and take the log away
+/// ([`Stores::at_rest`]); it ends the moment the log is gone.
+const STORE_REST: Duration = Duration::from_secs(5);
+
+/// What the close of the store came to, said; and once it closed, the
+/// process does not go before the file is at rest: the last close of it may
+/// be a read's connection, closing on a thread of its own, and a process
+/// that exits first leaves the write-ahead log behind.
+fn store_closed(
+    closed: Result<(), super::core_link::Unclosed>,
+    (fs, home): (&Arc<dyn Fs>, &Path),
+    say: &Say,
+) {
+    match closed {
+        Ok(()) => {
+            if !Stores::new(Arc::clone(fs), home.to_path_buf()).at_rest(STORE_REST) {
+                said(say, "the store's write-ahead log was left behind");
+            }
+        }
+        Err(unclosed) => said(say, &format!("the store did not close: {unclosed}")),
+    }
 }
 
 /// `grpc.health.v1` says SERVING only while the loop makes progress

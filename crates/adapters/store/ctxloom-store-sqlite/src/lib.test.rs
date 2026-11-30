@@ -683,3 +683,54 @@ fn test_the_samples_carry_this_crates_errors_and_the_openers() {
         assert!(codes.iter().any(|c| c == code), "{code}: {codes:?}");
     }
 }
+
+// ------------------------------------------------------- the store at rest
+
+const WAL: &str = "/home/u/.ctxloom/ctxloom.db-wal";
+
+#[test]
+fn test_a_store_whose_log_goes_while_waited_for_is_at_rest() {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let stores = Stores::new(fs.clone(), at("/home/u/.ctxloom"));
+    fs.create_dir_all(Path::new("/home/u/.ctxloom"), os::Mode::from_bits(0o700))
+        .unwrap();
+    fs.write_atomic(
+        Path::new(WAL),
+        b"",
+        file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+    )
+    .unwrap();
+    // Another connection's close, still on its driver's thread, takes the
+    // log away a moment after the store's own close returned.
+    let later = fs.clone();
+    let closing = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        later.remove_file(Path::new(WAL)).unwrap();
+    });
+    assert!(stores.at_rest(std::time::Duration::from_secs(30)));
+    closing.join().unwrap();
+}
+
+#[test]
+fn test_a_store_whose_log_stays_is_not_at_rest_after_the_grace() {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let stores = Stores::new(fs.clone(), at("/home/u/.ctxloom"));
+    fs.create_dir_all(Path::new("/home/u/.ctxloom"), os::Mode::from_bits(0o700))
+        .unwrap();
+    fs.write_atomic(
+        Path::new(WAL),
+        b"",
+        file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+    )
+    .unwrap();
+    let began = std::time::Instant::now();
+    assert!(!stores.at_rest(std::time::Duration::from_millis(80)));
+    assert!(began.elapsed() >= std::time::Duration::from_millis(80));
+}
+
+#[test]
+fn test_a_store_with_no_log_is_at_rest_at_once() {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let stores = Stores::new(fs, at("/home/u/.ctxloom"));
+    assert!(stores.at_rest(std::time::Duration::ZERO));
+}

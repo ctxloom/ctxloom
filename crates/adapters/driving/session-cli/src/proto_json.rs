@@ -160,6 +160,10 @@ pub fn session(session: &v1::Session) -> Value {
                 .ok()
                 .map(|a| a.as_str_name()),
         )
+        .text(
+            "activity_tool",
+            session.activity_tool.as_deref().unwrap_or(""),
+        )
         .done()
 }
 

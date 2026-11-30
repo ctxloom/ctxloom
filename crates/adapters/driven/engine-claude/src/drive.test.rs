@@ -343,7 +343,7 @@ fn registered_events(prepared: &run_ports::Prepared) -> Vec<String> {
 // Owner ruling 51 (after rulings 24, 26, 29): a one-shot child's turn is heard
 // through hooks too, so its home gets settings; but SessionStart and
 // SessionEnd fire once per `claude -p` PROCESS (every turn, child-probe), so a
-// child registers only the per-turn events: the prompt, the batch, each
+// child registers only the per-turn events: the prompt, a tool's start (PreToolUse), the batch, each
 // message, the turn's end and a compaction.
 #[test]
 fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
@@ -360,6 +360,7 @@ fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
             "PostCompact",
             "PostToolBatch",
             "PreCompact",
+            "PreToolUse",
             "Stop",
             "UserPromptSubmit"
         ]
@@ -378,6 +379,7 @@ fn an_interactive_home_registers_the_session_start_too() {
             "PostCompact",
             "PostToolBatch",
             "PreCompact",
+            "PreToolUse",
             "SessionStart",
             "Stop",
             "UserPromptSubmit"

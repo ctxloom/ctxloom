@@ -1270,6 +1270,7 @@ fn step_of(book: &angzarr_embedded::v1::CommandBook) -> Option<&'static str> {
         "RecordPromptSubmitted"
         | "RecordAssistantText"
         | "RecordToolCall"
+        | "RecordToolStarted"
         | "RecordTurnEnded"
         | "RecordCompaction"
         | "RecordConversationCleared" => "hook",

@@ -1414,3 +1414,29 @@ fn a_tool_calls_input_size_and_digest_reach_its_event() {
     assert_eq!(old.input, r#"{"command":"echo hi"}"#);
     assert_eq!((old.input_bytes, old.input_sha256.clone()), (None, None));
 }
+
+// A tool's start is a capture fact like the rest: its event on a live
+// session, once, nothing on a stream with no session.
+#[test]
+fn a_tool_start_is_recorded_on_a_live_session_once() {
+    use crate::{RecordToolStarted, ToolStarted};
+    let fact = || RecordToolStarted {
+        prompt_id: "p1".to_string(),
+        tool_use_id: "toolu_1".to_string(),
+        tool: "Bash".to_string(),
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    assert_eq!(
+        session.fact(fact(), "hook:tool-start:s:toolu_1"),
+        [SessionEvent::ToolStarted(ToolStarted {
+            prompt_id: "p1".to_string(),
+            tool_use_id: "toolu_1".to_string(),
+            tool: "Bash".to_string(),
+            ..Default::default()
+        })]
+    );
+    assert!(session.fact(fact(), "hook:tool-start:s:toolu_1").is_empty());
+    let mut none = Session::new();
+    assert!(none.fact(fact(), "hook:tool-start:x").is_empty());
+}

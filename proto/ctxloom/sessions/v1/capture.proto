@@ -102,6 +102,28 @@ message RecordToolCall {
   optional string input_sha256 = 10;
 }
 
+// A tool call began (the engine's pre-tool hook: claude's PreToolUse,
+// opencode's running tool part). The call's input is not recorded, not even
+// its size: only the tool's name and, as the engine extension's masked
+// one-line summary, what it was asked to do. It is closed by the
+// RecordToolCall of the same `tool_use_id`. external_id
+// `hook:tool-start:<session>:<tool_use_id>`.
+message RecordToolStarted {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ToolStarted"]
+  };
+
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string tool = 3;
+  // Data of the engine's own that the common fields do not hold, attached by
+  // its adapter: keys are namespaced by engine (`<engine>.<name>`), values are
+  // text (structured data as compact JSON). Carried to the log entry's
+  // `extra`, never into a common field.
+  map<string, string> extra = 4;
+}
+
 // The assistant's turn ended (Stop). external_id
 // `hook:turn-end:<session>:<prompt_id>`. It carries no text: the assistant's
 // words are RecordAssistantText's.
@@ -242,6 +264,15 @@ message ToolCalled {
   // its `input` and still reads.
   optional uint64 input_bytes = 9;
   optional string input_sha256 = 10;
+}
+
+message ToolStarted {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string tool = 3;
+  map<string, string> extra = 4;
 }
 
 message TurnEnded {

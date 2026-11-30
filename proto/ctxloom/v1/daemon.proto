@@ -1119,6 +1119,9 @@ message Session {
     WORKING = 1;
     // Live, with no turn in flight.
     IDLE = 2;
+    // A turn is in flight and a tool call it began has not ended: the agent
+    // waits on the tool (a command, a sub-agent, a fetch).
+    WAITING_ON_TOOL = 3;
   }
 
   // A session's state: its lock's verdict, never its end stamp.
@@ -1210,6 +1213,10 @@ message Session {
   // DRAFT (`ctxloom top`): what a live session is doing. Only the top watch
   // fills it.
   Activity activity = 30 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // DRAFT (`ctxloom top`): the tool the session waits on, when its activity is
+  // WAITING_ON_TOOL (the oldest call still in flight). Only the top watch
+  // fills it.
+  optional string activity_tool = 31 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // What a run was launched with: its MCP servers' NAMES and its engine's
@@ -1831,6 +1838,7 @@ message LogEntry {
     LogGap gap = 9;
     LogLifecycle lifecycle = 10;
     LogAsk ask = 11;
+    LogToolStarted tool_started = 12;
   }
   // The engine's own data for this entry that no common arm holds, as its
   // adapter attached it to the observation: keys namespaced by engine
@@ -1881,6 +1889,16 @@ message LogTool {
   string response_sha256 = 6;
   // How the call ended; absent when the engine does not say.
   optional Status status = 7;
+}
+
+// A tool call began. The input is never in the entry, not even its size: the
+// tool's name only; the engine's masked one-line summary of what it was asked
+// to do rides the entry's `extra`. The call it opens is the LogTool of the
+// same `tool_use_id`.
+message LogToolStarted {
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string name = 3;
 }
 
 // The assistant's turn ended. It carries no text: the words are LogWords.

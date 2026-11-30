@@ -481,3 +481,27 @@ fn test_a_summary_and_a_result_are_masked_before_they_are_recorded() {
     assert_eq!(extra["claude-code.result"], format!("KEY={marker}"));
     assert!(!format!("{extra:?}").contains(&TOKEN[..8]));
 }
+
+#[test]
+fn test_a_pre_tool_use_names_the_call_and_its_masked_summary() {
+    let ev = decode(
+        r#"{"hook_event_name":"PreToolUse","session_id":"n1","prompt_id":"p1","tool_name":"Bash","tool_use_id":"toolu_9","tool_input":{"command":"cargo build\nsecond line"}}"#,
+    );
+    assert_eq!(ev.event, "pre_tool");
+    assert_eq!(ev.tool, "Bash");
+    assert_eq!(ev.tool_use_id, "toolu_9");
+    assert_eq!(ev.prompt_id, "p1");
+    assert_eq!(ev.agent_id, "");
+    assert_eq!(
+        ev.extra.get("claude-code.summary").map(String::as_str),
+        Some("cargo build")
+    );
+}
+
+#[test]
+fn test_a_pre_tool_use_inside_a_sub_agent_names_it() {
+    let ev = decode(
+        r#"{"hook_event_name":"PreToolUse","tool_name":"Read","tool_use_id":"t","agent_id":"a1","tool_input":{"file_path":"x"}}"#,
+    );
+    assert_eq!(ev.agent_id, "a1");
+}

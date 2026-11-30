@@ -23,6 +23,13 @@ pub(crate) fn text_of(entry: &v1::LogEntry, of: &Of<'_>) -> String {
         Some(Arm::Prompt(prompt)) => format!("user: {}", prompt.text),
         Some(Arm::Words(words)) => format!("assistant: {}", words.text),
         Some(Arm::Tool(tool)) => tool_text(tool, &entry.extra, of),
+        Some(Arm::ToolStarted(started)) => {
+            let said = format!("tool {} started", started.name);
+            match entry.extra.get(&format!("{}.summary", of.engine)) {
+                Some(summary) => format!("{said}: {summary}"),
+                None => said,
+            }
+        }
         Some(Arm::TurnEnd(_)) => "turn ended".to_string(),
         Some(Arm::Compaction(compaction)) => {
             let phase = match log_compaction::Phase::try_from(compaction.phase) {
@@ -56,6 +63,7 @@ pub(crate) fn tone_of(entry: &v1::LogEntry, of: &Of<'_>) -> Option<Tone> {
                 Tone::Tool
             })
         }
+        Some(Arm::ToolStarted(_)) => Some(Tone::Tool),
         Some(Arm::Gap(_)) => Some(Tone::Fault),
         Some(Arm::Lifecycle(lifecycle)) => Some(
             if lifecycle.kind == log_lifecycle::Kind::LaunchFailed as i32 {

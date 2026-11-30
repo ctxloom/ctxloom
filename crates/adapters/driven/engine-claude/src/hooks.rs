@@ -109,6 +109,7 @@ const HOME_EVENTS: &[&str] = &[
     "session_start",
     "turn_start",
     "message_display",
+    "pre_tool",
     "post_tool_batch",
     "turn_end",
     "PreCompact",
@@ -122,6 +123,7 @@ const HOME_EVENTS: &[&str] = &[
 const CHILD_EVENTS: &[&str] = &[
     "turn_start",
     "message_display",
+    "pre_tool",
     "post_tool_batch",
     "turn_end",
     "PreCompact",

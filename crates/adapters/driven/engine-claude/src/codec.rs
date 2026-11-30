@@ -252,6 +252,14 @@ impl HookCodec for Codec {
             source: text(&doc, "source"),
             prompt: text(&doc, "prompt"),
             skill: skill_of(&tool, input),
+            tool_use_id: text(&doc, "tool_use_id"),
+            agent_id: text(&doc, "agent_id"),
+            extra: if native == "PreToolUse" {
+                // What the call was asked to do, masked, never its input.
+                engine_data(&tool, input, None)
+            } else {
+                BTreeMap::new()
+            },
             tool,
             path,
             last_assistant_message: text(&doc, "last_assistant_message"),
@@ -261,7 +269,6 @@ impl HookCodec for Codec {
             tool_calls: tool_calls(&doc),
             trigger: text(&doc, "trigger"),
             compact_summary: text(&doc, "compact_summary"),
-            ..Default::default()
         })
     }
 

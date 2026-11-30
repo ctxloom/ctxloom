@@ -4,6 +4,7 @@
 use daemon_proto::v1::{self, log_entry::Entry as Arm};
 
 use super::{text_of as words_of, Of};
+use crate::screen::Tone;
 
 fn text_of(entry: &v1::LogEntry) -> String {
     words_of(entry, &Of::default())
@@ -344,4 +345,31 @@ fn another_engines_summary_is_not_read() {
         words_of(&tool_with("bash", &[("claude-code.summary", "ls")]), &of),
         "tool bash, input 120 B, result 2.1 KB"
     );
+}
+
+// Owner 2026-11-30: a tool's start is an entry of its own, its tool and, as
+// its engine's masked summary, what it was asked to do; never an input.
+#[test]
+fn a_tools_start_says_the_tool_and_its_summary() {
+    let mut started = entry(Arm::ToolStarted(v1::LogToolStarted {
+        name: "Bash".to_string(),
+        tool_use_id: "toolu_1".to_string(),
+        ..v1::LogToolStarted::default()
+    }));
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    assert_eq!(words_of(&started, &of), "tool Bash started");
+    started
+        .extra
+        .insert("claude-code.summary".to_string(), "cargo build".to_string());
+    assert_eq!(words_of(&started, &of), "tool Bash started: cargo build");
+    // Another engine's summary is not this session's to say.
+    let other = Of {
+        project_root: "",
+        engine: "opencode",
+    };
+    assert_eq!(words_of(&started, &other), "tool Bash started");
+    assert_eq!(super::tone_of(&started, &of), Some(Tone::Tool));
 }

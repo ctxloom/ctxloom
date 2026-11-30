@@ -375,3 +375,32 @@ fn an_observations_engine_data_is_the_entrys_extra_and_nothing_else() {
     asked.extra = extra.clone();
     assert_eq!(with(SessionEvent::PromptSubmitted(asked)).extra, extra);
 }
+
+// Owner 2026-11-30: a tool's start is a log entry of its own: names, no input
+// (not even its size), the engine's data as `extra`.
+#[test]
+fn a_tool_start_is_an_entry_of_its_own_with_no_input() {
+    let started = sessions::ToolStarted {
+        prompt_id: "p1".to_string(),
+        tool_use_id: "toolu_1".to_string(),
+        tool: "Bash".to_string(),
+        extra: [("claude-code.summary".to_string(), "cargo build".to_string())]
+            .into_iter()
+            .collect(),
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::ToolStarted(started))
+        .expect("an entry");
+    assert_eq!(
+        entry.extra.get("claude-code.summary").map(String::as_str),
+        Some("cargo build")
+    );
+    assert_eq!(
+        entry.entry,
+        Some(Arm::ToolStarted(v1::LogToolStarted {
+            prompt_id: "p1".to_string(),
+            tool_use_id: "toolu_1".to_string(),
+            name: "Bash".to_string(),
+        }))
+    );
+}

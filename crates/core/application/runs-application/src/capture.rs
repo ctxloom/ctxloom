@@ -30,6 +30,9 @@ pub enum Observation {
     PromptSubmitted(sessions::RecordPromptSubmitted),
     AssistantText(sessions::RecordAssistantText),
     ToolCall(sessions::RecordToolCall),
+    /// A tool call began (the engine's pre-tool event); closed by the
+    /// [`Observation::ToolCall`] of the same call id.
+    ToolStarted(sessions::RecordToolStarted),
     TurnEnded(sessions::RecordTurnEnded),
     Compaction(sessions::RecordCompaction),
     /// The engine started a new conversation in the session (claude's
@@ -122,6 +125,16 @@ pub fn observe(event: &HookEvent) -> Vec<Observation> {
                 })
             })
             .collect(),
+        // A sub-agent's inner calls are not the session's wait (the outer
+        // Task call is); a start with no id could never be closed.
+        "pre_tool" if event.agent_id.is_empty() && !event.tool_use_id.is_empty() => {
+            vec![Observation::ToolStarted(sessions::RecordToolStarted {
+                prompt_id: event.prompt_id.clone(),
+                tool_use_id: event.tool_use_id.clone(),
+                tool: event.tool.clone(),
+                extra: event.extra.clone(),
+            })]
+        }
         "turn_end" => vec![Observation::TurnEnded(sessions::RecordTurnEnded {
             prompt_id: event.prompt_id.clone(),
             extra: event.extra.clone(),
@@ -206,6 +219,7 @@ impl Observation {
                 format!("hook:text:{session}:{}:{}", f.message_id, f.index)
             }
             Observation::ToolCall(f) => format!("hook:tool:{session}:{}", f.tool_use_id),
+            Observation::ToolStarted(f) => format!("hook:tool-start:{session}:{}", f.tool_use_id),
             Observation::TurnEnded(f) => format!("hook:turn-end:{session}:{}", f.prompt_id),
             Observation::Cleared(f) => format!("hook:clear:{session}:{}", f.native_session),
             // As `sessions::bind_book` keys it, so the hook's bind and any
@@ -243,6 +257,7 @@ impl Observation {
             Observation::PromptSubmitted(f) => any(f),
             Observation::AssistantText(f) => any(f),
             Observation::ToolCall(f) => any(f),
+            Observation::ToolStarted(f) => any(f),
             Observation::TurnEnded(f) => any(f),
             Observation::Compaction(f) => any(f),
             Observation::Cleared(f) => any(f),
@@ -324,6 +339,7 @@ fn is_capture_fact(book: &CommandBook) -> bool {
             url::<sessions::RecordPromptSubmitted>(),
             url::<sessions::RecordAssistantText>(),
             url::<sessions::RecordToolCall>(),
+            url::<sessions::RecordToolStarted>(),
             url::<sessions::RecordTurnEnded>(),
             url::<sessions::RecordCompaction>(),
             url::<sessions::RecordConversationCleared>(),

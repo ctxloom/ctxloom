@@ -43,8 +43,8 @@ use crate::{
     AssistantTextShown, CaptureGapped, Compacted, ContextOwed, ContextRedelivered,
     ConversationCleared, LoadoutRecorded, PromptSubmitted, RecordAssistantText, RecordCaptureGap,
     RecordCompaction, RecordContextOwed, RecordContextRedelivered, RecordConversationCleared,
-    RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordTurnEnded,
-    SessionEnded, SessionReopened, ToolCalled, TurnEnded,
+    RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted,
+    RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
 use crate::{RecordWatchClosed, RecordWatchOpened, WatchClosed, WatchOpened};
 
@@ -532,6 +532,23 @@ impl SessionAggregate {
         }))
     }
 
+    /// RecordToolStarted: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordToolStarted)]
+    fn hook_tool_started(
+        &self,
+        fact: RecordToolStarted,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ToolStarted {
+            prompt_id: fact.prompt_id,
+            tool_use_id: fact.tool_use_id,
+            tool: fact.tool,
+            extra: fact.extra,
+        }))
+    }
+
     /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a live session, nothing on a stream with none.
     #[handles_fact(RecordTurnEnded)]
@@ -759,6 +776,14 @@ impl SessionAggregate {
     #[cfg_attr(test, mutants::skip)]
     #[applies(ToolCalled)]
     fn applied_toolcalled(&mut self, event: ToolCalled, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(ToolStarted)]
+    fn applied_toolstarted(&mut self, event: ToolStarted, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

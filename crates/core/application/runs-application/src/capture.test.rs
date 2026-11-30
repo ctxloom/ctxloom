@@ -313,7 +313,7 @@ fn two_compactions_of_one_turn_have_two_ids() {
 // observation, below.)
 #[test]
 fn events_that_observe_nothing_hold_no_observation() {
-    for event in ["post_tool", "post_file_edit", "pre_tool", "permission_ask"] {
+    for event in ["post_tool", "post_file_edit", "permission_ask"] {
         let held = observe(&HookEvent {
             event: event.to_string(),
             tool: "Bash".to_string(),
@@ -916,4 +916,65 @@ fn test_observe_records_a_tool_inputs_size_and_digest_and_not_its_text() {
     );
     assert_eq!(call.tool, "Write", "the tool is named");
     assert_eq!(call.response_bytes, 2);
+}
+
+fn pre_tool(tool_use_id: &str, agent_id: &str) -> HookEvent {
+    HookEvent {
+        event: "pre_tool".to_string(),
+        prompt_id: "p1".to_string(),
+        tool: "Bash".to_string(),
+        tool_use_id: tool_use_id.to_string(),
+        agent_id: agent_id.to_string(),
+        extra: std::collections::BTreeMap::from([(
+            "claude-code.summary".to_string(),
+            "cargo build".to_string(),
+        )]),
+        ..HookEvent::default()
+    }
+}
+
+// A pre-tool event is the start of one call: its tool, its id, the turn and the
+// engine's masked summary, never an input.
+#[test]
+fn a_pre_tool_event_is_one_tool_start_with_its_summary() {
+    let held = observe(&pre_tool("toolu_a", ""));
+    assert_eq!(
+        held,
+        [Observation::ToolStarted(sessions::RecordToolStarted {
+            prompt_id: "p1".to_string(),
+            tool_use_id: "toolu_a".to_string(),
+            tool: "Bash".to_string(),
+            extra: std::collections::BTreeMap::from([(
+                "claude-code.summary".to_string(),
+                "cargo build".to_string(),
+            )])
+            .into_iter()
+            .collect(),
+        })]
+    );
+}
+
+// Owner 2026-11-30: a sub-agent's inner tools are not the session's wait; the
+// outer Task call is.
+#[test]
+fn a_pre_tool_event_inside_a_sub_agent_observes_nothing() {
+    assert!(observe(&pre_tool("toolu_a", "agent-1")).is_empty());
+}
+
+// A start with no call id could never be closed.
+#[test]
+fn a_pre_tool_event_with_no_call_id_observes_nothing() {
+    assert!(observe(&pre_tool("", "")).is_empty());
+}
+
+#[test]
+fn a_tool_start_has_its_own_id_apart_from_the_calls() {
+    let start = observe(&pre_tool("toolu_a", "")).remove(0);
+    let call = observe(&batch(&[("toolu_a", "Bash", "{}", "")])).remove(0);
+    let session = uuid(S);
+    assert_eq!(
+        start.external_id(&session),
+        format!("hook:tool-start:{S}:toolu_a")
+    );
+    assert_ne!(start.external_id(&session), call.external_id(&session));
 }

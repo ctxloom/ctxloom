@@ -2016,7 +2016,6 @@ dependencies = [
  "coded-diagnostic",
  "ctxloom-ports",
  "file-system",
- "fixture-program",
  "os",
 ]
 

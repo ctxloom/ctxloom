@@ -720,8 +720,8 @@ impl Drop for Project {
     /// and still this process's child (a pid given up and reused is another
     /// process's), is asked to stop (SIGTERM, on which a run ends its engine
     /// and records its end, ruling 114), given [`STOP_GRACE`], then killed;
-    /// all before the home is removed. Where `ps` and `kill` are not
-    /// (Windows) nothing is asked.
+    /// all before the home is removed. On Windows, where `ps` and `kill` are the
+    /// shell's and know no Windows pid, each is ended with `taskkill /F /T`.
     fn drop(&mut self) {
         let pids = std::mem::take(
             &mut *self
@@ -729,6 +729,17 @@ impl Drop for Project {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
+        if os::host().flavor() == os::Flavor::Windows {
+            // `ps` and `kill` are the shell's, which knows no Windows pid:
+            // each process started, and the tree under it, is ended outright
+            // (what is not there any more is no matter).
+            for pid in pids {
+                let _ = Command::new("taskkill")
+                    .args(["/F", "/T", "/PID", &pid.to_string()])
+                    .output();
+            }
+            return;
+        }
         let running: Vec<u32> = pids.into_iter().filter(|pid| running_child(*pid)).collect();
         if running.is_empty() {
             return;

@@ -3406,19 +3406,24 @@ names UTF-8).
 
 TONES AND MARKS (owner 2026-11-28): the frame also says WHAT a span of a line
 is, never how it looks: a `Mark {at, len, tone}` (characters from the line's
-start) with a `Tone` (`Live`, `Ended`, `Ask`, `Quiet`, `Strong`, `Tool`,
-`Fault`, `Cursor`), one list a line in `Frame.status_marks`, `row_marks`,
+start) with a `Tone` (`Live`, `Ended`, `Ask`, `Quiet`, `Strong`, `User`,
+`Assistant`, `Tool`, `Fault`, `Cursor`), one list a line in `Frame.status_marks`, `row_marks`,
 `ask_marks` and `log_marks`. The model decides them (`state_marks`: the state
 word by what it says (`working` and a live one the daemon gave no activity
 of `Live`, `idle` no tone, `ended` `Ended`), `ASK` for a waiting ask, its age
 quiet;
 `ask_lines`: the `>` and each option number `Cursor`, a settled ask `Quiet`,
-the `answer? [y/N]` prompt `Strong`; `log_text::tone_of`: a prompt `Strong`, a
-tool call `Tool`, `Fault` for a tool error or a nonzero exit, a gap or a failed
+the `answer? [y/N]` prompt `Strong`; `log_text::tone_of`: a prompt `User`, the assistant's
+words `Assistant`, a tool call `Tool`, `Fault` for a tool error or a nonzero exit, a gap or a failed
 launch, the lifecycle, compaction, clear and turn-end lines `Quiet`, the
 clock `Quiet`); `tui::style_of` chooses the look: green, dim grey, red and
 bold, cyan, yellow and bold under `colour_wanted`, and only a weight (bold or
 dim) without, so no foreground or background is set under `NO_COLOR`. The
+user's words are bold xterm-256 blue 31 (#0087af) and the assistant's plain
+amber 130 (#af5f00) (owner 2026-11-30): a blue-amber pair colour-blind
+readers keep apart, told apart by weight too (bold against plain where there
+is no colour), neither dim, each fixed and of middling luminance so it holds
+at least 4:1 on a black and on a white background. The
 selected row is reversed whole and takes no tones. The seam ignores the marks.
 
 THE SCREEN'S LAYOUT (owner 2026-11-28, `docs/plans/top-ux.md`): the display

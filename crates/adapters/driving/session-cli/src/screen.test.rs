@@ -1059,12 +1059,20 @@ fn test_a_log_lines_clock_is_quiet_and_its_words_take_the_entrys_tone() {
         ),
         logged(tool(None), &[("claude-code.summary", "make")]),
         logged(Entry::TurnEnd(v1::LogTurnEnd::default()), &[]),
+        logged(
+            Entry::Words(v1::LogWords {
+                text: "done".to_string(),
+                ..v1::LogWords::default()
+            }),
+            &[],
+        ),
     ]);
     let toned = |i: usize, tone: Tone| painted_with(&frame.log[i], &frame.log_marks[i], tone);
     assert_eq!(toned(0, Tone::Quiet), ["01:01:01"], "{:?}", frame.log);
-    assert_eq!(toned(0, Tone::Strong), ["user: fix it"]);
+    assert_eq!(toned(0, Tone::User), ["user: fix it"]);
     assert_eq!(toned(1, Tone::Tool), ["tool Bash: make"]);
     assert_eq!(toned(2, Tone::Quiet), ["01:01:01", "turn ended"]);
+    assert_eq!(toned(3, Tone::Assistant), ["assistant: done"]);
 }
 
 #[test]

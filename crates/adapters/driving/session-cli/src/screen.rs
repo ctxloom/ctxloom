@@ -157,8 +157,12 @@ pub enum Tone {
     Ask,
     /// Said for the record: an age, a clock time, a lifecycle line, a settled ask.
     Quiet,
-    /// A line the person's eye is to land on: a prompt, the confirmation.
+    /// A line the person's eye is to land on: the confirmation.
     Strong,
+    /// The user's own words in a log: a prompt.
+    User,
+    /// The assistant's words in a log.
+    Assistant,
     /// A tool call.
     Tool,
     /// A failure.

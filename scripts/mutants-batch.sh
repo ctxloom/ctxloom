@@ -68,7 +68,7 @@ stop_session() {
     local sid
     sid=$(cat "$pidfile" 2>/dev/null) || sid=
     [ -n "$sid" ] || return 0
-    # TERM first: the gate's own traps reap the cargo-mutants session they made.
+    # TERM first: the gate's own traps reap the Cherenkov session they made.
     pkill -TERM -s "$sid" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -s "$sid" >/dev/null 2>&1 || break; sleep 1; done
     pkill -KILL -s "$sid" 2>/dev/null || true

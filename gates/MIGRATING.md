@@ -231,3 +231,35 @@ with no red scenario, `tree-stamp.sh record <repo> <git write-tree> <name> 0
 (`scripts/tree-stamp.selftest.sh` is the one that holds it). The landing
 script is to stage the squash, run the landing gate, and only then commit.
 No variable or flag reaches the check.
+
+## Mutation runs on Cherenkov (2026-11-29, owner ruling 2026-11-27)
+
+`mutants-staged` (so `mutants-batch`, `closeout` and `closeout-ratchet`) and
+ctxloom's nightly `mutants-shard` and `mutants-score` run Cherenkov
+(`cherenkov run`, debugger-driven, gdb 14 or later) instead of cargo-mutants,
+in the shape angzarr's `mutants-push` has. A repository copying it takes:
+
+- `gates/cherenkov-outcomes.sh` (Cherenkov's JSON events into the
+  cargo-mutants-shaped `mutants.out` that `_mutants-verdict` judges) and its
+  self-test, `scripts/cherenkov-outcomes.selftest.sh` (add it to `just
+  selftest`);
+- from `gates/gates.just`: `_require-cherenkov`, `_cherenkov-judge` (replacing
+  `_mutants-judge`; it takes `gate files [out] [verdict]`, `verdict` "no"
+  stopping after the conversion for a sharded run), `_mutants-affected`
+  (the staged diff's changed `.rs` files, not a patch), the `mutants-staged`
+  prologue, and the words of `_mutants-verdict` and `_extract-mutants`;
+- the justfile parameter `mutation_families` (`""` for one config; also in
+  each fixture self-test's justfile that imports `gates.just`);
+- `*.test.rs` in `.cargo/mutants.toml`'s `exclude_globs`, and no
+  `test_tool`, `additional_cargo_test_args` or `copy_vcs` (cargo-mutants'
+  alone; Cherenkov runs libtest's `cargo test`, not nextest).
+
+Kept: `mutation_thresholds`, `_mutants-verdict`, the memory cap
+(`gates/memory-cap.sh`, with the per-mutant reap), every self-test.
+New fail-closed guards (no pass by not judging): a mutant outside the changed
+files (exit 5), an `error` or unknown verdict (1), the tree changed beyond
+`target/` (7), a changed file planned by `cherenkov plan` but not by the run
+(8), a Cherenkov that fails before a verdict (1), a missing `cherenkov` (1).
+To be ported to the shared gates repository (`~/workspace/gates`) and to
+annals when it takes the gates again: all of the above. taskloom's copy is
+changed in its own branch the same day.

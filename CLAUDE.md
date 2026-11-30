@@ -5766,7 +5766,7 @@ tagged pre-release whose last identifier is exactly seven hex digits reads as
 a hash; the old `-dirty` spelling is no stamp (refused at start, never newer).
 `ctxloom version`, `--version` and doctor's version row say the stamp, and the
 binary refuses to start with one not of the shape (`ctxloom-unstamped`, exit
-10). cargo-mutants copies `.git` (`copy_vcs`) so a mutant's build can stamp.
+10). The mutation run is made in a throwaway worktree that keeps `.git`, so a mutant's build can stamp.
 
 ## Use `just`
 
@@ -5995,8 +5995,10 @@ which `release-binary` honours, and run under Rosetta), each the artifact
 The nightly (`.github/workflows/nightly.yml`, on main at 03:17 UTC, and on a
 dispatch) runs the whole suite on linux, windows, macos-15 and
 macos-15-intel (x86_64 tested natively there only), and a FULL mutation run
-scored by tier: `just mutants-shard <k/n>` (cargo-mutants' `--shard`, the
-whole workspace, in place, no feature) in n parallel jobs, each under the
+scored by tier: `just mutants-shard <k/n>` (Cherenkov, which has no `--shard`:
+a shard is a set of FILES, the workspace's source files by mutant count,
+biggest first, each to the shard with the fewest so far, ties to the lower;
+in place, no feature) in n parallel jobs, each under the
 hosted job's 6-hour cap, then `just mutants-score` merges their
 outcomes.json and judges them with the gates' own `_mutants-verdict`
 against `mutation_thresholds`, writing `scores.json` (per tier: killed,
@@ -6011,15 +6013,19 @@ the job's alone, so a runaway mutant fails that shard and nothing else.
 one crate (`0/1` for all of it), how one crate's mutants are run whole.
 A shard holding mutants of the binary runs its feature runner, so on a tree
 that carries red spec on purpose (an integration branch, ruling 165) its
-unmutated baseline was red (cargo-mutants' exit 4, the score judging
+unmutated baseline was red (Cherenkov's baseline, exit 4, the score judging
 nothing: run 43870047304 on daemon/integration, historical, before the
 fresh-history reset). Such a shard first makes
 the tree's own list (`just ratchet-base HEAD`, below), and when it has red
-runs cargo-mutants with `GHERKIN_RATCHET_BASE` naming it: every run of the
+runs Cherenkov with `GHERKIN_RATCHET_BASE` naming it: every run of the
 runner, the baseline's and each mutant's, is judged against that list in
 the test, so the tree's red passes, a new red fails (the baseline, or kills
 the mutant). A list with no red (main) sets nothing: the plain gate. A
-shard with no mutant of the binary (`cargo mutants --list`) makes no list.
+shard with no file of the binary (`crates/root/bin/ctxloom/`) makes no list.
+A shard that fails (its exit not 0: 4 red baseline, 5, 6, 7, 8 the guards of
+`_cherenkov-judge`, 1 no verdict) fails the score, never passes it; the
+nightly's CI job needs `cherenkov` and gdb 14 or later installed (not done
+yet: the job fails closed on its missing `cherenkov` until it is).
 The suites job still runs the runner straight, so its red is judged there.
 
 The release profile (owner ruling 2026-11-12, Cargo.toml's
@@ -6185,7 +6191,7 @@ the background of the recipe's own session, and prints the terse per-tier
 verdict. It is REQUIRED before a batch of work reaches the default branch; no
 hook enforces it (a fast-forward of `main` runs none), so merging without it
 is how 280 survivors reached `main` once (2026-11-04). Nothing runs
-cargo-mutants but the `mutants-staged` gate recipe, which `mutants-batch`
+Cherenkov but the `mutants-staged` gate recipe, which `mutants-batch`
 drives, and the nightly's whole-workspace `mutants-shard` (scored by
 `mutants-score`, through `_mutants-verdict`), which no gate runs. A failing gate is a finding: fix the cause and commit again; never
 `--no-verify`, and never weaken a gate to get through.
@@ -6250,25 +6256,43 @@ hook with `just hooks-install` once more (`gates/MIGRATING.md`).
    refused at landing by the ratchet of `land-ratchet` and
    `closeout-ratchet` (below).
 7. **mutants** (no hook; at close-out, `just mutants-batch`): `mutants-staged` mutation-tests the staged diff
-   (`cargo mutants --in-diff`), holding new logic to its tier: every
+   with Cherenkov (debugger-driven mutation testing, `~/.cargo/bin/cherenkov`,
+   gdb 14 or later; owner ruling 2026-11-27, the shape angzarr's gate has),
+   holding new logic to its tier: every
    hand-written tier (domain, read models, ports, application and adapters)
    90% or more; the composition root is listed but not held (the justfile's
-   `mutation_thresholds` has every tier); the generated wire code is
-   excluded (`.cargo/mutants.toml`). Each mutant runs only its own crate's
-   tests (`test_workspace = false`), under cargo-nextest (`test_tool =
-   "nextest"`, owner ruling 144: the runner and `.config/nextest.toml` of
-   every other test gate; `--no-tests=pass`, so a crate with no tests
-   catches nothing; no doc test is lost, the workspace has none runnable): a dependent's
-   tests, the binary's acceptance tests included, kill nothing, so a crate
-   kills its own mutants. An unviable mutant (one that does not build)
+   `mutation_thresholds` has every tier); the generated wire code and every
+   `*.test.rs` are excluded (`.cargo/mutants.toml`, which Cherenkov reads as
+   cargo-mutants does). The run is scoped BY FILE, never `--in-diff` (which
+   was seen to mutate files outside its diff): `_cherenkov-judge` runs
+   `cherenkov run --format json --ephemeral --test-workspace false` with a
+   `-f` for each changed non-test `.rs` file (one run for each
+   `mutation_families` family, none named: one config), so each mutant runs
+   only its own crate's tests (a dependent's tests, the binary's acceptance
+   tests included, kill nothing: a crate kills its own mutants). The tests run as
+   libtest's `cargo test` under the debugger, NOT cargo-nextest (a change
+   from before: `test_tool` and `additional_cargo_test_args` are gone; a crate
+   with no tests catches nothing, its mutants `not-called` and missed). The
+   events are converted by `gates/cherenkov-outcomes.sh` into the shape
+   `_mutants-verdict` judges (killed is caught, timeout counts killed;
+   survived, `not-called` and `not-reached` are missed; unviable and
+   `unsupported` count neither way, the latter listed in `unsupported.txt`
+   and said). The gate FAILS, never passes, when: a mutant is judged in a
+   file outside the changed files (exit 5), an `error` or unknown verdict
+   (exit 1), the tree changed beyond `target/` once the run ended (exit 7),
+   a changed file `cherenkov plan` has mutants for was planned none by the run
+   (not built: exit 8), the baseline is red (exit 4), Cherenkov fails before
+   a verdict (exit 1) or is missing from PATH (`_require-cherenkov`). Its
+   conversion is held by `scripts/cherenkov-outcomes.selftest.sh`. An
+   unviable mutant (one that does not build)
    needs no skip: it counts neither way. A mutant judged equivalent or untestable gets
    `#[cfg_attr(test, mutants::skip)]` on its function, with `mutants` a
    dev-dependency (`mutants.workspace = true`, so nothing new is linked)
    and a one-line comment above it saying why; never an exclude in
-   `.cargo/mutants.toml` or a lowered threshold. cargo mutants runs in a
+   `.cargo/mutants.toml` or a lowered threshold. Cherenkov runs in a
    session of its own (`setsid`), and whatever it leaves running (a
    process a test spawned whose stop a mutant broke) is killed and named
-   in the gate's log; the verdict does not change. Every cargo-mutants
+   in the gate's log; the verdict does not change. Every Cherenkov
    run (`mutants-staged`, so `mutants-batch`, `closeout` and
    `closeout-ratchet`, and `mutants-shard`) is under a MEMORY CAP,
    `gates/memory-cap.sh` (owner ruling of 2026-11-15, after a runaway
@@ -6278,7 +6302,7 @@ hook with `just hooks-install` once more (`gates/MIGRATING.md`).
    `mutants_memory_max` (8G, owner ruling of 2026-11-16, env
    `MUTANTS_MEMORY_MAX`), `MemorySwapMax=`
    `mutants_swap_max` (2G, env `MUTANTS_SWAP_MAX`) and
-   `OOMPolicy=continue`, so the cap's OOM killer kills the runaway test
+`OOMPolicy=continue`, so the cap's OOM killer kills the runaway test
    alone (its mutant is caught) and the run goes on; the default policy
    would stop the whole run. The command starts only once the scope's
    `memory.max` is seen set, and the log ends with the scope's memory peak
@@ -6302,13 +6326,13 @@ hook with `just hooks-install` once more (`gates/MIGRATING.md`).
    test step saying so. `gates/` is a copy of the shared gates repository:
    the change is to be ported there.
    Its self-test is `scripts/memory-cap.selftest.sh` (`just selftest`).
-   The last run's mutants.out (each
-   mutant's log, outcomes.json) is kept in target/logs/mutants-staged/. Red
+   The last run's events and converted mutants.out (outcomes.json, missed.txt)
+   are kept in target/logs/mutants-staged/. Red
    tests fail it on every branch (no mutant can be judged against failing
    tests), as does a run that found mutants and tested fewer: a mutation
    run that judged nothing has shown nothing. The verdict is the private
    recipe `_mutants-verdict` in `gates/gates.just` (owner ruling 99), inline
-   jq over cargo-mutants' own `outcomes.json` (its `outcomes[]`, each
+   jq over the converted `outcomes.json` (cargo-mutants' shape: its `outcomes[]`, each
    mutant's file and summary, and `total_mutants`) and its exit code, no log
    read: it fails the red baseline (exit 4, kept), a run that ended before a
    verdict, fewer tested than found, a file under no threshold, a tier below

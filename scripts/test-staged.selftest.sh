@@ -74,6 +74,7 @@ feature_rules := ""
 features_prepare := ""
 red_judge := ""
 staged_tests_filter := env("FIXTURE_FILTER", "filter.sh")
+mutation_families := ""
 mutation_thresholds := "crates=90"
 mutants_memory_max := "16G"
 mutants_swap_max := "2G"

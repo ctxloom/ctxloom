@@ -35,13 +35,13 @@ permissions:
 
 jobs:
   binaries:
-    uses: ctxloom/ci/.github/workflows/binaries.yml@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
+    uses: ctxloom/ci/.github/workflows/binaries.yml@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
     with:
       bin: ctxloom
       profile: release
 
   binaries-purge:
-    uses: ctxloom/ci/.github/workflows/binaries.yml@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
+    uses: ctxloom/ci/.github/workflows/binaries.yml@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
     with:
       bin: ctxloom-purge
       profile: release
@@ -52,9 +52,9 @@ jobs:
     needs: [binaries, binaries-purge]
     permissions:
       contents: write # the release job alone creates the release
-    uses: ctxloom/ci/.github/workflows/release.yml@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
+    uses: ctxloom/ci/.github/workflows/release.yml@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
     with:
       bin: ctxloom
-      ci-ref: fa01764571615bd3174313e84631bdd5c13a02e6
+      ci-ref: 794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03
       # Four archives and four debug files, for each of the two flavours.
       expected-files: 16

@@ -3,9 +3,13 @@
 # macos-15-intel, the last Intel runner), and a FULL mutation run over the
 # whole workspace with mutation SCORING by tier.
 #
-# The mutation run is sharded (`just mutants-shard k/n`, cargo-mutants'
-# `--shard`, its default slice sharding: consecutive mutants, so a shard's
-# builds share their crates): a GitHub-hosted job may run for at most 6 hours
+# The mutation run is Cherenkov's (debugger-driven; needs `cherenkov` on PATH
+# and gdb 14 or later, which the shared setup-cherenkov action installs and
+# checks; with no cherenkov the shard FAILS on `_require-cherenkov`, closed,
+# never a pass) and is sharded
+# (`just mutants-shard k/n`: Cherenkov has no `--shard`, so a shard is a set
+# of files balanced by mutant count; the measurements below are from
+# cargo-mutants' consecutive-mutant shards and are to be taken again): a GitHub-hosted job may run for at most 6 hours
 # (https://docs.github.com/en/actions/reference/limits), and one job over
 # the whole workspace would not fit. Each shard has `timeout-minutes` under
 # that cap. n is 10 (measured 2026-11-13, run 43357349404: shard 0 of 20,
@@ -122,11 +126,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ctxloom/ci/.github/actions/setup-rust@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
+      - uses: ctxloom/ci/.github/actions/setup-rust@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
         with:
           tools: just@1.40.0,cargo-nextest@0.9.146
-      - uses: ctxloom/ci/.github/actions/setup-protoc@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
-      - uses: ctxloom/ci/.github/actions/setup-versionator@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
+      - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+      - uses: ctxloom/ci/.github/actions/setup-versionator@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
       - if: runner.os != 'Windows'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -148,7 +152,7 @@ jobs:
           echo "test gates: memory cap: none (TESTS_MEMORY_MAX=none): this runner's VM is the job's alone"
           just test
       - if: failure()
-        uses: ctxloom/ci/.github/actions/gate-logs@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
+        uses: ctxloom/ci/.github/actions/gate-logs@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
         with:
           name: nightly-${{ runner.os }}-${{ runner.arch }}
 
@@ -169,12 +173,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ctxloom/ci/.github/actions/setup-rust@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
+      - uses: ctxloom/ci/.github/actions/setup-rust@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
         with:
-          tools: just@1.40.0,cargo-nextest@0.9.146,cargo-mutants@26.2.0
+          tools: just@1.40.0,cargo-nextest@0.9.146
           cache-key: mutants
-      - uses: ctxloom/ci/.github/actions/setup-protoc@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
-      - uses: ctxloom/ci/.github/actions/setup-versionator@fa01764571615bd3174313e84631bdd5c13a02e6 # main 2026-11-12
+      - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+      - uses: ctxloom/ci/.github/actions/setup-versionator@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+      - uses: ctxloom/ci/.github/actions/setup-cherenkov@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -196,7 +201,7 @@ jobs:
           just mutants-shard "$SHARD" target/logs/mutants-shard || rc=$?
           secs=$(($(date +%s) - start))
           echo "$secs" > target/logs/mutants-shard/seconds
-          echo "shard $SHARD: ${secs}s, cargo mutants exit $(cat target/logs/mutants-shard/exit 2>/dev/null || echo none)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "shard $SHARD: ${secs}s, cherenkov exit $(cat target/logs/mutants-shard/exit 2>/dev/null || echo none)" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$rc"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -90,6 +90,11 @@ staged_target_cap := env("STAGED_TARGET_CAP", "40G")
 # cargo-sweep@0.8.0`); any other version fails it.
 cargo_sweep_version := "0.8.0"
 
+# Cherenkov is run once per family, each with its own config
+# (.cargo/mutants.<family>.toml): "<family>=<crate>,<crate> ...". ctxloom has
+# one (.cargo/mutants.toml, every crate's), so none is named.
+mutation_families := ""
+
 mutation_thresholds := "crates/core/domain=90 crates/core/read-model=90 crates/core/ports=90 crates/core/application=90 crates/adapters=90 crates/root/lib=0 crates/root/bin=0"
 
 # Staged paths outside any crate that can change what every crate builds or
@@ -538,9 +543,9 @@ _extract-api log rc:
 # Wire lefthook's git hooks into the repository's .git/hooks. Worktrees share
 # .git/hooks, so this is once per clone, and again whenever lefthook.yml or
 # gates/lefthook.yml names a hook not installed yet. Needs lefthook (1.13.6)
-# and gitleaks (v8), both by `go install`; cargo-nextest, cargo-deny and
-# cargo-mutants by `cargo install <name> --locked`; jq, flock, setsid, ps
-# and pkill.
+# and gitleaks (v8), both by `go install`; cargo-nextest and cargo-deny by
+# `cargo install <name> --locked`; cherenkov (on PATH, with gdb 14 or later);
+# jq, flock, setsid, ps and pkill.
 [group('setup')]
 [doc("Install the git hooks (once per clone)")]
 hooks-install:
@@ -580,7 +585,7 @@ bench-reconcile: (_require-nextest "bench-reconcile")
 
 # Mutation-test a batch (base..head; base defaults to the merge-base with main,
 # head to HEAD) in a throwaway worktree: scripts/mutants-batch.sh. Nothing else
-# runs cargo-mutants but the `mutants-staged` gate recipe it drives, and the
+# runs Cherenkov but the `mutants-staged` gate recipe it drives, and the
 # nightly's whole-workspace scoring (`mutants-shard`, `mutants-score`).
 [group('closeout')]
 [doc("Mutation-test a batch: mutants-batch [base] [head]")]
@@ -589,17 +594,24 @@ mutants-batch base="" head="HEAD":
     @{{TOP}}/scripts/mutants-batch.sh '{{base}}' '{{head}}'
 
 # One shard of a mutation run over the WHOLE workspace (owner ruling
-# 2026-11-12: the nightly's full mutation run, scored by tier): cargo-mutants'
-# `--shard k/n` (k from 0; its default slice sharding, consecutive mutants), in place (CI's checkout is
-# throwaway), no feature (`_mutants-no-features`), .cargo/mutants.toml as
-# ever (each mutant judged by its own crate's tests, under nextest). Its
-# mutants.out and its cargo-mutants exit (`exit`) go to `out`. Exit 0 when
-# cargo mutants judged (its 0, 2 missed or 3 timed out); its own code
-# otherwise (4: the tests fail unmutated). `mutants-score` judges the shards
-# together. `package` narrows the run to that one crate (`0/1` for all of
-# it): how one crate's mutants are run whole, as for a runaway mutant's hunt.
-# It runs under the mutation run's memory cap (`mutants_memory_max`,
-# gates/memory-cap.sh) and says the scope's memory peak.
+# 2026-11-12: the nightly's full mutation run, scored by tier), by Cherenkov
+# (`_cherenkov-judge`, as `mutants-staged`'s): Cherenkov has no `--shard`, so a
+# shard is a set of FILES. `cherenkov plan` counts each source file's mutants
+# (`*.test.rs` and .cargo/mutants.toml's excludes left out); the files go,
+# biggest first, each to the shard with the fewest mutants so far (ties to the
+# lower shard), and shard k of n (k from 0) runs its files with a `-f` each,
+# so the same tree shards the same way every run and a file's mutants are
+# never split. No feature (`_mutants-no-features`), each mutant judged by its
+# own crate's tests (`--test-workspace false`). Its converted mutants.out
+# (outcomes.json, missed.txt, ...) and its exit (`exit`) go to `out`. Exit 0
+# when Cherenkov judged; its own code otherwise (4: the tests fail unmutated;
+# 5, 6, 7, 8: the run's own guards, `_cherenkov-judge`; 1: it failed before a
+# verdict), and a shard that failed is a FAILED shard for `mutants-score`,
+# never a pass. `mutants-score` judges the shards together. `package` narrows
+# the run to that one crate's files (`0/1` for all of it): how one crate's
+# mutants are run whole, as for a runaway mutant's hunt. It runs under the
+# mutation run's memory cap (`mutants_memory_max`, gates/memory-cap.sh) and
+# says the scope's memory peak.
 #
 # The ratchet (owner ruling 165): a shard holding mutants of the binary runs
 # its feature runner, so on a tree that carries red spec on purpose (an
@@ -620,35 +632,61 @@ mutants-shard shard out="target/logs/mutants-shard" package="": _mutants-no-feat
     set -euo pipefail
     out='{{out}}'
     case "$out" in /*) ;; *) out={{TOP}}/$out ;; esac
+    shard='{{shard}}'
+    k=${shard%%/*} n=${shard##*/}
+    case "$k$n" in '' | *[!0-9]*) echo "FAIL mutants-shard: the shard is <k>/<n>, numbers: $shard" >&2; exit 2 ;; esac
+    { [ "$n" -ge 1 ] && [ "$k" -lt "$n" ]; } || { echo "FAIL mutants-shard: shard $shard: k must be below n" >&2; exit 2; }
+    just --justfile {{TOP}}/justfile _require-cherenkov mutants-shard
     rm -rf "$out"
     mkdir -p "$out"
     {{TOP}}/gates/memory-cap.sh mutants-shard '{{mutants_memory_max}}' '{{mutants_swap_max}}' --check
-    scope=(--workspace)
-    [ -z '{{package}}' ] || scope=(--package '{{package}}')
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    # Every source file with its mutant count, in the crate asked (or all).
+    cherenkov plan --names --config {{TOP}}/.cargo/mutants.toml --exclude '*.test.rs' {{TOP}} \
+        | grep -E '^[^ ]+\.rs:[0-9]+:[0-9]+: replace ' | cut -d: -f1 | sort | uniq -c | sed -E 's/^ *([0-9]+) (.*)$/\1 \2/' > "$work/counts"
+    if [ -n '{{package}}' ]; then
+        dir=$(cargo metadata --format-version 1 --no-deps --offline --manifest-path {{TOP}}/Cargo.toml \
+            | jq -r --arg p '{{package}}' '.packages[] | select(.name == $p) | .manifest_path | sub("/Cargo.toml$"; "")')
+        [ -n "$dir" ] || { echo "FAIL mutants-shard: no package named {{package}}" >&2; exit 2; }
+        rel=${dir#{{TOP}}/}
+        grep -E " $rel/" "$work/counts" > "$work/counts.pkg" || true
+        mv "$work/counts.pkg" "$work/counts"
+    fi
+    [ -s "$work/counts" ] || { echo "FAIL mutants-shard: Cherenkov plans no mutant for the workspace (or the package): a run that judges nothing has shown nothing" >&2; exit 1; }
+    sort -k1,1nr -k2,2 "$work/counts" \
+        | awk -v n="$n" -v k="$k" '{ best = 0; for (i = 1; i < n; i++) if (load[i] < load[best]) best = i; load[best] += $1; if (best == k) print $2 }' \
+        | sort > "$work/files"
+    if [ ! -s "$work/files" ]; then
+        echo "mutants-shard $shard: no file falls to this shard"
+        mkdir -p "$out/mutants.out"
+        echo '{"total_mutants": 0, "outcomes": []}' > "$out/mutants.out/outcomes.json"
+        : > "$out/mutants.out/missed.txt"; : > "$out/mutants.out/timeout.txt"
+        echo 0 > "$out/exit"
+        exit 0
+    fi
     ratchet=()
-    binary=$(cargo mutants --dir {{TOP}} --list --json "${scope[@]}" --shard '{{shard}}' \
-        | jq '[.[] | select(.package == "ctxloom")] | length')
-    if [ "$binary" -gt 0 ]; then
+    if grep -q '^crates/root/bin/ctxloom/' "$work/files"; then
         just --justfile {{TOP}}/justfile ratchet-base HEAD
         list={{TOP}}/target/ratchet/$(git -C {{TOP}} rev-parse HEAD).list
         red=$(grep -c '^red' "$list" || true)
         if [ "$red" -gt 0 ]; then
             ratchet=(env "GHERKIN_RATCHET_BASE=$list")
-            echo "mutants-shard {{shard}}: ratchet: the tree carries $red red scenarios; each feature-runner run is judged against them (GHERKIN_RATCHET_BASE)"
+            echo "mutants-shard $shard: ratchet: the tree carries $red red scenarios; each feature-runner run is judged against them (GHERKIN_RATCHET_BASE)"
         fi
     fi
     rc=0
-    MEMORY_CAP_REAP=3 "${ratchet[@]}" {{TOP}}/gates/memory-cap.sh mutants-shard '{{mutants_memory_max}}' '{{mutants_swap_max}}' \
-        cargo mutants --dir {{TOP}} --in-place "${scope[@]}" --shard '{{shard}}' --output "$out" --colors never || rc=$?
+    "${ratchet[@]}" just --justfile {{TOP}}/justfile _cherenkov-judge mutants-shard "$work/files" "$out" no || rc=$?
     echo "$rc" > "$out/exit"
     found=$(jq '.total_mutants // 0' "$out/mutants.out/outcomes.json" 2>/dev/null || echo 0)
-    echo "mutants-shard {{shard}}: cargo mutants exit $rc, $found mutants"
-    case "$rc" in 0 | 2 | 3) exit 0 ;; *) exit "$rc" ;; esac
+    echo "mutants-shard $shard: cherenkov exit $rc, $(wc -l < "$work/files") files, $found mutants"
+    exit "$rc"
 
 # Score a whole-workspace mutation run from its shards' `mutants-shard`
 # outputs: their outcomes.json merged (mutants found and outcomes summed),
 # then judged by the gates' own verdict (`_mutants-verdict`, against
-# `mutation_thresholds`), the worst shard's cargo-mutants exit as its rc.
+# `mutation_thresholds`), the worst shard's exit as its rc (a shard that
+# failed, or left no `exit`, fails the score).
 # Writes `out`/verdict.log (the verdict's words) and `out`/scores.json (one
 # object per tier: prefix, killed, viable, percent, threshold, pass; and the
 # run's totals), and exits with the verdict's code.
@@ -750,12 +788,13 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, handoff check, one-writer debt check, projector check, path deps, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, handoff check, one-writer debt check, projector check, path deps, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest:
     @{{TOP}}/scripts/drop-worktree.selftest.sh
     @{{TOP}}/scripts/mutants-batch.selftest.sh
     @{{TOP}}/scripts/mutants-verdict.selftest.sh
+    @{{TOP}}/scripts/cherenkov-outcomes.selftest.sh
     @{{TOP}}/scripts/memory-cap.selftest.sh
     @{{TOP}}/scripts/closeout.selftest.sh
     @{{TOP}}/scripts/closeout-ratchet.selftest.sh

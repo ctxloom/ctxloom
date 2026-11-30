@@ -60,7 +60,8 @@ impl Repo {
 #[derive(Default)]
 pub struct FakeRemotes {
     repos: Mutex<BTreeMap<String, Repo>>,
-    /// Every `refresh` and `ensure`, in order, as `refresh <url>`.
+    /// Every `refresh`, `ensure` and `has_bundle`, in order, as `refresh <url>`
+    /// and `has_bundle <url> <bundle>`.
     calls: Mutex<Vec<String>>,
     /// The files each publish was told to commit executable, in order.
     published_executable: Mutex<Vec<BTreeSet<String>>>,
@@ -150,7 +151,7 @@ impl FakeRemotes {
             .unreachable = off;
     }
 
-    /// The `refresh`es and `ensure`s made, in order.
+    /// The `refresh`es, `ensure`s and `has_bundle`s made, in order.
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().expect("the calls").clone()
     }
@@ -318,6 +319,10 @@ impl Remotes for FakeRemotes {
 
     fn has_bundle(&self, repo: &Repository, bundle: &str) -> Result<bool, Why> {
         let url = repo.url.as_str();
+        self.calls
+            .lock()
+            .expect("the calls")
+            .push(format!("has_bundle {url} {bundle}"));
         self.cloned(url, |repo| {
             let tip = repo.tip().ok_or("no default branch")?;
             Ok(tip

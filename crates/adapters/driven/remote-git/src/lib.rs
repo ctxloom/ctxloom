@@ -25,9 +25,9 @@ mod command;
 mod publish;
 mod read;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use auth::{Auth, Credential};
 pub use auth::{Env, TokenVars};
@@ -45,6 +45,11 @@ pub struct GitRemotes {
     cache: PathBuf,
     auth: Auth,
     git: Git,
+    /// The manifests at each clone's default tip, by clone directory: what
+    /// `has_bundle` answers from. A cache in front of an observation, valid
+    /// until the clone's refs can move (a fetch, a clone, a publish), where
+    /// it is dropped.
+    manifests: Mutex<BTreeMap<PathBuf, Arc<BTreeSet<String>>>>,
 }
 
 impl GitRemotes {
@@ -56,7 +61,17 @@ impl GitRemotes {
             cache,
             auth: Auth::none(),
             git: Git::new("git", DEFAULT_TIMEOUT, env),
+            manifests: Mutex::default(),
         }
+    }
+
+    /// The clone at `dir`'s refs may move: what was answered from its tip is
+    /// no longer known.
+    fn forget_manifests(&self, dir: &Path) {
+        self.manifests
+            .lock()
+            .expect("the manifests cache")
+            .remove(dir);
     }
 
     /// The same remotes over another git: a program, and how long each of
@@ -128,6 +143,7 @@ impl GitRemotes {
                 .create_dir_all(parent, os::Mode::from_bits(0o755))
                 .map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
         }
+        self.forget_manifests(dir);
         let target = dir.to_string_lossy();
         let mut args = vec!["clone"];
         if !checkout {
@@ -180,6 +196,7 @@ impl Remotes for GitRemotes {
         if !self.is_clone(&dir) {
             return self.clone_into(&repo.url, &dir, false);
         }
+        self.forget_manifests(&dir);
         self.git.run_with(
             Some(&dir),
             &["fetch", "--prune", "--force", "--tags", "origin"],
@@ -230,7 +247,25 @@ impl Remotes for GitRemotes {
     }
 
     fn has_bundle(&self, repo: &Repository, bundle: &str) -> Result<bool, Why> {
-        read::has_bundle(&self.git, &self.cloned(repo)?, bundle)
+        let dir = self.cloned(repo)?;
+        let known = self
+            .manifests
+            .lock()
+            .expect("the manifests cache")
+            .get(&dir)
+            .cloned();
+        let manifests = match known {
+            Some(known) => known,
+            None => {
+                let read = Arc::new(read::manifests(&self.git, &dir)?);
+                self.manifests
+                    .lock()
+                    .expect("the manifests cache")
+                    .insert(dir, Arc::clone(&read));
+                read
+            }
+        };
+        Ok(manifests.contains(bundle))
     }
 
     fn publish(
@@ -240,7 +275,7 @@ impl Remotes for GitRemotes {
         executable: &std::collections::BTreeSet<String>,
         message: &str,
     ) -> Result<String, Why> {
-        publish::publish(
+        let published = publish::publish(
             &self.git,
             self.fs.as_ref(),
             &self.cache,
@@ -248,7 +283,9 @@ impl Remotes for GitRemotes {
             files,
             executable,
             message,
-        )
+        );
+        self.forget_manifests(&self.clone_dir(repo));
+        published
     }
 }
 

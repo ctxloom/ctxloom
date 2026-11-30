@@ -529,6 +529,67 @@ fn test_bundles_are_listed_and_asked_after_at_the_tip() {
     assert!(!c.remotes.has_bundle(&repo(&url), "absent").expect("asks"));
 }
 
+/// A cache whose git is a script that logs each invocation's subcommand, then
+/// runs the real git: (the cache, its directory, the log's path).
+fn counting_cache() -> (Cache, file_system::Rooted, std::path::PathBuf) {
+    let tools = root();
+    let log = tools.root().join("git.log");
+    let program = tools.root().join("git");
+    let body = format!(
+        "#!/bin/sh\necho \"$1\" >> {}\nexec git \"$@\"\n",
+        log.display()
+    );
+    fixture_program::install_program(&*crate::fixtures::fs(), &program, &body).unwrap();
+    let env = crate::fixtures::env();
+    let git = crate::Git::new(&program, crate::DEFAULT_TIMEOUT, Arc::clone(&env));
+    let c = cache_with(env);
+    let c = Cache {
+        remotes: c.remotes.with_git(git),
+        dir: c.dir,
+    };
+    (c, tools, log)
+}
+
+fn git_calls(log: &std::path::Path) -> usize {
+    if exists(log) {
+        slurp(log).lines().count()
+    } else {
+        0
+    }
+}
+
+// Asking after each of N bundles runs git a number of times that does not
+// grow with N (the daemon forked git once per bundle per pull).
+#[test]
+fn test_asking_after_many_bundles_runs_git_a_constant_number_of_times() {
+    if !runs_scripts() {
+        return;
+    }
+    let origin = Origin::new();
+    let names: Vec<String> = (0..8).map(|i| format!("bundle-{i}")).collect();
+    let files: Vec<(String, &str, bool)> = names
+        .iter()
+        .map(|n| (format!("{BUNDLE}/{n}/bundle.yaml"), "v: 1\n", false))
+        .collect();
+    let borrowed: Vec<(&str, &str, bool)> =
+        files.iter().map(|(p, t, x)| (p.as_str(), *t, *x)).collect();
+    origin.commit(&borrowed);
+    let (c, _tools, log) = counting_cache();
+    let url = origin.url();
+    c.remotes.refresh(&repo(&url)).expect("clones");
+    let before = git_calls(&log);
+    for name in &names {
+        assert!(c.remotes.has_bundle(&repo(&url), name).expect("asks"));
+    }
+    assert!(!c.remotes.has_bundle(&repo(&url), "absent").expect("asks"));
+    let used = git_calls(&log) - before;
+    assert!(
+        used <= 4,
+        "{used} git runs for {} questions",
+        names.len() + 1
+    );
+}
+
 // deps.feature: A bundle deleted upstream: the answer follows the fetch
 #[test]
 fn test_what_upstream_removed_is_gone_after_a_fetch_and_not_before() {

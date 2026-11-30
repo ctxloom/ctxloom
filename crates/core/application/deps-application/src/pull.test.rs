@@ -73,6 +73,31 @@ fn test_a_first_pull_installs_the_bundle_and_locks_it_at_its_commit() {
     assert!(tree.contains_key("bundle.yaml") && tree.contains_key("fragments/demo-frag.md"));
 }
 
+// The run-start pull (`sync.on_run: missing`) installs what is missing and
+// asks upstream nothing about what is installed: no fetch, no probe per bundle.
+#[test]
+fn test_pulling_what_is_missing_does_no_remote_work_when_the_lock_is_satisfied() {
+    let (fx, _) = pulled();
+    let before = fx.remotes.calls().len();
+    let report = ok(fx.deps.pull_missing());
+    assert_eq!((report.installed, report.errors), (0, 0));
+    assert!(report.reconcile.is_none());
+    assert_eq!(
+        fx.remotes.calls()[before..],
+        Vec::<String>::new(),
+        "no remote work for a satisfied lock"
+    );
+}
+
+// The same pull still installs what is missing.
+#[test]
+fn test_pulling_what_is_missing_installs_a_first_pin() {
+    let (fx, sha) = unpulled();
+    let report = ok(fx.deps.pull_missing());
+    assert_eq!((report.installed, report.errors), (1, 0));
+    assert!(fx.files.installed_at(&demo_ref(), &sha).is_some());
+}
+
 // deps.feature: A first pin shows everything the bundle brings in
 #[test]
 fn test_a_first_pin_is_disclosed_with_everything_it_brings_in() {

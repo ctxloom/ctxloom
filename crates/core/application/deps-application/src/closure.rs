@@ -19,7 +19,7 @@ use library::model::Bundle;
 use library::profile::{canonical_key, Profile};
 use library::tree::read_tree;
 
-use crate::cache::ByAddress;
+use crate::cache::{self, ByAddress};
 use crate::{AppError, Deps, Notice};
 
 /// The project's own profiles: the closure's roots.
@@ -79,6 +79,11 @@ pub(crate) enum Mode {
     /// Pull, init: every existing pin is carried forward; only a first pin is
     /// resolved. Clones are refreshed.
     Lock,
+    /// The pull a run makes at its start: as `Lock`, but a repository is
+    /// fetched only when something in it must be installed or resolved, and a
+    /// bundle already installed is read from its installed tree, so a lock
+    /// every tree of which is installed does no remote work.
+    Missing,
     /// Upgrade: every unheld pin is re-resolved to the newest commit its
     /// constraint allows. Clones are refreshed.
     Upgrade,
@@ -245,7 +250,9 @@ impl<'a> Walk<'a> {
         }
         self.declared
             .push((remote.identity.clone(), remote.constraint.clone()));
-        self.freshen(&remote.url);
+        if !self.installed_at_lock(&remote) {
+            self.freshen(&remote.url);
+        }
         let Some(resolved) = self.resolve(&remote) else {
             // Unresolvable: skipped rather than pinned at an empty commit, but
             // its subtree is missing, so the closure is incomplete.
@@ -270,6 +277,16 @@ impl<'a> Walk<'a> {
     fn expand(&self, reference: &str) -> String {
         let local = |base: &str| self.locals.bundles.contains(base);
         short::expand(reference, &|alias| self.url_of(alias), &local)
+    }
+
+    /// In `Missing` mode, whether the lock pins `remote` and that pin's tree
+    /// is installed: nothing of its repository is then needed.
+    fn installed_at_lock(&self, remote: &RemoteRef) -> bool {
+        self.mode == Mode::Missing
+            && self.lock_entry(remote).is_some_and(|entry| {
+                cache::slot(remote)
+                    .is_ok_and(|slot| self.deps.files.is_installed(&slot, &entry.sha))
+            })
     }
 
     /// Bring a repository's clone up to date, once a walk (not at all when
@@ -436,10 +453,13 @@ impl<'a> Walk<'a> {
     }
 
     fn read_bundle(&mut self, remote: &RemoteRef, sha: &str) -> Option<Bundle> {
-        let tree = match ByAddress(self.deps.remotes.as_ref()).read_bundle(
-            &remote.url,
-            sha,
-            &remote.bundle,
+        let installed = (self.mode == Mode::Missing)
+            .then(|| cache::slot(remote).ok())
+            .flatten()
+            .and_then(|slot| self.deps.files.read_installed(&slot, sha).ok().flatten());
+        let tree = match installed.map_or_else(
+            || ByAddress(self.deps.remotes.as_ref()).read_bundle(&remote.url, sha, &remote.bundle),
+            |tree| Ok(Some(tree)),
         ) {
             Ok(Some(tree)) => tree,
             Ok(None) => {

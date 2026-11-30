@@ -8,10 +8,7 @@ use angzarr_embedded::{Catalog, CatchUp, Failure, Processed, ReadStore, Store, W
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingModel, StartedRun};
 use pending_messages::PendingMessages;
-use run_ports::{
-    ChildControl, ChildMessage, ChildObservation, Edge, FailureClass, HeldLock, RunLocks,
-    RunnerLauncher, TurnOutcome,
-};
+use run_ports::{ChildControl, ChildMessage, Edge, HeldLock, RunnerLauncher};
 use runs::{RunMode, TurnUrgency};
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Facts, Identity, RunnerFact};
 use session_index::SessionIndexes;
@@ -22,7 +19,7 @@ use crate::one_shot::{OneShots, STOP_SIGNAL};
 use crate::ports::{
     ChildHomes, ChildInputs, ChildPlans, ChildWorkspaces, Ears, HostedEngine, Monotonic,
 };
-use run_launcher::{Released, Releases, Sweeper, Swept};
+use run_launcher::{LostRun, Released, Releases, Swept};
 
 /// How long an ended child has to exit before its tree is stopped.
 const END_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
@@ -69,20 +66,14 @@ pub struct Folds {
     pub checkouts: library_checkout::LibraryCheckouts,
 }
 
-/// A child the daemon hosts: its run, the runner's identity, its control,
-/// the turn each message it was handed is in, and its run's lock (held for
-/// the run's life, rulings 86, 92: the sweep sees the run alive).
+/// A child the daemon hosts: its run, the runner's identity, its control and
+/// the turn each message it was handed is in. Its run is held by the
+/// daemon's lease, which the daemon renews each round.
 struct Hosted {
     at: RunAt,
     who: Identity,
     control: Box<dyn ChildControl>,
-    turns: BTreeMap<String, u64>,
-    /// Where its engine writes its transcripts: a bind names the transcript
-    /// of its native id, as the engine's hook would (D-N51).
-    transcripts: Option<String>,
-    _lock: HeldLock,
-    /// Its session's lock, held for its life (U6): its session reads live,
-    /// and no sweep takes it for lost while it is hosted.
+    /// Its session's lock, held for its life (U6): its session reads live.
     _session_lock: Option<HeldLock>,
     /// The checkout it works in, let go WIP-safe once it exits (s4-Q11).
     checkout: Option<Placed>,
@@ -164,13 +155,11 @@ struct Ready {
     engine: HostedEngine,
     child: Planned,
     handed: ChildInputs,
-    run_lock: HeldLock,
     session_lock: HeldLock,
 }
 
 /// What a hosted child holds for its life.
 struct Locks {
-    run: HeldLock,
     session: Option<HeldLock>,
     checkout: Option<Placed>,
 }
@@ -217,7 +206,15 @@ pub struct Daemon<E: Edge> {
     sealing: Arc<dyn run_ports::Sealing>,
     homes: Box<dyn ChildHomes>,
     ears: Box<dyn Ears>,
-    pub(crate) run_locks: Arc<dyn RunLocks>,
+    /// This daemon as a lease holder (`daemon:<pid>`), the id of this start
+    /// (what its grace is keyed by) and how long its leases last.
+    pub(crate) holder: String,
+    pub(crate) start_id: String,
+    pub(crate) lease_seconds: u32,
+    /// When it last renewed its leases (on its clock), and how many
+    /// renewals it has made: each is keyed by its count.
+    pub(crate) renewed_at: Option<std::time::Duration>,
+    pub(crate) renewals: u64,
     place: Place,
     pub(crate) say: Box<dyn FnMut(&str) + Send>,
     pub(crate) board: CatchUp<Boards>,
@@ -230,7 +227,7 @@ pub struct Daemon<E: Edge> {
     /// What each live session is owed (step 10c U13 rework), its
     /// positions in the store; none until [`Daemon::owing`].
     owed: Option<CatchUp<crate::owed::OwedContexts<E>>>,
-    launches: CatchUp<PendingModel>,
+    pub(crate) launches: CatchUp<PendingModel>,
     hosted: BTreeMap<String, Hosted>,
     done: BTreeSet<String>,
     /// Steps refused this time round: tried again once the store changes.
@@ -244,12 +241,11 @@ pub struct Daemon<E: Edge> {
     /// none.
     one_shots: Option<Arc<OneShots>>,
     /// The one-shots a stop was asked of (a drain's period passed), once each.
-    asked_to_stop: BTreeSet<String>,
-    /// The sessions whose ctxloom MCP server watches them (the terminal
-    /// wake), shared with its API's `WatchSession`: their signals are
-    /// published each round, and a primary among them takes a wake; none,
-    /// no session is watched.
-    watches: Option<Arc<crate::SessionWatches>>,
+    pub(crate) asked_to_stop: BTreeSet<String>,
+    /// What a start's flush could not deliver of the hold of a run it gave a
+    /// grace, by session: said when that run's lease lapses and it ends
+    /// without it.
+    pub(crate) unflushed: BTreeMap<String, String>,
     /// Where a distill run's recorded answer is written (owner 2026-11-28).
     distilling: Option<Arc<dyn crate::Distilling>>,
     /// Where a child works (s4-Q11); none, every child in its project.
@@ -270,7 +266,7 @@ pub struct Daemon<E: Edge> {
     restarting: BTreeSet<String>,
     /// Its clock (OD-54), which times a hand-over's period; none, a busy
     /// child is waited for until its turn ends.
-    clock: Option<Arc<dyn Monotonic>>,
+    pub(crate) clock: Option<Arc<dyn Monotonic>>,
     /// How long a hand-over waits for a busy child ([`HAND_OVER_PERIOD`]).
     hand_over_period: std::time::Duration,
     /// When its hand-over began, on its clock.
@@ -300,7 +296,11 @@ pub struct Ports<E: Edge> {
     pub sealing: Arc<dyn run_ports::Sealing>,
     pub homes: Box<dyn ChildHomes>,
     pub ears: Box<dyn Ears>,
-    pub run_locks: Arc<dyn RunLocks>,
+    /// The holder id of this daemon (`daemon:<pid>`), the id of this start
+    /// and the time its leases last.
+    pub holder: String,
+    pub start_id: String,
+    pub lease_seconds: u32,
     pub place: Place,
     pub folds: Folds,
     /// The daemon's log.
@@ -353,16 +353,7 @@ fn any_handed(board: bool, pending: bool) -> bool {
     board || pending
 }
 
-fn failure_class(class: FailureClass) -> runs::TurnFailureClass {
-    match class {
-        FailureClass::RateLimited => runs::TurnFailureClass::RateLimited,
-        FailureClass::CredentialRefused => runs::TurnFailureClass::CredentialRefused,
-        FailureClass::EngineError => runs::TurnFailureClass::EngineError,
-        FailureClass::Interrupted => runs::TurnFailureClass::Interrupted,
-    }
-}
-
-impl<E: Edge> Daemon<E> {
+impl<E: Edge + 'static> Daemon<E> {
     pub fn new(ports: Ports<E>) -> Daemon<E> {
         let Ports {
             edge,
@@ -371,7 +362,9 @@ impl<E: Edge> Daemon<E> {
             sealing,
             homes,
             ears,
-            run_locks,
+            holder,
+            start_id,
+            lease_seconds,
             place,
             folds,
             say,
@@ -383,7 +376,11 @@ impl<E: Edge> Daemon<E> {
             sealing,
             homes,
             ears,
-            run_locks,
+            holder,
+            start_id,
+            lease_seconds,
+            renewed_at: None,
+            renewals: 0,
             place,
             say,
             board: daemon_board::caught_up(folds.board),
@@ -402,6 +399,7 @@ impl<E: Edge> Daemon<E> {
             finder: None,
             one_shots: None,
             asked_to_stop: BTreeSet::new(),
+            unflushed: BTreeMap::new(),
             workspaces: None,
             handing_over: false,
             drained: BTreeSet::new(),
@@ -414,7 +412,6 @@ impl<E: Edge> Daemon<E> {
             guided: BTreeMap::new(),
             adopted: BTreeMap::new(),
             start_holds: None,
-            watches: None,
             distilling: None,
         }
     }
@@ -445,21 +442,6 @@ impl<E: Edge> Daemon<E> {
             }
         }
         busy
-    }
-
-    /// The daemon, planning a wake for a primary among the sessions
-    /// `watches` holds open (the terminal wake).
-    pub fn watching(mut self, watches: Arc<crate::SessionWatches>) -> Daemon<E> {
-        self.watches = Some(watches);
-        self
-    }
-
-    /// The sessions watched now (stable ids).
-    pub(crate) fn wakeable(&self) -> BTreeSet<String> {
-        self.watches
-            .as_ref()
-            .map(|watches| watches.watched())
-            .unwrap_or_default()
     }
 
     /// The daemon, its start-up sweep delivering, through `holds`, the hold
@@ -580,26 +562,15 @@ impl<E: Edge> Daemon<E> {
 
     /// How many runs are started and not ended (M9): every run the store
     /// holds whose runner started, the CLI's interactive sessions and
-    /// one-shots as well as the children it hosts, once those whose owner is
-    /// gone are ended (the sweep of its start, of every run it does not host
-    /// itself). What is left keeps the daemon from idling.
+    /// one-shots as well as the children it hosts; one whose holder is gone
+    /// is ended by its lease's alarm, and leaves the count then. What is left
+    /// keeps the daemon from idling.
     pub async fn live_runs<S: ReadStore + Store + Processed>(
         &mut self,
         store: &S,
         catalog: &Catalog,
     ) -> Result<usize, String> {
-        let started = self.caught_up_launches(store, catalog).await?.1;
-        // Its adopted runs are their end path's ([`crate::adopt`]), never
-        // this sweep's.
-        let adopted = self.adopted_runs();
-        let theirs: Vec<StartedRun> = started
-            .iter()
-            .filter(|run| !self.hosted.values().any(|hosted| hosted.who.run == run.run))
-            .filter(|run| !adopted.values().any(|a| a.run == run.run))
-            .cloned()
-            .collect();
-        let swept = self.swept(&[], &theirs).await?;
-        Ok(started.len().saturating_sub(swept.len()))
+        Ok(self.caught_up_launches(store, catalog).await?.1.len())
     }
 
     /// The engines it can host a child on, by name.
@@ -663,9 +634,17 @@ impl<E: Edge> Daemon<E> {
             .step(store, catalog)
             .await
             .map_err(|e| format!("the library checkouts' catch-up: {e:?}"))?;
+        self.close_stale_watches().await;
         self.sweep(store, catalog).await
     }
 
+    /// The start's judgement of the runs the store holds, on their leases
+    /// (P5): it holds `daemon.lock`, which proves every earlier daemon dead,
+    /// so a run whose lease a daemon held, or that holds none, is lost and
+    /// ended at once; a run a frontend holds is given a grace (one more
+    /// period from this start) in which its live frontend renews to this
+    /// daemon, and is adopted, its end path this daemon's. Nothing probes a
+    /// lock file.
     async fn sweep<S: ReadStore + Store + Processed>(
         &mut self,
         store: &S,
@@ -673,7 +652,35 @@ impl<E: Edge> Daemon<E> {
     ) -> Result<Vec<Swept>, String> {
         let (owed, started) = self.caught_up_launches(store, catalog).await?;
         let holds = self.flush_the_judged_holds(&owed, &started).await;
-        let swept = self.swept(&owed, &started).await?;
+        let leases = self.launches.projector().pending().leases();
+        let held_by_a_frontend = |session: &str, incarnation: u32| {
+            leases.iter().any(|lease| {
+                lease.session == session
+                    && lease.incarnation == incarnation
+                    && lease.holder.starts_with(crate::FRONTEND_HOLDERS)
+            })
+        };
+        let (mut lost, mut graced) = (Vec::new(), Vec::new());
+        for launch in &owed {
+            match held_by_a_frontend(&launch.session, launch.incarnation) {
+                true => graced.push(launch.run.clone()),
+                false => lost.push(LostRun::owed(launch)),
+            }
+        }
+        for run in &started {
+            match held_by_a_frontend(&run.session, run.incarnation) {
+                true => graced.push(run.run.clone()),
+                false => lost.push(LostRun::started(run)),
+            }
+        }
+        let swept = self.reaped(&lost).await?;
+        let facts = Facts::new(Arc::clone(&self.edge));
+        for run in &graced {
+            let book = runs_application::lease_graced_book(run, &self.start_id);
+            if let Err(error) = facts.lease(book).await {
+                (self.say)(&format!("a lease's grace not recorded: {error:?}"));
+            }
+        }
         for run in &swept {
             if let Some(flushed) = holds.get(&run.session).filter(|f| !f.whole()) {
                 (self.say)(&format!(
@@ -687,9 +694,20 @@ impl<E: Edge> Daemon<E> {
                 ));
             }
         }
-        // What the sweep left is another process's, its owner alive: at the
-        // start nothing is this daemon's own.
-        let left = |run: &Uuid| !swept.iter().any(|s| &s.run == run);
+        for session in owed
+            .iter()
+            .map(|l| (&l.session, &l.run))
+            .chain(started.iter().map(|r| (&r.session, &r.run)))
+            .filter(|(_, run)| graced.contains(run))
+            .map(|(session, _)| session)
+        {
+            if let Some(flushed) = holds.get(session).filter(|f| !f.whole()) {
+                self.unflushed.insert(session.clone(), not_whole(flushed));
+            }
+        }
+        // What is left is another process's, its holder alive: at the start
+        // nothing is this daemon's own.
+        let left = |run: &Uuid| graced.contains(run);
         let owed: Vec<PendingLaunch> = owed.into_iter().filter(|l| left(&l.run)).collect();
         let started: Vec<StartedRun> = started.into_iter().filter(|r| left(&r.run)).collect();
         self.adopt(&owed, &started);
@@ -766,42 +784,6 @@ impl<E: Edge> Daemon<E> {
         }
         let pending = self.launches.projector().pending();
         Ok((pending.launches(), pending.started()))
-    }
-
-    /// Of `owed` and `started`, the runs whose owner is gone, ended and said.
-    pub(crate) async fn swept(
-        &mut self,
-        owed: &[PendingLaunch],
-        started: &[StartedRun],
-    ) -> Result<Vec<Swept>, String> {
-        let mut sweeper = Sweeper::new(Arc::clone(&self.edge), Arc::clone(&self.run_locks));
-        if let Some(releases) = self.releases() {
-            sweeper = sweeper.releasing(releases);
-        }
-        let swept = sweeper
-            .sweep(owed, started)
-            .await
-            .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
-        for run in &swept {
-            (self.say)(&format!(
-                "{}: its owner is gone; ended {}",
-                run.session,
-                match run.started {
-                    true => "runner-lost",
-                    false => "launch-orphaned",
-                }
-            ));
-            match &run.released {
-                Released::Nothing => {}
-                Released::Removed(path) => {
-                    (self.say)(&format!("{}: its checkout {path} removed", run.session));
-                }
-                Released::Left { path, why } => {
-                    (self.say)(&format!("{}: its checkout {path} left: {why}", run.session))
-                }
-            }
-        }
-        Ok(swept)
     }
 
     /// The hand-over's step (s4-Q4): each child it hosts that is bound to
@@ -1025,7 +1007,7 @@ impl<E: Edge> Daemon<E> {
 
     /// `RequestStop` on `run`'s stream, for `reason`, keyed by the run so a
     /// second is a duplicate.
-    async fn ask_stop(&mut self, run: &str, reason: &str) {
+    pub(crate) async fn ask_stop(&mut self, run: &str, reason: &str) {
         let cover = angzarr_embedded::v1::Cover {
             domain: runs::RUN_DOMAIN.to_string(),
             root: Some(root_of(run)),
@@ -1065,9 +1047,14 @@ impl<E: Edge> Daemon<E> {
     ) -> bool {
         let draining = draining || self.handing_over;
         let mut busy = self.hear().await;
+        // The leases as the run streams say them: who is live, and which
+        // are due a renewal.
+        let _ = self.caught_up_launches(store, catalog).await;
+        busy |= self.renew_leases(store, catalog).await;
         busy |= self.end_the_adopted(store, catalog).await;
         let board = self.board.step_if_changed(store, catalog).await;
         let pending = self.pending.step_if_changed(store, catalog).await;
+        busy |= self.follow_up_lapsed().await;
         self.step_the_other_models(store, catalog).await;
         // Once the index and the checkouts are caught up: what each live
         // session is owed, recorded on it, and the index caught up with it.
@@ -1124,8 +1111,8 @@ impl<E: Edge> Daemon<E> {
         let hosted: BTreeSet<String> = self.hosted.keys().cloned().collect();
         let skip: BTreeSet<String> = self.done.union(&self.refused).cloned().collect();
         // One projection's lock at a time (held-projection's `Lock`): what is
-        // owed is copied out of the pending messages before the board is
-        // locked.
+        // owed is copied out of the pending messages, and the sessions
+        // watched out of the board, before the board is locked to plan.
         let pending: BTreeMap<String, Vec<pending_messages::PendingMessage>> = self
             .pending
             .projector()
@@ -1133,8 +1120,8 @@ impl<E: Edge> Daemon<E> {
             .owed()
             .into_iter()
             .collect();
-        let board = self.board.projector().board();
         let wakeable = self.wakeable();
+        let board = self.board.projector().board();
         let projects: BTreeSet<String> = board
             .sessions()
             .map(|(_, session)| session.project_id.clone())
@@ -1249,11 +1236,10 @@ impl<E: Edge> Daemon<E> {
             } => self.rehost(project_id, &at, &harp, &owner, &cause).await,
             Step::Feed {
                 at,
-                turn,
                 urgency,
                 messages,
                 ..
-            } => self.feed(&at, turn, urgency, &messages),
+            } => self.feed(&at, urgency, &messages),
             Step::Clear { at, .. } => match self.hosted.get(&at.run()) {
                 Some(hosted) => match hosted.control.clear() {
                     Ok(_) => Taken::Done,
@@ -1282,7 +1268,7 @@ impl<E: Edge> Daemon<E> {
 
     /// Hand a turn to its hosted child: each message with its urgency, the
     /// informs riding on the message that starts the turn.
-    fn feed(&mut self, at: &RunAt, turn: u64, urgency: TurnUrgency, messages: &[Fed]) -> Taken {
+    fn feed(&mut self, at: &RunAt, urgency: TurnUrgency, messages: &[Fed]) -> Taken {
         let Some(hosted) = self.hosted.get_mut(&at.run()) else {
             return Taken::Again;
         };
@@ -1292,7 +1278,6 @@ impl<E: Edge> Daemon<E> {
             .collect();
         ordered.extend(messages.iter().filter(|m| m.urgency != Urgency::Inform));
         for message in ordered {
-            hosted.turns.insert(message.message_id.clone(), turn);
             let sent = hosted.control.send(
                 ChildMessage::new(message.message_id.clone(), message.text.clone()),
                 child_urgency(message.urgency, urgency),
@@ -1346,13 +1331,6 @@ impl<E: Edge> Daemon<E> {
                 return Taken::Done;
             }
         };
-        let lock = match self.run_locks.hold_run(&run) {
-            Ok(lock) => lock,
-            Err(report) => {
-                (self.say)(&format!("{harp}: the run's lock: {report:?}"));
-                return Taken::Again;
-            }
-        };
         // Its session's lock, held for its life (U6): one another holds is
         // a session running elsewhere, tried again later.
         let session_lock = match self.homes.hold_session(project_dir, harp) {
@@ -1374,7 +1352,6 @@ impl<E: Edge> Daemon<E> {
                 let code = coded_diagnostic::Diagnostic::code(&error).to_string();
                 (self.say)(&format!("{harp}: its launch cannot be recorded: {code}"));
                 drop(session_lock);
-                drop(lock);
                 self.launch_refused(project_id, &at, &code).await;
                 return Taken::Done;
             }
@@ -1385,20 +1362,23 @@ impl<E: Edge> Daemon<E> {
                 incarnation: at.incarnation,
                 mode: RunMode::Structured,
                 evidence: child.evidence.clone(),
-                launcher_lock: lock.path().to_string(),
                 // What it is given, journaled (step 9).
                 grant: Some(child.grant()),
                 spec: Some(spec),
             })
             .await;
         match enqueued {
-            Ok(_) => self.record_loadout(&at, &child.loadout, covered).await,
+            Ok(_) => {
+                // The daemon holds the run: its lease, renewed each round
+                // (P5), says so to every other process and to the scheduler.
+                self.take_lease(&run).await;
+                self.record_loadout(&at, &child.loadout, covered).await
+            }
             // Judged as any child is (rulings 53, 73e): refused for good.
             Err(EnqueueError::Refused(rejection)) => {
                 let code = coded_diagnostic::Diagnostic::code(&rejection).to_string();
                 (self.say)(&format!("{harp}: refused: {code}"));
                 drop(session_lock);
-                drop(lock);
                 self.launch_refused(project_id, &at, &code).await;
                 return Taken::Done;
             }
@@ -1411,7 +1391,6 @@ impl<E: Edge> Daemon<E> {
             engine: hosted_engine,
             child,
             handed,
-            run_lock: lock,
             session_lock,
         };
         self.started(project_id, at, start, ready).await
@@ -1484,7 +1463,6 @@ impl<E: Edge> Daemon<E> {
             engine: hosted_engine,
             child: planned,
             handed,
-            run_lock: lock,
             session_lock,
         } = ready;
         let who = Identity {
@@ -1565,7 +1543,6 @@ impl<E: Edge> Daemon<E> {
             at,
             who,
             Locks {
-                run: lock,
                 session: Some(session_lock),
                 checkout,
             },
@@ -1658,16 +1635,21 @@ impl<E: Edge> Daemon<E> {
         locks: Locks,
     ) {
         let run = at.run();
-        self.ears.listen(run.clone(), child.observations);
+        let recording = crate::recorder::Recorder {
+            edge: Arc::clone(&self.edge),
+            who: who.clone(),
+            at: at.clone(),
+            transcripts,
+            board: self.board.projector().clone(),
+        };
+        self.ears
+            .listen(run.clone(), child.observations, Box::new(recording));
         self.hosted.insert(
             run,
             Hosted {
                 at,
                 who,
                 control: child.control,
-                turns: BTreeMap::new(),
-                transcripts,
-                _lock: locks.run,
                 _session_lock: locks.session,
                 checkout: locks.checkout,
             },
@@ -2002,108 +1984,43 @@ impl<E: Edge> Daemon<E> {
 
     /// Record what the children said; whether any said anything.
     async fn hear(&mut self) -> bool {
-        let heard = self.ears.heard();
-        let any = !heard.is_empty();
-        for (run, observation) in heard {
-            self.record(&run, observation).await;
+        let exited: Vec<String> = {
+            let board = self.board.projector().board();
+            self.hosted
+                .iter()
+                .filter(|(_, hosted)| {
+                    board
+                        .run(&hosted.at.session, hosted.at.incarnation)
+                        .is_some_and(|run| run.state.ended.is_some())
+                })
+                .map(|(run, _)| run.clone())
+                .collect()
+        };
+        let any = !exited.is_empty();
+        for run in exited {
+            self.exited(&run).await;
         }
         any
     }
 
-    async fn record(&mut self, run: &str, observation: ChildObservation) {
+    /// The child of `run` exited: its run's end is on the stream (the pump
+    /// recorded it as the engine's exit). Its incarnation ends for the
+    /// reason this daemon ended it, else its own exit, and what it held is
+    /// let go.
+    async fn exited(&mut self, run: &str) {
         let Some(hosted) = self.hosted.get(run) else {
             return;
         };
+        let at = hosted.at.clone();
         let facts = Facts::new(Arc::clone(&self.edge));
-        let who = hosted.who.clone();
-        let turn_of = |ids: &[String]| ids.iter().find_map(|id| hosted.turns.get(id).copied());
-        // A clear (owner 2026-11-15: clears captured, typed) is in the
-        // session's record before the bind of the conversation after it,
-        // keyed by that conversation as the hook keys it, so the two
-        // reports of one clear are one fact.
-        if let ChildObservation::Cleared {
-            native_id: Some(native_id),
-        } = &observation
-        {
-            let cleared =
-                runs_application::Observation::Cleared(sessions::RecordConversationCleared {
-                    native_session: native_id.clone(),
-                    trigger: "clear".to_string(),
-                    ..Default::default()
-                });
-            if let Err(error) = facts.observe(&who, &cleared).await {
-                (self.say)(&format!("{}: not recorded: {error:?}", who.harp));
-            }
-        }
-        let fact = match observation {
-            ChildObservation::Started { native_id }
-            | ChildObservation::Cleared {
-                native_id: Some(native_id),
-            } => Some(RunnerFact::EngineSessionBound(
-                sessions::BindEngineSession {
-                    transcript_path: hosted
-                        .transcripts
-                        .as_ref()
-                        .map(|dir| format!("{dir}/{native_id}.jsonl"))
-                        .unwrap_or_default(),
-                    native_id,
-                    engine_version: None,
-                },
-            )),
-            ChildObservation::TurnStarted { message_ids } => turn_of(&message_ids)
-                .map(|turn| RunnerFact::TurnStarted(runs::RecordTurnStarted { turn, message_ids })),
-            ChildObservation::TurnEnded {
-                message_ids,
-                outcome,
-            } => turn_of(&message_ids).map(|turn| match outcome {
-                TurnOutcome::Answered { native_id, .. } => {
-                    RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
-                        turn,
-                        native_key: native_id.unwrap_or_default(),
-                        answer_ref: String::new(),
-                        exit_code: 0,
-                        message_ids,
-                        answer: String::new(),
-                    })
-                }
-                TurnOutcome::Failed { class, detail, .. } => {
-                    RunnerFact::TurnFailed(runs::RecordTurnFailed {
-                        turn,
-                        class: failure_class(class),
-                        detail,
-                        message_ids,
-                    })
-                }
-            }),
-            ChildObservation::Exited { exit, .. } => {
-                let at = hosted.at.clone();
-                let _ = facts
-                    .record(
-                        &who,
-                        RunnerFact::RunExited(runs::RecordRunExited {
-                            code: exit.code.unwrap_or(-1),
-                            signal: exit.signal.unwrap_or(0),
-                            diagnosis: Default::default(),
-                        }),
-                    )
-                    .await;
-                // Ended to be handed over (s4-Q4): the next daemon re-hosts it.
-                let cause = self.end_cause(run);
-                let _ = facts
-                    .incarnation_ended(&at.session, at.incarnation, cause)
-                    .await;
-                (self.say)(&format!("{}: exited {exit:?}", who.harp));
-                if let Some(gone) = self.hosted.remove(run) {
-                    self.let_go(&who.harp, gone);
-                }
-                return;
-            }
-            ChildObservation::InterruptAnswered { .. } | ChildObservation::Cleared { .. } => None,
-        };
-        if let Some(fact) = fact {
-            if let Err(error) = facts.record(&who, fact).await {
-                (self.say)(&format!("{}: not recorded: {error:?}", who.harp));
-            }
+        // Ended to be handed over (s4-Q4): the next daemon re-hosts it.
+        let cause = self.end_cause(run);
+        let _ = facts
+            .incarnation_ended(&at.session, at.incarnation, cause)
+            .await;
+        if let Some(gone) = self.hosted.remove(run) {
+            let harp = gone.who.harp.clone();
+            self.let_go(&harp, gone);
         }
     }
 

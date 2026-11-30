@@ -63,6 +63,9 @@ struct Rig {
     /// When the rig was made: the blocker's and the stub's own limits (120 s)
     /// are measured from about here.
     made: Instant,
+    /// The lease's time in seconds (`CTXLOOM_TEST_LEASE_SECONDS`) the
+    /// commands and the daemon they start are given.
+    lease: std::cell::Cell<&'static str>,
 }
 
 /// A project with a `dev` profile, the TUI stub as `claude` leading the
@@ -87,6 +90,7 @@ fn rig() -> Option<Rig> {
         path,
         blockers: std::cell::RefCell::new(Vec::new()),
         made: Instant::now(),
+        lease: std::cell::Cell::new("60"),
     };
     rig.git(&["init", "-q"]);
     rig.git(&["add", "-A"]);
@@ -101,6 +105,7 @@ impl Rig {
             ("CTXLOOM_TEST_TERMINAL", "1"),
             // A daemon a command starts idles out soon after the test.
             ("CTXLOOM_DAEMON_IDLE_SECONDS", "30"),
+            ("CTXLOOM_TEST_LEASE_SECONDS", self.lease.get()),
         ]
     }
 
@@ -794,13 +799,16 @@ fn test_a_draining_daemon_stays_for_a_live_frontend_until_its_last_report() {
 }
 
 // A frontend that dies without reporting does not hold a draining daemon
-// for the drain's whole time: its lock reads free (the kernel let it go
-// with the process), so the daemon, hosting nothing, exits.
+// for the drain's whole time: it stops renewing its run's lease, which lapses
+// within the lease's time (a holder that died is noticed then, not at once:
+// no lock says it), the run ends, and the daemon, hosting nothing, exits, its
+// store closed.
 #[test]
 fn test_a_draining_daemon_does_not_stay_for_a_frontend_that_died() {
     let Some(rig) = rig() else {
         return;
     };
+    rig.lease.set("3");
     rig.drain_timeout("1h");
     let (mut session, _harp, daemon) = rig.live_tui();
     rig.drained_staying(daemon);
@@ -811,6 +819,11 @@ fn test_a_draining_daemon_does_not_stay_for_a_frontend_that_died() {
     assert!(
         rig.log().contains("exited"),
         "it exited as a daemon exits: {}",
+        rig.log()
+    );
+    assert!(
+        !rig.log().contains("did not close"),
+        "its store was closed: {}",
         rig.log()
     );
     rig.stop();

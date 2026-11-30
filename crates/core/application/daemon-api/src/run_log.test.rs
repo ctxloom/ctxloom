@@ -59,6 +59,7 @@ fn kinds(told: &[daemon_application::Logged]) -> Vec<&'static str> {
             Some(v1::run_event::Event::Reply(_)) => "reply",
             Some(v1::run_event::Event::End(_)) => "end",
             Some(v1::run_event::Event::Stop(_)) => "stop",
+            Some(v1::run_event::Event::Told(_)) => "told",
             None => "none",
         })
         .collect()
@@ -129,7 +130,6 @@ fn test_a_terminal_sessions_end_is_told_with_what_was_said_after_its_exit() {
         session: "s".to_string(),
         incarnation: 1,
         mode: runs::RunMode::Interactive,
-        launcher_lock: String::new(),
         grant: None,
         spec: None,
     };

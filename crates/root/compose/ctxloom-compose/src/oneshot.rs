@@ -25,7 +25,7 @@ use project_registry::Environment;
 use run_application::{
     Answer, Core, Done, Ended, OneShot, Parts, Place, RunError, RunService, Runs,
 };
-use run_launcher::{Launcher, RunLockTable};
+use run_launcher::Launcher;
 use run_ports::{Engine, Limits};
 use runs_application::{AppError as CoreError, Enqueuer};
 use session_files::SessionDirs;
@@ -101,6 +101,9 @@ pub struct Driven<L> {
     /// Seals a launch's secrets into its record and opens them again at the
     /// launch; the key is the composition's to inject.
     pub sealing: Arc<dyn run_ports::Sealing>,
+    /// Who holds the run's lease from its enqueue: the client that asked
+    /// (`frontend:<pid>`); none, this process.
+    pub holder: Option<String>,
 }
 
 impl Driven<HostLauncher> {
@@ -116,6 +119,7 @@ impl Driven<HostLauncher> {
             runner: HostLauncher::stopped_by(stop).searching(wiring.fs()),
             locks: Box::new(liveness::LockFiles::new(wiring.fs(), wiring.project_dir())),
             sealing,
+            holder: None,
         }
     }
 }
@@ -140,16 +144,12 @@ where
         runner,
         locks,
         sealing,
+        holder,
     } = driven;
     let project_dir = wiring.project_dir();
-    let claims = Arc::new(RunLockTable::new());
     // The engines' callbacks run the client's binary, by its file name, and
     // its directory leads their PATH (owner rulings 163, 2026-11-18).
     let LaunchEngines { claude, opencode } = launch_engines(wiring, &program.name);
-    // The run locks: this run's own, and those another process's runs
-    // are judged by (rulings 86, 92, 93).
-    let run_locks: Arc<dyn run_ports::RunLocks> =
-        Arc::new(liveness::RunLockFiles::new(wiring.fs(), wiring.home()));
     // The project's checkouts, under ctxloom's home (owner ruling
     // 2026-11-12, Q1), which the launcher makes a worktree run's in.
     let worktrees = isolation_ports::worktrees_root(wiring.home(), &project.id);
@@ -164,13 +164,14 @@ where
         runner,
         SessionDirs::new(wiring.fs(), project_dir.clone()),
         vec![claude as Arc<dyn Engine>, opencode as Arc<dyn Engine>],
-        Arc::clone(&claims),
+        holder.unwrap_or_else(|| holder_of(wiring)),
         Arc::clone(&sealing),
         Limits::new(TURN_DEADLINE),
-    );
+    )
+    .leasing_for(crate::daemon::lease_seconds(wiring.env()));
     // A one-shot's end is its host's to record, once it can say how the run
     // ended: the run stays live, its session's lock held, until then.
-    let launcher = equipped(launcher, (&run_locks, workspaces, wiring.os_name())).deferring_ends();
+    let launcher = equipped(launcher, (workspaces, wiring.os_name())).deferring_ends();
     let enqueuer = Enqueuer::new(core.edge());
     let output_root = output_root(&project_dir, output_dir);
     Runs::new(Parts {
@@ -181,7 +182,6 @@ where
         enqueuer,
         launcher,
         dirs: Box::new(SessionDirs::new(wiring.fs(), project_dir.clone())),
-        claims,
         sealing,
         place: Place {
             project_dir: path_text(&project_dir),
@@ -195,24 +195,24 @@ where
         links: Box::new(SessionDirs::new(wiring.fs(), project_dir.clone())),
         os: wiring.os_name().to_string(),
         locks,
-        run_locks,
         git_user: git_user(wiring, &project_dir),
     })
     .observing_settings(Arc::new(UserFiles(user_files(wiring))))
 }
 
-/// The launcher as every run has it: the run locks other processes' runs are
-/// judged by, the checkouts' port, the turn's wait PARKED on a blocking
-/// thread, never an async worker (owner, 2026-11-19), and each command
-/// measured against this platform's command line before it is spawned (a
-/// terminal session's opening prompt is on it).
+/// This process as a lease holder: `daemon:<pid>`. Compared, never probed:
+/// the run whose lease it holds is the one this process launches.
+pub fn holder_of(_: &Wiring) -> String {
+    format!("daemon:{}", std::process::id())
+}
+
+/// The launcher as every run has it: the checkouts' port, the turn's wait
+/// PARKED on a blocking thread, never an async worker (owner, 2026-11-19),
+/// and each command measured against this platform's command line before it
+/// is spawned (a terminal session's opening prompt is on it).
 pub fn equipped<E, L, R>(
     launcher: Launcher<E, L, R>,
-    (run_locks, workspaces, os): (
-        &Arc<dyn run_ports::RunLocks>,
-        Arc<dyn isolation_ports::Workspaces + Send + Sync>,
-        &str,
-    ),
+    (workspaces, os): (Arc<dyn isolation_ports::Workspaces + Send + Sync>, &str),
 ) -> Launcher<E, L, R>
 where
     E: run_ports::Edge,
@@ -220,7 +220,6 @@ where
     R: run_ports::SessionRecords,
 {
     launcher
-        .with_locks(Arc::clone(run_locks))
         .with_workspaces(workspaces)
         .with_parks(Arc::new(crate::daemon::runtime::BlockingParks))
         .on_os(os)

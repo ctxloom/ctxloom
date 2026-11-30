@@ -253,7 +253,7 @@ fn evidence() -> Evidence {
     }
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// `CreateRemote` (step 10c U4): `remotes.yaml`, one library write; init
     /// makes it for each `--remote` too.
     pub(crate) async fn create_remote_write(

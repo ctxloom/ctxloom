@@ -61,16 +61,10 @@ fn enqueued(n: u8, incarnation: u32, mode: RunMode) -> EventBook {
         session,
         incarnation,
         mode,
-        launcher_lock: lock_of(n),
         grant: None,
         spec: None,
     });
     book(RUN_DOMAIN, root, vec![page(0, event.to_any())])
-}
-
-/// The lock of session `n`'s runs (rulings 86, 92).
-fn lock_of(n: u8) -> String {
-    format!("/h/.ctxloom/runs/{n}.lock")
 }
 
 /// A later event of the run of session `n`'s `incarnation`, at `sequence`.
@@ -132,7 +126,6 @@ fn an_enqueued_run_is_owed_a_runner() {
             session,
             incarnation: 1,
             mode: RunMode::OneShot,
-            launcher_lock: lock_of(1),
             project_dir: String::new(),
             project_id: String::new(),
             harp: String::new(),
@@ -272,7 +265,6 @@ fn a_stream_closed_by_a_tombstone_is_folded_afresh_after_it() {
         session: session.clone(),
         incarnation: 1,
         mode: RunMode::OneShot,
-        launcher_lock: lock_of(1),
         grant: None,
         spec: None,
     });
@@ -409,22 +401,6 @@ fn a_book_after_a_tombstone_replaces_what_the_session_owed() {
     assert_eq!(incarnations, vec![2]);
 }
 
-// Rulings 86, 92: each run owed a runner carries its own lock, so a later
-// process can judge whether its launcher still holds it.
-#[test]
-fn a_run_owed_a_runner_carries_its_launchers_lock() {
-    let model = fold(&[
-        enqueued(1, 1, RunMode::OneShot),
-        enqueued(2, 1, RunMode::Interactive),
-    ]);
-    let locks: Vec<String> = model
-        .launches()
-        .into_iter()
-        .map(|l| l.launcher_lock)
-        .collect();
-    assert_eq!(locks, [lock_of(1), lock_of(2)]);
-}
-
 /// Session `n` minted as `harp` in `/work/p{n}`, as its stream's book.
 fn minted(n: u8, harp: &str) -> EventBook {
     let (root, _) = session_root(n);
@@ -468,7 +444,6 @@ fn a_started_run_is_listed_with_its_sessions_lock_until_it_ends() {
             incarnation: 1,
             project_dir: "/work/p1".to_string(),
             harp: "amber-swift-owl".to_string(),
-            launcher_lock: lock_of(1),
         }]
     );
     assert!(
@@ -593,7 +568,6 @@ fn a_launchable_run_carries_the_spec_its_enqueue_recorded() {
         session: session.clone(),
         incarnation: 1,
         mode: RunMode::Structured,
-        launcher_lock: lock_of(1),
         grant: None,
         spec: Some(spec.clone()),
     });
@@ -646,7 +620,6 @@ fn a_launchable_run_carries_what_the_sessions_events_say_of_the_launch() {
             session: session.clone(),
             incarnation,
             mode: RunMode::Structured,
-            launcher_lock: lock_of(1),
             grant: Some(grant.clone()),
             spec: None,
         });

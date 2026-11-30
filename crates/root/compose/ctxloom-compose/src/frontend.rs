@@ -59,15 +59,11 @@ const LAST_WORD: Duration = Duration::from_secs(10);
 /// that serves then.
 const WATCH_AGAIN: Duration = Duration::from_millis(250);
 
-/// How often a frontend looks for a stop `ctxloom shutdown` asked of it,
-/// and for a notice it was told.
-const STOP_LOOK: Duration = Duration::from_millis(200);
-
 /// How often a frontend asks the daemon for the permission asks waiting
 /// under its session. An ask waits minutes (`approval_timeout`, five by
 /// default) for a human who is in another program, so a second's lateness
 /// costs nothing, and the daemon answers from its in-memory index; no
-/// stream of asks exists, and a look at every `STOP_LOOK` would be five
+/// stream of asks exists, and a look at five times a second would be five
 /// calls a second for the length of a session.
 const ASK_LOOK: Duration = Duration::from_secs(1);
 
@@ -117,35 +113,16 @@ pub fn client_terminal(
         }
     };
     let (stop, heard) = (host_launcher::Stop::new(), Heard::default());
-    // Its frontend lock, held for its life (owner, 2026-11-15): how
-    // `ctxloom shutdown` finds it, and asks it to stop.
-    let frontends = liveness::FrontendLocks::new(wiring.fs(), wiring.home());
-    let pid = std::process::id();
-    let held = frontends.hold(pid);
     let mut done = runtime.block_on(async {
         let mut said = Vec::new();
         let stopped = std::sync::Arc::new(Mutex::new(None::<StopCause>));
-        // The watch runs IN this future, on the command's main thread, never
-        // spawned: it writes its notices to stderr, whose std lock that
-        // thread holds for the command's whole run (the binary's `main`), so
-        // from the runtime's one worker the write would wait for the
-        // command's end, and the worker with it: the signals it hears (ruling
-        // 114), the stop, the session itself (2026-11-15: a frontend told of
-        // a drain hung for good, SIGTERM ignored).
-        let watching = match &held {
-            Ok(_) => Some(watch_for_stop(
-                liveness::FrontendLocks::new(wiring.fs(), wiring.home()),
-                pid,
-                stop.clone(),
-                std::sync::Arc::clone(&stopped),
-            )),
-            Err(e) => {
-                said.push(Notice::text(format!(
-                    "cannot hold this frontend's lock ({e:?}): `ctxloom shutdown` will not find it"
-                )));
-                None
-            }
-        };
+        // What a drain tells this frontend, and its stop, are commands on its
+        // run's stream, which `terminal` follows IN this future, on the
+        // command's main thread, never spawned: a notice is written to
+        // stderr, whose std lock that thread holds for the command's whole
+        // run (the binary's `main`), so from the runtime's one worker the
+        // write would wait for the command's end, and the worker with it:
+        // the signals it hears (ruling 114), the stop, the session itself.
         // Made on the runtime, before anything is launched.
         let hearing = match wiring.fs().os().signals(&signals::HEARD) {
             Ok(signals) => Some(tokio::spawn(signals::forward(
@@ -178,7 +155,7 @@ pub fn client_terminal(
                 stamp,
             ),
         };
-        let mut done = beside(terminal(wiring, stamp, &asked, &stop), watching).await;
+        let mut done = terminal(wiring, stamp, &asked, (&stop, &stopped)).await;
         if let Some(hearing) = hearing {
             hearing.abort();
         }
@@ -190,93 +167,26 @@ pub fn client_terminal(
         done.notices = said;
         done
     });
-    drop(held);
     heard.overrule(&mut done.result);
     done
-}
-
-/// `main`'s output, `aside` polled beside it until it ends or `main` does
-/// (then dropped), both on the polling thread.
-async fn beside<T>(
-    main: impl std::future::Future<Output = T>,
-    aside: Option<impl std::future::Future<Output = ()>>,
-) -> T {
-    let mut main = std::pin::pin!(main);
-    let mut aside = std::pin::pin!(aside);
-    std::future::poll_fn(|cx| {
-        if let Some(running) = aside.as_mut().as_pin_mut() {
-            if running.poll(cx).is_ready() {
-                aside.set(None);
-            }
-        }
-        main.as_mut().poll(cx)
-    })
-    .await
 }
 
 /// Why a frontend stopped its TUI by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum StopCause {
-    /// `ctxloom shutdown` asked it to (its stop file).
+    /// A stop was recorded for its run (`ctxloom shutdown`, or a drain's
+    /// end).
     Asked,
-    /// The drain it was told of ended (its notice's `stop_at`).
-    DrainEnded,
 }
 
 impl StopCause {
-    /// What the session's end says of why (the `DrainEnded` sentence is a
-    /// DRAFT, OD-63).
+    /// What the session's end says of why.
     fn said(self) -> &'static str {
         match self {
             StopCause::Asked => {
                 "asked to stop by `ctxloom shutdown`: the session's engine was stopped"
             }
-            StopCause::DrainEnded => {
-                "the drain ctxloom was told of ended: the session's engine was stopped"
-            }
         }
-    }
-}
-
-/// What a frontend watching for a stop has been told (owner, 2026-11-15,
-/// OD-63): the notice it showed last, whose `stop_at` stands even once its
-/// file is gone.
-#[derive(Default)]
-struct Watch {
-    told: Option<liveness::FrontendNotice>,
-}
-
-impl Watch {
-    /// One look, at `now` (seconds since the epoch): whether a stop was
-    /// asked, and the notice its file holds. What to show its human (a
-    /// notice not shown yet), and why to stop, if it should.
-    fn look(
-        &mut self,
-        stop_asked: bool,
-        notice: Option<liveness::FrontendNotice>,
-        now: u64,
-    ) -> (Option<String>, Option<StopCause>) {
-        let show = match notice {
-            Some(notice) if self.told.as_ref() != Some(&notice) => {
-                let text = notice.text.clone();
-                self.told = Some(notice);
-                Some(text)
-            }
-            _ => None,
-        };
-        let ended = self
-            .told
-            .as_ref()
-            .and_then(|told| told.stop_at)
-            .is_some_and(|at| at <= now);
-        let cause = if stop_asked {
-            Some(StopCause::Asked)
-        } else if ended {
-            Some(StopCause::DrainEnded)
-        } else {
-            None
-        };
-        (show, cause)
     }
 }
 
@@ -300,45 +210,12 @@ fn ring_bell() {
     let _ = err.flush();
 }
 
-/// Watch for what `ctxloom shutdown` (or a daemon's SIGTERM drain) tells
-/// or asks of the frontend `pid`: each notice told is shown at once on its
-/// terminal (its standard error, which its human sees above the TUI); once
-/// a stop is asked, or the drain told of ends, `stop` is requested (the TUI
-/// asked to stop, then killed after its grace, as a SIGTERM to the frontend
-/// does, ruling 114) and `stopped` says why.
-async fn watch_for_stop(
-    frontends: liveness::FrontendLocks,
-    pid: u32,
-    stop: host_launcher::Stop,
-    stopped: Arc<Mutex<Option<StopCause>>>,
-) {
-    let mut watch = Watch::default();
-    loop {
-        tokio::time::sleep(STOP_LOOK).await;
-        let (show, cause) = watch.look(
-            frontends.stop_asked(pid),
-            frontends.notice(pid),
-            crate::daemon::drain::epoch_seconds(),
-        );
-        if let Some(text) = show {
-            show_on_stderr(&text);
-        }
-        if let Some(cause) = cause {
-            *stopped
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(cause);
-            stop.request();
-            return;
-        }
-    }
-}
-
 /// The session: created, then started and followed (see the module).
 async fn terminal(
     wiring: &Wiring,
     stamp: &str,
     asked: &client::Asked,
-    stop: &host_launcher::Stop,
+    (stop, stopped): (&host_launcher::Stop, &Mutex<Option<StopCause>>),
 ) -> Done<Ended> {
     let refused = |error: RunError, notices: Vec<Notice>| Done {
         result: Err(error),
@@ -351,20 +228,12 @@ async fn terminal(
         Ok(api) => api,
         Err(unreached) => return refused(RunError::Unreached(unreached), Vec::new()),
     };
-    // U5's start-report race (owner 2026-11-14): the run's own lock, taken
-    // before the daemon is asked to plan and journaled as the run's launcher
-    // lock, so a daemon started before the start report is recorded reads
-    // the run's owner alive; let go once it is.
-    let run_lock = match run_ports::RunLocks::hold_run(
-        &liveness::RunLockFiles::new(wiring.fs(), wiring.home()),
-        &asked.request_id,
-    ) {
-        Ok(lock) => lock,
-        Err(error) => return refused(RunError::Lock(error), Vec::new()),
-    };
     let mut create = client::create_request(asked);
     create.mode = v1::run::Mode::Terminal as i32;
-    create.launcher_lock = run_lock.path().to_string();
+    // The run is the frontend's from its enqueue: a daemon that starts before
+    // the TUI does finds a live holder to give a grace.
+    let holder = format!("frontend:{}", std::process::id());
+    create.holder.clone_from(&holder);
     let run = match api.create_run(create).await {
         Ok(run) => run,
         Err(called) => return refused(RunError::Called(Box::new(called)), Vec::new()),
@@ -405,6 +274,7 @@ async fn terminal(
         session: prepared.session.clone(),
     };
     let tty = Tty(HostLauncher::stopped_by(stop.clone()));
+    let lease_seconds = crate::daemon::lease_seconds(wiring.env());
     let mut locks = liveness::LockFiles::new(wiring.fs(), project_of(&prepared.launch, wiring));
     let over = Over::default();
     let followed = Mutex::new(Followed::default());
@@ -414,15 +284,19 @@ async fn terminal(
             terminal: &tty,
             reports: &reports,
             limits: Limits::new(crate::oneshot::TURN_DEADLINE),
-            run_lock: Some(run_lock),
+            holder: holder.clone(),
+            lease_seconds,
         };
         let done = frontend.run(&prepared).await;
         over.set();
         done
     };
     let watched = both(
-        follow(&reach, &run.name, stop, &over, &followed),
-        tell_of_asks(&reach, &run.session, &over, wiring),
+        both(
+            follow(&reach, &run.name, (stop, stopped), &over, &followed),
+            tell_of_asks(&reach, &run.session, &over, wiring),
+        ),
+        renew(&reports, &prepared.launch, (&holder, lease_seconds), &over),
     );
     let (mut done, _) = both(session, watched).await;
     // H3: once the exit is reported, what the session's hooks held is
@@ -504,6 +378,21 @@ impl Reports for DaemonReports {
         let (own, session) = (self.own.clone(), self.session.clone());
         let book = report_book(launch, report);
         let (root, incarnation) = (launch.at.session.clone(), launch.at.incarnation);
+        // A take or a renewal is delivered to the daemon serving, or dropped: held in
+        // the session's hold and flushed late it would extend a lease on
+        // stale evidence.
+        if matches!(
+            report,
+            Report::LeaseRenewed { .. } | Report::LeaseTaken { .. }
+        ) {
+            return Box::pin(async move {
+                tokio::task::spawn_blocking(move || renewed(&env, book))
+                    .await
+                    .unwrap_or_else(|e| Reported::Lost {
+                        why: format!("the renewal\'s thread failed: {e}"),
+                    })
+            });
+        }
         Box::pin(async move {
             // A delivery blocks (its sink has a runtime of its own), and the
             // spawn wait sleeps: a blocking thread.
@@ -524,6 +413,20 @@ impl Reports for DaemonReports {
             })
         })
     }
+}
+
+/// One renewal's attempt: the daemon serving, found (or started) within the
+/// report's bound, told it once; none found, or none answering, it is dropped.
+fn renewed(env: &Arc<process_env::EnvSnapshot>, book: CommandBook) -> Reported {
+    let clock = crate::capture::Deadline(Instant::now() + REPORT_BOUND);
+    let Some(found) = crate::daemon::hook_daemon(env, crate::capture::spawn_wait(&clock)) else {
+        return Reported::Lost {
+            why: "no ctxloom daemon could be reached for the renewal".to_string(),
+        };
+    };
+    let sink = crate::capture::daemon_sink(found);
+    use run_ports::FactSink as _;
+    Reported::Delivered(sink.deliver(book, REPORT_BOUND))
 }
 
 /// One report's attempt, over the session's hold.
@@ -625,6 +528,7 @@ fn not_held_why(not: &runs_application::NotHeld) -> String {
         NotHeld::Full(_) => "the session's hold is full".to_string(),
         NotHeld::Failed(error) => error.to_string(),
         NotHeld::Foreign => "it is not a fact of this session".to_string(),
+        NotHeld::Renewal => "a lease renewal is never held".to_string(),
     }
 }
 
@@ -690,6 +594,12 @@ fn report_book(launch: &Launch, report: &Report) -> CommandBook {
             deterministic,
             detail,
         } => runs_application::launch_failed_book(&who.run, *deterministic, detail),
+        Report::LeaseTaken { holder, seconds } => {
+            runs_application::lease_taken_book(&who.run, holder, *seconds)
+        }
+        Report::LeaseRenewed { holder, n } => {
+            runs_application::lease_renewed_book(&who.run, holder, n)
+        }
     }
 }
 
@@ -739,7 +649,7 @@ struct Followed {
 async fn follow(
     reach: &Reach<'_>,
     name: &str,
-    stop: &host_launcher::Stop,
+    (stop, stopped): (&host_launcher::Stop, &Mutex<Option<StopCause>>),
     over: &Over,
     followed: &Mutex<Followed>,
 ) {
@@ -771,7 +681,7 @@ async fn follow(
                 continue;
             }
         };
-        if heard_out(events, stop, &mut until, (followed, &mut pages)).await {
+        if heard_out(events, (stop, stopped), &mut until, (followed, &mut pages)).await {
             return;
         }
         if over.is_set() {
@@ -786,7 +696,7 @@ async fn follow(
 /// broken stream (false).
 async fn heard_out(
     mut events: Box<dyn RunEvents>,
-    stop: &host_launcher::Stop,
+    (stop, stopped): (&host_launcher::Stop, &Mutex<Option<StopCause>>),
     until: &mut Pin<Box<dyn Future<Output = ()> + Send + '_>>,
     (followed, pages): (&Mutex<Followed>, &mut client::Pages),
 ) -> bool {
@@ -803,7 +713,13 @@ async fn heard_out(
         }
         let mut followed = followed.lock().unwrap_or_else(|e| e.into_inner());
         match event.event {
-            Some(v1::run_event::Event::Stop(_)) => stop.request(),
+            Some(v1::run_event::Event::Stop(_)) => {
+                *stopped.lock().unwrap_or_else(|e| e.into_inner()) = Some(StopCause::Asked);
+                stop.request();
+            }
+            // What a drain told this frontend, a command on its run's
+            // stream: shown on its terminal at once, above the TUI.
+            Some(v1::run_event::Event::Told(text)) => show_on_stderr(&text),
             Some(v1::run_event::Event::Notice(notice)) => {
                 followed.notices.push(client::noticed(&notice));
             }
@@ -813,6 +729,37 @@ async fn heard_out(
                 return true;
             }
             Some(v1::run_event::Event::Reply(_)) | None => {}
+        }
+    }
+}
+
+/// For the TUI's life, renew the run's lease every
+/// [`run_ports::renew_every`] of its time (P5): each renewal delivered to the
+/// daemon serving, or dropped, never held ([`Report::LeaseRenewed`]). It
+/// stops once the TUI is over, whose exit report lets the lease go. A frontend
+/// that is frozen, or dead, renews nothing, and the scheduler's alarm ends
+/// the run.
+async fn renew(
+    reports: &DaemonReports,
+    launch: &Launch,
+    (holder, seconds): (&str, u32),
+    over: &Over,
+) {
+    let every = run_ports::renew_every(seconds);
+    let mut ended: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.ended());
+    let mut n = 0u64;
+    loop {
+        if let First::Right(()) = first(Box::pin(tokio::time::sleep(every)), &mut ended).await {
+            return;
+        }
+        n += 1;
+        let report = Report::LeaseRenewed {
+            holder: holder.to_string(),
+            n,
+        };
+        let sent = reports.deliver(launch, &report);
+        if let First::Right(()) = first(sent, &mut ended).await {
+            return;
         }
     }
 }

@@ -642,3 +642,297 @@ mod approvals {
         });
     }
 }
+
+// A run's lease (P5, pattern 3 of the messages-only design): production's
+// consumers, a run enqueued and leased through the core, the scheduler on a
+// fake clock. RED: the runs' lease policy is not one of `ALARM_CONSUMERS`
+// and the aggregate records no lease, so no alarm is ever armed and no
+// lapse ends a run. Replaces the sweep's probe of the run's and the
+// session's lock files.
+mod leases {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use angzarr_embedded::v1::FactOrigin;
+    use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact};
+    use angzarr_embedded::{Any, CommandBookExt as _, Payload as _, StreamRef, Timestamp};
+    use run_ports::Edge as _;
+    use runs::{
+        run_root, CredentialEvidence, EndCause, EnqueueRun, RecordLeaseReleased,
+        RecordLeaseRenewed, RecordLeaseTaken, RecordRunnerStarted, RunCommand, RunEvent, RunMode,
+        LEASE_EXPIRED, RUN_DOMAIN,
+    };
+    use scheduler_ports::FakeClock;
+
+    use super::{core_over, home, log, scheduler, Core};
+    use crate::core_link::ALARM_CONSUMERS;
+
+    const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
+    const HOLDER: &str = "frontend:4242";
+
+    fn cover() -> Cover {
+        Cover {
+            domain: RUN_DOMAIN.to_string(),
+            root: Some(run_root(SESSION, 1)),
+            edition: None,
+        }
+    }
+
+    fn fact(fact: impl angzarr_embedded::markup::DomainMessage, external_id: &str) -> CommandBook {
+        CommandBook {
+            cover: Some(cover()),
+            page: Some(CommandPage {
+                body: Some(command_page::Body::Fact(Fact {
+                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
+                    origin: Some(FactOrigin {
+                        external_id: external_id.to_string(),
+                        description: String::new(),
+                    }),
+                })),
+                ..CommandPage::default()
+            }),
+        }
+    }
+
+    async fn enqueue(core: &Core) {
+        let command: RunCommand = EnqueueRun {
+            session: SESSION.to_string(),
+            incarnation: 1,
+            mode: RunMode::Interactive,
+            prompt_given: true,
+            engine: "claude-code".to_string(),
+            drivable_engines: vec!["claude-code".to_string()],
+            credential: CredentialEvidence {
+                file_only: false,
+                builtin_variables: Vec::new(),
+                accepted_variables: Vec::new(),
+                accepted_set: false,
+            },
+            fatal_findings: 0,
+            fatal: Vec::new(),
+            untrusted_settings: Vec::new(),
+            grant: None,
+            spec: None,
+        }
+        .into();
+        core.edge()
+            .handle(CommandBook::command_of(cover(), &command))
+            .await
+            .unwrap_or_else(|failure| panic!("{failure:?}"));
+        core.edge()
+            .handle(fact(
+                RecordRunnerStarted {
+                    runtime: "fake".to_string(),
+                    workspace: "/w".to_string(),
+                    pid: 7,
+                },
+                "started:r",
+            ))
+            .await
+            .unwrap_or_else(|failure| panic!("{failure:?}"));
+    }
+
+    async fn send(core: &Core, book: CommandBook) {
+        core.edge()
+            .handle(book)
+            .await
+            .unwrap_or_else(|failure| panic!("{failure:?}"));
+    }
+
+    /// The run's events, each with its recorded instant.
+    async fn events(core: &Core) -> Vec<(RunEvent, Timestamp)> {
+        let cover = cover();
+        let stream = StreamRef::try_from(&cover).unwrap();
+        angzarr_embedded::EventStore::read(core.store(), stream, 0, None)
+            .await
+            .unwrap()
+            .pages
+            .into_iter()
+            .filter_map(|page| {
+                let at = page.meta.as_ref()?.recorded_at?;
+                match page.body {
+                    Some(angzarr_embedded::v1::event_page::Body::Event(event)) => {
+                        Some((RunEvent::from_any(&event).ok()?, at))
+                    }
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    async fn ended(core: &Core) -> Vec<(EndCause, String)> {
+        events(core)
+            .await
+            .into_iter()
+            .filter_map(|(event, _)| match event {
+                RunEvent::RunEnded(ended) => Some((ended.cause, ended.detail)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// When the lease taken at `taken` (an event's recorded instant) runs out.
+    fn runs_out(taken: Timestamp, ttl: u32) -> Timestamp {
+        runs::lease_expires(taken, ttl)
+    }
+
+    fn at(t: Timestamp) -> Timestamp {
+        t
+    }
+
+    fn take() -> RecordLeaseTaken {
+        RecordLeaseTaken {
+            holder: HOLDER.to_string(),
+            ttl_seconds: 30,
+        }
+    }
+
+    // A holder that says nothing more ends its run, for runner loss, at the
+    // instant its lease ran out, and not a moment before; its time past
+    // again changes nothing.
+    #[test]
+    fn a_lease_nobody_renews_ends_its_run_for_runner_loss_at_its_time() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            enqueue(&core).await;
+            send(&core, fact(take(), "lease:r:frontend:4242:take")).await;
+            let taken = events(&core)
+                .await
+                .into_iter()
+                .find_map(|(e, at)| matches!(e, RunEvent::LeaseTaken(_)).then_some(at))
+                .expect("the lease was recorded");
+            let expires = runs_out(taken, 30);
+            let before = Timestamp {
+                seconds: expires.seconds - 1,
+                nanos: expires.nanos,
+            };
+            let clock = Arc::new(FakeClock::at(before.seconds));
+            clock.set(before);
+            let (said, say) = log();
+            let mut scheduler = scheduler(&core, dues, &clock, say);
+            scheduler.ticked_at(at(before)).await;
+            assert_eq!(ended(&core).await, vec![], "not yet");
+            clock.set(expires);
+            scheduler.wake();
+            scheduler.fired(1).await;
+            assert_eq!(
+                ended(&core).await,
+                vec![(EndCause::RunnerLoss, LEASE_EXPIRED.to_string())]
+            );
+            assert!(
+                said.lock()
+                    .unwrap()
+                    .iter()
+                    .any(|line| line.starts_with("alarm fired: ") && line.contains("run-lease:")),
+                "{:?}",
+                said.lock().unwrap()
+            );
+            assert!(scheduler.stop(Duration::from_secs(10)).await);
+            core.close().await.unwrap();
+        });
+    }
+
+    // A renewal moves the alarm: the instant the take armed passes and the
+    // run lives; the renewed instant passes and it ends, once.
+    #[test]
+    fn a_renewed_lease_ends_its_run_at_the_renewed_time_not_the_first() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            enqueue(&core).await;
+            send(&core, fact(take(), "lease:r:frontend:4242:take")).await;
+            send(
+                &core,
+                fact(
+                    RecordLeaseRenewed {
+                        holder: HOLDER.to_string(),
+                    },
+                    "lease:r:frontend:4242:1",
+                ),
+            )
+            .await;
+            let stamps: Vec<Timestamp> = events(&core)
+                .await
+                .into_iter()
+                .filter(|(e, _)| matches!(e, RunEvent::LeaseTaken(_) | RunEvent::LeaseRenewed(_)))
+                .map(|(_, at)| at)
+                .collect();
+            assert_eq!(stamps.len(), 2, "taken, then renewed");
+            let first = runs_out(stamps[0], 30);
+            let second = runs_out(stamps[1], 30);
+            let clock = Arc::new(FakeClock::at(first.seconds));
+            let (_said, say) = log();
+            let mut scheduler = scheduler(&core, dues, &clock, say);
+            clock.set(Timestamp {
+                seconds: first.seconds,
+                nanos: first.nanos,
+            });
+            scheduler.wake();
+            scheduler.ticked_at(at(first)).await;
+            if (second.seconds, second.nanos) > (first.seconds, first.nanos) {
+                assert_eq!(
+                    ended(&core).await,
+                    vec![],
+                    "the first instant is never reached"
+                );
+            }
+            clock.set(second);
+            scheduler.wake();
+            scheduler.fired(1).await;
+            assert_eq!(
+                ended(&core).await.len(),
+                1,
+                "ended once, at the renewed time"
+            );
+            assert!(scheduler.stop(Duration::from_secs(10)).await);
+            core.close().await.unwrap();
+        });
+    }
+
+    // A released lease is cancelled: its time passing ends nothing.
+    #[test]
+    fn a_released_lease_never_ends_its_run() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            enqueue(&core).await;
+            send(&core, fact(take(), "lease:r:frontend:4242:take")).await;
+            send(
+                &core,
+                fact(
+                    RecordLeaseReleased {
+                        holder: HOLDER.to_string(),
+                    },
+                    "lease:r:frontend:4242:release",
+                ),
+            )
+            .await;
+            let taken = events(&core)
+                .await
+                .into_iter()
+                .find_map(|(e, at)| matches!(e, RunEvent::LeaseTaken(_)).then_some(at))
+                .expect("the lease was recorded");
+            let later = Timestamp {
+                seconds: runs_out(taken, 30).seconds + 60,
+                nanos: 0,
+            };
+            let clock = Arc::new(FakeClock::at(later.seconds));
+            let (said, say) = log();
+            let mut scheduler = scheduler(&core, dues, &clock, say);
+            scheduler.ticked_at(at(later)).await;
+            assert_eq!(ended(&core).await, vec![]);
+            assert!(
+                !said
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|line| line.starts_with("alarm fired")),
+                "{:?}",
+                said.lock().unwrap()
+            );
+            assert!(scheduler.stop(Duration::from_secs(10)).await);
+            core.close().await.unwrap();
+        });
+    }
+}

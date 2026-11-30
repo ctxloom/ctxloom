@@ -7,18 +7,26 @@
 //! `1h30m`, `now`); none given, the home config's `daemon.drain_timeout`,
 //! else [`daemon_application::HAND_OVER_PERIOD`]. A span that is not `now`
 //! DRAINS the daemon within it (`daemon stop --drain`'s request, its
-//! timeout this one), TELLS each live frontend at once that it will be
-//! stopped then (its notice, which it shows its human: owner, 2026-11-15,
-//! OD-63), and waits for the daemon to exit and the frontends to
+//! timeout this one); the draining daemon TELLS each live frontend at once
+//! that it will be stopped then (a `NotifyHolder` command, which the
+//! frontend shows its human: owner, 2026-11-15, OD-63), and waits for the daemon to exit and the frontends to
 //! end, at most that long (the daemon then a grace longer, as its period's
 //! end stops what it still hosts, unless a live frontend keeps it: a
 //! draining daemon stays while one remains, so its last reports reach it).
-//! Then, `now` at once: each live frontend
-//! is asked to stop (its stop file, [`liveness::FrontendLocks`]; it stops
-//! its engine as a SIGTERM would, ruling 114, and reports its end), waited
-//! for, and the daemon serving then is asked the plain stop
+//! Then, `now` at once: the daemon is drained within no time, which asks
+//! each live frontend to stop (a `RequestStop` command on its run's stream;
+//! it stops its engine as a SIGTERM would, ruling 114, and reports its
+//! end); they are waited for, and the daemon serving then is asked the plain stop
 //! (`--even-if-live`: its engines stopped, ruling 114), waited for. Nothing
 //! is killed. What still runs is said, and the command fails (10).
+//!
+//! The live frontends are the holders of the open leases of terminal runs,
+//! which the daemon says (`Daemon.frontends`). The shutdown never starts a
+//! daemon: the installer runs the NEW binary's, and a daemon it started
+//! would be the new version and receive old holds. With none serving but
+//! the advertisement of a dead one left behind, it waits a bounded time
+//! ([`FRONTENDS_RECONNECT`]) for the live frontends to reach a daemon of
+//! their own, then drains and stops through whatever serves.
 //!
 //! Flush before install (owner ruling, 2026-11-16): a hold an older binary
 //! wrote carries type URLs a newer daemon may not know, so the home's holds
@@ -40,7 +48,6 @@ use clap::{Arg as ClapArg, Command};
 use cli_support::Exit;
 use cli_support::Failure;
 use coded_diagnostic::{code, Arg, Diagnostic};
-use liveness::FrontendLocks;
 use presentation::{render, Format, Render};
 use serde::Serialize;
 
@@ -79,6 +86,10 @@ const DRAIN_GRACE: Duration = Duration::from_secs(30);
 /// How long the frontends asked to stop are waited for: the TUI's stop
 /// grace (`Terminal::STOP_GRACE`), then its exit reported.
 const FRONTENDS_WAIT: Duration = Duration::from_secs(20);
+
+/// How long a shutdown that finds no daemon, but one's advertisement left
+/// behind, waits for the live frontends to reach a daemon of their own.
+const FRONTENDS_RECONNECT: Duration = Duration::from_secs(5);
 
 /// How long the daemon asked the plain stop is waited for.
 const STOP_WAIT: Duration = Duration::from_secs(30);
@@ -302,6 +313,65 @@ impl Running {
     }
 }
 
+/// What watching the frontends until a drain's time is up found.
+struct Watched {
+    /// What ran at the last look.
+    last: Running,
+    /// The frontends were gone before the drain's time: they ended on their
+    /// own.
+    ended_on_their_own: bool,
+    /// Frontends seen running were gone only at or after the drain's time:
+    /// the daemon's stop at its end ended them.
+    stopped_by_the_period: bool,
+}
+
+/// Look at what runs, each [`LOOK`], until no frontend does or `deadline`
+/// has passed; `last_live` keeps the last frontends seen running. A look
+/// that finds none is judged by when it began: the daemon asks the
+/// frontends to stop at its drain's end, which is never before `deadline`
+/// (timed before the daemon was asked), so frontends gone only by then were
+/// stopped by it, whatever the poll's lateness let one TUI do in the gap.
+fn watch_frontends(
+    deadline: Instant,
+    last_live: &mut Vec<u32>,
+    mut running: impl FnMut() -> Result<Running, Failure>,
+    mut pause: impl FnMut(Duration),
+    now: impl Fn() -> Instant,
+) -> Result<Watched, Failure> {
+    loop {
+        let began = now();
+        let last = running()?;
+        if !last.frontends.is_empty() {
+            last_live.clone_from(&last.frontends);
+        }
+        if last.frontends.is_empty() {
+            let early = began < deadline;
+            return Ok(Watched {
+                last,
+                ended_on_their_own: early,
+                stopped_by_the_period: !early && !last_live.is_empty(),
+            });
+        }
+        if now() >= deadline {
+            return Ok(Watched {
+                last,
+                ended_on_their_own: false,
+                stopped_by_the_period: false,
+            });
+        }
+        pause(LOOK);
+    }
+}
+
+/// The frontends said asked to stop: those `seen` running and those live
+/// now, each once, in order.
+fn asked_to_stop(seen: &[u32], live: &[u32]) -> Vec<u32> {
+    let mut asked: Vec<u32> = seen.iter().chain(live).copied().collect();
+    asked.sort_unstable();
+    asked.dedup();
+    asked
+}
+
 fn pids_of(pids: &[u32]) -> String {
     pids.iter()
         .map(|pid| format!("pid {pid}"))
@@ -370,17 +440,43 @@ struct Shutdown<'a> {
 }
 
 impl Shutdown<'_> {
-    fn frontends(&self) -> FrontendLocks {
-        FrontendLocks::new(self.wiring.fs(), self.wiring.home())
+    /// What runs now: the daemon serving and the frontends it names.
+    fn running(&self) -> Result<Running, Failure> {
+        let status = block_on(self.client().status())?.map_err(called)?;
+        Ok(match status {
+            Some(daemon) => Running {
+                daemon: Some(daemon.pid),
+                frontends: daemon.frontends,
+            },
+            None => Running {
+                daemon: None,
+                frontends: Vec::new(),
+            },
+        })
     }
 
-    /// What runs now.
-    fn running(&self) -> Result<Running, Failure> {
+    /// Give the live frontends of a daemon that died the chance to reach
+    /// their own: with none serving but its advertisement left behind, wait
+    /// at most [`FRONTENDS_RECONNECT`] for one to serve (each frontend's
+    /// follow loop reaches a daemon, started as the frontend's own version,
+    /// every 250 ms). The shutdown never starts a daemon itself: the
+    /// installer runs the NEW binary's shutdown, and a daemon of the new
+    /// version would receive old holds. With no advertisement nothing ran
+    /// and nothing is waited for.
+    fn await_frontends(&self, say: &mut dyn FnMut(String)) -> Result<(), Failure> {
         let files = files_of(self.wiring);
-        Ok(Running {
-            daemon: serving(self.wiring, &files)?.map(|found| found.pid),
-            frontends: self.frontends().live(),
-        })
+        if serving(self.wiring, &files)?.is_some() || files.discovery().is_none() {
+            return Ok(());
+        }
+        let deadline = Instant::now() + FRONTENDS_RECONNECT;
+        while Instant::now() < deadline {
+            if serving(self.wiring, &files)?.is_some() {
+                say("a frontend's daemon is serving again".to_string());
+                return Ok(());
+            }
+            std::thread::sleep(LOOK);
+        }
+        Ok(())
     }
 
     /// Look at what runs until `done` says it is enough, or `within` has
@@ -454,15 +550,19 @@ impl Shutdown<'_> {
     /// Drain within `period` (unless it is none), then stop what remains;
     /// what still runs after.
     fn down(&self, period: Duration, say: &mut dyn FnMut(String)) -> Result<Running, Failure> {
+        self.await_frontends(say)?;
         let at_first = self.running()?;
         if at_first.nothing() {
             say("nothing of ctxloom is running".to_string());
             return Ok(at_first);
         }
         say(format!("running: {}", at_first.said()));
+        let mut seen = at_first.frontends.clone();
         self.flush(say);
         if !period.is_zero() {
-            self.tell_frontends(&at_first.frontends, period, say);
+            // Timed before the daemon is asked: its drain, and so its stop of
+            // the frontends, begin after this instant.
+            let deadline = Instant::now() + period;
             if at_first.daemon.is_some() {
                 let drained = block_on(self.client().drain(Some(period)))?.map_err(called)?;
                 let hosts: Vec<String> = drained
@@ -479,17 +579,40 @@ impl Shutdown<'_> {
                     }
                 ));
             }
+            // The draining daemon tells each live frontend, at once, as a
+            // command on its run's stream.
+            for pid in &at_first.frontends {
+                say(format!(
+                    "told the frontend pid {pid}: {}",
+                    notice_text(period)
+                ));
+            }
             // The frontends' last reports reach the daemon, or its holds,
             // as they end; those are delivered while it still serves.
-            let deadline = Instant::now() + period;
-            let ended = self.wait(period, |running| running.frontends.is_empty())?;
-            if ended.frontends.is_empty() && !at_first.frontends.is_empty() {
+            let mut last_live = at_first.frontends.clone();
+            let watched = watch_frontends(
+                deadline,
+                &mut last_live,
+                || self.running(),
+                std::thread::sleep,
+                Instant::now,
+            )?;
+            if watched.ended_on_their_own && !at_first.frontends.is_empty() {
                 self.flush(say);
             }
-            let after = self.wait(
-                deadline.saturating_duration_since(Instant::now()),
-                Running::nothing,
-            )?;
+            // Frontends that vanish only once the drain's time is up were
+            // stopped by it: they were still running at its end.
+            let up = watched.stopped_by_the_period || !watched.last.frontends.is_empty();
+            let after = match up {
+                true => Running {
+                    daemon: watched.last.daemon,
+                    frontends: last_live,
+                },
+                false => self.wait(
+                    deadline.saturating_duration_since(Instant::now()),
+                    Running::nothing,
+                )?,
+            };
             if after.nothing() {
                 say("drained: everything ended".to_string());
                 return Ok(after);
@@ -502,41 +625,32 @@ impl Shutdown<'_> {
                 (Some(_), true) => self.wait(DRAIN_GRACE, |running| running.daemon.is_none())?,
                 _ => after,
             };
+            seen.clone_from(&after.frontends);
             say(format!(
                 "after the drain's {}, still running: {}",
                 duration_text::format_exact(period),
                 after.said()
             ));
         }
-        self.stop_what_remains(say)
-    }
-
-    /// Tell each of `frontends` it will be stopped once `period` has passed
-    /// (its notice: no `stop_at`, as this shutdown asks it then).
-    fn tell_frontends(&self, frontends: &[u32], period: Duration, say: &mut dyn FnMut(String)) {
-        let locks = self.frontends();
-        let notice = liveness::FrontendNotice {
-            text: notice_text(period),
-            stop_at: None,
-        };
-        for pid in frontends {
-            match locks.tell(*pid, &notice) {
-                Ok(()) => say(format!("told the frontend pid {pid}: {}", notice.text)),
-                Err(e) => say(format!("cannot tell the frontend pid {pid}: {e}")),
-            }
-        }
+        self.stop_what_remains(&seen, say)
     }
 
     /// Ask each live frontend to stop, then the daemon serving the plain
     /// stop, waiting for each; what still runs after.
-    fn stop_what_remains(&self, say: &mut dyn FnMut(String)) -> Result<Running, Failure> {
-        let frontends = self.frontends();
-        let live = frontends.live();
+    fn stop_what_remains(
+        &self,
+        seen: &[u32],
+        say: &mut dyn FnMut(String),
+    ) -> Result<Running, Failure> {
+        // A drain's period that has passed has the daemon ask each frontend
+        // to stop; `now` is a drain of no time. Those `seen` running count
+        // as asked even if one has ended since.
+        let live = asked_to_stop(seen, &self.running()?.frontends);
+        if !live.is_empty() {
+            block_on(self.client().drain(Some(Duration::ZERO)))?.map_err(called)?;
+        }
         for pid in &live {
-            match frontends.ask_to_stop(*pid) {
-                Ok(()) => say(format!("asked the frontend pid {pid} to stop")),
-                Err(e) => say(format!("cannot ask the frontend pid {pid} to stop: {e}")),
-            }
+            say(format!("asked the frontend pid {pid} to stop"));
         }
         if !live.is_empty() {
             let after = self.wait(FRONTENDS_WAIT, |running| running.frontends.is_empty())?;

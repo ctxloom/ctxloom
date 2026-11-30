@@ -1,6 +1,6 @@
 //! The run, folded from its events.
 
-use crate::{EndCause, Grant, RunEvent, RunMode, RunnerStartedRecorded, TurnUrgency};
+use crate::{EndCause, Grant, Lease, RunEvent, RunMode, RunnerStartedRecorded, TurnUrgency};
 
 /// The runs domain's name: every run stream's `Cover.domain`.
 pub const RUN_DOMAIN: &str = "runs";
@@ -35,6 +35,11 @@ pub struct RunState {
     /// What the run was given, as its `RunEnqueued` journaled it (step 9):
     /// none on a run enqueued before the record existed.
     pub grant: Option<Grant>,
+    /// The lease the run is held by: none until one was taken and after it
+    /// was released.
+    pub lease: Option<Lease>,
+    /// The last text its holder was told.
+    pub told: Option<String>,
     /// What the run is for when it is a distill's, as its `RunEnqueued`
     /// recorded it (the spec's purpose).
     pub distill: Option<crate::DistillPurpose>,
@@ -61,12 +66,22 @@ pub struct OpenTurn {
 /// Fold `event`, the page at `sequence` of the run's stream, into `state`:
 /// what the aggregate's appliers do, one place, so a reader of the stream
 /// (a launcher's, the daemon's) folds as the aggregate does. Pure.
-pub fn apply(state: &mut RunState, event: &RunEvent, sequence: u64) {
-    fold(state, event, sequence);
+pub fn apply(
+    state: &mut RunState,
+    event: &RunEvent,
+    sequence: u64,
+    recorded: Option<angzarr_embedded::Timestamp>,
+) {
+    fold(state, event, sequence, recorded);
     state.turn_in_flight = state.turns.first().map(|open| open.turn);
 }
 
-fn fold(state: &mut RunState, event: &RunEvent, sequence: u64) {
+fn fold(
+    state: &mut RunState,
+    event: &RunEvent,
+    sequence: u64,
+    recorded: Option<angzarr_embedded::Timestamp>,
+) {
     match event {
         RunEvent::RunEnqueued(enqueued) => {
             state.session = enqueued.session.clone();
@@ -103,7 +118,31 @@ fn fold(state: &mut RunState, event: &RunEvent, sequence: u64) {
         RunEvent::SummaryReportedRecorded(_) => state.summaries += 1,
         RunEvent::FinalReportedRecorded(reported) => state.final_reported = Some(reported.turn),
         RunEvent::RunEnded(ended) => state.ended = Some(ended.cause),
+        RunEvent::LeaseTaken(taken) => {
+            state.lease = Some(Lease {
+                holder: taken.holder.clone(),
+                ttl_seconds: taken.ttl_seconds,
+                expires: recorded.map(|at| crate::lease_expires(at, taken.ttl_seconds)),
+            });
+        }
+        RunEvent::LeaseRenewed(renewed) => lease_extended(state, renewed.ttl_seconds, recorded),
+        RunEvent::LeaseGraced(graced) => lease_extended(state, graced.ttl_seconds, recorded),
+        RunEvent::LeaseReleased(_) => state.lease = None,
+        RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
         RunEvent::RunNoticed(_) => state.noticed = true,
+    }
+}
+
+/// The held lease lasts `ttl_seconds` from the instant a renewal or a grace
+/// was recorded.
+fn lease_extended(
+    state: &mut RunState,
+    ttl_seconds: u32,
+    recorded: Option<angzarr_embedded::Timestamp>,
+) {
+    if let Some(lease) = state.lease.as_mut() {
+        lease.ttl_seconds = ttl_seconds;
+        lease.expires = recorded.map(|at| crate::lease_expires(at, ttl_seconds));
     }
 }
 

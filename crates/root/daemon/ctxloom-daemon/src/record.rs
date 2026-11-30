@@ -53,6 +53,13 @@ fn row(any: &angzarr_embedded::Any) -> Value {
                 row["incarnation"] = ended.incarnation.into();
                 row["cause"] = ended.cause.into();
             }
+            SessionEvent::WatchOpened(opened) => {
+                row["watcher"] = opened.watcher.into();
+            }
+            SessionEvent::WatchClosed(closed) => {
+                row["watcher"] = closed.watcher.into();
+                row["cause"] = closed.cause.into();
+            }
             SessionEvent::MessageSent(sent) => {
                 row["message_id"] = sent.message_id.into();
                 row["text"] = sent.text.into();
@@ -79,6 +86,11 @@ fn row(any: &angzarr_embedded::Any) -> Value {
             }
             runs::RunEvent::RunEnded(ended) => {
                 row["cause"] = format!("{:?}", ended.cause).into();
+                row["detail"] = ended.detail.into();
+            }
+            runs::RunEvent::LeaseTaken(taken) => {
+                row["holder"] = taken.holder.into();
+                row["ttl_seconds"] = taken.ttl_seconds.into();
             }
             runs::RunEvent::TurnFailedRecorded(failed) => {
                 row["class"] = format!("{:?}", failed.class).into();

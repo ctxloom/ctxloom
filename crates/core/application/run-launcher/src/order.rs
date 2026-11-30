@@ -5,7 +5,6 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Mutex, PoisonError};
 
 /// One launch's inputs.
 #[derive(Clone, PartialEq, Eq)]
@@ -85,55 +84,3 @@ impl fmt::Debug for Order {
             .finish()
     }
 }
-
-/// The runs this process enqueued and has yet to start, by session id text
-/// and incarnation, with the run's own lock when this process holds it
-/// (rulings 86, 92). A run enqueued here is launched here, once the record
-/// says it may be (its mint and loadout); one not enqueued here is another
-/// process's and is left to the sweep. The lock is the process's own file
-/// lock, not a message: it lives until the runner is started. This is the
-/// lease P5 replaces with recorded facts.
-#[derive(Debug, Default)]
-pub struct RunLockTable {
-    held: Mutex<BTreeMap<(String, u32), Option<run_ports::HeldLock>>>,
-}
-
-impl RunLockTable {
-    pub fn new() -> RunLockTable {
-        RunLockTable::default()
-    }
-
-    /// This process enqueued `incarnation` of `session`: it holds `lock`,
-    /// the run's own lock, when it took one (a terminal's is its
-    /// frontend's), until [`RunLockTable::release`]: the launcher lets it go
-    /// once the runner is started, or the launch failed.
-    pub fn claim(&self, session: &str, incarnation: u32, lock: Option<run_ports::HeldLock>) {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert((session.to_string(), incarnation), lock);
-    }
-
-    /// Let go of the run lock held for `incarnation` of `session`, if any.
-    pub fn release(&self, session: &str, incarnation: u32) {
-        let held = self
-            .held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&(session.to_string(), incarnation));
-        drop(held);
-    }
-
-    /// Whether this process enqueued `incarnation` of `session` and has yet
-    /// to start it.
-    pub fn holds(&self, session: &str, incarnation: u32) -> bool {
-        self.held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains_key(&(session.to_string(), incarnation))
-    }
-}
-
-#[cfg(test)]
-#[path = "order.test.rs"]
-mod tests;

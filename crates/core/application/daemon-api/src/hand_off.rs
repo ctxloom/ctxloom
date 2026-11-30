@@ -211,7 +211,7 @@ fn failed(detail: String) -> ApiError {
     ApiError::Failed { detail }
 }
 
-impl<E: run_ports::Edge> Api<E> {
+impl<E: run_ports::Edge + 'static> Api<E> {
     /// `CreateHandOff`: the owner checked, the child planned and judged,
     /// then its hand-off written; refused, nothing is written.
     pub async fn create_hand_off(
@@ -294,7 +294,6 @@ impl<E: run_ports::Edge> Api<E> {
             credential: planned.credential,
             fatal_findings: planned.fatal_findings,
             fatal: wire_findings(&planned.fatal),
-            launcher_lock: String::new(),
             grant: None,
             untrusted_settings: planned.untrusted_settings,
             spec: None,

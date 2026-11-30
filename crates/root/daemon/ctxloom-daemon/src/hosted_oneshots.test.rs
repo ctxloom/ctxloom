@@ -61,20 +61,18 @@ fn every_runs_launcher_parks_its_turns() {
         host_launcher::HostLauncher::default(),
         session_files::SessionDirs::new(Arc::clone(&fs), dir.root().to_path_buf()),
         Vec::new(),
-        Arc::new(run_launcher::RunLockTable::new()),
+        "daemon:1".to_string(),
         Arc::new(run_ports::TestSealing),
         run_ports::Limits::new(std::time::Duration::from_secs(1)),
     );
     assert!(!bare.parks_turns(), "a new launcher parks nothing");
-    let locks: Arc<dyn run_ports::RunLocks> =
-        Arc::new(liveness::RunLockFiles::new(Arc::clone(&fs), dir.root()));
     let workspaces = Arc::new(worktree_git::GitWorkspaces::new(
         Arc::clone(&fs),
         dir.root().to_path_buf(),
         None,
         Arc::new(::process_env::EnvSnapshot::of(Vec::<(&str, &str)>::new())),
     ));
-    let equipped = ctxloom_compose::oneshot::equipped(bare, (&locks, workspaces, "linux"));
+    let equipped = ctxloom_compose::oneshot::equipped(bare, (workspaces, "linux"));
     assert!(equipped.parks_turns());
     drop(equipped);
     runtime.block_on(core.close()).unwrap();

@@ -31,9 +31,9 @@ async fn on_session<M: angzarr_embedded::markup::DomainMessage>(
         .unwrap();
 }
 
-async fn watched() -> (Fixture, Arc<daemon_application::SessionWatches>) {
+async fn watched() -> (Fixture, Arc<daemon_application::WatchPace>) {
     let f = fixture(vec!["calm-quiet-heron"]);
-    let watches = daemon_application::SessionWatches::new(Duration::from_secs(600));
+    let watches = daemon_application::WatchPace::new(Duration::from_secs(600));
     let f = Fixture {
         api: f.api.watching(Arc::clone(&watches)),
         ..f
@@ -61,7 +61,7 @@ async fn shown(f: &Fixture) -> v1::Session {
 
 #[tokio::test]
 async fn a_watch_opens_with_the_sessions_signal_and_makes_it_wakeable_while_open() {
-    let (f, watches) = watched().await;
+    let (f, _watches) = watched().await;
     assert!(!shown(&f).await.wakeable);
     on_session(
         &f,
@@ -75,11 +75,16 @@ async fn a_watch_opens_with_the_sessions_signal_and_makes_it_wakeable_while_open
     let mut stream = f.api.watch_session(watch_of(NAME)).await.unwrap();
     let first = stream.next_change().await;
     assert_eq!(first.outstanding_wake, NONCE);
-    assert!(shown(&f).await.wakeable);
-    let uid = shown(&f).await.uid;
-    assert!(watches.is_watched(&uid));
+    f.catch_up().await;
+    assert!(shown(&f).await.wakeable, "its watch is recorded open");
     drop(stream);
-    assert!(!shown(&f).await.wakeable, "its watch closed");
+    // The close is a fact recorded as the stream goes: its task runs on the
+    // runtime, then the projections fold it.
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    f.catch_up().await;
+    assert!(!shown(&f).await.wakeable, "its watch is recorded closed");
 }
 
 #[tokio::test]

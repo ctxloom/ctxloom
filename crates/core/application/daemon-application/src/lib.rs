@@ -2,10 +2,12 @@
 //! user's daemon does with the one store (T14), over ports, so the
 //! composition root only composes it.
 //!
-//! - Its START is the orphan sweep ([`Daemon::start_up`]): `run-launcher`'s
-//!   [`Sweeper`], the one every launcher's step runs (rulings 86, 92, 93,
-//!   95, 100), over every run the store holds, before anything is hosted. A
-//!   killed daemon's children (their run locks left free) end `RecordRunnerLost`.
+//! - Its START judges every run the store holds on its LEASE
+//!   ([`Daemon::start_up`], P5): it holds `daemon.lock`, which proves every
+//!   earlier daemon dead, so a run one held (a killed daemon's children) ends
+//!   `RecordRunnerLost` (or orphaned, never started) through `run-launcher`'s
+//!   [`Reaper`], before anything is hosted; a run a frontend holds is given a
+//!   grace and adopted.
 //! - Each [`Daemon::tick`]: the read models catch up (the same folds the
 //!   kernel runs inline, S32), the policy plan is made for each project on
 //!   the board (`session-policies`), and its steps are taken: a launch
@@ -33,11 +35,13 @@
 
 mod adopt;
 mod daemon;
+mod lease;
 mod one_shot;
 pub mod owed;
 mod ports;
 pub mod positions;
 pub mod reactions;
+mod recorder;
 mod rehost;
 mod reports;
 mod tail;
@@ -45,22 +49,23 @@ mod terminal;
 mod watches;
 
 pub use daemon::{Daemon, Folds, Place, Ports, Taken, HAND_OVER_PERIOD};
+pub(crate) use lease::FRONTEND_HOLDERS;
 pub use one_shot::{
     Created, HostProject, HostRequest, OneShotHost, OneShots, Told, STOP_GRACE_MS, STOP_SIGNAL,
 };
 pub use ports::{
     child_env_field, ChildHomes, ChildInputs, ChildPlans, ChildWorkspaces, Distilling, Ears,
-    ForLaunch, HoldFlushed, HostedEngine, Monotonic, Program, StartHolds, Transcripts,
+    ForLaunch, HoldFlushed, HostedEngine, Monotonic, Program, Recording, StartHolds, Transcripts,
 };
 pub use reports::RunRecord;
-pub use run_launcher::{Sweeper, Swept};
+pub use run_launcher::{LostRun, Reaper, Swept};
 pub use tail::{stop_requested, BoxFuture, Logged, RunLog, RunTail};
 pub use terminal::{
     Created as TerminalCreated, FrontendReports, Frontended, Placed as TerminalPlaced,
     PreparedLaunches, Seen, TerminalHost, TerminalRequest, Terminals, Told as TerminalTold, Waits,
     POLL, START_WITHIN,
 };
-pub use watches::{signal_of, OpenWatch, SessionWatches, KEEPALIVE};
+pub use watches::{signal_of, WatchPace, KEEPALIVE};
 
 #[cfg(test)]
 #[path = "daemon.test.rs"]

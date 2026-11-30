@@ -483,6 +483,9 @@ fn unrecorded(kept: &Kept, harp: &str) -> Unrecorded {
         Outcome::NotHeld(NotHeld::Foreign) => {
             format!("a held record that is not a fact of {harp}'s stream was set aside")
         }
+        Outcome::NotHeld(NotHeld::Renewal) => {
+            "a lease renewal is delivered or dropped, never held".to_string()
+        }
     };
     Unrecorded::from(NotRecorded { what, why })
 }

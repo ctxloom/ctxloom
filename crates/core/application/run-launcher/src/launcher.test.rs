@@ -1230,85 +1230,10 @@ async fn an_entry_never_replaces_what_the_adapter_or_the_run_set() {
     );
 }
 
-// ----------------------------------- orphaned runs (rulings 86, 92, 93)
+// ------------------------------------------------ lost runs (P5, leases)
 
-/// The run lock of the run that `SESSION` enqueued, whose launcher died.
-const RUN_LOCK: &str = "/home/u/.ctxloom/runs/run-1.lock";
-
-/// The run and session locks, as a test says them: the run lock's probe is
-/// `run`, the session's (`/work/proj`, `HARP`) is `session`, every other
-/// unproven; `before` runs once, the first time a lock is probed (another
-/// process, forced into the gap between the probe and the record).
-struct Locks {
-    run: run_ports::LockProbe,
-    session: run_ports::LockProbe,
-    before: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    asked: Mutex<usize>,
-}
-
-impl Locks {
-    fn saying(run: run_ports::LockProbe, session: run_ports::LockProbe) -> Arc<Locks> {
-        Arc::new(Locks {
-            run,
-            session,
-            before: Mutex::new(None),
-            asked: Mutex::new(0),
-        })
-    }
-
-    fn asked(&self) -> usize {
-        *self.asked.lock().unwrap()
-    }
-
-    fn ask(&self) {
-        *self.asked.lock().unwrap() += 1;
-        let before = self.before.lock().unwrap().take();
-        if let Some(before) = before {
-            before();
-        }
-    }
-}
-
-impl run_ports::RunLocks for Locks {
-    fn hold_run(&self, _: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
-        unreachable!("the launcher takes no run's lock")
-    }
-
-    fn probe(&self, path: &str) -> run_ports::LockProbe {
-        self.ask();
-        if path == RUN_LOCK {
-            self.run
-        } else {
-            run_ports::LockProbe::Unproven
-        }
-    }
-
-    fn session(&self, project_dir: &str, harp: &str) -> run_ports::LockProbe {
-        self.ask();
-        if (project_dir, harp) == ("/work/proj", HARP) {
-            self.session
-        } else {
-            run_ports::LockProbe::Unproven
-        }
-    }
-}
-
-use run_ports::LockProbe::{Free, Held, Unproven};
-
-/// Another process's launcher over the same store: it holds no order.
-fn another_process(
-    edge: &Arc<TestEdge>,
-    locks: Arc<Locks>,
-) -> Launcher<TestEdge, ScriptedRunner, MemoryRecords> {
-    crate::fakes::launcher(
-        Arc::clone(edge),
-        ScriptedRunner::exits(0),
-        MemoryRecords::default(),
-        vec![Arc::new(ScriptedEngine::answering("A", None))],
-        Placed::none(),
-    )
-    .with_locks(locks)
-}
+/// The holder of the runs other processes enqueued: not the rig's launcher.
+const OTHER: &str = "daemon:2";
 
 /// The run's ends, as its stream holds them: (cause, detail).
 async fn ends(edge: &TestEdge) -> Vec<(EndCause, String)> {
@@ -1322,13 +1247,13 @@ async fn ends(edge: &TestEdge) -> Vec<(EndCause, String)> {
         .collect()
 }
 
-/// The end of a run owed a runner whose launcher died (ruling 100): orphaned,
-/// never a launch failure.
+/// The end of a run owed a runner whose holder is gone (ruling 100):
+/// orphaned, never a launch failure.
 fn orphaned() -> (EndCause, String) {
     (EndCause::LaunchOrphaned, String::new())
 }
 
-/// The end of a started run whose owner is gone (ruling 95): runner loss.
+/// The end of a started run whose holder is gone (ruling 95): runner loss.
 fn lost() -> (EndCause, String) {
     (EndCause::RunnerLoss, String::new())
 }
@@ -1361,10 +1286,14 @@ async fn as_the_runner(edge: &Arc<TestEdge>, fact: runs_application::RunnerFact)
         .unwrap();
 }
 
-/// The run of `SESSION`, enqueued by a launcher holding `RUN_LOCK`, and its
-/// runner started.
+/// The run of `SESSION`, enqueued and leased by another process.
+async fn owed_run(edge: &Arc<TestEdge>) {
+    enqueued_by(edge, SESSION, HARP, OTHER).await;
+}
+
+/// [`owed_run`], its runner started.
 async fn started_run(edge: &Arc<TestEdge>) {
-    enqueued_by(edge, SESSION, HARP, RUN_LOCK).await;
+    owed_run(edge).await;
     as_the_runner(
         edge,
         runs_application::RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
@@ -1376,384 +1305,100 @@ async fn started_run(edge: &Arc<TestEdge>) {
     .await;
 }
 
-// Rulings 86, 92, 100: a run owed a runner whose own lock is free has lost
-// its launcher, and nobody else holds its order: the next process to catch up
-// records `RecordLaunchOrphaned` (no launch failed), which ends it and closes its
-// session's incarnation (ruling 85). Nothing is launched for it.
-#[tokio::test]
-async fn a_run_whose_launchers_lock_is_free_is_recorded_as_an_orphan() {
-    let edge = Arc::new(TestEdge::new());
-    enqueued_by(&edge, SESSION, HARP, RUN_LOCK).await;
-    let mut later = another_process(&edge, Locks::saying(Free, Unproven));
-    let launched = later.step(&edge.store, edge.catalog()).await.unwrap();
-    assert!(launched.is_empty(), "an orphan is not launched");
-    // Not `RecordLaunchFailed`: no orphan claims a launch failure.
-    assert_eq!(ends(&edge).await, [orphaned()]);
-    assert_eq!(closed(&edge).await, [(1, "orphaned".to_string())]);
-}
-
-// Ruling 92: a lock still held is its launcher's, and one that proves nothing
-// is never read as free: the run is left as it is.
-#[tokio::test]
-async fn a_run_whose_launchers_lock_is_held_or_unproven_is_left() {
-    for probe in [Held, Unproven] {
-        let edge = Arc::new(TestEdge::new());
-        enqueued_by(&edge, SESSION, HARP, RUN_LOCK).await;
-        let locks = Locks::saying(probe, Unproven);
-        let mut later = another_process(&edge, Arc::clone(&locks));
-        later.step(&edge.store, edge.catalog()).await.unwrap();
-        assert!(ends(&edge).await.is_empty(), "{probe:?}");
-        assert!(locks.asked() > 0, "{probe:?}: it was asked");
-    }
-}
-
-// Ruling 92: a run enqueued before its lock was journaled names none, and is
-// never judged an orphan.
-#[tokio::test]
-async fn a_run_that_names_no_lock_is_never_an_orphan() {
-    let edge = Arc::new(TestEdge::new());
-    enqueued(&edge, SESSION, HARP).await;
-    let mut later = another_process(&edge, Locks::saying(Free, Free));
-    later.step(&edge.store, edge.catalog()).await.unwrap();
-    assert!(ends(&edge).await.is_empty());
-}
-
-// Ruling 92, the race forced: two processes find the same orphan, the second
-// catching up in the gap between the first one's probe and its record. The
-// orphan is recorded ONCE (the fact is keyed by the run, so the second is a
-// DUPLICATE), and neither process fails for it.
-#[tokio::test]
-async fn two_processes_that_find_the_same_orphan_record_it_once() {
-    let edge = Arc::new(TestEdge::new());
-    enqueued_by(&edge, SESSION, HARP, RUN_LOCK).await;
-    let second = Arc::new(Mutex::new(another_process(
-        &edge,
-        Locks::saying(Free, Unproven),
-    )));
-    let first_locks = Locks::saying(Free, Unproven);
-    let (racer, racing_edge) = (Arc::clone(&second), Arc::clone(&edge));
-    *first_locks.before.lock().unwrap() = Some(Box::new(move || {
-        let mut second = racer.lock().unwrap();
-        now(second.step(&racing_edge.store, racing_edge.catalog())).unwrap();
-    }));
-    let mut first = another_process(&edge, first_locks);
-    first.step(&edge.store, edge.catalog()).await.unwrap();
-    assert_eq!(ends(&edge).await, [orphaned()], "ended once");
-    assert_eq!(closed(&edge).await.len(), 1, "closed once");
-}
-
-// Ruling 92: a run this process holds the order for is its own, launched as
-// ever, never judged by its lock.
-#[tokio::test]
-async fn a_run_whose_order_this_process_holds_is_launched_not_orphaned() {
-    let edge = Arc::new(TestEdge::new());
-    let runner = ScriptedRunner::exits(0);
-    let mut owner = crate::fakes::launcher(
-        Arc::clone(&edge),
-        runner.clone(),
-        MemoryRecords::default(),
-        vec![Arc::new(ScriptedEngine::answering("A", None))],
-        orders_with(order("fake")),
-    )
-    .with_locks(Locks::saying(Free, Free));
-    enqueued_by(&edge, SESSION, HARP, RUN_LOCK).await;
-    let launched = owner.step(&edge.store, edge.catalog()).await.unwrap();
-    assert_eq!(launched.len(), 1);
-    assert_eq!(runner.seen.lock().unwrap().len(), 1);
-    assert!(!ends(&edge).await.contains(&orphaned()));
-}
-
-// Rulings 93, 95: a STARTED run whose session's lock is free has lost its
-// owner (the run holds its session's lock from its mint to its end): it is
-// ended by `RecordRunnerLost`, for runner loss, and its incarnation closed.
-#[tokio::test]
-async fn a_started_run_whose_sessions_lock_is_free_is_ended_for_runner_loss() {
-    let edge = Arc::new(TestEdge::new());
-    started_run(&edge).await;
-    let mut later = another_process(&edge, Locks::saying(Unproven, Free));
-    later.step(&edge.store, edge.catalog()).await.unwrap();
-    assert_eq!(ends(&edge).await, [lost()]);
-    assert_eq!(closed(&edge).await, [(1, "orphaned".to_string())]);
-}
-
-// Ruling 95, the race forced: two processes find the same started orphan,
-// the second catching up in the gap between the first one's probe and its
-// record. `RecordRunnerLost` is keyed by the run, so the second is a DUPLICATE: the
-// run ends once, its incarnation is closed once, and neither fails.
-#[tokio::test]
-async fn two_processes_that_find_the_same_started_orphan_end_it_once() {
-    let edge = Arc::new(TestEdge::new());
-    started_run(&edge).await;
-    let second = Arc::new(Mutex::new(another_process(
-        &edge,
-        Locks::saying(Unproven, Free),
-    )));
-    let first_locks = Locks::saying(Unproven, Free);
-    let (racer, racing_edge) = (Arc::clone(&second), Arc::clone(&edge));
-    *first_locks.before.lock().unwrap() = Some(Box::new(move || {
-        let mut second = racer.lock().unwrap();
-        now(second.step(&racing_edge.store, racing_edge.catalog())).unwrap();
-    }));
-    let mut first = another_process(&edge, first_locks);
-    first.step(&edge.store, edge.catalog()).await.unwrap();
-    assert_eq!(ends(&edge).await, [lost()], "ended once");
-    assert_eq!(closed(&edge).await.len(), 1, "closed once");
-}
-
-// Ruling 93: a session lock that is held (its owner runs) or proves nothing
-// leaves the started run as it is.
-#[tokio::test]
-async fn a_started_run_whose_sessions_lock_is_held_or_unproven_is_left() {
-    for probe in [Held, Unproven] {
-        let edge = Arc::new(TestEdge::new());
-        started_run(&edge).await;
-        let locks = Locks::saying(Unproven, probe);
-        let mut later = another_process(&edge, Arc::clone(&locks));
-        later.step(&edge.store, edge.catalog()).await.unwrap();
-        assert!(ends(&edge).await.is_empty(), "{probe:?}");
-        assert!(locks.asked() > 0, "{probe:?}: it was asked");
-    }
-}
-
-// Ruling 93, the race with a normal end forced: the sweeper caught up while
-// the run was started; in the gap before it records, the owner ends the run
-// as usual (its exit, its incarnation closed) and lets its session lock go,
-// so the sweeper's probe finds it free. The run ends ONCE, by its exit; the
-// incarnation is closed once, by its owner.
-#[tokio::test]
-async fn a_sweep_racing_a_normal_end_ends_the_run_once_by_its_exit() {
-    let edge = Arc::new(TestEdge::new());
-    started_run(&edge).await;
-    let locks = Locks::saying(Unproven, Free);
-    let owner_edge = Arc::clone(&edge);
-    *locks.before.lock().unwrap() = Some(Box::new(move || {
-        now(as_the_runner(
-            &owner_edge,
-            runs_application::RunnerFact::RunExited(runs::RecordRunExited {
-                code: 0,
-                signal: 0,
-                diagnosis: Default::default(),
-            }),
-        ));
-        now(
-            runs_application::Facts::new(Arc::clone(&owner_edge)).incarnation_ended(
-                SESSION,
-                1,
-                "runner-exit",
-            ),
-        )
-        .unwrap();
-    }));
-    let mut sweeper = another_process(&edge, locks);
-    sweeper.step(&edge.store, edge.catalog()).await.unwrap();
-    let ended = ends(&edge).await;
-    assert_eq!(ended.len(), 1, "{ended:?}");
-    assert_eq!(ended[0].0, EndCause::RunnerExit);
-    assert_eq!(closed(&edge).await, [(1, "runner-exit".to_string())]);
-}
-
-// ------------------------------------- the run lock's release (ruling 92)
-
-/// A run lock held in the orders for `SESSION`'s first run: the flag says
-/// when it is let go.
-fn lock_held_in(placed: &Placed) -> Arc<std::sync::atomic::AtomicBool> {
-    struct Guard(Arc<std::sync::atomic::AtomicBool>);
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-    let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    placed.claims.claim(
-        SESSION,
-        1,
-        Some(run_ports::HeldLock::new(
-            RUN_LOCK.to_string(),
-            Guard(Arc::clone(&gone)),
-        )),
-    );
-    gone
-}
-
-// Ruling 92: the run's own lock is held until its runner is started, then let
-// go while the command still runs (the session's lock covers it from then
-// on): a turn's and the terminal's alike.
-#[tokio::test]
-async fn the_run_lock_is_let_go_once_the_runner_is_started() {
-    for interactive in [false, true] {
-        let mut asked = order("fake");
-        asked.interactive = interactive;
-        let orders = orders_with(asked);
-        let gone = lock_held_in(&orders);
-        let runner = ScriptedRunner::exits(0);
-        let seen: Arc<Mutex<Vec<(&str, bool)>>> = Arc::default();
-        for (window, when) in [(&runner.at_spawn, "spawn"), (&runner.during, "running")] {
-            let (seen, gone) = (Arc::clone(&seen), Arc::clone(&gone));
-            *window.lock().unwrap() = Some(Arc::new(move || {
-                let let_go = gone.load(std::sync::atomic::Ordering::SeqCst);
-                seen.lock().unwrap().push((when, let_go));
-            }));
-        }
-        let edge = Arc::new(TestEdge::new());
-        let mut launcher = crate::fakes::launcher(
-            Arc::clone(&edge),
-            runner,
-            MemoryRecords::default(),
-            vec![Arc::new(ScriptedEngine::answering("A", None))],
-            orders,
-        );
-        enqueued_by(&edge, SESSION, HARP, RUN_LOCK).await;
-        launcher.step(&edge.store, edge.catalog()).await.unwrap();
-        let seen = seen.lock().unwrap().clone();
-        assert!(
-            seen.contains(&("spawn", false)) && seen.contains(&("running", true)),
-            "interactive={interactive}: held at the spawn, let go while it runs: {seen:?}"
-        );
-    }
-}
-
-// Ruling 92: a launch that never started lets its run lock go too.
-#[tokio::test]
-async fn a_launch_that_never_started_lets_its_run_lock_go() {
-    for interactive in [false, true] {
-        let mut asked = order("fake");
-        asked.interactive = interactive;
-        let orders = orders_with(asked);
-        let gone = lock_held_in(&orders);
-        let edge = Arc::new(TestEdge::new());
-        let mut launcher = crate::fakes::launcher(
-            Arc::clone(&edge),
-            ScriptedRunner::answering(TurnLaunch::NotStarted(LaunchFailure {
-                deterministic: true,
-                detail: "no program".to_string(),
-            })),
-            MemoryRecords::default(),
-            vec![Arc::new(ScriptedEngine::answering("A", None))],
-            orders,
-        );
-        enqueued_by(&edge, SESSION, HARP, RUN_LOCK).await;
-        launcher.step(&edge.store, edge.catalog()).await.unwrap();
-        assert!(
-            gone.load(std::sync::atomic::Ordering::SeqCst),
-            "interactive={interactive}"
-        );
-    }
-}
-
-// Rulings 92, 93, the race the re-read is for, forced: a sweeper caught up
-// while the run was owed a runner; in the gap, its owner records the runner's
-// start and lets the run's lock go, so the probe finds it free. The re-read
-// sees the start: the sweeper records nothing, and the run, started, is not
-// ended.
-#[tokio::test]
-async fn a_sweep_that_finds_the_runner_started_since_records_nothing() {
-    let edge = Arc::new(TestEdge::new());
-    enqueued_by(&edge, SESSION, HARP, RUN_LOCK).await;
-    let locks = Locks::saying(Free, Unproven);
-    let owner_edge = Arc::clone(&edge);
-    *locks.before.lock().unwrap() = Some(Box::new(move || {
-        now(as_the_runner(
-            &owner_edge,
-            runs_application::RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
-                runtime: "fake".to_string(),
-                workspace: "/work/proj".to_string(),
-                pid: 7,
-            }),
-        ));
-    }));
-    let mut sweeper = another_process(&edge, locks);
-    sweeper.step(&edge.store, edge.catalog()).await.unwrap();
-    assert!(ends(&edge).await.is_empty(), "the started run is not ended");
-    assert!(closed(&edge).await.is_empty());
-}
-
-// T3, T18: a STARTED run whose own lock is free has lost the host that held
-// it for the run's life (a killed daemon's child: no session lock, its run
-// lock left free): it is ended by `RecordRunnerLost`, and its incarnation closed.
-#[tokio::test]
-async fn a_started_run_whose_own_lock_is_free_is_ended_for_runner_loss() {
-    let edge = Arc::new(TestEdge::new());
-    started_run(&edge).await;
-    let mut later = another_process(&edge, Locks::saying(Free, Unproven));
-    later.step(&edge.store, edge.catalog()).await.unwrap();
-    assert_eq!(ends(&edge).await, [lost()]);
-    assert_eq!(closed(&edge).await, [(1, "orphaned".to_string())]);
-}
-
-// T18: the sweep is the daemon's first step too, on its own: it answers the
-// runs it ended, and a second sweep of the same runs ends nothing again.
-#[tokio::test]
-async fn the_sweep_answers_the_runs_it_ended_and_a_second_ends_none() {
-    let edge = Arc::new(TestEdge::new());
-    started_run(&edge).await;
-    let mut pending = pending_launches::catch_up();
-    pending.step(&edge.store, edge.catalog()).await.unwrap();
-    let (owed, started) = {
-        let model = pending.projector().pending();
-        (model.launches(), model.started())
-    };
-    let sweeper = crate::Sweeper::new(Arc::clone(&edge), Locks::saying(Free, Unproven));
-    let swept = sweeper.sweep(&owed, &started).await.unwrap();
-    assert_eq!(
-        swept,
-        [crate::Swept {
-            run: runs::run_root(SESSION, 1),
-            session: SESSION.to_string(),
-            incarnation: 1,
-            started: true,
-            project_dir: started[0].project_dir.clone(),
-            workspace: "/work/proj".to_string(),
-            released: crate::Released::Nothing,
-        }]
-    );
-    assert!(sweeper.sweep(&owed, &started).await.unwrap().is_empty());
-    assert_eq!(ends(&edge).await, [lost()], "ended once");
-}
-
-/// The runs owed a runner and started, as the store holds them now.
-async fn swept_runs(
-    edge: &Arc<TestEdge>,
-) -> (
-    Vec<pending_launches::PendingLaunch>,
-    Vec<pending_launches::StartedRun>,
-) {
+/// What the pending model holds of the run: owed and started.
+async fn lost_runs(edge: &Arc<TestEdge>) -> Vec<crate::LostRun> {
     let mut pending = pending_launches::catch_up();
     pending.step(&edge.store, edge.catalog()).await.unwrap();
     let model = pending.projector().pending();
-    (model.launches(), model.started())
+    let owed = model.launches();
+    let started = model.started();
+    owed.iter()
+        .map(crate::LostRun::owed)
+        .chain(started.iter().map(crate::LostRun::started))
+        .collect()
 }
 
-/// Queue a turn of `message` on `SESSION`'s first run, as the daemon's
-/// delivery does.
-async fn queued(edge: &Arc<TestEdge>, message: &str) {
-    let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
-        root: Some(runs::run_root(SESSION, 1)),
-        edition: None,
-    };
-    let book = angzarr_embedded::CommandBookExt::command_of(
-        cover,
-        &runs::RunCommand::from(runs::QueueTurn {
-            prompt_ref: String::new(),
-            resume: false,
-            message_ids: vec![message.to_string()],
-            urgency: runs::TurnUrgency::Wake,
+fn reaper(edge: &Arc<TestEdge>) -> crate::Reaper<TestEdge> {
+    crate::Reaper::new(Arc::clone(edge))
+}
+
+// Ruling 100: a run owed a runner whose holder is proven gone is recorded
+// `RecordLaunchOrphaned` (no launch failed), which ends it and closes its
+// session's incarnation (ruling 85). Nothing is launched for it.
+#[tokio::test]
+async fn a_run_proven_lost_before_its_runner_started_is_ended_orphaned_once() {
+    let edge = Arc::new(TestEdge::new());
+    owed_run(&edge).await;
+    let lost = lost_runs(&edge).await;
+    let reaped = reaper(&edge).reap(&lost).await.unwrap();
+    assert_eq!(reaped.len(), 1);
+    assert_eq!(ends(&edge).await, [orphaned()]);
+    assert_eq!(closed(&edge).await, [(1, "orphaned".to_string())]);
+    assert!(reaper(&edge).reap(&lost).await.unwrap().is_empty(), "once");
+    assert_eq!(ends(&edge).await.len(), 1);
+}
+
+// Ruling 95: a STARTED run whose holder is proven gone is ended
+// `RecordRunnerLost`, for runner loss, and its incarnation closed.
+#[tokio::test]
+async fn a_run_proven_lost_after_its_runner_started_is_ended_for_runner_loss() {
+    let edge = Arc::new(TestEdge::new());
+    started_run(&edge).await;
+    let lost = lost_runs(&edge).await;
+    reaper(&edge).reap(&lost).await.unwrap();
+    assert_eq!(ends(&edge).await, [lost_end()]);
+    assert_eq!(closed(&edge).await, [(1, "orphaned".to_string())]);
+}
+
+fn lost_end() -> (EndCause, String) {
+    lost()
+}
+
+// The race forced: two processes find the same run lost; the second's record
+// is a DUPLICATE (keyed by the run), the run ends once, its incarnation is
+// closed once, neither fails.
+#[tokio::test]
+async fn two_reapers_that_find_the_same_run_lost_end_it_once() {
+    let edge = Arc::new(TestEdge::new());
+    started_run(&edge).await;
+    let lost = lost_runs(&edge).await;
+    reaper(&edge).reap(&lost).await.unwrap();
+    reaper(&edge).reap(&lost).await.unwrap();
+    assert_eq!(ends(&edge).await, [lost_end()]);
+    assert_eq!(closed(&edge).await.len(), 1);
+}
+
+// The re-read the reaper makes before it records: a run owed a runner whose
+// runner started since it was found is not orphaned, and a run that ended
+// since stays as it ended.
+#[tokio::test]
+async fn a_run_whose_runner_started_since_it_was_found_is_not_ended() {
+    let edge = Arc::new(TestEdge::new());
+    owed_run(&edge).await;
+    let lost = lost_runs(&edge).await;
+    as_the_runner(
+        &edge,
+        runs_application::RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
+            runtime: "fake".to_string(),
+            workspace: "/work/proj".to_string(),
+            pid: 7,
         }),
-    );
-    run_ports::Edge::handle(&**edge, book).await.unwrap();
+    )
+    .await;
+    assert!(reaper(&edge).reap(&lost).await.unwrap().is_empty());
+    assert!(ends(&edge).await.is_empty());
 }
 
 // S18: a lost run's turn in flight is ended failed, runner-lost, BEFORE the
 // run's end (after it the run records no turn's end), so its owner is told;
-// a second sweep fails it no second time.
+// a second reap fails it no second time.
 #[tokio::test]
 async fn a_lost_runs_turn_in_flight_ends_failed_before_the_run_ends() {
     let edge = Arc::new(TestEdge::new());
     started_run(&edge).await;
     queued(&edge, "m-1").await;
-    let (owed, started) = swept_runs(&edge).await;
-    let sweeper = crate::Sweeper::new(Arc::clone(&edge), Locks::saying(Free, Unproven));
-    sweeper.sweep(&owed, &started).await.unwrap();
+    let lost = lost_runs(&edge).await;
+    reaper(&edge).reap(&lost).await.unwrap();
     let events = run_events(&edge, SESSION).await;
     let failed: Vec<(runs::TurnFailureClass, Vec<String>)> = events
         .iter()
@@ -1774,7 +1419,7 @@ async fn a_lost_runs_turn_in_flight_ends_failed_before_the_run_ends() {
             < at(|e| matches!(e, RunEvent::RunEnded(_))),
         "the turn fails before the run ends"
     );
-    assert!(sweeper.sweep(&owed, &started).await.unwrap().is_empty());
+    assert!(reaper(&edge).reap(&lost).await.unwrap().is_empty());
     let again = run_events(&edge, SESSION).await;
     assert_eq!(
         again
@@ -1783,6 +1428,84 @@ async fn a_lost_runs_turn_in_flight_ends_failed_before_the_run_ends() {
             .count(),
         1
     );
+}
+
+// What a lease's lapse leaves: the run is ended already (by the scheduler's
+// alarm), and what follows it is owed: the session's incarnation closed
+// `orphaned`, once.
+#[tokio::test]
+async fn a_run_the_lease_ended_is_followed_up_without_ending_it_again() {
+    let edge = Arc::new(TestEdge::new());
+    started_run(&edge).await;
+    let mut lost = lost_runs(&edge).await;
+    runs_application::Facts::new(Arc::clone(&edge))
+        .runner_lost(&runs::run_root(SESSION, 1))
+        .await
+        .unwrap();
+    for run in &mut lost {
+        run.ended = true;
+    }
+    let reaped = reaper(&edge).reap(&lost).await.unwrap();
+    assert_eq!(reaped.len(), 1);
+    assert_eq!(ends(&edge).await.len(), 1, "no second end");
+    assert_eq!(closed(&edge).await, [(1, "orphaned".to_string())]);
+    reaper(&edge).reap(&lost).await.unwrap();
+    assert_eq!(closed(&edge).await.len(), 1);
+}
+
+// Ownership (P5): a run whose lease this process holds is its own, launched
+// as ever; one another holder leased is left to that holder.
+#[tokio::test]
+async fn a_run_whose_lease_this_process_holds_is_launched_and_another_holders_is_left() {
+    let edge = Arc::new(TestEdge::new());
+    let runner = ScriptedRunner::exits(0);
+    let mut owner = crate::fakes::launcher(
+        Arc::clone(&edge),
+        runner.clone(),
+        MemoryRecords::default(),
+        vec![Arc::new(ScriptedEngine::answering("A", None))],
+        orders_with(order("fake")),
+    );
+    enqueued_by(&edge, SESSION, HARP, OTHER).await;
+    assert!(owner
+        .step(&edge.store, edge.catalog())
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(runner.seen.lock().unwrap().is_empty());
+
+    let edge = Arc::new(TestEdge::new());
+    let runner = ScriptedRunner::exits(0);
+    let mut owner = crate::fakes::launcher(
+        Arc::clone(&edge),
+        runner.clone(),
+        MemoryRecords::default(),
+        vec![Arc::new(ScriptedEngine::answering("A", None))],
+        orders_with(order("fake")),
+    );
+    enqueued(&edge, SESSION, HARP).await;
+    let launched = owner.step(&edge.store, edge.catalog()).await.unwrap();
+    assert_eq!(launched.len(), 1);
+    assert_eq!(runner.seen.lock().unwrap().len(), 1);
+    assert!(ends(&edge).await.iter().all(|end| *end != orphaned()));
+}
+
+async fn queued(edge: &Arc<TestEdge>, message: &str) {
+    let cover = angzarr_embedded::v1::Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(SESSION, 1)),
+        edition: None,
+    };
+    let book = angzarr_embedded::CommandBookExt::command_of(
+        cover,
+        &runs::RunCommand::from(runs::QueueTurn {
+            prompt_ref: String::new(),
+            resume: false,
+            message_ids: vec![message.to_string()],
+            urgency: runs::TurnUrgency::Wake,
+        }),
+    );
+    run_ports::Edge::handle(&**edge, book).await.unwrap();
 }
 
 /// Releases that say each run they were asked of, and answer `answer`.
@@ -1798,28 +1521,27 @@ impl crate::Releases for Releasing {
     }
 }
 
-// OD-19: what a lost run held is let go through the sweeper's releases,
-// told where it worked, and what that came to is in its sweep; a sweeper
-// with none releases nothing (above).
+// OD-19: what a lost run held is let go through the reaper's releases, told
+// where it worked, and what that came to is in its answer.
 #[tokio::test]
-async fn a_lost_runs_checkout_is_released_through_the_sweepers_releases() {
+async fn a_lost_runs_checkout_is_released_through_the_reapers_releases() {
     let edge = Arc::new(TestEdge::new());
     started_run(&edge).await;
-    let (owed, started) = swept_runs(&edge).await;
+    let lost = lost_runs(&edge).await;
     let left = crate::Released::Left {
         path: "/work/proj".to_string(),
         why: "it holds work".to_string(),
     };
     let releases = Arc::new(Releasing(std::sync::Mutex::default(), left.clone()));
-    let swept = crate::Sweeper::new(Arc::clone(&edge), Locks::saying(Free, Unproven))
+    let swept = reaper(&edge)
         .releasing(Arc::clone(&releases) as Arc<dyn crate::Releases>)
-        .sweep(&owed, &started)
+        .reap(&lost)
         .await
         .unwrap();
     assert_eq!(swept[0].released, left);
     assert_eq!(
         *releases.0.lock().unwrap(),
-        [(started[0].project_dir.clone(), "/work/proj".to_string())]
+        [(lost[0].project_dir.clone(), "/work/proj".to_string())]
     );
 }
 

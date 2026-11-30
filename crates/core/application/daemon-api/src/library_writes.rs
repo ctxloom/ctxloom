@@ -177,7 +177,7 @@ fn outside_of(
     }
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// Serve the write `request`, its use case `plan` (given whether it is
     /// to apply: false for a preview), recorded as `verb` (step 10b U3).
     pub(crate) async fn library_write<Q: LibraryWriteRequest, T>(

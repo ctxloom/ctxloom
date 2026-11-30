@@ -1,0 +1,225 @@
+//! The daemon's side of a run's lease (P5, pattern 3 of the messages-only
+//! design): it takes the lease of a child it enqueues, renews every lease it
+//! holds at the shared cadence ([`run_ports::renew_every`], on its own
+//! monotonic clock, so a test moves the clock and forces each renewal), and
+//! follows up a run the scheduler\'s alarm ended for want of a renewal.
+//! Nothing here probes a lock, a process or a file.
+
+use std::sync::Arc;
+
+use angzarr_embedded::v1::Uuid;
+use angzarr_embedded::{Catalog, Processed, ReadStore, Store};
+use run_launcher::{LostRun, Reaper, Released, Swept};
+use run_ports::Edge;
+use runs_application::Facts;
+
+use crate::daemon::Daemon;
+
+/// What a lease a frontend holds begins with: the daemon gives such a run a
+/// grace at its start, and judges it by its lease alone.
+pub(crate) const FRONTEND_HOLDERS: &str = "frontend:";
+
+/// A run root's text as its stream's root.
+fn root_of(text: &str) -> Uuid {
+    let id = uuid::Uuid::parse_str(text).unwrap_or_default();
+    Uuid::from_bytes(*id.as_bytes())
+}
+
+impl<E: Edge + 'static> Daemon<E> {
+    /// Take the lease of `run` (its root as text) for this daemon: it holds
+    /// the run from its enqueue, until its end or another holder\'s take.
+    pub(crate) async fn take_lease(&mut self, run: &str) {
+        let book =
+            runs_application::lease_taken_book(&root_of(run), &self.holder, self.lease_seconds);
+        if let Err(error) = Facts::new(Arc::clone(&self.edge)).lease(book).await {
+            (self.say)(&format!("{run}: its lease not recorded: {error:?}"));
+        }
+    }
+
+    /// Renew each lease this daemon holds, once per cadence of its clock.
+    /// Whether it renewed any.
+    pub(crate) async fn renew_leases<S: ReadStore + Store + Processed>(
+        &mut self,
+        store: &S,
+        catalog: &Catalog,
+    ) -> bool {
+        let Some(clock) = self.clock.as_ref() else {
+            return false;
+        };
+        let now = clock.now();
+        let every = run_ports::renew_every(self.lease_seconds);
+        if self
+            .renewed_at
+            .is_some_and(|at| now.saturating_sub(at) < every)
+        {
+            return false;
+        }
+        self.renewed_at = Some(now);
+        if self.caught_up_launches(store, catalog).await.is_err() {
+            return false;
+        }
+        let mine: Vec<(String, u32)> = self
+            .launches
+            .projector()
+            .pending()
+            .leases()
+            .into_iter()
+            .filter(|lease| lease.holder == self.holder)
+            .map(|lease| (lease.session, lease.incarnation))
+            .collect();
+        let facts = Facts::new(Arc::clone(&self.edge));
+        for (session, incarnation) in &mine {
+            self.renewals += 1;
+            let key = format!("{}-{}", self.start_id, self.renewals);
+            let book = runs_application::lease_renewed_book(
+                &runs::run_root(session, *incarnation),
+                &self.holder,
+                key,
+            );
+            if let Err(error) = facts.lease(book).await {
+                (self.say)(&format!("{session}: its lease not renewed: {error:?}"));
+            }
+        }
+        !mine.is_empty()
+    }
+
+    /// What follows each run the scheduler\'s alarm ended for want of a
+    /// renewal, as the board has it: its incarnation ended `orphaned`, its
+    /// checkout let go WIP-safe. Whether it did any.
+    pub(crate) async fn follow_up_lapsed(&mut self) -> bool {
+        let lost: Vec<LostRun> = {
+            let board = self.board.projector().board();
+            board
+                .lapsed()
+                .into_iter()
+                .map(|lapsed| {
+                    let place = board.session(&lapsed.session);
+                    LostRun {
+                        run: root_of(&lapsed.run),
+                        harp: place.map(|s| s.harp.clone()).unwrap_or_default(),
+                        project_dir: place.map(|s| s.project_dir.clone()).unwrap_or_default(),
+                        session: lapsed.session,
+                        incarnation: lapsed.incarnation,
+                        started: lapsed.started,
+                        ended: true,
+                    }
+                })
+                .collect()
+        };
+        if lost.is_empty() {
+            return false;
+        }
+        match self.reaped(&lost).await {
+            Ok(reaped) => !reaped.is_empty(),
+            Err(why) => {
+                (self.say)(&format!("a lapsed run\'s follow-up failed: {why}"));
+                false
+            }
+        }
+    }
+
+    /// Follow up `lost`, ending the ones whose end is owed, and say each.
+    pub(crate) async fn reaped(&mut self, lost: &[LostRun]) -> Result<Vec<Swept>, String> {
+        let mut reaper = Reaper::new(Arc::clone(&self.edge));
+        if let Some(releases) = self.releases() {
+            reaper = reaper.releasing(releases);
+        }
+        let reaped = reaper
+            .reap(lost)
+            .await
+            .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
+        for run in &reaped {
+            (self.say)(&format!(
+                "{}: its holder is gone; ended {}",
+                run.session,
+                match run.started {
+                    true => "runner-lost",
+                    false => "launch-orphaned",
+                }
+            ));
+            if let Some(why) = self.unflushed.remove(&run.session) {
+                (self.say)(&format!(
+                    "{}: ended {} without what its hold held: {why}",
+                    run.session,
+                    match run.started {
+                        true => "runner-lost",
+                        false => "launch-orphaned",
+                    }
+                ));
+            }
+            match &run.released {
+                Released::Nothing => {}
+                Released::Removed(path) => {
+                    (self.say)(&format!("{}: its checkout {path} removed", run.session));
+                }
+                Released::Left { path, why } => {
+                    (self.say)(&format!("{}: its checkout {path} left: {why}", run.session))
+                }
+            }
+        }
+        Ok(reaped)
+    }
+
+    /// The live interactive frontends: each open lease a `frontend:<pid>`
+    /// holder holds, as its process id and its run's root text. This is the
+    /// whole of "who is live": nothing scans a file or probes a lock.
+    pub fn live_frontends(&self) -> Vec<(u32, String)> {
+        self.launches
+            .projector()
+            .pending()
+            .leases()
+            .into_iter()
+            .filter_map(|lease| {
+                let pid = lease
+                    .holder
+                    .strip_prefix(FRONTEND_HOLDERS)?
+                    .parse::<u32>()
+                    .ok()?;
+                let root = runs::run_root(&lease.session, lease.incarnation);
+                let run = uuid::Uuid::from_slice(&root.value).ok()?.hyphenated();
+                Some((pid, run.to_string()))
+            })
+            .collect()
+    }
+
+    /// The process ids of the live frontends.
+    pub fn frontend_pids(&self) -> Vec<u32> {
+        self.live_frontends()
+            .into_iter()
+            .map(|(pid, _)| pid)
+            .collect()
+    }
+
+    /// Tell each live frontend `text` for its human (`NotifyHolder` on its
+    /// run's stream, recorded once per distinct text); the pids told.
+    pub async fn notify_frontends(&mut self, text: &str) -> Vec<u32> {
+        let live = self.live_frontends();
+        for (_, run) in &live {
+            let cover = angzarr_embedded::v1::Cover {
+                domain: runs::RUN_DOMAIN.to_string(),
+                root: Some(root_of(run)),
+                edition: None,
+            };
+            let command = runs::NotifyHolder {
+                text: text.to_string(),
+            };
+            let book = sessions::keyed_book(cover, &command, &format!("notify:{run}:{text}"));
+            if let Err(error) = self.edge.handle(book).await {
+                (self.say)(&format!("{run}: its holder was not told: {error:?}"));
+            }
+        }
+        live.into_iter().map(|(pid, _)| pid).collect()
+    }
+
+    /// Ask each live frontend to stop (`RequestStop` on its run's stream,
+    /// once), for `reason`; the pids asked.
+    pub async fn stop_frontends(&mut self, reason: &str) -> Vec<u32> {
+        let live = self.live_frontends();
+        for (_, run) in &live {
+            if self.asked_to_stop.insert(run.clone()) {
+                self.ask_stop(run, reason).await;
+            }
+        }
+        live.into_iter().map(|(pid, _)| pid).collect()
+    }
+}

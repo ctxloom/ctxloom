@@ -1664,6 +1664,7 @@ dependencies = [
  "run-ports",
  "runs",
  "runs-application",
+ "scheduler",
  "session-index",
  "session-policies",
  "session-timeline",
@@ -4743,6 +4744,7 @@ dependencies = [
  "mutants",
  "prost",
  "runs-proto",
+ "scheduler",
  "uuid",
 ]
 

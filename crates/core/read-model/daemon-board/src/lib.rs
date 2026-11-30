@@ -73,6 +73,17 @@ impl RunFold {
     }
 }
 
+/// A run whose lease lapsed and ended it, and what follows is still owed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lapsed {
+    /// The run's stream root, as text.
+    pub run: String,
+    pub session: String,
+    pub incarnation: u32,
+    /// Its runner had been started (runner loss), else it is orphaned.
+    pub started: bool,
+}
+
 /// A distill run whose answer waits to be written as the item's form.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DistillDue {
@@ -234,7 +245,12 @@ impl Board {
                         RunEvent::RunEnded(ended) => run.end_detail = ended.detail.clone(),
                         _ => {}
                     }
-                    runs::apply(&mut run.state, &event, page.sequence);
+                    runs::apply(
+                        &mut run.state,
+                        &event,
+                        page.sequence,
+                        page.meta.as_ref().and_then(|meta| meta.recorded_at),
+                    );
                 }
                 if !closed {
                     self.runs.insert(root, run);
@@ -348,6 +364,34 @@ impl Board {
             .iter()
             .filter(|(_, fold)| fold.live() && fold.state.mode == Some(mode))
             .map(|(run, fold)| (fold.state.session.clone(), run.clone()))
+            .collect()
+    }
+
+    /// The runs a lease's lapse ended (P5) whose session's incarnation is
+    /// not yet ended: what still follows each of them (its incarnation
+    /// ended `orphaned`, its checkout let go).
+    pub fn lapsed(&self) -> Vec<Lapsed> {
+        self.runs
+            .iter()
+            .filter(|(_, fold)| {
+                fold.end_detail == runs::LEASE_EXPIRED
+                    && matches!(
+                        fold.state.ended,
+                        Some(runs::EndCause::RunnerLoss | runs::EndCause::LaunchOrphaned)
+                    )
+            })
+            .filter(|(_, fold)| {
+                !self
+                    .ends(&fold.state.session)
+                    .iter()
+                    .any(|ended| ended.incarnation == fold.state.incarnation)
+            })
+            .map(|(run, fold)| Lapsed {
+                run: run.clone(),
+                session: fold.state.session.clone(),
+                incarnation: fold.state.incarnation,
+                started: fold.state.runner_started.is_some(),
+            })
             .collect()
     }
 

@@ -502,6 +502,7 @@ mod features {
             fragment,
             fragment_draft_premise,
             init,
+            leases,
             launch_spec,
             library_changes,
             manage,

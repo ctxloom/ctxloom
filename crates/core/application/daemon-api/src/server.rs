@@ -45,6 +45,11 @@ pub trait Hosting: Send + Sync {
     fn hosted(&self) -> Vec<v1::HostedRun>;
     /// How long it has had nothing to do.
     fn idle_seconds(&self) -> u64;
+    /// The process ids of the live interactive frontends (the holders of
+    /// the open leases of terminal runs).
+    fn frontends(&self) -> Vec<u32> {
+        Vec::new()
+    }
     /// Ask it to stop: drain, or end what it hosts first (`end_hosted`).
     fn stop(&self, end_hosted: bool);
     /// Ask it to hand what it hosts over to the next daemon and exit
@@ -1011,10 +1016,6 @@ pub struct Api<E> {
     /// after the call that started the run has answered. Unset, a distill
     /// that asks a model fails.
     pub(crate) me: std::sync::OnceLock<std::sync::Weak<Api<E>>>,
-    /// The platform's name (`std::env::consts::OS`'s), which a removal's
-    /// evidence is judged by (D18); empty is a unix.
-    #[cfg(feature = "purge")]
-    pub(crate) os: String,
     /// The engines a live session's re-assembled context is handed through
     /// (step 10c U13); none, `RedeliverContext` answers nothing.
     pub(crate) deliveries: Option<Arc<dyn crate::reactions::Deliveries>>,
@@ -1031,10 +1032,10 @@ pub struct Api<E> {
     pub(crate) setup_reads: Option<Arc<dyn crate::setup_reads::SetupReads>>,
     /// The sessions watched for the terminal wake, shared with the daemon's
     /// loop; none, `WatchSession` fails and no session is wakeable.
-    pub(crate) watches: Option<Arc<daemon_application::SessionWatches>>,
+    pub(crate) watches: Option<Arc<daemon_application::WatchPace>>,
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     pub fn new(parts: Parts<E>) -> Api<E> {
         Api {
             parts,
@@ -1055,8 +1056,6 @@ impl<E: Edge> Api<E> {
             caches: None,
             watches: None,
             me: std::sync::OnceLock::new(),
-            #[cfg(feature = "purge")]
-            os: String::new(),
             deliveries: None,
             foreign: None,
             setup_reads: None,
@@ -1104,18 +1103,6 @@ impl<E: Edge> Api<E> {
     ) -> Api<E> {
         Api {
             destroyers: Some((places, purges)),
-            ..self
-        }
-    }
-
-    /// The API on the platform `os` (`std::env::consts::OS`'s name; the
-    /// wiring's `os_name`): on `windows` a held session lock blocks its
-    /// removal (D18).
-    #[cfg(feature = "purge")]
-    #[must_use]
-    pub fn on_os(self, os: &str) -> Api<E> {
-        Api {
-            os: os.to_string(),
             ..self
         }
     }
@@ -1364,6 +1351,7 @@ impl<E: Edge> Api<E> {
             draining: self.parts.hosting.draining(),
             rounds: self.parts.hosting.rounds(),
             health: v1::daemon::Health::Unspecified as i32,
+            frontends: self.parts.hosting.frontends(),
         }
     }
 
@@ -1680,10 +1668,11 @@ impl<E: Edge> Api<E> {
                 session.last_failure =
                     crate::shown::failure_of(&record.harp, record.owner.is_some(), run);
             }
+            // The terminal wake: whether its MCP server watches it (a watch
+            // recorded open on its session), and its wake.
+            session.wakeable = board.session(&record.id).is_some_and(sessions::wakeable);
             session.wake = crate::watch::wake_of(board.session(&record.id)).to_string();
         }
-        // The terminal wake: whether its MCP server watches it, and its wake.
-        session.wakeable = self.wakeable(&record.id);
         Ok(session)
     }
 

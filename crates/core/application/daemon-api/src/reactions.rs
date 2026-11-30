@@ -128,7 +128,7 @@ pub(crate) fn notice_of(recorded: &library_checkout::Recorded) -> v1::LibraryCha
     }
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// `WatchLibrary` (G7): the changes of the trees `request.parent` names
     /// recorded from now on; a daemon that observes no library fails it.
     /// Never content.

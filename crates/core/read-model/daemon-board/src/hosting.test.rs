@@ -29,7 +29,6 @@ pub(super) fn started() -> Vec<Any> {
             session: ID.to_string(),
             incarnation: 1,
             mode: RunMode::Structured,
-            launcher_lock: String::new(),
             grant: None,
             spec: None,
         })),

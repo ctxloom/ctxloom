@@ -13,6 +13,7 @@ coded-diagnostic.workspace = true
 angzarr-embedded-macros.workspace = true
 prost.workspace = true
 runs-proto.workspace = true
+scheduler.workspace = true
 uuid.workspace = true
 
 [build-dependencies]

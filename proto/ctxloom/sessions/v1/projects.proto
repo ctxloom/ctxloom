@@ -201,10 +201,10 @@ message RemovalEvidence {
   // owner not proven ended).
   uint64 spared = 6;
   uint64 skipped = 7;
-  // A lock held open that keeps its directory from being renamed into the
-  // trash (D18: on Windows a directory holding an open file cannot be
-  // moved): its path, set only there; empty everywhere else.
-  string blocking_lock = 8;
+  // Field 8 was `blocking_lock`, the lock a Windows rename was refused for
+  // (gone with the run's lock files).
+  reserved 8;
+  reserved "blocking_lock";
 }
 
 // Remove one session (`session remove <harp> --yes`), a T28 sequence the

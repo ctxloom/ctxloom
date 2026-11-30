@@ -74,6 +74,7 @@ pub use state::{
     Child, NameClaimState, OpenRemoval, ProjectNameState, ProjectState, SessionState, NAMES_DOMAIN,
     PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN, SESSION_DOMAIN,
 };
+pub use wake::wakeable;
 
 /// Fold `event`, recorded at `recorded_at` (its page's
 /// `EventMeta.recorded_at`), into `state`: what the aggregate's appliers do,
@@ -152,6 +153,8 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
                 context.cover(&redelivered.covered);
             }
         }
+        // The watches of the session, and so whether a wake is offered it.
+        SessionEvent::WatchOpened(_) | SessionEvent::WatchClosed(_) => wake::apply(state, event),
         // A run's end is when the session's last run ended (the proto's
         // RecordEnd: IncarnationEnded supersedes it), at its page's instant.
         SessionEvent::IncarnationEnded(_) => {
@@ -400,6 +403,48 @@ pub fn fact_book(
             ..CommandPage::default()
         }),
     }
+}
+
+/// The cover of `session`'s (its stable id's text) stream.
+fn session_cover(session: &str) -> angzarr_embedded::v1::Cover {
+    let id = uuid::Uuid::parse_str(session).unwrap_or_default();
+    angzarr_embedded::v1::Cover {
+        domain: SESSION_DOMAIN.to_string(),
+        root: Some(angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())),
+        edition: None,
+    }
+}
+
+/// The fact that `watcher` opened a watch of `session`
+/// (`watch:<session>:<watcher>:open`: one watcher's watch is one).
+pub fn watch_opened_book(session: &str, watcher: &str) -> angzarr_embedded::v1::CommandBook {
+    let fact = RecordWatchOpened {
+        watcher: watcher.to_string(),
+    };
+    fact_book(
+        session_cover(session),
+        &fact,
+        &format!("watch:{session}:{watcher}:open"),
+    )
+}
+
+/// The fact that `watcher`'s watch of `session` ended, for `cause` (the log's
+/// word: `ended`, `dropped`, `daemon-start`), keyed
+/// `watch:<session>:<watcher>:close`.
+pub fn watch_closed_book(
+    session: &str,
+    watcher: &str,
+    cause: &str,
+) -> angzarr_embedded::v1::CommandBook {
+    let fact = RecordWatchClosed {
+        watcher: watcher.to_string(),
+        cause: cause.to_string(),
+    };
+    fact_book(
+        session_cover(session),
+        &fact,
+        &format!("watch:{session}:{watcher}:close"),
+    )
 }
 
 /// The book that records `bind` on the session stream `cover` names: a Fact

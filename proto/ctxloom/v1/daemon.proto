@@ -782,6 +782,10 @@ message Daemon {
   // its health check (hung). Told by `daemon status`, which fills it from its
   // own check; a daemon's own `GetDaemon` leaves it unset. Additive.
   Health health = 14;
+  // The process ids of the live interactive frontends of its home: the
+  // holders of the open leases of terminal runs (`frontend:<pid>`), which
+  // `ctxloom shutdown` waits on. Additive.
+  repeated uint32 frontends = 15;
 
   // What `grpc.health.v1` answers.
   enum Health {
@@ -2233,14 +2237,15 @@ message CreateRunRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-  // A TERMINAL run's own lock (its launcher lock, `RunEnqueued.
-  // launcher_lock`), which the frontend took BEFORE it asked and holds
-  // until its start report is recorded (U5's start-report race, owner
-  // 2026-11-14): `<home>/.ctxloom/runs/<request id>.lock`. The daemon
-  // journals it instead of a lock of its own when it reads held, so a
-  // daemon started in the gap reads the run's owner alive. Empty: the
-  // daemon holds its own, as before.
-  string launcher_lock = 14 [(google.api.field_behavior) = OPTIONAL];
+  // A terminal run's own lock, taken by its frontend before it asked, is
+  // gone with every run lock (P5, owner 2026-11-27, a hard migrate): the
+  // frontend takes the run's lease once it is prepared.
+  reserved 14;
+  reserved "launcher_lock";
+  // Who holds the run's lease from its enqueue, as the holder names itself
+  // (`frontend:<pid>`): a terminal session's frontend, which renews it for
+  // the TUI's life. None, the daemon's own. Additive.
+  string holder = 15 [(google.api.field_behavior) = OPTIONAL];
   // The client's id for this write (AIP-155), sent again unchanged on the one
   // retry (API Q13).
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
@@ -2314,6 +2319,9 @@ message RunEvent {
     RunEnd end = 3;
     // The daemon is stopping the run's engine.
     RunStop stop = 4;
+    // The run's holder was told something for its human (P5): a frontend
+    // shows it on its terminal. Additive.
+    string told = 6;
   }
   // The sequence of the run stream's page this event comes from: the events
   // of one page share it, and the position of the last complete page, plus

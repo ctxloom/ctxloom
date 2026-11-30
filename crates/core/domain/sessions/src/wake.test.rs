@@ -6,7 +6,8 @@
 use crate::aggregate::tests::Session;
 use crate::{
     CloseSession, DeliverMessages, DisarmWake, IssueWake, MessageSent, MessagesDelivered,
-    SessionEvent, WakeDisarmed, WakeIssued, WakeRedeemed,
+    RecordWatchClosed, RecordWatchOpened, SessionEvent, WakeDisarmed, WakeIssued, WakeRedeemed,
+    WatchClosed, WatchOpened,
 };
 
 const NONCE: &str = "0123456789abcdef";
@@ -231,4 +232,87 @@ fn test_an_id_never_sent_is_not_delivered() {
             nonce: NONCE.to_string()
         })]
     );
+}
+
+// ------------------------------------------------ the watch, a recorded fact
+//
+// P5 (pattern 3 of the messages-only design). Replaces `SessionWatches`: the
+// daemon's in-memory count of open `WatchSession` calls, from which
+// "wakeable" was read. RED: the watch handlers are skeletons that record
+// nothing and `wakeable` is always false.
+
+const WATCHER: &str = "mcp:4242";
+
+fn opened(watcher: &str) -> RecordWatchOpened {
+    RecordWatchOpened {
+        watcher: watcher.to_string(),
+    }
+}
+
+fn closed(watcher: &str, cause: &str) -> RecordWatchClosed {
+    RecordWatchClosed {
+        watcher: watcher.to_string(),
+        cause: cause.to_string(),
+    }
+}
+
+#[test]
+fn a_watch_opened_is_recorded_and_makes_the_session_wakeable() {
+    let mut session = Session::minted();
+    assert!(!super::wakeable(&session.state()), "unwatched until opened");
+    let events = session.fact(opened(WATCHER), "watch:s:mcp:4242:open");
+    assert_eq!(
+        events,
+        vec![SessionEvent::WatchOpened(WatchOpened {
+            watcher: WATCHER.to_string()
+        })]
+    );
+    assert!(super::wakeable(&session.state()));
+}
+
+#[test]
+fn a_watch_opened_twice_by_one_watcher_is_one() {
+    let mut session = Session::minted();
+    session.fact(opened(WATCHER), "watch:s:mcp:4242:open");
+    assert!(session
+        .fact(opened(WATCHER), "watch:s:mcp:4242:open:again")
+        .is_empty());
+    assert_eq!(session.state().watchers, vec![WATCHER.to_string()]);
+}
+
+#[test]
+fn the_session_stays_wakeable_until_its_last_watch_closes() {
+    let mut session = Session::minted();
+    session.fact(opened(WATCHER), "watch:s:mcp:4242:open");
+    session.fact(opened("mcp:99"), "watch:s:mcp:99:open");
+    assert_eq!(
+        session.fact(closed(WATCHER, "dropped"), "watch:s:mcp:4242:close:1"),
+        vec![SessionEvent::WatchClosed(WatchClosed {
+            watcher: WATCHER.to_string(),
+            cause: "dropped".to_string(),
+        })]
+    );
+    assert!(super::wakeable(&session.state()), "another watch is open");
+    session.fact(closed("mcp:99", "ended"), "watch:s:mcp:99:close:1");
+    assert!(!super::wakeable(&session.state()));
+}
+
+#[test]
+fn a_close_of_a_watcher_that_holds_none_records_nothing() {
+    let mut session = Session::minted();
+    assert!(session
+        .fact(closed(WATCHER, "ended"), "watch:s:mcp:4242:close:1")
+        .is_empty());
+}
+
+// Replaces: a watch counted by a call that is open and forgotten by a daemon
+// that restarted. A watch is recorded; the daemon that starts closes what the
+// daemon before it left open, so a wake is never offered to a watcher whose
+// stream died with its daemon.
+#[test]
+fn a_watch_on_a_session_that_is_not_live_records_nothing() {
+    let mut never = Session::new();
+    assert!(never
+        .fact(opened(WATCHER), "watch:s:mcp:4242:open")
+        .is_empty());
 }

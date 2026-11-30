@@ -91,7 +91,6 @@ fn run_events() -> Vec<Any> {
             session: ID.to_string(),
             incarnation: 1,
             mode: RunMode::Structured,
-            launcher_lock: String::new(),
             grant: None,
             spec: None,
         })
@@ -554,7 +553,6 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
         session: ID.to_string(),
         incarnation: 1,
         mode: RunMode::OneShot,
-        launcher_lock: String::new(),
         grant: None,
         spec: Some(runs::LaunchSpec {
             distill: Some(runs::DistillPurpose {
@@ -641,7 +639,6 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
             session: ID.to_string(),
             incarnation: 1,
             mode,
-            launcher_lock: String::new(),
             grant: None,
             spec: None,
         })

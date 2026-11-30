@@ -819,15 +819,7 @@ ended). A hook fact
 redelivered after it finds no session and records nothing. It is refused, as
 before, for a session whose lock does not prove it ended (held, or none;
 the daemon reads the lock) unless `--even-if-live` (the one override), for
-a held lock on Windows even with it (owner ruling 2026-11-18, D18: a
-directory holding an open file cannot be renamed into the trash there; the
-daemon, `Api::on_os` given the wiring's `os_name`, names the held lock in
-the evidence, `RemovalEvidence.blocking_lock`, by
-`daemon_api::destroy::blocking_lock`, and the domain refuses it up front,
-`sessions-session-lock-held`, said as `sessions-application-refused-lock-held`
-with its `-fix`, end the session first; the wire's
-`RemovalRefusal.Reason.LOCK_HELD`, its `detail` the lock's path; unix is
-unchanged), for a kept one, and within the transcript retention: its project's
+a held lock the daemon reads is no more than the session's verdict: the removal's evidence names no blocking lock (`RemovalEvidence` field 8 is reserved, owner 2026-11-27; the Windows rename guard it was is gone, and the `sessions-session-lock-held` refusal is no longer raised), for a kept one, and within the transcript retention: its project's
 `session_transcript_retention`, read from its REGISTERED root (30 days
 unless configured; one that is no age is `AgeInvalid`, a configuration that
 does not read `ConfigUnreadable`, a sweep's too, the flag or not). A refused removal is the typed `RemovalRefusal`
@@ -897,9 +889,9 @@ the human's terminal session's run journals its grant too (owner ruling
 2026-11-25: the grant is the run's record whatever drives it).
 
 - `core/ports/run-ports` (`RunnerLauncher`, `Engine`, `SessionRecords`,
-  `RunLocks`) and `core/read-model/pending-launches` (the runs still owed a
-  runner, with their launcher's lock, and the runs started and not ended,
-  with their session's place);
+  `NamedLocks`, the lease's constants) and `core/read-model/pending-launches` (the
+  runs still owed a runner, the runs started and not ended with their
+  session's place, and the open leases);
 - `core/application/{run-launcher, run-application}`: the launcher is a
   `CatchUp` over `pending-launches` that drives the engine for one turn and
   records the outcome as facts, and sweeps what other processes left (below);
@@ -1274,14 +1266,12 @@ order), or HELD in the session's hold when no up-to-date daemon takes it
 `HeldFact` with the run's `incarnation`, below), for the frontend's next
 report or any command's flush to deliver in order; a held report is said
 (`held the session's start for the next daemon: <why>`, a draft). The
-start-report race (owner 2026-11-14): the run's OWN lock is the
-FRONTEND's, taken (`<home>/.ctxloom/runs/<request id>.lock`) BEFORE it
-sends `CreateRun` (`CreateRunRequest.launcher_lock`, field 14;
-`HostRequest::launcher_lock`, `Runs::held_by_frontend`), journaled as the
-run's `launcher_lock` instead of one of the daemon's own while it probes
-held (an older frontend's request names none: the daemon takes its own, as
-before), and let go once the start report is recorded (applied or a
-duplicate), else at the frontend's end; so a daemon started between the
+start-report race (owner 2026-11-14): the run is held from its
+enqueue by the daemon's lease, which the frontend takes over (`frontend:<pid>`)
+before its TUI starts and renews for the TUI's life, so a daemon started
+between the plan and the start report finds the run's holder a live
+frontend, gives it a grace and adopts it; the start report and the exit
+report are delivered (or held) as above. A daemon started between the
 plan and the start report reads the run's owner alive. Under
 `test-support` the frontend waits, before it takes the session's lock,
 while `~/.ctxloom/test-frontend-gate` is there (the forcing test,
@@ -1549,57 +1539,53 @@ the directory its session was minted in (`SessionMinted.project_dir`), not
 the caller's. A loadout that cannot be recorded fails the launch
 (`RecordLaunchFailed`). The turn facts carry the turn's answer
 (`TurnCompletedRecorded.answer`), the turn named by its message ids when the
-fact gives no number. A launch is only made by the process that claimed the
-run's own lock (`RunLockTable`, P5's lease work replaces it). Sealed values
+fact gives no number. A launch is only made by the process whose lease holds the run (below). Sealed values
 are `bytes` of the angzarr-sealed encoding on the wire.
 
-The locks a run is judged by (owner rulings 85, 86, 92, 93, defects 1 and 3;
-advisory file locks through the platform's `file-lock`, taken at once or not
-at all, never a pid). The run's OWN lock, `<home>/.ctxloom/runs/<run>.lock`
-(`liveness::RunLockFiles`), is taken before its enqueue is visible, journaled
-as `RunEnqueued.launcher_lock` (field 12, as in `EnqueueRun`), held in the
-`RunLockTable` (the stand-in for P5's leases: which runs this process
-claimed) and let go once `RecordRunnerStarted` is recorded (or the launch
-failed);
-a terminal run's is its FRONTEND's instead (`runs/<request id>.lock`, taken
-before it asked; U5's start-report race, above);
-its file is removed as it is let go, so only a dead holder's is ever left (a
-refused run leaves nothing in the project). The SESSION's lock,
-`<project>/.ctxloom/sessions/<harp>/session.lock`, is taken once the session is
-minted and held until after its engine exits (an
-interactive session's by its frontend, from before its TUI starts until its
-exit is reported, U5), so a live session reads live (and `session remove` refuses it without
-`--even-if-live`). A launcher's step sweeps other processes' runs: one still
-owed a runner whose own lock is free, and one started whose session's lock
-is free, have lost their owner; it probes, re-reads the run's stream (an
-owner records its start or end before it lets its lock go, so a normal end
-wins the race), then records the run's end, keyed by the run (a second
-sweeper's is a DUPLICATE): `RecordLaunchOrphaned` (`launch-orphaned:<run>`,
-`END_CAUSE_LAUNCH_ORPHANED`) for one owed a runner, since no launch failed
-(ruling 100), and `RecordRunnerLost` (`runner-lost:<run>`, `END_CAUSE_RUNNER_LOSS`)
-for one started (ruling 95); no orphan claims `RecordLaunchFailed`. A started run
-whose OWN lock (`RunEnqueued.launcher_lock`, which `pending-launches` keeps
-on a started run) is free has lost its owner too: a host that held it for
-the run's life, as the daemon does for a child it hosts, is gone (T3, T18);
-a primary removes its file once its runner started, which proves nothing.
-A child the daemon hosts holds its SESSION's lock too, for its life
-(slice 4 U6, the owner's ruling on U4: `ChildHomes::hold_session`, the
-platform's file lock at `<project>/.ctxloom/sessions/<harp>/session.lock`, its
-directory made; one another holds starts nothing, tried again later), so
-another launcher's sweep (a hosted one-shot's `Launcher::step`, in the
-daemon's own process) never takes a live hosted child for lost where a
-session lock file was left free by an earlier run. A started run's turns
-still open (the one in flight, any queued behind it) are ended FIRST,
-`RecordTurnFailed{class: TURN_FAILURE_CLASS_RUNNER_LOST}` keyed
-`turn:<run>:<turn>:failed` (S18: after the run's end it records no turn's
-end), so its owner is told of each through the notice policy. Then the
-session's incarnation ended (`orphaned`). The sweep is ONE
-implementation, `run_launcher::Sweeper`: `Launcher::step` runs it over the
-runs it holds no order for, and the daemon's launcher runs it as its first
-step (below), `releasing` what each lost run held (`Releases`, OD-19: its
-checkout now; a container in M10b): its `Swept` names the run's project and
-the workspace its `RecordRunnerStarted` recorded, and `released` what came of it. Every
-run's end, or abandon after its mint, tells its session
+A RUN IS HELD BY A LEASE, A FACT ON ITS OWN STREAM (messages-only design,
+pattern 3; owner rulings 2026-11-27: 60 s, renewed every 20 s, a renewal
+delivered or dropped and never held in the fact-spool). Who holds a run is
+its stream's `LeaseTaken` (`RecordLeaseTaken{holder, ttl_seconds}`), the
+holder named as `daemon:<pid>` or `frontend:<pid>`; the daemon takes it for a
+run it enqueues (`Daemon::take_lease`), a terminal run's frontend takes it
+over before its TUI starts (last take wins), and each holder renews it with
+`RecordLeaseRenewed` every `run_ports::renew_every` of the lease
+(`run_ports::lease_seconds`; under test-support `CTXLOOM_TEST_LEASE_SECONDS`
+shortens it for the daemon and every frontend it passes it to). The daemon
+renews every lease it holds each round (`daemon_application::lease`), and a
+frontend renews beside its TUI (`ctxloom_compose::frontend::renew`), each
+renewal through the daemon serving or dropped. The lease's expiry is the
+scheduler's alarm `run-lease:<run root>`, armed by the runs domain's policy
+`ArmsLeaseExpiry` at the stream's recorded instant plus the lease's time and
+delivered by `scheduler::delivery!` (`DeliverToRuns`); the run aggregate
+re-checks that the alarm is the lease's own and was armed at the instant
+the lease last was (`Lease::expires == fact.at`), so a late alarm of a lease
+renewed since changes nothing, an alarm of a lease a DAEMON holds (`daemon:<pid>`,
+`runs::DAEMON_HOLDERS`) ends nothing (a dead daemon's runs are the next
+daemon's start's to judge under `daemon.lock`, and a live one renews on its own
+monotonic clock, which a jump of the scheduler's wall clock, a suspend or a
+test's clock moved a day on, does not move), and else ends the run `RunnerLoss`, detail
+`lease expired` (`runs::LEASE_EXPIRED`), its turns failed `LOST_TURN`. A run
+that ends orderly lets its lease go in the same decision (`RecordRunExited`
+records `LeaseReleased` then `RunEnded`), so no lapse follows an exit. The
+daemon follows a lapsed run up (`Daemon::follow_up_lapsed`, from
+`daemon_board::Board::lapsed`, through `run_launcher::Reaper`): its
+incarnation ended `orphaned`, its checkout released WIP-safe, each said in
+the log. A daemon holds `daemon.lock`, which proves every earlier daemon
+dead, so at its start (`Daemon::sweep`) a run whose lease a daemon held, or
+that holds none, is lost and ended at once (`RecordLaunchOrphaned` for one
+owed a runner, `RecordRunnerLost` for one started; its open turns ended
+first, `RecordTurnFailed{class: runner-lost}`, then its incarnation
+`orphaned`), while a run a FRONTEND holds is given `RecordLeaseGraced` (one
+more period from this start) in which its live frontend renews to the new
+daemon, and is ADOPTED (`adopt.rs`). Nothing probes a lock, a pid or a
+file to judge a run. The SESSION's own lock,
+`<project>/.ctxloom/sessions/<harp>/session.lock`, is still taken once the
+session is minted and held until its engine exits (a hosted child's by the
+daemon, an interactive session's by its frontend), so a live session reads
+live and `session remove` refuses it without `--even-if-live`; it judges no
+run (taking its state from the open incarnation is not built). Every run's end, or abandon
+after its mint, tells its session
 `RecordIncarnationEnded` (`runner-exit`, `launch-failed`; keyed
 `incarnation-ended:<session>:<n>`), so no incarnation stays open; nothing
 owes a later incarnation: there is NO relaunch (owner ruling 103: it gets a
@@ -2083,8 +2069,9 @@ legacy code):
   hand-off the design replaces (naming its inventory row,
   `.plan/messages-only.plan.md`, and ending with the phase that removes it,
   P3, P4 or P5: an entry naming P2 or no phase fails), else the runner's own
-  state. Today 28 hits:
-  2 debt, 26 runner state or test fakes. An entry that covers nothing fails.
+  state. Today 26 hits:
+  0 debt, 26 runner state or test fakes (no debt row may be added: the
+  file holds only a runner's own state). An entry that covers nothing fails.
   Heuristic: it errs loud and misses other shapes (`Mutex<Option<..>>`, a
   `Held` handle). Self-tests: `scripts/handoff-check.selftest.sh`,
   `scripts/one-writer-check.selftest.sh` (`just selftest`).
@@ -2117,8 +2104,7 @@ for the owner, not a debt anyone may add to).
 - A second connection to the store, or a kernel in a CLI process. RULED, G1
   (`just lint-one-writer`).
 - An in-memory table, condvar, channel or closure handed from one component
-  to another. RULED, G3 (`just lint-handoffs`); the 11 rows left each end in
-  P3, P4 or P5.
+  to another. RULED, G3 (`just lint-handoffs`); no debt row is left.
 - One half of the daemon's code reaching into the other through the whole
   public surface. RULED and built: what both halves share is `ctxloom-compose`, below both
   (`root/compose`), and the daemon imports nothing from the CLI's wiring.
@@ -2139,8 +2125,7 @@ for the owner, not a debt anyone may add to).
 - Files and variables the processes use to signal each other: the test
   switch files in the daemon directory (`test-die-at`, `test-hold-alarms`,
   `test-start-up-fails`, `test-deaf-to-stop`, ...) and `CTXLOOM_TEST_*`
-  variables (test-support only, never in a plain build); `shutdown`'s
-  `<pid>.stop` and `<pid>.notice` files beside a frontend's lock; a hook's
+  variables (test-support only, never in a plain build); a hook's
   hold (`fact-spool`). All NAMED: each
   carries data from one process to another by a file rather than by a
   message, and none is yet ruled keep or replace.
@@ -2397,7 +2382,7 @@ launcher in the application ring (owner T18): `core/application/
 daemon-application`'s `Daemon`. Its first step, `start_up`, catches up
 every read model it plans and its API answers from (the board, the pending
 messages, the session index) with the store's log and then sweeps
-(`run_launcher::Sweeper`, above) and ADOPTS what the sweep leaves (a live
+(the lease judgement, above) and ADOPTS what the sweep leaves (a live
 TUI's run, its end path then the daemon's: U5's paragraph, "A DAEMON DYING
 UNDER A LIVE TUI"), all before the root publishes the
 discovery file (`serve.rs`'s `swept_and_advertised`), so a fresh daemon
@@ -2449,8 +2434,10 @@ composes claude and opencode, and nothing in the launcher names an adapter),
 `ChildPlans` (the child's project's dry run on its own engine, and her git identity there),
 `ChildHomes` (its session directories, and its session's lock),
 `ChildWorkspaces` (`Daemon::placing`: the project's worktree-git
-workspaces), `Ears` (the root pumps each child's observations off a thread:
-no thread in the core), `RunLocks`, `TokenSource` and the edge.
+workspaces), `Ears` (the root pumps each child's observations off a thread and hands
+each to its child's `Recording`, which writes the run's and the session's
+facts at once: no queue, and no thread in the core; the loop learns a
+child exited from its run's end on the board), `TokenSource` and the edge.
 `ctxloom-daemon`'s `serve.rs` only composes it, with the single-instance lock,
 the runtime, the store and its core, the listener, the discovery file and
 the pace. The start's sweep runs BEFORE the daemon is advertised (its
@@ -2863,7 +2850,7 @@ Windows. IDLENESS counts the runs started and not ended (M9:
 `Daemon::live_runs`, from `pending-launches`, any process's: the CLI's
 interactive sessions and one-shots as well as its hosted children), asked
 at the idle limit, after the runs whose owner is gone are ended by the
-start's sweep (`Sweeper`, of every run it does not host itself); so a
+start's sweep (the lease judgement of every run it does not hold itself); so a
 daemon exits only once it has hosted nothing, had nothing to do and known
 no live run for its idle time. The launcher runs inside the runtime's
 `block_on`, on the thread that started it, not on its two workers, which
@@ -3174,26 +3161,26 @@ done; it outranks what still runs, 10), its fix running the old binary's
 `ctxloom session list` (its daemon takes them on its way in) and
 `ctxloom doctor`; the wording is a DRAFT. No alias table; the accepted
 cost: a stuck hold blocks an install. A
-frontend is found by its lock (`liveness::FrontendLocks`): the frontend of
-every interactive session (`frontend::client_terminal`) holds
-`<home>/.ctxloom/frontends/<pid>.lock` for its life, and is asked to stop
-by the file `<pid>.stop` beside it, which it looks for every 200 ms
-(`watch_for_stop`): it then requests its `Stop` (the TUI asked to stop, then
-killed after its grace, as a SIGTERM to it does, ruling 114), reports its
-end and exits, said `asked to stop by `ctxloom shutdown``. A drain TELLS
-each live frontend at once (OD-63; its spec, `features/cli/shutdown.feature`,
-owner-approved 2026-11-16): the file `<pid>.notice`
-beside its lock (`liveness::FrontendNotice`: a `stop_at: <epoch seconds>|none`
-line, then the text; a later one replaces it), which the frontend shows on
-its terminal's stderr as `ctxloom: <text>` once per notice (`Watch::look`).
-`ctxloom shutdown <span>` tells it with no `stop_at` (it asks the stop
-itself at the span's end); a SIGTERM's drain tells it with `stop_at` its
-start plus the timeout, told again when the timeout changes while the
-daemon lives, and the frontend stops itself then (said `the drain ctxloom
-was told of ended: ...`), and reports its end to the daemon, which
-stayed for it. The notice text (`shutdown::notice_text`, "ctxloom is shutting down:
-this session will be stopped in <span>; finish and exit") and both stop
-sentences are DRAFTS (OD-63). Under `test-support`, the daemon directory's
+frontend is found by its LEASE: the live frontends are the holders
+(`frontend:<pid>`) of the open leases of terminal runs, which the daemon
+says in `Daemon.frontends` (additive, field 15; `Daemon::live_frontends`,
+read from `pending-launches`' leases), so `ctxloom shutdown` and the drain
+read them from the daemon, never from a file. A frontend is TOLD and STOPPED
+by commands on its run's stream, which it follows through `WatchRun`
+(`frontend::follow`): `NotifyHolder{text}` (`HolderNotified`, once per
+distinct text, refused after the run's end), shown on its terminal's stderr
+as `ctxloom: <text>` (a `told` run event), and `RequestStop` (`StopRequested`,
+a `stop` event), which requests its `Stop` (the TUI asked to stop, then
+killed after its grace, as a SIGTERM to it does, ruling 114); it reports its
+exit and ends. The DRAINING daemon sends them from its own loop
+(`Staying::tell_and_stop`, through `Daemon::notify_frontends` and
+`stop_frontends`): the notice at the drain's start, and again when its
+timeout changes while it drains; the stop once the drain's period has passed
+since it began. A drain's daemon stays for the live frontends until their
+leases end. `ctxloom shutdown` NEVER starts a daemon (owner, 2026-11-27: the installer runs the new binary's shutdown, and a daemon it started would be the new version and receive old holds): with none serving but its advertisement left behind, it waits at most `FRONTENDS_RECONNECT` (5 s) for the live frontends to reach a daemon of their own (each frontend's follow loop reaches one every 250 ms, as its own version), then drains and stops through whatever serves, and reports what stays unreachable (exit 32); with no advertisement nothing ran and nothing is waited for. `shutdown now` is a drain of no time then the plain stop. The notice
+text (`shutdown::notice_text`, "ctxloom is shutting down: this session will
+be stopped in <span>; finish and exit") and the stop sentences are
+DRAFTS (OD-63). Under `test-support`, the daemon directory's
 `test-deaf-to-stop` makes a daemon take a stop and a drain and ignore them,
 and `test-shutdown-stop-wait` (seconds) shortens `STOP_WAIT`, so a test
 sees the exit 32. Its `test-idle-seconds` (one line, whole seconds, `0` allowed, read again each round) replaces the daemon's idle limit while it is there, so a scenario starts a daemon with a long limit, makes it busy, and then forces the limit down; the daemon's log then says `idle limit passed: kept by <what it hosts|a live run>` each round it stays (daemon.feature's "a daemon with something to do stays"; no sleep stands for the idle time). Its `test-hold-alarms` (one line, seconds since the
@@ -3202,8 +3189,8 @@ epoch) holds the scheduler's clock at that instant while it is there
 since comes due until the test removes it: session_approvals.feature's
 asks with `approval_timeout: 2s` are held from before the ask until "the
 ask's time runs out", never ended early by a slow machine (the race rule). A dead
-frontend's lock reads free and its files are taken away by the next look;
-no process id is trusted and no signal is sent to one (Windows alike). The
+frontend stops renewing and its lease lapses; no process id is trusted and no
+signal is sent to one (Windows alike). The
 shutdown reaches the daemon without the version check (`Reach::observing`),
 so a new binary stops an older daemon; an older daemon ignores the timeout
 field and drains within its own. `just install [when]` (and
@@ -4773,7 +4760,14 @@ then U13's re-delivered context. The
 its outstanding wake) from the pending messages and the board and awaits their
 positions (`daemon_api::SessionTail`, a future on a task of the edge: no thread
 is parked per watch), and sends it again every 5 s (`KEEPALIVE`), so a gone
-watcher is noticed. A primary takes `Wake` (never `Steer`) only while
+watcher is noticed. A watch is a RECORDED FACT of the session: opening one
+records `RecordWatchOpened{watcher}` (`mcp:<id>`, keyed
+`watch:<session>:<watcher>:open`), its stream's end `RecordWatchClosed`
+(`dropped`), and a started daemon closes the watches the daemon before it
+left open (`daemon-start`; `Daemon::close_stale_watches`, which `daemon.lock`
+makes sound), folded into `SessionState.watchers`; a session is wakeable
+while one is open (`sessions::wakeable`), and nothing counts open calls in
+memory. A primary takes `Wake` (never `Steer`) only while
 watched (`session_policies::supported(session, wakeable)`, `GetSession`'s
 `wakeable`); a wake to one nobody watches (a `--no-context` session has no
 ctxloom server) is refused client-side, `daemon-api-contract-wake-inform-only`.

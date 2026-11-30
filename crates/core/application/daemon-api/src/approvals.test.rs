@@ -104,7 +104,6 @@ async fn record_run(f: &Fixture, timeout: Option<u64>, agent: &str) {
         credential: runs::CredentialEvidence::default(),
         fatal_findings: 0,
         fatal: Vec::new(),
-        launcher_lock: String::new(),
         untrusted_settings: Vec::new(),
         grant: None,
         spec: Some(spec),

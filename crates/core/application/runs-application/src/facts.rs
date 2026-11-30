@@ -106,6 +106,44 @@ pub fn launch_failed_book(run: &Uuid, deterministic: bool, detail: &str) -> Comm
     book_of(cover, any_of(&fact), format!("launch-failed:{}", text(run)))
 }
 
+/// The book of the lease fact `fact` on `run`'s stream, keyed
+/// `lease:<run>:<key>`: what a holder (a frontend, over the wire; the
+/// daemon, over its edge) says of the run it looks after.
+pub fn lease_book<M: DomainMessage>(run: &Uuid, fact: &M, key: &str) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    book_of(cover, any_of(fact), format!("lease:{}:{key}", text(run)))
+}
+
+/// The take of `run`'s lease by `holder` for `ttl_seconds`
+/// (`lease:<run>:<holder>:take`).
+pub fn lease_taken_book(run: &Uuid, holder: &str, ttl_seconds: u32) -> CommandBook {
+    let fact = runs::RecordLeaseTaken {
+        holder: holder.to_string(),
+        ttl_seconds,
+    };
+    lease_book(run, &fact, &format!("{holder}:take"))
+}
+
+/// The `n`th renewal of `run`'s lease by `holder`
+/// (`lease:<run>:<holder>:<n>`; `n` is the holder's own count, so each
+/// renewal is its own fact).
+pub fn lease_renewed_book(run: &Uuid, holder: &str, n: impl std::fmt::Display) -> CommandBook {
+    let fact = runs::RecordLeaseRenewed {
+        holder: holder.to_string(),
+    };
+    lease_book(run, &fact, &format!("{holder}:{n}"))
+}
+
+/// The grace a daemon that started (`start`, its own id) gives `run`'s lease
+/// (`lease:<run>:grace:<start>`).
+pub fn lease_graced_book(run: &Uuid, start: &str) -> CommandBook {
+    lease_book(run, &runs::RecordLeaseGraced {}, &format!("grace:{start}"))
+}
+
 /// The book of a fact on `cover`.
 fn book_of(cover: Cover, payload: Any, external_id: String) -> CommandBook {
     CommandBook {
@@ -422,6 +460,18 @@ impl<E: Edge> Facts<E> {
             edition: None,
         };
         let book = book_of(cover, any_of(fact), format!("{key}:{}", text(run)));
+        match self.edge.handle(book).await {
+            Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
+                reason: "the kernel gave no delivery outcome".to_string(),
+            }),
+            Err(Failure::Kernel(KernelError::FactDeadLettered { .. })) => Ok(Recorded::Parked),
+            Err(failure) => Err(AppError::from_failure(failure)),
+        }
+    }
+
+    /// Say `book`, a lease fact of the core's own (a daemon's: it is no
+    /// principal's), through the unexposed path.
+    pub async fn lease(&self, book: CommandBook) -> Result<Recorded, AppError> {
         match self.edge.handle(book).await {
             Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
                 reason: "the kernel gave no delivery outcome".to_string(),

@@ -158,92 +158,71 @@ fn a_session_lock_another_holds_is_refused_at_once() {
     assert_eq!(first.lock_state("brisk-copper-moth"), LockState::Unproven);
 }
 
-// --------------------------------------- run locks (rulings 86, 92, 93)
+// ------------------------------------------------------ launch locks
 
-use run_ports::{LockProbe, RunLocks};
+use run_ports::NamedLocks;
 
-use super::RunLockFiles;
+use super::LaunchLocks;
 
 /// ctxloom's home, absolute on every host.
 fn home() -> String {
     at("/home/u/.ctxloom")
 }
-const RUN: &str = "0a1b2c3d-0000-4000-8000-000000000001";
+const LAUNCH: &str = "launch-0a1b2c3d-0000-4000-8000-000000000001";
 
-fn run_locks() -> (Arc<Rooted>, RunLockFiles) {
+fn launch_locks() -> (Arc<Rooted>, LaunchLocks) {
     let fs = Arc::new(Rooted::temp().unwrap());
-    (fs.clone(), RunLockFiles::new(fs, home()))
+    (fs.clone(), LaunchLocks::new(fs, home()))
 }
 
-// Ruling 92: a run's own lock is machine-local, under ctxloom's home, named by
-// the run; held, it reads held to another process's probe.
+// A launch's lock is machine-local, under ctxloom's home, named by what it
+// guards.
 #[test]
-fn a_held_run_lock_reads_held_at_the_path_it_names() {
-    let (fs, locks) = run_locks();
-    let held = locks.hold_run(RUN).expect("the run's lock is taken");
+fn a_held_launch_lock_names_its_file_under_the_home() {
+    let (_, locks) = launch_locks();
+    let held = locks.hold_named(LAUNCH).expect("the lock is taken");
     assert_eq!(
         held.path(),
-        at("/home/u/.ctxloom/runs/0a1b2c3d-0000-4000-8000-000000000001.lock")
+        at("/home/u/.ctxloom/runs/launch-0a1b2c3d-0000-4000-8000-000000000001.lock")
     );
-    let other = RunLockFiles::new(fs.clone(), home());
-    assert_eq!(other.probe(held.path()), LockProbe::Held);
 }
 
-// Ruling 92: let go once the runner is started, the lock leaves no file
-// behind (a refused run leaves nothing), so its probe then proves nothing:
-// a started run is judged by its session's lock (ruling 93).
+// Let go, the lock leaves no file behind (a refused launch leaves nothing).
 #[test]
-fn a_run_lock_let_go_leaves_no_file_and_proves_nothing() {
-    let (fs, locks) = run_locks();
-    let held = locks.hold_run(RUN).unwrap();
+fn a_launch_lock_let_go_leaves_no_file() {
+    let (fs, locks) = launch_locks();
+    let held = locks.hold_named(LAUNCH).unwrap();
     let path = held.path().to_string();
     drop(held);
     assert!(!fs.exists(Path::new(&path)).unwrap(), "no file is left");
-    assert_eq!(locks.probe(&path), LockProbe::Unproven);
 }
 
-// Ruling 92: a launcher that died (the kernel let its lock go, the file left
-// behind) reads free: its run is an orphan.
+// A launch lock another holds is refused at once, as held; one that cannot
+// be made is a failure.
 #[test]
-fn a_run_lock_whose_holder_died_reads_free() {
-    let (fs, locks) = run_locks();
-    let path = locks.path(RUN);
-    fs.create_dir_all(path.parent().unwrap(), Mode::from_bits(0o755))
+fn a_launch_lock_another_holds_is_refused_and_one_that_cannot_be_made_failed() {
+    let (fs, locks) = launch_locks();
+    let _held = locks.hold_named(LAUNCH).unwrap();
+    let other = LaunchLocks::new(fs.clone(), home());
+    assert!(matches!(
+        other.hold_named(LAUNCH),
+        Err(run_ports::LockError::Held(_))
+    ));
+    let (fs, runs) = launch_locks();
+    let dir = runs.path(LAUNCH).parent().unwrap().to_path_buf();
+    fs.create_dir_all(dir.parent().unwrap(), Mode::from_bits(0o755))
         .unwrap();
-    fs.open(&path, Open::Create(Mode::from_bits(0o600)))
-        .unwrap();
-    assert_eq!(locks.probe(&path.display().to_string()), LockProbe::Free);
+    fs.open(&dir, Open::Create(Mode::from_bits(0o600))).unwrap();
+    assert!(matches!(
+        runs.hold_named(LAUNCH),
+        Err(run_ports::LockError::Failed(_))
+    ));
 }
 
-// Ruling 92: a run's lock another holds is refused at once.
+// A session's lock another process holds is refused as held; its directory
+// not made, a failure.
 #[test]
-fn a_run_lock_another_holds_is_refused_at_once() {
-    let (fs, locks) = run_locks();
-    let _held = locks.hold_run(RUN).unwrap();
-    let other = RunLockFiles::new(fs.clone(), home());
-    assert!(other.hold_run(RUN).is_err());
-}
-
-// Ruling 93: a session's lock is probed where the session's project keeps it.
-#[test]
-fn a_sessions_lock_is_probed_in_its_project() {
-    let (fs, locks) = run_locks();
-    assert_eq!(
-        locks.session(&project(), HARP),
-        LockProbe::Unproven,
-        "none yet"
-    );
-    let mut sessions = LockFiles::new(fs.clone(), project());
-    let held = session_ports::SessionLock::hold(&mut sessions, HARP).unwrap();
-    assert_eq!(locks.session(&project(), HARP), LockProbe::Held);
-    drop(held);
-    assert_eq!(locks.session(&project(), HARP), LockProbe::Free);
-}
-
-// A lock not taken says its kind: another process holds it (a decline: the
-// session or run is live), or its file cannot be made (a failure).
-#[test]
-fn a_lock_another_holds_is_held_and_one_that_cannot_be_made_failed() {
+fn a_session_lock_another_holds_is_held_and_one_that_cannot_be_made_failed() {
     let (fs, mut first) = locks();
     let _held = first.hold(HARP).unwrap();
     let mut second = LockFiles::new(fs.clone(), project());
@@ -251,15 +230,6 @@ fn a_lock_another_holds_is_held_and_one_that_cannot_be_made_failed() {
         second.hold(HARP),
         Err(session_ports::LockError::Held(_))
     ));
-    let (fs, run_held) = run_locks();
-    let _run = run_held.hold_run(RUN).unwrap();
-    let other = RunLockFiles::new(fs.clone(), home());
-    assert!(matches!(
-        other.hold_run(RUN),
-        Err(run_ports::LockError::Held(_))
-    ));
-
-    // A file where the lock's directory should be: nothing can be made.
     let (fs, mut blocked) = locks();
     let dir = blocked.path(HARP).parent().unwrap().to_path_buf();
     fs.create_dir_all(dir.parent().unwrap(), Mode::from_bits(0o755))
@@ -268,14 +238,5 @@ fn a_lock_another_holds_is_held_and_one_that_cannot_be_made_failed() {
     assert!(matches!(
         blocked.hold(HARP),
         Err(session_ports::LockError::Failed(_))
-    ));
-    let (fs, runs) = run_locks();
-    let dir = runs.path(RUN).parent().unwrap().to_path_buf();
-    fs.create_dir_all(dir.parent().unwrap(), Mode::from_bits(0o755))
-        .unwrap();
-    fs.open(&dir, Open::Create(Mode::from_bits(0o600))).unwrap();
-    assert!(matches!(
-        runs.hold_run(RUN),
-        Err(run_ports::LockError::Failed(_))
     ));
 }

@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use daemon_ports::{Called, DaemonApi, Daemons};
 use daemon_proto::v1;
-use run_ports::RunLocks;
+use run_ports::NamedLocks;
 use sessions::{
     ClearChild, CloseSession, LaunchChild, ProjectName, RequestRestart, RestartReason, SendMessage,
     SessionName, SessionRef, TargetTrust, Urgency,
@@ -101,7 +101,7 @@ pub struct Caller<D> {
     names: Option<RequestIds>,
     /// The launch locks a launch holds from before its `CreateHandOff` to
     /// after its `LaunchChild` (T6); none, a launch holds none.
-    locks: Option<Arc<dyn RunLocks>>,
+    locks: Option<Arc<dyn NamedLocks>>,
     /// What a launch into another project (`--project <dir>`, the tool's
     /// `project`, step 8 Q1) registers that project with: the directory as
     /// given, resolved where the caller resolves it (the CLI's working
@@ -290,7 +290,7 @@ impl<D: Daemons> Caller<D> {
     /// taken at once or not at all, so a second launch of one child while the
     /// first is made is refused).
     #[must_use]
-    pub fn holding(self, locks: Arc<dyn RunLocks>) -> Caller<D> {
+    pub fn holding(self, locks: Arc<dyn NamedLocks>) -> Caller<D> {
         Caller {
             locks: Some(locks),
             ..self
@@ -922,7 +922,7 @@ impl<D: Daemons> Caller<D> {
         let _held = match &self.locks {
             Some(locks) => Some(
                 locks
-                    .hold_run(&launch_lock_name(&child.uid()))
+                    .hold_named(&launch_lock_name(&child.uid()))
                     .map_err(|error| launch_unheld(&harp, error))?,
             ),
             None => None,

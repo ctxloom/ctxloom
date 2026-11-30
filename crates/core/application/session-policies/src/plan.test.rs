@@ -123,7 +123,6 @@ fn enqueued() -> RunEvent {
         session: CHILD.to_string(),
         incarnation: 1,
         mode: RunMode::Structured,
-        launcher_lock: String::new(),
         grant: None,
         spec: None,
     })

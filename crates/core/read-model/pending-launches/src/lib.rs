@@ -12,8 +12,8 @@
 //! ([`Pending::started`], ruling 93), listed with its session's project and
 //! current harp (where its session's lock is): a launcher that finds one
 //! whose session's lock is free knows its owner is gone. A run owed a runner
-//! carries its launcher's lock (`launcher_lock`, rulings 86, 92) for the same
-//! judgement, and its session's place too, once its mint is seen.
+//! carries its session's place, once its mint is seen; who owns it is its
+//! lease's holder ([`leases`]).
 //!
 //! An incarnation a session owes (`IncarnationOwed`) is listed until its run is enqueued: the policy
 //! session to run does that, so the launcher acts on [`Pending::launches`]
@@ -21,6 +21,8 @@
 //!
 //! It is HELD in memory ([`catch_up`] is a `CatchUp::new`), rebuilt from each
 //! stream's start by a process's first step. No clock, no soft ceiling.
+
+mod leases;
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -33,6 +35,8 @@ use angzarr_embedded::{CatchUp, Payload, PayloadError, ProjectorHandler};
 use runs::{RunEvent, RunMode, RUN_DOMAIN};
 use sessions::{SessionEvent, SESSION_DOMAIN};
 
+pub use leases::{Leases, OpenLease};
+
 /// A run owed a runner.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PendingLaunch {
@@ -42,9 +46,6 @@ pub struct PendingLaunch {
     pub session: String,
     pub incarnation: u32,
     pub mode: RunMode,
-    /// The run's own lock, held by its launcher until the runner is started
-    /// (rulings 86, 92): a run owed a runner whose lock is free is an orphan.
-    pub launcher_lock: String,
     /// The session's project directory and harp, as its stream says them now
     /// (its mint's); empty until its mint is seen. A run adopted while owed a
     /// runner lets its checkout go in this project once it ends, even when
@@ -85,10 +86,6 @@ pub struct StartedRun {
     /// (a harp never changes, S55); empty until its mint is seen.
     pub project_dir: String,
     pub harp: String,
-    /// The run's own lock, as its enqueue journaled it: a host that holds it
-    /// for the run's life (the daemon, for a child it hosts, rulings 86, 92)
-    /// is lost when it is free (T3, T18).
-    pub launcher_lock: String,
 }
 
 /// An incarnation a session owes a run for.
@@ -101,10 +98,10 @@ pub struct Owed {
 /// Where one run stands.
 #[derive(Clone, Debug)]
 enum Stage {
-    /// Enqueued, no sign of a runner: its mode and its launcher's lock.
+    /// Enqueued, no sign of a runner: its mode, spec and grant.
     Waiting(Box<Enqueued>),
-    /// Its runner was started, and it has not ended: its launcher's lock.
-    Started(String),
+    /// Its runner was started, and it has not ended.
+    Started,
     /// It ended.
     Past,
 }
@@ -113,7 +110,6 @@ enum Stage {
 #[derive(Clone, Debug)]
 struct Enqueued {
     mode: RunMode,
-    lock: String,
     spec: Option<runs::LaunchSpec>,
     grant: Option<runs::Grant>,
 }
@@ -148,6 +144,8 @@ pub struct Pending {
     owed: BTreeMap<Key, Vec<u8>>,
     /// Each session's place, by its id text.
     places: BTreeMap<String, Place>,
+    /// The leases open on the runs, folded beside them (P5).
+    leases: Leases,
 }
 
 fn root_of(book: &EventBook) -> Vec<u8> {
@@ -180,9 +178,14 @@ impl Pending {
         let root = root_of(book);
         for step in steps(book) {
             match (domain, step) {
-                (RUN_DOMAIN, Step::Closed) => self.forget_run(&root),
+                (RUN_DOMAIN, Step::Closed) => {
+                    self.leases.forget(&root);
+                    self.forget_run(&root);
+                }
                 (RUN_DOMAIN, Step::Event(event)) => {
-                    self.fold_run(&root, RunEvent::from_any(event)?);
+                    let event = RunEvent::from_any(event)?;
+                    self.leases.fold(&root, event.clone());
+                    self.fold_run(&root, event);
                 }
                 (SESSION_DOMAIN, Step::Closed) => {
                     self.owed.retain(|_, owner| *owner != root);
@@ -213,7 +216,6 @@ impl Pending {
                     key,
                     Stage::Waiting(Box::new(Enqueued {
                         mode: enqueued.mode,
-                        lock: enqueued.launcher_lock,
                         spec: enqueued.spec,
                         grant: enqueued.grant,
                     })),
@@ -222,11 +224,7 @@ impl Pending {
             RunEvent::RunnerStartedRecorded(_) => {
                 if let Some(key) = self.keys.get(root) {
                     if let Some(stage @ Stage::Waiting(..)) = self.runs.get_mut(key) {
-                        let lock = match stage {
-                            Stage::Waiting(owed) => std::mem::take(&mut owed.lock),
-                            _ => String::new(),
-                        };
-                        *stage = Stage::Started(lock);
+                        *stage = Stage::Started;
                     }
                 }
             }
@@ -270,6 +268,12 @@ impl Pending {
         }
     }
 
+    /// The leases open on the runs, with their holders: who says each run is
+    /// still looked after.
+    pub fn leases(&self) -> Vec<OpenLease> {
+        self.leases.open()
+    }
+
     /// The runs owed a runner, by session then incarnation.
     pub fn launches(&self) -> Vec<PendingLaunch> {
         self.runs
@@ -283,7 +287,6 @@ impl Pending {
                         session: session.clone(),
                         incarnation: *incarnation,
                         mode: owed.mode,
-                        launcher_lock: owed.lock.clone(),
                         project_dir: place.project_dir,
                         project_id: place.project_id,
                         harp: place.harp,
@@ -295,7 +298,7 @@ impl Pending {
                         resume,
                     })
                 }
-                Stage::Started(_) | Stage::Past => None,
+                Stage::Started | Stage::Past => None,
             })
             .collect()
     }
@@ -324,7 +327,7 @@ impl Pending {
         self.runs
             .iter()
             .filter_map(|((session, incarnation), stage)| {
-                let Stage::Started(lock) = stage else {
+                let Stage::Started = stage else {
                     return None;
                 };
                 let place = self.places.get(session).cloned().unwrap_or_default();
@@ -334,7 +337,6 @@ impl Pending {
                     incarnation: *incarnation,
                     project_dir: place.project_dir,
                     harp: place.harp,
-                    launcher_lock: lock.clone(),
                 })
             })
             .collect()

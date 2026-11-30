@@ -1202,8 +1202,8 @@ impl Drop for Holding {
     }
 }
 
-impl run_ports::RunLocks for Locks {
-    fn hold_run(&self, run: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
+impl run_ports::NamedLocks for Locks {
+    fn hold_named(&self, run: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
         if !self.held.lock().unwrap().insert(run.to_string()) {
             return Err(run_ports::LockError::Held(coded_diagnostic::Report::of(
                 &crate::ApiRejection::LaunchInProgress {
@@ -1219,14 +1219,6 @@ impl run_ports::RunLocks for Locks {
                 locks: self.clone(),
             },
         ))
-    }
-
-    fn probe(&self, _: &str) -> run_ports::LockProbe {
-        unreachable!("a launch only holds")
-    }
-
-    fn session(&self, _: &str, _: &str) -> run_ports::LockProbe {
-        unreachable!("a launch only holds")
     }
 }
 
@@ -1274,7 +1266,7 @@ async fn a_second_launch_of_a_child_while_the_first_is_made_is_refused() {
     };
     let child = sessions::SessionName::parse(CHILD).unwrap();
     let first =
-        run_ports::RunLocks::hold_run(&locks, &super::launch_lock_name(&child.uid())).unwrap();
+        run_ports::NamedLocks::hold_named(&locks, &super::launch_lock_name(&child.uid())).unwrap();
     let caller = world.user(false).holding(Arc::new(locks.clone()));
     let refused = caller.launch(&a_launch()).await;
     assert_eq!(

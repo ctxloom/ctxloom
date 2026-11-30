@@ -88,7 +88,7 @@ pub(crate) fn response(report: &CleanReport, applied: bool) -> v1::CleanResponse
     }
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// `Clean` (step 10b U9): the trees observed as a write's are, the
     /// cache measured, then (unless a preview) its present trees taken into
     /// the trash, one write.

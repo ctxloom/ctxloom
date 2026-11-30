@@ -155,6 +155,48 @@ fn the_user_may_report_a_terminal_s_start_and_exit_and_no_other_runner_fact() {
     }
 }
 
+// P5 (pattern 3 of the messages-only design): a run's holder, a frontend a
+// process of the user, takes, renews and releases the lease of its run as
+// facts; the daemon's grace is its own and never sent; a frontend's stop and
+// notice are commands. RED: nothing admits them yet.
+#[test]
+fn the_user_may_take_renew_and_release_a_runs_lease_as_facts_and_never_grant_its_grace() {
+    let list = user_allowlist();
+    for type_url in [
+        url::<runs::RecordLeaseTaken>(),
+        url::<runs::RecordLeaseRenewed>(),
+        url::<runs::RecordLeaseReleased>(),
+    ] {
+        assert!(
+            list.permits_body(BodyKind::Fact, &type_url).is_ok(),
+            "{type_url}"
+        );
+        assert!(
+            list.permits_body(BodyKind::Command, &type_url).is_err(),
+            "{type_url}"
+        );
+    }
+    assert!(list
+        .permits_body(BodyKind::Fact, &url::<runs::RecordLeaseGraced>())
+        .is_err());
+}
+
+// P5: a watcher records its watch of a session as a fact of the session; the
+// session domain's facts are the user's already, read from its aggregate.
+#[test]
+fn the_user_may_record_a_watch_of_a_session_opened_and_closed() {
+    let list = user_allowlist();
+    for type_url in [
+        url::<sessions::RecordWatchOpened>(),
+        url::<sessions::RecordWatchClosed>(),
+    ] {
+        assert!(
+            list.permits_body(BodyKind::Fact, &type_url).is_ok(),
+            "{type_url}"
+        );
+    }
+}
+
 // Step 8 U1: the user gives and takes back a project's trust, as commands
 // of the trust domain, and as nothing else.
 #[test]

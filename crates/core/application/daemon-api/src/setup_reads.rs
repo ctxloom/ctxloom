@@ -46,7 +46,7 @@ pub trait SetupReads: Send + Sync {
     ) -> Result<SetupAnswer, ApiError>;
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// The setup read `ask` of `request` answered where its caller stands.
     pub(crate) async fn setup_read<Q: LibraryWriteRequest>(
         &self,

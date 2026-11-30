@@ -400,7 +400,7 @@ impl Followed {
                 self.end = Some(end);
                 return true;
             }
-            Some(v1::run_event::Event::Stop(_)) | None => {}
+            Some(v1::run_event::Event::Stop(_) | v1::run_event::Event::Told(_)) | None => {}
         }
         false
     }

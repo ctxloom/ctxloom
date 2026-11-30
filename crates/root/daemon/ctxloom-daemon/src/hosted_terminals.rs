@@ -156,8 +156,6 @@ async fn host_terminal(
             sealing: Arc::clone(&sealing),
         }),
         waits: Arc::new(Waited(Instant::now())),
-        locks: Arc::new(liveness::RunLockFiles::new(Arc::clone(&fs), places.0)),
-        project_dir: project_dir.display().to_string(),
         lock_path: Arc::new(move |harp: &str| locks.path(harp).display().to_string()),
         finder: Arc::new(HostLauncher::default().searching(Arc::clone(&fs))),
     };
@@ -165,6 +163,7 @@ async fn host_terminal(
         runner,
         locks: Box::new(Unheld),
         sealing,
+        holder: request.holder.clone(),
     };
     let mut runs = runs_over(
         &wiring,
@@ -178,8 +177,6 @@ async fn host_terminal(
     .telling(Box::new(move |placement| {
         said.noticed(placement.notices.clone());
     }));
-    // U5's start-report race: the run's own lock is its frontend's.
-    runs.held_by_frontend(request.launcher_lock.clone());
     let mut done = runs.interactive(&request.flags, &request.request).await;
     // Every part of the run let go before it is told over: the daemon
     // closes its store once nothing holds it.

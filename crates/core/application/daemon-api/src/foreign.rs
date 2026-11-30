@@ -199,7 +199,7 @@ pub(crate) fn after_step(n: usize) -> String {
     format!("step-{n}")
 }
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// A foreign writer `ask` served (step 10c U10): observed as a write
     /// is, planned in the caller's place, then made as one sequence of its
     /// files, intended under the request's id and resumed on its retry.

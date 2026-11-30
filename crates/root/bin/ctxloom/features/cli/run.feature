@@ -1297,7 +1297,8 @@ Feature: run — assembling a project's context and handing it to an engine
 
     Scenario: A held exit report the new daemon cannot take leaves the run lost, and says why
       # new: owner ruling OD-59 (2) (2026-11-16): what the start-up flush cannot deliver leaves the run to the sweep, said.
-      Given an interactive session "tui" whose exit report was held by a newer ctxloom
+      Given the lease of a run lasts 3 seconds
+      And an interactive session "tui" whose exit report was held by a newer ctxloom
       When an older daemon starts
       Then the session's run ends "runner-lost"
       And the daemon's log says the run ended runner-lost without what its hold held

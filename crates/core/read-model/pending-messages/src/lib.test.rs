@@ -85,7 +85,6 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
             session: text.clone(),
             incarnation,
             mode: RunMode::OneShot,
-            launcher_lock: String::new(),
             grant: None,
             spec: None,
         }));

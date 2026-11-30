@@ -5,12 +5,14 @@
 
 // The generated command enum: `EnqueueRun` carries the run's evidence and its
 // lock (rulings 73e, 92), the other commands little, so its variants differ in
-// size; a command is built once per run, so the size costs nothing.
-#[allow(dead_code, clippy::large_enum_variant)]
+// size; a command is built once per run, so the size costs nothing. The event
+// enum's conversions grow a line per event (as the sessions domain's do).
+#[allow(dead_code, clippy::large_enum_variant, clippy::too_many_lines)]
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.domain.rs"));
 }
 mod aggregate;
+mod lease;
 mod refusal;
 mod rejection;
 mod state;
@@ -23,6 +25,10 @@ pub type RunEvent = RunStateEvent;
 
 pub use aggregate::{pre_launch_refusal, RunAggregate};
 pub use generated::*;
+pub use lease::{
+    lease_alarm, lease_expires, ArmsLeaseExpiry, DeliverToRuns, Lease, DAEMON_HOLDERS,
+    LEASE_ALARM_PREFIX, LEASE_EXPIRED, LOST_TURN,
+};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;

@@ -34,7 +34,7 @@ use crate::reactions::budget_of;
 use crate::server::Api;
 use crate::{ApiError, ApiRefusal};
 
-impl<E: Edge> Api<E> {
+impl<E: Edge + 'static> Api<E> {
     /// `DeliverHookContext`: the messages the hook delivers, then what the
     /// session is owed, joined within the hook's budget. A session the
     /// daemon does not know is refused `SessionNotFound`.

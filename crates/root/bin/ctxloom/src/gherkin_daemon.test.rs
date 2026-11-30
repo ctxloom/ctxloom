@@ -473,7 +473,10 @@ pub(super) fn set_up_and_running(w: &mut World, dir: &Path, harp: &str) {
             .project
             .run_in_with(dir, &env, &["test", "seed-session", harp, "--lock", "free"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
-    await_known(w, Some(dir), harp);
+    // Not awaited ([`await_known`]): the scenarios that stand here watch
+    // for what the daemon's next round pushes, and the lock is taken below
+    // before that round folds the session, which a lock taken after the
+    // fold is never an event to. A step that waited would put the fold first.
     let held = w.common.project.home().join(format!("lock-{harp}"));
     let lock = dir.join(format!(".ctxloom/sessions/{harp}/session.lock"));
     let holder = held.join("holds-lock");

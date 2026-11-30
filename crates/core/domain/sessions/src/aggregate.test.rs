@@ -1522,3 +1522,20 @@ fn notified_is_recorded_on_a_live_session_once() {
     assert!(session.fact(fact(), "hook:notify:s:p1:x").is_empty());
     assert!(Session::new().fact(fact(), "hook:notify:s:p1:x").is_empty());
 }
+
+#[test]
+fn tool_denied_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordToolDenied {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:tool-denied:s:t");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::ToolDenied(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:tool-denied:s:t").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:tool-denied:s:t")
+        .is_empty());
+}

@@ -473,3 +473,26 @@ fn notified_reads_as_words() {
     );
     assert_eq!(super::tone_of(&note, &of), Some(Tone::Strong));
 }
+
+#[test]
+fn tool_denied_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let mut denied = entry(Arm::ToolDenied(v1::LogToolDenied {
+        name: "Bash".to_string(),
+        reason: "denied by rule".to_string(),
+        ..v1::LogToolDenied::default()
+    }));
+    assert_eq!(words_of(&denied, &of), "tool Bash denied: denied by rule");
+    denied.extra.insert(
+        "claude-code.summary".to_string(),
+        "rm -rf build".to_string(),
+    );
+    assert_eq!(
+        words_of(&denied, &of),
+        "tool Bash denied: denied by rule\n  rm -rf build"
+    );
+    assert_eq!(super::tone_of(&denied, &of), Some(Tone::Fault));
+}

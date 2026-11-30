@@ -101,6 +101,16 @@ fn recorded_text(arm: &Arm, entry: &v1::LogEntry, of: &Of<'_>) -> String {
                 said => format!("notification ({}): {said}", note.notification_type),
             }
         }
+        Arm::ToolDenied(denied) => {
+            let first = match denied.reason.as_str() {
+                "" => format!("tool {} denied", denied.name),
+                reason => format!("tool {} denied: {reason}", denied.name),
+            };
+            match entry.extra.get(&format!("{}.summary", of.engine)) {
+                Some(summary) => format!("{first}\n  {summary}"),
+                None => first,
+            }
+        }
         _ => "(an entry this ctxloom cannot read)".to_string(),
     }
 }
@@ -144,6 +154,7 @@ fn recorded_tone(arm: &Arm) -> Option<Tone> {
         Arm::TurnFailed(_) => Some(Tone::Fault),
         Arm::Subagent(_) => Some(Tone::Tool),
         Arm::Notified(_) => Some(Tone::Strong),
+        Arm::ToolDenied(_) => Some(Tone::Fault),
         _ => None,
     }
 }

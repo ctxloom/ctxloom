@@ -1271,6 +1271,7 @@ fn step_of(book: &angzarr_embedded::v1::CommandBook) -> Option<&'static str> {
         | "RecordAssistantText"
         | "RecordToolCall"
         | "RecordToolStarted"
+        | "RecordToolDenied"
         | "RecordNotified"
         | "RecordSubagentStopped"
         | "RecordSubagentStarted"

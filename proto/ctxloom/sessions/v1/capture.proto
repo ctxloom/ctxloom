@@ -593,3 +593,27 @@ message Notified {
   string message_sha256 = 5;
   map<string, string> extra = 6;
 }
+
+// A tool call was refused by the engine's permissions (claude's PermissionDenied): the call's id and tool and the reason (masked, one line). What the call was asked to do rides `extra` as `<engine>.summary`, masked. external_id `hook:tool-denied:<session>:<tool_use_id>`.
+message RecordToolDenied {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ToolDenied"]
+  };
+
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string tool = 3;
+  string reason = 4;
+  map<string, string> extra = 5;
+}
+
+message ToolDenied {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string tool = 3;
+  string reason = 4;
+  map<string, string> extra = 5;
+}

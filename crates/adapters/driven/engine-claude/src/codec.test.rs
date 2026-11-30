@@ -583,3 +583,20 @@ fn test_notified_decodes_its_payload() {
         Some("Claude needs your permission to use Bash")
     );
 }
+
+#[test]
+fn test_tool_denied_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"PermissionDenied","prompt_id":"p1","tool_name":"Bash","tool_use_id":"toolu_1","tool_input":{"command":"rm -rf build"},"reason":"denied by rule Bash(rm:*)"}"#,
+    );
+    assert_eq!(ev.event, "permission_denied");
+    assert_eq!(
+        (ev.tool.as_str(), ev.tool_use_id.as_str()),
+        ("Bash", "toolu_1")
+    );
+    assert_eq!(ev.reason, "denied by rule Bash(rm:*)");
+    assert_eq!(
+        ev.extra.get("claude-code.summary").map(String::as_str),
+        Some("rm -rf build")
+    );
+}

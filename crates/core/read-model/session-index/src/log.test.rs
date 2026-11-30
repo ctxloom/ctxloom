@@ -525,3 +525,26 @@ fn notified_is_a_log_entry() {
         }))
     );
 }
+
+#[test]
+fn tool_denied_is_a_log_entry() {
+    let denied = sessions::ToolDenied {
+        prompt_id: "p1".to_string(),
+        tool_use_id: "t1".to_string(),
+        tool: "Bash".to_string(),
+        reason: "denied by rule".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::ToolDenied(denied))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::ToolDenied(v1::LogToolDenied {
+            prompt_id: "p1".to_string(),
+            tool_use_id: "t1".to_string(),
+            name: "Bash".to_string(),
+            reason: "denied by rule".to_string(),
+        }))
+    );
+}

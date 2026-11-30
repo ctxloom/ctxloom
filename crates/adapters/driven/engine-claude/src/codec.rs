@@ -32,6 +32,7 @@ fn unified(native: &str) -> String {
         "SubagentStart" => "subagent_start",
         "SubagentStop" => "subagent_stop",
         "Notification" => "notification",
+        "PermissionDenied" => "permission_denied",
         "PreCompact" => "compaction_before",
         "PostCompact" => "compaction_after",
         other => other,
@@ -221,6 +222,7 @@ const DETAIL_KEYS: &[(&str, &[&str])] = &[
     ("SubagentStart", &["agent_type"]),
     ("SubagentStop", &["agent_type"]),
     ("Notification", &["message", "title", "notification_type"]),
+    ("PermissionDenied", &[]),
     // details-table: one row a native event
 ];
 
@@ -292,7 +294,7 @@ impl HookCodec for Codec {
             details: details_of(&native, &doc),
             extra: match native.as_str() {
                 // What the call was asked to do, masked, never its input.
-                "PreToolUse" => engine_data(&tool, input, None),
+                "PreToolUse" | "PermissionDenied" => engine_data(&tool, input, None),
                 // ... and the first lines of why it failed, masked.
                 "PostToolUseFailure" => {
                     let mut data = engine_data(&tool, input, None);

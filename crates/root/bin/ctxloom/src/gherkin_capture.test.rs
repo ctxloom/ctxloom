@@ -465,6 +465,7 @@ fn child_registered(w: &mut World) {
         registered,
         [
             "MessageDisplay",
+            "PermissionDenied",
             "PostCompact",
             "PostToolBatch",
             "PostToolUse",

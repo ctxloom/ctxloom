@@ -1126,3 +1126,29 @@ fn notified_observes_its_fact() {
         format!("hook:notify:{S}:p1:{}", &digest[..16])
     );
 }
+
+#[test]
+fn tool_denied_observes_its_fact() {
+    let ev = HookEvent {
+        event: "permission_denied".to_string(),
+        prompt_id: "p1".to_string(),
+        tool: "Bash".to_string(),
+        tool_use_id: "toolu_1".to_string(),
+        reason: "denied by rule\nmore".to_string(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::ToolDenied(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(f.reason, "denied by rule");
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:tool-denied:{S}:toolu_1")
+    );
+    assert!(observe(&HookEvent {
+        tool_use_id: String::new(),
+        ..ev
+    })
+    .is_empty());
+}

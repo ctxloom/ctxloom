@@ -35,6 +35,7 @@ fn route(unified: &str) -> Option<(&'static str, Option<&'static str>, bool)> {
         "subagent_start" => ("SubagentStart", None, false),
         "subagent_stop" => ("SubagentStop", None, false),
         "notification" => ("Notification", None, false),
+        "permission_denied" => ("PermissionDenied", None, true),
         _ => return None,
     })
 }
@@ -124,6 +125,7 @@ const HOME_EVENTS: &[&str] = &[
     "subagent_start",
     "subagent_stop",
     "notification",
+    "permission_denied",
 ];
 
 /// The unified events a child's home is installed to call ctxloom for (owner
@@ -142,6 +144,7 @@ const CHILD_EVENTS: &[&str] = &[
     "turn_failure",
     "subagent_start",
     "subagent_stop",
+    "permission_denied",
 ];
 
 /// The `settings.json` of a session home: every one of [`HOME_EVENTS`] (the

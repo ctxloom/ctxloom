@@ -218,6 +218,15 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
             }),
             e.extra.clone().into_iter().collect(),
         ),
+        SessionEvent::ToolDenied(e) => (
+            Arm::ToolDenied(v1::LogToolDenied {
+                prompt_id: e.prompt_id.clone(),
+                tool_use_id: e.tool_use_id.clone(),
+                name: e.tool.clone(),
+                reason: e.reason.clone(),
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
         _ => return None,
     })
 }

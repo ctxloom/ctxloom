@@ -49,6 +49,7 @@ use crate::{
 use crate::{Notified, RecordNotified};
 use crate::{RecordSubagentStarted, SubagentStarted};
 use crate::{RecordSubagentStopped, SubagentStopped};
+use crate::{RecordToolDenied, ToolDenied};
 use crate::{RecordToolFailed, ToolFailed};
 use crate::{RecordTurnFailed, TurnFailed};
 use crate::{RecordWatchClosed, RecordWatchOpened, WatchClosed, WatchOpened};
@@ -644,6 +645,24 @@ impl SessionAggregate {
         }))
     }
 
+    /// RecordToolDenied: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordToolDenied)]
+    fn hook_tool_denied(
+        &self,
+        fact: RecordToolDenied,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ToolDenied {
+            prompt_id: fact.prompt_id,
+            tool_use_id: fact.tool_use_id,
+            tool: fact.tool,
+            reason: fact.reason,
+            extra: fact.extra,
+        }))
+    }
+
     /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a live session, nothing on a stream with none.
     #[handles_fact(RecordTurnEnded)]
@@ -887,6 +906,14 @@ impl SessionAggregate {
     #[cfg_attr(test, mutants::skip)]
     #[applies(TurnEnded)]
     fn applied_turnended(&mut self, event: TurnEnded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(ToolDenied)]
+    fn applied_tool_denied(&mut self, event: ToolDenied, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

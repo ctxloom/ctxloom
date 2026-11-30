@@ -8,6 +8,9 @@
 #   - a caller's MAKEFLAGS that already names a jobserver is left as it is;
 #   - no jobserver at the path (CI, macOS, Windows), or one not writable:
 #     MAKEFLAGS is the caller's, unchanged (empty when she set none);
+#   - the command form (`jobserver.sh CMD...`) runs CMD under `stevie` when steve
+#     is there (a stub stevie stands in), directly when not, passing exit codes
+#     and signals (128+n) through;
 #   - the justfile's MAKEFLAGS, which every recipe inherits, is the script's.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -59,5 +62,53 @@ out=$(cd "$top" && env -u MAKEFLAGS STEVE_JOBSERVER="$tmp/absent" just --justfil
 # A recipe's process sees it in its environment.
 out=$(cd "$top" && env -u MAKEFLAGS STEVE_JOBSERVER="$fifo" just --justfile "$top/justfile" _jobserver-env)
 [ "$out" = "$want" ] || fail "a recipe's environment: got '$out', want '$want'"
+
+# The command form: a heavy command that claims no token runs under `stevie`
+# when steve is there, as it is when not. A stub `stevie` first on PATH records
+# what it was given and runs the command, as the real one does after it holds a
+# token.
+stubs=$tmp/stubs; mkdir -p "$stubs"
+cat > "$stubs/stevie" <<'STUB'
+#!/bin/sh
+# stub: stevie --jobserver <dev> CMD...
+[ "$1" = "--jobserver" ] || exit 99
+printf 'stevie %s\n' "$2" >> "$STUB_LOG"
+shift 2
+exec "$@"
+STUB
+chmod 755 "$stubs/stevie"
+export STUB_LOG=$tmp/stub.log
+
+: > "$STUB_LOG"
+out=$(PATH="$stubs:$PATH" STEVE_JOBSERVER="$fifo" sh "$js" printf '%s|' a "b c")
+[ "$out" = "a|b c|" ] || fail "under stevie: the command's output or arguments changed: '$out'"
+[ "$(cat "$STUB_LOG")" = "stevie $fifo" ] || fail "under stevie: stevie was not given the jobserver: '$(cat "$STUB_LOG")'"
+
+: > "$STUB_LOG"
+out=$(PATH="$stubs:$PATH" STEVE_JOBSERVER="$tmp/absent" sh "$js" printf '%s|' a "b c")
+[ "$out" = "a|b c|" ] || fail "no jobserver: the command's output changed: '$out'"
+[ ! -s "$STUB_LOG" ] || fail "no jobserver: stevie was used"
+
+: > "$STUB_LOG"
+PATH="$stubs:$PATH" STEVE_JOBSERVER="$plain" sh "$js" true
+[ ! -s "$STUB_LOG" ] || fail "a regular file is no jobserver: stevie was used"
+
+# steve there, stevie not on PATH: the command runs, and it is said.
+nostevie=$tmp/nostevie; mkdir -p "$nostevie"
+ln -s "$(command -v sh)" "$nostevie/sh"; ln -s /usr/bin/true "$nostevie/true"
+err=$(PATH="$nostevie" STEVE_JOBSERVER="$fifo" "$nostevie/sh" "$js" true 2>&1 >/dev/null) \
+    || fail "stevie missing: the command did not run"
+case "$err" in *"stevie is not on PATH"*) ;; *) fail "stevie missing: no note said: '$err'" ;; esac
+
+# Exit codes pass through, a signal's as 128+n, with and without stevie.
+for mode in steve none; do
+    dev=$fifo; [ "$mode" = none ] && dev=$tmp/absent
+    for code in 0 1 17 48 122; do
+        rc=0; PATH="$stubs:$PATH" STEVE_JOBSERVER="$dev" sh "$js" sh -c "exit $code" || rc=$?
+        [ "$rc" = "$code" ] || fail "$mode: exit $code came back as $rc"
+    done
+    rc=0; PATH="$stubs:$PATH" STEVE_JOBSERVER="$dev" sh "$js" sh -c 'kill -TERM $$' 2>/dev/null || rc=$?
+    [ "$rc" = 143 ] || fail "$mode: a command killed by SIGTERM came back as $rc, want 143"
+done
 
 echo "ok   jobserver.selftest"

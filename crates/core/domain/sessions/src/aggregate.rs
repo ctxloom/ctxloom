@@ -46,6 +46,7 @@ use crate::{
     RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted,
     RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
+use crate::{EngineSessionEnded, RecordEngineSessionEnded};
 use crate::{Notified, RecordNotified};
 use crate::{RecordSubagentStarted, SubagentStarted};
 use crate::{RecordSubagentStopped, SubagentStopped};
@@ -663,6 +664,22 @@ impl SessionAggregate {
         }))
     }
 
+    /// RecordEngineSessionEnded: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordEngineSessionEnded)]
+    fn hook_engine_session_ended(
+        &self,
+        fact: RecordEngineSessionEnded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| EngineSessionEnded {
+            native_session: fact.native_session,
+            reason: fact.reason,
+            extra: fact.extra,
+        }))
+    }
+
     /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a live session, nothing on a stream with none.
     #[handles_fact(RecordTurnEnded)]
@@ -906,6 +923,14 @@ impl SessionAggregate {
     #[cfg_attr(test, mutants::skip)]
     #[applies(TurnEnded)]
     fn applied_turnended(&mut self, event: TurnEnded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(EngineSessionEnded)]
+    fn applied_engine_session_ended(&mut self, event: EngineSessionEnded, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

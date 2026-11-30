@@ -227,6 +227,13 @@ fn recorded_arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String
             }),
             e.extra.clone().into_iter().collect(),
         ),
+        SessionEvent::EngineSessionEnded(e) => (
+            Arm::EngineSessionEnd(v1::LogEngineSessionEnd {
+                native_session: e.native_session.clone(),
+                reason: e.reason.clone(),
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
         _ => return None,
     })
 }

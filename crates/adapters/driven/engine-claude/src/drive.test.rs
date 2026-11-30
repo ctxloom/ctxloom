@@ -373,8 +373,8 @@ fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
 }
 
 // The terminal session's set: it also hears the session begin. Owner
-// 2026-11-15 (SessionEnded is lost): ctxloom registers no SessionEnd of its
-// own (a bundle's authored session_end hook still rides the launch).
+// 2026-11-30: it also registers SessionEnd, a plain record of the engine's own
+// session ending (the ctxloom session's end is its run's, 2026-11-15).
 #[test]
 fn an_interactive_home_registers_the_session_start_too() {
     assert_eq!(
@@ -388,6 +388,7 @@ fn an_interactive_home_registers_the_session_start_too() {
             "PostToolUseFailure",
             "PreCompact",
             "PreToolUse",
+            "SessionEnd",
             "SessionStart",
             "Stop",
             "StopFailure",

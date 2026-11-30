@@ -548,3 +548,22 @@ fn tool_denied_is_a_log_entry() {
         }))
     );
 }
+
+#[test]
+fn engine_session_ended_is_a_log_entry() {
+    let ended = sessions::EngineSessionEnded {
+        native_session: "n1".to_string(),
+        reason: "clear".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::EngineSessionEnded(ended))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::EngineSessionEnd(v1::LogEngineSessionEnd {
+            native_session: "n1".to_string(),
+            reason: "clear".to_string(),
+        }))
+    );
+}

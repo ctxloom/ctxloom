@@ -496,3 +496,23 @@ fn tool_denied_reads_as_words() {
     );
     assert_eq!(super::tone_of(&denied, &of), Some(Tone::Fault));
 }
+
+#[test]
+fn engine_session_ended_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let ended = |reason: &str| {
+        entry(Arm::EngineSessionEnd(v1::LogEngineSessionEnd {
+            native_session: "n1".to_string(),
+            reason: reason.to_string(),
+        }))
+    };
+    assert_eq!(
+        words_of(&ended("clear"), &of),
+        "engine session ended (clear)"
+    );
+    assert_eq!(words_of(&ended(""), &of), "engine session ended");
+    assert_eq!(super::tone_of(&ended("clear"), &of), Some(Tone::Quiet));
+}

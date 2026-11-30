@@ -108,9 +108,12 @@ pub(crate) fn ops(
 }
 
 /// The unified events the terminal session's home is installed to call
-/// ctxloom for: the primary agent's data comes from them. Not its
-/// `session_end` (owner 2026-11-15): nothing of ctxloom's is in it, its
-/// conversation's bind being SessionStart's and its end its run's.
+/// ctxloom for: the primary agent's data comes from them. `session_end` is
+/// among them (owner 2026-11-30) as a PLAIN log record of the engine's own
+/// session ending (`EngineSessionEnded`): it never ends the ctxloom session,
+/// whose end is its run's (owner 2026-11-15). A child's home registers none of
+/// the per-process ones (`claude -p` fires them every turn): `session_start`,
+/// `session_end`, `notification` and `instructions_loaded`.
 const HOME_EVENTS: &[&str] = &[
     "session_start",
     "turn_start",
@@ -126,6 +129,7 @@ const HOME_EVENTS: &[&str] = &[
     "subagent_stop",
     "notification",
     "permission_denied",
+    "session_end",
 ];
 
 /// The unified events a child's home is installed to call ctxloom for (owner

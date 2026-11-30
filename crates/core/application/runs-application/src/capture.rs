@@ -33,6 +33,7 @@ pub enum Observation {
     /// A tool call began (the engine's pre-tool event); closed by the
     /// [`Observation::ToolCall`] of the same call id.
     ToolStarted(sessions::RecordToolStarted),
+    EngineSessionEnded(sessions::RecordEngineSessionEnded),
     ToolDenied(sessions::RecordToolDenied),
     Notified(sessions::RecordNotified),
     SubagentStopped(sessions::RecordSubagentStopped),
@@ -225,6 +226,13 @@ fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
                 extra: event.extra.clone(),
             })]
         }
+        "session_end" => vec![Observation::EngineSessionEnded(
+            sessions::RecordEngineSessionEnded {
+                native_session: event.native_session.clone(),
+                reason: event.reason.clone(),
+                extra: event.extra.clone(),
+            },
+        )],
         _ => Vec::new(),
     }
 }
@@ -329,6 +337,10 @@ impl Observation {
                 f.message_sha256.get(..16).unwrap_or(&f.message_sha256)
             ),
             Observation::ToolDenied(f) => format!("hook:tool-denied:{session}:{}", f.tool_use_id),
+            Observation::EngineSessionEnded(f) => format!(
+                "hook:engine-end:{session}:{}:{}",
+                f.native_session, f.reason
+            ),
             Observation::TurnEnded(f) => format!("hook:turn-end:{session}:{}", f.prompt_id),
             Observation::Cleared(f) => format!("hook:clear:{session}:{}", f.native_session),
             // As `sessions::bind_book` keys it, so the hook's bind and any
@@ -367,6 +379,7 @@ impl Observation {
             Observation::AssistantText(f) => any(f),
             Observation::ToolCall(f) => any(f),
             Observation::ToolStarted(f) => any(f),
+            Observation::EngineSessionEnded(f) => any(f),
             Observation::ToolDenied(f) => any(f),
             Observation::Notified(f) => any(f),
             Observation::SubagentStopped(f) => any(f),
@@ -455,6 +468,7 @@ fn is_capture_fact(book: &CommandBook) -> bool {
             url::<sessions::RecordAssistantText>(),
             url::<sessions::RecordToolCall>(),
             url::<sessions::RecordToolStarted>(),
+            url::<sessions::RecordEngineSessionEnded>(),
             url::<sessions::RecordToolDenied>(),
             url::<sessions::RecordNotified>(),
             url::<sessions::RecordSubagentStopped>(),

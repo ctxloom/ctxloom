@@ -111,6 +111,10 @@ fn recorded_text(arm: &Arm, entry: &v1::LogEntry, of: &Of<'_>) -> String {
                 None => first,
             }
         }
+        Arm::EngineSessionEnd(ended) => match ended.reason.as_str() {
+            "" => "engine session ended".to_string(),
+            reason => format!("engine session ended ({reason})"),
+        },
         _ => "(an entry this ctxloom cannot read)".to_string(),
     }
 }
@@ -155,6 +159,7 @@ fn recorded_tone(arm: &Arm) -> Option<Tone> {
         Arm::Subagent(_) => Some(Tone::Tool),
         Arm::Notified(_) => Some(Tone::Strong),
         Arm::ToolDenied(_) => Some(Tone::Fault),
+        Arm::EngineSessionEnd(_) => Some(Tone::Quiet),
         _ => None,
     }
 }

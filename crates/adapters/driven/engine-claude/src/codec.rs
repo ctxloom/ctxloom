@@ -223,6 +223,7 @@ const DETAIL_KEYS: &[(&str, &[&str])] = &[
     ("SubagentStop", &["agent_type"]),
     ("Notification", &["message", "title", "notification_type"]),
     ("PermissionDenied", &[]),
+    ("SessionEnd", &[]),
     // details-table: one row a native event
 ];
 

@@ -617,3 +617,23 @@ message ToolDenied {
   string reason = 4;
   map<string, string> extra = 5;
 }
+
+// The engine's own session ended (claude's SessionEnd) and why (`clear`, `logout`, `prompt_input_exit`, ...). A PLAIN RECORD: it never ends or changes the ctxloom session, whose end is its run's (the retired SessionEnded is not revived). external_id `hook:engine-end:<session>:<native session>:<reason>`.
+message RecordEngineSessionEnded {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.EngineSessionEnded"]
+  };
+
+  string native_session = 1;
+  string reason = 2;
+  map<string, string> extra = 3;
+}
+
+message EngineSessionEnded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string native_session = 1;
+  string reason = 2;
+  map<string, string> extra = 3;
+}

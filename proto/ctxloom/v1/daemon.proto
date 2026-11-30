@@ -1844,6 +1844,7 @@ message LogEntry {
     LogSubagent subagent = 16;
     LogNotified notified = 17;
     LogToolDenied tool_denied = 18;
+    LogEngineSessionEnd engine_session_end = 19;
   }
   // The engine's own data for this entry that no common arm holds, as its
   // adapter attached it to the observation: keys namespaced by engine
@@ -1949,6 +1950,12 @@ message LogToolDenied {
   string tool_use_id = 2;
   string name = 3;
   string reason = 4;
+}
+
+// The engine's own session ended. A plain entry: it does not end the ctxloom session, whose end is its run's.
+message LogEngineSessionEnd {
+  string native_session = 1;
+  string reason = 2;
 }
 
 // The assistant's turn ended. It carries no text: the words are LogWords.

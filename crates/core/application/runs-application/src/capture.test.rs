@@ -323,12 +323,17 @@ fn events_that_observe_nothing_hold_no_observation() {
     }
 }
 
-// Owner 2026-11-15 (SessionEnded is lost entirely): a session's end
-// observes nothing. An older home that still registers
-// SessionEnd is answered, and records nothing.
+// Owner 2026-11-15 (SessionEnded is lost entirely): a session's end is its
+// run's. Owner 2026-11-30: the engine's own SessionEnd is recorded as a PLAIN
+// entry, a new fact of its own; it observes nothing that could end the session.
 #[test]
-fn a_session_end_observes_nothing() {
-    assert!(observe(&session_end()).is_empty());
+fn a_session_end_observes_a_plain_record_and_nothing_that_ends_the_session() {
+    let held = observe(&session_end());
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert!(
+        matches!(held[0], Observation::EngineSessionEnded(_)),
+        "{held:?}"
+    );
 }
 
 fn session_start(source: &str, native: &str) -> HookEvent {
@@ -1151,4 +1156,26 @@ fn tool_denied_observes_its_fact() {
         ..ev
     })
     .is_empty());
+}
+
+#[test]
+fn engine_session_ended_observes_its_fact() {
+    let ev = HookEvent {
+        event: "session_end".to_string(),
+        native_session: "n1".to_string(),
+        reason: "clear".to_string(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::EngineSessionEnded(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.native_session.as_str(), f.reason.as_str()),
+        ("n1", "clear")
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:engine-end:{S}:n1:clear")
+    );
 }

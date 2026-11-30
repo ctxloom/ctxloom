@@ -1539,3 +1539,34 @@ fn tool_denied_is_recorded_on_a_live_session_once() {
         .fact(fact(), "hook:tool-denied:s:t")
         .is_empty());
 }
+
+#[test]
+fn engine_session_ended_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordEngineSessionEnded {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:engine-end:s:n:r");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::EngineSessionEnded(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:engine-end:s:n:r").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:engine-end:s:n:r")
+        .is_empty());
+}
+
+// Owner ruling 2026-11-15: a session's end is its run's. The engine's own
+// SessionEnd, recorded, changes nothing of the session: it is as live after it.
+#[test]
+fn engine_session_ended_leaves_the_session_live_and_recording() {
+    let mut session = Session::minted();
+    let ended = crate::RecordEngineSessionEnded {
+        native_session: "n1".to_string(),
+        reason: "clear".to_string(),
+        ..Default::default()
+    };
+    assert_eq!(session.fact(ended, "hook:engine-end:s:n1:clear").len(), 1);
+    assert_eq!(session.fact(prompt_fact(), "hook:prompt:s:after").len(), 1);
+}

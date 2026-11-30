@@ -600,3 +600,13 @@ fn test_tool_denied_decodes_its_payload() {
         Some("rm -rf build")
     );
 }
+
+#[test]
+fn test_engine_session_ended_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"SessionEnd","session_id":"n1","reason":"prompt_input_exit"}"#,
+    );
+    assert_eq!(ev.event, "session_end");
+    assert_eq!(ev.native_session, "n1");
+    assert_eq!(ev.reason, "prompt_input_exit");
+}

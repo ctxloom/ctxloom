@@ -141,6 +141,25 @@ fn paint_pane(
     let colour = look.colour;
     let marks_of = |all: &'_ Vec<Vec<Mark>>, at: usize| all.get(at).cloned().unwrap_or_default();
     let width = usize::from(pane.width).max(1);
+    if frame.details_open {
+        // The details take the whole pane: the asks and the log are behind
+        // them until Esc.
+        let mut lines = vec![rule(&frame.details_title, pane.width, look)];
+        for (at, line) in frame.details.iter().enumerate() {
+            let mut pieces = wrap(line, width).into_iter();
+            if let Some(first) = pieces.next() {
+                lines.push(toned(
+                    &first,
+                    &marks_of(&frame.details_marks, at),
+                    Style::default(),
+                    colour,
+                ));
+            }
+            lines.extend(pieces.map(Line::raw));
+        }
+        screen.render_widget(Paragraph::new(lines), pane);
+        return;
+    }
     // A long line of an ask wraps under itself, and an ask taller than its
     // share of the pane ends with the count of what is hidden.
     let mut wrapped: Vec<(String, Vec<Mark>)> = Vec::new();
@@ -289,7 +308,7 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
     }
     screen.render_widget(Paragraph::new(head), header);
 
-    let (columns, shown_rows) = without_empty_profiles(&frame.columns, &frame.rows);
+    let (columns, shown_rows) = (&frame.columns, &frame.rows);
     let width = usize::from(table.width);
     let mut rows = vec![Line::styled(
         fit(&format!("  {columns}"), width),
@@ -421,46 +440,6 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     }
     lines.push(line);
     lines
-}
-
-/// `text` without the columns `from` up to `to` (terminal columns).
-fn without_columns(text: &str, from: usize, to: usize) -> String {
-    let mut at = 0;
-    text.chars()
-        .filter(|c| {
-            let start = at;
-            at += columns_of(&c.to_string());
-            start < from || start >= to
-        })
-        .collect()
-}
-
-/// Whether nothing is in the columns `from` up to `to` of `text`.
-fn blank_between(text: &str, from: usize, to: usize) -> bool {
-    let mut at = 0;
-    text.chars().all(|c| {
-        let start = at;
-        at += columns_of(&c.to_string());
-        c == ' ' || start < from || start >= to
-    })
-}
-
-/// The table's header and rows without the PROFILES column, when no row
-/// has anything in it: most sessions have no profile, and its width is
-/// better spent on the columns that say something.
-fn without_empty_profiles(columns: &str, rows: &[String]) -> (String, Vec<String>) {
-    let (Some(from), Some(to)) = (columns.find("PROFILES"), columns.find("ENGINE")) else {
-        return (columns.to_string(), rows.to_vec());
-    };
-    if from >= to || !rows.iter().all(|row| blank_between(row, from, to)) {
-        return (columns.to_string(), rows.to_vec());
-    }
-    (
-        without_columns(columns, from, to),
-        rows.iter()
-            .map(|row| without_columns(row, from, to))
-            .collect(),
-    )
 }
 
 /// The header: the screen's name bold, then how many sessions are in view

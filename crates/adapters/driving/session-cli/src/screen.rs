@@ -44,7 +44,31 @@ pub const ICON_UTF8: &str = "\u{270b}";
 pub const ICON_ASCII: &str = "!";
 
 /// The table's header row, the columns in order.
-pub const HEADER: [&str; 6] = ["NAME", "STATE", "AGENT", "PROFILES", "ENGINE", "OWNER"];
+pub const HEADER: [&str; 4] = ["NAME", "STATE", "AGENT", "HARP"];
+
+/// How many characters of a first prompt stand as a row's label.
+const LABEL_CHARS: usize = 40;
+
+/// What a session is called on its row (owner 2026-11-30): its title, else
+/// the first prompt of its transcript, else its harp. One line, cut at
+/// [`LABEL_CHARS`].
+pub fn label_of(session: &v1::Session) -> String {
+    let one_line = |text: &str| {
+        let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        match words.chars().count() > LABEL_CHARS {
+            true => format!(
+                "{}\u{2026}",
+                words.chars().take(LABEL_CHARS).collect::<String>()
+            ),
+            false => words,
+        }
+    };
+    [&session.title, &session.summary]
+        .into_iter()
+        .map(|text| one_line(text))
+        .find(|text| !text.is_empty())
+        .unwrap_or_else(|| last(&session.name).to_string())
+}
 
 /// A key, as the screen takes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,6 +215,8 @@ pub struct Screen {
     /// None: owners with their children, indented.
     sort: Option<Sort>,
     prompt: Option<String>,
+    /// Whether the selected session's details are open.
+    details: bool,
     /// What `prompt` is for.
     asking: Asking,
     /// A close or a stop asked, until it is answered.
@@ -278,6 +304,15 @@ pub struct Frame {
     pub asks_focused: bool,
     /// Whether the log has the focus (the help line names its keys).
     pub log_focused: bool,
+    /// The tones of each line of `details`.
+    pub details_marks: Vec<Vec<Mark>>,
+    /// The harp of each row, in the rows' order (a row's first words are its
+    /// label, which is not it).
+    pub harps: Vec<String>,
+    /// Whether the selected session's details take the reading pane's place.
+    pub details_open: bool,
+    pub details_title: String,
+    pub details: Vec<String>,
     /// The project lines among the rows, where the rows of several projects
     /// are in view and in tree order.
     pub groups: Vec<Group>,
@@ -311,7 +346,10 @@ impl Frame {
             let names: Vec<&str> = self
                 .alerts
                 .iter()
-                .filter_map(|&at| self.rows.get(at)?.split_whitespace().next())
+                .filter_map(|&at| match self.harps.get(at) {
+                    Some(harp) => Some(harp.as_str()),
+                    None => self.rows.get(at)?.split_whitespace().next(),
+                })
                 .collect();
             lines.push(format!("highlighted: {}", names.join(", ")));
         }
@@ -333,10 +371,15 @@ impl Frame {
             };
             lines.push(format!("{mark}{row}"));
         }
-        lines.push(self.asks_title.clone());
-        lines.extend(self.asks.iter().cloned());
-        lines.push(self.log_title.clone());
-        lines.extend(self.log.iter().cloned());
+        if self.details_open {
+            lines.push(self.details_title.clone());
+            lines.extend(self.details.iter().cloned());
+        } else {
+            lines.push(self.asks_title.clone());
+            lines.extend(self.asks.iter().cloned());
+            lines.push(self.log_title.clone());
+            lines.extend(self.log.iter().cloned());
+        }
         lines.push("---".to_string());
         lines.join("\n") + "\n"
     }
@@ -399,6 +442,7 @@ impl Screen {
             filters: BTreeMap::new(),
             sort,
             prompt: None,
+            details: false,
             asking: Asking::Filter,
             confirm: None,
             pending: None,
@@ -553,6 +597,12 @@ impl Screen {
                 "profile" => has(&session.profiles),
                 "tag" => has(&session.tags),
                 "owner" => last(&session.owner) == value,
+                "name" => {
+                    let wanted = value.to_lowercase();
+                    [&session.title, &session.summary, &session.name]
+                        .iter()
+                        .any(|text| text.to_lowercase().contains(&wanted))
+                }
                 "state" => state_shown(session) == *value || state_word(session) == *value,
                 _ => true,
             }
@@ -745,22 +795,30 @@ impl Screen {
                 self.prompt = Some(String::new());
                 None
             }
+            Key::Enter | Key::Esc | Key::Char('d' | 'm' | 'c' | 'x') => {
+                self.session_key(&key, before);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// The keys that act on the selected session `before`: its details
+    /// (Enter, `d`, closed by Esc), a message (`m`), a close (`c`) and a stop
+    /// (`x`), the last two asking first.
+    fn session_key(&mut self, key: &Key, before: Option<String>) {
+        match key {
+            Key::Enter | Key::Char('d') if before.is_some() => self.details = true,
+            Key::Esc => self.details = false,
             Key::Char('m') => {
                 if let Some(session) = before {
                     self.asking = Asking::Message { session };
                     self.prompt = Some(String::new());
                 }
-                None
             }
-            Key::Char('c') => {
-                self.confirm = before.map(Confirm::Close);
-                None
-            }
-            Key::Char('x') => {
-                self.confirm = before.map(Confirm::Stop);
-                None
-            }
-            _ => None,
+            Key::Char('c') => self.confirm = before.map(Confirm::Close),
+            Key::Char('x') => self.confirm = before.map(Confirm::Stop),
+            _ => {}
         }
     }
 
@@ -942,13 +1000,17 @@ impl Screen {
     }
 
     fn cells(&self, depth: usize, session: &v1::Session) -> Vec<String> {
+        let label = label_of(session);
+        let harp = last(&session.name);
         vec![
-            format!("{}{}", "  ".repeat(depth), last(&session.name)),
+            format!("{}{label}", "  ".repeat(depth)),
             self.state_cell(session),
             session.agent.clone(),
-            session.profiles.join(","),
-            session.engine.clone(),
-            last(&session.owner).to_string(),
+            // A label that is the harp says it once.
+            match label == harp {
+                true => String::new(),
+                false => harp.to_string(),
+            },
         ]
     }
 
@@ -1025,6 +1087,100 @@ impl Screen {
         Some(std::time::Duration::from_secs(
             u64::try_from(now.saturating_sub(changed.seconds)).unwrap_or(0),
         ))
+    }
+
+    /// A row's marks: the state cell's, and the harp column quiet.
+    fn row_marks_of(&self, session: &v1::Session, state_at: usize, harp_at: usize) -> Vec<Mark> {
+        let mut marks = self.state_marks(session, state_at);
+        let harp = last(&session.name);
+        if label_of(session) != harp {
+            marks.push(Mark {
+                at: harp_at,
+                len: harp.chars().count(),
+                tone: Tone::Quiet,
+            });
+        }
+        marks
+    }
+
+    /// The selected session as the daemon gives it, a line for each of what
+    /// it says: the title first. Long values are the display's to wrap.
+    fn details_section(&self, selected: Option<&str>) -> (String, Vec<String>, Vec<Vec<Mark>>) {
+        let Some(session) = selected.and_then(|name| self.sessions.get(name)) else {
+            return (String::new(), Vec::new(), Vec::new());
+        };
+        let title = format!("--- details of {}", last(&session.name));
+        let at = |time: &Option<daemon_proto::google::protobuf::Timestamp>| {
+            time.as_ref()
+                .map(|t| sessions_application::stamp::text((*t).into()))
+                .unwrap_or_default()
+        };
+        let list = |values: &[String]| {
+            values
+                .iter()
+                .map(|v| last(v))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let (state, age) = (
+            state_shown(session),
+            self.since(session).map(duration_text::format_age),
+        );
+        let mut fields: Vec<(&str, String)> = vec![
+            ("title", session.title.clone()),
+            ("first prompt", session.summary.clone()),
+            ("name", session.name.clone()),
+            (
+                "state",
+                match age {
+                    Some(age) => format!("{state} for {age}"),
+                    None => state,
+                },
+            ),
+            ("agent", session.agent.clone()),
+            ("engine", session.engine.clone()),
+            ("profiles", session.profiles.join(", ")),
+            ("tags", session.tags.join(", ")),
+            ("owner", last(&session.owner).to_string()),
+            ("children", list(&session.children)),
+            ("started", at(&session.start_time)),
+            ("ended", at(&session.end_time)),
+            ("native session", session.native_session.clone()),
+            ("project root", session.project_root.clone()),
+            ("output folder", session.output_dir.clone()),
+        ];
+        if let Some(grant) = &session.grant {
+            fields.push(("mcp servers", grant.mcp_servers.join(", ")));
+            fields.push(("permissions", grant.permissions.clone()));
+        }
+        if let Some(failure) = &session.last_failure {
+            fields.push((
+                "last failure",
+                format!("{} {}", failure.kind, failure.detail),
+            ));
+        }
+        let waiting: Vec<String> = self
+            .waiting_asks(&session.name)
+            .iter()
+            .map(|ask| format!("{} {}", last(&ask.name), ask.tool_name))
+            .collect();
+        fields.push(("asks waiting", waiting.join("; ")));
+        let width = fields.iter().map(|(key, _)| key.len()).max().unwrap_or(0);
+        let mut lines = Vec::new();
+        let mut marks = Vec::new();
+        for (key, value) in fields {
+            let value = plain(&value);
+            if value.is_empty() {
+                continue;
+            }
+            lines.push(format!("  {key:<width$}  {value}"));
+            marks.push(vec![Mark {
+                at: 2,
+                len: key.len(),
+                tone: Tone::Quiet,
+            }]);
+        }
+        (title, lines, marks)
     }
 
     /// The selected session's log as lines, the view it was scrolled to.
@@ -1119,11 +1275,13 @@ impl Screen {
             .into_iter()
             .unzip();
         let (log, log_marks) = self.log_section(selected_name.as_deref());
-        let name_width = widths[0];
+        let harp_at = widths[..3].iter().map(|w| w + 1).sum::<usize>();
         let row_marks = rows
             .iter()
-            .map(|(_, session)| self.state_marks(session, name_width + 1))
+            .map(|(_, session)| self.row_marks_of(session, widths[0] + 1, harp_at))
             .collect();
+        let (details_title, details, details_marks) =
+            self.details_section(selected_name.as_deref());
         Frame {
             header: self.header(),
             status,
@@ -1143,6 +1301,14 @@ impl Screen {
             asks_focused: self.focus == Focus::Asks,
             log_focused: self.focus == Focus::Log,
             groups: self.groups(&rows),
+            harps: rows
+                .iter()
+                .map(|(_, s)| last(&s.name).to_string())
+                .collect(),
+            details_open: self.details && selected_name.is_some(),
+            details_title,
+            details,
+            details_marks,
             small: self
                 .size
                 .and_then(|(width, height)| too_small(width, height)),

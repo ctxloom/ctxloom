@@ -726,9 +726,9 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     between the table and the asks), `1`..`9` (choose the nth option of the
     ask in focus), `y` and `n` (answer a confirmation), `s` (sort by the next
     column), `r` (reverse the sort), `f` (opens the filter prompt: the next
-    line is `<field>=<value>`, an empty one clears), `q` (quit). A frame is:
+    line is `<field>=<value>`, an empty one clears), `q` (quit), `m`, `c` and `x` (message, close and stop the selected session), `d` or `enter` (open its details, `esc` closes them), `pgup`, `pgdn`, `home` and `end` (scroll the log). A frame is:
     a header line naming the scope, the filter and the sort, an inbox table (its
-    header row `NAME STATE AGENT PROFILES ENGINE OWNER` and one row
+    header row `NAME STATE AGENT HARP` and one row
     per session, the selected one marked `>`, a row an ask waits on in the state `! ASK`, and `! ASK x2` when two wait; a live session's state is `working` while a turn is in flight (a prompt with no turn end after it) and `idle` otherwise, and each state is followed by the time since the session's last activity (any log entry), `idle 3m`, `! ASK 12s`, rounded down to the largest whole unit: `s`, `m`, `h`, `d`), a line `--- asks of <harp>`,
     its asks, a line `--- log of <harp>`, and its log entries oldest first.
     A line `resize <columns>x<rows>` tells the screen the terminal's size (a
@@ -743,11 +743,45 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"
       When I start "ctxloom top --format text" in a terminal and read its frames
-      Then the first frame's header row is "NAME STATE AGENT PROFILES ENGINE OWNER"
+      Then the first frame's header row is "NAME STATE AGENT HARP"
       And the first frame has a row for "amber-quiet-heron" and a row for "brisk-copper-moth"
       And exactly one row is marked "> ", the first row until a key moves it
       And the table comes before the line "--- asks of <the selected row's harp>", which comes before the line "--- log of <the selected row's harp>"
       And nothing but the table's rows, those two sections and the header is in the frame
+
+    Scenario: A session is labelled by its title, then its first prompt, then its harp, the harp beside it
+      # new: DRAFT (owner decision 2026-11-30: the title is the row's main label; the harp is secondary).
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose hooks delivered the prompt "review the migration"
+      And the session "brisk-copper-moth" is titled "projections: success on failure"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      Then the first frame's header row is "NAME STATE AGENT HARP"
+      And the row for "brisk-copper-moth" is labelled "projections: success on failure"
+      And the row for "amber-quiet-heron" is labelled "amber-quiet-heron"
+
+    Scenario: The on-screen filter name matches the title as well as the harp
+      # new: DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+      And the session "brisk-copper-moth" is titled "projections: success on failure"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "f" and type "name=projections"
+      Then the frame has a row for "brisk-copper-moth" and no row for "amber-quiet-heron"
+
+    Scenario: d or enter opens the selected session's details in the reading pane's place, and esc closes them
+      # new: DRAFT (owner 2026-11-30). Profiles, engine and owner are here, no longer in the table.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"
+      And the session "brisk-copper-moth" is titled "projections: success on failure"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "d"
+      Then the details section shows "projections: success on failure"
+      And the details section shows "amber-quiet-heron"
+      And the details section shows "reviewer"
+      And the details section shows "claude-code"
+      When I press "esc"
+      Then the details section is closed
 
     Scenario: A scoped screen is an inbox of its scope alone
       # new: DRAFT.

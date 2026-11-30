@@ -331,7 +331,7 @@ impl Sort {
         let last = |name: &str| name.rsplit('/').next().unwrap_or_default().to_string();
         let key = |session: &v1::Session| -> (String, String) {
             let text = match self.column {
-                "name" => last(&session.name),
+                "name" => crate::screen::label_of(session).to_lowercase(),
                 "state" => format!("{:03}", session.state),
                 "agent" => session.agent.clone(),
                 "profile" => session.profiles.first().cloned().unwrap_or_default(),

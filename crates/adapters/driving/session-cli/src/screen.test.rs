@@ -103,7 +103,7 @@ fn a_snapshot_ends_the_waiting_and_fills_the_table() {
     assert_eq!(frame.rows.len(), 3);
     assert_eq!(
         frame.columns.split_whitespace().collect::<Vec<_>>(),
-        ["NAME", "STATE", "AGENT", "PROFILES", "ENGINE", "OWNER"]
+        ["NAME", "STATE", "AGENT", "HARP"]
     );
 }
 
@@ -663,10 +663,6 @@ fn test_the_raised_hand_takes_two_columns_and_the_table_stays_aligned() {
         before(&frame.columns, "AGENT"),
         "{frame:?}"
     );
-    assert_eq!(
-        before(&frame.rows[1], "claude-code"),
-        before(&frame.columns, "ENGINE")
-    );
 }
 
 #[test]
@@ -748,7 +744,7 @@ fn test_a_row_the_daemon_gave_no_change_time_has_no_timer() {
     screen.tick(5_000);
     let row = &screen.frame().rows[0];
     let words: Vec<&str> = row.split_whitespace().collect();
-    assert_eq!(words, ["amber-quiet-heron", "live", "claude-code"], "{row}");
+    assert_eq!(words, ["amber-quiet-heron", "live"], "{row}");
 }
 
 #[test]
@@ -1741,4 +1737,238 @@ fn test_the_confirmation_is_strong_toned() {
         "{:?}",
         frame.status
     );
+}
+
+fn titled(harp: &str, title: &str, summary: &str) -> v1::Session {
+    v1::Session {
+        title: title.to_string(),
+        summary: summary.to_string(),
+        engine: "claude-code".to_string(),
+        profiles: vec!["dev".to_string(), "rust".to_string()],
+        tags: vec!["bundle-a".to_string()],
+        ..session(harp, "amber-quiet-heron", "reviewer", 20)
+    }
+}
+
+fn labelled() -> Screen {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![
+            titled(
+                "stevie-gates-dev",
+                "building an MCP tool",
+                "the first prompt",
+            ),
+            titled("brisk-copper-moth", "", "fix the flaky test please"),
+            session("quiet-silver-fern", "", "", 5),
+        ],
+        vec![],
+    ));
+    screen
+}
+
+fn row_of<'a>(frame: &'a Frame, needle: &str) -> &'a String {
+    frame
+        .rows
+        .iter()
+        .find(|r| r.contains(needle))
+        .unwrap_or_else(|| panic!("{needle} in {:?}", frame.rows))
+}
+
+use super::Frame;
+
+#[test]
+fn test_a_sessions_title_is_the_rows_label_then_its_first_prompt_then_its_harp() {
+    let frame = labelled().frame();
+    assert!(
+        row_of(&frame, "stevie-gates-dev").starts_with("building an MCP tool"),
+        "{:?}",
+        frame.rows
+    );
+    assert!(
+        row_of(&frame, "brisk-copper-moth").starts_with("fix the flaky test please"),
+        "{:?}",
+        frame.rows
+    );
+    assert!(
+        row_of(&frame, "quiet-silver-fern").starts_with("quiet-silver-fern"),
+        "{:?}",
+        frame.rows
+    );
+}
+
+#[test]
+fn test_the_harp_is_a_quiet_column_of_its_own_only_where_the_label_is_not_the_harp() {
+    let frame = labelled().frame();
+    assert!(
+        frame.columns.ends_with("HARP") || frame.columns.contains("HARP"),
+        "{}",
+        frame.columns
+    );
+    for (at, row) in frame.rows.iter().enumerate() {
+        let quiet = painted_with(row, &frame.row_marks[at], Tone::Quiet);
+        let harp = ["stevie-gates-dev", "brisk-copper-moth"]
+            .into_iter()
+            .find(|h| row.contains(h));
+        if let Some(harp) = harp {
+            assert!(quiet.iter().any(|q| q == harp), "{row:?} {quiet:?}");
+        }
+    }
+    // The row whose label is its harp says it once.
+    assert_eq!(
+        row_of(&frame, "quiet-silver-fern")
+            .matches("quiet-silver-fern")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn test_profiles_engine_and_owner_are_no_longer_columns_of_the_table() {
+    let frame = labelled().frame();
+    for gone in ["PROFILES", "ENGINE", "OWNER"] {
+        assert!(!frame.columns.contains(gone), "{}", frame.columns);
+    }
+    assert!(!row_of(&frame, "stevie-gates-dev").contains("claude-code"));
+}
+
+#[test]
+fn test_the_filter_name_matches_the_title_the_first_prompt_and_the_harp() {
+    for (text, shown) in [
+        ("mcp", "stevie-gates-dev"),
+        ("flaky", "brisk-copper-moth"),
+        ("silver", "quiet-silver-fern"),
+    ] {
+        let mut screen = labelled();
+        screen.key(Key::Char('f'));
+        screen.key(Key::Text(format!("name={text}")));
+        let frame = screen.frame();
+        assert_eq!(frame.rows.len(), 1, "{text}: {:?}", frame.rows);
+        assert!(frame.rows[0].contains(shown), "{:?}", frame.rows);
+    }
+}
+
+#[test]
+fn test_the_sort_by_name_orders_by_the_label_the_row_shows() {
+    let mut screen = Screen::new("this project", Some(Sort::of(Some("name")).unwrap()));
+    screen.apply(snapshot(
+        vec![
+            titled("aaa-first-harp", "zebra work", ""),
+            titled("zzz-last-harp", "apple work", ""),
+        ],
+        vec![],
+    ));
+    let rows = screen.frame().rows;
+    assert!(rows[0].starts_with("apple work"), "{rows:?}");
+}
+
+fn detailed() -> Screen {
+    let mut screen = Screen::new("this project", None);
+    let mut one = titled(
+        "stevie-gates-dev",
+        "building an MCP tool",
+        "the first prompt",
+    );
+    one.native_session = "native-123".to_string();
+    one.project_root = "/work/api".to_string();
+    one.output_dir = "/work/api/out".to_string();
+    one.children = vec!["projects/p/sessions/child-one-here".to_string()];
+    one.grant = Some(v1::SessionGrant {
+        mcp_servers: vec!["ctxloom".to_string(), "taskloom".to_string()],
+        permissions: "{\"allow\":[\"Bash(ls)\"]}".to_string(),
+    });
+    one.last_failure = Some(v1::SessionFailure {
+        kind: "rate-limited".to_string(),
+        detail: "slow down".to_string(),
+        ..v1::SessionFailure::default()
+    });
+    screen.apply(snapshot(vec![one], vec![ask("ask-a", "stevie-gates-dev")]));
+    screen
+}
+
+fn detail_text(screen: &Screen) -> String {
+    screen.frame().details.join("\n")
+}
+
+#[test]
+fn test_enter_and_d_open_the_selected_sessions_details_and_escape_closes_them() {
+    for key in [Key::Enter, Key::Char('d')] {
+        let mut screen = detailed();
+        assert!(!screen.frame().details_open);
+        screen.key(key);
+        let frame = screen.frame();
+        assert!(frame.details_open);
+        assert!(
+            frame.text().contains("--- details of stevie-gates-dev"),
+            "{}",
+            frame.text()
+        );
+        // The details take the reading pane's place.
+        assert!(!frame.text().contains("--- log of"), "{}", frame.text());
+        screen.key(Key::Esc);
+        assert!(!screen.frame().details_open);
+    }
+}
+
+#[test]
+fn test_the_details_say_the_session_as_the_daemon_gives_it_the_title_first() {
+    let mut screen = detailed();
+    screen.key(Key::Char('d'));
+    let text = detail_text(&screen);
+    let at = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("{needle} in {text}"))
+    };
+    assert!(at("building an MCP tool") < at("projects/p/sessions/stevie-gates-dev"));
+    for needle in [
+        "the first prompt",
+        "reviewer",
+        "claude-code",
+        "dev, rust",
+        "bundle-a",
+        "amber-quiet-heron",
+        "child-one-here",
+        "native-123",
+        "/work/api",
+        "/work/api/out",
+        "ctxloom, taskloom",
+        "Bash(ls)",
+        "rate-limited",
+        "slow down",
+        "ask-a",
+        "Bash",
+    ] {
+        at(needle);
+    }
+}
+
+#[test]
+fn test_the_details_say_the_state_with_its_age_and_the_start_time() {
+    let mut screen = detailed();
+    screen.tick(100_000);
+    screen.key(Key::Char('d'));
+    let text = detail_text(&screen);
+    assert!(text.contains("state") && text.contains("live"), "{text}");
+    assert!(text.contains("started"), "{text}");
+    assert!(text.contains("1970-01-01 00:00:20"), "{text}");
+}
+
+#[test]
+fn test_escape_with_no_details_open_does_nothing_and_the_details_follow_the_selection() {
+    let mut screen = labelled();
+    assert_eq!(screen.key(Key::Esc), None);
+    screen.key(Key::Char('d'));
+    let first = screen.frame().details.join("\n");
+    screen.key(Key::Down);
+    assert_ne!(first, screen.frame().details.join("\n"));
+    assert!(screen.frame().details_open);
+}
+
+#[test]
+fn test_the_detail_lines_are_plain_and_one_line_each() {
+    let mut screen = detailed();
+    screen.key(Key::Char('d'));
+    for line in screen.frame().details {
+        assert!(!line.chars().any(char::is_control), "{line:?}");
+    }
 }

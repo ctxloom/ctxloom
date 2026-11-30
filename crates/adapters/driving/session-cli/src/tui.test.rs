@@ -503,51 +503,14 @@ fn painted_rows(frame: &Frame, width: u16) -> Vec<String> {
         .collect()
 }
 
-const WITH: &str = "NAME   STATE AGENT    PROFILES ENGINE OWNER";
-
-#[test]
-fn test_the_profiles_column_goes_when_no_row_has_a_profile() {
-    let lines = painted_rows(
-        &table(WITH, &["amber  live  reviewer          claude amber"]),
-        80,
-    );
-    assert!(lines.iter().all(|l| !l.contains("PROFILES")), "{lines:#?}");
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.starts_with("  NAME   STATE AGENT    ENGINE OWNER")),
-        "{lines:#?}"
-    );
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.starts_with("  amber  live  reviewer claude amber")),
-        "{lines:#?}"
-    );
-}
-
-#[test]
-fn test_the_profiles_column_stays_when_a_row_has_one() {
-    let lines = painted_rows(
-        &table(
-            WITH,
-            &[
-                "amber  live  reviewer default  claude amber",
-                "brisk  live  fixer             claude amber",
-            ],
-        ),
-        80,
-    );
-    assert!(lines.iter().any(|l| l.contains("PROFILES")), "{lines:#?}");
-    assert!(lines.iter().any(|l| l.contains("default")), "{lines:#?}");
-}
+const WITH: &str = "NAME   STATE AGENT    HARP";
 
 #[test]
 fn test_a_row_wider_than_the_terminal_ends_in_an_ellipsis_in_its_last_column() {
     let lines = painted_rows(
         &table(
             WITH,
-            &["amber  live  reviewer          claude amber-quiet-heron-with-a-long-name"],
+            &["amber  live  reviewer amber-quiet-heron-with-a-long-name"],
         ),
         40,
     );
@@ -557,7 +520,7 @@ fn test_a_row_wider_than_the_terminal_ends_in_an_ellipsis_in_its_last_column() {
         .expect("the row");
     assert_eq!(row.chars().count(), 40, "{row:?}");
     assert!(row.ends_with('\u{2026}'), "{row:?}");
-    assert!(row.contains("claude amber-q"), "{row:?}");
+    assert!(row.contains("reviewer amber-q"), "{row:?}");
 }
 
 #[test]

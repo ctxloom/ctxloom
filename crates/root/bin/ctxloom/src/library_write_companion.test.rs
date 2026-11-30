@@ -337,9 +337,11 @@ fn test_list_answers_each_names_program_and_whether_it_resolves_after_add() {
     assert_eq!(reports_as(&doc, "companions.0.resolves"), "true");
     assert_eq!(bin.ran().lines().count(), probes, "listing ran nothing");
     // Off the PATH it was found on, it no longer resolves (OD-10: the name
-    // is found where it is asked).
+    // is found where it is asked): the host's own PATH, the stub's directory
+    // not on it.
+    let host_path = crate::tests::host_var("PATH").unwrap_or_default();
     let elsewhere = project.run_with(
-        &[("PATH", project.dir().to_str().expect("utf-8"))],
+        &[("PATH", host_path.to_str().expect("utf-8"))],
         &["companion", "list", "--format", "json"],
     );
     assert_eq!(

@@ -157,6 +157,15 @@ impl Common {
     /// per call, `<parent pid> <args>`: the parent is the process that ran
     /// it (the shim execs `sh`, so `$PPID` is the caller).
     pub(crate) fn record_git_calls_next(&mut self) {
+        if os::host().flavor() != os::Flavor::Unix {
+            // The recording git is an `sh` script over the real one: through
+            // Git Bash its file URLs and its caller's pid are not what a
+            // native git is given and answers (CI run 46383200590).
+            panic!(
+                "{}the recording git is an sh script over a native git",
+                files::UNSUPPORTED
+            );
+        }
         let path = self
             .env
             .iter()

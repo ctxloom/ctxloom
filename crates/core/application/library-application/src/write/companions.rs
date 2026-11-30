@@ -112,11 +112,19 @@ impl Project {
         match probe.loadout(&bin, &self.probe_site) {
             CompanionLoadout::Loaded(_) => {}
             CompanionLoadout::Absent => {
+                let path = self
+                    .probe_site
+                    .env
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
+                    .map(|(_, value)| value.clone())
+                    .unwrap_or_default();
                 return Err(WriteError::CompanionProgramMissing {
                     program: bin,
                     name: name.to_string(),
+                    path,
                 }
-                .into())
+                .into());
             }
             CompanionLoadout::NoLoadout(detail) | CompanionLoadout::ProbeFailed(detail) => {
                 return Err(WriteError::NotACompanion {

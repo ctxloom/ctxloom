@@ -129,8 +129,8 @@ write_errors! {
     RootNeedsEngine { name } = "write-root-needs-engine";
     /// A name that is no companion's.
     CompanionName { name } = "write-companion-name";
-    /// A companion whose program is not on the `PATH`.
-    CompanionProgramMissing { program, name } = "write-companion-program-missing";
+    /// A companion whose program is not on the `PATH` (`path`: the one searched).
+    CompanionProgramMissing { program, name, path } = "write-companion-program-missing";
     /// A command that does not answer the probe.
     NotACompanion { command, detail } = "write-not-a-companion";
     /// A command that prints no loadout.

@@ -413,7 +413,9 @@ async fn a_delete_destroys_the_session_its_runs_and_its_directory() {
         + head(&f.world, runs::RUN_DOMAIN, run).await;
     let done = f.api.delete_session(delete(NAME, true)).await.unwrap();
     assert_eq!(done.applied, Some(true));
-    assert_eq!(done.events_destroyed, events);
+    // The run was enqueued and never ended: the destroy ends it (its end, and
+    // its incarnation's) through the kernel before it purges, two events more.
+    assert_eq!(done.events_destroyed, events + 2);
     assert_eq!(done.bytes_freed, 7);
     assert!(purged(&f.world, sessions::SESSION_DOMAIN, session).await);
     assert!(purged(&f.world, runs::RUN_DOMAIN, run).await);
@@ -581,6 +583,79 @@ async fn even_if_live_destroys_a_session_its_lock_cannot_prove_ended() {
         .unwrap();
     assert_eq!(done.applied, Some(true));
     assert_eq!(f.places.held().destroyed, [HARP]);
+}
+
+/// `HARP`'s first run enqueued, leased to a frontend and its runner started:
+/// a live session's run, through the kernel as every commit is.
+async fn a_live_run(f: &Fixture) {
+    let session = uid_of(HARP);
+    runs_application::Enqueuer::new(Arc::clone(&f.world))
+        .enqueue(runs_application::EnqueueRequest {
+            session: session.clone(),
+            incarnation: 1,
+            mode: runs::RunMode::Interactive,
+            evidence: runs_application::Evidence::passing("claude-code"),
+            grant: None,
+            spec: None,
+        })
+        .await
+        .unwrap();
+    let run = runs::run_root(&session, 1);
+    f.world
+        .handle(runs_application::lease_taken_book(&run, "frontend:42", 60))
+        .await
+        .unwrap();
+    let who = runs_application::Identity {
+        run,
+        session: Uuid::from_bytes(*uuid::Uuid::parse_str(&session).unwrap().as_bytes()),
+        incarnation: 1,
+        harp: HARP.to_string(),
+        depth: 0,
+    };
+    runs_application::Facts::new(Arc::clone(&f.world))
+        .record(
+            &who,
+            runs_application::RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
+                runtime: "host".to_string(),
+                workspace: ROOT.to_string(),
+                pid: 7,
+            }),
+        )
+        .await
+        .unwrap();
+}
+
+// The destroy of a LIVE session (`--even-if-live`) ends its run and its
+// incarnation through the kernel BEFORE it purges the history, so the models
+// the kernel folds inline (the pending launches, the board) have the end as
+// they have any other, and no purge is left to hand-deliver it: the run is
+// not counted started and its lease is not open, with no catch-up.
+#[tokio::test]
+async fn destroying_a_live_session_ends_its_run_through_the_kernel_before_the_purge() {
+    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    a_live_run(&f).await;
+    f.locks
+        .0
+        .lock()
+        .unwrap()
+        .insert(HARP.to_string(), State::Live);
+    assert_eq!(f.world.launches.pending().started().len(), 1, "started");
+    assert_eq!(f.world.launches.pending().leases().len(), 1, "leased");
+    let done = f
+        .api
+        .delete_session(v1::DeleteSessionRequest {
+            even_if_live: true,
+            ..delete(NAME, true)
+        })
+        .await
+        .unwrap();
+    assert_eq!(done.applied, Some(true));
+    assert!(
+        f.world.launches.pending().started().is_empty(),
+        "no run live"
+    );
+    assert!(f.world.launches.pending().launches().is_empty());
+    assert!(f.world.launches.pending().leases().is_empty(), "no lease");
 }
 
 // Unix is unchanged: `--even-if-live` removes a session whose lock is held.

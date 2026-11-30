@@ -25,7 +25,7 @@
 use std::sync::Arc;
 
 use angzarr_embedded::v1::{event_page, EventPage, Uuid};
-use angzarr_embedded::{Catalog, Payload, Processed, ReadStore, Store};
+use angzarr_embedded::Payload;
 use pending_launches::{PendingLaunch, StartedRun};
 use run_ports::Edge;
 use runs_application::Facts;
@@ -129,22 +129,12 @@ impl<E: Edge + 'static> Daemon<E> {
     /// incarnation ended and its checkout let go; each whose frontend is
     /// gone without reporting is ended as a kill (started) or orphaned
     /// (never started). Whether it did anything.
-    pub(crate) async fn end_the_adopted<S: ReadStore + Store + Processed>(
-        &mut self,
-        store: &S,
-        catalog: &Catalog,
-    ) -> bool {
+    pub(crate) async fn end_the_adopted(&mut self) -> bool {
         if self.adopted.is_empty() {
             return false;
         }
         // Where a run is, once its session's mint is seen.
-        let started = match self.caught_up_launches(store, catalog).await {
-            Ok((_, started)) => started,
-            Err(why) => {
-                (self.say)(&format!("the adopted runs' catch-up failed: {why}"));
-                return false;
-            }
-        };
+        let (_, started) = self.launches_now();
         let mut busy = false;
         let runs: Vec<String> = self.adopted.keys().cloned().collect();
         for run in runs {

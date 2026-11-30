@@ -1,4 +1,4 @@
-//! The Bus proof (Unit 10e, Stage 1): a `PendingModel` fed by
+//! The Bus proof (Unit 10e, Stage 1): a `PendingLaunches` fed by
 //! angzarr-embedded's `Bus` (an EPHEMERAL projector subscription, its marks
 //! in memory, folding every stream from sequence 0 each serve) equals the
 //! one a `CatchUp` feeds, which is how the launcher holds it today. Run over
@@ -58,7 +58,7 @@ use test_dir::TestDir;
 use tokio::sync::Notify;
 
 use super::*;
-use crate::{Owed, PendingLaunch, PendingModel, StartedRun};
+use crate::{Owed, PendingLaunch, PendingLaunches, StartedRun};
 
 /// The longest a test waits for a bus to deliver what it owes. Never the
 /// pace of a passing test (it waits on the bus's reports, not on a clock).
@@ -169,7 +169,7 @@ struct Snap {
     owed: Vec<Owed>,
 }
 
-fn snap(model: &PendingModel) -> Snap {
+fn snap(model: &PendingLaunches) -> Snap {
     let pending = model.pending();
     Snap {
         launches: pending.launches(),
@@ -181,7 +181,7 @@ fn snap(model: &PendingModel) -> Snap {
 /// The model fed as the launcher feeds it today: `CatchUp` steps, held in
 /// memory, the record kept across steps (it is what finds a purge).
 struct Oracle {
-    catch_up: CatchUp<PendingModel>,
+    catch_up: CatchUp<PendingLaunches>,
     registry: Registry,
 }
 
@@ -284,7 +284,7 @@ fn clock() -> Timestamp {
 /// crash point) after the `pause_at`th event.
 #[derive(Clone)]
 struct Shared {
-    model: Arc<PendingModel>,
+    model: Arc<PendingLaunches>,
     handled: Arc<AtomicUsize>,
     pause: Option<(usize, Arc<Notify>)>,
     /// After the `at`th event: say so on `parked`, and hold the handler
@@ -300,7 +300,7 @@ struct Park {
 }
 
 impl Shared {
-    fn new(model: &Arc<PendingModel>) -> Shared {
+    fn new(model: &Arc<PendingLaunches>) -> Shared {
         Shared {
             model: Arc::clone(model),
             handled: Arc::new(AtomicUsize::new(0)),
@@ -526,7 +526,7 @@ async fn equal_on<S: Backend>(store: &S) {
     );
     for rig in rigs() {
         for instances in [1, 4] {
-            let model = Arc::new(PendingModel::default());
+            let model = Arc::new(PendingLaunches::default());
             let shared = Shared::new(&model);
             drain(store, rig, &shared, instances).await;
             assert_eq!(
@@ -569,7 +569,7 @@ async fn purge_live_on<S: Backend>(store: &S, writer: &S, rig: Rig) {
     let before = oracle.step(store).await;
     assert_eq!(before.started.len(), 1);
     assert_eq!(before.owed.len(), 1);
-    let model = Arc::new(PendingModel::default());
+    let model = Arc::new(PendingLaunches::default());
     let shared = Shared::new(&model);
     live(store, rig, &shared, 2, |idles| async move {
         idles.until("the history", || snap(&model), &before).await;
@@ -599,7 +599,7 @@ async fn purge_then_restart_on<S: Backend>(store: &S, rig: Rig) {
     // purge test below holds the long-lived pair equal.)
     let after = Oracle::new().step(store).await;
     assert_ne!(after, before);
-    let model = Arc::new(PendingModel::default());
+    let model = Arc::new(PendingLaunches::default());
     let shared = Shared::new(&model);
     drain(store, rig, &shared, 2).await;
     assert_eq!(snap(&model), after, "{rig:?}");
@@ -660,7 +660,7 @@ async fn restart_on<S: Backend>(store: &S, rig: Rig) {
     );
 
     // The first process: crashes (its serve dropped) after three events.
-    let crashed = Arc::new(PendingModel::default());
+    let crashed = Arc::new(PendingLaunches::default());
     let note = Arc::new(Notify::new());
     let mut first = Shared::new(&crashed);
     first.pause = Some((3, Arc::clone(&note)));
@@ -680,7 +680,7 @@ async fn restart_on<S: Backend>(store: &S, rig: Rig) {
     );
 
     // The next process: a fresh model, a fresh subscription, from 0.
-    let model = Arc::new(PendingModel::default());
+    let model = Arc::new(PendingLaunches::default());
     let second = Shared::new(&model);
     drain(store, rig, &second, 1).await;
     assert_eq!(second.handled(), total, "every event again: {rig:?}");
@@ -715,7 +715,7 @@ async fn stall_probe_on<S: Backend>(store: &S, writer: &S, rig: Rig) {
     append_all(store, &initial()).await;
     let mut oracle = Oracle::new();
     let history = oracle.step(store).await;
-    let model = Arc::new(PendingModel::default());
+    let model = Arc::new(PendingLaunches::default());
     let shared = Shared::new(&model);
     live(store, rig, &shared, 2, |idles| async move {
         idles.until("the history", || snap(&model), &history).await;
@@ -797,7 +797,7 @@ async fn commit_while_busy_on<S: Backend>(store: &S, rig: Rig) {
     append_all(store, &initial()).await;
     let mut oracle = Oracle::new();
     let history = oracle.step(store).await;
-    let model = Arc::new(PendingModel::default());
+    let model = Arc::new(PendingLaunches::default());
     let mut shared = Shared::new(&model);
     let park = Park {
         at: events_of(&initial()) + 1,

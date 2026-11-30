@@ -31,6 +31,23 @@ impl World {
     async fn new() -> World {
         let store = FaultyStore::<MemoryStore>::default();
         let core = InProcessCore::start(store.clone()).await;
+        World::minted_on(store, core).await
+    }
+
+    /// `new` on a core of the daemon's kind: the read models registered in
+    /// its kernel, which `kept` hands back.
+    async fn registered() -> (World, Projectors) {
+        let store = FaultyStore::<MemoryStore>::default();
+        let mut kept = Projectors::default();
+        let core = InProcessCore::start_with(store.clone(), |store| {
+            kept = Projectors::filled(store);
+            kept.clone()
+        })
+        .await;
+        (World::minted_on(store, core).await, kept)
+    }
+
+    async fn minted_on(store: FaultyStore<MemoryStore>, core: Core) -> World {
         let edge = core.edge();
         let mint = sessions::MintSession {
             harp: "amber-swift-owl".to_string(),
@@ -317,6 +334,33 @@ async fn the_pending_launches_catch_up_over_the_cores_store_and_catalog() {
         .await
         .unwrap();
     assert!(pending.projector().pending().launches().is_empty());
+}
+
+// The pending launches are a held projection the daemon's kernel folds inline
+// (S32), like the board: a run enqueued through the real App is owed a runner
+// in the handle at once, with no catch-up walk of the store, and is not once
+// its runner started. The runner (`Daemon`) reads this handle.
+#[tokio::test]
+async fn the_pending_launches_are_folded_inline_by_the_kernel_with_no_catch_up() {
+    let (world, kept) = World::registered().await;
+    let launches = kept.launches.expect("the daemon's kernel registers them");
+    let owed = launches.pending().launches();
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].session, SESSION);
+    assert_eq!(owed[0].incarnation, 1);
+    Facts::new(world.edge())
+        .record(
+            &world.identity,
+            RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
+                runtime: "claude-code".to_string(),
+                workspace: "/work".to_string(),
+                pid: 0,
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(launches.pending().launches().is_empty());
+    assert_eq!(launches.pending().started().len(), 1);
 }
 
 // The core's catalog is its registry's: the domains it registered, which the

@@ -1533,6 +1533,7 @@ dependencies = [
  "library-tree",
  "mutants",
  "pending-approvals",
+ "pending-launches",
  "pending-messages",
  "prost",
  "prost-types",
@@ -1541,6 +1542,7 @@ dependencies = [
  "run-launcher",
  "run-ports",
  "runs",
+ "runs-application",
  "session-index",
  "session-policies",
  "session-ports",
@@ -3968,6 +3970,7 @@ name = "pending-launches"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
+ "held-projection",
  "mutants",
  "runs",
  "sessions",

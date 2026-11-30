@@ -158,7 +158,10 @@ pub(crate) fn ports(
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds::default(),
+        folds: Folds {
+            launches: edge.launches(),
+            ..Folds::default()
+        },
         say,
     }
 }
@@ -438,9 +441,107 @@ async fn run_ends(edge: &TestEdge) -> Vec<runs::EndCause> {
 async fn a_run_another_process_started_and_has_not_ended_is_live() {
     let edge = Arc::new(TestEdge::new());
     a_run(&edge, true).await;
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default());
-    assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(1));
+    let daemon = daemon(&edge, Vec::new(), Plans::default());
+    assert_eq!(daemon.live_run_count(), 1);
     assert!(run_ends(&edge).await.is_empty(), "nothing is ended");
+}
+
+/// Hand `launches` the stream at `cover` as the kernel's inline fold does
+/// after a commit: its book as the store now holds it (this test kernel
+/// registers no projector, so the test plays the kernel's part).
+async fn folded_by_the_kernel(
+    launches: &pending_launches::PendingLaunches,
+    edge: &TestEdge,
+    cover: Cover,
+) {
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::v1::EventBook;
+    use angzarr_embedded::ProjectorHandler as _;
+    let pages = edge.events(&cover, 0).await.unwrap();
+    let request = ProjectRequest {
+        events: Some(EventBook {
+            next_sequence: pages.last().map_or(0, |page| page.sequence + 1),
+            cover: Some(cover),
+            pages,
+            snapshot: None,
+        }),
+    };
+    launches.dispatch(&request).await.unwrap();
+}
+
+// The runner reads the pending launches through a held projection the
+// kernel folds inline (as it reads the board), and walks no store to do it:
+// `live_run_count` takes no store at all. What the store holds and the kernel has
+// not yet folded is not seen, and a commit is seen once the kernel folds it,
+// with no catch-up between: a run started is live, and ended is not.
+#[tokio::test]
+async fn the_runner_reads_the_launches_the_kernel_folded_and_walks_no_store() {
+    let edge = Arc::new(TestEdge::new());
+    a_run(&edge, true).await;
+    let folds = Folds::default();
+    let daemon = Daemon::new(Ports {
+        folds: folds.clone(),
+        ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+    });
+    assert_eq!(
+        daemon.live_run_count(),
+        0,
+        "the store holds a run; the fold has none"
+    );
+    folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+    assert_eq!(daemon.live_run_count(), 1, "seen once the kernel folded it");
+    lapse(&edge, CHILD).await;
+    assert_eq!(
+        daemon.live_run_count(),
+        1,
+        "the end is not folded yet: no walk finds it"
+    );
+    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+    assert_eq!(daemon.live_run_count(), 0);
+}
+
+/// A clock a test moves by hand.
+#[derive(Clone, Default)]
+struct Passing(Arc<Mutex<std::time::Duration>>);
+
+impl crate::Monotonic for Passing {
+    fn now(&self) -> std::time::Duration {
+        *self.0.lock().unwrap()
+    }
+}
+
+/// How many renewals `CHILD`'s first run holds.
+async fn renewals(edge: &TestEdge) -> usize {
+    events(edge, &run_cover())
+        .await
+        .iter()
+        .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::LeaseRenewed(_))))
+        .count()
+}
+
+// A round renews the leases the held fold says this daemon holds, and
+// walks no store to find them: a lease the store holds that the fold has not
+// been handed is not renewed, and is once the kernel's fold has it.
+#[tokio::test]
+async fn a_round_renews_the_leases_the_fold_holds_and_walks_no_store() {
+    let edge = Arc::new(TestEdge::new());
+    a_run(&edge, false).await;
+    take_lease(&edge, CHILD, HOLDER).await;
+    let folds = Folds::default();
+    let clock = Passing::default();
+    let mut daemon = Daemon::new(Ports {
+        folds: folds.clone(),
+        ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+    })
+    .clocked(Arc::new(clock.clone()));
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(renewals(&edge).await, 0, "the fold holds no lease");
+    folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+    *clock.0.lock().unwrap() += run_ports::renew_every(LEASE_SECONDS);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(renewals(&edge).await, 1, "renewed from the fold");
 }
 
 // M9: one whose lease lapsed is ended by the scheduler's alarm, its incarnation
@@ -450,10 +551,10 @@ async fn test_a_run_whose_lease_lapsed_is_ended_and_is_not_live() {
     let edge = Arc::new(TestEdge::new());
     a_run(&edge, true).await;
     let mut daemon = daemon(&edge, Vec::new(), Plans::default());
-    assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(1));
+    assert_eq!(daemon.live_run_count(), 1);
     lapse(&edge, CHILD).await;
     assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
-    assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(0));
+    assert_eq!(daemon.live_run_count(), 0);
     assert!(daemon.tick(&edge.store, edge.catalog(), false).await);
     assert_eq!(
         ended(&session_events(&edge, CHILD).await),
@@ -469,8 +570,8 @@ async fn test_a_run_whose_lease_lapsed_is_ended_and_is_not_live() {
 async fn a_run_not_started_is_not_live() {
     let edge = Arc::new(TestEdge::new());
     a_run(&edge, false).await;
-    let mut daemon = daemon(&edge, Vec::new(), Plans::default());
-    assert_eq!(daemon.live_runs(&edge.store, edge.catalog()).await, Ok(0));
+    let daemon = daemon(&edge, Vec::new(), Plans::default());
+    assert_eq!(daemon.live_run_count(), 0);
 }
 
 // A run a live frontend holds the lease of is not lost at the start: it is

@@ -773,7 +773,19 @@ intent (its classification is the removal's judgement) and recorded done
 at once. Then the session's whole directory, its lock inside it (authored
 files too, a link never followed), is renamed into its checkout's
 `state/trash/<removal id>/` (`Places::operations`, content-fs's
-`TreeOperations`; the `trashed` kill point), then the session's stream and
+`TreeOperations`; the `trashed` kill point), then, in the `purge` step and
+before any stream is purged
+(`Removing::end_live_runs`; no new step, command or fact), each run of the
+session not yet ended is ended THROUGH THE KERNEL as the sweep ends a run whose
+holder is gone (`run_launcher::Reaper`: its open turns failed `runner-lost`,
+`RecordRunnerLost` or `RecordLaunchOrphaned`, which releases its lease, then
+its incarnation's end, `orphaned`; every fact keyed by its run, so a retried or
+resumed removal's are DUPLICATES), so a live session destroyed with
+`--even-if-live` leaves no run started and no lease open in the pending
+launches or the board; a session whose runs ended is passed over untouched. The
+daemon ends the engine it hosts for a run so ended (`Daemon::hear`: a hosted
+child whose run is ended, or gone with its session, and whose engine this daemon
+did not end itself, is ended). Then the session's stream and
 each run stream UUIDv5(session, 1..=n) are purged from the store, each
 guarded by the head just read (retried on a conflict), then the trash slot
 is removed (`Operation::Purge`), so none is left; the name's claim is kept,
@@ -1312,7 +1324,7 @@ gone without reporting (the session's lock free, the run's own not held,
 no end once that was seen) is a kill, `RecordRunExited{signal: 9}` keyed
 `exit:<run>` (its late report a DUPLICATE), then the same end; one never
 started whose own lock is left free is the sweep's (`launch-orphaned`).
-The idle count's sweep (`live_runs`) leaves an adopted run to it. A
+The idle count (`Daemon::live_run_count`) leaves an adopted run to it. A
 draining daemon leaves TUIs untouched, so the daemon after it adopts them
 and the two never act on one run (`ctxloom shutdown` asks the TUIs'
 frontends themselves to stop: SHUTDOWN). Accepted residual: the checkout's files
@@ -2847,7 +2859,7 @@ test's output pipes end when the client exits, not when the daemon idles
 out); proved on Linux through procfs (its session id is its pid, and
 none of those variables is in its environment), unverified on macOS and
 Windows. IDLENESS counts the runs started and not ended (M9:
-`Daemon::live_runs`, from `pending-launches`, any process's: the CLI's
+`Daemon::live_run_count`, from `pending-launches`' held fold, any process's: the CLI's
 interactive sessions and one-shots as well as its hosted children), asked
 at the idle limit, after the runs whose owner is gone are ended by the
 start's sweep (the lease judgement of every run it does not hold itself); so a
@@ -3280,7 +3292,7 @@ index's binding) naming a project whose registered root commit is not the
 repository's, init's own preview included.
 
 The daemon's kernel registers its read models as projectors (S32):
-`session-index`, `pending-messages` and `daemon-board`, by those names, so a
+`session-index`, `pending-messages`, `daemon-board` and `pending-launches`, by those names, so a
 `HandleSync` (T16: `run_ports::Edge::serve_sync`, the kernel's `handle_sync`
 behind the exposure; `EdgeCommands::handle_sync` answers core's `Synced`)
 waits for the ones it names and answers each one's view: the session as
@@ -3297,6 +3309,34 @@ daemon's catch-up drives, each page folded once (one before where the fold
 is on its stream is passed over; a book holding a tombstone at or past where
 the fold is restarts the stream there, nothing below it owed; a book past where
 it is is a gap, read from the store first, else left for the catch-up).
+
+THE LAUNCHES THE RUNNER READS ARE A HELD PROJECTION, NOT A WALK (owner
+2026-11-30; an idle daemon was burning 40-100% CPU in `CatchUp::step` of its
+private `pending-launches`, two queries a stream every round). `pending_launches::
+PendingLaunches` is a `held-projection` handle (`Held<Pending>`, as `Boards`),
+registered in the kernel (`Projectors::launches`, sources `pending_launches::
+SOURCES`) and handed to the runner as `Folds::launches`: the kernel folds it
+inline after each commit of a session or run stream, and the runner reads it
+(`Daemon::live_run_count`, the lease renewals, `end_the_adopted`, the start's
+sweep, `live_frontends`) through `projector().pending()` (a `Lock`: one
+projection's lock at a time). The runner holds a `CatchUp` of it for ONE use,
+`start_up`, which rebuilds what the store held before the daemon started and
+runs before the sweep reads it; no round steps it, so an idle daemon reads the
+store for the launches not at all (`caught_up_launches` is gone). The sweep
+looks at the fold once, before it flushes the judged holds (a held exit report
+the flush delivers ends its run in the fold, and the judgement is of the run as
+it was). The round's default period is 500 ms (`daemon serve --poll-ms`, was
+100): a commit through the daemon's own store handles wakes the loop at once, so
+the period is the fallback for a change nothing announced. A purge
+commits through no kernel (angzarr has no such path), so a destroy ENDS what is
+live through it first (below, `session remove`): the fold has the end as any
+other, and the tombstones `forget` hands the index, the pending messages and
+the board by hand are only the tidying of streams already ended.
+`run_launcher::Launcher` (a hosted
+one-shot's or terminal's launch) still walks its own `CatchUp<PendingLaunches>`
+per step; it does not share the daemon's handle yet. The tests' `TestEdge`
+(run-launcher's fakes) folds the launches inline as the kernel does
+(`TestEdge::launches`).
 
 ## `ctxloom top` (DRAFT texts; the owner's management view)
 

@@ -167,6 +167,8 @@ pub struct Projectors {
     pub due: Option<crate::scheduling::SchedulerDues>,
     /// The library trees as last observed (step 10a U0).
     pub checkouts: Option<library_checkout::LibraryCheckouts>,
+    /// The runs owed a runner and the runs started.
+    pub launches: Option<pending_launches::PendingLaunches>,
 }
 
 impl Projectors {
@@ -186,6 +188,7 @@ impl Projectors {
             timelines: Some(session_timeline::SessionTimelines::filled(fill())),
             due: Some(crate::scheduling::SchedulerDues::filled(fill())),
             checkouts: Some(library_checkout::LibraryCheckouts::filled(fill())),
+            launches: Some(pending_launches::PendingLaunches::filled(fill())),
         }
     }
 
@@ -227,6 +230,11 @@ impl Projectors {
             registry
                 .projector_handler(&[scheduler::SCHEDULER_DOMAIN], due)
                 .expect("the due alarms register");
+        }
+        if let Some(launches) = self.launches {
+            registry
+                .projector_handler(&pending_launches::SOURCES, launches)
+                .expect("the pending launches register");
         }
         if let Some(checkouts) = self.checkouts {
             registry

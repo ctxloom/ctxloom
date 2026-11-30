@@ -82,6 +82,9 @@ sessions-application = { workspace = true, features = ["purge"] }
 # The destroy's own tests compile it.
 daemon-api = { path = ".", features = ["purge"] }
 mutants.workspace = true
+# The destroy tests read the launches the kernel folds inline.
+pending-launches.workspace = true
+runs-application.workspace = true
 run-ports = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 prost-types.workspace = true

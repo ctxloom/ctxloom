@@ -33,17 +33,24 @@ pub(crate) struct World {
     samples: Mutex<Samples>,
     /// The library trees as last observed, projected inline (step 10a U2).
     pub(crate) checkouts: library_checkout::LibraryCheckouts,
+    /// The pending launches, projected inline as the daemon's kernel does.
+    pub(crate) launches: pending_launches::PendingLaunches,
 }
 
 impl World {
-    fn new() -> Arc<World> {
-        World::folding(None)
+    /// The kernel with `board` and the pending launches folded inline.
+    fn new(board: daemon_board::Boards) -> Arc<World> {
+        World::watching(None, Some(board))
     }
 
     /// The kernel with `index` registered as an inline projector, as the
     /// daemon's kernel registers it: it is folded in the call that commits a
     /// book, before the call is answered.
     pub(crate) fn folding(index: Option<SessionIndexes>) -> Arc<World> {
+        World::watching(index, None)
+    }
+
+    fn watching(index: Option<SessionIndexes>, board: Option<daemon_board::Boards>) -> Arc<World> {
         let mut registry = Registry::new();
         registry
             .aggregate::<sessions::SessionAggregate>(sessions::SessionAggregate::default)
@@ -83,11 +90,21 @@ impl World {
                 .projector_handler(&session_index::SOURCES, index)
                 .unwrap();
         }
+        let launches = pending_launches::PendingLaunches::default();
+        registry
+            .projector_handler(&pending_launches::SOURCES, launches.clone())
+            .unwrap();
+        if let Some(board) = board {
+            registry
+                .projector_handler(&daemon_board::SOURCES, board)
+                .unwrap();
+        }
         Arc::new(World {
             registry,
             store: MemoryStore::default(),
             samples: Mutex::new(Samples::starting_at(1_000)),
             checkouts,
+            launches,
         })
     }
 }
@@ -237,9 +254,9 @@ pub(crate) struct Fixture {
 }
 
 pub(crate) fn fixture(harps: Vec<&'static str>) -> Fixture {
-    let world = World::new();
-    let index = SessionIndexes::default();
     let board = daemon_board::Boards::default();
+    let world = World::new(board.clone());
+    let index = SessionIndexes::default();
     let hosting = Arc::new(Loop::default());
     let places = Arc::new(FakePlaces::default());
     let locks = Arc::new(Locks::default());

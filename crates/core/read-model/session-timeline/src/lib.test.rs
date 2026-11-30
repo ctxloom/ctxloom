@@ -678,3 +678,22 @@ fn test_a_failed_tool_ends_its_wait() {
     ]);
     assert_eq!(waiting(&timeline), Some(("WebFetch".to_string(), 121)));
 }
+
+// Owner 2026-11-30: a failed turn (StopFailure) ends the turn in the fold: no
+// working, no wait, past it. Correctness, not a status of its own.
+#[test]
+fn test_a_failed_turn_ends_the_turn_in_flight_and_its_wait() {
+    let failed = SessionEvent::TurnFailed(sessions::TurnFailed {
+        prompt_id: "p1".to_string(),
+        error: "rate_limit".to_string(),
+        ..Default::default()
+    });
+    let timeline = timeline_of(vec![
+        (100, minted()),
+        (110, prompt("go")),
+        (120, started("t1", "Bash")),
+        (130, failed),
+    ]);
+    assert!(!timeline.is_working(&session_id(1)));
+    assert_eq!(waiting(&timeline), None);
+}

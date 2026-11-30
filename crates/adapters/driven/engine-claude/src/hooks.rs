@@ -31,6 +31,7 @@ fn route(unified: &str) -> Option<(&'static str, Option<&'static str>, bool)> {
         "compaction_before" | "PreCompact" => ("PreCompact", None, false),
         "compaction_after" | "PostCompact" => ("PostCompact", None, false),
         "post_tool_failure" => ("PostToolUseFailure", None, true),
+        "turn_failure" => ("StopFailure", None, false),
         _ => return None,
     })
 }
@@ -116,6 +117,7 @@ const HOME_EVENTS: &[&str] = &[
     "PreCompact",
     "PostCompact",
     "post_tool_failure",
+    "turn_failure",
 ];
 
 /// The unified events a child's home is installed to call ctxloom for (owner
@@ -131,6 +133,7 @@ const CHILD_EVENTS: &[&str] = &[
     "PreCompact",
     "PostCompact",
     "post_tool_failure",
+    "turn_failure",
 ];
 
 /// The `settings.json` of a session home: every one of [`HOME_EVENTS`] (the

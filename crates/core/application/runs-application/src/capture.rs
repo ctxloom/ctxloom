@@ -33,6 +33,7 @@ pub enum Observation {
     /// A tool call began (the engine's pre-tool event); closed by the
     /// [`Observation::ToolCall`] of the same call id.
     ToolStarted(sessions::RecordToolStarted),
+    TurnFailed(sessions::RecordTurnFailed),
     ToolFailed(sessions::RecordToolFailed),
     TurnEnded(sessions::RecordTurnEnded),
     Compaction(sessions::RecordCompaction),
@@ -149,6 +150,16 @@ pub fn observe(event: &HookEvent) -> Vec<Observation> {
                 extra: event.extra.clone(),
             })]
         }
+        "turn_failure" => {
+            let details = detail(event, "error_details");
+            vec![Observation::TurnFailed(sessions::RecordTurnFailed {
+                prompt_id: event.prompt_id.clone(),
+                error: detail(event, "error").to_string(),
+                details_bytes: details.len() as u64,
+                details_sha256: digest(details),
+                extra: event.extra.clone(),
+            })]
+        }
         "turn_end" => vec![Observation::TurnEnded(sessions::RecordTurnEnded {
             prompt_id: event.prompt_id.clone(),
             extra: event.extra.clone(),
@@ -247,6 +258,7 @@ impl Observation {
             Observation::ToolCall(f) => format!("hook:tool:{session}:{}", f.tool_use_id),
             Observation::ToolStarted(f) => format!("hook:tool-start:{session}:{}", f.tool_use_id),
             Observation::ToolFailed(f) => format!("hook:tool-failed:{session}:{}", f.tool_use_id),
+            Observation::TurnFailed(f) => format!("hook:turn-failed:{session}:{}", f.prompt_id),
             Observation::TurnEnded(f) => format!("hook:turn-end:{session}:{}", f.prompt_id),
             Observation::Cleared(f) => format!("hook:clear:{session}:{}", f.native_session),
             // As `sessions::bind_book` keys it, so the hook's bind and any
@@ -285,6 +297,7 @@ impl Observation {
             Observation::AssistantText(f) => any(f),
             Observation::ToolCall(f) => any(f),
             Observation::ToolStarted(f) => any(f),
+            Observation::TurnFailed(f) => any(f),
             Observation::ToolFailed(f) => any(f),
             Observation::TurnEnded(f) => any(f),
             Observation::Compaction(f) => any(f),
@@ -368,6 +381,7 @@ fn is_capture_fact(book: &CommandBook) -> bool {
             url::<sessions::RecordAssistantText>(),
             url::<sessions::RecordToolCall>(),
             url::<sessions::RecordToolStarted>(),
+            url::<sessions::RecordTurnFailed>(),
             url::<sessions::RecordToolFailed>(),
             url::<sessions::RecordTurnEnded>(),
             url::<sessions::RecordCompaction>(),

@@ -363,6 +363,7 @@ fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
             "PreCompact",
             "PreToolUse",
             "Stop",
+            "StopFailure",
             "UserPromptSubmit",
         ]
     );
@@ -384,6 +385,7 @@ fn an_interactive_home_registers_the_session_start_too() {
             "PreToolUse",
             "SessionStart",
             "Stop",
+            "StopFailure",
             "UserPromptSubmit",
         ]
     );

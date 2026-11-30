@@ -1011,3 +1011,28 @@ fn tool_failed_observes_one_failure_with_the_errors_size_and_digest_only() {
     );
     assert!(observe(&failure_event("")).is_empty());
 }
+
+#[test]
+fn turn_failed_observes_its_fact() {
+    let ev = HookEvent {
+        event: "turn_failure".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("error".to_string(), "rate_limit".to_string()),
+            ("error_details".to_string(), "429".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::TurnFailed(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(f.error, "rate_limit");
+    assert_eq!(f.details_bytes, 3);
+    assert_eq!(f.details_sha256, format!("{:x}", Sha256::digest(b"429")));
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:turn-failed:{S}:p1")
+    );
+}

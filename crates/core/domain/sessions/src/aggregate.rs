@@ -47,6 +47,7 @@ use crate::{
     RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
 use crate::{RecordToolFailed, ToolFailed};
+use crate::{RecordTurnFailed, TurnFailed};
 use crate::{RecordWatchClosed, RecordWatchOpened, WatchClosed, WatchOpened};
 
 /// The session aggregate: one session, folded from its stream.
@@ -571,6 +572,24 @@ impl SessionAggregate {
         }))
     }
 
+    /// RecordTurnFailed: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordTurnFailed)]
+    fn hook_turn_failed(
+        &self,
+        fact: RecordTurnFailed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| TurnFailed {
+            prompt_id: fact.prompt_id,
+            error: fact.error,
+            details_bytes: fact.details_bytes,
+            details_sha256: fact.details_sha256,
+            extra: fact.extra,
+        }))
+    }
+
     /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a live session, nothing on a stream with none.
     #[handles_fact(RecordTurnEnded)]
@@ -814,6 +833,14 @@ impl SessionAggregate {
     #[cfg_attr(test, mutants::skip)]
     #[applies(TurnEnded)]
     fn applied_turnended(&mut self, event: TurnEnded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(TurnFailed)]
+    fn applied_turn_failed(&mut self, event: TurnFailed, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

@@ -439,3 +439,30 @@ fn tool_failed_is_a_log_entry_with_the_calls_names_and_the_errors_size_and_diges
         }))
     );
 }
+
+#[test]
+fn turn_failed_is_a_log_entry() {
+    let failed = sessions::TurnFailed {
+        prompt_id: "p1".to_string(),
+        error: "rate_limit".to_string(),
+        details_bytes: 3,
+        details_sha256: "ab".to_string(),
+        extra: [("claude-code.result".to_string(), "429".to_string())]
+            .into_iter()
+            .collect(),
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::TurnFailed(failed))
+        .expect("an entry");
+    assert_eq!(
+        entry.extra.get("claude-code.result").map(String::as_str),
+        Some("429")
+    );
+    assert_eq!(
+        entry.entry,
+        Some(Arm::TurnFailed(v1::LogTurnFailed {
+            prompt_id: "p1".to_string(),
+            error: "rate_limit".to_string(),
+        }))
+    );
+}

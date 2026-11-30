@@ -1456,3 +1456,20 @@ fn tool_failed_is_recorded_on_a_live_session_once() {
     assert!(session.fact(fact(), "hook:tool-failed:s:t").is_empty());
     assert!(Session::new().fact(fact(), "hook:tool-failed:x").is_empty());
 }
+
+#[test]
+fn turn_failed_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordTurnFailed {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:turn-failed:s:p1");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::TurnFailed(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:turn-failed:s:p1").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:turn-failed:s:p1")
+        .is_empty());
+}

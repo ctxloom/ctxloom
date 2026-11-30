@@ -140,6 +140,13 @@ fn arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
             }),
             e.extra.clone().into_iter().collect(),
         ),
+        SessionEvent::TurnFailed(e) => (
+            Arm::TurnFailed(v1::LogTurnFailed {
+                prompt_id: e.prompt_id.clone(),
+                error: e.error.clone(),
+            }),
+            e.extra.clone().into_iter().collect(),
+        ),
         SessionEvent::TurnEnded(ended) => (
             Arm::TurnEnd(v1::LogTurnEnd {
                 prompt_id: ended.prompt_id.clone(),

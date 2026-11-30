@@ -524,3 +524,21 @@ fn test_tool_failed_decodes_the_failure_and_its_masked_summary() {
     assert_eq!(extra("claude-code.summary"), Some("cargo build"));
     assert_eq!(extra("claude-code.result"), Some("exit 2\nboom"));
 }
+
+#[test]
+fn test_turn_failed_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"StopFailure","prompt_id":"p1","error":"rate_limit","error_details":"429 too many\nretry later"}"#,
+    );
+    assert_eq!(ev.event, "turn_failure");
+    assert_eq!(ev.prompt_id, "p1");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("error"), Some("rate_limit"));
+    assert_eq!(detail("error_details"), Some("429 too many\nretry later"));
+    assert_eq!(
+        ev.extra.get("claude-code.result").map(String::as_str),
+        Some("429 too many\nretry later")
+    );
+    // A failed turn is no Stop: it is its own event.
+    assert_ne!(ev.event, "turn_end");
+}

@@ -403,3 +403,24 @@ fn tool_failed_reads_as_what_failed_and_why() {
     }));
     assert_eq!(words_of(&interrupted, &of), "tool Bash interrupted");
 }
+
+#[test]
+fn turn_failed_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let mut failed = entry(Arm::TurnFailed(v1::LogTurnFailed {
+        prompt_id: "p1".to_string(),
+        error: "rate_limit".to_string(),
+    }));
+    assert_eq!(words_of(&failed, &of), "turn failed: rate_limit");
+    failed
+        .extra
+        .insert("claude-code.result".to_string(), "429\nretry".to_string());
+    assert_eq!(
+        words_of(&failed, &of),
+        "turn failed: rate_limit\n  429\n  retry"
+    );
+    assert_eq!(super::tone_of(&failed, &of), Some(Tone::Fault));
+}

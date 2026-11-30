@@ -296,7 +296,7 @@ impl TimelineIndex {
                 .rev()
                 .find_map(|entry| match &entry.log.entry {
                     Some(Arm::Prompt(_)) => Some(true),
-                    Some(Arm::TurnEnd(_)) => Some(false),
+                    Some(Arm::TurnEnd(_) | Arm::TurnFailed(_)) => Some(false),
                     Some(Arm::Lifecycle(lifecycle))
                         if lifecycle.kind == log_lifecycle::Kind::Exited as i32 =>
                     {
@@ -325,7 +325,7 @@ impl TimelineIndex {
                     working = true;
                     break;
                 }
-                Some(Arm::TurnEnd(_) | Arm::Clear(_)) => break,
+                Some(Arm::TurnEnd(_) | Arm::TurnFailed(_) | Arm::Clear(_)) => break,
                 Some(Arm::Lifecycle(lifecycle))
                     if lifecycle.kind == log_lifecycle::Kind::Exited as i32 =>
                 {

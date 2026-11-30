@@ -472,6 +472,7 @@ fn child_registered(w: &mut World) {
             "PreCompact",
             "PreToolUse",
             "Stop",
+            "StopFailure",
             "UserPromptSubmit",
         ]
     );

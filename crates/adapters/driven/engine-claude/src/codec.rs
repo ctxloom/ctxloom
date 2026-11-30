@@ -28,6 +28,7 @@ fn unified(native: &str) -> String {
         "PostToolBatch" => "post_tool_batch",
         "MessageDisplay" => "message_display",
         "PostToolUseFailure" => "post_tool_failure",
+        "StopFailure" => "turn_failure",
         "PreCompact" => "compaction_before",
         "PostCompact" => "compaction_after",
         other => other,
@@ -213,6 +214,7 @@ const DETAIL_KEYS: &[(&str, &[&str])] = &[
         "PostToolUseFailure",
         &["error", "is_interrupt", "duration_ms"],
     ),
+    ("StopFailure", &["error", "error_details"]),
     // details-table: one row a native event
 ];
 
@@ -294,6 +296,13 @@ impl HookCodec for Codec {
                     }
                     data
                 }
+                // A failed turn's first lines of why, masked.
+                "StopFailure" => tool_view::engine_data(
+                    NAME,
+                    "",
+                    &tool_view::result_lines(&text(&doc, "error_details")),
+                    None,
+                ),
                 _ => BTreeMap::new(),
             },
             tool,

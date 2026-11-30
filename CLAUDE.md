@@ -3456,14 +3456,19 @@ quiet;
 the `answer? [y/N]` prompt `Strong`; `log_text::tone_of`: a prompt `User`, the assistant's
 words `Assistant`, a tool call `Tool`, `Fault` for a tool error or a nonzero exit, a gap or a failed
 launch, the lifecycle, compaction, clear and turn-end lines `Quiet`, the
-clock `Quiet`); `tui::style_of` chooses the look: green, dim grey, red and
-bold, cyan, yellow and bold under `colour_wanted`, and only a weight (bold or
-dim) without, so no foreground or background is set under `NO_COLOR`. The
-user's words are bold xterm-256 blue 31 (#0087af) and the assistant's plain
-amber 130 (#af5f00) (owner 2026-11-30): a blue-amber pair colour-blind
-readers keep apart, told apart by weight too (bold against plain where there
-is no colour), neither dim, each fixed and of middling luminance so it holds
-at least 4:1 on a black and on a white background. The
+clock `Quiet`); `tui::style_of` chooses the look, each colour one of the
+terminal's 16 ANSI names or its own default foreground, so it follows the
+theme (no fixed 256 value; owner 2026-11-30): `Live` green; `Ended` and
+`Quiet` the default foreground dimmed (no palette grey: a theme's bright
+black can vanish); `Ask` red and bold; `Fault` red; `Strong` bold default
+foreground; `User` (the human's words) the DEFAULT foreground in bold;
+`Assistant` ANSI blue, plain; `Tool` yellow, plain; `Cursor` magenta and bold
+(not yellow or blue, which would blur `Tool` and `Assistant`). Red is for
+what needs the person or went wrong, and only that. Under `colour_wanted`
+false (NO_COLOR, or TERM unset or dumb) only the weight stays (bold or dim),
+so no foreground or background is set; the user's words stay bold and the
+assistant's plain, neither dim. Colour is never the only cue (WCAG 1.4.1):
+the words, the `ASK`/`!` state and the `tool`/`user:` prefixes say it too. The
 selected row is reversed whole and takes no tones. The seam ignores the marks.
 
 THE SCREEN'S LAYOUT (owner 2026-11-28, `docs/plans/top-ux.md`): the display

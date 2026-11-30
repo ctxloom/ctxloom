@@ -425,7 +425,7 @@ fn test_the_bottom_line_follows_the_focus_to_the_asks() {
 #[test]
 fn test_the_bottom_line_is_dim_and_the_seam_never_says_it() {
     let buffer = buffer_of(&toned(), true);
-    assert_eq!(buffer[(2, 23)].fg, Color::DarkGray);
+    assert_eq!(buffer[(2, 23)].fg, Color::Reset);
     assert!(!toned().text().contains("q quit"));
 }
 
@@ -454,8 +454,8 @@ fn test_the_title_is_bold_in_a_dim_rule() {
     let buffer = buffer_of(&toned(), true);
     let at = |text: &str, col| cell_of(&buffer, text, col);
     assert!(at("asks of brisk", 4).modifier.contains(Modifier::BOLD));
-    assert_eq!(at("asks of brisk", 0).fg, Color::DarkGray);
-    assert_eq!(at("asks of brisk", 79).fg, Color::DarkGray);
+    assert_eq!(at("asks of brisk", 0).fg, Color::Reset);
+    assert_eq!(at("asks of brisk", 79).fg, Color::Reset);
 }
 
 #[test]
@@ -591,11 +591,8 @@ fn empty_panes(selected: Option<usize>) -> Frame {
 #[test]
 fn test_an_empty_asks_pane_and_an_empty_log_say_so_in_dim_words() {
     let buffer = buffer_of(&empty_panes(Some(1)), true);
-    assert_eq!(cell_of(&buffer, "(no asks)", 3).fg, Color::DarkGray);
-    assert_eq!(
-        cell_of(&buffer, "(nothing logged yet)", 3).fg,
-        Color::DarkGray
-    );
+    assert_eq!(cell_of(&buffer, "(no asks)", 3).fg, Color::Reset);
+    assert_eq!(cell_of(&buffer, "(nothing logged yet)", 3).fg, Color::Reset);
 }
 
 #[test]
@@ -648,7 +645,7 @@ fn test_the_header_is_bold_for_the_name_dim_for_the_facts_and_red_for_the_asking
     };
     let buffer = buffer_of(&one, true);
     assert!(buffer[(0, 0)].modifier.contains(Modifier::BOLD));
-    assert_eq!(buffer[(13, 0)].fg, Color::DarkGray);
+    assert_eq!(buffer[(13, 0)].fg, Color::Reset);
     let at = (0..80)
         .find(|&x| {
             buffer[(x, 0)].symbol() == "a"
@@ -711,7 +708,7 @@ fn test_a_project_line_is_dim_and_bold() {
     };
     let buffer = buffer_of(&grouped, true);
     let cell = cell_of(&buffer, "[api]", 3);
-    assert_eq!(cell.fg, Color::DarkGray);
+    assert_eq!(cell.fg, Color::Reset);
     assert!(cell.modifier.contains(Modifier::BOLD));
 }
 

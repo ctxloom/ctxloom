@@ -877,6 +877,19 @@ impl<D: Daemons> Caller<D> {
         })
     }
 
+    /// `child_repurpose`: the child `target` turned to a new task in one
+    /// call: its conversation cleared, its title set, then `task` sent as a
+    /// wake.
+    pub async fn repurpose(
+        &self,
+        target: &str,
+        title: &str,
+        task: &str,
+    ) -> Result<Written, CallError> {
+        let _ = (target, title, task);
+        unimplemented!("a repurpose")
+    }
+
     /// `child_launch`, `session launch` (T6, S10): a child of `launch`'s
     /// owner (none: this caller), its launch lock held (a second launch of
     /// it meanwhile refused), its environment handed to the daemon first

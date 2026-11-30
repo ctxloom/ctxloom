@@ -122,7 +122,7 @@ impl ChildInputs {
                 .map(|entry| Ok((entry.name.clone(), value(entry)?)))
                 .collect::<Result<BTreeMap<_, _>, _>>()
         };
-        let program = &launched.client_program;
+        let program = launched.client_program.clone().unwrap_or_default();
         Ok(ChildInputs {
             env: map(&launched.env)?,
             launcher: map(&launched.settings_places)?,

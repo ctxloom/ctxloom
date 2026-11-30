@@ -44,10 +44,10 @@ fn entry(name: &str, sealed: &[u8], plain: &str) -> sessions::ChildEnvEntry {
 fn a_launch_recorded_reads_back_as_the_childs_inputs() {
     let launched = sessions::ChildLaunched {
         agent: "reviewer".to_string(),
-        client_program: sessions::ChildProgram {
+        client_program: Some(sessions::ChildProgram {
             name: "ctxloom".to_string(),
             directory: "/opt/ctxloom".to_string(),
-        },
+        }),
         settings_places: vec![entry("CLAUDE_CONFIG_DIR", &[], "/home/a/.claude")],
         env: vec![entry(
             "TOKEN",

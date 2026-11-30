@@ -193,7 +193,7 @@ pub(crate) fn child_launched(
         depth: held.depth + 1,
         prompt: launch.prompt.clone(),
         agent: launch.agent.clone(),
-        client_program: launch.client_program.clone(),
+        client_program: Some(launch.client_program.clone()),
         settings_places: launch.settings_places.clone(),
         env: launch.env.clone(),
     })

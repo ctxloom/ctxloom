@@ -367,7 +367,9 @@ message ChildLaunched {
   string prompt = 6;
   // As `LaunchChild`, numbered alike (P3).
   string agent = 10;
-  ChildProgram client_program = 11;
+  // Optional: a ChildLaunched recorded before P3 carries none, and must
+  // still fold (none is the daemon's own program).
+  optional ChildProgram client_program = 11;
   repeated ChildEnvEntry settings_places = 12;
   repeated ChildEnvEntry env = 13;
 }

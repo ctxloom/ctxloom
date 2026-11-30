@@ -123,7 +123,7 @@ struct TopAnswering<'a, A> {
     runtime: tokio::runtime::Runtime,
 }
 
-impl<A: daemon_api_client::ApprovalAnswers> TopAnswering<'_, A> {
+impl<A: daemon_api_client::ApprovalAnswers + daemon_api_client::ChildWrites> TopAnswering<'_, A> {
     /// The daemon's caller, made at the first answer.
     fn answers_of(&self) -> Result<&A, String> {
         match self.answers.get_or_init(|| (self.make)()) {
@@ -133,7 +133,49 @@ impl<A: daemon_api_client::ApprovalAnswers> TopAnswering<'_, A> {
     }
 }
 
-impl<A: daemon_api_client::ApprovalAnswers> session_cli::TopAnswers for TopAnswering<'_, A> {
+impl<A: daemon_api_client::ApprovalAnswers + daemon_api_client::ChildWrites> session_cli::TopAnswers
+    for TopAnswering<'_, A>
+{
+    // The session verbs of the screen are the CLI's, each ONE call of the
+    // daemon's client (`ChildWrites`): no work of this process but the words.
+    fn send(&self, session: &str, urgency: &str, text: &str) -> Result<String, String> {
+        let urgency = daemon_api_client::urgency_of(urgency)
+            .ok_or_else(|| format!("{urgency} is no urgency: inform, wake or steer"))?;
+        let answers = self.answers_of()?;
+        let written = self
+            .runtime
+            .block_on(answers.send_as(session, urgency, text, None))
+            .map_err(|error| self.catalog.message(&error))?;
+        Ok(match written.applied {
+            true => format!("{} recorded", written.id),
+            false => format!("{} already recorded", written.id),
+        })
+    }
+
+    fn close(&self, session: &str) -> Result<String, String> {
+        let answers = self.answers_of()?;
+        let written = self
+            .runtime
+            .block_on(answers.close(session))
+            .map_err(|error| self.catalog.message(&error))?;
+        Ok(match written.applied {
+            true => "closed".to_string(),
+            false => "already closed".to_string(),
+        })
+    }
+
+    fn stop(&self, session: &str) -> Result<String, String> {
+        let answers = self.answers_of()?;
+        let written = self
+            .runtime
+            .block_on(answers.stop(session))
+            .map_err(|error| self.catalog.message(&error))?;
+        Ok(match written.applied {
+            true => "its run asked to stop".to_string(),
+            false => "no run of it to stop".to_string(),
+        })
+    }
+
     fn preview(
         &self,
         ask: &daemon_proto::v1::Approval,
@@ -354,7 +396,7 @@ impl Commands {
                 }))
             })?;
         let make = || {
-            crate::daemon::child_caller(&wiring, &self.version)
+            crate::daemon::approvals_caller(&wiring, &self.version)
                 .map_err(|failure| catalog.message(&*failure.cause))
         };
         let answering = TopAnswering {
@@ -419,7 +461,7 @@ impl Commands {
             // The asks are the daemon's (step 8 U4); an allow-always's rule
             // is the config's, written through the library here.
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
-            let caller = crate::daemon::child_caller(&wiring, &self.version)?;
+            let caller = crate::daemon::approvals_caller(&wiring, &self.version)?;
             let rules = LibraryRules {
                 wiring: &wiring,
                 env: &self.env,

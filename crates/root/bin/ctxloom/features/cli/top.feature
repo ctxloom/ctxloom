@@ -15,7 +15,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   approvals answer` does. It sends, stops, restarts and closes nothing:
   session controls are not v1.
 
-    ctxloom top [<harp>|<session name> [--tree]] [--all] [--format json|text]
+    ctxloom top [<harp>|<session name> [--tree]] [--here] [--format json|text]
                 [--state <state>]... [--agent <agent>]... [--profile <profile>]...
                 [--tag <tag>]... [--engine <engine>]... [--owner <harp>]...
                 [--sort <column>[:asc|desc]] [--log <harp>]
@@ -29,8 +29,10 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   SCOPE. One API serves three watches; the CLI names the scope, the daemon
   applies it (`WatchTopRequest.scope`, DRAFT):
 
-    ctxloom top                     the whole list: every session of this
-                                    project (`--all`: of every project)
+    ctxloom top                     the whole list: every session of every
+                                    project (`--here`: of the project the
+                                    command runs in; `--all` is accepted and
+                                    says nothing more)
     ctxloom top <harp>              ONE session: its row, its asks, its log
     ctxloom top <harp> --tree       a SUBTREE: that session and every
                                     descendant, with their asks
@@ -38,8 +40,8 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   A one-session watch carries that session's log without `--log` (it is the
   point of watching one); the other scopes carry a log only for the session
   `--log` names, which must be in scope. Filters and sort apply within the
-  scope. `<harp>` is a session of this project; `--all` with a `<harp>` is a
-  usage error. A scoped watch is the same `WatchTop` call as the whole list:
+  scope. `<harp>` is a session of this project; `--all` or `--here` with a
+  `<harp>` is a usage error (a session names its own project). A scoped watch is the same `WatchTop` call as the whole list:
   nothing but the scope in its request differs, so a client such as an
   editor's plugin follows one session without the whole list.
 
@@ -95,10 +97,12 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   session's direct children (a subtree is a SCOPE, not a filter, above). SORT COLUMNS: `name`, `state`, `agent`, `profile`, `engine`,
   `owner`, `started` (default `started:desc`).
 
-  SCOPE is the project the command runs in; `--all` is every project's.
-  `<harp>` may also be spelled as the session's full name,
-  `projects/{p}/sessions/{s}`, which names its project, so a session of
-  another project is watched without `--all`.
+  SCOPE is every project's (owner ruling 2026-11-30), from any directory,
+  a directory in no ctxloom project included; `--here` narrows it to the
+  project the command runs in. `<harp>` may also be spelled as the
+  session's full name, `projects/{p}/sessions/{s}`, which names its project.
+  An ask is answered through its own project, so `top` answers from any
+  directory.
 
   NO DAEMON, NO PROJECT (owner rulings, DRAFT texts). `top` never starts a
   daemon, and does not refuse when none is serving: it WAITS for one. While
@@ -277,12 +281,17 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the command exits with code 48
       And the refusal is "session-cli-top-session-unknown"
 
-    Scenario: --all with a session to watch is a usage error
+    Scenario Outline: --all or --here with a session to watch is a usage error
       # new: DRAFT code `session-cli-top-all-with-session`; a harp names one project's session.
       Given an initialized ctxloom project
-      When I run "ctxloom top brisk-copper-moth --all --format json"
+      When I run "ctxloom top brisk-copper-moth <flag> --format json"
       Then the command exits with code 48
       And the refusal is "session-cli-top-all-with-session"
+
+      Examples:
+        | flag   |
+        | --all  |
+        | --here |
 
     Scenario: --tree without a session to root it is a usage error
       # new: DRAFT code `session-cli-top-tree-without-session`.
@@ -557,10 +566,19 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When "brisk-copper-moth" says "hello"
       Then within 3 seconds no line has "log" set
 
-  Rule: Scope is this project's, or every project's
+  Rule: Scope is every project's, or with --here the one the command runs in
 
-    Scenario: --all reaches past the current project
-      # new: DRAFT; `--all` as `session list --all`.
+    Scenario: By default top reaches past the current project
+      # new: DRAFT; the owner's ruling 2026-11-30.
+      Given an initialized ctxloom project
+      And a second project "api" with a session "steady-lunar-pike" running
+      And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+      When I start "ctxloom top --format json" and read its output as it streams
+      Then its first line reports "snapshot.sessions[name$=/sessions/steady-lunar-pike]" as present
+      And its first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth]" as present
+
+    Scenario: --all is still accepted and means the same
+      # new: DRAFT.
       Given an initialized ctxloom project
       And a second project "api" with a session "steady-lunar-pike" running
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
@@ -568,34 +586,41 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then its first line reports "snapshot.sessions[name$=/sessions/steady-lunar-pike]" as present
       And its first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth]" as present
 
-    Scenario: Without --all another project's sessions are not seen
+    Scenario: With --here another project's sessions are not seen
       # new: DRAFT.
       Given an initialized ctxloom project
       And a second project "api" with a session "steady-lunar-pike" running
-      When I start "ctxloom top --format json" and read its output as it streams
+      When I start "ctxloom top --format json --here" and read its output as it streams
       Then its first line reports no "snapshot.sessions[name$=/sessions/steady-lunar-pike]"
 
-    Scenario: Outside a ctxloom project top lists nothing and stays open, and what is pushed afterwards arrives
+    Scenario: Outside a ctxloom project, --here lists nothing and stays open, and what is pushed afterwards arrives
       # new: DRAFT; as `session list` lists nothing there, and the watch is pushed from the projection.
       Given a directory that is in no ctxloom project
       And a ctxloom daemon is serving for this home, hosting nothing
-      When I start "ctxloom top --format json" and read its output as it streams
+      When I start "ctxloom top --format json --here" and read its output as it streams
       Then its first line is exactly '{"snapshot":{}}'
       And the command is still running a second later
       When Alice sets ctxloom up in that directory and a session "amber-quiet-heron" starts there
       Then within 10 seconds a line has "session_changed.session.name" containing "/sessions/amber-quiet-heron"
 
-    Scenario: Outside a ctxloom project, --all runs as anywhere
-      # new: DRAFT.
+    Scenario: Outside a ctxloom project top shows every project's sessions
+      # new: DRAFT; the owner's ruling 2026-11-30, top refuses nothing for want of a project.
       Given a directory that is in no ctxloom project
       And a second project "api" with a session "steady-lunar-pike" running
-      When I start "ctxloom top --format json --all" and read its output as it streams
+      When I start "ctxloom top --format json" and read its output as it streams
       Then its first line reports "snapshot.sessions[name$=/sessions/steady-lunar-pike]" as present
 
     Scenario: Outside a ctxloom project a session named by its harp alone is refused, as `session show` refuses it
       # new: DRAFT.
       Given a directory that is in no ctxloom project
       When I run "ctxloom top brisk-copper-moth --format json"
+      Then the command exits with code 48
+      And the refusal is "daemon-api-contract-project-unknown"
+
+    Scenario: Outside a ctxloom project a log named by its harp alone is refused, as a session is
+      # new: DRAFT.
+      Given a directory that is in no ctxloom project
+      When I run "ctxloom top --log brisk-copper-moth --format json"
       Then the command exits with code 48
       And the refusal is "daemon-api-contract-project-unknown"
 
@@ -701,9 +726,9 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     between the table and the asks), `1`..`9` (choose the nth option of the
     ask in focus), `y` and `n` (answer a confirmation), `s` (sort by the next
     column), `r` (reverse the sort), `f` (opens the filter prompt: the next
-    line is `<field>=<value>`, an empty one clears), `q` (quit). A frame is:
+    line is `<field>=<value>`, an empty one clears), `q` (quit), `m`, `c` and `x` (message, close and stop the selected session), `d` or `enter` (open its details, `esc` closes them), `pgup`, `pgdn`, `home` and `end` (scroll the log). A frame is:
     a header line naming the scope, the filter and the sort, an inbox table (its
-    header row `NAME STATE AGENT PROFILES ENGINE OWNER` and one row
+    header row `NAME STATE AGENT HARP` and one row
     per session, the selected one marked `>`, a row an ask waits on in the state `! ASK`, and `! ASK x2` when two wait; a live session's state is `working` while a turn is in flight (a prompt with no turn end after it) and `idle` otherwise, and each state is followed by the time since the session's last activity (any log entry), `idle 3m`, `! ASK 12s`, rounded down to the largest whole unit: `s`, `m`, `h`, `d`), a line `--- asks of <harp>`,
     its asks, a line `--- log of <harp>`, and its log entries oldest first.
     A line `resize <columns>x<rows>` tells the screen the terminal's size (a
@@ -718,11 +743,45 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"
       When I start "ctxloom top --format text" in a terminal and read its frames
-      Then the first frame's header row is "NAME STATE AGENT PROFILES ENGINE OWNER"
+      Then the first frame's header row is "NAME STATE AGENT HARP"
       And the first frame has a row for "amber-quiet-heron" and a row for "brisk-copper-moth"
       And exactly one row is marked "> ", the first row until a key moves it
       And the table comes before the line "--- asks of <the selected row's harp>", which comes before the line "--- log of <the selected row's harp>"
       And nothing but the table's rows, those two sections and the header is in the frame
+
+    Scenario: A session is labelled by its title, then its first prompt, then its harp, the harp beside it
+      # new: DRAFT (owner decision 2026-11-30: the title is the row's main label; the harp is secondary).
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose hooks delivered the prompt "review the migration"
+      And the session "brisk-copper-moth" is titled "projections: success on failure"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      Then the first frame's header row is "NAME STATE AGENT HARP"
+      And the row for "brisk-copper-moth" is labelled "projections: success on failure"
+      And the row for "amber-quiet-heron" is labelled "amber-quiet-heron"
+
+    Scenario: The on-screen filter name matches the title as well as the harp
+      # new: DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+      And the session "brisk-copper-moth" is titled "projections: success on failure"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "f" and type "name=projections"
+      Then the frame has a row for "brisk-copper-moth" and no row for "amber-quiet-heron"
+
+    Scenario: d or enter opens the selected session's details in the reading pane's place, and esc closes them
+      # new: DRAFT (owner 2026-11-30). Profiles, engine and owner are here, no longer in the table.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"
+      And the session "brisk-copper-moth" is titled "projections: success on failure"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "d"
+      Then the details section shows "projections: success on failure"
+      And the details section shows "amber-quiet-heron"
+      And the details section shows "reviewer"
+      And the details section shows "claude-code"
+      When I press "esc"
+      Then the details section is closed
 
     Scenario: A scoped screen is an inbox of its scope alone
       # new: DRAFT.
@@ -876,11 +935,11 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the file ".ctxloom/config.yaml" contains "Bash(rm -rf build/)"
       And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
 
-    Scenario: An ask of another project's session is answered from top --all, through its own project
+    Scenario: An ask of another project's session is answered from top, through its own project
       # new: DRAFT; the answer is `session approvals answer`'s, made in the ask's own project.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I start "ctxloom top --format text --all" in a terminal and read its frames
+      When I start "ctxloom top --format text" in a terminal and read its frames
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "1"
@@ -891,7 +950,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       # new: DRAFT; the rule takes effect where the asking agent's project defines it.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I start "ctxloom top --format text --all" in a terminal and read its frames
+      When I start "ctxloom top --format text" in a terminal and read its frames
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "3"
@@ -902,6 +961,91 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
       When I press "q"
       Then nothing was written outside the frames
+
+    Scenario: m sends a message to the selected session, asking its text then its urgency, as `session send` does
+      # new: DRAFT (owner ruling 2026-11-30). The urgency's default is inform.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" that is open and idle
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "m" and type "check the tests"
+      Then the status says "urgency to brisk-copper-moth"
+      When I press "wake"
+      Then the status says "recorded"
+      And the child ran a turn on "check the tests"
+
+    Scenario: A message with no urgency typed is an inform
+      # new: DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" that is open and idle
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "m" and type "check the tests"
+      And I press "inform"
+      Then the status says "recorded"
+      And the child ran no turn, and lists "check the tests" as waiting for one
+
+    Scenario: c asks before it closes the selected session, and the default is no
+      # new: DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" that is open and idle
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "c"
+      Then the status says "close brisk-copper-moth? [y/N]"
+      When I press "n"
+      Then the status says "not closed"
+      When I press "c"
+      And I press "y"
+      Then the status says "closed"
+      And the child "brisk-copper-moth" is listed as closed, its engine has exited and its hand-off file is gone
+
+    Scenario: x asks before it stops the selected session's run, which stays open
+      # new: DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" that is in the middle of a turn
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "x"
+      Then the status says "stop brisk-copper-moth? [y/N]"
+      When I press "y"
+      Then the status says "asked to stop"
+      And "brisk-copper-moth"'s assistant was asked to stop, and has exited
+
+    Scenario: The hotkeys act from a directory in no ctxloom project, on the session's own project
+      # new: DRAFT; the session is addressed by its full name.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" that is open and idle
+      And a directory that is in no ctxloom project
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "c"
+      And I press "y"
+      Then the status says "closed"
+
+    Scenario: top run from a directory in no ctxloom project answers an ask through its own project
+      # new: DRAFT; the owner's ruling 2026-11-30: approvals work from any directory.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
+      And a directory that is in no ctxloom project
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "tab"
+      And I press "1"
+      Then the child's engine was told to run the tool
+      And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-once"
+
+    Scenario: allow-always from a directory in no ctxloom project writes the rule into the ask's project
+      # new: DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
+      And a directory that is in no ctxloom project
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "tab"
+      And I press "3"
+      And I press "y"
+      Then the file ".ctxloom/config.yaml" of the project "api" contains "Bash(rm -rf build/)"
 
     Scenario: An answer to an ask that was settled meanwhile is said on the screen, and nothing else changes
       # new: DRAFT; the refusal is `approvals-approval-settled`'s.
@@ -924,6 +1068,40 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the log section has "started" and then "review the migration"
       When "brisk-copper-moth" says "the migration is reversible"
       Then a later frame's log section ends with "the migration is reversible"
+
+    Scenario: The log scrolls back with the keys, holds its view while entries arrive, and follows again at the end
+      # new: DRAFT (owner ruling 2026-11-30). The seam names the keys pgup, pgdn, home and end.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose hooks delivered the prompt "review the migration"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And "brisk-copper-moth" is given the prompt "line 01"
+      And "brisk-copper-moth" is given the prompt "line 02"
+      And "brisk-copper-moth" is given the prompt "line 03"
+      And "brisk-copper-moth" is given the prompt "line 04"
+      And "brisk-copper-moth" is given the prompt "line 05"
+      And "brisk-copper-moth" is given the prompt "line 06"
+      And "brisk-copper-moth" is given the prompt "line 07"
+      And "brisk-copper-moth" is given the prompt "line 08"
+      And "brisk-copper-moth" is given the prompt "line 09"
+      And "brisk-copper-moth" is given the prompt "line 10"
+      And "brisk-copper-moth" is given the prompt "line 11"
+      And "brisk-copper-moth" is given the prompt "line 12"
+      And "brisk-copper-moth" is given the prompt "line 13"
+      And "brisk-copper-moth" is given the prompt "line 14"
+      Then a later frame's log section ends with "line 14"
+      When I press "tab"
+      And I press "tab"
+      And I press "pgup"
+      Then the log section never shows "line 14"
+      When "brisk-copper-moth" is given the prompt "late news"
+      Then a later frame's log section ends with "1 new"
+      And the log section never shows "late news"
+      When I press "end"
+      Then a later frame's log section ends with "late news"
+      When I press "home"
+      Then the log section never shows "late news"
+      And the log section has "started" and then "review the migration"
 
     Scenario: The log section says a tool call by its summary and the first lines of its result, masked
       # new: DRAFT (owner ruling 2026-11-25: a tool's one meaningful input field and

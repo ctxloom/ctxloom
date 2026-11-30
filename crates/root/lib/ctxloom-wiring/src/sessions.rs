@@ -354,7 +354,7 @@ impl Commands {
                 }))
             })?;
         let make = || {
-            crate::daemon::child_caller(&wiring, &self.version)
+            crate::daemon::approvals_caller(&wiring, &self.version)
                 .map_err(|failure| catalog.message(&*failure.cause))
         };
         let answering = TopAnswering {
@@ -419,7 +419,7 @@ impl Commands {
             // The asks are the daemon's (step 8 U4); an allow-always's rule
             // is the config's, written through the library here.
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
-            let caller = crate::daemon::child_caller(&wiring, &self.version)?;
+            let caller = crate::daemon::approvals_caller(&wiring, &self.version)?;
             let rules = LibraryRules {
                 wiring: &wiring,
                 env: &self.env,

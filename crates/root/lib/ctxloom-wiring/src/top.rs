@@ -70,13 +70,13 @@ impl session_cli::TopSource for DaemonTop<'_> {
     fn open(
         &self,
         all: bool,
-        make: &dyn Fn(&str) -> Result<v1::WatchTopRequest, session_cli::Failure>,
+        make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, session_cli::Failure>,
     ) -> Result<Option<Box<dyn session_cli::TopFeed>>, session_cli::Failure> {
         // A session named by its harp alone is a session of the project the
         // command is in: where there is none, it is refused (as `session
         // show` refuses it), before any daemon is looked for.
         if !all && !matches!(self.wiring.registration(), Ok(Some(_))) {
-            let request = make("")?;
+            let request = make("", "")?;
             if !request.session.is_empty() && !request.session.starts_with("projects/") {
                 let cwd = self
                     .wiring
@@ -95,20 +95,25 @@ impl session_cli::TopSource for DaemonTop<'_> {
         let Ok(Some(api)) = self.runtime.block_on(reach.serving()) else {
             return Ok(None);
         };
-        let parent = match (all, self.wiring.registration()) {
-            (true, _) => "projects/-".to_string(),
-            (false, Ok(Some(registration))) => {
+        // The project the command is in, which a session named by its harp
+        // alone (`--log`, a session to watch) is of, whatever the scope.
+        let here = match self.wiring.registration() {
+            Ok(Some(registration)) => {
                 match self.runtime.block_on(api.resolve_project(registration)) {
-                    Ok(project) => project.name,
+                    Ok(project) => Some(project.name),
                     Err(daemon_ports::Called::Unreachable { .. }) => return Ok(None),
                     Err(draining) if is_draining(&draining) => return Ok(None),
                     Err(refused) => return Err(failure(refused)),
                 }
             }
-            // Outside a project it lists nothing, and stays open.
-            (false, _) => return Ok(Some(Box::new(Nothing { said: false }))),
+            _ => None,
         };
-        let request = make(&parent)?;
+        let request = match (all, here) {
+            (true, here) => make("projects/-", here.as_deref().unwrap_or(""))?,
+            (false, Some(here)) => make(&here, &here)?,
+            // Outside a project it lists nothing, and stays open.
+            (false, None) => return Ok(Some(Box::new(Nothing { said: false }))),
+        };
         match self.runtime.block_on(api.watch_top(request)) {
             Ok(events) => Ok(Some(Box::new(Watching {
                 events,

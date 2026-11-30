@@ -134,18 +134,40 @@ fn paint_pane(
 ) {
     let colour = look.colour;
     let marks_of = |all: &'_ Vec<Vec<Mark>>, at: usize| all.get(at).cloned().unwrap_or_default();
-    let asks_lines = frame.asks.len().max(usize::from(frame.selected.is_some()));
-    let asks_height = (1 + asks_lines).min(usize::from(pane.height) / 2).max(1) as u16;
+    let width = usize::from(pane.width).max(1);
+    // A long line of an ask wraps under itself, and an ask taller than its
+    // share of the pane ends with the count of what is hidden.
+    let mut wrapped: Vec<(String, Vec<Mark>)> = Vec::new();
+    for (at, line) in frame.asks.iter().enumerate() {
+        let marks = marks_of(&frame.ask_marks, at);
+        // Only the indented lines (an input's body) wrap; an ask's own line
+        // stays one, cut at the edge, so the state in front of its excerpt is
+        // what stays in view.
+        let mut pieces = match line.starts_with("    ") {
+            true => wrap(line, width),
+            false => vec![line.clone()],
+        }
+        .into_iter();
+        if let Some(first) = pieces.next() {
+            wrapped.push((first, marks));
+        }
+        wrapped.extend(pieces.map(|piece| (piece, Vec::new())));
+    }
+    let asks_lines = wrapped.len().max(usize::from(frame.selected.is_some()));
+    let asks_height = (1 + asks_lines)
+        .min(usize::from(pane.height) * 2 / 3)
+        .max(1) as u16;
     let [asks_area, log_area] =
         Layout::vertical([Constraint::Length(asks_height), Constraint::Min(1)]).areas(pane);
+    let room = usize::from(asks_height).saturating_sub(1);
+    if wrapped.len() > room && room > 0 {
+        let hidden = wrapped.len() - (room - 1);
+        wrapped.truncate(room - 1);
+        wrapped.push((format!("    \u{2026} ({hidden} more lines)"), Vec::new()));
+    }
     let mut asks = vec![rule(&frame.asks_title, asks_area.width, look)];
-    for (at, line) in frame.asks.iter().enumerate() {
-        asks.push(toned(
-            line,
-            &marks_of(&frame.ask_marks, at),
-            Style::default(),
-            colour,
-        ));
+    for (line, marks) in &wrapped {
+        asks.push(toned(line, marks, Style::default(), colour));
     }
     if frame.asks.is_empty() && frame.selected.is_some() {
         asks.push(Line::styled("  (no asks)", style_of(Tone::Quiet, colour)));
@@ -345,6 +367,48 @@ fn fit(text: &str, width: usize) -> String {
     }
     kept.push('\u{2026}');
     kept
+}
+
+/// `text` cut into lines of at most `width` columns; those after the first
+/// are indented as the first is, plus two.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    if columns_of(text) <= width {
+        return vec![text.to_string()];
+    }
+    let indent = " ".repeat(text.chars().take_while(|c| *c == ' ').count() + 2);
+    let room = width.saturating_sub(indent.len()).max(1);
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for c in text.chars() {
+        let limit = if lines.is_empty() {
+            width
+        } else {
+            room + indent.len()
+        };
+        if columns_of(&line) + columns_of(&c.to_string()) > limit {
+            // Break at the last space past the indent where there is one,
+            // else in the word.
+            let at = line
+                .char_indices()
+                .rev()
+                .find(|(at, ch)| *ch == ' ' && *at > indent.len())
+                .map(|(at, _)| at);
+            let carried = match at {
+                Some(at) => {
+                    let rest = line[at + 1..].to_string();
+                    line.truncate(at);
+                    rest
+                }
+                None => String::new(),
+            };
+            lines.push(std::mem::take(&mut line));
+            line.push_str(&indent);
+            line.push_str(&carried);
+        }
+        line.push(c);
+    }
+    lines.push(line);
+    lines
 }
 
 /// `text` without the columns `from` up to `to` (terminal columns).

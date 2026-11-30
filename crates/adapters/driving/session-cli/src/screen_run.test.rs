@@ -106,9 +106,11 @@ impl TopSource for Source {
     fn open(
         &self,
         _: bool,
-        make: &dyn Fn(&str) -> Result<v1::WatchTopRequest, Failure>,
+        make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
     ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
-        self.logs.borrow_mut().push(make("projects/p")?.all_logs);
+        self.logs
+            .borrow_mut()
+            .push(make("projects/p", "projects/p")?.all_logs);
         Ok(Some(Box::new(Feed(Some(snapshot())))))
     }
 
@@ -282,7 +284,7 @@ fn a_watch_that_ends_ends_the_screen() {
         fn open(
             &self,
             _: bool,
-            _: &dyn Fn(&str) -> Result<v1::WatchTopRequest, Failure>,
+            _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
         ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
             Ok(Some(Box::new(Ends)))
         }
@@ -319,7 +321,7 @@ fn test_a_new_ask_is_drawn_with_the_bell_once_and_no_other_frame_rings() {
         fn open(
             &self,
             _: bool,
-            _: &dyn Fn(&str) -> Result<v1::WatchTopRequest, Failure>,
+            _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
         ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
             let mut second = ask();
             second.name = "projects/p/approvals/ask-b".to_string();
@@ -393,7 +395,7 @@ impl TopSource for Aged {
     fn open(
         &self,
         _: bool,
-        _: &dyn Fn(&str) -> Result<v1::WatchTopRequest, Failure>,
+        _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
     ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
         let mut aged = session("amber-quiet-heron", "");
         aged.state_change_time = Some(daemon_proto::google::protobuf::Timestamp {
@@ -471,7 +473,7 @@ impl TopSource for Backlogged {
     fn open(
         &self,
         _: bool,
-        _: &dyn Fn(&str) -> Result<v1::WatchTopRequest, Failure>,
+        _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
     ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
         Ok(Some(Box::new(Backlog {
             snapshot: Some(snapshot()),

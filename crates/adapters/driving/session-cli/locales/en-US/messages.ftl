@@ -8,7 +8,7 @@ session-cli-sweep-failed = { $count } sweep action(s) failed; the report says wh
 # `ctxloom top` (DRAFT: every text of it is a draft for the owner).
 session-cli-top-unknown-sort-column = --sort { $value }: top sorts by one of { $columns }
 session-cli-top-tree-without-session = --tree needs a session to root it: ctxloom top <session> --tree
-session-cli-top-all-with-session = --all cannot be given with a session to watch: a session names one project's
+session-cli-top-all-with-session = --all and --here cannot be given with a session to watch: a session names one project's
 session-cli-top-needs-terminal = --format text draws a full screen, and this output is not a terminal
 session-cli-top-needs-terminal-fix = Use --format json for a stream of JSON lines.
 session-cli-top-session-unknown = { $name }: this project has no such session

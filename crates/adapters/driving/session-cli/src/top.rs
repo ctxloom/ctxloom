@@ -1,7 +1,7 @@
 //! The `top` noun (DRAFT): what the user's daemon hosts, live.
 //!
 //! ```text
-//! ctxloom top [<session> [--tree]] [--all] [--format json|text]
+//! ctxloom top [<session> [--tree]] [--here] [--format json|text]
 //!             [--state <s>]... [--agent <a>]... [--profile <p>]... [--tag <t>]...
 //!             [--engine <e>]... [--owner <harp>]... [--sort <column>[:asc|desc]]
 //!             [--log <harp>]
@@ -46,15 +46,18 @@ pub fn top_noun() -> Command {
 /// The `top` command.
 #[derive(Args, Clone, Debug)]
 pub struct Top {
-    /// A session to watch, by its harp or its full name; none, every session of the project
+    /// A session to watch, by its harp or its full name; none, every session of every project
     #[arg(value_name = "SESSION")]
     pub session: Option<String>,
     /// With a session: it and everything under it
     #[arg(long)]
     pub tree: bool,
-    /// Every project's sessions (default: the current one)
-    #[arg(long)]
+    /// Every project's sessions (the default; accepted, and says nothing more)
+    #[arg(long, conflicts_with = "here")]
     pub all: bool,
+    /// Only the sessions of the project the command is run in
+    #[arg(long)]
+    pub here: bool,
     /// Only sessions in this state: live, ended, unknown (default: live)
     #[arg(long, value_name = "STATE")]
     pub state: Vec<String>,
@@ -121,13 +124,15 @@ pub trait TopFeed {
 
 /// Where a watch is opened.
 pub trait TopSource {
-    /// Open the watch `make` builds for the project the daemon names (every
-    /// project's under `all`); `None` when no daemon serves now. It starts
+    /// Open the watch `make` builds, given the scope's parent (every
+    /// project's under `all`) and the project the command is in, which
+    /// names a session given by its harp alone (empty where it is in none);
+    /// `None` when no daemon serves now. It starts
     /// none.
     fn open(
         &self,
         all: bool,
-        make: &dyn Fn(&str) -> Result<v1::WatchTopRequest, Failure>,
+        make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
     ) -> Result<Option<Box<dyn TopFeed>>, Failure>;
 
     /// Wait a little for a daemon to serve.
@@ -140,13 +145,19 @@ pub trait TopSource {
 }
 
 impl Top {
+    /// Whether the watch is of every project's sessions: it is, unless it
+    /// names a session (which names its own project) or asks for `--here`.
+    pub fn every(&self) -> bool {
+        !self.here && self.session.is_none()
+    }
+
     /// The usage a watch cannot be opened with, refused before a daemon is
     /// asked.
     fn usage(&self) -> Result<(), Failure> {
         if self.tree && self.session.is_none() {
             return Err(fault(CliFault::TopTreeWithoutSession));
         }
-        if self.all && self.session.is_some() {
+        if (self.all || self.here) && self.session.is_some() {
             return Err(fault(CliFault::TopAllWithSession));
         }
         self.states()?;
@@ -175,30 +186,23 @@ impl Top {
             .collect()
     }
 
-    /// The request, for the project `parent` names.
-    pub(crate) fn request(&self, parent: &str) -> Result<v1::WatchTopRequest, Failure> {
+    /// The request, its scope under `scope` (a project's name, or every
+    /// project's) and a session named by its harp alone `here`'s.
+    pub(crate) fn request(&self, scope: &str, here: &str) -> Result<v1::WatchTopRequest, Failure> {
         let states = self.states()?;
-        let named = |word: &str, parent: &str| match word.starts_with("projects/") {
+        let named = |word: &str| match word.starts_with("projects/") {
             true => word.to_string(),
-            false => format!("{parent}/sessions/{word}"),
+            false => format!("{here}/sessions/{word}"),
         };
         let (parent, session) = match &self.session {
             Some(word) => {
-                let name = named(word, parent);
-                let project = name
-                    .split("/sessions/")
-                    .next()
-                    .unwrap_or(parent)
-                    .to_string();
+                let name = named(word);
+                let project = name.split("/sessions/").next().unwrap_or(scope).to_string();
                 (project, name)
             }
-            None => (parent.to_string(), String::new()),
+            None => (scope.to_string(), String::new()),
         };
-        let log_session = self
-            .log
-            .as_deref()
-            .map(|word| named(word, &parent))
-            .unwrap_or_default();
+        let log_session = self.log.as_deref().map(named).unwrap_or_default();
         Ok(v1::WatchTopRequest {
             parent,
             session,
@@ -421,7 +425,7 @@ pub fn top(
     }
     command.usage()?;
     let sort = Sort::of(command.sort.as_deref())?;
-    let make = |parent: &str| command.request(parent);
+    let make = |scope: &str, here: &str| command.request(scope, here);
     let mut said_waiting = false;
     let mut said_nothing = false;
     // The watch was opened again where a project may have been made: what it
@@ -431,7 +435,7 @@ pub fn top(
         if let Some(stop) = source.stopped() {
             return Err(stop);
         }
-        let Some(mut feed) = source.open(command.all, &make)? else {
+        let Some(mut feed) = source.open(command.every(), &make)? else {
             if !said_waiting {
                 emit(&waiting(), out)?;
                 said_waiting = true;

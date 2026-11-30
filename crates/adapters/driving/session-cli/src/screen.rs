@@ -18,6 +18,10 @@ use crate::top::Sort;
 /// How many settled asks the asks section keeps in view under the waiting ones.
 const SETTLED_SHOWN: usize = 3;
 
+/// How many lines of the selected ask's input the model says before it ends
+/// with the count of those left; the display clips further to its pane.
+const INPUT_LINES: usize = 30;
+
 /// `text` as one line of a terminal: a control character (a newline, a tab,
 /// an escape) is a space, so no text of an answer can move the cursor or
 /// leave its line.
@@ -1026,11 +1030,14 @@ impl Screen {
                 // marks its selected row.
                 let focused = focus.as_deref() == Some(ask.name.as_str());
                 let mark = if focused { '>' } else { ' ' };
+                // The ask the digit keys answer shows its whole input, over
+                // as many lines as it has; the others stay one line.
+                let (first, rest) = match focused {
+                    true => input_of(&ask.tool_name, &ask.input_excerpt),
+                    false => (ask.input_excerpt.clone(), Vec::new()),
+                };
                 lines.push((
-                    plain(&format!(
-                        "{mark} {name} {} {}",
-                        ask.tool_name, ask.input_excerpt
-                    )),
+                    plain(format!("{mark} {name} {} {first}", ask.tool_name).trim_end()),
                     if focused {
                         vec![cursor(0, 1)]
                     } else {
@@ -1051,6 +1058,7 @@ impl Screen {
                 if !ask.options.is_empty() {
                     lines.push((plain(&options), marks));
                 }
+                lines.extend(rest.into_iter().map(|line| (plain(&line), Vec::new())));
             } else {
                 // The state comes before the excerpt, which is the part a
                 // narrow terminal cuts.
@@ -1072,6 +1080,44 @@ impl Screen {
         }
         lines
     }
+}
+
+/// A waiting ask's input as the selected ask shows it: what goes on the
+/// ask's own line, and the indented lines under its options. A command's own
+/// line breaks are kept (a Bash call's input is its `command`), any other JSON
+/// is pretty-printed under the tool's name, and text that is no JSON is shown
+/// as it is. Past [`INPUT_LINES`] it ends with the count of lines left.
+fn input_of(tool: &str, excerpt: &str) -> (String, Vec<String>) {
+    let parsed: Option<serde_json::Value> = serde_json::from_str(excerpt).ok();
+    let command = parsed
+        .as_ref()
+        .and_then(|value| value.get("command"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|_| tool.eq_ignore_ascii_case("bash"));
+    let (first, body): (String, Vec<String>) = match (command, &parsed) {
+        (Some(command), _) => {
+            let mut lines = command.lines().map(str::to_string);
+            (lines.next().unwrap_or_default(), lines.collect())
+        }
+        (None, Some(value)) if value.is_object() || value.is_array() => {
+            let pretty = serde_json::to_string_pretty(value).unwrap_or_default();
+            match pretty.lines().count() {
+                0 | 1 => (pretty, Vec::new()),
+                _ => (String::new(), pretty.lines().map(str::to_string).collect()),
+            }
+        }
+        _ => {
+            let mut lines = excerpt.lines().map(str::to_string);
+            (lines.next().unwrap_or_default(), lines.collect())
+        }
+    };
+    let mut rest: Vec<String> = body.iter().map(|line| format!("    {line}")).collect();
+    if rest.len() > INPUT_LINES {
+        let more = rest.len() - INPUT_LINES;
+        rest.truncate(INPUT_LINES);
+        rest.push(format!("    \u{2026} ({more} more lines)"));
+    }
+    (first, rest)
 }
 
 /// A log entry as lines: its time and the first line of what it says (plain

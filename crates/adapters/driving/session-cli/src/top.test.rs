@@ -41,12 +41,12 @@ fn names(sessions: &[v1::Session]) -> Vec<String> {
 #[test]
 fn a_scope_by_harp_is_that_session_of_the_project_and_by_full_name_is_as_named() {
     let top = args(&["top", "brisk-copper-moth"]);
-    let request = top.request("projects/calm").unwrap();
+    let request = top.request("projects/calm", "projects/calm").unwrap();
     assert_eq!(request.parent, "projects/calm");
     assert_eq!(request.session, "projects/calm/sessions/brisk-copper-moth");
     assert!(!request.subtree);
     let top = args(&["top", "projects/api/sessions/steady-lunar-pike", "--tree"]);
-    let request = top.request("projects/calm").unwrap();
+    let request = top.request("projects/calm", "projects/calm").unwrap();
     assert_eq!(request.session, "projects/api/sessions/steady-lunar-pike");
     assert_eq!(request.parent, "projects/api");
     assert!(request.subtree);
@@ -73,7 +73,7 @@ fn filters_become_the_requests_and_states_are_words_of_the_listing() {
         "--owner",
         "amber-quiet-heron",
     ]);
-    let request = top.request("projects/calm").unwrap();
+    let request = top.request("projects/calm", "projects/calm").unwrap();
     assert_eq!(
         request.states,
         vec![
@@ -91,7 +91,7 @@ fn filters_become_the_requests_and_states_are_words_of_the_listing() {
 #[test]
 fn a_state_that_is_none_is_refused_naming_the_states() {
     let failure = args(&["top", "--state", "running"])
-        .request("projects/calm")
+        .request("projects/calm", "projects/calm")
         .unwrap_err();
     assert_eq!(failure.failure.cause.code(), "session-cli-bad-state");
     let args = failure.failure.cause.args();
@@ -104,14 +104,14 @@ fn a_state_that_is_none_is_refused_naming_the_states() {
 #[test]
 fn one_session_watches_carry_their_log_and_other_scopes_the_log_asked_for() {
     let one = args(&["top", "brisk-copper-moth"])
-        .request("projects/calm")
+        .request("projects/calm", "projects/calm")
         .unwrap();
     assert!(
         one.log_session.is_empty(),
         "the daemon logs a one-session scope itself"
     );
     let logged = args(&["top", "--log", "brisk-copper-moth"])
-        .request("projects/calm")
+        .request("projects/calm", "projects/calm")
         .unwrap();
     assert_eq!(
         logged.log_session,
@@ -220,9 +220,9 @@ impl TopSource for Source {
     fn open(
         &self,
         _all: bool,
-        make: &dyn Fn(&str) -> Result<v1::WatchTopRequest, Failure>,
+        make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
     ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
-        make("projects/calm")?;
+        make("projects/calm", "projects/calm")?;
         if *self.absent.borrow() > 0 {
             *self.absent.borrow_mut() -= 1;
             return Ok(None);
@@ -399,7 +399,7 @@ impl TopSource for Silent {
     fn open(
         &self,
         _all: bool,
-        _make: &dyn Fn(&str) -> Result<v1::WatchTopRequest, Failure>,
+        _make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
     ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
         *self.asked.borrow_mut() = true;
         Ok(Some(Box::new(Quiet)))
@@ -459,4 +459,24 @@ fn test_the_json_stream_is_colour_free_even_where_the_terminal_has_colour() {
     )
     .unwrap();
     assert!(!out.contains(&0x1b), "{:?}", String::from_utf8_lossy(&out));
+}
+
+#[test]
+fn test_top_watches_every_project_unless_asked_for_the_one_it_is_in_or_one_session() {
+    assert!(args(&["top"]).every());
+    assert!(args(&["top", "--all"]).every(), "--all stays accepted");
+    assert!(!args(&["top", "--here"]).every());
+    assert!(!args(&["top", "brisk-copper-moth"]).every());
+    assert!(!args(&["top", "projects/web/sessions/tidy-green-otter"]).every());
+}
+
+#[test]
+fn test_here_with_a_session_is_a_usage_error() {
+    let named = args(&["top", "tidy-green-otter", "--here"])
+        .usage()
+        .unwrap_err();
+    assert_eq!(
+        named.failure.cause.code(),
+        "session-cli-top-all-with-session"
+    );
 }

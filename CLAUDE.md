@@ -3350,9 +3350,8 @@ default off a terminal) prints one `ctxloom.v1.TopEvent` per line: a
 daemon serves (`top` never starts one; it looks for one every 500 ms,
 `ctxloom-wiring`'s `top::DAEMON_LOOK`, the one thing looked for on a timer,
 and a draining daemon is none) and again when a daemon is lost. A request
-carries a scope (the project's list, one session, or its subtree:
-`WatchTopRequest.session`, `subtree`; `--owner` and `--log` name sessions the
-project must have, else `SessionNotFound`) and filters (states, default LIVE
+carries a scope (every project's list, the default from any directory, a directory in no project included (owner 2026-11-30); `--here` is the project the command runs in, and `--all` is accepted and says nothing more; one session, or its subtree:
+`WatchTopRequest.session`, `subtree`; `--owner` and `--log`, and a session given by its harp alone, name sessions of the project the command is in (the `here` that `TopSource::open`'s `make` is given, even where the scope is every project's) that it must have, else `SessionNotFound`) and filters (states, default LIVE
 alone; agents, profiles, tags, engines, owners), which are the DAEMON's;
 sorting (`--sort`, `session_cli::top::Sort`) orders the snapshot and is the
 client's. The watch is PUSHED, not polled: `daemon_api::top`'s `TopStream`
@@ -3410,7 +3409,17 @@ always says `!`), in place of its own state word, and there is no ASKS column.
 The asks pane lists the selected session's waiting asks first (the one the
 digit keys answer is marked `>`, as the table marks its row), then at most
 `SETTLED_SHOWN` (3) settled ones, newest first, each `<ask> <state> <option>
-<tool> <excerpt>` so a narrow terminal cuts the excerpt and not the state. A
+<tool> <excerpt>` so a narrow terminal cuts the excerpt and not the state. The
+`>` ask shows its input in FULL (`screen::input_of`): a Bash call's command
+keeps its own line breaks (its first line on the ask's own line), any other
+JSON input is pretty-printed under the tool's name, one that is no JSON is
+shown as it is, each continuation indented four columns under the options line,
+past `INPUT_LINES` (30) ending with an ellipsis and `(N more lines)`; the
+painter wraps those indented lines to the pane and clips an ask taller than
+two thirds of the pane with the same marker (`tui::wrap`). The excerpt is
+journaled up to `approvals::EXCERPT_BYTES` (4096), so nothing more is
+recorded for it; the frame stays free of colour and the text seam prints the
+same lines. A
 refused answer's notice is drawn before the next key is read (the loop stops
 reading keys after an answer until it has drawn), so it is never cleared unseen,
 and every status text is cleaned to plain single lines (`plain`) so no
@@ -3714,8 +3723,12 @@ waiting, the rule written, then the ask answered; off a terminal without
 `--yes` it previews (exit 17 under `--detailed-exitcode`), at one it asks
 `[y/N]`; a rule written for an ask settled meanwhile stays,
 `daemon-api-contract-approval-rule-kept` (exit 48).
-AN ASK IS ANSWERED IN ITS OWN PROJECT, whatever project the command or
-`ctxloom top --all` runs from: `session approvals answer` takes the ask's
+AN ASK IS ANSWERED IN ITS OWN PROJECT, whatever project, or none, the command or
+`ctxloom top` runs from (owner 2026-11-30: `approvals_caller` makes
+`Caller::user_anywhere` where the directory is in no project, which names an
+ask by its full name alone and refuses a bare `ask-...` name or a harp with
+`daemon-api-contract-approval-needs-project`, whose fix names the full
+name): `session approvals answer` takes the ask's
 full name `projects/{p}/approvals/{ask}` (`Caller::approval`; the bare
 `ask-...` name and a session's harp are still this project's), and an
 `allow-always` writes its rule under the root of the ASK's project

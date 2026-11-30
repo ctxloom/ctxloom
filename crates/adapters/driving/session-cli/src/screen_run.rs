@@ -120,7 +120,7 @@ impl Display for Frames<'_> {
 }
 
 fn scope_of(command: &Top) -> String {
-    match (&command.session, command.all) {
+    match (&command.session, command.every()) {
         (Some(session), _) => session.rsplit('/').next().unwrap_or(session).to_string(),
         (None, true) => "every project".to_string(),
         (None, false) => "this project".to_string(),
@@ -200,12 +200,12 @@ pub fn drive(
                     looked = Some(Instant::now());
                     // One watch carries every session's log, so the person
                     // moves between sessions without it being opened again.
-                    let make = |parent: &str| {
-                        let mut request = command.request(parent)?;
+                    let make = |scope: &str, here: &str| {
+                        let mut request = command.request(scope, here)?;
                         request.all_logs = true;
                         Ok(request)
                     };
-                    match source.open(command.all, &make)? {
+                    match source.open(command.every(), &make)? {
                         Some(open) => feed = Some(open),
                         None => screen.wait(),
                     }

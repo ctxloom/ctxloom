@@ -142,7 +142,7 @@ fn every_tool_offered_is_described_in_the_approved_words() {
         ("message_send", "Send a message to a session: one of your children, your owner (`to` is `parent`), or any session in any project by its full name (as session_list gives it). Urgency is inform (read at its next turn), wake (start a turn) or steer (interrupt its turn), inform by default; steer is for your own children, and any other session refuses it. To answer a message, send back with its id as `in_reply_to`."),
         ("child_close", "Close one of your children: its engine is ended, and it takes no more messages."),
         ("child_clear", "Clear one of your children's conversation, as its engine's own /clear does."),
-        ("child_repurpose", "Turn one of your children to a new task in one call: its conversation is cleared, as child_clear does, its title is set to say what it now does, and the task is sent to it as a wake. The child keeps its name and its agent and stays open; use this to reuse a child that has finished instead of launching another. DRAFT."),
+        ("child_repurpose", "Turn one of your children to a new task in one call: its conversation is cleared, as child_clear does, its title is set to say what it now does, and the task is sent to it as a wake. The child keeps its name and its agent and stays open; use this to reuse a child that has finished instead of launching another."),
         // texts.md §1 (step 8 U4, D14), accepted verbatim (owner,
         // 2026-11-16; reviewed before release).
         ("approval_prompt", "Ask the user whether a tool call may run. Your engine calls this itself, as its permission prompt, when its permissions say to ask; you never need to call it. The call waits while the user decides from their own terminal, and answers with their choice: run it this once, run it for the rest of this session, always run it, or do not. If nobody answers in time, it is denied. A denial carries a message: read it, do not retry the same call unasked, and tell the user what you wanted to run and why."),
@@ -272,7 +272,19 @@ impl daemon_api_client::DaemonApi for Launching {
             true => vec!["projects/calm-quiet-heron/sessions/olive-quiet-finch".to_string()],
             false => Vec::new(),
         };
+        // `brisk-copper-moth` is a hosted child of the caller: it takes a wake.
+        let hosted = r.name.ends_with("/sessions/brisk-copper-moth");
         Ok(daemon_proto::v1::Session {
+            owner: if hosted {
+                "projects/calm-quiet-heron/sessions/amber-quiet-heron".to_string()
+            } else {
+                String::new()
+            },
+            engine: if hosted {
+                "claude-code".to_string()
+            } else {
+                String::new()
+            },
             name: r.name,
             children,
             ..daemon_proto::v1::Session::default()

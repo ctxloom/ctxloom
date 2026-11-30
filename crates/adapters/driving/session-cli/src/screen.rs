@@ -302,13 +302,14 @@ fn state_word(session: &v1::Session) -> String {
 }
 
 /// The state a row says: a live session's activity (`working` while a turn
-/// is in flight, else `idle`) where the daemon gave it, else the session's
+/// is in flight, `waiting` while it waits on a tool, else `idle`) where the daemon gave it, else the session's
 /// own state word (`ended`, or `live` with no activity said).
 fn state_shown(session: &v1::Session) -> String {
     use v1::session::{Activity, State};
     let live = session.state == State::Live as i32;
     match Activity::try_from(session.activity) {
         Ok(Activity::Working) if live => "working".to_string(),
+        Ok(Activity::WaitingOnTool) if live => "waiting".to_string(),
         Ok(Activity::Idle) if live => "idle".to_string(),
         _ => state_word(session),
     }
@@ -789,7 +790,7 @@ impl Screen {
         let (state, tone) = match self.asking(session) {
             0 => {
                 let shown = state_shown(session);
-                // A turn in flight is green, an idle session plain, an ended
+                // A turn in flight, working or waiting on a tool, is green, an idle session plain, an ended
                 // one dim; a live one the daemon said no activity of, green.
                 let tone = match (v1::session::State::try_from(session.state), shown.as_str()) {
                     (_, "idle") => None,

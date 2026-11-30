@@ -1082,11 +1082,11 @@ also given `TERM` and `COLORTERM`, without which it draws in no colour, and
 child's turn is given none of the three. The session home's `ctxloom-hooks.json` calls `ctxloom
 hook claude-code execute <Event>`. The interactive home registers the session's
 start (`SessionStart`; not its end, owner 2026-11-15: nothing of ctxloom's is
-in it), turn, message, tool-batch and compaction (`PreCompact`, `PostCompact`)
-events.
+in it), turn, message, a tool's start (`PreToolUse`), tool-batch and compaction
+(`PreCompact`, `PostCompact`) events.
 A one-shot CHILD's home (owner ruling 51) registers the per-turn ones only:
-`UserPromptSubmit`, `PostToolBatch`, `MessageDisplay`, `Stop`, `PreCompact`,
-`PostCompact`; never `SessionStart` or `SessionEnd`, which `claude -p` fires
+`UserPromptSubmit`, `PreToolUse`, `PostToolBatch`, `MessageDisplay`, `Stop`,
+`PreCompact`, `PostCompact`; never `SessionStart` or `SessionEnd`, which `claude -p` fires
 once per PROCESS (every turn), and whose slow hook claude cancels.
 EVERYTHING ctxloom delivered at rest rides the launch (owner ruling
 2026-11-12), from the RUN agent's selection (`DryRun.surfaces`, library-
@@ -3422,15 +3422,17 @@ rounded down to its largest whole unit (`s`, `m`, `h`, `d`; days the largest,
 `duration_text::format_age`). A live session's word is its ACTIVITY (owner
 2026-11-27): `working` while a turn is in flight (its latest prompt, turn end
 or run exit is a prompt: `TimelineIndex::is_working`), else `idle`; the ASK
-state still wins, and `ended` keeps its word. The on-screen `state=` filter matches the word the cell says (`working`, `idle`, `ended`) or the lock's (`live` selects every live session). The daemon fills the OPTIONAL
+state still wins, and `ended` keeps its word. WAITING ON A TOOL (owner 2026-11-30): while a turn is in flight and a tool call it began has not been recorded as ended, the word is `waiting`, in `working`'s tone and layout, its age counted from the tool's START (`waiting 12s`), no tool name in the cell (`TimelineIndex::waiting_on`: the oldest `ToolStarted` of the turn whose `tool_use_id` no `ToolCalled` carries, whatever their order; nothing is in flight past a turn end, a prompt, a run exit or a clear; `daemon_api::top::apply_activity`). Precedence: ASK, then waiting, then working. The on-screen `state=` filter matches the word the cell says (`working`, `waiting`, `idle`, `ended`) or the lock's (`live` selects every live session). The daemon fills the OPTIONAL
 `Session.activity` (field 30, additive, nested enum `Session.Activity`:
-`WORKING`, `IDLE`, unspecified for a session not live or with no timeline, which
-the screen then says `live`) and `Session.state_change_time`
+`WORKING`, `IDLE`, `WAITING_ON_TOOL`, the last with the tool's name in the additive
+`Session.activity_tool`, field 31; unspecified for a session not live or with no
+timeline, which the screen then says `live`) and `Session.state_change_time`
 (field 27, additive) in the top watch: the time of the session timeline's
 NEWEST entry of any kind (prompt, words, tool call, turn end, lifecycle, ask;
 `TimelineIndex::last_activity_at`, so every log entry resets the age), else the
 end time of an ended session, else
-its start time (`daemon_api::top::state_change_time`); `--format json` carries
+its start time (`daemon_api::top::state_change_time`); while it waits on a tool,
+the time that tool began; `--format json` carries
 it as any field. The model never reads the system clock: `Screen::tick` is told
 the time on every pass of the loop from `Display::now` (the system's; the seam's
 `Frames` adds `Look::ahead`, which a test-support build takes from
@@ -5257,6 +5259,21 @@ transcript's entry is the `gap` arm (`dropped`, `why`, `dropped_at`), and its te
 facts, and the daemon's start-up flush (above). A unit test's executable never spawns itself as the daemon
 (`CTXLOOM_TEST_HARNESS`, set by nextest's `guard-homes`, read by test-support builds only). The session's end is NOT captured (owner 2026-11-15):
 it is its run's end (`IncarnationEnded`) and its lock's verdict.
+A TOOL'S START IS A FACT OF ITS OWN (owner 2026-11-30): claude's `PreToolUse`
+(registered in every home, a child's too; it prints `{}` and decides nothing) is
+`RecordToolStarted` (event `ToolStarted`, keyed `hook:tool-start:<session>:<tool_use_id>`):
+the turn, the call's id, the tool and the engine's masked one-line summary as
+`<engine>.summary` in `extra`; no input, not even its size. A start inside a
+sub-agent (`agent_id` in the payload) and one with no call id observe nothing: the
+outer Task call is the session's wait. It is closed by the `RecordToolCall` of the
+same `tool_use_id` (the batch's). opencode's plugin forwards a `running` tool part
+as the start (once, key `toolstart:<part id>`; the codec makes it a `pre_tool`
+event, the part id the call id its completed part carries). The log says it as its
+own arm, `LogToolStarted` (`tool_started`, 12): `tool Bash started: cargo build`
+in `top` and `session transcript show`. Unverified live (no login in the probe's
+home): that claude accepts the `{}` answer on `PreToolUse`, and whether a
+sub-agent's inner hooks carry `agent_id`; a start with no end is cleared at the
+turn's end.
 A TOOL CALL'S INPUT IS NEVER STORED WHOLE (owner 2026-11-24, narrowed 2026-11-25, below: ToolCalled was two
 thirds of an owner's event bodies, Write and Edit inputs holding whole
 files): `observe` records the input's size and SHA-256 (`input_bytes`,

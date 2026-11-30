@@ -704,7 +704,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     line is `<field>=<value>`, an empty one clears), `q` (quit). A frame is:
     a header line naming the scope, the filter and the sort, an inbox table (its
     header row `NAME STATE AGENT PROFILES ENGINE OWNER` and one row
-    per session, the selected one marked `>`, a row an ask waits on in the state `! ASK`, and `! ASK x2` when two wait; a live session's state is `working` while a turn is in flight (a prompt with no turn end after it) and `idle` otherwise, and each state is followed by the time since the session's last activity (any log entry), `idle 3m`, `! ASK 12s`, rounded down to the largest whole unit: `s`, `m`, `h`, `d`), a line `--- asks of <harp>`,
+    per session, the selected one marked `>`, a row an ask waits on in the state `! ASK`, and `! ASK x2` when two wait; a live session's state is `working` while a turn is in flight (a prompt with no turn end after it), `waiting` while a tool it started has not ended, and `idle` otherwise, and each state is followed by the time since the session's last activity (any log entry), `idle 3m`, `! ASK 12s`, rounded down to the largest whole unit: `s`, `m`, `h`, `d`), a line `--- asks of <harp>`,
     its asks, a line `--- log of <harp>`, and its log entries oldest first.
     A line `resize <columns>x<rows>` tells the screen the terminal's size (a
     real terminal's resize is the same input); below 40 columns or 10 rows
@@ -785,6 +785,29 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the frame's row for "brisk-copper-moth" shows the state "working"
       When the turn of "brisk-copper-moth" ends
       Then the frame's row for "brisk-copper-moth" shows the state "idle"
+
+    Scenario: A session whose tool has started is waiting, from the tool's start, until the call is recorded
+      # new: owner 2026-11-30; DRAFT. `waiting` reads like `working` (no tool name in the cell); its age counts
+      # from the tool's start (the PreToolUse), and the call's record (the PostToolBatch of the same call) ends it.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose hooks delivered the prompt "build it"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      Then the frame's row for "brisk-copper-moth" shows the state "working"
+      When "brisk-copper-moth" started the tool "Bash" with the command "cargo build --release"
+      Then the frame's row for "brisk-copper-moth" shows the state "waiting"
+      When "brisk-copper-moth" ran the tool "Bash" with the command "cargo build --release" and the output "ok"
+      Then the frame's row for "brisk-copper-moth" shows the state "working"
+      When the turn of "brisk-copper-moth" ends
+      Then the frame's row for "brisk-copper-moth" shows the state "idle"
+
+    Scenario: A tool's start is an entry of the log, with its summary and no input
+      # new: owner 2026-11-30; DRAFT.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose hooks delivered the prompt "build it"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And "brisk-copper-moth" started the tool "Bash" with the command "cargo build --release"
+      Then a later frame's log section ends with "tool Bash started: cargo build --release"
 
     Scenario: A session working when the screen opens is shown working, with the time since its prompt
       # new: DRAFT.

@@ -458,7 +458,7 @@ fn child_registered(w: &mut World) {
         .map(String::from)
         .collect();
     registered.sort();
-    // The per-turn capture events, and PostToolUse: ctxloom's skill-mates
+    // The per-turn capture events (a tool's start, PreToolUse, among them), and PostToolUse: ctxloom's skill-mates
     // callback, which rides the launch (owner ruling 2026-11-12); never
     // SessionStart or SessionEnd (ruling 51).
     assert_eq!(
@@ -469,6 +469,7 @@ fn child_registered(w: &mut World) {
             "PostToolBatch",
             "PostToolUse",
             "PreCompact",
+            "PreToolUse",
             "Stop",
             "UserPromptSubmit"
         ]

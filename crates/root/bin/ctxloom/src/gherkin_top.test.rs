@@ -1068,6 +1068,17 @@ fn ran_the_tool(w: &mut World, harp: String, tool: String, command: String, outp
     );
 }
 
+/// `harp` started the tool `tool` on `command`: a PreToolUse, as its engine
+/// fires it, closed by the PostToolBatch of the same call.
+#[when(expr = "{string} started the tool {string} with the command {string}")]
+fn started_the_tool(w: &mut World, harp: String, tool: String, command: String) {
+    settle_mark(w);
+    hook_of(w, &harp, "PreToolUse", daemon_spec::PRE_TOOL_USE, |body| {
+        body["tool_name"] = Value::String(tool);
+        body["tool_input"] = serde_json::json!({ "command": with_token(&command) });
+    });
+}
+
 /// `harp`'s run ended, as the user stops it.
 fn run_ends_of(w: &mut World, harp: &str) {
     let env = daemon_spec::env_of(w);

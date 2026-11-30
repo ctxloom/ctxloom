@@ -2661,6 +2661,12 @@ fn restarted(w: &mut World) {
     if let Some(mut daemon) = w.daemon_spec.daemon.take() {
         let _ = daemon.wait();
     }
+    // `daemon stop` is answered before the daemon's loop has withdrawn its
+    // discovery, so a command run at once can still find it, serving for
+    // that moment: the next one is run once none serves.
+    until(w, "the stopped daemon to stop serving", DAEMON_WAIT, |w| {
+        (!serving_now(w)).then_some(())
+    });
     // The next command's daemon idles as a spawned one does, so it outlives
     // the steps that call it; its discovery is read here, while `daemon
     // resolve` has just found it serving, never left to a later step's

@@ -37,6 +37,7 @@ fn ended() -> Env {
         "5184000",
     ]);
     assert_eq!(ran.code, 0, "seed: {}", ran.said());
+    crate::tests::await_known_by(|a| env.run(a), HARP);
     env
 }
 

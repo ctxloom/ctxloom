@@ -156,7 +156,12 @@ fn stub_calls(w: &World) -> Vec<String> {
     held.sort();
     let mut expected: Vec<String> = RUNTIMES
         .iter()
-        .flat_map(|name| [name.to_string(), format!("{name}.body")])
+        .flat_map(|name| {
+            [
+                format!("{name}{}", program_suffix()),
+                format!("{name}.body"),
+            ]
+        })
         .collect();
     expected.sort();
     assert_eq!(held, expected, "the stubs' directory holds the stubs alone");
@@ -169,6 +174,16 @@ fn stub_calls(w: &World) -> Vec<String> {
         .lines()
         .map(String::from)
         .collect()
+}
+
+/// What a fixture program's file is named beside its name: Windows runs it
+/// as a `<name>.exe`.
+fn program_suffix() -> &'static str {
+    if os::host().flavor() == os::Flavor::Windows {
+        ".exe"
+    } else {
+        ""
+    }
 }
 
 #[then("the runtimes probed were the stubs alone")]

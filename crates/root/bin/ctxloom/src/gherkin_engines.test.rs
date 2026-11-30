@@ -356,7 +356,7 @@ fn alice_guided(w: &mut World) {
         "claude's session was not handed the team's guidance: {context:?}"
     );
     // Claude reads the project's own CLAUDE.md where it runs.
-    let cwd = PathBuf::from(w.recorded(&harp, "cwd").trim());
+    let cwd = PathBuf::from(files::path_key(w.recorded(&harp, "cwd").trim()));
     let notes = files::read(cwd.join("CLAUDE.md")).unwrap_or_default();
     assert_eq!(
         notes,
@@ -632,6 +632,7 @@ fn recorded_before(w: &mut World) {
         "3600",
     ]);
     assert_eq!(ran.code, 0, "seeding {J002000_HARP}: {}", ran.said());
+    crate::tests::await_known_by(|a| w.common.project.run(a), J002000_HARP);
 }
 
 #[then("the sessions recorded under the old engine are still listed after the switch")]

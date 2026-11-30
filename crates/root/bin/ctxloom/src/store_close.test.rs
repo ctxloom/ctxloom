@@ -50,6 +50,7 @@ fn ok(ran: &Ran, what: &str) {
 fn test_every_session_command_closes_its_store_before_it_exits() {
     let env = Env::new();
     let seeded = env.run(&["test", "seed-session", HARP, "--transcript"]);
+    crate::tests::await_known_by(|a| env.run(a), HARP);
     ok(&seeded, "seed");
     let store = store_under(env.home());
     assert_eq!(
@@ -84,6 +85,7 @@ fn test_the_store_a_test_command_opens_is_closed_before_it_exits() {
 fn test_a_session_starts_hook_has_the_daemon_bind_its_session() {
     let env = Env::new();
     ok(&env.run(&["test", "seed-session", HARP]), "seed");
+    crate::tests::await_known_by(|a| env.run(a), HARP);
     let named = env.run(&["session", "show", HARP, "--format", "json"]);
     ok(&named, "show");
     let named = named.json()["name"].as_str().expect("a name").to_string();

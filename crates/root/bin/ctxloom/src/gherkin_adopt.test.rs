@@ -105,9 +105,12 @@ impl World {
         let home = self.common.project.home();
         let mut out = BTreeMap::new();
         files_below(home, &mut out);
-        let prefix = format!("{}/", home.display());
+        let prefix = format!("{}/", files::path_key(&home.display().to_string()));
         out.into_iter()
-            .map(|(path, bytes)| (path.trim_start_matches(&prefix).to_string(), bytes))
+            .map(|(path, bytes)| {
+                let path = files::path_key(&path);
+                (path.trim_start_matches(&prefix).to_string(), bytes)
+            })
             .collect()
     }
 
@@ -514,8 +517,14 @@ fn assistant_env_ctxlooms(w: &mut World, name: String, value: String) {
 fn assistant_home_is_session_home(w: &mut World) {
     let env = assistant_env(w);
     let home = env.get("HOME").expect("a HOME");
-    assert_eq!(Some(home), env.get("CLAUDE_CONFIG_DIR"));
-    assert!(home.contains("/.ctxloom/sessions/"), "{home}");
+    assert_eq!(
+        Some(files::path_key(home)),
+        env.get("CLAUDE_CONFIG_DIR").map(|dir| files::path_key(dir))
+    );
+    assert!(
+        files::path_key(home).contains("/.ctxloom/sessions/"),
+        "{home}"
+    );
 }
 
 #[then("an assistant was launched")]
@@ -642,6 +651,20 @@ fn delete_ctxloom(w: &mut World) {
         .ok()
         .and_then(|bytes| run_ports::Discovery::decode(&bytes))
         .map(|found| found.pid);
+    // Windows cannot remove a file a process holds open: her daemon, which
+    // sees its home gone and exits on unix, is stopped first there, as she
+    // would before deleting the directory.
+    if os::host().flavor() == os::Flavor::Windows {
+        let env: Vec<(&str, &str)> = w
+            .common
+            .env
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        w.common
+            .project
+            .run_with(&env, &["daemon", "stop", "--even-if-live"]);
+    }
     files::remove_tree_settling(w.common.project.dir().join(".ctxloom"));
     files::remove_tree_settling(w.common.project.home().join(".ctxloom"));
     if let Some(pid) = daemon {
@@ -775,8 +798,8 @@ fn outputs_kept_in(w: &mut World, rel: String) {
     let doc = super::super::parse_one(&shown.stdout);
     let want = w.common.project.dir().join(&rel).join(&harp);
     assert_eq!(
-        doc["output_dir"].as_str(),
-        Some(want.display().to_string().as_str()),
+        doc["output_dir"].as_str().map(files::path_key),
+        Some(files::path_key(&want.display().to_string())),
         "{doc}"
     );
 }

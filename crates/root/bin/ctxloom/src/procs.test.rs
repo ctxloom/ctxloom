@@ -8,27 +8,31 @@ use std::path::Path;
 
 use crate::tests::files;
 
+/// The binary under test as a word for a fake program's shell: its path in
+/// single quotes, with `/` as the separator (`sh` reads one, on every host).
+fn binary_word() -> String {
+    format!(
+        "'{}'",
+        crate::tests::binary()
+            .display()
+            .to_string()
+            .replace('\\', "/")
+    )
+}
+
 /// A program body (for [`files::put_program`]) that takes the advisory lock
 /// on the file `$1` (made if missing), waiting at most `wait_seconds` for it
 /// (none: it must be free now), and holds it until a file `$2` is there or
-/// `tries` tenths of a second have passed; it exits 1, holding nothing, when
-/// the lock was not had. The lock is `flock(2)`, the platform's
-/// (`file-lock`'s), taken by perl, which macOS and Linux both have. The
-/// process started is the holder: killed, it lets the lock go.
+/// `tries` tenths of a second have passed; it exits non-zero, holding
+/// nothing, when the lock was not had. The lock is the platform's
+/// (`file-lock`'s), taken by the binary's own `test hold-lock` (not perl's
+/// `flock`, which is not the platform's on Windows). The process started is
+/// the holder: killed, it lets the lock go.
 pub(crate) fn holds_lock(wait_seconds: u32, tries: u32) -> String {
-    r#"exec perl -MFcntl=:flock -e '
-my ($lock, $until, $wait, $tries) = @ARGV;
-open(my $held, ">>", $lock) or die "$lock: $!\n";
-my $end = time + $wait;
-until (flock($held, LOCK_EX | LOCK_NB)) {
-  exit 1 if time >= $end;
-  select(undef, undef, undef, 0.05);
-}
-for (1 .. $tries) { last if -e $until; select(undef, undef, undef, 0.1); }
-' "$1" "$2" WAIT TRIES
-"#
-    .replace("WAIT", &wait_seconds.to_string())
-    .replace("TRIES", &tries.to_string())
+    format!(
+        "exec {} test hold-lock \"$1\" --until \"$2\" --wait-seconds {wait_seconds} --hold-tenths {tries} >/dev/null\n",
+        binary_word()
+    )
 }
 
 /// A shell condition, for a fake program, true while the lock on the file
@@ -36,7 +40,8 @@ for (1 .. $tries) { last if -e $until; select(undef, undef, undef, 0.1); }
 /// at once, as `flock -n <lock> true` would.
 pub(crate) fn lock_free_condition(lock: &str) -> String {
     format!(
-        r#"perl -MFcntl=:flock -e 'open(my $f, ">>", $ARGV[0]) or exit 2; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)' {lock}"#
+        "{} test hold-lock {lock} --probe --wait-seconds 0 >/dev/null 2>&1",
+        binary_word()
     )
 }
 

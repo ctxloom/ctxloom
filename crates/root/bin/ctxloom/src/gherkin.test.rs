@@ -239,6 +239,7 @@ impl World {
             }
             let ran = self.common.project.run(&flags);
             assert_eq!(ran.code, 0, "seeding {}: {}", session.harp, ran.said());
+            daemon_spec::await_known(self, None, &session.harp);
             if session.kind != "running" && !session.no_lock {
                 self.lock_free_dead.push(session.harp.clone());
             }

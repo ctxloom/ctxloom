@@ -858,7 +858,10 @@ impl Ran {
         let output = self.output();
         let found = output.contains(text)
             || (os::host().flavor() == os::Flavor::Windows
-                && output.replace('\\', "/").contains(&text.replace('\\', "/")));
+                && output
+                    .replace("\\\\", "/")
+                    .replace('\\', "/")
+                    .contains(&text.replace('\\', "/")));
         assert!(
             found,
             "expected the output to contain {text:?}: {}",

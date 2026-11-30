@@ -349,6 +349,33 @@ impl Env {
 }
 
 /// Run `ctxloom args` in a fresh home.
+/// A session seeded by `ctxloom test seed-session` is written to the store by
+/// a process of its own, which no real command does (the daemon is the one
+/// writer): a daemon that serves folds it into its index only at its next
+/// round. So every test that seeds a session waits here, bounded, until
+/// `session show` (run through `run`) finds it. With no daemon serving
+/// nothing is waited for: one started later catches up with the store before
+/// it serves.
+pub(crate) fn await_known_by(run: impl Fn(&[&str]) -> Ran, harp: &str) {
+    let status = run(&["daemon", "status", "--format", "json"]);
+    if status.code != 0 || status.json()["daemons"][0].get("pid").is_none() {
+        return;
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let shown = run(&["session", "show", harp, "--format", "json"]);
+        if shown.code == 0 {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the daemon never knew {harp}: {}",
+            shown.said()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 pub(crate) fn run(args: &[&str]) -> Ran {
     Env::new().run(args)
 }

@@ -78,6 +78,21 @@ impl Puller for DepsPuller {
     }
 }
 
+/// The pull a run makes at its start (`sync.on_run: missing`): what is
+/// missing is installed; upstream is not asked about what is installed
+/// (`Deps::pull_missing`), so a start with a satisfied lock runs no git.
+pub struct RunStartPuller(pub Rc<Deps>);
+
+impl Puller for RunStartPuller {
+    fn pull(&self) -> Result<u64, String> {
+        match self.0.pull_missing().result {
+            Ok(report) if report.errors == 0 => Ok(report.installed),
+            Ok(report) => Err(format!("{} could not be installed", report.errors)),
+            Err(e) => Err(coded_diagnostic::Diagnostic::code(&e).to_string()),
+        }
+    }
+}
+
 /// The project refresh a consented pull ends with, through `materialize`:
 /// into the project's directory, with the context of an engine whose context
 /// rides the launch left alone. Without consent it is a dry run, and answers

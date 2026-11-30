@@ -58,7 +58,10 @@ pub(crate) fn turn_homes(bin: &Path) -> Vec<(PathBuf, PathBuf)> {
         .lines()
         .map(|line| {
             let (home, config) = line.split_once('\t').expect("HOME\tCLAUDE_CONFIG_DIR");
-            (PathBuf::from(home), PathBuf::from(config))
+            (
+                PathBuf::from(files::path_key(home)),
+                PathBuf::from(files::path_key(config)),
+            )
         })
         .collect()
 }

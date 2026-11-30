@@ -51,6 +51,25 @@ pub(crate) fn path_led_by(first: &Path, host: &std::ffi::OsStr) -> String {
     format!("{}{separator}{}", first.display(), host.to_string_lossy())
 }
 
+/// A path as text, as the platform reads it: every separator alike, and the
+/// `/c/Users/..` a Git Bash `sh` shows a Windows path as the same as
+/// `C:\Users\..`. What a test compares when a path crossed a shell or was
+/// joined on a Windows host (`\` and `/` together).
+pub(crate) fn path_key(text: &str) -> String {
+    let text = text.replace('\\', "/");
+    let mut chars = text.chars();
+    let (first, second, third) = (chars.next(), chars.next(), chars.next());
+    match (first, second, third) {
+        (Some('/'), Some(drive), Some('/')) if drive.is_ascii_alphabetic() => {
+            format!("{}:{}", drive.to_ascii_uppercase(), &text[2..])
+        }
+        (Some(drive), Some(':'), _) if drive.is_ascii_alphabetic() => {
+            format!("{}{}", drive.to_ascii_uppercase(), &text[1..])
+        }
+        _ => text,
+    }
+}
+
 /// The variable that picks the flavour the acceptance tests build and run:
 /// `plain` (the default build, which has no deleting verb) or `purge` (the
 /// `purge` feature, which adds them); unset is `purge`, so a local run covers
@@ -175,7 +194,7 @@ pub(crate) fn put_mode(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>, mode: u3
 /// A program that runs `text`, a script for `sh`: written beside the program
 /// and linked to a shim, so no file the test wrote is exec'd (ETXTBSY). The
 /// only way a test makes a file to run; its directory made. The program's
-/// path is returned: it is the path given on unix, and `<path>.cmd` on
+/// path is returned: it is the path given on unix, and `<path>.exe` on
 /// Windows, so a test that runs it by path runs the returned one.
 ///
 /// Where the host cannot run one (`install_program` refuses `Unsupported`)
@@ -254,11 +273,25 @@ pub(crate) fn remove_tree_settling(path: impl AsRef<Path>) {
 /// How many removals [`remove_tree_settling`] makes.
 const SETTLE_TRIES: u32 = 20;
 
+/// Whether a removal failed for a reason that passes: the directory refilled
+/// under it, or (on Windows, which cannot remove a file a process holds
+/// open) a file is still in use by a process on its way out.
+fn passes(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::DirectoryNotEmpty
+        || (os::host().flavor() == os::Flavor::Windows
+            && matches!(error.raw_os_error(), Some(5 | 32 | 145)))
+}
+
 /// [`remove_tree_settling`], each removal made by `remove`.
 fn remove_tree_settling_by(path: &Path, mut remove: impl FnMut(&Path) -> std::io::Result<()>) {
-    for _ in 1..SETTLE_TRIES {
+    let tries = if os::host().flavor() == os::Flavor::Windows {
+        SETTLE_TRIES * 10
+    } else {
+        SETTLE_TRIES
+    };
+    for _ in 1..tries {
         match remove(path) {
-            Err(refilled) if refilled.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
+            Err(error) if passes(&error) => {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             done => return done.expect("a directory to remove"),

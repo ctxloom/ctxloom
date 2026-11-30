@@ -1,6 +1,7 @@
 //! Reading a clone: versions, trees and listings, from its objects and
 //! remote-tracking refs alone.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use deps_ports::{RepoTree, Why};
@@ -197,13 +198,16 @@ pub(crate) fn bundles(git: &Git, dir: &Path) -> Result<Vec<String>, Why> {
     Ok(found)
 }
 
-/// Whether the default branch's tip has the bundle's manifest.
-pub(crate) fn has_bundle(git: &Git, dir: &Path, bundle: &str) -> Result<bool, Why> {
-    let path = format!("{BUNDLES}/{bundle}/bundle.yaml");
-    let out = git.run(
-        Some(dir),
-        &["ls-tree", "--name-only", &tip(git, dir)?, "--", &path],
-        None,
-    )?;
-    Ok(!out.is_empty())
+/// The names of the bundles whose manifest, `<bundle>/bundle.yaml`, the
+/// default branch's tip has: every manifest, one listing, so a question about
+/// each of N bundles costs the one.
+pub(crate) fn manifests(git: &Git, dir: &Path) -> Result<BTreeSet<String>, Why> {
+    let prefix = format!("{BUNDLES}/");
+    Ok(listing(git, dir, &tip(git, dir)?, &prefix)?
+        .into_iter()
+        .filter_map(|(_, _, path)| {
+            let relative = path.strip_prefix(&prefix)?;
+            Some(relative.strip_suffix("/bundle.yaml")?.to_string())
+        })
+        .collect())
 }

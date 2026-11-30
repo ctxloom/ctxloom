@@ -81,6 +81,7 @@ fn recorded_without_transcript(w: &mut World, harp: String, backend: String) {
         "3600",
     ]);
     assert_eq!(ran.code, 0, "seeding {harp}: {}", ran.said());
+    crate::tests::await_known_by(|a| w.common.project.run(a), &harp);
 }
 
 /// session.feature: stdout is NDJSON, at least one line, each a JSON

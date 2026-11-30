@@ -41,12 +41,13 @@ impl Extension for Fake {
             call.globals.no_companions,
             call.globals.config_set
         );
-        self.answer.map_err(|exit| Failure {
-            cause: Box::new(CliError::Format {
-                value: "odd".to_string(),
-            }),
-            exit,
-            refusals: Vec::new(),
+        self.answer.map_err(|exit| {
+            Failure::new(
+                CliError::Format {
+                    value: "odd".to_string(),
+                },
+                exit,
+            )
         })
     }
 }
@@ -495,22 +496,23 @@ fn test_the_envelope_keeps_its_order_and_the_fix_comes_last() {
 /// An aggregate refusal as an extension reports one: a summary and the
 /// refusals it holds, in order (this crate's own errors stand in for them).
 fn aggregate() -> CliError {
-    CliError::Extension(Failure {
-        cause: Box::new(CliError::Output {
+    let mut failure = Failure::new(
+        CliError::Output {
             detail: "two checks failed".to_string(),
+        },
+        Exit::REFUSED,
+    );
+    failure.refusals = vec![
+        Box::new(CliError::Usage {
+            detail: "first".to_string(),
         }),
-        exit: Exit::REFUSED,
-        refusals: vec![
-            Box::new(CliError::Usage {
-                detail: "first".to_string(),
-            }),
-            Box::new(CliError::UnknownVerb {
-                verb: "frob".to_string(),
-                command: "ctxloom".to_string(),
-                choices: "a, b".to_string(),
-            }),
-        ],
-    })
+        Box::new(CliError::UnknownVerb {
+            verb: "frob".to_string(),
+            command: "ctxloom".to_string(),
+            choices: "a, b".to_string(),
+        }),
+    ];
+    CliError::Extension(failure)
 }
 
 // Owner ruling 73b: ONE json envelope, the summary's, whose `refusals` holds

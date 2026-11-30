@@ -114,11 +114,28 @@ enum TestVerb {
     },
     /// Take the exclusive lock at a path through the platform's file lock
     /// (as the daemon takes a lifeline), print `held`, and keep it until
-    /// killed (at most ten minutes)
-    HoldLock {
-        /// The lock file's absolute path
-        path: std::path::PathBuf,
-    },
+    /// killed (at most ten minutes), or until `--until`'s file is there
+    HoldLock(HoldArgs),
+}
+
+/// The flags of `test hold-lock`.
+#[derive(clap::Args, Debug)]
+struct HoldArgs {
+    /// The lock file's absolute path
+    path: std::path::PathBuf,
+    /// Let the lock go once this file exists
+    #[arg(long)]
+    until: Option<std::path::PathBuf>,
+    /// Wait this many seconds for the lock (default ten); none had, fail
+    #[arg(long)]
+    wait_seconds: Option<u64>,
+    /// Hold it at most this many tenths of a second (default ten minutes)
+    #[arg(long)]
+    hold_tenths: Option<u64>,
+    /// Take it if it is free now and let it go at once: succeed when it
+    /// was, fail when another held it
+    #[arg(long)]
+    probe: bool,
 }
 
 /// How long `test hold-lock` waits for its lock, and how long it holds it.
@@ -281,7 +298,7 @@ pub fn run(
             StoreVerb::SeedRehosts { harp, count },
             out,
         ),
-        TestVerb::HoldLock { path } => hold_lock(wiring, &path, out),
+        TestVerb::HoldLock(args) => hold_lock(&Hold::from(args), out),
         TestVerb::OpenStore { project } => stored(
             wiring,
             store_tests,
@@ -293,17 +310,60 @@ pub fn run(
     .map(|()| Exit::OK)
 }
 
-/// `test hold-lock`: the platform's lock, not `flock(1)`, which macOS has
-/// not (CI, 2026-11-19).
-fn hold_lock(
-    wiring: impl FnOnce() -> Result<Wiring, LibError>,
-    path: &std::path::Path,
-    out: &mut dyn Write,
-) -> Result<(), Failure> {
-    let fs = wiring().map_err(failed)?.fs();
-    let held = file_lock::lock_within(&*fs, path, HOLD_WAIT).map_err(failed)?;
+/// What `test hold-lock` was asked.
+struct Hold {
+    path: std::path::PathBuf,
+    until: Option<std::path::PathBuf>,
+    wait: std::time::Duration,
+    hold: std::time::Duration,
+    probe: bool,
+}
+
+impl From<HoldArgs> for Hold {
+    /// The verb's flags, the unsaid ones defaulted.
+    fn from(args: HoldArgs) -> Hold {
+        Hold {
+            path: args.path,
+            until: args.until,
+            wait: args
+                .wait_seconds
+                .map_or(HOLD_WAIT, std::time::Duration::from_secs),
+            hold: args.hold_tenths.map_or(HOLD_FOR, |tenths| {
+                std::time::Duration::from_millis(tenths * 100)
+            }),
+            probe: args.probe,
+        }
+    }
+}
+
+/// `test hold-lock`: the platform's lock, not `flock(1)` (macOS has not) nor
+/// perl's `flock` (not the platform's on Windows), on the host's own
+/// filesystem: it needs no home, so a fixture program can run it with any
+/// environment.
+fn hold_lock(hold: &Hold, out: &mut dyn Write) -> Result<(), Failure> {
+    let host = os::host();
+    let top = host.flavor().top().to_owned();
+    use file_system::Fs as _;
+    let fs = match file_system::Os::new(host, std::path::Path::new(&top)) {
+        Ok(fs) => fs,
+        Err(e) => return output(Err(e)),
+    };
+    let held = file_lock::lock_within(&fs, &hold.path, hold.wait).map_err(failed)?;
+    if hold.probe {
+        return Ok(());
+    }
     output(writeln!(out, "held").and_then(|()| out.flush()))?;
-    std::thread::sleep(HOLD_FOR);
+    let end = std::time::Instant::now() + hold.hold;
+    while std::time::Instant::now() < end {
+        if hold
+            .until
+            .as_deref()
+            .is_some_and(|until| fs.exists(until).unwrap_or(false))
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     drop(held);
     Ok(())
 }

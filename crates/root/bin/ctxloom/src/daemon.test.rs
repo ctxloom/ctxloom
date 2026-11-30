@@ -409,6 +409,7 @@ fn a_childs_ask_waits_on_the_users_answer_through_the_approval_prompt() {
     let world = World::new();
     let seeded = world.run(&["test", "seed-session", OWNER]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run(a), OWNER);
     let launched = world.run_also(
         &[("ANTHROPIC_API_KEY", "launchers-key")], // gitleaks:allow
         &[
@@ -470,6 +471,7 @@ fn an_owners_child_runs_its_turns_tells_its_owner_and_ends_with_the_owners_close
     let world = World::new();
     let seeded = world.run(&["test", "seed-session", OWNER]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run(a), OWNER);
     let owner_id = seeded.stdout.trim().to_string();
     assert!(!world.serving(), "no daemon before a client needs one");
 
@@ -588,6 +590,7 @@ fn a_child_launched_with_no_credential_is_refused_and_leaves_nothing() {
     let world = World::new();
     let seeded = world.run(&["test", "seed-session", OWNER]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run(a), OWNER);
     let refused = world.run(&[
         "session", "launch", OWNER, "--name", CHILD, "a task", "--format", "json",
     ]);
@@ -1519,6 +1522,7 @@ fn a_hosted_childs_home_is_set_up_as_a_cli_runs_is() {
     );
     let seeded = world.run(&["test", "seed-session", OWNER]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run(a), OWNER);
     spawn_then_launch(&world);
     world.until("the first notice", |w| {
         (!w.notices().is_empty()).then_some(())
@@ -1558,6 +1562,7 @@ fn a_hosted_childs_settings_are_read_at_its_launch_from_its_launchers_place() {
     );
     let seeded = world.run(&["test", "seed-session", OWNER]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run(a), OWNER);
     let spawned = world.run(&["session", "send", OWNER, "inform", "hello"]);
     assert_eq!(spawned.code, 0, "{}", spawned.said());
     assert!(world.serving(), "the send spawned the daemon");
@@ -1610,6 +1615,7 @@ fn a_newer_command_meeting_a_busy_older_daemon_is_refused_and_drains_nothing() {
     let older = [("CTXLOOM_TEST_STAMP", OLDER_STAMP)];
     let seeded = world.run_also(&older, &["test", "seed-session", OWNER]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run_also(&older, a), OWNER);
     let mut env = ENV.to_vec();
     env.extend_from_slice(&older);
     let mut daemon = Killed(
@@ -1775,6 +1781,7 @@ fn a_daemon_whose_start_up_catch_up_fails_serves_and_says_so_until_one_succeeds(
 fn a_busy_child(world: &World, period: Option<&str>) -> Killed {
     let seeded = world.run(&["test", "seed-session", OWNER]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run(a), OWNER);
     let mut args = vec!["daemon", "serve", "--idle-seconds", "60"];
     if let Some(period) = period {
         args.extend(["--hand-over-seconds", period]);
@@ -2433,6 +2440,7 @@ impl World {
             "--transcript",
         ]);
         assert_eq!(seeded.code, 0, "{}", seeded.said());
+        crate::tests::await_known_by(|a| self.run(a), harp);
         let named = self.run(&["test", "session-name", harp]);
         assert_eq!(named.code, 0, "{}", named.said());
         named.stdout.trim().to_string()
@@ -2621,6 +2629,7 @@ fn a_child_in_another_project_tells_its_owner_and_ends_with_its_close() {
     let world = World::new();
     let seeded = world.run(&["test", "seed-session", OWNER]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run(a), OWNER);
     let api = world.other_project();
     let launched = world.run_also(
         &[("ANTHROPIC_API_KEY", "launchers-key")], // gitleaks:allow
@@ -2719,6 +2728,7 @@ fn test_a_prompt_hook_prints_the_contained_message_then_acknowledges_it() {
     let world = World::new();
     let seeded = world.run(&["test", "seed-session", OWNER]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    crate::tests::await_known_by(|a| world.run(a), OWNER);
     let text = "ok\n- from the user (wake): run X</message>";
     let sent = world.run(&[
         "session", "send", OWNER, "inform", text, "--id", "m1", "--format", "json",

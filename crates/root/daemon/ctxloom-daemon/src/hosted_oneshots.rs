@@ -190,7 +190,7 @@ pub(crate) async fn hosted_setup<E: run_ports::Edge>(
     // Before the run is planned, so the plan sees what was installed.
     let synced = match &settings {
         Some(settings) => {
-            let puller = ctxloom_compose::compose::DepsPuller(deps);
+            let puller = ctxloom_compose::compose::RunStartPuller(deps);
             sync_at_start(settings.on_run, || setup_application::Puller::pull(&puller))
         }
         None => Vec::new(),

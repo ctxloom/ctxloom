@@ -60,7 +60,18 @@ impl Deps {
     /// skipping what is installed; without `lock` the lockfile is left alone.
     pub fn pull(&self, force: bool, lock: bool) -> Outcome<PullReport> {
         let mut notices = Vec::new();
-        let result = self.pulling(force, lock, &mut notices);
+        let result = self.pulling(force, lock, true, &mut notices);
+        Outcome { result, notices }
+    }
+
+    /// The pull a run makes at its start (`sync.on_run: missing`): installs
+    /// what is referenced and not installed and writes the lock, but does not
+    /// reconcile. Asking upstream whether it still publishes what is installed
+    /// is `deps pull`'s, not every run's: it fetches each repository and
+    /// probes each bundle.
+    pub fn pull_missing(&self) -> Outcome<PullReport> {
+        let mut notices = Vec::new();
+        let result = self.pulling(false, true, false, &mut notices);
         Outcome { result, notices }
     }
 
@@ -68,12 +79,18 @@ impl Deps {
         &self,
         force: bool,
         write_lock: bool,
+        reconciling: bool,
         notices: &mut Vec<Notice>,
     ) -> Result<PullReport, AppError> {
         let registry = self.registry()?;
         let (active, text) = self.lock()?;
         let locals = self.local_profiles()?;
-        let mut walk = Walk::new(self, &registry, &active, &locals, Mode::Lock);
+        let mode = if reconciling {
+            Mode::Lock
+        } else {
+            Mode::Missing
+        };
+        let mut walk = Walk::new(self, &registry, &active, &locals, mode);
         walk.walk_all();
         let refusal = walk.refusal();
         notices.append(&mut walk.notices);
@@ -119,16 +136,19 @@ impl Deps {
         let mut reconcile = None;
         let mut pruned = Vec::new();
         if write_lock {
-            let mut fetched = std::mem::take(&mut walk.fetched);
-            let decided = self.reconcile(&next, &mut fetched);
-            for gone in &decided.gone {
+            let decided = reconciling.then(|| {
+                let mut fetched = std::mem::take(&mut walk.fetched);
+                self.reconcile(&next, &mut fetched)
+            });
+            let gone = decided.as_ref().map_or(&[][..], |d| d.gone.as_slice());
+            for gone in gone {
                 next.entries.remove(gone);
             }
             if !(next.is_empty() && active.is_empty()) {
-                self.save_lock(text.as_deref(), &next, !decided.gone.is_empty())?;
+                self.save_lock(text.as_deref(), &next, !gone.is_empty())?;
             }
             pruned = self.prune(&next, installs.failed.is_empty() && unexpanded.is_empty());
-            reconcile = Some(decided);
+            reconcile = decided;
         }
         let changes = self.first_pins(&mut installs, &next, notices);
         let constraint_changes = plan::constraint_changes(&next, &walk.declared)

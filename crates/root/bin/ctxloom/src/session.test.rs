@@ -73,6 +73,7 @@ impl Home {
         args.extend_from_slice(flags);
         let ran = self.run(&args);
         assert_eq!(ran.code, 0, "seed {harp} {flags:?}: {}", ran.said());
+        crate::tests::await_known_by(|a| self.run(a), harp);
     }
 
     /// A finished session with a transcript (Go: "a finished session ... with

@@ -663,6 +663,12 @@ macro_rules! common_steps {
             /// that asked (whose PATH alone held it).
             #[then("the recording git was called for the pull")]
             fn recorded_for_pull(w: &mut World) {
+                if os::host().flavor() != os::Flavor::Unix {
+                    panic!(
+                        "{}the parent of a script's `sh` is a process of the shell's, not a Windows pid",
+                        crate::tests::files::UNSUPPORTED
+                    );
+                }
                 let common = w.common();
                 let calls = common.recorded_git_calls();
                 let env: Vec<(&str, &str)> = common

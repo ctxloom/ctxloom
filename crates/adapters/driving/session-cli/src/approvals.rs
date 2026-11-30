@@ -117,8 +117,8 @@ async fn listed<A: ApprovalAnswers>(
         .await
         .map_err(call_failure)?;
     wrote(match format {
-        Format::Json => write_json(out, &listed),
         Format::Text => listing_text(&listed, out),
+        _ => write_json(out, &listed),
     })?;
     Ok(Done::default())
 }
@@ -161,7 +161,8 @@ async fn answered<A: ApprovalAnswers>(
                 args.option
             );
             wrote(match format {
-                Format::Json => write_json(
+                Format::Text => preview_text(&ask, &plan, &apply, out),
+                _ => write_json(
                     out,
                     &Preview {
                         status: "preview",
@@ -171,7 +172,6 @@ async fn answered<A: ApprovalAnswers>(
                         apply: apply.clone(),
                     },
                 ),
-                Format::Text => preview_text(&ask, &plan, &apply, out),
             })?;
             let question = Text::AlwaysQuestion {
                 rule: plan.rule.clone(),
@@ -230,7 +230,6 @@ fn answer_said(
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     wrote(match format {
-        Format::Json => write_json(out, approval),
         Format::Text => match kept {
             Some(plan) => writeln!(
                 out,
@@ -253,6 +252,7 @@ fn answer_said(
                 .said()
             ),
         },
+        _ => write_json(out, approval),
     })?;
     Ok(Done::default())
 }

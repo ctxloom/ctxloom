@@ -153,7 +153,7 @@ fn test_edit_opens_the_config_in_the_editor_of_the_environment() {
     let project = Project::initialized();
     project.at_a_terminal();
     let editor = project.dir().join("editor.sh");
-    files::put_program(&editor, "#!/bin/sh\nprintf '# edited\\n' >> \"$1\"\n");
+    let editor = files::put_program(&editor, "#!/bin/sh\nprintf '# edited\\n' >> \"$1\"\n");
     let editor = editor.to_str().expect("utf-8");
     project
         .run_with(&[("EDITOR", editor)], &["config", "edit"])
@@ -164,7 +164,7 @@ fn test_edit_opens_the_config_in_the_editor_of_the_environment() {
     );
     // VISUAL wins over EDITOR.
     let visual = project.dir().join("visual.sh");
-    files::put_program(&visual, "#!/bin/sh\nprintf '# visual\\n' >> \"$1\"\n");
+    let visual = files::put_program(&visual, "#!/bin/sh\nprintf '# visual\\n' >> \"$1\"\n");
     project
         .run_with(
             &[

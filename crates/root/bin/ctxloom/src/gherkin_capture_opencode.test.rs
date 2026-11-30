@@ -227,10 +227,12 @@ fn opencode_login_linked(w: &mut World) {
         .home()
         .join(".local/share/opencode/auth.json");
     assert_eq!(
-        files::read(w.opencode_dir().join("opencode-login"))
-            .expect("opencode ran")
-            .trim(),
-        format!("link {}", login.display()),
+        files::path_key(
+            files::read(w.opencode_dir().join("opencode-login"))
+                .expect("opencode ran")
+                .trim()
+        ),
+        files::path_key(&format!("link {}", login.display())),
         "{}",
         w.ran().said()
     );
@@ -277,12 +279,13 @@ fn opencode_env_relocated(w: &mut World) {
     let env = opencode_env(w);
     let home = w.opencode_session_dir().join("home");
     let home = home.to_string_lossy();
-    assert_eq!(env.get("HOME").map(String::as_str), Some(&*home));
+    let key = |name: &str| env.get(name).map(|value| files::path_key(value));
+    assert_eq!(key("HOME"), Some(files::path_key(&home)));
+    assert_eq!(key("OPENCODE_CONFIG_DIR"), Some(files::path_key(&home)));
     assert_eq!(
-        env.get("OPENCODE_CONFIG_DIR").map(String::as_str),
-        Some(&*home)
+        key("XDG_DATA_HOME"),
+        Some(files::path_key(&format!("{home}/xdg/data")))
     );
-    assert_eq!(env.get("XDG_DATA_HOME"), Some(&format!("{home}/xdg/data")));
     let path = env.get("PATH").expect("a PATH");
     assert!(!path.starts_with("/evil"), "{path}");
 }

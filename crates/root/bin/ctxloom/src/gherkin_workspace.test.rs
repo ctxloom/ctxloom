@@ -29,7 +29,7 @@ impl World {
         files::read(self.workspace_bin().join("cwds"))
             .unwrap_or_default()
             .lines()
-            .map(PathBuf::from)
+            .map(|line| PathBuf::from(files::path_key(line)))
             .collect()
     }
 

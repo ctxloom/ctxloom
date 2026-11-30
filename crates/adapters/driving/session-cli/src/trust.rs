@@ -87,8 +87,8 @@ pub fn trust<W: TrustWrites>(
         if let Some(TrustVerb::List) = command.verb {
             let listed = writes.list_trusts().await.map_err(call_failure)?;
             wrote(match format {
-                Format::Json => write_json(out, &listed),
                 Format::Text => listed_text(&listed, out),
+                _ => write_json(out, &listed),
             })?;
             return Ok(Done::default());
         }
@@ -98,8 +98,8 @@ pub fn trust<W: TrustWrites>(
         let would_change = shown.trusted == command.undo;
         if !command.yes {
             wrote(match format {
-                Format::Json => write_json(out, &shown),
                 Format::Text => preview_text(&shown, command.undo, out),
+                _ => write_json(out, &shown),
             })?;
             let question = match command.undo {
                 false => Text::TrustQuestion,
@@ -119,8 +119,8 @@ pub fn trust<W: TrustWrites>(
         }
         .map_err(call_failure)?;
         wrote(match format {
-            Format::Json => write_json(out, &applied.trust),
             Format::Text => applied_text(&applied, out),
+            _ => write_json(out, &applied.trust),
         })?;
         Ok(Done::default())
     })

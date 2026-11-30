@@ -22,58 +22,58 @@ publish = false
 # angzarr-embedded's re-exports and its `sqlite` feature, and are not pinned
 # here; coded-diagnostic, the coded-error trait every crate implements, is
 # rust-support's, pinned below with the rest of its crates.
-angzarr-embedded = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
+angzarr-embedded = { git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
 # The sealed message and its HPKE seal/open (owner ruling 2026-11-25): a
 # secret that rides a message is sealed to its project's key.
-angzarr-sealed = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
+angzarr-sealed = { git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
 # The markup macros the hand-written domains use (`#[aggregate]`), at the same
 # embedded rev, so the lock holds one angzarr-embedded.
 # The host: `App` and its exposure seam (`serve_in`), which the in-process
 # edge adapter wraps. At the pin the rest of the lock shares.
-angzarr-embedded-host = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
-angzarr-embedded-macros = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
+angzarr-embedded-host = { git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
+angzarr-embedded-macros = { git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
 # The kernel runner (retry, dead letters, typed refusals) every context sends
 # its commands through, at the one angzarr-embedded rev.
-angzarr-embedded-runner = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
+angzarr-embedded-runner = { git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
 # angzarr-build (with angzarr-codegen; the markup domain layer generator, in
 # its own repository): a build dependency of the wire and domain crates, pinned
 # by full commit, on angzarr 434ccc0 (the rev the pins above share), as
 # taskloom pins it.
-angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
-coded-diagnostic = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
+coded-diagnostic = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 # tidemark (rust-support): the migration registry for on-disk forms; the config generations.
-tidemark = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+tidemark = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 # angzarr-yaml, the one reader for every config and Go-written file (owner
 # ruling, 2026-10-31): versioned documents migrated on read, strict decode.
-angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
+angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
 # The distributed transport's generated gRPC client (and, for a test's fake
 # server, its service trait): the hook process's way to the run's listener.
-angzarr-proto-transport-distributed = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
+angzarr-proto-transport-distributed = { git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
 # Presentation (rust-support's) at the driving edge (json or text, catalogs, envelopes).
-presentation = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+presentation = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 # The coordinator edge (angzarr 434ccc0a): the gate (Gate, Principal, Allowlist,
 # Credential), the Commands half and the gRPC server that serves them on a
 # unix socket. Transport-free except angzarr-coordinator-grpc.
-angzarr-coordinator = { default-features = false, git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
-angzarr-coordinator-grpc = { default-features = false, git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
+angzarr-coordinator = { default-features = false, git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
+angzarr-coordinator-grpc = { default-features = false, git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
 # Each test's scratch directory (a short path, for a socket): a dev-dependency.
-test-dir = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+test-dir = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 # The platform crates (rust-support's): os, the file-system seam, advisory locks.
-os = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
-file-system = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
-file-lock = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+os = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
+file-system = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
+file-lock = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 
 # taskloom, by commit (D3 (b), D2 (a)): harp-names and the ports it implements.
 # 7af0580 is taskloom's pin on the same angzarr family; only these crates are consumed.
-harp-names = { git = "https://github.com/ctxloom/taskloom", rev = "22df7fa1b1f4ac2b5ae352726b316fd80b402f94" }
-ports = { git = "https://github.com/ctxloom/taskloom", rev = "22df7fa1b1f4ac2b5ae352726b316fd80b402f94" }
+harp-names = { git = "https://github.com/ctxloom/taskloom", rev = "b5be6cd07eb60106a7e0d14b33de2b8b9ad7fde5" }
+ports = { git = "https://github.com/ctxloom/taskloom", rev = "b5be6cd07eb60106a7e0d14b33de2b8b9ad7fde5" }
 # taskloom's system adapter: the clock, command ids, delay and jitter ports.
-system = { git = "https://github.com/ctxloom/taskloom", rev = "22df7fa1b1f4ac2b5ae352726b316fd80b402f94" }
+system = { git = "https://github.com/ctxloom/taskloom", rev = "b5be6cd07eb60106a7e0d14b33de2b8b9ad7fde5" }
 # taskloom's project identity (the work root, the `.project-id` marker and the
 # home registry of projects), read through, not copied (D2 (a)).
-project-registry = { git = "https://github.com/ctxloom/taskloom", rev = "22df7fa1b1f4ac2b5ae352726b316fd80b402f94" }
+project-registry = { git = "https://github.com/ctxloom/taskloom", rev = "b5be6cd07eb60106a7e0d14b33de2b8b9ad7fde5" }
 # Harp's word lists, at taskloom's rev, so the lock holds one.
-harp-core = { git = "https://github.com/benjaminabbitt/harp", rev = "8db579c95636dc69defddcbf59ac8b388be2f5a6" }
+harp-core = { git = "https://github.com/benjaminabbitt/harp", rev = "b8301ca8d3ae510d333cd73edda9f2921fdd983b" }
 
 # prost must be the version angzarr-proto generates for.
 prost = "0.14"
@@ -193,28 +193,28 @@ container-cli = { path = "crates/adapters/driving/container-cli" }
 # rust-support, the shared substrate (S2): the driving edge's call, failure, notices
 # and argument shims. Pinned by full commit over https, as taskloom pins it;
 # it is on the same angzarr-free substrate as the pins above.
-cli-support = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+cli-support = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 # process-env (S3): the environment read once into a snapshot the composition root hands down.
-process-env = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+process-env = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 # project-dir (S4): the ancestor walk with injected rules, and the checked project id.
-project-dir = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+project-dir = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 # run-within (S6): a program run under a deadline, its tree killed, its output bounded.
-run-within = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+run-within = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 # duration-text (S9): a span or date as an age, and the cutoff it makes.
-duration-text = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+duration-text = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 # secret-mask: a block that looks like a random token becomes `[masked:N]`; every tool summary and result is masked with it before it is recorded.
-secret-mask = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+secret-mask = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 # sqlite-store-opener (angzarr's, at the angzarr pin): places and opens a project's SQLite store under a file name the caller
 # names, refusing a store from before the embedded store; ctxloom-store-sqlite is its adapter.
-sqlite-store-opener = { git = "https://github.com/angzarr-io/angzarr", rev = "9ca641e93fa55964ea6c6097a0500c3913924b1e" }
+sqlite-store-opener = { git = "https://github.com/angzarr-io/angzarr", rev = "2c992244dda972787cb78f9cce455eda89ac4bf8" }
 
 # exit-code: the exit-code convention as a pure type (rulings 149, 152, 153), so the
 # core's errors say their class; cli-support re-exports it for the edge.
-exit-code = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+exit-code = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 
 # fixture-program: a test's fake program, linked to a committed shim that sh runs the
 # script through, so no file a test wrote is exec'd (ETXTBSY). A dev-dependency only.
-fixture-program = { git = "https://github.com/benjaminabbitt/rust-support", rev = "a23f001a25048d01e67f033770ccbfb6971b45fd" }
+fixture-program = { git = "https://github.com/benjaminabbitt/rust-support", rev = "72bb67a27dab8df9ef63e98be0f337a2345d87ff" }
 
 # HTTP for forge-github (owner, 2026-11-04): the blocking client, so the
 # synchronous CLI holds no runtime of its own. Its TLS is rustls on ring
@@ -310,20 +310,20 @@ debug = 0
 # TEMPORARY, until the rust-support pin moves past the Windows fixture-program form (branch
 # feat/fixture-windows): every crate of that repository at one commit, a23f001 plus that change.
 [patch."https://github.com/benjaminabbitt/rust-support"]
-cli-support = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-coded-diagnostic = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-duration-text = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-exit-code = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-file-lock = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-file-system = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-fixture-program = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-fnv-hash = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-os = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-presentation = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-process-env = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-project-dir = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-run-within = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-secret-mask = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-test-dir = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-tidemark = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
-tidemark-prost = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "f142151dcb0fdddb45f9cef45afef904c94496a3" }
+cli-support = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+coded-diagnostic = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+duration-text = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+exit-code = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+file-lock = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+file-system = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+fixture-program = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+fnv-hash = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+os = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+presentation = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+process-env = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+project-dir = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+run-within = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+secret-mask = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+test-dir = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+tidemark = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }
+tidemark-prost = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "4c17110cc299af131c068ba76c82290541b35885" }

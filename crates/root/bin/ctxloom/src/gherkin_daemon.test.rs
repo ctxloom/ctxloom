@@ -397,8 +397,8 @@ pub(super) fn ended_session(w: &mut World, harp: &str) {
         ],
     );
     assert_eq!(seeded.code, 0, "{}", seeded.said());
-    // The seed wrote the store from its own process; the daemon's index
-    // takes it in at its next round, so the listing is waited for.
+    await_known(w, None, harp);
+    // The listing by state is the daemon's too: waited for as well.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         let listed = run_now(
@@ -433,6 +433,7 @@ pub(super) fn second_project_running(w: &mut World, name: &str, harp: &str) {
     hosting_daemon(w);
     let seeded = run_in_beside(w, name, &["test", "seed-session", harp, "--lock", "free"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    await_known(w, Some(&beside(w, name)), harp);
     let dir = w.common.project.home().join(format!("lock-{harp}"));
     let lock = beside(w, name).join(format!(".ctxloom/sessions/{harp}/session.lock"));
     let holder = dir.join("holds-lock");
@@ -472,6 +473,7 @@ pub(super) fn set_up_and_running(w: &mut World, dir: &Path, harp: &str) {
             .project
             .run_in_with(dir, &env, &["test", "seed-session", harp, "--lock", "free"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    await_known(w, Some(dir), harp);
     let held = w.common.project.home().join(format!("lock-{harp}"));
     let lock = dir.join(format!(".ctxloom/sessions/{harp}/session.lock"));
     let holder = held.join("holds-lock");
@@ -1025,13 +1027,7 @@ fn hosted_child(w: &mut World) {
     let dir = stub_claude(w, &child_stub());
     let seeded = run_now(w, &["test", "seed-session", "amber-quiet-heron"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
-    // The seed wrote the store from a process of its own, which no real
-    // command does (the daemon is the one writer): the daemon sees it at its
-    // next poll, so the launch waits until it does.
-    until(w, "the daemon to see the seeded owner", DAEMON_WAIT, |w| {
-        let ran = run_now(w, &["session", "show", "amber-quiet-heron"]);
-        (ran.code == 0).then_some(())
-    });
+    await_known(w, None, "amber-quiet-heron");
     let mut env = env_of(w);
     env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -1406,6 +1402,12 @@ fn daemon_pid(w: &World) -> u32 {
 /// The stub assistant was started by the daemon (its parent the daemon's
 /// pid), not by the command typed.
 fn ran_under_the_daemon(w: &World) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!(
+            "{}the parent of a script's `sh` is a process of the shell's, not a Windows pid",
+            files::UNSUPPORTED
+        );
+    }
     let parent = recorded(w, "ppid");
     assert!(!parent.is_empty(), "the assistant ran: {}", w.ran().said());
     assert_eq!(
@@ -1619,6 +1621,12 @@ const SHELL_OWN: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 /// its arguments, its whole environment (nothing else, but what the shell
 /// sets of its own) and its directory.
 fn started_exactly_as_launched(w: &World, project: &std::path::Path) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!(
+            "{}Git Bash's `sh` rewrites the environment it is given (paths, PATH), so the launch's whole environment cannot be compared through it",
+            files::UNSUPPORTED
+        );
+    }
     let launch = frontend_launch(w);
     let args: Vec<String> = tui_record(w, project, "tui-args")
         .lines()
@@ -1655,7 +1663,7 @@ fn started_exactly_as_launched(w: &World, project: &std::path::Path) {
     let cwd = tui_record(w, project, "tui-cwd");
     let want = launch["cwd"].as_str().expect("its directory");
     assert_eq!(
-        files::canonical(cwd.trim()),
+        files::canonical(files::path_key(cwd.trim())),
         files::canonical(want),
         "the TUI's directory"
     );
@@ -1771,12 +1779,7 @@ fn alices_session_running(w: &mut World, harp: String) {
     hosting_daemon(w);
     let seeded = run_now(w, &["test", "seed-session", &harp]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
-    // The seed wrote the store beside the daemon, which knows the session
-    // only once a round has folded it. Nothing launches before it does.
-    until(w, &format!("the daemon to know {harp}"), DAEMON_WAIT, |w| {
-        let shown = run_now(w, &["session", "show", &harp, "--format", "json"]);
-        (shown.code == 0).then_some(())
-    });
+    await_known(w, None, &harp);
     w.common.set_env("ANTHROPIC_API_KEY", "a-key".to_string()); // gitleaks:allow
     w.daemon_spec.orchestrator = Some(harp);
 }
@@ -1801,6 +1804,7 @@ fn alices_session_with_child(w: &mut World, owner: String, child: String) {
     start_daemon_idling(w, DEFAULT_IDLE_SECONDS);
     let seeded = run_now(w, &["test", "seed-session", &owner, "--lock", "free"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    await_known(w, None, &owner);
     let lock = w
         .common
         .project
@@ -4533,6 +4537,7 @@ fn primary_running_on(w: &mut World, harp: String, stub: &str) {
         ],
     );
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    await_known(w, None, &harp);
     let env = tui_env(w);
     let mut child = w
         .common
@@ -4610,6 +4615,7 @@ fn owner_curated_env(w: &mut World, harp: String) {
     );
     let seeded = run_now(w, &["test", "seed-session", &harp]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    await_known(w, None, &harp);
     w.common
         .set_env("ANTHROPIC_API_KEY", "the-owners-key".to_string()); // gitleaks:allow
     w.common
@@ -5147,6 +5153,28 @@ fn run_in_beside(w: &World, name: &str, args: &[&str]) -> crate::tests::Ran {
     w.common.project.run_in_with(&beside(w, name), &env, args)
 }
 
+/// A session seeded by `ctxloom test seed-session` is written to the store
+/// by a process of its own, which no real command does (the daemon is the
+/// one writer): a daemon that serves folds it into its index only at its
+/// next round. So every step that seeds a session through here waits,
+/// bounded, until `session show` finds it, run `at` the directory of the
+/// project it was seeded in (the scenario's own when none). With no daemon
+/// serving nothing is waited for: one started later catches up with the
+/// store before it serves.
+pub(super) fn await_known(w: &World, at: Option<&std::path::Path>, harp: &str) {
+    if w.daemon_spec.killed {
+        return;
+    }
+    let env = env_of(w);
+    crate::tests::await_known_by(
+        |args| match at {
+            Some(dir) => w.common.project.run_in_with(dir, &env_pairs(&env), args),
+            None => w.common.project.run_with(&env_pairs(&env), args),
+        },
+        harp,
+    );
+}
+
 /// The session `harp` of the project `name` beside this one, as its
 /// `session show` has it.
 fn shown_beside(w: &World, name: &str, harp: &str) -> Value {
@@ -5183,6 +5211,7 @@ fn child_of_idle_beside(w: &mut World, child: String, owner: String, name: Strin
     let dir = stub_claude(w, &child_stub());
     let seeded = run_now(w, &["test", "seed-session", &owner]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    await_known(w, None, &owner);
     let mut env = env_of(w);
     env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -5242,6 +5271,7 @@ fn child_asking_beside(
     let dir = w.common.project.home().join("fake-claude");
     let seeded = run_in_beside(w, &name, &["test", "seed-session", &owner]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    await_known(w, Some(&beside(w, &name)), &owner);
     let mut env = env_of(w);
     env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -5679,7 +5709,7 @@ fn first_turn_in_project(
         files::read(stub.parent().expect("a directory").join("child-cwds")).unwrap_or_default();
     assert!(
         cwds.lines()
-            .any(|cwd| files::canonical(cwd) == files::canonical(&dir)),
+            .any(|cwd| files::canonical(files::path_key(cwd)) == files::canonical(&dir)),
         "the child ran in {cwds:?}, not {}",
         dir.display()
     );
@@ -5877,6 +5907,7 @@ fn second_project_session(w: &mut World, harp: String) {
         ],
     );
     assert_eq!(ran.code, 0, "seeding {harp}: {}", ran.said());
+    await_known(w, Some(&dir), &harp);
 }
 
 /// Every project's own store under the home, from before the one store.
@@ -7487,6 +7518,7 @@ fn child_asking(w: &mut World, child: &str, owner: &str, tool: &str, text: &str)
         if listed_state(w, owner).is_none() {
             let seeded = run_now(w, &["test", "seed-session", owner]);
             assert_eq!(seeded.code, 0, "{}", seeded.said());
+            await_known(w, None, owner);
         }
         let mut env = env_of(w);
         env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
@@ -8858,6 +8890,12 @@ fn socket_recorder() -> String {
     regex = r#"^Alice's session "([^"]+)" is idle in her terminal, the ctxloom MCP server its engine started watching it$"#
 )]
 fn idle_in_her_terminal(w: &mut World, harp: String) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!(
+            "{}the wake socket is a unix socket (unix only)",
+            files::UNSUPPORTED
+        );
+    }
     // Her engine's messaging socket: a listener that records each post.
     let dir = w.common.project.home().join("messaging");
     let socket = dir.join("cc.sock");
@@ -9077,7 +9115,9 @@ fn write_at_once(w: &mut World, first: String, second: String, file: String) {
 /// Where `child` works: the directory its engine was last started in.
 fn child_cwd(w: &World, child: &str) -> PathBuf {
     let cwds = files::read(child_rec(w, child).join("child-cwds")).unwrap_or_default();
-    PathBuf::from(cwds.lines().last().expect("it was started"))
+    PathBuf::from(files::path_key(
+        cwds.lines().last().expect("it was started"),
+    ))
 }
 
 #[then(regex = r#"^"([^"]+)" works in a checkout of its own, on the branch "([^"]+)"$"#)]

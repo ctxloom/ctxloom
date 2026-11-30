@@ -326,6 +326,7 @@ impl World {
         args.extend_from_slice(flags);
         let ran = self.project.run_with(&[IDLE], &args);
         assert_eq!(ran.code, 0, "seed {harp}: {}", ran.said());
+        crate::tests::await_known_by(|a| self.project.run_with(&[IDLE], a), harp);
     }
 
     /// The project's resource name, as the daemon names it.
@@ -357,6 +358,7 @@ impl World {
             .project
             .run_in_with(&dir, &[IDLE], &["test", "seed-session", harp]);
         assert_eq!(seeded.code, 0, "{}", seeded.said());
+        crate::tests::await_known_by(|a| self.project.run_in_with(&dir, &[IDLE], a), harp);
         let named = self
             .project
             .run_in_with(&dir, &[IDLE], &["test", "project-name"]);

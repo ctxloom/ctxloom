@@ -269,8 +269,8 @@ pub fn child<W: ChildWrites>(
     })?;
     let harp = harp_of(&written.session.name).to_string();
     wrote(match format {
-        Format::Json => write_json(out, &written.session),
         Format::Text => writeln!(out, "{harp}: {said}"),
+        _ => write_json(out, &written.session),
     })?;
     let mut done = Done::default();
     // A json answer is the session alone: a close that changed nothing is
@@ -299,13 +299,6 @@ fn own_write<W: ChildWrites>(
                 .block_on(writes.keep(&args.harp, kept))
                 .map_err(call_failure)?;
             wrote(match format {
-                Format::Json => write_json(
-                    out,
-                    &KeepDoc {
-                        harp: args.harp.clone(),
-                        kept,
-                    },
-                ),
                 Format::Text if kept => writeln!(
                     out,
                     "{} is marked keep: its transcript is kept at any age",
@@ -316,14 +309,21 @@ fn own_write<W: ChildWrites>(
                     "{} is no longer marked keep: its transcript is reclaimable once session_transcript_retention has passed since it ended",
                     args.harp
                 ),
+                _ => write_json(
+                    out,
+                    &KeepDoc {
+                        harp: args.harp.clone(),
+                        kept,
+                    },
+                ),
             })?;
             Ok(Some(Done::default()))
         }
         Some(SessionVerb::Import) => {
             let report = runtime.block_on(writes.import()).map_err(call_failure)?;
             wrote(match format {
-                Format::Json => write_json(out, &ImportDoc::of(&report)),
                 Format::Text => import_text(&report, out),
+                _ => write_json(out, &ImportDoc::of(&report)),
             })?;
             Ok(Some(Done::default()))
         }
@@ -332,11 +332,11 @@ fn own_write<W: ChildWrites>(
                 .block_on(writes.title(&args.harp, &args.title))
                 .map_err(call_failure)?;
             wrote(match format {
-                Format::Json => write_json(
+                Format::Text => writeln!(out, "{}: titled {:?}", args.harp, args.title),
+                _ => write_json(
                     out,
                     &TitleDoc::new(&args.harp, &args.title, written.applied),
                 ),
-                Format::Text => writeln!(out, "{}: titled {:?}", args.harp, args.title),
             })?;
             Ok(Some(Done::default()))
         }
@@ -402,8 +402,8 @@ pub fn read<R: SessionReads>(
             Some(SessionVerb::Show(args)) => {
                 let shown = reads.get_session(&args.harp).await.map_err(call_failure)?;
                 wrote(match format {
-                    Format::Json => write_json(out, &shown),
                     Format::Text => session_text(&shown, out),
+                    _ => write_json(out, &shown),
                 })?;
                 Ok(Done::default())
             }
@@ -416,11 +416,11 @@ pub fn read<R: SessionReads>(
                     .map_err(call_failure)?;
                 wrote(match format {
                     // One entry's proto3 JSON a line (`ctxloom.v1.LogEntry`).
-                    Format::Json => read
+                    Format::Text => conversation_text(&read.entries, out),
+                    _ => read
                         .entries
                         .iter()
                         .try_for_each(|entry| writeln!(out, "{}", json_line(entry))),
-                    Format::Text => conversation_text(&read.entries, out),
                 })?;
                 Ok(Done::default())
             }
@@ -490,8 +490,8 @@ fn listing(
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     wrote(match format {
-        Format::Json => write_json(out, listed),
         Format::Text => listing_text(&listed.sessions, out),
+        _ => write_json(out, listed),
     })?;
     Ok(Done::default())
 }
@@ -588,8 +588,8 @@ fn worktree_verb<S: WorktreeUse>(
     };
     let report = service.worktrees(harp, apply).map_err(isolation_failure)?;
     wrote(match format {
-        Format::Json => write_json(out, &report),
         Format::Text => worktrees_text(&report, out),
+        _ => write_json(out, &report),
     })?;
     let mut done = Done::default();
     let Some(WorktreesVerb::Purge(args)) = &worktrees.verb else {
@@ -671,11 +671,11 @@ async fn remove<R: SessionRemovals>(
         .filter(|_| !matches!(why, Some(daemon_api_client::RemovalRejection::Session(_))))
         .map(report_of);
     wrote(match format {
-        Format::Json => write_json(out, &plan),
         Format::Text => removal_text(&removal_of(&plan), out).and_then(|()| match &worktrees {
             Some(report) => worktrees_text(report, out),
             None => Ok(()),
         }),
+        _ => write_json(out, &plan),
     })?;
     if let Some(why) = why {
         return Err(Failure::new(why, Exit::REFUSED, Vec::new()));
@@ -775,8 +775,8 @@ async fn sweep<R: SessionRemovals>(
         .await
         .map_err(call_failure)?;
     wrote(match format {
-        Format::Json => write_json(out, &report),
         Format::Text => sweep_text(&report, out),
+        _ => write_json(out, &report),
     })?;
     let mut done = Done::default();
     // Owner ruling 104: each destroy that takes a person's files warns of
@@ -868,8 +868,8 @@ async fn transcript_list<R: SessionReads>(
         )));
     }
     wrote(match format {
-        Format::Json => write_json(out, &TranscriptsDoc::of(&rows)),
         Format::Text => transcripts_text(&rows, out),
+        _ => write_json(out, &TranscriptsDoc::of(&rows)),
     })?;
     Ok(Done::default())
 }

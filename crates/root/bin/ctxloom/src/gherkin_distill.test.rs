@@ -176,6 +176,9 @@ fn distiller_works(w: &mut World) {
     regex = r#"^I run "([^"]+)", and ctxloom is sent a SIG(HUP|INT|TERM) while the distiller works$"#
 )]
 fn distill_signalled(w: &mut World, line: String, signal: String) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!("{}it sends POSIX signals (unix only)", files::UNSUPPORTED);
+    }
     let bin = w.adopt_scratch().join("bin");
     w.before_line(&line);
     w.before_run();

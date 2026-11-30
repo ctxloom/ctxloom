@@ -713,6 +713,12 @@ fn hold_top(w: &World) -> Option<String> {
 }
 
 fn signal_top(pid: &str, signal: &str) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!(
+            "{}it sends POSIX signals (unix only)",
+            crate::tests::files::UNSUPPORTED
+        );
+    }
     let sent = std::process::Command::new("kill")
         .args([signal, pid])
         .status()
@@ -754,6 +760,12 @@ fn note_first_ask(w: &mut World, path: String, label: String) {
 /// command.
 #[when("I send it SIGINT")]
 fn sent_sigint(w: &mut World) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!(
+            "{}it sends POSIX signals (unix only)",
+            crate::tests::files::UNSUPPORTED
+        );
+    }
     // Its first line says it listens: a signal sent while it starts is still
     // taken by the default, as any command's is.
     first_line(w);

@@ -124,10 +124,7 @@ impl World {
         files::put_program(bin.join("opencode"), OPENCODE_STUB);
         files::put(bin.join("plugins.mjs"), PLUGINS_DRIVER);
         let host = crate::tests::host_var("PATH").unwrap_or_default();
-        self.common.set_env(
-            "PATH",
-            format!("{}:{}", bin.display(), host.to_string_lossy()),
-        );
+        self.common.set_env("PATH", files::path_led_by(&bin, &host));
         self.common
             .set_env("CTXLOOM_TEST_TERMINAL", "1".to_string());
         self.engines.staged = true;

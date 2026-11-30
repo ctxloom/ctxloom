@@ -772,7 +772,7 @@ fn signal(pid: u32, signal: &str) {
 // (stopped) is not serving.
 #[test]
 fn a_daemon_that_holds_the_instance_lock_but_does_not_answer_is_not_serving() {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return;
     }
     let world = World::new();
@@ -1131,7 +1131,7 @@ fn a_daemon_whose_lock_file_is_replaced_exits() {
 // the journey's step reads at once and so passes only when it wins the race.
 #[test]
 fn a_daemon_whose_home_is_removed_exits_and_writes_nothing_there_again() {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return;
     }
     let world = World::new();
@@ -1168,7 +1168,7 @@ fn a_daemon_whose_home_is_removed_exits_and_writes_nothing_there_again() {
 // gone; a test's daemon so never outlives its temporary home.
 #[test]
 fn a_daemon_whose_home_is_removed_exits_with_its_lock_elsewhere() {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return;
     }
     let world = World::new();
@@ -2156,7 +2156,7 @@ fn a_bare_shutdown_drains_within_the_configured_timeout() {
 // no client of the daemon), and the drain in progress honours it.
 #[test]
 fn a_sigterm_drains_the_daemon_and_a_changed_timeout_is_the_drains() {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return;
     }
     let world = World::new();
@@ -2203,7 +2203,7 @@ fn a_sigterm_drains_the_daemon_and_a_changed_timeout_is_the_drains() {
 // exits, without waiting out its drain's timeout.
 #[test]
 fn a_second_sigterm_is_the_plain_stop() {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return;
     }
     let world = World::new();
@@ -2241,7 +2241,7 @@ fn a_second_sigterm_is_the_plain_stop() {
 // within a bound. The signals are sent; nothing is waited for between.
 #[test]
 fn two_sigterms_at_once_stop_an_idle_daemon_within_a_bound() {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return;
     }
     let world = World::new();
@@ -2267,7 +2267,7 @@ fn two_sigterms_at_once_stop_an_idle_daemon_within_a_bound() {
 // there; the daemon must hear it (a drain: an idle daemon exits 0), not die.
 #[test]
 fn a_sigterm_sent_the_moment_the_daemon_advertises_is_heard_not_fatal() {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return;
     }
     let world = World::new();
@@ -2291,7 +2291,7 @@ fn a_sigterm_sent_the_moment_the_daemon_advertises_is_heard_not_fatal() {
 // whichever is heard first, the daemon exits within the bound.
 #[test]
 fn two_sigterms_stop_an_idle_daemon_whose_home_was_removed() {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return;
     }
     let world = World::new();
@@ -2317,7 +2317,7 @@ fn two_sigterms_stop_an_idle_daemon_whose_home_was_removed() {
 // it hosts and exits within the bound, never waiting out the drain.
 #[test]
 fn two_sigterms_stop_a_busy_daemon_whose_home_was_removed() {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return;
     }
     let world = World::new();

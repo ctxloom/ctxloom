@@ -70,7 +70,7 @@ impl Engine {
         let bin = project.home().join("bin");
         files::put_program(bin.join("claude"), CHILD);
         let path = match crate::tests::host_var("PATH") {
-            Some(host) => format!("{}:{}", bin.display(), host.to_string_lossy()),
+            Some(host) => files::path_led_by(&bin, &host),
             None => bin.display().to_string(),
         };
         Engine { path }

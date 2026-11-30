@@ -173,10 +173,7 @@ pub(super) fn forwards(w: &mut World, step: &cucumber::gherkin::Step) -> bool {
     files::put(bin.join("steps.json"), steps().to_string());
     files::put_program(bin.join("opencode"), STUB);
     let host = crate::tests::host_var("PATH").unwrap_or_default();
-    w.common.set_env(
-        "PATH",
-        format!("{}:{}", bin.display(), host.to_string_lossy()),
-    );
+    w.common.set_env("PATH", files::path_led_by(&bin, &host));
     w.common.set_env("CTXLOOM_TEST_TERMINAL", "1".to_string());
     // Set where Alice runs ctxloom: it would make opencode skip the plugin.
     w.common.set_env("OPENCODE_PURE", "1".to_string());
@@ -210,10 +207,7 @@ pub(super) fn reports_login(w: &mut World, step: &cucumber::gherkin::Step) -> bo
     let bin = w.opencode_dir();
     files::put_program(bin.join("opencode"), LOGIN_STUB);
     let host = crate::tests::host_var("PATH").unwrap_or_default();
-    w.common.set_env(
-        "PATH",
-        format!("{}:{}", bin.display(), host.to_string_lossy()),
-    );
+    w.common.set_env("PATH", files::path_led_by(&bin, &host));
     w.common.set_env("CTXLOOM_TEST_TERMINAL", "1".to_string());
     let lines = crate::tests::gherkin_common::doc(step);
     // A worktree needs a repository to be made from.

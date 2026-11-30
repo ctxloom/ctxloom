@@ -71,7 +71,7 @@ fn project() -> Option<(Project, std::path::PathBuf, String)> {
     let binary = files::canonical(crate::tests::binary());
     files::put(bin.join("binary"), binary.display().to_string().as_bytes());
     let path = match crate::tests::host_var("PATH") {
-        Some(host) => format!("{}:{}", bin.display(), host.to_string_lossy()),
+        Some(host) => files::path_led_by(&bin, &host),
         None => bin.display().to_string(),
     };
     Some((project, bin, path))

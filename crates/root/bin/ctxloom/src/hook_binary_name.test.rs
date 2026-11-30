@@ -79,7 +79,7 @@ fn test_a_one_shot_of_a_renamed_binary_registers_hooks_that_call_it_and_they_res
     let bin = project.home().join("bin");
     files::put_program(bin.join("claude"), CHILD);
     let path = match crate::tests::host_var("PATH") {
-        Some(host) => format!("{}:{}", bin.display(), host.to_string_lossy()),
+        Some(host) => files::path_led_by(&bin, &host),
         None => bin.display().to_string(),
     };
     let ran = project.run_with(

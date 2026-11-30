@@ -33,10 +33,7 @@ const TOKEN: &str = "sk-ant-oat01-acceptance-fixture-not-real"; // gitleaks:allo
 pub(crate) fn install(common: &mut Common, bin: &Path) {
     files::put_program(bin.join("claude"), STUB);
     let host = crate::tests::host_var("PATH").unwrap_or_default();
-    common.set_env(
-        "PATH",
-        format!("{}:{}", bin.display(), host.to_string_lossy()),
-    );
+    common.set_env("PATH", files::path_led_by(bin, &host));
 }
 
 /// What a claude-code child needs to authenticate: its token.

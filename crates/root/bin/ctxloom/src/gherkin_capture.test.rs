@@ -1079,13 +1079,13 @@ wait
 /// The one-shot started, a SIGTERM sent to the ctxloom process (never to the
 /// test's own) once the stub says it works, and the run waited for.
 fn run_stopped(w: &mut World, step: &cucumber::gherkin::Step) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!("{}it sends POSIX signals (unix only)", files::UNSUPPORTED);
+    }
     let bin = w.engine_dir();
     files::put_program(bin.join("claude"), STOPPED_STUB);
     let host = crate::tests::host_var("PATH").unwrap_or_default();
-    w.common.set_env(
-        "PATH",
-        format!("{}:{}", bin.display(), host.to_string_lossy()),
-    );
+    w.common.set_env("PATH", files::path_led_by(&bin, &host));
     w.before_run();
     let lines = crate::tests::gherkin_common::doc(step);
     let args = shell_words(
@@ -1137,6 +1137,9 @@ fn shell_words(line: &str) -> Vec<String> {
 
 #[then("the assistant was asked to stop, and was gone before ctxloom exited")]
 fn assistant_stopped(w: &mut World) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!("{}it sends POSIX signals (unix only)", files::UNSUPPORTED);
+    }
     let dir = w.engine_dir();
     assert!(
         files::exists(dir.join("asked")),

@@ -1335,6 +1335,9 @@ fn hosted_one_shot(w: &mut World, step: &cucumber::gherkin::Step) {
 /// says it works (forced: its pid file, never a wait for a race), the
 /// command is sent `signal`, and waited for.
 fn stopped_one_shot(w: &mut World, step: &cucumber::gherkin::Step, signal: &str) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!("{}it sends POSIX signals (unix only)", files::UNSUPPORTED);
+    }
     let dir = assistant_dir(w);
     files::put_program(dir.join("claude"), &working_stub());
     w.common
@@ -1521,6 +1524,9 @@ fn wait_for(w: &World, what: &str, ready: impl Fn() -> bool) {
 /// its lock file, never a wait for a race), the daemon is killed outright,
 /// THEN the TUI is released, and the command waited for.
 fn tui_session(w: &mut World, step: &cucumber::gherkin::Step, kill: bool) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!("{}it sends POSIX signals (unix only)", files::UNSUPPORTED);
+    }
     files::put_program(assistant_dir(w).join("claude"), &tui_stub());
     let release = assistant_dir(w).join("release");
     if !kill {
@@ -2532,6 +2538,9 @@ fn holder_killed(w: &mut World) {
 
 /// Whether the process `pid` is still there (`kill -0`).
 fn process_is_there(pid: &str) -> bool {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!("{}it sends POSIX signals (unix only)", files::UNSUPPORTED);
+    }
     Command::new("kill")
         .args(["-0", pid])
         .stderr(Stdio::null())
@@ -6945,6 +6954,9 @@ fn shows_the_new_timeout(w: &mut World, line: String) {
 
 /// Send the daemon the scenario started `signal`.
 fn signal_daemon(w: &World, signal: &str) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!("{}it sends POSIX signals (unix only)", files::UNSUPPORTED);
+    }
     let pid = w
         .daemon_spec
         .daemon
@@ -7157,6 +7169,9 @@ fn lock_held(lock: &std::path::Path) -> bool {
 /// start report is held. Then the TUI runs, is released, and the command is
 /// waited for.
 fn tui_gated(w: &mut World, step: &cucumber::gherkin::Step, block: bool) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!("{}it sends POSIX signals (unix only)", files::UNSUPPORTED);
+    }
     files::put_program(assistant_dir(w).join("claude"), &tui_stub());
     let release = assistant_dir(w).join("release");
     let env = tui_env(w);
@@ -8157,6 +8172,9 @@ fn tui_engine_started(w: &mut World, _session: String) {
 /// ahead of the daemon the frontend's watch starts at once): no daemon can
 /// start until the blocker is let go.
 fn kill_and_block(w: &mut World) {
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!("{}it sends POSIX signals (unix only)", files::UNSUPPORTED);
+    }
     let dir = w.daemon_spec.tui_dir.clone().expect("the TUI stub's");
     let lock = daemon_dir(w).join("daemon.lock");
     let unblock = dir.join("unblock");

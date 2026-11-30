@@ -129,7 +129,7 @@ fn test_a_one_shot_opens_no_store_and_its_daemon_closes_the_store_at_its_exit() 
     let bin = project.home().join("bin");
     files::put_program(bin.join("claude"), CHILD);
     let path = match crate::tests::host_var("PATH") {
-        Some(host) => format!("{}:{}", bin.display(), host.to_string_lossy()),
+        Some(host) => files::path_led_by(&bin, &host),
         None => bin.display().to_string(),
     };
     let ran = project.run_with(

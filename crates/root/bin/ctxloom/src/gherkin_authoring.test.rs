@@ -262,7 +262,7 @@ impl World {
         files::put_program(self.stub_bin().join("claude"), STUB);
         files::put(self.stub_bin().join("distilled-answer"), DISTILLED);
         let host = crate::tests::host_var("PATH").unwrap_or_default();
-        let path = format!("{}:{}", self.stub_bin().display(), host.to_string_lossy());
+        let path = files::path_led_by(&self.stub_bin(), &host);
         self.common.set_env("PATH", path);
         super::adopt::token(self);
         files::put(self.editor_dir().join("editor.sh"), EDITOR);

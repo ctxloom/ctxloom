@@ -69,7 +69,7 @@ struct Rig {
 /// run's `PATH`, in a git repository of one commit; none where this host
 /// runs no scripts (said).
 fn rig() -> Option<Rig> {
-    if !files::runs_scripts() {
+    if !files::unix_only() {
         return None;
     }
     let project = Project::initialized();
@@ -78,7 +78,7 @@ fn rig() -> Option<Rig> {
     let bin = project.home().join("bin");
     files::put_program(bin.join("claude"), TUI);
     let path = match crate::tests::host_var("PATH") {
-        Some(host) => format!("{}:{}", bin.display(), host.to_string_lossy()),
+        Some(host) => files::path_led_by(&bin, &host),
         None => bin.display().to_string(),
     };
     let rig = Rig {

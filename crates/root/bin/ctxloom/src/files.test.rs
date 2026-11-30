@@ -25,6 +25,32 @@ pub(crate) fn runs_scripts() -> bool {
     false
 }
 
+/// Whether this host has the POSIX processes a test drives with `kill` and
+/// `ps` (signals, process groups, a parent's pid): unix only. A test that
+/// needs them is skipped elsewhere and says so on stderr, never silently.
+pub(crate) fn unix_only() -> bool {
+    if os::host().flavor() == os::Flavor::Unix {
+        return true;
+    }
+    let test = std::thread::current();
+    eprintln!(
+        "SKIP {}: it drives POSIX signals or processes (unix only)",
+        test.name().unwrap_or("a test")
+    );
+    false
+}
+
+/// `first` led onto the host's search path `host`, joined as the platform
+/// joins one: `;` on Windows, `:` elsewhere.
+pub(crate) fn path_led_by(first: &Path, host: &std::ffi::OsStr) -> String {
+    let separator = if os::host().flavor() == os::Flavor::Windows {
+        ';'
+    } else {
+        ':'
+    };
+    format!("{}{separator}{}", first.display(), host.to_string_lossy())
+}
+
 /// The variable that picks the flavour the acceptance tests build and run:
 /// `plain` (the default build, which has no deleting verb) or `purge` (the
 /// `purge` feature, which adds them); unset is `purge`, so a local run covers

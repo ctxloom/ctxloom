@@ -113,13 +113,7 @@ fn test_a_run_that_is_not_a_dry_run_launches_the_engine_with_the_context_and_the
         bin.join("claude"),
         "for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"$(dirname \"$0\")/launch\"; [ -f \"$a\" ] && cat \"$a\" >> \"$(dirname \"$0\")/launch\"; done\nexit 0\n",
     );
-    let path = format!(
-        "{}:{}",
-        bin.display(),
-        crate::tests::host_var("PATH")
-            .unwrap_or_default()
-            .to_string_lossy()
-    );
+    let path = files::path_led_by(&bin, &crate::tests::host_var("PATH").unwrap_or_default());
     let ran = project.run_with(&[("PATH", &path)], &["run", "--profile", "dev", "hello"]);
     ran.succeeds();
     let launch = files::read(bin.join("launch")).expect("the stub was launched");
@@ -178,7 +172,7 @@ fn test_a_one_shot_hands_the_engine_the_context_premised_decides() {
     let bin = project.home().join("bin");
     files::put_program(bin.join("claude"), RECORDING_CHILD);
     let path = match crate::tests::host_var("PATH") {
-        Some(host) => format!("{}:{}", bin.display(), host.to_string_lossy()),
+        Some(host) => files::path_led_by(&bin, &host),
         None => bin.display().to_string(),
     };
     let env = [

@@ -494,3 +494,65 @@ fn test_projections_locked_one_after_the_other_are_free() {
     drop(pages.lock());
     drop(other.lock());
 }
+
+// A projector whose gap fill failed is BEHIND on that stream: the mark names
+// the stream and the missing range, is state of the fold itself, and is gone
+// once a later fold has filled the range. A gap with no fill to ask is not
+// a failure and is no mark.
+#[test]
+fn a_projector_behind_after_a_failed_fill_says_where_until_a_fold_fills_it() {
+    let store = Arc::new(Store {
+        reads: Mutex::new(Vec::new()),
+        fails: AtomicBool::new(true),
+    });
+    let held = Held::<Pages>::new(Some(store.clone()));
+    assert!(held.behind().is_empty());
+    hand(&held, book(1, 0..1, "a"));
+    let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 3..4, "a")),
+    }))
+    .expect_err("the fill fails");
+    let behind = held.behind();
+    assert_eq!(behind.len(), 1, "{behind:?}");
+    assert_eq!(behind[0].projector, "pages");
+    assert_eq!(behind[0].domain, "d");
+    assert_eq!(behind[0].root, "01010101010101010101010101010101");
+    assert_eq!((behind[0].from, behind[0].to), (1, 3));
+
+    // Still failing: still behind, the range as asked now.
+    let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 4..5, "a")),
+    }))
+    .expect_err("the fill fails again");
+    assert_eq!(held.behind().len(), 1);
+
+    // The store recovers and the next book folds the gap: no longer behind.
+    store.fails.store(false, Ordering::SeqCst);
+    hand(&held, book(1, 5..6, "a"));
+    assert!(held.behind().is_empty(), "{:?}", held.behind());
+}
+
+#[test]
+fn a_gap_nobody_fills_is_no_mark() {
+    let held = Held::<Pages>::default();
+    hand(&held, book(1, 0..1, "a"));
+    hand(&held, book(1, 3..4, "a"));
+    assert!(held.behind().is_empty());
+}
+
+// A stream the catch-up hands whole again recovers the projector too.
+#[test]
+fn a_catch_up_that_hands_the_stream_whole_clears_the_mark() {
+    let store = Arc::new(Store {
+        reads: Mutex::new(Vec::new()),
+        fails: AtomicBool::new(true),
+    });
+    let held = Held::<Pages>::new(Some(store));
+    hand(&held, book(1, 0..1, "a"));
+    let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 3..4, "a")),
+    }));
+    assert_eq!(held.behind().len(), 1);
+    hand(&held, book(1, 0..4, "a"));
+    assert!(held.behind().is_empty());
+}

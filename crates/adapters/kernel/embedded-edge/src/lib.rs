@@ -40,8 +40,15 @@ pub fn unserved(unserved: angzarr_embedded_host::Unserved) -> Unserved {
 /// empty book when the chain wrote none to it) and the delivery outcome, as
 /// the exposure seam answers.
 fn answered(handled: Handled, cover: Option<Cover>) -> Answered {
-    let events = handled
-        .books()
+    answered_from(handled.books(), handled.delivery(), cover)
+}
+
+fn answered_from(
+    books: Vec<EventBook>,
+    delivery: angzarr_embedded::v1::DeliveryOutcome,
+    cover: Option<Cover>,
+) -> Answered {
+    let events = books
         .into_iter()
         .find(|book| book.cover == cover)
         .unwrap_or(EventBook {
@@ -50,7 +57,29 @@ fn answered(handled: Handled, cover: Option<Cover>) -> Answered {
         });
     Answered {
         events: Some(events),
-        delivery: handled.delivery(),
+        delivery,
+    }
+}
+
+/// What a caller is answered when its command COMMITTED and only a projector
+/// failed after the commit: the success it would have had. The events are
+/// those the chain appended (a chain's `Failure::Projection` holds them); a
+/// simple call's named projector that failed holds none, so the answer names
+/// the stream with no events, and the caller reads what it needs. `None` for
+/// any other failure, which is the caller's to be told.
+fn committed_despite(failure: &Failure<Rejected>, cover: &Option<Cover>) -> Option<Answered> {
+    match failure {
+        Failure::Projection { committed, .. } => Some(answered_from(
+            committed.clone(),
+            angzarr_embedded::v1::DeliveryOutcome::Applied,
+            cover.clone(),
+        )),
+        Failure::Kernel(KernelError::SyncProjectionFailed { .. }) => Some(answered_from(
+            Vec::new(),
+            angzarr_embedded::v1::DeliveryOutcome::Applied,
+            cover.clone(),
+        )),
+        _ => None,
     }
 }
 
@@ -192,13 +221,21 @@ fn hidden(
 impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
     async fn serve(&self, book: CommandBook, arrival: Arrival) -> Result<Answered, Unserved> {
         self.hear(&book);
+        let cover = book.cover.clone();
         let told = self.applied.get().map(|_| book.clone());
-        let served = self
+        let served = match self
             .app
             .serve(book, host_arrival(arrival), &(self.sample)())
             .await
             .map_err(unserved)
-            .map_err(|unserved| self.said_unserved(unserved))?;
+            .map_err(|unserved| self.said_unserved(unserved))
+        {
+            Ok(served) => served,
+            Err(Unserved::Failed(failure)) => {
+                committed_despite(&failure, &cover).ok_or(Unserved::Failed(failure))?
+            }
+            Err(hidden) => return Err(hidden),
+        };
         if let Some(book) = told {
             self.applied(&book, arrival);
         }
@@ -209,15 +246,19 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
         self.hear(&book);
         let cover = book.cover.clone();
         let told = self.applied.get().map(|_| book.clone());
-        let handled = self
+        let answer = match self
             .app
             .handle(book, &(self.sample)())
             .await
-            .inspect_err(|failure| self.said(failure))?;
+            .inspect_err(|failure| self.said(failure))
+        {
+            Ok(handled) => answered(handled, cover),
+            Err(failure) => committed_despite(&failure, &cover).ok_or(failure)?,
+        };
         if let Some(book) = told {
             self.applied(&book, Arrival::Loopback);
         }
-        Ok(answered(handled, cover))
+        Ok(answer)
     }
 
     async fn serve_sync(
@@ -242,16 +283,26 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
             .app
             .kernel()
             .handle_sync(&store, book, &projectors, &(self.sample)())
-            .await
-            .map_err(Unserved::Failed)
-            .map_err(|unserved| self.said_unserved(unserved))?;
+            .await;
+        let answer = match synced {
+            Ok(synced) => SyncAnswered {
+                answered: answered(synced.handled, cover),
+                projections: synced.projections,
+            },
+            Err(failure) => {
+                self.said(&failure);
+                let answered =
+                    committed_despite(&failure, &cover).ok_or(Unserved::Failed(failure))?;
+                SyncAnswered {
+                    answered,
+                    projections: Vec::new(),
+                }
+            }
+        };
         if let Some(book) = told {
             self.applied(&book, arrival);
         }
-        Ok(SyncAnswered {
-            answered: answered(synced.handled, cover),
-            projections: synced.projections,
-        })
+        Ok(answer)
     }
 
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {

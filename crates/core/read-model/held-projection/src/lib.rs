@@ -102,7 +102,14 @@ struct Guarded<M> {
     /// How many times the model has been handed a book: what a watcher is
     /// woken by, so a book the fold passed over wakes nobody.
     folds: u64,
+    /// The streams a failed gap fill left the fold behind on: the missing
+    /// range, until a fold passes it. State of the fold, so it is as true
+    /// for every holder of the handle as the model itself.
+    behind: BTreeMap<Key, Range>,
 }
+
+/// A missing range `from..to` of one stream.
+type Range = (u64, u64);
 
 impl<M: Model> Guarded<M> {
     /// Fold what of `book` the model is owed, as the module says.
@@ -146,6 +153,11 @@ impl<M: Model> Guarded<M> {
         };
         self.model.project(&trimmed)?;
         self.folds += 1;
+        // A fold that reached the end of the missing range, or restarted the
+        // stream at a tombstone, has caught the stream up.
+        if closed.is_some() || self.behind.get(&key).is_some_and(|&(_, to)| last + 1 >= to) {
+            self.behind.remove(&key);
+        }
         self.seen.insert(key, Seen { next: last + 1 });
         Ok(Admitted::Folded)
     }
@@ -326,6 +338,24 @@ impl<M: Model> Held<M> {
         self.following().wakers.len()
     }
 
+    /// Where this projector is BEHIND: each stream a gap fill failed on and
+    /// no fold has since passed, with the range it is missing. Empty when it
+    /// is caught up as far as it knows. Derived from the fold, so a read
+    /// answered from the model can say the model may be out of date.
+    pub fn behind(&self) -> Vec<Behind> {
+        self.guarded()
+            .behind
+            .iter()
+            .map(|((domain, root, _), &(from, to))| Behind {
+                projector: M::NAME,
+                domain: domain.clone(),
+                root: hex(root),
+                from,
+                to,
+            })
+            .collect()
+    }
+
     /// The next sequence the fold is owed on the stream `domain`/`root`
     /// (zero for one it has seen nothing of): where the model is on that
     /// stream, ordered, so a read that needs a stream's events up to a head
@@ -385,6 +415,7 @@ impl<M: Model> ProjectorHandler for Held<M> {
                     self.guarded().admit(&whole).map_err(|e| bug(&e))?;
                 }
                 Err(error) => {
+                    self.guarded().behind.insert(key(&cover), (from, to));
                     return Err(GapUnfilled {
                         projector: M::NAME,
                         domain: cover.domain.clone(),
@@ -406,6 +437,22 @@ impl<M: Model> ProjectorHandler for Held<M> {
         }
         Ok(ProjectResponse { projection })
     }
+}
+
+/// One stream a projector is behind on: its `from..to` pages were never
+/// folded because the store could not give them.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Behind {
+    /// The projector's name (`Model::NAME`).
+    pub projector: &'static str,
+    /// The stream's domain.
+    pub domain: String,
+    /// The stream's root, in hex.
+    pub root: String,
+    /// The first sequence missing.
+    pub from: u64,
+    /// The sequence after the last missing.
+    pub to: u64,
 }
 
 /// A projector's gap fill failed: the store could not give the pages between

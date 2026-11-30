@@ -361,6 +361,13 @@ pub(crate) fn await_known_by(run: impl Fn(&[&str]) -> Ran, harp: &str) {
     if status.code != 0 || status.json()["daemons"][0].get("pid").is_none() {
         return;
     }
+    // A daemon of another version is stopped by the first command of this
+    // one that reaches it (M3), which a scenario that left an older daemon
+    // serving on purpose must not have done for it.
+    let own = run(&["version", "--format", "json"]).json()["version"].clone();
+    if status.json()["daemons"][0]["version"] != own {
+        return;
+    }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         let shown = run(&["session", "show", harp, "--format", "json"]);

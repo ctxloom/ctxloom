@@ -896,6 +896,29 @@ fn a_daemon_whose_test_is_killed_ends_what_it_hosts_and_exits() {
     );
 }
 
+/// The lifeline's watch needs no round of the loop: a daemon whose loop is
+/// wedged (as a lock-order deadlock wedged fourteen of them for a day) and
+/// whose test is killed exits on its own.
+#[test]
+fn a_daemon_whose_loop_is_wedged_and_whose_test_is_killed_exits() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let project = super::library::Project::bare();
+    let path = project.dir().join("wedged.feature");
+    files::put(
+        &path,
+        "# world: base\nFeature: wedged\n\n  Scenario: its loop is stuck\n    Given an initialized ctxloom project\n    And the scenario's commands have a lifeline a process of their own holds\n    And a ctxloom daemon is serving for this home, with a child it hosts\n    And the daemon's loop is wedged\n    When the lifeline's holder is killed outright\n    Then the daemon is gone within 40 seconds\n",
+    );
+    let run = super::gherkin::run(&path);
+    quiet_hook_undone();
+    assert!(run.passed, "{:?}", run.failures);
+    assert_eq!(
+        outcomes(&path, run),
+        [("its loop is stuck".to_string(), true)]
+    );
+}
+
 /// The split's outcomes are each scenario's own, in the order of the ids,
 /// and an id whose own run ran nothing is red, never left out.
 #[test]

@@ -9,7 +9,8 @@ use daemon_application::{ChildHomes, Ears};
 use run_ports::{ChildObservation, Exit};
 
 use super::{
-    advertised, said, stays_for, step_of, why_it_exits, Advertised, Homes, Pumps, Say, Workspaces,
+    advertised, said, stays_for, step_of, why_it_exits, Advertised, Homes, Lifeline, Pumps, Say,
+    Workspaces,
 };
 use crate::files::DaemonFiles;
 use crate::fixtures;
@@ -650,5 +651,88 @@ fn the_daemon_serves_on_a_runtime_of_its_workers() {
     assert_eq!(
         *seen.lock().unwrap(),
         [(crate::runtime::workers(), 6 * 1024)]
+    );
+}
+
+// The lifeline's verdicts: held is alive, free is gone, and a file that is not
+// there is gone too (its test holds the lock for its life, and the reaper
+// removes only a free file), never an error that reads as alive.
+#[test]
+fn a_lifeline_is_cut_when_its_lock_is_free_or_its_file_is_gone_and_alive_when_held() {
+    let root = fixtures::root();
+    let path = root.root().join("lifelines").join("test.lock");
+    let lifeline = Lifeline {
+        fs: fixtures::fs(),
+        path: Some(path.clone()),
+    };
+    assert!(lifeline.cut(), "no file: its test is gone");
+    assert!(
+        !fixtures::exists(&path),
+        "reading it does not make its file again"
+    );
+    let held = file_lock::lock_within(&*fixtures::fs(), &path, Duration::ZERO).unwrap();
+    assert!(!lifeline.cut(), "held: its test is alive");
+    drop(held);
+    assert!(lifeline.cut(), "free: its test is gone");
+    let none = Lifeline {
+        fs: fixtures::fs(),
+        path: None,
+    };
+    assert!(!none.cut(), "no lifeline named: never cut");
+}
+
+/// The watch does not need the loop: a lifeline cut ends the daemon after
+/// the grace whatever the loop is doing (a stuck loop runs no round), and not
+/// before, and not once it was told to stop.
+#[cfg(feature = "test-support")]
+#[test]
+fn the_lifeline_watch_exits_a_daemon_whose_test_is_gone_after_its_grace_alone() {
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let root = fixtures::root();
+    let path = root.root().join("test.lock");
+    let lifeline = Lifeline {
+        fs: fixtures::fs(),
+        path: Some(path.clone()),
+    };
+    let look = Duration::from_millis(10);
+    let held = file_lock::lock_within(&*fixtures::fs(), &path, Duration::ZERO).unwrap();
+    // Held: the watch goes on, exits nothing, until it is told to stop.
+    let exited = AtomicBool::new(false);
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            lifeline.watch(&stop, (look, Duration::from_millis(50)), || {
+                exited.store(true, SeqCst);
+            });
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!exited.load(SeqCst), "its test is alive");
+        // Cut: the grace passes, then it exits.
+        let began = std::time::Instant::now();
+        drop(held);
+        while !exited.load(SeqCst) {
+            assert!(began.elapsed() < Duration::from_secs(10), "it never exited");
+            std::thread::sleep(look);
+        }
+        assert!(
+            began.elapsed() >= Duration::from_millis(50),
+            "the loop is given its grace to end the daemon itself"
+        );
+        stop.store(true, SeqCst);
+    });
+    // Told to stop within the grace: nothing exits.
+    let (exited, stop) = (AtomicBool::new(false), AtomicBool::new(false));
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            lifeline.watch(&stop, (look, Duration::from_secs(30)), || {
+                exited.store(true, SeqCst);
+            });
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        stop.store(true, SeqCst);
+    });
+    assert!(
+        !exited.load(SeqCst),
+        "a daemon that ended itself is not ended again"
     );
 }

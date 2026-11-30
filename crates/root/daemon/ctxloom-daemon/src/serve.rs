@@ -125,6 +125,10 @@ pub(crate) fn serve(
     let files = DaemonFiles::with_instance(Arc::clone(&fs), home, instance_lock);
     let held = instance(&files)?;
     let say: Say = Arc::new(Mutex::new(say));
+    // Watched from its own thread from the start, so a start-up or a loop
+    // that is stuck does not outlive its test (test-support).
+    let lifeline = Arc::new(Lifeline::of(&fs, &env));
+    let _watch = lifeline.watching(&say);
     let runtime = super::runtime::build(super::runtime::workers()).map_err(|e| e.to_string())?;
     let served = runtime.block_on(async move {
         let code = |e: &dyn coded_diagnostic::Diagnostic| e.code().to_string();
@@ -191,12 +195,11 @@ pub(crate) fn serve(
         // A SIGTERM is a drain (owner, 2026-11-15), a second one the plain
         // stop (`--even-if-live`); heard for the daemon's life.
         let frontends = liveness::FrontendLocks::new(Arc::clone(&fs), home);
-        let lifeline = Lifeline::of(&fs, &env);
         let result = run(
             &mut launcher,
             &core,
             (&files, &own, &held, &frontends),
-            (pace, &shared, &terminals, &lifeline),
+            (pace, &shared, &terminals, lifeline.as_ref()),
             &say,
         )
         .await;
@@ -452,6 +455,18 @@ fn deaf_to_stop(_: &DaemonFiles) -> bool {
     false
 }
 
+/// Whether the test-support switch that wedges the loop (`test-wedge-loop`)
+/// is there.
+#[cfg(feature = "test-support")]
+fn wedge_loop(files: &DaemonFiles) -> bool {
+    files.wedge_loop()
+}
+
+#[cfg(not(feature = "test-support"))]
+fn wedge_loop(_: &DaemonFiles) -> bool {
+    false
+}
+
 /// Under test-support, the lifeline to the test that started the daemon
 /// (`CTXLOOM_TEST_LIFELINE`, `super::LIFELINE_VARIABLE`): a lock file the
 /// test process holds for its life. Once the daemon can take that lock
@@ -479,15 +494,108 @@ impl Lifeline {
         }
     }
 
-    /// Whether the test that started it is gone: its lock taken at once
-    /// (and let go at once). Held is alive; a lock that cannot be tried is
-    /// too.
+    /// Whether the test that started it is gone: its file is not there (its
+    /// test holds the lock for its life, and a reaper removes only a file
+    /// whose lock is free), or its lock taken at once (and let go at once).
+    /// Held is alive; a file or a lock that cannot be tried is too.
     fn cut(&self) -> bool {
-        self.path
-            .as_deref()
-            .is_some_and(|path| file_lock::lock_within(&*self.fs, path, Duration::ZERO).is_ok())
+        let Some(path) = self.path.as_deref() else {
+            return false;
+        };
+        match self.fs.exists(path) {
+            Ok(false) => true,
+            Ok(true) | Err(_) => file_lock::lock_within(&*self.fs, path, Duration::ZERO).is_ok(),
+        }
+    }
+
+    /// Watch the lifeline from a thread of its own, which no round of the
+    /// loop drives: a loop stuck in a deadlock runs no round, so a daemon
+    /// whose test is gone would live for ever. Once the lifeline is cut the
+    /// loop is given [`LIFELINE_GRACE`] to end the daemon itself (it ends
+    /// what it hosts first); then `exit` is called. The watch ends when the
+    /// returned guard is dropped. Under test-support only: a plain build
+    /// reads no lifeline.
+    #[cfg(feature = "test-support")]
+    fn watching(self: &Arc<Lifeline>, say: &Say) -> Watch {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if self.path.is_some() {
+            let (lifeline, flag, say) = (Arc::clone(self), Arc::clone(&stop), Arc::clone(say));
+            let spawned = std::thread::Builder::new()
+                .name("ctxloom-lifeline".to_string())
+                .spawn(move || {
+                    lifeline.watch(&flag, (LIFELINE_LOOK, LIFELINE_GRACE), || {
+                        // The log's lock may be the stuck loop's: say it if
+                        // it is free, exit either way.
+                        if let Ok(mut log) = say.try_lock() {
+                            log("its test is gone and the loop did not end the daemon: exiting");
+                        }
+                        std::process::exit(LIFELINE_EXIT);
+                    });
+                });
+            drop(spawned);
+        }
+        Watch { stop }
+    }
+
+    /// The watch's body: look every `look` until the lifeline is cut, give
+    /// the loop `grace` to end the daemon, then `exit`; `stop` ends it.
+    #[cfg(feature = "test-support")]
+    fn watch(
+        &self,
+        stop: &std::sync::atomic::AtomicBool,
+        (look, grace): (Duration, Duration),
+        exit: impl FnOnce(),
+    ) {
+        use std::sync::atomic::Ordering::Relaxed;
+        while !self.cut() {
+            if stop.load(Relaxed) {
+                return;
+            }
+            std::thread::sleep(look);
+        }
+        let until = Instant::now() + grace;
+        while Instant::now() < until {
+            if stop.load(Relaxed) {
+                return;
+            }
+            std::thread::sleep(look);
+        }
+        if !stop.load(Relaxed) {
+            exit();
+        }
+    }
+
+    #[cfg(not(feature = "test-support"))]
+    fn watching(self: &Arc<Lifeline>, _: &Say) -> Watch {
+        Watch {}
     }
 }
+
+/// A lifeline's watch, ended when it is dropped.
+struct Watch {
+    #[cfg(feature = "test-support")]
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(feature = "test-support")]
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// How often the lifeline's watch looks at it.
+#[cfg(feature = "test-support")]
+const LIFELINE_LOOK: Duration = Duration::from_millis(500);
+
+/// How long the loop is given to end a daemon whose lifeline is cut before
+/// the watch ends the process.
+#[cfg(feature = "test-support")]
+const LIFELINE_GRACE: Duration = Duration::from_secs(10);
+
+/// The status of a daemon its lifeline's watch ended (a failure, 32).
+#[cfg(feature = "test-support")]
+const LIFELINE_EXIT: i32 = 32;
 
 /// How often a SIGTERM's drain looks again at its timeout, to tell the live
 /// frontends a changed one.
@@ -1347,6 +1455,14 @@ async fn run<E: run_ports::Edge>(
         if let Some(why) = why_it_exits(files, own, held) {
             said(say, why);
             return Ok(());
+        }
+        // Under test-support, a daemon told to wedge its loop stops here for
+        // good, as one stuck in a deadlock does.
+        if wedge_loop(files) {
+            said(say, "test-wedge-loop: the loop is wedged");
+            loop {
+                std::thread::park();
+            }
         }
         // Under test-support, a daemon told to be deaf takes a stop and a
         // drain and ignores them (`ctxloom shutdown`'s what-will-not-stop).

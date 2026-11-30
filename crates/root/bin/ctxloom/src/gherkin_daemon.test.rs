@@ -2485,6 +2485,44 @@ fn own_lifeline(w: &mut World) {
         .set_env(crate::tests::LIFELINE, path.display().to_string());
 }
 
+/// The lifeline's second forcing test: a loop stuck for good (a deadlock
+/// runs no round) cannot see its lifeline, so the watch of its own thread
+/// ends the daemon.
+#[given("the daemon's loop is wedged")]
+fn loop_wedged(w: &mut World) {
+    files::put(daemon_dir(w).join("test-wedge-loop"), "");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !daemon_log_text(w).contains("the loop is wedged") {
+        assert!(
+            Instant::now() < deadline,
+            "the loop never wedged; its log:\n{}",
+            daemon_log_text(w)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[then("the daemon is gone within 40 seconds")]
+fn daemon_gone_within_forty(w: &mut World) {
+    let deadline = Instant::now() + Duration::from_secs(40);
+    loop {
+        let daemon = w
+            .daemon_spec
+            .daemon
+            .as_mut()
+            .expect("a daemon the scenario started");
+        if matches!(daemon.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "after 40 s the wedged daemon still runs; its log:\n{}",
+            daemon_log_text(w)
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 #[when("the lifeline's holder is killed outright")]
 fn holder_killed(w: &mut World) {
     let mut holder = w.daemon_spec.holder.take().expect("a lifeline's holder");

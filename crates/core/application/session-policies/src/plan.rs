@@ -38,11 +38,11 @@
 //! plan launches and closes its child there, a child's plan tells and ends
 //! it on its owner there. Each step is planned by one project alone.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use angzarr_embedded::v1::CommandBook;
 use daemon_board::{run_text, Board, Message};
-use pending_messages::Pending;
+use pending_messages::PendingMessage;
 use runs::TurnUrgency;
 use sessions::{SendMessage, SessionRef, SessionState, Urgency};
 
@@ -193,7 +193,10 @@ pub struct Scene<'a> {
     /// The project planned for: whose store `board` and `pending` are of.
     pub project_id: &'a str,
     pub board: &'a Board,
-    pub pending: &'a Pending,
+    /// What each session (stable id) is owed, copied out of the pending
+    /// messages (`Pending::owed`) before the board is locked, so a plan holds
+    /// no second projection's lock; one with nothing owed is absent.
+    pub pending: &'a BTreeMap<String, Vec<PendingMessage>>,
     /// The runs (their roots' text) this daemon hosts now.
     pub hosted: &'a BTreeSet<String>,
     /// The keys of the steps already taken in this process.
@@ -518,7 +521,9 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         // would start a turn waits for the resumed session (a steer still
         // reaches the turn in flight, step 10e Stage 2a).
         let parked = session.restart_owed.is_some() && !gate.in_flight;
-        if let Some(keyed) = deliver(&gate, &scene.pending.pending(id)).filter(|_| !parked) {
+        if let Some(keyed) =
+            deliver(&gate, scene.pending.get(id).map_or(&[][..], Vec::as_slice)).filter(|_| !parked)
+        {
             steps.push(Step::Send(keyed.into()));
         }
         for turn in &run.state.turns {

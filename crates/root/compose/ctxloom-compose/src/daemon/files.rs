@@ -340,6 +340,15 @@ impl DaemonFiles {
         self.fs.exists(&self.path(DEAF_TO_STOP)).unwrap_or(false)
     }
 
+    /// The test-support switch that wedges the daemon's loop
+    /// (`test-wedge-loop`): while it is there at a round, the loop stops for
+    /// good, as one stuck in a deadlock does, so a test sees what ends a
+    /// daemon whose loop runs no round.
+    #[cfg(feature = "test-support")]
+    pub fn wedge_loop(&self) -> bool {
+        self.fs.exists(&self.path(WEDGE_LOOP)).unwrap_or(false)
+    }
+
     /// The test-support wait `ctxloom shutdown` gives a daemon it asked the
     /// plain stop (`test-shutdown-stop-wait`, its one line whole seconds);
     /// none, or one that does not read, is none.
@@ -407,6 +416,10 @@ const START_UP_FAILS: &str = "test-start-up-fails";
 /// The test-support switch that makes the daemon ignore a stop and a drain.
 #[cfg(feature = "test-support")]
 const DEAF_TO_STOP: &str = "test-deaf-to-stop";
+
+/// The test-support switch that wedges the daemon's loop.
+#[cfg(feature = "test-support")]
+const WEDGE_LOOP: &str = "test-wedge-loop";
 
 /// The test-support wait of `ctxloom shutdown` for a daemon it stopped.
 #[cfg(feature = "test-support")]

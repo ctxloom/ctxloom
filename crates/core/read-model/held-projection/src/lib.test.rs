@@ -381,3 +381,78 @@ fn test_the_next_sequence_owed_on_a_stream_is_ordered_and_zero_for_one_unseen() 
     assert_eq!(held.next_of("d", &[2; 16]), 0);
     assert_eq!(held.next_of("other", &[1; 16]), 0);
 }
+
+/// A second model, so two projections can be locked together.
+#[derive(Default)]
+struct Other;
+
+impl Model for Other {
+    const NAME: &'static str = "other";
+
+    fn project(&mut self, _book: &EventBook) -> Result<(), PayloadError> {
+        Ok(())
+    }
+
+    fn view(&self, _cover: &Cover) -> Option<Any> {
+        None
+    }
+}
+
+fn panic_text(result: std::thread::Result<()>) -> String {
+    let payload = result.expect_err("the nested lock panics");
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(ToString::to_string))
+        .unwrap_or_default()
+}
+
+#[test]
+fn test_a_second_projection_locked_under_the_first_is_refused_whatever_the_interleaving() {
+    let pages: Held<Pages> = Held::new(None);
+    let other: Held<Other> = Held::new(None);
+    // One thread, no race: the order a deadlock needs is refused where it is
+    // taken, so both directions are caught without the two threads meeting.
+    let forward = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _first = pages.lock();
+        let _second = other.lock();
+    }));
+    let text = panic_text(forward);
+    assert!(
+        text.contains("`other` locked while this thread holds `pages`"),
+        "{text}"
+    );
+    let backward = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _first = other.lock();
+        let _second = pages.lock();
+    }));
+    let text = panic_text(backward);
+    assert!(
+        text.contains("`pages` locked while this thread holds `other`"),
+        "{text}"
+    );
+}
+
+#[test]
+fn test_a_projection_locked_again_under_itself_is_refused_not_deadlocked() {
+    let pages: Held<Pages> = Held::new(None);
+    let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _first = pages.lock();
+        let _second = pages.lock();
+    }));
+    assert!(panic_text(again).contains("`pages` locked while this thread holds `pages`"));
+}
+
+#[test]
+fn test_projections_locked_one_after_the_other_are_free() {
+    let pages: Held<Pages> = Held::new(None);
+    let other: Held<Other> = Held::new(None);
+    drop(pages.lock());
+    drop(other.lock());
+    {
+        let first = pages.lock();
+        assert!(first.folded.is_empty());
+    }
+    drop(pages.lock());
+    drop(other.lock());
+}

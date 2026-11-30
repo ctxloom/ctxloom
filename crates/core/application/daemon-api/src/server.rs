@@ -1639,43 +1639,51 @@ impl<E: Edge> Api<E> {
     ) -> Result<v1::Session, ApiError> {
         let name = SessionName::parse(&request.name)
             .map_err(|rejection| invalid(&request.name, &rejection))?;
-        let index = self.parts.index.index();
-        let record = index.find_by_id(&name.uid()).ok_or_else(|| {
-            ApiError::from(ApiRefusal::of(&v1::SessionNotFound {
-                name: request.name.clone(),
-            }))
-        })?;
-        let mut session = self.resource(&index, &record).0;
-        session.pending = self
-            .parts
-            .pending
-            .pending()
-            .pending(&record.id)
-            .into_iter()
-            .map(|message| v1::PendingMessage {
-                message_id: message.message_id,
-                urgency: sessions::urgency_word(message.urgency).to_string(),
-                text: message.text,
-                sender: message
-                    .sender
-                    .map(|sender| index.name_of_ref(&sender))
-                    .unwrap_or_default(),
-                in_reply_to: message.in_reply_to,
-            })
-            .collect();
+        // One projection's lock at a time (held-projection's `Lock`): the
+        // index, then the pending messages, then the index again for the
+        // senders' names, then the board, each copied out and let go.
+        let (record, mut session) = {
+            let index = self.parts.index.index();
+            let record = index.find_by_id(&name.uid()).ok_or_else(|| {
+                ApiError::from(ApiRefusal::of(&v1::SessionNotFound {
+                    name: request.name.clone(),
+                }))
+            })?;
+            let session = self.resource(&index, &record).0;
+            (record, session)
+        };
+        let owed = self.parts.pending.pending().pending(&record.id);
+        {
+            let index = self.parts.index.index();
+            session.pending = owed
+                .into_iter()
+                .map(|message| v1::PendingMessage {
+                    message_id: message.message_id,
+                    urgency: sessions::urgency_word(message.urgency).to_string(),
+                    text: message.text,
+                    sender: message
+                        .sender
+                        .map(|sender| index.name_of_ref(&sender))
+                        .unwrap_or_default(),
+                    in_reply_to: message.in_reply_to,
+                })
+                .collect();
+        }
         // What its latest run was given and how it failed (step 9).
-        let board = self.parts.board.board();
-        let latest = (1..=record.incarnation)
-            .rev()
-            .find_map(|incarnation| board.run(&record.id, incarnation));
-        if let Some(run) = latest {
-            session.grant = crate::shown::grant_of(run);
-            session.last_failure =
-                crate::shown::failure_of(&record.harp, record.owner.is_some(), run);
+        {
+            let board = self.parts.board.board();
+            let latest = (1..=record.incarnation)
+                .rev()
+                .find_map(|incarnation| board.run(&record.id, incarnation));
+            if let Some(run) = latest {
+                session.grant = crate::shown::grant_of(run);
+                session.last_failure =
+                    crate::shown::failure_of(&record.harp, record.owner.is_some(), run);
+            }
+            session.wake = crate::watch::wake_of(board.session(&record.id)).to_string();
         }
         // The terminal wake: whether its MCP server watches it, and its wake.
         session.wakeable = self.wakeable(&record.id);
-        session.wake = crate::watch::wake_of(board.session(&record.id)).to_string();
         Ok(session)
     }
 

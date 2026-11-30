@@ -98,13 +98,12 @@ impl<E: Edge> Api<E> {
         if record.owner.is_some() {
             return Ok((String::new(), Vec::new()));
         }
+        // The pending messages are copied out before the index is locked for
+        // the senders' names: one projection's lock at a time.
+        let owed = self.parts.pending.pending().pending(&record.id);
         let pending: Vec<HookMessage> = {
             let index = self.parts.index.index();
-            self.parts
-                .pending
-                .pending()
-                .pending(&record.id)
-                .into_iter()
+            owed.into_iter()
                 .map(|message| HookMessage {
                     sender: hook_sender(
                         message.sender.map(|sender| index.name_of_ref(&sender)),

@@ -160,29 +160,43 @@ impl Scene {
     }
 
     fn sessions(&self) -> (BTreeMap<String, v1::Session>, BTreeSet<String>) {
-        let index = self.index.index();
-        let records: Vec<SessionRecord> = index
-            .records()
+        // One projection's lock at a time (held-projection's `Lock`): the
+        // index is read and let go, then the timelines are asked once for
+        // every session in scope.
+        let (resources, known) = {
+            let index = self.index.index();
+            let records: Vec<SessionRecord> = index
+                .records()
+                .into_iter()
+                .filter(|record| match &self.project {
+                    None => true,
+                    Some(harp) => index.project_harp(&record.project_id) == Some(harp.as_str()),
+                })
+                .collect();
+            let known = records.iter().map(|record| index.name_of(record)).collect();
+            let scoped = self.scoped(&records);
+            let resources: Vec<(String, v1::Session)> = records
+                .iter()
+                .filter(|record| scoped.contains(&record.id))
+                .map(|record| {
+                    (
+                        record.id.clone(),
+                        state_resource(self.states.as_ref(), &index, record).0,
+                    )
+                })
+                .collect();
+            (resources, known)
+        };
+        let timelines = self.timelines.as_ref().map(|held| held.index());
+        let sessions = resources
             .into_iter()
-            .filter(|record| match &self.project {
-                None => true,
-                Some(harp) => index.project_harp(&record.project_id) == Some(harp.as_str()),
-            })
-            .collect();
-        let known = records.iter().map(|record| index.name_of(record)).collect();
-        let scoped = self.scoped(&records);
-        let sessions = records
-            .iter()
-            .filter(|record| scoped.contains(&record.id))
-            .map(|record| {
-                let mut session = state_resource(self.states.as_ref(), &index, record).0;
-                let timelines = self.timelines.as_ref().map(|held| held.index());
+            .map(|(id, mut session)| {
                 let latest = timelines
                     .as_ref()
-                    .and_then(|timelines| timelines.last_activity_at(&record.id));
+                    .and_then(|timelines| timelines.last_activity_at(&id));
                 session.state_change_time = state_change_time(latest, &session);
                 if let Some(timelines) = &timelines {
-                    session.activity = activity(timelines.is_working(&record.id), &session) as i32;
+                    session.activity = activity(timelines.is_working(&id), &session) as i32;
                 }
                 session
             })

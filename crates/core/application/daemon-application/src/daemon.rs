@@ -810,12 +810,20 @@ impl<E: Edge> Daemon<E> {
     /// own still pending (OD-54), is ended, once; its exit ends its
     /// incarnation `drained`. Whether it ended any.
     fn end_the_idle(&mut self) -> bool {
+        // The guidance each child still holds is asked of the pending
+        // messages BEFORE the board is locked: one projection's lock at a
+        // time.
+        let unguided: BTreeSet<&String> = self
+            .hosted
+            .keys()
+            .filter(|run| !self.drained.contains(*run))
+            .filter(|run| !self.guidance_pending(run))
+            .collect();
         let board = self.board.projector().board();
         let idle: Vec<String> = self
             .hosted
             .iter()
-            .filter(|(run, _)| !self.drained.contains(*run))
-            .filter(|(run, _)| !self.guidance_pending(run))
+            .filter(|(run, _)| unguided.contains(run))
             .filter(|(_, hosted)| {
                 let at = &hosted.at;
                 let bound = board
@@ -1115,8 +1123,17 @@ impl<E: Edge> Daemon<E> {
     fn plan(&self) -> Vec<(String, Step)> {
         let hosted: BTreeSet<String> = self.hosted.keys().cloned().collect();
         let skip: BTreeSet<String> = self.done.union(&self.refused).cloned().collect();
+        // One projection's lock at a time (held-projection's `Lock`): what is
+        // owed is copied out of the pending messages before the board is
+        // locked.
+        let pending: BTreeMap<String, Vec<pending_messages::PendingMessage>> = self
+            .pending
+            .projector()
+            .pending()
+            .owed()
+            .into_iter()
+            .collect();
         let board = self.board.projector().board();
-        let pending = self.pending.projector().pending();
         let wakeable = self.wakeable();
         let projects: BTreeSet<String> = board
             .sessions()

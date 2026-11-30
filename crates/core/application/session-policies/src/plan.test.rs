@@ -228,7 +228,7 @@ impl World {
         plan(&Scene {
             project_id: project,
             board: &board,
-            pending: &pending,
+            pending: &pending.owed().into_iter().collect(),
             hosted: &hosted,
             done: &self.done,
             wakeable: &self.wakeable,

@@ -185,13 +185,66 @@ impl<M: Model> Default for Held<M> {
 }
 
 /// The model, locked: read as the model.
-pub struct Lock<'h, M>(MutexGuard<'h, Guarded<M>>);
+///
+/// ONE LOCK AT A TIME: a thread holding a model's lock takes no other held
+/// projection's (the daemon's board, the session index, the approvals ...),
+/// nor its own again. Two threads taking two of them in opposite orders
+/// deadlock for good (a daemon's loop and a `GetSession` once did), and no
+/// order is held anywhere, so the rule is the absence of nesting: copy what
+/// is needed out, drop the guard, then ask the next. A debug build
+/// (`debug_assertions`, tests among them) makes the rule a panic naming both
+/// models at the second `lock`, whatever the interleaving; a release build
+/// tracks nothing.
+pub struct Lock<'h, M> {
+    guard: MutexGuard<'h, Guarded<M>>,
+    #[cfg(debug_assertions)]
+    _entry: nesting::Entry,
+}
 
 impl<M> Deref for Lock<'_, M> {
     type Target = M;
 
     fn deref(&self) -> &M {
-        &self.0.model
+        &self.guard.model
+    }
+}
+
+#[cfg(debug_assertions)]
+mod nesting {
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// The locks this thread holds: each model's identity and name.
+        static HELD: RefCell<Vec<(usize, &'static str)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// One lock held by this thread, let go with it.
+    pub(super) struct Entry(usize);
+
+    /// Record that this thread is about to lock `id`, a model named `name`,
+    /// and refuse when it already holds a lock.
+    pub(super) fn enter(id: usize, name: &'static str) -> Entry {
+        let held = HELD.with(|held| held.borrow().first().copied());
+        if let Some((_, other)) = held {
+            panic!(
+                "held-projection: `{name}` locked while this thread holds `{other}`: \
+                 nested held projections deadlock when another thread takes them in \
+                 the other order; copy what is needed out and drop the first guard"
+            );
+        }
+        HELD.with(|held| held.borrow_mut().push((id, name)));
+        Entry(id)
+    }
+
+    impl Drop for Entry {
+        fn drop(&mut self) {
+            HELD.with(|held| {
+                let mut held = held.borrow_mut();
+                if let Some(at) = held.iter().rposition(|(id, _)| *id == self.0) {
+                    held.remove(at);
+                }
+            });
+        }
     }
 }
 
@@ -216,7 +269,13 @@ impl<M: Model> Held<M> {
 
     /// The model, locked.
     pub fn lock(&self) -> Lock<'_, M> {
-        Lock(self.guarded())
+        #[cfg(debug_assertions)]
+        let entry = nesting::enter(Arc::as_ptr(&self.inner) as usize, M::NAME);
+        Lock {
+            guard: self.guarded(),
+            #[cfg(debug_assertions)]
+            _entry: entry,
+        }
     }
 
     /// Announce a change without a fold: what the model reads from beyond its

@@ -490,3 +490,25 @@ fn an_ask_of_another_project_is_answered_by_its_full_name_and_its_rule_written_t
         "{calls:?}"
     );
 }
+
+// The extension drives the CLI with `--format json`: a successful answer is
+// the settled Approval as proto3 JSON, not prose.
+#[test]
+fn a_successful_answer_in_json_is_the_approval() {
+    let fake = fake(waiting(ALWAYS));
+    let (done, out) = ran(
+        &["answer", "brisk-copper-moth", "deny", "--yes"],
+        &fake,
+        &Person {
+            there: false,
+            answer: false,
+        },
+        Format::Json,
+    );
+    assert!(done.is_ok(), "{done:?}");
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(
+        json["name"].as_str().unwrap().contains("approvals/"),
+        "{out}"
+    );
+}

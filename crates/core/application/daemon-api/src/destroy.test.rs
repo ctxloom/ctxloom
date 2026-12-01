@@ -16,7 +16,7 @@ use session_index::State;
 use session_ports::{FileItem, SessionFiles};
 
 use super::{Places, Purges};
-use crate::server::tests::{fixture, refused, Fixture, World, PROJECT, ROOT};
+use crate::server::tests::{fixture_folding, refused, Fixture, World, PROJECT, ROOT};
 use crate::{Answer, ApiError, ApiRefusal};
 
 const NOW: i64 = 1_800_000_000;
@@ -243,7 +243,7 @@ impl Purges for World {
             let root = uuid::Uuid::from_slice(&root.value).map_err(|e| ApiError::Failed {
                 detail: e.to_string(),
             })?;
-            sessions_application::purge(&self.store, StreamRef::main(domain, root))
+            sessions_application::purge(&self.store, self, StreamRef::main(domain, root))
                 .await
                 .map_err(|e| ApiError::Failed {
                     detail: e.to_string(),
@@ -318,7 +318,7 @@ async fn a_run_of(world: &World, session: &str, root: uuid::Uuid) {
 /// `harp` (its lock free, its engine last active 60 days ago), whose
 /// directory holds `files`.
 async fn finished(harp: &str, files: Vec<FileItem>) -> Fixture {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
     f.api
         .resolve_project(v1::ResolveProjectRequest {
             caller: Some(v1::Caller {

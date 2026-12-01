@@ -573,6 +573,26 @@ where
     }
 }
 
+/// The destroy's purge, announced: `App::purge` runs the kernel's purge, which
+/// folds the tombstone into every projector registered on the stream before
+/// the call answers, as a commit's events are. Nothing else purges a stream
+/// of this core: a store's own `Purge::purge` is heard by no projector.
+#[cfg(feature = "purge")]
+impl<S> sessions_application::Announcing for SharedCore<S>
+where
+    S: Store + Processed + ListStreams + angzarr_embedded::Purge + Send + Sync + 'static,
+{
+    async fn purge(
+        &self,
+        stream: angzarr_embedded::StreamRef<'_>,
+        expected: u64,
+    ) -> Result<u64, angzarr_embedded::Failure<std::convert::Infallible>> {
+        self.app
+            .purge(&stream.to_cover(), expected, &sample())
+            .await
+    }
+}
+
 #[cfg(test)]
 #[path = "core_link.test.rs"]
 mod tests;

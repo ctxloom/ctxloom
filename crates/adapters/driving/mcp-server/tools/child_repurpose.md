@@ -1,0 +1,1 @@
+Turn one of your children to a new task in one call: its conversation is cleared, as child_clear does, its title is set to say what it now does, and the task is sent to it as a wake. The child keeps its name and its agent and stays open; use this to reuse a child that has finished instead of launching another.

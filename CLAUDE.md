@@ -1437,7 +1437,7 @@ the URL's host. The private key lives in memory in
 `run_ports::HookCertificate` (whose `Debug` withholds it) and goes to
 `hook-listener`'s `TlsIdentity` and nowhere else: never journaled, logged, in
 an environment or in an error. The listener's limits are angzarr's generic
-`Listener` defaults (angzarr `2c992244`; `hook-listener` sets none): a TLS
+`Listener` defaults (angzarr `4daccac`; `hook-listener` sets none): a TLS
 handshake within 10 s, an HTTP/2 keepalive ping every 60 s answered within
 20 s, a connection closed after 1 h plus a 30 s grace (never zero: a zero
 grace is `ListenError::ZeroConnectionAgeGrace` at bind, which
@@ -2242,7 +2242,7 @@ The lock holds ONE `angzarr-embedded`, `angzarr-proto`, `angzarr-ports`,
 repository (angzarr, rust-support) at ONE commit
 (`test_every_crate_of_one_repository_is_locked_at_one_commit`). Every pin in
 `Cargo.toml` is a full commit. The angzarr pins are one commit of one
-repository, `2c992244` of github.com/angzarr-io/angzarr (core, `angzarr-embedded`
+repository, `4daccac` of github.com/angzarr-io/angzarr (core, `angzarr-embedded`
 and its router, `angzarr-build` and `angzarr-codegen`, the store and
 `sqlite-store-opener`; `angzarr-coordinator-grpc`'s `tls` feature, which
 `hook-listener` enables, is `Listener::tls`). angzarr owns no `diagnostic`,
@@ -2250,10 +2250,10 @@ and its router, `angzarr-build` and `angzarr-codegen`, the store and
 rust-support's (`72bb67a2` of github.com/benjaminabbitt/rust-support):
 `coded-diagnostic` (the `Diagnostic` trait, `code!`, `Report`, the catalogs),
 `presentation`, `test-dir`, and the platform crates `os`, `file-system` and
-`file-lock`. taskloom's crates (`b5be6cd0`) are built on the same angzarr and
+`file-lock`. taskloom's crates (`5f90387`) are built on the same angzarr and
 the same rust-support, so moving one moves all: the lock holds ONE
 `Diagnostic` trait, which every error of every crate implements, because two
-do not compose. 2c992244 is the angzarr commit taskloom pins (a second angzarr
+do not compose. 4daccac is the angzarr commit taskloom pins (a second angzarr
 rev in the lock would be a second copy of every angzarr crate); harp-core is
 `b8301ca8` of github.com/benjaminabbitt/harp. angzarr-store pulls in the git source github.com/angzarr-io/angzarr-project (`deny.toml` allows it). Diagnostic args are typed on
 the wire (`Diagnostic.typed_args`: text, int, uint, nested; proto maps are
@@ -3735,7 +3735,7 @@ pending approvals (`Projectors::approvals`, `Folds::approvals`); the
 coordinator reaches the approvals domain; the user allowlist adds
 `AnswerApproval` and `RecordApprovalWithdrawn`.
 
-`ctxloom mcp serve` offers `approval_prompt` (`TOOL_NAMES` 9;
+`ctxloom mcp serve` offers `approval_prompt` (`TOOL_NAMES` 10;
 description `tools/approval_prompt.md`): `CreateApproval`, then
 `WaitApproval`, answered in claude's verified shape (P0):
 `{"behavior":"allow","updatedInput":<input>}`, with the session rule
@@ -5510,7 +5510,7 @@ check still refuses a wake of a session that cannot be woken at all);
 (slice 4 U3, s4-Q1: `name`, `agent`, `task`, all optional; the session's
 own child, as `session launch` is the user's; its description the owner's
 approved text, which tells the engine to give a child its task and to
-prefer such children to its own subagents), `child_close` and `child_clear`, each
+prefer such children to its own subagents), `child_close`, `child_clear` and `child_repurpose` (owner 2026-11-30, its description a DRAFT: a finished child turned to a new task in one call, `Caller::repurpose`: `ClearChild`, `SetSessionTitle`, then `SendMessage` as a wake, each keyed from ONE id minted for the call, the clear first so a session that is not the caller's open child is refused before anything else is written; the session policy plans a clear ahead of delivery and feed, so the engine's one ordered queue holds the clear before the task), each
 described in the owner's approved words (2026-11-14), one Markdown file per
 tool beside the crate (`mcp-server/tools/<tool>.md`), embedded by
 `include_str!` at compile time and offered without the file's closing
@@ -5940,7 +5940,13 @@ selftest` checks the scripts. Raw `cargo build|test|clippy|fmt|deny|clean|
 run|mutants`, `nextest`, `rustc`, `lefthook run`, `gitleaks`, and any
 `--no-verify` or `LEFTHOOK=`/`SKIP=` skip of the hooks are blocked by ltk
 (`.ltk/config.yaml`, checked by `scripts/ltk-rules-check.sh`); the recipe is
-named in the block message. Every gate is terse, because its output lands in
+named in the block message. Every recipe runs under the MAKEFLAGS
+`gates/jobserver.sh` gives (gates.just's `export MAKEFLAGS`): where
+`/dev/steve`, the machine's jobserver, is there and writable, every cargo,
+nextest and Cherenkov run claims its job tokens from it
+(`--jobserver-auth=fifo:/dev/steve`); a caller's own jobserver is kept, and
+without steve (CI, macOS, Windows) MAKEFLAGS is the caller's (self-test
+`scripts/jobserver.selftest.sh`). Every gate is terse, because its output lands in
 an agent's context: a pass prints one `ok <gate> (<scope>) <duration>` line
 and nothing else; a failure prints `FAIL <gate>: <summary> (full log:
 target/logs/<gate>.log)` and at most 40 lines of extract (only failing tests,

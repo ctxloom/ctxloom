@@ -3497,6 +3497,26 @@ fn reports_endpoint(w: &mut World, path: String) {
     assert_eq!(endpoint, discovery_now(w).endpoint, "{doc}");
 }
 
+#[then(
+    "the output names the discovery file, and neither the output nor the daemon's log holds the user bearer"
+)]
+fn ensure_names_file_not_bearer(w: &mut World) {
+    let doc = w.common.json();
+    let path = crate::tests::library::reports_as(&doc, "discovery_file");
+    assert!(path.ends_with("daemon.discovery"), "{doc}");
+    assert!(files::read_bytes(&path).is_ok(), "{doc}");
+    let bearer = discovery_now(w).bearer.to_text();
+    assert!(!w.common.ran().said().contains(&bearer), "output holds it");
+    assert!(!daemon_log_text(w).contains(&bearer), "log holds it");
+}
+
+#[then("the output reports the daemon's pid in the text")]
+fn text_reports_pid(w: &mut World) {
+    let pid = discovery_now(w).pid;
+    let said = w.common.ran().said();
+    assert!(said.contains(&format!("pid {pid}")), "{said}");
+}
+
 #[then("neither the output, the daemon's log nor the project's store holds the user bearer")]
 fn bearer_unseen(w: &mut World) {
     let bearer = discovery_now(w).bearer.to_text();
@@ -8182,7 +8202,7 @@ fn initialized_after_discover(w: &mut World) {
     let listed = mcp.request("tools/list", json!({}));
     assert_eq!(
         listed["result"]["tools"].as_array().map(Vec::len),
-        Some(9),
+        Some(10),
         "{listed}"
     );
 }

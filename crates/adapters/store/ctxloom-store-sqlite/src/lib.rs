@@ -95,6 +95,81 @@ impl Stores {
         }
     }
 
+    /// Why the store would not come to rest, as log lines: the log's size,
+    /// the connections still open to the file (known on Linux, from every
+    /// process's open files; else said unknown), and what a fresh connection
+    /// did when it was opened and closed on the file, which is where SQLite
+    /// checkpoints the log and removes it when that connection is the last.
+    /// It changes nothing a closed store needs: a log that goes by it was
+    /// only waiting for a last closer.
+    pub async fn why_not_at_rest(&self) -> Vec<String> {
+        let wal = self.path().with_extension("db-wal");
+        let size = match self.fs.metadata(&wal) {
+            Ok(meta) => format!("{} bytes", meta.len),
+            Err(err) => format!("not readable: {err}"),
+        };
+        let mut lines = vec![format!("the log is {size}")];
+        lines.push(self.open_connections());
+        lines.push(match self.checkpoint_attempt().await {
+            Ok(()) if self.fs.exists(&wal).unwrap_or(false) => {
+                "a fresh connection opened and closed on the file, and the log is still there: \
+                 another connection holds the file"
+                    .to_string()
+            }
+            Ok(()) => {
+                "a fresh connection opened and closed on the file took the log away".to_string()
+            }
+            Err(err) => format!("a fresh connection could not open and close the file: {err}"),
+        });
+        lines
+    }
+
+    /// A fresh writing connection opened and closed: the last close of the
+    /// file checkpoints the log into it and removes it.
+    async fn checkpoint_attempt(&self) -> Result<(), String> {
+        let store = self.open().await.map_err(|err| format!("open: {err}"))?;
+        store.close().await.map_err(|err| format!("close: {err}"))
+    }
+
+    /// The processes with the database file open, and how many descriptors
+    /// each holds on it (one per connection).
+    fn open_connections(&self) -> String {
+        let db = self.path();
+        let Ok(processes) = self.fs.read_dir(std::path::Path::new("/proc")) else {
+            return "the connections open to the file are not known on this platform".to_string();
+        };
+        let mut holders = Vec::new();
+        for process in processes {
+            let Some(pid) = process
+                .name
+                .to_str()
+                .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            else {
+                continue;
+            };
+            let dir = std::path::Path::new("/proc").join(pid).join("fd");
+            let Ok(fds) = self.fs.read_dir(&dir) else {
+                continue;
+            };
+            let held = fds
+                .iter()
+                .filter(|fd| {
+                    self.fs
+                        .read_link(&dir.join(&fd.name))
+                        .is_ok_and(|to| to == db)
+                })
+                .count();
+            if held > 0 {
+                holders.push(format!("pid {pid} holds {held}"));
+            }
+        }
+        if holders.is_empty() {
+            "no process has the file open".to_string()
+        } else {
+            format!("open to the file: {}", holders.join(", "))
+        }
+    }
+
     /// `<home>/projects/<project>`, the project's id checked as one plain name.
     fn project_dir(&self, project: &str) -> Result<PathBuf, project_dir::ProjectDirError> {
         project_dir::check_id(project)?;

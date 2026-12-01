@@ -50,6 +50,14 @@ fn the_tools_offered_are_the_built_ones_each_with_an_object_schema() {
         .find(|t| t.name == "context_assemble")
         .unwrap();
     assert_eq!(assemble.input_schema["required"], json!(["bundles"]));
+    let repurpose = offered
+        .iter()
+        .find(|t| t.name == "child_repurpose")
+        .unwrap();
+    assert_eq!(
+        repurpose.input_schema["required"],
+        json!(["child", "title", "task"])
+    );
     // P0 Q2: claude calls it with exactly these three.
     let prompt = offered
         .iter()
@@ -134,6 +142,7 @@ fn every_tool_offered_is_described_in_the_approved_words() {
         ("message_send", "Send a message to a session: one of your children, your owner (`to` is `parent`), or any session in any project by its full name (as session_list gives it). Urgency is inform (read at its next turn), wake (start a turn) or steer (interrupt its turn), inform by default; steer is for your own children, and any other session refuses it. To answer a message, send back with its id as `in_reply_to`."),
         ("child_close", "Close one of your children: its engine is ended, and it takes no more messages."),
         ("child_clear", "Clear one of your children's conversation, as its engine's own /clear does."),
+        ("child_repurpose", "Turn one of your children to a new task in one call: its conversation is cleared, as child_clear does, its title is set to say what it now does, and the task is sent to it as a wake. The child keeps its name and its agent and stays open; use this to reuse a child that has finished instead of launching another."),
         // texts.md §1 (step 8 U4, D14), accepted verbatim (owner,
         // 2026-11-16; reviewed before release).
         ("approval_prompt", "Ask the user whether a tool call may run. Your engine calls this itself, as its permission prompt, when its permissions say to ask; you never need to call it. The call waits while the user decides from their own terminal, and answers with their choice: run it this once, run it for the rest of this session, always run it, or do not. If nobody answers in time, it is denied. A denial carries a message: read it, do not retry the same call unasked, and tell the user what you wanted to run and why."),
@@ -263,7 +272,19 @@ impl daemon_api_client::DaemonApi for Launching {
             true => vec!["projects/calm-quiet-heron/sessions/olive-quiet-finch".to_string()],
             false => Vec::new(),
         };
+        // `brisk-copper-moth` is a hosted child of the caller: it takes a wake.
+        let hosted = r.name.ends_with("/sessions/brisk-copper-moth");
         Ok(daemon_proto::v1::Session {
+            owner: if hosted {
+                "projects/calm-quiet-heron/sessions/amber-quiet-heron".to_string()
+            } else {
+                String::new()
+            },
+            engine: if hosted {
+                "claude-code".to_string()
+            } else {
+                String::new()
+            },
             name: r.name,
             children,
             ..daemon_proto::v1::Session::default()
@@ -447,6 +468,49 @@ fn session_caller(daemons: &Launching) -> daemon_api_client::Caller<Launching> {
         Box::new(|| "id-1".to_string()),
     )
     .unwrap_or_else(|_| panic!("a name"))
+}
+
+// `child_repurpose`: ONE call writes the clear, the title and the task (three
+// commands through the coordinator), and answers the child with its id.
+#[tokio::test]
+async fn child_repurpose_clears_titles_and_sends_in_one_call() {
+    let daemons = Launching::default();
+    let answered = super::dispatch(
+        &session_caller(&daemons),
+        &Engine::default(),
+        "child_repurpose",
+        &args(json!({"child": "brisk-copper-moth", "title": "t", "task": "do it"})),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("answered"));
+    let writes = daemons
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|a| *a == "write")
+        .count();
+    assert_eq!(writes, 3);
+    assert!(
+        answered.iter().any(|a| a.contains("\"repurpose_id\"")),
+        "{answered:?}"
+    );
+}
+
+#[tokio::test]
+async fn child_repurpose_needs_its_child_title_and_task() {
+    for missing in ["child", "title", "task"] {
+        let mut given = args(json!({"child": "c", "title": "t", "task": "x"}));
+        given.remove(missing);
+        let refused = super::dispatch(
+            &session_caller(&Launching::default()),
+            &Engine::default(),
+            "child_repurpose",
+            &given,
+        )
+        .await;
+        assert!(refused.is_err(), "{missing}");
+    }
 }
 
 // D16 (S40): `child_close` of a child holding children of its own asks the

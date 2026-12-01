@@ -899,6 +899,46 @@ impl<D: Daemons> Caller<D> {
         })
     }
 
+    /// `child_repurpose`: the child `target` turned to a new task in one
+    /// call: its conversation cleared, its title set, then `task` sent as a
+    /// wake, in that order, each as the domain command it is on its own.
+    /// ONE id is minted for the call and every command is keyed from it
+    /// (`clear:<id>`, `title:<uid>:<id>`, the message `<id>`), so a step
+    /// sent again to a new daemon is a duplicate. The clear is first, and
+    /// it judges the target (not the caller's child, closed, unknown), so
+    /// a refused repurpose has written nothing. The task is sent only
+    /// after the clear is recorded; the daemon then hands the engine the
+    /// clear ahead of the task (the plan's order, the engine's one queue).
+    pub async fn repurpose(
+        &self,
+        target: &str,
+        title: &str,
+        task: &str,
+    ) -> Result<Written, CallError> {
+        let name = self.target(target)?;
+        let call = (self.ids)();
+        let clear_id = format!("clear:{call}");
+        let title_key = format!("title:{}:{call}", name.uid());
+        let (_, cleared) = on_daemon!(self, |api| self.cleared(api, &name, &clear_id).await)?;
+        let (_, titled) = on_daemon!(self, |api| self.titled(api, &name, title, &title_key).await)
+            .map_err(|error| known(error, &name))?;
+        let sent = on_daemon!(self, |api| self
+            .sent(api, &name, &call, Urgency::Wake, task, None)
+            .await)?;
+        let Some((session, applied)) = sent else {
+            return Err(CallError::Refused(Rejection::Api(
+                ApiRejection::WakeInformOnly {
+                    harp: name.harp().to_string(),
+                },
+            )));
+        };
+        Ok(Written {
+            session,
+            id: call,
+            applied: cleared || titled || applied,
+        })
+    }
+
     /// `child_launch`, `session launch` (T6, S10): a child of `launch`'s
     /// owner (none: this caller), its launch lock held (a second launch of
     /// it meanwhile refused), its environment handed to the daemon first

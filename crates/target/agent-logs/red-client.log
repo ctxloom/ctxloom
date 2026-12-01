@@ -1,0 +1,22 @@
+FAIL test-pkg: tests failed: 114 tests run: 110 passed, 4 failed, 0 skipped (full log: target/logs/test-pkg.log)
+FAIL daemon-api-client caller::tests::a_repurpose_clears_then_titles_then_wakes_each_keyed_from_one_id
+FAIL daemon-api-client caller::tests::a_repurpose_of_a_closed_child_is_refused_and_writes_nothing
+FAIL daemon-api-client caller::tests::a_repurpose_of_a_session_that_is_not_its_callers_writes_nothing_after_the_refusal
+FAIL daemon-api-client caller::tests::a_repurposes_retry_on_a_new_daemon_repeats_a_command_id_never_a_second_clear
+info: experimental features enabled: setup-scripts
+       SETUP [      1/1] guard-homes: scripts/nextest-guard-homes.sh
+  SETUP PASS [   0.017s] guard-homes: scripts/nextest-guard-homes.sh
+        caller::tests::a_repurpose_clears_then_titles_then_wakes_each_keyed_from_one_id
+    thread 'caller::tests::a_repurpose_clears_then_titles_then_wakes_each_keyed_from_one_id' (3232107) panicked at crates/core/application/daemon-api-client/src/caller.rs:890:9:
+    not implemented: a repurpose
+        caller::tests::a_repurpose_of_a_closed_child_is_refused_and_writes_nothing
+    thread 'caller::tests::a_repurpose_of_a_closed_child_is_refused_and_writes_nothing' (3232110) panicked at crates/core/application/daemon-api-client/src/caller.rs:890:9:
+    not implemented: a repurpose
+        caller::tests::a_repurpose_of_a_session_that_is_not_its_callers_writes_nothing_after_the_refusal
+    thread 'caller::tests::a_repurpose_of_a_session_that_is_not_its_callers_writes_nothing_after_the_refusal' (3232161) panicked at crates/core/application/daemon-api-client/src/caller.rs:890:9:
+    not implemented: a repurpose
+        caller::tests::a_repurposes_retry_on_a_new_daemon_repeats_a_command_id_never_a_second_clear
+    thread 'caller::tests::a_repurposes_retry_on_a_new_daemon_repeats_a_command_id_never_a_second_clear' (3232116) panicked at crates/core/application/daemon-api-client/src/caller.rs:890:9:
+    not implemented: a repurpose
+error: test run failed
+tests: memory peak 1.7G (cap MemoryMax=16G MemorySwapMax=2G)

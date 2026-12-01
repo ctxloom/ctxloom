@@ -575,7 +575,7 @@ bench-reconcile: (_require-nextest "bench-reconcile")
     set -uo pipefail
     log='{{TOP}}/target/logs/bench-reconcile.log'
     mkdir -p "$(dirname "$log")"
-    LIBRARY_BENCH=reconcile cargo nextest run --manifest-path '{{TOP}}/Cargo.toml' --package ctxloom-wiring \
+    LIBRARY_BENCH=reconcile '{{TOP}}/gates/jobserver.sh' cargo nextest run --manifest-path '{{TOP}}/Cargo.toml' --package ctxloom-wiring \
         --no-fail-fast --no-tests=fail --success-output immediate --failure-output immediate --hide-progress-bar \
         --cargo-quiet -E 'test(a_reconcile_on_a_large_repository_is_within_its_budget)' > "$log" 2>&1
     rc=$?
@@ -824,6 +824,7 @@ selftest:
     @TRIM_SWEEP_VERSION='{{cargo_sweep_version}}' {{TOP}}/scripts/trim-targets.selftest.sh
     @{{TOP}}/scripts/land-sweep.selftest.sh
     @{{TOP}}/scripts/tree-stamp.selftest.sh
+    @{{TOP}}/scripts/jobserver.selftest.sh
 
 # The terminal wake's live probe against the installed claude (owner ruling
 # 2026-11-18): re-run on each claude bump. Not a gate. One model call (haiku);

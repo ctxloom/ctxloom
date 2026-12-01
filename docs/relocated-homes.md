@@ -64,8 +64,8 @@ external client (the VS Code extension) must do. Verified against the code on
 
 Why `CTXLOOM_HOME` is the directory itself: commit 83bcf2677 ("ctxloom's home
 is CTXLOOM_HOME, the .ctxloom directory itself; TASKLOOM_HOME is passed back
-to agents") replaced `CTXLOOM_DAEMON_ROOT` (the directory containing
-`.ctxloom`) with it, as `CARGO_HOME` names `~/.cargo`, with no alias.
+to agents") replaced the retired variable that named the directory
+CONTAINING `.ctxloom` with it, as `CARGO_HOME` names `~/.cargo`, with no alias.
 
 ## taskloom
 
@@ -189,8 +189,8 @@ session terminal inherits all of the above. It is not that session.
    moved from `tool_homes` to `DEFAULT_ENV`; the named gap stands.)
 4. The acceptance harness uses one home for `CTXLOOM_HOME` and `HOME`, so the
    two-homes path (the wrapper's `CTXLOOM_HOME=~/.ctxloom-rs`) is untested by
-   default. Task `little-vertigo` (its text may be stale: it names
-   `CTXLOOM_DAEMON_ROOT`, now `CTXLOOM_HOME`; triage marked it unclear).
+   default. Task `little-vertigo` (its text may be stale: it names the
+   retired daemon-root variable, now `CTXLOOM_HOME`; triage marked it unclear).
 5. The CLI and the daemon resolve an unset `CTXLOOM_HOME` differently: the
    CLI from `HOME` (`Wiring::new`), the daemon from the account database
    (`daemon_home`). With a relocated `HOME` and no `CTXLOOM_HOME`, the two

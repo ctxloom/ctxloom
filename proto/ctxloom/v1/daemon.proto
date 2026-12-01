@@ -579,6 +579,10 @@ service Ctxloom {
   // `config edit`: the config through the editor, one file written whole.
   // Additive proto extension, owner ruling 2026-11-18.
   rpc EditConfig(EditConfigRequest) returns (EditConfigResponse);
+  // An ask's `allow-always`: its rule written into the asking agent's
+  // permissions in the config where it takes effect, one file, as a library
+  // write. Additive proto extension, owner ruling 2026-11-30.
+  rpc AllowTool(AllowToolRequest) returns (AllowToolResponse);
   // `config create` (AIP-156 forbids Create on a singleton).
   rpc ScaffoldConfig(ScaffoldConfigRequest) returns (ScaffoldConfigResponse);
   // `clean`: `projects/{project}:clean` (AIP-136; step 10b protos.md §3,
@@ -786,6 +790,10 @@ message Daemon {
   // holders of the open leases of terminal runs (`frontend:<pid>`), which
   // `ctxloom shutdown` waits on. Additive.
   repeated uint32 frontends = 15;
+  // The API revision the daemon serves: what an EDITOR client's
+  // `Client.api_revision` must equal. Bumped on any change that breaks an
+  // existing client of the API. Additive.
+  uint32 api_revision = 16;
 
   // What `grpc.health.v1` answers.
   enum Health {
@@ -2648,6 +2656,18 @@ message ClientVersionMismatch {
   string daemon_version = 2;
   // The kind of client.
   Client.Kind kind = 3;
+}
+
+// A request whose client is an EDITOR speaking another API revision than the
+// daemon's: its `Caller.client.api_revision` is not `Daemon.api_revision`.
+// Editors are admitted on the revision, never the build stamp.
+message ClientApiRevisionMismatch {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  // The revision the client spoke; 0 when it named none.
+  uint32 client_revision = 1;
+  // The daemon's own revision.
+  uint32 daemon_revision = 2;
 }
 
 // `StopDaemon` while it hosts live runs (S12), unless `even_if_live`: how

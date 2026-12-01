@@ -60,6 +60,7 @@ macro_rules! served_writes {
             update_command (UpdateCommand) UpdateCommandRequest => UpdateCommandResponse, "command edit";
             update_config (UpdateConfig) UpdateConfigRequest => UpdateConfigResponse, "config set";
             edit_config (EditConfig) EditConfigRequest => EditConfigResponse, "config edit";
+            allow_tool (AllowTool) AllowToolRequest => AllowToolResponse, "allow tool";
             create_skill (CreateSkill) CreateSkillRequest => CreateSkillResponse, "skill create";
             update_mcp_server (UpdateMcpServer) UpdateMcpServerRequest => UpdateMcpServerResponse, "mcp server set";
             create_profile (CreateProfile) CreateProfileRequest => CreateProfileResponse, "profile create";
@@ -1285,6 +1286,49 @@ pub mod update_config {
             etag: wrote.etag,
             notices: wrote.notices,
             ..v1::UpdateConfigResponse::default()
+        }
+    }
+}
+
+/// An ask's `allow-always`: `AllowTool`, its rule written into the asking
+/// agent's permissions where it takes effect, one config layer replaced.
+/// The use case plans the write whether or not this call applies it (so a
+/// preview answers the layer's etag, as `config set`'s does); nothing is
+/// written until the daemon makes the step.
+pub mod allow_tool {
+    use super::*;
+    use library_application::AlwaysAllowed;
+
+    pub fn plan(
+        library: &Library,
+        flags: &Flags,
+        request: &v1::AllowToolRequest,
+        _apply: bool,
+    ) -> Outcome<AlwaysAllowed> {
+        library.allow_always(flags, &request.agent, &request.engine, &request.rule, true)
+    }
+
+    pub fn respond(
+        request: &v1::AllowToolRequest,
+        wrote: Wrote<AlwaysAllowed>,
+    ) -> v1::AllowToolResponse {
+        let (path, key, document, changed) = match &wrote.answer {
+            Some(allowed) => (
+                allowed.path.clone(),
+                allowed.key.clone(),
+                allowed.document.clone(),
+                allowed.applied,
+            ),
+            None => (wrote.at.clone(), String::new(), String::new(), true),
+        };
+        v1::AllowToolResponse {
+            path,
+            key,
+            rule: request.rule.clone(),
+            document,
+            applied: Some(wrote.applied && changed),
+            etag: wrote.etag,
+            notices: wrote.notices,
         }
     }
 }

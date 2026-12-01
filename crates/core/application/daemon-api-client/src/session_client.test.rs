@@ -308,6 +308,7 @@ fn client() -> v1::Client {
         program: "ctxloom".to_string(),
         program_dir: "/opt/ctxloom".to_string(),
         version: "v1.2.3-abc".to_string(),
+        api_revision: 0,
     }
 }
 

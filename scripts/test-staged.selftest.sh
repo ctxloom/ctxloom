@@ -32,6 +32,7 @@ fx=$tmp/fx
 mkdir -p "$fx/gates" "$fx/crates/a/src" "$fx/crates/b/src"
 cp "$gates" "$fx/gates/gates.just"
 cp "$(dirname "$gates")/drop-worktree.sh" "$fx/gates/drop-worktree.sh"
+cp "$(dirname "$gates")/jobserver.sh" "$fx/gates/jobserver.sh"
 cp "$(dirname "$gates")/memory-cap.sh" "$fx/gates/memory-cap.sh"
 cp "$(dirname "$gates")/tests-lock.sh" "$fx/gates/tests-lock.sh"
 cp "$(dirname "$gates")/account-cache.sh" "$fx/gates/account-cache.sh"

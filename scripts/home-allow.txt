@@ -11,6 +11,6 @@ scripts/lint-api.sh|cache="${XDG_CACHE_HOME:-$HOME/.cache}/ctxloom-api-linter/$v
 justfile|lib="$HOME/.local/lib/ctxloom"|the install's own target: the installing user's home, refused inside a session (scripts/install-guard.sh)
 justfile|wrapper="$HOME/.local/bin/ctxloom"|the install's own target (as above)
 justfile|mkdir -p "$lib" "$HOME/.local/bin"|the install's own target (as above)
-justfile|"$built" "$HOME/.ctxloom-rs/.ctxloom"|the home the installed wrapper serves, the installing user's (as above)
-justfile|export CTXLOOM_HOME="$HOME/.ctxloom-rs/.ctxloom"|the installed wrapper's own script: runs in the user's login, not in a session
 justfile|exec "$HOME/.local/lib/ctxloom/ctxloom" "$@"'|the installed wrapper's own script (as above)
+justfile|"$built" "$HOME/.ctxloom"|`just install` refuses inside a session (scripts/install-guard.sh), so $HOME is the user's real home in her own terminal; shutdown stops that home's ctxloom
+justfile|export CTXLOOM_HOME="$HOME/.ctxloom"|literal text written into the installed wrapper and evaluated when the wrapper runs, in the user's shell: the default home named (owner 2026-11-30)

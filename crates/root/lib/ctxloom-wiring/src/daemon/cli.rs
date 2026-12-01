@@ -45,6 +45,8 @@ enum DaemonVerb {
         #[arg(long)]
         drain: bool,
     },
+    /// Start a daemon if none serves, and say where a client connects
+    Ensure,
     /// Register this project with the daemon, or recheck it
     Resolve,
 }
@@ -263,12 +265,85 @@ pub(crate) fn run(
             output(render(out, format, &Stopped(stopped, drain)))?;
             Ok(Exit::OK)
         }
+        DaemonVerb::Ensure => {
+            let ensured = ensured(&wiring, env, stamp)?;
+            output(render(out, format, &ensured))?;
+            Ok(Exit::OK)
+        }
         DaemonVerb::Resolve => {
             let project = resolve(&wiring, env, stamp)?;
             output(render(out, format, &Resolved(project)))?;
             Ok(Exit::OK)
         }
     }
+}
+
+/// What `ensure` answers: where a client connects to the serving daemon.
+/// The bearer is never here: the discovery file holds it, and this names
+/// the file.
+#[derive(Serialize)]
+struct Ensured {
+    endpoint: String,
+    pid: u32,
+    version: String,
+    home: String,
+    /// The `ctxloom.v1.Discovery` file: field 4 is the certificate (DER),
+    /// the client's sole trust root; field 5 is the user bearer.
+    discovery_file: String,
+}
+
+impl Render for Ensured {
+    fn json(&self) -> impl Serialize + '_ {
+        self
+    }
+
+    fn text(&self, out: &mut dyn Write) -> std::io::Result<()> {
+        writeln!(
+            out,
+            "serving at {} (pid {}), ctxloom {}",
+            self.endpoint, self.pid, self.version
+        )?;
+        writeln!(
+            out,
+            "discovery file: {} (certificate: field 4, user bearer: field 5)",
+            self.discovery_file
+        )
+    }
+}
+
+/// `ensure`: the daemon made to serve as any client's reach does (version
+/// skew reconciled, one spawned detached when none is live), then what the
+/// discovery file says.
+fn ensured(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensured, Failure> {
+    let files = files_of(wiring);
+    reconciled(
+        &files,
+        serving(wiring, &files)?.as_ref(),
+        own_stamp(env, stamp),
+    )?;
+    let died = ensure(wiring, env);
+    let Some(found) = serving(wiring, &files)? else {
+        if let Some(NotServing::Hung { pid, lock }) = died {
+            return Err(Failure::new(
+                LibError::DaemonHung { pid, lock },
+                Exit::REFUSED,
+            ));
+        }
+        let detail = match died {
+            Some(NotServing::Died(Died { status, tail })) => format!(
+                "no ctxloom daemon could be started: the one started exited ({status}); the end of its log:\n{tail}"
+            ),
+            _ => "no ctxloom daemon could be started".to_string(),
+        };
+        return Err(failed(LibError::NoRuntime { detail }));
+    };
+    Ok(Ensured {
+        endpoint: found.endpoint,
+        pid: found.pid,
+        version: found.stamp,
+        home: found.home,
+        discovery_file: files.discovery_path().display().to_string(),
+    })
 }
 
 /// `resolve`: this project registered with the daemon, or rechecked

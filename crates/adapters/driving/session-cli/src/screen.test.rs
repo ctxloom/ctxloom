@@ -245,6 +245,7 @@ fn a_confirmation_shows_the_rule_and_its_file_and_n_leaves_the_ask_alone() {
             key: "agents.default.engines.claude-code.permissions".to_string(),
             rule: "Bash(rm -rf build/)".to_string(),
             document: "{}".to_string(),
+            ..AlwaysPlan::default()
         },
     );
     let text = screen.frame().text();
@@ -993,6 +994,7 @@ fn test_the_confirmation_prompt_is_strong() {
             key: "agents.x".to_string(),
             rule: "Bash(rm -rf build/)".to_string(),
             document: "{}".to_string(),
+            ..AlwaysPlan::default()
         },
     );
     let frame = screen.frame();

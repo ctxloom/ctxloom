@@ -53,6 +53,13 @@ impl DaemonApi for Fake {
             ..v1::Project::default()
         })
     }
+    async fn allow_tool(&self, r: v1::AllowToolRequest) -> Result<v1::AllowToolResponse, Called> {
+        self.0.lock().unwrap().asked.push(format!(
+            "allow {} {} {} {} {:?} {} {}",
+            r.parent, r.agent, r.engine, r.rule, r.etag, r.validate_only, r.request_id
+        ));
+        Ok(v1::AllowToolResponse::default())
+    }
     async fn get_session(&self, _: v1::GetSessionRequest) -> Result<v1::Session, Called> {
         unreachable!()
     }
@@ -597,16 +604,23 @@ async fn a_refused_answer_to_another_projects_ask_reads_the_ask_back_where_it_is
 }
 
 #[tokio::test]
-async fn the_root_of_an_asks_project_is_none_for_ours_and_the_daemons_for_another() {
+async fn an_allow_always_is_asked_of_the_daemon_for_the_asks_own_project() {
     let (caller, seen) = user();
-    let own = waiting("ask-a-b", CHILD_NAME);
-    assert_eq!(caller.project_root(&own).await.unwrap(), None);
-    assert!(seen.lock().unwrap().asked.is_empty());
-    let mut other = own.clone();
+    let mut other = waiting("ask-a-b", CHILD_NAME);
     other.name = format!("{OTHER}/approvals/ask-a-b");
+    other.agent = "dev".to_string();
+    caller.allow_tool(&other, "Bash(ls)", None).await.unwrap();
+    caller
+        .allow_tool(&other, "Bash(ls)", Some("7"))
+        .await
+        .unwrap();
+    let asked = seen.lock().unwrap().asked.clone();
     assert_eq!(
-        caller.project_root(&other).await.unwrap(),
-        Some("/srv/stipulate-unmade-pedicure".to_string())
+        asked,
+        [
+            format!("allow {OTHER} dev claude-code Bash(ls) \"\" true id-1"),
+            format!("allow {OTHER} dev claude-code Bash(ls) \"7\" false id-2"),
+        ]
     );
 }
 
@@ -623,11 +637,15 @@ async fn an_ask_is_named_in_full_from_a_directory_in_no_project() {
     let got = caller.approval(&name).await.unwrap();
     assert_eq!(got.name, name);
     assert_eq!(seen.lock().unwrap().asked, [format!("get {name}")]);
-    // Its project's root is the daemon's, never "ours": there is none.
-    assert_eq!(
-        caller.project_root(&got).await.unwrap(),
-        Some("/srv/stipulate-unmade-pedicure".to_string())
-    );
+    // Its rule is written in its own project, which the daemon resolves:
+    // there is none "ours".
+    caller.allow_tool(&got, "Bash(ls)", None).await.unwrap();
+    assert!(seen
+        .lock()
+        .unwrap()
+        .asked
+        .iter()
+        .any(|asked| asked.starts_with(&format!("allow {OTHER} "))));
 }
 
 #[tokio::test]

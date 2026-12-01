@@ -176,6 +176,12 @@ pub enum ApiRejection {
         daemon: String,
         kind: String,
     },
+    /// An EDITOR client of another API revision than the daemon's: both
+    /// revisions.
+    ClientApiRevision {
+        client: u32,
+        daemon: u32,
+    },
     /// A call that would create files under the daemon's home once that
     /// home's ctxloom directory is gone (owner, 2026-11-17): `home`.
     HomeGone {
@@ -273,6 +279,7 @@ impl Diagnostic for ApiRejection {
             ApiRejection::DaemonHosting { .. } => code!("daemon-hosting"),
             ApiRejection::Draining { .. } => code!("draining"),
             ApiRejection::ClientVersion { .. } => code!("client-version"),
+            ApiRejection::ClientApiRevision { .. } => code!("client-api-revision"),
             ApiRejection::HomeGone { .. } => code!("home-gone"),
             ApiRejection::AgeInvalid { .. } => code!("age-invalid"),
             ApiRejection::EtagInvalid { .. } => code!("etag-invalid"),
@@ -346,6 +353,9 @@ impl Diagnostic for ApiRejection {
                 ("daemon", daemon.as_str().into()),
                 ("kind", kind.as_str().into()),
             ],
+            ApiRejection::ClientApiRevision { client, daemon } => {
+                vec![("client", (*client).into()), ("daemon", (*daemon).into())]
+            }
             ApiRejection::HomeGone { home } => vec![("home", home.as_str().into())],
             ApiRejection::AgeInvalid { key, value } => {
                 vec![
@@ -570,6 +580,7 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
             })
         }),
         "ctxloom.v1.ClientVersionMismatch" => client_version(refusal).and_then(api),
+        "ctxloom.v1.ClientApiRevisionMismatch" => client_api_revision(refusal).and_then(api),
         "ctxloom.v1.DaemonHomeGone" => decode::<v1::DaemonHomeGone>(refusal)
             .and_then(|r| api(ApiRejection::HomeGone { home: r.home })),
         "ctxloom.v1.AgeInvalid" => decode::<v1::AgeInvalid>(refusal).and_then(|r| {
@@ -793,18 +804,35 @@ fn client_version(refusal: &Any) -> Option<ApiRejection> {
     })
 }
 
+/// A `ClientApiRevisionMismatch`'s rejection: both revisions.
+fn client_api_revision(refusal: &Any) -> Option<ApiRejection> {
+    decode::<v1::ClientApiRevisionMismatch>(refusal).map(|r| ApiRejection::ClientApiRevision {
+        client: r.client_revision,
+        daemon: r.daemon_revision,
+    })
+}
+
 /// A client's kind as a person reads it.
 fn client_kind(kind: i32) -> &'static str {
     match v1::client::Kind::try_from(kind) {
         Ok(v1::client::Kind::Cli) => "cli",
         Ok(v1::client::Kind::Mcp) => "mcp",
         Ok(v1::client::Kind::Hook) => "hook",
+        Ok(v1::client::Kind::Editor) => "editor",
         _ => "unnamed",
     }
 }
 
 fn decode<T: Message + Default>(refusal: &Any) -> Option<T> {
     T::decode(refusal.value.as_slice()).ok()
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn api_revision_sample() -> Box<dyn Diagnostic> {
+    Box::new(ApiRejection::ClientApiRevision {
+        client: 2,
+        daemon: 1,
+    })
 }
 
 /// One value of every diagnostic here.
@@ -855,6 +883,7 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
             daemon: "v0.1.0-abc".to_string(),
             kind: "cli".to_string(),
         }),
+        api_revision_sample(),
         Box::new(ApiRejection::HomeGone {
             home: "/home/u/.ctxloom".to_string(),
         }),

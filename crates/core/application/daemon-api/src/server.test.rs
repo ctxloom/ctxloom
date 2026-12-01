@@ -1516,7 +1516,7 @@ impl ctxloom_ports::LibraryScanner for NoFiles {
     }
 }
 
-struct OneHarp;
+pub(crate) struct OneHarp;
 
 impl library_api::CheckoutHarps for OneHarp {
     fn harp(&self, _: &str) -> Result<String, ctxloom_ports::Failure> {
@@ -1541,7 +1541,7 @@ pub(crate) fn observing(world: &World, gits: &Arc<Gits>) -> crate::Observing {
 }
 
 /// No cache anywhere: these tests' cleans find nothing to take.
-struct NoCaches;
+pub(crate) struct NoCaches;
 
 impl crate::Caches for NoCaches {
     fn cache(&self, tree: &str) -> Arc<dyn ctxloom_ports::ProjectCache> {

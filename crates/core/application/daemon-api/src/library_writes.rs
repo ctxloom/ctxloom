@@ -832,5 +832,9 @@ pub(crate) fn landing_of(seen: &[(Site, Observed)], lands: Lands) -> Option<Land
 }
 
 #[cfg(test)]
+#[path = "write_harness.test.rs"]
+pub(crate) mod harness;
+
+#[cfg(test)]
 #[path = "library_writes.test.rs"]
 mod tests;

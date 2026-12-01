@@ -650,3 +650,209 @@ fn test_the_builders_keep_what_they_are_given() {
     api.dies_at("done");
     assert_eq!(*told.lock().unwrap(), ["intended", "done"]);
 }
+
+fn config_set(
+    request_id: &str,
+    validate_only: bool,
+    etag: &str,
+) -> daemon_proto::v1::UpdateConfigRequest {
+    daemon_proto::v1::UpdateConfigRequest {
+        name: "projects/calm-quiet-heron/config".to_string(),
+        path: "config.premised".to_string(),
+        value: "always".to_string(),
+        request_id: request_id.to_string(),
+        validate_only,
+        etag: etag.to_string(),
+        caller: Some(daemon_proto::v1::Caller {
+            cwd: crate::server::tests::ROOT.to_string(),
+            ..daemon_proto::v1::Caller::default()
+        }),
+        ..daemon_proto::v1::UpdateConfigRequest::default()
+    }
+}
+
+// A write is intended, made by its operation, recorded done, and answered
+// with the path's new token; the wiring's kill points are reached in order.
+#[tokio::test]
+async fn test_a_config_write_is_intended_made_recorded_and_answered() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789ab";
+    let answered = w
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .unwrap();
+    assert_eq!(answered.applied, Some(true));
+    assert_eq!(answered.etag, "2", "{answered:?}");
+    let log = w.operations.log.lock().unwrap().clone();
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert!(
+        log[0].contains(id) && log[0].contains("config.yaml"),
+        "{log:?}"
+    );
+    assert!(w
+        .operations
+        .files
+        .lock()
+        .unwrap()
+        .contains_key("config.yaml"));
+    assert_eq!(
+        *w.points.lock().unwrap(),
+        ["intended", "staged", "renamed", "done"]
+    );
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    let known = observations.known(id).expect("the intent is recorded");
+    assert!(
+        matches!(known.end, library_checkout::End::Done),
+        "{:?}",
+        known.end
+    );
+}
+
+// A preview intends and makes nothing and answers the path's token as it is.
+#[tokio::test]
+async fn test_a_config_preview_makes_nothing_and_answers_the_current_token() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789ac";
+    let previewed = w.api.update_config(config_set(id, true, "")).await.unwrap();
+    assert_eq!(previewed.applied, Some(false));
+    assert_eq!(previewed.etag, "0");
+    assert!(w.operations.log.lock().unwrap().is_empty());
+    assert!(w.points.lock().unwrap().is_empty());
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    assert!(observations.known(id).is_none(), "nothing intended");
+}
+
+// The same request sent again is answered from its record: applied, and
+// made once.
+#[tokio::test]
+async fn test_a_write_sent_again_is_answered_as_done_and_made_once() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789ad";
+    let first = w
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .unwrap();
+    let again = w
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .unwrap();
+    assert_eq!(again.applied, Some(true));
+    assert_eq!(again.etag, first.etag);
+    assert_eq!(w.operations.log.lock().unwrap().len(), 1, "made once");
+}
+
+/// `future` polled to its end, or to the panic it ends in.
+async fn dying<T>(future: impl std::future::Future<Output = T>) -> Option<T> {
+    let mut future = Box::pin(future);
+    std::future::poll_fn(|cx| {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| future.as_mut().poll(cx))) {
+            Ok(std::task::Poll::Ready(done)) => std::task::Poll::Ready(Some(done)),
+            Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
+            Err(_) => std::task::Poll::Ready(None),
+        }
+    })
+    .await
+}
+
+// A daemon killed after it intended a write: the retry finds the intent
+// pending and carries it out from its first step, without intending again.
+#[tokio::test]
+async fn test_a_killed_write_is_resumed_from_its_recorded_intent() {
+    use crate::Calls;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789ae";
+    // The first try dies at its `intended` point.
+    let killed = super::harness::writing_killed_at("intended").await;
+    let died = dying(killed.api.update_config(config_set(id, false, ""))).await;
+    assert!(died.is_none(), "the write was killed");
+    let (seen, _) = killed.api.observing.as_ref().unwrap();
+    let known = seen.known(id).expect("intended");
+    assert!(matches!(
+        known.end,
+        library_checkout::End::Pending { done: 0 }
+    ));
+    assert!(killed.operations.log.lock().unwrap().is_empty());
+    // The retry, on the same record, finishes it.
+    killed.revive();
+    let answered = killed
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .unwrap();
+    assert_eq!(answered.applied, Some(true));
+    assert_eq!(killed.operations.log.lock().unwrap().len(), 1);
+    let known = seen.known(id).unwrap();
+    assert!(matches!(known.end, library_checkout::End::Done));
+}
+
+// An export is made outside the trees and then recorded on its source tree,
+// under its request id, so the same request sent again is answered from the
+// record (what the first answered), never exported twice.
+#[tokio::test]
+async fn test_an_export_is_recorded_on_its_source_tree_and_answered_again_from_it() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    w.operations.files.lock().unwrap().insert(
+        "content/bundles/v2/demo/bundle.yaml".to_string(),
+        b"schema_version: 4\n".to_vec(),
+    );
+    let export = |id: &str| daemon_proto::v1::ExportBundleRequest {
+        name: "projects/calm-quiet-heron/bundles/demo".to_string(),
+        destination: "/out/demo".to_string(),
+        request_id: id.to_string(),
+        caller: Some(daemon_proto::v1::Caller {
+            cwd: crate::server::tests::ROOT.to_string(),
+            ..daemon_proto::v1::Caller::default()
+        }),
+        ..daemon_proto::v1::ExportBundleRequest::default()
+    };
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789af";
+    let first = w.api.export_bundle(export(id)).await.unwrap();
+    assert_eq!(first.applied, Some(true));
+    let again = w.api.export_bundle(export(id)).await.unwrap();
+    assert_eq!(again.applied, Some(true));
+    assert_eq!(again.destination, first.destination);
+    assert!(
+        again
+            .source
+            .ends_with("content/bundles/v2/demo/bundle.yaml"),
+        "{again:?} (first: {first:?})"
+    );
+    assert_eq!(
+        w.points
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| *p == "done")
+            .count(),
+        1
+    );
+}
+
+// An operation that finds its path taken changes nothing, is the domain's
+// refusal, and records the step failed, so no intent stays owed.
+#[tokio::test]
+async fn test_an_operation_that_made_nothing_fails_its_step_and_is_refused() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    *w.operations.exists.lock().unwrap() = true;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789b0";
+    let refused = w.api.update_config(config_set(id, false, "")).await;
+    assert!(
+        matches!(refused, Err(crate::ApiError::Refused(_))),
+        "{refused:?}"
+    );
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    let known = observations.known(id).expect("intended");
+    assert!(
+        matches!(known.end, library_checkout::End::Failed),
+        "{:?}",
+        known.end
+    );
+    assert!(!w.points.lock().unwrap().iter().any(|p| p == "done"));
+}

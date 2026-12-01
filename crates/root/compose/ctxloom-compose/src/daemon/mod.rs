@@ -1001,7 +1001,37 @@ pub fn child_caller<'a>(
     wiring: &'a Wiring,
     stamp: &str,
 ) -> Result<daemon_api_client::Caller<Reach<'a>>, Failure> {
+    caller_in_project(wiring, stamp, None)
+}
+
+/// The user's caller for the permission asks (owner ruling 2026-11-30): in
+/// her project when her directory is in one, and from anywhere else a caller
+/// that names an ask by its full name alone ([`daemon_api_client::Caller::
+/// user_anywhere`]); it resolves nothing from the working directory first.
+pub fn approvals_caller<'a>(
+    wiring: &'a Wiring,
+    stamp: &str,
+) -> Result<daemon_api_client::Caller<Reach<'a>>, Failure> {
     let parent = library_parent(wiring, stamp, crate::Minting::AtRoot)?;
+    match ProjectName::parse(&parent) {
+        Ok(_) => caller_in_project(wiring, stamp, Some(parent)),
+        Err(_) => Ok(daemon_api_client::Caller::user_anywhere(
+            Reach::new(wiring, stamp),
+            caller_of(wiring.env(), daemon_proto::v1::client::Kind::Cli, stamp),
+            Box::new(request_id),
+        )),
+    }
+}
+
+fn caller_in_project<'a>(
+    wiring: &'a Wiring,
+    stamp: &str,
+    resolved: Option<String>,
+) -> Result<daemon_api_client::Caller<Reach<'a>>, Failure> {
+    let parent = match resolved {
+        Some(parent) => parent,
+        None => library_parent(wiring, stamp, crate::Minting::AtRoot)?,
+    };
     if ProjectName::parse(&parent).is_err() {
         let cwd = wiring
             .env()

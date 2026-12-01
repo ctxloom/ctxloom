@@ -315,7 +315,35 @@ fn infrastructure(error: Infrastructure, message: impl Into<String>) -> Status {
     Status::new(Code::from_i32(error.status()), message)
 }
 
+/// The projections a session read answers from: what it says of how current
+/// it is names these (the notice `daemon-api-as-of`, only while one is behind).
+const SESSION_READS: &[&str] = &["session-index"];
+/// `GetSession` reads the pending messages and the board beside the index.
+const SESSION_DETAIL_READS: &[&str] = &["session-index", "pending-messages", "daemon-board"];
+const APPROVAL_READS: &[&str] = &["pending-approvals"];
+const TRUST_READS: &[&str] = &["trust-index"];
+
 impl Served {
+    /// [`Served::answer`], the answer's `NOTICE_METADATA` carrying how
+    /// current it is when a projection it reads (`reads`, by name) is behind
+    /// ([`Calls::as_of`]), and nothing otherwise.
+    async fn answer_as_of<T, R, F, Fut>(
+        &self,
+        request: Request<T>,
+        reads: &[&str],
+        call: F,
+    ) -> Result<Response<R>, Status>
+    where
+        T: daemon_proto::Carries + Send + 'static,
+        R: Send + 'static,
+        F: FnOnce(Arc<dyn Calls>, T) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<R, ApiError>> + Send,
+    {
+        let mut response = self.answer(request, call).await?;
+        noticed(response.metadata_mut(), &self.calls.as_of(reads));
+        Ok(response)
+    }
+
     /// Answer `request` (admitted already, by [`Gated`]) with `call`'s use
     /// case, run on the blocking pool (M10). A request that carries a
     /// `Caller` is first admitted by its client's version
@@ -379,7 +407,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::GetProjectRequest>,
     ) -> Result<Response<v1::Project>, Status> {
-        self.answer(request, |calls, message| async move {
+        self.answer_as_of(request, SESSION_READS, |calls, message| async move {
             calls.get_project(message).await
         })
         .await
@@ -389,7 +417,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::GetSessionRequest>,
     ) -> Result<Response<v1::Session>, Status> {
-        self.answer(request, |calls, message| async move {
+        self.answer_as_of(request, SESSION_DETAIL_READS, |calls, message| async move {
             calls.get_session(message).await
         })
         .await
@@ -399,7 +427,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::ListSessionsRequest>,
     ) -> Result<Response<v1::ListSessionsResponse>, Status> {
-        self.answer(request, |calls, message| async move {
+        self.answer_as_of(request, SESSION_READS, |calls, message| async move {
             calls.list_sessions(message).await
         })
         .await
@@ -409,7 +437,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::SearchSessionsRequest>,
     ) -> Result<Response<v1::ListSessionsResponse>, Status> {
-        self.answer(request, |calls, message| async move {
+        self.answer_as_of(request, SESSION_READS, |calls, message| async move {
             calls.search_sessions(message).await
         })
         .await
@@ -419,7 +447,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::GetTranscriptRequest>,
     ) -> Result<Response<v1::Transcript>, Status> {
-        self.answer(request, |calls, message| async move {
+        self.answer_as_of(request, SESSION_READS, |calls, message| async move {
             calls.get_transcript(message).await
         })
         .await
@@ -449,7 +477,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::GetApprovalRequest>,
     ) -> Result<Response<v1::Approval>, Status> {
-        self.answer(request, |calls, message| async move {
+        self.answer_as_of(request, APPROVAL_READS, |calls, message| async move {
             calls.get_approval(message).await
         })
         .await
@@ -459,7 +487,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::ListApprovalsRequest>,
     ) -> Result<Response<v1::ListApprovalsResponse>, Status> {
-        self.answer(request, |calls, message| async move {
+        self.answer_as_of(request, APPROVAL_READS, |calls, message| async move {
             calls.list_approvals(message).await
         })
         .await
@@ -484,7 +512,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::GetTrustRequest>,
     ) -> Result<Response<v1::Trust>, Status> {
-        self.answer(request, |calls, message| async move {
+        self.answer_as_of(request, TRUST_READS, |calls, message| async move {
             calls.get_trust(message).await
         })
         .await
@@ -494,7 +522,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::ListTrustsRequest>,
     ) -> Result<Response<v1::ListTrustsResponse>, Status> {
-        self.answer(request, |calls, message| async move {
+        self.answer_as_of(request, TRUST_READS, |calls, message| async move {
             calls.list_trusts(message).await
         })
         .await

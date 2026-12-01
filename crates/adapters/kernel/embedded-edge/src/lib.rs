@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
+use angzarr_embedded::coded_diagnostic::Report;
 use angzarr_embedded::v1::{CommandBook, Cover, EventBook, EventPage};
 use angzarr_embedded::{Answered, Failure, Handled, KernelError, Rejected, Sampled, StoreError};
 use angzarr_embedded_host::config::Expose;
@@ -39,8 +40,15 @@ pub fn unserved(unserved: angzarr_embedded_host::Unserved) -> Unserved {
 /// empty book when the chain wrote none to it) and the delivery outcome, as
 /// the exposure seam answers.
 fn answered(handled: Handled, cover: Option<Cover>) -> Answered {
-    let events = handled
-        .books()
+    answered_from(handled.books(), handled.delivery(), cover)
+}
+
+fn answered_from(
+    books: Vec<EventBook>,
+    delivery: angzarr_embedded::v1::DeliveryOutcome,
+    cover: Option<Cover>,
+) -> Answered {
+    let events = books
         .into_iter()
         .find(|book| book.cover == cover)
         .unwrap_or(EventBook {
@@ -49,7 +57,29 @@ fn answered(handled: Handled, cover: Option<Cover>) -> Answered {
         });
     Answered {
         events: Some(events),
-        delivery: handled.delivery(),
+        delivery,
+    }
+}
+
+/// What a caller is answered when its command COMMITTED and only a projector
+/// failed after the commit: the success it would have had. The events are
+/// those the chain appended (a chain's `Failure::Projection` holds them); a
+/// simple call's named projector that failed holds none, so the answer names
+/// the stream with no events, and the caller reads what it needs. `None` for
+/// any other failure, which is the caller's to be told.
+fn committed_despite(failure: &Failure<Rejected>, cover: &Option<Cover>) -> Option<Answered> {
+    match failure {
+        Failure::Projection { committed, .. } => Some(answered_from(
+            committed.clone(),
+            angzarr_embedded::v1::DeliveryOutcome::Applied,
+            cover.clone(),
+        )),
+        Failure::Kernel(KernelError::SyncProjectionFailed { .. }) => Some(answered_from(
+            Vec::new(),
+            angzarr_embedded::v1::DeliveryOutcome::Applied,
+            cover.clone(),
+        )),
+        _ => None,
     }
 }
 
@@ -64,6 +94,7 @@ pub struct EmbeddedEdge<R: Stores<Key = ()>> {
     exposed: BTreeMap<String, Expose>,
     applied: OnceLock<Applied>,
     heard: OnceLock<Heard>,
+    failed: OnceLock<Failed>,
 }
 
 /// What is told of each book the edge applied, once it is applied and
@@ -74,6 +105,23 @@ pub type Applied = Box<dyn Fn(&CommandBook, Arrival) + Send + Sync>;
 /// What is told of each book the edge RECEIVES, before it is judged: the
 /// book alone (a refused one too).
 pub type Heard = Box<dyn Fn(&CommandBook) + Send + Sync>;
+
+/// What is told of each projector that failed after a commit: its name and
+/// its cause. The call's own answer is the failure; this is for the log.
+pub type Failed = Box<dyn Fn(&str, &Report) + Send + Sync>;
+
+/// The projectors `failure` says failed after a commit, each with its cause:
+/// a chain's `Failure::Projection`, or a simple call's named projector
+/// (`SyncProjectionFailed`). Any other failure names none.
+pub fn projector_failures(failure: &Failure<Rejected>) -> Vec<(String, Report)> {
+    match failure {
+        Failure::Projection { failures, .. } => failures.clone(),
+        Failure::Kernel(KernelError::SyncProjectionFailed {
+            projector, cause, ..
+        }) => vec![(projector.clone(), cause.clone())],
+        _ => Vec::new(),
+    }
+}
 
 impl<R: Stores<Key = ()>> EmbeddedEdge<R> {
     /// An edge over `app`; `sample` gives each call its instant and command id
@@ -88,6 +136,7 @@ impl<R: Stores<Key = ()>> EmbeddedEdge<R> {
             exposed: BTreeMap::new(),
             applied: OnceLock::new(),
             heard: OnceLock::new(),
+            failed: OnceLock::new(),
         }
     }
 
@@ -105,6 +154,30 @@ impl<R: Stores<Key = ()>> EmbeddedEdge<R> {
     /// is answered.
     pub fn hearing(&self, heard: Heard) -> bool {
         self.heard.set(heard).is_ok()
+    }
+
+    /// Tell `failed` of each projector that fails after a commit this edge
+    /// made, as the call's failure goes back to its caller (the composition
+    /// root's: the daemon's log, where nothing else says it). Set once; whether
+    /// this one was set is answered.
+    pub fn failing(&self, failed: Failed) -> bool {
+        self.failed.set(failed).is_ok()
+    }
+
+    /// Say `failure`'s failed projectors, if it names any.
+    fn said(&self, failure: &Failure<Rejected>) {
+        if let Some(failed) = self.failed.get() {
+            for (projector, cause) in projector_failures(failure) {
+                failed(&projector, &cause);
+            }
+        }
+    }
+
+    fn said_unserved(&self, unserved: Unserved) -> Unserved {
+        if let Unserved::Failed(failure) = &unserved {
+            self.said(failure);
+        }
+        unserved
     }
 
     fn hear(&self, book: &CommandBook) {
@@ -148,12 +221,21 @@ fn hidden(
 impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
     async fn serve(&self, book: CommandBook, arrival: Arrival) -> Result<Answered, Unserved> {
         self.hear(&book);
+        let cover = book.cover.clone();
         let told = self.applied.get().map(|_| book.clone());
-        let served = self
+        let served = match self
             .app
             .serve(book, host_arrival(arrival), &(self.sample)())
             .await
-            .map_err(unserved)?;
+            .map_err(unserved)
+            .map_err(|unserved| self.said_unserved(unserved))
+        {
+            Ok(served) => served,
+            Err(Unserved::Failed(failure)) => {
+                committed_despite(&failure, &cover).ok_or(Unserved::Failed(failure))?
+            }
+            Err(hidden) => return Err(hidden),
+        };
         if let Some(book) = told {
             self.applied(&book, arrival);
         }
@@ -164,11 +246,19 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
         self.hear(&book);
         let cover = book.cover.clone();
         let told = self.applied.get().map(|_| book.clone());
-        let handled = self.app.handle(book, &(self.sample)()).await?;
+        let answer = match self
+            .app
+            .handle(book, &(self.sample)())
+            .await
+            .inspect_err(|failure| self.said(failure))
+        {
+            Ok(handled) => answered(handled, cover),
+            Err(failure) => committed_despite(&failure, &cover).ok_or(failure)?,
+        };
         if let Some(book) = told {
             self.applied(&book, Arrival::Loopback);
         }
-        Ok(answered(handled, cover))
+        Ok(answer)
     }
 
     async fn serve_sync(
@@ -193,15 +283,26 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
             .app
             .kernel()
             .handle_sync(&store, book, &projectors, &(self.sample)())
-            .await
-            .map_err(Unserved::Failed)?;
+            .await;
+        let answer = match synced {
+            Ok(synced) => SyncAnswered {
+                answered: answered(synced.handled, cover),
+                projections: synced.projections,
+            },
+            Err(failure) => {
+                self.said(&failure);
+                let answered =
+                    committed_despite(&failure, &cover).ok_or(Unserved::Failed(failure))?;
+                SyncAnswered {
+                    answered,
+                    projections: Vec::new(),
+                }
+            }
+        };
         if let Some(book) = told {
             self.applied(&book, arrival);
         }
-        Ok(SyncAnswered {
-            answered: answered(synced.handled, cover),
-            projections: synced.projections,
-        })
+        Ok(answer)
     }
 
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {

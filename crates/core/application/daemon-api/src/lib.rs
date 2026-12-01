@@ -56,6 +56,7 @@
 
 mod admit;
 mod approvals;
+mod as_of;
 mod clean;
 mod deps_writes;
 #[cfg(feature = "purge")]
@@ -70,6 +71,7 @@ mod init;
 mod legacy_stores;
 mod library_reads;
 pub mod library_writes;
+mod projection_behind;
 mod reactions;
 mod run_log;
 mod runs;
@@ -85,6 +87,7 @@ mod watch;
 pub use ::runs::{LaunchFinding, RunRejection};
 pub use admit::{admit, program_of};
 pub use approvals::{Approving, AskNames};
+pub use as_of::AsOf;
 pub use clean::Caches;
 pub use daemon_api_contract::{
     app_error, deps_error, launch, library_refusal, rejection_of, setup_error, ApiError,
@@ -100,6 +103,7 @@ pub use imports::Imports;
 pub use legacy_stores::LegacyStores;
 pub use library_api::premise::{render_premise_index, Shown};
 pub use library_reads::{Libraries, LibraryRequest};
+pub use projection_behind::ProjectionBehind;
 pub use reactions::{Deliveries, LibraryTail};
 pub use run_log::{RunStream, StreamRunLog};
 pub use run_ports::{wake_line, wake_nonce, WakePost};
@@ -134,6 +138,8 @@ pub const EN_US: (&str, &str) = (
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut all = start_up::samples();
     all.extend(hand_over::samples());
+    all.extend(projection_behind::samples());
+    all.extend(as_of::samples());
     all
 }
 

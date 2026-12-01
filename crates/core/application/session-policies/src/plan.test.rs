@@ -8,8 +8,8 @@ use angzarr_embedded::{Any, Payload};
 use daemon_board::{run_text, Board};
 use pending_messages::Pending;
 use runs::{
-    run_root, QueueTurn, RunEnqueued, RunEvent, RunMode, TurnCompletedRecorded, TurnFailedRecorded,
-    TurnFailureClass, TurnQueued, TurnUrgency, RUN_DOMAIN,
+    run_root, InterruptRequested, QueueTurn, RunEnqueued, RunEvent, RunMode, TurnCompletedRecorded,
+    TurnFailedRecorded, TurnFailureClass, TurnQueued, TurnUrgency, RUN_DOMAIN,
 };
 use sessions::{
     ChildLaunched, ClearRequested, CloseSession, EndChild, IncarnationOwed, MessageSent, Origin,
@@ -693,6 +693,63 @@ fn each_turn_a_child_ended_is_told_to_its_owner() {
             .any(|k| k.starts_with("notice:")),
         "a closed owner is told nothing"
     );
+}
+
+/// A run whose first turn failed after a second, a steer, queued; `interrupt`
+/// says whether the steer's `InterruptRequested` is on the stream.
+fn steered_run(failure_class: TurnFailureClass, interrupt: bool) -> Vec<RunEvent> {
+    let mut run = vec![enqueued(), queued(&["m1"], TurnUrgency::Wake)];
+    run.push(queued(&["m2"], TurnUrgency::Steer));
+    if interrupt {
+        run.push(RunEvent::InterruptRequested(InterruptRequested {
+            turn: 1,
+            message_ids: vec!["m1".to_string()],
+        }));
+    }
+    run.push(RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+        turn: 1,
+        class: failure_class,
+        detail: "aborted_streaming".to_string(),
+        message_ids: vec!["m1".to_string()],
+    }));
+    run
+}
+
+fn notice_texts(run: Vec<RunEvent>) -> Vec<String> {
+    World::with_child()
+        .hosting(run)
+        .plan()
+        .iter()
+        .filter(|s| s.key().starts_with("notice:"))
+        .map(|s| command::<SendMessage>(s).text)
+        .collect()
+}
+
+// Owner ruling 2026-11-30: a steer interrupts the turn in flight on purpose,
+// so the turn it cut is no failure to tell the owner.
+#[test]
+fn a_turn_a_steer_cut_is_not_told_to_its_owner_as_failed() {
+    let told = notice_texts(steered_run(TurnFailureClass::Interrupted, true));
+    assert!(
+        !told.iter().any(|t| t.contains("failed its turn")),
+        "told: {told:?}"
+    );
+}
+
+// An interruption no steer asked for is still a failure, and so is a steered
+// turn that failed some other way.
+#[test]
+fn an_interruption_no_steer_asked_for_is_still_told_as_failed() {
+    for run in [
+        steered_run(TurnFailureClass::Interrupted, false),
+        steered_run(TurnFailureClass::EngineError, true),
+    ] {
+        let told = notice_texts(run);
+        assert!(
+            told.iter().any(|t| t == "child kid failed its turn for m1"),
+            "told: {told:?}"
+        );
+    }
 }
 
 // OD-58: a daemon child on an engine with a child adapter (claude-code and

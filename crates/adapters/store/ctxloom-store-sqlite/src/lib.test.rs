@@ -734,3 +734,44 @@ fn test_a_store_with_no_log_is_at_rest_at_once() {
     let stores = Stores::new(fs, at("/home/u/.ctxloom"));
     assert!(stores.at_rest(std::time::Duration::ZERO));
 }
+
+#[tokio::test]
+async fn test_a_log_kept_by_another_open_connection_is_explained() {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let stores = Stores::new(fs.clone(), at("/home/u/.ctxloom"));
+    let writer = stores.open().await.unwrap();
+    let other = stores.open().await.unwrap();
+    let wal = Path::new("/home/u/.ctxloom/ctxloom.db-wal");
+    assert!(
+        fs.exists(wal).unwrap(),
+        "a store in WAL has its log while open"
+    );
+    writer.close().await.unwrap();
+    let lines = stores.why_not_at_rest().await;
+    assert!(
+        lines.iter().any(|l| l.contains("still there") && l.contains("another connection")),
+        "a fresh connection's last close cannot take the log while another holds the file: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.starts_with("the log is ")),
+        "{lines:?}"
+    );
+    other.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn test_a_log_nothing_holds_is_taken_away_by_the_explaining_close() {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let stores = Stores::new(fs.clone(), at("/home/u/.ctxloom"));
+    // The store dropped, not closed: its connection closes on a driver
+    // thread, the log possibly still there when the look is made.
+    drop(stores.open().await.unwrap());
+    let lines = stores.why_not_at_rest().await;
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("took the log away") || l.contains("still there")),
+        "{lines:?}"
+    );
+    assert!(stores.at_rest(std::time::Duration::from_secs(10)));
+}

@@ -192,6 +192,31 @@ impl Projectors {
         }
     }
 
+    /// Every read model held, asked where it is behind.
+    pub fn behindness(&self) -> Vec<Arc<dyn held_projection::Behindness>> {
+        fn each<T: held_projection::Behindness + Clone + 'static>(
+            model: &Option<T>,
+        ) -> Option<Arc<dyn held_projection::Behindness>> {
+            model
+                .as_ref()
+                .map(|model| Arc::new(model.clone()) as Arc<dyn held_projection::Behindness>)
+        }
+        [
+            each(&self.board),
+            each(&self.pending),
+            each(&self.index),
+            each(&self.trusts),
+            each(&self.approvals),
+            each(&self.timelines),
+            each(&self.due),
+            each(&self.checkouts),
+            each(&self.launches),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
     /// Register each read model in `registry`, on its sources.
     fn register(self, registry: &mut Registry) {
         // The registrations are fixed here, so a failure is a bug of this
@@ -545,6 +570,26 @@ where
     /// what the daemon's scheduler sends its clock facts through.
     pub(crate) fn kernel(&self) -> Kernel<'_> {
         self.app.kernel()
+    }
+}
+
+/// The destroy's purge, announced: `App::purge` runs the kernel's purge, which
+/// folds the tombstone into every projector registered on the stream before
+/// the call answers, as a commit's events are. Nothing else purges a stream
+/// of this core: a store's own `Purge::purge` is heard by no projector.
+#[cfg(feature = "purge")]
+impl<S> sessions_application::Announcing for SharedCore<S>
+where
+    S: Store + Processed + ListStreams + angzarr_embedded::Purge + Send + Sync + 'static,
+{
+    async fn purge(
+        &self,
+        stream: angzarr_embedded::StreamRef<'_>,
+        expected: u64,
+    ) -> Result<u64, angzarr_embedded::Failure<std::convert::Infallible>> {
+        self.app
+            .purge(&stream.to_cover(), expected, &sample())
+            .await
     }
 }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use angzarr_embedded::testing::{Fault, FaultyStore, MemoryStore};
 use angzarr_embedded::v1::{Cover, Uuid};
-use angzarr_embedded::{CommandBookExt, Failure, KernelError, Malformed};
+use angzarr_embedded::{CommandBookExt, Failure, KernelError, Malformed, StreamRef};
 use embedded_edge::EmbeddedEdge;
 use run_ports::{Arrival, Edge, Unserved};
 use runs_application::{EnqueueRequest, Enqueuer, Facts, Identity, Recorded, RunnerFact};
@@ -361,6 +361,63 @@ async fn the_pending_launches_are_folded_inline_by_the_kernel_with_no_catch_up()
         .unwrap();
     assert!(launches.pending().launches().is_empty());
     assert_eq!(launches.pending().started().len(), 1);
+}
+
+// A destroy purges through the kernel (App::purge), so its tombstone reaches
+// every projector registered on the purged streams as a commit's events do,
+// with no hand-feeding: the session index, the pending messages, the board,
+// the session timelines and the pending launches (which nothing fed before).
+#[tokio::test]
+async fn a_destroyed_sessions_tombstone_reaches_every_registered_projector() {
+    let (world, kept) = World::registered().await;
+    let index = kept.index.expect("the index");
+    let pending = kept.pending.expect("the pending messages");
+    let board = kept.board.expect("the board");
+    let timelines = kept.timelines.expect("the timelines");
+    let launches = kept.launches.expect("the pending launches");
+    assert_eq!(index.index().records().len(), 1);
+    assert!(board.board().session(SESSION).is_some());
+    assert!(!timelines.index().entries(SESSION).is_empty());
+    assert_eq!(launches.pending().launches().len(), 1);
+
+    let session = uuid::Uuid::parse_str(SESSION).unwrap();
+    let run = uuid::Uuid::from_slice(&world.identity.run.value).unwrap();
+    let purger = world.core.share();
+    for (domain, root) in [(runs::RUN_DOMAIN, run), (sessions::SESSION_DOMAIN, session)] {
+        sessions_application::purge(&world.store, &purger, StreamRef::main(domain, root))
+            .await
+            .unwrap();
+    }
+
+    assert!(index.index().records().is_empty(), "the index forgot it");
+    assert!(pending.pending().pending(SESSION).is_empty());
+    assert!(
+        board.board().session(SESSION).is_none(),
+        "the board forgot it"
+    );
+    assert!(
+        timelines.index().entries(SESSION).is_empty(),
+        "the timeline forgot it"
+    );
+    assert!(
+        launches.pending().launches().is_empty(),
+        "the pending launches forgot it"
+    );
+}
+
+// A purge that removed nothing announces nothing and answers none removed.
+#[tokio::test]
+async fn purging_a_stream_never_written_removes_nothing() {
+    let (world, _) = World::registered().await;
+    let purger = world.core.share();
+    let removed = sessions_application::purge(
+        &world.store,
+        &purger,
+        StreamRef::main(sessions::SESSION_DOMAIN, uuid::Uuid::from_u128(9)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(removed, 0);
 }
 
 // The core's catalog is its registry's: the domains it registered, which the

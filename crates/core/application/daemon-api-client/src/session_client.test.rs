@@ -343,7 +343,7 @@ fn outside(daemons: &Fakes) -> Client<Fakes> {
 async fn a_listing_resolves_its_project_first_and_sends_its_environment() {
     let daemons = Fakes::new();
     let listed = in_project(&daemons)
-        .list_sessions(false, v1::session::State::Live)
+        .list_sessions(false, v1::session::State::Live, false)
         .await
         .unwrap();
     assert_eq!(listed.sessions.len(), 1);
@@ -359,14 +359,14 @@ async fn a_listing_resolves_its_project_first_and_sends_its_environment() {
 async fn every_projects_listing_is_the_wildcard_parent() {
     let daemons = Fakes::new();
     in_project(&daemons)
-        .list_sessions(true, v1::session::State::Unspecified)
+        .list_sessions(true, v1::session::State::Unspecified, false)
         .await
         .unwrap();
     assert_eq!(daemons.asked(), ["1:resolve", "1:list 0"]);
     assert_eq!(daemons.names(), ["p-1", "projects/-"]);
     let outside_daemons = Fakes::new();
     outside(&outside_daemons)
-        .list_sessions(true, v1::session::State::Unspecified)
+        .list_sessions(true, v1::session::State::Unspecified, false)
         .await
         .unwrap();
     assert_eq!(outside_daemons.asked(), ["1:list 0"]);
@@ -379,7 +379,7 @@ async fn every_projects_listing_is_the_wildcard_parent() {
 async fn outside_a_project_its_own_listing_is_refused() {
     let daemons = Fakes::new();
     let refused = outside(&daemons)
-        .list_sessions(false, v1::session::State::Unspecified)
+        .list_sessions(false, v1::session::State::Unspecified, false)
         .await
         .unwrap_err();
     assert_eq!(
@@ -399,7 +399,7 @@ async fn an_unnamed_projects_own_listing_and_search_are_empty_and_ask_no_daemon(
     let daemons = Fakes::new();
     let client = outside(&daemons).unnamed();
     let listed = client
-        .list_sessions(false, v1::session::State::Unspecified)
+        .list_sessions(false, v1::session::State::Unspecified, false)
         .await
         .unwrap();
     assert_eq!(listed, v1::ListSessionsResponse::default());
@@ -414,7 +414,7 @@ async fn an_unnamed_projects_own_listing_and_search_are_empty_and_ask_no_daemon(
     assert_eq!(found, v1::ListSessionsResponse::default());
     assert!(daemons.asked().is_empty(), "{:?}", daemons.asked());
     client
-        .list_sessions(true, v1::session::State::Unspecified)
+        .list_sessions(true, v1::session::State::Unspecified, false)
         .await
         .unwrap();
     assert_eq!(daemons.asked(), ["1:list 0"]);
@@ -432,7 +432,7 @@ async fn a_named_project_is_listed_by_its_daemon_even_marked_unnamed() {
     let daemons = Fakes::new();
     in_project(&daemons)
         .unnamed()
-        .list_sessions(false, v1::session::State::Unspecified)
+        .list_sessions(false, v1::session::State::Unspecified, false)
         .await
         .unwrap();
     assert_eq!(daemons.asked(), ["1:resolve", "1:list 0"]);
@@ -476,7 +476,7 @@ async fn a_call_whose_daemon_dies_is_made_once_more_on_a_new_one() {
     let daemons = Fakes::new();
     daemons.template.dying.lock().unwrap().push(1);
     in_project(&daemons)
-        .list_sessions(false, v1::session::State::Unspecified)
+        .list_sessions(false, v1::session::State::Unspecified, false)
         .await
         .unwrap();
     assert_eq!(
@@ -487,7 +487,7 @@ async fn a_call_whose_daemon_dies_is_made_once_more_on_a_new_one() {
     let twice = Fakes::new();
     twice.template.dying.lock().unwrap().extend([1, 2]);
     let failed = in_project(&twice)
-        .list_sessions(false, v1::session::State::Unspecified)
+        .list_sessions(false, v1::session::State::Unspecified, false)
         .await
         .unwrap_err();
     assert!(
@@ -942,7 +942,7 @@ async fn what_runs_before_a_retry_runs_once_between_the_two_daemons() {
         seen.lock().unwrap().push(*reached.lock().unwrap());
     }));
     client
-        .list_sessions(false, v1::session::State::Unspecified)
+        .list_sessions(false, v1::session::State::Unspecified, false)
         .await
         .unwrap();
     assert_eq!(*ran.lock().unwrap(), [1], "once, after the first reach");
@@ -952,7 +952,7 @@ async fn what_runs_before_a_retry_runs_once_between_the_two_daemons() {
     let counted = Arc::clone(&none);
     in_project(&fine)
         .before_retry(Box::new(move || *counted.lock().unwrap() += 1))
-        .list_sessions(false, v1::session::State::Unspecified)
+        .list_sessions(false, v1::session::State::Unspecified, false)
         .await
         .unwrap();
     assert_eq!(*none.lock().unwrap(), 0, "no retry, nothing run");

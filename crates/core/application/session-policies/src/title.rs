@@ -15,9 +15,7 @@ use sessions::{generated_title, SuggestTitle};
 
 use crate::{session_cover, Keyed, KeyedFact};
 
-/// The agent a session's titler runs under: the one `init` sets up as the
-/// distiller. A project that declares none generates no titles.
-pub const TITLER_AGENT: &str = "distiller";
+pub use sessions::TITLER_AGENT;
 
 /// What the titler is asked: a title for the session, from its first request.
 pub fn title_prompt(owed: &TitleOwed) -> String {

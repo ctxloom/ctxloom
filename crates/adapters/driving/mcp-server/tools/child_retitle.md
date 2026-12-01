@@ -1,0 +1,1 @@
+Have the titler write one of your children's titles again from its first prompt, replacing the one it has now unless you or the user set another first. Use it when a child's title no longer says what it does; to give a title yourself, use child_repurpose.

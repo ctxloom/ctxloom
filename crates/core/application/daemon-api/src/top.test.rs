@@ -42,6 +42,42 @@ fn request() -> v1::WatchTopRequest {
     }
 }
 
+// The top view leaves an internal one-shot out unless asked for, or scoped to.
+#[tokio::test]
+async fn the_top_view_leaves_out_the_oneshots_unless_asked_or_scoped_to() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.mint_as("title-copper-moth", sessions::Origin::Oneshot)
+        .await;
+    f.catch_up().await;
+    let seen = |request: v1::WatchTopRequest| {
+        let api = &f.api;
+        async move {
+            let mut stream = api.watch_top(request).await.unwrap();
+            names(&snapshot_of(next_of(&mut stream).await.unwrap()))
+        }
+    };
+    assert_eq!(seen(request()).await, [session_name("amber-swift-owl")]);
+    assert_eq!(
+        seen(v1::WatchTopRequest {
+            oneshots: true,
+            ..request()
+        })
+        .await
+        .len(),
+        2
+    );
+    assert_eq!(
+        seen(v1::WatchTopRequest {
+            session: session_name("title-copper-moth"),
+            ..request()
+        })
+        .await,
+        [session_name("title-copper-moth")]
+    );
+}
+
 fn session_name(harp: &str) -> String {
     format!("{PROJECT}/sessions/{harp}")
 }

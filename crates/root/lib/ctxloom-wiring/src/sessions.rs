@@ -107,6 +107,26 @@ impl<A: daemon_api_client::ApprovalAnswers + daemon_api_client::ChildWrites> ses
         })
     }
 
+    fn title(&self, session: &str, title: &str) -> Result<String, String> {
+        let answers = self.answers_of()?;
+        let written = self
+            .runtime
+            .block_on(answers.title(session, title))
+            .map_err(|error| self.catalog.message(&error))?;
+        Ok(match written.applied {
+            true => format!("titled {title:?}"),
+            false => "already titled so".to_string(),
+        })
+    }
+
+    fn retitle(&self, session: &str) -> Result<String, String> {
+        let answers = self.answers_of()?;
+        self.runtime
+            .block_on(answers.retitle(session))
+            .map_err(|error| self.catalog.message(&error))?;
+        Ok("retitle requested: the titler's answer replaces the title".to_string())
+    }
+
     fn close(&self, session: &str) -> Result<String, String> {
         let answers = self.answers_of()?;
         let written = self

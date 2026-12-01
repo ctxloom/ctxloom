@@ -1836,6 +1836,7 @@ impl<E: Edge + 'static> Api<E> {
             .into_iter()
             .filter(|(session, _)| in_state(session, request.state))
             .filter(|(_, view)| !request.has_transcript || view.captured.is_some())
+            .filter(|(session, _)| request.oneshots || !session.internal)
             .map(|(mut session, view)| {
                 if request.transcripts {
                     session.transcript_captured = view.captured.is_some();

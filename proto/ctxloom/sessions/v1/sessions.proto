@@ -108,6 +108,10 @@ message SessionState {
   // The held title was suggested (`SuggestTitle`), not set by a person: a
   // rename after it overwrites it.
   bool title_generated = 35;
+  // The id of a retitle requested and not yet answered or overtaken by a
+  // title being set; empty when none is. While one is, a suggestion replaces
+  // even a title already held.
+  string retitle = 36;
 }
 
 // What a session's context covers (see `SessionState.context`).
@@ -246,6 +250,22 @@ message SuggestTitle {
   string run = 2;
 }
 
+// Ask for the session's title to be generated again, on the user's request:
+// the session is owed a title once more, and the answer of the titler run
+// for this request replaces the one held (`SuggestTitle` accepts it while the
+// request stands). A title set by anyone before the answer ends the request,
+// so a later rename wins. Keyed `retitle:<session>:<id>`.
+message RequestRetitle {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.RetitleRequested"]
+    refuses: "ctxloom.sessions.v1.NoSession"
+  };
+
+  // Names the request: the titler run is keyed by it.
+  string id = 1;
+}
+
 // Seed rotations the store never recorded (`session adopt --yes`). Each
 // whose native id is the current binding or already in the lineage is
 // skipped; the lineage stays ordered by rotation instant.
@@ -333,6 +353,12 @@ message TitleSet {
   // Suggested by `SuggestTitle`, not set by a person; an event from before
   // this field reads false, an explicit title.
   bool generated = 2;
+}
+
+message RetitleRequested {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string id = 1;
 }
 
 message SessionAdopted {

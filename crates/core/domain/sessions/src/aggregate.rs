@@ -20,14 +20,15 @@ use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
 use crate::refusal::refuse;
 use crate::{
-    adopted, end_recorded, engine_bound, kept_changed, lifeline, live, record, session_minted,
-    title_set, title_suggested, AdoptRotations, BindEngineSession, EndRecorded, EngineMismatch,
-    EngineSessionBound, HarpInvalid, IncarnationEnded, IncarnationOwed, KeptChanged, MintSession,
-    NoNativeSession, NoRunToRestart, NoSession, RecordEnd, RecordIncarnationEnded,
-    RehostBudgetSpent, RehostSession, RequestRestart, RestartOwed, ResumeSession, SessionAdopted,
-    SessionCommand, SessionEvent, SessionExists, SessionIsDestroyed, SessionMinted,
-    SessionRejection, SessionRunning, SessionState, SessionUnknown, SetKept, SetSessionTitle,
-    StopOrdered, SuggestTitle, TitleSet, WorkspaceMismatch,
+    adopted, end_recorded, engine_bound, kept_changed, lifeline, live, record, retitle_requested,
+    session_minted, title_set, title_suggested, AdoptRotations, BindEngineSession, EndRecorded,
+    EngineMismatch, EngineSessionBound, HarpInvalid, IncarnationEnded, IncarnationOwed,
+    KeptChanged, MintSession, NoNativeSession, NoRunToRestart, NoSession, RecordEnd,
+    RecordIncarnationEnded, RehostBudgetSpent, RehostSession, RequestRestart, RequestRetitle,
+    RestartOwed, ResumeSession, RetitleRequested, SessionAdopted, SessionCommand, SessionEvent,
+    SessionExists, SessionIsDestroyed, SessionMinted, SessionRejection, SessionRunning,
+    SessionState, SessionUnknown, SetKept, SetSessionTitle, StopOrdered, SuggestTitle, TitleSet,
+    WorkspaceMismatch,
 };
 use crate::{
     daemon, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
@@ -174,6 +175,30 @@ impl SessionAggregate {
                 [NoSession => NoSession]
             )
         })
+    }
+
+    /// Ask for the title to be generated again; `None` when that request
+    /// already stands.
+    #[handles_cmd(RequestRetitle, refuses(NoSession))]
+    fn request_retitle(
+        &self,
+        cmd: RequestRetitle,
+        ctx: &Context,
+    ) -> Result<Option<RetitleRequested>, Failed<Refuses<Self, RequestRetitle>>> {
+        let _ = ctx;
+        retitle_requested(&self.session, &cmd).map_err(|rejection| {
+            refuse!(
+                SessionRejection,
+                rejection,
+                Refuses<Self, RequestRetitle>,
+                [NoSession => NoSession]
+            )
+        })
+    }
+
+    #[applies(RetitleRequested)]
+    fn retitle_requested_applied(&mut self, event: RetitleRequested, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
     }
 
     /// Adopt rotations the lineage lacks; `None` when it lacks none.

@@ -141,6 +141,9 @@ pub struct Launch {
     /// The directory of the ctxloom project it works in (step 8 Q1); none,
     /// the owner's.
     pub project: Option<String>,
+    /// The title it is launched with, so none is generated for it; none, it
+    /// is untitled until one is.
+    pub title: Option<String>,
 }
 
 /// `name`, refused as no session's name.
@@ -746,6 +749,52 @@ impl<D: Daemons> Caller<D> {
         })
     }
 
+    /// Whether the project of `target` declares the titler agent, which a
+    /// retitle asks of the daemon (a model is never inferred).
+    async fn titler_declared(&self, api: &D::Api, target: &SessionName) -> Result<bool, Called> {
+        let listed = api
+            .list_agents(v1::ListAgentsRequest {
+                parent: target.project().to_string(),
+                caller: Some(self.context.clone()),
+                ..v1::ListAgentsRequest::default()
+            })
+            .await?;
+        let wanted = format!("/agents/{}", sessions::TITLER_AGENT);
+        Ok(listed
+            .answer
+            .agents
+            .iter()
+            .any(|agent| agent.name.ends_with(&wanted)))
+    }
+
+    /// `session retitle <harp>`, `child_retitle`, top's retitle key (ONE
+    /// WRITER, the one implementation every frontend calls): the session's
+    /// title generated again by the titler, which REPLACES the one held
+    /// unless a title is set before its answer. `RequestRetitle` is sent as
+    /// the user, under an id minted once for the call. Refused
+    /// ([`CallError::NoTitler`]) where the project declares no titler agent.
+    pub async fn retitle(&self, target: &str) -> Result<Written, CallError> {
+        let name = self.target(target)?;
+        let declared = on_daemon!(self, |api| self.titler_declared(api, &name).await)
+            .map_err(|error| known(error, &name))?;
+        if !declared {
+            return Err(CallError::NoTitler {
+                agent: sessions::TITLER_AGENT.to_string(),
+            });
+        }
+        let call = (self.ids)();
+        let key = format!("retitle:{}:{call}", name.uid());
+        let command = sessions::RequestRetitle { id: call.clone() };
+        let (session, applied) =
+            on_daemon!(self, |api| self.write(api, &name, &command, &key).await)
+                .map_err(|error| known(error, &name))?;
+        Ok(Written {
+            session,
+            id: call,
+            applied,
+        })
+    }
+
     /// `session import` (ONE WRITER): Go's sessions imported by the daemon,
     /// under an id minted for the call.
     pub async fn import(&self) -> Result<v1::ImportSessionsResponse, CallError> {
@@ -923,6 +972,7 @@ impl<D: Daemons> Caller<D> {
             owner: &owner,
             child: &child,
             target: target.as_ref(),
+            title: launch.title.as_deref(),
         };
         let (session, applied) = on_daemon!(self, |api| self
             .launched(api, &into, &launch.engine, launch, &request_id)
@@ -1063,7 +1113,7 @@ impl<D: Daemons> Caller<D> {
             client_program: program_of(self.context.client.as_ref()),
             settings_places: entries(inputs.places),
             env: entries(inputs.env),
-            title: None,
+            title: into.title.map(str::to_string),
         };
         let key = format!("launch:{}:{}", owner.uid(), child.uid());
         Ok(self.write(api, owner, &command, &key).await?.1)
@@ -1108,6 +1158,8 @@ struct LaunchInto<'a> {
     owner: &'a SessionName,
     child: &'a SessionName,
     target: Option<&'a v1::Project>,
+    /// The title the child is launched with.
+    title: Option<&'a str>,
 }
 
 /// The child verbs a command sends as the user (`session launch|send|clear|
@@ -1144,6 +1196,9 @@ pub trait ChildWrites {
 
     /// `session rename`: `target`'s title set.
     async fn title(&self, target: &str, title: &str) -> Result<Written, CallError>;
+
+    /// `session retitle`: `target`'s title generated again.
+    async fn retitle(&self, target: &str) -> Result<Written, CallError>;
 
     /// `session restart`: `target`'s engine restarted with resume, at the end
     /// of its turn in flight.
@@ -1187,6 +1242,10 @@ impl<D: Daemons> ChildWrites for Caller<D> {
 
     async fn title(&self, target: &str, title: &str) -> Result<Written, CallError> {
         Caller::title(self, target, title).await
+    }
+
+    async fn retitle(&self, target: &str) -> Result<Written, CallError> {
+        Caller::retitle(self, target).await
     }
 
     async fn restart(&self, target: &str, note: &str) -> Result<Written, CallError> {

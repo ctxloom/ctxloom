@@ -60,6 +60,9 @@ pub struct SessionState {
     pub titled: bool,
     /// The held title was suggested, not set by a person.
     pub title_generated: bool,
+    /// The retitle requested and not yet answered or overtaken; empty when
+    /// none is.
+    pub retitle: String,
     /// The workspace axis it was minted on; none recorded (a session from
     /// before it was): `none`.
     pub workspace: Option<String>,
@@ -117,6 +120,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             title: value.title,
             titled: value.titled,
             title_generated: value.title_generated,
+            retitle: value.retitle,
             workspace: value.workspace,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
@@ -179,6 +183,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             title: value.title,
             titled: value.titled,
             title_generated: value.title_generated,
+            retitle: value.retitle,
             workspace: value.workspace,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,

@@ -24,6 +24,7 @@ fn the_titler_is_asked_for_a_title_of_the_prompt_and_is_launched_titled() {
         harp: "amber-swift-owl".to_string(),
         project_dir: "/work".to_string(),
         prompt: "fix the build".to_string(),
+        retitle: String::new(),
     };
     let asked = title_prompt(&owed);
     assert!(asked.contains("fix the build"));

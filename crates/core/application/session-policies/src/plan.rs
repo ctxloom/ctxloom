@@ -269,7 +269,10 @@ fn titles(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             .into_iter()
             .filter(|owed| owed.project_id == scene.project_id)
             .map(|owed| Step::Title {
-                key: format!("title:{}", owed.session),
+                key: match owed.retitle.as_str() {
+                    "" => format!("title:{}", owed.session),
+                    retitle => format!("title:{}:{retitle}", owed.session),
+                },
                 owed,
             }),
     );

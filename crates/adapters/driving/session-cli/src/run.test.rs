@@ -137,10 +137,11 @@ impl daemon_api_client::SessionReads for Reads {
         &self,
         all: bool,
         state: v1::session::State,
+        oneshots: bool,
     ) -> Result<v1::ListSessionsResponse, daemon_api_client::CallError> {
         self.asked
             .borrow_mut()
-            .push(format!("list {all} {}", state.as_str_name()));
+            .push(format!("list {all} {} {oneshots}", state.as_str_name()));
         if let Some(refused) = &self.refuse {
             return Err(refused.clone());
         }
@@ -344,7 +345,10 @@ fn a_bare_session_lists() {
         json_of(&ran)["sessions"][0]["name"],
         "projects/calm-otter/sessions/amber-swift-owl"
     );
-    assert_eq!(*reads.asked.borrow(), ["list false STATE_UNSPECIFIED"]);
+    assert_eq!(
+        *reads.asked.borrow(),
+        ["list false STATE_UNSPECIFIED false"]
+    );
 }
 
 #[test]
@@ -353,9 +357,15 @@ fn all_and_state_reach_the_daemon() {
     read_go(&reads, Format::Json, &["list", "--all", "--state", "ended"]);
     read_go(&reads, Format::Json, &["list", "--state", "live"]);
     read_go(&reads, Format::Json, &["list", "--state", "unknown"]);
+    read_go(&reads, Format::Json, &["list", "--oneshots"]);
     assert_eq!(
         *reads.asked.borrow(),
-        ["list true ENDED", "list false LIVE", "list false UNKNOWN"]
+        [
+            "list true ENDED false",
+            "list false LIVE false",
+            "list false UNKNOWN false",
+            "list false STATE_UNSPECIFIED true"
+        ]
     );
 }
 
@@ -723,6 +733,26 @@ fn keep_and_rename_answer_a_full_name_as_they_answer_its_harp() {
         assert!(short.result.is_ok() && full.result.is_ok());
         assert_eq!(short.out, full.out);
     }
+}
+
+// `session retitle <harp>` is the shared client's `retitle`, nothing more.
+#[test]
+fn retitle_asks_the_shared_client_and_says_so() {
+    let writes = Writes::default();
+    let ran = child_go(&writes, Format::Text, &["retitle", "amber-swift-owl"]);
+    assert_eq!(
+        ran.out,
+        "amber-swift-owl: retitle requested; the titler's answer replaces its title\n"
+    );
+    let ran = child_go(&writes, Format::Json, &["retitle", "amber-swift-owl"]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&ran.out).unwrap(),
+        json!({"harp": "amber-swift-owl", "requested": true})
+    );
+    assert_eq!(
+        *writes.asked.lock().unwrap(),
+        ["retitle amber-swift-owl", "retitle amber-swift-owl"]
+    );
 }
 
 #[test]
@@ -2504,6 +2534,14 @@ impl daemon_api_client::ChildWrites for Writes {
         Ok(self.written(target, "keep-call"))
     }
 
+    async fn retitle(
+        &self,
+        target: &str,
+    ) -> Result<daemon_api_client::Written, daemon_api_client::CallError> {
+        self.asked.lock().unwrap().push(format!("retitle {target}"));
+        Ok(self.written(target, "t1"))
+    }
+
     async fn title(
         &self,
         target: &str,
@@ -2545,6 +2583,8 @@ fn a_launch_names_its_owner_child_agent_engine_and_task() {
             "claude-code",
             "--project",
             "../api",
+            "--title",
+            "review",
             "review the change",
         ],
     );
@@ -2565,6 +2605,7 @@ fn a_launch_names_its_owner_child_agent_engine_and_task() {
                 agent: "reviewer".to_string(),
                 task: "review the change".to_string(),
                 project: Some("../api".to_string()),
+                title: Some("review".to_string()),
             }
         )]
     );
@@ -2719,6 +2760,12 @@ fn a_refused_child_verb_fails_as_its_refusal_says() {
         async fn title(
             &self,
             _: &str,
+            _: &str,
+        ) -> Result<daemon_api_client::Written, daemon_api_client::CallError> {
+            unreachable!()
+        }
+        async fn retitle(
+            &self,
             _: &str,
         ) -> Result<daemon_api_client::Written, daemon_api_client::CallError> {
             unreachable!()

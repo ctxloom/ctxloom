@@ -143,6 +143,7 @@ fn every_tool_offered_is_described_in_the_approved_words() {
         ("child_close", "Close one of your children: its engine is ended, and it takes no more messages."),
         ("child_clear", "Clear one of your children's conversation, as its engine's own /clear does."),
         ("child_repurpose", "Turn one of your children to a new task in one call: its conversation is cleared, as child_clear does, its title is set to say what it now does, and the task is sent to it as a wake. The child keeps its name and its agent and stays open; use this to reuse a child that has finished instead of launching another."),
+        ("child_retitle", "Have the titler write one of your children's titles again from its first prompt, replacing the one it has now unless you or the user set another first. Use it when a child's title no longer says what it does; to give a title yourself, use child_repurpose."),
         // texts.md §1 (step 8 U4, D14), accepted verbatim (owner,
         // 2026-11-16; reviewed before release).
         ("approval_prompt", "Ask the user whether a tool call may run. Your engine calls this itself, as its permission prompt, when its permissions say to ask; you never need to call it. The call waits while the user decides from their own terminal, and answers with their choice: run it this once, run it for the rest of this session, always run it, or do not. If nobody answers in time, it is denied. A denial carries a message: read it, do not retry the same call unasked, and tell the user what you wanted to run and why."),
@@ -570,6 +571,28 @@ async fn child_repurpose_clears_titles_and_sends_in_one_call() {
         answered.iter().any(|a| a.contains("\"repurpose_id\"")),
         "{answered:?}"
     );
+}
+
+// `child_retitle` is the shared client's `retitle`: it needs its child, and a
+// daemon that lists no titler agent refuses it with that code.
+#[tokio::test]
+async fn child_retitle_needs_its_child_and_goes_through_the_shared_retitle() {
+    let refused = super::dispatch(
+        &session_caller(&Launching::default()),
+        &Engine::default(),
+        "child_retitle",
+        &args(json!({})),
+    )
+    .await;
+    assert!(refused.is_err(), "no child");
+    let refused = super::dispatch(
+        &session_caller(&Launching::default()),
+        &Engine::default(),
+        "child_retitle",
+        &args(json!({"child": "brisk-copper-moth"})),
+    )
+    .await;
+    assert!(refused.is_err(), "the fake daemon lists no agents");
 }
 
 #[tokio::test]

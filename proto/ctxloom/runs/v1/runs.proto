@@ -258,6 +258,9 @@ message TitlePurpose {
   // The session's id (its stream root, as text).
   string session = 1;
   string project_id = 2;
+  // The retitle request it answers (`RequestRetitle.id`); empty for the
+  // automatic title of an untitled session.
+  string retitle = 3;
 }
 
 // A distill run's purpose: the item whose body the model was asked to

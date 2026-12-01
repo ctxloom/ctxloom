@@ -1046,6 +1046,57 @@ fn the_owed_prompt_is_the_first_nonblank_prompt_cut_to_the_excerpt() {
     assert_eq!(crate::TITLE_EXCERPT_BYTES, 2048);
 }
 
+#[test]
+fn a_retitle_owes_a_titled_session_a_title_until_its_titler_run_is_enqueued() {
+    let mut board = prompted(Origin::Session, Some("mine"), &["x"]);
+    assert!(board.titles_owed().is_empty());
+    more(
+        &mut board,
+        3,
+        vec![SessionEvent::RetitleRequested(sessions::RetitleRequested {
+            id: "q1".to_string(),
+        })],
+    );
+    let owed = board.titles_owed();
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].retitle, "q1");
+    let mut run = titling(None, false);
+    if let RunEvent::RunEnqueued(enqueued) = RunEvent::from_any(&run[0]).unwrap() {
+        let mut spec = enqueued.spec.clone().unwrap();
+        spec.title.as_mut().unwrap().retitle = "q1".to_string();
+        run[0] = RunEvent::RunEnqueued(RunEnqueued {
+            spec: Some(spec),
+            ..enqueued
+        })
+        .to_any();
+    }
+    board
+        .project(&book(RUN_DOMAIN, run_root(TITLER, 1), 0, run))
+        .unwrap();
+    assert!(board.titles_owed().is_empty(), "its run is enqueued");
+}
+
+#[test]
+fn an_automatic_titler_run_does_not_answer_a_later_retitle() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    board
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            titling(None, false),
+        ))
+        .unwrap();
+    more(
+        &mut board,
+        3,
+        vec![SessionEvent::RetitleRequested(sessions::RetitleRequested {
+            id: "q1".to_string(),
+        })],
+    );
+    assert_eq!(board.titles_owed().len(), 1);
+}
+
 /// The titler run's events for `ID`'s title: enqueued under its own session,
 /// answered when `answer` is.
 fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
@@ -1058,6 +1109,7 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
             title: Some(runs::TitlePurpose {
                 session: ID.to_string(),
                 project_id: "calm-otter".to_string(),
+                retitle: String::new(),
             }),
             ..Default::default()
         }),

@@ -220,6 +220,7 @@ fn every_field_of_a_session() -> v1::Session {
         transcript_bytes: 4_096,
         activity: v1::session::Activity::WaitingOnTool as i32,
         activity_tool: Some("Bash".to_string()),
+        internal: true,
     }
 }
 

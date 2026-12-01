@@ -197,6 +197,22 @@ impl TitleDoc {
     }
 }
 
+/// `session retitle`'s answer: the session whose title was asked for again.
+#[derive(Serialize)]
+pub(crate) struct RetitleDoc {
+    harp: String,
+    requested: bool,
+}
+
+impl RetitleDoc {
+    pub(crate) fn new(harp: &str) -> RetitleDoc {
+        RetitleDoc {
+            harp: harp.to_string(),
+            requested: true,
+        }
+    }
+}
+
 /// `session keep`'s answer.
 #[derive(Serialize)]
 pub(crate) struct KeepDoc {

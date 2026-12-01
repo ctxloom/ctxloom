@@ -58,6 +58,9 @@ pub struct Top {
     /// Only the sessions of the project the command is run in
     #[arg(long)]
     pub here: bool,
+    /// Include the internal one-shots' sessions (titlers, distills), left out by default
+    #[arg(long)]
+    pub oneshots: bool,
     /// Only sessions in this state: live, ended, unknown (default: live)
     #[arg(long, value_name = "STATE")]
     pub state: Vec<String>,
@@ -215,6 +218,7 @@ impl Top {
             owners: self.owner.clone(),
             log_session,
             all_logs: false,
+            oneshots: self.oneshots,
             ..Default::default()
         })
     }

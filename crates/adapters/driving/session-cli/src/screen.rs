@@ -141,6 +141,15 @@ pub enum Effect {
         urgency: String,
         text: String,
     },
+    /// `session rename`: `session` (its full name) given `title`.
+    Title {
+        session: String,
+        title: String,
+    },
+    /// `session retitle`: the titler writes `session`'s title again.
+    Retitle {
+        session: String,
+    },
     /// `session close`: `session` (its full name) closed, confirmed.
     Close {
         session: String,
@@ -159,6 +168,8 @@ enum Asking {
     Filter,
     /// The text of a message to `session`.
     Message { session: String },
+    /// The title of `session`.
+    Title { session: String },
     /// The urgency of a message of `text` to `session`.
     Urgency { session: String, text: String },
 }
@@ -811,18 +822,18 @@ impl Screen {
                 self.prompt = Some(String::new());
                 None
             }
-            Key::Enter | Key::Esc | Key::Char('d' | 'm' | 'c' | 'x') => {
-                self.session_key(&key, before);
-                None
+            Key::Enter | Key::Esc | Key::Char('d' | 'm' | 'c' | 'x' | 't' | 'g') => {
+                self.session_key(&key, before)
             }
             _ => None,
         }
     }
 
     /// The keys that act on the selected session `before`: its details
-    /// (Enter, `d`, closed by Esc), a message (`m`), a close (`c`) and a stop
-    /// (`x`), the last two asking first.
-    fn session_key(&mut self, key: &Key, before: Option<String>) {
+    /// (Enter, `d`, closed by Esc), a message (`m`), a title (`t`, typed on
+    /// the prompt line; Esc cancels), the titler's again (`g`), a close
+    /// (`c`) and a stop (`x`), the last two asking first.
+    fn session_key(&mut self, key: &Key, before: Option<String>) -> Option<Effect> {
         match key {
             Key::Enter | Key::Char('d') if before.is_some() => self.details = true,
             Key::Esc => self.details = false,
@@ -832,10 +843,18 @@ impl Screen {
                     self.prompt = Some(String::new());
                 }
             }
+            Key::Char('t') => {
+                if let Some(session) = before {
+                    self.asking = Asking::Title { session };
+                    self.prompt = Some(String::new());
+                }
+            }
+            Key::Char('g') => return before.map(|session| Effect::Retitle { session }),
             Key::Char('c') => self.confirm = before.map(Confirm::Close),
             Key::Char('x') => self.confirm = before.map(Confirm::Stop),
             _ => {}
         }
+        None
     }
 
     /// A key while a close or a stop waits for its yes: only `y` goes
@@ -966,6 +985,14 @@ impl Screen {
                     self.prompt = Some(String::new());
                 }
                 None
+            }
+            Asking::Title { session } => {
+                let title = line.trim();
+                // A blank line is no title: it writes nothing (Esc cancels).
+                (!title.is_empty()).then(|| Effect::Title {
+                    session,
+                    title: title.to_string(),
+                })
             }
             Asking::Urgency { session, text } => {
                 let urgency = match line.trim() {
@@ -1388,6 +1415,7 @@ impl Screen {
                 Asking::Message { session } => {
                     format!("message to {}: {typed}", last(session))
                 }
+                Asking::Title { session } => format!("title of {}: {typed}", last(session)),
                 Asking::Urgency { session, .. } => format!(
                     "urgency to {} (inform, wake or steer; inform if empty): {typed}",
                     last(session)

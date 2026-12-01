@@ -23,7 +23,7 @@ use sessions_application::{RemovedNothing, State, TranscriptRow, Urgency, STATES
 
 use crate::render::{
     conversation_text, import_text, listing_text, session_text, transcripts_text, worktrees_text,
-    ImportDoc, KeepDoc, TitleDoc, TranscriptsDoc,
+    ImportDoc, KeepDoc, RetitleDoc, TitleDoc, TranscriptsDoc,
 };
 #[cfg(feature = "purge")]
 use crate::{
@@ -174,6 +174,7 @@ pub fn is_child(session: &Session) -> bool {
                 | SessionVerb::Restart(_)
                 | SessionVerb::Keep(_)
                 | SessionVerb::Rename(_)
+                | SessionVerb::Retitle(_)
                 | SessionVerb::Import
         )
     )
@@ -211,6 +212,7 @@ pub fn child<W: ChildWrites>(
                     agent: args.agent.clone().unwrap_or_default(),
                     task: args.task.clone().unwrap_or_default(),
                     project: args.project.clone(),
+                    title: args.title.clone(),
                 };
                 let written = writes.launch(&launch).await.map_err(call_failure)?;
                 let said = match written.applied {
@@ -325,6 +327,20 @@ fn own_write<W: ChildWrites>(
             wrote(match format {
                 Format::Text => import_text(&report, out),
                 _ => write_json(out, &ImportDoc::of(&report)),
+            })?;
+            Ok(Some(Done::default()))
+        }
+        Some(SessionVerb::Retitle(args)) => {
+            runtime
+                .block_on(writes.retitle(&args.harp))
+                .map_err(call_failure)?;
+            wrote(match format {
+                Format::Text => writeln!(
+                    out,
+                    "{}: retitle requested; the titler's answer replaces its title",
+                    args.harp
+                ),
+                _ => write_json(out, &RetitleDoc::new(&args.harp)),
             })?;
             Ok(Some(Done::default()))
         }
@@ -556,7 +572,8 @@ async fn execute<S: WorktreeUse>(
             | SessionVerb::Stop(_)
             | SessionVerb::Restart(_)
             | SessionVerb::Keep(_)
-            | SessionVerb::Rename(_),
+            | SessionVerb::Rename(_)
+            | SessionVerb::Retitle(_),
         ) => unreachable!("a child verb is the daemon's: session_cli::child"),
         Some(SessionVerb::Approvals(_)) => {
             unreachable!("the asks are the daemon's: session_cli::approvals")
@@ -616,7 +633,7 @@ async fn list<R: SessionReads>(
 ) -> Result<Done, Failure> {
     let state = api_state(args.state.as_ref())?;
     let listed = reads
-        .list_sessions(args.all, state)
+        .list_sessions(args.all, state, args.oneshots)
         .await
         .map_err(call_failure)?;
     listing(&listed, format, out)

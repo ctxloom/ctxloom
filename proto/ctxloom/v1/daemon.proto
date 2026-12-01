@@ -1259,6 +1259,9 @@ message Session {
   // WAITING_ON_TOOL (the oldest call still in flight). Only the top watch
   // fills it.
   optional string activity_tool = 31 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // An internal one-shot's session (a titler, a distill): `session list` and
+  // `ctxloom top` leave it out unless asked.
+  bool internal = 32 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // What a run was launched with: its MCP servers' NAMES and its engine's
@@ -1324,6 +1327,9 @@ message ListSessionsRequest {
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94;
   reserved "env";
+  // Include the internal one-shots' sessions (a titler's, a distill's),
+  // which a listing leaves out. Additive.
+  bool oneshots = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // The sessions found, most recently started first.
@@ -1901,6 +1907,9 @@ message WatchTopRequest {
   // of receipt): the entries at it and after are told, those before are not.
   // Zero, the whole log. Additive.
   uint64 log_from_seq = 12 [(google.api.field_behavior) = OPTIONAL];
+  // Include the internal one-shots' sessions (a titler's, a distill's),
+  // which the view leaves out unless one is scoped to by name. Additive.
+  bool oneshots = 13 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // DRAFT: one line of `ctxloom top`'s stream, exactly one field set.

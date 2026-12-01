@@ -149,6 +149,18 @@ impl TopAnswers for Answers {
         Ok("m-1 recorded".to_string())
     }
 
+    fn title(&self, session: &str, title: &str) -> Result<String, String> {
+        self.acted
+            .borrow_mut()
+            .push(format!("title {session} {title}"));
+        Ok("titled".to_string())
+    }
+
+    fn retitle(&self, session: &str) -> Result<String, String> {
+        self.acted.borrow_mut().push(format!("retitle {session}"));
+        Ok("retitle requested".to_string())
+    }
+
     fn close(&self, session: &str) -> Result<String, String> {
         self.acted.borrow_mut().push(format!("close {session}"));
         Ok("closed".to_string())
@@ -780,6 +792,34 @@ fn test_resize_lines_are_not_mistaken_for_malformed_ones() {
     assert_eq!(resized("resize axb"), None);
     assert_eq!(resized("80x24"), None);
     assert_eq!(resized("resize 70000x24"), None);
+}
+
+// Top's title edit and retitle go to the same client calls `session rename`
+// and `session retitle` make (`TopAnswers::title`, `retitle`); Esc writes none.
+#[test]
+fn test_title_and_retitle_are_asked_of_the_daemon_and_cancelled_by_esc() {
+    let script = vec![
+        vec![
+            key(Key::Down),
+            key(Key::Char('t')),
+            Input::Line("the auth refactor".to_string()),
+        ],
+        vec![key(Key::Char('t')), key(Key::Char('z')), key(Key::Esc)],
+        vec![key(Key::Char('g'))],
+        vec![quit()],
+    ];
+    let (_, _, answers) = run(&[], script);
+    let acted = answers.acted.borrow();
+    assert_eq!(acted.len(), 2, "{acted:?}");
+    assert!(
+        acted[0].starts_with("title projects/p/sessions/")
+            && acted[0].ends_with(" the auth refactor"),
+        "{acted:?}"
+    );
+    assert!(
+        acted[1].starts_with("retitle projects/p/sessions/"),
+        "{acted:?}"
+    );
 }
 
 #[test]

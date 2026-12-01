@@ -58,6 +58,7 @@ impl<E: Edge + 'static> Api<E> {
                 titling: Some(runs::TitlePurpose {
                     session: owed.session.clone(),
                     project_id: owed.project_id.clone(),
+                    retitle: owed.retitle.clone(),
                 }),
                 ..OneShot::default()
             },

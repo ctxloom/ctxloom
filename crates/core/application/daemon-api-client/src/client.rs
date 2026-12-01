@@ -164,6 +164,10 @@ pub enum CallError {
     LaunchLock {
         detail: String,
     },
+    /// A retitle was asked of a project that declares no titler agent.
+    NoTitler {
+        agent: String,
+    },
 }
 
 impl CallError {
@@ -298,6 +302,7 @@ impl Diagnostic for CallError {
             CallError::Call(called) => called.code(),
             CallError::Unreached(unreached) => unreached.code(),
             CallError::LaunchLock { .. } => code!("launch-lock"),
+            CallError::NoTitler { .. } => code!("no-titler"),
         }
     }
 
@@ -317,6 +322,7 @@ impl Diagnostic for CallError {
             CallError::Call(called) => called.args(),
             CallError::Unreached(unreached) => unreached.args(),
             CallError::LaunchLock { detail } => vec![("ext_err_txt", detail.as_str().into())],
+            CallError::NoTitler { agent } => vec![("agent", agent.as_str().into())],
         }
     }
 }
@@ -330,9 +336,9 @@ impl ExitClass for CallError {
             CallError::Refused(daemon_api_contract::Rejection::FatalFindings(_)) => {
                 Exit::FATAL_FINDINGS
             }
-            CallError::Refused(_) | CallError::Unreached(daemon_ports::Unreached::Declined(_)) => {
-                Exit::REFUSED
-            }
+            CallError::Refused(_)
+            | CallError::NoTitler { .. }
+            | CallError::Unreached(daemon_ports::Unreached::Declined(_)) => Exit::REFUSED,
             CallError::Call(_)
             | CallError::LaunchLock { .. }
             | CallError::Unreached(
@@ -376,6 +382,9 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(CallError::LaunchLock {
             detail: "permission denied".to_string(),
+        }),
+        Box::new(CallError::NoTitler {
+            agent: "distiller".to_string(),
         }),
     ]
 }

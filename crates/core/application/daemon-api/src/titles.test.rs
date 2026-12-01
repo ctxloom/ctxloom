@@ -58,6 +58,7 @@ fn owed() -> TitleOwed {
         harp: "amber-swift-owl".to_string(),
         project_dir: ROOT.to_string(),
         prompt: "fix the build".to_string(),
+        retitle: "q1".to_string(),
     }
 }
 
@@ -84,6 +85,7 @@ async fn a_project_declaring_the_titler_agent_hosts_a_no_context_one_shot_under_
     let purpose = request.request.titling.expect("what it is for");
     assert_eq!(purpose.session, owed().session);
     assert_eq!(purpose.project_id, PROJECT);
+    assert_eq!(purpose.retitle, "q1");
 }
 
 #[tokio::test]

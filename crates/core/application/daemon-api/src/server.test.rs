@@ -416,6 +416,11 @@ impl Fixture {
 
     /// Mint the session `harp` of the project.
     pub(crate) async fn mint(&self, harp: &str) {
+        self.mint_as(harp, Origin::Session).await;
+    }
+
+    /// `harp` minted as `origin`'s.
+    pub(crate) async fn mint_as(&self, harp: &str, origin: Origin) {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");
         let root = sessions::SessionName::parse(&name).unwrap().root();
         let cover = Cover {
@@ -429,7 +434,7 @@ impl Fixture {
             project_dir: ROOT.to_string(),
             output_dir: format!("{ROOT}/ctxloom/{harp}"),
             engine: "claude-code".to_string(),
-            origin: Origin::Session,
+            origin,
             started_at: None,
             depth: 0,
             owner: None,
@@ -1212,6 +1217,41 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
 }
 
 // ListSessions: a project's sessions (or every project's), by state.
+// An internal one-shot's session (a titler's, a distill's) is left out of a
+// listing unless the request asks for it.
+#[tokio::test]
+async fn list_sessions_leaves_out_the_oneshots_unless_asked() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.mint_as("title-copper-moth", Origin::Oneshot).await;
+    f.catch_up().await;
+    let listed = |oneshots: bool| {
+        let api = &f.api;
+        async move {
+            let mut names: Vec<String> = api
+                .list_sessions(v1::ListSessionsRequest {
+                    parent: "projects/calm-quiet-heron".to_string(),
+                    oneshots,
+                    ..v1::ListSessionsRequest::default()
+                })
+                .await
+                .unwrap()
+                .sessions
+                .into_iter()
+                .map(|s| s.name)
+                .collect();
+            names.sort();
+            names
+        }
+    };
+    assert_eq!(
+        listed(false).await,
+        ["projects/calm-quiet-heron/sessions/amber-swift-owl"]
+    );
+    assert_eq!(listed(true).await.len(), 2);
+}
+
 #[tokio::test]
 async fn list_sessions_lists_a_projects_sessions_by_state() {
     let f = fixture(vec!["calm-quiet-heron"]);

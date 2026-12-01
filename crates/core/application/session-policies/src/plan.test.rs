@@ -1392,6 +1392,18 @@ fn plan_hosts_one_title_step_keyed_by_session() {
 }
 
 #[test]
+fn a_retitle_is_planned_under_its_own_key() {
+    let mut world = prompted_owner();
+    world
+        .owner
+        .push(SessionEvent::RetitleRequested(sessions::RetitleRequested {
+            id: "q1".to_string(),
+        }));
+    let steps = world.plan();
+    assert_eq!(keys(&steps), [format!("title:{OWNER}:q1")]);
+}
+
+#[test]
 fn a_title_step_taken_is_not_planned_again() {
     let mut world = prompted_owner();
     world.done.insert(format!("title:{OWNER}"));

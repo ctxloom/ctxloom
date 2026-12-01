@@ -817,6 +817,50 @@ fn a_suggested_title_on_a_stream_with_no_session_is_refused() {
     );
 }
 
+fn retitle(id: &str) -> crate::RequestRetitle {
+    crate::RequestRetitle { id: id.to_string() }
+}
+
+#[test]
+fn a_retitle_of_a_titled_session_is_replaced_by_the_suggestion() {
+    let mut session = Session::minted();
+    session.run(title("mine")).unwrap();
+    assert!(session.run(suggest("early", "r0")).unwrap().is_empty());
+    session.run(retitle("q1")).unwrap();
+    assert_eq!(session.state().retitle, "q1");
+    let events = session.run(suggest("Fresh title", "r1")).unwrap();
+    assert_eq!(events.len(), 1);
+    let state = session.state();
+    assert_eq!(state.title, "Fresh title");
+    assert!(state.title_generated && state.retitle.is_empty());
+    assert!(
+        session.run(suggest("again", "r2")).unwrap().is_empty(),
+        "the request is answered once"
+    );
+}
+
+#[test]
+fn a_rename_made_after_the_retitle_request_wins_over_its_answer() {
+    let mut session = Session::minted();
+    session.run(suggest("generated", "r0")).unwrap();
+    session.run(retitle("q1")).unwrap();
+    session.run(title("mine")).unwrap();
+    assert!(session.state().retitle.is_empty());
+    assert!(session.run(suggest("late", "r1")).unwrap().is_empty());
+    assert_eq!(session.state().title, "mine");
+}
+
+#[test]
+fn the_same_retitle_request_again_records_nothing_and_a_dead_stream_refuses() {
+    let mut session = Session::minted();
+    assert_eq!(session.run(retitle("q1")).unwrap().len(), 1);
+    assert!(session.run(retitle("q1")).unwrap().is_empty());
+    assert_eq!(
+        Session::new().run(retitle("q1")).unwrap_err(),
+        said(&SessionRejection::NoSession)
+    );
+}
+
 #[test]
 fn a_mint_with_a_title_holds_it_and_is_titled() {
     let mut session = Session::new();

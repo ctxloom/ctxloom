@@ -101,6 +101,16 @@ pub trait TopAnswers {
         Err("a message cannot be sent from here".to_string())
     }
 
+    /// `title` set on `session` (its full name), as `session rename` sets it.
+    fn title(&self, _session: &str, _title: &str) -> Result<String, String> {
+        Err("a title cannot be set from here".to_string())
+    }
+
+    /// `session retitle` of `session` (its full name).
+    fn retitle(&self, _session: &str) -> Result<String, String> {
+        Err("a session cannot be retitled from here".to_string())
+    }
+
     /// `session close` of `session` (its full name).
     fn close(&self, _session: &str) -> Result<String, String> {
         Err("a session cannot be closed from here".to_string())
@@ -333,6 +343,14 @@ fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) 
             text,
         }) => {
             said(screen, answers.send(&session, &urgency, &text));
+            true
+        }
+        Some(Effect::Title { session, title }) => {
+            said(screen, answers.title(&session, &title));
+            true
+        }
+        Some(Effect::Retitle { session }) => {
+            said(screen, answers.retitle(&session));
             true
         }
         Some(Effect::Close { session }) => {

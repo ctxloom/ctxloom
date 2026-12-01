@@ -115,6 +115,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         }
         SessionEvent::KeptChanged(changed) => state.kept = changed.kept,
         SessionEvent::TitleSet(set) => titled(state, set),
+        SessionEvent::RetitleRequested(requested) => state.retitle = requested.id.clone(),
         SessionEvent::SessionAdopted(adopted) => {
             for rotation in &adopted.rotations {
                 if !state
@@ -323,6 +324,9 @@ fn titled(state: &mut SessionState, set: &TitleSet) {
     state.title = set.title.clone();
     state.titled = true;
     state.title_generated = set.generated;
+    // Any title set ends a retitle's request: its answer, or a rename that
+    // overtook it.
+    state.retitle.clear();
 }
 
 /// What setting the title records (S55): `None` when it is the one held.
@@ -340,6 +344,11 @@ fn title_set(
     )
 }
 
+/// The agent a session's titler runs under: the one `init` sets up as the
+/// distiller. A project that declares none generates no titles and refuses a
+/// retitle.
+pub const TITLER_AGENT: &str = "distiller";
+
 /// The longest generated title, in characters.
 pub const GENERATED_TITLE_CHARS: usize = 60;
 
@@ -354,6 +363,18 @@ pub fn generated_title(answer: &str) -> Option<String> {
     (!unquoted.is_empty()).then(|| unquoted.chars().take(GENERATED_TITLE_CHARS).collect())
 }
 
+/// What a retitle request records: the request, on a live session; `None`
+/// when that request is the one standing.
+fn retitle_requested(
+    held: &SessionState,
+    request: &RequestRetitle,
+) -> Result<Option<RetitleRequested>, SessionRejection> {
+    let held = live(held)?;
+    Ok((held.retitle != request.id).then(|| RetitleRequested {
+        id: request.id.clone(),
+    }))
+}
+
 /// What a suggested title records: a generated `TitleSet`, or `None` when a
 /// title was ever recorded (an earlier rename, a clear, a launch title wins)
 /// or the suggestion is unusable.
@@ -362,7 +383,7 @@ fn title_suggested(
     suggest: &SuggestTitle,
 ) -> Result<Option<TitleSet>, SessionRejection> {
     let held = live(held)?;
-    if held.titled {
+    if held.titled && held.retitle.is_empty() {
         return Ok(None);
     }
     Ok(generated_title(&suggest.title).map(|title| TitleSet {

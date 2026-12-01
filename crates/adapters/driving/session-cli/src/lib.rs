@@ -115,6 +115,9 @@ pub enum SessionVerb {
         after_help = "Examples:\n  ctxloom session rename amber-swift-owl \"the auth refactor\""
     )]
     Rename(RenameArgs),
+    /// Have the titler write a session's title again, replacing the one it has (unless you rename it first)
+    #[command(after_help = "Examples:\n  ctxloom session retitle amber-swift-owl")]
+    Retitle(RetitleArgs),
     /// Keep a session's transcript at any age (--undo releases it)
     #[command(
         after_help = "Examples:\n  ctxloom session keep amber-swift-owl\n  ctxloom session keep amber-swift-owl --undo"
@@ -226,6 +229,9 @@ pub struct LaunchArgs {
     /// The ctxloom project the child works in (default: the owner's); it must be one you trust
     #[arg(long, value_name = "DIR")]
     pub project: Option<String>,
+    /// The child's title (default: generated from its first prompt)
+    #[arg(long, value_name = "TITLE")]
+    pub title: Option<String>,
 }
 
 /// How a message is acted on.
@@ -263,6 +269,9 @@ pub struct ListArgs {
     /// Only sessions in this state, from the session's liveness lock: live, ended, unknown
     #[arg(long, value_name = "STATE")]
     pub state: Option<String>,
+    /// Include the internal one-shots' sessions (titlers, distills), left out by default
+    #[arg(long)]
+    pub oneshots: bool,
 }
 
 #[derive(Args, Debug)]
@@ -303,6 +312,13 @@ pub struct RenameArgs {
     /// The title, free text (empty clears it)
     #[arg(value_name = "TITLE")]
     pub title: String,
+}
+
+#[derive(Args, Debug)]
+pub struct RetitleArgs {
+    /// The session's name
+    #[arg(value_name = "SESSION-NAME")]
+    pub harp: String,
 }
 
 #[derive(Args, Debug)]

@@ -164,6 +164,7 @@ pub fn session(session: &v1::Session) -> Value {
             "activity_tool",
             session.activity_tool.as_deref().unwrap_or(""),
         )
+        .flag("internal", session.internal)
         .done()
 }
 

@@ -3886,6 +3886,7 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
             title: Some(runs::TitlePurpose {
                 session: PERSON.to_string(),
                 project_id: "calm-otter".to_string(),
+                retitle: String::new(),
             }),
             ..Default::default()
         }),

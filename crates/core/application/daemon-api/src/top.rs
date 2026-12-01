@@ -246,7 +246,9 @@ impl Scene {
             wanted.is_empty() || wanted.iter().any(|want| have.contains(&want.as_str()))
         };
         let harp_of = |name: &str| name.rsplit('/').next().unwrap_or_default().to_string();
-        states.contains(&session.state)
+        // An internal one-shot is out of view unless asked for, or scoped to.
+        (request.oneshots || !session.internal || !request.session.is_empty())
+            && states.contains(&session.state)
             && any(&request.agents, &[session.agent.as_str()])
             && any(&request.engines, &[session.engine.as_str()])
             && any(

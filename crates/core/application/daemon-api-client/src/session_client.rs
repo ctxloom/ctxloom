@@ -58,11 +58,13 @@ pub type RequestIds = Box<dyn Fn() -> String + Send + Sync>;
 #[allow(async_fn_in_trait)]
 pub trait SessionReads {
     /// `session list`: this project's sessions (`all`: every project's), in
-    /// `state` (unspecified: any).
+    /// `state` (unspecified: any); the internal one-shots' sessions too when
+    /// `oneshots`.
     async fn list_sessions(
         &self,
         all: bool,
         state: v1::session::State,
+        oneshots: bool,
     ) -> Result<v1::ListSessionsResponse, CallError>;
 
     /// `session transcript list`: this project's sessions (`all`: every
@@ -400,6 +402,7 @@ impl<D: Daemons> SessionReads for Client<D> {
         &self,
         all: bool,
         state: v1::session::State,
+        oneshots: bool,
     ) -> Result<v1::ListSessionsResponse, CallError> {
         if self.nothing_recorded(all) {
             return Ok(v1::ListSessionsResponse::default());
@@ -408,6 +411,7 @@ impl<D: Daemons> SessionReads for Client<D> {
             let request = v1::ListSessionsRequest {
                 parent: self.parent(api, all).await?,
                 state: state as i32,
+                oneshots,
                 ..v1::ListSessionsRequest::default()
             };
             api.list_sessions(request).await

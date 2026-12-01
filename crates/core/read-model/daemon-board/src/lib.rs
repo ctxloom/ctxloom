@@ -115,6 +115,8 @@ pub struct TitleOwed {
     pub project_dir: String,
     /// Its first prompt that says anything, cut to [`TITLE_EXCERPT_BYTES`].
     pub prompt: String,
+    /// The retitle request it answers; empty for the automatic title.
+    pub retitle: String,
 }
 
 /// A titler run whose answer waits to be offered to its session as a title.
@@ -420,11 +422,11 @@ impl Board {
     /// delegated agent's (a one-shot is never titled), untitled, with a first
     /// prompt, and no titler run enqueued for them.
     pub fn titles_owed(&self) -> Vec<TitleOwed> {
-        let titled: BTreeSet<&str> = self
+        let titled: BTreeSet<(&str, &str)> = self
             .runs
             .values()
             .filter_map(|fold| fold.state.title.as_ref())
-            .map(|purpose| purpose.session.as_str())
+            .map(|purpose| (purpose.session.as_str(), purpose.retitle.as_str()))
             .collect();
         self.sessions
             .iter()
@@ -432,7 +434,9 @@ impl Board {
                 let state = fold.aggregate.state();
                 let titlable = matches!(state.origin, Some(Origin::Session | Origin::Agent));
                 let live = !state.closed && state.open_incarnation.is_some();
-                if !titlable || !live || state.titled || titled.contains(id.as_str()) {
+                let wanted = !state.titled || !state.retitle.is_empty();
+                let asked = titled.contains(&(id.as_str(), state.retitle.as_str()));
+                if !titlable || !live || !wanted || asked {
                     return None;
                 }
                 Some(TitleOwed {
@@ -441,6 +445,7 @@ impl Board {
                     harp: state.harp.clone(),
                     project_dir: state.project_dir.clone(),
                     prompt: excerpt(fold.first_prompt.as_deref()?),
+                    retitle: state.retitle.clone(),
                 })
             })
             .collect()

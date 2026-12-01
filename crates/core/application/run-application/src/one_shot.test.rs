@@ -3180,6 +3180,7 @@ async fn a_titlers_enqueue_carries_the_session_it_titles() {
                 titling: Some(runs::TitlePurpose {
                     session: "s".to_string(),
                     project_id: "calm-otter".to_string(),
+                    retitle: String::new(),
                 }),
                 ..ask()
             },

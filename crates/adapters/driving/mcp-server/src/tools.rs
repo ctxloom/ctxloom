@@ -31,7 +31,7 @@ pub const TEST_REMOVE_SESSION: &str = "test_remove_session";
 pub const TEST_CREATE_FRAGMENT: &str = "test_create_fragment";
 
 /// The names of the tools offered, in the order listed.
-pub const TOOL_NAMES: [&str; 10] = [
+pub const TOOL_NAMES: [&str; 11] = [
     "session_list",
     "session_show",
     "transcript_show",
@@ -41,6 +41,7 @@ pub const TOOL_NAMES: [&str; 10] = [
     "child_close",
     "child_clear",
     "child_repurpose",
+    "child_retitle",
     APPROVAL_PROMPT,
 ];
 
@@ -81,6 +82,8 @@ const CHILD_CLOSE: &str = include_str!("../tools/child_close.md");
 const CHILD_CLEAR: &str = include_str!("../tools/child_clear.md");
 // A DRAFT, for the owner's approval.
 const CHILD_REPURPOSE: &str = include_str!("../tools/child_repurpose.md");
+// A DRAFT, for the owner's approval.
+const CHILD_RETITLE: &str = include_str!("../tools/child_retitle.md");
 // texts.md §1 (D14), accepted verbatim (owner, 2026-11-16; reviewed before release).
 const APPROVAL_PROMPT_TEXT: &str = include_str!("../tools/approval_prompt.md");
 
@@ -92,7 +95,7 @@ fn describe(markdown: &'static str) -> &'static str {
 
 /// The tools offered, each with its input schema.
 pub fn tools() -> Vec<Tool> {
-    vec![
+    let mut offered = vec![
         Tool::new(
             "session_list",
             describe(SESSION_LIST),
@@ -136,7 +139,8 @@ pub fn tools() -> Vec<Tool> {
                     "name": {"type": "string", "description": "The child's name, a harp (default: one minted)"},
                     "agent": {"type": "string", "description": "The agent it is planned for (default: the project's)"},
                     "task": {"type": "string", "description": "Its first task (default: none; it waits for its first message)"},
-                    "project": {"type": "string", "description": "The directory of the ctxloom project the child works in, relative to your project's root; omit it for your own project."}
+                    "project": {"type": "string", "description": "The directory of the ctxloom project the child works in, relative to your project's root; omit it for your own project."},
+                    "title": {"type": "string", "description": "The child's title, a few words (default: generated from its first prompt)"}
                 }),
                 &[],
             ),
@@ -154,6 +158,28 @@ pub fn tools() -> Vec<Tool> {
                 &["to", "text"],
             ),
         ),
+    ];
+    offered.extend(child_tools());
+    offered.push(
+Tool::new(
+            APPROVAL_PROMPT,
+            describe(APPROVAL_PROMPT_TEXT),
+            schema(
+                json!({
+                    "tool_name": {"type": "string", "description": "The tool your engine asks to run"},
+                    "input": {"type": "object", "description": "Its input, as your engine would run it"},
+                    "tool_use_id": {"type": "string", "description": "Your engine's id of the call"}
+                }),
+                &["tool_name", "input", "tool_use_id"],
+            ),
+        ),
+    );
+    offered
+}
+
+/// The tools that act on the caller's children, beside `child_launch`.
+fn child_tools() -> Vec<Tool> {
+    vec![
         Tool::new(
             "child_close",
             describe(CHILD_CLOSE),
@@ -177,16 +203,9 @@ pub fn tools() -> Vec<Tool> {
             ),
         ),
         Tool::new(
-            APPROVAL_PROMPT,
-            describe(APPROVAL_PROMPT_TEXT),
-            schema(
-                json!({
-                    "tool_name": {"type": "string", "description": "The tool your engine asks to run"},
-                    "input": {"type": "object", "description": "Its input, as your engine would run it"},
-                    "tool_use_id": {"type": "string", "description": "Your engine's id of the call"}
-                }),
-                &["tool_name", "input", "tool_use_id"],
-            ),
+            "child_retitle",
+            describe(CHILD_RETITLE),
+            schema(json!({"child": session_property("The child")}), &["child"]),
         ),
     ]
 }
@@ -360,19 +379,7 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
             );
             Ok(vec![json_text(&assembled)])
         }
-        "child_launch" => {
-            let optional = |name: &str| args.get(name).and_then(Value::as_str);
-            let launch = Launch {
-                owner: None,
-                harp: optional("name").map(str::to_string),
-                engine: String::new(),
-                agent: optional("agent").unwrap_or_default().to_string(),
-                task: optional("task").unwrap_or_default().to_string(),
-                project: optional("project").map(str::to_string),
-            };
-            let written = caller.launch(&launch).await.map_err(failed)?;
-            Ok(vec![json_text(&written.session)])
-        }
+        "child_launch" => launch(caller, args).await,
         "message_send" => {
             let to = text(tool, args, "to").map_err(refused)?;
             let body = text(tool, args, "text").map_err(refused)?;
@@ -427,10 +434,47 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
             ])
         }
         "child_repurpose" => repurpose(caller, args).await,
+        "child_retitle" => retitle(caller, args).await,
         other => Err(refused(ToolArgs::Unknown {
             tool: other.to_string(),
         })),
     }
+}
+
+/// `child_launch`: a child launched, answered with it as the daemon has it.
+async fn launch<D: Daemons>(caller: &Caller<D>, args: &JsonObject) -> Result<Vec<String>, Refused> {
+    let optional = |name: &str| args.get(name).and_then(Value::as_str);
+    let launch = Launch {
+        owner: None,
+        harp: optional("name").map(str::to_string),
+        engine: String::new(),
+        agent: optional("agent").unwrap_or_default().to_string(),
+        task: optional("task").unwrap_or_default().to_string(),
+        project: optional("project").map(str::to_string),
+        title: optional("title").map(str::to_string),
+    };
+    let written = caller
+        .launch(&launch)
+        .await
+        .map_err(|e: CallError| -> Refused { Box::new(e) })?;
+    Ok(vec![json_text(&written.session)])
+}
+
+/// `child_retitle`: the shared client's retitle of the child, answered with
+/// the child and the request's id.
+async fn retitle<D: Daemons>(
+    caller: &Caller<D>,
+    args: &JsonObject,
+) -> Result<Vec<String>, Refused> {
+    let child = text("child_retitle", args, "child").map_err(|e| -> Refused { Box::new(e) })?;
+    let written = caller
+        .retitle(child)
+        .await
+        .map_err(|e: CallError| -> Refused { Box::new(e) })?;
+    Ok(vec![
+        json_text(&written.session),
+        json!({"retitle_id": written.id}).to_string(),
+    ])
 }
 
 /// `child_repurpose`: the child cleared, titled and given its task in one

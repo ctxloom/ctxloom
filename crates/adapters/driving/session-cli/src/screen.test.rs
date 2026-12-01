@@ -1721,6 +1721,53 @@ fn test_m_asks_for_the_text_then_the_urgency_and_defaults_to_inform() {
     assert!(!screen.prompting());
 }
 
+// Top's `t` asks for a title, and Enter sends it as `session rename` does.
+#[test]
+fn test_t_asks_for_a_title_and_enter_sets_it() {
+    let mut screen = selected_moth();
+    assert_eq!(screen.key(Key::Char('t')), None);
+    assert!(screen.prompting());
+    assert!(
+        status(&screen).contains("title of brisk-copper-moth"),
+        "{}",
+        status(&screen)
+    );
+    assert_eq!(
+        screen.key(Key::Text("the auth refactor".to_string())),
+        Some(Effect::Title {
+            session: MOTH.to_string(),
+            title: "the auth refactor".to_string(),
+        })
+    );
+    assert!(!screen.prompting());
+}
+
+// Esc cancels the title editor, and a blank line writes nothing.
+#[test]
+fn test_esc_cancels_the_title_editor_and_writes_nothing() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('t'));
+    screen.key(Key::Char('x'));
+    assert_eq!(screen.key(Key::Esc), None);
+    assert!(!screen.prompting());
+    screen.key(Key::Char('t'));
+    assert_eq!(screen.key(Key::Text("   ".to_string())), None);
+    assert!(!screen.prompting());
+}
+
+#[test]
+fn test_g_retitles_the_selected_session() {
+    let mut screen = selected_moth();
+    assert_eq!(
+        screen.key(Key::Char('g')),
+        Some(Effect::Retitle {
+            session: MOTH.to_string(),
+        })
+    );
+    let mut none = Screen::new("this project", None);
+    assert_eq!(none.key(Key::Char('g')), None, "nothing selected");
+}
+
 #[test]
 fn test_the_urgency_typed_is_the_one_sent() {
     for word in ["wake", "steer"] {

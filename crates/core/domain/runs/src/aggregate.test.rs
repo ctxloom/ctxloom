@@ -1484,6 +1484,7 @@ fn a_titles_outcome_is_recorded_once_for_an_answered_titler_run_alone() {
         title: Some(crate::TitlePurpose {
             session: "s".to_string(),
             project_id: "p".to_string(),
+            retitle: String::new(),
         }),
         ..Default::default()
     });

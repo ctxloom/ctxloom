@@ -11,9 +11,10 @@ explicitly; never rely on the default.
 - **workspace** (`none` | `worktree`, per-invocation `--workspace` /
   `agent_run`'s `workspace`) isolates the FILES.
 
-An ownership mismatch is FATAL, never a substitution: `container-rootful`
-where only rootless is reachable is a fatal KindIsolation finding (exit 3).
-`--degraded` falls back to the HOST, never to the other ownership mode.
+A requested container is never substituted: `container-rootful` where only
+rootless is reachable, or any container with no runtime or image, is a fatal
+isolation finding (exit 49). Never the other mode, never the HOST, `--degraded`
+included.
 
 The axes are independent. `container-rootless` can mount the workspace at the
 live project's absolute path (process isolated, edits land where the editor

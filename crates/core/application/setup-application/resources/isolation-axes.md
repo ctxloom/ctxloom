@@ -11,11 +11,11 @@ explicitly — never rely on the default:
 - **workspace** (`none`|`worktree`, per-invocation `--workspace` /
   `agent_run`'s `workspace`) isolates the FILES.
 
-An ownership mismatch is FATAL, never a substitution. Asking for
-`container-rootful` where only rootless is reachable is a fatal
-KindIsolation finding (exit 3), not a quiet downgrade to the other
-mode — and `--degraded` falls back to the HOST, never to the other
-ownership mode.
+A requested container is never substituted. Asking for
+`container-rootful` where only rootless is reachable, or for any
+container where no runtime or image is available, is a fatal isolation
+finding (exit 49) — never a quiet downgrade to the other mode, and never
+to the HOST, `--degraded` included.
 
 They're independent: `container-rootless` can still mount the
 workspace at the SAME absolute path as the live project (process

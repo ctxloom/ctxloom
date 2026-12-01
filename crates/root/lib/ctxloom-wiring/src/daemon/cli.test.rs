@@ -145,3 +145,47 @@ fn a_silent_holder_is_reported_not_serving_from_its_discovery_file() {
         daemon_proto::v1::daemon::Health::NotServing as i32
     );
 }
+
+// `daemon resolve` says the project's name and root in text.
+#[test]
+fn daemon_resolve_says_the_projects_name_and_root() {
+    let text = said_text(&super::Resolved(daemon_proto::v1::Project {
+        name: "projects/calm-otter".to_string(),
+        root: "/work/p".to_string(),
+        ..Default::default()
+    }));
+    assert_eq!(text, "projects/calm-otter (/work/p)\n");
+}
+
+// A write that failed is the command's failure; one that did not is none.
+#[test]
+fn an_output_that_could_not_be_written_is_a_failure() {
+    assert!(super::output(Ok(())).is_ok());
+    assert!(super::output(Err(std::io::Error::other("pipe closed"))).is_err());
+}
+
+// A warning is said in the catalog's words, with its fix where it has one.
+#[test]
+fn warnings_are_said_in_the_catalogs_words_with_their_fix() {
+    let catalog = presentation::Catalog::en_us(&crate::catalog_sources()).expect("builds");
+    let notice = daemon_proto::v1::Notice {
+        code: "ctxloom-wiring-shutdown-bad-time".to_string(),
+        args: vec![
+            daemon_proto::v1::NeedArg {
+                name: "value".to_string(),
+                value: "disk".to_string(),
+            },
+            daemon_proto::v1::NeedArg {
+                name: "ext_err_txt".to_string(),
+                value: "no unit".to_string(),
+            },
+        ],
+        ..Default::default()
+    };
+    let said = super::warned(&[notice.clone(), notice], &catalog);
+    assert_eq!(said.len(), 2);
+    assert!(said[0].starts_with("warning: "), "{said:?}");
+    assert!(said[0].contains("disk"), "{said:?}");
+    assert!(said[0].contains("\n  fix: "), "{said:?}");
+    assert!(super::warned(&[], &catalog).is_empty());
+}

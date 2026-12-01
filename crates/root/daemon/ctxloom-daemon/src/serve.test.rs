@@ -1010,3 +1010,60 @@ fn a_write_point_no_switch_names_goes_by_and_leaves_the_switches() {
         "only its own point"
     );
 }
+
+// A start-up that failed is said with its why and the promise to try again;
+// each start has an id of its pid and its time.
+#[test]
+fn a_failed_start_up_line_names_its_why_and_a_start_has_an_id() {
+    let line = super::incomplete_line("disk on fire");
+    assert!(
+        line.starts_with("WARNING: the start-up catch-up failed: disk on fire;"),
+        "{line}"
+    );
+    assert!(line.contains("tried again each round"), "{line}");
+    let id = super::start_id();
+    assert!(id.starts_with(&format!("{}-", std::process::id())), "{id}");
+    assert!(id.len() > std::process::id().to_string().len() + 1, "{id}");
+}
+
+// The deaf and wedge switches are the daemon's own files', each its own.
+#[test]
+fn the_deaf_and_wedge_switches_are_read_from_their_own_files() {
+    let root = fixtures::root();
+    let home = root.root().join("home").join(".ctxloom");
+    let files = DaemonFiles::new(fixtures::fs(), &home);
+    fixtures::mkdirs(files.log_path().parent().unwrap());
+    assert!(!super::deaf_to_stop(&files) && !super::wedge_loop(&files));
+    fixtures::put_mode(
+        files.log_path().with_file_name("test-deaf-to-stop"),
+        "",
+        0o644,
+    );
+    assert!(super::deaf_to_stop(&files) && !super::wedge_loop(&files));
+    fixtures::put_mode(
+        files.log_path().with_file_name("test-wedge-loop"),
+        "",
+        0o644,
+    );
+    assert!(super::wedge_loop(&files));
+}
+
+// The seconds the daemon has been quiet are the time since its last
+// activity, none before one.
+#[test]
+fn the_idle_seconds_are_the_time_since_the_loop_was_last_busy() {
+    use daemon_api::Hosting;
+    let shared = super::Shared::new(
+        session_index::SessionIndexes::default(),
+        daemon_board::Boards::default(),
+        unsaid(),
+    );
+    assert_eq!(shared.idle_seconds(), 0);
+    let since = Instant::now().checked_sub(Duration::from_secs(90)).unwrap();
+    shared.tell(Vec::new(), Vec::new(), since);
+    assert!(
+        (90..95).contains(&shared.idle_seconds()),
+        "{}",
+        shared.idle_seconds()
+    );
+}

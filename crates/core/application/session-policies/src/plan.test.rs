@@ -1337,3 +1337,24 @@ fn only_a_turn_for_a_pending_message_delivers() {
     let rehost = ended_child("orphaned").plan();
     assert!(!rehost[0].delivers(), "a re-host");
 }
+
+// The same for a drain's end: only the current incarnation's hand-over
+// brings the child back.
+#[test]
+fn a_drain_of_an_earlier_incarnation_does_not_rehost_the_child() {
+    let mut world = ended_child(crate::ENDED_DRAINED);
+    world
+        .child
+        .push(SessionEvent::IncarnationOwed(IncarnationOwed {
+            incarnation: 2,
+            reason: "rehost".to_string(),
+        }));
+    world.child.push(incarnation_ended(1, crate::ENDED_DRAINED));
+    assert!(
+        keys(&world.plan())
+            .iter()
+            .all(|k| !k.starts_with("rehost:")),
+        "{:?}",
+        keys(&world.plan())
+    );
+}

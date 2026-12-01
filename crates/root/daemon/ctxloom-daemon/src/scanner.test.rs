@@ -231,3 +231,29 @@ fn a_path_through_a_file_is_an_error_not_an_empty_library() {
         "a path that is not there is no link"
     );
 }
+
+// The two path-keyed reads fail, never skip, on a path through a file, and
+// find a file only by its content id.
+#[test]
+fn path_reads_through_a_file_fail_and_a_changed_file_is_not_read() {
+    let root = fixtures::root();
+    let tree = root.root().join(".ctxloom");
+    fixtures::mkdirs(&tree);
+    fixtures::put_mode(tree.join("content"), "a file", 0o644);
+    fixtures::put_mode(tree.join("config.yaml"), "a: 1\n", 0o644);
+    let scanner = TreeScanner::new(fixtures::fs());
+    let dir = tree.display().to_string();
+    assert!(scanner.content_ids(&dir, &["content/x"]).is_err());
+    let id = library_tree::content_id(b"a: 1\n");
+    assert!(scanner
+        .read_files(&dir, &[("content/x", id.as_str())])
+        .is_err());
+    let read = scanner
+        .read_files(&dir, &[("config.yaml", id.as_str())])
+        .unwrap();
+    assert_eq!(read["config.yaml"], b"a: 1\n");
+    assert!(scanner
+        .read_files(&dir, &[("config.yaml", "not-its-id")])
+        .unwrap()
+        .is_empty());
+}

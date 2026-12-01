@@ -725,3 +725,31 @@ fn the_log_is_said_under_the_home_when_it_is_below_it() {
         "{said}"
     );
 }
+
+// A call's environment is the caller's, but for the project root: where the
+// call names a root it replaces the caller's own, however the platform spells
+// the name; where it names none the caller's stays.
+#[test]
+fn a_calls_root_replaces_the_callers_and_none_leaves_it() {
+    let temp = Path::new("/t");
+    let said = |flavor, root: Option<&str>, pairs: &[(&str, &str)]| {
+        let env = super::caller_env(flavor, temp, ("/w", root), pairs.iter().copied());
+        env.vars()
+            .filter(|(name, _)| name.to_string_lossy().eq_ignore_ascii_case("CTXLOOM_ROOT"))
+            .map(|(_, value)| value.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        said(os::Flavor::Unix, None, &[("CTXLOOM_ROOT", "/own")]),
+        ["/own"]
+    );
+    assert_eq!(
+        said(os::Flavor::Unix, Some("/r"), &[("CTXLOOM_ROOT", "/own")]),
+        ["/r"]
+    );
+    assert_eq!(
+        said(os::Flavor::Windows, Some("/r"), &[("ctxloom_root", "/own")]),
+        ["/r"]
+    );
+    assert_eq!(said(os::Flavor::Unix, Some("/r"), &[("A", "1")]), ["/r"]);
+}

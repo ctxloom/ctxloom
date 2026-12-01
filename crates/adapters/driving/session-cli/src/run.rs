@@ -409,7 +409,7 @@ pub fn read<R: SessionReads>(
             Some(SessionVerb::Search(args)) => {
                 let state = api_state(args.state.as_ref())?;
                 let found = reads
-                    .search_sessions(args.words.clone(), args.all, state)
+                    .search_sessions(args.words.clone(), args.all, state, args.oneshots)
                     .await
                     .map_err(call_failure)?;
                 listing(&found, format, out)

@@ -285,6 +285,9 @@ pub struct SearchArgs {
     /// Only sessions in this state, from the session's liveness lock: live, ended, unknown
     #[arg(long, value_name = "STATE")]
     pub state: Option<String>,
+    /// Include the internal one-shots' sessions (titlers, distills), left out by default
+    #[arg(long)]
+    pub oneshots: bool,
 }
 
 #[derive(Args, Debug)]

@@ -1333,6 +1333,46 @@ async fn search_sessions_matches_every_word() {
     );
 }
 
+// SearchSessions follows the listing's rule: an internal one-shot's session
+// (a titler's, a distill's) is left out unless the request asks for it; a
+// person's own one-shot run is searched.
+#[tokio::test]
+async fn search_sessions_leaves_out_the_internal_oneshots_unless_asked() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.mint_as("title-copper-moth", Origin::Internal).await;
+    f.mint_as("quick-silver-fox", Origin::Oneshot).await;
+    f.catch_up().await;
+    let found = |oneshots: bool| {
+        let api = &f.api;
+        async move {
+            let mut names: Vec<String> = api
+                .search_sessions(v1::SearchSessionsRequest {
+                    parent: "projects/-".to_string(),
+                    oneshots,
+                    ..v1::SearchSessionsRequest::default()
+                })
+                .await
+                .unwrap()
+                .sessions
+                .into_iter()
+                .map(|s| s.name)
+                .collect();
+            names.sort();
+            names
+        }
+    };
+    assert_eq!(found(false).await.len(), 2);
+    let all = found(true).await;
+    assert_eq!(all.len(), 3);
+    assert!(all.iter().any(|name| name.ends_with("title-copper-moth")));
+    assert!(!found(false)
+        .await
+        .iter()
+        .any(|name| name.ends_with("title-copper-moth")));
+}
+
 // GetSession answers what the session's own record says (its native id,
 // its project's root, its output folder), its pending messages, and asks
 // the loop for a fresh round first, so it reads what was committed before.

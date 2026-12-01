@@ -71,12 +71,14 @@ pub trait SessionReads {
     /// project's), each with whether its events hold a transcript and its size.
     async fn list_transcripts(&self, all: bool) -> Result<v1::ListSessionsResponse, CallError>;
 
-    /// `session search`: the sessions whose words match.
+    /// `session search`: the sessions whose words match; the internal
+    /// one-shots' too when `oneshots`.
     async fn search_sessions(
         &self,
         words: Vec<String>,
         all: bool,
         state: v1::session::State,
+        oneshots: bool,
     ) -> Result<v1::ListSessionsResponse, CallError>;
 
     /// `session show`: this project's session `harp`.
@@ -424,6 +426,7 @@ impl<D: Daemons> SessionReads for Client<D> {
         words: Vec<String>,
         all: bool,
         state: v1::session::State,
+        oneshots: bool,
     ) -> Result<v1::ListSessionsResponse, CallError> {
         if self.nothing_recorded(all) {
             return Ok(v1::ListSessionsResponse::default());
@@ -433,6 +436,7 @@ impl<D: Daemons> SessionReads for Client<D> {
                 parent: self.parent(api, all).await?,
                 words: words.clone(),
                 state: state as i32,
+                oneshots,
                 ..v1::SearchSessionsRequest::default()
             };
             api.search_sessions(request).await

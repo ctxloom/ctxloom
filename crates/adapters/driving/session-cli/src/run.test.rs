@@ -156,9 +156,10 @@ impl daemon_api_client::SessionReads for Reads {
         words: Vec<String>,
         all: bool,
         state: v1::session::State,
+        oneshots: bool,
     ) -> Result<v1::ListSessionsResponse, daemon_api_client::CallError> {
         self.asked.borrow_mut().push(format!(
-            "search {} {all} {}",
+            "search {} {all} {} {oneshots}",
             words.join(" "),
             state.as_str_name()
         ));
@@ -422,7 +423,23 @@ fn a_search_carries_its_words_and_scope() {
     );
     assert_eq!(
         *reads.asked.borrow(),
-        ["search lockfile migration true LIVE"]
+        ["search lockfile migration true LIVE false"]
+    );
+}
+
+// One rule across list, top and search: the internal one-shots are left out
+// unless `--oneshots` asks for them.
+#[test]
+fn a_search_asks_for_the_internal_oneshots_only_with_the_flag() {
+    let reads = Reads::default();
+    read_go(&reads, Format::Json, &["search", "x"]);
+    read_go(&reads, Format::Json, &["search", "x", "--oneshots"]);
+    assert_eq!(
+        *reads.asked.borrow(),
+        [
+            "search x false STATE_UNSPECIFIED false",
+            "search x false STATE_UNSPECIFIED true"
+        ]
     );
 }
 

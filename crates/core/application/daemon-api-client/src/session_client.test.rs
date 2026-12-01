@@ -408,6 +408,7 @@ async fn an_unnamed_projects_own_listing_and_search_are_empty_and_ask_no_daemon(
             vec!["x".to_string()],
             false,
             v1::session::State::Unspecified,
+            false,
         )
         .await
         .unwrap();
@@ -450,6 +451,7 @@ async fn show_and_search_address_the_resolved_project() {
             vec!["lock".to_string(), "file".to_string()],
             false,
             v1::session::State::Live,
+            true,
         )
         .await
         .unwrap();

@@ -1862,6 +1862,7 @@ impl<E: Edge + 'static> Api<E> {
             .await?
             .into_iter()
             .filter(|(session, _)| in_state(session, request.state))
+            .filter(|(session, _)| request.oneshots || !session.internal)
             .filter(|(_, view)| view.matches(&request.words))
             .map(|(session, _)| session)
             .collect();

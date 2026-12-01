@@ -1353,6 +1353,9 @@ message SearchSessionsRequest {
   repeated string words = 2 [(google.api.field_behavior) = OPTIONAL];
   // Only sessions in this state; unspecified, any.
   Session.State state = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Include the internal one-shots' sessions (a titler's, a distill's),
+  // which a search leaves out as a listing does.
+  bool oneshots = 4 [(google.api.field_behavior) = OPTIONAL];
   // The most results to answer in one page (AIP-158); 0 is the server's
   // choice. Every page is the whole list today.
   int32 page_size = 80 [(google.api.field_behavior) = OPTIONAL];

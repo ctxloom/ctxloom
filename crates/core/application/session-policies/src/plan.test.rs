@@ -1296,3 +1296,44 @@ fn an_idle_agent_with_a_restart_owed_is_given_no_turn() {
     world.child.push(restart_owed());
     assert!(world.plan().is_empty(), "{:?}", keys(&world.plan()));
 }
+
+// Only the END OF THE CURRENT incarnation brings a child back: a lost end of
+// an earlier incarnation, with a later one owed, is not re-hosted again.
+#[test]
+fn an_end_of_an_earlier_incarnation_does_not_rehost_the_child() {
+    let mut world = ended_child("orphaned");
+    world
+        .child
+        .push(SessionEvent::IncarnationOwed(IncarnationOwed {
+            incarnation: 2,
+            reason: "rehost".to_string(),
+        }));
+    // The older incarnation's end is told after the later one was owed.
+    world.child.push(incarnation_ended(1, "orphaned"));
+    assert!(
+        keys(&world.plan())
+            .iter()
+            .all(|k| !k.starts_with("rehost:")),
+        "{:?}",
+        keys(&world.plan())
+    );
+}
+
+// A draining daemon holds back what DELIVERS messages (a turn queued for a
+// pending message) and nothing else: not the launch prompt's send, not a
+// start.
+#[test]
+fn only_a_turn_for_a_pending_message_delivers() {
+    let mut world = World::with_child().hosting(vec![enqueued()]);
+    world.child.push(sent("m2", Urgency::Wake, "go"));
+    let steps = world.plan();
+    assert!(steps[0].delivers(), "send:m2");
+
+    let mut launched = World::launched("port the parser");
+    launched.child = minted("kid", Some(OWNER));
+    let steps = launched.plan();
+    assert_eq!(keys(&steps)[0], format!("launch:{CHILD}"));
+    assert!(!steps[0].delivers(), "the launch prompt is not a delivery");
+    let rehost = ended_child("orphaned").plan();
+    assert!(!rehost[0].delivers(), "a re-host");
+}

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use daemon_application::{ChildHomes, Ears};
 use run_ports::{ChildObservation, Exit};
@@ -809,4 +809,204 @@ fn every_registered_read_model_is_asked_where_it_is_behind() {
     assert!(crate::core_link::Projectors::default()
         .behindness()
         .is_empty());
+}
+
+fn lines_said() -> (super::Say, Arc<std::sync::Mutex<Vec<String>>>) {
+    let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = Arc::clone(&lines);
+    let say: super::Say = Arc::new(std::sync::Mutex::new(Box::new(move |line: &str| {
+        sink.lock().unwrap().push(line.to_string());
+    })));
+    (say, lines)
+}
+
+// The log names process ids as `pid 1, pid 2`.
+#[test]
+fn process_ids_are_said_as_pids_joined_by_commas() {
+    assert_eq!(super::pids_said(&[]), "");
+    assert_eq!(super::pids_said(&[7]), "pid 7");
+    assert_eq!(super::pids_said(&[7, 9]), "pid 7, pid 9");
+}
+
+// A draining daemon that hosts nothing stays for its live frontends while
+// the drain's time and the grace last, says so once for each set, and says
+// why it leaves; a plain stop, or a daemon not handing over, stays for none.
+#[test]
+fn a_draining_daemon_says_who_it_stays_for_and_why_it_leaves() {
+    let period = Duration::from_secs(60);
+    let (say, lines) = lines_said();
+    let mut staying = super::Staying::new();
+    staying.began = Some(Instant::now());
+    assert!(staying.stays(true, period, vec![42], &say));
+    assert!(staying.stays(true, period, vec![42], &say));
+    assert_eq!(lines.lock().unwrap().len(), 1, "said once for one set");
+    assert!(lines.lock().unwrap()[0].contains("pid 42"));
+    assert!(staying.stays(true, period, vec![42, 43], &say));
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        2,
+        "said again as the set changes"
+    );
+
+    // Not handing over: it stays for no one, and says nothing was hosted.
+    let (say, lines) = lines_said();
+    let mut other = super::Staying::new();
+    other.began = Some(Instant::now());
+    assert!(!other.stays(false, period, vec![42], &say));
+    assert!(lines.lock().unwrap()[0].contains("no live frontend"));
+
+    // A plain stop stays for none and says nothing.
+    let (say, lines) = lines_said();
+    let mut plain = super::Staying::new();
+    plain.began = Some(Instant::now());
+    plain.plain = true;
+    assert!(!plain.stays(true, period, vec![42], &say));
+    assert!(lines.lock().unwrap().is_empty());
+
+    // Past the drain's time and the grace the frontends still run: it leaves
+    // and names them.
+    let (say, lines) = lines_said();
+    let mut late = super::Staying::new();
+    late.began =
+        Instant::now().checked_sub(period + super::FRONTENDS_GRACE + Duration::from_secs(1));
+    assert!(!late.stays(true, period, vec![42], &say));
+    assert!(lines.lock().unwrap()[0].contains("pid 42"));
+    assert!(lines.lock().unwrap()[0].contains("still run"));
+
+    // Just inside the grace it still stays.
+    let (say, _) = lines_said();
+    let mut inside = super::Staying::new();
+    inside.began = Instant::now().checked_sub(period + Duration::from_secs(5));
+    assert!(inside.stays(true, period, vec![42], &say));
+}
+
+// What the loop tells its API: where it serves, the frontends of the round,
+// the stop asked (taken once; an end of hosted work sticks) and why a
+// start-up failed.
+#[test]
+fn the_shared_round_keeps_what_the_loop_told_it() {
+    use daemon_api::Hosting;
+    let shared = super::Shared::new(
+        session_index::SessionIndexes::default(),
+        daemon_board::Boards::default(),
+        unsaid(),
+    );
+    assert_eq!(shared.endpoint(), "");
+    shared.serving_at("https://127.0.0.1:9");
+    assert_eq!(shared.endpoint(), "https://127.0.0.1:9");
+    assert!(shared.frontends().is_empty());
+    shared.tell(Vec::new(), vec![5, 6], Instant::now());
+    assert_eq!(shared.frontends(), [5, 6]);
+    assert_eq!(shared.take_stop(), None);
+    shared.stop(false);
+    assert_eq!(shared.take_stop(), Some(false));
+    assert_eq!(shared.take_stop(), None, "taken once");
+    shared.stop(false);
+    shared.stop(true);
+    assert_eq!(shared.take_stop(), Some(true));
+    assert_eq!(shared.start_up_failed(), None);
+    shared.start_up_failed_with(Some("disk".to_string()));
+    assert_eq!(shared.start_up_failed().as_deref(), Some("disk"));
+    shared.start_up_failed_with(None);
+    assert_eq!(shared.start_up_failed(), None);
+}
+
+// The daemon's monotonic clock moves on; the trash's seconds are the
+// system's, near now.
+#[test]
+fn the_clocks_move_on_from_their_start_and_the_epoch() {
+    use daemon_application::Monotonic as _;
+    let clock = super::ProcessClock(Instant::now());
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(clock.now() >= Duration::from_millis(20));
+    assert!(super::seconds_now() > 1_700_000_000);
+}
+
+// Whichever is ready first ends it; neither ready, it waits.
+#[tokio::test]
+async fn either_ends_when_one_of_two_is_ready() {
+    super::either(std::future::ready(()), std::future::pending::<()>()).await;
+    super::either(std::future::pending::<()>(), std::future::ready(())).await;
+    let neither = tokio::time::timeout(
+        Duration::from_millis(50),
+        super::either(std::future::pending::<()>(), std::future::pending::<()>()),
+    )
+    .await;
+    assert!(neither.is_err(), "nothing ready, it stays pending");
+}
+
+// Threads are joined when they finish within the time; one still running
+// past it is left and said false.
+#[test]
+fn threads_are_joined_only_when_they_finish_within_the_time() {
+    let quick = std::thread::spawn(|| {});
+    assert!(super::joined(vec![quick], Duration::from_secs(5)));
+    assert!(super::joined(Vec::new(), Duration::ZERO));
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let slow = std::thread::spawn(move || {
+        let _ = wait.recv();
+    });
+    assert!(!super::joined(vec![slow], Duration::from_millis(50)));
+    drop(release);
+}
+
+// What the log says the daemon handled: the command's message name, never a
+// fact's, and nothing for a book with no page.
+#[test]
+fn a_command_book_is_named_by_its_message_and_a_fact_has_no_name() {
+    use angzarr_embedded::v1::{command_page::Body, CommandBook, CommandPage};
+    let payload = || {
+        Some(angzarr_embedded::Any {
+            type_url: "type.googleapis.com/ctxloom.sessions.v1.CloseSession".to_string(),
+            value: Vec::new(),
+        })
+    };
+    let book = |body| CommandBook {
+        page: Some(CommandPage {
+            body: Some(body),
+            ..CommandPage::default()
+        }),
+        ..CommandBook::default()
+    };
+    let command = book(Body::Command(angzarr_embedded::v1::Command {
+        payload: payload(),
+        ..Default::default()
+    }));
+    assert_eq!(super::command_of(&command).as_deref(), Some("CloseSession"));
+    let fact = book(Body::Fact(angzarr_embedded::v1::Fact {
+        payload: payload(),
+        ..Default::default()
+    }));
+    assert_eq!(super::command_of(&fact), None);
+    assert_eq!(super::command_of(&CommandBook::default()), None);
+}
+
+// A library write's kill point is reached without a kill when no switch
+// names it, and the `die-after-apply` switch is for `done` alone.
+#[test]
+fn a_write_point_no_switch_names_goes_by_and_leaves_the_switches() {
+    let root = fixtures::root();
+    let home = root.root().join("home").join(".ctxloom");
+    let files = DaemonFiles::new(fixtures::fs(), &home);
+    fixtures::mkdirs(files.log_path().parent().unwrap());
+    fixtures::put_mode(
+        files.log_path().with_file_name("test-die-after-apply"),
+        "",
+        0o644,
+    );
+    fixtures::put_mode(
+        files.log_path().with_file_name("test-die-at"),
+        "renamed",
+        0o644,
+    );
+    let dies = super::write_kills(&files);
+    dies("staged");
+    assert!(
+        fixtures::exists(files.log_path().with_file_name("test-die-after-apply")),
+        "only `done` takes it"
+    );
+    assert!(
+        fixtures::exists(files.log_path().with_file_name("test-die-at")),
+        "only its own point"
+    );
 }

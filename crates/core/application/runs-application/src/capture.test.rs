@@ -1350,3 +1350,20 @@ fn task_completed_observes_its_fact() {
         format!("hook:task-completed:{S}:t1")
     );
 }
+
+// A bind naming no native id is keyed by its transcript, as `bind_book` keys
+// it; one that names an id is keyed by the id.
+#[test]
+fn a_bind_with_no_native_id_is_keyed_by_its_transcript() {
+    let session = uuid(S);
+    let bound = |native_id: &str| {
+        Observation::Bound(sessions::BindEngineSession {
+            native_id: native_id.to_string(),
+            transcript_path: "/t/x.jsonl".to_string(),
+            engine_version: None,
+        })
+        .external_id(&session)
+    };
+    assert_eq!(bound(""), format!("bind:{session}:path:/t/x.jsonl"));
+    assert_eq!(bound("n9"), format!("bind:{session}:n9"));
+}

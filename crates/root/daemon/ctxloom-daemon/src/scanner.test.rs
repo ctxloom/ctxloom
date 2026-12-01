@@ -210,3 +210,24 @@ fn read_files_returns_the_bytes_whose_id_is_still_current() {
         [("config.yaml".to_string(), b"schema_version: 8\n".to_vec())]
     );
 }
+
+// Only a path that is not there is nothing: any other error (a file where a
+// directory should be) is the scan's failure, never read as an empty tree.
+#[test]
+fn a_path_through_a_file_is_an_error_not_an_empty_library() {
+    let root = fixtures::root();
+    let tree = root.root().join(".ctxloom");
+    fixtures::mkdirs(&tree);
+    fixtures::put_mode(tree.join("content"), "a file, not a directory", 0o644);
+    let scanner = TreeScanner::new(fixtures::fs());
+    assert!(scanner.scan(&tree.display().to_string()).is_err());
+    assert!(scanner.through_link(&tree, "content/bundles/v2").is_err());
+    let mut found = std::collections::BTreeMap::new();
+    assert!(scanner
+        .walk(&tree.join("content/bundles"), "content/bundles", &mut found)
+        .is_err());
+    assert!(
+        !scanner.through_link(&tree, "config.yaml").unwrap(),
+        "a path that is not there is no link"
+    );
+}

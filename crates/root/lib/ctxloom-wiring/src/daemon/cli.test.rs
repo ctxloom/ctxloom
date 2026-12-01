@@ -90,3 +90,58 @@ fn daemon_status_reports_a_not_serving_daemon_with_its_pid() {
     assert_eq!(json["daemons"][0]["health"], "NOT_SERVING", "{json}");
     assert_eq!(json.as_object().unwrap().len(), 1, "{json}");
 }
+
+// `daemon ensure` tells where a client connects and which file names the
+// certificate and the bearer; never the bearer.
+#[test]
+fn daemon_ensure_says_where_it_serves_and_names_the_discovery_file() {
+    let text = said_text(&super::Ensured {
+        endpoint: "https://127.0.0.1:4242".to_string(),
+        pid: 4242,
+        version: "v0.1.0-abc1234".to_string(),
+        home: "/home/u/.ctxloom".to_string(),
+        discovery_file: "/home/u/.ctxloom/daemon/daemon.discovery".to_string(),
+    });
+    assert!(
+        text.contains("serving at https://127.0.0.1:4242 (pid 4242), ctxloom v0.1.0-abc1234"),
+        "{text}"
+    );
+    assert!(
+        text.contains("discovery file: /home/u/.ctxloom/daemon/daemon.discovery"),
+        "{text}"
+    );
+}
+
+// A daemon that holds the lock, advertises an endpoint something accepts
+// connections on, and does not answer its health check is reported with the
+// pid, endpoint and stamp the discovery file says, NOT_SERVING.
+#[test]
+fn a_silent_holder_is_reported_not_serving_from_its_discovery_file() {
+    let root = file_system::Rooted::temp().unwrap();
+    let home = root.root().join("home").join(".ctxloom");
+    let fs: std::sync::Arc<dyn file_system::Fs> = std::sync::Arc::new(root);
+    let files = ctxloom_compose::daemon::files::DaemonFiles::new(fs, &home);
+    let _held = files
+        .hold_instance(std::time::Duration::ZERO)
+        .expect("the lock");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("https://{}", listener.local_addr().unwrap());
+    let found = run_ports::Discovery {
+        stamp: "v0.1.0-abc1234".to_string(),
+        pid: 4242,
+        endpoint: endpoint.clone(),
+        cert: run_ports::PublicCert::from_der(vec![0x30, 0x00]).unwrap(),
+        bearer: run_ports::Token::from_bytes([7; 32]),
+        home: "/home/u".to_string(),
+    };
+    files.publish(&found).unwrap();
+    let daemon = super::not_serving(&files).expect("a silent holder");
+    assert_eq!(daemon.pid, 4242);
+    assert_eq!(daemon.endpoint, endpoint);
+    assert_eq!(daemon.version, "v0.1.0-abc1234");
+    assert_eq!(daemon.name, "daemon");
+    assert_eq!(
+        daemon.health,
+        daemon_proto::v1::daemon::Health::NotServing as i32
+    );
+}

@@ -1668,3 +1668,23 @@ fn task_completed_is_recorded_on_a_live_session_once() {
         .fact(fact(), "hook:task-completed:s:t1")
         .is_empty());
 }
+
+// On a bound session a bind that names no id, or an id with no transcript,
+// displaces nothing: only an id AND a transcript rotate the binding.
+#[test]
+fn a_bind_on_a_bound_session_rotates_only_with_a_new_id_and_a_transcript() {
+    let mut session = Session::minted();
+    session.bound(bind("id-1", "/t1")).unwrap();
+    assert!(
+        session.bound(bind("", "/t2")).unwrap().is_empty(),
+        "a transcript with no id rotates nothing"
+    );
+    assert!(
+        session.bound(bind("id-2", "")).unwrap().is_empty(),
+        "an id with no transcript rotates nothing"
+    );
+    assert_eq!(session.state().native_id, "id-1");
+    assert_eq!(session.state().transcript_path, "/t1");
+    assert_eq!(session.bound(bind("id-3", "/t3")).unwrap().len(), 1);
+    assert_eq!(session.state().native_id, "id-3");
+}

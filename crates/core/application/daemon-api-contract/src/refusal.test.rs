@@ -485,3 +485,67 @@ fn the_session_actions_refusals_read_back_as_the_apis() {
         assert_eq!(rejection_of(&wire), Some(Rejection::Api(expected)));
     }
 }
+
+// A client version mismatch names both stamps (`unknown` for a client that
+// named none) and the client's kind in a person's word.
+#[test]
+fn a_client_version_mismatch_names_both_stamps_and_the_kind() {
+    use v1::client::Kind;
+    for (kind, word) in [
+        (Kind::Cli, "cli"),
+        (Kind::Mcp, "mcp"),
+        (Kind::Hook, "hook"),
+        (Kind::Editor, "editor"),
+        (Kind::Unspecified, "unnamed"),
+    ] {
+        let wire = Any::from_msg(&v1::ClientVersionMismatch {
+            client_version: "v1.0.0".to_string(),
+            daemon_version: "v2.0.0".to_string(),
+            kind: kind as i32,
+        })
+        .unwrap();
+        assert_eq!(
+            rejection_of(&wire),
+            Some(Rejection::Api(ApiRejection::ClientVersion {
+                client: "v1.0.0".to_string(),
+                daemon: "v2.0.0".to_string(),
+                kind: word.to_string(),
+            }))
+        );
+    }
+}
+
+#[test]
+fn a_client_version_mismatch_without_a_client_stamp_says_unknown() {
+    let wire = Any::from_msg(&v1::ClientVersionMismatch {
+        client_version: String::new(),
+        daemon_version: "v2.0.0".to_string(),
+        kind: v1::client::Kind::Cli as i32,
+    })
+    .unwrap();
+    assert_eq!(
+        rejection_of(&wire),
+        Some(Rejection::Api(ApiRejection::ClientVersion {
+            client: "unknown".to_string(),
+            daemon: "v2.0.0".to_string(),
+            kind: "cli".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn a_setup_fatal_findings_refusal_reads_back_as_the_fatal_findings_cause() {
+    let wire = Any::from_msg(&v1::SetupFatalFindings {
+        cause: Some(v1::Cause {
+            code: cause_code(),
+            args: Vec::new(),
+        }),
+    })
+    .unwrap();
+    match rejection_of(&wire) {
+        Some(Rejection::FatalFindings(report)) => {
+            assert_eq!(report.code().to_string(), cause_code());
+        }
+        other => panic!("{other:?}"),
+    }
+}

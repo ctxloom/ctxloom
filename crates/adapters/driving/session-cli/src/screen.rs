@@ -42,6 +42,11 @@ pub const WAITING: &str = "waiting for a ctxloom daemon";
 pub const ICON_UTF8: &str = "\u{270b}";
 /// The icon where the terminal is not UTF-8, and in the text seam.
 pub const ICON_ASCII: &str = "!";
+/// The glyph that leads a fault's log line, on a UTF-8 terminal.
+pub const FAULT_UTF8: &str = "\u{2717}";
+/// The glyph that leads a fault's log line where the terminal is not UTF-8,
+/// and in the text seam.
+pub const FAULT_ASCII: &str = "x";
 
 /// The table's header row, the columns in order.
 pub const HEADER: [&str; 4] = ["NAME", "STATE", "AGENT", "HARP"];
@@ -192,6 +197,8 @@ pub struct Screen {
     seen_asks: BTreeSet<String>,
     /// The icon of the ask state, the display's to choose.
     icon: &'static str,
+    /// The glyph that leads a fault's log line, the display's to choose.
+    fault_icon: &'static str,
     /// A new ask arrived since the bell was last taken.
     bell: bool,
     /// The log of the session the watch carries one for, oldest first.
@@ -431,6 +438,7 @@ impl Screen {
             settled: BTreeMap::new(),
             seen_asks: BTreeSet::new(),
             icon: ICON_ASCII,
+            fault_icon: FAULT_ASCII,
             bell: false,
             logs: BTreeMap::new(),
             log_end: BTreeMap::new(),
@@ -469,6 +477,13 @@ impl Screen {
     /// terminal can draw; the seam keeps [`ICON_ASCII`].
     pub fn with_icon(mut self, icon: &'static str) -> Screen {
         self.icon = icon;
+        self
+    }
+
+    /// The screen with `fault_icon` leading each fault's log line; the seam
+    /// keeps [`FAULT_ASCII`].
+    pub fn with_fault_icon(mut self, fault_icon: &'static str) -> Screen {
+        self.fault_icon = fault_icon;
         self
     }
 
@@ -1202,7 +1217,7 @@ impl Screen {
                 let mut lines = entries
                     .iter()
                     .take(end)
-                    .flat_map(|entry| log_lines(entry, &of))
+                    .flat_map(|entry| log_lines(entry, &of, self.fault_icon))
                     .collect::<Vec<_>>();
                 // A log held back says how many entries came since.
                 if entries.len() > held.max(end) {
@@ -1524,8 +1539,9 @@ fn input_of(tool: &str, excerpt: &str) -> (String, Vec<String>) {
 
 /// A log entry as lines: its time and the first line of what it says (plain
 /// words), then the rest of it, each under the first's words. The time is
-/// quiet; the words take the entry's tone.
-fn log_lines(log: &v1::TopLog, of: &Of<'_>) -> Vec<(String, Vec<Mark>)> {
+/// quiet; the words take the entry's tone, and a fault's first line leads
+/// with `fault_icon` (inside its mark), so colour is not its only cue.
+fn log_lines(log: &v1::TopLog, of: &Of<'_>, fault_icon: &str) -> Vec<(String, Vec<Mark>)> {
     let seconds = log
         .time
         .as_ref()
@@ -1544,6 +1560,11 @@ fn log_lines(log: &v1::TopLog, of: &Of<'_>) -> Vec<(String, Vec<Mark>)> {
     let tone = log.entry.as_ref().and_then(|entry| tone_of(entry, of));
     let mut lines = said.lines();
     let first = lines.next().unwrap_or_default();
+    let first = match tone {
+        Some(Tone::Fault) => format!("{fault_icon} {first}"),
+        _ => first.to_string(),
+    };
+    let first = first.as_str();
     let indent = " ".repeat(clock.len() + 3);
     let words = |text: &str, at: usize| {
         tone.map(|tone| Mark {

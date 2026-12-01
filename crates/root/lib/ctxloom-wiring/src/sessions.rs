@@ -66,59 +66,14 @@ impl session_cli::Asking for TrustTerminal {
     }
 }
 
-/// An ask's `allow-always` rule written into the config (step 8 U4, Q3),
-/// through the library over this project as a command finds it.
-struct LibraryRules<'a> {
-    wiring: &'a Wiring,
-    /// The command's environment, which an ask of another project's rule is
-    /// written under the root of.
-    env: &'a Arc<process_env::EnvSnapshot>,
-    flags: library_application::Flags,
-}
-
-impl session_cli::AlwaysRules for LibraryRules<'_> {
-    fn allow_always(
-        &self,
-        root: Option<&str>,
-        agent: &str,
-        engine: &str,
-        rule: &str,
-        apply: bool,
-    ) -> Result<session_cli::AlwaysPlan, session_cli::Failure> {
-        // The rule takes effect in the asking agent's project: an ask of
-        // another project is written there, never into this one.
-        let there = match root {
-            Some(root) => {
-                let env = crate::root_flag::applied(self.env, Some(root))
-                    .map_err(session_cli::Failure::of)?;
-                Some(Wiring::new(env).map_err(session_cli::Failure::of)?)
-            }
-            None => None,
-        };
-        let wiring = there.as_ref().unwrap_or(self.wiring);
-        let library = crate::library::build(wiring).map_err(session_cli::Failure::of)?;
-        let written = library
-            .allow_always(&self.flags, agent, engine, rule, apply)
-            .result
-            .map_err(session_cli::Failure::of)?;
-        Ok(session_cli::AlwaysPlan {
-            path: written.path,
-            key: written.key,
-            rule: written.rule,
-            document: written.document,
-        })
-    }
-}
-
 /// The person at `ctxloom top`'s screen answering an ask: what `session
-/// approvals answer` does, an `allow-always`'s rule written first and
-/// shown before it is.
+/// approvals answer` does, an `allow-always`'s rule written first, by the
+/// daemon, and shown before it is.
 struct TopAnswering<'a, A> {
     /// The daemon's caller, made when the first answer is given: `top`
     /// starts no daemon and makes no project, so nothing reaches one before.
     answers: std::cell::OnceCell<Result<A, String>>,
     make: &'a dyn Fn() -> Result<A, String>,
-    rules: LibraryRules<'a>,
     catalog: &'a Catalog,
     runtime: tokio::runtime::Runtime,
 }
@@ -189,20 +144,10 @@ impl<A: daemon_api_client::ApprovalAnswers + daemon_api_client::ChildWrites> ses
             return Ok(None);
         };
         let answers = self.answers_of()?;
-        let root = self
-            .runtime
-            .block_on(answers.project_root(ask))
-            .map_err(|error| self.catalog.message(&error))?;
-        session_cli::AlwaysRules::allow_always(
-            &self.rules,
-            root.as_deref(),
-            &ask.agent,
-            &ask.engine,
-            &rule.rule,
-            false,
-        )
-        .map(Some)
-        .map_err(|failure| self.catalog.message(&*failure.failure.cause))
+        self.runtime
+            .block_on(answers.allow_tool(ask, &rule.rule, None))
+            .map(|written| Some(session_cli::AlwaysPlan::of(written)))
+            .map_err(|error| self.catalog.message(&error))
     }
 
     fn answer(
@@ -230,21 +175,13 @@ impl<A: daemon_api_client::ApprovalAnswers + daemon_api_client::ChildWrites> ses
                 .find(|o| o.id == option)
                 .map(|o| o.rule.clone())
                 .unwrap_or_default();
-            let root = self
-                .runtime
-                .block_on(answers.project_root(ask))
-                .map_err(|error| self.catalog.message(&error))?;
-            kept = Some(
-                session_cli::AlwaysRules::allow_always(
-                    &self.rules,
-                    root.as_deref(),
-                    &ask.agent,
-                    &ask.engine,
-                    &rule,
-                    true,
-                )
-                .map_err(|failure| self.catalog.message(&*failure.failure.cause))?,
-            );
+            // The screen's preview names the document, not an etag: the
+            // write is planned and applied in this one call.
+            kept = Some(session_cli::AlwaysPlan::of(
+                self.runtime
+                    .block_on(answers.allow_tool(ask, &rule, Some("")))
+                    .map_err(|error| self.catalog.message(&error))?,
+            ));
         }
         match self.runtime.block_on(answers.answer(ask, option, "")) {
             Ok(_) => Ok(format!("{ask_id}: answered {option}")),
@@ -402,11 +339,6 @@ impl Commands {
         let answering = TopAnswering {
             answers: std::cell::OnceCell::new(),
             make: &make,
-            rules: LibraryRules {
-                wiring: &wiring,
-                env: &self.env,
-                flags: call.globals.clone(),
-            },
             catalog,
             runtime,
         };
@@ -458,19 +390,14 @@ impl Commands {
             let client = crate::daemon::client(&wiring, &self.version);
             session_cli::read(&command, &client, format, out)
         } else if session_cli::is_approvals(&command) {
-            // The asks are the daemon's (step 8 U4); an allow-always's rule
-            // is the config's, written through the library here.
+            // The asks are the daemon's (step 8 U4), and so is an
+            // allow-always's rule written into the config (`AllowTool`).
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
             let caller = crate::daemon::approvals_caller(&wiring, &self.version)?;
-            let rules = LibraryRules {
-                wiring: &wiring,
-                env: &self.env,
-                flags: call.globals.clone(),
-            };
             let asking = TrustTerminal {
                 stood_in: crate::interview::stood_in(&self.env),
             };
-            session_cli::approvals(&command, &caller, &rules, &asking, format, out)
+            session_cli::approvals(&command, &caller, &asking, format, out)
         } else if session_cli::is_child(&command) {
             // The child verbs are the user's writes through the daemon's
             // coordinator (slice 4 U3): this process opens no store for them.

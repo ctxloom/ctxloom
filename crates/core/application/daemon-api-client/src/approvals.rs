@@ -87,12 +87,16 @@ pub trait ApprovalAnswers {
         message: &str,
     ) -> Result<Answered, CallError>;
 
-    /// The registered root of the project `approval` belongs to, when that
-    /// is not this caller's own project (whose root the caller already
-    /// stands in); none for an ask of this project.
-    async fn project_root(&self, _approval: &v1::Approval) -> Result<Option<String>, CallError> {
-        Ok(None)
-    }
+    /// `rule`, an `allow-always` of `approval`, written into its asking
+    /// agent's permissions where the daemon says it takes effect: its
+    /// preview when `etag` is none, else the apply against that etag (empty:
+    /// planned and applied in one call).
+    async fn allow_tool(
+        &self,
+        approval: &v1::Approval,
+        rule: &str,
+        etag: Option<&str>,
+    ) -> Result<v1::AllowToolResponse, CallError>;
 }
 
 /// `rejection`, an approvals refusal the coordinator named by its type
@@ -151,22 +155,29 @@ impl<D: Daemons> Caller<D> {
         .await
     }
 
-    /// The registered root of the project `approval` belongs to, none when
-    /// it is this caller's own.
-    pub async fn project_root(&self, approval: &v1::Approval) -> Result<Option<String>, CallError> {
-        let Some(name) = ApprovalName::parse(&approval.name) else {
-            return Ok(None);
+    /// `rule`, an `allow-always` of `approval`, as `AllowTool` writes it, in
+    /// the project the ask is of: previewed when `etag` is none, else
+    /// applied against it. One request id a call, so a retry on a new daemon
+    /// is the same write.
+    pub async fn allow_tool(
+        &self,
+        approval: &v1::Approval,
+        rule: &str,
+        etag: Option<&str>,
+    ) -> Result<v1::AllowToolResponse, CallError> {
+        let project = ApprovalName::parse(&approval.name)
+            .map_or_else(|| self.project.harp().to_string(), |name| name.project);
+        let request = v1::AllowToolRequest {
+            parent: format!("projects/{project}"),
+            agent: approval.agent.clone(),
+            engine: approval.engine.clone(),
+            rule: rule.to_string(),
+            request_id: (self.ids)(),
+            etag: etag.unwrap_or_default().to_string(),
+            validate_only: etag.is_none(),
+            caller: Some(self.context.clone()),
         };
-        if name.project == self.project.harp() {
-            return Ok(None);
-        }
-        let project = format!("projects/{}", name.project);
-        let found = on_daemon!(self, |api| api
-            .get_project(v1::GetProjectRequest {
-                name: project.clone(),
-            })
-            .await)?;
-        Ok(Some(found.root))
+        on_daemon!(self, |api| api.allow_tool(request.clone()).await)
     }
 
     /// `session approvals [<harp>]`: this project's waiting asks, under the
@@ -395,8 +406,13 @@ impl<D: Daemons> ApprovalAnswers for Caller<D> {
         Caller::answer_approval(self, approval, option, message).await
     }
 
-    async fn project_root(&self, approval: &v1::Approval) -> Result<Option<String>, CallError> {
-        Caller::project_root(self, approval).await
+    async fn allow_tool(
+        &self,
+        approval: &v1::Approval,
+        rule: &str,
+        etag: Option<&str>,
+    ) -> Result<v1::AllowToolResponse, CallError> {
+        Caller::allow_tool(self, approval, rule, etag).await
     }
 }
 

@@ -131,6 +131,7 @@ impl TopAnswers for Answers {
             key: "agents.default.engines.claude-code.permissions".to_string(),
             rule: "Bash(rm -rf build/)".to_string(),
             document: "{}".to_string(),
+            ..AlwaysPlan::default()
         }))
     }
 

@@ -68,7 +68,7 @@ mod tui;
 
 use clap::{Args, Command, Subcommand};
 
-pub use approvals::{approvals, is_approvals, AlwaysPlan, AlwaysRules};
+pub use approvals::{approvals, is_approvals, AlwaysPlan};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CliFault, EN_US};

@@ -9,13 +9,12 @@ use daemon_api_client::{Answered, ApiRejection, ApprovalAnswers, CallError, Reje
 use daemon_proto::v1;
 use presentation::Format;
 
-use super::{approvals, is_approvals, AlwaysPlan, AlwaysRules};
-use crate::{noun, Asking, Failure, Session};
+use super::{approvals, is_approvals};
+use crate::{noun, Asking, Session};
 
 struct Fake {
     approval: v1::Approval,
     /// The root of the ask's project when it is not the command's own.
-    elsewhere: Option<String>,
     /// Settle the ask before the answer reaches it.
     settled_meanwhile: bool,
     calls: RefCell<Vec<String>>,
@@ -51,7 +50,6 @@ fn waiting(option: (&str, &str, &str)) -> v1::Approval {
 fn fake(approval: v1::Approval) -> Fake {
     Fake {
         approval,
-        elsewhere: None,
         settled_meanwhile: false,
         calls: RefCell::new(Vec::new()),
     }
@@ -71,8 +69,34 @@ impl ApprovalAnswers for Fake {
         })
     }
 
-    async fn project_root(&self, _: &v1::Approval) -> Result<Option<String>, CallError> {
-        Ok(self.elsewhere.clone())
+    async fn allow_tool(
+        &self,
+        approval: &v1::Approval,
+        rule: &str,
+        etag: Option<&str>,
+    ) -> Result<v1::AllowToolResponse, CallError> {
+        let project = approval
+            .name
+            .split("/approvals/")
+            .next()
+            .unwrap_or_default();
+        self.calls.borrow_mut().push(format!(
+            "rule {project} {} {} {rule} {}",
+            approval.agent,
+            approval.engine,
+            etag.map_or("preview".to_string(), |etag| format!("apply@{etag}")),
+        ));
+        Ok(v1::AllowToolResponse {
+            path: "/work/.ctxloom/config.yaml".to_string(),
+            key: format!(
+                "agents.{}.engines.{}.permissions",
+                approval.agent, approval.engine
+            ),
+            rule: rule.to_string(),
+            document: format!("{{\"defaultMode\":\"acceptEdits\",\"allow\":[\"{rule}\"]}}"),
+            etag: "9".to_string(),
+            ..v1::AllowToolResponse::default()
+        })
     }
 
     async fn approval(&self, word: &str) -> Result<v1::Approval, CallError> {
@@ -100,30 +124,6 @@ impl ApprovalAnswers for Fake {
         Ok(Answered {
             approval: answered,
             applied: true,
-        })
-    }
-}
-
-struct Rules<'a>(&'a RefCell<Vec<String>>);
-
-impl AlwaysRules for Rules<'_> {
-    fn allow_always(
-        &self,
-        root: Option<&str>,
-        agent: &str,
-        engine: &str,
-        rule: &str,
-        apply: bool,
-    ) -> Result<AlwaysPlan, Failure> {
-        self.0.borrow_mut().push(match root {
-            Some(root) => format!("rule in {root} {agent} {engine} {rule} {apply}"),
-            None => format!("rule {agent} {engine} {rule} {apply}"),
-        });
-        Ok(AlwaysPlan {
-            path: "/work/.ctxloom/config.yaml".to_string(),
-            key: format!("agents.{agent}.engines.{engine}.permissions"),
-            rule: rule.to_string(),
-            document: format!("{{\"defaultMode\":\"acceptEdits\",\"allow\":[\"{rule}\"]}}"),
         })
     }
 }
@@ -156,14 +156,7 @@ fn parsed(args: &[&str]) -> Session {
 
 fn ran(args: &[&str], fake: &Fake, who: &Person, format: Format) -> (Result<bool, String>, String) {
     let mut out = Vec::new();
-    let done = approvals(
-        &parsed(args),
-        fake,
-        &Rules(&fake.calls),
-        who,
-        format,
-        &mut out,
-    );
+    let done = approvals(&parsed(args), fake, who, format, &mut out);
     let out = String::from_utf8(out).unwrap();
     let done = done
         .map(|d| d.would_change)
@@ -226,12 +219,6 @@ fn bare_it_lists_the_waiting_asks_under_a_root_when_named() {
 
 #[test]
 fn an_empty_listing_says_nothing_waits() {
-    let fake = Fake {
-        approval: v1::Approval::default(),
-        elsewhere: None,
-        settled_meanwhile: false,
-        calls: RefCell::new(Vec::new()),
-    };
     struct Empty;
     impl ApprovalAnswers for Empty {
         async fn list_approvals(
@@ -246,12 +233,19 @@ fn an_empty_listing_says_nothing_waits() {
         async fn answer(&self, _: &v1::Approval, _: &str, _: &str) -> Result<Answered, CallError> {
             unreachable!()
         }
+        async fn allow_tool(
+            &self,
+            _: &v1::Approval,
+            _: &str,
+            _: Option<&str>,
+        ) -> Result<v1::AllowToolResponse, CallError> {
+            unreachable!()
+        }
     }
     let mut out = Vec::new();
     approvals(
         &parsed(&[]),
         &Empty,
-        &Rules(&fake.calls),
         &Person {
             there: false,
             answer: false,
@@ -300,7 +294,7 @@ fn off_a_terminal_allow_always_previews_and_changes_nothing() {
         *fake.calls.borrow(),
         [
             "approval brisk-copper-moth",
-            "rule default claude-code Bash(rm -rf build/) false"
+            "rule projects/calm-otter default claude-code Bash(rm -rf build/) preview"
         ]
     );
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -353,7 +347,9 @@ fn allow_always_is_written_then_answered_with_yes_or_a_yes_at_a_terminal() {
         assert_eq!(done, Ok(false));
         let calls = fake.calls.borrow();
         assert_eq!(calls.last().unwrap(), "answer allow-always ");
-        assert!(calls.contains(&"rule default claude-code Bash(rm -rf build/) true".to_string()));
+        assert!(calls.contains(
+            &"rule projects/calm-otter default claude-code Bash(rm -rf build/) apply@9".to_string()
+        ));
         assert!(
             out.contains("answered allow-always, and Bash(rm -rf build/) written"),
             "{out}"
@@ -465,7 +461,6 @@ fn a_settled_answer_without_a_written_rule_is_the_settled_refusal() {
 fn an_ask_of_another_project_is_answered_by_its_full_name_and_its_rule_written_there() {
     let mut other = fake(waiting(ALWAYS));
     other.approval.name = "projects/stipulate-unmade-pedicure/approvals/ask-broken-pursuit".into();
-    other.elsewhere = Some("/work/versionator".to_string());
     let name = other.approval.name.clone();
     let (done, _) = ran(
         &["answer", &name, "allow-always", "--yes"],
@@ -482,11 +477,13 @@ fn an_ask_of_another_project_is_answered_by_its_full_name_and_its_rule_written_t
     assert!(
         calls
             .iter()
-            .any(|c| c == "rule in /work/versionator default claude-code Bash(rm -rf build/) true"),
+            .any(|c| c == "rule projects/stipulate-unmade-pedicure default claude-code Bash(rm -rf build/) apply@9"),
         "{calls:?}"
     );
     assert!(
-        !calls.iter().any(|c| c.starts_with("rule default")),
+        !calls
+            .iter()
+            .any(|c| c.starts_with("rule projects/calm-otter")),
         "{calls:?}"
     );
 }

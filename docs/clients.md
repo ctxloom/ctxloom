@@ -81,25 +81,42 @@ SERVING means the daemon's loop is making progress.
 
 ## 3. The `Ctxloom` service (`ctxloom.v1`, `proto/ctxloom/v1/daemon.proto`)
 
-### The version stamp and the `Caller`
+### The version stamp, the API revision and the `Caller`
 
-The daemon refuses a client whose version stamp is not its own
-(`ctxloom.v1.ClientVersionMismatch`, FAILED_PRECONDITION; the CLI shows it as
-`daemon-api-contract-client-version`). The check is made for every request whose
-message carries a `Caller caller = 98`; a request carrying one with no or a
-different `client.version` is refused. So:
+The daemon admits a request by the client it names. The check is made for
+every request whose message carries a `Caller caller = 98`.
 
-1. Call `GetDaemon` (callerless; request `name: "daemon"`). Read `Daemon.version`
-   (also `Discovery.stamp`, or `daemon ensure`'s `version`).
-2. Put it in every later request's `Caller`.
+- **An editor or other extension, released apart from ctxloom, sends
+  `client.kind = EDITOR`** and is admitted on its **API revision**, never the
+  build stamp: `client.api_revision` must equal the daemon's. Another revision
+  is refused `ctxloom.v1.ClientApiRevisionMismatch` (FAILED_PRECONDITION; the
+  CLI shows it as `daemon-api-contract-client-api-revision`, naming both
+  revisions). The revision is `Daemon.api_revision` (field 16) on the
+  callerless `GetDaemon`; the daemon bumps it only on a change that breaks an
+  existing client (a removed or renumbered field, a changed meaning, a removed
+  RPC), never for an additive one, so an extension keeps working across
+  ctxloom releases that add RPCs. An editor names no ctxloom program: its
+  `program` and `program_dir` are ignored, and a launch it asks for runs the
+  daemon's own program.
+- **Any other kind** (`CLI`, `MCP`, `HOOK`: a program of ctxloom's own) is
+  admitted only when `client.version` is the daemon's stamp
+  (`ctxloom.v1.ClientVersionMismatch`, `daemon-api-contract-client-version`),
+  and a request with no client is refused alike.
+
+So an editor:
+
+1. Call `GetDaemon` (callerless; request `name: "daemon"`). Read
+   `Daemon.api_revision` (and `Daemon.version`, also `Discovery.stamp`, for
+   display).
+2. Put `client = {kind: EDITOR, api_revision: <that>}` in every later
+   request's `Caller`.
 
 `Caller` (`proto/ctxloom/v1/needs.proto`): `cwd` (the client's directory; the
 daemon resolves the project and checkout from it, empty means the project's
 registered root), `env` (the client's whole environment, optional), `globals`,
-`presentable`, and `client` (**required**): `kind` (`CLI`, `MCP` or `HOOK`: there
-is no editor kind; which a third-party client should send is **unverified**,
-the daemon's check reads only `version`), `program`, `program_dir`, and
-`version`, the stamp.
+`presentable`, and `client` (**required**): `kind` (`CLI`, `MCP`, `HOOK` or
+`EDITOR`), `program`, `program_dir`, `version` (the stamp; a ctxloom program's)
+and `api_revision` (an editor's).
 
 **Callerless RPCs** (they take no `Caller`, and no version check): `GetDaemon`,
 `StopDaemon`, `GetProject`, `GetSession`, `ListSessions`, `SearchSessions`,
@@ -291,7 +308,6 @@ and the `caller`.
 
 ## 6. What is not here
 
-- Which `Client.Kind` a third-party client should send: unverified (above).
 - Behaviour in a VM or container, and any way to reach the daemon from another
   machine: not designed.
 - A conformance run against a live daemon: not done for this document.

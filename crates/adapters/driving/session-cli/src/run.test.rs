@@ -2833,3 +2833,26 @@ fn a_launch_refused_for_fatal_findings_lists_them() {
         .collect();
     assert_eq!(said, ["runs-fatal-finding", "runs-fatal-finding-said"]);
 }
+
+// The extension drives the CLI with `--format json`: each child write that
+// succeeds prints the target's Session as proto3 JSON, and nothing else.
+#[test]
+fn a_successful_send_close_and_stop_in_json_print_the_session() {
+    let writes = Writes::default();
+    for words in [
+        &["send", "brisk-copper-moth", "inform", "x"][..],
+        &["close", "brisk-copper-moth"],
+        &["stop", "brisk-copper-moth"],
+    ] {
+        let ran = child_go(&writes, Format::Json, words);
+        assert!(ran.result.is_ok(), "{words:?}");
+        let doc: Value = serde_json::from_str(&ran.out)
+            .unwrap_or_else(|e| panic!("{words:?}: not json ({e}): {}", ran.out));
+        assert!(
+            doc["name"]
+                .as_str()
+                .is_some_and(|n| n.contains("/sessions/")),
+            "{words:?}: {doc}"
+        );
+    }
+}

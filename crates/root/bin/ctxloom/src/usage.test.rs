@@ -80,3 +80,26 @@ fn test_there_is_no_help_command() {
         .any(|line| line.split_whitespace().next() == Some("help"));
     assert!(!listed, "{}", listing.stdout);
 }
+
+#[test]
+fn test_help_long_form_works_at_noun_verb_and_nested_depth_hidden_verbs_included() {
+    for (args, usage) in [
+        (&["--help"][..], "ctxloom"),
+        (&["session", "--help"], "ctxloom session"),
+        (&["session", "send", "--help"], "ctxloom session send"),
+        (&["daemon", "--help"], "ctxloom daemon"),
+        // `daemon resolve` is hidden.
+        (&["daemon", "resolve", "--help"], "ctxloom daemon resolve"),
+        (
+            &["session", "approvals", "answer", "--help"],
+            "ctxloom session approvals answer",
+        ),
+        (&["test", "sample", "--help"], "ctxloom test sample"),
+    ] {
+        let ran = run(args);
+        assert_eq!(ran.code, 0, "{args:?}: {}", ran.said());
+        assert!(ran.stdout.contains("Usage:"), "{args:?}: {}", ran.said());
+        assert!(ran.stdout.contains(usage), "{args:?}: {}", ran.said());
+        assert_eq!(ran.stderr, "", "{args:?}");
+    }
+}

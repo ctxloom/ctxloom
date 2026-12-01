@@ -18,6 +18,13 @@ use crate::top::Sort;
 /// How many settled asks the asks section keeps in view under the waiting ones.
 const SETTLED_SHOWN: usize = 3;
 
+/// How many lines of the selected ask's input the model says before it ends
+/// with the count of those left; the display clips further to its pane.
+const INPUT_LINES: usize = 30;
+
+/// How many log entries a page moves where the terminal's size is not told.
+const LOG_PAGE: usize = 8;
+
 /// `text` as one line of a terminal: a control character (a newline, a tab,
 /// an escape) is a space, so no text of an answer can move the cursor or
 /// leave its line.
@@ -37,7 +44,31 @@ pub const ICON_UTF8: &str = "\u{270b}";
 pub const ICON_ASCII: &str = "!";
 
 /// The table's header row, the columns in order.
-pub const HEADER: [&str; 6] = ["NAME", "STATE", "AGENT", "PROFILES", "ENGINE", "OWNER"];
+pub const HEADER: [&str; 4] = ["NAME", "STATE", "AGENT", "HARP"];
+
+/// How many characters of a first prompt stand as a row's label.
+const LABEL_CHARS: usize = 40;
+
+/// What a session is called on its row (owner 2026-11-30): its title, else
+/// the first prompt of its transcript, else its harp. One line, cut at
+/// [`LABEL_CHARS`].
+pub fn label_of(session: &v1::Session) -> String {
+    let one_line = |text: &str| {
+        let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        match words.chars().count() > LABEL_CHARS {
+            true => format!(
+                "{}\u{2026}",
+                words.chars().take(LABEL_CHARS).collect::<String>()
+            ),
+            false => words,
+        }
+    };
+    [&session.title, &session.summary]
+        .into_iter()
+        .map(|text| one_line(text))
+        .find(|text| !text.is_empty())
+        .unwrap_or_else(|| last(&session.name).to_string())
+}
 
 /// A key, as the screen takes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +79,13 @@ pub enum Key {
     Enter,
     Backspace,
     Esc,
+    PageUp,
+    PageDown,
+    Home,
+    End,
+    /// The mouse wheel, one notch.
+    WheelUp,
+    WheelDown,
     Digit(u8),
     Char(char),
     /// A whole line typed at a prompt (the text seam's).
@@ -65,6 +103,10 @@ impl Key {
             ("tab", ..) => Some(Key::Tab),
             ("enter", ..) => Some(Key::Enter),
             ("esc", ..) => Some(Key::Esc),
+            ("pgup", ..) => Some(Key::PageUp),
+            ("pgdn", ..) => Some(Key::PageDown),
+            ("home", ..) => Some(Key::Home),
+            ("end", ..) => Some(Key::End),
             (_, Some(c), None) => Some(match c.to_digit(10) {
                 Some(n @ 1..=9) => Key::Digit(n as u8),
                 _ => Key::Char(c),
@@ -87,13 +129,47 @@ pub enum Effect {
         ask: v1::Approval,
         option: String,
     },
+    /// `text` to `session` (its full name) at `urgency` (`inform`, `wake` or
+    /// `steer`), as `session send` sends it.
+    Send {
+        session: String,
+        urgency: String,
+        text: String,
+    },
+    /// `session close`: `session` (its full name) closed, confirmed.
+    Close {
+        session: String,
+    },
+    /// `session stop`: the run `session` is on stopped, confirmed.
+    Stop {
+        session: String,
+    },
     Quit,
+}
+
+/// What the prompt line is asking for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Asking {
+    /// The filter, `field=value`.
+    Filter,
+    /// The text of a message to `session`.
+    Message { session: String },
+    /// The urgency of a message of `text` to `session`.
+    Urgency { session: String, text: String },
+}
+
+/// A close or a stop waiting for its yes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Confirm {
+    Close(String),
+    Stop(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
     Table,
     Asks,
+    Log,
 }
 
 /// An `allow-always` shown and waiting for a yes.
@@ -120,6 +196,10 @@ pub struct Screen {
     bell: bool,
     /// The log of the session the watch carries one for, oldest first.
     logs: BTreeMap<String, Vec<v1::TopLog>>,
+    /// Where a log was scrolled back to, by session: how many of its entries
+    /// are in view, and how many it had when it was left. A log with none
+    /// follows its newest entries.
+    log_end: BTreeMap<String, (usize, usize)>,
     waiting: bool,
     /// Whether the watch has said anything, or been found absent: until
     /// then there is nothing true to draw.
@@ -135,6 +215,12 @@ pub struct Screen {
     /// None: owners with their children, indented.
     sort: Option<Sort>,
     prompt: Option<String>,
+    /// Whether the selected session's details are open.
+    details: bool,
+    /// What `prompt` is for.
+    asking: Asking,
+    /// A close or a stop asked, until it is answered.
+    confirm: Option<Confirm>,
     pending: Option<Pending>,
     notice: Option<String>,
     /// The screen's clock, whole seconds since the epoch, as the loop last
@@ -216,6 +302,17 @@ pub struct Frame {
     /// Whether the asks, not the table, have the focus: the display's key
     /// help follows it.
     pub asks_focused: bool,
+    /// Whether the log has the focus (the help line names its keys).
+    pub log_focused: bool,
+    /// The tones of each line of `details`.
+    pub details_marks: Vec<Vec<Mark>>,
+    /// The harp of each row, in the rows' order (a row's first words are its
+    /// label, which is not it).
+    pub harps: Vec<String>,
+    /// Whether the selected session's details take the reading pane's place.
+    pub details_open: bool,
+    pub details_title: String,
+    pub details: Vec<String>,
     /// The project lines among the rows, where the rows of several projects
     /// are in view and in tree order.
     pub groups: Vec<Group>,
@@ -249,7 +346,10 @@ impl Frame {
             let names: Vec<&str> = self
                 .alerts
                 .iter()
-                .filter_map(|&at| self.rows.get(at)?.split_whitespace().next())
+                .filter_map(|&at| match self.harps.get(at) {
+                    Some(harp) => Some(harp.as_str()),
+                    None => self.rows.get(at)?.split_whitespace().next(),
+                })
                 .collect();
             lines.push(format!("highlighted: {}", names.join(", ")));
         }
@@ -271,10 +371,15 @@ impl Frame {
             };
             lines.push(format!("{mark}{row}"));
         }
-        lines.push(self.asks_title.clone());
-        lines.extend(self.asks.iter().cloned());
-        lines.push(self.log_title.clone());
-        lines.extend(self.log.iter().cloned());
+        if self.details_open {
+            lines.push(self.details_title.clone());
+            lines.extend(self.details.iter().cloned());
+        } else {
+            lines.push(self.asks_title.clone());
+            lines.extend(self.asks.iter().cloned());
+            lines.push(self.log_title.clone());
+            lines.extend(self.log.iter().cloned());
+        }
         lines.push("---".to_string());
         lines.join("\n") + "\n"
     }
@@ -328,6 +433,7 @@ impl Screen {
             icon: ICON_ASCII,
             bell: false,
             logs: BTreeMap::new(),
+            log_end: BTreeMap::new(),
             waiting: false,
             heard: false,
             selected: None,
@@ -337,6 +443,9 @@ impl Screen {
             filters: BTreeMap::new(),
             sort,
             prompt: None,
+            details: false,
+            asking: Asking::Filter,
+            confirm: None,
             pending: None,
             notice: None,
             now: None,
@@ -416,6 +525,7 @@ impl Screen {
                 // what the person finds, not news.
                 self.seen_asks.extend(self.asks.keys().cloned());
                 self.logs.clear();
+                self.log_end.clear();
                 self.lingering = None;
             }
             Event::SessionChanged(changed) => {
@@ -488,6 +598,12 @@ impl Screen {
                 "profile" => has(&session.profiles),
                 "tag" => has(&session.tags),
                 "owner" => last(&session.owner) == value,
+                "name" => {
+                    let wanted = value.to_lowercase();
+                    [&session.title, &session.summary, &session.name]
+                        .iter()
+                        .any(|text| text.to_lowercase().contains(&wanted))
+                }
                 "state" => state_shown(session) == *value || state_word(session) == *value,
                 _ => true,
             }
@@ -604,6 +720,9 @@ impl Screen {
         if let Some(typed) = self.prompt.take() {
             return self.typing(typed, key);
         }
+        if let Some(confirm) = self.confirm.take() {
+            return self.confirmed(key, confirm);
+        }
         if let Some(pending) = self.pending.take() {
             return match key {
                 Key::Char('y') => Some(Effect::Confirmed {
@@ -626,8 +745,21 @@ impl Screen {
             Key::Tab => {
                 self.focus = match self.focus {
                     Focus::Table => Focus::Asks,
-                    Focus::Asks => Focus::Table,
+                    Focus::Asks => Focus::Log,
+                    Focus::Log => Focus::Table,
                 };
+                None
+            }
+            Key::PageUp | Key::PageDown | Key::Home | Key::End if self.focus == Focus::Log => {
+                self.scroll(before.as_deref(), key);
+                None
+            }
+            Key::Up | Key::Down if self.focus == Focus::Log => {
+                self.scroll(before.as_deref(), key);
+                None
+            }
+            Key::WheelUp | Key::WheelDown => {
+                self.scroll(before.as_deref(), key);
                 None
             }
             Key::Down | Key::Up if self.focus == Focus::Asks => {
@@ -660,11 +792,91 @@ impl Screen {
                 None
             }
             Key::Char('f') => {
+                self.asking = Asking::Filter;
                 self.prompt = Some(String::new());
+                None
+            }
+            Key::Enter | Key::Esc | Key::Char('d' | 'm' | 'c' | 'x') => {
+                self.session_key(&key, before);
                 None
             }
             _ => None,
         }
+    }
+
+    /// The keys that act on the selected session `before`: its details
+    /// (Enter, `d`, closed by Esc), a message (`m`), a close (`c`) and a stop
+    /// (`x`), the last two asking first.
+    fn session_key(&mut self, key: &Key, before: Option<String>) {
+        match key {
+            Key::Enter | Key::Char('d') if before.is_some() => self.details = true,
+            Key::Esc => self.details = false,
+            Key::Char('m') => {
+                if let Some(session) = before {
+                    self.asking = Asking::Message { session };
+                    self.prompt = Some(String::new());
+                }
+            }
+            Key::Char('c') => self.confirm = before.map(Confirm::Close),
+            Key::Char('x') => self.confirm = before.map(Confirm::Stop),
+            _ => {}
+        }
+    }
+
+    /// A key while a close or a stop waits for its yes: only `y` goes
+    /// ahead, the default is no, and any other key leaves it asked.
+    fn confirmed(&mut self, key: Key, confirm: Confirm) -> Option<Effect> {
+        match (key, confirm) {
+            (Key::Char('y'), Confirm::Close(session)) => Some(Effect::Close { session }),
+            (Key::Char('y'), Confirm::Stop(session)) => Some(Effect::Stop { session }),
+            (Key::Char('n') | Key::Esc | Key::Enter, Confirm::Close(_)) => {
+                self.notice = Some("not closed".to_string());
+                None
+            }
+            (Key::Char('n') | Key::Esc | Key::Enter, Confirm::Stop(_)) => {
+                self.notice = Some("not stopped".to_string());
+                None
+            }
+            (_, confirm) => {
+                self.confirm = Some(confirm);
+                None
+            }
+        }
+    }
+
+    /// How many log entries a page, and a notch of the wheel, move.
+    fn log_page(&self) -> usize {
+        self.size
+            .map_or(LOG_PAGE, |(_, height)| usize::from(height) / 3)
+            .max(3)
+    }
+
+    /// Move the view of `session`'s log: back toward its oldest entries or
+    /// forward to its newest, which it then follows.
+    fn scroll(&mut self, session: Option<&str>, key: Key) {
+        let Some(session) = session else { return };
+        let total = self.logs.get(session).map_or(0, Vec::len);
+        let page = self.log_page();
+        let (end, held) = self.log_end.get(session).copied().unwrap_or((total, total));
+        let end = end.min(total);
+        let to = match key {
+            Key::PageUp => end.saturating_sub(page),
+            Key::Up => end.saturating_sub(1),
+            Key::WheelUp => end.saturating_sub(3),
+            Key::Home => page,
+            Key::PageDown => end + page,
+            Key::Down => end + 1,
+            Key::WheelDown => end + 3,
+            _ => total,
+        }
+        .max(page.min(total))
+        .min(total);
+        match to >= total {
+            true => self.log_end.remove(session),
+            false => self
+                .log_end
+                .insert(session.to_string(), (to, held.min(total))),
+        };
     }
 
     fn chosen(&mut self, session: Option<&str>, nth: usize) -> Option<Effect> {
@@ -716,13 +928,48 @@ impl Screen {
             Key::Backspace => {
                 typed.pop();
             }
-            Key::Text(line) => return self.filter(&line),
-            Key::Enter => return self.filter(&typed),
+            Key::Text(line) => return self.submitted(&line),
+            Key::Enter => return self.submitted(&typed),
             Key::Esc => return None,
             _ => {}
         }
         self.prompt = Some(typed);
         None
+    }
+
+    /// A line given to the prompt line, for what it asks.
+    fn submitted(&mut self, line: &str) -> Option<Effect> {
+        match std::mem::replace(&mut self.asking, Asking::Filter) {
+            Asking::Filter => self.filter(line),
+            Asking::Message { session } => {
+                let text = line.trim();
+                if !text.is_empty() {
+                    self.asking = Asking::Urgency {
+                        session,
+                        text: text.to_string(),
+                    };
+                    self.prompt = Some(String::new());
+                }
+                None
+            }
+            Asking::Urgency { session, text } => {
+                let urgency = match line.trim() {
+                    "" => "inform",
+                    word @ ("inform" | "wake" | "steer") => word,
+                    other => {
+                        self.notice = Some(plain(&format!(
+                            "{other} is no urgency: inform, wake or steer"
+                        )));
+                        return None;
+                    }
+                };
+                Some(Effect::Send {
+                    session,
+                    urgency: urgency.to_string(),
+                    text,
+                })
+            }
+        }
     }
 
     fn filter(&mut self, line: &str) -> Option<Effect> {
@@ -754,13 +1001,17 @@ impl Screen {
     }
 
     fn cells(&self, depth: usize, session: &v1::Session) -> Vec<String> {
+        let label = label_of(session);
+        let harp = last(&session.name);
         vec![
-            format!("{}{}", "  ".repeat(depth), last(&session.name)),
+            format!("{}{label}", "  ".repeat(depth)),
             self.state_cell(session),
             session.agent.clone(),
-            session.profiles.join(","),
-            session.engine.clone(),
-            last(&session.owner).to_string(),
+            // A label that is the harp says it once.
+            match label == harp {
+                true => String::new(),
+                false => harp.to_string(),
+            },
         ]
     }
 
@@ -839,6 +1090,140 @@ impl Screen {
         ))
     }
 
+    /// A row's marks: the state cell's, and the harp column quiet.
+    fn row_marks_of(&self, session: &v1::Session, state_at: usize, harp_at: usize) -> Vec<Mark> {
+        let mut marks = self.state_marks(session, state_at);
+        let harp = last(&session.name);
+        if label_of(session) != harp {
+            marks.push(Mark {
+                at: harp_at,
+                len: harp.chars().count(),
+                tone: Tone::Quiet,
+            });
+        }
+        marks
+    }
+
+    /// The selected session as the daemon gives it, a line for each of what
+    /// it says: the title first. Long values are the display's to wrap.
+    fn details_section(&self, selected: Option<&str>) -> (String, Vec<String>, Vec<Vec<Mark>>) {
+        let Some(session) = selected.and_then(|name| self.sessions.get(name)) else {
+            return (String::new(), Vec::new(), Vec::new());
+        };
+        let title = format!("--- details of {}", last(&session.name));
+        let at = |time: &Option<daemon_proto::google::protobuf::Timestamp>| {
+            time.as_ref()
+                .map(|t| sessions_application::stamp::text((*t).into()))
+                .unwrap_or_default()
+        };
+        let list = |values: &[String]| {
+            values
+                .iter()
+                .map(|v| last(v))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let (state, age) = (
+            state_shown(session),
+            self.since(session).map(duration_text::format_age),
+        );
+        let mut fields: Vec<(&str, String)> = vec![
+            ("title", session.title.clone()),
+            ("first prompt", session.summary.clone()),
+            ("name", session.name.clone()),
+            (
+                "state",
+                match age {
+                    Some(age) => format!("{state} for {age}"),
+                    None => state,
+                },
+            ),
+            ("agent", session.agent.clone()),
+            ("engine", session.engine.clone()),
+            ("profiles", session.profiles.join(", ")),
+            ("tags", session.tags.join(", ")),
+            ("owner", last(&session.owner).to_string()),
+            ("children", list(&session.children)),
+            ("started", at(&session.start_time)),
+            ("ended", at(&session.end_time)),
+            ("native session", session.native_session.clone()),
+            ("project root", session.project_root.clone()),
+            ("output folder", session.output_dir.clone()),
+        ];
+        if let Some(grant) = &session.grant {
+            fields.push(("mcp servers", grant.mcp_servers.join(", ")));
+            fields.push(("permissions", grant.permissions.clone()));
+        }
+        if let Some(failure) = &session.last_failure {
+            fields.push((
+                "last failure",
+                format!("{} {}", failure.kind, failure.detail),
+            ));
+        }
+        let waiting: Vec<String> = self
+            .waiting_asks(&session.name)
+            .iter()
+            .map(|ask| format!("{} {}", last(&ask.name), ask.tool_name))
+            .collect();
+        fields.push(("asks waiting", waiting.join("; ")));
+        let width = fields.iter().map(|(key, _)| key.len()).max().unwrap_or(0);
+        let mut lines = Vec::new();
+        let mut marks = Vec::new();
+        for (key, value) in fields {
+            let value = plain(&value);
+            if value.is_empty() {
+                continue;
+            }
+            lines.push(format!("  {key:<width$}  {value}"));
+            marks.push(vec![Mark {
+                at: 2,
+                len: key.len(),
+                tone: Tone::Quiet,
+            }]);
+        }
+        (title, lines, marks)
+    }
+
+    /// The selected session's log as lines, the view it was scrolled to.
+    fn log_section(&self, selected: Option<&str>) -> (Vec<String>, Vec<Vec<Mark>>) {
+        selected
+            .and_then(|name| self.logs.get(name).map(|entries| (name, entries)))
+            .map(|(name, entries)| {
+                let session = self.sessions.get(name);
+                let of = Of {
+                    project_root: session.map_or("", |s| s.project_root.as_str()),
+                    engine: session.map_or("", |s| s.engine.as_str()),
+                };
+                let (end, held) = self
+                    .log_end
+                    .get(name)
+                    .copied()
+                    .unwrap_or((entries.len(), entries.len()));
+                let mut lines = entries
+                    .iter()
+                    .take(end)
+                    .flat_map(|entry| log_lines(entry, &of))
+                    .collect::<Vec<_>>();
+                // A log held back says how many entries came since.
+                if entries.len() > held.max(end) {
+                    let marker = format!("  \u{2193} {} new", entries.len() - held.max(end));
+                    let len = marker.chars().count();
+                    lines.push((
+                        marker,
+                        vec![Mark {
+                            at: 0,
+                            len,
+                            tone: Tone::Strong,
+                        }],
+                    ));
+                }
+                lines
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .unzip()
+    }
+
     /// The frame of the screen as it stands.
     pub fn frame(&self) -> Frame {
         let rows = self.rows();
@@ -890,28 +1275,14 @@ impl Screen {
             .unwrap_or_default()
             .into_iter()
             .unzip();
-        let (log, log_marks): (Vec<String>, Vec<Vec<Mark>>) = selected_name
-            .as_deref()
-            .and_then(|name| self.logs.get(name))
-            .map(|entries| {
-                let session = selected_name.as_deref().and_then(|n| self.sessions.get(n));
-                let of = Of {
-                    project_root: session.map_or("", |s| s.project_root.as_str()),
-                    engine: session.map_or("", |s| s.engine.as_str()),
-                };
-                entries
-                    .iter()
-                    .flat_map(|entry| log_lines(entry, &of))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-            .into_iter()
-            .unzip();
-        let name_width = widths[0];
+        let (log, log_marks) = self.log_section(selected_name.as_deref());
+        let harp_at = widths[..3].iter().map(|w| w + 1).sum::<usize>();
         let row_marks = rows
             .iter()
-            .map(|(_, session)| self.state_marks(session, name_width + 1))
+            .map(|(_, session)| self.row_marks_of(session, widths[0] + 1, harp_at))
             .collect();
+        let (details_title, details, details_marks) =
+            self.details_section(selected_name.as_deref());
         Frame {
             header: self.header(),
             status,
@@ -929,7 +1300,16 @@ impl Screen {
             ask_marks,
             log_marks,
             asks_focused: self.focus == Focus::Asks,
+            log_focused: self.focus == Focus::Log,
             groups: self.groups(&rows),
+            harps: rows
+                .iter()
+                .map(|(_, s)| last(&s.name).to_string())
+                .collect(),
+            details_open: self.details && selected_name.is_some(),
+            details_title,
+            details,
+            details_marks,
             small: self
                 .size
                 .and_then(|(width, height)| too_small(width, height)),
@@ -971,8 +1351,33 @@ impl Screen {
         if let Some(pending) = &self.pending {
             status.extend(self.preview(pending));
         }
+        if let Some(confirm) = &self.confirm {
+            let (word, session) = match confirm {
+                Confirm::Close(session) => ("close", session),
+                Confirm::Stop(session) => ("stop", session),
+            };
+            let question = format!("{word} {}? [y/N]", last(session));
+            let len = question.chars().count();
+            status.push((
+                plain(&question),
+                vec![Mark {
+                    at: 0,
+                    len,
+                    tone: Tone::Strong,
+                }],
+            ));
+        }
         if let Some(typed) = &self.prompt {
-            status.push(said(format!("filter (field=value): {typed}")));
+            status.push(said(match &self.asking {
+                Asking::Filter => format!("filter (field=value): {typed}"),
+                Asking::Message { session } => {
+                    format!("message to {}: {typed}", last(session))
+                }
+                Asking::Urgency { session, .. } => format!(
+                    "urgency to {} (inform, wake or steer; inform if empty): {typed}",
+                    last(session)
+                ),
+            }));
         }
         if let Some(notice) = &self.notice {
             // One status line each, whatever the words hold.
@@ -1027,11 +1432,14 @@ impl Screen {
                 // marks its selected row.
                 let focused = focus.as_deref() == Some(ask.name.as_str());
                 let mark = if focused { '>' } else { ' ' };
+                // The ask the digit keys answer shows its whole input, over
+                // as many lines as it has; the others stay one line.
+                let (first, rest) = match focused {
+                    true => input_of(&ask.tool_name, &ask.input_excerpt),
+                    false => (ask.input_excerpt.clone(), Vec::new()),
+                };
                 lines.push((
-                    plain(&format!(
-                        "{mark} {name} {} {}",
-                        ask.tool_name, ask.input_excerpt
-                    )),
+                    plain(format!("{mark} {name} {} {first}", ask.tool_name).trim_end()),
                     if focused {
                         vec![cursor(0, 1)]
                     } else {
@@ -1052,6 +1460,7 @@ impl Screen {
                 if !ask.options.is_empty() {
                     lines.push((plain(&options), marks));
                 }
+                lines.extend(rest.into_iter().map(|line| (plain(&line), Vec::new())));
             } else {
                 // The state comes before the excerpt, which is the part a
                 // narrow terminal cuts.
@@ -1073,6 +1482,44 @@ impl Screen {
         }
         lines
     }
+}
+
+/// A waiting ask's input as the selected ask shows it: what goes on the
+/// ask's own line, and the indented lines under its options. A command's own
+/// line breaks are kept (a Bash call's input is its `command`), any other JSON
+/// is pretty-printed under the tool's name, and text that is no JSON is shown
+/// as it is. Past [`INPUT_LINES`] it ends with the count of lines left.
+fn input_of(tool: &str, excerpt: &str) -> (String, Vec<String>) {
+    let parsed: Option<serde_json::Value> = serde_json::from_str(excerpt).ok();
+    let command = parsed
+        .as_ref()
+        .and_then(|value| value.get("command"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|_| tool.eq_ignore_ascii_case("bash"));
+    let (first, body): (String, Vec<String>) = match (command, &parsed) {
+        (Some(command), _) => {
+            let mut lines = command.lines().map(str::to_string);
+            (lines.next().unwrap_or_default(), lines.collect())
+        }
+        (None, Some(value)) if value.is_object() || value.is_array() => {
+            let pretty = serde_json::to_string_pretty(value).unwrap_or_default();
+            match pretty.lines().count() {
+                0 | 1 => (pretty, Vec::new()),
+                _ => (String::new(), pretty.lines().map(str::to_string).collect()),
+            }
+        }
+        _ => {
+            let mut lines = excerpt.lines().map(str::to_string);
+            (lines.next().unwrap_or_default(), lines.collect())
+        }
+    };
+    let mut rest: Vec<String> = body.iter().map(|line| format!("    {line}")).collect();
+    if rest.len() > INPUT_LINES {
+        let more = rest.len() - INPUT_LINES;
+        rest.truncate(INPUT_LINES);
+        rest.push(format!("    \u{2026} ({more} more lines)"));
+    }
+    (first, rest)
 }
 
 /// A log entry as lines: its time and the first line of what it says (plain

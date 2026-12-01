@@ -298,6 +298,12 @@ impl PendingMessages {
     }
 }
 
+impl held_projection::Behindness for PendingMessages {
+    fn behind(&self) -> Vec<held_projection::Behind> {
+        self.0.behind()
+    }
+}
+
 impl ProjectorHandler for PendingMessages {
     fn name(&self) -> &str {
         self.0.name()

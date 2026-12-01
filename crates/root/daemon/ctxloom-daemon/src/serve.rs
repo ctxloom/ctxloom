@@ -144,6 +144,7 @@ pub(crate) fn serve(
             kept.clone()
         })
         .await;
+        says_failed_projectors(&core.edge(), &say);
         // Under test-support, the kill switch at a step (U6), on every book
         // the core applies: the launcher's, its one-shots', its clients'.
         #[cfg(feature = "test-support")]
@@ -234,7 +235,7 @@ pub(crate) fn serve(
         drop(sealing);
         said(&say, "exited");
         // Closed, not dropped (ruling 131).
-        store_closed(core.close().await, (&fs, home), &say);
+        store_closed(core.close().await, (&fs, home), &say).await;
         result
     });
     // Its runtime let go within a bound, never waited on for good: a live
@@ -257,15 +258,23 @@ const STORE_REST: Duration = Duration::from_secs(5);
 /// process does not go before the file is at rest: the last close of it may
 /// be a read's connection, closing on a thread of its own, and a process
 /// that exits first leaves the write-ahead log behind.
-fn store_closed(
+async fn store_closed(
     closed: Result<(), super::core_link::Unclosed>,
     (fs, home): (&Arc<dyn Fs>, &Path),
     say: &Say,
 ) {
     match closed {
         Ok(()) => {
-            if !Stores::new(Arc::clone(fs), home.to_path_buf()).at_rest(STORE_REST) {
+            let stores = Stores::new(Arc::clone(fs), home.to_path_buf());
+            if !stores.at_rest(STORE_REST) {
                 said(say, "the store's write-ahead log was left behind");
+                said(
+                    say,
+                    "the store's write-ahead log: the close itself reported no error",
+                );
+                for line in stores.why_not_at_rest().await {
+                    said(say, &format!("the store's write-ahead log: {line}"));
+                }
             }
         }
         Err(unclosed) => said(say, &format!("the store did not close: {unclosed}")),
@@ -421,7 +430,8 @@ fn shared_over(kept: &Projectors, (fs, home): (&Arc<dyn Fs>, &Path), pace: Pace)
                 configured: configured_drain_timeout(fs, home),
             },
         )
-        .watching(DaemonFiles::new(Arc::clone(fs), home)),
+        .watching(DaemonFiles::new(Arc::clone(fs), home))
+        .looking_behind(kept.behindness()),
     )
 }
 
@@ -795,7 +805,7 @@ async fn start(
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
         }),
-        Arc::new(super::places::StorePurges(core.store_handle())),
+        Arc::new(super::places::StorePurges(core.share())),
     );
     let calls = served(
         api,
@@ -1182,6 +1192,19 @@ impl<E: run_ports::Edge + 'static> run_ports::Edge for Dying<E> {
     ) -> Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError> {
         self.inner.events(cover, from).await
     }
+}
+
+/// A projector that fails after a commit is said in the log, once per
+/// failure, naming it and its cause: the commit stands, the caller is answered
+/// the failure, and nothing else would say it here.
+fn says_failed_projectors(edge: &Arc<CoreEdge>, say: &Say) {
+    let say = Arc::clone(say);
+    edge.failing(Box::new(move |projector, cause| {
+        said(
+            &say,
+            &format!("ERROR: the projector {projector} failed after a commit: {cause}"),
+        );
+    }));
 }
 
 /// Under test-support (U6): the core's `edge` tells each book it applied to
@@ -1727,6 +1750,8 @@ struct Shared {
     start_up: Mutex<Option<String>>,
     /// Where a drain's period comes from.
     period: Period,
+    /// The read models, asked where each is behind (a standing warning).
+    behindness: Vec<Arc<dyn held_projection::Behindness>>,
     /// The daemon's home's ctxloom directory, once it is gone (OD-60, owner
     /// 2026-11-17), looked at each time it is asked.
     home_gone: HomeGone,
@@ -1778,7 +1803,16 @@ impl Shared {
             wake: Arc::new(tokio::sync::Notify::new()),
             heartbeat: Arc::default(),
             start_up: Mutex::new(None),
+            behindness: Vec::new(),
             home_gone: Box::new(|| None),
+        }
+    }
+
+    /// The same, asking `models` where each is behind.
+    fn looking_behind(self, models: Vec<Arc<dyn held_projection::Behindness>>) -> Shared {
+        Shared {
+            behindness: models,
+            ..self
         }
     }
 
@@ -1930,6 +1964,13 @@ impl daemon_api::Hosting for Shared {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    fn projections_behind(&self) -> Vec<held_projection::Behind> {
+        self.behindness
+            .iter()
+            .flat_map(|model| model.behind())
+            .collect()
     }
 }
 

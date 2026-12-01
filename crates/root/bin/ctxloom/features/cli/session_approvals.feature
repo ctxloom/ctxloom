@@ -180,6 +180,24 @@ Feature: session approvals — a child's permission ask, answered by the user
       Then the command exits with code 0
       And the child's engine was told to run the tool
 
+    Scenario: An ask of another project is answered by its full name from a directory in no ctxloom project
+      # new: DRAFT; the owner's ruling 2026-11-30: the full name names the project, the working directory none.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
+      And a directory that is in no ctxloom project
+      When I run "ctxloom session approvals --format json" in the project "api"
+      And I note the full name of the ask named by "approvals[0].name" as "the full name"
+      And I run "ctxloom session approvals answer {the full name} allow-once"
+      Then the command exits with code 0
+      And the child's engine was told to run the tool
+
+    Scenario: A bare ask name from a directory in no ctxloom project is refused, naming the full name
+      # new: DRAFT; a bare name means this project's, and there is none.
+      Given a directory that is in no ctxloom project
+      When I run "ctxloom session approvals answer ask-broken-pursuit allow-once"
+      Then the command exits with code 48
+      And the refusal is "daemon-api-contract-approval-needs-project"
+
     Scenario: A harp with two asks waiting names neither, and the answer is refused naming both
       # new: an ask named by its harp, or by its own name.
       Given an initialized ctxloom project

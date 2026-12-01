@@ -963,7 +963,14 @@ fn is_given_the_prompt(w: &mut World, harp: String, prompt: String) {
         &harp,
         "UserPromptSubmit",
         daemon_spec::USER_PROMPT_SUBMIT,
-        |body| body["prompt"] = Value::String(prompt),
+        |body| {
+            // Each prompt its own: one id would make every later one a
+            // redelivery of the first.
+            let id: u64 = prompt.bytes().fold(7, |h, b| h * 31 + u64::from(b));
+            body["prompt_id"] =
+                Value::from(format!("7e000000-0000-4000-8000-{id:012x}")[..36].to_string());
+            body["prompt"] = Value::String(prompt);
+        },
     );
 }
 
@@ -1111,6 +1118,17 @@ fn run_ends_of(w: &mut World, harp: &str) {
     let env = daemon_spec::env_of(w);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let ran = w.common.project.run_with(&env, &["session", "stop", harp]);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+}
+
+#[given(expr = "the session {string} is titled {string}")]
+fn session_titled(w: &mut World, harp: String, title: String) {
+    let env = daemon_spec::env_of(w);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let ran = w
+        .common
+        .project
+        .run_with(&env, &["session", "rename", &harp, &title]);
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 

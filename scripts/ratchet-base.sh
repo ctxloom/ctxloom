@@ -143,7 +143,7 @@ run_features() {
     local list=$1
     shift
     (cd "$wt" && "${scrub[@]}" "CARGO_TARGET_DIR=$top/target/ratchet-base" CARGO_INCREMENTAL=0 "GHERKIN_RATCHET=$list" "$@" \
-        "${cap[@]}" cargo nextest run --manifest-path "$wt/Cargo.toml" --package ctxloom --no-fail-fast --no-tests=fail \
+        "${cap[@]}" "$top/gates/jobserver.sh" cargo nextest run --manifest-path "$wt/Cargo.toml" --package ctxloom --no-fail-fast --no-tests=fail \
         --status-level fail --final-status-level fail --success-output never --failure-output final \
         --hide-progress-bar --cargo-quiet -E "$runner_tests") \
         >> "$log" 2>&1 7>&-

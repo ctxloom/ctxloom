@@ -38,7 +38,7 @@ pub use import::{ImportReport, ImportRequest, ImportService, Imported, Importer,
 pub use ports::{Project, Timestamp};
 pub use projects::{name_through, ProjectHarp};
 #[cfg(feature = "purge")]
-pub use purge::purge;
+pub use purge::{purge, Announcing};
 pub use registry::{registry, DEFAULT_RETENTION_DAYS};
 pub use session_index::{
     stamp, Captured, PendingMessage, SessionRecord, State, View, NO_SUMMARY, STATES,

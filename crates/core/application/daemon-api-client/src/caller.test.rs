@@ -726,6 +726,118 @@ async fn a_clear_is_keyed_by_the_id_minted_for_it() {
     assert_eq!(world.command_ids(), [sessions::command_id("id-1")]);
 }
 
+/// The commands written, as `(type name, command id)`, in order.
+fn written_in_order(world: &World) -> Vec<(String, angzarr_embedded::v1::Uuid)> {
+    world
+        .commands()
+        .iter()
+        .zip(world.command_ids())
+        .map(|(packed, id)| {
+            let name = packed.type_url.rsplit('.').next().unwrap().to_string();
+            (name, id)
+        })
+        .collect()
+}
+
+// `child_repurpose`: one call clears the child, sets its title, then sends
+// its task as a wake, in that order, each command keyed from the ONE id
+// minted for the call; answered with the child as the projection has it.
+#[tokio::test]
+async fn a_repurpose_clears_then_titles_then_wakes_each_keyed_from_one_id() {
+    let world = World::new();
+    let caller = world.caller(true);
+    let written = caller
+        .repurpose(
+            "brisk-copper-moth",
+            "fix the flaky test",
+            "run the suite twice",
+        )
+        .await
+        .unwrap();
+    assert_eq!(written.id, "id-1");
+    assert_eq!(written.session.summary, "projected");
+    let child = sessions::SessionName::parse(CHILD).unwrap();
+    let names: Vec<String> = written_in_order(&world).into_iter().map(|w| w.0).collect();
+    assert_eq!(names, ["ClearChild", "SetSessionTitle", "SendMessage"]);
+    let commands = world.commands();
+    let clear = wire::ClearChild::decode(commands[0].value.as_slice()).unwrap();
+    assert_eq!(clear.clear_id, "clear:id-1");
+    let title = wire::SetSessionTitle::decode(commands[1].value.as_slice()).unwrap();
+    assert_eq!(title.title, "fix the flaky test");
+    let sent = wire::SendMessage::decode(commands[2].value.as_slice()).unwrap();
+    assert_eq!(sent.message_id, "id-1");
+    assert_eq!(sent.text, "run the suite twice");
+    assert_eq!(sent.urgency, wire::Urgency::Wake as i32);
+    assert_eq!(
+        world.command_ids(),
+        [
+            sessions::command_id("clear:id-1"),
+            sessions::command_id(&format!("title:{}:id-1", child.uid())),
+            sessions::command_id("id-1"),
+        ]
+    );
+}
+
+// Only the caller's own child is repurposed: the clear is first, so the
+// domain's refusal of a session that is not its child comes before a title
+// or a task is written.
+#[tokio::test]
+async fn a_repurpose_of_a_session_that_is_not_its_callers_writes_nothing_after_the_refusal() {
+    let world = World::new();
+    *world.refusing.lock().unwrap() = true;
+    let caller = world.caller(true);
+    let refused = caller.repurpose("brisk-copper-moth", "title", "task").await;
+    assert!(matches!(refused, Err(CallError::Refused(_))), "{refused:?}");
+    assert!(world.commands().is_empty(), "the refused write is not kept");
+    let asked = world.asked();
+    assert_eq!(
+        asked.iter().filter(|a| a.ends_with(":write")).count(),
+        1,
+        "only the clear was tried: {asked:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_repurpose_of_a_closed_child_is_refused_and_writes_nothing() {
+    let world = World::new();
+    *world.closed.lock().unwrap() = true;
+    let caller = world.caller(true);
+    let refused = caller.repurpose("brisk-copper-moth", "t", "x").await;
+    assert_eq!(
+        refused,
+        Err(CallError::Refused(crate::Rejection::Sessions(
+            sessions::SessionRejection::SessionClosed {
+                harp: "brisk-copper-moth".to_string()
+            }
+        )))
+    );
+    assert!(world.commands().is_empty());
+}
+
+// A daemon killed after it applied the clear: the clear is sent again to
+// the next daemon under the SAME command id, and the title and the task
+// follow once each, so a retry is a duplicate, never a second clear.
+#[tokio::test]
+async fn a_repurposes_retry_on_a_new_daemon_repeats_a_command_id_never_a_second_clear() {
+    let world = World::new();
+    world.dying.lock().unwrap().push(1);
+    let caller = world.caller(true);
+    caller
+        .repurpose("brisk-copper-moth", "t", "x")
+        .await
+        .unwrap();
+    let ids = world.command_ids();
+    assert_eq!(ids.len(), 4, "{ids:?}");
+    assert_eq!(ids[0], ids[1], "the clear, sent again as it was");
+    assert_ne!(ids[1], ids[2]);
+    assert_ne!(ids[2], ids[3]);
+    let names: Vec<String> = written_in_order(&world).into_iter().map(|w| w.0).collect();
+    assert_eq!(
+        names,
+        ["ClearChild", "ClearChild", "SetSessionTitle", "SendMessage"]
+    );
+}
+
 // S19's `session stop` (OD-57): the target's CURRENT run is asked to stop,
 // keyed by that run, so a second stop of it is the first's duplicate; the
 // session itself is not written (it stays open).

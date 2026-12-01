@@ -175,6 +175,13 @@ impl<D: Daemons> Caller<D> {
         &self,
         root: Option<&str>,
     ) -> Result<v1::ListApprovalsResponse, CallError> {
+        if self.is_anywhere() {
+            return Err(CallError::Refused(Rejection::Api(
+                ApiRejection::ProjectUnknown {
+                    cwd: self.context.cwd.clone(),
+                },
+            )));
+        }
         let root = match root {
             Some(root) => self.target(root)?.to_string(),
             None => String::new(),
@@ -195,6 +202,13 @@ impl<D: Daemons> Caller<D> {
         if let Some(name) = ApprovalName::parse(word) {
             let name = name.to_string();
             return on_daemon!(self, |api| self.got_named(api, &name).await);
+        }
+        if self.is_anywhere() {
+            return Err(CallError::Refused(Rejection::Api(
+                ApiRejection::ApprovalNeedsProject {
+                    word: word.to_string(),
+                },
+            )));
         }
         if is_ask_name(word) {
             return on_daemon!(self, |api| self.got(api, word).await);

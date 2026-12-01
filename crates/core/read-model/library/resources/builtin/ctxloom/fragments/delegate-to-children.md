@@ -15,6 +15,15 @@ engine and model its agent is bound to, so workers can run on a cheaper model
   what exists; never launch an agent that is not declared. Give it its task in
   `task`: a child with no task sits idle. Name it with `name` when you will
   address it again.
+- Choose the agent for the job. Each declared agent carries its own engine
+  (`claude-code` or `opencode`), model and runtime (`host`,
+  `container-rootless`, `container-rootful`), and `child_launch` picks only
+  the agent. Pick a different vendor's engine for an independent review or a
+  second opinion, a container agent for unwatched or mutating work, a cheap
+  model for lookups and simple edits. `ctxloom agent list` and
+  `ctxloom agent show <name>` say what each is bound to. There is no
+  per-launch engine or runtime override: never ask for one an agent is not
+  bound to; pick another agent, or tell the user it is missing.
 - Talk to a child with `message_send` (`urgency`: `inform`, `wake`, or `steer`
   to interrupt a turn in flight). Its replies reach you as messages at the
   start of your turn.

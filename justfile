@@ -820,6 +820,7 @@ selftest:
     @{{TOP}}/scripts/mcp-env-probe.selftest.sh
     @{{TOP}}/scripts/install-shutdown.selftest.sh
     @{{TOP}}/scripts/home-guard.selftest.sh
+    @{{TOP}}/scripts/mutation-guard.selftest.sh
     @{{TOP}}/scripts/arch-lint-install.selftest.sh
     @TRIM_SWEEP_VERSION='{{cargo_sweep_version}}' {{TOP}}/scripts/trim-targets.selftest.sh
     @{{TOP}}/scripts/land-sweep.selftest.sh

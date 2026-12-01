@@ -99,7 +99,7 @@ fn test_a_project_lists_the_built_in_bundles_under_their_origin() {
         .collect();
     assert_eq!(rows, want);
     let shown = ok(library.bundle_show(&plain(), "ctxloom"));
-    assert_eq!(shown.fragments.len(), 0);
+    assert_eq!(shown.fragments.len(), 1);
     let viewed = ok(library.bundle_view(&plain(), "ctxloom", false));
     assert!(
         viewed.content.contains("prompts/setup-interview.md"),
@@ -249,7 +249,7 @@ fn test_a_built_in_bundle_exports_its_shipped_files() {
     assert_eq!(done.dest, "out/ctxloom");
     assert_eq!(done.source, "<built-in>/ctxloom/bundle.yaml");
     let paths = mem.user_paths();
-    assert_eq!(paths.len(), 3, "{paths:?}");
+    assert_eq!(paths.len(), 4, "{paths:?}");
     assert_eq!(
         mem.user_text("out/ctxloom/prompts/distill.md").as_deref(),
         Some(library::builtin::DISTILL_PROMPT)

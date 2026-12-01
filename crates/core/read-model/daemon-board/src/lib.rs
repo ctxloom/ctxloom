@@ -44,6 +44,9 @@ pub struct EndedTurn {
     pub turn: u64,
     pub message_ids: Vec<String>,
     pub failed: bool,
+    /// It failed as interrupted after a steer's `InterruptRequested` named
+    /// it: the steer cut it on purpose, so it is no failure to report.
+    pub steered: bool,
 }
 
 /// How a turn failed: its class and the engine's own words.
@@ -64,6 +67,9 @@ pub struct RunFold {
     /// The words its end was recorded with (a launch that failed); empty
     /// before it ended.
     pub end_detail: String,
+    /// The turns a steer asked to interrupt (`InterruptRequested`): the
+    /// turn's number and its messages.
+    pub interrupted: Vec<(u64, Vec<String>)>,
 }
 
 impl RunFold {
@@ -229,6 +235,7 @@ impl Board {
                                 turn: done.turn,
                                 message_ids: done.message_ids.clone(),
                                 failed: false,
+                                steered: false,
                             });
                         }
                         RunEvent::TurnFailedRecorded(failed) => {
@@ -236,11 +243,21 @@ impl Board {
                                 class: failed.class,
                                 detail: failed.detail.clone(),
                             });
+                            let cut = failed.class == TurnFailureClass::Interrupted
+                                && run.interrupted.iter().any(|(turn, ids)| {
+                                    *turn == failed.turn
+                                        || (!ids.is_empty() && *ids == failed.message_ids)
+                                });
                             run.ended_turns.push(EndedTurn {
                                 turn: failed.turn,
                                 message_ids: failed.message_ids.clone(),
                                 failed: true,
+                                steered: cut,
                             });
+                        }
+                        RunEvent::InterruptRequested(asked) => {
+                            run.interrupted
+                                .push((asked.turn, asked.message_ids.clone()));
                         }
                         RunEvent::RunEnded(ended) => run.end_detail = ended.detail.clone(),
                         _ => {}

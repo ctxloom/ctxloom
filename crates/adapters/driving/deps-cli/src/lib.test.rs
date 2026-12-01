@@ -104,7 +104,7 @@ macro_rules! served_by_library_api {
                 request: daemon_proto::v1::$request,
             ) -> Result<(daemon_proto::v1::$response, Vec<daemon_proto::v1::Notice>), Failure> {
                 let request = daemon_proto::v1::$request {
-                    $target: format!("{PARENT}{under}"),
+                    $target: library_api::names::join(PARENT, under).map_err(crate::refused)?,
                     ..request
                 };
                 let outcome = library_api::deps::$method(self.0, PARENT, &request);
@@ -571,6 +571,39 @@ fn test_remote_default_sets_clears_and_wants_a_name() {
     assert_eq!(
         go(&fx, &["remote", "default"], TEXT).refused(),
         ("deps-application-default-needs-name", 48)
+    );
+}
+
+#[test]
+fn test_remote_show_takes_the_name_remote_list_prints() {
+    let fx = Fixture::new();
+    fx.origin("origin", URL);
+    let listed = go(&fx, &["remote", "list"], JSON).json();
+    let full = listed["remotes"][0]["name"].as_str().unwrap().to_string();
+    assert_eq!(full, named("remotes/origin"));
+    for how in [JSON, TEXT] {
+        let short = go(&fx, &["remote", "show", "origin"], how);
+        let canonical = go(&fx, &["remote", "show", &full], how);
+        assert_eq!(short.ok().out, canonical.ok().out);
+    }
+}
+
+#[test]
+fn test_remote_show_refuses_a_name_in_another_project_or_of_another_kind() {
+    let fx = Fixture::new();
+    fx.origin("origin", URL);
+    assert_eq!(
+        go(
+            &fx,
+            &["remote", "show", "projects/able-baker/remotes/origin"],
+            JSON
+        )
+        .refused(),
+        ("library-api-name-foreign-project", 48)
+    );
+    assert_eq!(
+        go(&fx, &["remote", "show", &named("agents/dev")], JSON).refused(),
+        ("library-api-name-wrong-kind", 48)
     );
 }
 

@@ -683,3 +683,67 @@ mod opencode_recent_models {
         assert_eq!(opencode_recent_models(&wiring), None);
     }
 }
+
+// A name `list` prints is a name `run --agent` and `run -p` take back
+// (AIP-122): it is planned as the short text it stands for, and one in
+// another project, or of another kind, is refused before the daemon is asked.
+mod named_in {
+    use coded_diagnostic::Diagnostic;
+    use run_application::OneShot;
+
+    use super::super::named_in;
+
+    const PARENT: &str = "projects/calm-otter";
+
+    fn asked(agent: &str, profile: &str) -> OneShot {
+        let mut request = OneShot::default();
+        request.run.agent = agent.to_string();
+        request.run.profile = profile.to_string();
+        request
+    }
+
+    fn code_of(request: &OneShot) -> String {
+        named_in(PARENT, request)
+            .map(|_| String::new())
+            .unwrap_or_else(|error| error.code().to_string())
+    }
+
+    #[test]
+    fn test_the_full_names_list_prints_are_planned_as_the_short_text() {
+        let full = asked(
+            &format!("{PARENT}/agents/captain"),
+            &format!("{PARENT}/bundles/project/profiles/dev"),
+        );
+        let short = named_in(PARENT, &asked("captain", "project#profiles/dev")).unwrap();
+        let named = named_in(PARENT, &full).unwrap();
+        assert_eq!(named.run.agent, short.run.agent);
+        assert_eq!(named.run.profile, short.run.profile);
+        assert_eq!(named.run.agent, "captain");
+    }
+
+    #[test]
+    fn test_the_short_text_is_left_as_it_is() {
+        let request = asked("captain", "personal");
+        let named = named_in(PARENT, &request).unwrap();
+        assert_eq!(
+            (named.run.agent, named.run.profile),
+            ("captain".to_string(), "personal".to_string())
+        );
+    }
+
+    #[test]
+    fn test_a_name_in_another_project_is_refused_with_its_code() {
+        let foreign = asked("projects/able-baker/agents/captain", "");
+        assert_eq!(code_of(&foreign), "library-api-name-foreign-project");
+        let foreign = asked("", "projects/able-baker/bundles/project/profiles/dev");
+        assert_eq!(code_of(&foreign), "library-api-name-foreign-project");
+    }
+
+    #[test]
+    fn test_a_name_of_another_kind_is_refused_with_its_code() {
+        let wrong = asked(&format!("{PARENT}/engines/claude-code"), "");
+        assert_eq!(code_of(&wrong), "library-api-name-wrong-kind");
+        let wrong = asked("", &format!("{PARENT}/agents/captain"));
+        assert_eq!(code_of(&wrong), "library-api-name-wrong-kind");
+    }
+}

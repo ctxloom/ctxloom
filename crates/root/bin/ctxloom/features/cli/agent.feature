@@ -485,6 +485,24 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And the output reports "settings.effort.source" as "default"
       And the output reports "settings.runtime.value" as "host"
 
+    # A client passes back the name `list` printed (AIP-122): `--agent` takes
+    # the full resource name as it takes the short one, and a name in another
+    # project is refused, naming both, not run there.
+    Scenario: A run takes the agent's full resource name as it takes the short one
+      # new: unvisited-pedigree
+      Given an initialized ctxloom project
+      And a profile "dev" exists
+      And I run "ctxloom agent create reviewer --engine claude-code --model haiku --runtime host --profiles dev"
+      When I run "ctxloom run --dry-run --agent reviewer hello --format json"
+      Then the command succeeds
+      And the output reports "agent" as "projects/{project}/agents/reviewer"
+      When I run "ctxloom run --dry-run --agent projects/{project}/agents/reviewer hello --format json"
+      Then the command succeeds
+      And the output reports "agent" as "projects/{project}/agents/reviewer"
+      When I run "ctxloom run --dry-run --agent projects/other-project/agents/reviewer hello --format json"
+      Then the command fails
+      And the output contains "is in projects/other-project"
+
     # Ruling 72 (2026-11-10): the dry run's text shows each setting with the
     # place in the config that said it, as its JSON `settings` does.
     Scenario: A dry run's text shows each setting with the place that said it

@@ -229,6 +229,30 @@ pub(crate) fn joined(parent: &str, under: &str) -> Result<String, Called> {
     library_api::names::join(parent, under).map_err(diagnosed)
 }
 
+/// The session `text` names in `project` (`projects/<p>`): a harp is this
+/// project's session by it; a full name (`projects/<p>/sessions/<harp>`, as
+/// `session list` prints it) is itself, refused where it is not a session's
+/// name or is in another project. One parser for every verb that takes a
+/// session by name here (`session show`, `transcript show`, `remove`).
+pub(crate) fn session_named(project: &str, text: &str) -> Result<String, Called> {
+    if !text.contains('/') {
+        return Ok(format!("{project}/sessions/{text}"));
+    }
+    let name = sessions::SessionName::parse(text).map_err(|_| {
+        diagnosed(library_api::NameRefused::Malformed {
+            name: text.to_string(),
+        })
+    })?;
+    match name.project().to_string() == project {
+        true => Ok(name.to_string()),
+        false => Err(diagnosed(library_api::NameRefused::ForeignProject {
+            name: text.to_string(),
+            project: name.project().to_string(),
+            acting: project.to_string(),
+        })),
+    }
+}
+
 /// The agent a run names, as a person types it ([`library_api::names::agent_text`]).
 pub(crate) fn agent_named(parent: &str, text: &str) -> Result<String, Called> {
     library_api::names::agent_text(parent, text).map_err(diagnosed)

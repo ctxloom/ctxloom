@@ -295,6 +295,7 @@ fn own_write<W: ChildWrites>(
     match &session.verb {
         Some(SessionVerb::Keep(args)) => {
             let kept = !args.undo;
+            let harp = harp_of(&args.harp);
             runtime
                 .block_on(writes.keep(&args.harp, kept))
                 .map_err(call_failure)?;
@@ -302,17 +303,17 @@ fn own_write<W: ChildWrites>(
                 Format::Text if kept => writeln!(
                     out,
                     "{} is marked keep: its transcript is kept at any age",
-                    args.harp
+                    harp
                 ),
                 Format::Text => writeln!(
                     out,
                     "{} is no longer marked keep: its transcript is reclaimable once session_transcript_retention has passed since it ended",
-                    args.harp
+                    harp
                 ),
                 _ => write_json(
                     out,
                     &KeepDoc {
-                        harp: args.harp.clone(),
+                        harp: harp.to_string(),
                         kept,
                     },
                 ),
@@ -331,12 +332,10 @@ fn own_write<W: ChildWrites>(
             let written = runtime
                 .block_on(writes.title(&args.harp, &args.title))
                 .map_err(call_failure)?;
+            let harp = harp_of(&args.harp);
             wrote(match format {
-                Format::Text => writeln!(out, "{}: titled {:?}", args.harp, args.title),
-                _ => write_json(
-                    out,
-                    &TitleDoc::new(&args.harp, &args.title, written.applied),
-                ),
+                Format::Text => writeln!(out, "{harp}: titled {:?}", args.title),
+                _ => write_json(out, &TitleDoc::new(harp, &args.title, written.applied)),
             })?;
             Ok(Some(Done::default()))
         }

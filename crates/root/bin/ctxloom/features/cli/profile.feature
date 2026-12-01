@@ -84,6 +84,22 @@ Feature: profile — the composition that decides what an agent actually receive
         | --format json | projects/{project}/bundles/project/profiles/dev | day-to-day-work |
         | --format text | Profiles (1):  | day-to-day-work        |
 
+    # A client passes back the name `list` printed (AIP-122): `show` takes the
+    # profile's full resource name as it takes the short one, and a name in
+    # another project is refused, not read there.
+    Scenario: Show takes the profile's full resource name as it takes the short one
+      # new: unvisited-pedigree
+      Given an initialized ctxloom project
+      And a bundle "demo" exists
+      And I run "ctxloom profile create dev --include demo -d day-to-day-work"
+      When I run "ctxloom profile show projects/{project}/bundles/project/profiles/dev --format json"
+      Then the command succeeds
+      And the output reports "name" as "projects/{project}/bundles/project/profiles/dev"
+      And the output reports "description" as "day-to-day-work"
+      When I run "ctxloom profile show projects/other-project/bundles/project/profiles/dev --format json"
+      Then the command fails
+      And the output contains "is in projects/other-project"
+
     # A profile with nothing to draw on has nothing to compose, so creation
     # refuses rather than writing a file that would assemble to nothing later
     # — the silent no-op this project is prone to, moved forward to the one

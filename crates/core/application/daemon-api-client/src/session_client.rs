@@ -439,7 +439,7 @@ impl<D: Daemons> SessionReads for Client<D> {
     async fn get_session(&self, harp: &str) -> Result<v1::Session, CallError> {
         self.on_daemon(async |api: &D::Api| {
             let request = v1::GetSessionRequest {
-                name: format!("{}/sessions/{harp}", self.project(api).await?),
+                name: crate::client::session_named(&self.project(api).await?, harp)?,
             };
             api.get_session(request).await
         })
@@ -449,7 +449,10 @@ impl<D: Daemons> SessionReads for Client<D> {
     async fn get_transcript(&self, harp: &str) -> Result<v1::Transcript, CallError> {
         self.on_daemon(async |api: &D::Api| {
             let request = v1::GetTranscriptRequest {
-                name: format!("{}/sessions/{harp}/transcript", self.project(api).await?),
+                name: format!(
+                    "{}/transcript",
+                    crate::client::session_named(&self.project(api).await?, harp)?
+                ),
             };
             api.get_transcript(request).await
         })
@@ -469,7 +472,7 @@ impl<D: Daemons> Client<D> {
         let request_id = (self.ids)();
         self.on_daemon(async |api: &D::Api| {
             let request = v1::DeleteSessionRequest {
-                name: format!("{}/sessions/{harp}", self.project(api).await?),
+                name: crate::client::session_named(&self.project(api).await?, harp)?,
                 request_id: request_id.clone(),
                 caller: Some(self.caller.clone()),
                 ..asked.clone()

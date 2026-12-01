@@ -706,6 +706,25 @@ fn rename_sets_the_title_and_says_so() {
     );
 }
 
+// A name `session list` prints is a name `keep` and `rename` take back
+// (AIP-122): the writer resolves it as it resolves a harp, and the answer
+// says the session's harp either way, so the two forms answer alike.
+#[test]
+fn keep_and_rename_answer_a_full_name_as_they_answer_its_harp() {
+    const FULL: &str = "projects/calm-otter/sessions/amber-swift-owl";
+    for format in [Format::Json, Format::Text] {
+        let writes = Writes::default();
+        let short = child_go(&writes, format, &["keep", "amber-swift-owl"]);
+        let full = child_go(&writes, format, &["keep", FULL]);
+        assert!(short.result.is_ok() && full.result.is_ok());
+        assert_eq!(short.out, full.out);
+        let short = child_go(&writes, format, &["rename", "amber-swift-owl", "a title"]);
+        let full = child_go(&writes, format, &["rename", FULL, "a title"]);
+        assert!(short.result.is_ok() && full.result.is_ok());
+        assert_eq!(short.out, full.out);
+    }
+}
+
 #[test]
 fn the_harp_changing_edit_is_gone() {
     assert!(Session::augment_args(Command::new("session"))

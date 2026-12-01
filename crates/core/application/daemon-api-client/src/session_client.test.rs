@@ -980,3 +980,58 @@ async fn a_hook_asks_for_its_sessions_owed_context_by_name() {
     let envs = daemons.template.envs.lock().unwrap().clone();
     assert_eq!(envs[1], Some(caller("/work")));
 }
+
+// A name `session list` prints is a name `session show`, `transcript show`
+// and `remove` take back (AIP-122): the same session as its harp, and one in
+// another project refused with its code before the daemon is asked.
+#[tokio::test]
+async fn a_full_session_name_is_the_session_its_harp_names() {
+    let daemons = Fakes::new();
+    let client = in_project(&daemons);
+    let full = "projects/calm-otter/sessions/amber-swift-owl";
+    let short = client.get_session("amber-swift-owl").await.unwrap();
+    assert_eq!(client.get_session(full).await.unwrap().name, short.name);
+    assert_eq!(
+        client.get_transcript(full).await.unwrap().name,
+        client.get_transcript("amber-swift-owl").await.unwrap().name
+    );
+    let Removed::Done(by_name) = client.delete_session(full, false, true).await.unwrap() else {
+        panic!("not removed")
+    };
+    let Removed::Done(by_harp) = client
+        .delete_session("amber-swift-owl", false, true)
+        .await
+        .unwrap()
+    else {
+        panic!("not removed")
+    };
+    assert_eq!(by_name.name, by_harp.name);
+}
+
+#[tokio::test]
+async fn a_session_name_in_another_project_or_of_no_shape_is_refused() {
+    let daemons = Fakes::new();
+    let client = in_project(&daemons);
+    let foreign = "projects/able-baker/sessions/amber-swift-owl";
+    for refused in [
+        client.get_session(foreign).await.unwrap_err(),
+        client.get_transcript(foreign).await.unwrap_err(),
+        client
+            .delete_session(foreign, false, true)
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(
+            coded_diagnostic::Diagnostic::code(&refused),
+            "library-api-name-foreign-project"
+        );
+    }
+    let malformed = client
+        .get_session("projects/calm-otter/agents/dev")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(&malformed),
+        "library-api-name-malformed"
+    );
+}

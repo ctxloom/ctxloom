@@ -558,6 +558,54 @@ fn action_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
     }
 }
 
+/// The rejections that are about the daemon's own state or its client.
+fn daemon_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
+    match name {
+        "ctxloom.v1.DaemonHosting" => {
+            decode::<v1::DaemonHosting>(refusal).map(|r| ApiRejection::DaemonHosting {
+                runs: r.runs,
+                harps: r.harps,
+            })
+        }
+        "ctxloom.v1.DaemonDraining" => {
+            decode::<v1::DaemonDraining>(refusal).map(|r| ApiRejection::Draining {
+                daemon: r.version,
+                harps: r.harps,
+            })
+        }
+        "ctxloom.v1.ClientVersionMismatch" => client_version(refusal),
+        "ctxloom.v1.ClientApiRevisionMismatch" => client_api_revision(refusal),
+        _ => decode::<v1::DaemonHomeGone>(refusal).map(|r| ApiRejection::HomeGone { home: r.home }),
+    }
+}
+
+/// The rejections that are about a write's arguments, plan or configuration.
+fn write_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
+    match name {
+        "ctxloom.v1.AgeInvalid" => {
+            decode::<v1::AgeInvalid>(refusal).map(|r| ApiRejection::AgeInvalid {
+                key: r.key,
+                value: r.value,
+            })
+        }
+        "ctxloom.v1.EtagInvalid" => {
+            decode::<v1::EtagInvalid>(refusal).map(|r| ApiRejection::EtagInvalid { etag: r.etag })
+        }
+        "ctxloom.v1.PlanStale" => {
+            decode::<v1::PlanStale>(refusal).map(|r| ApiRejection::PlanStale {
+                seen: r.seen,
+                now: r.now,
+            })
+        }
+        "ctxloom.v1.NeedsUnanswered" => decode::<v1::NeedsUnanswered>(refusal)
+            .map(|r| ApiRejection::NeedsUnanswered { needs: r.need_ids }),
+        _ => decode::<v1::ConfigUnreadable>(refusal).map(|r| ApiRejection::ConfigUnreadable {
+            root: r.root,
+            detail: r.detail,
+        }),
+    }
+}
+
 /// The rejection a typed refusal is, by its type; `None` for one this
 /// crate does not know.
 pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
@@ -584,44 +632,16 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         | "ctxloom.v1.SessionRunIsEnded"
         | "ctxloom.v1.SessionNotHosted"
         | "ctxloom.v1.RunNotFound" => action_rejection(name, refusal).map(Rejection::Api),
-        "ctxloom.v1.DaemonHosting" => decode::<v1::DaemonHosting>(refusal).and_then(|r| {
-            api(ApiRejection::DaemonHosting {
-                runs: r.runs,
-                harps: r.harps,
-            })
-        }),
-        "ctxloom.v1.DaemonDraining" => decode::<v1::DaemonDraining>(refusal).and_then(|r| {
-            api(ApiRejection::Draining {
-                daemon: r.version,
-                harps: r.harps,
-            })
-        }),
-        "ctxloom.v1.ClientVersionMismatch" => client_version(refusal).and_then(api),
-        "ctxloom.v1.ClientApiRevisionMismatch" => client_api_revision(refusal).and_then(api),
-        "ctxloom.v1.DaemonHomeGone" => decode::<v1::DaemonHomeGone>(refusal)
-            .and_then(|r| api(ApiRejection::HomeGone { home: r.home })),
-        "ctxloom.v1.AgeInvalid" => decode::<v1::AgeInvalid>(refusal).and_then(|r| {
-            api(ApiRejection::AgeInvalid {
-                key: r.key,
-                value: r.value,
-            })
-        }),
-        "ctxloom.v1.EtagInvalid" => decode::<v1::EtagInvalid>(refusal)
-            .and_then(|r| api(ApiRejection::EtagInvalid { etag: r.etag })),
-        "ctxloom.v1.PlanStale" => decode::<v1::PlanStale>(refusal).and_then(|r| {
-            api(ApiRejection::PlanStale {
-                seen: r.seen,
-                now: r.now,
-            })
-        }),
-        "ctxloom.v1.NeedsUnanswered" => decode::<v1::NeedsUnanswered>(refusal)
-            .and_then(|r| api(ApiRejection::NeedsUnanswered { needs: r.need_ids })),
-        "ctxloom.v1.ConfigUnreadable" => decode::<v1::ConfigUnreadable>(refusal).and_then(|r| {
-            api(ApiRejection::ConfigUnreadable {
-                root: r.root,
-                detail: r.detail,
-            })
-        }),
+        "ctxloom.v1.DaemonHosting"
+        | "ctxloom.v1.DaemonDraining"
+        | "ctxloom.v1.ClientVersionMismatch"
+        | "ctxloom.v1.ClientApiRevisionMismatch"
+        | "ctxloom.v1.DaemonHomeGone" => daemon_rejection(name, refusal).map(Rejection::Api),
+        "ctxloom.v1.AgeInvalid"
+        | "ctxloom.v1.EtagInvalid"
+        | "ctxloom.v1.PlanStale"
+        | "ctxloom.v1.NeedsUnanswered"
+        | "ctxloom.v1.ConfigUnreadable" => write_rejection(name, refusal).map(Rejection::Api),
         "ctxloom.v1.RemovalRefusal" => decode::<v1::RemovalRefusal>(refusal).and_then(|r| {
             let harp = r
                 .plan

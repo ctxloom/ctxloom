@@ -509,3 +509,12 @@ fn a_successful_answer_in_json_is_the_approval() {
         "{out}"
     );
 }
+
+#[test]
+fn test_another_session_verb_is_not_approvals() {
+    let matches = noun()
+        .try_get_matches_from(["session", "list"])
+        .expect("the line parses");
+    let session = Session::from_arg_matches(&matches).expect("the matches read");
+    assert!(!is_approvals(&session));
+}

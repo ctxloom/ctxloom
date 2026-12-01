@@ -317,6 +317,46 @@ impl daemon_api_client::DaemonApi for Launching {
             ..daemon_proto::v1::HandOff::default()
         })
     }
+    async fn delete_session(
+        &self,
+        r: daemon_proto::v1::DeleteSessionRequest,
+    ) -> Result<daemon_proto::v1::DeleteSessionResponse, daemon_api_client::Called> {
+        let presentable = r.caller.as_ref().and_then(|c| c.presentable.as_ref());
+        self.0.lock().unwrap().push(format!(
+            "delete {} validate={} etag={} answers={} ask={:?} launch={:?}",
+            r.name,
+            r.validate_only,
+            r.etag,
+            r.answers.len(),
+            presentable.map(|p| p.can_ask),
+            presentable.map(|p| p.can_launch),
+        ));
+        Ok(daemon_proto::v1::DeleteSessionResponse {
+            etag: "7".to_string(),
+            needs: vec![a_confirm()],
+            ..daemon_proto::v1::DeleteSessionResponse::default()
+        })
+    }
+    async fn create_fragment(
+        &self,
+        r: daemon_proto::v1::CreateFragmentRequest,
+    ) -> Result<daemon_proto::v1::CreateFragmentResponse, daemon_api_client::Called> {
+        let presentable = r.caller.as_ref().and_then(|c| c.presentable.as_ref());
+        self.0.lock().unwrap().push(format!(
+            "create {} {} validate={} answers={} given={} ask={:?} launch={:?}",
+            r.parent,
+            r.fragment_id,
+            r.validate_only,
+            r.answers.len(),
+            r.fragment.is_some(),
+            presentable.map(|p| p.can_ask),
+            presentable.map(|p| p.can_launch),
+        ));
+        Ok(daemon_proto::v1::CreateFragmentResponse {
+            needs: vec![a_confirm()],
+            ..daemon_proto::v1::CreateFragmentResponse::default()
+        })
+    }
     async fn send_message(
         &self,
         r: daemon_proto::v1::SendMessageRequest,
@@ -481,6 +521,19 @@ impl super::Elicit for Engine {
     }
 }
 
+fn a_confirm() -> daemon_proto::v1::Need {
+    daemon_proto::v1::Need {
+        id: "confirm".to_string(),
+        optional: false,
+        kind: Some(daemon_proto::v1::need::Kind::Confirm(
+            daemon_proto::v1::Confirm {
+                text: "Go on?".to_string(),
+                ..daemon_proto::v1::Confirm::default()
+            },
+        )),
+    }
+}
+
 fn session_caller(daemons: &Launching) -> daemon_api_client::Caller<Launching> {
     daemon_api_client::Caller::new(
         daemons.clone(),
@@ -619,4 +672,120 @@ async fn a_previews_needs_are_each_asked_and_answered() {
         super::answers(&Engine::default(), &[]).await,
         Some(Vec::new())
     );
+}
+
+// The test build's removal: a preview first, its needs put to the engine,
+// then the apply with the preview's etag and the engine's answers; an
+// engine that declines leaves it a preview.
+#[tokio::test]
+async fn a_test_removal_previews_asks_and_applies_with_the_previews_etag() {
+    let daemons = Launching::default();
+    let engine = Engine::answering(true);
+    let done = super::dispatch(
+        &session_caller(&daemons),
+        &engine,
+        super::TEST_REMOVE_SESSION,
+        &args(json!({"session": "brisk-copper-moth"})),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("answered"));
+    let name = "projects/calm-quiet-heron/sessions/brisk-copper-moth";
+    let calls: Vec<String> = daemons
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|a| a.starts_with("delete"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            format!(
+                "delete {name} validate=true etag= answers=0 ask=Some(true) launch=Some(false)"
+            ),
+            format!(
+                "delete {name} validate=false etag=7 answers=1 ask=Some(true) launch=Some(false)"
+            ),
+        ]
+    );
+    assert_eq!(engine.asked().len(), 1);
+    assert!(done[0].contains("\"etag\":\"7\""), "{done:?}");
+
+    let declining = Launching::default();
+    let said = super::dispatch(
+        &session_caller(&declining),
+        &Engine::answering(false),
+        super::TEST_REMOVE_SESSION,
+        &args(json!({"session": "brisk-copper-moth"})),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("answered"));
+    assert_eq!(said, ["\"brisk-copper-moth\" was not removed"]);
+    let applies = declining
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|a| a.starts_with("delete") && a.contains("validate=false"))
+        .count();
+    assert_eq!(applies, 0);
+}
+
+// The test build's fragment create: its preview, then the apply with the
+// engine's answers, the fragment id carried in both.
+#[tokio::test]
+async fn a_test_fragment_create_previews_asks_and_applies() {
+    let daemons = Launching::default();
+    let done = super::dispatch(
+        &session_caller(&daemons),
+        &Engine::answering(true),
+        super::TEST_CREATE_FRAGMENT,
+        &args(json!({"bundle": "demo", "fragment": "golang"})),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("answered"));
+    let calls: Vec<String> = daemons
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|a| a.starts_with("create"))
+        .cloned()
+        .collect();
+    let parent = calls[0].split(' ').nth(1).unwrap().to_string();
+    assert!(parent.ends_with("/bundles/demo"), "{parent}");
+    assert_eq!(
+        calls,
+        [
+            format!("create {parent} golang validate=true answers=0 given=true ask=Some(true) launch=Some(false)"),
+            format!("create {parent} golang validate=false answers=1 given=true ask=Some(true) launch=Some(false)"),
+        ]
+    );
+    assert!(done[0].contains("needs"), "{done:?}");
+
+    let declining = Launching::default();
+    let said = super::dispatch(
+        &session_caller(&declining),
+        &Engine::answering(false),
+        super::TEST_CREATE_FRAGMENT,
+        &args(json!({"bundle": "demo", "fragment": "golang"})),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("answered"));
+    assert_eq!(said, ["\"golang\" was not created"]);
+}
+
+// A test tool the build does not know is refused as an unknown tool.
+#[tokio::test]
+async fn an_unknown_tool_is_refused_by_name() {
+    let daemons = Launching::default();
+    let refused = super::dispatch(
+        &session_caller(&daemons),
+        &Engine::default(),
+        "no_such_tool",
+        &args(json!({})),
+    )
+    .await;
+    assert!(refused.is_err());
 }

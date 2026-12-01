@@ -35,6 +35,9 @@ fn context() -> v1::Caller {
 
 #[derive(Default)]
 struct Seen {
+    /// Whether every write the daemon answers was already recorded (a
+    /// duplicate: applied false).
+    duplicate: bool,
     /// Each call, `<daemon>:<what>`.
     asked: Vec<String>,
     /// Each write's book.
@@ -283,6 +286,55 @@ impl DaemonApi for Fake {
         })
     }
 
+    async fn import_sessions(
+        &self,
+        r: v1::ImportSessionsRequest,
+    ) -> Result<v1::ImportSessionsResponse, Called> {
+        self.ask(&format!("import {}", r.request_id));
+        Ok(v1::ImportSessionsResponse {
+            already: vec![r.request_id],
+            ..v1::ImportSessionsResponse::default()
+        })
+    }
+
+    async fn deliver_hook_context(
+        &self,
+        r: v1::DeliverHookContextRequest,
+    ) -> Result<v1::HookContext, Called> {
+        let caller = r.caller.unwrap_or_default();
+        self.ask(&format!(
+            "hook-context {} {} {} {} [{}] {}",
+            r.name,
+            caller.cwd,
+            caller.client.map(|c| c.program).unwrap_or_default(),
+            r.budget,
+            r.urgencies.join(","),
+            r.wake_nonce
+        ));
+        Ok(v1::HookContext {
+            offered: vec!["m1".to_string()],
+            ..v1::HookContext::default()
+        })
+    }
+
+    async fn acknowledge_hook_delivery(
+        &self,
+        r: v1::AcknowledgeHookDeliveryRequest,
+    ) -> Result<v1::HookDeliveryAcknowledged, Called> {
+        let caller = r.caller.unwrap_or_default();
+        self.ask(&format!(
+            "hook-ack {} {} {} [{}] {}",
+            r.name,
+            caller.cwd,
+            caller.client.map(|c| c.program).unwrap_or_default(),
+            r.message_ids.join(","),
+            r.wake_nonce
+        ));
+        Ok(v1::HookDeliveryAcknowledged {
+            delivered: r.message_ids,
+        })
+    }
+
     async fn send_message(
         &self,
         r: v1::SendMessageRequest,
@@ -460,8 +512,9 @@ impl DaemonApi for Fake {
             }],
             false => Vec::new(),
         };
+        let applied = !self.seen.lock().unwrap().duplicate;
         Ok(Synced {
-            applied: true,
+            applied,
             projections,
         })
     }
@@ -1071,6 +1124,12 @@ async fn a_launch_is_the_hand_off_then_the_owners_launch_child() {
     // The launch's inputs ride it: the agent, the daemon's sealed values and
     // the places of her settings as the daemon answered them.
     assert_eq!(launched.agent, "dev");
+    let program = launched.client_program.expect("the client's program");
+    assert_eq!(
+        (program.name.as_str(), program.directory.as_str()),
+        ("ctxloom", "/opt/ctxloom"),
+        "the launching client's program rides the launch"
+    );
     let [token] = launched.env.as_slice() else {
         panic!("one variable: {:?}", launched.env);
     };
@@ -1757,4 +1816,121 @@ fn only_an_empty_not_owner_is_told_its_requester() {
         value: Vec::new(),
     });
     assert_eq!(world.user(false).naming_requester(bare.clone()), bare);
+}
+
+// The launch lock's name is shared with the daemon's sweep, which probes it
+// by this spelling.
+#[test]
+fn a_launch_lock_is_named_launch_then_the_childs_stable_id() {
+    assert_eq!(super::launch_lock_name("abc-123"), "launch-abc-123");
+}
+
+// The launching client's program is what the child's hooks run; a client
+// naming none names none.
+#[test]
+fn a_clients_program_is_the_childs_and_none_named_is_none() {
+    let named = v1::Client {
+        program: "ctxloom".to_string(),
+        program_dir: "/opt/bin".to_string(),
+        ..v1::Client::default()
+    };
+    let program = super::program_of(Some(&named));
+    assert_eq!(
+        (program.name.as_str(), program.directory.as_str()),
+        ("ctxloom", "/opt/bin")
+    );
+    let unnamed = v1::Client {
+        program_dir: "/opt/bin".to_string(),
+        ..v1::Client::default()
+    };
+    assert_eq!(
+        super::program_of(Some(&unnamed)),
+        sessions::ChildProgram::default()
+    );
+    assert_eq!(super::program_of(None), sessions::ChildProgram::default());
+}
+
+// A repurpose is applied when ANY of its steps was: a clear and a title
+// already recorded, a task still new.
+#[tokio::test]
+async fn a_repurpose_is_applied_when_only_its_task_was_new() {
+    let world = World::new();
+    world.seen.lock().unwrap().duplicate = true;
+    let caller = world.caller(true);
+    let written = caller
+        .repurpose("brisk-copper-moth", "t", "x")
+        .await
+        .unwrap();
+    assert!(written.applied, "the wake was sent, so the call applied");
+}
+
+// A hook's two calls carry the caller's own context (its client) with the
+// hook's working directory laid over it.
+#[tokio::test]
+async fn a_hooks_context_and_acknowledgement_carry_the_callers_client_and_the_hooks_cwd() {
+    let world = World::new();
+    let caller = world.caller(false);
+    let context = caller
+        .hook_context("hook", (&["inform", "wake"], "nonce1"), 500, "/work/dir")
+        .await
+        .unwrap();
+    assert_eq!(context.offered, ["m1"]);
+    let acknowledged = caller
+        .acknowledge_hook_delivery(&["m1".to_string()], "nonce1", "/work/dir")
+        .await
+        .unwrap();
+    assert_eq!(acknowledged, ["m1"]);
+    assert_eq!(
+        world.asked(),
+        [
+            format!("1:hook-context {ME} /work/dir ctxloom 500 [inform,wake] nonce1"),
+            format!("2:hook-ack {ME} /work/dir ctxloom [m1] nonce1"),
+        ]
+    );
+}
+
+// The caller's owner is the owner its own session names; the user has none.
+#[tokio::test]
+async fn a_callers_parent_is_the_owner_its_session_names_and_the_user_has_none() {
+    let world = World::new();
+    assert_eq!(world.caller(false).parent().await.unwrap(), ME);
+    let refused = world.user(false).parent().await.unwrap_err();
+    assert!(matches!(
+        refused,
+        CallError::Refused(crate::Rejection::Api(
+            crate::ApiRejection::NameInvalid { .. }
+        ))
+    ));
+    let primary = Caller::new(
+        world.reached(false),
+        "projects/calm-quiet-heron/sessions/lone-over-bird",
+        context(),
+        Box::new(|| "id".to_string()),
+    )
+    .unwrap();
+    assert!(primary.parent().await.is_err(), "a primary has no owner");
+}
+
+// A keep is the domain's `SetKept` on the target under the call's id, and
+// answers the session as the projection has it.
+#[tokio::test]
+async fn a_keep_sends_set_kept_and_answers_the_projected_session() {
+    let world = World::new();
+    let caller = world.user(true);
+    let written = caller.keep("brisk-copper-moth", true).await.unwrap();
+    assert!(written.applied);
+    assert_eq!(written.id, "id-1");
+    assert_eq!(written.session.summary, "projected");
+    let commands = world.commands();
+    let kept = wire::SetKept::decode(commands[0].value.as_slice()).unwrap();
+    assert!(kept.kept);
+}
+
+// An import is the daemon's, under an id minted for the call.
+#[tokio::test]
+async fn an_import_is_asked_of_the_daemon_under_the_calls_id() {
+    let world = World::new();
+    let imported = world.user(false).import().await.unwrap();
+    assert_eq!(imported.already, ["id-1"]);
+    assert_eq!(world.asked(), ["1:import id-1"]);
 }

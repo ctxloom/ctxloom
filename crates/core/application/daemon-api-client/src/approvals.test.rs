@@ -534,3 +534,19 @@ async fn a_bare_ask_name_or_a_harp_outside_a_project_is_refused_naming_the_full_
     }
     assert!(seen.lock().unwrap().asked.is_empty());
 }
+
+// The answering seam's allow-always is the caller's own.
+#[tokio::test]
+async fn the_answering_seams_allow_tool_is_asked_of_the_daemon() {
+    let (caller, seen) = user();
+    let mut other = waiting("ask-a-b", CHILD_NAME);
+    other.name = format!("{OTHER}/approvals/ask-a-b");
+    other.agent = "dev".to_string();
+    crate::ApprovalAnswers::allow_tool(&caller, &other, "Bash(ls)", Some("7"))
+        .await
+        .unwrap();
+    let asked = seen.lock().unwrap().asked.clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].starts_with("allow "), "{asked:?}");
+    assert!(asked[0].contains("Bash(ls)"), "{asked:?}");
+}

@@ -119,3 +119,17 @@ fn test_an_editors_program_is_never_taken_for_a_launch() {
     let editor = editor(API_REVISION, "v1");
     assert_eq!(program_of(editor.client.as_ref()), None);
 }
+
+// The API itself admits through the daemon's own stamp.
+#[test]
+fn test_the_api_admits_by_the_stamp_it_was_given() {
+    use crate::Calls;
+    let f = crate::server::tests::fixture(vec![]);
+    let own = caller(&f.api.parts.about.version);
+    assert!(Calls::admit(&f.api, Some(&own)).is_ok());
+    let other = caller("v0.0.0-other");
+    assert_eq!(
+        mismatch(Calls::admit(&f.api, Some(&other))).client_version,
+        "v0.0.0-other"
+    );
+}

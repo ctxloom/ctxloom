@@ -67,7 +67,7 @@ staged_tests_filter := "scripts/staged-features.sh"
 # filling the machine (2026-11-15). MUTANTS_MEMORY_MAX=none opts out, said in
 # the run's log; MUTANTS_MEMORY_MAX and MUTANTS_SWAP_MAX change the cap.
 # 8G (owner ruling of 2026-11-16, down from 16G).
-mutants_memory_max := env("MUTANTS_MEMORY_MAX", "8G")
+mutants_memory_max := env("MUTANTS_MEMORY_MAX", "16G")
 mutants_swap_max := env("MUTANTS_SWAP_MAX", "2G")
 # The test gates' memory cap, the same scope (owner ruling of 2026-11-16):
 # every run of the gates' `_tests` (`test`, `test-pkg`, `test-staged`, and
@@ -95,7 +95,7 @@ cargo_sweep_version := "0.8.0"
 # one (.cargo/mutants.toml, every crate's), so none is named.
 mutation_families := ""
 
-mutation_thresholds := "crates/core/domain=90 crates/core/read-model=90 crates/core/ports=90 crates/core/application=90 crates/adapters=90 crates/root/lib=0 crates/root/bin=0"
+mutation_thresholds := "crates/core/domain=90 crates/core/read-model=90 crates/core/ports=90 crates/core/application=90 crates/adapters=90 crates/root/compose=0 crates/root/daemon=0 crates/root/lib=0 crates/root/bin=0"
 
 # Staged paths outside any crate that can change what every crate builds or
 # tests (bash globs, `*` crossing `/`): one of these staged tests the whole

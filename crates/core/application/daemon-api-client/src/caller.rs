@@ -95,7 +95,7 @@ pub struct Caller<D> {
     /// What every request made on its user's behalf carries of this client
     /// (owner, 2026-11-18): its directory, its whole environment (S7) and
     /// which client it is.
-    context: v1::Caller,
+    pub(crate) context: v1::Caller,
     pub(crate) ids: RequestIds,
     /// Mints a child's harp where a launch names none.
     names: Option<RequestIds>,
@@ -274,6 +274,28 @@ impl<D: Daemons> Caller<D> {
             locks: None,
             projects: None,
         })
+    }
+
+    /// The USER where her directory is in no ctxloom project: she can name
+    /// anything by its full name (an ask's `projects/{p}/approvals/{ask}`),
+    /// and nothing that means "this project's" ([`Caller::here`]).
+    pub fn user_anywhere(daemons: D, context: v1::Caller, ids: RequestIds) -> Caller<D> {
+        Caller {
+            daemons,
+            project: ProjectName::parse(EVERY_PROJECT)
+                .unwrap_or_else(|_| unreachable!("{EVERY_PROJECT} is a project name")),
+            me: None,
+            context,
+            ids,
+            names: None,
+            locks: None,
+            projects: None,
+        }
+    }
+
+    /// Whether this caller stands in no project ([`Caller::user_anywhere`]).
+    pub(crate) fn is_anywhere(&self) -> bool {
+        self.project.to_string() == EVERY_PROJECT
     }
 
     /// This caller, a launch into another project registering it through
@@ -874,6 +896,46 @@ impl<D: Daemons> Caller<D> {
             session,
             id: clear_id,
             applied,
+        })
+    }
+
+    /// `child_repurpose`: the child `target` turned to a new task in one
+    /// call: its conversation cleared, its title set, then `task` sent as a
+    /// wake, in that order, each as the domain command it is on its own.
+    /// ONE id is minted for the call and every command is keyed from it
+    /// (`clear:<id>`, `title:<uid>:<id>`, the message `<id>`), so a step
+    /// sent again to a new daemon is a duplicate. The clear is first, and
+    /// it judges the target (not the caller's child, closed, unknown), so
+    /// a refused repurpose has written nothing. The task is sent only
+    /// after the clear is recorded; the daemon then hands the engine the
+    /// clear ahead of the task (the plan's order, the engine's one queue).
+    pub async fn repurpose(
+        &self,
+        target: &str,
+        title: &str,
+        task: &str,
+    ) -> Result<Written, CallError> {
+        let name = self.target(target)?;
+        let call = (self.ids)();
+        let clear_id = format!("clear:{call}");
+        let title_key = format!("title:{}:{call}", name.uid());
+        let (_, cleared) = on_daemon!(self, |api| self.cleared(api, &name, &clear_id).await)?;
+        let (_, titled) = on_daemon!(self, |api| self.titled(api, &name, title, &title_key).await)
+            .map_err(|error| known(error, &name))?;
+        let sent = on_daemon!(self, |api| self
+            .sent(api, &name, &call, Urgency::Wake, task, None)
+            .await)?;
+        let Some((session, applied)) = sent else {
+            return Err(CallError::Refused(Rejection::Api(
+                ApiRejection::WakeInformOnly {
+                    harp: name.harp().to_string(),
+                },
+            )));
+        };
+        Ok(Written {
+            session,
+            id: call,
+            applied: cleared || titled || applied,
         })
     }
 

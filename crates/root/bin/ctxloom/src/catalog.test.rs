@@ -216,6 +216,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "editor-process",
         "engine-claude",
         "engine-opencode",
+        "held-projection",
         "hook-cli",
         "hook-listener",
         "hook-tls",

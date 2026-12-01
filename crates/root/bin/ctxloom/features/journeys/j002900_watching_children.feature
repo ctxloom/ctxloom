@@ -39,7 +39,7 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
     # new: the table, owner and children.
     When Alice opens `ctxloom top` at her terminal
     Then the table's top part has a row for "amber-quiet-heron" with its children "brisk-copper-moth" and "quiet-silver-fern" under it
-    And each row shows its state, its agent, its engine and its owner
+    And each row shows its state and its agent, and its engine and owner are in its details
     And one row is selected, and the bottom part shows that session's asks and log
 
   # A child's engine wants to run a command that its permissions say to ask

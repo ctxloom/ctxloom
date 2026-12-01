@@ -84,6 +84,25 @@ fn parts(frame: &[String]) -> Parts {
         .iter()
         .position(|l| l.trim_start().starts_with("NAME "))
         .unwrap_or_else(|| panic!("no header row in {frame:#?}"));
+    HARP_AT.set(frame[columns].trim_start().find("HARP"));
+    if let Some(details) = frame.iter().position(|l| l.starts_with("--- details of")) {
+        // The details stand where the asks and the log were: their lines are
+        // the asks section, and the log has none.
+        return Parts {
+            header: frame[0].clone(),
+            status: frame[1..columns].to_vec(),
+            columns: frame[columns].clone(),
+            rows: frame[columns + 1..details]
+                .iter()
+                .filter(|l| !is_project_line(l))
+                .cloned()
+                .collect(),
+            asks_title: frame[details].clone(),
+            asks: frame[details + 1..].to_vec(),
+            log_title: String::new(),
+            log: Vec::new(),
+        };
+    }
     let asks = at("--- asks of");
     let log = at("--- log of");
     Parts {
@@ -115,8 +134,21 @@ fn name_of(row: &str) -> String {
     format!("{}{word}", " ".repeat(indent))
 }
 
+thread_local! {
+    /// Where the HARP column starts in the frame last parsed on this thread:
+    /// a row whose label is not its harp says the harp there.
+    static HARP_AT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
 fn harp_of(row: &str) -> String {
-    name_of(row).trim().to_string()
+    let said = HARP_AT
+        .get()
+        .and_then(|at| row.get(2 + at..))
+        .map(str::trim);
+    match said {
+        Some(harp) if !harp.is_empty() => harp.to_string(),
+        _ => name_of(row).trim().to_string(),
+    }
 }
 
 fn marked(parts: &Parts) -> Vec<String> {
@@ -271,8 +303,13 @@ fn started(w: &mut World, line: String) {
     let mut env = daemon_spec::env_of(w);
     env.push(("CTXLOOM_TEST_TERMINAL".to_string(), "1".to_string()));
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    daemon_spec::hold_owner_live(w, "amber-quiet-heron");
-    let mut child = w.common.project.start_with_input(&env, &args);
+    let mut child = match w.common.elsewhere.clone() {
+        Some(dir) => w.common.project.start_in_with_input(&dir, &env, &args),
+        None => {
+            daemon_spec::hold_owner_live(w, "amber-quiet-heron");
+            w.common.project.start_with_input(&env, &args)
+        }
+    };
     let stdout = child.stdout.take().expect("stdout is piped");
     let keys = child.stdin.take().expect("stdin is piped");
     let (tx, frames) = channel();
@@ -307,10 +344,15 @@ fn pressed(w: &mut World, key: String) {
     if key.len() == 1 && "123456789yn".contains(key.as_str()) {
         let frame = after_keys(screen(w), WAIT)
             .unwrap_or_else(|_| panic!("the key {key} was never read by the screen"));
-        // A confirmed answer says it was made, or why not.
+        // A confirmed answer says it was made, or why not; a confirmed
+        // close or stop says what it came to.
         if key == "y" {
             assert!(
-                frame.iter().any(|line| line.contains("answered")),
+                frame.iter().any(
+                    |line| ["answered", "closed", "asked to stop", "no run of it"]
+                        .iter()
+                        .any(|word| line.contains(word))
+                ),
                 "the confirmed answer was not made; the screen says:\n{}",
                 frame.join("\n")
             );
@@ -390,6 +432,34 @@ fn pressed_and_typed(w: &mut World, key: String, text: String) {
     press_key(w, &key);
     press_key(w, &text);
     after_keys(screen(w), WAIT).expect("the screen reads what was typed");
+}
+
+#[then(expr = "the details section shows {string}")]
+fn details_show(w: &mut World, text: String) {
+    until(w, "with those details", |p| {
+        p.asks_title.starts_with("--- details of") && p.asks.join("\n").contains(&text)
+    });
+}
+
+#[then(expr = "the details section is closed")]
+fn details_closed(w: &mut World) {
+    until(w, "without details", |p| {
+        !p.asks_title.starts_with("--- details of")
+    });
+}
+
+#[then(expr = "the row for {string} is labelled {string}")]
+fn row_labelled(w: &mut World, harp: String, label: String) {
+    until(w, "with that label", |p| {
+        has_row(p, &harp) && row_of(p, &harp)[2..].trim_start().starts_with(&label)
+    });
+}
+
+#[then(expr = "the status says {string}")]
+fn status_says(w: &mut World, text: String) {
+    until(w, "with that status", |p| {
+        p.status.iter().any(|line| line.contains(&text))
+    });
 }
 
 #[when(expr = "I press {string} and type nothing")]
@@ -585,10 +655,11 @@ fn row_state(w: &mut World, harp: String, state: String) {
 /// Whether `harp`'s row has `state` after its name: `live` is no part of
 /// `! ASK`, and a row in the ask state has no state word of the session's.
 fn row_has_state(parts: &Parts, harp: &str, state: &str) -> bool {
+    let at = parts.columns.trim_start().find("STATE").unwrap_or(0);
     parts.rows.iter().any(|r| {
         harp_of(r) == harp
-            && r.split_once(harp)
-                .is_some_and(|(_, rest)| rest.trim_start().starts_with(state))
+            && r.get(2 + at..)
+                .is_some_and(|rest| rest.trim_start().starts_with(state))
     })
 }
 
@@ -751,31 +822,32 @@ fn tree_rows(w: &mut World, owner: String, a: String, b: String) {
     }
 }
 
-#[then("each row shows its state, its agent, its engine and its owner")]
+#[then("each row shows its state and its agent, and its engine and owner are in its details")]
 fn rows_show_columns(w: &mut World) {
     let frame = until(w, "with the rows", |p| p.rows.len() >= 3);
-    for (harp, agent, owner) in [
-        ("amber-quiet-heron", None, None),
-        (
-            "brisk-copper-moth",
-            Some("reviewer"),
-            Some("amber-quiet-heron"),
-        ),
-        (
-            "quiet-silver-fern",
-            Some("fixer"),
-            Some("amber-quiet-heron"),
-        ),
+    for (harp, agent) in [
+        ("amber-quiet-heron", None),
+        ("brisk-copper-moth", Some("reviewer")),
+        ("quiet-silver-fern", Some("fixer")),
     ] {
         let row = row_of(&frame, harp);
-        for want in ["idle", "claude-code"]
-            .into_iter()
-            .chain(agent)
-            .chain(owner)
-        {
+        for want in ["idle"].into_iter().chain(agent) {
             assert!(row.contains(want), "{harp}'s row lacks {want}: {row}");
         }
+        assert!(
+            !row.contains("claude-code"),
+            "{harp}'s row still has the engine: {row}"
+        );
     }
+    // The selected session's details carry the engine.
+    press_key(w, "d");
+    until(w, "with the details", |p| {
+        p.asks_title.starts_with("--- details of") && p.asks.join("\n").contains("claude-code")
+    });
+    press_key(w, "esc");
+    until(w, "with the details closed", |p| {
+        !p.asks_title.starts_with("--- details of")
+    });
 }
 
 #[then("one row is selected, and the bottom part shows that session's asks and log")]

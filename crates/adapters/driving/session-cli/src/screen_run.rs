@@ -89,6 +89,22 @@ pub trait TopAnswers {
     /// `ask` answered with `option`, its rule written first when
     /// `write_rule`; what to say of it, or why not.
     fn answer(&self, ask: &v1::Approval, option: &str, write_rule: bool) -> Result<String, String>;
+
+    /// `text` sent to `session` (its full name) at `urgency`, as `session
+    /// send` sends it: what to say of it, or why not.
+    fn send(&self, _session: &str, _urgency: &str, _text: &str) -> Result<String, String> {
+        Err("a message cannot be sent from here".to_string())
+    }
+
+    /// `session close` of `session` (its full name).
+    fn close(&self, _session: &str) -> Result<String, String> {
+        Err("a session cannot be closed from here".to_string())
+    }
+
+    /// `session stop` of `session` (its full name).
+    fn stop(&self, _session: &str) -> Result<String, String> {
+        Err("a session cannot be stopped from here".to_string())
+    }
 }
 
 /// Text frames, one after the other, each ended by a line `---`. The seam's
@@ -120,7 +136,7 @@ impl Display for Frames<'_> {
 }
 
 fn scope_of(command: &Top) -> String {
-    match (&command.session, command.all) {
+    match (&command.session, command.every()) {
         (Some(session), _) => session.rsplit('/').next().unwrap_or(session).to_string(),
         (None, true) => "every project".to_string(),
         (None, false) => "this project".to_string(),
@@ -159,21 +175,8 @@ pub fn drive(
             let Some(key) = key_of(input, &mut screen) else {
                 continue;
             };
-            let answered = match screen.key(key) {
-                Some(Effect::Quit) => return Ok(Done::default()),
-                Some(Effect::Choose { ask, option }) => {
-                    match answers.preview(&ask, &option) {
-                        Ok(Some(plan)) => screen.confirm(ask, &option, plan),
-                        Ok(None) => said(&mut screen, answers.answer(&ask, &option, false)),
-                        Err(why) => screen.say(&why),
-                    }
-                    true
-                }
-                Some(Effect::Confirmed { ask, option }) => {
-                    said(&mut screen, answers.answer(&ask, &option, true));
-                    true
-                }
-                None => false,
+            let Some(answered) = acted(screen.key(key), &mut screen, answers) else {
+                return Ok(Done::default());
             };
             if answered {
                 // An answer takes as long as the daemon does, and keys typed
@@ -200,12 +203,12 @@ pub fn drive(
                     looked = Some(Instant::now());
                     // One watch carries every session's log, so the person
                     // moves between sessions without it being opened again.
-                    let make = |parent: &str| {
-                        let mut request = command.request(parent)?;
+                    let make = |scope: &str, here: &str| {
+                        let mut request = command.request(scope, here)?;
                         request.all_logs = true;
                         Ok(request)
                     };
-                    match source.open(command.all, &make)? {
+                    match source.open(command.every(), &make)? {
                         Some(open) => feed = Some(open),
                         None => screen.wait(),
                     }
@@ -298,6 +301,43 @@ fn drained(open: &mut dyn TopFeed, screen: &mut Screen, idle: &mut u32) -> Drain
         }
     }
     Drained::Open
+}
+
+/// What a key's effect asks of the daemon, and whether the screen should
+/// draw what came of it before reading more keys; none: the person quit.
+fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) -> Option<bool> {
+    Some(match effect {
+        Some(Effect::Quit) => return None,
+        Some(Effect::Choose { ask, option }) => {
+            match answers.preview(&ask, &option) {
+                Ok(Some(plan)) => screen.confirm(ask, &option, plan),
+                Ok(None) => said(screen, answers.answer(&ask, &option, false)),
+                Err(why) => screen.say(&why),
+            }
+            true
+        }
+        Some(Effect::Confirmed { ask, option }) => {
+            said(screen, answers.answer(&ask, &option, true));
+            true
+        }
+        Some(Effect::Send {
+            session,
+            urgency,
+            text,
+        }) => {
+            said(screen, answers.send(&session, &urgency, &text));
+            true
+        }
+        Some(Effect::Close { session }) => {
+            said(screen, answers.close(&session));
+            true
+        }
+        Some(Effect::Stop { session }) => {
+            said(screen, answers.stop(&session));
+            true
+        }
+        None => false,
+    })
 }
 
 fn said(screen: &mut Screen, answered: Result<String, String>) {

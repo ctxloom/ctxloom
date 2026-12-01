@@ -48,6 +48,8 @@ setup-application.workspace = true
 # A destroy's run streams, UUIDv5(session, n).
 runs.workspace = true
 session-index.workspace = true
+# What a projector behind says of itself (a standing warning).
+held-projection.workspace = true
 # A re-assembled context's digest, recorded in place of its text (U13).
 sha2.workspace = true
 hex.workspace = true

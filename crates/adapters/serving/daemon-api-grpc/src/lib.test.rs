@@ -30,9 +30,21 @@ struct Scripted {
     admitted: Mutex<Vec<Option<v1::Caller>>>,
     /// How many assemblies ran.
     assembled: Mutex<u32>,
+    /// The "as of" notice a read of a projection behind carries, if one is
+    /// behind; each read's projections the edge named, in order.
+    as_of: Option<v1::Notice>,
+    read_of: Mutex<Vec<Vec<String>>>,
 }
 
 impl Calls for Scripted {
+    fn as_of(&self, projectors: &[&str]) -> Vec<v1::Notice> {
+        self.read_of
+            .lock()
+            .unwrap()
+            .push(projectors.iter().map(ToString::to_string).collect());
+        self.as_of.iter().cloned().collect()
+    }
+
     fn warnings(&self) -> Vec<v1::Notice> {
         self.warnings.clone()
     }
@@ -1200,4 +1212,54 @@ fn a_diagnosed_failure_carries_its_code_and_args() {
     assert_eq!(info.reason, "library-application-bundle-unreadable");
     assert_eq!(info.domain, super::DIAGNOSED_DOMAIN);
     assert_eq!(info.metadata["ask"], "demo");
+}
+
+// A read answered from a projection that is behind carries how current it is
+// in `NOTICE_METADATA`, naming the projections it read; a daemon whose
+// projections are caught up attaches nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_read_of_a_projection_behind_carries_its_as_of_notice() {
+    let notice = v1::Notice {
+        code: "daemon-api-as-of".to_string(),
+        ..v1::Notice::default()
+    };
+    let behind = Arc::new(Scripted {
+        as_of: Some(notice.clone()),
+        ..Scripted::default()
+    });
+    let mut client = CtxloomClient::new(serve(Arc::clone(&behind)).await);
+    let answered = client
+        .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
+        .await
+        .unwrap();
+    let notices: Vec<v1::Notice> = answered
+        .metadata()
+        .get_all_bin(daemon_proto::NOTICE_METADATA)
+        .iter()
+        .map(|value| v1::Notice::decode(value.to_bytes().unwrap()).unwrap())
+        .collect();
+    assert_eq!(notices, [notice]);
+    client
+        .list_trusts(with_bearer(v1::ListTrustsRequest::default(), BEARER))
+        .await
+        .unwrap();
+    assert_eq!(
+        *behind.read_of.lock().unwrap(),
+        [
+            vec!["session-index", "pending-messages", "daemon-board"],
+            vec!["trust-index"]
+        ]
+    );
+    let caught_up = Arc::new(Scripted::default());
+    let mut client = CtxloomClient::new(serve(caught_up).await);
+    let answered = client
+        .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
+        .await
+        .unwrap();
+    assert!(answered
+        .metadata()
+        .get_all_bin(daemon_proto::NOTICE_METADATA)
+        .iter()
+        .next()
+        .is_none());
 }

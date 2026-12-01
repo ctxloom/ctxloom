@@ -9,10 +9,15 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
+coded-diagnostic.workspace = true
 
 [dev-dependencies]
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
 
 [lints]
 workspace = true

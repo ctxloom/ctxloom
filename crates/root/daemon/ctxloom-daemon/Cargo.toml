@@ -144,6 +144,7 @@ purge = [
     "sessions-application/purge",
     "session-ports/purge",
     "angzarr-embedded/purge",
+    "angzarr-embedded-host/purge",
 ]
 test-support = [
     "ctxloom-compose/test-support",

@@ -609,3 +609,39 @@ async fn the_root_of_an_asks_project_is_none_for_ours_and_the_daemons_for_anothe
         Some("/srv/stipulate-unmade-pedicure".to_string())
     );
 }
+
+fn anywhere() -> (Caller<Reached>, Arc<Mutex<Seen>>) {
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let caller = Caller::user_anywhere(Reached(Arc::clone(&seen)), v1::Caller::default(), ids());
+    (caller, seen)
+}
+
+#[tokio::test]
+async fn an_ask_is_named_in_full_from_a_directory_in_no_project() {
+    let (caller, seen) = anywhere();
+    let name = format!("{OTHER}/approvals/ask-broken-pursuit");
+    let got = caller.approval(&name).await.unwrap();
+    assert_eq!(got.name, name);
+    assert_eq!(seen.lock().unwrap().asked, [format!("get {name}")]);
+    // Its project's root is the daemon's, never "ours": there is none.
+    assert_eq!(
+        caller.project_root(&got).await.unwrap(),
+        Some("/srv/stipulate-unmade-pedicure".to_string())
+    );
+}
+
+#[tokio::test]
+async fn a_bare_ask_name_or_a_harp_outside_a_project_is_refused_naming_the_full_name() {
+    let (caller, seen) = anywhere();
+    for word in ["ask-broken-pursuit", "brisk-copper-moth"] {
+        let refused = caller.approval(word).await.unwrap_err();
+        assert!(
+            matches!(
+                api_refusal(refused),
+                ApiRejection::ApprovalNeedsProject { word: ref w } if w == word
+            ),
+            "{word}"
+        );
+    }
+    assert!(seen.lock().unwrap().asked.is_empty());
+}

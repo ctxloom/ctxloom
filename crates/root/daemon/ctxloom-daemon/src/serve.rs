@@ -250,7 +250,7 @@ pub(crate) fn serve(
 
 /// How long the daemon waits, once its store is closed, for the last
 /// connection to the file to close and take the log away
-/// ([`Stores::settle`]); it ends the moment the log is gone.
+/// ([`Stores::at_rest`]); it ends the moment the log is gone.
 const STORE_REST: Duration = Duration::from_secs(5);
 
 /// What the close of the store came to, said; and once it closed, the
@@ -265,7 +265,7 @@ async fn store_closed(
     match closed {
         Ok(()) => {
             let stores = Stores::new(Arc::clone(fs), home.to_path_buf());
-            if !stores.settle(STORE_REST).await {
+            if !stores.at_rest(STORE_REST) {
                 said(say, "the store's write-ahead log was left behind");
                 said(
                     say,

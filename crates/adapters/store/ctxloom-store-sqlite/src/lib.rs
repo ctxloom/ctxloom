@@ -28,9 +28,6 @@
 //!   which a process that exits first never lets it do. [`SqliteStores`]
 //!   closes a read's store it reopens to write, and [`SqliteStores::close`]
 //!   the one it holds; whoever [`Stores::open`]s one closes it.
-//! - A process that exits after closing the store calls [`Stores::settle`]: a
-//!   read connection's late close leaves the log, which a last writing close
-//!   removes.
 
 #![expect(
     clippy::disallowed_methods,
@@ -75,24 +72,15 @@ impl Stores {
         }
     }
 
-    /// Bring the store to rest once its handle is closed: no `-wal` beside
-    /// it, tried for up to `grace`; `false` is a log still there after it.
-    ///
-    /// SQLite removes the log at the last close of the file, and only a
-    /// WRITING connection's close does: every read unit opens a read-only
-    /// connection of its own that is dropped, not closed, so it closes on a
-    /// driver thread of its own, when that runs. A read that ended just
-    /// before the handle's close can therefore close AFTER it, last, and a
-    /// read-only last close leaves the log (and the checkpoint) behind with
-    /// no connection holding the file. So the last closer is made to be a
-    /// writer: a fresh writing connection opened and closed
-    /// ([`Stores::checkpoint_attempt`]), which takes the log away when it
-    /// is the last, and again when a late read connection still held the
-    /// file and went after it; the retry is the same duty meeting a
-    /// transient holder, ended by the log's going or by `grace`. The wait
-    /// between tries blocks the calling thread, which is the daemon's own
-    /// at the end of its life.
-    pub async fn settle(&self, grace: std::time::Duration) -> bool {
+    /// Whether the store is at rest once its handle is closed: no `-wal`
+    /// beside it, waited for up to `grace`. SQLite removes the log at the
+    /// LAST close of the file, and every read unit opens a connection of its
+    /// own that is dropped, not closed, so a read that ended just before the
+    /// handle's close leaves the last close to that connection's driver
+    /// thread: a process that exits first leaves the log behind. A caller
+    /// about to exit waits here for that close. The wait ends the moment the
+    /// log is gone; `false` is a log still there after `grace`.
+    pub fn at_rest(&self, grace: std::time::Duration) -> bool {
         let wal = self.path().with_extension("db-wal");
         let until = std::time::Instant::now() + grace;
         loop {
@@ -100,19 +88,14 @@ impl Stores {
             if !self.fs.exists(&wal).unwrap_or(false) {
                 return true;
             }
-            // Its failure is told by `why_not_at_rest`, once the grace is over.
-            let _ = self.checkpoint_attempt().await;
-            if !self.fs.exists(&wal).unwrap_or(false) {
-                return true;
-            }
             if std::time::Instant::now() >= until {
                 return false;
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
 
-    /// Why the store would not come to rest ([`Stores::settle`]), as log lines: the log's size,
+    /// Why the store would not come to rest, as log lines: the log's size,
     /// the connections still open to the file (known on Linux, from every
     /// process's open files; else said unknown), and what a fresh connection
     /// did when it was opened and closed on the file, which is where SQLite

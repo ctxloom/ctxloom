@@ -75,6 +75,7 @@ pub(crate) fn minted(owner: Option<&str>) -> Vec<Any> {
                 session: session.to_string(),
             }),
             workspace: None,
+            title: None,
         })
         .to_any(),
         SessionEvent::IncarnationOwed(IncarnationOwed {

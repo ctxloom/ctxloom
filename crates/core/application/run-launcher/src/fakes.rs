@@ -202,6 +202,7 @@ async fn session_recorded(edge: &TestEdge, session: &str, harp: &str, order: Opt
             crate::Axis::Worktree => "worktree".to_string(),
             crate::Axis::None => "none".to_string(),
         }),
+        title: None,
     }
     .into();
     edge.handle(command_book(session_cover(session), mint.to_any()))

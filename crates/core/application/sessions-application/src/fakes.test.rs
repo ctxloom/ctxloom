@@ -189,6 +189,7 @@ pub fn minted_in(
             depth: 0,
             owner: None,
             workspace: None,
+            title: None,
         },
     );
 }

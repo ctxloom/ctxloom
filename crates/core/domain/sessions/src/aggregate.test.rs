@@ -229,6 +229,7 @@ pub(crate) fn mint(harp: &str) -> MintSession {
         depth: 0,
         owner: None,
         workspace: None,
+        title: None,
     }
 }
 
@@ -686,6 +687,7 @@ fn a_title_is_recorded_and_the_harp_and_places_are_untouched() {
         events,
         [SessionEvent::TitleSet(crate::TitleSet {
             title: "the auth refactor".to_string(),
+            generated: false,
         })]
     );
     let state = session.state();
@@ -693,6 +695,7 @@ fn a_title_is_recorded_and_the_harp_and_places_are_untouched() {
     assert_eq!(
         SessionState {
             title: String::new(),
+            titled: false,
             ..state
         },
         held,
@@ -730,6 +733,125 @@ fn a_title_on_a_stream_with_no_session_is_refused() {
         Session::new().run(title("x")).unwrap_err(),
         said(&SessionRejection::NoSession)
     );
+}
+
+// -------------------------------------------------- generated titles
+
+fn suggest(text: &str, run: &str) -> crate::SuggestTitle {
+    crate::SuggestTitle {
+        title: text.to_string(),
+        run: run.to_string(),
+    }
+}
+
+#[test]
+fn a_suggested_title_is_recorded_on_an_untitled_session() {
+    let mut session = Session::minted();
+    let events = session
+        .run(suggest("Fixing the auth refactor", "r1"))
+        .unwrap();
+    assert_eq!(
+        events,
+        [SessionEvent::TitleSet(crate::TitleSet {
+            title: "Fixing the auth refactor".to_string(),
+            generated: true,
+        })]
+    );
+    let state = session.state();
+    assert_eq!(state.title, "Fixing the auth refactor");
+    assert!(state.titled && state.title_generated);
+}
+
+#[test]
+fn a_suggested_title_loses_to_an_earlier_rename() {
+    let mut session = Session::minted();
+    session.run(title("mine")).unwrap();
+    let before = session.pages().len();
+    assert!(session.run(suggest("theirs", "r1")).unwrap().is_empty());
+    assert_eq!(session.pages().len(), before);
+    assert_eq!(session.state().title, "mine");
+    assert!(!session.state().title_generated);
+}
+
+#[test]
+fn a_rename_after_a_generated_title_overwrites_it() {
+    let mut session = Session::minted();
+    session.run(suggest("generated", "r1")).unwrap();
+    session.run(title("mine")).unwrap();
+    let state = session.state();
+    assert_eq!(state.title, "mine");
+    assert!(state.titled && !state.title_generated);
+}
+
+#[test]
+fn a_rename_to_the_generated_text_makes_it_explicit() {
+    let mut session = Session::minted();
+    session.run(suggest("same", "r1")).unwrap();
+    assert_eq!(session.run(title("same")).unwrap().len(), 1);
+    assert!(!session.state().title_generated);
+}
+
+#[test]
+fn a_suggested_title_after_a_user_clear_records_nothing() {
+    let mut session = Session::minted();
+    session.run(title("mine")).unwrap();
+    session.run(title("")).unwrap();
+    assert!(session.state().titled);
+    assert!(session.run(suggest("late", "r1")).unwrap().is_empty());
+    assert_eq!(session.state().title, "");
+}
+
+#[test]
+fn an_unusable_suggestion_records_nothing() {
+    let mut session = Session::minted();
+    assert!(session.run(suggest("", "r1")).unwrap().is_empty());
+    assert!(session.run(suggest("  \n\"\"  ", "r2")).unwrap().is_empty());
+    assert!(!session.state().titled);
+}
+
+#[test]
+fn a_suggested_title_on_a_stream_with_no_session_is_refused() {
+    assert_eq!(
+        Session::new().run(suggest("x", "r1")).unwrap_err(),
+        said(&SessionRejection::NoSession)
+    );
+}
+
+#[test]
+fn a_mint_with_a_title_holds_it_and_is_titled() {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            title: Some("init: setup".to_string()),
+            ..mint(HARP)
+        })
+        .unwrap();
+    let state = session.state();
+    assert_eq!(state.title, "init: setup");
+    assert!(state.titled && !state.title_generated);
+    assert!(session.run(suggest("later", "r1")).unwrap().is_empty());
+}
+
+#[test]
+fn a_mint_without_a_title_is_untitled() {
+    let session = Session::minted();
+    assert!(!session.state().titled);
+    assert_eq!(session.state().title, "");
+}
+
+#[test]
+fn a_legacy_title_set_reads_as_explicit() {
+    let mut state = SessionState::default();
+    crate::apply(
+        &mut state,
+        &SessionEvent::TitleSet(crate::TitleSet {
+            title: "old".to_string(),
+            ..Default::default()
+        }),
+        at(1),
+    );
+    assert_eq!(state.title, "old");
+    assert!(state.titled && !state.title_generated);
 }
 
 // ------------------------------------------------------------------- end

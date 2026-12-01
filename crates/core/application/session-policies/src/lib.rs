@@ -374,6 +374,7 @@ pub fn launch(owner: &SessionRef, launched: &ChildLaunched) -> Option<Mint> {
                 // A hosted child works in the live project until its
                 // launch carries a workspace axis: none recorded reads `none`.
                 workspace: None,
+                title: None,
             },
         },
     })

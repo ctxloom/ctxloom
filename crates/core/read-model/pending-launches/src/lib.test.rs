@@ -417,6 +417,7 @@ fn minted(n: u8, harp: &str) -> EventBook {
             depth: 0,
             owner: None,
             workspace: None,
+            title: None,
         })
         .to_any(),
     )];

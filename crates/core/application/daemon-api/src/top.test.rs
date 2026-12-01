@@ -623,6 +623,7 @@ async fn mint_elsewhere(f: &Fixture, project_harp: &str, project_id: &str, harp:
         depth: 0,
         owner: None,
         workspace: None,
+        title: None,
     };
     f.world
         .handle(sessions::keyed_book(cover, &mint, &format!("mint:{harp}")))
@@ -921,6 +922,7 @@ async fn mint_owned(f: &Fixture, harp: &str, owner: &str) {
             session: sessions::SessionName::parse(owner).unwrap().uid(),
         }),
         workspace: None,
+        title: None,
     };
     f.world
         .handle(sessions::keyed_book(cover, &mint, &format!("mint:{harp}")))

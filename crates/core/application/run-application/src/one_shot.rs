@@ -1479,6 +1479,7 @@ where
             owner: None,
             // The axis is a session trait: a resume works in the same place.
             workspace: Some(axis.word().to_string()),
+            title: None,
         }
         .into();
         let root = uuid::Uuid::parse_str(session).map_or_else(

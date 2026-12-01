@@ -41,6 +41,7 @@ async fn minted(edge: &KernelEdge) {
             depth: 0,
             owner: None,
             workspace: None,
+            title: None,
         },
     ))
     .await

@@ -60,6 +60,7 @@ impl World {
             depth: 0,
             owner: None,
             workspace: None,
+            title: None,
         };
         let cover = Cover {
             domain: sessions::SESSION_DOMAIN.to_string(),
@@ -545,6 +546,7 @@ fn mint_book(harp: &str) -> CommandBook {
             depth: 0,
             owner: None,
             workspace: None,
+            title: None,
         }),
     )
 }

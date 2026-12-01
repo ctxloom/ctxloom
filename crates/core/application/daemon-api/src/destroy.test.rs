@@ -962,6 +962,7 @@ async fn launched_child(f: &Fixture, owner: &str, child: &str) {
         depth: 1,
         owner: Some(at_session(owner)),
         workspace: None,
+        title: None,
     };
     let book = sessions::keyed_book(cover_of(child), &mint, &format!("mint:{child}"));
     f.world.handle(book).await.unwrap();

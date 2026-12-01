@@ -290,6 +290,7 @@ fn a_launch_mints_the_child_in_the_target_store_for_its_owner() {
             depth: 1,
             owner: Some(at(OWNER)),
             workspace: None,
+            title: None,
         }
     );
 }
@@ -344,6 +345,7 @@ fn child_stream() -> Harness<SessionAggregate> {
         depth: 1,
         owner: Some(at(OWNER)),
         workspace: None,
+        title: None,
     }
     .into();
     harness.when(mint).result().unwrap();

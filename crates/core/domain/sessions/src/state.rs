@@ -55,6 +55,11 @@ pub struct SessionState {
     pub children: Vec<Child>,
     /// The free-text title `session rename` sets (S55); empty when none is.
     pub title: String,
+    /// A title was ever recorded or given, a clear included: a suggested
+    /// title never overwrites one.
+    pub titled: bool,
+    /// The held title was suggested, not set by a person.
+    pub title_generated: bool,
     /// The workspace axis it was minted on; none recorded (a session from
     /// before it was): `none`.
     pub workspace: Option<String>,
@@ -110,6 +115,8 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
                 .map(sessions_proto::v1::Child::from)
                 .collect(),
             title: value.title,
+            titled: value.titled,
+            title_generated: value.title_generated,
             workspace: value.workspace,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
@@ -170,6 +177,8 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
                 .map(Child::try_from)
                 .collect::<Result<Vec<_>, _>>()?,
             title: value.title,
+            titled: value.titled,
+            title_generated: value.title_generated,
             workspace: value.workspace,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,

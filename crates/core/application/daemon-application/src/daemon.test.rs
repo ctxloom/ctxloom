@@ -257,6 +257,7 @@ pub(crate) async fn mint(
                 session: owner.to_string(),
             }),
             workspace: None,
+            title: None,
         }),
     );
     edge.handle(book).await.unwrap();

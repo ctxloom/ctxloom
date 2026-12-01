@@ -366,6 +366,7 @@ fn commands(
             depth: 0,
             owner: None,
             workspace: None,
+            title: None,
         }
         .into_input(),
     )];

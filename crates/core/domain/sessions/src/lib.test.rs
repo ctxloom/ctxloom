@@ -196,3 +196,35 @@ fn a_watch_opened_and_closed_book_is_on_the_sessions_stream_under_its_key() {
     assert_eq!(key_of(&closed), format!("watch:{session}:mcp:1:close"));
     assert_eq!(closed.cover.unwrap().domain, SESSION_DOMAIN);
 }
+
+// ------------------------------------------------------------ generated_title
+
+use crate::{generated_title, GENERATED_TITLE_CHARS};
+
+#[test]
+fn generated_title_takes_the_first_line_unquoted() {
+    assert_eq!(
+        generated_title("\"Fixing the build\"\nbecause it broke").as_deref(),
+        Some("Fixing the build")
+    );
+    assert_eq!(
+        generated_title("\n\n  `Plain`  \n").as_deref(),
+        Some("Plain"),
+        "leading blank lines and backticks go"
+    );
+}
+
+#[test]
+fn generated_title_is_none_when_nothing_usable_is_left() {
+    assert_eq!(generated_title(""), None);
+    assert_eq!(generated_title("  \n \t"), None);
+    assert_eq!(generated_title("\"\""), None);
+}
+
+#[test]
+fn generated_title_is_capped_on_a_character_boundary() {
+    let long = "\u{e9}".repeat(GENERATED_TITLE_CHARS + 10);
+    let title = generated_title(&long).unwrap();
+    assert_eq!(title.chars().count(), GENERATED_TITLE_CHARS);
+    assert_eq!(GENERATED_TITLE_CHARS, 60);
+}

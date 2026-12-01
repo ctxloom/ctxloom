@@ -21,13 +21,13 @@ use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 use crate::refusal::refuse;
 use crate::{
     adopted, end_recorded, engine_bound, kept_changed, lifeline, live, record, session_minted,
-    title_set, AdoptRotations, BindEngineSession, EndRecorded, EngineMismatch, EngineSessionBound,
-    HarpInvalid, IncarnationEnded, IncarnationOwed, KeptChanged, MintSession, NoNativeSession,
-    NoRunToRestart, NoSession, RecordEnd, RecordIncarnationEnded, RehostBudgetSpent, RehostSession,
-    RequestRestart, RestartOwed, ResumeSession, SessionAdopted, SessionCommand, SessionEvent,
-    SessionExists, SessionIsDestroyed, SessionMinted, SessionRejection, SessionRunning,
-    SessionState, SessionUnknown, SetKept, SetSessionTitle, StopOrdered, TitleSet,
-    WorkspaceMismatch,
+    title_set, title_suggested, AdoptRotations, BindEngineSession, EndRecorded, EngineMismatch,
+    EngineSessionBound, HarpInvalid, IncarnationEnded, IncarnationOwed, KeptChanged, MintSession,
+    NoNativeSession, NoRunToRestart, NoSession, RecordEnd, RecordIncarnationEnded,
+    RehostBudgetSpent, RehostSession, RequestRestart, RestartOwed, ResumeSession, SessionAdopted,
+    SessionCommand, SessionEvent, SessionExists, SessionIsDestroyed, SessionMinted,
+    SessionRejection, SessionRunning, SessionState, SessionUnknown, SetKept, SetSessionTitle,
+    StopOrdered, SuggestTitle, TitleSet, WorkspaceMismatch,
 };
 use crate::{
     daemon, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
@@ -152,6 +152,25 @@ impl SessionAggregate {
                 SessionRejection,
                 rejection,
                 Refuses<Self, SetSessionTitle>,
+                [NoSession => NoSession]
+            )
+        })
+    }
+
+    /// Offer a generated title; `None` when a title was ever recorded or the
+    /// suggestion is unusable.
+    #[handles_cmd(SuggestTitle, refuses(NoSession))]
+    fn suggest_title(
+        &self,
+        cmd: SuggestTitle,
+        ctx: &Context,
+    ) -> Result<Option<TitleSet>, Failed<Refuses<Self, SuggestTitle>>> {
+        let _ = ctx;
+        title_suggested(&self.session, &cmd).map_err(|rejection| {
+            refuse!(
+                SessionRejection,
+                rejection,
+                Refuses<Self, SuggestTitle>,
                 [NoSession => NoSession]
             )
         })

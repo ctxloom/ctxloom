@@ -95,6 +95,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
             state.depth = minted.depth;
             state.owner = minted.owner.clone();
             state.workspace = minted.workspace.clone();
+            launch_titled(state, minted.title.as_deref());
         }
         SessionEvent::EngineSessionBound(bound) => {
             if let Some(displaced) = &bound.displaced {
@@ -113,7 +114,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
             state.engine_version = bound.engine_version.clone();
         }
         SessionEvent::KeptChanged(changed) => state.kept = changed.kept,
-        SessionEvent::TitleSet(set) => state.title = set.title.clone(),
+        SessionEvent::TitleSet(set) => titled(state, set),
         SessionEvent::SessionAdopted(adopted) => {
             for rotation in &adopted.rotations {
                 if !state
@@ -241,6 +242,7 @@ fn session_minted(
         depth: mint.depth,
         owner: mint.owner.clone(),
         workspace: mint.workspace.clone(),
+        title: mint.title.clone(),
     })
 }
 
@@ -308,14 +310,64 @@ fn kept_changed(
     Ok((held.kept != set.kept).then_some(KeptChanged { kept: set.kept }))
 }
 
+/// A mint's own title: held, and counted as a title given, so none is generated.
+fn launch_titled(state: &mut SessionState, title: Option<&str>) {
+    if let Some(title) = title.filter(|t| !t.is_empty()) {
+        state.title = title.to_string();
+        state.titled = true;
+    }
+}
+
+/// A title recorded: held, a title given from now on, and generated or not.
+fn titled(state: &mut SessionState, set: &TitleSet) {
+    state.title = set.title.clone();
+    state.titled = true;
+    state.title_generated = set.generated;
+}
+
 /// What setting the title records (S55): `None` when it is the one held.
 fn title_set(
     held: &SessionState,
     set: &SetSessionTitle,
 ) -> Result<Option<TitleSet>, SessionRejection> {
     let held = live(held)?;
-    Ok((held.title != set.title).then(|| TitleSet {
-        title: set.title.clone(),
+    // A generated title the person sets again as their own becomes explicit.
+    Ok(
+        (held.title != set.title || held.title_generated).then(|| TitleSet {
+            title: set.title.clone(),
+            generated: false,
+        }),
+    )
+}
+
+/// The longest generated title, in characters.
+pub const GENERATED_TITLE_CHARS: usize = 60;
+
+/// A title from a titler's answer: its first non-blank line, with the quotes
+/// the model wraps it in taken off, cut to [`GENERATED_TITLE_CHARS`]; `None`
+/// when nothing is left.
+pub fn generated_title(answer: &str) -> Option<String> {
+    let line = answer.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let unquoted = line
+        .trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | '\u{201c}' | '\u{201d}'))
+        .trim();
+    (!unquoted.is_empty()).then(|| unquoted.chars().take(GENERATED_TITLE_CHARS).collect())
+}
+
+/// What a suggested title records: a generated `TitleSet`, or `None` when a
+/// title was ever recorded (an earlier rename, a clear, a launch title wins)
+/// or the suggestion is unusable.
+fn title_suggested(
+    held: &SessionState,
+    suggest: &SuggestTitle,
+) -> Result<Option<TitleSet>, SessionRejection> {
+    let held = live(held)?;
+    if held.titled {
+        return Ok(None);
+    }
+    Ok(generated_title(&suggest.title).map(|title| TitleSet {
+        title,
+        generated: true,
     }))
 }
 

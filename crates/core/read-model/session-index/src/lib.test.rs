@@ -133,6 +133,7 @@ fn mint(harp: &str) -> MintSession {
         depth: 0,
         owner: None,
         workspace: None,
+        title: None,
     }
 }
 

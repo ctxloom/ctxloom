@@ -64,6 +64,7 @@ async fn world() -> (Store, Arc<TheEdge>) {
         depth: 0,
         owner: None,
         workspace: None,
+        title: None,
     };
     edge.handle(angzarr_embedded::v1::CommandBook::command_of(
         session_cover(),
@@ -880,6 +881,7 @@ fn mint_book() -> angzarr_embedded::v1::CommandBook {
         depth: 0,
         owner: None,
         workspace: None,
+        title: None,
     };
     angzarr_embedded::v1::CommandBook::command_of(
         session_cover(),

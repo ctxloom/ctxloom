@@ -128,6 +128,15 @@ impl Harness<'_> {
     }
 }
 
+/// The origin a seeded session is minted with.
+fn origin_of(seed: &Seed) -> Origin {
+    if seed.oneshot {
+        Origin::Oneshot
+    } else {
+        Origin::Session
+    }
+}
+
 fn seed_error(detail: impl ToString) -> TestError {
     TestError::Seed {
         detail: detail.to_string(),
@@ -360,15 +369,12 @@ impl Harness<'_> {
                 project_dir: cwd.display().to_string(),
                 output_dir: output_dir.display().to_string(),
                 engine: "claude-code".to_string(),
-                origin: if seed.oneshot {
-                    Origin::Oneshot
-                } else {
-                    Origin::Session
-                },
+                origin: origin_of(seed),
                 started_at: Some(started),
                 depth: 0,
                 owner: None,
                 workspace: None,
+                title: None,
             }
             .into(),
         )

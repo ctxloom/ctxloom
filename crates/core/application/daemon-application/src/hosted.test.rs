@@ -705,6 +705,7 @@ impl World {
                 depth: u32::from(owner.is_some()),
                 owner: owner.map(here),
                 workspace: None,
+                title: None,
             },
         )
         .await;

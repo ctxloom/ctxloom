@@ -79,6 +79,7 @@ fn minted(harp: &str, owner: Option<&str>) -> Vec<SessionEvent> {
             depth: u32::from(owner.is_some()),
             owner: owner.map(at),
             workspace: None,
+            title: None,
         }),
         SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 1,

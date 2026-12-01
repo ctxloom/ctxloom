@@ -36,6 +36,7 @@ async fn family(f: &Fixture) {
             session: uid(ROOT_NAME),
         }),
         workspace: None,
+        title: None,
     };
     let cover = Cover {
         domain: sessions::SESSION_DOMAIN.to_string(),

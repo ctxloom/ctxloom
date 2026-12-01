@@ -60,6 +60,7 @@ async fn kernel() -> Arc<TheEdge> {
             depth: 0,
             owner: None,
             workspace: None,
+            title: None,
         };
         edge.handle(CommandBook::command_of(
             cover_of(name),

@@ -256,6 +256,7 @@ impl World {
                 depth,
                 owner: None,
                 workspace: None,
+                title: None,
             },
         ))
         .await

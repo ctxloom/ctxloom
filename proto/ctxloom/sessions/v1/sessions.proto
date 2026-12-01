@@ -101,6 +101,13 @@ message SessionState {
   // `WatchClosed` removes), in the order opened. The session is wakeable
   // while one is. Additive.
   repeated string watchers = 33;
+  // A title was ever recorded or given (a mint's, a rename's, a suggestion's),
+  // a clear included: a suggestion never overwrites it, so an earlier rename
+  // wins and a user's clear is final.
+  bool titled = 34;
+  // The held title was suggested (`SuggestTitle`), not set by a person: a
+  // rename after it overwrites it.
+  bool title_generated = 35;
 }
 
 // What a session's context covers (see `SessionState.context`).
@@ -171,6 +178,9 @@ message MintSession {
   // place. Absent on a session from before it was recorded, which reads as
   // `none`.
   optional string workspace = 10;
+  // The title the session is launched with (a child's, a one-shot's): held
+  // as its title and counted as `titled`, so nothing generates one for it.
+  optional string title = 11;
 }
 
 // Record what the SessionStart hook bound: the engine's session id and
@@ -216,6 +226,24 @@ message SetSessionTitle {
   };
 
   string title = 1;
+}
+
+// Offer a generated title for the session (the title policy, from a titler
+// run's answer). The aggregate decides: it records a `TitleSet` (generated)
+// only when no title was ever recorded and the cleaned suggestion is not
+// empty, else nothing, so an earlier rename always wins and a later rename
+// overwrites it. Keyed `generated-title:<run>`, so a resend is a DUPLICATE.
+message SuggestTitle {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.TitleSet"]
+    refuses: "ctxloom.sessions.v1.NoSession"
+  };
+
+  // The titler's answer, uncleaned: the aggregate takes its first line.
+  string title = 1;
+  // The titler run that answered, which keys the command.
+  string run = 2;
 }
 
 // Seed rotations the store never recorded (`session adopt --yes`). Each
@@ -272,6 +300,8 @@ message SessionMinted {
   // place. Absent on a session from before it was recorded, which reads as
   // `none`.
   optional string workspace = 10;
+  // The launch title (`MintSession.title`).
+  optional string title = 11;
 }
 
 // The binding the session holds after a bind. A bind that displaced an
@@ -300,6 +330,9 @@ message TitleSet {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
   string title = 1;
+  // Suggested by `SuggestTitle`, not set by a person; an event from before
+  // this field reads false, an explicit title.
+  bool generated = 2;
 }
 
 message SessionAdopted {

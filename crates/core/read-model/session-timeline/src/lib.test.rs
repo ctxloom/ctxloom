@@ -62,6 +62,7 @@ fn minted() -> SessionEvent {
         depth: 0,
         owner: None,
         workspace: None,
+        title: None,
     })
 }
 

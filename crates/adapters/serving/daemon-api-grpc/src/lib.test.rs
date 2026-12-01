@@ -287,6 +287,57 @@ impl Calls for Scripted {
         })
     }
 
+    fn send_message(&self, request: v1::SendMessageRequest) -> Answer<'_, v1::SendMessageResponse> {
+        Box::pin(async move {
+            Ok(v1::SendMessageResponse {
+                message_id: format!("sent/{}", request.name),
+                ..v1::SendMessageResponse::default()
+            })
+        })
+    }
+
+    fn close_session(
+        &self,
+        request: v1::CloseSessionRequest,
+    ) -> Answer<'_, v1::CloseSessionResponse> {
+        Box::pin(async move {
+            Ok(v1::CloseSessionResponse {
+                session: Some(v1::Session {
+                    name: format!("closed/{}", request.name),
+                    ..v1::Session::default()
+                }),
+                applied: Some(true),
+            })
+        })
+    }
+
+    fn stop_session(&self, request: v1::StopSessionRequest) -> Answer<'_, v1::StopSessionResponse> {
+        Box::pin(async move {
+            Ok(v1::StopSessionResponse {
+                session: Some(v1::Session {
+                    name: format!("stopped/{}", request.name),
+                    ..v1::Session::default()
+                }),
+                applied: Some(true),
+            })
+        })
+    }
+
+    fn answer_approval(
+        &self,
+        request: v1::AnswerApprovalRequest,
+    ) -> Answer<'_, v1::AnswerApprovalResponse> {
+        Box::pin(async move {
+            Ok(v1::AnswerApprovalResponse {
+                approval: Some(v1::Approval {
+                    name: format!("answered/{}/{}", request.name, request.option),
+                    ..v1::Approval::default()
+                }),
+                applied: Some(true),
+            })
+        })
+    }
+
     fn list_approvals(
         &self,
         request: v1::ListApprovalsRequest,
@@ -1116,6 +1167,67 @@ fn an_error_that_is_no_refusal_is_answered_through_the_infrastructure_root() {
         Infrastructure::Unimplemented.status()
     );
     assert_eq!(unserved.message(), "CreateRun is not served yet");
+}
+
+// The console's four actions are served, each its use case's answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_console_actions_are_served() {
+    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let sent = client
+        .send_message(with_bearer(
+            v1::SendMessageRequest {
+                name: "projects/p/sessions/s".to_string(),
+                ..v1::SendMessageRequest::default()
+            },
+            BEARER,
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(sent.message_id, "sent/projects/p/sessions/s");
+    let closed = client
+        .close_session(with_bearer(
+            v1::CloseSessionRequest {
+                name: "projects/p/sessions/s".to_string(),
+                ..v1::CloseSessionRequest::default()
+            },
+            BEARER,
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(closed.session.unwrap().name, "closed/projects/p/sessions/s");
+    let stopped = client
+        .stop_session(with_bearer(
+            v1::StopSessionRequest {
+                name: "projects/p/sessions/s".to_string(),
+                ..v1::StopSessionRequest::default()
+            },
+            BEARER,
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        stopped.session.unwrap().name,
+        "stopped/projects/p/sessions/s"
+    );
+    let answered = client
+        .answer_approval(with_bearer(
+            v1::AnswerApprovalRequest {
+                name: "projects/p/approvals/ask-a".to_string(),
+                option: "deny".to_string(),
+                ..v1::AnswerApprovalRequest::default()
+            },
+            BEARER,
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        answered.approval.unwrap().name,
+        "answered/projects/p/approvals/ask-a/deny"
+    );
 }
 
 // Step 8: the trust and approvals RPCs are served, each its use case's

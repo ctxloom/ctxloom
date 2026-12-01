@@ -14,8 +14,8 @@ use super::*;
 use crate::server::tests::{fixture, refused, resolve, Fixture, COMMIT, PROJECT, ROOT};
 use crate::{Api, ApiError};
 
-const ROOT_NAME: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
-const CHILD_NAME: &str = "projects/calm-quiet-heron/sessions/brisk-copper-moth";
+pub(crate) const ROOT_NAME: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
+pub(crate) const CHILD_NAME: &str = "projects/calm-quiet-heron/sessions/brisk-copper-moth";
 
 /// The ask names a test offers, in order.
 struct Words(Vec<&'static str>);
@@ -26,7 +26,7 @@ impl AskNames for Words {
     }
 }
 
-fn uid(name: &str) -> String {
+pub(crate) fn uid(name: &str) -> String {
     SessionName::parse(name).unwrap().uid()
 }
 
@@ -88,7 +88,7 @@ async fn asking_with(
 /// The child's run enqueued with a recorded spec (its `approval_timeout`, none
 /// recorded when `timeout` is none) and its loadout naming `agent`: what an
 /// ask reads.
-async fn record_run(f: &Fixture, timeout: Option<u64>, agent: &str) {
+pub(crate) async fn record_run(f: &Fixture, timeout: Option<u64>, agent: &str) {
     let session = uid(CHILD_NAME);
     let spec = runs::LaunchSpec {
         approval_timeout_seconds: timeout.map(|t| u32::try_from(t).unwrap()),
@@ -439,4 +439,102 @@ fn a_streams_pages_are_a_book_whose_next_follows_the_last() {
     );
     assert_eq!(book_of(&cover, vec![page(0)]).next_sequence, 1);
     assert_eq!(book_of(&cover, Vec::new()).next_sequence, 0);
+}
+
+fn answer(name: &str, option: &str, id: &str) -> v1::AnswerApprovalRequest {
+    v1::AnswerApprovalRequest {
+        name: name.to_string(),
+        option: option.to_string(),
+        message: String::new(),
+        request_id: id.to_string(),
+        caller: Some(v1::Caller::default()),
+    }
+}
+
+// The daemon owns the key and the root: the client names the ask and the
+// option; the same id sent again is one answer.
+#[tokio::test]
+async fn an_answer_names_the_ask_and_its_option_and_sent_again_is_one_answer() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let made = api.create_approval(create("toolu_1")).await.unwrap();
+    caught(&f, &index).await;
+    let first = api
+        .answer_approval(answer(&made.name, "allow-once", "a-1"))
+        .await
+        .unwrap();
+    assert_eq!(first.applied, Some(true));
+    assert_eq!(first.approval.unwrap().name, made.name);
+    let again = api
+        .answer_approval(answer(&made.name, "allow-once", "a-1"))
+        .await
+        .unwrap();
+    assert_eq!(again.applied, Some(false));
+    caught(&f, &index).await;
+    let settled = api
+        .get_approval(v1::GetApprovalRequest {
+            name: made.name.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        (settled.state.as_str(), settled.option.as_str()),
+        ("answered", "allow-once")
+    );
+}
+
+#[tokio::test]
+async fn an_answer_with_no_id_is_given_one() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let made = api.create_approval(create("toolu_1")).await.unwrap();
+    caught(&f, &index).await;
+    let answered = api
+        .answer_approval(answer(&made.name, "deny", ""))
+        .await
+        .unwrap();
+    assert_eq!(answered.applied, Some(true));
+}
+
+// The approvals domain refuses a settled ask and an option it did not offer,
+// each with what it says, as the daemon has it.
+#[tokio::test]
+async fn an_answer_to_a_settled_ask_or_an_option_not_offered_is_refused_by_the_domain() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let made = api.create_approval(create("toolu_1")).await.unwrap();
+    caught(&f, &index).await;
+    let (_, offered): (_, approvals_proto::v1::OptionNotOffered) = refused(
+        api.answer_approval(answer(&made.name, "allow-forever", "a-1"))
+            .await,
+    );
+    assert_eq!(offered.option, "allow-forever");
+    assert_eq!(
+        offered.offered,
+        "allow-once, allow-session, allow-always, deny"
+    );
+    api.answer_approval(answer(&made.name, "deny", "a-2"))
+        .await
+        .unwrap();
+    caught(&f, &index).await;
+    let (_, settled): (_, approvals_proto::v1::ApprovalIsSettled) = refused(
+        api.answer_approval(answer(&made.name, "allow-once", "a-3"))
+            .await,
+    );
+    assert_eq!(settled.how, "answered (deny)");
+}
+
+#[tokio::test]
+async fn an_answer_to_an_ask_nobody_asked_is_refused_unknown() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let (api, _) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let (_, unknown): (_, approvals_proto::v1::ApprovalUnknown) = refused(
+        api.answer_approval(answer(
+            "projects/calm-quiet-heron/approvals/ask-none",
+            "deny",
+            "a",
+        ))
+        .await,
+    );
+    assert!(!unknown.ask_id.is_empty());
 }

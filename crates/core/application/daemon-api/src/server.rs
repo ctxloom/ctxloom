@@ -254,6 +254,32 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("GetApproval")) })
     }
+    /// `SendMessage` (the console's actions); as `GetTranscript`.
+    fn send_message(&self, request: v1::SendMessageRequest) -> Answer<'_, v1::SendMessageResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("SendMessage")) })
+    }
+    /// `CloseSession`; as `SendMessage`.
+    fn close_session(
+        &self,
+        request: v1::CloseSessionRequest,
+    ) -> Answer<'_, v1::CloseSessionResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("CloseSession")) })
+    }
+    /// `StopSession`; as `SendMessage`.
+    fn stop_session(&self, request: v1::StopSessionRequest) -> Answer<'_, v1::StopSessionResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("StopSession")) })
+    }
+    /// `AnswerApproval`; as `SendMessage`.
+    fn answer_approval(
+        &self,
+        request: v1::AnswerApprovalRequest,
+    ) -> Answer<'_, v1::AnswerApprovalResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("AnswerApproval")) })
+    }
     /// `ListApprovals` (step 8 U4); as `GetTranscript`.
     fn list_approvals(
         &self,
@@ -596,6 +622,30 @@ impl<E: Edge + 'static> Calls for Api<E> {
 
     fn get_approval(&self, request: v1::GetApprovalRequest) -> Answer<'_, v1::Approval> {
         Box::pin(Api::get_approval(self, request))
+    }
+
+    // The console's actions are served while the daemon drains, as the
+    // commands they replace were (the coordinator never refuses one for it).
+    fn send_message(&self, request: v1::SendMessageRequest) -> Answer<'_, v1::SendMessageResponse> {
+        Box::pin(Api::send_message(self, request))
+    }
+
+    fn close_session(
+        &self,
+        request: v1::CloseSessionRequest,
+    ) -> Answer<'_, v1::CloseSessionResponse> {
+        Box::pin(Api::close_session(self, request))
+    }
+
+    fn stop_session(&self, request: v1::StopSessionRequest) -> Answer<'_, v1::StopSessionResponse> {
+        Box::pin(Api::stop_session(self, request))
+    }
+
+    fn answer_approval(
+        &self,
+        request: v1::AnswerApprovalRequest,
+    ) -> Answer<'_, v1::AnswerApprovalResponse> {
+        Box::pin(Api::answer_approval(self, request))
     }
 
     fn list_approvals(

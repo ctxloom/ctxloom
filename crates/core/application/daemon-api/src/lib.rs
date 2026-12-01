@@ -54,6 +54,7 @@
 //!   the user's answer ([`ApprovalAnswers`]) through `HandleSync` on
 //!   `pending-approvals`, and the MCP server's ask, wait and withdrawal.
 
+mod actions;
 mod admit;
 mod approvals;
 mod as_of;

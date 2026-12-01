@@ -216,18 +216,19 @@ pub enum ApiRejection {
     },
     /// A wake to a primary nobody can wake: no ctxloom MCP server watches
     /// it (as with `--no-context`), so it takes an inform alone (the
-    /// terminal wake; client-side: the domain refuses it untold).
+    /// terminal wake; `ctxloom.v1.SessionIsInformOnly`).
     WakeInformOnly {
         harp: String,
     },
     /// A restart of a terminal session (a primary): its own `ctxloom run`
     /// process holds its engine, not the daemon (step 10e Stage 2a,
-    /// client-side).
+    /// `ctxloom.v1.PrimaryIsNotHosted`).
     PrimaryNotHosted {
         harp: String,
     },
     /// A stop or restart of a session whose run has ended (a one-shot's, or
-    /// a terminal session's): no run is open to act on (client-side).
+    /// a terminal session's): no run is open to act on
+    /// (`ctxloom.v1.SessionRunIsEnded`).
     RunEnded {
         harp: String,
     },
@@ -532,6 +533,21 @@ fn project_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
     }
 }
 
+/// The rejections that are about the run a session hosts, or does not.
+fn action_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
+    match name {
+        "ctxloom.v1.SessionIsInformOnly" => decode::<v1::SessionIsInformOnly>(refusal)
+            .map(|r| ApiRejection::WakeInformOnly { harp: r.harp }),
+        "ctxloom.v1.PrimaryIsNotHosted" => decode::<v1::PrimaryIsNotHosted>(refusal)
+            .map(|r| ApiRejection::PrimaryNotHosted { harp: r.harp }),
+        "ctxloom.v1.SessionRunIsEnded" => decode::<v1::SessionRunIsEnded>(refusal)
+            .map(|r| ApiRejection::RunEnded { harp: r.harp }),
+        "ctxloom.v1.SessionNotHosted" => decode::<v1::SessionNotHosted>(refusal)
+            .map(|r| ApiRejection::SessionNotHosted { name: r.name }),
+        _ => decode::<v1::RunNotFound>(refusal).map(|r| ApiRejection::RunNotFound { name: r.name }),
+    }
+}
+
 /// The rejection a typed refusal is, by its type; `None` for one this
 /// crate does not know.
 pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
@@ -553,10 +569,11 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         "ctxloom.v1.ProjectNotFound"
         | "ctxloom.v1.PerProjectStore"
         | "ctxloom.v1.ProjectUnknown" => project_rejection(name, refusal).map(Rejection::Api),
-        "ctxloom.v1.SessionNotHosted" => decode::<v1::SessionNotHosted>(refusal)
-            .and_then(|r| api(ApiRejection::SessionNotHosted { name: r.name })),
-        "ctxloom.v1.RunNotFound" => decode::<v1::RunNotFound>(refusal)
-            .and_then(|r| api(ApiRejection::RunNotFound { name: r.name })),
+        "ctxloom.v1.SessionIsInformOnly"
+        | "ctxloom.v1.PrimaryIsNotHosted"
+        | "ctxloom.v1.SessionRunIsEnded"
+        | "ctxloom.v1.SessionNotHosted"
+        | "ctxloom.v1.RunNotFound" => action_rejection(name, refusal).map(Rejection::Api),
         "ctxloom.v1.DaemonHosting" => decode::<v1::DaemonHosting>(refusal).and_then(|r| {
             api(ApiRejection::DaemonHosting {
                 runs: r.runs,

@@ -501,6 +501,14 @@ async fn another_bearer_and_an_unserved_method_are_said() {
             method: "/ctxloom.v1.Ctxloom/GetApproval".to_string()
         })
     );
+    assert_eq!(
+        DaemonClient::new(&found, WITHIN)
+            .send_message(v1::SendMessageRequest::default())
+            .await,
+        Err(Called::Unimplemented {
+            method: "/ctxloom.v1.Ctxloom/SendMessage".to_string()
+        })
+    );
 }
 
 // A daemon presenting another certificate is not trusted: unreachable.

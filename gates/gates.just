@@ -781,6 +781,10 @@ _cherenkov-judge gate files out="" verdict="yes": _mutants-no-features
         [ -z "$best" ] || fam=${family_of[$best]:-default}
         files_of[$fam]+="$file"$'\n'
     done < "$files"
+    # The tests run under libtest here, not nextest, so nextest's `guard-homes`
+    # never runs: give them the same guard (every inherited home is a file,
+    # CTXLOOM_TEST_HARNESS=1) from the one source of that list.
+    mapfile -t guard_env < <(cd "$root" && scripts/nextest-guard-homes.sh --print)
     config_of() { if [ "$1" = default ]; then echo "$root/.cargo/mutants.toml"; else echo "$root/.cargo/mutants.$1.toml"; fi; }
     rc=0
     for fam in "${!files_of[@]}"; do
@@ -789,7 +793,7 @@ _cherenkov-judge gate files out="" verdict="yes": _mutants-no-features
         while IFS= read -r file; do [ -z "$file" ] || scope+=(-f "$file"); done <<< "${files_of[$fam]}"
         fam_rc=0
         setsid --wait bash -c 'echo $$ > "$1"; shift; exec "$@"' cherenkov-session "$session" \
-            env MEMORY_CAP_REAP=3 "$root/gates/memory-cap.sh" "$gate" '{{mutants_memory_max}}' '{{mutants_swap_max}}' \
+            env MEMORY_CAP_REAP=3 "${guard_env[@]}" "$root/gates/memory-cap.sh" "$gate" '{{mutants_memory_max}}' '{{mutants_swap_max}}' \
             cherenkov run --format json --ephemeral --config "$config" --test-workspace false "${scope[@]}" "$root" \
             > "$out/events/$fam.jsonl" 2> "$out/events/$fam.stderr" 9>&- &
         wait "$!" || fam_rc=$?

@@ -263,3 +263,14 @@ files (exit 5), an `error` or unknown verdict (1), the tree changed beyond
 To be ported to the shared gates repository (`~/workspace/gates`) and to
 annals when it takes the gates again: all of the above. taskloom's copy is
 changed in its own branch the same day.
+
+## The mutation run's environment guard
+
+`_cherenkov-judge` runs Cherenkov (libtest, not nextest), so nextest's
+`guard-homes` setup script never ran for mutants: their tests inherited the
+agent's CTXLOOM_HOME, TASKLOOM_HOME, CLAUDE_CONFIG_DIR and the rest, and a
+mutant could write into the real home. The gate now takes the same guard from
+`scripts/nextest-guard-homes.sh --print` (one list, also used by nextest) and
+passes it to the run's `env`. To be ported to the shared gates repository
+(`~/workspace/gates`): the `guard_env` lines of `_cherenkov-judge`, the
+script's `--print` mode and `scripts/mutation-guard.selftest.sh`.

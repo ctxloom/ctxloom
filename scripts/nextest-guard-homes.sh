@@ -19,8 +19,20 @@
 # wiring's fixtures drop these names, and the binary's acceptance tests clear
 # their child's environment. ctxloom-wiring's
 # `test_the_run_inherits_no_home_a_test_could_write_into` holds the run to it.
+#
+# This script is the ONE source of the list. Two callers:
+#   - nextest's setup script: appends NAME=value lines to $NEXTEST_ENV;
+#   - `--print`: writes the same lines to stdout, for the mutation gate
+#     (gates/gates.just `_cherenkov-judge`), which runs libtest under Cherenkov,
+#     not nextest, so no setup script runs there and its tests would otherwise
+#     inherit the agent's homes (a mutant could write into the real ~/.ctxloom).
 set -euo pipefail
-: "${NEXTEST_ENV:?run by nextest as a setup script, which names the file to write}"
+if [ "${1:-}" = "--print" ]; then
+    out=/dev/stdout
+else
+    : "${NEXTEST_ENV:?run by nextest as a setup script, which names the file to write, or pass --print}"
+    out=$NEXTEST_ENV
+fi
 
 target=${CARGO_TARGET_DIR:-target}
 mkdir -p "$target/test-guard"
@@ -37,11 +49,11 @@ fi
 for name in CTXLOOM_HOME TASKLOOM_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR \
     XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME; do
     echo "$name=$guard"
-done >> "$NEXTEST_ENV"
+done >> "$out"
 
 # A test run declares itself a harness (owner ruling 2026-11-27, after a unit
 # test's executable spawned itself as the daemon recursively): a test-support
 # build never spawns its own executable as the daemon while this is set
 # (ctxloom-compose's `daemon::HARNESS_VARIABLE`). The acceptance tests clear
 # their child's environment, so a real binary under test never sees it.
-echo "CTXLOOM_TEST_HARNESS=1" >> "$NEXTEST_ENV"
+echo "CTXLOOM_TEST_HARNESS=1" >> "$out"

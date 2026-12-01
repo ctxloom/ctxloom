@@ -1418,6 +1418,7 @@ impl<E: Edge + 'static> Api<E> {
             rounds: self.parts.hosting.rounds(),
             health: v1::daemon::Health::Unspecified as i32,
             frontends: self.parts.hosting.frontends(),
+            api_revision: crate::API_REVISION,
         }
     }
 

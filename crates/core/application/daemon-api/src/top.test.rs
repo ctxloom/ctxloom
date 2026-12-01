@@ -57,6 +57,61 @@ fn names(snapshot: &v1::TopSnapshot) -> Vec<String> {
     snapshot.sessions.iter().map(|s| s.name.clone()).collect()
 }
 
+fn applied(
+    session: v1::Session,
+    latest: Option<i64>,
+    working: bool,
+    waiting: Option<(&str, i64)>,
+) -> v1::Session {
+    let at = |seconds| angzarr_embedded::Timestamp { seconds, nanos: 0 };
+    let mut session = session;
+    super::apply_activity(
+        &mut session,
+        latest.map(at),
+        working,
+        waiting.map(|(tool, since)| (tool.to_string(), at(since))),
+    );
+    session
+}
+
+// Owner 2026-11-30: a turn in flight that waits on a tool is `waiting`, its
+// age counted from the tool's start, not the newest entry (words after the
+// start do not restart it); the tool is named in the message.
+#[test]
+fn test_a_live_session_waiting_on_a_tool_is_waiting_from_the_tools_start() {
+    use v1::session::Activity;
+    let live = session_at(v1::session::State::Live, 100, None);
+    let waiting = applied(live, Some(300), true, Some(("Bash", 250)));
+    assert_eq!(waiting.activity, Activity::WaitingOnTool as i32);
+    assert_eq!(waiting.activity_tool.as_deref(), Some("Bash"));
+    assert_eq!(waiting.state_change_time, stamped(250));
+}
+
+#[test]
+fn test_a_session_not_waiting_names_no_tool_and_keeps_the_newest_entry() {
+    use v1::session::Activity;
+    let live = session_at(v1::session::State::Live, 100, None);
+    let working = applied(live.clone(), Some(300), true, None);
+    assert_eq!(working.activity, Activity::Working as i32);
+    assert_eq!(working.activity_tool, None);
+    assert_eq!(working.state_change_time, stamped(300));
+    // A wait that outlived its turn is not one.
+    let idle = applied(live, Some(300), false, Some(("Bash", 250)));
+    assert_eq!(idle.activity, Activity::Idle as i32);
+    assert_eq!(idle.activity_tool, None);
+    assert_eq!(idle.state_change_time, stamped(300));
+}
+
+#[test]
+fn test_a_session_that_is_not_live_is_not_waiting() {
+    use v1::session::Activity;
+    let ended = session_at(v1::session::State::Ended, 100, Some(200));
+    let said = applied(ended, Some(300), true, Some(("Bash", 250)));
+    assert_eq!(said.activity, Activity::Unspecified as i32);
+    assert_eq!(said.activity_tool, None);
+    assert_eq!(said.state_change_time, stamped(300));
+}
+
 #[tokio::test]
 async fn the_first_event_is_a_snapshot_of_the_projects_live_sessions() {
     let f = opened(&["amber-swift-owl", "ended-quiet-wren"]).await;

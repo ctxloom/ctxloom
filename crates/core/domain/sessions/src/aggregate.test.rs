@@ -1414,3 +1414,257 @@ fn a_tool_calls_input_size_and_digest_reach_its_event() {
     assert_eq!(old.input, r#"{"command":"echo hi"}"#);
     assert_eq!((old.input_bytes, old.input_sha256.clone()), (None, None));
 }
+
+// A tool's start is a capture fact like the rest: its event on a live
+// session, once, nothing on a stream with no session.
+#[test]
+fn a_tool_start_is_recorded_on_a_live_session_once() {
+    use crate::{RecordToolStarted, ToolStarted};
+    let fact = || RecordToolStarted {
+        prompt_id: "p1".to_string(),
+        tool_use_id: "toolu_1".to_string(),
+        tool: "Bash".to_string(),
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    assert_eq!(
+        session.fact(fact(), "hook:tool-start:s:toolu_1"),
+        [SessionEvent::ToolStarted(ToolStarted {
+            prompt_id: "p1".to_string(),
+            tool_use_id: "toolu_1".to_string(),
+            tool: "Bash".to_string(),
+            ..Default::default()
+        })]
+    );
+    assert!(session.fact(fact(), "hook:tool-start:s:toolu_1").is_empty());
+    let mut none = Session::new();
+    assert!(none.fact(fact(), "hook:tool-start:x").is_empty());
+}
+
+#[test]
+fn tool_failed_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordToolFailed {
+        tool_use_id: "t".to_string(),
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:tool-failed:s:t");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::ToolFailed(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:tool-failed:s:t").is_empty());
+    assert!(Session::new().fact(fact(), "hook:tool-failed:x").is_empty());
+}
+
+#[test]
+fn turn_failed_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordTurnFailed {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:turn-failed:s:p1");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::TurnFailed(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:turn-failed:s:p1").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:turn-failed:s:p1")
+        .is_empty());
+}
+
+#[test]
+fn subagent_started_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordSubagentStarted {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:subagent-start:s:a1");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::SubagentStarted(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:subagent-start:s:a1").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:subagent-start:s:a1")
+        .is_empty());
+}
+
+#[test]
+fn subagent_stopped_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordSubagentStopped {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:subagent-stop:s:a1");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::SubagentStopped(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:subagent-stop:s:a1").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:subagent-stop:s:a1")
+        .is_empty());
+}
+
+#[test]
+fn notified_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordNotified {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:notify:s:p1:x");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::Notified(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:notify:s:p1:x").is_empty());
+    assert!(Session::new().fact(fact(), "hook:notify:s:p1:x").is_empty());
+}
+
+#[test]
+fn tool_denied_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordToolDenied {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:tool-denied:s:t");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::ToolDenied(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:tool-denied:s:t").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:tool-denied:s:t")
+        .is_empty());
+}
+
+#[test]
+fn engine_session_ended_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordEngineSessionEnded {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:engine-end:s:n:r");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::EngineSessionEnded(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:engine-end:s:n:r").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:engine-end:s:n:r")
+        .is_empty());
+}
+
+// Owner ruling 2026-11-15: a session's end is its run's. The engine's own
+// SessionEnd, recorded, changes nothing of the session: it is as live after it.
+#[test]
+fn engine_session_ended_leaves_the_session_live_and_recording() {
+    let mut session = Session::minted();
+    let ended = crate::RecordEngineSessionEnded {
+        native_session: "n1".to_string(),
+        reason: "clear".to_string(),
+        ..Default::default()
+    };
+    assert_eq!(session.fact(ended, "hook:engine-end:s:n1:clear").len(), 1);
+    assert_eq!(session.fact(prompt_fact(), "hook:prompt:s:after").len(), 1);
+}
+
+#[test]
+fn elicitation_asked_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordElicitationAsked {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:elicit:s:e");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::ElicitationAsked(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:elicit:s:e").is_empty());
+    assert!(Session::new().fact(fact(), "hook:elicit:s:e").is_empty());
+}
+
+#[test]
+fn elicitation_answered_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordElicitationAnswered {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:elicit-result:s:e");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::ElicitationAnswered(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:elicit-result:s:e").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:elicit-result:s:e")
+        .is_empty());
+}
+
+#[test]
+fn prompt_expanded_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordPromptExpanded {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:expand:s:p:c");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::PromptExpanded(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:expand:s:p:c").is_empty());
+    assert!(Session::new().fact(fact(), "hook:expand:s:p:c").is_empty());
+}
+
+#[test]
+fn instructions_loaded_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordInstructionsLoaded {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:instructions:s:p:r:f");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::InstructionsLoaded(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:instructions:s:p:r:f").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:instructions:s:p:r:f")
+        .is_empty());
+}
+
+#[test]
+fn task_created_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordTaskCreated {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:task-created:s:t1");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::TaskCreated(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:task-created:s:t1").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:task-created:s:t1")
+        .is_empty());
+}
+
+#[test]
+fn task_completed_is_recorded_on_a_live_session_once() {
+    let fact = || crate::RecordTaskCompleted {
+        ..Default::default()
+    };
+    let mut session = Session::minted();
+    let events = session.fact(fact(), "hook:task-completed:s:t1");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::TaskCompleted(_)]),
+        "{events:?}"
+    );
+    assert!(session.fact(fact(), "hook:task-completed:s:t1").is_empty());
+    assert!(Session::new()
+        .fact(fact(), "hook:task-completed:s:t1")
+        .is_empty());
+}

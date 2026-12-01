@@ -27,6 +27,7 @@ fn context() -> v1::Caller {
             program: "ctxloom".to_string(),
             program_dir: "/opt/ctxloom".to_string(),
             version: "v1.2.3-abc".to_string(),
+            api_revision: 0,
         }),
         ..v1::Caller::default()
     }

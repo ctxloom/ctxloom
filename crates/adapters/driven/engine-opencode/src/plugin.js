@@ -153,6 +153,8 @@ function onEvent(event) {
       }
       if (part.type === "tool") {
         const status = (part.state || {}).status
+        // Its start (a running part, once) and its end are two facts of one call.
+        if (status === "running") return forward("toolstart:" + part.id, event.type, envelope({ prompt_id: promptOf(part) }))
         if (status !== "completed" && status !== "error") return
         return forward("tool:" + part.id, event.type, envelope({ prompt_id: promptOf(part) }))
       }

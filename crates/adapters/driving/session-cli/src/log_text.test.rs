@@ -4,6 +4,7 @@
 use daemon_proto::v1::{self, log_entry::Entry as Arm};
 
 use super::{text_of as words_of, Of};
+use crate::screen::Tone;
 
 fn text_of(entry: &v1::LogEntry) -> String {
     words_of(entry, &Of::default())
@@ -343,5 +344,284 @@ fn another_engines_summary_is_not_read() {
     assert_eq!(
         words_of(&tool_with("bash", &[("claude-code.summary", "ls")]), &of),
         "tool bash, input 120 B, result 2.1 KB"
+    );
+}
+
+// Owner 2026-11-30: a tool's start is an entry of its own, its tool and, as
+// its engine's masked summary, what it was asked to do; never an input.
+#[test]
+fn a_tools_start_says_the_tool_and_its_summary() {
+    let mut started = entry(Arm::ToolStarted(v1::LogToolStarted {
+        name: "Bash".to_string(),
+        tool_use_id: "toolu_1".to_string(),
+        ..v1::LogToolStarted::default()
+    }));
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    assert_eq!(words_of(&started, &of), "tool Bash started");
+    started
+        .extra
+        .insert("claude-code.summary".to_string(), "cargo build".to_string());
+    assert_eq!(words_of(&started, &of), "tool Bash started: cargo build");
+    // Another engine's summary is not this session's to say.
+    let other = Of {
+        project_root: "",
+        engine: "opencode",
+    };
+    assert_eq!(words_of(&started, &other), "tool Bash started");
+    assert_eq!(super::tone_of(&started, &of), Some(Tone::Tool));
+}
+
+#[test]
+fn tool_failed_reads_as_what_failed_and_why() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let mut failed = entry(Arm::ToolFailed(v1::LogToolFailed {
+        name: "Bash".to_string(),
+        ..v1::LogToolFailed::default()
+    }));
+    assert_eq!(words_of(&failed, &of), "tool Bash failed");
+    failed
+        .extra
+        .insert("claude-code.summary".to_string(), "cargo build".to_string());
+    failed
+        .extra
+        .insert("claude-code.result".to_string(), "exit 2\nboom".to_string());
+    assert_eq!(
+        words_of(&failed, &of),
+        "tool Bash failed: cargo build\n  exit 2\n  boom"
+    );
+    assert_eq!(super::tone_of(&failed, &of), Some(Tone::Fault));
+    let interrupted = entry(Arm::ToolFailed(v1::LogToolFailed {
+        name: "Bash".to_string(),
+        is_interrupt: true,
+        ..v1::LogToolFailed::default()
+    }));
+    assert_eq!(words_of(&interrupted, &of), "tool Bash interrupted");
+}
+
+#[test]
+fn turn_failed_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let mut failed = entry(Arm::TurnFailed(v1::LogTurnFailed {
+        prompt_id: "p1".to_string(),
+        error: "rate_limit".to_string(),
+    }));
+    assert_eq!(words_of(&failed, &of), "turn failed: rate_limit");
+    failed
+        .extra
+        .insert("claude-code.result".to_string(), "429\nretry".to_string());
+    assert_eq!(
+        words_of(&failed, &of),
+        "turn failed: rate_limit\n  429\n  retry"
+    );
+    assert_eq!(super::tone_of(&failed, &of), Some(Tone::Fault));
+}
+
+#[test]
+fn subagent_started_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let sub = |state, agent_type: &str| {
+        entry(Arm::Subagent(v1::LogSubagent {
+            agent_type: agent_type.to_string(),
+            state: state as i32,
+            ..v1::LogSubagent::default()
+        }))
+    };
+    let started = sub(v1::log_subagent::State::Started, "Explore");
+    assert_eq!(words_of(&started, &of), "subagent Explore started");
+    assert_eq!(
+        words_of(&sub(v1::log_subagent::State::Stopped, "Explore"), &of),
+        "subagent Explore finished"
+    );
+    assert_eq!(
+        words_of(&sub(v1::log_subagent::State::Started, ""), &of),
+        "subagent started"
+    );
+    assert_eq!(super::tone_of(&started, &of), Some(Tone::Tool));
+}
+
+#[test]
+fn notified_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let mut note = entry(Arm::Notified(v1::LogNotified {
+        notification_type: "idle_prompt".to_string(),
+        title: "Idle".to_string(),
+        ..v1::LogNotified::default()
+    }));
+    assert_eq!(words_of(&note, &of), "notification (idle_prompt): Idle");
+    note.extra.insert(
+        "claude-code.summary".to_string(),
+        "waiting for you".to_string(),
+    );
+    assert_eq!(
+        words_of(&note, &of),
+        "notification (idle_prompt): waiting for you"
+    );
+    assert_eq!(super::tone_of(&note, &of), Some(Tone::Strong));
+}
+
+#[test]
+fn tool_denied_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let mut denied = entry(Arm::ToolDenied(v1::LogToolDenied {
+        name: "Bash".to_string(),
+        reason: "denied by rule".to_string(),
+        ..v1::LogToolDenied::default()
+    }));
+    assert_eq!(words_of(&denied, &of), "tool Bash denied: denied by rule");
+    denied.extra.insert(
+        "claude-code.summary".to_string(),
+        "rm -rf build".to_string(),
+    );
+    assert_eq!(
+        words_of(&denied, &of),
+        "tool Bash denied: denied by rule\n  rm -rf build"
+    );
+    assert_eq!(super::tone_of(&denied, &of), Some(Tone::Fault));
+}
+
+#[test]
+fn engine_session_ended_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let ended = |reason: &str| {
+        entry(Arm::EngineSessionEnd(v1::LogEngineSessionEnd {
+            native_session: "n1".to_string(),
+            reason: reason.to_string(),
+        }))
+    };
+    assert_eq!(
+        words_of(&ended("clear"), &of),
+        "engine session ended (clear)"
+    );
+    assert_eq!(words_of(&ended(""), &of), "engine session ended");
+    assert_eq!(super::tone_of(&ended("clear"), &of), Some(Tone::Quiet));
+}
+
+#[test]
+fn elicitation_asked_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let mut asked = entry(Arm::Elicitation(v1::LogElicitation {
+        mcp_server: "github".to_string(),
+        state: v1::log_elicitation::State::Asked as i32,
+        ..v1::LogElicitation::default()
+    }));
+    assert_eq!(words_of(&asked, &of), "elicitation by github asked");
+    asked.extra.insert(
+        "claude-code.summary".to_string(),
+        "Pick a repository".to_string(),
+    );
+    assert_eq!(
+        words_of(&asked, &of),
+        "elicitation by github asked: Pick a repository"
+    );
+    let answered = entry(Arm::Elicitation(v1::LogElicitation {
+        mcp_server: "github".to_string(),
+        action: "accept".to_string(),
+        state: v1::log_elicitation::State::Answered as i32,
+        ..v1::LogElicitation::default()
+    }));
+    assert_eq!(words_of(&answered, &of), "elicitation by github: accept");
+    assert_eq!(super::tone_of(&answered, &of), Some(Tone::Tool));
+}
+
+#[test]
+fn prompt_expanded_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let expanded = |kind: &str, name: &str| {
+        entry(Arm::PromptExpanded(v1::LogPromptExpanded {
+            expansion_type: kind.to_string(),
+            command_name: name.to_string(),
+            expansion_bytes: 2100,
+            ..v1::LogPromptExpanded::default()
+        }))
+    };
+    assert_eq!(
+        words_of(&expanded("slash_command", "review"), &of),
+        "expanded /review (slash_command), 2.1 KB"
+    );
+    assert_eq!(
+        words_of(&expanded("mcp_prompt", "mcp__git__commit"), &of),
+        "expanded mcp__git__commit (mcp_prompt), 2.1 KB"
+    );
+    assert_eq!(
+        super::tone_of(&expanded("slash_command", "x"), &of),
+        Some(Tone::Quiet)
+    );
+}
+
+#[test]
+fn instructions_loaded_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let loaded = entry(Arm::InstructionsLoaded(v1::LogInstructionsLoaded {
+        file_path: "/p/docs/CLAUDE.md".to_string(),
+        memory_type: "Project".to_string(),
+        load_reason: "nested_traversal".to_string(),
+        ..v1::LogInstructionsLoaded::default()
+    }));
+    let under = Of {
+        project_root: "/p",
+        engine: "claude-code",
+    };
+    assert_eq!(
+        words_of(&loaded, &under),
+        "instructions loaded: docs/CLAUDE.md (Project, nested_traversal)"
+    );
+    assert_eq!(super::tone_of(&loaded, &of), Some(Tone::Quiet));
+}
+
+#[test]
+fn task_created_reads_as_words() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let task = |state| {
+        entry(Arm::Task(v1::LogTask {
+            task_id: "t1".to_string(),
+            subject: "Write the tests".to_string(),
+            state: state as i32,
+            ..v1::LogTask::default()
+        }))
+    };
+    assert_eq!(
+        words_of(&task(v1::log_task::State::Created), &of),
+        "task created: Write the tests"
+    );
+    assert_eq!(
+        words_of(&task(v1::log_task::State::Completed), &of),
+        "task completed: Write the tests"
+    );
+    assert_eq!(
+        super::tone_of(&task(v1::log_task::State::Created), &of),
+        Some(Tone::Quiet)
     );
 }

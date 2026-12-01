@@ -203,12 +203,22 @@ fn read_part(part: &Json, base: HookEvent) -> Option<HookEvent> {
         }
         "tool" => {
             let state = part.get("state");
+            let tool = text(Some(part), "tool");
             let (status, response) = match text(state, "status").as_str() {
                 "completed" => (ToolStatus::Completed, text(state, "output")),
                 "error" => (ToolStatus::Error, text(state, "error")),
+                // The call began: the part id is the one its end carries.
+                "running" => {
+                    return Some(HookEvent {
+                        event: "pre_tool".to_string(),
+                        extra: engine_data(&tool, state, ""),
+                        tool_use_id: text(Some(part), "id"),
+                        tool,
+                        ..base
+                    })
+                }
                 _ => return None,
             };
-            let tool = text(Some(part), "tool");
             let tool_name = tool.clone();
             Some(HookEvent {
                 event: "post_tool_batch".to_string(),

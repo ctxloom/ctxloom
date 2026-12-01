@@ -59,6 +59,11 @@ pub trait Display {
         crate::screen::ICON_ASCII
     }
 
+    /// The glyph that leads a fault's log line this display can draw.
+    fn fault_icon(&self) -> &'static str {
+        crate::screen::FAULT_ASCII
+    }
+
     /// The time now, whole seconds since the epoch: the clock each row's
     /// timer counts to. The system's, unless a display stands one in.
     fn now(&self) -> i64 {
@@ -155,7 +160,9 @@ pub fn drive(
         Some(word) => Some(Sort::of(Some(word))?),
         None => None,
     };
-    let mut screen = Screen::new(&scope_of(command), sort).with_icon(display.icon());
+    let mut screen = Screen::new(&scope_of(command), sort)
+        .with_icon(display.icon())
+        .with_fault_icon(display.fault_icon());
     if let Some((width, height)) = display.size() {
         screen.resize(width, height);
     }

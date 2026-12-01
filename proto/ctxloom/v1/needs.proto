@@ -194,6 +194,10 @@ message Client {
     MCP = 2;
     // An engine's hook (`ctxloom hook ...`).
     HOOK = 3;
+    // An editor extension (a VS Code gRPC client). Admitted on its
+    // `api_revision`, not the build stamp; it has no ctxloom program, so a
+    // launch it asks for runs the daemon's own.
+    EDITOR = 4;
   }
   // The kind of client.
   Kind kind = 1 [(google.api.field_behavior) = REQUIRED];
@@ -208,4 +212,9 @@ message Client {
   // Its full versionator stamp (M3). The daemon refuses a client whose stamp
   // is not its own (`ClientVersionMismatch`), whatever its kind.
   string version = 4 [(google.api.field_behavior) = REQUIRED];
+  // The API revision the client speaks (`Daemon.api_revision`). An EDITOR is
+  // admitted when it equals the daemon's, whatever its `version`
+  // (`ClientApiRevisionMismatch` otherwise); the other kinds are admitted on
+  // `version` and may leave it 0. Additive.
+  uint32 api_revision = 5 [(google.api.field_behavior) = OPTIONAL];
 }

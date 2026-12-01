@@ -36,6 +36,8 @@ uuid.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 ports = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
+# `purge` on for the tests, so the head-guarded purge is tested and mutated.
+sessions-application = { path = ".", features = ["purge"] }
 # The transcript's lines, read back by the tests (ruling 87a).
 serde_json.workspace = true
 

@@ -245,6 +245,11 @@ pub enum ApiRejection {
     ApprovalNoneWaiting {
         harp: String,
     },
+    /// A bare ask name or a session's harp, said where there is no project
+    /// to read it in (client-side): only an ask's full name names it.
+    ApprovalNeedsProject {
+        word: String,
+    },
     /// An `allow-always` whose rule was written, and whose ask was settled
     /// before its answer reached it (Q3): the rule stays.
     ApprovalRuleKept {
@@ -281,6 +286,7 @@ impl Diagnostic for ApiRejection {
             ApiRejection::SessionNotHosted { .. } => code!("session-not-hosted"),
             ApiRejection::ApprovalAmbiguous { .. } => code!("approval-ambiguous"),
             ApiRejection::ApprovalNoneWaiting { .. } => code!("approval-none-waiting"),
+            ApiRejection::ApprovalNeedsProject { .. } => code!("approval-needs-project"),
             ApiRejection::ApprovalRuleKept { .. } => code!("approval-rule-kept"),
         }
     }
@@ -304,6 +310,7 @@ impl Diagnostic for ApiRejection {
                 ("asks", asks.join(", ").into()),
             ],
             ApiRejection::ApprovalNoneWaiting { harp } => vec![("harp", harp.as_str().into())],
+            ApiRejection::ApprovalNeedsProject { word } => vec![("word", word.as_str().into())],
             ApiRejection::ApprovalRuleKept {
                 ask_id,
                 how,
@@ -890,6 +897,9 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ApiRejection::ApprovalNoneWaiting {
             harp: "brisk-copper-moth".to_string(),
+        }),
+        Box::new(ApiRejection::ApprovalNeedsProject {
+            word: "ask-tidy-wren".to_string(),
         }),
         Box::new(ApiRejection::ApprovalRuleKept {
             ask_id: "ask-tidy-wren".to_string(),

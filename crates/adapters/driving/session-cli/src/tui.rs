@@ -9,7 +9,10 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+    MouseEventKind,
+};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -81,6 +84,8 @@ impl Tui {
     /// Take the terminal over, looking as `look` says.
     pub fn take(look: Look) -> Result<Tui, Failure> {
         let terminal = ratatui::try_init().map_err(|e| drawing(&e))?;
+        // The wheel scrolls the log.
+        crossterm::execute!(std::io::stdout(), EnableMouseCapture).map_err(|e| drawing(&e))?;
         Ok(Tui { terminal, look })
     }
 }
@@ -89,6 +94,7 @@ impl Drop for Tui {
     // Puts the person's terminal back; nothing a unit test can observe.
     #[cfg_attr(test, mutants::skip)]
     fn drop(&mut self) {
+        let _ = crossterm::execute!(std::io::stdout(), DisableMouseCapture);
         ratatui::restore();
     }
 }
@@ -141,18 +147,59 @@ fn paint_pane(
 ) {
     let colour = look.colour;
     let marks_of = |all: &'_ Vec<Vec<Mark>>, at: usize| all.get(at).cloned().unwrap_or_default();
-    let asks_lines = frame.asks.len().max(usize::from(frame.selected.is_some()));
-    let asks_height = (1 + asks_lines).min(usize::from(pane.height) / 2).max(1) as u16;
+    let width = usize::from(pane.width).max(1);
+    if frame.details_open {
+        // The details take the whole pane: the asks and the log are behind
+        // them until Esc.
+        let mut lines = vec![rule(&frame.details_title, pane.width, look)];
+        for (at, line) in frame.details.iter().enumerate() {
+            let mut pieces = wrap(line, width).into_iter();
+            if let Some(first) = pieces.next() {
+                lines.push(toned(
+                    &first,
+                    &marks_of(&frame.details_marks, at),
+                    Style::default(),
+                    colour,
+                ));
+            }
+            lines.extend(pieces.map(Line::raw));
+        }
+        screen.render_widget(Paragraph::new(lines), pane);
+        return;
+    }
+    // A long line of an ask wraps under itself, and an ask taller than its
+    // share of the pane ends with the count of what is hidden.
+    let mut wrapped: Vec<(String, Vec<Mark>)> = Vec::new();
+    for (at, line) in frame.asks.iter().enumerate() {
+        let marks = marks_of(&frame.ask_marks, at);
+        // Only the indented lines (an input's body) wrap; an ask's own line
+        // stays one, cut at the edge, so the state in front of its excerpt is
+        // what stays in view.
+        let mut pieces = match line.starts_with("    ") {
+            true => wrap(line, width),
+            false => vec![line.clone()],
+        }
+        .into_iter();
+        if let Some(first) = pieces.next() {
+            wrapped.push((first, marks));
+        }
+        wrapped.extend(pieces.map(|piece| (piece, Vec::new())));
+    }
+    let asks_lines = wrapped.len().max(usize::from(frame.selected.is_some()));
+    let asks_height = (1 + asks_lines)
+        .min(usize::from(pane.height) * 2 / 3)
+        .max(1) as u16;
     let [asks_area, log_area] =
         Layout::vertical([Constraint::Length(asks_height), Constraint::Min(1)]).areas(pane);
+    let room = usize::from(asks_height).saturating_sub(1);
+    if wrapped.len() > room && room > 0 {
+        let hidden = wrapped.len() - (room - 1);
+        wrapped.truncate(room - 1);
+        wrapped.push((format!("    \u{2026} ({hidden} more lines)"), Vec::new()));
+    }
     let mut asks = vec![rule(&frame.asks_title, asks_area.width, look)];
-    for (at, line) in frame.asks.iter().enumerate() {
-        asks.push(toned(
-            line,
-            &marks_of(&frame.ask_marks, at),
-            Style::default(),
-            colour,
-        ));
+    for (line, marks) in &wrapped {
+        asks.push(toned(line, marks, Style::default(), colour));
     }
     if frame.asks.is_empty() && frame.selected.is_some() {
         asks.push(Line::styled("  (no asks)", style_of(Tone::Quiet, colour)));
@@ -257,7 +304,7 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
         Constraint::Length(1 + frame.status.len() as u16),
         Constraint::Length(top.max(2)),
         Constraint::Min(1),
-        Constraint::Length(1),
+        Constraint::Length(2),
     ])
     .areas(screen.area());
     let mut head = vec![header_of(frame, colour)];
@@ -271,7 +318,7 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
     }
     screen.render_widget(Paragraph::new(head), header);
 
-    let (columns, shown_rows) = without_empty_profiles(&frame.columns, &frame.rows);
+    let (columns, shown_rows) = (&frame.columns, &frame.rows);
     let width = usize::from(table.width);
     let mut rows = vec![Line::styled(
         fit(&format!("  {columns}"), width),
@@ -328,10 +375,16 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
 
     paint_pane(screen, frame, look, pane);
     screen.render_widget(
-        Paragraph::new(Line::styled(
-            help_of(frame.asks_focused),
-            style_of(Tone::Quiet, colour),
-        )),
+        Paragraph::new(vec![
+            Line::styled(
+                session_keys_of(frame.asks_focused, frame.log_focused),
+                style_of(Tone::Quiet, colour),
+            ),
+            Line::styled(
+                help_of(frame.asks_focused, frame.log_focused),
+                style_of(Tone::Quiet, colour),
+            ),
+        ]),
         help,
     );
 }
@@ -357,44 +410,46 @@ fn fit(text: &str, width: usize) -> String {
     kept
 }
 
-/// `text` without the columns `from` up to `to` (terminal columns).
-fn without_columns(text: &str, from: usize, to: usize) -> String {
-    let mut at = 0;
-    text.chars()
-        .filter(|c| {
-            let start = at;
-            at += columns_of(&c.to_string());
-            start < from || start >= to
-        })
-        .collect()
-}
-
-/// Whether nothing is in the columns `from` up to `to` of `text`.
-fn blank_between(text: &str, from: usize, to: usize) -> bool {
-    let mut at = 0;
-    text.chars().all(|c| {
-        let start = at;
-        at += columns_of(&c.to_string());
-        c == ' ' || start < from || start >= to
-    })
-}
-
-/// The table's header and rows without the PROFILES column, when no row
-/// has anything in it: most sessions have no profile, and its width is
-/// better spent on the columns that say something.
-fn without_empty_profiles(columns: &str, rows: &[String]) -> (String, Vec<String>) {
-    let (Some(from), Some(to)) = (columns.find("PROFILES"), columns.find("ENGINE")) else {
-        return (columns.to_string(), rows.to_vec());
-    };
-    if from >= to || !rows.iter().all(|row| blank_between(row, from, to)) {
-        return (columns.to_string(), rows.to_vec());
+/// `text` cut into lines of at most `width` columns; those after the first
+/// are indented as the first is, plus two.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    if columns_of(text) <= width {
+        return vec![text.to_string()];
     }
-    (
-        without_columns(columns, from, to),
-        rows.iter()
-            .map(|row| without_columns(row, from, to))
-            .collect(),
-    )
+    let indent = " ".repeat(text.chars().take_while(|c| *c == ' ').count() + 2);
+    let room = width.saturating_sub(indent.len()).max(1);
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for c in text.chars() {
+        let limit = if lines.is_empty() {
+            width
+        } else {
+            room + indent.len()
+        };
+        if columns_of(&line) + columns_of(&c.to_string()) > limit {
+            // Break at the last space past the indent where there is one,
+            // else in the word.
+            let at = line
+                .char_indices()
+                .rev()
+                .find(|(at, ch)| *ch == ' ' && *at > indent.len())
+                .map(|(at, _)| at);
+            let carried = match at {
+                Some(at) => {
+                    let rest = line[at + 1..].to_string();
+                    line.truncate(at);
+                    rest
+                }
+                None => String::new(),
+            };
+            lines.push(std::mem::take(&mut line));
+            line.push_str(&indent);
+            line.push_str(&carried);
+        }
+        line.push(c);
+    }
+    lines.push(line);
+    lines
 }
 
 /// The header: the screen's name bold, then how many sessions are in view
@@ -448,12 +503,24 @@ fn rule(title: &str, width: u16, look: &Look) -> Line<'static> {
     ])
 }
 
+/// The keys that act on the selected session, said above the bottom line
+/// while the table has the focus.
+fn session_keys_of(asks_focused: bool, log_focused: bool) -> &'static str {
+    match asks_focused || log_focused {
+        true => "",
+        false => " m message  c close (asks first)  x stop its run (asks first)",
+    }
+}
+
 /// The keys the screen answers to, as the bottom line says them: those of
 /// the table, or of the asks while they have the focus.
-fn help_of(asks_focused: bool) -> &'static str {
-    match asks_focused {
-        true => " up/down ask  1-9 answer  tab table  q quit",
-        false => " up/down select  tab asks  1-9 answer  f filter  s sort  r reverse  q quit",
+fn help_of(asks_focused: bool, log_focused: bool) -> &'static str {
+    match (asks_focused, log_focused) {
+        (_, true) => " pgup/pgdn page  home oldest  end newest  wheel scroll  tab table  q quit",
+        (true, false) => " up/down ask  1-9 answer  tab log  q quit",
+        (false, false) => {
+            " up/down select  tab asks  1-9 answer  f filter  s sort  r reverse  q quit"
+        }
     }
 }
 
@@ -470,6 +537,17 @@ pub fn keys(stop: &Arc<AtomicBool>) -> Receiver<Input> {
             }
             let key = match event::read() {
                 Ok(Event::Key(key)) => key,
+                Ok(Event::Mouse(mouse)) => {
+                    let wheel = match mouse.kind {
+                        MouseEventKind::ScrollUp => Key::WheelUp,
+                        MouseEventKind::ScrollDown => Key::WheelDown,
+                        _ => continue,
+                    };
+                    if send.send(Input::Key(wheel)).is_err() {
+                        return;
+                    }
+                    continue;
+                }
                 Ok(Event::Resize(width, height)) => {
                     if send.send(Input::Resize(width, height)).is_err() {
                         return;
@@ -506,6 +584,10 @@ fn named(code: KeyCode, modifiers: KeyModifiers) -> Option<Key> {
         KeyCode::Enter => Key::Enter,
         KeyCode::Backspace => Key::Backspace,
         KeyCode::Esc => Key::Esc,
+        KeyCode::PageUp => Key::PageUp,
+        KeyCode::PageDown => Key::PageDown,
+        KeyCode::Home => Key::Home,
+        KeyCode::End => Key::End,
         _ => return None,
     })
 }

@@ -103,7 +103,7 @@ fn a_snapshot_ends_the_waiting_and_fills_the_table() {
     assert_eq!(frame.rows.len(), 3);
     assert_eq!(
         frame.columns.split_whitespace().collect::<Vec<_>>(),
-        ["NAME", "STATE", "AGENT", "PROFILES", "ENGINE", "OWNER"]
+        ["NAME", "STATE", "AGENT", "HARP"]
     );
 }
 
@@ -663,10 +663,6 @@ fn test_the_raised_hand_takes_two_columns_and_the_table_stays_aligned() {
         before(&frame.columns, "AGENT"),
         "{frame:?}"
     );
-    assert_eq!(
-        before(&frame.rows[1], "claude-code"),
-        before(&frame.columns, "ENGINE")
-    );
 }
 
 #[test]
@@ -748,7 +744,7 @@ fn test_a_row_the_daemon_gave_no_change_time_has_no_timer() {
     screen.tick(5_000);
     let row = &screen.frame().rows[0];
     let words: Vec<&str> = row.split_whitespace().collect();
-    assert_eq!(words, ["amber-quiet-heron", "live", "claude-code"], "{row}");
+    assert_eq!(words, ["amber-quiet-heron", "live"], "{row}");
 }
 
 #[test]
@@ -1400,4 +1396,631 @@ fn test_a_display_that_draws_utf8_leads_a_fault_with_the_cross() {
         painted_with(&frame.log[0], &frame.log_marks[0], Tone::Fault),
         ["\u{2717} tool Bash: make (exit 2)"]
     );
+}
+
+fn waiting_with(input: &str, tool: &str) -> Screen {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![v1::Approval {
+            input_excerpt: input.to_string(),
+            tool_name: tool.to_string(),
+            ..ask("ask-a", "brisk-copper-moth")
+        }],
+    ));
+    screen.key(Key::Down);
+    screen
+}
+
+#[test]
+fn test_the_selected_asks_bash_command_keeps_its_own_line_breaks() {
+    let screen = waiting_with(r#"{"command":"cd build\nmake -j4\nmake install"}"#, "Bash");
+    let asks = screen.frame().asks;
+    assert_eq!(asks[0], "> ask-a Bash cd build", "{asks:?}");
+    assert!(asks[1].starts_with("    1 allow-once"), "{asks:?}");
+    assert_eq!(asks[2..], ["    make -j4", "    make install"], "{asks:?}");
+}
+
+#[test]
+fn test_the_selected_asks_json_input_is_pretty_printed_over_lines() {
+    let screen = waiting_with(r#"{"file_path":"/a/b.rs","old_string":"x"}"#, "Edit");
+    let asks = screen.frame().asks;
+    assert_eq!(asks[0], "> ask-a Edit", "{asks:?}");
+    assert!(asks.contains(&"    {".to_string()), "{asks:?}");
+    assert!(
+        asks.contains(&r#"      "file_path": "/a/b.rs","#.to_string()),
+        "{asks:?}"
+    );
+}
+
+#[test]
+fn test_an_input_past_the_cap_ends_with_a_marker_naming_the_lines_left() {
+    let input = (0..100)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let json = serde_json::json!({ "command": input }).to_string();
+    let asks = waiting_with(&json, "Bash").frame().asks;
+    let last = asks.last().unwrap();
+    assert!(
+        last.starts_with("    \u{2026} (") && last.ends_with(" more lines)"),
+        "{last}"
+    );
+    assert!(asks.len() < 60, "{}", asks.len());
+}
+
+#[test]
+fn test_an_ask_that_is_not_selected_stays_one_line() {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![
+            v1::Approval {
+                input_excerpt: r#"{"command":"a\nb\nc"}"#.to_string(),
+                ..ask("ask-a", "brisk-copper-moth")
+            },
+            v1::Approval {
+                input_excerpt: r#"{"command":"x\ny\nz"}"#.to_string(),
+                ..ask("ask-b", "brisk-copper-moth")
+            },
+        ],
+    ));
+    screen.key(Key::Down);
+    let asks = screen.frame().asks;
+    let other = asks.iter().find(|l| l.contains("ask-b")).unwrap();
+    assert!(!asks.iter().any(|l| l == "    y"), "{asks:?}");
+    assert!(other.starts_with("  ask-b Bash"), "{other}");
+}
+
+fn said(n: usize) -> v1::TopEvent {
+    logged(
+        v1::log_entry::Entry::Prompt(v1::LogPrompt {
+            text: format!("entry-{n:03}"),
+            ..v1::LogPrompt::default()
+        }),
+        &[],
+    )
+}
+
+/// A screen with the log focused over `count` entries.
+fn scrolling(count: usize) -> Screen {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    for n in 0..count {
+        screen.apply(said(n));
+    }
+    screen.key(Key::Tab);
+    screen.key(Key::Tab);
+    screen
+}
+
+fn last_log(screen: &Screen) -> String {
+    screen.frame().log.last().cloned().unwrap_or_default()
+}
+
+#[test]
+fn test_the_seams_keys_for_scrolling_are_named() {
+    assert_eq!(Key::named("pgup"), Some(Key::PageUp));
+    assert_eq!(Key::named("pgdn"), Some(Key::PageDown));
+    assert_eq!(Key::named("home"), Some(Key::Home));
+    assert_eq!(Key::named("end"), Some(Key::End));
+}
+
+#[test]
+fn test_a_second_tab_focuses_the_log_and_a_third_goes_back_to_the_table() {
+    let mut screen = scrolling(3);
+    assert!(screen.frame().log_focused);
+    screen.key(Key::Tab);
+    assert!(!screen.frame().log_focused);
+    assert!(!screen.frame().asks_focused);
+}
+
+#[test]
+fn test_the_log_follows_new_entries_until_it_is_scrolled_up() {
+    let mut screen = scrolling(20);
+    assert!(last_log(&screen).contains("entry-019"));
+    screen.apply(said(20));
+    assert!(last_log(&screen).contains("entry-020"));
+}
+
+#[test]
+fn test_page_up_holds_the_view_and_a_new_entry_is_counted_not_shown() {
+    let mut screen = scrolling(20);
+    screen.key(Key::PageUp);
+    let held = last_log(&screen);
+    assert!(!held.contains("entry-019"), "{held}");
+    screen.apply(said(20));
+    screen.apply(said(21));
+    assert_eq!(last_log(&screen), "  \u{2193} 2 new");
+    assert!(
+        screen.frame().log.iter().all(|l| !l.contains("entry-02")),
+        "{:?}",
+        screen.frame().log
+    );
+}
+
+#[test]
+fn test_end_resumes_following_and_drops_the_marker() {
+    let mut screen = scrolling(20);
+    screen.key(Key::PageUp);
+    screen.apply(said(20));
+    screen.key(Key::End);
+    assert!(
+        last_log(&screen).contains("entry-020"),
+        "{}",
+        last_log(&screen)
+    );
+    assert!(screen.frame().log.iter().all(|l| !l.contains("new")));
+}
+
+#[test]
+fn test_page_down_moves_back_toward_the_newest_and_follows_at_the_end() {
+    let mut screen = scrolling(40);
+    screen.key(Key::PageUp);
+    screen.key(Key::PageUp);
+    let twice = last_log(&screen);
+    screen.key(Key::PageDown);
+    assert_ne!(last_log(&screen), twice);
+    screen.key(Key::PageDown);
+    screen.key(Key::PageDown);
+    assert!(last_log(&screen).contains("entry-039"));
+}
+
+#[test]
+fn test_home_goes_to_the_oldest_entries() {
+    let mut screen = scrolling(40);
+    screen.key(Key::Home);
+    let log = screen.frame().log;
+    assert!(log.first().unwrap().contains("entry-000"), "{log:?}");
+    assert!(!log.iter().any(|l| l.contains("entry-039")), "{log:?}");
+}
+
+#[test]
+fn test_page_keys_do_nothing_while_the_table_has_the_focus() {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    for n in 0..20 {
+        screen.apply(said(n));
+    }
+    screen.key(Key::PageUp);
+    assert!(last_log(&screen).contains("entry-019"));
+}
+
+#[test]
+fn test_the_mouse_wheel_scrolls_the_log_whatever_has_the_focus() {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    for n in 0..20 {
+        screen.apply(said(n));
+    }
+    screen.key(Key::WheelUp);
+    assert!(!last_log(&screen).contains("entry-019"));
+    screen.key(Key::WheelDown);
+    assert!(last_log(&screen).contains("entry-019"));
+}
+
+#[test]
+fn test_scrolling_past_either_end_stays_in_bounds() {
+    let mut screen = scrolling(5);
+    for _ in 0..10 {
+        screen.key(Key::PageUp);
+    }
+    assert!(!screen.frame().log.is_empty());
+    for _ in 0..10 {
+        screen.key(Key::PageDown);
+    }
+    assert!(last_log(&screen).contains("entry-004"));
+}
+
+#[test]
+fn test_each_session_keeps_its_own_scroll() {
+    let mut screen = scrolling(20);
+    screen.key(Key::PageUp);
+    screen.key(Key::Tab);
+    screen.key(Key::Up);
+    screen.key(Key::Down);
+    // Back on the first session the view is where it was left.
+    assert!(!last_log(&screen).contains("entry-019"));
+}
+
+const MOTH: &str = "projects/p/sessions/brisk-copper-moth";
+
+fn selected_moth() -> Screen {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    screen
+}
+
+fn status(screen: &Screen) -> String {
+    screen.frame().status.join("\n")
+}
+
+#[test]
+fn test_m_asks_for_the_text_then_the_urgency_and_defaults_to_inform() {
+    let mut screen = selected_moth();
+    assert_eq!(screen.key(Key::Char('m')), None);
+    assert!(screen.prompting());
+    assert!(
+        status(&screen).contains("message to brisk-copper-moth"),
+        "{}",
+        status(&screen)
+    );
+    assert_eq!(screen.key(Key::Text("check the logs".to_string())), None);
+    assert!(status(&screen).contains("urgency"), "{}", status(&screen));
+    assert_eq!(
+        screen.key(Key::Text(String::new())),
+        Some(Effect::Send {
+            session: MOTH.to_string(),
+            urgency: "inform".to_string(),
+            text: "check the logs".to_string(),
+        })
+    );
+    assert!(!screen.prompting());
+}
+
+#[test]
+fn test_the_urgency_typed_is_the_one_sent() {
+    for word in ["wake", "steer"] {
+        let mut screen = selected_moth();
+        screen.key(Key::Char('m'));
+        screen.key(Key::Text("go".to_string()));
+        assert_eq!(
+            screen.key(Key::Text(word.to_string())),
+            Some(Effect::Send {
+                session: MOTH.to_string(),
+                urgency: word.to_string(),
+                text: "go".to_string(),
+            })
+        );
+    }
+}
+
+#[test]
+fn test_an_urgency_that_is_none_is_said_and_nothing_is_sent() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('m'));
+    screen.key(Key::Text("go".to_string()));
+    assert_eq!(screen.key(Key::Text("loudly".to_string())), None);
+    assert!(status(&screen).contains("loudly"), "{}", status(&screen));
+    assert!(!screen.prompting());
+}
+
+#[test]
+fn test_escape_leaves_either_message_prompt_and_an_empty_text_sends_nothing() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('m'));
+    assert_eq!(screen.key(Key::Esc), None);
+    assert!(!screen.prompting());
+    screen.key(Key::Char('m'));
+    assert_eq!(screen.key(Key::Text(String::new())), None);
+    assert!(!screen.prompting());
+    screen.key(Key::Char('m'));
+    screen.key(Key::Text("go".to_string()));
+    assert_eq!(screen.key(Key::Esc), None);
+    assert!(!screen.prompting());
+}
+
+#[test]
+fn test_text_typed_by_keys_is_the_message_too() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('m'));
+    for c in "hi".chars() {
+        screen.key(Key::Char(c));
+    }
+    screen.key(Key::Enter);
+    assert_eq!(
+        screen.key(Key::Enter),
+        Some(Effect::Send {
+            session: MOTH.to_string(),
+            urgency: "inform".to_string(),
+            text: "hi".to_string(),
+        })
+    );
+}
+
+#[test]
+fn test_close_and_stop_ask_first_and_default_to_no() {
+    for (key, word, effect) in [
+        (
+            'c',
+            "close",
+            Effect::Close {
+                session: MOTH.to_string(),
+            },
+        ),
+        (
+            'x',
+            "stop",
+            Effect::Stop {
+                session: MOTH.to_string(),
+            },
+        ),
+    ] {
+        let mut screen = selected_moth();
+        assert_eq!(screen.key(Key::Char(key)), None);
+        let said = status(&screen);
+        assert!(
+            said.contains(&format!("{word} brisk-copper-moth? [y/N]")),
+            "{said}"
+        );
+        assert_eq!(screen.key(Key::Char('y')), Some(effect));
+        // Not confirmed: nothing happens, whichever way.
+        for no in [Key::Char('n'), Key::Esc, Key::Enter] {
+            let mut screen = selected_moth();
+            screen.key(Key::Char(key));
+            assert_eq!(screen.key(no), None);
+            assert!(!status(&screen).contains("[y/N]"));
+        }
+    }
+}
+
+#[test]
+fn test_digits_do_not_answer_asks_while_a_close_is_asked() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('c'));
+    assert_eq!(screen.key(Key::Digit(1)), None);
+    assert!(status(&screen).contains("[y/N]"));
+}
+
+#[test]
+fn test_the_hotkeys_need_a_selected_session() {
+    let mut screen = Screen::new("this project", None);
+    for key in ['m', 'c', 'x'] {
+        assert_eq!(screen.key(Key::Char(key)), None);
+        assert!(!screen.prompting());
+        assert!(!status(&screen).contains("[y/N]"));
+    }
+}
+
+#[test]
+fn test_the_confirmation_is_strong_toned() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('x'));
+    let frame = screen.frame();
+    let strong: Vec<String> = frame
+        .status
+        .iter()
+        .zip(&frame.status_marks)
+        .flat_map(|(line, marks)| painted_with(line, marks, Tone::Strong))
+        .collect();
+    assert_eq!(
+        strong,
+        ["stop brisk-copper-moth? [y/N]"],
+        "{:?}",
+        frame.status
+    );
+}
+
+fn titled(harp: &str, title: &str, summary: &str) -> v1::Session {
+    v1::Session {
+        title: title.to_string(),
+        summary: summary.to_string(),
+        engine: "claude-code".to_string(),
+        profiles: vec!["dev".to_string(), "rust".to_string()],
+        tags: vec!["bundle-a".to_string()],
+        ..session(harp, "amber-quiet-heron", "reviewer", 20)
+    }
+}
+
+fn labelled() -> Screen {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![
+            titled(
+                "stevie-gates-dev",
+                "building an MCP tool",
+                "the first prompt",
+            ),
+            titled("brisk-copper-moth", "", "fix the flaky test please"),
+            session("quiet-silver-fern", "", "", 5),
+        ],
+        vec![],
+    ));
+    screen
+}
+
+fn row_of<'a>(frame: &'a Frame, needle: &str) -> &'a String {
+    frame
+        .rows
+        .iter()
+        .find(|r| r.contains(needle))
+        .unwrap_or_else(|| panic!("{needle} in {:?}", frame.rows))
+}
+
+use super::Frame;
+
+#[test]
+fn test_a_sessions_title_is_the_rows_label_then_its_first_prompt_then_its_harp() {
+    let frame = labelled().frame();
+    assert!(
+        row_of(&frame, "stevie-gates-dev").starts_with("building an MCP tool"),
+        "{:?}",
+        frame.rows
+    );
+    assert!(
+        row_of(&frame, "brisk-copper-moth").starts_with("fix the flaky test please"),
+        "{:?}",
+        frame.rows
+    );
+    assert!(
+        row_of(&frame, "quiet-silver-fern").starts_with("quiet-silver-fern"),
+        "{:?}",
+        frame.rows
+    );
+}
+
+#[test]
+fn test_the_harp_is_a_quiet_column_of_its_own_only_where_the_label_is_not_the_harp() {
+    let frame = labelled().frame();
+    assert!(
+        frame.columns.ends_with("HARP") || frame.columns.contains("HARP"),
+        "{}",
+        frame.columns
+    );
+    for (at, row) in frame.rows.iter().enumerate() {
+        let quiet = painted_with(row, &frame.row_marks[at], Tone::Quiet);
+        let harp = ["stevie-gates-dev", "brisk-copper-moth"]
+            .into_iter()
+            .find(|h| row.contains(h));
+        if let Some(harp) = harp {
+            assert!(quiet.iter().any(|q| q == harp), "{row:?} {quiet:?}");
+        }
+    }
+    // The row whose label is its harp says it once.
+    assert_eq!(
+        row_of(&frame, "quiet-silver-fern")
+            .matches("quiet-silver-fern")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn test_profiles_engine_and_owner_are_no_longer_columns_of_the_table() {
+    let frame = labelled().frame();
+    for gone in ["PROFILES", "ENGINE", "OWNER"] {
+        assert!(!frame.columns.contains(gone), "{}", frame.columns);
+    }
+    assert!(!row_of(&frame, "stevie-gates-dev").contains("claude-code"));
+}
+
+#[test]
+fn test_the_filter_name_matches_the_title_the_first_prompt_and_the_harp() {
+    for (text, shown) in [
+        ("mcp", "stevie-gates-dev"),
+        ("flaky", "brisk-copper-moth"),
+        ("silver", "quiet-silver-fern"),
+    ] {
+        let mut screen = labelled();
+        screen.key(Key::Char('f'));
+        screen.key(Key::Text(format!("name={text}")));
+        let frame = screen.frame();
+        assert_eq!(frame.rows.len(), 1, "{text}: {:?}", frame.rows);
+        assert!(frame.rows[0].contains(shown), "{:?}", frame.rows);
+    }
+}
+
+#[test]
+fn test_the_sort_by_name_orders_by_the_label_the_row_shows() {
+    let mut screen = Screen::new("this project", Some(Sort::of(Some("name")).unwrap()));
+    screen.apply(snapshot(
+        vec![
+            titled("aaa-first-harp", "zebra work", ""),
+            titled("zzz-last-harp", "apple work", ""),
+        ],
+        vec![],
+    ));
+    let rows = screen.frame().rows;
+    assert!(rows[0].starts_with("apple work"), "{rows:?}");
+}
+
+fn detailed() -> Screen {
+    let mut screen = Screen::new("this project", None);
+    let mut one = titled(
+        "stevie-gates-dev",
+        "building an MCP tool",
+        "the first prompt",
+    );
+    one.native_session = "native-123".to_string();
+    one.project_root = "/work/api".to_string();
+    one.output_dir = "/work/api/out".to_string();
+    one.children = vec!["projects/p/sessions/child-one-here".to_string()];
+    one.grant = Some(v1::SessionGrant {
+        mcp_servers: vec!["ctxloom".to_string(), "taskloom".to_string()],
+        permissions: "{\"allow\":[\"Bash(ls)\"]}".to_string(),
+    });
+    one.last_failure = Some(v1::SessionFailure {
+        kind: "rate-limited".to_string(),
+        detail: "slow down".to_string(),
+        ..v1::SessionFailure::default()
+    });
+    screen.apply(snapshot(vec![one], vec![ask("ask-a", "stevie-gates-dev")]));
+    screen
+}
+
+fn detail_text(screen: &Screen) -> String {
+    screen.frame().details.join("\n")
+}
+
+#[test]
+fn test_enter_and_d_open_the_selected_sessions_details_and_escape_closes_them() {
+    for key in [Key::Enter, Key::Char('d')] {
+        let mut screen = detailed();
+        assert!(!screen.frame().details_open);
+        screen.key(key);
+        let frame = screen.frame();
+        assert!(frame.details_open);
+        assert!(
+            frame.text().contains("--- details of stevie-gates-dev"),
+            "{}",
+            frame.text()
+        );
+        // The details take the reading pane's place.
+        assert!(!frame.text().contains("--- log of"), "{}", frame.text());
+        screen.key(Key::Esc);
+        assert!(!screen.frame().details_open);
+    }
+}
+
+#[test]
+fn test_the_details_say_the_session_as_the_daemon_gives_it_the_title_first() {
+    let mut screen = detailed();
+    screen.key(Key::Char('d'));
+    let text = detail_text(&screen);
+    let at = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("{needle} in {text}"))
+    };
+    assert!(at("building an MCP tool") < at("projects/p/sessions/stevie-gates-dev"));
+    for needle in [
+        "the first prompt",
+        "reviewer",
+        "claude-code",
+        "dev, rust",
+        "bundle-a",
+        "amber-quiet-heron",
+        "child-one-here",
+        "native-123",
+        "/work/api",
+        "/work/api/out",
+        "ctxloom, taskloom",
+        "Bash(ls)",
+        "rate-limited",
+        "slow down",
+        "ask-a",
+        "Bash",
+    ] {
+        at(needle);
+    }
+}
+
+#[test]
+fn test_the_details_say_the_state_with_its_age_and_the_start_time() {
+    let mut screen = detailed();
+    screen.tick(100_000);
+    screen.key(Key::Char('d'));
+    let text = detail_text(&screen);
+    assert!(text.contains("state") && text.contains("live"), "{text}");
+    assert!(text.contains("started"), "{text}");
+    assert!(text.contains("1970-01-01 00:00:20"), "{text}");
+}
+
+#[test]
+fn test_escape_with_no_details_open_does_nothing_and_the_details_follow_the_selection() {
+    let mut screen = labelled();
+    assert_eq!(screen.key(Key::Esc), None);
+    screen.key(Key::Char('d'));
+    let first = screen.frame().details.join("\n");
+    screen.key(Key::Down);
+    assert_ne!(first, screen.frame().details.join("\n"));
+    assert!(screen.frame().details_open);
+}
+
+#[test]
+fn test_the_detail_lines_are_plain_and_one_line_each() {
+    let mut screen = detailed();
+    screen.key(Key::Char('d'));
+    for line in screen.frame().details {
+        assert!(!line.chars().any(char::is_control), "{line:?}");
+    }
 }

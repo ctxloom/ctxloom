@@ -197,9 +197,11 @@ impl library_api::CheckoutHarps for TreeHarps {
     }
 }
 
-/// The daemon's one store, as the destroy purges it.
+/// The daemon's one store, as the destroy purges it: through the core, so
+/// the purge is announced to the read models (`sessions_application::
+/// Announcing`).
 #[cfg(feature = "purge")]
-pub(crate) struct StorePurges(pub(crate) Arc<SqliteStore>);
+pub(crate) struct StorePurges(pub(crate) crate::SharedCore<SqliteStore>);
 
 #[cfg(feature = "purge")]
 impl daemon_api::Purges for StorePurges {
@@ -208,7 +210,7 @@ impl daemon_api::Purges for StorePurges {
             let root = uuid::Uuid::from_slice(&root.value).map_err(|e| ApiError::Failed {
                 detail: e.to_string(),
             })?;
-            sessions_application::purge(self.0.as_ref(), StreamRef::main(domain, root))
+            sessions_application::purge(self.0.store(), &self.0, StreamRef::main(domain, root))
                 .await
                 .map_err(|e| ApiError::Failed {
                     detail: coded_diagnostic::Diagnostic::code(&e).to_string(),

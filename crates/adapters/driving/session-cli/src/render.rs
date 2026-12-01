@@ -175,6 +175,9 @@ pub(crate) fn session_text(session: &v1::Session, out: &mut dyn Write) -> io::Re
             writeln!(out, "          {}", failure.detail)?;
         }
     }
+    if !session.title_failure.is_empty() {
+        writeln!(out, "title:    not generated: {}", session.title_failure)?;
+    }
     Ok(())
 }
 

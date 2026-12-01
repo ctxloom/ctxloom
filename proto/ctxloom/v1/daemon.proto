@@ -1262,6 +1262,9 @@ message Session {
   // An internal one-shot's session (a titler, a distill): `session list` and
   // `ctxloom top` leave it out unless asked.
   bool internal = 32 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why its titler's last attempt failed (no title was generated for it); empty
+  // when none did.
+  string title_failure = 33 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // What a run was launched with: its MCP servers' NAMES and its engine's

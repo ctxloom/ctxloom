@@ -435,7 +435,11 @@ impl Board {
                 let titlable = matches!(state.origin, Some(Origin::Session | Origin::Agent));
                 let live = !state.closed && state.open_incarnation.is_some();
                 let wanted = !state.titled || !state.retitle.is_empty();
-                let asked = titled.contains(&(id.as_str(), state.retitle.as_str()));
+                // Asked: a titler run was enqueued for it, or its titler failed
+                // for it (recorded, so not tried again however the daemon
+                // restarts).
+                let asked = titled.contains(&(id.as_str(), state.retitle.as_str()))
+                    || state.title_failed_for.as_deref() == Some(state.retitle.as_str());
                 if !titlable || !live || !wanted || asked {
                     return None;
                 }

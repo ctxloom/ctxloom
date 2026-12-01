@@ -2044,6 +2044,7 @@ fn detailed() -> Screen {
         detail: "slow down".to_string(),
         ..v1::SessionFailure::default()
     });
+    one.title_failure = "run-credential-refused".to_string();
     screen.apply(snapshot(vec![one], vec![ask("ask-a", "stevie-gates-dev")]));
     screen
 }
@@ -2097,6 +2098,7 @@ fn test_the_details_say_the_session_as_the_daemon_gives_it_the_title_first() {
         "Bash(ls)",
         "rate-limited",
         "slow down",
+        "run-credential-refused",
         "ask-a",
         "Bash",
     ] {

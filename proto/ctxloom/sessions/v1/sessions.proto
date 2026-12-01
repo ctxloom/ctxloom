@@ -112,6 +112,11 @@ message SessionState {
   // title being set; empty when none is. While one is, a suggestion replaces
   // even a title already held.
   string retitle = 36;
+  // The retitle id (empty: the automatic title) whose titler could not be
+  // hosted or answered, with why; absent when none failed. The session is not
+  // owed a title for that id again. A title set clears it.
+  optional string title_failed_for = 37;
+  string title_failure = 38;
 }
 
 // What a session's context covers (see `SessionState.context`).
@@ -269,6 +274,21 @@ message RequestRetitle {
   string id = 1;
 }
 
+// A session's titler could not be hosted or ended without an answer (a fact,
+// recorded by the daemon that hosted it): the session is no longer owed a
+// title for that attempt, and says why. `retitle` is the retitle id it was
+// for, empty for the automatic title; `reason` is the failure's text, never a
+// credential. Keyed `title-failed:<session>:<retitle>`, once.
+message RecordTitleFailed {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.TitleFailed"]
+  };
+
+  string retitle = 1;
+  string reason = 2;
+}
+
 // Seed rotations the store never recorded (`session adopt --yes`). Each
 // whose native id is the current binding or already in the lineage is
 // skipped; the lineage stays ordered by rotation instant.
@@ -362,6 +382,13 @@ message RetitleRequested {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
   string id = 1;
+}
+
+message TitleFailed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string retitle = 1;
+  string reason = 2;
 }
 
 message SessionAdopted {

@@ -728,6 +728,37 @@ fn notice_texts(run: Vec<RunEvent>) -> Vec<String> {
         .collect()
 }
 
+// A child whose titler failed: its owner is told once, as an inform, keyed to
+// the attempt, so a retitle that fails is a notice of its own.
+#[test]
+fn a_childs_failed_titler_is_told_to_its_owner_once_as_an_inform() {
+    let mut world = World::with_child();
+    world
+        .child
+        .push(SessionEvent::TitleFailed(sessions::TitleFailed {
+            retitle: String::new(),
+            reason: "run-credential-refused".to_string(),
+        }));
+    let steps = world.plan();
+    let key = format!("notice:{CHILD}:title:");
+    let told: Vec<&Step> = steps.iter().filter(|s| s.key() == key).collect();
+    assert_eq!(told.len(), 1, "{:?}", keys(&steps));
+    let notice: SendMessage = command(told[0]);
+    assert_eq!(notice.urgency, Urgency::Inform);
+    assert!(
+        notice.text.contains("run-credential-refused"),
+        "{}",
+        notice.text
+    );
+    // Taken once in this process, it is not planned again.
+    world.done.insert(key.clone());
+    assert!(!keys(&world.plan()).contains(&key.as_str()));
+    // A child whose titler did not fail says nothing of titles.
+    assert!(!keys(&World::with_child().plan())
+        .iter()
+        .any(|k| k.contains(":title:")));
+}
+
 // Owner ruling 2026-11-30: a steer interrupts the turn in flight on purpose,
 // so the turn it cut is no failure to tell the owner.
 #[test]

@@ -1877,3 +1877,47 @@ fn a_bind_on_an_unbound_session_records_a_new_engine_version_alone() {
     let changed = crate::engine_bound(&held, &bind(Some("2.0"))).unwrap();
     assert_eq!(changed.unwrap().engine_version, "2.0");
 }
+
+fn title_failed(retitle: &str, reason: &str) -> crate::RecordTitleFailed {
+    crate::RecordTitleFailed {
+        retitle: retitle.to_string(),
+        reason: reason.to_string(),
+    }
+}
+
+#[test]
+fn a_failed_titler_is_recorded_once_for_its_attempt_and_a_title_clears_it() {
+    let mut session = Session::minted();
+    let key = "title-failed:s:";
+    let recorded = session.fact(title_failed("", "no credential"), key);
+    assert_eq!(
+        recorded,
+        vec![SessionEvent::TitleFailed(crate::TitleFailed {
+            retitle: String::new(),
+            reason: "no credential".to_string(),
+        })]
+    );
+    let state = session.state();
+    assert_eq!(state.title_failed_for.as_deref(), Some(""));
+    assert_eq!(state.title_failure, "no credential");
+    // A resend is a duplicate, and so is the same attempt under another key.
+    assert!(session
+        .fact(title_failed("", "no credential"), key)
+        .is_empty());
+    assert!(session
+        .fact(title_failed("", "other words"), "title-failed:s:again")
+        .is_empty());
+    // A new attempt (a retitle) is its own failure; a title set ends it.
+    assert_eq!(
+        session
+            .fact(title_failed("q1", "x"), "title-failed:s:q1")
+            .len(),
+        1
+    );
+    session.run(title("mine")).unwrap();
+    let state = session.state();
+    assert_eq!(state.title_failed_for, None);
+    assert!(state.title_failure.is_empty());
+    // A stream holding no session records nothing.
+    assert!(Session::new().fact(title_failed("", "x"), key).is_empty());
+}

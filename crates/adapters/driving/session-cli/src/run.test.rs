@@ -597,6 +597,30 @@ fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     assert!(!ran.out.contains("failed:"), "{}", ran.out);
 }
 
+// A session whose titler could not be hosted says why, once, in `show`.
+#[test]
+fn show_in_text_says_why_its_title_was_not_generated() {
+    let mut s = session("brisk-copper-moth", v1::session::State::Live);
+    s.title_failure = "run-credential-refused".to_string();
+    let reads = Reads {
+        sessions: vec![s],
+        ..Reads::default()
+    };
+    let ran = read_go(&reads, Format::Text, &["show", "brisk-copper-moth"]);
+    assert!(
+        ran.out
+            .contains("title:    not generated: run-credential-refused"),
+        "{}",
+        ran.out
+    );
+    let plain = Reads {
+        sessions: vec![session("calm-dusty-wren", v1::session::State::Live)],
+        ..Reads::default()
+    };
+    let ran = read_go(&plain, Format::Text, &["show", "calm-dusty-wren"]);
+    assert!(!ran.out.contains("not generated"), "{}", ran.out);
+}
+
 // A call that came to nothing is the command's failure, with its exit.
 #[test]
 fn a_failed_call_is_the_commands_failure_with_its_exit_code() {

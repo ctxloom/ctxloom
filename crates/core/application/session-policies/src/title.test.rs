@@ -64,3 +64,23 @@ fn a_run_or_session_named_by_no_uuid_is_dealt_with_by_nothing() {
     bad.session = "not-a-uuid".to_string();
     assert!(title_written(&bad).is_none());
 }
+
+#[test]
+fn a_failed_titler_records_its_failure_on_its_session_keyed_by_the_attempt() {
+    let purpose = runs::TitlePurpose {
+        session: SESSION.to_string(),
+        project_id: "calm-otter".to_string(),
+        retitle: "r1".to_string(),
+    };
+    let failed = crate::title_failed(&purpose, "no credential").unwrap();
+    assert_eq!(failed.external_id, format!("title-failed:{SESSION}:r1"));
+    assert_eq!(failed.cover, session_cover(SESSION).unwrap());
+    assert_eq!(failed.project_id, "calm-otter");
+    assert_eq!(failed.fact.retitle, "r1");
+    assert_eq!(failed.fact.reason, "no credential");
+    let bad = runs::TitlePurpose {
+        session: "not-a-uuid".to_string(),
+        ..purpose
+    };
+    assert!(crate::title_failed(&bad, "x").is_none());
+}

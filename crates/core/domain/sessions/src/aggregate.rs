@@ -21,14 +21,14 @@ use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 use crate::refusal::refuse;
 use crate::{
     adopted, end_recorded, engine_bound, kept_changed, lifeline, live, record, retitle_requested,
-    session_minted, title_set, title_suggested, AdoptRotations, BindEngineSession, EndRecorded,
-    EngineMismatch, EngineSessionBound, HarpInvalid, IncarnationEnded, IncarnationOwed,
-    KeptChanged, MintSession, NoNativeSession, NoRunToRestart, NoSession, RecordEnd,
-    RecordIncarnationEnded, RehostBudgetSpent, RehostSession, RequestRestart, RequestRetitle,
-    RestartOwed, ResumeSession, RetitleRequested, SessionAdopted, SessionCommand, SessionEvent,
-    SessionExists, SessionIsDestroyed, SessionMinted, SessionRejection, SessionRunning,
-    SessionState, SessionUnknown, SetKept, SetSessionTitle, StopOrdered, SuggestTitle, TitleSet,
-    WorkspaceMismatch,
+    session_minted, title_failed, title_set, title_suggested, AdoptRotations, BindEngineSession,
+    EndRecorded, EngineMismatch, EngineSessionBound, HarpInvalid, IncarnationEnded,
+    IncarnationOwed, KeptChanged, MintSession, NoNativeSession, NoRunToRestart, NoSession,
+    RecordEnd, RecordIncarnationEnded, RecordTitleFailed, RehostBudgetSpent, RehostSession,
+    RequestRestart, RequestRetitle, RestartOwed, ResumeSession, RetitleRequested, SessionAdopted,
+    SessionCommand, SessionEvent, SessionExists, SessionIsDestroyed, SessionMinted,
+    SessionRejection, SessionRunning, SessionState, SessionUnknown, SetKept, SetSessionTitle,
+    StopOrdered, SuggestTitle, TitleFailed, TitleSet, WorkspaceMismatch,
 };
 use crate::{
     daemon, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
@@ -198,6 +198,23 @@ impl SessionAggregate {
 
     #[applies(RetitleRequested)]
     fn retitle_requested_applied(&mut self, event: RetitleRequested, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    /// A titler could not be hosted or answered (a fact): held once for the
+    /// attempt, so the session is not owed that title again.
+    #[handles_fact(RecordTitleFailed)]
+    fn record_title_failed(
+        &self,
+        fact: RecordTitleFailed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(title_failed(&self.session, &fact))
+    }
+
+    #[applies(TitleFailed)]
+    fn title_failed_applied(&mut self, event: TitleFailed, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

@@ -245,6 +245,46 @@ fn a_titled_session_keeps_its_harp_and_carries_its_title() {
     assert_eq!(after.output_dir, before.output_dir);
 }
 
+// A titler's failure, recorded as the daemon does, is the record's `title_failure`
+// (what `session show` and the top details view say).
+#[test]
+fn a_failed_titler_is_the_records_title_failure() {
+    use angzarr_embedded::markup::DomainMessage;
+    use angzarr_embedded::v1::{Fact, FactOrigin};
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    assert!(index
+        .projector()
+        .index()
+        .find("amber-swift-owl")
+        .unwrap()
+        .title_failure
+        .is_empty());
+    let fact = sessions::RecordTitleFailed {
+        retitle: String::new(),
+        reason: "run-credential-refused".to_string(),
+    };
+    project.run_book(
+        &mut index,
+        CommandBook {
+            cover: Some(cover(FIRST)),
+            page: Some(CommandPage {
+                body: Some(command_page::Body::Fact(Fact {
+                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
+                    origin: Some(FactOrigin {
+                        external_id: "title-failed:s:".to_string(),
+                        description: String::new(),
+                    }),
+                })),
+                ..CommandPage::default()
+            }),
+        },
+    );
+    let held = index.projector().index().find("amber-swift-owl").unwrap();
+    assert_eq!(held.title_failure, "run-credential-refused");
+}
+
 // Go: TestFindBySessionID_ResolvesCurrentBinding / _ResolvesRotatedAwayID /
 // _UnknownIDReturnsNil.
 #[test]

@@ -114,7 +114,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
             state.engine_version = bound.engine_version.clone();
         }
         SessionEvent::KeptChanged(changed) => state.kept = changed.kept,
-        SessionEvent::TitleSet(set) => titled(state, set),
+        SessionEvent::TitleSet(_) | SessionEvent::TitleFailed(_) => title_event(state, event),
         SessionEvent::RetitleRequested(requested) => state.retitle = requested.id.clone(),
         SessionEvent::SessionAdopted(adopted) => {
             for rotation in &adopted.rotations {
@@ -327,6 +327,21 @@ fn titled(state: &mut SessionState, set: &TitleSet) {
     // Any title set ends a retitle's request: its answer, or a rename that
     // overtook it.
     state.retitle.clear();
+    state.title_failed_for = None;
+    state.title_failure.clear();
+}
+
+/// Fold a title's event: set, or failed to be written (for which attempt, and
+/// why).
+fn title_event(state: &mut SessionState, event: &SessionEvent) {
+    match event {
+        SessionEvent::TitleSet(set) => titled(state, set),
+        SessionEvent::TitleFailed(failed) => {
+            state.title_failed_for = Some(failed.retitle.clone());
+            state.title_failure = failed.reason.clone();
+        }
+        _ => {}
+    }
 }
 
 /// What setting the title records (S55): `None` when it is the one held.
@@ -373,6 +388,17 @@ fn retitle_requested(
     Ok((held.retitle != request.id).then(|| RetitleRequested {
         id: request.id.clone(),
     }))
+}
+
+/// What a failed titler records: the failure, on a live session, once for
+/// the attempt it was for; `None` when that attempt's failure is held.
+fn title_failed(held: &SessionState, failed: &RecordTitleFailed) -> Option<TitleFailed> {
+    (live(held).is_ok() && held.title_failed_for.as_deref() != Some(failed.retitle.as_str())).then(
+        || TitleFailed {
+            retitle: failed.retitle.clone(),
+            reason: failed.reason.clone(),
+        },
+    )
 }
 
 /// What a suggested title records: a generated `TitleSet`, or `None` when a

@@ -77,3 +77,38 @@ fn every_runs_launcher_parks_its_turns() {
     drop(equipped);
     runtime.block_on(core.close()).unwrap();
 }
+
+// A titler that could not be hosted, or ended without an answer, records its
+// failure on the session it was for; a person's run, or an answered titler,
+// records none.
+#[test]
+fn a_failed_titler_records_the_failure_its_error_codes() {
+    use run_application::{Answer, Done, OneShot, RunError};
+
+    let titler = OneShot {
+        titling: Some(runs::TitlePurpose {
+            session: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a".to_string(),
+            project_id: "calm-otter".to_string(),
+            retitle: "q1".to_string(),
+        }),
+        ..OneShot::default()
+    };
+    let failed: Done<Answer> = Done {
+        result: Err(RunError::EmptyAnswer),
+        notices: Vec::new(),
+    };
+    let fact = super::title_failure(&titler, &failed).expect("a failed titler records");
+    assert_eq!(fact.fact.reason, "run-application-empty-answer");
+    assert_eq!(fact.fact.retitle, "q1");
+    assert!(super::title_failure(&OneShot::default(), &failed).is_none());
+    let answered: Done<Answer> = Done {
+        result: Ok(Answer {
+            harp: "h".to_string(),
+            session: "s".to_string(),
+            engine: "e".to_string(),
+            answer: "A title".to_string(),
+        }),
+        notices: Vec::new(),
+    };
+    assert!(super::title_failure(&titler, &answered).is_none());
+}

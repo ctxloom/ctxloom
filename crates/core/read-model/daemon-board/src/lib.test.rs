@@ -1077,6 +1077,38 @@ fn a_retitle_owes_a_titled_session_a_title_until_its_titler_run_is_enqueued() {
 }
 
 #[test]
+fn a_session_whose_titler_failed_is_not_owed_that_attempt_again_but_a_retitle_is_new() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    assert_eq!(board.titles_owed().len(), 1);
+    more(
+        &mut board,
+        3,
+        vec![SessionEvent::TitleFailed(sessions::TitleFailed {
+            retitle: String::new(),
+            reason: "no credential".to_string(),
+        })],
+    );
+    assert!(board.titles_owed().is_empty(), "failed, so not owed again");
+    more(
+        &mut board,
+        4,
+        vec![SessionEvent::RetitleRequested(sessions::RetitleRequested {
+            id: "q1".to_string(),
+        })],
+    );
+    assert_eq!(board.titles_owed().len(), 1, "a retitle is a new attempt");
+    more(
+        &mut board,
+        5,
+        vec![SessionEvent::TitleFailed(sessions::TitleFailed {
+            retitle: "q1".to_string(),
+            reason: "no credential".to_string(),
+        })],
+    );
+    assert!(board.titles_owed().is_empty());
+}
+
+#[test]
 fn an_automatic_titler_run_does_not_answer_a_later_retitle() {
     let mut board = prompted(Origin::Session, None, &["x"]);
     board

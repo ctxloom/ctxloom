@@ -17,6 +17,7 @@ use harp_names::HarpNames;
 use library_application::{Library, OUTPUT_DIR_DEFAULT};
 use ports::Project;
 use run_application::{Answer, Core, Done, RunError};
+use run_ports::Edge;
 
 use crate::{CoreStores, InProcessCore, Wiring};
 
@@ -242,13 +243,16 @@ async fn host_one_shot(
         Arc<dyn daemon_application::RunLog>,
     ),
 ) -> Done<Answer> {
-    let hosted = match hosted_setup(places, &request, &core.edge()).await {
+    let edge = core.edge();
+    let hosted = match hosted_setup(places, &request, &edge).await {
         Ok(hosted) => hosted,
         Err((error, notices)) => {
-            return Done {
+            let done = Done {
                 result: Err(error),
                 notices,
-            }
+            };
+            record_title_failure(&edge, &request.request, &done).await;
+            return done;
         }
     };
     let Hosted {
@@ -301,7 +305,34 @@ async fn host_one_shot(
     }
     // Every part of the run let go (its edges) before it is told over: the daemon closes its store once its one-shots have ended.
     drop(runs);
+    record_title_failure(&edge, &request.request, &done).await;
     done
+}
+
+/// The fact a titler's failure records on the session it was for: its run
+/// could not be hosted or ended without an answer, said by the code of its
+/// error (never a secret). None for a run that is no titler's, or answered.
+fn title_failure(
+    request: &run_application::OneShot,
+    done: &Done<Answer>,
+) -> Option<session_policies::KeyedFact<sessions::RecordTitleFailed>> {
+    let purpose = request.titling.as_ref()?;
+    let error = done.result.as_ref().err()?;
+    session_policies::title_failed(purpose, coded_diagnostic::Diagnostic::code(error))
+}
+
+/// Record that failure on the session's stream (event-sourced: the board
+/// stops owing the session that title, the session shows why), once for the
+/// attempt, its key making a resend a duplicate. A write that fails is left:
+/// the session stays owed and is hosted again.
+async fn record_title_failure(
+    edge: &Arc<EmbeddedEdge<CoreStores<SqliteStore>>>,
+    request: &run_application::OneShot,
+    done: &Done<Answer>,
+) {
+    if let Some(failed) = title_failure(request, done) {
+        let _ = edge.handle(failed.book()).await;
+    }
 }
 
 #[cfg(test)]

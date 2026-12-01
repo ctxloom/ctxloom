@@ -221,6 +221,7 @@ fn every_field_of_a_session() -> v1::Session {
         activity: v1::session::Activity::WaitingOnTool as i32,
         activity_tool: Some("Bash".to_string()),
         internal: true,
+        title_failure: "run-credential-refused".to_string(),
     }
 }
 

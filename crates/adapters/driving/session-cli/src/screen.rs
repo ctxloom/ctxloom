@@ -1202,6 +1202,9 @@ impl Screen {
                 format!("{} {}", failure.kind, failure.detail),
             ));
         }
+        if !session.title_failure.is_empty() {
+            fields.push(("title failure", session.title_failure.clone()));
+        }
         let waiting: Vec<String> = self
             .waiting_asks(&session.name)
             .iter()

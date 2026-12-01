@@ -433,6 +433,30 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 ));
             }
         }
+        // Its titler failed: its owner is told once, as an inform (a title is
+        // no reason to wake it), by a notice keyed to the attempt.
+        if let Some(retitle) = child.title_failed_for.as_deref() {
+            let key = format!("{}{id}:title:{retitle}", crate::NOTICE_PREFIX);
+            steps.push(Step::Send(
+                Keyed {
+                    project_id: owner_ref.project_id.clone(),
+                    cover: cover.clone(),
+                    key: key.clone(),
+                    command: SendMessage {
+                        message_id: key,
+                        urgency: Urgency::Inform,
+                        text: format!(
+                            "child {} was not given a generated title: {}",
+                            child.harp, child.title_failure
+                        ),
+                        requester: None,
+                        supported: owner_takes.clone(),
+                        in_reply_to: None,
+                    },
+                }
+                .into(),
+            ));
+        }
     }
 }
 

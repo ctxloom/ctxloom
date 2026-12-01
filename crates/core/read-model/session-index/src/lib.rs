@@ -90,6 +90,8 @@ pub struct SessionRecord {
     pub children: Vec<Child>,
     /// The title `session rename` set (S55); empty when none is.
     pub title: String,
+    /// Why its titler failed, when it did; empty when none did.
+    pub title_failure: String,
     /// Its resource name, `projects/{project}/sessions/{session}` (slice 2
     /// B3); empty while its project has no harp.
     pub name: String,
@@ -595,6 +597,7 @@ impl SessionIndex {
                 .map(|loadout| loadout.bundles.clone())
                 .unwrap_or_default(),
             internal: record.origin == Some(Origin::Internal),
+            title_failure: record.title_failure.clone(),
             ..daemon_proto::v1::Session::default()
         }
     }
@@ -710,6 +713,7 @@ fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
         closed: state.closed,
         children: state.children.clone(),
         title: state.title.clone(),
+        title_failure: state.title_failure.clone(),
         name: String::new(),
         loadout: None,
         context: None,

@@ -63,6 +63,11 @@ pub struct SessionState {
     /// The retitle requested and not yet answered or overtaken; empty when
     /// none is.
     pub retitle: String,
+    /// The retitle id (empty: the automatic title) whose titler failed; none
+    /// when none did.
+    pub title_failed_for: Option<String>,
+    /// Why it failed.
+    pub title_failure: String,
     /// The workspace axis it was minted on; none recorded (a session from
     /// before it was): `none`.
     pub workspace: Option<String>,
@@ -121,6 +126,8 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             titled: value.titled,
             title_generated: value.title_generated,
             retitle: value.retitle,
+            title_failed_for: value.title_failed_for,
+            title_failure: value.title_failure,
             workspace: value.workspace,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
@@ -184,6 +191,8 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             titled: value.titled,
             title_generated: value.title_generated,
             retitle: value.retitle,
+            title_failed_for: value.title_failed_for,
+            title_failure: value.title_failure,
             workspace: value.workspace,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,

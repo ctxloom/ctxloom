@@ -11,7 +11,7 @@
 
 use daemon_board::{TitleDue, TitleOwed};
 use runs::{RecordTitleWritten, RUN_DOMAIN};
-use sessions::{generated_title, SuggestTitle};
+use sessions::{generated_title, RecordTitleFailed, SuggestTitle};
 
 use crate::{session_cover, Keyed, KeyedFact};
 
@@ -69,6 +69,24 @@ pub fn title_written(
         fact: RecordTitleWritten { applied: usable },
     };
     Some((suggest, written))
+}
+
+/// What a titler that could not be hosted, or ended without an answer,
+/// records on the session it was for, keyed `title-failed:<session>:<retitle>`
+/// so a resend is a duplicate. `None` when the session is named by no UUID.
+pub fn title_failed(
+    purpose: &runs::TitlePurpose,
+    reason: &str,
+) -> Option<KeyedFact<RecordTitleFailed>> {
+    Some(KeyedFact {
+        project_id: purpose.project_id.clone(),
+        cover: session_cover(&purpose.session)?,
+        external_id: format!("title-failed:{}:{}", purpose.session, purpose.retitle),
+        fact: RecordTitleFailed {
+            retitle: purpose.retitle.clone(),
+            reason: reason.to_string(),
+        },
+    })
 }
 
 #[cfg(test)]

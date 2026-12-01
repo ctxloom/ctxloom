@@ -822,3 +822,126 @@ fn test_message_close_and_stop_are_asked_of_the_daemon_and_said_as_the_status() 
         assert!(said.contains(&line), "{line} in {said:?}");
     }
 }
+
+fn scope_in_header(line: &[&str]) -> String {
+    let (frames, ..) = run(line, vec![vec![quit()]]);
+    let header = &frames[0].header;
+    let after = header
+        .split("scope: ")
+        .nth(1)
+        .expect("a scope in the header");
+    after.split("  filter").next().unwrap().to_string()
+}
+
+#[test]
+fn test_the_header_names_the_scope_the_command_watches() {
+    assert_eq!(scope_in_header(&[]), "every project");
+    assert_eq!(scope_in_header(&["--here"]), "this project");
+    assert_eq!(
+        scope_in_header(&["projects/p/sessions/brisk-copper-moth"]),
+        "brisk-copper-moth"
+    );
+}
+
+/// A display that gives only what it must, so the trait's defaults stand.
+struct Plain;
+
+impl Display for Plain {
+    fn draw(&mut self, _: &Frame) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
+#[test]
+fn test_a_display_with_no_opinion_draws_ascii_icons_and_has_no_size_of_its_own() {
+    assert_eq!(Plain.icon(), crate::screen::ICON_ASCII);
+    assert_eq!(Plain.fault_icon(), crate::screen::FAULT_ASCII);
+    assert!(!Plain.icon().is_empty());
+    assert!(!Plain.fault_icon().is_empty());
+    assert_eq!(Plain.size(), None);
+}
+
+#[test]
+fn test_the_default_clock_is_the_systems_and_the_seams_runs_ahead_by_its_offset() {
+    let before = super::system_now();
+    assert!(before > 1_700_000_000, "{before}");
+    let now = Plain.now();
+    assert!((before..before + 5).contains(&now), "{now} vs {before}");
+    let mut out = Vec::new();
+    let ahead = super::Frames(&mut out, 3600, 0).now();
+    assert!(
+        (before + 3600..before + 3605).contains(&ahead),
+        "{ahead} vs {before}"
+    );
+}
+
+#[test]
+fn test_the_default_answers_refuse_a_message_a_close_and_a_stop() {
+    struct Bare;
+    impl TopAnswers for Bare {
+        fn preview(&self, _: &v1::Approval, _: &str) -> Result<Option<AlwaysPlan>, String> {
+            Ok(None)
+        }
+        fn answer(&self, _: &v1::Approval, _: &str, _: bool) -> Result<String, String> {
+            Ok(String::new())
+        }
+    }
+    assert!(Bare.send("s", "inform", "hi").is_err());
+    assert!(Bare.close("s").is_err());
+    assert!(Bare.stop("s").is_err());
+}
+
+struct Silent {
+    reopens: bool,
+}
+
+impl TopFeed for Silent {
+    fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
+        None
+    }
+    fn within(&mut self, _: Duration) -> Within {
+        Within::Idle
+    }
+    fn reopened_when_idle(&self) -> bool {
+        self.reopens
+    }
+}
+
+fn pass(reopens: bool, idle: u32) -> (bool, u32) {
+    let mut screen = crate::screen::Screen::new("this project", None);
+    let mut idle = idle;
+    let drained = super::drained(&mut Silent { reopens }, &mut screen, &mut idle);
+    (matches!(drained, super::Drained::Reopen), idle)
+}
+
+#[test]
+fn test_an_idle_watch_counts_ticks_and_is_reopened_only_when_it_asks_after_ten() {
+    assert_eq!(pass(true, 0), (false, 1));
+    assert_eq!(pass(true, 8), (false, 9));
+    assert_eq!(pass(true, 9), (true, 0));
+    assert_eq!(pass(false, 50), (false, 51));
+}
+
+#[test]
+fn test_an_idle_after_an_event_in_one_pass_is_the_backlogs_end_not_idleness() {
+    struct OneThenIdle(Option<v1::TopEvent>);
+    impl TopFeed for OneThenIdle {
+        fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
+            None
+        }
+        fn within(&mut self, _: Duration) -> Within {
+            match self.0.take() {
+                Some(event) => Within::Event(Box::new(event)),
+                None => Within::Idle,
+            }
+        }
+        fn reopened_when_idle(&self) -> bool {
+            true
+        }
+    }
+    let mut screen = crate::screen::Screen::new("this project", None);
+    let mut idle = 9;
+    let drained = super::drained(&mut OneThenIdle(Some(snapshot())), &mut screen, &mut idle);
+    assert!(matches!(drained, super::Drained::Open));
+    assert_eq!(idle, 0);
+}

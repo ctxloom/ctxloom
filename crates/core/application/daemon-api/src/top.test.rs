@@ -596,3 +596,176 @@ async fn test_a_watch_resumed_at_a_log_seq_tells_the_entries_from_it_on() {
         "the started entry is not told again"
     );
 }
+
+async fn within<T>(next: impl std::future::Future<Output = T>) -> Option<T> {
+    tokio::time::timeout(std::time::Duration::from_secs(5), next)
+        .await
+        .ok()
+}
+
+/// A session minted in the project `project_harp` (id `project_id`).
+async fn mint_elsewhere(f: &Fixture, project_harp: &str, project_id: &str, harp: &str) {
+    use run_ports::Edge;
+    let name = format!("projects/{project_harp}/sessions/{harp}");
+    let cover = angzarr_embedded::v1::Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(sessions::SessionName::parse(&name).unwrap().root()),
+        edition: None,
+    };
+    let mint = sessions::MintSession {
+        harp: harp.to_string(),
+        project_id: project_id.to_string(),
+        project_dir: "/elsewhere".to_string(),
+        output_dir: format!("/elsewhere/ctxloom/{harp}"),
+        engine: "claude-code".to_string(),
+        origin: sessions::Origin::Session,
+        started_at: None,
+        depth: 0,
+        owner: None,
+        workspace: None,
+    };
+    f.world
+        .handle(sessions::keyed_book(cover, &mint, &format!("mint:{harp}")))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_owner_filter_naming_a_session_of_another_project_is_refused_there_only() {
+    let f = crate::server::tests::fixture(vec!["calm-quiet-heron", "far-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.api
+        .resolve_project(v1::ResolveProjectRequest {
+            project_id: "other-project".to_string(),
+            ..resolve(COMMIT, "")
+        })
+        .await
+        .unwrap();
+    f.mint("amber-swift-owl").await;
+    mint_elsewhere(&f, "far-heron", "other-project", "bright-fox").await;
+    f.catch_up().await;
+    let watched = |parent: &str| v1::WatchTopRequest {
+        parent: parent.to_string(),
+        owners: vec!["bright-fox".to_string()],
+        ..v1::WatchTopRequest::default()
+    };
+    let (_, missing): (_, v1::SessionNotFound) =
+        refused(f.api.watch_top(watched(PROJECT)).await.map(|_| ()));
+    assert!(
+        missing.name.ends_with("/sessions/bright-fox"),
+        "{missing:?}"
+    );
+    // Its own project, and every project, have it.
+    assert!(f.api.watch_top(watched("projects/far-heron")).await.is_ok());
+    assert!(f.api.watch_top(watched("projects/-")).await.is_ok());
+}
+
+#[tokio::test]
+async fn an_owner_filter_keeps_the_sessions_that_owner_has_and_no_others() {
+    let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
+    let (api, _index) = crate::approvals::tests::asking(&f, 300, vec!["tidy-wren"]).await;
+    f.catch_up().await;
+    let mut stream = api
+        .watch_top(v1::WatchTopRequest {
+            owners: vec!["amber-quiet-heron".to_string()],
+            ..request()
+        })
+        .await
+        .unwrap();
+    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
+    assert_eq!(
+        names(&snapshot),
+        [crate::approvals::tests::CHILD_NAME.to_string()]
+    );
+}
+
+#[tokio::test]
+async fn the_snapshot_carries_the_asks_waiting_under_the_sessions_in_view() {
+    let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
+    let (api, index) = crate::approvals::tests::asking(&f, 300, vec!["tidy-wren"]).await;
+    f.catch_up().await;
+    api.create_approval(crate::approvals::tests::create("toolu_1"))
+        .await
+        .unwrap();
+    crate::approvals::tests::caught(&f, &index).await;
+    let mut stream = api.watch_top(request()).await.unwrap();
+    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
+    assert_eq!(snapshot.approvals.len(), 1, "{snapshot:?}");
+    assert_eq!(
+        snapshot.approvals[0].name,
+        "projects/calm-quiet-heron/approvals/ask-tidy-wren"
+    );
+}
+
+#[tokio::test]
+async fn an_ask_made_after_the_snapshot_wakes_the_watch() {
+    let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
+    let (api, index) = crate::approvals::tests::asking(&f, 300, vec!["tidy-wren"]).await;
+    f.catch_up().await;
+    let mut stream = api.watch_top(request()).await.unwrap();
+    snapshot_of(next_of(&mut stream).await.unwrap());
+    api.create_approval(crate::approvals::tests::create("toolu_1"))
+        .await
+        .unwrap();
+    crate::approvals::tests::caught(&f, &index).await;
+    let told = within(next_of(&mut stream))
+        .await
+        .expect("the ask woke the watch")
+        .unwrap();
+    assert!(
+        matches!(told.event, Some(v1::top_event::Event::ApprovalAsked(_))),
+        "{told:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_session_destroyed_after_leaving_the_view_does_not_end_a_watch_of_every_session() {
+    let f = crate::server::tests::fixture_folding(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.catch_up().await;
+    let mut stream = f.api.watch_top(request()).await.unwrap();
+    snapshot_of(next_of(&mut stream).await.unwrap());
+    // It leaves the view (its lock let go), then is destroyed.
+    f.locks
+        .0
+        .lock()
+        .unwrap()
+        .insert("amber-swift-owl".to_string(), State::Ended);
+    f.index.notify();
+    let left = within(next_of(&mut stream)).await.unwrap().unwrap();
+    assert!(
+        matches!(&left.event, Some(v1::top_event::Event::SessionRemoved(r))
+            if r.reason == v1::top_session_removed::Reason::LeftFilter as i32),
+        "{left:?}"
+    );
+    let root = sessions::SessionName::parse(&session_name("amber-swift-owl"))
+        .unwrap()
+        .root();
+    sessions_application::purge(
+        &f.world.store,
+        &*f.world,
+        angzarr_embedded::StreamRef::main(
+            sessions::SESSION_DOMAIN,
+            uuid::Uuid::from_slice(&root.value).unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+    let gone = within(next_of(&mut stream)).await.unwrap().unwrap();
+    assert!(
+        matches!(&gone.event, Some(v1::top_event::Event::SessionRemoved(r))
+            if r.reason == v1::top_session_removed::Reason::Destroyed as i32),
+        "{gone:?}"
+    );
+    // The watch is of every session, so it stays open for the next.
+    f.mint("brisk-copper-moth").await;
+    let next = within(next_of(&mut stream)).await.unwrap();
+    assert!(
+        matches!(
+            next.map(|e| e.event),
+            Some(Some(v1::top_event::Event::SessionChanged(_)))
+        ),
+        "the watch ended or told nothing"
+    );
+}

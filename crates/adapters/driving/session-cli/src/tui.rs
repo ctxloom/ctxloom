@@ -100,6 +100,9 @@ impl Drop for Tui {
 }
 
 impl Display for Tui {
+    // Needs a Tui, which owns the real terminal (ratatui::try_init); a unit
+    // test has none to make. The look it reads is tested through Look.
+    #[cfg_attr(test, mutants::skip)]
     fn icon(&self) -> &'static str {
         match self.look.utf8 {
             true => crate::screen::ICON_UTF8,
@@ -107,6 +110,8 @@ impl Display for Tui {
         }
     }
 
+    // As `icon`: a Tui owns the real terminal.
+    #[cfg_attr(test, mutants::skip)]
     fn fault_icon(&self) -> &'static str {
         match self.look.utf8 {
             true => crate::screen::FAULT_UTF8,
@@ -114,6 +119,8 @@ impl Display for Tui {
         }
     }
 
+    // The size of the real terminal, which a unit test has none of.
+    #[cfg_attr(test, mutants::skip)]
     fn size(&self) -> Option<(u16, u16)> {
         self.terminal
             .size()
@@ -525,6 +532,8 @@ fn help_of(asks_focused: bool, log_focused: bool) -> &'static str {
 }
 
 /// The keys of the terminal, read on a thread of their own until `stop`.
+// Blocks on the real terminal's events; what it makes of one is `input_of`'s.
+#[cfg_attr(test, mutants::skip)]
 pub fn keys(stop: &Arc<AtomicBool>) -> Receiver<Input> {
     let (send, keys) = channel();
     let stop = Arc::clone(stop);
@@ -535,39 +544,33 @@ pub fn keys(stop: &Arc<AtomicBool>) -> Receiver<Input> {
                 Ok(false) => continue,
                 Err(_) => return,
             }
-            let key = match event::read() {
-                Ok(Event::Key(key)) => key,
-                Ok(Event::Mouse(mouse)) => {
-                    let wheel = match mouse.kind {
-                        MouseEventKind::ScrollUp => Key::WheelUp,
-                        MouseEventKind::ScrollDown => Key::WheelDown,
-                        _ => continue,
-                    };
-                    if send.send(Input::Key(wheel)).is_err() {
-                        return;
-                    }
-                    continue;
-                }
-                Ok(Event::Resize(width, height)) => {
-                    if send.send(Input::Resize(width, height)).is_err() {
-                        return;
-                    }
-                    continue;
-                }
-                _ => continue,
-            };
-            if key.kind == KeyEventKind::Release {
-                continue;
-            }
-            let Some(key) = named(key.code, key.modifiers) else {
+            let Ok(event) = event::read() else { continue };
+            let Some(input) = input_of(event) else {
                 continue;
             };
-            if send.send(Input::Key(key)).is_err() {
+            if send.send(input).is_err() {
                 return;
             }
         }
     });
     keys
+}
+
+/// What a terminal's event tells the screen: a key (not its release), a notch
+/// of the wheel or a resize; none for anything else.
+fn input_of(event: Event) -> Option<Input> {
+    match event {
+        Event::Key(key) if key.kind != KeyEventKind::Release => {
+            named(key.code, key.modifiers).map(Input::Key)
+        }
+        Event::Mouse(mouse) => match mouse.kind {
+            MouseEventKind::ScrollUp => Some(Input::Key(Key::WheelUp)),
+            MouseEventKind::ScrollDown => Some(Input::Key(Key::WheelDown)),
+            _ => None,
+        },
+        Event::Resize(width, height) => Some(Input::Resize(width, height)),
+        _ => None,
+    }
 }
 
 /// The screen's key for a terminal's.

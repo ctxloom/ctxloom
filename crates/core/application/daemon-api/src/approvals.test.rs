@@ -33,7 +33,7 @@ pub(crate) fn uid(name: &str) -> String {
 /// The project registered, its root session and that session's child
 /// minted, the child hosted asking with `timeout`, and the API over them
 /// offering `words`: the API and its pending approvals.
-async fn asking(
+pub(crate) async fn asking(
     f: &Fixture,
     timeout: u64,
     words: Vec<&'static str>,
@@ -151,7 +151,7 @@ fn run_id() -> String {
         .to_string()
 }
 
-fn create(request_id: &str) -> v1::CreateApprovalRequest {
+pub(crate) fn create(request_id: &str) -> v1::CreateApprovalRequest {
     v1::CreateApprovalRequest {
         parent: "projects/calm-quiet-heron".to_string(),
         session: uid(CHILD_NAME),
@@ -162,7 +162,7 @@ fn create(request_id: &str) -> v1::CreateApprovalRequest {
     }
 }
 
-async fn caught(f: &Fixture, index: &PendingApprovals) {
+pub(crate) async fn caught(f: &Fixture, index: &PendingApprovals) {
     let mut caught = pending_approvals::caught_up(index.clone());
     caught
         .step(&f.world.store, f.world.registry.catalog())

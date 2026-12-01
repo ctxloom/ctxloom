@@ -722,3 +722,188 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
     );
     assert_eq!(board.board().live_runs(RunMode::Interactive).len(), 1);
 }
+
+// A steer's interrupt is matched to the failure it cut by its turn, or by
+// its message ids when both name some; neither alone is a different turn.
+#[test]
+fn a_cut_is_matched_by_turn_or_by_message_ids() {
+    use runs::InterruptRequested;
+    let steered = |cut_turn: u64, cut_ids: &[&str]| {
+        let mut board = Board::new();
+        let mut events = run_events()[..1].to_vec();
+        events.push(
+            RunEvent::InterruptRequested(InterruptRequested {
+                turn: cut_turn,
+                message_ids: cut_ids.iter().map(ToString::to_string).collect(),
+            })
+            .to_any(),
+        );
+        events.push(
+            RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+                turn: 1,
+                class: TurnFailureClass::Interrupted,
+                detail: String::new(),
+                message_ids: vec!["m1".to_string()],
+            })
+            .to_any(),
+        );
+        board
+            .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, events))
+            .unwrap();
+        board.run(ID, 1).unwrap().ended_turns[0].steered
+    };
+    assert!(steered(1, &["other"]), "the same turn, other ids");
+    assert!(steered(9, &["m1"]), "another turn, the same ids");
+    assert!(!steered(9, &["other"]), "neither");
+    assert!(!steered(9, &[]), "no ids never match by ids");
+}
+
+fn lapse(cause: runs::EndCause, detail: &str) -> Vec<Any> {
+    vec![
+        run_events().remove(0),
+        RunEvent::RunEnded(runs::RunEnded {
+            cause,
+            exit_code: None,
+            detail: detail.to_string(),
+            code: String::new(),
+            args: Vec::new(),
+            refusals: Vec::new(),
+            notices: Vec::new(),
+            exit_status: 0,
+        })
+        .to_any(),
+    ]
+}
+
+fn lapsed_of(events: Vec<Any>, ended_incarnation: Option<u32>) -> Vec<crate::Lapsed> {
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, minted(None)))
+        .unwrap();
+    if let Some(incarnation) = ended_incarnation {
+        board
+            .project(&book(
+                SESSION_DOMAIN,
+                root(),
+                2,
+                vec![SessionEvent::IncarnationEnded(sessions::IncarnationEnded {
+                    incarnation,
+                    cause: "orphaned".to_string(),
+                    notice_parent: false,
+                })
+                .to_any()],
+            ))
+            .unwrap();
+    }
+    board
+        .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, events))
+        .unwrap();
+    board.lapsed()
+}
+
+#[test]
+fn a_run_ended_by_its_lapsed_lease_is_lapsed_until_its_incarnation_ends() {
+    let expected = crate::Lapsed {
+        run: run_text(ID, 1),
+        session: ID.to_string(),
+        incarnation: 1,
+        started: false,
+    };
+    assert_eq!(
+        lapsed_of(lapse(runs::EndCause::RunnerLoss, runs::LEASE_EXPIRED), None),
+        std::slice::from_ref(&expected)
+    );
+    assert_eq!(
+        lapsed_of(
+            lapse(runs::EndCause::LaunchOrphaned, runs::LEASE_EXPIRED),
+            None
+        ),
+        [expected]
+    );
+    // Another incarnation's end leaves this one owed; its own does not.
+    assert_eq!(
+        lapsed_of(
+            lapse(runs::EndCause::RunnerLoss, runs::LEASE_EXPIRED),
+            Some(2)
+        )
+        .len(),
+        1
+    );
+    assert!(lapsed_of(
+        lapse(runs::EndCause::RunnerLoss, runs::LEASE_EXPIRED),
+        Some(1)
+    )
+    .is_empty());
+}
+
+#[test]
+fn a_run_that_ended_for_another_reason_is_not_lapsed() {
+    assert!(lapsed_of(lapse(runs::EndCause::RunnerLoss, "some other detail"), None).is_empty());
+    assert!(lapsed_of(lapse(runs::EndCause::RunnerExit, runs::LEASE_EXPIRED), None).is_empty());
+    assert!(lapsed_of(run_events()[..1].to_vec(), None).is_empty());
+}
+
+#[test]
+fn a_session_lists_the_incarnations_that_ended() {
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, minted(None)))
+        .unwrap();
+    assert!(board.ends(ID).is_empty());
+    board
+        .project(&book(
+            SESSION_DOMAIN,
+            root(),
+            2,
+            vec![SessionEvent::IncarnationEnded(sessions::IncarnationEnded {
+                incarnation: 1,
+                cause: "runner-exit".to_string(),
+                notice_parent: false,
+            })
+            .to_any()],
+        ))
+        .unwrap();
+    let ends = board.ends(ID);
+    assert_eq!(ends.len(), 1);
+    assert_eq!(ends[0].incarnation, 1);
+    assert!(board.ends("no-such-session").is_empty());
+}
+
+struct Down;
+
+impl held_projection::Fill for Down {
+    fn pages<'a>(
+        &'a self,
+        _: &'a angzarr_embedded::v1::Cover,
+        _: u64,
+        _: u64,
+    ) -> angzarr_embedded::angzarr_ports::BoxFuture<
+        'a,
+        Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError>,
+    > {
+        Box::pin(async {
+            Err(angzarr_embedded::StoreError::Unavailable(
+                angzarr_embedded::angzarr_ports::Cause::new("down", []),
+            ))
+        })
+    }
+}
+
+#[test]
+fn the_port_reports_its_position_what_awaits_it_and_where_it_is_behind() {
+    use held_projection::Behindness;
+    let boards = Boards::filled(std::sync::Arc::new(Down));
+    assert_eq!(boards.position(), 0);
+    assert_eq!(boards.awaiting(), 0);
+    assert!(boards.behind().is_empty());
+    ready(boards.dispatch(&ProjectRequest {
+        events: Some(book(SESSION_DOMAIN, root(), 0, minted(None))),
+    }))
+    .unwrap();
+    assert_eq!(boards.position(), 1);
+    ready(boards.dispatch(&ProjectRequest {
+        events: Some(book(SESSION_DOMAIN, root(), 5, minted(None))),
+    }))
+    .unwrap_err();
+    assert_eq!(Behindness::behind(&boards).len(), 1);
+}

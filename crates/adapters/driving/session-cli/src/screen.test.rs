@@ -2087,3 +2087,168 @@ fn test_the_detail_lines_are_plain_and_one_line_each() {
         assert!(!line.chars().any(char::is_control), "{line:?}");
     }
 }
+
+#[test]
+fn test_the_seam_names_enter() {
+    assert_eq!(Key::named("enter"), Some(Key::Enter));
+}
+
+fn with_fields() -> Screen {
+    let mut a = session("amber-quiet-heron", "", "reviewer", 10);
+    a.engine = "opencode".to_string();
+    a.tags = vec!["urgent".to_string()];
+    a.profiles = vec!["strict".to_string()];
+    let mut b = session("brisk-copper-moth", "amber-quiet-heron", "fixer", 20);
+    b.tags = vec!["slow".to_string()];
+    b.profiles = vec!["lax".to_string()];
+    screen_of(vec![a, b], vec![])
+}
+
+fn filtered_by(line: &str) -> Vec<String> {
+    let mut screen = with_fields();
+    screen.key(Key::Char('f'));
+    screen.key(Key::Text(line.to_string()));
+    names(&screen)
+}
+
+#[test]
+fn test_each_filter_field_selects_the_sessions_that_have_it() {
+    assert_eq!(filtered_by("agent=fixer"), ["brisk-copper-moth"]);
+    assert_eq!(filtered_by("engine=opencode"), ["amber-quiet-heron"]);
+    assert_eq!(filtered_by("engine=claude-code"), ["brisk-copper-moth"]);
+    assert_eq!(filtered_by("profile=lax"), ["brisk-copper-moth"]);
+    assert_eq!(filtered_by("tag=urgent"), ["amber-quiet-heron"]);
+    assert_eq!(
+        filtered_by("owner=amber-quiet-heron"),
+        ["brisk-copper-moth"]
+    );
+}
+
+#[test]
+fn test_a_filter_with_a_field_and_no_value_clears_the_filters() {
+    let mut screen = with_fields();
+    screen.key(Key::Char('f'));
+    screen.key(Key::Text("agent=fixer".to_string()));
+    assert_eq!(names(&screen).len(), 1);
+    screen.key(Key::Char('f'));
+    screen.key(Key::Text("agent=".to_string()));
+    assert_eq!(names(&screen).len(), 2);
+    assert!(screen.frame().header.contains("none"));
+}
+
+#[test]
+fn test_a_label_is_cut_only_past_forty_characters() {
+    let mut s = session("amber-quiet-heron", "", "", 10);
+    s.title = "a".repeat(40);
+    assert_eq!(super::label_of(&s), "a".repeat(40));
+    s.title = "a".repeat(41);
+    assert_eq!(super::label_of(&s), format!("{}\u{2026}", "a".repeat(40)));
+}
+
+#[test]
+fn test_a_page_of_the_log_is_a_third_of_the_terminal_height() {
+    let mut screen = scrolling(60);
+    screen.resize(80, 60);
+    screen.key(Key::PageUp);
+    assert!(
+        last_log(&screen).contains("entry-039"),
+        "{}",
+        last_log(&screen)
+    );
+}
+
+#[test]
+fn test_page_down_moves_one_page_toward_the_newest() {
+    let mut screen = scrolling(40);
+    for _ in 0..3 {
+        screen.key(Key::PageUp);
+    }
+    assert!(
+        last_log(&screen).contains("entry-015"),
+        "{}",
+        last_log(&screen)
+    );
+    screen.key(Key::PageDown);
+    assert!(
+        last_log(&screen).contains("entry-023"),
+        "{}",
+        last_log(&screen)
+    );
+}
+
+#[test]
+fn test_a_wheel_notch_down_moves_three_entries_toward_the_newest() {
+    let mut screen = scrolling(40);
+    for _ in 0..4 {
+        screen.key(Key::WheelUp);
+    }
+    assert!(
+        last_log(&screen).contains("entry-027"),
+        "{}",
+        last_log(&screen)
+    );
+    screen.key(Key::WheelDown);
+    assert!(
+        last_log(&screen).contains("entry-030"),
+        "{}",
+        last_log(&screen)
+    );
+}
+
+#[test]
+fn test_enter_with_no_session_selected_opens_no_details_for_a_later_one() {
+    let mut screen = screen_of(vec![], vec![]);
+    screen.key(Key::Enter);
+    screen.key(Key::Char('d'));
+    screen.apply(snapshot(
+        vec![session("amber-quiet-heron", "", "", 10)],
+        vec![],
+    ));
+    assert!(!screen.frame().details_open);
+}
+
+#[test]
+fn test_a_lingering_row_stays_when_another_session_is_removed() {
+    let mut screen = tree();
+    screen.key(Key::Down);
+    screen.apply(removed(
+        "brisk-copper-moth",
+        v1::top_session_removed::Reason::LeftFilter,
+    ));
+    screen.apply(removed(
+        "quiet-silver-fern",
+        v1::top_session_removed::Reason::Destroyed,
+    ));
+    screen.key(Key::Up);
+    assert!(!names(&screen).contains(&"brisk-copper-moth".to_string()));
+}
+
+#[test]
+fn test_a_non_json_scalar_input_is_shown_as_written() {
+    let asks = waiting_with("  42", "Bash").frame().asks;
+    assert_eq!(asks[0], "> ask-a Bash   42", "{asks:?}");
+}
+
+#[test]
+fn test_an_input_of_exactly_the_cap_has_no_marker_and_one_over_counts_one() {
+    let lines = |n: usize| {
+        let input = (0..n)
+            .map(|k| format!("l{k}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let json = serde_json::json!({ "command": input }).to_string();
+        waiting_with(&json, "Bash").frame().asks
+    };
+    // The first line is on the ask's own line, so `n` lines leave `n - 1`.
+    let at_cap = lines(31);
+    assert!(
+        !at_cap.iter().any(|l| l.contains("more lines")),
+        "{at_cap:?}"
+    );
+    let over = lines(32);
+    assert_eq!(
+        over.last().unwrap(),
+        "    \u{2026} (1 more lines)",
+        "{over:?}"
+    );
+}

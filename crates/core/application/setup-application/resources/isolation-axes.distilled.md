@@ -1,7 +1,7 @@
 ## Isolation: specify both axes
 
 Creating, configuring, or delegating to a ctxloom agent (`ctxloom agent
-create`, `ctxloom agent edit`, `run --agent`, `agent_run`)? Set both axes
+create`, `ctxloom agent edit`, `run --agent`, `child_launch`)? Set both axes
 explicitly; never rely on the default.
 
 - **runtime** (`host` | `container-rootless` | `container-rootful`, the

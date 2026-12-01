@@ -111,8 +111,8 @@ the daemon's check reads only `version`), `program`, `program_dir`, and
 RPCs) needs the `Caller`.
 
 A daemon that is draining refuses new calls with `ctxloom.v1.DaemonDraining`
-except `GetDaemon`, `StopDaemon`, the project names, the approvals' calls and
-the hooks' facts (CLAUDE.md, DRAIN).
+except `GetDaemon`, `StopDaemon`, the project names, the approvals' calls, the
+four session actions of section 4 and the hooks' facts (CLAUDE.md, DRAIN).
 
 ### What a watcher needs
 
@@ -154,9 +154,53 @@ carries only an `ErrorInfo` whose `metadata` key `refusal_type` (angzarr's
 `REFUSAL_TYPE`) names the refusal's message type, with no fields.
 The CLI maps these in `daemon-client`'s `called`.
 
-## 4. Domain commands: angzarr's coordinator
+## 4. Writes: four actions are RPCs, the rest are commands
 
-Writes to sessions and asks are not `Ctxloom` RPCs. They are commands sent to
+### The four actions
+
+Four writes a console makes are RPCs of `Ctxloom` (`ctxloom.v1`). Each takes
+**resource names** and the user's intent, never a command id, a stream root or
+evidence: the daemon sends the domain command through its own core, keyed by
+the id the request names, and owns the checks a client used to make. Each
+carries `Caller caller = 98`, answers the resource plus whether this call
+changed anything, and is served while the daemon drains.
+
+| RPC | Request (besides `caller`) | Answer |
+| --- | --- | --- |
+| `SendMessage` | `name` (the target session), `text`, `urgency` (`inform`, `wake` or `steer`; empty is `inform`), `in_reply_to`, `requester` (the sending session's full name; empty is the user), `request_id` | `SendMessageResponse{session, message_id, applied}` |
+| `CloseSession` | `name`, `requester` | `CloseSessionResponse{session, applied}` |
+| `StopSession` | `name` | `StopSessionResponse{session, applied}` |
+| `AnswerApproval` | `name` (the ask's full name), `option`, `message` (a deny's text), `request_id` | `AnswerApprovalResponse{approval, applied}` |
+
+- **Idempotency.** `request_id` is the message's id (`SendMessage`) or the
+  answer's id (`AnswerApproval`): the same id sent again is one message or one
+  answer, and the answer says `applied: false`. Empty, the daemon mints one
+  (and `SendMessage` answers it as `message_id`); to retry safely, send the id
+  you minted. A close is keyed by its session and a stop by the run it stops,
+  so repeating either applies nothing (`applied: false`); no id is needed.
+- **What the daemon owns.** Which urgencies the target takes (an inform
+  always; a wake or a steer only where its engine and owner allow; a steer is
+  its owner's alone), and the refusals of a closed session, of a session it
+  hosts no run of, and of a wake to a terminal session nobody can wake.
+- **Refusals** are typed (section 3): `ctxloom.v1.NameInvalid` (a name of no
+  shape; an urgency that is no word is `reason: "urgency"`),
+  `SessionNotFound`, `ctxloom.sessions.v1.SessionIsClosed` and `NotOwner`,
+  `ctxloom.v1.SessionIsInformOnly` (a wake to a terminal session no ctxloom
+  MCP server watches), `PrimaryIsNotHosted` (a stop of a terminal session: its
+  own `ctxloom run` holds its engine) and `SessionRunIsEnded` (a stop of a
+  session whose run has ended), and for an answer
+  `ctxloom.approvals.v1.ApprovalUnknown`, `ApprovalIsSettled`,
+  `OptionNotOffered` and `MessageNotRelayed`.
+- **What stays the client's.** Reading first: `GetSession` (to show the
+  children a close takes with it and ask the user to confirm; the cascade is
+  the daemon's), `GetApproval`/`ListApprovals`. Naming a session by its harp
+  alone is the client's shorthand for its project's name.
+
+### Every other write: angzarr's coordinator
+
+The other session writes (`clear`, `keep`, rename, `restart`, a launch's
+`LaunchChild`) and the trust commands are not `Ctxloom` RPCs. They are commands
+sent to
 the coordinator the daemon serves **on the same listener** (same TLS, same
 bearer): `io.angzarr.transport.distributed.v1.CommandHandlerCoordinatorService`
 with `Handle(CommandBook)` and `HandleSync(HandleSyncRequest)`. The messages
@@ -187,8 +231,8 @@ the angzarr protos; the CLI's use is `daemon-client`'s `handle` and
   the daemon's answers, not from its own grammar.
 - `command_id`: the UUIDv5 of the key text in the namespace
   UUIDv5(URL namespace, `"ctxloom:command"`)
-  (`sessions::command_id`). The key is the caller's: a message's id, or
-  `answer:<id>` for an ask's answer; the **same key sent again is a DUPLICATE**
+  (`sessions::command_id`). The key is the caller's: for example
+  `clear:<id>` for a clear; the **same key sent again is a DUPLICATE**
   (the answer says so and nothing is recorded twice). Mint one key per user
   action and resend it unchanged on a retry.
 - `Any.type_url`: `type.googleapis.com/<package>.<Message>`
@@ -209,56 +253,45 @@ commands (`user_allowlist`; CLAUDE.md, "ONE PRINCIPAL").
 ## 5. Worked examples
 
 Both are what `ctxloom session approvals answer` and `ctxloom session send` do
-(`daemon-api-client`'s `answer_approval` and `Caller::message`). The shapes
-below are from that code; **a live exchange was not run for this document**.
+(`daemon-api-client`'s `answer_approval` and `Caller::message`, now one RPC
+each). The shapes below are from the protos and the daemon's tests; **a live
+exchange was not run for this document**.
 
 ### Answer an ask
 
 1. Learn the ask from `WatchTop` (`approval_asked`) or `ListApprovals`: an
-   `Approval` with `name`, `uid`, `state`, `options[].id` (for claude:
-   `allow-once`, `allow-session`, `allow-always`, `deny`).
+   `Approval` with `name`, `state`, `options[].id` (for claude: `allow-once`,
+   `allow-session`, `allow-always`, `deny`).
 2. Pick an option that is in `options`; only a waiting ask can be answered.
-3. Send, with `Handle`/`HandleSync`:
-   - `cover = {domain: "approvals", root: Approval.uid as 16 bytes}`
-   - payload: `ctxloom.approvals.v1.AnswerApproval{ask_id: <last segment of
-     Approval.name>, option, message}` (`message` is a deny's text)
-   - `command_id` from key `answer:<a fresh id>`
-   - `projectors: ["pending-approvals"]`
-4. The `pending-approvals` projection is the `Approval` after the answer.
-   Refusals: `ApprovalUnknown`, `ApprovalIsSettled`, `OptionNotOffered`,
-   `MessageNotRelayed` (named by `refusal_type`).
+3. `AnswerApproval{name: Approval.name, option, message, request_id: <a fresh
+   id>, caller}`. The answer's `approval` is the ask after it, and `applied`
+   says whether this call answered it. A settled ask, or an option it does not
+   offer, is refused by the approvals domain (section 4).
 
-`allow-always` also writes a permissions rule into the agent's config; the CLI
-does that in its own process (`Library::allow_always`), **not** as part of the
-command. A client that wants it must ask for it separately; no RPC for it was
-verified.
+`allow-always` also writes a permissions rule into the asking agent's config,
+which is a **separate** call, made first: `AllowTool{parent: "projects/<the
+ask's project>", agent: Approval.agent, engine: Approval.engine, rule:
+<the option's rule>, validate_only, etag, request_id, caller}` (a library
+write: send it with `validate_only: true` to preview what it would change and
+get an `etag`, then again with that `etag` and `validate_only: false` to apply,
+or with no `etag` to plan and apply in one call). Then send the answer. A rule
+written for an ask that was settled meanwhile stays.
 
 ### Send a message to a session
 
-1. `GetSession` the target for its state: it must not be `closed`, and a `wake` to
-   a primary session nobody watches is refused.
-2. Send:
-   - `cover = {domain: "sessions", root: UUIDv5(NAMESPACE, "projects/<p>/sessions/<s>")}`
-   - payload: `ctxloom.sessions.v1.SendMessage{message_id, urgency
-     (INFORM, WAKE or STEER), text, requester: unset, supported: the urgencies the
-     target's engine honours, in_reply_to}`. `supported` is **evidence the
-     sender gathers**; with none every urgency is refused
-     (`sessions_application::urgencies_of` computes it from the target's
-     owner, engine and wakeability; the exact rule for a non-CLI client is
-     **unverified**).
-   - `command_id` from key = `message_id`
-   - `projectors: ["session-index"]`
-3. Refusals: `NoSession`, `SessionIsClosed`, `NotOwner` (a steer is the
-   owner's alone; the user is always the owner), `UrgencyUnsupported`.
+`SendMessage{name: "projects/<p>/sessions/<s>", text, urgency: "inform", caller,
+request_id: <a fresh id>}`. The daemon refuses a closed target, a wake to a
+terminal session nobody watches (`SessionIsInformOnly`) and a steer from a
+session that does not own the target (`NotOwner`; the user, with no
+`requester`, may steer any session). The answer carries `message_id` (your
+`request_id`), the target as the daemon now has it and `applied`.
 
-`close`, `clear`, `stop`, rename, keep and the other session commands are the
-same shape with their own messages (`proto/ctxloom/sessions/v1/daemon.proto`).
+`CloseSession` and `StopSession` are the same shape: the session's full name
+and the `caller`.
 
 ## 6. What is not here
 
 - Which `Client.Kind` a third-party client should send: unverified (above).
-- The `supported` evidence for a message from a client that is not the CLI:
-  unverified.
 - Behaviour in a VM or container, and any way to reach the daemon from another
   machine: not designed.
 - A conformance run against a live daemon: not done for this document.

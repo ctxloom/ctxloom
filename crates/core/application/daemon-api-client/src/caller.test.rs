@@ -282,6 +282,118 @@ impl DaemonApi for Fake {
         })
     }
 
+    async fn send_message(
+        &self,
+        r: v1::SendMessageRequest,
+    ) -> Result<v1::SendMessageResponse, Called> {
+        assert_eq!(
+            r.caller_client(),
+            context().client.as_ref(),
+            "the caller's working context is sent"
+        );
+        self.ask(&format!(
+            "send {} {} [{}] {} [{}] {}",
+            r.name, r.urgency, r.requester, r.request_id, r.in_reply_to, r.text
+        ));
+        let harp = r.name.rsplit('/').next().unwrap_or_default().to_string();
+        let typed = |refusal: prost_types::Any| Called::Refused { code: 9, refusal };
+        if *self.closed.lock().unwrap() {
+            return Err(typed(
+                prost_types::Any::from_msg(&wire::SessionIsClosed { harp }).unwrap(),
+            ));
+        }
+        if r.urgency == "wake"
+            && r.name.contains("/sessions/lone-")
+            && !r.name.contains("/sessions/lone-awake-")
+        {
+            return Err(typed(
+                prost_types::Any::from_msg(&v1::SessionIsInformOnly { harp }).unwrap(),
+            ));
+        }
+        if r.text == "not mine" {
+            let me = sessions::SessionName::parse(ME).unwrap();
+            return Err(typed(
+                prost_types::Any::from_msg(&wire::NotOwner {
+                    requester: me.uid(),
+                })
+                .unwrap(),
+            ));
+        }
+        if self.dying.lock().unwrap().contains(&self.n) {
+            return Err(Called::Unreachable {
+                detail: "killed after the apply".to_string(),
+            });
+        }
+        Ok(v1::SendMessageResponse {
+            session: Some(v1::Session {
+                name: r.name,
+                summary: "sent".to_string(),
+                ..v1::Session::default()
+            }),
+            message_id: r.request_id,
+            applied: Some(true),
+        })
+    }
+
+    async fn close_session(
+        &self,
+        r: v1::CloseSessionRequest,
+    ) -> Result<v1::CloseSessionResponse, Called> {
+        assert_eq!(
+            r.caller_client(),
+            context().client.as_ref(),
+            "the caller's working context is sent"
+        );
+        self.ask(&format!("close {} [{}]", r.name, r.requester));
+        if self.dying.lock().unwrap().contains(&self.n) {
+            return Err(Called::Unreachable {
+                detail: "killed after the apply".to_string(),
+            });
+        }
+        let closed = *self.closed.lock().unwrap();
+        Ok(v1::CloseSessionResponse {
+            session: Some(v1::Session {
+                name: r.name,
+                summary: "closed".to_string(),
+                closed: true,
+                ..v1::Session::default()
+            }),
+            applied: Some(!closed),
+        })
+    }
+
+    async fn stop_session(
+        &self,
+        r: v1::StopSessionRequest,
+    ) -> Result<v1::StopSessionResponse, Called> {
+        assert_eq!(
+            r.caller_client(),
+            context().client.as_ref(),
+            "the caller's working context is sent"
+        );
+        self.ask(&format!("stop {}", r.name));
+        let harp = r.name.rsplit('/').next().unwrap_or_default().to_string();
+        let typed = |refusal: prost_types::Any| Called::Refused { code: 9, refusal };
+        if harp.starts_with("lone-over-") {
+            return Err(typed(
+                prost_types::Any::from_msg(&v1::SessionRunIsEnded { harp }).unwrap(),
+            ));
+        }
+        if harp.starts_with("lone-") {
+            return Err(typed(
+                prost_types::Any::from_msg(&v1::PrimaryIsNotHosted { harp }).unwrap(),
+            ));
+        }
+        Ok(v1::StopSessionResponse {
+            session: Some(v1::Session {
+                name: r.name,
+                summary: "stopped".to_string(),
+                ..v1::Session::default()
+            }),
+            applied: Some(true),
+        })
+    }
+
     // A write no projection is awaited for (a run's RequestStop): applied.
     async fn handle(&self, book: CommandBook) -> Result<bool, Called> {
         self.ask("handle");
@@ -312,29 +424,6 @@ impl DaemonApi for Fake {
                 refusal: prost_types::Any::from_msg(&wire::DelegationLimit { limit: 4, open: 4 })
                     .unwrap(),
             });
-        }
-        // The coordinator's refusal of a command names its type alone, the
-        // object dropped: a send whose text is "not mine" is refused so.
-        if let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
-            book.page.as_ref().and_then(|page| page.body.clone())
-        {
-            let packed = command.payload.unwrap_or_default();
-            if packed
-                .type_url
-                .ends_with("/ctxloom.sessions.v1.SendMessage")
-                && wire::SendMessage::decode(packed.value.as_slice())
-                    .unwrap()
-                    .text
-                    == "not mine"
-            {
-                return Err(Called::Refused {
-                    code: 9,
-                    refusal: prost_types::Any {
-                        type_url: "type.googleapis.com/ctxloom.sessions.v1.NotOwner".to_string(),
-                        value: Vec::new(),
-                    },
-                });
-            }
         }
         let target = book
             .cover
@@ -587,12 +676,12 @@ async fn the_reads_ask_in_the_callers_own_project() {
     assert_eq!(world.asked(), expected);
 }
 
-// Slice 3 step 4 and s3-Q4: a send is the domain's SendMessage to the
-// child's stream, its requester the caller, its evidence from the child as
-// the daemon has it, keyed by the id the caller minted; answered with the
-// index's projection.
+// A send names the target by its resource name and the sender by its own;
+// the id the caller minted is the message's, and the daemon answers with the
+// target as it has it. The command, its key and the evidence are the
+// daemon's.
 #[tokio::test]
-async fn a_send_is_the_domains_command_answered_with_the_projection() {
+async fn a_send_names_its_target_and_sender_and_keeps_the_id_it_minted() {
     let world = World::new();
     let caller = world.caller(true);
     let written = caller
@@ -604,111 +693,39 @@ async fn a_send_is_the_domains_command_answered_with_the_projection() {
         .await
         .unwrap();
     assert_eq!(written.id, "id-1");
-    assert_eq!(written.session.summary, "projected");
-    let child = sessions::SessionName::parse(CHILD).unwrap();
-    assert_eq!(written.session.uid, child.uid());
-    let commands = world.commands();
-    let [packed] = commands.as_slice() else {
-        panic!("one send: {commands:?}");
-    };
+    assert!(written.applied);
+    assert_eq!(written.session.summary, "sent");
+    assert_eq!(
+        world.asked(),
+        [format!(
+            "1:send {CHILD} wake [{ME}] id-1 [] check the tests"
+        )]
+    );
     assert!(
-        packed
-            .type_url
-            .ends_with("/ctxloom.sessions.v1.SendMessage"),
-        "{packed:?}"
+        world.commands().is_empty(),
+        "no command of the client's own"
     );
-    let sent = wire::SendMessage::decode(packed.value.as_slice()).unwrap();
-    assert_eq!(sent.message_id, "id-1");
-    assert_eq!(sent.text, "check the tests");
-    assert_eq!(sent.urgency, wire::Urgency::Wake as i32);
-    let me = sessions::SessionName::parse(ME).unwrap();
-    assert_eq!(
-        sent.requester,
-        Some(wire::SessionRef {
-            project_id: "calm-otter".to_string(),
-            session: me.uid(),
-        })
-    );
-    assert_eq!(
-        sent.supported.len(),
-        sessions_application::urgencies_of(true, "claude-code", false).len()
-    );
-    assert_eq!(world.command_ids(), [sessions::command_id("id-1")]);
-    assert_eq!(
-        world.seen.lock().unwrap().projectors,
-        [vec!["session-index".to_string()]]
-    );
-}
-
-/// The urgencies the one send in `world` gave as its evidence.
-fn evidence(world: &World) -> Vec<i32> {
-    let commands = world.commands();
-    let [packed] = commands.as_slice() else {
-        panic!("one send: {commands:?}");
-    };
-    wire::SendMessage::decode(packed.value.as_slice())
-        .unwrap()
-        .supported
-}
-
-// The terminal wake: a send's evidence is the target as the daemon has it,
-// so a primary whose ctxloom MCP server watches it takes a wake, and one
-// nobody watches an inform alone.
-#[tokio::test]
-async fn a_sends_evidence_offers_a_wake_to_a_primary_only_while_it_is_watched() {
-    let awake = World::new();
-    awake
-        .caller(true)
-        .send("lone-awake-heron", sessions::Urgency::Inform, "hi")
-        .await
-        .unwrap();
-    assert_eq!(
-        evidence(&awake),
-        [wire::Urgency::Inform as i32, wire::Urgency::Wake as i32]
-    );
-    let asleep = World::new();
-    asleep
-        .caller(true)
-        .send("lone-asleep-heron", sessions::Urgency::Inform, "hi")
-        .await
-        .unwrap();
-    assert_eq!(evidence(&asleep), [wire::Urgency::Inform as i32]);
 }
 
 // S8: a daemon killed after it applied the write is reached again, and the
-// SAME command (its id minted once) is sent to the new one; no projection
-// back (a duplicate), the answer is GetSession's.
+// SAME request is sent to the new one; the daemon keys it by the session, so
+// the second is the first's duplicate.
 #[tokio::test]
-async fn a_write_whose_daemon_dies_is_sent_once_more_under_the_same_id() {
+async fn a_write_whose_daemon_dies_is_sent_once_more_to_the_next_daemon() {
     let world = World::new();
     world.dying.lock().unwrap().push(1);
     let caller = world.caller(false);
     let written = caller.close("brisk-copper-moth").await.unwrap();
-    assert_eq!(written.session.summary, "read", "GetSession's answer");
     let child = sessions::SessionName::parse(CHILD).unwrap();
     assert_eq!(written.id, child.uid());
-    let key = format!("close:{}", child.uid());
+    assert_eq!(written.session.summary, "closed");
     assert_eq!(
-        world.command_ids(),
-        [sessions::command_id(&key), sessions::command_id(&key)]
+        world.asked(),
+        [
+            format!("1:close {CHILD} [{ME}]"),
+            format!("2:close {CHILD} [{ME}]")
+        ]
     );
-    let expected = [
-        format!("1:session {CHILD}"),
-        "1:project projects/calm-quiet-heron".to_string(),
-        "1:write".to_string(),
-        format!("2:session {CHILD}"),
-        "2:project projects/calm-quiet-heron".to_string(),
-        "2:write".to_string(),
-        format!("2:session {CHILD}"),
-    ];
-    assert_eq!(world.asked(), expected);
-    for packed in world.commands() {
-        assert!(packed
-            .type_url
-            .ends_with("/ctxloom.sessions.v1.CloseSession"));
-        let close = wire::CloseSession::decode(packed.value.as_slice()).unwrap();
-        assert!(close.requester.is_some(), "{close:?}");
-    }
 }
 
 #[tokio::test]
@@ -755,26 +772,26 @@ async fn a_repurpose_clears_then_titles_then_wakes_each_keyed_from_one_id() {
         .await
         .unwrap();
     assert_eq!(written.id, "id-1");
-    assert_eq!(written.session.summary, "projected");
+    assert_eq!(written.session.summary, "sent");
     let child = sessions::SessionName::parse(CHILD).unwrap();
     let names: Vec<String> = written_in_order(&world).into_iter().map(|w| w.0).collect();
-    assert_eq!(names, ["ClearChild", "SetSessionTitle", "SendMessage"]);
+    assert_eq!(names, ["ClearChild", "SetSessionTitle"]);
     let commands = world.commands();
     let clear = wire::ClearChild::decode(commands[0].value.as_slice()).unwrap();
     assert_eq!(clear.clear_id, "clear:id-1");
     let title = wire::SetSessionTitle::decode(commands[1].value.as_slice()).unwrap();
     assert_eq!(title.title, "fix the flaky test");
-    let sent = wire::SendMessage::decode(commands[2].value.as_slice()).unwrap();
-    assert_eq!(sent.message_id, "id-1");
-    assert_eq!(sent.text, "run the suite twice");
-    assert_eq!(sent.urgency, wire::Urgency::Wake as i32);
     assert_eq!(
         world.command_ids(),
         [
             sessions::command_id("clear:id-1"),
             sessions::command_id(&format!("title:{}:id-1", child.uid())),
-            sessions::command_id("id-1"),
         ]
+    );
+    assert_eq!(
+        world.asked().last().unwrap(),
+        &format!("3:send {CHILD} wake [{ME}] id-1 [] run the suite twice"),
+        "the task is sent last, as a wake, under the call's id"
     );
 }
 
@@ -827,42 +844,26 @@ async fn a_repurposes_retry_on_a_new_daemon_repeats_a_command_id_never_a_second_
         .await
         .unwrap();
     let ids = world.command_ids();
-    assert_eq!(ids.len(), 4, "{ids:?}");
+    assert_eq!(ids.len(), 3, "{ids:?}");
     assert_eq!(ids[0], ids[1], "the clear, sent again as it was");
     assert_ne!(ids[1], ids[2]);
-    assert_ne!(ids[2], ids[3]);
     let names: Vec<String> = written_in_order(&world).into_iter().map(|w| w.0).collect();
-    assert_eq!(
-        names,
-        ["ClearChild", "ClearChild", "SetSessionTitle", "SendMessage"]
-    );
+    assert_eq!(names, ["ClearChild", "ClearChild", "SetSessionTitle"]);
 }
 
-// S19's `session stop` (OD-57): the target's CURRENT run is asked to stop,
-// keyed by that run, so a second stop of it is the first's duplicate; the
-// session itself is not written (it stays open).
+// S19's `session stop` (OD-57): the session is named, and the daemon asks
+// its CURRENT run to stop, keyed by that run; the client sends no command.
 #[tokio::test]
-async fn a_stop_asks_the_targets_current_run_to_stop_keyed_by_that_run() {
+async fn a_stop_names_the_session_and_sends_no_command_of_its_own() {
     let world = World::new();
     let caller = world.user(true);
     let written = caller.stop("brisk-copper-moth").await.unwrap();
     assert!(written.applied);
     let child = sessions::SessionName::parse(CHILD).unwrap();
-    let commands = world.commands();
-    let [packed] = commands.as_slice() else {
-        panic!("one stop: {commands:?}");
-    };
-    assert!(
-        packed.type_url.ends_with("/ctxloom.runs.v1.RequestStop"),
-        "{packed:?}"
-    );
-    let cover = world.seen.lock().unwrap().books[0].cover.clone().unwrap();
-    assert_eq!(cover.domain, runs::RUN_DOMAIN);
-    assert_eq!(cover.root, Some(runs::run_root(&child.uid(), 2)));
-    assert_eq!(
-        world.command_ids(),
-        [sessions::command_id(&format!("stop:{}:2", child.uid()))]
-    );
+    assert_eq!(written.id, child.uid());
+    assert_eq!(written.session.summary, "stopped");
+    assert_eq!(world.asked(), [format!("1:stop {CHILD}")]);
+    assert!(world.commands().is_empty());
 }
 
 // Step 10e Stage 2a, `session restart`: the operator asks the session, which
@@ -982,9 +983,8 @@ fn a_refused_names_reason_is_the_one_it_was_refused_for() {
     assert_eq!(reason_of(&sessions::SessionRejection::NoSession), "shape");
 }
 
-// Slice 4 U3 (S2, D25): the user's writes name no requester, a close is
-// recorded as hers, and a message is keyed by the id she gave, so the same
-// id again is one message.
+// Slice 4 U3 (S2, D25): the user's writes name no requester, and a message
+// is keyed by the id she gave, so the same id again is one message.
 #[tokio::test]
 async fn the_users_writes_name_no_requester_and_keep_the_id_she_gave() {
     let world = World::new();
@@ -1003,16 +1003,13 @@ async fn the_users_writes_name_no_requester_and_keep_the_id_she_gave() {
     assert!(written.applied);
     let closed = caller.close("brisk-copper-moth").await.unwrap();
     assert!(closed.applied);
-    let commands = world.commands();
-    let [sent, close] = commands.as_slice() else {
-        panic!("a send and a close: {commands:?}");
-    };
-    let sent = wire::SendMessage::decode(sent.value.as_slice()).unwrap();
-    assert_eq!(sent.requester, None);
-    let close = wire::CloseSession::decode(close.value.as_slice()).unwrap();
-    assert_eq!(close.requester, None);
-    assert_eq!(close.cause, "closed by the user");
-    assert_eq!(world.command_ids()[0], sessions::command_id("m1"));
+    assert_eq!(
+        world.asked(),
+        [
+            format!("1:send {CHILD} wake [] m1 [] check the tests"),
+            format!("2:close {CHILD} []"),
+        ]
+    );
     assert!(
         !world.asked().iter().any(|asked| asked.contains("project ")),
         "the user names no requester, so no project is asked: {:?}",
@@ -1614,8 +1611,8 @@ async fn a_delivery_names_its_messages_and_wake_on_the_sessions_own_stream() {
 }
 
 // The terminal wake: a wake to a primary nobody watches (no ctxloom MCP
-// server connected, as with `--no-context`) is refused before it is sent,
-// the sender told it takes an inform; an inform goes as ever.
+// server connected, as with `--no-context`) is refused by the daemon, the
+// sender told it takes an inform; an inform goes as ever.
 #[tokio::test]
 async fn a_wake_to_a_primary_nobody_watches_is_refused_in_the_senders_words() {
     let world = World::new();
@@ -1638,7 +1635,7 @@ async fn a_wake_to_a_primary_nobody_watches_is_refused_in_the_senders_words() {
         .send("lone-awake-heron", sessions::Urgency::Wake, "wake up")
         .await
         .unwrap();
-    assert_eq!(awake.commands().len(), 1);
+    assert_eq!(awake.asked().len(), 1, "an awake primary takes the wake");
 }
 
 // Step 10c U11, D16 (S40): a close that takes open children with it asks
@@ -1706,12 +1703,10 @@ async fn a_removal_and_a_fragment_are_asked_in_the_callers_project() {
     );
 }
 
-// The coordinator names a refused command's refusal by its type alone (the
-// status carries no object), so a NotOwner reaches the client with no
-// requester and reads "session  is not this session's owner". The requester
-// is the caller itself, which knows its own id: the refusal says it.
+// A send refused because its sender is not the target's owner is the
+// domain's `NotOwner`, as the daemon said it, naming the sender.
 #[tokio::test]
-async fn a_not_owner_refusal_the_coordinator_named_by_type_alone_names_its_requester() {
+async fn a_not_owner_refusal_of_a_send_names_its_requester() {
     let world = World::new();
     let caller = world.caller(true);
     let refused = caller

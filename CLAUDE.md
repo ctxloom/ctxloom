@@ -1522,7 +1522,7 @@ failed (`Session.last_failure`: its last turn's class, `rate-limited`
 among them, or `launch-failed`, with a notice saying what to do); nothing
 retries a failed turn, `session send <harp> wake` resumes it. `session stop
 <harp>` asks the session's current run to stop (`runs.RequestStop`, keyed
-`stop:<session>:<n>`); the daemon's `Stop` step ends a hosted child's
+`stop:<session>:<n>`, now the `StopSession` RPC); the daemon's `Stop` step ends a hosted child's
 engine, its incarnation ends `stopped`, and the child stays open, its
 launch record kept, for its next message. Each incarnation a child's run ended
 is told to its open owner (`child <harp> ended its run <n>: <cause>`), but
@@ -2677,6 +2677,42 @@ finds her settings: a child's launch keeps its caller's
 (`ChildLaunched.settings_places`, plain: no secret), never in it, and never
 the daemon's own environment.
 
+THE SESSION ACTIONS ARE RPCs (owner ruling 2026-11-30, the console's
+actions; `daemon-api`'s `actions.rs`, `ctxloom.v1`'s `SendMessage`,
+`CloseSession`, `StopSession` and `AnswerApproval`). A client names resources
+and its intent and the DAEMON owns the rest: it parses the names, reads the
+target as its warm index has it, makes the checks a client used to make (a
+closed session refused `SessionIsClosed`; a wake to a primary no ctxloom MCP
+server watches `ctxloom.v1.SessionIsInformOnly`; a stop of a session with no
+owner `PrimaryIsNotHosted`, or `SessionRunIsEnded` when it has ended), puts the
+target's evidence in the command (`sessions_application::urgencies_of`), keys
+it (`SendMessage`'s id, `close:<uid>`, `stop:<uid>:<incarnation>`,
+`answer:<request id>`; an empty `request_id` is minted by the daemon and a
+`SendMessage` answers it) and sends the domain command through its own core's
+edge (`Edge::handle`, so no coordinator or exposure on this path), answering the
+resource read back (the session, or the approval) with `applied`
+(`DeliveryOutcome` not a duplicate; a close of a closed session says
+false). `requester` is the sending session's full name (empty: the user) and
+becomes the domain's `SessionRef` through `GetProject`; the domain judges who
+may steer (`NotOwner` carries its requester). A domain refusal is the kernel's,
+typed with its fields (`ApiRefusal::rejected`), so the three refusals no domain
+raises are wire messages of the daemon's (`SessionIsInformOnly`,
+`PrimaryIsNotHosted`, `SessionRunIsEnded`, mapped back by
+`daemon_api_contract::rejection_of` to the `ApiRejection` variants of the same
+codes). Each carries `Caller caller = 98`, so the daemon admits only its own
+version; each is served while the daemon drains, as the commands they replace
+were. The client half is thin: `Caller::message`, `close`, `stop` and
+`answer_approval` build the request (the id minted client-side once per call, so
+the retry on a new daemon is the same message) and read the answer back as
+`Written`/`Answered`; the CLI, `ctxloom top`'s `m`, `c`, `x` and answers, and the
+MCP tools reach them through these, so their output is the same. What stays
+client-side: reading the session to name its cascade for the confirmation
+(`close_needs`), a bare harp's or ask word's resolution, and the commands this
+paragraph does not name (`clear`, `keep`, `rename`, `restart`, a launch, the
+trust commands, a withdrawal), which are still the domain's commands sent through
+the coordinator. `docs/clients.md` documents them for a client of another
+language.
+
 THE CHILD VERBS AND THE LAUNCH (slice 4 U3: S2, S19, T6, S10; owner
 rulings s4-Q1, s4-Q13). The user's `session launch <owner> [--name]
 [--agent] [--engine] ["<task>"]`, `session send <harp> {inform|wake|steer}
@@ -2684,8 +2720,9 @@ rulings s4-Q1, s4-Q13). The user's `session launch <owner> [--name]
 (`session-cli`'s `is_child`/`child`) are clients of the daemon, as the
 USER: `daemon_api_client::Caller::user` over the project the command resolved
 (`daemon::child_caller`; outside a project `daemon-api-contract-project-unknown`,
-exit 48), each the session domain's command through `HandleSync`,
-`requester` none, keyed by an id minted once per call (`--id` is a
+exit 48), each the session domain's command through `HandleSync`, but for
+`send`, `close` and `stop`, which are RPCs (below, "THE SESSION ACTIONS ARE
+RPCs"), `requester` none, keyed by an id minted once per call (`--id` is a
 message's), so its retry on a new daemon is a DUPLICATE; parsed before any
 daemon is reached (S14: a usage error starts none; the urgency is a
 required word). `--format json` is the target's `Session` (a launch's, the
@@ -3448,7 +3485,7 @@ hand `screen::ICON_UTF8`, two columns wide, where the locale is UTF-8, else
 `!`, `ICON_ASCII`; the display chooses it, `Screen::with_icon`, and the text seam
 always says `!`), in place of its own state word, and there is no ASKS column.
 THE TABLE LABELS BY TITLE, AND DETAILS HOLD THE REST (owner 2026-11-30, DRAFT words): the columns are `NAME STATE AGENT HARP`. NAME is the session's label (`screen::label_of`: its title, else its first prompt cut at 40 characters, else its harp; the tree's indent kept); HARP is the harp in a quiet tone, left empty where the label is the harp. Profiles, engine and owner left the table. `d` or Enter opens the selected session's DETAILS in the reading pane's place (`Frame.details`, drawn by the text seam as `--- details of <harp>` and its lines, which replace the asks and log sections; the display wraps long values), Esc closes them, and they follow the selection. They say the `Session` as the watch pushed it (no further call): title first, first prompt, full name, state with its age, agent, engine, profiles, tags, owner, children, started, ended, native session, project root, output folder, the grant's MCP servers and permissions, last failure and the waiting asks. The incarnation is no field of `Session`, so it is not shown. The on-screen filter `name=<text>` matches the title, the first prompt or the harp (case-insensitively, as a substring), and `--sort name` orders by the label. The harness names a row by its HARP column (`harp_of`), and the seam's `highlighted:` line names harps (`Frame.harps`).
-SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its urgency (`inform` if left empty, `wake`, `steer`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default urgency is `inform` for every target (every session supports it); the daemon's own refusals for a wake or steer the target cannot take are shown as they are. The `allow-always` rule write of an answer is the daemon's `AllowTool` (below, Approvals): `top`'s process writes no file. The screen's preview names the document, not an etag, so `top` applies in one call (planned and applied, an empty etag).
+SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its urgency (`inform` if left empty, `wake`, `steer`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`: the `SendMessage`, `CloseSession` and `StopSession` RPCs), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default urgency is `inform` for every target (every session supports it); the daemon's own refusals for a wake or steer the target cannot take are shown as they are. The `allow-always` rule write of an answer is the daemon's `AllowTool` (below, Approvals): `top`'s process writes no file. The screen's preview names the document, not an etag, so `top` applies in one call (planned and applied, an empty etag).
 THE LOG SCROLLS (owner 2026-11-30, DRAFT help text): Tab cycles the focus table, asks, log. With the log focused PgUp/PgDn move a page of entries (a third of the terminal's height, 8 until it is told), Home goes to the oldest, End to the newest, Up/Down one entry; the mouse wheel (crossterm mouse capture, `Tui::take`) scrolls the log whatever has the focus. A log scrolled back HOLDS its view per session (`Screen::log_end`: the entries in view and how many existed when it was left) and ends with a `↓ N new` line counting what arrived since; End, or paging to the newest, follows again. The screen keeps every entry the watch sent (the watch opens each log from its first entry, so no `log_from_seq` resume is needed for older ones); the seam names the keys `pgup`, `pgdn`, `home`, `end`. The asks pane lists the selected session's waiting asks first (the one the
 digit keys answer is marked `>`, as the table marks its row), then at most
 `SETTLED_SHOWN` (3) settled ones, newest first, each `<ask> <state> <option>
@@ -3752,9 +3789,10 @@ texts.md §6; its words, claude's option labels and `trust`'s text
 are session-cli's catalog, `session_cli::text::Text`, ruling after U4); `session approvals answer <ask|harp> <option>
 ["<message>"] [--yes]` names an ask by its name, or by its asking session's
 harp while exactly one waits (`daemon-api-contract-approval-ambiguous` naming each,
-`daemon-api-contract-approval-none-waiting`: client-side), and sends
-`AnswerApproval` through `HandleSync` on `pending-approvals`; a refusal the
-coordinator names by type alone is said with the ask as the daemon has it.
+`daemon-api-contract-approval-none-waiting`: client-side), and sends the ask's
+full name to the `AnswerApproval` RPC (below, "THE SESSION ACTIONS ARE RPCs"); the
+approvals domain's refusal of a settled ask or an option not offered is typed,
+with its fields, as the daemon coded it.
 An `allow-always` of a claude ask writes its rule into the asking agent's
 `agents.<a>.engines.<e>.permissions` `allow` (`Library::allow_always`, served
 as the library write `AllowTool`: `library_api::served_writes::allow_tool`, one
@@ -5522,14 +5560,16 @@ Its reads are the service's (`GetTranscript` and `AssembleContext` are now
 served: the transcript from the warm index, refused `TranscriptEmpty` with
 no lines; the assembly at the project's REGISTERED root in the caller's
 environment, a library read (step 10a U2), its fragments named, a missing
-fragment or tag a notice the tool's edge adds). Its writes are the domain's commands through the coordinator's
-`HandleSync` (`DaemonApi::handle_sync`, `daemon-client` over angzarr's
-coordinator client), its `requester` the caller (project uid from
-`GetProject`, its own stable id), its evidence from the target as the daemon
-has it (s3-Q4), its command id keyed by an id minted once per call (a
-message's, a clear's; a close's `close:<uid>`), so the one retry on a new
-daemon is a DUPLICATE. The answer is the session-index projection, or
-`GetSession` when none came back. A session's call never ends what a
+fragment or tag a notice the tool's edge adds). Its writes are the daemon's: a message, a close and a stop are the
+`SendMessage`, `CloseSession` and `StopSession` RPCs (below, "THE SESSION
+ACTIONS ARE RPCs"), its `requester` the caller's full name; the others (a
+clear, keep, rename, restart, a launch) are the domain's commands through the
+coordinator's `HandleSync` (`DaemonApi::handle_sync`, `daemon-client` over
+angzarr's coordinator client), their `requester` the caller (project uid from
+`GetProject`, its own stable id), their evidence from the target as the daemon
+has it (s3-Q4), their command id keyed by an id minted once per call (a
+clear's), so the one retry on a new daemon is a DUPLICATE. The answer is the
+session-index projection, or `GetSession` when none came back. A session's call never ends what a
 daemon hosts (OD-3, owner 2026-11-13/14; OD-62, 2026-11-15;
 `Reach::never_stopping`, `daemon_api::reconcile_session`): meeting an IDLE
 daemon of an OLDER version (`daemon_api::newer`: the stamps'

@@ -472,7 +472,7 @@ impl<D: Daemons> Client<D> {
         let request_id = (self.ids)();
         self.on_daemon(async |api: &D::Api| {
             let request = v1::DeleteSessionRequest {
-                name: crate::client::session_named(&self.project(api).await?, harp)?,
+                name: crate::client::session_in(&self.project(api).await?, harp)?,
                 request_id: request_id.clone(),
                 caller: Some(self.caller.clone()),
                 ..asked.clone()

@@ -1009,23 +1009,24 @@ async fn a_full_session_name_is_the_session_its_harp_names() {
 }
 
 #[tokio::test]
-async fn a_session_name_in_another_project_or_of_no_shape_is_refused() {
+async fn a_foreign_session_is_read_but_not_removed_and_no_shape_is_refused() {
     let daemons = Fakes::new();
     let client = in_project(&daemons);
     let foreign = "projects/able-baker/sessions/amber-swift-owl";
-    for refused in [
-        client.get_session(foreign).await.unwrap_err(),
-        client.get_transcript(foreign).await.unwrap_err(),
-        client
-            .delete_session(foreign, false, true)
-            .await
-            .unwrap_err(),
-    ] {
-        assert_eq!(
-            coded_diagnostic::Diagnostic::code(&refused),
-            "library-api-name-foreign-project"
-        );
-    }
+    let refused = client
+        .delete_session(foreign, false, true)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(&refused),
+        "library-api-name-foreign-project"
+    );
+    // Reads go to the session's own project (owner ruling 2026-12-01).
+    assert_eq!(client.get_session(foreign).await.unwrap().name, foreign);
+    assert_eq!(
+        client.get_transcript(foreign).await.unwrap().name,
+        format!("{foreign}/transcript")
+    );
     let malformed = client
         .get_session("projects/calm-otter/agents/dev")
         .await

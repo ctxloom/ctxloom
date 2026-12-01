@@ -8,7 +8,7 @@
 //!
 //! Each is a client of the daemon ([`daemon_api_client::ApprovalAnswers`]). An
 //! `allow-always` of a claude ask also writes its rule into the asking
-//! agent's permissions in the config ([`AlwaysRules`], owner Q3): the ask is
+//! agent's permissions in the config (the daemon's `AllowTool`, owner Q3): the ask is
 //! checked waiting, the rule written, then the ask answered; off a terminal
 //! without `--yes` it previews and changes nothing (exit 17 under
 //! `--detailed-exitcode`), at a terminal it asks first. A rule written for
@@ -29,7 +29,8 @@ use crate::run::{call_failure, fault, wrote, Done, Failure};
 use crate::text::Text;
 use crate::{AnswerArgs, Approvals, ApprovalsVerb, Asking, Session, SessionVerb};
 
-/// What an `allow-always` writes, or would: as the config's writer says it.
+/// What an `allow-always` writes, or would: as the daemon's `AllowTool`
+/// says it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct AlwaysPlan {
     /// The config file.
@@ -39,22 +40,23 @@ pub struct AlwaysPlan {
     pub rule: String,
     /// The permissions document as written, JSON text.
     pub document: String,
+    /// The etag of the preview this plan is, which the apply sends back
+    /// (AIP-154); not part of what is said.
+    #[serde(skip)]
+    pub etag: String,
 }
 
-/// Where an `allow-always`'s rule is written: the config, through the
-/// library's writer (the root composes it).
-pub trait AlwaysRules {
-    /// `rule` written into `agent`'s permissions for `engine` (`apply`), or
-    /// what would be: in the project rooted at `root` when the ask is of
-    /// another project than the command's own, else in the command's own.
-    fn allow_always(
-        &self,
-        root: Option<&str>,
-        agent: &str,
-        engine: &str,
-        rule: &str,
-        apply: bool,
-    ) -> Result<AlwaysPlan, Failure>;
+impl AlwaysPlan {
+    /// `written`, the daemon's answer to an `AllowTool`, as the plan it is.
+    pub fn of(written: v1::AllowToolResponse) -> AlwaysPlan {
+        AlwaysPlan {
+            path: written.path,
+            key: written.key,
+            rule: written.rule,
+            document: written.document,
+            etag: written.etag,
+        }
+    }
 }
 
 /// The preview of an `allow-always`, as JSON says it.
@@ -75,11 +77,10 @@ pub fn is_approvals(session: &Session) -> bool {
 }
 
 /// Run `session approvals ...` on the user's `answers`, an `allow-always`'s
-/// rule written by `rules` and, at a terminal, asked of `asking` first.
+/// rule written by the daemon and, at a terminal, asked of `asking` first.
 pub fn approvals<A: ApprovalAnswers>(
     session: &Session,
     answers: &A,
-    rules: &dyn AlwaysRules,
     asking: &dyn Asking,
     format: Format,
     out: &mut dyn Write,
@@ -99,9 +100,7 @@ pub fn approvals<A: ApprovalAnswers>(
     runtime.block_on(async {
         match &command.verb {
             None => listed(command, answers, format, out).await,
-            Some(ApprovalsVerb::Answer(args)) => {
-                answered(args, answers, rules, asking, format, out).await
-            }
+            Some(ApprovalsVerb::Answer(args)) => answered(args, answers, asking, format, out).await,
         }
     })
 }
@@ -126,19 +125,11 @@ async fn listed<A: ApprovalAnswers>(
 async fn answered<A: ApprovalAnswers>(
     args: &AnswerArgs,
     answers: &A,
-    rules: &dyn AlwaysRules,
     asking: &dyn Asking,
     format: Format,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     let approval = answers.approval(&args.target).await.map_err(call_failure)?;
-    // The rule takes effect in the asking agent's project, which the command
-    // may not be run from.
-    let root = answers
-        .project_root(&approval)
-        .await
-        .map_err(call_failure)?;
-    let root = root.as_deref();
     let ask = daemon_api_client::ask_of(&approval).to_string();
     let message = args.message.clone().unwrap_or_default();
     let always = approval
@@ -153,8 +144,14 @@ async fn answered<A: ApprovalAnswers>(
         if let Some(settled) = settled_refusal(&approval) {
             return Err(call_failure(settled));
         }
-        let plan =
-            rules.allow_always(root, &approval.agent, &approval.engine, &option.rule, false)?;
+        // The rule takes effect in the asking agent's project, which the
+        // daemon resolves; the command may not be run from it.
+        let plan = AlwaysPlan::of(
+            answers
+                .allow_tool(&approval, &option.rule, None)
+                .await
+                .map_err(call_failure)?,
+        );
         if !args.yes {
             let apply = format!(
                 "ctxloom session approvals answer {ask} {} --yes",
@@ -185,13 +182,12 @@ async fn answered<A: ApprovalAnswers>(
                 });
             }
         }
-        kept = Some(rules.allow_always(
-            root,
-            &approval.agent,
-            &approval.engine,
-            &option.rule,
-            true,
-        )?);
+        kept = Some(AlwaysPlan::of(
+            answers
+                .allow_tool(&approval, &option.rule, Some(&plan.etag))
+                .await
+                .map_err(call_failure)?,
+        ));
     }
     let answered = match answers.answer(&approval, &args.option, &message).await {
         Ok(answered) => answered,

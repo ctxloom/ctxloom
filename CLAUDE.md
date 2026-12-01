@@ -3448,7 +3448,7 @@ hand `screen::ICON_UTF8`, two columns wide, where the locale is UTF-8, else
 `!`, `ICON_ASCII`; the display chooses it, `Screen::with_icon`, and the text seam
 always says `!`), in place of its own state word, and there is no ASKS column.
 THE TABLE LABELS BY TITLE, AND DETAILS HOLD THE REST (owner 2026-11-30, DRAFT words): the columns are `NAME STATE AGENT HARP`. NAME is the session's label (`screen::label_of`: its title, else its first prompt cut at 40 characters, else its harp; the tree's indent kept); HARP is the harp in a quiet tone, left empty where the label is the harp. Profiles, engine and owner left the table. `d` or Enter opens the selected session's DETAILS in the reading pane's place (`Frame.details`, drawn by the text seam as `--- details of <harp>` and its lines, which replace the asks and log sections; the display wraps long values), Esc closes them, and they follow the selection. They say the `Session` as the watch pushed it (no further call): title first, first prompt, full name, state with its age, agent, engine, profiles, tags, owner, children, started, ended, native session, project root, output folder, the grant's MCP servers and permissions, last failure and the waiting asks. The incarnation is no field of `Session`, so it is not shown. The on-screen filter `name=<text>` matches the title, the first prompt or the harp (case-insensitively, as a substring), and `--sort name` orders by the label. The harness names a row by its HARP column (`harp_of`), and the seam's `highlighted:` line names harps (`Frame.harps`).
-SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its urgency (`inform` if left empty, `wake`, `steer`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default urgency is `inform` for every target (every session supports it); the daemon's own refusals for a wake or steer the target cannot take are shown as they are. The `allow-always` rule write of an answer is still done in `top`'s process (`LibraryRules`), a departure from "all interaction through the daemon" to be moved into the daemon.
+SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its urgency (`inform` if left empty, `wake`, `steer`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default urgency is `inform` for every target (every session supports it); the daemon's own refusals for a wake or steer the target cannot take are shown as they are. The `allow-always` rule write of an answer is the daemon's `AllowTool` (below, Approvals): `top`'s process writes no file. The screen's preview names the document, not an etag, so `top` applies in one call (planned and applied, an empty etag).
 THE LOG SCROLLS (owner 2026-11-30, DRAFT help text): Tab cycles the focus table, asks, log. With the log focused PgUp/PgDn move a page of entries (a third of the terminal's height, 8 until it is told), Home goes to the oldest, End to the newest, Up/Down one entry; the mouse wheel (crossterm mouse capture, `Tui::take`) scrolls the log whatever has the focus. A log scrolled back HOLDS its view per session (`Screen::log_end`: the entries in view and how many existed when it was left) and ends with a `↓ N new` line counting what arrived since; End, or paging to the newest, follows again. The screen keeps every entry the watch sent (the watch opens each log from its first entry, so no `log_from_seq` resume is needed for older ones); the seam names the keys `pgup`, `pgdn`, `home`, `end`. The asks pane lists the selected session's waiting asks first (the one the
 digit keys answer is marked `>`, as the table marks its row), then at most
 `SETTLED_SHOWN` (3) settled ones, newest first, each `<ask> <state> <option>
@@ -3756,8 +3756,12 @@ harp while exactly one waits (`daemon-api-contract-approval-ambiguous` naming ea
 `AnswerApproval` through `HandleSync` on `pending-approvals`; a refusal the
 coordinator names by type alone is said with the ask as the daemon has it.
 An `allow-always` of a claude ask writes its rule into the asking agent's
-`agents.<a>.engines.<e>.permissions` `allow` (`Library::allow_always`)
-WHERE IT TAKES EFFECT (owner ruling after U4): a project's agent replaces
+`agents.<a>.engines.<e>.permissions` `allow` (`Library::allow_always`, served
+as the library write `AllowTool`: `library_api::served_writes::allow_tool`, one
+`ReplaceFile` of the config layer, previewed with `validate_only` for its etag
+and applied against it; owner ruling 2026-11-30, every interaction of the
+console UI with shared state goes through the daemon, a VS Code extension
+being an alternate UI) WHERE IT TAKES EFFECT (owner ruling after U4): a project's agent replaces
 the home's of the same name whole, so into the project's definition when
 the project defines the agent, else the home's (defined by neither, the
 project's); from that definition's own document for the engine, else the
@@ -3775,11 +3779,12 @@ ask by its full name alone and refuses a bare `ask-...` name or a harp with
 name): `session approvals answer` takes the ask's
 full name `projects/{p}/approvals/{ask}` (`Caller::approval`; the bare
 `ask-...` name and a session's harp are still this project's), and an
-`allow-always` writes its rule under the root of the ASK's project
-(`ApprovalAnswers::project_root`, the daemon's `GetProject`, none for the
-caller's own; `AlwaysRules::allow_always`'s `root`, the wiring building the
-library over `CTXLOOM_ROOT` set to it), into that project's definition of the
-agent, else the home's, never into where the command is run. `top`'s screen
+`allow-always` writes its rule under the root of the ASK's project: the client
+sends `AllowTool` with `parent` the ask's project (`ApprovalAnswers::allow_tool`),
+and the daemon writes at that project's REGISTERED root, never the caller's
+directory or a `CTXLOOM_ROOT` of its environment
+(`LibraryWriteRequest::at_registered_root`), into that project's definition of
+the agent, else the home's. No process of a frontend builds a library for it. `top`'s screen
 answers each ask through its name the same way. A new session's chosen name may not begin `ask-`
 (`sessions::validate_session_name`, `sessions-harp-invalid` reason
 `reserved`, refused by the caller before anything is written); an existing

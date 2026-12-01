@@ -1046,6 +1046,8 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I press "3"
       And I press "y"
       Then the file ".ctxloom/config.yaml" of the project "api" contains "Bash(rm -rf build/)"
+      # The rule is the daemon's write (owner ruling 2026-11-30): top's process writes no file.
+      And the daemon's log says it served "AllowTool"
 
     Scenario: An answer to an ask that was settled meanwhile is said on the screen, and nothing else changes
       # new: DRAFT; the refusal is `approvals-approval-settled`'s.

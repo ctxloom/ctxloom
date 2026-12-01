@@ -76,7 +76,7 @@ The test is not "is this serious?" but **"does launching cause the harm?"** A
 profile that fails to parse is serious and still degradable: the user gets a
 working LLM with less context. A container runtime that cannot provide the
 isolation it claimed is not degradable, because the launch IS the exposure.
-`--degraded` falls back to the HOST, never to a different ownership mode.
+A requested container is never substituted, by the other ownership mode or by the HOST, `--degraded` included: the refusal exits 49.
 
 ## How to write one of these, mechanically
 

@@ -515,6 +515,46 @@ fn a_clear_is_handed_to_the_hosted_child() {
     );
 }
 
+// A task sent right after a clear (`child_repurpose`) reaches the NEW
+// conversation: in one plan the clear is handed to the child before the
+// message's turn is recorded, and before any turn queued is fed, so the
+// engine's one ordered queue holds the clear ahead of the task.
+#[test]
+fn a_clear_is_planned_before_the_message_sent_after_it() {
+    let mut world = World::with_child().hosting(vec![enqueued()]);
+    world
+        .child
+        .push(SessionEvent::ClearRequested(ClearRequested {
+            clear_id: "c1".to_string(),
+        }));
+    world.child.push(sent("m1", Urgency::Wake, "new task"));
+    let steps = world.plan();
+    assert_eq!(
+        keys(&steps),
+        [&format!("clear-child:{CHILD}:c1")[..], "send:m1"]
+    );
+}
+
+#[test]
+fn a_clear_is_planned_before_a_turn_is_fed() {
+    let mut world =
+        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnUrgency::Wake)]);
+    world
+        .child
+        .push(SessionEvent::ClearRequested(ClearRequested {
+            clear_id: "c1".to_string(),
+        }));
+    world.child.push(sent("m1", Urgency::Wake, "new task"));
+    let steps = world.plan();
+    let order = keys(&steps);
+    let clear = order
+        .iter()
+        .position(|k| k.starts_with("clear-child:"))
+        .unwrap();
+    let feed = order.iter().position(|k| k.starts_with("feed:")).unwrap();
+    assert!(clear < feed, "{order:?}");
+}
+
 // D13, D14: a hosted child whose session closed is ended, and nothing else
 // is done on it.
 #[test]

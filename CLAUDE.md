@@ -3735,7 +3735,7 @@ pending approvals (`Projectors::approvals`, `Folds::approvals`); the
 coordinator reaches the approvals domain; the user allowlist adds
 `AnswerApproval` and `RecordApprovalWithdrawn`.
 
-`ctxloom mcp serve` offers `approval_prompt` (`TOOL_NAMES` 9;
+`ctxloom mcp serve` offers `approval_prompt` (`TOOL_NAMES` 10;
 description `tools/approval_prompt.md`): `CreateApproval`, then
 `WaitApproval`, answered in claude's verified shape (P0):
 `{"behavior":"allow","updatedInput":<input>}`, with the session rule
@@ -5505,7 +5505,7 @@ check still refuses a wake of a session that cannot be woken at all);
 (slice 4 U3, s4-Q1: `name`, `agent`, `task`, all optional; the session's
 own child, as `session launch` is the user's; its description the owner's
 approved text, which tells the engine to give a child its task and to
-prefer such children to its own subagents), `child_close` and `child_clear`, each
+prefer such children to its own subagents), `child_close`, `child_clear` and `child_repurpose` (owner 2026-11-30, its description a DRAFT: a finished child turned to a new task in one call, `Caller::repurpose`: `ClearChild`, `SetSessionTitle`, then `SendMessage` as a wake, each keyed from ONE id minted for the call, the clear first so a session that is not the caller's open child is refused before anything else is written; the session policy plans a clear ahead of delivery and feed, so the engine's one ordered queue holds the clear before the task), each
 described in the owner's approved words (2026-11-14), one Markdown file per
 tool beside the crate (`mcp-server/tools/<tool>.md`), embedded by
 `include_str!` at compile time and offered without the file's closing

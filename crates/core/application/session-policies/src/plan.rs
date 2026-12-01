@@ -27,7 +27,8 @@
 //! - delivery (S-a): a session the daemon hosts with messages pending is
 //!   given its next turn ([`crate::deliver`]);
 //! - feed: each turn queued on a hosted run is handed to its child once;
-//! - clear (M1): each clear asked of a hosted child is handed to it once;
+//! - clear (M1): each clear asked of a hosted child is handed to it once, and
+//!   is planned AHEAD of delivery and feed, so a task sent after it follows it;
 //! - end (D13, D14): a hosted child whose session closed is ended;
 //! - stop (S19, OD-57): a hosted child whose run was asked to stop has its
 //!   run stopped, the child left open.
@@ -515,6 +516,16 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             });
             continue;
         }
+        // A clear is handed to the child before anything delivered or fed
+        // in this plan: the engine holds its one queue in the order it is
+        // given, so a task sent after a clear (`child_repurpose`) is in the
+        // new conversation, never swallowed by the cleared one.
+        for clear in scene.board.clears(id) {
+            steps.push(Step::Clear {
+                key: format!("clear-child:{id}:{clear}"),
+                at: at.clone(),
+            });
+        }
         let gate = RunGate {
             session: here(scene.project_id, id),
             incarnation,
@@ -556,12 +567,6 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 turn: turn.turn,
                 urgency: turn.urgency,
                 messages,
-            });
-        }
-        for clear in scene.board.clears(id) {
-            steps.push(Step::Clear {
-                key: format!("clear-child:{id}:{clear}"),
-                at: at.clone(),
             });
         }
     }

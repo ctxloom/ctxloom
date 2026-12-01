@@ -31,7 +31,7 @@ pub const TEST_REMOVE_SESSION: &str = "test_remove_session";
 pub const TEST_CREATE_FRAGMENT: &str = "test_create_fragment";
 
 /// The names of the tools offered, in the order listed.
-pub const TOOL_NAMES: [&str; 9] = [
+pub const TOOL_NAMES: [&str; 10] = [
     "session_list",
     "session_show",
     "transcript_show",
@@ -40,6 +40,7 @@ pub const TOOL_NAMES: [&str; 9] = [
     "message_send",
     "child_close",
     "child_clear",
+    "child_repurpose",
     APPROVAL_PROMPT,
 ];
 
@@ -78,6 +79,8 @@ const CHILD_LAUNCH: &str = include_str!("../tools/child_launch.md");
 const MESSAGE_SEND: &str = include_str!("../tools/message_send.md");
 const CHILD_CLOSE: &str = include_str!("../tools/child_close.md");
 const CHILD_CLEAR: &str = include_str!("../tools/child_clear.md");
+// A DRAFT, for the owner's approval.
+const CHILD_REPURPOSE: &str = include_str!("../tools/child_repurpose.md");
 // texts.md §1 (D14), accepted verbatim (owner, 2026-11-16; reviewed before release).
 const APPROVAL_PROMPT_TEXT: &str = include_str!("../tools/approval_prompt.md");
 
@@ -160,6 +163,18 @@ pub fn tools() -> Vec<Tool> {
             "child_clear",
             describe(CHILD_CLEAR),
             schema(json!({"child": session_property("The child")}), &["child"]),
+        ),
+        Tool::new(
+            "child_repurpose",
+            describe(CHILD_REPURPOSE),
+            schema(
+                json!({
+                    "child": session_property("The child"),
+                    "title": {"type": "string", "description": "What it now does, in a few words: its new title"},
+                    "task": {"type": "string", "description": "Its new task, sent to it as a wake"}
+                }),
+                &["child", "title", "task"],
+            ),
         ),
         Tool::new(
             APPROVAL_PROMPT,
@@ -411,10 +426,32 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
                 json!({"clear_id": written.id}).to_string(),
             ])
         }
+        "child_repurpose" => repurpose(caller, args).await,
         other => Err(refused(ToolArgs::Unknown {
             tool: other.to_string(),
         })),
     }
+}
+
+/// `child_repurpose`: the child cleared, titled and given its task in one
+/// call, answered with the child and the call's id.
+async fn repurpose<D: Daemons>(
+    caller: &Caller<D>,
+    args: &JsonObject,
+) -> Result<Vec<String>, Refused> {
+    let tool = "child_repurpose";
+    let refused = |e: ToolArgs| -> Refused { Box::new(e) };
+    let child = text(tool, args, "child").map_err(refused)?;
+    let title = text(tool, args, "title").map_err(refused)?;
+    let task = text(tool, args, "task").map_err(refused)?;
+    let written = caller
+        .repurpose(child, title, task)
+        .await
+        .map_err(|e: CallError| -> Refused { Box::new(e) })?;
+    Ok(vec![
+        json_text(&written.session),
+        json!({"repurpose_id": written.id}).to_string(),
+    ])
 }
 
 /// The test build's tools (step 10c U11, QUESTIONS.md 7): a write whose

@@ -274,3 +274,18 @@ async fn a_close_of_a_session_closed_another_way_applies_nothing() {
     assert_eq!(closed.applied, Some(false));
     assert!(closed.session.unwrap().closed);
 }
+
+// An inform is every session's to take, a primary nobody watches included;
+// only its wake is refused.
+#[tokio::test]
+async fn an_inform_to_a_primary_nobody_watches_is_recorded() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    let sent = f
+        .api
+        .send_message(send(ROOT_NAME, "inform", "i-1"))
+        .await
+        .unwrap();
+    assert_eq!(sent.applied, Some(true));
+    assert_eq!(pending_of(&sent.session.unwrap()).len(), 1);
+}

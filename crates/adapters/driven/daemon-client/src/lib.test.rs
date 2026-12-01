@@ -92,6 +92,116 @@ impl Ctxloom for Fake {
         Ok(response)
     }
 
+    async fn get_trust(
+        &self,
+        request: Request<v1::GetTrustRequest>,
+    ) -> Result<Response<v1::Trust>, Status> {
+        self.admit(&request)?;
+        Ok(Response::new(v1::Trust {
+            name: request.into_inner().name,
+            trusted: true,
+            ..v1::Trust::default()
+        }))
+    }
+
+    async fn create_approval(
+        &self,
+        request: Request<v1::CreateApprovalRequest>,
+    ) -> Result<Response<v1::Approval>, Status> {
+        self.admit(&request)?;
+        let asked = request.into_inner();
+        Ok(Response::new(v1::Approval {
+            name: format!("{}/{}", asked.parent, asked.tool_name),
+            ..v1::Approval::default()
+        }))
+    }
+
+    async fn list_approvals(
+        &self,
+        request: Request<v1::ListApprovalsRequest>,
+    ) -> Result<Response<v1::ListApprovalsResponse>, Status> {
+        self.admit(&request)?;
+        Ok(Response::new(v1::ListApprovalsResponse {
+            approvals: vec![v1::Approval {
+                name: request.into_inner().parent,
+                ..v1::Approval::default()
+            }],
+            ..v1::ListApprovalsResponse::default()
+        }))
+    }
+
+    async fn answer_approval(
+        &self,
+        request: Request<v1::AnswerApprovalRequest>,
+    ) -> Result<Response<v1::AnswerApprovalResponse>, Status> {
+        self.admit(&request)?;
+        let asked = request.into_inner();
+        Ok(Response::new(v1::AnswerApprovalResponse {
+            approval: Some(v1::Approval {
+                name: asked.name,
+                state: asked.option,
+                ..v1::Approval::default()
+            }),
+            ..v1::AnswerApprovalResponse::default()
+        }))
+    }
+
+    async fn wait_approval(
+        &self,
+        request: Request<v1::WaitApprovalRequest>,
+    ) -> Result<Response<v1::Approval>, Status> {
+        self.admit(&request)?;
+        Ok(Response::new(v1::Approval {
+            name: request.into_inner().name,
+            ..v1::Approval::default()
+        }))
+    }
+
+    async fn redeliver_context(
+        &self,
+        request: Request<v1::RedeliverContextRequest>,
+    ) -> Result<Response<v1::RedeliveredContext>, Status> {
+        self.admit(&request)?;
+        Ok(Response::new(v1::RedeliveredContext {
+            context: request.into_inner().carried_by,
+            ..v1::RedeliveredContext::default()
+        }))
+    }
+
+    async fn deliver_hook_context(
+        &self,
+        request: Request<v1::DeliverHookContextRequest>,
+    ) -> Result<Response<v1::HookContext>, Status> {
+        self.admit(&request)?;
+        Ok(Response::new(v1::HookContext {
+            context: request.into_inner().carried_by,
+            ..v1::HookContext::default()
+        }))
+    }
+
+    async fn acknowledge_hook_delivery(
+        &self,
+        request: Request<v1::AcknowledgeHookDeliveryRequest>,
+    ) -> Result<Response<v1::HookDeliveryAcknowledged>, Status> {
+        self.admit(&request)?;
+        Ok(Response::new(v1::HookDeliveryAcknowledged {
+            delivered: request.into_inner().message_ids,
+        }))
+    }
+
+    async fn create_hand_off(
+        &self,
+        request: Request<v1::CreateHandOffRequest>,
+    ) -> Result<Response<v1::HandOff>, Status> {
+        self.admit(&request)?;
+        let asked = request.into_inner();
+        Ok(Response::new(v1::HandOff {
+            name: asked.hand_off_id,
+            engine: asked.owner,
+            ..v1::HandOff::default()
+        }))
+    }
+
     async fn list_trusts(
         &self,
         request: Request<v1::ListTrustsRequest>,
@@ -1264,4 +1374,108 @@ fn what_remains_of_a_deadline_is_its_distance_from_now_and_nothing_once_past() {
     assert_eq!(behind, Duration::ZERO);
     let unset = super::remaining(daemon_ports::Until::default());
     assert_eq!(unset, Duration::ZERO);
+}
+
+// A trust, an approval's life (asked, listed, answered, waited on) and a
+// hook's context and acknowledgement are each answered as the daemon
+// answers them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn trusts_approvals_hooks_and_hand_offs_are_answered_as_the_daemon_answers() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN);
+    let trust = client
+        .get_trust(v1::GetTrustRequest {
+            name: "projects/p/trust".to_string(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(trust.name, "projects/p/trust");
+    assert!(trust.trusted);
+    let asked = client
+        .create_approval(v1::CreateApprovalRequest {
+            parent: "projects/p".to_string(),
+            tool_name: "Bash".to_string(),
+            ..v1::CreateApprovalRequest::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(asked.name, "projects/p/Bash");
+    let listed = client
+        .list_approvals(v1::ListApprovalsRequest {
+            parent: "projects/p".to_string(),
+            ..v1::ListApprovalsRequest::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(listed.approvals[0].name, "projects/p");
+    let answered = client
+        .answer_approval(v1::AnswerApprovalRequest {
+            name: "projects/p/approvals/ask-a-b".to_string(),
+            option: "allow-once".to_string(),
+            ..v1::AnswerApprovalRequest::default()
+        })
+        .await
+        .unwrap();
+    let approval = answered.approval.unwrap();
+    assert_eq!(
+        (approval.name.as_str(), approval.state.as_str()),
+        ("projects/p/approvals/ask-a-b", "allow-once")
+    );
+    let until = daemon_ports::Until {
+        seconds: i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+                + 60,
+        )
+        .unwrap(),
+        nanos: 0,
+    };
+    let waited = client
+        .wait_approval(
+            v1::WaitApprovalRequest {
+                name: "projects/p/approvals/ask-a-b".to_string(),
+            },
+            until,
+        )
+        .await
+        .unwrap();
+    assert_eq!(waited.name, "projects/p/approvals/ask-a-b");
+    let redelivered = client
+        .redeliver_context(v1::RedeliverContextRequest {
+            carried_by: "hook".to_string(),
+            ..v1::RedeliverContextRequest::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(redelivered.context, "hook");
+    let hooked = client
+        .deliver_hook_context(v1::DeliverHookContextRequest {
+            carried_by: "hook-2".to_string(),
+            ..v1::DeliverHookContextRequest::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(hooked.context, "hook-2");
+    let acknowledged = client
+        .acknowledge_hook_delivery(v1::AcknowledgeHookDeliveryRequest {
+            message_ids: vec!["m1".to_string()],
+            ..v1::AcknowledgeHookDeliveryRequest::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(acknowledged.delivered, ["m1"]);
+    let handed = client
+        .create_hand_off(v1::CreateHandOffRequest {
+            hand_off_id: "h-1".to_string(),
+            owner: "amber-quiet-heron".to_string(),
+            ..v1::CreateHandOffRequest::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        (handed.name.as_str(), handed.engine.as_str()),
+        ("h-1", "amber-quiet-heron")
+    );
 }

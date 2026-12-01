@@ -323,3 +323,61 @@ async fn an_upgrade_asks_its_reference_or_none_and_applies_unless_validating() {
         ]
     );
 }
+
+// A remote removal applies unless it is a validate-only call, and answers
+// the registry's token; a pull asks its flags as given (the lock on by
+// default) and yes unless validating.
+#[tokio::test]
+async fn a_remote_removal_and_a_pull_ask_what_their_requests_say() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let f = deps_api(&asked).await;
+    let removal = |validate_only: bool| v1::DeleteRemoteRequest {
+        name: format!("{PARENT}/remotes/origin"),
+        validate_only,
+        caller: the_caller(),
+        ..v1::DeleteRemoteRequest::default()
+    };
+    let previewed = f.api.delete_remote(removal(true)).await.unwrap();
+    assert_eq!(previewed.etag, "0");
+    f.api.delete_remote(removal(false)).await.unwrap();
+    let pull = |force: bool, lock: Option<bool>, validate_only: bool| v1::PullDependenciesRequest {
+        parent: PARENT.to_string(),
+        force,
+        lock,
+        validate_only,
+        caller: the_caller(),
+        ..v1::PullDependenciesRequest::default()
+    };
+    f.api
+        .pull_dependencies(pull(true, None, true))
+        .await
+        .unwrap();
+    f.api
+        .pull_dependencies(pull(false, Some(false), false))
+        .await
+        .unwrap();
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [
+            DepsAsk::RemoveRemote {
+                name: "origin".to_string(),
+                apply: false
+            },
+            DepsAsk::RemoveRemote {
+                name: "origin".to_string(),
+                apply: true
+            },
+            DepsAsk::Pull {
+                force: true,
+                lock: true,
+                yes: false
+            },
+            DepsAsk::Pull {
+                force: false,
+                lock: false,
+                yes: true
+            },
+        ]
+    );
+}

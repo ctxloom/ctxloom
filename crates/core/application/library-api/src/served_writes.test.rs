@@ -2155,3 +2155,80 @@ fn test_a_path_is_taken_below_the_callers_directory_only_when_relative() {
     assert_eq!(super::below_cwd("", "rel/dir"), "rel/dir");
     assert_eq!(super::below_cwd("/work", "rel/dir"), "/work/rel/dir");
 }
+
+#[test]
+fn test_the_daemon_opens_no_editor_and_launches_only_for_a_presentable_that_can() {
+    use ctxloom_ports::{Editor, EditorCommand};
+    let editor = super::AnsweredEditor::answering(None);
+    let command = EditorCommand {
+        program: "vi".to_string(),
+        args: Vec::new(),
+    };
+    assert!(editor.open(&command, "/x/config.yaml").is_err());
+    let can = |can_launch| v1::Presentable {
+        can_ask: true,
+        can_launch,
+    };
+    assert!(super::can_launch(Some(&can(true))));
+    assert!(!super::can_launch(Some(&can(false))));
+    assert!(!super::can_launch(None));
+}
+
+#[test]
+fn test_a_companion_add_answers_its_program_state_and_whether_it_was_new() {
+    let request = v1::CreateCompanionRequest {
+        parent: "projects/amber-quiet-heron".to_string(),
+        companion_id: "ltk".to_string(),
+        ..v1::CreateCompanionRequest::default()
+    };
+    let added = |new| library_application::CompanionAdded {
+        name: "ltk".to_string(),
+        program: "ltk-bin".to_string(),
+        added: new,
+    };
+    let done = super::create_companion::respond(&request, wrote(Some(added(true))));
+    let companion = done.companion.unwrap();
+    assert_eq!(companion.name, "projects/amber-quiet-heron/companions/ltk");
+    assert_eq!(companion.bin, "ltk-bin");
+    assert_eq!(companion.resolves, Some(true));
+    assert_eq!(companion.state, i32::from(v1::companion::State::Enabled));
+    assert_eq!(done.applied, Some(true));
+    assert_eq!(done.path, "/work/demo/.ctxloom/content/bundles/v2/notes");
+    assert_eq!(done.etag, "4");
+    // Registered already: left as it was, nothing applied.
+    let before = super::create_companion::respond(&request, wrote(Some(added(false))));
+    assert_eq!(before.applied, Some(false));
+    // A retry of one applied: its name alone.
+    let retried = super::create_companion::respond(&request, wrote(None));
+    let companion = retried.companion.unwrap();
+    assert_eq!(companion.bin, "");
+    assert_eq!(retried.applied, Some(true));
+}
+
+#[test]
+fn test_a_fragment_and_an_agent_removal_answer_the_names_asked_or_done() {
+    let fragment = v1::DeleteFragmentRequest {
+        name: "projects/amber-quiet-heron/bundles/demo/fragments/golang".to_string(),
+        ..v1::DeleteFragmentRequest::default()
+    };
+    let retried = super::delete_fragment::respond(&fragment, wrote(None));
+    assert_eq!(retried.fragment.unwrap().name, fragment.name);
+    assert_eq!(retried.path, "/work/demo/.ctxloom/content/bundles/v2/notes");
+    assert_eq!(retried.applied, Some(true));
+    let done = super::delete_fragment::respond(
+        &fragment,
+        wrote(Some(library_application::Removal::Done(item_removed()))),
+    );
+    assert_eq!(
+        done.fragment.unwrap().name,
+        "projects/amber-quiet-heron/bundles/demo/fragments/golang"
+    );
+    let agent = v1::DeleteAgentRequest {
+        name: "projects/amber-quiet-heron/agents/dev".to_string(),
+        ..v1::DeleteAgentRequest::default()
+    };
+    let removed = super::delete_agent::respond(&agent, wrote(None));
+    assert_eq!(removed.agent.unwrap().name, agent.name);
+    assert_eq!(removed.applied, Some(true));
+    assert_eq!(removed.path, "/work/demo/.ctxloom/content/bundles/v2/notes");
+}

@@ -549,3 +549,43 @@ fn a_setup_fatal_findings_refusal_reads_back_as_the_fatal_findings_cause() {
         other => panic!("{other:?}"),
     }
 }
+
+// A draining daemon, a client of another API revision and a home that is
+// gone are each their own rejection, with their fields.
+#[test]
+fn the_daemons_state_refusals_read_back_with_their_fields() {
+    let draining = Any::from_msg(&v1::DaemonDraining {
+        version: "v1.0.0".to_string(),
+        harps: vec!["a".to_string()],
+    })
+    .unwrap();
+    assert_eq!(
+        rejection_of(&draining),
+        Some(Rejection::Api(ApiRejection::Draining {
+            daemon: "v1.0.0".to_string(),
+            harps: vec!["a".to_string()],
+        }))
+    );
+    let revision = Any::from_msg(&v1::ClientApiRevisionMismatch {
+        client_revision: 3,
+        daemon_revision: 5,
+    })
+    .unwrap();
+    assert_eq!(
+        rejection_of(&revision),
+        Some(Rejection::Api(ApiRejection::ClientApiRevision {
+            client: 3,
+            daemon: 5,
+        }))
+    );
+    let gone = Any::from_msg(&v1::DaemonHomeGone {
+        home: "/h".to_string(),
+    })
+    .unwrap();
+    assert_eq!(
+        rejection_of(&gone),
+        Some(Rejection::Api(ApiRejection::HomeGone {
+            home: "/h".to_string()
+        }))
+    );
+}

@@ -620,6 +620,22 @@ impl crate::deps_writes::DepsPlans for NoPlans {
     }
 }
 
+struct NoForeign;
+
+impl crate::foreign::ForeignPlans for NoForeign {
+    fn plan(
+        &self,
+        _: &str,
+        _: &[(String, String)],
+        _: &library_application::Flags,
+        _: crate::foreign::ForeignAsk<'_>,
+    ) -> Result<crate::foreign::ForeignPlanned, crate::ApiError> {
+        Err(crate::ApiError::Failed {
+            detail: "none".to_string(),
+        })
+    }
+}
+
 struct NoEngines;
 
 impl crate::reactions::Deliveries for NoEngines {
@@ -637,15 +653,17 @@ fn test_the_builders_keep_what_they_are_given() {
     let told = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&told);
     let bare = crate::server::tests::fixture(vec![]).api;
-    assert!(bare.deps.is_none() && bare.deliveries.is_none());
+    assert!(bare.deps.is_none() && bare.deliveries.is_none() && bare.foreign.is_none());
     let api = bare
         .writing_deps(Arc::new(NoPlans))
+        .writing_foreign(Arc::new(NoForeign))
         .delivering(Arc::new(NoEngines))
         .dying_at_writes(Arc::new(move |point: &str| {
             sink.lock().unwrap().push(point.to_string());
         }));
     assert!(api.deps.is_some());
     assert!(api.deliveries.is_some());
+    assert!(api.foreign.is_some());
     api.dies_at("intended");
     api.dies_at("done");
     assert_eq!(*told.lock().unwrap(), ["intended", "done"]);
@@ -747,19 +765,6 @@ async fn test_a_write_sent_again_is_answered_as_done_and_made_once() {
     assert_eq!(w.operations.log.lock().unwrap().len(), 1, "made once");
 }
 
-/// `future` polled to its end, or to the panic it ends in.
-async fn dying<T>(future: impl std::future::Future<Output = T>) -> Option<T> {
-    let mut future = Box::pin(future);
-    std::future::poll_fn(|cx| {
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| future.as_mut().poll(cx))) {
-            Ok(std::task::Poll::Ready(done)) => std::task::Poll::Ready(Some(done)),
-            Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
-            Err(_) => std::task::Poll::Ready(None),
-        }
-    })
-    .await
-}
-
 // A daemon killed after it intended a write: the retry finds the intent
 // pending and carries it out from its first step, without intending again.
 #[tokio::test]
@@ -768,7 +773,7 @@ async fn test_a_killed_write_is_resumed_from_its_recorded_intent() {
     let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789ae";
     // The first try dies at its `intended` point.
     let killed = super::harness::writing_killed_at("intended").await;
-    let died = dying(killed.api.update_config(config_set(id, false, ""))).await;
+    let died = super::harness::dying(killed.api.update_config(config_set(id, false, ""))).await;
     assert!(died.is_none(), "the write was killed");
     let (seen, _) = killed.api.observing.as_ref().unwrap();
     let known = seen.known(id).expect("intended");
@@ -832,6 +837,40 @@ async fn test_an_export_is_recorded_on_its_source_tree_and_answered_again_from_i
             .count(),
         1
     );
+    assert!(
+        w.outside().iter().any(|path| path.starts_with("/out/demo")),
+        "{:?}",
+        w.outside()
+    );
+}
+
+// A preview of an export under a request id exports nothing and records
+// nothing, so the apply that follows under the same id still makes it.
+#[tokio::test]
+async fn test_an_export_previewed_is_not_recorded_as_made() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    w.operations.files.lock().unwrap().insert(
+        "content/bundles/v2/demo/bundle.yaml".to_string(),
+        b"schema_version: 4\n".to_vec(),
+    );
+    let export = |validate_only: bool| daemon_proto::v1::ExportBundleRequest {
+        name: "projects/calm-quiet-heron/bundles/demo".to_string(),
+        destination: "/out/demo".to_string(),
+        request_id: "7a1f3c52-0d4e-4b6a-9f10-0123456789b1".to_string(),
+        validate_only,
+        caller: Some(daemon_proto::v1::Caller {
+            cwd: crate::server::tests::ROOT.to_string(),
+            ..daemon_proto::v1::Caller::default()
+        }),
+        ..daemon_proto::v1::ExportBundleRequest::default()
+    };
+    let previewed = w.api.export_bundle(export(true)).await.unwrap();
+    assert_eq!(previewed.applied, Some(false));
+    assert!(w.outside().iter().all(|p| !p.starts_with("/out/demo")));
+    let made = w.api.export_bundle(export(false)).await.unwrap();
+    assert_eq!(made.applied, Some(true));
+    assert!(w.outside().iter().any(|p| p.starts_with("/out/demo")));
 }
 
 // An operation that finds its path taken changes nothing, is the domain's

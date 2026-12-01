@@ -118,7 +118,8 @@ impl library_api::Observers for Seeing {
 
 /// Every directory is its own project's root; the library read is `CONFIG`
 /// alone.
-struct Opens;
+/// Opens a library afresh for each read, keeping each one's world.
+struct Opens(Arc<Mutex<Vec<Arc<library_application::fakes::Mem>>>>);
 
 impl Libraries for Opens {
     fn root(&self, dir: &str, _: &[(String, String)]) -> Option<String> {
@@ -131,12 +132,13 @@ impl Libraries for Opens {
         _: &[(String, String)],
         read: &mut dyn FnMut(&Library),
     ) -> Result<(), ApiError> {
-        let library = Setup {
+        let (library, mem) = Setup {
             bundles: &[("demo", &[ENVELOPE])],
             layers: &[CONFIG],
             ..Setup::default()
         }
-        .library();
+        .fixture();
+        self.0.lock().unwrap().push(mem);
         read(&library);
         Ok(())
     }
@@ -162,9 +164,21 @@ pub(crate) struct Writing {
     pub(crate) points: Arc<Mutex<Vec<String>>>,
     /// Whether the kill point still kills.
     killing: Arc<Mutex<Option<String>>>,
+    /// The files outside the trees the library's user files hold.
+    mems: Arc<Mutex<Vec<Arc<library_application::fakes::Mem>>>>,
 }
 
 impl Writing {
+    /// The files made outside ctxloom's trees, through any library read.
+    pub(crate) fn outside(&self) -> Vec<String> {
+        self.mems
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|mem| mem.user_paths())
+            .collect()
+    }
+
     /// The kill point stops killing: the retry on the daemon that follows.
     pub(crate) fn revive(&self) {
         *self.killing.lock().unwrap() = None;
@@ -181,6 +195,7 @@ pub(crate) async fn writing_killed_at(at: &str) -> Writing {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
+    let mems = Arc::new(Mutex::new(Vec::new()));
     let operations = Arc::new(Recording::default());
     let points = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&points);
@@ -198,7 +213,7 @@ pub(crate) async fn writing_killed_at(at: &str) -> Writing {
     let api = f
         .restarted()
         .await
-        .reading(Arc::new(Opens))
+        .reading(Arc::new(Opens(Arc::clone(&mems))))
         .observing(observing)
         .dying_at_writes(Arc::new(move |point: &str| {
             sink.lock().unwrap().push(point.to_string());
@@ -212,5 +227,19 @@ pub(crate) async fn writing_killed_at(at: &str) -> Writing {
         operations,
         points,
         killing,
+        mems,
     }
+}
+
+/// `future` polled to its end, or to the panic it ends in.
+pub(crate) async fn dying<T>(future: impl std::future::Future<Output = T>) -> Option<T> {
+    let mut future = Box::pin(future);
+    std::future::poll_fn(|cx| {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| future.as_mut().poll(cx))) {
+            Ok(std::task::Poll::Ready(done)) => std::task::Poll::Ready(Some(done)),
+            Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
+            Err(_) => std::task::Poll::Ready(None),
+        }
+    })
+    .await
 }

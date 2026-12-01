@@ -322,6 +322,25 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       And the output contains "nothing to stop"
       And no ctxloom daemon was started
 
+    Scenario: Ensure starts a daemon when none serves and says where a client connects
+      # new: daemon ensure, for a non-CLI client (docs/clients.md). DRAFT.
+      Given an initialized ctxloom project
+      And no ctxloom daemon is serving for this home
+      When I run "ctxloom daemon ensure --format json"
+      Then the command succeeds
+      And the output reports "endpoint" as the discovery file's endpoint
+      And the output reports "pid" as the daemon's pid
+      And the output names the discovery file, and neither the output nor the daemon's log holds the user bearer
+
+    Scenario: Ensure with a daemon already serving starts no second one
+      # new: daemon ensure.
+      Given an initialized ctxloom project
+      And a ctxloom daemon is serving for this home
+      When I run "ctxloom daemon ensure --format text"
+      Then the command succeeds
+      And the output contains "serving at https://127.0.0.1:"
+      And the output reports the daemon's pid in the text
+
     Scenario: Status names what the daemon hosts and how long it has been idle
       # new: daemon status.
       Given an initialized ctxloom project

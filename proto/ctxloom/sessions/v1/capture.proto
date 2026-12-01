@@ -102,6 +102,28 @@ message RecordToolCall {
   optional string input_sha256 = 10;
 }
 
+// A tool call began (the engine's pre-tool hook: claude's PreToolUse,
+// opencode's running tool part). The call's input is not recorded, not even
+// its size: only the tool's name and, as the engine extension's masked
+// one-line summary, what it was asked to do. It is closed by the
+// RecordToolCall of the same `tool_use_id`. external_id
+// `hook:tool-start:<session>:<tool_use_id>`.
+message RecordToolStarted {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ToolStarted"]
+  };
+
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string tool = 3;
+  // Data of the engine's own that the common fields do not hold, attached by
+  // its adapter: keys are namespaced by engine (`<engine>.<name>`), values are
+  // text (structured data as compact JSON). Carried to the log entry's
+  // `extra`, never into a common field.
+  map<string, string> extra = 4;
+}
+
 // The assistant's turn ended (Stop). external_id
 // `hook:turn-end:<session>:<prompt_id>`. It carries no text: the assistant's
 // words are RecordAssistantText's.
@@ -242,6 +264,15 @@ message ToolCalled {
   // its `input` and still reads.
   optional uint64 input_bytes = 9;
   optional string input_sha256 = 10;
+}
+
+message ToolStarted {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string tool = 3;
+  map<string, string> extra = 4;
 }
 
 message TurnEnded {
@@ -433,4 +464,344 @@ message CaptureGapped {
   string why = 2;
   google.protobuf.Timestamp dropped_at = 3;
   string stamp = 4;
+}
+
+// A tool call failed (claude's PostToolUseFailure): the call's id and tool, the failure's size and SHA-256 (its text is never recorded; the first lines, masked, ride `extra` as `<engine>.result`), whether the user interrupted it and how long it ran. It closes the call's start like the call's own record does. external_id `hook:tool-failed:<session>:<tool_use_id>`.
+message RecordToolFailed {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ToolFailed"]
+  };
+
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string tool = 3;
+  uint64 error_bytes = 4;
+  string error_sha256 = 5;
+  bool is_interrupt = 6;
+  optional uint64 duration_ms = 7;
+  map<string, string> extra = 8;
+}
+
+message ToolFailed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string tool = 3;
+  uint64 error_bytes = 4;
+  string error_sha256 = 5;
+  bool is_interrupt = 6;
+  optional uint64 duration_ms = 7;
+  map<string, string> extra = 8;
+}
+
+// A turn ended in failure (claude's StopFailure: an API error, a rate limit, a billing refusal): the turn and the error's class word. The raw message is recorded as size and SHA-256 only (its first lines, masked, ride `extra` as `<engine>.result`). The turn is over: the fold ends it as a TurnEnded does. external_id `hook:turn-failed:<session>:<prompt_id>`.
+message RecordTurnFailed {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.TurnFailed"]
+  };
+
+  string prompt_id = 1;
+  string error = 2;
+  uint64 details_bytes = 3;
+  string details_sha256 = 4;
+  map<string, string> extra = 5;
+}
+
+message TurnFailed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string error = 2;
+  uint64 details_bytes = 3;
+  string details_sha256 = 4;
+  map<string, string> extra = 5;
+}
+
+// One of the engine's own sub-agents started (claude's SubagentStart). external_id `hook:subagent-start:<session>:<agent_id>`.
+message RecordSubagentStarted {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.SubagentStarted"]
+  };
+
+  string prompt_id = 1;
+  string agent_id = 2;
+  string agent_type = 3;
+  map<string, string> extra = 4;
+}
+
+message SubagentStarted {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string agent_id = 2;
+  string agent_type = 3;
+  map<string, string> extra = 4;
+}
+
+// One of the engine's own sub-agents stopped (claude's SubagentStop, not the session's Stop): its last message as size and SHA-256 only. external_id `hook:subagent-stop:<session>:<agent_id>`.
+message RecordSubagentStopped {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.SubagentStopped"]
+  };
+
+  string prompt_id = 1;
+  string agent_id = 2;
+  string agent_type = 3;
+  uint64 message_bytes = 4;
+  string message_sha256 = 5;
+  map<string, string> extra = 6;
+}
+
+message SubagentStopped {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string agent_id = 2;
+  string agent_type = 3;
+  uint64 message_bytes = 4;
+  string message_sha256 = 5;
+  map<string, string> extra = 6;
+}
+
+// The engine notified the user (claude's Notification: it waits on a permission, on input, an authentication finished): the notification's type word, its title (masked, one line) and its message as size and SHA-256 only (its first line, masked, rides `extra` as `<engine>.summary`). Two identical notifications of one turn are one fact. external_id `hook:notify:<session>:<prompt_id>:<message digest>`.
+message RecordNotified {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.Notified"]
+  };
+
+  string prompt_id = 1;
+  string notification_type = 2;
+  string title = 3;
+  uint64 message_bytes = 4;
+  string message_sha256 = 5;
+  map<string, string> extra = 6;
+}
+
+message Notified {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string notification_type = 2;
+  string title = 3;
+  uint64 message_bytes = 4;
+  string message_sha256 = 5;
+  map<string, string> extra = 6;
+}
+
+// A tool call was refused by the engine's permissions (claude's PermissionDenied): the call's id and tool and the reason (masked, one line). What the call was asked to do rides `extra` as `<engine>.summary`, masked. external_id `hook:tool-denied:<session>:<tool_use_id>`.
+message RecordToolDenied {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ToolDenied"]
+  };
+
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string tool = 3;
+  string reason = 4;
+  map<string, string> extra = 5;
+}
+
+message ToolDenied {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string tool = 3;
+  string reason = 4;
+  map<string, string> extra = 5;
+}
+
+// The engine's own session ended (claude's SessionEnd) and why (`clear`, `logout`, `prompt_input_exit`, ...). A PLAIN RECORD: it never ends or changes the ctxloom session, whose end is its run's (the retired SessionEnded is not revived). external_id `hook:engine-end:<session>:<native session>:<reason>`.
+message RecordEngineSessionEnded {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.EngineSessionEnded"]
+  };
+
+  string native_session = 1;
+  string reason = 2;
+  map<string, string> extra = 3;
+}
+
+message EngineSessionEnded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string native_session = 1;
+  string reason = 2;
+  map<string, string> extra = 3;
+}
+
+// An MCP server asked the user for input (claude's Elicitation): the server, the mode (`form` or `url`), the elicitation's id and the message as size and SHA-256 only. The requested schema and any URL are not recorded. external_id `hook:elicit:<session>:<elicitation id, else the message digest>`.
+message RecordElicitationAsked {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ElicitationAsked"]
+  };
+
+  string prompt_id = 1;
+  string mcp_server = 2;
+  string mode = 3;
+  string elicitation_id = 4;
+  uint64 message_bytes = 5;
+  string message_sha256 = 6;
+  map<string, string> extra = 7;
+}
+
+message ElicitationAsked {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string mcp_server = 2;
+  string mode = 3;
+  string elicitation_id = 4;
+  uint64 message_bytes = 5;
+  string message_sha256 = 6;
+  map<string, string> extra = 7;
+}
+
+// The user answered an MCP server's elicitation (claude's ElicitationResult): the server, the mode, the id and the action (`accept`, `decline`, `cancel`); the answered content as size and SHA-256 only. external_id `hook:elicit-result:<session>:<elicitation id, else the content digest>`.
+message RecordElicitationAnswered {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ElicitationAnswered"]
+  };
+
+  string prompt_id = 1;
+  string mcp_server = 2;
+  string mode = 3;
+  string elicitation_id = 4;
+  string action = 5;
+  uint64 content_bytes = 6;
+  string content_sha256 = 7;
+  map<string, string> extra = 8;
+}
+
+message ElicitationAnswered {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string mcp_server = 2;
+  string mode = 3;
+  string elicitation_id = 4;
+  string action = 5;
+  uint64 content_bytes = 6;
+  string content_sha256 = 7;
+  map<string, string> extra = 8;
+}
+
+// A slash command or MCP prompt expanded the user's prompt (claude's UserPromptExpansion): what was expanded, by name and type, and the arguments and the expansion as size and SHA-256 only, never their text. external_id `hook:expand:<session>:<prompt_id>:<command name>`.
+message RecordPromptExpanded {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.PromptExpanded"]
+  };
+
+  string prompt_id = 1;
+  string expansion_type = 2;
+  string command_name = 3;
+  string command_source = 4;
+  uint64 args_bytes = 5;
+  string args_sha256 = 6;
+  uint64 expansion_bytes = 7;
+  string expansion_sha256 = 8;
+  map<string, string> extra = 9;
+}
+
+message PromptExpanded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string expansion_type = 2;
+  string command_name = 3;
+  string command_source = 4;
+  uint64 args_bytes = 5;
+  string args_sha256 = 6;
+  uint64 expansion_bytes = 7;
+  string expansion_sha256 = 8;
+  map<string, string> extra = 9;
+}
+
+// The engine loaded an instruction file or memory into its context (claude's InstructionsLoaded): its path, its kind (`User`, `Project`, `Local`, `Managed`), why it was loaded and what triggered it. Never its content (the payload carries none; its size and digest are not read from the file). external_id `hook:instructions:<session>:<prompt_id>:<reason>:<path>`.
+message RecordInstructionsLoaded {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.InstructionsLoaded"]
+  };
+
+  string prompt_id = 1;
+  string file_path = 2;
+  string memory_type = 3;
+  string load_reason = 4;
+  repeated string globs = 5;
+  string trigger_file_path = 6;
+  string parent_file_path = 7;
+  map<string, string> extra = 8;
+}
+
+message InstructionsLoaded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string file_path = 2;
+  string memory_type = 3;
+  string load_reason = 4;
+  repeated string globs = 5;
+  string trigger_file_path = 6;
+  string parent_file_path = 7;
+  map<string, string> extra = 8;
+}
+
+// One of the engine's own tasks was created (claude's TaskCreated): its id, its subject (masked, one line) and the teammate that owns it; the description is not recorded. external_id `hook:task-created:<session>:<task id>`.
+message RecordTaskCreated {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.TaskCreated"]
+  };
+
+  string prompt_id = 1;
+  string task_id = 2;
+  string subject = 3;
+  string teammate_name = 4;
+  map<string, string> extra = 5;
+}
+
+message TaskCreated {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string task_id = 2;
+  string subject = 3;
+  string teammate_name = 4;
+  map<string, string> extra = 5;
+}
+
+// One of the engine's own tasks was completed (claude's TaskCompleted): its id, its subject (masked, one line) and the teammate that owns it; the description is not recorded. external_id `hook:task-completed:<session>:<task id>`.
+message RecordTaskCompleted {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.TaskCompleted"]
+  };
+
+  string prompt_id = 1;
+  string task_id = 2;
+  string subject = 3;
+  string teammate_name = 4;
+  map<string, string> extra = 5;
+}
+
+message TaskCompleted {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string prompt_id = 1;
+  string task_id = 2;
+  string subject = 3;
+  string teammate_name = 4;
+  map<string, string> extra = 5;
 }

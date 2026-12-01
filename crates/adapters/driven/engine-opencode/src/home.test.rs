@@ -590,6 +590,7 @@ fn test_the_plugin_forwards_each_event_that_records_once_in_order_and_drains_on_
         "session.idle",
         "message.part.updated",
         "message.part.updated",
+        "message.part.updated",
         "message.updated",
     ];
     let names: Vec<String> = (0..natives.len()).map(|n| format!("{n:03}")).collect();
@@ -608,7 +609,7 @@ fn test_the_plugin_forwards_each_event_that_records_once_in_order_and_drains_on_
             .decode(&codec.unified_event(native), &payload)
             .unwrap_or_else(|e| panic!("{n}: {e:?}: {payload}"));
         events.push((event.event.clone(), event.prompt_id.clone()));
-        if n == 6 {
+        if n == 7 {
             assert_eq!(event.trigger, "manual");
             assert_eq!(event.compact_summary, "The summary.");
         }
@@ -621,6 +622,7 @@ fn test_the_plugin_forwards_each_event_that_records_once_in_order_and_drains_on_
             ("message_display".to_string(), U.to_string()),
             ("turn_end".to_string(), U.to_string()),
             ("turn_end".to_string(), U.to_string()),
+            ("pre_tool".to_string(), U.to_string()),
             ("post_tool_batch".to_string(), U.to_string()),
             ("compaction_before".to_string(), compaction.to_string()),
             ("compaction_after".to_string(), compaction.to_string()),

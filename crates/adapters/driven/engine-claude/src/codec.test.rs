@@ -481,3 +481,209 @@ fn test_a_summary_and_a_result_are_masked_before_they_are_recorded() {
     assert_eq!(extra["claude-code.result"], format!("KEY={marker}"));
     assert!(!format!("{extra:?}").contains(&TOKEN[..8]));
 }
+
+#[test]
+fn test_a_pre_tool_use_names_the_call_and_its_masked_summary() {
+    let ev = decode(
+        r#"{"hook_event_name":"PreToolUse","session_id":"n1","prompt_id":"p1","tool_name":"Bash","tool_use_id":"toolu_9","tool_input":{"command":"cargo build\nsecond line"}}"#,
+    );
+    assert_eq!(ev.event, "pre_tool");
+    assert_eq!(ev.tool, "Bash");
+    assert_eq!(ev.tool_use_id, "toolu_9");
+    assert_eq!(ev.prompt_id, "p1");
+    assert_eq!(ev.agent_id, "");
+    assert_eq!(
+        ev.extra.get("claude-code.summary").map(String::as_str),
+        Some("cargo build")
+    );
+}
+
+#[test]
+fn test_a_pre_tool_use_inside_a_sub_agent_names_it() {
+    let ev = decode(
+        r#"{"hook_event_name":"PreToolUse","tool_name":"Read","tool_use_id":"t","agent_id":"a1","tool_input":{"file_path":"x"}}"#,
+    );
+    assert_eq!(ev.agent_id, "a1");
+}
+
+#[test]
+fn test_tool_failed_decodes_the_failure_and_its_masked_summary() {
+    let ev = decode(
+        r#"{"hook_event_name":"PostToolUseFailure","prompt_id":"p1","tool_name":"Bash","tool_use_id":"toolu_1","tool_input":{"command":"cargo build"},"error":"exit 2\nboom","is_interrupt":false,"duration_ms":1500}"#,
+    );
+    assert_eq!(ev.event, "post_tool_failure");
+    assert_eq!(
+        (ev.tool.as_str(), ev.tool_use_id.as_str()),
+        ("Bash", "toolu_1")
+    );
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("error"), Some("exit 2\nboom"));
+    assert_eq!(detail("is_interrupt"), Some("false"));
+    assert_eq!(detail("duration_ms"), Some("1500"));
+    let extra = |k: &str| ev.extra.get(k).map(String::as_str);
+    assert_eq!(extra("claude-code.summary"), Some("cargo build"));
+    assert_eq!(extra("claude-code.result"), Some("exit 2\nboom"));
+}
+
+#[test]
+fn test_turn_failed_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"StopFailure","prompt_id":"p1","error":"rate_limit","error_details":"429 too many\nretry later"}"#,
+    );
+    assert_eq!(ev.event, "turn_failure");
+    assert_eq!(ev.prompt_id, "p1");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("error"), Some("rate_limit"));
+    assert_eq!(detail("error_details"), Some("429 too many\nretry later"));
+    assert_eq!(
+        ev.extra.get("claude-code.result").map(String::as_str),
+        Some("429 too many\nretry later")
+    );
+    // A failed turn is no Stop: it is its own event.
+    assert_ne!(ev.event, "turn_end");
+}
+
+#[test]
+fn test_subagent_started_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"SubagentStart","prompt_id":"p1","agent_id":"a1","agent_type":"Explore"}"#,
+    );
+    assert_eq!(ev.event, "subagent_start");
+    assert_eq!(ev.agent_id, "a1");
+    assert_eq!(
+        ev.details.get("agent_type").map(String::as_str),
+        Some("Explore")
+    );
+}
+
+#[test]
+fn test_subagent_stopped_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"SubagentStop","prompt_id":"p1","agent_id":"a1","agent_type":"Explore","stop_hook_active":false,"agent_transcript_path":"/t/a1.jsonl","last_assistant_message":"found it"}"#,
+    );
+    // Owner 2026-11-30: a sub-agent's stop is its own event, never the session's
+    // turn end.
+    assert_eq!(ev.event, "subagent_stop");
+    assert_ne!(ev.event, "turn_end");
+    assert_eq!(ev.agent_id, "a1");
+    assert_eq!(ev.last_assistant_message, "found it");
+}
+
+#[test]
+fn test_notified_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"Notification","prompt_id":"p1","message":"Claude needs your permission to use Bash","title":"Permission","notification_type":"permission_prompt"}"#,
+    );
+    assert_eq!(ev.event, "notification");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("notification_type"), Some("permission_prompt"));
+    assert_eq!(detail("title"), Some("Permission"));
+    assert_eq!(
+        ev.extra.get("claude-code.summary").map(String::as_str),
+        Some("Claude needs your permission to use Bash")
+    );
+}
+
+#[test]
+fn test_tool_denied_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"PermissionDenied","prompt_id":"p1","tool_name":"Bash","tool_use_id":"toolu_1","tool_input":{"command":"rm -rf build"},"reason":"denied by rule Bash(rm:*)"}"#,
+    );
+    assert_eq!(ev.event, "permission_denied");
+    assert_eq!(
+        (ev.tool.as_str(), ev.tool_use_id.as_str()),
+        ("Bash", "toolu_1")
+    );
+    assert_eq!(ev.reason, "denied by rule Bash(rm:*)");
+    assert_eq!(
+        ev.extra.get("claude-code.summary").map(String::as_str),
+        Some("rm -rf build")
+    );
+}
+
+#[test]
+fn test_engine_session_ended_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"SessionEnd","session_id":"n1","reason":"prompt_input_exit"}"#,
+    );
+    assert_eq!(ev.event, "session_end");
+    assert_eq!(ev.native_session, "n1");
+    assert_eq!(ev.reason, "prompt_input_exit");
+}
+
+#[test]
+fn test_elicitation_asked_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"Elicitation","prompt_id":"p1","mcp_server_name":"github","message":"Pick a repository","mode":"form","elicitation_id":"e1","requested_schema":{"type":"object"}}"#,
+    );
+    assert_eq!(ev.event, "elicitation");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("mcp_server_name"), Some("github"));
+    assert_eq!(detail("elicitation_id"), Some("e1"));
+    assert_eq!(detail("mode"), Some("form"));
+    assert_eq!(detail("requested_schema"), None);
+    assert_eq!(
+        ev.extra.get("claude-code.summary").map(String::as_str),
+        Some("Pick a repository")
+    );
+}
+
+#[test]
+fn test_elicitation_answered_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"ElicitationResult","mcp_server_name":"github","elicitation_id":"e1","action":"accept","content":{"repo":"x/y"}}"#,
+    );
+    assert_eq!(ev.event, "elicitation_result");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("action"), Some("accept"));
+    assert_eq!(detail("content"), Some(r#"{"repo":"x/y"}"#));
+}
+
+#[test]
+fn test_prompt_expanded_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"UserPromptExpansion","prompt_id":"p1","expansion_type":"slash_command","command_name":"review","command_args":"main..HEAD","command_source":"project","prompt":"Review the diff..."}"#,
+    );
+    assert_eq!(ev.event, "prompt_expansion");
+    assert_eq!(ev.prompt, "Review the diff...");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("command_name"), Some("review"));
+    assert_eq!(detail("command_args"), Some("main..HEAD"));
+    assert_eq!(detail("expansion_type"), Some("slash_command"));
+}
+
+#[test]
+fn test_instructions_loaded_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"InstructionsLoaded","file_path":"/p/CLAUDE.md","memory_type":"Project","load_reason":"session_start","globs":["src/**","docs/**"]}"#,
+    );
+    assert_eq!(ev.event, "instructions_loaded");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("file_path"), Some("/p/CLAUDE.md"));
+    assert_eq!(detail("memory_type"), Some("Project"));
+    assert_eq!(detail("globs"), Some("src/**\ndocs/**"));
+}
+
+#[test]
+fn test_task_created_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"TaskCreated","prompt_id":"p1","task_id":"t1","task_subject":"Write the tests","task_description":"long text","teammate_name":"bob"}"#,
+    );
+    assert_eq!(ev.event, "task_created");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("task_id"), Some("t1"));
+    assert_eq!(detail("task_subject"), Some("Write the tests"));
+    assert_eq!(detail("task_description"), None);
+}
+
+#[test]
+fn test_task_completed_decodes_its_payload() {
+    let ev = decode(
+        r#"{"hook_event_name":"TaskCompleted","prompt_id":"p1","task_id":"t1","task_subject":"Write the tests","task_description":"long text","teammate_name":"bob"}"#,
+    );
+    assert_eq!(ev.event, "task_completed");
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("task_id"), Some("t1"));
+    assert_eq!(detail("task_subject"), Some("Write the tests"));
+    assert_eq!(detail("task_description"), None);
+}

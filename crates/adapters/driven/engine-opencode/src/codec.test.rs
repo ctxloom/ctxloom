@@ -45,6 +45,7 @@ fn observes_nothing(event: &HookEvent) -> bool {
         event.event.as_str(),
         "turn_start"
             | "message_display"
+            | "pre_tool"
             | "post_tool_batch"
             | "turn_end"
             | "session_end"
@@ -185,11 +186,30 @@ fn test_a_failed_tool_part_is_one_call_whose_response_is_its_error() {
     );
 }
 
+// Owner 2026-11-30: a tool part that is running is the START of its call: the
+// part id its call's id (the completed part carries the same), the tool, and the
+// masked summary of its input; no input, no result.
 #[test]
-fn test_a_tool_part_still_running_holds_nothing() {
+fn test_a_tool_part_still_running_is_the_start_of_its_call() {
     let event = decode("message.part.updated", fixture("tool_running"));
-    assert!(observes_nothing(&event), "{event:?}");
+    assert_eq!(event.event, "pre_tool");
+    assert_eq!(event.tool, "bash");
+    assert_eq!(event.tool_use_id, "prt_1c39f745b001c5IdBJ9I7M5n07");
+    assert_eq!(event.prompt_id, "msg_1c39f73f0001Sf5oV2rSm0UpNa");
     assert!(event.tool_calls.is_empty());
+    assert_eq!(
+        event.extra,
+        [("opencode.summary".to_string(), "echo hi".to_string())].into()
+    );
+    let ended = decode("message.part.updated", fixture("tool_completed"));
+    assert_eq!(ended.tool_calls[0].tool_use_id, event.tool_use_id);
+}
+
+#[test]
+fn test_a_tool_part_still_pending_holds_nothing() {
+    let payload = fixture("tool_running").replace(r#""status":"running""#, r#""status":"pending""#);
+    let event = decode("message.part.updated", &payload);
+    assert!(observes_nothing(&event), "{event:?}");
 }
 
 // P1: the turn ends at the assistant message that finished (`stop`) and was

@@ -2709,6 +2709,8 @@ pub(super) const USER_PROMPT_SUBMIT: &str =
     include_str!("../../../../adapters/driven/engine-claude/src/fixtures/user_prompt_submit.json");
 pub(super) const POST_TOOL_BATCH: &str =
     include_str!("../../../../adapters/driven/engine-claude/src/fixtures/post_tool_batch.json");
+pub(super) const PRE_TOOL_USE: &str =
+    include_str!("../../../../adapters/driven/engine-claude/src/fixtures/pre_tool_use.json");
 pub(super) const STOP: &str =
     include_str!("../../../../adapters/driven/engine-claude/src/fixtures/stop.json");
 pub(super) const MESSAGE_DISPLAY: &str =
@@ -3495,6 +3497,26 @@ fn reports_endpoint(w: &mut World, path: String) {
     let doc = w.common.json();
     let endpoint = crate::tests::library::reports_as(&doc, &path);
     assert_eq!(endpoint, discovery_now(w).endpoint, "{doc}");
+}
+
+#[then(
+    "the output names the discovery file, and neither the output nor the daemon's log holds the user bearer"
+)]
+fn ensure_names_file_not_bearer(w: &mut World) {
+    let doc = w.common.json();
+    let path = crate::tests::library::reports_as(&doc, "discovery_file");
+    assert!(path.ends_with("daemon.discovery"), "{doc}");
+    assert!(files::read_bytes(&path).is_ok(), "{doc}");
+    let bearer = discovery_now(w).bearer.to_text();
+    assert!(!w.common.ran().said().contains(&bearer), "output holds it");
+    assert!(!daemon_log_text(w).contains(&bearer), "log holds it");
+}
+
+#[then("the output reports the daemon's pid in the text")]
+fn text_reports_pid(w: &mut World) {
+    let pid = discovery_now(w).pid;
+    let said = w.common.ran().said();
+    assert!(said.contains(&format!("pid {pid}")), "{said}");
 }
 
 #[then("neither the output, the daemon's log nor the project's store holds the user bearer")]

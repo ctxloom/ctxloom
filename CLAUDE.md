@@ -1082,12 +1082,14 @@ also given `TERM` and `COLORTERM`, without which it draws in no colour, and
 child's turn is given none of the three. The session home's `ctxloom-hooks.json` calls `ctxloom
 hook claude-code execute <Event>`. The interactive home registers the session's
 start (`SessionStart`; not its end, owner 2026-11-15: nothing of ctxloom's is
-in it), turn, message, tool-batch and compaction (`PreCompact`, `PostCompact`)
-events.
+in it), turn, message, a tool's start (`PreToolUse`), tool-batch and compaction
+(`PreCompact`, `PostCompact`) events, and the capture-only ones below
+(`SessionEnd` among them, owner 2026-11-30, a plain record).
 A one-shot CHILD's home (owner ruling 51) registers the per-turn ones only:
-`UserPromptSubmit`, `PostToolBatch`, `MessageDisplay`, `Stop`, `PreCompact`,
-`PostCompact`; never `SessionStart` or `SessionEnd`, which `claude -p` fires
-once per PROCESS (every turn), and whose slow hook claude cancels.
+`UserPromptSubmit`, `PreToolUse`, `PostToolBatch`, `MessageDisplay`, `Stop`,
+`PreCompact`, `PostCompact` and the per-turn capture-only ones below; never `SessionStart`,
+`SessionEnd`, `Notification` or `InstructionsLoaded`, which `claude -p` fires
+once per PROCESS (every turn) or not at all, and whose slow hook claude cancels.
 EVERYTHING ctxloom delivered at rest rides the launch (owner ruling
 2026-11-12), from the RUN agent's selection (`DryRun.surfaces`, library-
 application's `launch_surfaces` over `Project::carried`, the same as
@@ -3448,7 +3450,7 @@ hand `screen::ICON_UTF8`, two columns wide, where the locale is UTF-8, else
 `!`, `ICON_ASCII`; the display chooses it, `Screen::with_icon`, and the text seam
 always says `!`), in place of its own state word, and there is no ASKS column.
 THE TABLE LABELS BY TITLE, AND DETAILS HOLD THE REST (owner 2026-11-30, DRAFT words): the columns are `NAME STATE AGENT HARP`. NAME is the session's label (`screen::label_of`: its title, else its first prompt cut at 40 characters, else its harp; the tree's indent kept); HARP is the harp in a quiet tone, left empty where the label is the harp. Profiles, engine and owner left the table. `d` or Enter opens the selected session's DETAILS in the reading pane's place (`Frame.details`, drawn by the text seam as `--- details of <harp>` and its lines, which replace the asks and log sections; the display wraps long values), Esc closes them, and they follow the selection. They say the `Session` as the watch pushed it (no further call): title first, first prompt, full name, state with its age, agent, engine, profiles, tags, owner, children, started, ended, native session, project root, output folder, the grant's MCP servers and permissions, last failure and the waiting asks. The incarnation is no field of `Session`, so it is not shown. The on-screen filter `name=<text>` matches the title, the first prompt or the harp (case-insensitively, as a substring), and `--sort name` orders by the label. The harness names a row by its HARP column (`harp_of`), and the seam's `highlighted:` line names harps (`Frame.harps`).
-SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its urgency (`inform` if left empty, `wake`, `steer`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default urgency is `inform` for every target (every session supports it); the daemon's own refusals for a wake or steer the target cannot take are shown as they are. The `allow-always` rule write of an answer is still done in `top`'s process (`LibraryRules`), a departure from "all interaction through the daemon" to be moved into the daemon.
+SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its urgency (`inform` if left empty, `wake`, `steer`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default urgency is `inform` for every target (every session supports it); the daemon's own refusals for a wake or steer the target cannot take are shown as they are. The `allow-always` rule write of an answer is the daemon's `AllowTool` (below, Approvals): `top`'s process writes no file. The screen's preview names the document, not an etag, so `top` applies in one call (planned and applied, an empty etag).
 THE LOG SCROLLS (owner 2026-11-30, DRAFT help text): Tab cycles the focus table, asks, log. With the log focused PgUp/PgDn move a page of entries (a third of the terminal's height, 8 until it is told), Home goes to the oldest, End to the newest, Up/Down one entry; the mouse wheel (crossterm mouse capture, `Tui::take`) scrolls the log whatever has the focus. A log scrolled back HOLDS its view per session (`Screen::log_end`: the entries in view and how many existed when it was left) and ends with a `↓ N new` line counting what arrived since; End, or paging to the newest, follows again. The screen keeps every entry the watch sent (the watch opens each log from its first entry, so no `log_from_seq` resume is needed for older ones); the seam names the keys `pgup`, `pgdn`, `home`, `end`. The asks pane lists the selected session's waiting asks first (the one the
 digit keys answer is marked `>`, as the table marks its row), then at most
 `SETTLED_SHOWN` (3) settled ones, newest first, each `<ask> <state> <option>
@@ -3474,16 +3476,18 @@ rounded down to its largest whole unit (`s`, `m`, `h`, `d`; days the largest,
 `duration_text::format_age`). A live session's word is its ACTIVITY (owner
 2026-11-27): `working` while a turn is in flight (its latest prompt, turn end
 or run exit is a prompt: `TimelineIndex::is_working`), else `idle`; the ASK
-state still wins, and `ended` keeps its word. The on-screen `state=` filter matches the word the cell says (`working`, `idle`, `ended`) or the lock's (`live` selects every live session). The daemon fills the OPTIONAL
+state still wins, and `ended` keeps its word. WAITING ON A TOOL (owner 2026-11-30): while a turn is in flight and a tool call it began has not been recorded as ended, the word is `waiting`, in `working`'s tone and layout, its age counted from the tool's START (`waiting 12s`), no tool name in the cell (`TimelineIndex::waiting_on`: the oldest `ToolStarted` of the turn whose `tool_use_id` no `ToolCalled` carries, whatever their order; nothing is in flight past a turn end, a prompt, a run exit or a clear; `daemon_api::top::apply_activity`). Precedence: ASK, then waiting, then working. The on-screen `state=` filter matches the word the cell says (`working`, `waiting`, `idle`, `ended`) or the lock's (`live` selects every live session). The daemon fills the OPTIONAL
 `Session.activity` (field 30, additive, nested enum `Session.Activity`:
-`WORKING`, `IDLE`, unspecified for a session not live or with no timeline, which
-the screen then says `live`) and `Session.state_change_time`
+`WORKING`, `IDLE`, `WAITING_ON_TOOL`, the last with the tool's name in the additive
+`Session.activity_tool`, field 31; unspecified for a session not live or with no
+timeline, which the screen then says `live`) and `Session.state_change_time`
 (field 27, additive; on a plain session read it means the stream's last event
 folded, above) in the top watch: the time of the session timeline's
 NEWEST entry of any kind (prompt, words, tool call, turn end, lifecycle, ask;
 `TimelineIndex::last_activity_at`, so every log entry resets the age), else the
 end time of an ended session, else
-its start time (`daemon_api::top::state_change_time`); `--format json` carries
+its start time (`daemon_api::top::state_change_time`); while it waits on a tool,
+the time that tool began; `--format json` carries
 it as any field. The model never reads the system clock: `Screen::tick` is told
 the time on every pass of the loop from `Display::now` (the system's; the seam's
 `Frames` adds `Look::ahead`, which a test-support build takes from
@@ -3509,14 +3513,19 @@ quiet;
 the `answer? [y/N]` prompt `Strong`; `log_text::tone_of`: a prompt `User`, the assistant's
 words `Assistant`, a tool call `Tool`, `Fault` for a tool error or a nonzero exit, a gap or a failed
 launch, the lifecycle, compaction, clear and turn-end lines `Quiet`, the
-clock `Quiet`); `tui::style_of` chooses the look: green, dim grey, red and
-bold, cyan, yellow and bold under `colour_wanted`, and only a weight (bold or
-dim) without, so no foreground or background is set under `NO_COLOR`. The
-user's words are bold xterm-256 blue 31 (#0087af) and the assistant's plain
-amber 130 (#af5f00) (owner 2026-11-30): a blue-amber pair colour-blind
-readers keep apart, told apart by weight too (bold against plain where there
-is no colour), neither dim, each fixed and of middling luminance so it holds
-at least 4:1 on a black and on a white background. The
+clock `Quiet`); `tui::style_of` chooses the look, each colour one of the
+terminal's 16 ANSI names or its own default foreground, so it follows the
+theme (no fixed 256 value; owner 2026-11-30): `Live` ANSI blue (the table's state cell; the assistant's log words are the same blue, in another pane; a blue Live keeps red/green apart for the colour-blind, owner 2026-11-30); `Ended` and
+`Quiet` the default foreground dimmed (no palette grey: a theme's bright
+black can vanish); `Ask` red and bold; `Fault` red; `Strong` bold default
+foreground; `User` (the human's words) the DEFAULT foreground in bold;
+`Assistant` ANSI blue, plain; `Tool` yellow, plain; `Cursor` magenta and bold
+(not yellow or blue, which would blur `Tool` and `Assistant`). A `Fault` line leads with a glyph, inside its mark, so colour is not its only cue: `x` in the seam and where the terminal is not UTF-8, `✗` on a UTF-8 display (`screen::FAULT_ASCII`, `FAULT_UTF8`; `Screen::with_fault_icon`, `Display::fault_icon`, chosen as the ask icon is). Red is for
+what needs the person or went wrong, and only that. Under `colour_wanted`
+false (NO_COLOR, or TERM unset or dumb) only the weight stays (bold or dim),
+so no foreground or background is set; the user's words stay bold and the
+assistant's plain, neither dim. Colour is never the only cue (WCAG 1.4.1):
+the words, the `ASK`/`!` state and the `tool`/`user:` prefixes say it too. The
 selected row is reversed whole and takes no tones. The seam ignores the marks.
 
 THE SCREEN'S LAYOUT (owner 2026-11-28, `docs/plans/top-ux.md`): the display
@@ -3756,8 +3765,12 @@ harp while exactly one waits (`daemon-api-contract-approval-ambiguous` naming ea
 `AnswerApproval` through `HandleSync` on `pending-approvals`; a refusal the
 coordinator names by type alone is said with the ask as the daemon has it.
 An `allow-always` of a claude ask writes its rule into the asking agent's
-`agents.<a>.engines.<e>.permissions` `allow` (`Library::allow_always`)
-WHERE IT TAKES EFFECT (owner ruling after U4): a project's agent replaces
+`agents.<a>.engines.<e>.permissions` `allow` (`Library::allow_always`, served
+as the library write `AllowTool`: `library_api::served_writes::allow_tool`, one
+`ReplaceFile` of the config layer, previewed with `validate_only` for its etag
+and applied against it; owner ruling 2026-11-30, every interaction of the
+console UI with shared state goes through the daemon, a VS Code extension
+being an alternate UI) WHERE IT TAKES EFFECT (owner ruling after U4): a project's agent replaces
 the home's of the same name whole, so into the project's definition when
 the project defines the agent, else the home's (defined by neither, the
 project's); from that definition's own document for the engine, else the
@@ -3775,11 +3788,12 @@ ask by its full name alone and refuses a bare `ask-...` name or a harp with
 name): `session approvals answer` takes the ask's
 full name `projects/{p}/approvals/{ask}` (`Caller::approval`; the bare
 `ask-...` name and a session's harp are still this project's), and an
-`allow-always` writes its rule under the root of the ASK's project
-(`ApprovalAnswers::project_root`, the daemon's `GetProject`, none for the
-caller's own; `AlwaysRules::allow_always`'s `root`, the wiring building the
-library over `CTXLOOM_ROOT` set to it), into that project's definition of the
-agent, else the home's, never into where the command is run. `top`'s screen
+`allow-always` writes its rule under the root of the ASK's project: the client
+sends `AllowTool` with `parent` the ask's project (`ApprovalAnswers::allow_tool`),
+and the daemon writes at that project's REGISTERED root, never the caller's
+directory or a `CTXLOOM_ROOT` of its environment
+(`LibraryWriteRequest::at_registered_root`), into that project's definition of
+the agent, else the home's. No process of a frontend builds a library for it. `top`'s screen
 answers each ask through its name the same way. A new session's chosen name may not begin `ask-`
 (`sessions::validate_session_name`, `sessions-harp-invalid` reason
 `reserved`, refused by the caller before anything is written); an existing
@@ -4075,7 +4089,18 @@ gRPC edge's `answer` for every request whose type carries a `Caller`,
 before its use case): the typed `ClientVersionMismatch`
 (failed-precondition), `daemon-api-contract-client-version`, exit 48, its fix
 `ctxloom daemon stop`; a request with no client names no version and is
-refused alike. Under test-support a spawned daemon is given its client's
+refused alike.
+An EDITOR client (`Client.Kind.EDITOR`, a separately released extension such
+as VS Code's gRPC client) is the one exception (owner ruling 2026-11-30): it is
+admitted on its `Client.api_revision`, never the build stamp, when that equals
+the daemon's `daemon_api::API_REVISION` (one constant, `Daemon.api_revision` on
+the callerless `GetDaemon` says it); another revision is refused the typed
+`ClientApiRevisionMismatch` (`daemon-api-contract-client-api-revision`, naming
+both revisions). Bump `API_REVISION` on any change that breaks an existing
+client of the API (a removed or renumbered field, a changed meaning, a removed
+RPC); additive changes leave it. An editor names no ctxloom program, so
+`program_of` ignores its `program` and `program_dir`: a launch it asks for runs
+the daemon's own. CLI, MCP and HOOK keep the strict stamp check. Under test-support a spawned daemon is given its client's
 `CTXLOOM_TEST_STAMP`. A launch runs the CLIENT's program, not the daemon's
 `/proc/self/exe` (within ruling 37's same-user trust: the client can name
 nothing she could not run herself): a hosted one-shot's and a terminal
@@ -5181,8 +5206,7 @@ RecordTurnCompleted/RecordTurnFailed, RecordLaunchFailed, RecordRunExited). Acce
 delivery that is dropped (on the environment's endpoint, or past the hold's
 bound) loses that part of the record, and a child whose hooks
 never reach the listener has no conversation in its transcript (its reply is
-still printed); a failing tool has no status from the hooks (claude gives no
-PostToolUse and no error flag; the stream's `is_error` is not recorded); every
+still printed); a failing tool's status is PostToolUseFailure's, a log arm of its own (below); every
 `Stop` hook adds its runtime to the turn. The terminal session's opening prompt
 (given on its command line) is its hooks' to record too (`UserPromptSubmit`,
 under claude's prompt id; ruling 26's principle): the launcher records no
@@ -5312,8 +5336,55 @@ session's record says for good which fact is missing there, and when; the
 transcript's entry is the `gap` arm (`dropped`, `why`, `dropped_at`), and its text `gap: 1 fact not recorded (<id>, dropped at
 <time>: <why>)` (the wording a draft, the owner's to approve). The in-process `EdgeSink` is for tests and the run's own
 facts, and the daemon's start-up flush (above). A unit test's executable never spawns itself as the daemon
-(`CTXLOOM_TEST_HARNESS`, set by nextest's `guard-homes`, read by test-support builds only). The session's end is NOT captured (owner 2026-11-15):
-it is its run's end (`IncarnationEnded`) and its lock's verdict.
+(`CTXLOOM_TEST_HARNESS`, set by nextest's `guard-homes`, read by test-support builds only). The ctxloom session's end is NOT captured (owner 2026-11-15):
+it is its run's end (`IncarnationEnded`) and its lock's verdict (`SessionEnd` is a plain record, below).
+A TOOL'S START IS A FACT OF ITS OWN (owner 2026-11-30): claude's `PreToolUse`
+(registered in every home, a child's too; it prints `{}` and decides nothing) is
+`RecordToolStarted` (event `ToolStarted`, keyed `hook:tool-start:<session>:<tool_use_id>`):
+the turn, the call's id, the tool and the engine's masked one-line summary as
+`<engine>.summary` in `extra`; no input, not even its size. A start inside a
+sub-agent (`agent_id` in the payload) and one with no call id observe nothing: the
+outer Task call is the session's wait. It is closed by the `RecordToolCall` of the
+same `tool_use_id` (the batch's). opencode's plugin forwards a `running` tool part
+as the start (once, key `toolstart:<part id>`; the codec makes it a `pre_tool`
+event, the part id the call id its completed part carries). The log says it as its
+own arm, `LogToolStarted` (`tool_started`, 12): `tool Bash started: cargo build`
+in `top` and `session transcript show`. Unverified live (no login in the probe's
+home): that claude accepts the `{}` answer on `PreToolUse`, and whether a
+sub-agent's inner hooks carry `agent_id`; a start with no end is cleared at the
+turn's end.
+THE CAPTURE-ONLY EVENTS (owner 2026-11-30; payloads read from claude 2.1.332's
+hook-input schemas, not probed live): each is registered (`hooks.rs`
+`route`/`HOME_EVENTS`/`CHILD_EVENTS`), decoded by the codec (the payload's scalar
+fields into `HookEvent::details`, `DETAIL_KEYS`), recorded as its own fact and
+event on a live session (duplicate-safe by its external id) and folded into the
+log as a plain entry of its own arm, which `top`'s log and `session transcript show`
+say. NONE drives a status, a bell or a reaction (the two exceptions are the
+pairing the wait already has: a failed tool closes its start, and a failed turn
+ends the turn). Free text is never recorded whole: size and SHA-256 on the fact,
+the first line masked (`<engine>.summary`, `.result`) in `extra`.
+| claude event (home) | fact -> event | log arm |
+|---|---|---|
+| `PostToolUseFailure` (both) | `RecordToolFailed` -> `ToolFailed` | `tool_failed` (13) |
+| `StopFailure` (both) | `RecordTurnFailed` -> `TurnFailed` | `turn_failed` (14) |
+| `SubagentStart`/`SubagentStop` (both) | `RecordSubagentStarted`/`Stopped` | `subagent` (16) |
+| `Notification` (interactive: a TUI's) | `RecordNotified` -> `Notified` | `notified` (17) |
+| `PermissionDenied` (both) | `RecordToolDenied` -> `ToolDenied` | `tool_denied` (18) |
+| `SessionEnd` (interactive: per process) | `RecordEngineSessionEnded` -> `EngineSessionEnded` | `engine_session_end` (19) |
+| `Elicitation`/`ElicitationResult` (both) | `RecordElicitationAsked`/`Answered` | `elicitation` (20) |
+| `UserPromptExpansion` (both) | `RecordPromptExpanded` -> `PromptExpanded` | `prompt_expanded` (21) |
+| `InstructionsLoaded` (interactive: per process) | `RecordInstructionsLoaded` | `instructions_loaded` (22) |
+| `TaskCreated`/`TaskCompleted` (both) | `RecordTaskCreated`/`Completed` | `task` (23) |
+A sub-agent's Stop is `SubagentStop`, never the session's turn end (claude fires
+`Stop` for the main thread alone, and an inner `turn_end` observes nothing). A
+failed turn (`TurnFailed`) ends the turn in the fold (`is_working`, `waiting_on`).
+`SessionEnd` is a NEW fact, `EngineSessionEnded`; the retired `SessionEnded` stays
+retired (still decoding, folding to nothing, never emitted): the engine's session
+ending changes nothing of the ctxloom session, whose end is its run's
+(owner 2026-11-15). An InstructionsLoaded entry has the path and why, not the
+file's size or digest (the payload carries neither and the hook reads no file).
+opencode's plugin forwards none of these (its bus has `session.error`,
+`permission.asked`, child sessions and `session.deleted` that could serve; not built).
 A TOOL CALL'S INPUT IS NEVER STORED WHOLE (owner 2026-11-24, narrowed 2026-11-25, below: ToolCalled was two
 thirds of an owner's event bodies, Write and Edit inputs holding whole
 files): `observe` records the input's size and SHA-256 (`input_bytes`,

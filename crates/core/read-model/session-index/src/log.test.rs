@@ -375,3 +375,317 @@ fn an_observations_engine_data_is_the_entrys_extra_and_nothing_else() {
     asked.extra = extra.clone();
     assert_eq!(with(SessionEvent::PromptSubmitted(asked)).extra, extra);
 }
+
+// Owner 2026-11-30: a tool's start is a log entry of its own: names, no input
+// (not even its size), the engine's data as `extra`.
+#[test]
+fn a_tool_start_is_an_entry_of_its_own_with_no_input() {
+    let started = sessions::ToolStarted {
+        prompt_id: "p1".to_string(),
+        tool_use_id: "toolu_1".to_string(),
+        tool: "Bash".to_string(),
+        extra: [("claude-code.summary".to_string(), "cargo build".to_string())]
+            .into_iter()
+            .collect(),
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::ToolStarted(started))
+        .expect("an entry");
+    assert_eq!(
+        entry.extra.get("claude-code.summary").map(String::as_str),
+        Some("cargo build")
+    );
+    assert_eq!(
+        entry.entry,
+        Some(Arm::ToolStarted(v1::LogToolStarted {
+            prompt_id: "p1".to_string(),
+            tool_use_id: "toolu_1".to_string(),
+            name: "Bash".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn tool_failed_is_a_log_entry_with_the_calls_names_and_the_errors_size_and_digest() {
+    let failed = sessions::ToolFailed {
+        prompt_id: "p1".to_string(),
+        tool_use_id: "t1".to_string(),
+        tool: "Bash".to_string(),
+        error_bytes: 6,
+        error_sha256: "ab".to_string(),
+        is_interrupt: true,
+        duration_ms: Some(9),
+        extra: [("claude-code.result".to_string(), "boom".to_string())]
+            .into_iter()
+            .collect(),
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::ToolFailed(failed))
+        .expect("an entry");
+    assert_eq!(
+        entry.extra.get("claude-code.result").map(String::as_str),
+        Some("boom")
+    );
+    assert_eq!(
+        entry.entry,
+        Some(Arm::ToolFailed(v1::LogToolFailed {
+            prompt_id: "p1".to_string(),
+            tool_use_id: "t1".to_string(),
+            name: "Bash".to_string(),
+            error_bytes: 6,
+            error_sha256: "ab".to_string(),
+            is_interrupt: true,
+            duration_ms: Some(9),
+        }))
+    );
+}
+
+#[test]
+fn turn_failed_is_a_log_entry() {
+    let failed = sessions::TurnFailed {
+        prompt_id: "p1".to_string(),
+        error: "rate_limit".to_string(),
+        details_bytes: 3,
+        details_sha256: "ab".to_string(),
+        extra: [("claude-code.result".to_string(), "429".to_string())]
+            .into_iter()
+            .collect(),
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::TurnFailed(failed))
+        .expect("an entry");
+    assert_eq!(
+        entry.extra.get("claude-code.result").map(String::as_str),
+        Some("429")
+    );
+    assert_eq!(
+        entry.entry,
+        Some(Arm::TurnFailed(v1::LogTurnFailed {
+            prompt_id: "p1".to_string(),
+            error: "rate_limit".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn subagent_started_is_a_log_entry() {
+    let started = sessions::SubagentStarted {
+        prompt_id: "p1".to_string(),
+        agent_id: "a1".to_string(),
+        agent_type: "Explore".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::SubagentStarted(started))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::Subagent(v1::LogSubagent {
+            prompt_id: "p1".to_string(),
+            agent_id: "a1".to_string(),
+            agent_type: "Explore".to_string(),
+            state: v1::log_subagent::State::Started as i32,
+        }))
+    );
+}
+
+#[test]
+fn subagent_stopped_is_a_log_entry() {
+    let stopped = sessions::SubagentStopped {
+        agent_id: "a1".to_string(),
+        agent_type: "Explore".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::SubagentStopped(stopped))
+        .expect("an entry");
+    assert!(matches!(
+        entry.entry,
+        Some(Arm::Subagent(ref sub)) if sub.state == v1::log_subagent::State::Stopped as i32
+    ));
+}
+
+#[test]
+fn notified_is_a_log_entry() {
+    let note = sessions::Notified {
+        prompt_id: "p1".to_string(),
+        notification_type: "permission_prompt".to_string(),
+        title: "Permission".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::Notified(note))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::Notified(v1::LogNotified {
+            prompt_id: "p1".to_string(),
+            notification_type: "permission_prompt".to_string(),
+            title: "Permission".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn tool_denied_is_a_log_entry() {
+    let denied = sessions::ToolDenied {
+        prompt_id: "p1".to_string(),
+        tool_use_id: "t1".to_string(),
+        tool: "Bash".to_string(),
+        reason: "denied by rule".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::ToolDenied(denied))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::ToolDenied(v1::LogToolDenied {
+            prompt_id: "p1".to_string(),
+            tool_use_id: "t1".to_string(),
+            name: "Bash".to_string(),
+            reason: "denied by rule".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn engine_session_ended_is_a_log_entry() {
+    let ended = sessions::EngineSessionEnded {
+        native_session: "n1".to_string(),
+        reason: "clear".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::EngineSessionEnded(ended))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::EngineSessionEnd(v1::LogEngineSessionEnd {
+            native_session: "n1".to_string(),
+            reason: "clear".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn elicitation_asked_is_a_log_entry() {
+    let asked = sessions::ElicitationAsked {
+        mcp_server: "github".to_string(),
+        mode: "form".to_string(),
+        elicitation_id: "e1".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::ElicitationAsked(asked))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::Elicitation(v1::LogElicitation {
+            mcp_server: "github".to_string(),
+            mode: "form".to_string(),
+            elicitation_id: "e1".to_string(),
+            action: String::new(),
+            state: v1::log_elicitation::State::Asked as i32,
+        }))
+    );
+}
+
+#[test]
+fn elicitation_answered_is_a_log_entry() {
+    let answered = sessions::ElicitationAnswered {
+        mcp_server: "github".to_string(),
+        action: "decline".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::ElicitationAnswered(answered))
+        .expect("an entry");
+    assert!(matches!(
+        entry.entry,
+        Some(Arm::Elicitation(ref e)) if e.action == "decline"
+            && e.state == v1::log_elicitation::State::Answered as i32
+    ));
+}
+
+#[test]
+fn prompt_expanded_is_a_log_entry() {
+    let expanded = sessions::PromptExpanded {
+        prompt_id: "p1".to_string(),
+        expansion_type: "slash_command".to_string(),
+        command_name: "review".to_string(),
+        args_bytes: 10,
+        expansion_bytes: 18,
+        expansion_sha256: "ab".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::PromptExpanded(expanded))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::PromptExpanded(v1::LogPromptExpanded {
+            prompt_id: "p1".to_string(),
+            expansion_type: "slash_command".to_string(),
+            command_name: "review".to_string(),
+            args_bytes: 10,
+            expansion_bytes: 18,
+            expansion_sha256: "ab".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn instructions_loaded_is_a_log_entry() {
+    let loaded = sessions::InstructionsLoaded {
+        file_path: "/p/CLAUDE.md".to_string(),
+        memory_type: "Project".to_string(),
+        load_reason: "session_start".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::InstructionsLoaded(loaded))
+        .expect("an entry");
+    assert_eq!(
+        entry.entry,
+        Some(Arm::InstructionsLoaded(v1::LogInstructionsLoaded {
+            file_path: "/p/CLAUDE.md".to_string(),
+            memory_type: "Project".to_string(),
+            load_reason: "session_start".to_string(),
+            trigger_file_path: String::new(),
+            parent_file_path: String::new(),
+        }))
+    );
+}
+
+#[test]
+fn task_created_is_a_log_entry() {
+    let task = sessions::TaskCreated {
+        task_id: "t1".to_string(),
+        subject: "Write the tests".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::TaskCreated(task))
+        .expect("an entry");
+    assert!(matches!(
+        entry.entry,
+        Some(Arm::Task(ref t)) if t.task_id == "t1" && t.state == v1::log_task::State::Created as i32
+    ));
+}
+
+#[test]
+fn task_completed_is_a_log_entry() {
+    let task = sessions::TaskCompleted {
+        task_id: "t1".to_string(),
+        subject: "Write the tests".to_string(),
+        ..Default::default()
+    };
+    let entry = Projection::new()
+        .fold(5, at(10), &SessionEvent::TaskCompleted(task))
+        .expect("an entry");
+    assert!(matches!(
+        entry.entry,
+        Some(Arm::Task(ref t)) if t.task_id == "t1" && t.state == v1::log_task::State::Completed as i32
+    ));
+}

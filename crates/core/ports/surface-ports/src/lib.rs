@@ -397,6 +397,16 @@ pub struct HookEvent {
     pub source: String,
     pub prompt: String,
     pub tool: String,
+    /// The event's own scalar fields as text, keyed by the engine's payload
+    /// names (a failure's error, a notification's type, ...): what the
+    /// capture kinds that have no field of their own above read. Free text in
+    /// it is recorded only as size and digest, or masked, by the capture.
+    pub details: BTreeMap<String, String>,
+    /// The tool call's id (a pre-tool event's): what closes its start.
+    pub tool_use_id: String,
+    /// The sub-agent the event happened inside, when the engine says (claude's
+    /// `agent_id`); empty for the session's own thread.
+    pub agent_id: String,
     /// The skill the tool call ran, if it ran one.
     pub skill: String,
     /// The file the tool call edited, if it edited one.

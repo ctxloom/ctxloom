@@ -194,9 +194,14 @@ impl Scene {
                 let latest = timelines
                     .as_ref()
                     .and_then(|timelines| timelines.last_activity_at(&id));
-                session.state_change_time = state_change_time(latest, &session);
-                if let Some(timelines) = &timelines {
-                    session.activity = activity(timelines.is_working(&id), &session) as i32;
+                match &timelines {
+                    Some(timelines) => apply_activity(
+                        &mut session,
+                        latest,
+                        timelines.is_working(&id),
+                        timelines.waiting_on(&id),
+                    ),
+                    None => session.state_change_time = state_change_time(latest, &session),
                 }
                 session
             })
@@ -363,6 +368,30 @@ fn activity(working: bool, session: &v1::Session) -> v1::session::Activity {
         (true, true) => Activity::Working,
         (true, false) => Activity::Idle,
     }
+}
+
+/// What a live session is doing, and since when, as the timeline says: a turn
+/// in flight is `working`, or `waiting on a tool` (the tool's name in
+/// `activity_tool`) from the tool's start, which is then the session's state
+/// change time, not its newest entry's; a session not live has neither.
+fn apply_activity(
+    session: &mut v1::Session,
+    latest: Option<angzarr_embedded::Timestamp>,
+    working: bool,
+    waiting: Option<(String, angzarr_embedded::Timestamp)>,
+) {
+    use v1::session::Activity;
+    let live = session.state == v1::session::State::Live as i32;
+    let waiting = waiting.filter(|_| live && working);
+    session.activity = match &waiting {
+        Some(_) => Activity::WaitingOnTool,
+        None => activity(working, session),
+    } as i32;
+    session.state_change_time = match &waiting {
+        Some((_, since)) => Some((*since).into()),
+        None => state_change_time(latest, session),
+    };
+    session.activity_tool = waiting.map(|(tool, _)| tool);
 }
 
 /// When `session` was last active: the timeline's newest entry, else, for a session the timeline holds none of, its end time

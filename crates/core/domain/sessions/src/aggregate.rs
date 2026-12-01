@@ -43,9 +43,22 @@ use crate::{
     AssistantTextShown, CaptureGapped, Compacted, ContextOwed, ContextRedelivered,
     ConversationCleared, LoadoutRecorded, PromptSubmitted, RecordAssistantText, RecordCaptureGap,
     RecordCompaction, RecordContextOwed, RecordContextRedelivered, RecordConversationCleared,
-    RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordTurnEnded,
-    SessionEnded, SessionReopened, ToolCalled, TurnEnded,
+    RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted,
+    RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
+use crate::{ElicitationAnswered, RecordElicitationAnswered};
+use crate::{ElicitationAsked, RecordElicitationAsked};
+use crate::{EngineSessionEnded, RecordEngineSessionEnded};
+use crate::{InstructionsLoaded, RecordInstructionsLoaded};
+use crate::{Notified, RecordNotified};
+use crate::{PromptExpanded, RecordPromptExpanded};
+use crate::{RecordSubagentStarted, SubagentStarted};
+use crate::{RecordSubagentStopped, SubagentStopped};
+use crate::{RecordTaskCompleted, TaskCompleted};
+use crate::{RecordTaskCreated, TaskCreated};
+use crate::{RecordToolDenied, ToolDenied};
+use crate::{RecordToolFailed, ToolFailed};
+use crate::{RecordTurnFailed, TurnFailed};
 use crate::{RecordWatchClosed, RecordWatchOpened, WatchClosed, WatchOpened};
 
 /// The session aggregate: one session, folded from its stream.
@@ -532,6 +545,267 @@ impl SessionAggregate {
         }))
     }
 
+    /// RecordToolStarted: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordToolStarted)]
+    fn hook_tool_started(
+        &self,
+        fact: RecordToolStarted,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ToolStarted {
+            prompt_id: fact.prompt_id,
+            tool_use_id: fact.tool_use_id,
+            tool: fact.tool,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordToolFailed: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordToolFailed)]
+    fn hook_tool_failed(
+        &self,
+        fact: RecordToolFailed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ToolFailed {
+            prompt_id: fact.prompt_id,
+            tool_use_id: fact.tool_use_id,
+            tool: fact.tool,
+            error_bytes: fact.error_bytes,
+            error_sha256: fact.error_sha256,
+            is_interrupt: fact.is_interrupt,
+            duration_ms: fact.duration_ms,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordTurnFailed: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordTurnFailed)]
+    fn hook_turn_failed(
+        &self,
+        fact: RecordTurnFailed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| TurnFailed {
+            prompt_id: fact.prompt_id,
+            error: fact.error,
+            details_bytes: fact.details_bytes,
+            details_sha256: fact.details_sha256,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordSubagentStarted: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordSubagentStarted)]
+    fn hook_subagent_started(
+        &self,
+        fact: RecordSubagentStarted,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| SubagentStarted {
+            prompt_id: fact.prompt_id,
+            agent_id: fact.agent_id,
+            agent_type: fact.agent_type,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordSubagentStopped: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordSubagentStopped)]
+    fn hook_subagent_stopped(
+        &self,
+        fact: RecordSubagentStopped,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| SubagentStopped {
+            prompt_id: fact.prompt_id,
+            agent_id: fact.agent_id,
+            agent_type: fact.agent_type,
+            message_bytes: fact.message_bytes,
+            message_sha256: fact.message_sha256,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordNotified: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordNotified)]
+    fn hook_notified(&self, fact: RecordNotified, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| Notified {
+            prompt_id: fact.prompt_id,
+            notification_type: fact.notification_type,
+            title: fact.title,
+            message_bytes: fact.message_bytes,
+            message_sha256: fact.message_sha256,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordToolDenied: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordToolDenied)]
+    fn hook_tool_denied(
+        &self,
+        fact: RecordToolDenied,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ToolDenied {
+            prompt_id: fact.prompt_id,
+            tool_use_id: fact.tool_use_id,
+            tool: fact.tool,
+            reason: fact.reason,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordEngineSessionEnded: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordEngineSessionEnded)]
+    fn hook_engine_session_ended(
+        &self,
+        fact: RecordEngineSessionEnded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| EngineSessionEnded {
+            native_session: fact.native_session,
+            reason: fact.reason,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordElicitationAsked: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordElicitationAsked)]
+    fn hook_elicitation_asked(
+        &self,
+        fact: RecordElicitationAsked,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ElicitationAsked {
+            prompt_id: fact.prompt_id,
+            mcp_server: fact.mcp_server,
+            mode: fact.mode,
+            elicitation_id: fact.elicitation_id,
+            message_bytes: fact.message_bytes,
+            message_sha256: fact.message_sha256,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordElicitationAnswered: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordElicitationAnswered)]
+    fn hook_elicitation_answered(
+        &self,
+        fact: RecordElicitationAnswered,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ElicitationAnswered {
+            prompt_id: fact.prompt_id,
+            mcp_server: fact.mcp_server,
+            mode: fact.mode,
+            elicitation_id: fact.elicitation_id,
+            action: fact.action,
+            content_bytes: fact.content_bytes,
+            content_sha256: fact.content_sha256,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordPromptExpanded: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordPromptExpanded)]
+    fn hook_prompt_expanded(
+        &self,
+        fact: RecordPromptExpanded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| PromptExpanded {
+            prompt_id: fact.prompt_id,
+            expansion_type: fact.expansion_type,
+            command_name: fact.command_name,
+            command_source: fact.command_source,
+            args_bytes: fact.args_bytes,
+            args_sha256: fact.args_sha256,
+            expansion_bytes: fact.expansion_bytes,
+            expansion_sha256: fact.expansion_sha256,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordInstructionsLoaded: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordInstructionsLoaded)]
+    fn hook_instructions_loaded(
+        &self,
+        fact: RecordInstructionsLoaded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| InstructionsLoaded {
+            prompt_id: fact.prompt_id,
+            file_path: fact.file_path,
+            memory_type: fact.memory_type,
+            load_reason: fact.load_reason,
+            globs: fact.globs,
+            trigger_file_path: fact.trigger_file_path,
+            parent_file_path: fact.parent_file_path,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordTaskCreated: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordTaskCreated)]
+    fn hook_task_created(
+        &self,
+        fact: RecordTaskCreated,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| TaskCreated {
+            prompt_id: fact.prompt_id,
+            task_id: fact.task_id,
+            subject: fact.subject,
+            teammate_name: fact.teammate_name,
+            extra: fact.extra,
+        }))
+    }
+
+    /// RecordTaskCompleted: a FACT (it already happened in the engine), so never refused;
+    /// recorded as its event on a live session, nothing on a stream with none.
+    #[handles_fact(RecordTaskCompleted)]
+    fn hook_task_completed(
+        &self,
+        fact: RecordTaskCompleted,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| TaskCompleted {
+            prompt_id: fact.prompt_id,
+            task_id: fact.task_id,
+            subject: fact.subject,
+            teammate_name: fact.teammate_name,
+            extra: fact.extra,
+        }))
+    }
+
     /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a live session, nothing on a stream with none.
     #[handles_fact(RecordTurnEnded)]
@@ -765,8 +1039,120 @@ impl SessionAggregate {
     // Equivalent: the capture events carry no aggregate state; projectors fold them
     // (`crate::apply` has no arm that changes the state for them).
     #[cfg_attr(test, mutants::skip)]
+    #[applies(ToolStarted)]
+    fn applied_toolstarted(&mut self, event: ToolStarted, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
     #[applies(TurnEnded)]
     fn applied_turnended(&mut self, event: TurnEnded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(TaskCompleted)]
+    fn applied_task_completed(&mut self, event: TaskCompleted, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(TaskCreated)]
+    fn applied_task_created(&mut self, event: TaskCreated, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(InstructionsLoaded)]
+    fn applied_instructions_loaded(&mut self, event: InstructionsLoaded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(PromptExpanded)]
+    fn applied_prompt_expanded(&mut self, event: PromptExpanded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(ElicitationAnswered)]
+    fn applied_elicitation_answered(&mut self, event: ElicitationAnswered, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(ElicitationAsked)]
+    fn applied_elicitation_asked(&mut self, event: ElicitationAsked, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(EngineSessionEnded)]
+    fn applied_engine_session_ended(&mut self, event: EngineSessionEnded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(ToolDenied)]
+    fn applied_tool_denied(&mut self, event: ToolDenied, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(Notified)]
+    fn applied_notified(&mut self, event: Notified, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(SubagentStopped)]
+    fn applied_subagent_stopped(&mut self, event: SubagentStopped, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(SubagentStarted)]
+    fn applied_subagent_started(&mut self, event: SubagentStarted, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(TurnFailed)]
+    fn applied_turn_failed(&mut self, event: TurnFailed, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(ToolFailed)]
+    fn applied_tool_failed(&mut self, event: ToolFailed, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

@@ -272,13 +272,19 @@ fn an_interactive_home_gets_settings_whose_hooks_call_ctxloom_execute() {
     assert!(crate::hooks::has_callback(&doc, "ctxloom"), "{doc:?}");
     let hooks = doc.get("hooks").unwrap();
     for event in [
-        "SessionStart",
-        "UserPromptSubmit",
+        "Elicitation",
+        "ElicitationResult",
+        "InstructionsLoaded",
         "MessageDisplay",
-        "PostToolBatch",
-        "Stop",
-        "PreCompact",
         "PostCompact",
+        "PostToolBatch",
+        "PreCompact",
+        "SessionStart",
+        "Stop",
+        "TaskCompleted",
+        "TaskCreated",
+        "UserPromptExpansion",
+        "UserPromptSubmit",
     ] {
         let group = hooks
             .get(event)
@@ -343,7 +349,7 @@ fn registered_events(prepared: &run_ports::Prepared) -> Vec<String> {
 // Owner ruling 51 (after rulings 24, 26, 29): a one-shot child's turn is heard
 // through hooks too, so its home gets settings; but SessionStart and
 // SessionEnd fire once per `claude -p` PROCESS (every turn, child-probe), so a
-// child registers only the per-turn events: the prompt, the batch, each
+// child registers only the per-turn events: the prompt, a tool's start (PreToolUse), the batch, each
 // message, the turn's end and a compaction.
 #[test]
 fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
@@ -356,31 +362,56 @@ fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
     assert_eq!(
         registered_events(&prepared),
         [
+            "Elicitation",
+            "ElicitationResult",
             "MessageDisplay",
+            "PermissionDenied",
             "PostCompact",
             "PostToolBatch",
+            "PostToolUseFailure",
             "PreCompact",
+            "PreToolUse",
             "Stop",
-            "UserPromptSubmit"
+            "StopFailure",
+            "SubagentStart",
+            "SubagentStop",
+            "TaskCompleted",
+            "TaskCreated",
+            "UserPromptExpansion",
+            "UserPromptSubmit",
         ]
     );
 }
 
 // The terminal session's set: it also hears the session begin. Owner
-// 2026-11-15 (SessionEnded is lost): ctxloom registers no SessionEnd of its
-// own (a bundle's authored session_end hook still rides the launch).
+// 2026-11-30: it also registers SessionEnd, a plain record of the engine's own
+// session ending (the ctxloom session's end is its run's, 2026-11-15).
 #[test]
 fn an_interactive_home_registers_the_session_start_too() {
     assert_eq!(
         registered_events(&prepared(true)),
         [
+            "Elicitation",
+            "ElicitationResult",
+            "InstructionsLoaded",
             "MessageDisplay",
+            "Notification",
+            "PermissionDenied",
             "PostCompact",
             "PostToolBatch",
+            "PostToolUseFailure",
             "PreCompact",
+            "PreToolUse",
+            "SessionEnd",
             "SessionStart",
             "Stop",
-            "UserPromptSubmit"
+            "StopFailure",
+            "SubagentStart",
+            "SubagentStop",
+            "TaskCompleted",
+            "TaskCreated",
+            "UserPromptExpansion",
+            "UserPromptSubmit",
         ]
     );
 }

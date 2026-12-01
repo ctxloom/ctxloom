@@ -4,7 +4,7 @@
 use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
-use super::{Effect, Group, Key, Mark, Screen, Tone, ICON_ASCII, ICON_UTF8, WAITING};
+use super::{Effect, Group, Key, Mark, Screen, Tone, FAULT_UTF8, ICON_ASCII, ICON_UTF8, WAITING};
 use crate::approvals::AlwaysPlan;
 use crate::top::Sort;
 
@@ -245,6 +245,7 @@ fn a_confirmation_shows_the_rule_and_its_file_and_n_leaves_the_ask_alone() {
             key: "agents.default.engines.claude-code.permissions".to_string(),
             rule: "Bash(rm -rf build/)".to_string(),
             document: "{}".to_string(),
+            ..AlwaysPlan::default()
         },
     );
     let text = screen.frame().text();
@@ -993,6 +994,7 @@ fn test_the_confirmation_prompt_is_strong() {
             key: "agents.x".to_string(),
             rule: "Bash(rm -rf build/)".to_string(),
             document: "{}".to_string(),
+            ..AlwaysPlan::default()
         },
     );
     let frame = screen.frame();
@@ -1344,6 +1346,119 @@ fn test_what_was_typed_and_chosen_survives_a_resize_through_a_size_too_small() {
     assert!(screen.prompting());
     screen.key(Key::Text("agent=reviewer".to_string()));
     assert_eq!(names(&screen), ["brisk-copper-moth"]);
+}
+
+fn waiting_on(mut session: v1::Session, tool: &str, since: i64) -> v1::Session {
+    session.activity = v1::session::Activity::WaitingOnTool as i32;
+    session.activity_tool = Some(tool.to_string());
+    changed_at(session, since)
+}
+
+// Owner 2026-11-30: a session waiting on a tool reads like `working`, with the
+// word `waiting`, its age counted from the tool's start, and the same tone;
+// the tool's name is not in the cell.
+#[test]
+fn test_a_session_waiting_on_a_tool_says_waiting_with_working_s_tone_and_age() {
+    let mut screen = screen_of(
+        vec![waiting_on(
+            session("amber-quiet-heron", "", "", 10),
+            "Bash",
+            1_000,
+        )],
+        vec![],
+    );
+    screen.tick(1_012);
+    let frame = screen.frame();
+    let (row, marks) = (&frame.rows[0], &frame.row_marks[0]);
+    assert_eq!(painted_with(row, marks, Tone::Live), ["waiting"], "{row}");
+    assert_eq!(painted_with(row, marks, Tone::Quiet), ["12s"], "{row}");
+    assert!(row.contains("waiting 12s"), "{row}");
+    assert!(!row.contains("Bash"), "{row}");
+}
+
+#[test]
+fn test_an_ask_outranks_waiting() {
+    let mut screen = screen_of(
+        vec![waiting_on(
+            session("brisk-copper-moth", "", "reviewer", 20),
+            "Bash",
+            1_000,
+        )],
+        vec![ask("ask-a", "brisk-copper-moth")],
+    );
+    screen.tick(1_012);
+    let row = &screen.frame().rows[0];
+    assert!(row.contains("ASK"), "{row}");
+    assert!(!row.contains("waiting"), "{row}");
+}
+
+// Owner 2026-11-30 (change B): the state filter matches the word the cell says.
+#[test]
+fn test_a_state_filter_of_waiting_selects_the_sessions_waiting_on_a_tool() {
+    use v1::session::Activity;
+    let mut screen = screen_of(
+        vec![
+            waiting_on(session("amber-quiet-heron", "", "", 10), "Bash", 1_000),
+            active(session("brisk-copper-moth", "", "", 10), Activity::Working),
+            active(session("quiet-silver-fern", "", "", 10), Activity::Idle),
+        ],
+        vec![],
+    );
+    screen.key(Key::Char('f'));
+    screen.key(Key::Text("state=waiting".to_string()));
+    assert_eq!(names(&screen), ["amber-quiet-heron"]);
+}
+
+fn faults_and_a_clean_tool(screen: Screen) -> super::Frame {
+    use v1::log_entry::Entry;
+    use v1::log_lifecycle::Kind;
+    let mut screen = screen;
+    screen.key(Key::Down);
+    for event in [
+        logged(
+            tool(None),
+            &[("claude-code.summary", "make"), ("claude-code.exit", "2")],
+        ),
+        logged(tool(None), &[("claude-code.summary", "make")]),
+        logged(
+            Entry::Lifecycle(v1::LogLifecycle {
+                kind: Kind::LaunchFailed as i32,
+                cause: "no program".to_string(),
+                ..v1::LogLifecycle::default()
+            }),
+            &[],
+        ),
+    ] {
+        screen.apply(event);
+    }
+    screen.frame()
+}
+
+#[test]
+fn test_a_fault_line_leads_with_x_in_the_seam_and_the_glyph_is_part_of_its_fault_mark() {
+    let frame = faults_and_a_clean_tool(tree());
+    assert_eq!(frame.log[0], "  01:01:01 x tool Bash: make (exit 2)");
+    assert_eq!(
+        painted_with(&frame.log[0], &frame.log_marks[0], Tone::Fault),
+        ["x tool Bash: make (exit 2)"]
+    );
+    assert!(frame.log[2].starts_with("  01:01:01 x "), "{:?}", frame.log);
+}
+
+#[test]
+fn test_a_line_that_is_no_fault_has_no_fault_glyph() {
+    let frame = faults_and_a_clean_tool(tree());
+    assert_eq!(frame.log[1], "  01:01:01 tool Bash: make");
+}
+
+#[test]
+fn test_a_display_that_draws_utf8_leads_a_fault_with_the_cross() {
+    let frame = faults_and_a_clean_tool(tree().with_fault_icon(FAULT_UTF8));
+    assert_eq!(frame.log[0], "  01:01:01 \u{2717} tool Bash: make (exit 2)");
+    assert_eq!(
+        painted_with(&frame.log[0], &frame.log_marks[0], Tone::Fault),
+        ["\u{2717} tool Bash: make (exit 2)"]
+    );
 }
 
 fn waiting_with(input: &str, tool: &str) -> Screen {

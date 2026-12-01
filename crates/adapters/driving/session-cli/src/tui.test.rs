@@ -279,26 +279,33 @@ fn cell_of(buffer: &ratatui::buffer::Buffer, line: &str, column: u16) -> ratatui
 }
 
 #[test]
-fn test_the_state_words_are_green_grey_and_red_and_their_ages_grey() {
+fn test_the_state_words_are_blue_dim_and_red_and_their_ages_dim() {
     let buffer = buffer_of(&toned(), true);
     // Rows are painted after a two-column mark.
-    assert_eq!(cell_of(&buffer, "amber live", 2 + 6).fg, Color::Green);
-    assert_eq!(cell_of(&buffer, "amber live", 2 + 11).fg, Color::DarkGray);
+    assert_eq!(cell_of(&buffer, "amber live", 2 + 6).fg, Color::Blue);
+    assert_quiet(&cell_of(&buffer, "amber live", 2 + 11));
     assert_eq!(cell_of(&buffer, "amber live", 2).fg, Color::Reset);
-    assert_eq!(cell_of(&buffer, "brisk ended", 2 + 6).fg, Color::DarkGray);
+    assert_quiet(&cell_of(&buffer, "brisk ended", 2 + 6));
     let ask = cell_of(&buffer, "cobalt ! ASK", 2 + 7);
     assert_eq!(ask.fg, Color::Red);
     assert!(ask.modifier.contains(Modifier::BOLD));
-    assert_eq!(cell_of(&buffer, "cobalt ! ASK", 2 + 13).fg, Color::DarkGray);
+    assert_quiet(&cell_of(&buffer, "cobalt ! ASK", 2 + 13));
+}
+
+/// Quiet is the terminal's own foreground, dimmed: no fixed grey, which a
+/// theme's bright black can make invisible.
+fn assert_quiet(cell: &ratatui::buffer::Cell) {
+    assert_eq!(cell.fg, Color::Reset);
+    assert!(cell.modifier.contains(Modifier::DIM));
 }
 
 #[test]
 fn test_the_asks_cursor_and_numbers_are_highlighted_and_settled_asks_are_grey() {
     let buffer = buffer_of(&toned(), true);
-    assert_eq!(cell_of(&buffer, "> ask-a", 0).fg, Color::Yellow);
+    assert_eq!(cell_of(&buffer, "> ask-a", 0).fg, Color::Magenta);
     assert_eq!(cell_of(&buffer, "> ask-a", 2).fg, Color::Reset);
-    assert_eq!(cell_of(&buffer, "1 allow-once", 4).fg, Color::Yellow);
-    assert_eq!(cell_of(&buffer, "ask-b answered", 4).fg, Color::DarkGray);
+    assert_eq!(cell_of(&buffer, "1 allow-once", 4).fg, Color::Magenta);
+    assert_quiet(&cell_of(&buffer, "ask-b answered", 4));
 }
 
 #[test]
@@ -312,24 +319,25 @@ fn test_the_confirmation_prompt_is_bold() {
 #[test]
 fn test_log_entries_are_painted_by_kind() {
     let buffer = buffer_of(&toned(), true);
-    assert_eq!(cell_of(&buffer, "01:01:01", 3).fg, Color::DarkGray);
+    assert_quiet(&cell_of(&buffer, "01:01:01", 3));
     assert!(cell_of(&buffer, "user: hi", 12)
         .modifier
         .contains(Modifier::BOLD));
-    assert_eq!(cell_of(&buffer, "tool Bash: make", 12).fg, Color::Cyan);
+    assert_eq!(cell_of(&buffer, "tool Bash: make", 12).fg, Color::Yellow);
     assert_eq!(cell_of(&buffer, "(exit 2)", 12).fg, Color::Red);
-    assert_eq!(cell_of(&buffer, "01:01:04 started", 12).fg, Color::DarkGray);
+    assert_quiet(&cell_of(&buffer, "01:01:04 started", 12));
 }
 
 #[test]
-fn test_the_users_words_are_bold_blue_and_the_assistants_plain_amber_neither_dim() {
+fn test_the_users_words_are_bold_in_the_default_foreground_and_the_assistants_plain_ansi_blue_neither_dim(
+) {
     let buffer = buffer_of(&toned(), true);
     let user = cell_of(&buffer, "user: hi", 12);
-    assert_eq!(user.fg, Color::Indexed(31));
+    assert_eq!(user.fg, Color::Reset);
     assert!(user.modifier.contains(Modifier::BOLD));
     assert!(!user.modifier.contains(Modifier::DIM));
     let assistant = cell_of(&buffer, "assistant: ok", 12);
-    assert_eq!(assistant.fg, Color::Indexed(130));
+    assert_eq!(assistant.fg, Color::Blue);
     assert!(!assistant.modifier.contains(Modifier::BOLD));
     assert!(!assistant.modifier.contains(Modifier::DIM));
 }
@@ -428,7 +436,7 @@ fn test_the_bottom_line_names_the_scrolling_keys_while_the_log_has_the_focus() {
 #[test]
 fn test_the_bottom_line_is_dim_and_the_seam_never_says_it() {
     let buffer = buffer_of(&toned(), true);
-    assert_eq!(buffer[(2, 23)].fg, Color::DarkGray);
+    assert_eq!(buffer[(2, 23)].fg, Color::Reset);
     assert!(!toned().text().contains("q quit"));
 }
 
@@ -457,8 +465,8 @@ fn test_the_title_is_bold_in_a_dim_rule() {
     let buffer = buffer_of(&toned(), true);
     let at = |text: &str, col| cell_of(&buffer, text, col);
     assert!(at("asks of brisk", 4).modifier.contains(Modifier::BOLD));
-    assert_eq!(at("asks of brisk", 0).fg, Color::DarkGray);
-    assert_eq!(at("asks of brisk", 79).fg, Color::DarkGray);
+    assert_eq!(at("asks of brisk", 0).fg, Color::Reset);
+    assert_eq!(at("asks of brisk", 79).fg, Color::Reset);
 }
 
 #[test]
@@ -557,11 +565,8 @@ fn empty_panes(selected: Option<usize>) -> Frame {
 #[test]
 fn test_an_empty_asks_pane_and_an_empty_log_say_so_in_dim_words() {
     let buffer = buffer_of(&empty_panes(Some(1)), true);
-    assert_eq!(cell_of(&buffer, "(no asks)", 3).fg, Color::DarkGray);
-    assert_eq!(
-        cell_of(&buffer, "(nothing logged yet)", 3).fg,
-        Color::DarkGray
-    );
+    assert_eq!(cell_of(&buffer, "(no asks)", 3).fg, Color::Reset);
+    assert_eq!(cell_of(&buffer, "(nothing logged yet)", 3).fg, Color::Reset);
 }
 
 #[test]
@@ -614,7 +619,7 @@ fn test_the_header_is_bold_for_the_name_dim_for_the_facts_and_red_for_the_asking
     };
     let buffer = buffer_of(&one, true);
     assert!(buffer[(0, 0)].modifier.contains(Modifier::BOLD));
-    assert_eq!(buffer[(13, 0)].fg, Color::DarkGray);
+    assert_eq!(buffer[(13, 0)].fg, Color::Reset);
     let at = (0..80)
         .find(|&x| {
             buffer[(x, 0)].symbol() == "a"
@@ -677,7 +682,7 @@ fn test_a_project_line_is_dim_and_bold() {
     };
     let buffer = buffer_of(&grouped, true);
     let cell = cell_of(&buffer, "[api]", 3);
-    assert_eq!(cell.fg, Color::DarkGray);
+    assert_eq!(cell.fg, Color::Reset);
     assert!(cell.modifier.contains(Modifier::BOLD));
 }
 

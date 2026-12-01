@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 
 use angzarr_embedded::v1::{CommandBook, Uuid};
 use run_ports::{Delivery, FactSink};
-use surface_ports::{HookEvent, ToolStatus};
+use surface_ports::{tool_view, HookEvent, ToolStatus};
 
 /// One thing a hook observed, as the fact that records it.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,6 +30,22 @@ pub enum Observation {
     PromptSubmitted(sessions::RecordPromptSubmitted),
     AssistantText(sessions::RecordAssistantText),
     ToolCall(sessions::RecordToolCall),
+    /// A tool call began (the engine's pre-tool event); closed by the
+    /// [`Observation::ToolCall`] of the same call id.
+    ToolStarted(sessions::RecordToolStarted),
+    TaskCompleted(sessions::RecordTaskCompleted),
+    TaskCreated(sessions::RecordTaskCreated),
+    InstructionsLoaded(sessions::RecordInstructionsLoaded),
+    PromptExpanded(sessions::RecordPromptExpanded),
+    ElicitationAnswered(sessions::RecordElicitationAnswered),
+    ElicitationAsked(sessions::RecordElicitationAsked),
+    EngineSessionEnded(sessions::RecordEngineSessionEnded),
+    ToolDenied(sessions::RecordToolDenied),
+    Notified(sessions::RecordNotified),
+    SubagentStopped(sessions::RecordSubagentStopped),
+    SubagentStarted(sessions::RecordSubagentStarted),
+    TurnFailed(sessions::RecordTurnFailed),
+    ToolFailed(sessions::RecordToolFailed),
     TurnEnded(sessions::RecordTurnEnded),
     Compaction(sessions::RecordCompaction),
     /// The engine started a new conversation in the session (claude's
@@ -122,13 +138,190 @@ pub fn observe(event: &HookEvent) -> Vec<Observation> {
                 })
             })
             .collect(),
-        "turn_end" => vec![Observation::TurnEnded(sessions::RecordTurnEnded {
-            prompt_id: event.prompt_id.clone(),
-            extra: event.extra.clone(),
-        })],
+        // A sub-agent's inner calls are not the session's wait (the outer
+        // Task call is); a start with no id could never be closed.
+        "pre_tool" if event.agent_id.is_empty() && !event.tool_use_id.is_empty() => {
+            vec![Observation::ToolStarted(sessions::RecordToolStarted {
+                prompt_id: event.prompt_id.clone(),
+                tool_use_id: event.tool_use_id.clone(),
+                tool: event.tool.clone(),
+                extra: event.extra.clone(),
+            })]
+        }
+        // A sub-agent's own stop is SubagentStop, never this: an inner one is not the turn's end.
+        "turn_end" if event.agent_id.is_empty() => {
+            vec![Observation::TurnEnded(sessions::RecordTurnEnded {
+                prompt_id: event.prompt_id.clone(),
+                extra: event.extra.clone(),
+            })]
+        }
         "session_start" => session_start(event),
         "compaction_before" => vec![compaction(event, sessions::CompactionPhase::Before)],
         "compaction_after" => vec![compaction(event, sessions::CompactionPhase::After)],
+        _ => observe_recorded(event),
+    }
+}
+
+/// The observations of the capture kinds beyond the transcript's own (a
+/// failure, a sub-agent, a notification...): each a plain record.
+fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
+    match event.event.as_str() {
+        "post_tool_failure" if !event.tool_use_id.is_empty() => {
+            let error = detail(event, "error");
+            vec![Observation::ToolFailed(sessions::RecordToolFailed {
+                prompt_id: event.prompt_id.clone(),
+                tool_use_id: event.tool_use_id.clone(),
+                tool: event.tool.clone(),
+                error_bytes: error.len() as u64,
+                error_sha256: digest(error),
+                is_interrupt: detail(event, "is_interrupt") == "true",
+                duration_ms: detail(event, "duration_ms").parse().ok(),
+                extra: event.extra.clone(),
+            })]
+        }
+        "turn_failure" => {
+            let details = detail(event, "error_details");
+            vec![Observation::TurnFailed(sessions::RecordTurnFailed {
+                prompt_id: event.prompt_id.clone(),
+                error: detail(event, "error").to_string(),
+                details_bytes: details.len() as u64,
+                details_sha256: digest(details),
+                extra: event.extra.clone(),
+            })]
+        }
+        "subagent_start" if !event.agent_id.is_empty() => {
+            vec![Observation::SubagentStarted(
+                sessions::RecordSubagentStarted {
+                    prompt_id: event.prompt_id.clone(),
+                    agent_id: event.agent_id.clone(),
+                    agent_type: detail(event, "agent_type").to_string(),
+                    extra: event.extra.clone(),
+                },
+            )]
+        }
+        "subagent_stop" if !event.agent_id.is_empty() => {
+            let said = &event.last_assistant_message;
+            vec![Observation::SubagentStopped(
+                sessions::RecordSubagentStopped {
+                    prompt_id: event.prompt_id.clone(),
+                    agent_id: event.agent_id.clone(),
+                    agent_type: detail(event, "agent_type").to_string(),
+                    message_bytes: said.len() as u64,
+                    message_sha256: digest(said),
+                    extra: event.extra.clone(),
+                },
+            )]
+        }
+        "notification" => {
+            let message = detail(event, "message");
+            vec![Observation::Notified(sessions::RecordNotified {
+                prompt_id: event.prompt_id.clone(),
+                notification_type: detail(event, "notification_type").to_string(),
+                title: tool_view::summary_line(detail(event, "title")),
+                message_bytes: message.len() as u64,
+                message_sha256: digest(message),
+                extra: event.extra.clone(),
+            })]
+        }
+        "permission_denied" if !event.tool_use_id.is_empty() => {
+            vec![Observation::ToolDenied(sessions::RecordToolDenied {
+                prompt_id: event.prompt_id.clone(),
+                tool_use_id: event.tool_use_id.clone(),
+                tool: event.tool.clone(),
+                reason: tool_view::summary_line(&event.reason),
+                extra: event.extra.clone(),
+            })]
+        }
+        "session_end" => vec![Observation::EngineSessionEnded(
+            sessions::RecordEngineSessionEnded {
+                native_session: event.native_session.clone(),
+                reason: event.reason.clone(),
+                extra: event.extra.clone(),
+            },
+        )],
+        _ => observe_more(event),
+    }
+}
+
+/// The observations of the interaction kinds (an elicitation, an expansion, the
+/// instructions loaded, a task): each a plain record.
+fn observe_more(event: &HookEvent) -> Vec<Observation> {
+    match event.event.as_str() {
+        "elicitation" => {
+            let message = detail(event, "message");
+            vec![Observation::ElicitationAsked(
+                sessions::RecordElicitationAsked {
+                    prompt_id: event.prompt_id.clone(),
+                    mcp_server: detail(event, "mcp_server_name").to_string(),
+                    mode: detail(event, "mode").to_string(),
+                    elicitation_id: detail(event, "elicitation_id").to_string(),
+                    message_bytes: message.len() as u64,
+                    message_sha256: digest(message),
+                    extra: event.extra.clone(),
+                },
+            )]
+        }
+        "elicitation_result" => {
+            let content = detail(event, "content");
+            vec![Observation::ElicitationAnswered(
+                sessions::RecordElicitationAnswered {
+                    prompt_id: event.prompt_id.clone(),
+                    mcp_server: detail(event, "mcp_server_name").to_string(),
+                    mode: detail(event, "mode").to_string(),
+                    elicitation_id: detail(event, "elicitation_id").to_string(),
+                    action: detail(event, "action").to_string(),
+                    content_bytes: content.len() as u64,
+                    content_sha256: digest(content),
+                    extra: event.extra.clone(),
+                },
+            )]
+        }
+        "prompt_expansion" => {
+            let args = detail(event, "command_args");
+            vec![Observation::PromptExpanded(
+                sessions::RecordPromptExpanded {
+                    prompt_id: event.prompt_id.clone(),
+                    expansion_type: detail(event, "expansion_type").to_string(),
+                    command_name: detail(event, "command_name").to_string(),
+                    command_source: detail(event, "command_source").to_string(),
+                    args_bytes: args.len() as u64,
+                    args_sha256: digest(args),
+                    expansion_bytes: event.prompt.len() as u64,
+                    expansion_sha256: digest(&event.prompt),
+                    extra: event.extra.clone(),
+                },
+            )]
+        }
+        "instructions_loaded" => vec![Observation::InstructionsLoaded(
+            sessions::RecordInstructionsLoaded {
+                prompt_id: event.prompt_id.clone(),
+                file_path: detail(event, "file_path").to_string(),
+                memory_type: detail(event, "memory_type").to_string(),
+                load_reason: detail(event, "load_reason").to_string(),
+                globs: detail(event, "globs").lines().map(str::to_string).collect(),
+                trigger_file_path: detail(event, "trigger_file_path").to_string(),
+                parent_file_path: detail(event, "parent_file_path").to_string(),
+                extra: event.extra.clone(),
+            },
+        )],
+        "task_created" if !detail(event, "task_id").is_empty() => {
+            vec![Observation::TaskCreated(sessions::RecordTaskCreated {
+                prompt_id: event.prompt_id.clone(),
+                task_id: detail(event, "task_id").to_string(),
+                subject: tool_view::summary_line(detail(event, "task_subject")),
+                teammate_name: detail(event, "teammate_name").to_string(),
+                extra: event.extra.clone(),
+            })]
+        }
+        "task_completed" if !detail(event, "task_id").is_empty() => {
+            vec![Observation::TaskCompleted(sessions::RecordTaskCompleted {
+                prompt_id: event.prompt_id.clone(),
+                task_id: detail(event, "task_id").to_string(),
+                subject: tool_view::summary_line(detail(event, "task_subject")),
+                teammate_name: detail(event, "teammate_name").to_string(),
+                extra: event.extra.clone(),
+            })]
+        }
         _ => Vec::new(),
     }
 }
@@ -174,6 +367,28 @@ fn session_start(event: &HookEvent) -> Vec<Observation> {
     held
 }
 
+/// The event's own text field `key` ([`HookEvent::details`]); empty when the
+/// payload had none.
+fn detail<'a>(event: &'a HookEvent, key: &str) -> &'a str {
+    event.details.get(key).map_or("", String::as_str)
+}
+
+/// The key an elicitation's fact is deduplicated by: its id, else (the engine
+/// gave none) the first 16 characters of its text's digest.
+fn keyed<'a>(id: &'a str, sha256: &'a str) -> &'a str {
+    if id.is_empty() {
+        sha256.get(..16).unwrap_or(sha256)
+    } else {
+        id
+    }
+}
+
+/// The SHA-256 (lowercase hex) of `text`: what free text is recorded as
+/// beside its size.
+fn digest(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
 /// The SessionStart source of a clear (claude's `/clear`).
 const CLEAR: &str = "clear";
 
@@ -206,6 +421,42 @@ impl Observation {
                 format!("hook:text:{session}:{}:{}", f.message_id, f.index)
             }
             Observation::ToolCall(f) => format!("hook:tool:{session}:{}", f.tool_use_id),
+            Observation::ToolStarted(f) => format!("hook:tool-start:{session}:{}", f.tool_use_id),
+            Observation::ToolFailed(f) => format!("hook:tool-failed:{session}:{}", f.tool_use_id),
+            Observation::TurnFailed(f) => format!("hook:turn-failed:{session}:{}", f.prompt_id),
+            Observation::SubagentStarted(f) => {
+                format!("hook:subagent-start:{session}:{}", f.agent_id)
+            }
+            Observation::SubagentStopped(f) => {
+                format!("hook:subagent-stop:{session}:{}", f.agent_id)
+            }
+            Observation::Notified(f) => format!(
+                "hook:notify:{session}:{}:{}",
+                f.prompt_id,
+                f.message_sha256.get(..16).unwrap_or(&f.message_sha256)
+            ),
+            Observation::ToolDenied(f) => format!("hook:tool-denied:{session}:{}", f.tool_use_id),
+            Observation::EngineSessionEnded(f) => format!(
+                "hook:engine-end:{session}:{}:{}",
+                f.native_session, f.reason
+            ),
+            Observation::ElicitationAsked(f) => format!(
+                "hook:elicit:{session}:{}",
+                keyed(&f.elicitation_id, &f.message_sha256)
+            ),
+            Observation::ElicitationAnswered(f) => format!(
+                "hook:elicit-result:{session}:{}",
+                keyed(&f.elicitation_id, &f.content_sha256)
+            ),
+            Observation::PromptExpanded(f) => {
+                format!("hook:expand:{session}:{}:{}", f.prompt_id, f.command_name)
+            }
+            Observation::InstructionsLoaded(f) => format!(
+                "hook:instructions:{session}:{}:{}:{}",
+                f.prompt_id, f.load_reason, f.file_path
+            ),
+            Observation::TaskCreated(f) => format!("hook:task-created:{session}:{}", f.task_id),
+            Observation::TaskCompleted(f) => format!("hook:task-completed:{session}:{}", f.task_id),
             Observation::TurnEnded(f) => format!("hook:turn-end:{session}:{}", f.prompt_id),
             Observation::Cleared(f) => format!("hook:clear:{session}:{}", f.native_session),
             // As `sessions::bind_book` keys it, so the hook's bind and any
@@ -243,6 +494,20 @@ impl Observation {
             Observation::PromptSubmitted(f) => any(f),
             Observation::AssistantText(f) => any(f),
             Observation::ToolCall(f) => any(f),
+            Observation::ToolStarted(f) => any(f),
+            Observation::TaskCompleted(f) => any(f),
+            Observation::TaskCreated(f) => any(f),
+            Observation::InstructionsLoaded(f) => any(f),
+            Observation::PromptExpanded(f) => any(f),
+            Observation::ElicitationAnswered(f) => any(f),
+            Observation::ElicitationAsked(f) => any(f),
+            Observation::EngineSessionEnded(f) => any(f),
+            Observation::ToolDenied(f) => any(f),
+            Observation::Notified(f) => any(f),
+            Observation::SubagentStopped(f) => any(f),
+            Observation::SubagentStarted(f) => any(f),
+            Observation::TurnFailed(f) => any(f),
+            Observation::ToolFailed(f) => any(f),
             Observation::TurnEnded(f) => any(f),
             Observation::Compaction(f) => any(f),
             Observation::Cleared(f) => any(f),
@@ -324,6 +589,20 @@ fn is_capture_fact(book: &CommandBook) -> bool {
             url::<sessions::RecordPromptSubmitted>(),
             url::<sessions::RecordAssistantText>(),
             url::<sessions::RecordToolCall>(),
+            url::<sessions::RecordToolStarted>(),
+            url::<sessions::RecordTaskCompleted>(),
+            url::<sessions::RecordTaskCreated>(),
+            url::<sessions::RecordInstructionsLoaded>(),
+            url::<sessions::RecordPromptExpanded>(),
+            url::<sessions::RecordElicitationAnswered>(),
+            url::<sessions::RecordElicitationAsked>(),
+            url::<sessions::RecordEngineSessionEnded>(),
+            url::<sessions::RecordToolDenied>(),
+            url::<sessions::RecordNotified>(),
+            url::<sessions::RecordSubagentStopped>(),
+            url::<sessions::RecordSubagentStarted>(),
+            url::<sessions::RecordTurnFailed>(),
+            url::<sessions::RecordToolFailed>(),
             url::<sessions::RecordTurnEnded>(),
             url::<sessions::RecordCompaction>(),
             url::<sessions::RecordConversationCleared>(),

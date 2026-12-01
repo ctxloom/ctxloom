@@ -22,6 +22,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-contract-daemon-hosting",
             "daemon-api-contract-draining",
             "daemon-api-contract-client-version",
+            "daemon-api-contract-client-api-revision",
             "daemon-api-contract-home-gone",
             "daemon-api-contract-age-invalid",
             "daemon-api-contract-etag-invalid",

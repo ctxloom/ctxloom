@@ -74,6 +74,12 @@ impl SchedulerDues {
     }
 }
 
+impl held_projection::Behindness for SchedulerDues {
+    fn behind(&self) -> Vec<held_projection::Behind> {
+        self.held.behind()
+    }
+}
+
 impl ProjectorHandler for SchedulerDues {
     fn name(&self) -> &str {
         self.held.name()

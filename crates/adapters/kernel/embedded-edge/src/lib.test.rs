@@ -1,9 +1,12 @@
 //! The edge adapter's pure conversions. RED (S5): stubs.
 
+use angzarr_embedded::coded_diagnostic::Report;
+use angzarr_embedded::v1::Cover;
+use angzarr_embedded::Rejected;
 use angzarr_embedded::{Failure, KernelError, Malformed};
 use run_ports::Arrival;
 
-use crate::{host_arrival, unserved};
+use crate::{host_arrival, projector_failures, unserved};
 
 // NEW-DESIGN (review question 6: the core's own Arrival, converted here).
 #[test]
@@ -53,6 +56,31 @@ fn a_kernel_failure_is_passed_as_it_is() {
     let failure = Failure::Kernel(KernelError::ChainTooDeep { limit: 8 });
     let converted = unserved(angzarr_embedded_host::Unserved::Failed(failure.clone()));
     assert_eq!(converted, run_ports::Unserved::Failed(failure));
+}
+
+// A projector's failure after its commit is named: the one a chain's
+// `Failure::Projection` holds, or a simple call's `SyncProjectionFailed`; no
+// other failure names one.
+#[test]
+fn a_projectors_failure_is_named_with_its_cause() {
+    let cause = Report::new("held-projection-gap-unfilled").arg("projector", "board");
+    let chain: Failure<Rejected> = Failure::Projection {
+        committed: Vec::new(),
+        failures: vec![("board".to_string(), cause.clone())],
+        dead_letters: Vec::new(),
+    };
+    assert_eq!(
+        projector_failures(&chain),
+        [("board".to_string(), cause.clone())]
+    );
+    let simple: Failure<Rejected> = Failure::Kernel(KernelError::SyncProjectionFailed {
+        stream: Cover::default(),
+        projector: "index".to_string(),
+        cause: cause.clone(),
+    });
+    assert_eq!(projector_failures(&simple), [("index".to_string(), cause)]);
+    let other: Failure<Rejected> = Failure::Kernel(KernelError::ChainTooDeep { limit: 8 });
+    assert!(projector_failures(&other).is_empty());
 }
 
 // The wrappers over a real `App`, with a tiny aggregate defined here so the
@@ -264,6 +292,115 @@ mod through_an_app {
         assert_eq!(sequences(edge.events(&cover(), 0).await.unwrap()), [0, 1]);
         assert_eq!(sequences(edge.events(&cover(), 1).await.unwrap()), [1]);
         assert!(edge.events(&cover(), 2).await.unwrap().is_empty());
+    }
+
+    /// A projector of the lamp's events that always fails, as a gap fill that
+    /// cannot be had does.
+    struct Broken;
+
+    impl angzarr_embedded::ProjectorHandler for Broken {
+        fn name(&self) -> &str {
+            "broken"
+        }
+
+        async fn dispatch(
+            &self,
+            _request: &angzarr_embedded::angzarr_router::hpb::ProjectRequest,
+        ) -> Result<
+            angzarr_embedded::angzarr_router::hpb::ProjectResponse,
+            angzarr_embedded::angzarr_router::error::CodedError,
+        > {
+            Err(angzarr_embedded::angzarr_router::error::CodedError::bug(
+                "toy-broken",
+                [],
+            ))
+        }
+    }
+
+    /// An edge whose application runs the `Broken` projector on the lamp, and
+    /// the projectors it told as failed.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    async fn broken_edge() -> (
+        EmbeddedEdge<OneStore<MemoryStore>>,
+        Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        let mut registry = Registry::new();
+        registry.aggregate::<Lamp>(Lamp::default).unwrap();
+        registry.projector_handler(&[DOMAIN], Broken).unwrap();
+        let app = App::builder(OneStore::new(MemoryStore::default()), registry)
+            .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
+            .start()
+            .await;
+        let n = AtomicU8::new(0);
+        let edge = EmbeddedEdge::new(Arc::new(app), move || {
+            let n = n.fetch_add(1, Ordering::SeqCst) + 1;
+            Sampled {
+                now: Timestamp {
+                    seconds: i64::from(n),
+                    nanos: 0,
+                },
+                command_id: Uuid::from_bytes([0x70 | n; 16]),
+            }
+        })
+        .exposed([(DOMAIN.to_string(), Expose::Loopback)].into());
+        let said: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let tell = Arc::clone(&said);
+        assert!(edge.failing(Box::new(move |projector, _| {
+            tell.lock().unwrap().push(projector.to_string());
+        })));
+        (edge, said)
+    }
+
+    // A command that committed is answered its success when only a projector
+    // failed after the commit, and the failure is still told for the log.
+    #[tokio::test]
+    async fn handle_answers_success_when_only_a_projection_failed() {
+        let (edge, said) = broken_edge().await;
+        let answered = edge.handle(on()).await.expect("the commit stands");
+        let book = answered.events.expect("events");
+        assert_eq!(book.cover, Some(cover()));
+        assert_eq!(book.pages.len(), 1);
+        assert_eq!(
+            answered.delivery,
+            angzarr_embedded::v1::DeliveryOutcome::Applied
+        );
+        assert_eq!(*said.lock().unwrap(), ["broken"]);
+        assert_eq!(edge.events(&cover(), 0).await.unwrap().len(), 1);
+    }
+
+    // The same through the exposure seam, the hook listener's path.
+    #[tokio::test]
+    async fn serve_answers_success_when_only_a_projection_failed() {
+        let (edge, said) = broken_edge().await;
+        let answered = edge
+            .serve(on(), Arrival::Loopback)
+            .await
+            .expect("the commit stands");
+        assert_eq!(answered.events.expect("events").pages.len(), 1);
+        assert_eq!(*said.lock().unwrap(), ["broken"]);
+    }
+
+    // A SIMPLE request whose named projector failed is answered its success
+    // with no projection (the caller reads, as it does when none comes back);
+    // the failure is told.
+    #[tokio::test]
+    async fn serve_sync_answers_without_the_projection_when_the_named_one_failed() {
+        let (edge, said) = broken_edge().await;
+        let synced = edge
+            .serve_sync(on(), vec!["broken".to_string()], Arrival::Loopback)
+            .await
+            .expect("the commit stands");
+        assert!(synced.projections.is_empty());
+        assert_eq!(
+            synced.answered.delivery,
+            angzarr_embedded::v1::DeliveryOutcome::Applied
+        );
+        assert_eq!(synced.answered.events.expect("events").cover, Some(cover()));
+        assert_eq!(*said.lock().unwrap(), ["broken"]);
+        assert_eq!(edge.events(&cover(), 0).await.unwrap().len(), 1);
     }
 
     /// What an edge told of the books it applied: each one's arrival.

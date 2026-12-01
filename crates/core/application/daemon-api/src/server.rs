@@ -64,6 +64,9 @@ pub trait Hosting: Send + Sync {
     /// Why its start-up catch-up (or its sweep) failed, while no later
     /// catch-up has succeeded (OD-52): it serves anyway, and says so.
     fn start_up_failed(&self) -> Option<String>;
+    /// Each stream a projector is behind on (a gap fill failed and no fold
+    /// has passed it since): what it answers for them may be out of date.
+    fn projections_behind(&self) -> Vec<held_projection::Behind>;
     /// The daemon's home's ctxloom directory, once it is gone (OD-60; owner
     /// ruling 2026-11-17: the daemon never makes a file in its home again
     /// once it has started); none while it is there, or cannot be told.
@@ -305,6 +308,15 @@ pub trait Calls: Send + Sync {
         Vec::new()
     }
 
+    /// The "as of" notices a read of `projectors` carries (a read of a
+    /// projection that is behind says how current it is, and only then):
+    /// what its edge attaches to the answer's `NOTICE_METADATA`. An edge
+    /// with no projections to ask, none.
+    fn as_of(&self, projectors: &[&str]) -> Vec<v1::Notice> {
+        let _ = projectors;
+        Vec::new()
+    }
+
     /// Whether a request whose caller is `caller` is served (owner,
     /// 2026-11-18): the edge asks it of every request that carries a
     /// `Caller`, before its use case. The daemon admits only a client of its
@@ -388,6 +400,10 @@ fn not_served(method: &str) -> ApiError {
 impl<E: Edge + 'static> Calls for Api<E> {
     fn warnings(&self) -> Vec<v1::Notice> {
         Api::warnings(self)
+    }
+
+    fn as_of(&self, projectors: &[&str]) -> Vec<v1::Notice> {
+        crate::AsOf::of_reads(projectors, &self.parts.hosting.projections_behind())
     }
 
     fn admit(&self, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
@@ -1365,6 +1381,13 @@ impl<E: Edge + 'static> Api<E> {
             .start_up_failed()
             .map(|why| crate::StartUpIncomplete { why }.notice())
             .into_iter()
+            .chain(
+                self.parts
+                    .hosting
+                    .projections_behind()
+                    .into_iter()
+                    .map(|behind| crate::ProjectionBehind::from(behind).notice()),
+            )
             .chain(self.handing_over())
             .collect()
     }
@@ -1640,6 +1663,9 @@ impl<E: Edge + 'static> Api<E> {
             let session = self.resource(&index, &record).0;
             (record, session)
         };
+        // When the session's stream last changed as the index folded it (the
+        // index's lock let go first: it is the fold's own).
+        session.state_change_time = self.parts.index.last_recorded(&record.id).map(Into::into);
         let owed = self.parts.pending.pending().pending(&record.id);
         {
             let index = self.parts.index.index();
@@ -1709,16 +1735,24 @@ impl<E: Edge + 'static> Api<E> {
                     .to_string(),
             ),
         };
-        let index = self.parts.index.index();
-        Ok(index
-            .records()
-            .into_iter()
-            .filter(|record| match &project {
-                None => true,
-                Some(harp) => index.project_harp(&record.project_id) == Some(harp.as_str()),
-            })
-            .map(|record| self.resource(&index, &record))
-            .collect())
+        let mut found: Vec<(v1::Session, View)> = {
+            let index = self.parts.index.index();
+            index
+                .records()
+                .into_iter()
+                .filter(|record| match &project {
+                    None => true,
+                    Some(harp) => index.project_harp(&record.project_id) == Some(harp.as_str()),
+                })
+                .map(|record| self.resource(&index, &record))
+                .collect()
+        };
+        // When each session's stream last changed as the index folded it.
+        for (session, _) in &mut found {
+            session.state_change_time =
+                self.parts.index.last_recorded(&session.uid).map(Into::into);
+        }
+        Ok(found)
     }
 
     /// `ListSessions`: a project's sessions (or every project's), in a

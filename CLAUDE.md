@@ -2456,6 +2456,47 @@ the pace. The start's sweep runs BEFORE the daemon is advertised (its
 discovery file published), so the first command that finds a new daemon
 finds the record whole (T18).
 
+A COMMAND OR FACT THAT COMMITTED IS ANSWERED SUCCESS WHEN ONLY A PROJECTOR
+FAILED AFTER THE COMMIT (owner ruling 2026-11-30): angzarr reports a failed
+projector as `Failure::Projection` (a chain) or `SyncProjectionFailed` (a
+simple call's named one) although the events are committed, and a retry is a
+DUPLICATE; `embedded-edge`'s `EmbeddedEdge` (`handle`, `serve`, `serve_sync`:
+so the hook listener, the daemon's service and the in-process `EdgeSink` alike)
+answers the success the caller would have had (`committed_despite`: the
+committed events, delivery Applied; a `HandleSync` whose named projector
+failed answers the stream with no events and NO projection, which its callers
+already read back from `GetSession` as when none comes back; a retried commit
+is reported Applied too, an accepted imprecision) and the failure is still
+logged (`ERROR: the projector <name> failed after a commit: ...`). A
+PROJECTOR BEHIND is said, not hidden: when a gap fill fails
+(`held-projection-gap-unfilled`, the handler's error) `Held` keeps the
+missing range per stream (`Held::behind`, `held_projection::Behind`: projector,
+stream, `from..to`, and `as_of`, the newest instant folded there) until a
+later fold passes it, state of the fold itself. Every read model implements
+`held_projection::Behindness`, the daemon lists them (`Projectors::behindness`,
+`Shared`'s `behindness`, `Hosting::projections_behind`), and `Api::warnings`
+chains one notice per stream behind (`daemon-api-projection-behind`, args
+`projector`, `domain`, `root`, `from`, `to`, with a `-fix`; wording a DRAFT)
+between the start-up's and the hand-over's, so it rides `Daemon.warnings` and
+every answer's `WARNING_METADATA` and clears when the projector catches up.
+HOW CURRENT A READ IS (owner ruling 2026-11-30, "sessions now; as-of only when
+behind"): the fold keeps, per stream, the newest `recorded_at` it folded
+(`Held::last_recorded(domain, root)`, `SessionIndexes::last_recorded(id)`).
+`Session.state_change_time` (field 27) has TWO meanings: on `GetSession`,
+`ListSessions` and `SearchSessions` it is when the session's stream LAST
+CHANGED AS THE INDEX FOLDED IT ("last event folded"); in the `ctxloom top`
+watch it is the session's LAST ACTIVITY from the timeline (below), which
+`top` keeps and overwrites. Any other read of a projection (the session reads'
+`session-index`, `pending-messages` and `daemon-board`, the approvals' and
+trusts') carries an "as of" notice ONLY WHILE its projection is behind:
+`daemon-api-as-of`, args `projector` and `time` (RFC 3339, UTC; wording a
+DRAFT), the newest instant that projector folded on the streams it is behind
+on (`daemon_api::AsOf`, `Calls::as_of`, attached by `daemon_api_grpc`'s
+`answer_as_of` as `NOTICE_METADATA`), which the client hears like a warning
+(`DaemonClient::heard_notices`) and the command says once on stderr; a normal
+answer carries none. The library reads read the files, not a projection, and
+carry none.
+
 SWEEP, RE-HOST AND T21 (slice 4 U6; T18, T19, S18, S47, OD-19). The start's
 sweep releases a lost run's checkout WIP-safe (`LostCheckouts`: only one
 under ctxloom's own `<home>/.ctxloom/worktrees/`, never the project; the
@@ -3350,9 +3391,8 @@ default off a terminal) prints one `ctxloom.v1.TopEvent` per line: a
 daemon serves (`top` never starts one; it looks for one every 500 ms,
 `ctxloom-wiring`'s `top::DAEMON_LOOK`, the one thing looked for on a timer,
 and a draining daemon is none) and again when a daemon is lost. A request
-carries a scope (the project's list, one session, or its subtree:
-`WatchTopRequest.session`, `subtree`; `--owner` and `--log` name sessions the
-project must have, else `SessionNotFound`) and filters (states, default LIVE
+carries a scope (every project's list, the default from any directory, a directory in no project included (owner 2026-11-30); `--here` is the project the command runs in, and `--all` is accepted and says nothing more; one session, or its subtree:
+`WatchTopRequest.session`, `subtree`; `--owner` and `--log`, and a session given by its harp alone, name sessions of the project the command is in (the `here` that `TopSource::open`'s `make` is given, even where the scope is every project's) that it must have, else `SessionNotFound`) and filters (states, default LIVE
 alone; agents, profiles, tags, engines, owners), which are the DAEMON's;
 sorting (`--sort`, `session_cli::top::Sort`) orders the snapshot and is the
 client's. The watch is PUSHED, not polled: `daemon_api::top`'s `TopStream`
@@ -3407,10 +3447,22 @@ with a waiting ask says `ASK` after an icon (`ASK x2` when two wait; the raised
 hand `screen::ICON_UTF8`, two columns wide, where the locale is UTF-8, else
 `!`, `ICON_ASCII`; the display chooses it, `Screen::with_icon`, and the text seam
 always says `!`), in place of its own state word, and there is no ASKS column.
-The asks pane lists the selected session's waiting asks first (the one the
+THE TABLE LABELS BY TITLE, AND DETAILS HOLD THE REST (owner 2026-11-30, DRAFT words): the columns are `NAME STATE AGENT HARP`. NAME is the session's label (`screen::label_of`: its title, else its first prompt cut at 40 characters, else its harp; the tree's indent kept); HARP is the harp in a quiet tone, left empty where the label is the harp. Profiles, engine and owner left the table. `d` or Enter opens the selected session's DETAILS in the reading pane's place (`Frame.details`, drawn by the text seam as `--- details of <harp>` and its lines, which replace the asks and log sections; the display wraps long values), Esc closes them, and they follow the selection. They say the `Session` as the watch pushed it (no further call): title first, first prompt, full name, state with its age, agent, engine, profiles, tags, owner, children, started, ended, native session, project root, output folder, the grant's MCP servers and permissions, last failure and the waiting asks. The incarnation is no field of `Session`, so it is not shown. The on-screen filter `name=<text>` matches the title, the first prompt or the harp (case-insensitively, as a substring), and `--sort name` orders by the label. The harness names a row by its HARP column (`harp_of`), and the seam's `highlighted:` line names harps (`Frame.harps`).
+SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its urgency (`inform` if left empty, `wake`, `steer`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default urgency is `inform` for every target (every session supports it); the daemon's own refusals for a wake or steer the target cannot take are shown as they are. The `allow-always` rule write of an answer is still done in `top`'s process (`LibraryRules`), a departure from "all interaction through the daemon" to be moved into the daemon.
+THE LOG SCROLLS (owner 2026-11-30, DRAFT help text): Tab cycles the focus table, asks, log. With the log focused PgUp/PgDn move a page of entries (a third of the terminal's height, 8 until it is told), Home goes to the oldest, End to the newest, Up/Down one entry; the mouse wheel (crossterm mouse capture, `Tui::take`) scrolls the log whatever has the focus. A log scrolled back HOLDS its view per session (`Screen::log_end`: the entries in view and how many existed when it was left) and ends with a `↓ N new` line counting what arrived since; End, or paging to the newest, follows again. The screen keeps every entry the watch sent (the watch opens each log from its first entry, so no `log_from_seq` resume is needed for older ones); the seam names the keys `pgup`, `pgdn`, `home`, `end`. The asks pane lists the selected session's waiting asks first (the one the
 digit keys answer is marked `>`, as the table marks its row), then at most
 `SETTLED_SHOWN` (3) settled ones, newest first, each `<ask> <state> <option>
-<tool> <excerpt>` so a narrow terminal cuts the excerpt and not the state. A
+<tool> <excerpt>` so a narrow terminal cuts the excerpt and not the state. The
+`>` ask shows its input in FULL (`screen::input_of`): a Bash call's command
+keeps its own line breaks (its first line on the ask's own line), any other
+JSON input is pretty-printed under the tool's name, one that is no JSON is
+shown as it is, each continuation indented four columns under the options line,
+past `INPUT_LINES` (30) ending with an ellipsis and `(N more lines)`; the
+painter wraps those indented lines to the pane and clips an ask taller than
+two thirds of the pane with the same marker (`tui::wrap`). The excerpt is
+journaled up to `approvals::EXCERPT_BYTES` (4096), so nothing more is
+recorded for it; the frame stays free of colour and the text seam prints the
+same lines. A
 refused answer's notice is drawn before the next key is read (the loop stops
 reading keys after an answer until it has drawn), so it is never cleared unseen,
 and every status text is cleaned to plain single lines (`plain`) so no
@@ -3426,7 +3478,8 @@ state still wins, and `ended` keeps its word. The on-screen `state=` filter matc
 `Session.activity` (field 30, additive, nested enum `Session.Activity`:
 `WORKING`, `IDLE`, unspecified for a session not live or with no timeline, which
 the screen then says `live`) and `Session.state_change_time`
-(field 27, additive) in the top watch: the time of the session timeline's
+(field 27, additive; on a plain session read it means the stream's last event
+folded, above) in the top watch: the time of the session timeline's
 NEWEST entry of any kind (prompt, words, tool call, turn end, lifecycle, ask;
 `TimelineIndex::last_activity_at`, so every log entry resets the age), else the
 end time of an ended session, else
@@ -3714,8 +3767,12 @@ waiting, the rule written, then the ask answered; off a terminal without
 `--yes` it previews (exit 17 under `--detailed-exitcode`), at one it asks
 `[y/N]`; a rule written for an ask settled meanwhile stays,
 `daemon-api-contract-approval-rule-kept` (exit 48).
-AN ASK IS ANSWERED IN ITS OWN PROJECT, whatever project the command or
-`ctxloom top --all` runs from: `session approvals answer` takes the ask's
+AN ASK IS ANSWERED IN ITS OWN PROJECT, whatever project, or none, the command or
+`ctxloom top` runs from (owner 2026-11-30: `approvals_caller` makes
+`Caller::user_anywhere` where the directory is in no project, which names an
+ask by its full name alone and refuses a bare `ask-...` name or a harp with
+`daemon-api-contract-approval-needs-project`, whose fix names the full
+name): `session approvals answer` takes the ask's
 full name `projects/{p}/approvals/{ask}` (`Caller::approval`; the bare
 `ask-...` name and a session's harp are still this project's), and an
 `allow-always` writes its rule under the root of the ASK's project

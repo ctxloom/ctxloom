@@ -192,6 +192,31 @@ impl Projectors {
         }
     }
 
+    /// Every read model held, asked where it is behind.
+    pub fn behindness(&self) -> Vec<Arc<dyn held_projection::Behindness>> {
+        fn each<T: held_projection::Behindness + Clone + 'static>(
+            model: &Option<T>,
+        ) -> Option<Arc<dyn held_projection::Behindness>> {
+            model
+                .as_ref()
+                .map(|model| Arc::new(model.clone()) as Arc<dyn held_projection::Behindness>)
+        }
+        [
+            each(&self.board),
+            each(&self.pending),
+            each(&self.index),
+            each(&self.trusts),
+            each(&self.approvals),
+            each(&self.timelines),
+            each(&self.due),
+            each(&self.checkouts),
+            each(&self.launches),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
     /// Register each read model in `registry`, on its sources.
     fn register(self, registry: &mut Registry) {
         // The registrations are fixed here, so a failure is a bug of this

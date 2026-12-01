@@ -408,10 +408,21 @@ fn test_the_bottom_line_follows_the_focus_to_the_asks() {
         ..toned()
     });
     assert!(
-        line.contains("up/down ask") && line.contains("tab table"),
+        line.contains("up/down ask") && line.contains("tab log"),
         "{line:?}"
     );
     assert!(!line.contains("filter"), "{line:?}");
+}
+
+#[test]
+fn test_the_bottom_line_names_the_scrolling_keys_while_the_log_has_the_focus() {
+    let line = last_line(&Frame {
+        log_focused: true,
+        ..toned()
+    });
+    for key in ["pgup/pgdn", "home", "end", "tab table"] {
+        assert!(line.contains(key), "{key} in {line:?}");
+    }
 }
 
 #[test]
@@ -492,51 +503,14 @@ fn painted_rows(frame: &Frame, width: u16) -> Vec<String> {
         .collect()
 }
 
-const WITH: &str = "NAME   STATE AGENT    PROFILES ENGINE OWNER";
-
-#[test]
-fn test_the_profiles_column_goes_when_no_row_has_a_profile() {
-    let lines = painted_rows(
-        &table(WITH, &["amber  live  reviewer          claude amber"]),
-        80,
-    );
-    assert!(lines.iter().all(|l| !l.contains("PROFILES")), "{lines:#?}");
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.starts_with("  NAME   STATE AGENT    ENGINE OWNER")),
-        "{lines:#?}"
-    );
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.starts_with("  amber  live  reviewer claude amber")),
-        "{lines:#?}"
-    );
-}
-
-#[test]
-fn test_the_profiles_column_stays_when_a_row_has_one() {
-    let lines = painted_rows(
-        &table(
-            WITH,
-            &[
-                "amber  live  reviewer default  claude amber",
-                "brisk  live  fixer             claude amber",
-            ],
-        ),
-        80,
-    );
-    assert!(lines.iter().any(|l| l.contains("PROFILES")), "{lines:#?}");
-    assert!(lines.iter().any(|l| l.contains("default")), "{lines:#?}");
-}
+const WITH: &str = "NAME   STATE AGENT    HARP";
 
 #[test]
 fn test_a_row_wider_than_the_terminal_ends_in_an_ellipsis_in_its_last_column() {
     let lines = painted_rows(
         &table(
             WITH,
-            &["amber  live  reviewer          claude amber-quiet-heron-with-a-long-name"],
+            &["amber  live  reviewer amber-quiet-heron-with-a-long-name"],
         ),
         40,
     );
@@ -546,7 +520,7 @@ fn test_a_row_wider_than_the_terminal_ends_in_an_ellipsis_in_its_last_column() {
         .expect("the row");
     assert_eq!(row.chars().count(), 40, "{row:?}");
     assert!(row.ends_with('\u{2026}'), "{row:?}");
-    assert!(row.contains("claude amber-q"), "{row:?}");
+    assert!(row.contains("reviewer amber-q"), "{row:?}");
 }
 
 #[test]
@@ -785,4 +759,54 @@ fn test_a_message_wider_than_the_terminal_is_cut_to_it() {
     let lines = repainted(&frame(), &[(20, 5)]);
     assert_eq!(lines[0].chars().count(), 20, "{lines:#?}");
     assert!(lines[0].starts_with("terminal too small"), "{lines:#?}");
+}
+
+fn painted_asks(asks: Vec<String>, width: u16, height: u16) -> Vec<String> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
+    let frame = Frame { asks, ..frame() };
+    terminal
+        .draw(|screen| paint(screen, &frame, &look(true)))
+        .expect("it paints");
+    let buffer = terminal.backend().buffer().clone();
+    (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| buffer[(x, y)].symbol().to_string())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn test_a_long_line_of_an_ask_is_wrapped_and_not_cut_at_the_terminals_edge() {
+    let long = format!("    {}", "word ".repeat(30));
+    let lines = painted_asks(vec!["> ask-a Bash".to_string(), long], 40, 40);
+    let kept: String = lines.concat();
+    assert_eq!(kept.matches("word").count(), 30, "{lines:#?}");
+}
+
+#[test]
+fn test_an_ask_taller_than_the_pane_ends_with_a_marker_naming_the_lines_hidden() {
+    let asks: Vec<String> = (0..60).map(|n| format!("    input {n}")).collect();
+    let lines = painted_asks(asks, 60, 24);
+    let marker = lines
+        .iter()
+        .find(|l| l.contains(" more lines)"))
+        .unwrap_or_else(|| panic!("{lines:#?}"));
+    assert!(marker.trim_start().starts_with('\u{2026}'), "{marker}");
+    assert!(
+        lines.iter().any(|l| l.contains("log of brisk")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn test_the_line_above_the_bottom_one_names_the_keys_that_act_on_the_session() {
+    let buffer = buffer_of(&toned(), true);
+    let above: String = (0..80).map(|x| buffer[(x, 22)].symbol()).collect();
+    for key in ["m message", "c close", "x stop"] {
+        assert!(above.contains(key), "{key} in {above:?}");
+    }
 }

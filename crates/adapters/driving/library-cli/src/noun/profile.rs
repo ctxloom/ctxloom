@@ -22,7 +22,7 @@ pub(crate) fn read(
             caller: v1::Caller::of(cx.globals(), None),
             ..v1::GetProfileRequest::default()
         };
-        let under = library_api::names::profile_target(&text_arg(sub, "name"));
+        let under = library_api::names::profile_target(&text_arg(sub, "name")).map_err(refused)?;
         let read = cx.served.get_profile(&under, request);
         return served(cx, read, out, err, false, |profile, out, _| {
             text::profile_show(out, &crate::read_back::profile_show(profile))
@@ -71,7 +71,7 @@ fn create(
     let under = if target.is_empty() {
         String::new()
     } else {
-        library_api::names::bundle_target(&target)
+        library_api::names::bundle_target(&target).map_err(refused)?
     };
     let request = v1::CreateProfileRequest {
         profile_id: text_arg(sub, "name"),
@@ -158,7 +158,7 @@ fn modify(
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::UpdateProfileRequest::default()
     };
-    let under = library_api::names::profile_target(&name);
+    let under = library_api::names::profile_target(&name).map_err(refused)?;
     let cx = text_unless_asked(cx);
     crate::answer_written(
         &cx,
@@ -189,7 +189,7 @@ fn edit_in_editor(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let under = library_api::names::profile_target(&text_arg(sub, "name"));
+    let under = library_api::names::profile_target(&text_arg(sub, "name")).map_err(refused)?;
     let ask =
         |validate_only: bool, answers: Vec<v1::Answer>, etag: String| v1::UpdateProfileRequest {
             validate_only,
@@ -288,7 +288,7 @@ fn remove(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let name = text_arg(sub, "name");
-    let under = library_api::names::profile_target(&name);
+    let under = library_api::names::profile_target(&name).map_err(refused)?;
     crate::write::removal_served(
         cx,
         flag(sub, "yes"),

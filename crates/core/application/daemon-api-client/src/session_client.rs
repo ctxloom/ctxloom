@@ -628,8 +628,15 @@ impl<D: Daemons> LibraryReads for Client<D> {
 
     async fn preview_run(&self, request: v1::CreateRunRequest) -> Result<v1::Run, CallError> {
         self.on_daemon(async |api: &D::Api| {
+            let parent = self.library_parent_on(api).await?;
             let request = v1::CreateRunRequest {
-                parent: self.library_parent_on(api).await?,
+                agent: crate::client::agent_named(&parent, &request.agent)?,
+                profiles: request
+                    .profiles
+                    .iter()
+                    .map(|profile| crate::client::profile_named(&parent, profile))
+                    .collect::<Result<_, _>>()?,
+                parent,
                 caller: Some(self.filled(request.caller())),
                 validate_only: true,
                 ..request.clone()
@@ -654,7 +661,7 @@ macro_rules! library_read_requests {
                 self.on_daemon(async |api: &D::Api| {
                     let parent = self.library_parent_on(api).await?;
                     let mut request = request.clone();
-                    request.$target = format!("{parent}{under}");
+                    request.$target = crate::client::joined(&parent, under)?;
                     request.fill_caller_from(&self.caller);
                     api.$method(request).await
                 })
@@ -713,7 +720,7 @@ macro_rules! library_write_requests {
                 self.on_daemon(async |api: &D::Api| {
                     let parent = self.library_parent_on(api).await?;
                     let mut request = request.clone();
-                    request.set_target(format!("{parent}{under}"));
+                    request.set_target(crate::client::joined(&parent, under)?);
                     api.$method(request).await
                 })
                 .await

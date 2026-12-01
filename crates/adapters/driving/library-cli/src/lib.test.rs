@@ -181,9 +181,14 @@ impl Served for ServedBy<'_> {
             config_set: globals.config_set.clone(),
             trusted: false,
         };
+        let named = parent.as_deref().unwrap_or("users/me");
         let asked = library_application::RunRequest {
-            agent: request.agent.clone(),
-            profile: request.profiles.first().cloned().unwrap_or_default(),
+            agent: library_api::names::agent_text(named, &request.agent).map_err(crate::refused)?,
+            profile: library_api::names::profile_text(
+                named,
+                request.profiles.first().map_or("", String::as_str),
+            )
+            .map_err(crate::refused)?,
             fragments: request.fragments.clone(),
             tags: request.tags.clone(),
             engine: request.engine.clone(),
@@ -265,7 +270,7 @@ macro_rules! served_by_library_api {
             ) -> Result<(v1::$response, Vec<v1::Notice>), Failure> {
                 let parent = self.names.parent()?;
                 let request = v1::$request {
-                    $target: format!("{parent}{under}"),
+                    $target: library_api::names::join(&parent, under).map_err(crate::refused)?,
                     ..request
                 };
                 let globals = request.caller_globals().cloned().unwrap_or_default();
@@ -301,7 +306,10 @@ macro_rules! written_by_library_api {
             ) -> Result<v1::$response, Failure> {
                 let parent = self.names.parent()?;
                 let mut request = request;
-                Targeted::target(&mut request, format!("{parent}{under}"));
+                Targeted::target(
+                    &mut request,
+                    library_api::names::join(&parent, under).map_err(crate::refused)?,
+                );
                 let globals = request.caller_globals().cloned().unwrap_or_default();
                 let flags = library_application::Flags {
                     degraded: globals.degraded,
@@ -1256,3 +1264,6 @@ fn a_served_frontend_with_no_terminal_confirms_nothing() {
     };
     assert_eq!(served.confirm("Remove demo?"), None);
 }
+
+#[path = "canonical.test.rs"]
+mod canonical;

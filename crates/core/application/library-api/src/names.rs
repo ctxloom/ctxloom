@@ -11,6 +11,8 @@
 
 use daemon_proto::v1;
 
+use crate::NameRefused;
+
 /// A companion's loadout's catalog name begins so (`Catalog::with_companions`).
 const COMPANION: &str = "ctxloom+companion:";
 /// A project bundle's canonical reference begins so.
@@ -175,24 +177,27 @@ pub fn short_reference(name: &str) -> String {
 /// loadout, as [`bundle_name`] names them; any other text (a canonical
 /// reference, one with more than one `/`) is `/bundles/<text>` with its `%`
 /// and `/` escaped, so no text a command takes is lost on the way.
-pub fn bundle_target(text: &str) -> String {
+pub fn bundle_target(text: &str) -> Result<String, NameRefused> {
+    if is_name(text) {
+        return whole(&["bundle"], "bundle", text);
+    }
     let plain = |part: &str| !part.is_empty() && !part.contains(['/', '%']);
     if let Some(companion) = text.strip_prefix(COMPANION) {
         if plain(companion) {
-            return format!("/companions/{companion}/bundles/loadout");
+            return Ok(format!("/companions/{companion}/bundles/loadout"));
         }
     }
     if !text.contains('#') && !text.starts_with(COMPANION) {
         if let Some((remote, bundle)) = text.split_once('/') {
             if plain(remote) && plain(bundle) {
-                return format!("/remotes/{remote}/bundles/{bundle}");
+                return Ok(format!("/remotes/{remote}/bundles/{bundle}"));
             }
         }
     }
     if plain(text) {
-        return format!("/bundles/{text}");
+        return Ok(format!("/bundles/{text}"));
     }
-    format!("/bundles/{}", escaped(text))
+    Ok(format!("/bundles/{}", escaped(text)))
 }
 
 /// What a read's target says after its parent for an item a command names
@@ -200,7 +205,10 @@ pub fn bundle_target(text: &str) -> String {
 /// [`bundle_target`], then `/<kind>/<name>`; a path of any other shape
 /// (none, one segment, more) is `/-/<path>` escaped, and a reference with
 /// no `#` is its bundle's target alone. [`reference_under`] reads it back.
-pub fn reference_target(reference: &str) -> String {
+pub fn reference_target(reference: &str) -> Result<String, NameRefused> {
+    if is_name(reference) {
+        return whole(&ITEMS_AND_BUNDLES, "item", reference);
+    }
     let Some((bundle, path)) = reference.split_once('#') else {
         return bundle_target(reference);
     };
@@ -209,7 +217,7 @@ pub fn reference_target(reference: &str) -> String {
         Some((kind, id)) if plain(kind) && plain(id) && kind != "-" => format!("/{kind}/{id}"),
         _ => format!("/-/{}", escaped(path)),
     };
-    format!("{}{item}", bundle_target(bundle))
+    Ok(format!("{}{item}", bundle_target(bundle)?))
 }
 
 /// What a read's target says after its parent for a profile a command
@@ -217,7 +225,10 @@ pub fn reference_target(reference: &str) -> String {
 /// [`reference_target`]; any other text (a project profile's bare name, or
 /// text of no shape) is `/profiles/<text>` escaped, so [`profile_under`]
 /// reads it back exactly and the use case refuses it in its own words.
-pub fn profile_target(text: &str) -> String {
+pub fn profile_target(text: &str) -> Result<String, NameRefused> {
+    if is_name(text) {
+        return whole(&["profile"], "profile", text);
+    }
     if text.contains('#') {
         return reference_target(text);
     }
@@ -234,8 +245,12 @@ pub fn profile_under(parent: &str, name: &str) -> Option<String> {
 /// `collection` directly under the parent (an agent, an engine), named by
 /// its text as typed: `/<collection>/<text>`, the text escaped as one
 /// segment. [`named_under`] reads it back.
-pub fn named_target(collection: &str, text: &str) -> String {
-    format!("/{collection}/{}", escaped(text))
+pub fn named_target(collection: &str, text: &str) -> Result<String, NameRefused> {
+    if is_name(text) {
+        let noun = noun_of_collection(collection);
+        return whole(&[noun], noun, text);
+    }
+    Ok(format!("/{collection}/{}", escaped(text)))
 }
 
 /// The text a target under `parent` names in `collection`
@@ -280,6 +295,143 @@ fn split_bundle<'a>(parent: &str, name: &'a str) -> Option<(String, Vec<&'a str>
         ["bundles", bundle, rest @ ..] => Some((unescaped(bundle), rest.to_vec())),
         _ => None,
     }
+}
+
+/// The nouns an item reference may name: a bundle, or one of its items.
+const ITEMS_AND_BUNDLES: [&str; 6] = [
+    "bundle",
+    "profile",
+    "fragment",
+    "command",
+    "skill",
+    "mcp server",
+];
+
+/// Whether `text` is a full resource name as ctxloom prints one
+/// (`projects/<project>/<collection>/...`, or `users/me/...` outside a
+/// project) and not the short text a person types. A reference or catalog
+/// name never has a third segment where a full name has its collection, and
+/// a reference has a `#` no printed name holds.
+pub fn is_name(text: &str) -> bool {
+    !text.contains('#')
+        && name_parent(text).is_some_and(|parent| {
+            text[parent.len()..]
+                .strip_prefix('/')
+                .is_some_and(|rest| !rest.is_empty())
+        })
+}
+
+/// The parent a full name is under: its first two segments (`projects/<p>`,
+/// `users/me`), none for a text that begins neither way.
+fn name_parent(name: &str) -> Option<&str> {
+    let end = name
+        .match_indices('/')
+        .nth(1)
+        .map_or(name.len(), |(offset, _)| offset);
+    let parent = &name[..end];
+    match parent.split_once('/')? {
+        ("projects", id) if !id.is_empty() => Some(parent),
+        ("users", "me") => Some(parent),
+        _ => None,
+    }
+}
+
+/// What a full name under `parent` names, as the noun a person says it by,
+/// or none when it names nothing ctxloom prints.
+fn noun_of(parent: &str, name: &str) -> Option<&'static str> {
+    let rest = name.strip_prefix(parent)?.strip_prefix('/')?;
+    match rest.split('/').collect::<Vec<_>>().as_slice() {
+        ["agents", id] if !id.is_empty() => return Some("agent"),
+        ["engines", id] if !id.is_empty() => return Some("engine"),
+        ["remotes", id] if !id.is_empty() => return Some("remote"),
+        ["companions", id] if !id.is_empty() => return Some("companion"),
+        ["profiles", id] if !id.is_empty() => return Some("profile"),
+        _ => {}
+    }
+    let (_, rest) = split_bundle(parent, name)?;
+    match rest.as_slice() {
+        [] => Some("bundle"),
+        [collection, id] if !id.is_empty() => match *collection {
+            "profiles" => Some("profile"),
+            "fragments" => Some("fragment"),
+            "commands" => Some("command"),
+            "skills" => Some("skill"),
+            "mcpServers" => Some("mcp server"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The noun of a collection directly under a parent, for a refusal's words.
+fn noun_of_collection(collection: &str) -> &'static str {
+    match collection {
+        "agents" => "agent",
+        "engines" => "engine",
+        "remotes" => "remote",
+        "companions" => "companion",
+        "profiles" => "profile",
+        _ => "resource",
+    }
+}
+
+/// A full name as a target: itself, whole, once it is one of the `wanted`
+/// nouns (`expected` in the refusal's words); its project is the join's to
+/// check, where the command's is known.
+fn whole(wanted: &[&str], expected: &'static str, name: &str) -> Result<String, NameRefused> {
+    let parent = name_parent(name).unwrap_or_default();
+    let found = noun_of(parent, name).ok_or_else(|| NameRefused::Malformed {
+        name: name.to_string(),
+    })?;
+    if wanted.contains(&found) {
+        Ok(name.to_string())
+    } else {
+        Err(NameRefused::WrongKind {
+            name: name.to_string(),
+            expected,
+            found,
+        })
+    }
+}
+
+/// A read's or write's whole target: `parent` followed by `under` (a
+/// target [`profile_target`] and the others built, empty for the parent
+/// itself), or `under` as it is where it is a full name, which must be in
+/// `parent`'s project and is refused, naming both, where it is not.
+pub fn join(parent: &str, under: &str) -> Result<String, NameRefused> {
+    if under.is_empty() || under.starts_with('/') {
+        return Ok(format!("{parent}{under}"));
+    }
+    let project = name_parent(under).unwrap_or_default();
+    if project == parent {
+        return Ok(under.to_string());
+    }
+    Err(NameRefused::ForeignProject {
+        name: under.to_string(),
+        project: project.to_string(),
+        acting: parent.to_string(),
+    })
+}
+
+/// The agent a run (or any command) names, as the short text a person types:
+/// an agent's full name under `parent` is its id, any other text as it is.
+pub fn agent_text(parent: &str, text: &str) -> Result<String, NameRefused> {
+    if !is_name(text) {
+        return Ok(text.to_string());
+    }
+    let name = join(parent, &whole(&["agent"], "agent", text)?)?;
+    Ok(named_under(parent, "agents", &name).unwrap_or(name))
+}
+
+/// The profile a run names, as the short text a person types: a profile's
+/// full name under `parent` is its reference (`<bundle>#profiles/<name>`),
+/// any other text as it is.
+pub fn profile_text(parent: &str, text: &str) -> Result<String, NameRefused> {
+    if !is_name(text) {
+        return Ok(text.to_string());
+    }
+    let name = join(parent, &whole(&["profile"], "profile", text)?)?;
+    Ok(profile_under(parent, &name).unwrap_or(name))
 }
 
 /// `text` with its `%` and `/` escaped, as one segment of a name.

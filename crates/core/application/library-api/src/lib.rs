@@ -17,6 +17,7 @@
 pub mod deps;
 pub mod deps_wire;
 pub mod distill;
+mod name_refused;
 pub mod names;
 mod notice;
 mod observe;
@@ -26,6 +27,7 @@ pub mod resources;
 pub mod served_writes;
 pub mod writes;
 
+pub use name_refused::NameRefused;
 #[cfg(any(test, feature = "test-support"))]
 pub use notice::diagnostic_samples;
 pub use notice::{LibraryApiNotice, EN_US};

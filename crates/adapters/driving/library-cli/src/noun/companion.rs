@@ -61,7 +61,7 @@ pub(crate) fn write(
         // 2026-11-18, night): the state written to the home config; its
         // text from the response (D10).
         "enable" | "disable" => {
-            let under = library_api::names::named_target("companions", &name);
+            let under = library_api::names::named_target("companions", &name).map_err(refused)?;
             let word = if verb == "enable" {
                 "enabled"
             } else {
@@ -105,7 +105,7 @@ pub(crate) fn write(
             }
         }
         "remove" => {
-            let under = library_api::names::named_target("companions", &name);
+            let under = library_api::names::named_target("companions", &name).map_err(refused)?;
             crate::write::removal_served(
                 cx,
                 flag(sub, "yes"),

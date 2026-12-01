@@ -204,6 +204,41 @@ impl From<Called> for CallError {
     }
 }
 
+/// A full name a command gave that is not taken, said as the diagnostic it
+/// is (its code and its args, in this program's own catalog's words).
+pub(crate) fn diagnosed(refused: library_api::NameRefused) -> Called {
+    Called::Diagnosed {
+        code: refused.code().to_string(),
+        args: refused
+            .args()
+            .into_iter()
+            .map(|(name, arg)| {
+                let value = match arg {
+                    Arg::Str(text) => text,
+                    _ => String::new(),
+                };
+                (name.to_string(), value)
+            })
+            .collect(),
+    }
+}
+
+/// `parent` followed by `under` as a read or write's target; a full name
+/// in another project, refused (`library_api::names::join`).
+pub(crate) fn joined(parent: &str, under: &str) -> Result<String, Called> {
+    library_api::names::join(parent, under).map_err(diagnosed)
+}
+
+/// The agent a run names, as a person types it ([`library_api::names::agent_text`]).
+pub(crate) fn agent_named(parent: &str, text: &str) -> Result<String, Called> {
+    library_api::names::agent_text(parent, text).map_err(diagnosed)
+}
+
+/// The profile a run names, as a person types it ([`library_api::names::profile_text`]).
+pub(crate) fn profile_named(parent: &str, text: &str) -> Result<String, Called> {
+    library_api::names::profile_text(parent, text).map_err(diagnosed)
+}
+
 impl fmt::Display for CallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         coded_diagnostic::display(self, f)

@@ -444,7 +444,7 @@ mod asks {
     fn test_a_two_word_create_asks_the_daemon_once_for_gos_placeholder() {
         let (under, fragment) =
             asked_once::<v1::CreateFragmentRequest>(&["fragment", "create", "demo", "testing"]);
-        assert_eq!(under, library_api::names::bundle_target("demo"));
+        assert_eq!(under, library_api::names::bundle_target("demo").unwrap());
         assert_eq!(fragment.fragment_id, "testing");
         assert!(fragment.placeholder);
         assert!(!fragment.validate_only);

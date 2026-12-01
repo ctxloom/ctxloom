@@ -35,7 +35,8 @@ mod prelude {
         finish_text, given, given_list, given_map, given_pairs, nothing, text_only,
     };
     pub(crate) use crate::{
-        api, output_failure, served, text, text_arg, verb, Context, Failure, IntoFailure, PROG,
+        api, output_failure, refused, served, text, text_arg, verb, Context, Failure, IntoFailure,
+        PROG,
     };
     pub(crate) use daemon_proto::v1;
 }
@@ -71,6 +72,12 @@ impl IntoFailure for AppError {
         let exit = self.exit();
         Failure::new(self, exit)
     }
+}
+
+/// A full resource name that is not taken, as the refusal it ends the
+/// command in (`library_api::NameRefused`).
+pub(crate) fn refused(error: library_api::NameRefused) -> Failure {
+    Failure::new(error, Exit::REFUSED)
 }
 
 pub(crate) fn failed(error: AppError) -> Failure {

@@ -289,7 +289,7 @@ mod writes_asked {
         ]);
         assert_eq!(
             under,
-            library_api::names::reference_target("demo#mcp/tools")
+            library_api::names::reference_target("demo#mcp/tools").unwrap()
         );
         assert_eq!(
             set.update_mask.unwrap().paths,

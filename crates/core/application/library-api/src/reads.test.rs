@@ -123,7 +123,7 @@ fn a_bundles_server_is_answered_by_its_own_name() {
     let lib = library(&["schema_version: 9\n"]);
     let ask = |name: &str| {
         let request = daemon_proto::v1::GetMcpServerRequest {
-            name: format!("{PARENT}{}", crate::names::reference_target(name)),
+            name: format!("{PARENT}{}", crate::names::reference_target(name).unwrap()),
             ..Default::default()
         };
         get_mcp_server(&lib, &Flags::default(), PARENT, &request).result
@@ -149,7 +149,7 @@ fn a_bundle_views_item_path_is_refused_as_the_view_refuses_it() {
     let request = daemon_proto::v1::GetBundleRequest {
         name: format!(
             "{PARENT}{}",
-            crate::names::reference_target("demo#fragments")
+            crate::names::reference_target("demo#fragments").unwrap()
         ),
         view: daemon_proto::v1::bundle::View::Content as i32,
         ..Default::default()

@@ -606,7 +606,10 @@ mod writes_asked {
         let (under, yes) = asked_once::<v1::UpdateAgentRequest>(&[
             "agent", "edit", "dev", "--engine", "opencode", "--home", "--yes",
         ]);
-        assert_eq!(under, library_api::names::named_target("agents", "dev"));
+        assert_eq!(
+            under,
+            library_api::names::named_target("agents", "dev").unwrap()
+        );
         assert!(!yes.validate_only && yes.home);
         assert_eq!(yes.update_mask.unwrap().paths, ["engine"]);
     }

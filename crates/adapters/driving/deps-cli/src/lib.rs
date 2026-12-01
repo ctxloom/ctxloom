@@ -132,6 +132,12 @@ macro_rules! served_read {
 use served_read;
 
 /// An application error as the failure it ends the command in.
+/// A full resource name that is not taken, as the refusal it ends the
+/// command in (`library_api::NameRefused`).
+fn refused(error: library_api::NameRefused) -> Failure {
+    Failure::new(error, Exit::REFUSED)
+}
+
 trait IntoFailure {
     fn into_failure(self) -> Failure;
 }
@@ -315,7 +321,8 @@ fn remote(
         "show" => {
             // The daemon's BrowseRemote (step 10a U2, owner ruling
             // 2026-11-17), its text from the message.
-            let under = library_api::names::named_target("remotes", &text_arg(args, "remote"));
+            let under = library_api::names::named_target("remotes", &text_arg(args, "remote"))
+                .map_err(refused)?;
             let read = cx
                 .served
                 .browse_remote(&under, v1::BrowseRemoteRequest::default());
@@ -404,7 +411,7 @@ fn remote_edit(
         caller: v1::Caller::of(cx.globals.clone(), None),
         ..v1::UpdateRemoteRequest::default()
     };
-    let under = library_api::names::named_target("remotes", &asked);
+    let under = library_api::names::named_target("remotes", &asked).map_err(refused)?;
     let mut answered = cx.served.update_remote(&under, request)?;
     let notices = std::mem::take(&mut answered.notices);
     answered.etag.clear();
@@ -427,7 +434,7 @@ fn remote_remove(
         caller: v1::Caller::of(cx.globals.clone(), None),
         ..v1::DeleteRemoteRequest::default()
     };
-    let under = library_api::names::named_target("remotes", &asked);
+    let under = library_api::names::named_target("remotes", &asked).map_err(refused)?;
     let mut answered = cx.served.delete_remote(&under, request)?;
     let notices = std::mem::take(&mut answered.notices);
     answered.etag.clear();
@@ -733,7 +740,7 @@ fn moved_locally(
         force,
         ..v1::MoveBundleRequest::default()
     };
-    let under = library_api::names::bundle_target(name);
+    let under = library_api::names::bundle_target(name).map_err(refused)?;
     let answered = cx.served.move_bundle(&under, request)?;
     let said: Vec<_> = answered
         .notices

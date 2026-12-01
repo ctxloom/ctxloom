@@ -17,7 +17,8 @@ pub(crate) fn read(
             caller: v1::Caller::of(cx.globals(), None),
             ..v1::GetAgentRequest::default()
         };
-        let under = library_api::names::named_target("agents", &text_arg(sub, "name"));
+        let under =
+            library_api::names::named_target("agents", &text_arg(sub, "name")).map_err(refused)?;
         let read = cx.served.get_agent(&under, request);
         return served(cx, read, out, err, false, |agent, out, _| {
             text::agent_show(out, &crate::read_back::agent_show(agent))
@@ -97,7 +98,7 @@ pub(crate) fn write(
             })?
         }
         "remove" => {
-            let under = library_api::names::named_target("agents", &name);
+            let under = library_api::names::named_target("agents", &name).map_err(refused)?;
             crate::write::removal_served(
                 cx,
                 flag(sub, "yes"),
@@ -211,7 +212,7 @@ fn edited(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let (agent, paths) = agent_given(sub)?;
-    let under = library_api::names::named_target("agents", name);
+    let under = library_api::names::named_target("agents", name).map_err(refused)?;
     let ask = |validate_only: bool, answers: Vec<v1::Answer>, etag: String| {
         let request = v1::UpdateAgentRequest {
             agent: Some(agent.clone()),

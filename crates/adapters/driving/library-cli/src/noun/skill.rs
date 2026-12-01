@@ -17,7 +17,7 @@ pub(crate) fn read(
 ) -> Result<Exit, Failure> {
     // Each the daemon's read (step 10a U2), its text from the message (D10).
     if verb == "show" {
-        let under = library_api::names::reference_target(&text_arg(sub, "ref"));
+        let under = library_api::names::reference_target(&text_arg(sub, "ref")).map_err(refused)?;
         let request = v1::GetSkillRequest {
             caller: v1::Caller::of(cx.globals(), None),
             ..v1::GetSkillRequest::default()
@@ -37,7 +37,7 @@ pub(crate) fn read(
     };
     let under = match bundle.as_str() {
         "" => String::new(),
-        bundle => library_api::names::bundle_target(bundle),
+        bundle => library_api::names::bundle_target(bundle).map_err(refused)?,
     };
     let read = cx.served.list_skills(&under, request());
     served(cx, read, out, err, false, |listed, out, _| {
@@ -96,7 +96,7 @@ fn create(
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::CreateSkillRequest::default()
     };
-    let under = library_api::names::bundle_target(&bundle);
+    let under = library_api::names::bundle_target(&bundle).map_err(refused)?;
     crate::answer_written(
         cx,
         cx.served.create_skill(&under, request),
@@ -123,7 +123,7 @@ fn remove(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let under = library_api::names::reference_target(&text_arg(sub, "ref"));
+    let under = library_api::names::reference_target(&text_arg(sub, "ref")).map_err(refused)?;
     crate::write::removal_served(
         cx,
         flag(sub, "yes"),

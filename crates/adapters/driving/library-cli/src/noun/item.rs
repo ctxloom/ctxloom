@@ -21,7 +21,8 @@ pub(crate) fn read(
         // off a terminal for the body); json is the item's resource. Each
         // the daemon's read (step 10a U2), its text from the message (D10).
         "show" => {
-            let under = library_api::names::reference_target(&text_arg(sub, "ref"));
+            let under =
+                library_api::names::reference_target(&text_arg(sub, "ref")).map_err(refused)?;
             let prefer_distilled = flag(sub, "distilled");
             let show = |reference: &str, body: &str, distilled: bool, state: i32| {
                 read_back::item_show(reference, body, distilled, state)
@@ -87,8 +88,8 @@ fn listed_by_the_daemon(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let under = |bundle: &str| match bundle {
-        "" => String::new(),
-        bundle => library_api::names::bundle_target(bundle),
+        "" => Ok(String::new()),
+        bundle => library_api::names::bundle_target(bundle).map_err(refused),
     };
     let in_project = cx.served.in_project();
     let total = |filtered: usize, count: &dyn Fn() -> usize| match (bundle, filtered) {
@@ -116,7 +117,7 @@ fn listed_by_the_daemon(
                 .list_commands("", request())
                 .map_or(0, |(listed, _)| listed.commands.len())
         };
-        let read = cx.served.list_commands(&under(bundle), request());
+        let read = cx.served.list_commands(&under(bundle)?, request());
         return served(cx, read, out, err, false, |listed, out, _| {
             let items = listed
                 .commands
@@ -135,7 +136,7 @@ fn listed_by_the_daemon(
             .list_fragments("", request())
             .map_or(0, |(listed, _)| listed.fragments.len())
     };
-    let read = cx.served.list_fragments(&under(bundle), request());
+    let read = cx.served.list_fragments(&under(bundle)?, request());
     served(cx, read, out, err, false, |listed, out, _| {
         let items = listed
             .fragments
@@ -293,7 +294,7 @@ fn create_served(
 ) -> Result<Exit, Failure> {
     let (bundle, path) = reference.split_once('#').unwrap_or((reference, ""));
     let id = path.split_once('/').map_or(path, |(_, id)| id).to_string();
-    let under = library_api::names::bundle_target(bundle);
+    let under = library_api::names::bundle_target(bundle).map_err(refused)?;
     // Go's placeholder asks no editor, so nothing to preview for.
     let previewed = body.is_none() && !placeholder;
     let word = if kind == ItemKind::Command {
@@ -405,7 +406,7 @@ fn edit_served(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let under = library_api::names::reference_target(reference);
+    let under = library_api::names::reference_target(reference).map_err(refused)?;
     let previewed = body.is_none();
     let word = if kind == ItemKind::Command {
         "command"
@@ -506,7 +507,7 @@ fn remove_served(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let under = library_api::names::reference_target(reference);
+    let under = library_api::names::reference_target(reference).map_err(refused)?;
     let done = |name: &str, word: &str, out: &mut dyn Write| {
         let (bundle, item) = bundle_and_item(name);
         writeln!(out, "Removed {word} \"{item}\" from bundle \"{bundle}\"")
@@ -568,7 +569,7 @@ fn distill(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let under = library_api::names::reference_target(reference);
+    let under = library_api::names::reference_target(reference).map_err(refused)?;
     let distilled = distill_followed(cx, kind, &under, force).map_err(|(failure, said)| {
         say(cx, &said, err);
         failure

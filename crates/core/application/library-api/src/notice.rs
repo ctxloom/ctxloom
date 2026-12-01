@@ -47,10 +47,12 @@ pub const EN_US: (&str, &str) = (
 /// One value of every diagnostic with a message of this crate's.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![Box::new(LibraryApiNotice::Trashed {
+    let mut all: Vec<Box<dyn Diagnostic>> = vec![Box::new(LibraryApiNotice::Trashed {
         path: ".ctxloom/content/bundles/v2/demo".to_string(),
         slot: ".ctxloom/state/trash/0195f1e2-0000-7000-8000-000000000000/".to_string(),
-    })]
+    })];
+    all.extend(crate::name_refused::samples());
+    all
 }
 
 #[cfg(test)]

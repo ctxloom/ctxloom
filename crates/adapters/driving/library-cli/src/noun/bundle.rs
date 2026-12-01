@@ -20,7 +20,8 @@ pub(crate) fn read(
                 caller: v1::Caller::of(cx.globals(), None),
                 ..v1::GetBundleRequest::default()
             };
-            let under = library_api::names::bundle_target(&text_arg(sub, "name"));
+            let under =
+                library_api::names::bundle_target(&text_arg(sub, "name")).map_err(refused)?;
             let read = cx.served.get_bundle(&under, request);
             served(cx, read, out, err, false, |bundle, out, notes| {
                 let mut said = text::Notes(Vec::new());
@@ -72,7 +73,7 @@ fn viewed_by_the_daemon(
 ) -> Result<Exit, Failure> {
     let ask = text_arg(sub, "name");
     let prefer_distilled = flag(sub, "distilled");
-    let under = library_api::names::reference_target(&ask);
+    let under = library_api::names::reference_target(&ask).map_err(refused)?;
     let kind = ask
         .split_once('#')
         .and_then(|(_, path)| path.split_once('/'))
@@ -139,9 +140,10 @@ fn viewed_by_the_daemon(
                 caller: v1::Caller::of(cx.globals(), None),
                 ..v1::GetProfileRequest::default()
             };
-            let read = cx
-                .served
-                .get_profile(&library_api::names::profile_target(&ask), request);
+            let read = cx.served.get_profile(
+                &library_api::names::profile_target(&ask).map_err(refused)?,
+                request,
+            );
             served(cx, read, out, err, false, |profile, out, notes| {
                 render(crate::read_back::profile_view(&ask, profile), out, notes)
             })
@@ -199,7 +201,7 @@ fn distill(
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::GetBundleRequest::default()
     };
-    let target = library_api::names::bundle_target(&text_arg(sub, "name"));
+    let target = library_api::names::bundle_target(&text_arg(sub, "name")).map_err(refused)?;
     let (bundle, mut notices) = cx.served.get_bundle(&target, request)?;
     let items = bundle
         .fragments
@@ -336,7 +338,7 @@ fn edit(
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::UpdateBundleRequest::default()
     };
-    let under = library_api::names::bundle_target(&text_arg(sub, "name"));
+    let under = library_api::names::bundle_target(&text_arg(sub, "name")).map_err(refused)?;
     crate::answer_written(
         cx,
         cx.served.update_bundle(&under, request),
@@ -364,7 +366,7 @@ fn remove(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let under = library_api::names::bundle_target(&text_arg(sub, "name"));
+    let under = library_api::names::bundle_target(&text_arg(sub, "name")).map_err(refused)?;
     crate::write::removal_served(
         cx,
         flag(sub, "yes"),
@@ -401,7 +403,7 @@ fn export(
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::ExportBundleRequest::default()
     };
-    let under = library_api::names::bundle_target(&text_arg(sub, "name"));
+    let under = library_api::names::bundle_target(&text_arg(sub, "name")).map_err(refused)?;
     crate::answer_written(
         cx,
         cx.served.export_bundle(&under, request),

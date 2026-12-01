@@ -1,6 +1,8 @@
 //! The library's resource names (OD-40, B1).
 
 use super::*;
+use crate::NameRefused;
+use coded_diagnostic::Diagnostic as _;
 use daemon_proto::v1;
 
 const P: &str = "projects/calm-otter";
@@ -147,7 +149,7 @@ fn every_bundle_text_a_command_takes_reads_back_as_typed() {
         ),
         ("50%/x", "/bundles/50%25%2Fx"),
     ] {
-        assert_eq!(super::bundle_target(text), target, "{text}");
+        assert_eq!(super::bundle_target(text).unwrap(), target, "{text}");
         let name = format!("{parent}{target}");
         assert_eq!(
             super::bundle_under(parent, &name).as_deref(),
@@ -182,7 +184,11 @@ fn every_item_reference_a_command_takes_reads_back_as_typed() {
             "/companions/acme/bundles/loadout/fragments/rules",
         ),
     ] {
-        assert_eq!(super::reference_target(reference), target, "{reference}");
+        assert_eq!(
+            super::reference_target(reference).unwrap(),
+            target,
+            "{reference}"
+        );
         let name = format!("{parent}{target}");
         assert_eq!(
             super::reference_under(parent, &name).as_deref(),
@@ -210,7 +216,7 @@ fn every_profile_text_a_command_takes_reads_back_as_typed() {
             "/remotes/vendor/bundles/kit/profiles/reach",
         ),
     ] {
-        assert_eq!(super::profile_target(text), target, "{text}");
+        assert_eq!(super::profile_target(text).unwrap(), target, "{text}");
         let name = format!("{parent}{target}");
         assert_eq!(
             super::profile_under(parent, &name).as_deref(),
@@ -229,7 +235,11 @@ fn a_named_resource_text_reads_back_as_typed() {
         ("a/b", "/agents/a%2Fb"),
         ("", "/agents/"),
     ] {
-        assert_eq!(super::named_target("agents", text), target, "{text}");
+        assert_eq!(
+            super::named_target("agents", text).unwrap(),
+            target,
+            "{text}"
+        );
         let name = format!("{parent}{target}");
         assert_eq!(
             super::named_under(parent, "agents", &name).as_deref(),
@@ -296,4 +306,171 @@ fn a_skill_reference_names_its_skill() {
         super::reference_name("projects/p", "demo#skills/reviewer").as_deref(),
         Some("projects/p/bundles/demo/skills/reviewer")
     );
+}
+
+// The names ctxloom prints are names a command takes back (AIP-122): a
+// target built from a full name keeps it whole, from short text as before.
+#[test]
+fn test_a_full_name_of_the_right_kind_is_a_target_as_it_is() {
+    let p = "projects/able-baker";
+    for (built, name) in [
+        (
+            super::profile_target("projects/able-baker/bundles/project/profiles/captain"),
+            "projects/able-baker/bundles/project/profiles/captain",
+        ),
+        (
+            super::profile_target("projects/able-baker/remotes/v/bundles/kit/profiles/reach"),
+            "projects/able-baker/remotes/v/bundles/kit/profiles/reach",
+        ),
+        (
+            super::named_target("agents", "projects/able-baker/agents/developer"),
+            "projects/able-baker/agents/developer",
+        ),
+        (
+            super::named_target("engines", "projects/able-baker/engines/claude-code"),
+            "projects/able-baker/engines/claude-code",
+        ),
+        (
+            super::named_target("remotes", "projects/able-baker/remotes/personal"),
+            "projects/able-baker/remotes/personal",
+        ),
+        (
+            super::bundle_target("projects/able-baker/remotes/v/bundles/kit"),
+            "projects/able-baker/remotes/v/bundles/kit",
+        ),
+        (
+            super::reference_target("projects/able-baker/bundles/demo/fragments/style"),
+            "projects/able-baker/bundles/demo/fragments/style",
+        ),
+    ] {
+        assert_eq!(built.as_deref(), Ok(name));
+        assert_eq!(super::join(p, name).as_deref(), Ok(name), "{name}");
+    }
+}
+
+#[test]
+fn test_short_text_is_a_target_below_its_parent_as_ever() {
+    assert_eq!(super::profile_target("dev").as_deref(), Ok("/profiles/dev"));
+    assert_eq!(
+        super::named_target("agents", "dev").as_deref(),
+        Ok("/agents/dev")
+    );
+    assert_eq!(super::bundle_target("demo").as_deref(), Ok("/bundles/demo"));
+    // A remote's bundle, whose remote is called `projects`, is short text.
+    assert_eq!(
+        super::bundle_target("projects/kit").as_deref(),
+        Ok("/remotes/projects/bundles/kit")
+    );
+    assert_eq!(
+        super::join("users/me", "/agents/dev").as_deref(),
+        Ok("users/me/agents/dev")
+    );
+    assert_eq!(super::join("projects/p", "").as_deref(), Ok("projects/p"));
+}
+
+#[test]
+fn test_a_full_name_of_another_kind_is_refused_as_that_kind() {
+    let agent = "projects/able-baker/agents/developer";
+    assert_eq!(
+        super::profile_target(agent),
+        Err(NameRefused::WrongKind {
+            name: agent.to_string(),
+            expected: "profile",
+            found: "agent",
+        })
+    );
+    let profile = "projects/able-baker/bundles/project/profiles/captain";
+    assert_eq!(
+        super::named_target("agents", profile),
+        Err(NameRefused::WrongKind {
+            name: profile.to_string(),
+            expected: "agent",
+            found: "profile",
+        })
+    );
+    assert_eq!(
+        super::bundle_target(profile),
+        Err(NameRefused::WrongKind {
+            name: profile.to_string(),
+            expected: "bundle",
+            found: "profile",
+        })
+    );
+}
+
+#[test]
+fn test_a_full_name_of_no_shape_is_refused_as_malformed() {
+    for name in [
+        "projects/able-baker/agents",
+        "projects/able-baker/agents/a/b",
+        "projects/able-baker/widgets/x",
+        "projects/able-baker/bundles/demo/fragments",
+        "users/me/nothing/here",
+    ] {
+        assert_eq!(
+            super::named_target("agents", name),
+            Err(NameRefused::Malformed {
+                name: name.to_string()
+            }),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn test_a_name_in_another_project_is_refused_naming_both() {
+    assert_eq!(
+        super::join("projects/able-baker", "projects/calm-otter/agents/dev"),
+        Err(NameRefused::ForeignProject {
+            name: "projects/calm-otter/agents/dev".to_string(),
+            project: "projects/calm-otter".to_string(),
+            acting: "projects/able-baker".to_string(),
+        })
+    );
+    assert_eq!(
+        super::join("users/me", "projects/calm-otter/agents/dev")
+            .unwrap_err()
+            .code(),
+        "library-api-name-foreign-project"
+    );
+}
+
+#[test]
+fn test_a_run_names_its_agent_and_profile_as_a_person_types_them() {
+    let p = "projects/able-baker";
+    assert_eq!(
+        super::agent_text(p, "developer").as_deref(),
+        Ok("developer")
+    );
+    assert_eq!(
+        super::agent_text(p, "projects/able-baker/agents/developer").as_deref(),
+        Ok("developer")
+    );
+    assert_eq!(super::profile_text(p, "captain").as_deref(), Ok("captain"));
+    assert_eq!(
+        super::profile_text(p, "projects/able-baker/bundles/project/profiles/captain").as_deref(),
+        Ok("project#profiles/captain")
+    );
+    assert_eq!(
+        super::profile_text(
+            p,
+            "projects/able-baker/remotes/v/bundles/kit/profiles/reach"
+        )
+        .as_deref(),
+        Ok("v/kit#profiles/reach")
+    );
+    // Empty (none asked) stays empty.
+    assert_eq!(super::agent_text(p, "").as_deref(), Ok(""));
+    assert!(matches!(
+        super::agent_text(p, "projects/calm-otter/agents/developer"),
+        Err(NameRefused::ForeignProject { .. })
+    ));
+    assert!(matches!(
+        super::agent_text(p, "projects/able-baker/engines/x"),
+        Err(NameRefused::WrongKind { .. })
+    ));
+    assert!(matches!(
+        super::profile_text(p, "projects/able-baker/agents/x"),
+        Err(NameRefused::WrongKind { .. })
+    ));
 }

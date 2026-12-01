@@ -14,7 +14,8 @@ pub(crate) fn read(
             caller: v1::Caller::of(cx.globals(), None),
             ..v1::GetEngineRequest::default()
         };
-        let under = library_api::names::named_target("engines", &text_arg(sub, "engine"));
+        let under = library_api::names::named_target("engines", &text_arg(sub, "engine"))
+            .map_err(refused)?;
         let read = cx.served.get_engine(&under, request);
         return served(cx, read, out, err, false, |engine, out, _| {
             text::engine_show(out, &crate::read_back::engine_row(engine))

@@ -110,7 +110,7 @@ fn set_served(
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::UpdateMcpServerRequest::default()
     };
-    let under = library_api::names::reference_target(reference);
+    let under = library_api::names::reference_target(reference).map_err(refused)?;
     crate::answer_written(
         cx,
         cx.served.update_mcp_server(&under, request),
@@ -137,7 +137,7 @@ fn edit_served(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let under = library_api::names::reference_target(reference);
+    let under = library_api::names::reference_target(reference).map_err(refused)?;
     let ask =
         |validate_only: bool, answers: Vec<v1::Answer>, etag: String| v1::UpdateMcpServerRequest {
             validate_only,

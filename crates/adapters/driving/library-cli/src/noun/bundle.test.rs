@@ -594,14 +594,14 @@ mod asks {
     #[test]
     fn test_bundle_show_list_and_view_ask_their_view_with_the_globals() {
         let (under, show) = asked_once::<v1::GetBundleRequest>(&["bundle", "show", "demo"]);
-        assert_eq!(under, library_api::names::bundle_target("demo"));
+        assert_eq!(under, library_api::names::bundle_target("demo").unwrap());
         assert_eq!(show.view, v1::bundle::View::Full as i32);
         assert_eq!(show.caller_globals().cloned(), degraded());
         let (_, list) = asked_once::<v1::ListBundlesRequest>(&["bundle", "list"]);
         assert_eq!(list.caller_globals().cloned(), degraded());
         let (under, whole) =
             asked_once::<v1::GetBundleRequest>(&["bundle", "view", "--distilled", "demo"]);
-        assert_eq!(under, library_api::names::bundle_target("demo"));
+        assert_eq!(under, library_api::names::bundle_target("demo").unwrap());
         assert_eq!(whole.view, v1::bundle::View::Content as i32);
         assert!(whole.prefer_distilled);
         assert_eq!(whole.caller_globals().cloned(), degraded());
@@ -617,7 +617,7 @@ mod asks {
         ]);
         assert_eq!(
             under,
-            library_api::names::reference_target("demo#fragments/golang")
+            library_api::names::reference_target("demo#fragments/golang").unwrap()
         );
         assert!(fragment.prefer_distilled);
         assert_eq!(fragment.caller_globals().cloned(), degraded());
@@ -683,7 +683,7 @@ mod writes_asked {
             "--remove-mcp",
             "n",
         ]);
-        assert_eq!(under, library_api::names::bundle_target("demo"));
+        assert_eq!(under, library_api::names::bundle_target("demo").unwrap());
         assert_eq!(edit.update_mask.unwrap().paths, ["description", "version"]);
         let bundle = edit.bundle.unwrap();
         assert_eq!(bundle.description, "new words");

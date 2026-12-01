@@ -455,6 +455,10 @@ pub fn client_one_shot(
         Ok(parent) => parent,
         Err(failure) => return refused(failed(failure)),
     };
+    let request = &match named_in(&parent, request) {
+        Ok(request) => request,
+        Err(error) => return refused(*error),
+    };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -550,6 +554,25 @@ pub fn client_follow(
         done.notices.splice(0..0, unheard);
         done
     })
+}
+
+/// `request` with the agent and profile it names as a person types them
+/// (`library_api::names`): a full name `list` printed is taken as the short
+/// text it stands for, one in another project refused, so the daemon plans
+/// the run as it plans the short form.
+pub fn named_in(parent: &str, request: &OneShot) -> Result<OneShot, Box<RunError>> {
+    let refused = |error| {
+        Box::new(failed(cli_support::Failure::new(
+            error,
+            cli_support::Exit::REFUSED,
+        )))
+    };
+    let mut request = request.clone();
+    request.run.agent =
+        library_api::names::agent_text(parent, &request.run.agent).map_err(refused)?;
+    request.run.profile =
+        library_api::names::profile_text(parent, &request.run.profile).map_err(refused)?;
+    Ok(request)
 }
 
 /// A command's failure, as the run's error: its diagnostic, exit and

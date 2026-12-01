@@ -476,11 +476,11 @@ impl<D: Daemons> Caller<D> {
         asked: v1::CreateFragmentRequest,
     ) -> Result<v1::CreateFragmentResponse, CallError> {
         let request = v1::CreateFragmentRequest {
-            parent: format!(
-                "{}{}",
-                self.project,
-                library_api::names::bundle_target(bundle)
-            ),
+            parent: crate::client::joined(
+                &self.project.to_string(),
+                &library_api::names::bundle_target(bundle).map_err(crate::client::diagnosed)?,
+            )
+            .map_err(CallError::from)?,
             request_id: (self.ids)(),
             caller: Some(self.filled(asked.caller.as_ref())),
             ..asked

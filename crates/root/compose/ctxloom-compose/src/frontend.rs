@@ -104,6 +104,10 @@ pub fn client_terminal(
         Ok(parent) => parent,
         Err(failure) => return refused(crate::oneshot::failed(failure)),
     };
+    let request = &match crate::oneshot::named_in(&parent, request) {
+        Ok(request) => request,
+        Err(error) => return refused(*error),
+    };
     let runtime = match run_runtime() {
         Ok(runtime) => runtime,
         Err(e) => {

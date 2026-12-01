@@ -838,7 +838,7 @@ fn says_when_it_ended(w: &mut World) {
     let listed = w
         .common
         .project
-        .run_with(&env, &["session", "list", "--oneshots", "--format", "json"]);
+        .run_with(&env, &["session", "list", "--format", "json"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
     let rows = super::super::parse_one(&listed.stdout);
     let name = format!("/sessions/{harp}");

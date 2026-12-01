@@ -1218,13 +1218,15 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
 
 // ListSessions: a project's sessions (or every project's), by state.
 // An internal one-shot's session (a titler's, a distill's) is left out of a
-// listing unless the request asks for it.
+// listing unless the request asks for it; a person's own one-shot run is not
+// internal and is listed.
 #[tokio::test]
-async fn list_sessions_leaves_out_the_oneshots_unless_asked() {
+async fn list_sessions_leaves_out_the_internal_oneshots_unless_asked() {
     let f = fixture(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
-    f.mint_as("title-copper-moth", Origin::Oneshot).await;
+    f.mint_as("title-copper-moth", Origin::Internal).await;
+    f.mint_as("quick-silver-fox", Origin::Oneshot).await;
     f.catch_up().await;
     let listed = |oneshots: bool| {
         let api = &f.api;
@@ -1247,9 +1249,12 @@ async fn list_sessions_leaves_out_the_oneshots_unless_asked() {
     };
     assert_eq!(
         listed(false).await,
-        ["projects/calm-quiet-heron/sessions/amber-swift-owl"]
+        [
+            "projects/calm-quiet-heron/sessions/amber-swift-owl",
+            "projects/calm-quiet-heron/sessions/quick-silver-fox",
+        ]
     );
-    assert_eq!(listed(true).await.len(), 2);
+    assert_eq!(listed(true).await.len(), 3);
 }
 
 #[tokio::test]

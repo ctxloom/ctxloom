@@ -3193,6 +3193,44 @@ async fn a_titlers_enqueue_carries_the_session_it_titles() {
     assert_eq!(purpose.map(|p| p.session), Some("s".to_string()));
 }
 
+// A session is minted for who it is for: a person's own non-interactive run
+// is `Oneshot` (listed by default), a titler's or a distill's, which ctxloom
+// mints for itself, is `Internal` (left out of listings unless asked).
+#[tokio::test]
+async fn a_persons_run_is_minted_a_oneshot_and_ctxloom_s_own_runs_internal() {
+    let minted = |request: OneShot| async move {
+        let mut rig = rig(Script::answering());
+        let answer = rig
+            .runs
+            .one_shot(&Flags::default(), &request)
+            .await
+            .result
+            .unwrap();
+        session_events(&rig.edge, &answer.session)
+            .await
+            .into_iter()
+            .find_map(|event| match event {
+                sessions::SessionEvent::SessionMinted(minted) => Some(minted.origin),
+                _ => None,
+            })
+    };
+    assert_eq!(minted(ask()).await, Some(sessions::Origin::Oneshot));
+    let titler = OneShot {
+        titling: Some(runs::TitlePurpose {
+            session: "s".to_string(),
+            project_id: "calm-otter".to_string(),
+            retitle: String::new(),
+        }),
+        ..ask()
+    };
+    assert_eq!(minted(titler).await, Some(sessions::Origin::Internal));
+    let distill = OneShot {
+        distill: Some(runs::DistillPurpose::default()),
+        ..ask()
+    };
+    assert_eq!(minted(distill).await, Some(sessions::Origin::Internal));
+}
+
 // A resume works where its session worked: planned on the session's axis
 // when no `--workspace` is given, and in the same checkout for its agent.
 #[tokio::test]

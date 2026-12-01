@@ -131,7 +131,7 @@ impl Harness<'_> {
 /// The origin a seeded session is minted with.
 fn origin_of(seed: &Seed) -> Origin {
     if seed.oneshot {
-        Origin::Oneshot
+        Origin::Internal
     } else {
         Origin::Session
     }

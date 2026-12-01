@@ -594,7 +594,7 @@ impl SessionIndex {
                 .as_ref()
                 .map(|loadout| loadout.bundles.clone())
                 .unwrap_or_default(),
-            internal: record.origin == Some(Origin::Oneshot),
+            internal: record.origin == Some(Origin::Internal),
             ..daemon_proto::v1::Session::default()
         }
     }

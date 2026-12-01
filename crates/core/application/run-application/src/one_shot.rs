@@ -71,12 +71,23 @@ pub struct OneShot {
     pub titling: Option<runs::TitlePurpose>,
 }
 
-/// What a session is minted as, beside its place: whether a person is to
-/// work in it, and the title it is launched with.
+/// What a session is minted as, beside its place: who it is for, and the
+/// title it is launched with.
 #[derive(Clone, Copy)]
 struct Minting<'a> {
-    interactive: bool,
+    origin: Origin,
     title: Option<&'a str>,
+}
+
+/// Who a run's session is for: a person at a terminal (`Session`); ctxloom
+/// itself, when the run is a titler or a distill, the purposes it mints for
+/// its own use (`Internal`); else a person's non-interactive run (`Oneshot`).
+fn origin_of(request: &OneShot, interactive: bool) -> Origin {
+    match (interactive, &request.titling, &request.distill) {
+        (true, ..) => Origin::Session,
+        (false, Some(_), _) | (false, _, Some(_)) => Origin::Internal,
+        (false, None, None) => Origin::Oneshot,
+    }
 }
 
 /// What a one-shot answered.
@@ -690,7 +701,7 @@ where
             (Some(resume), _) => Ok(resume.harp.clone()),
             (None, Some(chosen)) => {
                 let minting = Minting {
-                    interactive,
+                    origin: origin_of(request, interactive),
                     title: Some(request.title.as_str()).filter(|title| !title.is_empty()),
                 };
                 self.make(&session, chosen, &engine, axis, minting).await
@@ -1488,11 +1499,7 @@ where
             project_dir: self.place.project_dir.clone(),
             output_dir: format!("{}/{harp}", self.place.output_root),
             engine: engine.to_string(),
-            origin: if minting.interactive {
-                Origin::Session
-            } else {
-                Origin::Oneshot
-            },
+            origin: minting.origin,
             started_at: None,
             depth: 0,
             owner: None,

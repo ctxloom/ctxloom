@@ -48,7 +48,7 @@ async fn the_top_view_leaves_out_the_oneshots_unless_asked_or_scoped_to() {
     let f = fixture(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
-    f.mint_as("title-copper-moth", sessions::Origin::Oneshot)
+    f.mint_as("title-copper-moth", sessions::Origin::Internal)
         .await;
     f.catch_up().await;
     let seen = |request: v1::WatchTopRequest| {

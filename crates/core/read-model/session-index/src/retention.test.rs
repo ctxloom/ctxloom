@@ -97,6 +97,19 @@ fn the_end_is_the_later_of_the_recorded_end_and_the_last_activity() {
     );
 }
 
+// ctxloom's own one-shot is as reclaimable as a person's.
+#[test]
+fn an_internal_one_shot_is_reclaimable_at_any_age() {
+    let recent = CUTOFF + HOUR;
+    assert_eq!(
+        rule().retains(
+            Some(&record(Some(recent), false, Origin::Internal)),
+            Some(at(recent))
+        ),
+        None
+    );
+}
+
 // Go: TestRetention_OneShotIsReclaimableAtAnyAgeUnlessKept.
 #[test]
 fn a_one_shot_is_reclaimable_at_any_age_unless_kept() {

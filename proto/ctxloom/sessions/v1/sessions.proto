@@ -133,8 +133,11 @@ enum Origin {
   ORIGIN_SESSION = 1;
   // A delegated child's session.
   ORIGIN_AGENT = 2;
-  // An internal one-shot (a distiller, a probe).
+  // A person's non-interactive run (`ctxloom run` without a terminal).
   ORIGIN_ONESHOT = 3;
+  // A one-shot ctxloom mints for itself (a titler, a distill): a machine's
+  // single turn, left out of listings unless asked for.
+  ORIGIN_INTERNAL = 4;
 }
 
 // One displaced binding of a session: the native id and vendor

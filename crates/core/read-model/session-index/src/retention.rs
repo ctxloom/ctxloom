@@ -58,7 +58,7 @@ impl Retention {
     /// Why `record`'s transcript must be kept, or `None` when it is
     /// reclaimable. `last_active` is when its conversation was last written.
     ///
-    /// An internal one-shot (`Origin::Oneshot`) is a machine's single turn
+    /// A one-shot (`Origin::Oneshot`, or ctxloom's own, `Origin::Internal`) is a single turn
     /// that nobody resumes, never a human's record: reclaimable at any age,
     /// unless marked keep.
     pub fn retains(
@@ -72,7 +72,7 @@ impl Retention {
         if record.is_some_and(|r| r.kept) {
             return Some(Retained::Kept);
         }
-        if record.is_some_and(|r| r.origin == Some(Origin::Oneshot)) {
+        if record.is_some_and(|r| matches!(r.origin, Some(Origin::Oneshot | Origin::Internal))) {
             return None;
         }
         let ended = ended(record, last_active);

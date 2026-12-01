@@ -625,3 +625,47 @@ fn task_created_reads_as_words() {
         Some(Tone::Quiet)
     );
 }
+
+#[test]
+fn a_slash_command_already_named_with_its_slash_gets_no_second_one() {
+    let of = Of {
+        project_root: "",
+        engine: "claude-code",
+    };
+    let said = words_of(
+        &entry(Arm::PromptExpanded(v1::LogPromptExpanded {
+            expansion_type: "slash_command".to_string(),
+            command_name: "/review".to_string(),
+            expansion_bytes: 10,
+            ..v1::LogPromptExpanded::default()
+        })),
+        &of,
+    );
+    assert_eq!(said, "expanded /review (slash_command), 10 B");
+}
+
+#[test]
+fn a_path_is_shown_whole_when_there_is_no_root_or_nothing_under_it() {
+    let loaded = |root: &'static str, path: &str| {
+        words_of(
+            &entry(Arm::InstructionsLoaded(v1::LogInstructionsLoaded {
+                file_path: path.to_string(),
+                memory_type: "Project".to_string(),
+                load_reason: "session_start".to_string(),
+                ..v1::LogInstructionsLoaded::default()
+            })),
+            &Of {
+                project_root: root,
+                engine: "claude-code",
+            },
+        )
+    };
+    assert_eq!(
+        loaded("", "/p/docs/CLAUDE.md"),
+        "instructions loaded: /p/docs/CLAUDE.md (Project, session_start)"
+    );
+    assert_eq!(
+        loaded("/p", "/p/"),
+        "instructions loaded: /p/ (Project, session_start)"
+    );
+}

@@ -697,3 +697,81 @@ fn test_a_failed_turn_ends_the_turn_in_flight_and_its_wait() {
     assert!(!timeline.is_working(&session_id(1)));
     assert_eq!(waiting(&timeline), None);
 }
+
+#[test]
+fn test_a_lifecycle_that_is_not_an_exit_leaves_the_turn_in_flight() {
+    let mut timeline = TimelineIndex::default();
+    timeline
+        .project(&book(
+            SESSION_DOMAIN,
+            1,
+            0,
+            vec![(100, minted()), (110, prompt("go")), (120, owed("rehost"))],
+        ))
+        .unwrap();
+    assert!(timeline.is_working(&session_id(1)));
+}
+
+#[test]
+fn test_the_port_folds_what_it_is_handed_and_reports_its_position() {
+    use crate::SessionTimelines;
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::testing::block_on_ready;
+    use angzarr_embedded::ProjectorHandler;
+    use held_projection::Behindness;
+    let timelines = SessionTimelines::default();
+    assert_eq!(timelines.position(), 0);
+    assert!(timelines.behind().is_empty());
+    let response = block_on_ready(timelines.dispatch(&ProjectRequest {
+        events: Some(book(SESSION_DOMAIN, 1, 0, vec![(100, minted())])),
+    }))
+    .unwrap();
+    assert!(response.projection.is_none(), "a timeline has no view");
+    assert_eq!(timelines.position(), 1);
+    assert!(!timelines.index().entries(&session_id(1)).is_empty());
+}
+
+struct Down;
+
+impl held_projection::Fill for Down {
+    fn pages<'a>(
+        &'a self,
+        _: &'a angzarr_embedded::v1::Cover,
+        _: u64,
+        _: u64,
+    ) -> angzarr_embedded::angzarr_ports::BoxFuture<
+        'a,
+        Result<Vec<EventPage>, angzarr_embedded::StoreError>,
+    > {
+        Box::pin(async {
+            Err(angzarr_embedded::StoreError::Unavailable(
+                angzarr_embedded::angzarr_ports::Cause::new("down", []),
+            ))
+        })
+    }
+}
+
+#[test]
+fn test_a_timeline_whose_gap_cannot_be_filled_says_it_is_behind() {
+    use crate::SessionTimelines;
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::testing::block_on_ready;
+    use angzarr_embedded::ProjectorHandler;
+    use held_projection::Behindness;
+    let timelines = SessionTimelines::filled(std::sync::Arc::new(Down));
+    block_on_ready(timelines.dispatch(&ProjectRequest {
+        events: Some(book(SESSION_DOMAIN, 1, 5, vec![(100, minted())])),
+    }))
+    .unwrap_err();
+    assert_eq!(timelines.behind().len(), 1);
+}
+
+#[test]
+fn test_the_projector_is_named_for_the_timeline() {
+    use angzarr_embedded::ProjectorHandler;
+    assert_eq!(
+        crate::SessionTimelines::default().name(),
+        crate::SESSION_TIMELINE
+    );
+    assert!(!crate::SESSION_TIMELINE.is_empty());
+}

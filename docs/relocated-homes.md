@@ -16,6 +16,8 @@ external client (the VS Code extension) must do. Verified against the code on
 3. Each tool reads only its OWN variables. taskloom does not read
    `CTXLOOM_*`; ctxloom does not read `TASKLOOM_*`. A tool that must reach
    another's data is told by a launcher that sets that tool's variable.
+   The one exception is `CTXLOOM_PROJECT_ID` (owner ruling 2026-12-01):
+   project identity is shared across the family, so taskloom reads it too.
 4. A home variable names the data directory itself (`CARGO_HOME` style), not
    its parent. `CTXLOOM_HOME` is the `.ctxloom` directory; so is
    `TASKLOOM_HOME`.
@@ -80,9 +82,9 @@ rule is in its comment), `tasks_lib::HOME_VARIABLE`.
 OWNER RULING 2026-12-01: taskloom must NOT read `CTXLOOM_ROOT`; that
 coupling is old. taskloom resolves its own root: its own flag or variable,
 else the walk from the working directory. `--root` as taskloom's own flag
-(mirroring ctxloom's: flag beats variable beats walk) survives; whether
-taskloom gets its own root variable, and what becomes of `CTXLOOM_PROJECT_ID`
-(also a ctxloom-named variable it reads), is open. See Known gaps.
+(mirroring ctxloom's: flag beats variable beats walk) survives. taskloom
+KEEPS reading `CTXLOOM_PROJECT_ID` (rule 3's one exception). Whether taskloom
+gets its own root variable is open. See Known gaps.
 
 ## ltk and reprise
 
@@ -165,9 +167,10 @@ session terminal inherits all of the above. It is not that session.
 
 ## Known gaps (code does not yet meet the standard)
 
-1. taskloom reads `CTXLOOM_ROOT` and `CTXLOOM_PROJECT_ID`
+1. taskloom reads `CTXLOOM_ROOT`
    (`tasks_lib::Builder::from_process` / `from_env`; the registry's
-   `project_registry::Environment`), and has no `--root`. In a session
+   `project_registry::Environment`), and has no `--root`. (Its reading of
+   `CTXLOOM_PROJECT_ID` is allowed: rule 3's exception.) In a session
    `CTXLOOM_ROOT` is the session's project, so taskloom run in another repo
    silently acts on the session's project, and a write lands in the wrong
    log. Task `uninjured-strife` (taskloom store), with the owner ruling
@@ -191,8 +194,12 @@ session terminal inherits all of the above. It is not that session.
 5. The CLI and the daemon resolve an unset `CTXLOOM_HOME` differently: the
    CLI from `HOME` (`Wiring::new`), the daemon from the account database
    (`daemon_home`). With a relocated `HOME` and no `CTXLOOM_HOME`, the two
-   can serve different homes. Observed in code only; no task found.
-   Standard rule 5 says the account database.
+   can serve different homes. Observed in code only. Standard rule 5
+   (adopted by the owner 2026-12-01) says the account database. Task
+   `uncounted-snide` (ctxloom store).
+6. taskloom takes its config home from `HOME` when `TASKLOOM_HOME` is unset
+   (`tasks_lib::Builder::from_process`), so a relocated `HOME` moves it,
+   against rule 5. Task `undesired-starlet` (taskloom store).
 
 ## XDG Base Directory
 

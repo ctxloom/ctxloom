@@ -4,7 +4,8 @@
 
 use crate::screen::Tone;
 use daemon_proto::v1::{
-    self, log_ask, log_compaction, log_entry::Entry as Arm, log_lifecycle, log_tool,
+    self, log_ask, log_compaction, log_elicitation, log_entry::Entry as Arm, log_lifecycle,
+    log_subagent, log_task, log_tool,
 };
 
 /// What a log is the log of, as an entry's text needs it: the session's
@@ -23,6 +24,13 @@ pub(crate) fn text_of(entry: &v1::LogEntry, of: &Of<'_>) -> String {
         Some(Arm::Prompt(prompt)) => format!("user: {}", prompt.text),
         Some(Arm::Words(words)) => format!("assistant: {}", words.text),
         Some(Arm::Tool(tool)) => tool_text(tool, &entry.extra, of),
+        Some(Arm::ToolStarted(started)) => {
+            let said = format!("tool {} started", started.name);
+            match entry.extra.get(&format!("{}.summary", of.engine)) {
+                Some(summary) => format!("{said}: {summary}"),
+                None => said,
+            }
+        }
         Some(Arm::TurnEnd(_)) => "turn ended".to_string(),
         Some(Arm::Compaction(compaction)) => {
             let phase = match log_compaction::Phase::try_from(compaction.phase) {
@@ -35,7 +43,131 @@ pub(crate) fn text_of(entry: &v1::LogEntry, of: &Of<'_>) -> String {
         Some(Arm::Gap(gap)) => format!("gap: {} not recorded ({})", gap.dropped, gap.why),
         Some(Arm::Lifecycle(lifecycle)) => lifecycle_text(lifecycle),
         Some(Arm::Ask(ask)) => ask_text(ask),
+        Some(arm) => recorded_text(arm, entry, of),
         None => "(an entry this ctxloom cannot read)".to_string(),
+    }
+}
+
+/// What an entry of the capture kinds beyond the transcript's own says.
+fn recorded_text(arm: &Arm, entry: &v1::LogEntry, of: &Of<'_>) -> String {
+    match arm {
+        Arm::ToolFailed(failed) => {
+            let what = if failed.is_interrupt {
+                "interrupted"
+            } else {
+                "failed"
+            };
+            let data = |name: &str| entry.extra.get(&format!("{}.{name}", of.engine));
+            let first = match data("summary") {
+                Some(summary) => format!("tool {} {what}: {summary}", failed.name),
+                None => format!("tool {} {what}", failed.name),
+            };
+            data("result")
+                .map(|result| {
+                    result
+                        .lines()
+                        .fold(first.clone(), |said, line| format!("{said}\n  {line}"))
+                })
+                .unwrap_or(first)
+        }
+        Arm::TurnFailed(failed) => {
+            let first = format!("turn failed: {}", failed.error);
+            entry
+                .extra
+                .get(&format!("{}.result", of.engine))
+                .map(|result| {
+                    result
+                        .lines()
+                        .fold(first.clone(), |said, line| format!("{said}\n  {line}"))
+                })
+                .unwrap_or(first)
+        }
+        Arm::Subagent(sub) => {
+            let kind = match log_subagent::State::try_from(sub.state) {
+                Ok(log_subagent::State::Stopped) => "finished",
+                _ => "started",
+            };
+            match sub.agent_type.as_str() {
+                "" => format!("subagent {kind}"),
+                agent => format!("subagent {agent} {kind}"),
+            }
+        }
+        Arm::Notified(note) => {
+            let said = entry
+                .extra
+                .get(&format!("{}.summary", of.engine))
+                .map_or(note.title.as_str(), String::as_str);
+            match said {
+                "" => format!("notification ({})", note.notification_type),
+                said => format!("notification ({}): {said}", note.notification_type),
+            }
+        }
+        Arm::ToolDenied(denied) => {
+            let first = match denied.reason.as_str() {
+                "" => format!("tool {} denied", denied.name),
+                reason => format!("tool {} denied: {reason}", denied.name),
+            };
+            match entry.extra.get(&format!("{}.summary", of.engine)) {
+                Some(summary) => format!("{first}\n  {summary}"),
+                None => first,
+            }
+        }
+        Arm::EngineSessionEnd(ended) => match ended.reason.as_str() {
+            "" => "engine session ended".to_string(),
+            reason => format!("engine session ended ({reason})"),
+        },
+        _ => interaction_text(arm, entry, of),
+    }
+}
+
+/// What an entry of the interaction kinds (an elicitation, an expansion, the
+/// instructions loaded, a task) says.
+fn interaction_text(arm: &Arm, entry: &v1::LogEntry, of: &Of<'_>) -> String {
+    match arm {
+        Arm::Elicitation(asked) => {
+            let answered = log_elicitation::State::try_from(asked.state)
+                == Ok(log_elicitation::State::Answered);
+            if answered {
+                format!("elicitation by {}: {}", asked.mcp_server, asked.action)
+            } else {
+                let first = format!("elicitation by {} asked", asked.mcp_server);
+                match entry.extra.get(&format!("{}.summary", of.engine)) {
+                    Some(summary) => format!("{first}: {summary}"),
+                    None => first,
+                }
+            }
+        }
+        Arm::PromptExpanded(expanded) => {
+            let name = match (
+                expanded.expansion_type.as_str(),
+                expanded.command_name.as_str(),
+            ) {
+                ("slash_command", name) if !name.starts_with('/') => format!("/{name}"),
+                (_, name) => name.to_string(),
+            };
+            format!(
+                "expanded {name} ({}), {}",
+                expanded.expansion_type,
+                size_text(expanded.expansion_bytes)
+            )
+        }
+        Arm::InstructionsLoaded(loaded) => format!(
+            "instructions loaded: {} ({}, {})",
+            shown_path(&loaded.file_path, of.project_root),
+            loaded.memory_type,
+            loaded.load_reason
+        ),
+        Arm::Task(task) => {
+            let kind = match log_task::State::try_from(task.state) {
+                Ok(log_task::State::Completed) => "completed",
+                _ => "created",
+            };
+            match task.subject.as_str() {
+                "" => format!("task {kind}"),
+                subject => format!("task {kind}: {subject}"),
+            }
+        }
+        _ => "(an entry this ctxloom cannot read)".to_string(),
     }
 }
 
@@ -56,6 +188,7 @@ pub(crate) fn tone_of(entry: &v1::LogEntry, of: &Of<'_>) -> Option<Tone> {
                 Tone::Tool
             })
         }
+        Some(Arm::ToolStarted(_)) => Some(Tone::Tool),
         Some(Arm::Gap(_)) => Some(Tone::Fault),
         Some(Arm::Lifecycle(lifecycle)) => Some(
             if lifecycle.kind == log_lifecycle::Kind::LaunchFailed as i32 {
@@ -65,7 +198,25 @@ pub(crate) fn tone_of(entry: &v1::LogEntry, of: &Of<'_>) -> Option<Tone> {
             },
         ),
         Some(Arm::TurnEnd(_) | Arm::Compaction(_) | Arm::Clear(_)) => Some(Tone::Quiet),
-        Some(Arm::Ask(_)) | None => None,
+        Some(arm) => recorded_tone(arm),
+        None => None,
+    }
+}
+
+/// The tone of an entry of the capture kinds beyond the transcript's own.
+fn recorded_tone(arm: &Arm) -> Option<Tone> {
+    match arm {
+        Arm::ToolFailed(_) => Some(Tone::Fault),
+        Arm::TurnFailed(_) => Some(Tone::Fault),
+        Arm::Subagent(_) => Some(Tone::Tool),
+        Arm::Notified(_) => Some(Tone::Strong),
+        Arm::ToolDenied(_) => Some(Tone::Fault),
+        Arm::EngineSessionEnd(_) => Some(Tone::Quiet),
+        Arm::Elicitation(_) => Some(Tone::Tool),
+        Arm::PromptExpanded(_) => Some(Tone::Quiet),
+        Arm::InstructionsLoaded(_) => Some(Tone::Quiet),
+        Arm::Task(_) => Some(Tone::Quiet),
+        _ => None,
     }
 }
 

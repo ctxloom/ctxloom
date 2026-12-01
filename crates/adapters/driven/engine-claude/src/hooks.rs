@@ -30,6 +30,18 @@ fn route(unified: &str) -> Option<(&'static str, Option<&'static str>, bool)> {
         // matcher.
         "compaction_before" | "PreCompact" => ("PreCompact", None, false),
         "compaction_after" | "PostCompact" => ("PostCompact", None, false),
+        "post_tool_failure" => ("PostToolUseFailure", None, true),
+        "turn_failure" => ("StopFailure", None, false),
+        "subagent_start" => ("SubagentStart", None, false),
+        "subagent_stop" => ("SubagentStop", None, false),
+        "notification" => ("Notification", None, false),
+        "permission_denied" => ("PermissionDenied", None, true),
+        "elicitation" => ("Elicitation", None, false),
+        "elicitation_result" => ("ElicitationResult", None, false),
+        "prompt_expansion" => ("UserPromptExpansion", None, false),
+        "instructions_loaded" => ("InstructionsLoaded", None, false),
+        "task_created" => ("TaskCreated", None, false),
+        "task_completed" => ("TaskCompleted", None, false),
         _ => return None,
     })
 }
@@ -102,17 +114,34 @@ pub(crate) fn ops(
 }
 
 /// The unified events the terminal session's home is installed to call
-/// ctxloom for: the primary agent's data comes from them. Not its
-/// `session_end` (owner 2026-11-15): nothing of ctxloom's is in it, its
-/// conversation's bind being SessionStart's and its end its run's.
+/// ctxloom for: the primary agent's data comes from them. `session_end` is
+/// among them (owner 2026-11-30) as a PLAIN log record of the engine's own
+/// session ending (`EngineSessionEnded`): it never ends the ctxloom session,
+/// whose end is its run's (owner 2026-11-15). A child's home registers none of
+/// the per-process ones (`claude -p` fires them every turn): `session_start`,
+/// `session_end`, `notification` and `instructions_loaded`.
 const HOME_EVENTS: &[&str] = &[
     "session_start",
     "turn_start",
     "message_display",
+    "pre_tool",
     "post_tool_batch",
     "turn_end",
     "PreCompact",
     "PostCompact",
+    "post_tool_failure",
+    "turn_failure",
+    "subagent_start",
+    "subagent_stop",
+    "notification",
+    "permission_denied",
+    "session_end",
+    "elicitation",
+    "elicitation_result",
+    "prompt_expansion",
+    "instructions_loaded",
+    "task_created",
+    "task_completed",
 ];
 
 /// The unified events a child's home is installed to call ctxloom for (owner
@@ -122,10 +151,21 @@ const HOME_EVENTS: &[&str] = &[
 const CHILD_EVENTS: &[&str] = &[
     "turn_start",
     "message_display",
+    "pre_tool",
     "post_tool_batch",
     "turn_end",
     "PreCompact",
     "PostCompact",
+    "post_tool_failure",
+    "turn_failure",
+    "subagent_start",
+    "subagent_stop",
+    "permission_denied",
+    "elicitation",
+    "elicitation_result",
+    "prompt_expansion",
+    "task_created",
+    "task_completed",
 ];
 
 /// The `settings.json` of a session home: every one of [`HOME_EVENTS`] (the

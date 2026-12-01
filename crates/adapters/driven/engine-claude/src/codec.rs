@@ -27,6 +27,18 @@ fn unified(native: &str) -> String {
         "PermissionRequest" => "permission_ask",
         "PostToolBatch" => "post_tool_batch",
         "MessageDisplay" => "message_display",
+        "PostToolUseFailure" => "post_tool_failure",
+        "StopFailure" => "turn_failure",
+        "SubagentStart" => "subagent_start",
+        "SubagentStop" => "subagent_stop",
+        "Notification" => "notification",
+        "PermissionDenied" => "permission_denied",
+        "Elicitation" => "elicitation",
+        "ElicitationResult" => "elicitation_result",
+        "UserPromptExpansion" => "prompt_expansion",
+        "InstructionsLoaded" => "instructions_loaded",
+        "TaskCreated" => "task_created",
+        "TaskCompleted" => "task_completed",
         "PreCompact" => "compaction_before",
         "PostCompact" => "compaction_after",
         other => other,
@@ -205,6 +217,87 @@ fn tool_calls(doc: &Json) -> Vec<ToolCall> {
         .unwrap_or_default()
 }
 
+/// The payload fields each capture-only event keeps as text
+/// ([`HookEvent::details`]): scalars as written, a document compact.
+const DETAIL_KEYS: &[(&str, &[&str])] = &[
+    (
+        "PostToolUseFailure",
+        &["error", "is_interrupt", "duration_ms"],
+    ),
+    ("StopFailure", &["error", "error_details"]),
+    ("SubagentStart", &["agent_type"]),
+    ("SubagentStop", &["agent_type"]),
+    ("Notification", &["message", "title", "notification_type"]),
+    ("PermissionDenied", &[]),
+    ("SessionEnd", &[]),
+    (
+        "Elicitation",
+        &["mcp_server_name", "mode", "elicitation_id", "message"],
+    ),
+    (
+        "ElicitationResult",
+        &[
+            "mcp_server_name",
+            "mode",
+            "elicitation_id",
+            "action",
+            "content",
+        ],
+    ),
+    (
+        "UserPromptExpansion",
+        &[
+            "expansion_type",
+            "command_name",
+            "command_args",
+            "command_source",
+        ],
+    ),
+    (
+        "InstructionsLoaded",
+        &[
+            "file_path",
+            "memory_type",
+            "load_reason",
+            "globs",
+            "trigger_file_path",
+            "parent_file_path",
+        ],
+    ),
+    ("TaskCreated", &["task_id", "task_subject", "teammate_name"]),
+    (
+        "TaskCompleted",
+        &["task_id", "task_subject", "teammate_name"],
+    ),
+    // details-table: one row a native event
+];
+
+fn details_of(native: &str, doc: &Json) -> BTreeMap<String, String> {
+    let keys = DETAIL_KEYS
+        .iter()
+        .find(|(name, _)| *name == native)
+        .map_or(&[][..], |(_, keys)| *keys);
+    keys.iter()
+        .filter_map(|key| {
+            let value = doc.get(key)?;
+            // A list of strings (a glob list) is one per line; any other
+            // document compact.
+            let text = value.as_str().map_or_else(
+                || match value.as_array() {
+                    Some(items) if items.iter().all(|i| i.as_str().is_some()) => items
+                        .iter()
+                        .filter_map(Json::as_str)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    _ => compact(value),
+                },
+                str::to_string,
+            );
+            Some(((*key).to_string(), text))
+        })
+        .collect()
+}
+
 /// The piece of text a MessageDisplay shows; none for any other event.
 fn message_display(native: &str, doc: &Json) -> Option<MessageDisplay> {
     if native != "MessageDisplay" {
@@ -252,6 +345,44 @@ impl HookCodec for Codec {
             source: text(&doc, "source"),
             prompt: text(&doc, "prompt"),
             skill: skill_of(&tool, input),
+            tool_use_id: text(&doc, "tool_use_id"),
+            agent_id: text(&doc, "agent_id"),
+            details: details_of(&native, &doc),
+            extra: match native.as_str() {
+                // What the call was asked to do, masked, never its input.
+                "PreToolUse" | "PermissionDenied" => engine_data(&tool, input, None),
+                // ... and the first lines of why it failed, masked.
+                "PostToolUseFailure" => {
+                    let mut data = engine_data(&tool, input, None);
+                    let lines = tool_view::result_lines(&text(&doc, "error"));
+                    if !lines.is_empty() {
+                        data.insert(format!("{NAME}.result"), lines);
+                    }
+                    data
+                }
+                // A failed turn's first lines of why, masked.
+                "StopFailure" => tool_view::engine_data(
+                    NAME,
+                    "",
+                    &tool_view::result_lines(&text(&doc, "error_details")),
+                    None,
+                ),
+                // What it said, masked, one line.
+                "Notification" => tool_view::engine_data(
+                    NAME,
+                    &tool_view::summary_line(&text(&doc, "message")),
+                    "",
+                    None,
+                ),
+                // What the server asked, masked, one line.
+                "Elicitation" => tool_view::engine_data(
+                    NAME,
+                    &tool_view::summary_line(&text(&doc, "message")),
+                    "",
+                    None,
+                ),
+                _ => BTreeMap::new(),
+            },
             tool,
             path,
             last_assistant_message: text(&doc, "last_assistant_message"),
@@ -261,7 +392,6 @@ impl HookCodec for Codec {
             tool_calls: tool_calls(&doc),
             trigger: text(&doc, "trigger"),
             compact_summary: text(&doc, "compact_summary"),
-            ..Default::default()
         })
     }
 

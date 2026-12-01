@@ -313,7 +313,7 @@ fn two_compactions_of_one_turn_have_two_ids() {
 // observation, below.)
 #[test]
 fn events_that_observe_nothing_hold_no_observation() {
-    for event in ["post_tool", "post_file_edit", "pre_tool", "permission_ask"] {
+    for event in ["post_tool", "post_file_edit", "permission_ask"] {
         let held = observe(&HookEvent {
             event: event.to_string(),
             tool: "Bash".to_string(),
@@ -323,12 +323,17 @@ fn events_that_observe_nothing_hold_no_observation() {
     }
 }
 
-// Owner 2026-11-15 (SessionEnded is lost entirely): a session's end
-// observes nothing. An older home that still registers
-// SessionEnd is answered, and records nothing.
+// Owner 2026-11-15 (SessionEnded is lost entirely): a session's end is its
+// run's. Owner 2026-11-30: the engine's own SessionEnd is recorded as a PLAIN
+// entry, a new fact of its own; it observes nothing that could end the session.
 #[test]
-fn a_session_end_observes_nothing() {
-    assert!(observe(&session_end()).is_empty());
+fn a_session_end_observes_a_plain_record_and_nothing_that_ends_the_session() {
+    let held = observe(&session_end());
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert!(
+        matches!(held[0], Observation::EngineSessionEnded(_)),
+        "{held:?}"
+    );
 }
 
 fn session_start(source: &str, native: &str) -> HookEvent {
@@ -916,4 +921,432 @@ fn test_observe_records_a_tool_inputs_size_and_digest_and_not_its_text() {
     );
     assert_eq!(call.tool, "Write", "the tool is named");
     assert_eq!(call.response_bytes, 2);
+}
+
+fn pre_tool(tool_use_id: &str, agent_id: &str) -> HookEvent {
+    HookEvent {
+        event: "pre_tool".to_string(),
+        prompt_id: "p1".to_string(),
+        tool: "Bash".to_string(),
+        tool_use_id: tool_use_id.to_string(),
+        agent_id: agent_id.to_string(),
+        extra: std::collections::BTreeMap::from([(
+            "claude-code.summary".to_string(),
+            "cargo build".to_string(),
+        )]),
+        ..HookEvent::default()
+    }
+}
+
+// A pre-tool event is the start of one call: its tool, its id, the turn and the
+// engine's masked summary, never an input.
+#[test]
+fn a_pre_tool_event_is_one_tool_start_with_its_summary() {
+    let held = observe(&pre_tool("toolu_a", ""));
+    assert_eq!(
+        held,
+        [Observation::ToolStarted(sessions::RecordToolStarted {
+            prompt_id: "p1".to_string(),
+            tool_use_id: "toolu_a".to_string(),
+            tool: "Bash".to_string(),
+            extra: std::collections::BTreeMap::from([(
+                "claude-code.summary".to_string(),
+                "cargo build".to_string(),
+            )])
+            .into_iter()
+            .collect(),
+        })]
+    );
+}
+
+// Owner 2026-11-30: a sub-agent's inner tools are not the session's wait; the
+// outer Task call is.
+#[test]
+fn a_pre_tool_event_inside_a_sub_agent_observes_nothing() {
+    assert!(observe(&pre_tool("toolu_a", "agent-1")).is_empty());
+}
+
+// A start with no call id could never be closed.
+#[test]
+fn a_pre_tool_event_with_no_call_id_observes_nothing() {
+    assert!(observe(&pre_tool("", "")).is_empty());
+}
+
+#[test]
+fn a_tool_start_has_its_own_id_apart_from_the_calls() {
+    let start = observe(&pre_tool("toolu_a", "")).remove(0);
+    let call = observe(&batch(&[("toolu_a", "Bash", "{}", "")])).remove(0);
+    let session = uuid(S);
+    assert_eq!(
+        start.external_id(&session),
+        format!("hook:tool-start:{S}:toolu_a")
+    );
+    assert_ne!(start.external_id(&session), call.external_id(&session));
+}
+
+fn failure_event(id: &str) -> HookEvent {
+    HookEvent {
+        event: "post_tool_failure".to_string(),
+        prompt_id: "p1".to_string(),
+        tool: "Bash".to_string(),
+        tool_use_id: id.to_string(),
+        details: [
+            ("error".to_string(), "exit 2".to_string()),
+            ("is_interrupt".to_string(), "true".to_string()),
+            ("duration_ms".to_string(), "1500".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    }
+}
+
+#[test]
+fn tool_failed_observes_one_failure_with_the_errors_size_and_digest_only() {
+    let held = observe(&failure_event("toolu_1"));
+    let [Observation::ToolFailed(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(f.error_bytes, 6);
+    assert_eq!(f.error_sha256, format!("{:x}", Sha256::digest(b"exit 2")));
+    assert!(f.is_interrupt);
+    assert_eq!(f.duration_ms, Some(1500));
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:tool-failed:{S}:toolu_1")
+    );
+    assert!(observe(&failure_event("")).is_empty());
+}
+
+#[test]
+fn turn_failed_observes_its_fact() {
+    let ev = HookEvent {
+        event: "turn_failure".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("error".to_string(), "rate_limit".to_string()),
+            ("error_details".to_string(), "429".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::TurnFailed(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(f.error, "rate_limit");
+    assert_eq!(f.details_bytes, 3);
+    assert_eq!(f.details_sha256, format!("{:x}", Sha256::digest(b"429")));
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:turn-failed:{S}:p1")
+    );
+}
+
+#[test]
+fn subagent_started_observes_its_fact() {
+    let ev = HookEvent {
+        event: "subagent_start".to_string(),
+        prompt_id: "p1".to_string(),
+        agent_id: "a1".to_string(),
+        details: [("agent_type".to_string(), "Explore".to_string())].into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::SubagentStarted(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.agent_id.as_str(), f.agent_type.as_str()),
+        ("a1", "Explore")
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:subagent-start:{S}:a1")
+    );
+    assert!(observe(&HookEvent {
+        agent_id: String::new(),
+        ..ev
+    })
+    .is_empty());
+}
+
+#[test]
+fn subagent_stopped_observes_its_fact() {
+    let ev = HookEvent {
+        event: "subagent_stop".to_string(),
+        prompt_id: "p1".to_string(),
+        agent_id: "a1".to_string(),
+        last_assistant_message: "found it".to_string(),
+        details: [("agent_type".to_string(), "Explore".to_string())].into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::SubagentStopped(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(f.message_bytes, 8);
+    assert_eq!(
+        f.message_sha256,
+        format!("{:x}", Sha256::digest(b"found it"))
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:subagent-stop:{S}:a1")
+    );
+    // A sub-agent's stop is never the session's turn end.
+    assert!(!held.iter().any(|o| matches!(o, Observation::TurnEnded(_))));
+    let inner_stop = HookEvent {
+        event: "turn_end".to_string(),
+        agent_id: "a1".to_string(),
+        ..HookEvent::default()
+    };
+    assert!(observe(&inner_stop).is_empty());
+}
+
+#[test]
+fn notified_observes_its_fact() {
+    let ev = HookEvent {
+        event: "notification".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("notification_type".to_string(), "idle_prompt".to_string()),
+            ("title".to_string(), "Idle".to_string()),
+            ("message".to_string(), "waiting".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::Notified(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.notification_type.as_str(), f.title.as_str()),
+        ("idle_prompt", "Idle")
+    );
+    assert_eq!(f.message_bytes, 7);
+    let digest = format!("{:x}", Sha256::digest(b"waiting"));
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:notify:{S}:p1:{}", &digest[..16])
+    );
+}
+
+#[test]
+fn tool_denied_observes_its_fact() {
+    let ev = HookEvent {
+        event: "permission_denied".to_string(),
+        prompt_id: "p1".to_string(),
+        tool: "Bash".to_string(),
+        tool_use_id: "toolu_1".to_string(),
+        reason: "denied by rule\nmore".to_string(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::ToolDenied(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(f.reason, "denied by rule");
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:tool-denied:{S}:toolu_1")
+    );
+    assert!(observe(&HookEvent {
+        tool_use_id: String::new(),
+        ..ev
+    })
+    .is_empty());
+}
+
+#[test]
+fn engine_session_ended_observes_its_fact() {
+    let ev = HookEvent {
+        event: "session_end".to_string(),
+        native_session: "n1".to_string(),
+        reason: "clear".to_string(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::EngineSessionEnded(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.native_session.as_str(), f.reason.as_str()),
+        ("n1", "clear")
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:engine-end:{S}:n1:clear")
+    );
+}
+
+#[test]
+fn elicitation_asked_observes_its_fact() {
+    let ev = HookEvent {
+        event: "elicitation".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("mcp_server_name".to_string(), "github".to_string()),
+            ("message".to_string(), "Pick".to_string()),
+            ("elicitation_id".to_string(), "e1".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::ElicitationAsked(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!((f.mcp_server.as_str(), f.message_bytes), ("github", 4));
+    assert_eq!(held[0].external_id(&uuid(S)), format!("hook:elicit:{S}:e1"));
+    let mut anonymous = ev.clone();
+    anonymous.details.remove("elicitation_id");
+    let digest = format!("{:x}", Sha256::digest(b"Pick"));
+    assert_eq!(
+        observe(&anonymous)[0].external_id(&uuid(S)),
+        format!("hook:elicit:{S}:{}", &digest[..16])
+    );
+}
+
+#[test]
+fn elicitation_answered_observes_its_fact() {
+    let ev = HookEvent {
+        event: "elicitation_result".to_string(),
+        details: [
+            ("mcp_server_name".to_string(), "github".to_string()),
+            ("action".to_string(), "accept".to_string()),
+            ("content".to_string(), r#"{"a":1}"#.to_string()),
+            ("elicitation_id".to_string(), "e1".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::ElicitationAnswered(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!((f.action.as_str(), f.content_bytes), ("accept", 7));
+    assert_eq!(
+        f.content_sha256,
+        format!("{:x}", Sha256::digest(br#"{"a":1}"#))
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:elicit-result:{S}:e1")
+    );
+}
+
+#[test]
+fn prompt_expanded_observes_its_fact() {
+    let ev = HookEvent {
+        event: "prompt_expansion".to_string(),
+        prompt_id: "p1".to_string(),
+        prompt: "Review the diff...".to_string(),
+        details: [
+            ("expansion_type".to_string(), "slash_command".to_string()),
+            ("command_name".to_string(), "review".to_string()),
+            ("command_args".to_string(), "main..HEAD".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::PromptExpanded(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.command_name.as_str(), f.args_bytes, f.expansion_bytes),
+        ("review", 10, 18)
+    );
+    assert_eq!(
+        f.expansion_sha256,
+        format!("{:x}", Sha256::digest(b"Review the diff..."))
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:expand:{S}:p1:review")
+    );
+}
+
+#[test]
+fn instructions_loaded_observes_its_fact() {
+    let ev = HookEvent {
+        event: "instructions_loaded".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("file_path".to_string(), "/p/CLAUDE.md".to_string()),
+            ("memory_type".to_string(), "Project".to_string()),
+            ("load_reason".to_string(), "session_start".to_string()),
+            ("globs".to_string(), "a\nb".to_string()),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::InstructionsLoaded(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(f.globs, ["a", "b"]);
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:instructions:{S}:p1:session_start:/p/CLAUDE.md")
+    );
+}
+
+#[test]
+fn task_created_observes_its_fact() {
+    let ev = HookEvent {
+        event: "task_created".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("task_id".to_string(), "t1".to_string()),
+            (
+                "task_subject".to_string(),
+                "Write the tests\nmore".to_string(),
+            ),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::TaskCreated(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.task_id.as_str(), f.subject.as_str()),
+        ("t1", "Write the tests")
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:task-created:{S}:t1")
+    );
+}
+
+#[test]
+fn task_completed_observes_its_fact() {
+    let ev = HookEvent {
+        event: "task_completed".to_string(),
+        prompt_id: "p1".to_string(),
+        details: [
+            ("task_id".to_string(), "t1".to_string()),
+            (
+                "task_subject".to_string(),
+                "Write the tests\nmore".to_string(),
+            ),
+        ]
+        .into(),
+        ..HookEvent::default()
+    };
+    let held = observe(&ev);
+    let [Observation::TaskCompleted(f)] = held.as_slice() else {
+        panic!("{held:?}")
+    };
+    assert_eq!(
+        (f.task_id.as_str(), f.subject.as_str()),
+        ("t1", "Write the tests")
+    );
+    assert_eq!(
+        held[0].external_id(&uuid(S)),
+        format!("hook:task-completed:{S}:t1")
+    );
 }

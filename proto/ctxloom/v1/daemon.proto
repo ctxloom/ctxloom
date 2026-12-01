@@ -1127,6 +1127,9 @@ message Session {
     WORKING = 1;
     // Live, with no turn in flight.
     IDLE = 2;
+    // A turn is in flight and a tool call it began has not ended: the agent
+    // waits on the tool (a command, a sub-agent, a fetch).
+    WAITING_ON_TOOL = 3;
   }
 
   // A session's state: its lock's verdict, never its end stamp.
@@ -1218,6 +1221,10 @@ message Session {
   // DRAFT (`ctxloom top`): what a live session is doing. Only the top watch
   // fills it.
   Activity activity = 30 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // DRAFT (`ctxloom top`): the tool the session waits on, when its activity is
+  // WAITING_ON_TOOL (the oldest call still in flight). Only the top watch
+  // fills it.
+  optional string activity_tool = 31 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // What a run was launched with: its MCP servers' NAMES and its engine's
@@ -1839,6 +1846,17 @@ message LogEntry {
     LogGap gap = 9;
     LogLifecycle lifecycle = 10;
     LogAsk ask = 11;
+    LogToolStarted tool_started = 12;
+    LogToolFailed tool_failed = 13;
+    LogTurnFailed turn_failed = 14;
+    LogSubagent subagent = 16;
+    LogNotified notified = 17;
+    LogToolDenied tool_denied = 18;
+    LogEngineSessionEnd engine_session_end = 19;
+    LogElicitation elicitation = 20;
+    LogPromptExpanded prompt_expanded = 21;
+    LogInstructionsLoaded instructions_loaded = 22;
+    LogTask task = 23;
   }
   // The engine's own data for this entry that no common arm holds, as its
   // adapter attached it to the observation: keys namespaced by engine
@@ -1889,6 +1907,114 @@ message LogTool {
   string response_sha256 = 6;
   // How the call ended; absent when the engine does not say.
   optional Status status = 7;
+}
+
+// A tool call began. The input is never in the entry, not even its size: the
+// tool's name only; the engine's masked one-line summary of what it was asked
+// to do rides the entry's `extra`. The call it opens is the LogTool of the
+// same `tool_use_id`.
+message LogToolStarted {
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string name = 3;
+}
+
+// A tool call failed. Neither its input nor the error's text is recorded: the error's size and SHA-256 (lowercase hex); its first lines, masked, are the entry's `extra`.
+message LogToolFailed {
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string name = 3;
+  uint64 error_bytes = 4;
+  string error_sha256 = 5;
+  bool is_interrupt = 6;
+  optional uint64 duration_ms = 7;
+}
+
+// The assistant's turn failed (an API error). It carries the error's class word; the raw message is not recorded (its first lines, masked, are the entry's `extra`). The turn is over, as a LogTurnEnd says.
+message LogTurnFailed {
+  string prompt_id = 1;
+  string error = 2;
+}
+
+// One of the engine's own sub-agents started or stopped (claude's SubagentStart and SubagentStop). The sub-agent's last message is not recorded here (its size and SHA-256 are on the fact). This is a plain entry: the session is not read as waiting for it; the outer Task call is the wait.
+message LogSubagent {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STARTED = 1;
+    STOPPED = 2;
+  }
+  string prompt_id = 1;
+  string agent_id = 2;
+  string agent_type = 3;
+  State state = 4;
+}
+
+// The engine notified the user. The message is not recorded: its first line, masked, is the entry's `extra`. A plain entry: nothing reacts to it.
+message LogNotified {
+  string prompt_id = 1;
+  string notification_type = 2;
+  string title = 3;
+}
+
+// A tool call was refused by the engine's permissions. No input is recorded; what the call was asked to do rides the entry's `extra`, masked.
+message LogToolDenied {
+  string prompt_id = 1;
+  string tool_use_id = 2;
+  string name = 3;
+  string reason = 4;
+}
+
+// The engine's own session ended. A plain entry: it does not end the ctxloom session, whose end is its run's.
+message LogEngineSessionEnd {
+  string native_session = 1;
+  string reason = 2;
+}
+
+// An MCP server asked the user for input, and what the user answered (claude's Elicitation and ElicitationResult). Neither the message nor the answered content is recorded: their sizes and SHA-256 are on the facts; the message's first line, masked, is the asked entry's `extra`.
+message LogElicitation {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    ASKED = 1;
+    ANSWERED = 2;
+  }
+  string mcp_server = 1;
+  string mode = 2;
+  string elicitation_id = 3;
+  string action = 4;
+  State state = 5;
+}
+
+// A command expanded a prompt. The command by name and type, the expansion as size and SHA-256 (lowercase hex); never its text or arguments.
+message LogPromptExpanded {
+  string prompt_id = 1;
+  string expansion_type = 2;
+  string command_name = 3;
+  uint64 args_bytes = 4;
+  uint64 expansion_bytes = 5;
+  string expansion_sha256 = 6;
+}
+
+// The engine loaded an instruction file or memory. The path and why; never the content: this is the context's provenance.
+message LogInstructionsLoaded {
+  string file_path = 1;
+  string memory_type = 2;
+  string load_reason = 3;
+  string trigger_file_path = 4;
+  string parent_file_path = 5;
+}
+
+// One of the engine's own tasks was created or completed (claude's TaskCreated and TaskCompleted): its id and its subject (masked, one line); the description is not recorded.
+message LogTask {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    CREATED = 1;
+    COMPLETED = 2;
+  }
+  string prompt_id = 1;
+  string task_id = 2;
+  string subject = 3;
+  string teammate_name = 4;
+  State state = 5;
 }
 
 // The assistant's turn ended. It carries no text: the words are LogWords.

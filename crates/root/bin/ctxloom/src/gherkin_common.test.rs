@@ -88,7 +88,9 @@ impl Common {
     /// (another project, found by walking up from it: no `CTXLOOM_ROOT`),
     /// else in the project.
     pub(crate) fn run_lines_at(&mut self, cwd: Option<&Path>, lines: &str, input: &str) {
-        let lines = self.expanded(lines);
+        // `{project}` is the project's harp here as in an assertion, so a
+        // command can be given a name `list` printed.
+        let lines = self.named(&self.expanded(lines));
         let lines = lines.as_str();
         let dir = self.project.dir().display().to_string();
         let quoted = serde_json::to_string(&dir).expect("a string is JSON");

@@ -2252,3 +2252,103 @@ fn test_an_input_of_exactly_the_cap_has_no_marker_and_one_over_counts_one() {
         "{over:?}"
     );
 }
+
+#[test]
+fn test_an_ended_session_says_ended_whatever_activity_it_last_had() {
+    use v1::session::Activity;
+    for activity in [Activity::Working, Activity::WaitingOnTool, Activity::Idle] {
+        let mut ended = active(session("amber-quiet-heron", "", "", 10), activity);
+        ended.state = v1::session::State::Ended as i32;
+        let row = screen_of(vec![ended], vec![]).frame().rows[0].clone();
+        assert!(row.contains("ended"), "{activity:?}: {row}");
+        assert!(!row.contains("working") && !row.contains("idle") && !row.contains("waiting"));
+    }
+}
+
+#[test]
+fn test_an_idle_live_session_is_not_toned_but_a_working_one_is() {
+    use v1::session::Activity;
+    let frame = screen_of(
+        vec![
+            active(session("amber-quiet-heron", "", "", 10), Activity::Idle),
+            active(session("brisk-copper-moth", "", "", 20), Activity::Working),
+        ],
+        vec![],
+    )
+    .frame();
+    // Newest first: the working one is the first row.
+    let live = |at: usize| painted_with(&frame.rows[at], &frame.row_marks[at], Tone::Live);
+    assert_eq!(live(0), ["working"], "{:?}", frame.rows);
+    assert!(live(1).is_empty(), "{:?}", frame.rows);
+}
+
+fn of_project(project: &str, harp: &str, started: i64) -> v1::Session {
+    v1::Session {
+        name: format!("projects/{project}/sessions/{harp}"),
+        ..session(harp, "", "", started)
+    }
+}
+
+#[test]
+fn test_the_rows_of_one_project_stay_together_in_the_order_of_their_newest() {
+    let screen = screen_of(
+        vec![
+            of_project("p", "amber-quiet-heron", 30),
+            of_project("q", "brisk-copper-moth", 20),
+            of_project("p", "quiet-silver-fern", 10),
+        ],
+        vec![],
+    );
+    assert_eq!(
+        names(&screen),
+        [
+            "amber-quiet-heron",
+            "quiet-silver-fern",
+            "brisk-copper-moth"
+        ]
+    );
+}
+
+#[test]
+fn test_up_and_down_scroll_the_log_one_entry_while_it_has_the_focus() {
+    let mut screen = scrolling(40);
+    screen.key(Key::Up);
+    assert!(
+        last_log(&screen).contains("entry-038"),
+        "{}",
+        last_log(&screen)
+    );
+    screen.key(Key::Up);
+    assert!(
+        last_log(&screen).contains("entry-037"),
+        "{}",
+        last_log(&screen)
+    );
+    screen.key(Key::Down);
+    assert!(
+        last_log(&screen).contains("entry-038"),
+        "{}",
+        last_log(&screen)
+    );
+}
+
+#[test]
+fn test_the_settled_asks_of_another_session_are_not_shown_under_this_one() {
+    let mut screen = tree();
+    screen.apply(v1::TopEvent {
+        event: Some(v1::top_event::Event::ApprovalSettled(
+            v1::TopApprovalSettled {
+                approval: Some(v1::Approval {
+                    state: "answered".to_string(),
+                    option: "deny".to_string(),
+                    ..ask("ask-far", "quiet-silver-fern")
+                }),
+            },
+        )),
+    });
+    screen.key(Key::Down);
+    assert_eq!(screen.frame().asks_title, "--- asks of brisk-copper-moth");
+    let asks = screen.frame().asks;
+    assert!(asks.iter().all(|l| !l.contains("ask-far")), "{asks:?}");
+    assert!(asks.iter().any(|l| l.contains("ask-a")), "{asks:?}");
+}

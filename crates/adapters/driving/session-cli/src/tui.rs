@@ -128,6 +128,9 @@ impl Display for Tui {
             .map(|size| (size.width, size.height))
     }
 
+    // Draws on the real terminal; what it paints is `paint`'s, tested on a
+    // test backend.
+    #[cfg_attr(test, mutants::skip)]
     fn draw(&mut self, frame: &Frame) -> Result<(), Failure> {
         if frame.bell {
             // BEL on the person's terminal, ahead of the frame it is for.

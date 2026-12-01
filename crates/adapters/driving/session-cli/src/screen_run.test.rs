@@ -945,3 +945,43 @@ fn test_an_idle_after_an_event_in_one_pass_is_the_backlogs_end_not_idleness() {
     assert!(matches!(drained, super::Drained::Open));
     assert_eq!(idle, 0);
 }
+
+#[test]
+fn test_with_no_daemon_serving_it_looks_again_only_every_half_second() {
+    struct Absent(std::cell::Cell<usize>);
+    impl TopSource for Absent {
+        fn open(
+            &self,
+            _: bool,
+            _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
+        ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+            self.0.set(self.0.get() + 1);
+            Ok(None)
+        }
+        fn wait(&self) {}
+    }
+    let (send, keys) = channel();
+    let quitter = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1300));
+        let _ = send.send(quit());
+    });
+    let (dead, _unused) = channel();
+    let mut display = Scripted {
+        frames: Vec::new(),
+        script: Vec::new().into_iter(),
+        send: dead,
+    };
+    let source = Absent(std::cell::Cell::new(0));
+    drive(
+        &command(&[]),
+        &source,
+        &Answers::default(),
+        &keys,
+        &mut display,
+    )
+    .unwrap();
+    quitter.join().unwrap();
+    // Looks at about 0, 0.5 and 1.0 seconds; a look on every 50 ms tick
+    // would be over twenty.
+    assert!((2..=5).contains(&source.0.get()), "{}", source.0.get());
+}

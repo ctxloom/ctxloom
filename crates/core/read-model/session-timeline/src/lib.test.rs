@@ -765,3 +765,13 @@ fn test_a_timeline_whose_gap_cannot_be_filled_says_it_is_behind() {
     .unwrap_err();
     assert_eq!(timelines.behind().len(), 1);
 }
+
+#[test]
+fn test_the_projector_is_named_for_the_timeline() {
+    use angzarr_embedded::ProjectorHandler;
+    assert_eq!(
+        crate::SessionTimelines::default().name(),
+        crate::SESSION_TIMELINE
+    );
+    assert!(!crate::SESSION_TIMELINE.is_empty());
+}

@@ -441,7 +441,7 @@ fn a_streams_pages_are_a_book_whose_next_follows_the_last() {
     assert_eq!(book_of(&cover, Vec::new()).next_sequence, 0);
 }
 
-fn answer(name: &str, option: &str, id: &str) -> v1::AnswerApprovalRequest {
+pub(crate) fn answer(name: &str, option: &str, id: &str) -> v1::AnswerApprovalRequest {
     v1::AnswerApprovalRequest {
         name: name.to_string(),
         option: option.to_string(),

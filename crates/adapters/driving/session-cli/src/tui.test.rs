@@ -920,3 +920,35 @@ fn test_an_ask_taller_than_the_pane_counts_exactly_the_lines_it_hides() {
         .unwrap_or_else(|| panic!("{marker}"));
     assert_eq!(shown + hidden, 60, "{lines:#?}");
 }
+
+#[test]
+fn test_a_plain_c_is_a_letter_and_only_control_c_quits() {
+    assert_eq!(
+        named(KeyCode::Char('c'), KeyModifiers::NONE),
+        Some(Key::Char('c'))
+    );
+}
+
+#[test]
+fn test_a_table_taller_than_its_pane_keeps_its_header_and_scrolls_to_the_selected_row() {
+    let names: Vec<String> = (0..30).map(|n| format!("row{n:02} live")).collect();
+    let rows: Vec<&str> = names.iter().map(String::as_str).collect();
+    let tall = Frame {
+        selected: Some(29),
+        ..table("NAME STATE", &rows)
+    };
+    let lines = painted_rows(&tall, 60);
+    let header = lines.iter().position(|l| l.contains("NAME STATE")).unwrap();
+    assert!(lines[header + 1].contains("row22"), "{lines:#?}");
+    assert!(lines.iter().any(|l| l.starts_with("> row29")), "{lines:#?}");
+}
+
+#[test]
+fn test_a_selected_session_with_asks_shows_no_empty_placeholder() {
+    let asked = Frame {
+        asks: vec!["> ask-a Bash".to_string()],
+        ..empty_panes(Some(1))
+    };
+    let lines = painted_rows(&asked, 80);
+    assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
+}

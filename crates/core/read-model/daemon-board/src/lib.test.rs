@@ -907,3 +907,13 @@ fn the_port_reports_its_position_what_awaits_it_and_where_it_is_behind() {
     .unwrap_err();
     assert_eq!(Behindness::behind(&boards).len(), 1);
 }
+
+#[test]
+fn a_run_is_found_by_its_stream_root_text() {
+    let mut board = Board::new();
+    board
+        .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, run_events()))
+        .unwrap();
+    assert!(board.run_of_root(&run_text(ID, 1)).is_some());
+    assert!(board.run_of_root("no-such-root").is_none());
+}

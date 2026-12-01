@@ -72,6 +72,18 @@
 # a bash recipe would read as escapes (the logs then landed nowhere findable).
 gates_root := replace(justfile_directory(), '\', '/')
 
+# Every recipe's MAKEFLAGS, so each cargo, nextest and Cherenkov run claims
+# its job tokens from the machine's jobserver, steve, when /dev/steve is
+# there and writable; a caller's own jobserver is kept, and with no steve the
+# caller's MAKEFLAGS is passed as it is (gates/jobserver.sh says how). One
+# place: an exported variable reaches every recipe and what it runs.
+export MAKEFLAGS := shell('sh "$1"', gates_root / 'gates/jobserver.sh')
+
+# What a recipe's processes see as MAKEFLAGS (scripts/jobserver.selftest.sh).
+[private]
+_jobserver-env:
+    @printf '%s\n' "${MAKEFLAGS-}"
+
 # Gate output is terse, because it lands in agents' context windows. Every
 # gate runs through `_run`: a pass prints one line,
 #     ok   <gate> (<scope>) <duration>
@@ -573,7 +585,8 @@ _tests-capped +packages:
     [ -n "${NEXTEST_PROFILE:-}" ] && echo "nextest profile: $NEXTEST_PROFILE"
     cargo test --manifest-path "$root/Cargo.toml" --no-run ${cargo_terse[@]+"${cargo_terse[@]}"} ${selection[@]+"${selection[@]}"} ${features[@]+"${features[@]}"}
     rc=0
-    cargo nextest run --manifest-path "$root/Cargo.toml" --no-fail-fast --no-tests=pass ${terse[@]+"${terse[@]}"} \
+    # Under one of steve's tokens (gates/jobserver.sh): the tests claim none.
+    "$root/gates/jobserver.sh" cargo nextest run --manifest-path "$root/Cargo.toml" --no-fail-fast --no-tests=pass ${terse[@]+"${terse[@]}"} \
         ${selection[@]+"${selection[@]}"} ${features[@]+"${features[@]}"} ${narrow[@]+"${narrow[@]}"} || rc=$?
     case "$rc" in
         0|100|101) ;;
@@ -587,7 +600,7 @@ _tests-capped +packages:
     # need was built above, so their failing is a red doc test (one that does
     # not compile included), not a build failure: 120, not cargo's 101.
     if [ "$rc" -eq 0 ] && [ "${#doc[@]}" -gt 0 ]; then
-        cargo test --manifest-path "$root/Cargo.toml" --doc ${cargo_terse[@]+"${cargo_terse[@]}"} ${doc[@]+"${doc[@]}"} ${features[@]+"${features[@]}"} || rc=120
+        "$root/gates/jobserver.sh" cargo test --manifest-path "$root/Cargo.toml" --doc ${cargo_terse[@]+"${cargo_terse[@]}"} ${doc[@]+"${doc[@]}"} ${features[@]+"${features[@]}"} || rc=120
     fi
     exit "$rc"
 

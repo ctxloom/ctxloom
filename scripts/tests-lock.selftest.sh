@@ -75,7 +75,7 @@ fi
 fx=$tmp/fx
 mkdir -p "$fx/gates" "$fx/crates/a/src" "$tmp/bin"
 cp "$gates" "$fx/gates/gates.just"
-for f in drop-worktree.sh memory-cap.sh tests-lock.sh account-cache.sh; do cp "$(dirname "$gates")/$f" "$fx/gates/$f"; done
+for f in jobserver.sh drop-worktree.sh memory-cap.sh tests-lock.sh account-cache.sh; do cp "$(dirname "$gates")/$f" "$fx/gates/$f"; done
 printf '[workspace]\nmembers = ["crates/a"]\nresolver = "2"\n' > "$fx/Cargo.toml"
 printf '[package]\nname = "a"\nversion = "0.1.0"\nedition = "2021"\n' > "$fx/crates/a/Cargo.toml"
 : > "$fx/crates/a/src/lib.rs"

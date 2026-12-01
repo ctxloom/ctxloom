@@ -5935,7 +5935,13 @@ selftest` checks the scripts. Raw `cargo build|test|clippy|fmt|deny|clean|
 run|mutants`, `nextest`, `rustc`, `lefthook run`, `gitleaks`, and any
 `--no-verify` or `LEFTHOOK=`/`SKIP=` skip of the hooks are blocked by ltk
 (`.ltk/config.yaml`, checked by `scripts/ltk-rules-check.sh`); the recipe is
-named in the block message. Every gate is terse, because its output lands in
+named in the block message. Every recipe runs under the MAKEFLAGS
+`gates/jobserver.sh` gives (gates.just's `export MAKEFLAGS`): where
+`/dev/steve`, the machine's jobserver, is there and writable, every cargo,
+nextest and Cherenkov run claims its job tokens from it
+(`--jobserver-auth=fifo:/dev/steve`); a caller's own jobserver is kept, and
+without steve (CI, macOS, Windows) MAKEFLAGS is the caller's (self-test
+`scripts/jobserver.selftest.sh`). Every gate is terse, because its output lands in
 an agent's context: a pass prints one `ok <gate> (<scope>) <duration>` line
 and nothing else; a failure prints `FAIL <gate>: <summary> (full log:
 target/logs/<gate>.log)` and at most 40 lines of extract (only failing tests,

@@ -6557,7 +6557,7 @@ hook with `just hooks-install` once more (`gates/MIGRATING.md`).
    daemon-application mutant grew to about 70 GB twice and the global OOM
    took the editor's whole user scope with every session in it): a
    transient systemd user scope with `MemoryMax=` the justfile's
-   `mutants_memory_max` (8G, owner ruling of 2026-11-16, env
+   `mutants_memory_max` (16G, owner ruling of 2026-12-01, raised from 8G so a run sizes more than one worker, env
    `MUTANTS_MEMORY_MAX`), `MemorySwapMax=`
    `mutants_swap_max` (2G, env `MUTANTS_SWAP_MAX`) and
 `OOMPolicy=continue`, so the cap's OOM killer kills the runaway test

@@ -67,7 +67,7 @@ staged_tests_filter := "scripts/staged-features.sh"
 # filling the machine (2026-11-15). MUTANTS_MEMORY_MAX=none opts out, said in
 # the run's log; MUTANTS_MEMORY_MAX and MUTANTS_SWAP_MAX change the cap.
 # 8G (owner ruling of 2026-11-16, down from 16G).
-mutants_memory_max := env("MUTANTS_MEMORY_MAX", "8G")
+mutants_memory_max := env("MUTANTS_MEMORY_MAX", "16G")
 mutants_swap_max := env("MUTANTS_SWAP_MAX", "2G")
 # The test gates' memory cap, the same scope (owner ruling of 2026-11-16):
 # every run of the gates' `_tests` (`test`, `test-pkg`, `test-staged`, and

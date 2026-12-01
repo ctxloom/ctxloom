@@ -530,6 +530,8 @@ async fn get_daemon_says_what_it_hosts_and_how_long_it_has_been_idle() {
     assert_eq!((daemon.idle_seconds, daemon.idle_limit_seconds), (42, 600));
     // The rounds its loop has finished (step 10c U13, G5(b)).
     assert_eq!(daemon.rounds, 17);
+    // A client learns the API revision an editor is admitted on.
+    assert_eq!(daemon.api_revision, crate::API_REVISION);
 }
 
 // OD-52: a daemon whose start-up catch-up failed says so in GetDaemon, as

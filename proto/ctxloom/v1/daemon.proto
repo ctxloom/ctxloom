@@ -786,6 +786,10 @@ message Daemon {
   // holders of the open leases of terminal runs (`frontend:<pid>`), which
   // `ctxloom shutdown` waits on. Additive.
   repeated uint32 frontends = 15;
+  // The API revision the daemon serves: what an EDITOR client's
+  // `Client.api_revision` must equal. Bumped on any change that breaks an
+  // existing client of the API. Additive.
+  uint32 api_revision = 16;
 
   // What `grpc.health.v1` answers.
   enum Health {
@@ -2648,6 +2652,18 @@ message ClientVersionMismatch {
   string daemon_version = 2;
   // The kind of client.
   Client.Kind kind = 3;
+}
+
+// A request whose client is an EDITOR speaking another API revision than the
+// daemon's: its `Caller.client.api_revision` is not `Daemon.api_revision`.
+// Editors are admitted on the revision, never the build stamp.
+message ClientApiRevisionMismatch {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  // The revision the client spoke; 0 when it named none.
+  uint32 client_revision = 1;
+  // The daemon's own revision.
+  uint32 daemon_revision = 2;
 }
 
 // `StopDaemon` while it hosts live runs (S12), unless `even_if_live`: how

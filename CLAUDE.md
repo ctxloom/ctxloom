@@ -4075,7 +4075,18 @@ gRPC edge's `answer` for every request whose type carries a `Caller`,
 before its use case): the typed `ClientVersionMismatch`
 (failed-precondition), `daemon-api-contract-client-version`, exit 48, its fix
 `ctxloom daemon stop`; a request with no client names no version and is
-refused alike. Under test-support a spawned daemon is given its client's
+refused alike.
+An EDITOR client (`Client.Kind.EDITOR`, a separately released extension such
+as VS Code's gRPC client) is the one exception (owner ruling 2026-11-30): it is
+admitted on its `Client.api_revision`, never the build stamp, when that equals
+the daemon's `daemon_api::API_REVISION` (one constant, `Daemon.api_revision` on
+the callerless `GetDaemon` says it); another revision is refused the typed
+`ClientApiRevisionMismatch` (`daemon-api-contract-client-api-revision`, naming
+both revisions). Bump `API_REVISION` on any change that breaks an existing
+client of the API (a removed or renumbered field, a changed meaning, a removed
+RPC); additive changes leave it. An editor names no ctxloom program, so
+`program_of` ignores its `program` and `program_dir`: a launch it asks for runs
+the daemon's own. CLI, MCP and HOOK keep the strict stamp check. Under test-support a spawned daemon is given its client's
 `CTXLOOM_TEST_STAMP`. A launch runs the CLIENT's program, not the daemon's
 `/proc/self/exe` (within ruling 37's same-user trust: the client can name
 nothing she could not run herself): a hosted one-shot's and a terminal

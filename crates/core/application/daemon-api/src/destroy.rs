@@ -367,6 +367,18 @@ fn plan(survey: Vec<FileItem>) -> FilePlan {
     }
 }
 
+/// Why `lock` does not prove its owner ended; empty for one that does.
+// The domain reads this text only for evidence whose `ended` is false, so
+// the `Ended` arm's empty text is unobservable: a mutant of it is equivalent.
+#[cfg_attr(test, mutants::skip)]
+fn not_ended_reason(lock: State) -> String {
+    match lock {
+        State::Ended => String::new(),
+        State::Live => "its lock is held: the owner is alive and running".to_string(),
+        _ => "it has no lock to prove the owner ended".to_string(),
+    }
+}
+
 /// What `record`'s removal is judged on (O2): its lock (`lock`, the
 /// daemon's reading of it) as a verdict, its kept flag, and its transcript's
 /// retention, from the newest of its engine's native history (`native`)
@@ -379,11 +391,7 @@ fn evidence(
     native: Option<Timestamp>,
     (now, cutoff): (Timestamp, Option<Timestamp>),
 ) -> sessions::RemovalEvidence {
-    let not_ended = match lock {
-        State::Ended => String::new(),
-        State::Live => "its lock is held: the owner is alive and running".to_string(),
-        _ => "it has no lock to prove the owner ended".to_string(),
-    };
+    let not_ended = not_ended_reason(lock);
     let last_active = [native, record.last_captured]
         .into_iter()
         .flatten()

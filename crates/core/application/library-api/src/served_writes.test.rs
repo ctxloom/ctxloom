@@ -1829,3 +1829,329 @@ fn test_an_allow_tool_answers_where_it_wrote_its_document_and_whether_it_applied
     );
     assert_eq!(previewed.applied, Some(false));
 }
+
+fn a_notice() -> Vec<v1::Notice> {
+    vec![v1::Notice {
+        code: "a-notice".to_string(),
+        ..v1::Notice::default()
+    }]
+}
+
+fn a_need() -> Vec<v1::Need> {
+    vec![v1::Need {
+        id: "edit".to_string(),
+        ..v1::Need::default()
+    }]
+}
+
+fn item_made() -> library_application::ItemCreated {
+    library_application::ItemCreated {
+        status: "created".to_string(),
+        bundle: "demo".to_string(),
+        name: "golang".to_string(),
+        path: "content/demo/fragments/golang.md".to_string(),
+        kind: "fragment".to_string(),
+        bundle_created: true,
+    }
+}
+
+#[test]
+fn test_a_created_fragment_answers_its_name_path_needs_and_whether_its_bundle_was_made() {
+    let request = v1::CreateFragmentRequest {
+        parent: "projects/amber-quiet-heron/bundles/demo".to_string(),
+        fragment_id: "golang".to_string(),
+        ..v1::CreateFragmentRequest::default()
+    };
+    let mut done = wrote(Some(super::Asked {
+        done: item_made(),
+        needs: a_need(),
+    }));
+    done.notices = a_notice();
+    let answered = super::create_fragment::respond(&request, done);
+    assert_eq!(
+        answered.fragment.unwrap().name,
+        "projects/amber-quiet-heron/bundles/demo/fragments/golang"
+    );
+    assert_eq!(answered.path, "content/demo/fragments/golang.md");
+    assert!(answered.bundle_created);
+    assert_eq!(answered.needs, a_need());
+    assert_eq!(answered.applied, Some(true));
+    assert_eq!(answered.etag, "4");
+    assert_eq!(answered.notices, a_notice());
+    let retried = super::create_fragment::respond(&request, wrote(None));
+    assert_eq!(
+        retried.fragment.unwrap().name,
+        "projects/amber-quiet-heron/bundles/demo/fragments/golang"
+    );
+    assert_eq!(retried.path, "");
+    assert!(!retried.bundle_created);
+    assert!(retried.needs.is_empty());
+}
+
+#[test]
+fn test_a_created_command_answers_its_name_path_needs_and_whether_its_bundle_was_made() {
+    let request = v1::CreateCommandRequest {
+        parent: "projects/amber-quiet-heron/bundles/demo".to_string(),
+        command_id: "deploy".to_string(),
+        ..v1::CreateCommandRequest::default()
+    };
+    let mut made = item_made();
+    made.name = "deploy".to_string();
+    made.path = "content/demo/commands/deploy.md".to_string();
+    let mut done = wrote(Some(super::Asked {
+        done: made,
+        needs: a_need(),
+    }));
+    done.applied = false;
+    let answered = super::create_command::respond(&request, done);
+    assert_eq!(
+        answered.command.unwrap().name,
+        "projects/amber-quiet-heron/bundles/demo/commands/deploy"
+    );
+    assert_eq!(answered.path, "content/demo/commands/deploy.md");
+    assert!(answered.bundle_created);
+    assert_eq!(answered.needs, a_need());
+    assert_eq!(answered.applied, Some(false));
+    let retried = super::create_command::respond(&request, wrote(None));
+    assert_eq!(
+        retried.command.unwrap().name,
+        "projects/amber-quiet-heron/bundles/demo/commands/deploy"
+    );
+    assert_eq!(retried.path, "");
+    assert!(!retried.bundle_created);
+}
+
+#[test]
+fn test_a_config_set_answers_its_path_change_applied_and_notices() {
+    let request = v1::UpdateConfigRequest {
+        path: "config.content_form".to_string(),
+        value: "original".to_string(),
+        ..v1::UpdateConfigRequest::default()
+    };
+    let set = library_application::ConfigSet {
+        path: "/home/.ctxloom/config.yaml".to_string(),
+        key: "config.content_form".to_string(),
+        value: "original".to_string(),
+        scope: ctxloom_ports::Scope::Home,
+    };
+    let mut done = wrote(Some(set));
+    done.notices = a_notice();
+    let answered = super::update_config::respond(&request, done);
+    assert_eq!(answered.path, "/home/.ctxloom/config.yaml");
+    assert_eq!(answered.applied, Some(true));
+    assert_eq!(answered.changes, ["config.content_form = original"]);
+    assert_eq!(answered.notices, a_notice());
+    assert_eq!(answered.etag, "4");
+    assert_eq!(
+        answered.config.unwrap().name,
+        "projects/amber-quiet-heron/config"
+    );
+    let mut previewed = wrote::<library_application::ConfigSet>(None);
+    previewed.applied = false;
+    let retried = super::update_config::respond(&request, previewed);
+    assert_eq!(retried.path, "/work/demo/.ctxloom/content/bundles/v2/notes");
+    assert_eq!(retried.applied, Some(false));
+}
+
+fn item_removed() -> library_application::ItemRemoved {
+    library_application::ItemRemoved {
+        status: "removed".to_string(),
+        bundle: "demo".to_string(),
+        name: "golang".to_string(),
+        path: "content/demo/fragments/golang.md".to_string(),
+        kind: "fragment".to_string(),
+    }
+}
+
+fn a_preview() -> library_application::Removal<library_application::ItemRemoved> {
+    library_application::Removal::Preview(library_application::Preview {
+        status: "preview".to_string(),
+        applied: false,
+        target: "golang".to_string(),
+        detail: Vec::new(),
+        apply: "ctxloom fragment remove demo#fragments/golang --yes".to_string(),
+        dependents: Vec::new(),
+    })
+}
+
+#[test]
+fn test_an_item_removed_names_its_resource_and_path_by_what_was_done() {
+    let name = "projects/amber-quiet-heron/bundles/demo/commands/golang";
+    // Done: the use case's own bundle, name and path.
+    let done = wrote(Some(library_application::Removal::Done(item_removed())));
+    assert_eq!(
+        super::item_removed(name, &done, "fragments"),
+        (
+            "projects/amber-quiet-heron/bundles/demo/fragments/golang".to_string(),
+            "content/demo/fragments/golang.md".to_string()
+        )
+    );
+    // A retry of one applied: the asked name and where it was.
+    let retried = wrote::<library_application::Removal<library_application::ItemRemoved>>(None);
+    assert_eq!(
+        super::item_removed(name, &retried, "commands"),
+        (
+            name.to_string(),
+            "/work/demo/.ctxloom/content/bundles/v2/notes".to_string()
+        )
+    );
+    // A preview, not applied: the asked name, no path.
+    let mut previewed = wrote(Some(a_preview()));
+    previewed.applied = false;
+    assert_eq!(
+        super::item_removed(name, &previewed, "commands"),
+        (name.to_string(), String::new())
+    );
+}
+
+#[test]
+fn test_a_command_removal_answers_its_resource_name_and_path() {
+    let request = v1::DeleteCommandRequest {
+        name: "projects/amber-quiet-heron/bundles/demo/commands/deploy".to_string(),
+        ..v1::DeleteCommandRequest::default()
+    };
+    let mut removed = item_removed();
+    removed.name = "deploy".to_string();
+    removed.path = "content/demo/commands/deploy.md".to_string();
+    let mut done = wrote(Some(library_application::Removal::Done(removed)));
+    done.notices = a_notice();
+    let answered = super::delete_command::respond(&request, done);
+    assert_eq!(
+        answered.command.unwrap().name,
+        "projects/amber-quiet-heron/bundles/demo/commands/deploy"
+    );
+    assert_eq!(answered.path, "content/demo/commands/deploy.md");
+    assert_eq!(answered.applied, Some(true));
+    assert_eq!(answered.etag, "4");
+    assert_eq!(answered.notices, a_notice());
+}
+
+fn skill_removed() -> library_application::SkillRemoved {
+    library_application::SkillRemoved {
+        status: "removed".to_string(),
+        bundle: "demo".to_string(),
+        name: "reviewer".to_string(),
+        dir: "skills/reviewer".to_string(),
+    }
+}
+
+#[test]
+fn test_a_skill_removal_answers_its_skill_and_directory_done_retried_or_previewed() {
+    let request = v1::DeleteSkillRequest {
+        name: "projects/amber-quiet-heron/bundles/demo/skills/reviewer".to_string(),
+        ..v1::DeleteSkillRequest::default()
+    };
+    let done = super::delete_skill::respond(
+        &request,
+        wrote(Some(library_application::Removal::Done(skill_removed()))),
+    );
+    let skill = done.skill.unwrap();
+    assert_eq!(
+        skill.name,
+        "projects/amber-quiet-heron/bundles/demo/skills/reviewer"
+    );
+    assert_eq!(skill.path, "skills/reviewer");
+    assert_eq!(done.path, "skills/reviewer");
+    assert_eq!(done.applied, Some(true));
+
+    let retried = super::delete_skill::respond(&request, wrote(None));
+    assert_eq!(retried.skill.as_ref().unwrap().name, request.name);
+    assert_eq!(retried.path, "/work/demo/.ctxloom/content/bundles/v2/notes");
+
+    let mut preview =
+        wrote::<library_application::Removal<library_application::SkillRemoved>>(None);
+    preview.applied = false;
+    let previewed = super::delete_skill::respond(&request, preview);
+    assert_eq!(previewed.path, "");
+    assert_eq!(previewed.skill.unwrap().path, "");
+    assert_eq!(previewed.applied, Some(false));
+}
+
+#[test]
+fn test_a_bundle_removal_not_applied_answers_no_path() {
+    let request = v1::DeleteBundleRequest {
+        name: "projects/amber-quiet-heron/bundles/demo".to_string(),
+        ..v1::DeleteBundleRequest::default()
+    };
+    let mut previewed = wrote(Some(library_application::Removal::Preview(
+        library_application::Preview {
+            status: "preview".to_string(),
+            applied: false,
+            target: "demo".to_string(),
+            detail: Vec::new(),
+            apply: "ctxloom bundle remove demo --yes".to_string(),
+            dependents: Vec::new(),
+        },
+    )));
+    previewed.applied = false;
+    let answered = super::delete_bundle::respond(&request, previewed);
+    assert_eq!(answered.path, "");
+    assert_eq!(answered.applied, Some(false));
+}
+
+#[test]
+fn test_a_companion_removal_answers_the_name_asked() {
+    let request = v1::DeleteCompanionRequest {
+        name: "projects/amber-quiet-heron/companions/ltk".to_string(),
+        ..v1::DeleteCompanionRequest::default()
+    };
+    let answered = super::delete_companion::respond(&request, wrote(None));
+    assert_eq!(answered.companion.unwrap().name, request.name);
+}
+
+#[test]
+fn test_an_agent_create_answers_its_agent_path_and_notices() {
+    let request = v1::CreateAgentRequest {
+        parent: "projects/amber-quiet-heron".to_string(),
+        agent_id: "dev".to_string(),
+        ..v1::CreateAgentRequest::default()
+    };
+    let mut done = wrote::<super::AgentWrote>(None);
+    done.notices = a_notice();
+    let answered = super::create_agent::respond(&request, done);
+    assert_eq!(
+        answered.agent.unwrap().name,
+        "projects/amber-quiet-heron/agents/dev"
+    );
+    assert_eq!(
+        answered.path,
+        "/work/demo/.ctxloom/content/bundles/v2/notes"
+    );
+    assert_eq!(answered.applied, Some(true));
+    assert_eq!(answered.etag, "4");
+    assert_eq!(answered.notices, a_notice());
+}
+
+#[test]
+fn test_an_item_created_is_named_in_its_bundle_under_its_kind_directory() {
+    assert_eq!(
+        super::item_name("projects/amber-quiet-heron", &item_made(), "fragments"),
+        "projects/amber-quiet-heron/bundles/demo/fragments/golang"
+    );
+}
+
+#[test]
+fn test_an_edit_not_applied_answers_not_applied_even_when_it_would_have_changed() {
+    let request = v1::UpdateFragmentRequest::default();
+    let mut previewed = wrote::<super::Asked<library_application::ItemEdited>>(None);
+    previewed.applied = false;
+    assert_eq!(
+        super::update_fragment::respond(&request, previewed).applied,
+        Some(false)
+    );
+    let request = v1::UpdateCommandRequest::default();
+    let mut previewed = wrote::<super::Asked<library_application::ItemEdited>>(None);
+    previewed.applied = false;
+    assert_eq!(
+        super::update_command::respond(&request, previewed).applied,
+        Some(false)
+    );
+}
+
+#[test]
+fn test_a_path_is_taken_below_the_callers_directory_only_when_relative() {
+    assert_eq!(super::below_cwd("/work", ""), "");
+    assert_eq!(super::below_cwd("/work", "/abs/dir"), "/abs/dir");
+    assert_eq!(super::below_cwd("", "rel/dir"), "rel/dir");
+    assert_eq!(super::below_cwd("/work", "rel/dir"), "/work/rel/dir");
+}

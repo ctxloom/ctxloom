@@ -92,6 +92,59 @@ impl Ctxloom for Fake {
         Ok(response)
     }
 
+    async fn list_trusts(
+        &self,
+        request: Request<v1::ListTrustsRequest>,
+    ) -> Result<Response<v1::ListTrustsResponse>, Status> {
+        self.admit(&request)?;
+        Ok(Response::new(v1::ListTrustsResponse {
+            trusts: vec![v1::Trust {
+                name: "projects/calm-quiet-heron/trust".to_string(),
+                ..v1::Trust::default()
+            }],
+            ..v1::ListTrustsResponse::default()
+        }))
+    }
+
+    async fn close_session(
+        &self,
+        request: Request<v1::CloseSessionRequest>,
+    ) -> Result<Response<v1::CloseSessionResponse>, Status> {
+        self.admit(&request)?;
+        Ok(Response::new(v1::CloseSessionResponse {
+            session: Some(v1::Session {
+                name: request.into_inner().name,
+                ..v1::Session::default()
+            }),
+            applied: Some(true),
+        }))
+    }
+
+    async fn stop_session(
+        &self,
+        request: Request<v1::StopSessionRequest>,
+    ) -> Result<Response<v1::StopSessionResponse>, Status> {
+        self.admit(&request)?;
+        Ok(Response::new(v1::StopSessionResponse {
+            session: Some(v1::Session {
+                name: request.into_inner().name,
+                ..v1::Session::default()
+            }),
+            applied: Some(true),
+        }))
+    }
+
+    async fn import_sessions(
+        &self,
+        request: Request<v1::ImportSessionsRequest>,
+    ) -> Result<Response<v1::ImportSessionsResponse>, Status> {
+        self.admit(&request)?;
+        Ok(Response::new(v1::ImportSessionsResponse {
+            already: vec![request.into_inner().request_id],
+            ..v1::ImportSessionsResponse::default()
+        }))
+    }
+
     async fn stop_daemon(
         &self,
         request: Request<v1::StopDaemonRequest>,
@@ -364,9 +417,27 @@ struct Coordinator {
 impl CommandHandlerCoordinatorService for Coordinator {
     async fn handle(
         &self,
-        _request: Request<angzarr_embedded::v1::CommandBook>,
+        request: Request<angzarr_embedded::v1::CommandBook>,
     ) -> Result<Response<CommandResult>, Status> {
-        Err(Status::unimplemented("handle"))
+        Fake {
+            bearer: self.bearer.clone(),
+        }
+        .admit(&request)?;
+        // A book that names no domain is the one this daemon does not serve.
+        let delivery = match request
+            .into_inner()
+            .cover
+            .map(|cover| cover.domain)
+            .as_deref()
+        {
+            Some("again") => DeliveryOutcome::Duplicate,
+            Some("sessions") => DeliveryOutcome::Applied,
+            _ => return Err(Status::unimplemented("handle")),
+        };
+        Ok(Response::new(CommandResult {
+            delivery: delivery as i32,
+            ..CommandResult::default()
+        }))
     }
 
     async fn handle_async(
@@ -1115,4 +1186,82 @@ async fn a_hearing_client_is_told_the_as_of_notice_a_read_carries() {
         .await
         .unwrap();
     assert_eq!(*heard.lock().unwrap(), [vec![as_of_notice()]]);
+}
+
+// The trusts, a close, a stop and an import are each answered as the daemon
+// answers them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_trusts_listing_a_close_a_stop_and_an_import_are_answered() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN);
+    let trusts = client
+        .list_trusts(v1::ListTrustsRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(trusts.trusts[0].name, "projects/calm-quiet-heron/trust");
+    let closed = client
+        .close_session(v1::CloseSessionRequest {
+            name: "projects/p/sessions/s".to_string(),
+            ..v1::CloseSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(closed.applied, Some(true));
+    assert_eq!(closed.session.unwrap().name, "projects/p/sessions/s");
+    let stopped = client
+        .stop_session(v1::StopSessionRequest {
+            name: "projects/p/sessions/t".to_string(),
+            ..v1::StopSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(stopped.applied, Some(true));
+    assert_eq!(stopped.session.unwrap().name, "projects/p/sessions/t");
+    let imported = client
+        .import_sessions(v1::ImportSessionsRequest {
+            request_id: "req-9".to_string(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(imported.already, ["req-9"]);
+}
+
+// A handle is applied unless the coordinator found it a DUPLICATE.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_handle_says_applied_or_duplicate() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN);
+    let book = |domain: &str| angzarr_embedded::v1::CommandBook {
+        cover: Some(angzarr_embedded::v1::Cover {
+            domain: domain.to_string(),
+            ..angzarr_embedded::v1::Cover::default()
+        }),
+        ..angzarr_embedded::v1::CommandBook::default()
+    };
+    assert!(client.handle(book("sessions")).await.unwrap());
+    assert!(!client.handle(book("again")).await.unwrap());
+}
+
+// What is left of a deadline that is an instant: its distance from now, and
+// nothing once past.
+#[test]
+fn what_remains_of_a_deadline_is_its_distance_from_now_and_nothing_once_past() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let ahead = super::remaining(daemon_ports::Until {
+        seconds: i64::try_from(now.as_secs() + 600).unwrap(),
+        nanos: 0,
+    });
+    assert!(
+        ahead > Duration::from_secs(590) && ahead <= Duration::from_secs(600),
+        "{ahead:?}"
+    );
+    let behind = super::remaining(daemon_ports::Until {
+        seconds: i64::try_from(now.as_secs() - 600).unwrap(),
+        nanos: 0,
+    });
+    assert_eq!(behind, Duration::ZERO);
+    let unset = super::remaining(daemon_ports::Until::default());
+    assert_eq!(unset, Duration::ZERO);
 }

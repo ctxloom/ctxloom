@@ -24,6 +24,10 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-util", "time"] }
 
 [dev-dependencies]
+# The crate depends on itself with its `test-support` feature, for its tests
+# alone: the test build's tools (`test_remove_session`, `test_create_fragment`)
+# are compiled and unit-tested here, and a plain build builds none of it.
+mcp-server = { path = ".", features = ["test-support"] }
 # A withdrawal's fact, decoded from the book the server sent.
 angzarr-embedded.workspace = true
 approvals-proto.workspace = true

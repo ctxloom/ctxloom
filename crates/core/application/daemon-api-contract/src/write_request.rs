@@ -145,3 +145,7 @@ write_requests! {
     PullDependenciesRequest.parent;
     UpgradeDependenciesRequest.parent;
 }
+
+#[cfg(test)]
+#[path = "write_request.test.rs"]
+mod tests;

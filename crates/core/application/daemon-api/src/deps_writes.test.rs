@@ -120,3 +120,206 @@ fn the_first_tree_and_the_last_are_each_a_kill_point() {
     assert_eq!(tree_points(0, 1), ["tree-installed", "trees-installed"]);
     assert!(tree_points(1, 3).is_empty());
 }
+
+/// Plans that remember what each write asked and plan nothing to write.
+#[derive(Default)]
+struct Asked(std::sync::Mutex<Vec<DepsAsk>>);
+
+impl DepsPlans for std::sync::Arc<Asked> {
+    fn plan(
+        &self,
+        _: (&str, &[(String, String)]),
+        _: &library_application::Flags,
+        _: &str,
+        ask: &DepsAsk,
+    ) -> Result<DepsPlanned, ApiError> {
+        self.0.lock().unwrap().push(ask.clone());
+        let answer = match ask {
+            DepsAsk::Pull { .. } => DepsAnswer::Pulled(Default::default()),
+            DepsAsk::Upgrade { .. } => DepsAnswer::Upgraded(Default::default()),
+            DepsAsk::CreateRemote { .. } => DepsAnswer::Created(Default::default()),
+            DepsAsk::EditRemote { .. } => DepsAnswer::Edited(Default::default()),
+            DepsAsk::RemoveRemote { .. } => DepsAnswer::Removed(Default::default()),
+            DepsAsk::DefaultRemote { .. } => DepsAnswer::Defaulted(Default::default()),
+        };
+        Ok(DepsPlanned {
+            answer,
+            registry: None,
+            lock: None,
+            installs: Vec::new(),
+            removed: Vec::new(),
+            foreign: Vec::new(),
+        })
+    }
+}
+
+/// Every directory is its own project's root.
+struct Rooted;
+
+impl crate::library_reads::Libraries for Rooted {
+    fn root(&self, dir: &str, _: &[(String, String)]) -> Option<String> {
+        Some(dir.to_string())
+    }
+
+    fn read(
+        &self,
+        _: &str,
+        _: &[(String, String)],
+        _: &mut dyn FnMut(&library_application::Library),
+    ) -> Result<(), ApiError> {
+        Ok(())
+    }
+
+    fn read_deps(
+        &self,
+        _: &str,
+        _: &[(String, String)],
+        _: &mut dyn FnMut(&deps_application::Deps),
+    ) -> Result<(), ApiError> {
+        Ok(())
+    }
+}
+
+/// An API over a registered project whose deps plans are `asked`.
+async fn deps_api(asked: &std::sync::Arc<Asked>) -> crate::server::tests::Fixture {
+    use crate::server::tests::{observing, resolve, Gits, COMMIT};
+    let mut f = crate::server::tests::fixture_folding(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    let gits = std::sync::Arc::new(Gits::default());
+    let api = std::mem::replace(&mut f.api, crate::server::tests::fixture(vec![]).api);
+    f.api = api
+        .reading(std::sync::Arc::new(Rooted))
+        .observing(observing(&f.world, &gits))
+        .writing_deps(std::sync::Arc::new(std::sync::Arc::clone(asked)));
+    f
+}
+
+fn the_caller() -> Option<v1::Caller> {
+    Some(v1::Caller {
+        cwd: crate::server::tests::ROOT.to_string(),
+        ..v1::Caller::default()
+    })
+}
+
+const PARENT: &str = "projects/calm-quiet-heron";
+
+// A remote edit writes the fields its mask names, as given (a forge
+// cleared too), and with no mask each field the remote carries.
+#[tokio::test]
+async fn a_remote_edit_asks_the_fields_its_mask_names_or_all_it_carries() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let f = deps_api(&asked).await;
+    let remote = v1::Remote {
+        name: format!("{PARENT}/remotes/origin"),
+        url: "https://example.test/a.git".to_string(),
+        forge: String::new(),
+        ..<v1::Remote as Default>::default()
+    };
+    let masked = v1::UpdateRemoteRequest {
+        remote: Some(remote.clone()),
+        update_mask: Some(daemon_proto::google::protobuf::FieldMask {
+            paths: vec!["forge".to_string()],
+        }),
+        new_remote_id: "ignored".to_string(),
+        validate_only: true,
+        caller: the_caller(),
+        ..v1::UpdateRemoteRequest::default()
+    };
+    f.api.update_remote(masked).await.unwrap();
+    let unmasked = v1::UpdateRemoteRequest {
+        remote: Some(remote),
+        new_remote_id: "renamed".to_string(),
+        validate_only: true,
+        caller: the_caller(),
+        ..v1::UpdateRemoteRequest::default()
+    };
+    let answered = f.api.update_remote(unmasked).await.unwrap();
+    assert_eq!(answered.etag, "0", "the registry's token rides the answer");
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [
+            DepsAsk::EditRemote {
+                remote: "origin".to_string(),
+                name: None,
+                url: None,
+                forge: Some(String::new()),
+            },
+            DepsAsk::EditRemote {
+                remote: "origin".to_string(),
+                name: Some("renamed".to_string()),
+                url: Some("https://example.test/a.git".to_string()),
+                forge: None,
+            },
+        ]
+    );
+}
+
+// `remote default` names the remote by its id, none named clears the
+// default; the registry's token rides the answer.
+#[tokio::test]
+async fn a_default_remote_asks_its_id_or_none_and_answers_the_registrys_token() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let f = deps_api(&asked).await;
+    let set = |remote: &str| v1::SetDefaultRemoteRequest {
+        parent: PARENT.to_string(),
+        remote: remote.to_string(),
+        validate_only: true,
+        caller: the_caller(),
+        ..v1::SetDefaultRemoteRequest::default()
+    };
+    let named = f
+        .api
+        .set_default_remote(set(&format!("{PARENT}/remotes/origin")))
+        .await
+        .unwrap();
+    assert_eq!(named.etag, "0");
+    f.api.set_default_remote(set("")).await.unwrap();
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [
+            DepsAsk::DefaultRemote {
+                name: Some("origin".to_string())
+            },
+            DepsAsk::DefaultRemote { name: None },
+        ]
+    );
+}
+
+// An upgrade names the dependency it moves, or none for them all, and is
+// applied only when it is not a validate-only call.
+#[tokio::test]
+async fn an_upgrade_asks_its_reference_or_none_and_applies_unless_validating() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let f = deps_api(&asked).await;
+    let upgrade = |reference: &str, validate_only: bool| v1::UpgradeDependenciesRequest {
+        parent: PARENT.to_string(),
+        reference: reference.to_string(),
+        validate_only,
+        caller: the_caller(),
+        ..v1::UpgradeDependenciesRequest::default()
+    };
+    f.api
+        .upgrade_dependencies(upgrade("team/rules", true))
+        .await
+        .unwrap();
+    f.api
+        .upgrade_dependencies(upgrade("", false))
+        .await
+        .unwrap();
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [
+            DepsAsk::Upgrade {
+                reference: Some("team/rules".to_string()),
+                apply: false
+            },
+            DepsAsk::Upgrade {
+                reference: None,
+                apply: true
+            },
+        ]
+    );
+}

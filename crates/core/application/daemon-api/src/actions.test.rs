@@ -262,3 +262,15 @@ async fn a_steer_from_a_session_that_does_not_own_the_target_is_refused_naming_i
     let (_, refusal): (_, sessions_proto::v1::NotOwner) = refused(f.api.send_message(steer).await);
     assert_eq!(refusal.requester, uid(stranger));
 }
+
+// A session closed by another command is already closed: a close under the
+// daemon's own key still answers it closed, and says it applied nothing.
+#[tokio::test]
+async fn a_close_of_a_session_closed_another_way_applies_nothing() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    f.close("brisk-copper-moth").await;
+    let closed = f.api.close_session(close(CHILD_NAME)).await.unwrap();
+    assert_eq!(closed.applied, Some(false));
+    assert!(closed.session.unwrap().closed);
+}

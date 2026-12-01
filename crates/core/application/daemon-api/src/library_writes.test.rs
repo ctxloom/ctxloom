@@ -561,3 +561,92 @@ fn test_a_write_at_a_registered_root_drops_the_variables_naming_a_root() {
     assert_eq!(names, ["PATH"]);
     assert!(super::unrooted(None).is_none());
 }
+
+// A retry of a write done answers the token and the place of the path it
+// changed, in the tree its record names (not another observed beside it).
+#[test]
+fn test_a_write_done_before_answers_its_trees_token_and_place() {
+    use std::sync::Arc;
+    let f = crate::server::tests::fixture(vec![]);
+    let gits = Arc::new(crate::server::tests::Gits::default());
+    let api = f
+        .api
+        .observing(crate::server::tests::observing(&f.world, &gits));
+    let (observations, _) = api.observing.as_ref().expect("observing");
+    let seen = seen(true);
+    let home_root = seen[1].1.tree.root().value.to_vec();
+    let known = library_checkout::Known {
+        root: home_root,
+        intent: library_tree::Intent {
+            foreign: Vec::new(),
+            request_id: "r-1".to_string(),
+            verb: "config set".to_string(),
+            steps: vec![replaced("config.yaml")],
+            base_cause: String::new(),
+            done: 0,
+        },
+        end: library_checkout::End::Done,
+    };
+    assert_eq!(
+        super::done_before(&seen, &known, observations),
+        (
+            "0".to_string(),
+            "/home/alice/.ctxloom/config.yaml".to_string()
+        )
+    );
+    let nowhere = library_checkout::Known {
+        root: vec![0; 16],
+        ..known
+    };
+    assert_eq!(
+        super::done_before(&seen, &nowhere, observations),
+        (String::new(), String::new())
+    );
+}
+
+struct NoPlans;
+
+impl crate::deps_writes::DepsPlans for NoPlans {
+    fn plan(
+        &self,
+        _: (&str, &[(String, String)]),
+        _: &library_application::Flags,
+        _: &str,
+        _: &crate::deps_writes::DepsAsk,
+    ) -> Result<crate::deps_writes::DepsPlanned, crate::ApiError> {
+        Err(crate::ApiError::Failed {
+            detail: "none".to_string(),
+        })
+    }
+}
+
+struct NoEngines;
+
+impl crate::reactions::Deliveries for NoEngines {
+    fn engine(&self, _: &str) -> Option<std::sync::Arc<dyn run_ports::Engine>> {
+        None
+    }
+}
+
+// What the wiring hands the API through its builders is kept for the calls
+// that need it: the kill points of a write are told to the wiring's switch,
+// and the dependencies' plans and the deliveries' engines are held.
+#[test]
+fn test_the_builders_keep_what_they_are_given() {
+    use std::sync::{Arc, Mutex};
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&told);
+    let bare = crate::server::tests::fixture(vec![]).api;
+    assert!(bare.deps.is_none() && bare.deliveries.is_none());
+    let api = bare
+        .writing_deps(Arc::new(NoPlans))
+        .delivering(Arc::new(NoEngines))
+        .dying_at_writes(Arc::new(move |point: &str| {
+            sink.lock().unwrap().push(point.to_string());
+        }));
+    assert!(api.deps.is_some());
+    assert!(api.deliveries.is_some());
+    api.dies_at("intended");
+    api.dies_at("done");
+    assert_eq!(*told.lock().unwrap(), ["intended", "done"]);
+}

@@ -4,9 +4,12 @@
 //! It is [`BUNDLE`], under the catalog's BUILT-IN origin, [`ORIGIN`], beside
 //! the project's own bundles and those installed from remotes. It holds two
 //! prompts: [`SETUP_INTERVIEW`], the interview `ctxloom init` opens with,
-//! and [`DISTILL_PROMPT`], for the distill activity. It is not generally
-//! injected: it carries no fragment, profile or tag, so no profile inherits
-//! from it, no premise index offers it and no tag selection reaches it. A
+//! and [`DISTILL_PROMPT`], for the distill activity; and one fragment,
+//! `ctxloom#fragments/delegate-to-children` ([`DELEGATE_FRAGMENT`]), which
+//! the interview attaches to the orchestrator profile it creates. It is not
+//! generally injected: it carries no profile or tag, so no profile inherits
+//! from it and no tag selection reaches it; only a profile that includes the
+//! fragment by name gets it. A
 //! project bundle of the same name overrides it whole in the catalog, and the
 //! built-in one is then not in the catalog at all. It is read-only: no write
 //! targets it.
@@ -41,6 +44,14 @@ pub const DISTILL_NAME: &str = "distill";
 /// own text (ruling 123), read through the catalog as the interview is.
 pub const DISTILL_PROMPT: &str = include_str!("../resources/builtin/ctxloom/prompts/distill.md");
 
+/// The delegation fragment's name in [`BUNDLE`]: the orchestrator profile
+/// the setup interview creates includes `ctxloom#fragments/<this>`.
+pub const DELEGATE_NAME: &str = "delegate-to-children";
+
+/// The delegation fragment as it ships, `ctxloom#fragments/delegate-to-children`.
+pub const DELEGATE_FRAGMENT: &str =
+    include_str!("../resources/builtin/ctxloom/fragments/delegate-to-children.md");
+
 /// Where a built-in bundle's manifest is said to be: no file of the project's
 /// or the home's, so nothing reads it as one.
 pub fn manifest_path(bundle: &str) -> String {
@@ -65,6 +76,7 @@ pub type Shipped = (&'static str, &'static [(&'static str, &'static [u8])]);
 /// Every built-in bundle, by name.
 pub const FILES: [Shipped; 1] = [bundle!("ctxloom":
     "bundle.yaml",
+    "fragments/delegate-to-children.md",
     "prompts/distill.md",
     "prompts/setup-interview.md",
 )];

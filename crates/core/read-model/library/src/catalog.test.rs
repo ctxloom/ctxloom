@@ -479,6 +479,20 @@ fn test_the_built_in_bundle_joins_the_catalog_and_a_local_name_finds_it() {
     assert_eq!(read[0].content, crate::builtin::SETUP_INTERVIEW);
 }
 
+// The built-in delegation fragment is listed and resolves by its qualified
+// reference.
+#[test]
+fn test_the_built_in_delegation_fragment_is_listed_and_resolvable() {
+    let cat = corpus().with_builtins(&|_| false);
+    let reference = format!("ctxloom#fragments/{}", crate::builtin::DELEGATE_NAME);
+    assert!(cat
+        .list_fragments()
+        .iter()
+        .any(|f| f.name == crate::builtin::DELEGATE_NAME));
+    let read = cat.read_fragment(&reference).expect("a built-in fragment");
+    assert_eq!(read[0].content, crate::builtin::DELEGATE_FRAGMENT);
+}
+
 // A project bundle of the built-in one's name overrides it: one entry of the
 // name, the project's, and it is not built in.
 #[test]

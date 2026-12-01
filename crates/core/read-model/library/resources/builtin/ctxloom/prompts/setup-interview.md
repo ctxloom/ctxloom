@@ -211,12 +211,11 @@ backend/model) to one or more **profiles** and a **runtime**
 (host | container-rootless | container-rootful) — right after phase 3, same
 conversation. `ctxloom run
 --agent <name>` drives one directly; a running orchestrator fans work across
-several by spawning them as children with the `agent_run` MCP tool. Agents
+several by launching them as children with the `child_launch` MCP tool. Agents
 live only in this project's `.ctxloom` — never shipped in bundles or
 remotes; engine choice is always the user's, you facilitate. (Workspace
 isolation is a separate, per-invocation choice — `--workspace worktree` on
-`run`, or the `workspace` field on an `agent_run` spawn — not an agent
-property.) Work this the same shape as phase 3: **SCAN → DISCUSS → SET**.
+`run` — not an agent property.) Work this the same shape as phase 3: **SCAN → DISCUSS → SET**.
 
 **The runtime is asked per agent, and never assumed.** There is no container
 default and no host default: an agent created without `--runtime` inherits the
@@ -261,7 +260,11 @@ can ask 4b-runtime honestly:
 
 Lead with the standard trio, bound to the phase-3 profiles:
 - **orchestrator** — the session the user drives, delegating to children via
-  `agent_run`. Most powerful engine.
+  `child_launch`. Most powerful engine. Its profile includes ctxloom's
+  built-in delegation fragment, `ctxloom#fragments/delegate-to-children`
+  (`ctxloom profile create <name> --include
+  ctxloom#fragments/delegate-to-children`, alongside the phase-3 content), so
+  it delegates to ctxloom children rather than its engine's own subagents.
 - **developer** — the implementer the orchestrator delegates to. Powerful
   engine, plus an escalation-discipline fragment
   (a remote's, such as `agent-roles#fragments/developer-escalation`, or
@@ -273,16 +276,17 @@ Lead with the standard trio, bound to the phase-3 profiles:
 
 Then the open palette. **Code reviewers** are the notable one: create one
 reviewer per language THIS project uses now and persist them, so the
-orchestrator can fan them out later via `agent_run`. Each reviewer composes
+orchestrator can fan them out later via `child_launch`. Each reviewer composes
 that language's code-reviewer profile (search_library surfaces the exact refs)
 with the language's practices; the orchestrator reads each child's
-`agent_report` back and synthesizes the findings itself — no separate reduce
+reply (the message it sends
+to `parent`) and synthesizes the findings itself — no separate reduce
 agent needed. Beyond that: docs writer, migration runner,
 test author, whatever the user wants — same pattern each time: tight scope, a
 composed profile, a fitting engine.
 
 Steer HARD toward tight, single-responsibility agents — many small focused
-children keep `agent_run` fan-out cheap and accurate; push back if the user
+children keep `child_launch` fan-out cheap and accurate; push back if the user
 proposes one big do-everything agent. As a rule of thumb: cheap engine →
 finders; powerful → orchestrator/developers; per-language code reviewers →
 often a step cheaper than the developer.
@@ -363,7 +367,7 @@ change an existing one with `agent edit <name>`, drop one with
 `agent remove <name> --yes`. Confirm
 with `ctxloom agent list`, then tell the user how to use what they built
 (`ctxloom run --agent orchestrator`, which fans the code reviewers out via
-`agent_run` when asked).
+`child_launch` when asked).
 
 ### 4d. ctxloom's own agents — distiller and triage
 

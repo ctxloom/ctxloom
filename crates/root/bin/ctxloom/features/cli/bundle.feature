@@ -606,10 +606,12 @@ Feature: bundle — the container authored content lives in, and everything that
     ctxloom ships one bundle in the binary (owner rulings 110, 111, narrowed
     by 117, 126-128): `ctxloom`, under the BUILT-IN origin `ctxloom/builtin`, holding
     ctxloom's operational prompts (`prompts/setup-interview`, the interview
-    `ctxloom init` opens with, and `prompts/distill`). It is NOT generally
-    injected: no profile includes it (the seeded one is bare), and it carries
-    no fragment, profile or tag, so no session is handed it; only init and
-    distill use it. Every project's listing carries it beside its own bundles
+    `ctxloom init` opens with, and `prompts/distill`) and one fragment,
+    `fragments/delegate-to-children`. It is NOT generally injected: no profile
+    includes it (the seeded one is bare), and it carries no profile or tag, so
+    no session is handed it; only init and distill use the prompts, and only a
+    profile that names the fragment (the orchestrator the interview creates)
+    gets it. Every project's listing carries it beside its own bundles
     and those installed from remotes, marked with its origin (`origin` is
     `BUILTIN` in json, `[built-in]` in text, ruling 127), with or
     without a bundles directory; `show`, `view` and `export` read it as it ships. It is

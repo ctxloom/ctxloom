@@ -146,9 +146,11 @@ Feature: init — the setup interview, and what it does to a project that alread
     `.ctxloom/cache`, and a run's plan resolves the seeded profile with
     nothing missing. The one bundle ctxloom ships, `ctxloom` under the
     read-only BUILT-IN origin `ctxloom/builtin`, holds its operational prompts
-    (the setup interview and the distill prompt): it is listed beside the
-    project's own bundles, but no profile includes it and no session is handed
-    it; only init and distill use it. The `ctxloom-default` repository stays an
+    (the setup interview and the distill prompt) and a delegation fragment:
+    it is listed beside the project's own bundles, but no seeded profile
+    includes it and no session is handed it; only init and distill use the
+    prompts, and the interview attaches the fragment to the orchestrator
+    profile it creates. The `ctxloom-default` repository stays an
     ordinary remote for whoever wants its content.
 
     Scenario: A first init leaves a bare default profile, and ctxloom's own prompts built in

@@ -18,6 +18,7 @@ fn test_the_one_built_in_bundle_is_ctxloom_s_operational_prompts() {
         files(BUNDLE).expect("built in").keys().collect::<Vec<_>>(),
         [
             "bundle.yaml",
+            "fragments/delegate-to-children.md",
             "prompts/distill.md",
             "prompts/setup-interview.md"
         ]
@@ -25,16 +26,18 @@ fn test_the_one_built_in_bundle_is_ctxloom_s_operational_prompts() {
 }
 
 // Ruling 117: it is NOT generally injected. It ships no profile (so nothing
-// inherits one of its), no fragment (so no premise index offers it) and no
-// tag (so no tag selection reaches it): only the activity that names one of
-// its prompts gets it.
+// inherits one of its) and no tag (so no tag selection reaches it); its one
+// fragment has no premise, so no premise index offers it. Only the activity
+// that names one of its prompts, or a profile that includes the fragment by
+// name, gets it.
 #[test]
 fn test_the_built_in_bundle_offers_itself_to_no_session() {
     let read = entries(&|_| false);
     assert_eq!(read.len(), 1);
     let bundle = &read[0].bundle;
     assert!(bundle.profiles.is_empty());
-    assert!(bundle.fragments.is_empty());
+    assert_eq!(bundle.fragments.keys().collect::<Vec<_>>(), [DELEGATE_NAME]);
+    assert!(bundle.fragments[DELEGATE_NAME].body.tags.is_empty());
     assert!(bundle.skills.is_empty());
     assert!(bundle.mcp.is_empty());
     assert!(bundle.hooks.is_empty());
@@ -107,4 +110,26 @@ fn test_a_name_the_project_has_leaves_the_built_in_bundle_out() {
 #[test]
 fn test_no_other_name_has_files() {
     assert!(files("project").is_none());
+}
+
+// The delegation fragment is `ctxloom#fragments/delegate-to-children`, read
+// through the catalog like any bundle's, and the interview attaches it to the
+// orchestrator profile it creates.
+#[test]
+fn test_the_delegation_fragment_is_the_bundle_s_and_the_interview_attaches_it() {
+    let read = entries(&|_| false);
+    let fragment = &read[0].bundle.fragments[DELEGATE_NAME];
+    assert_eq!(fragment.body.content, DELEGATE_FRAGMENT);
+    assert!(DELEGATE_FRAGMENT.contains("`child_launch`"));
+    assert!(SETUP_INTERVIEW.contains("ctxloom#fragments/delegate-to-children"));
+}
+
+// The interview and the fragment name only delegation tools the MCP server
+// offers: the retired `agent_run` and `agent_report` are gone.
+#[test]
+fn test_the_interview_and_fragment_name_no_retired_delegation_tool() {
+    for text in [SETUP_INTERVIEW, DELEGATE_FRAGMENT] {
+        assert!(!text.contains("agent_run"));
+        assert!(!text.contains("agent_report"));
+    }
 }

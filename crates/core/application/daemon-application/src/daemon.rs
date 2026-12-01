@@ -252,6 +252,8 @@ pub struct Daemon<E: Edge> {
     pub(crate) unflushed: BTreeMap<String, String>,
     /// Where a distill run's recorded answer is written (owner 2026-11-28).
     distilling: Option<Arc<dyn crate::Distilling>>,
+    /// What hosts a session's titler; none, none is titled.
+    titling: Option<Arc<dyn crate::TitleHosting>>,
     /// Where a child works (s4-Q11); none, every child in its project.
     workspaces: Option<Arc<dyn ChildWorkspaces>>,
     /// Whether it hands what it hosts over to the next daemon (OD-3
@@ -417,6 +419,7 @@ impl<E: Edge + 'static> Daemon<E> {
             adopted: BTreeMap::new(),
             start_holds: None,
             distilling: None,
+            titling: None,
         }
     }
 
@@ -425,6 +428,51 @@ impl<E: Edge + 'static> Daemon<E> {
     pub fn distilling(mut self, distilling: Arc<dyn crate::Distilling>) -> Daemon<E> {
         self.distilling = Some(distilling);
         self
+    }
+
+    /// The daemon, hosting a titler through `titling` for each live session
+    /// the board lists as owed a generated title.
+    pub fn titling(mut self, titling: Arc<dyn crate::TitleHosting>) -> Daemon<E> {
+        self.titling = Some(titling);
+        self
+    }
+
+    /// A titler hosted for `owed`, without waiting for it: its run is the
+    /// record, and the board no longer lists the session as owed once it is
+    /// enqueued. A daemon that hosts none, or a project with no titler agent,
+    /// hosts none.
+    fn host_title(&self, owed: &daemon_board::TitleOwed) -> Taken {
+        if let (Some(titling), Some(one_shots)) = (&self.titling, &self.one_shots) {
+            if let Some(request) = titling.host_request(owed) {
+                one_shots.start(request);
+            }
+        }
+        Taken::Done
+    }
+
+    /// The titler runs the board lists as answered and not yet written:
+    /// each answer offered to its session as a suggested title (the session
+    /// decides), then recorded on the run as dealt with. A suggestion not
+    /// delivered leaves the run due. Whether any was due.
+    async fn write_titles(&mut self) -> bool {
+        let due = self.board.projector().board().titles_due();
+        let mut busy = false;
+        for title in due {
+            let Some((suggest, written)) = session_policies::title_written(&title) else {
+                if self.complained.insert(format!("title:{}", title.run)) {
+                    (self.say)(&format!("a title's answer not offered: {}", title.run));
+                }
+                continue;
+            };
+            busy = true;
+            if let Some(suggest) = suggest {
+                if matches!(self.send(&Sent::from(suggest)).await, Taken::Again) {
+                    continue;
+                }
+            }
+            self.send(&Sent::from(written)).await;
+        }
+        busy
     }
 
     /// The distill runs the board lists as answered and not yet written:
@@ -1070,6 +1118,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // plan's re-host once it has exited.
         busy |= self.restart_the_due(board.is_ok());
         busy |= self.write_distills().await;
+        busy |= self.write_titles().await;
         if self.handing_over {
             busy |= self.guide_the_busy().await;
             busy |= self.end_the_idle();
@@ -1243,6 +1292,7 @@ impl<E: Edge + 'static> Daemon<E> {
             },
             // Its run asked to stop (S19): its engine ended, the child left
             // open, its hand-off kept for its next run.
+            Step::Title { owed, .. } => self.host_title(&owed),
             Step::Stop { at, .. } => match self.hosted.get(&at.run()) {
                 Some(hosted) => {
                     self.stopping.insert(at.run());
@@ -1435,6 +1485,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 runtime: "host",
                 distill: None,
                 project: &handed.project,
+                title: None,
             },
             self.sealing.as_ref(),
         )

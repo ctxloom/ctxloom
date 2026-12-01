@@ -62,6 +62,21 @@ pub struct OneShot {
     /// item, recorded on the run's enqueue so its answer is written as the
     /// item's distilled form by a policy on the recorded answer.
     pub distill: Option<runs::DistillPurpose>,
+    /// The title the session is minted with (what the run is called in a
+    /// listing); empty is untitled, and a title is generated for it if it is
+    /// a person's or an agent's.
+    pub title: String,
+    /// What the run is FOR when it is a session's titler: the session its
+    /// answer is to suggest a title for, recorded on the run's enqueue.
+    pub titling: Option<runs::TitlePurpose>,
+}
+
+/// What a session is minted as, beside its place: whether a person is to
+/// work in it, and the title it is launched with.
+#[derive(Clone, Copy)]
+struct Minting<'a> {
+    interactive: bool,
+    title: Option<&'a str>,
 }
 
 /// What a one-shot answered.
@@ -674,8 +689,11 @@ where
         let made = match (&resume, chosen) {
             (Some(resume), _) => Ok(resume.harp.clone()),
             (None, Some(chosen)) => {
-                self.make(&session, chosen, &engine, axis, interactive)
-                    .await
+                let minting = Minting {
+                    interactive,
+                    title: Some(request.title.as_str()).filter(|title| !title.is_empty()),
+                };
+                self.make(&session, chosen, &engine, axis, minting).await
             }
             (None, None) => Err(RunError::Session(CoreError::Failed {
                 reason: "no name was chosen".to_string(),
@@ -961,10 +979,10 @@ where
         chosen: Chosen,
         engine: &str,
         axis: run_launcher::Axis,
-        interactive: bool,
+        minting: Minting<'_>,
     ) -> Result<String, RunError> {
         let project = self.identity.for_write(None).map_err(RunError::Project)?;
-        self.mint(&project, session, chosen, engine, axis, interactive)
+        self.mint(&project, session, chosen, engine, axis, minting)
             .await
     }
 
@@ -1211,6 +1229,7 @@ where
                 runtime: &previewed.plan.axes.1,
                 distill: request.distill.clone(),
                 project: &self.place.project_harp,
+                title: request.titling.clone(),
             },
             self.sealing.as_ref(),
         )
@@ -1411,7 +1430,7 @@ where
         chosen: Chosen,
         engine: &str,
         axis: run_launcher::Axis,
-        interactive: bool,
+        minting: Minting<'_>,
     ) -> Result<String, RunError> {
         let edge = self.core.edge();
         let Chosen { harp, free } = chosen;
@@ -1433,7 +1452,7 @@ where
         {
             Ok(_) => {
                 let minted = self
-                    .mint_on(project, engine, session, &harp, axis, interactive)
+                    .mint_on(project, engine, session, &harp, axis, minting)
                     .await;
                 if minted.is_err() {
                     let release = NameClaimCommand::from(ReleaseName {
@@ -1461,7 +1480,7 @@ where
         session: &str,
         harp: &str,
         axis: run_launcher::Axis,
-        interactive: bool,
+        minting: Minting<'_>,
     ) -> Result<(), RunError> {
         let mint: SessionCommand = MintSession {
             harp: harp.to_string(),
@@ -1469,7 +1488,7 @@ where
             project_dir: self.place.project_dir.clone(),
             output_dir: format!("{}/{harp}", self.place.output_root),
             engine: engine.to_string(),
-            origin: if interactive {
+            origin: if minting.interactive {
                 Origin::Session
             } else {
                 Origin::Oneshot
@@ -1479,7 +1498,7 @@ where
             owner: None,
             // The axis is a session trait: a resume works in the same place.
             workspace: Some(axis.word().to_string()),
-            title: None,
+            title: minting.title.map(str::to_string),
         }
         .into();
         let root = uuid::Uuid::parse_str(session).map_or_else(

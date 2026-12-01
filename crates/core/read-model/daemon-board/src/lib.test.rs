@@ -918,3 +918,213 @@ fn a_run_is_found_by_its_stream_root_text() {
     assert!(board.run_of_root(&run_text(ID, 1)).is_some());
     assert!(board.run_of_root("no-such-root").is_none());
 }
+
+// ------------------------------------------------------------ generated titles
+
+const TITLER: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
+
+/// A session on a board: minted as `origin` (titled `launch`), owed its first
+/// incarnation, and told each of `prompts`.
+fn prompted(origin: Origin, launch: Option<&str>, prompts: &[&str]) -> Board {
+    let mut events = minted(None);
+    if let SessionEvent::SessionMinted(mint) = SessionEvent::from_any(&events[0]).unwrap() {
+        events[0] = SessionEvent::SessionMinted(SessionMinted {
+            origin,
+            title: launch.map(str::to_string),
+            ..mint
+        })
+        .to_any();
+    }
+    for (n, prompt) in prompts.iter().enumerate() {
+        events.push(
+            SessionEvent::PromptSubmitted(sessions::PromptSubmitted {
+                prompt_id: format!("p{n}"),
+                prompt: (*prompt).to_string(),
+                extra: Default::default(),
+            })
+            .to_any(),
+        );
+    }
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, events))
+        .unwrap();
+    board
+}
+
+fn more(board: &mut Board, first: u64, events: Vec<SessionEvent>) {
+    let events = events.iter().map(SessionEvent::to_any).collect();
+    board
+        .project(&book(SESSION_DOMAIN, root(), first, events))
+        .unwrap();
+}
+
+#[test]
+fn an_untitled_live_human_session_with_a_prompt_is_owed_a_title() {
+    let board = prompted(Origin::Session, None, &["fix the build"]);
+    let owed = board.titles_owed();
+    assert_eq!(owed.len(), 1);
+    let owed: &crate::TitleOwed = &owed[0];
+    assert_eq!(owed.session, ID);
+    assert_eq!(owed.project_id, "calm-otter");
+    assert_eq!(owed.harp, "kid-harp");
+    assert_eq!(owed.project_dir, "/work");
+    assert_eq!(owed.prompt, "fix the build");
+    // A delegated child's session is owed one as well.
+    assert_eq!(prompted(Origin::Agent, None, &["x"]).titles_owed().len(), 1);
+}
+
+#[test]
+fn a_session_with_no_prompt_yet_is_not_owed_a_title() {
+    assert!(prompted(Origin::Session, None, &[])
+        .titles_owed()
+        .is_empty());
+    assert!(prompted(Origin::Session, None, &["  \n "])
+        .titles_owed()
+        .is_empty());
+}
+
+#[test]
+fn a_oneshot_session_is_never_owed_a_title() {
+    assert!(prompted(Origin::Oneshot, None, &["x"])
+        .titles_owed()
+        .is_empty());
+}
+
+#[test]
+fn a_titled_or_launch_titled_session_is_not_owed() {
+    assert!(prompted(Origin::Agent, Some("planning"), &["x"])
+        .titles_owed()
+        .is_empty());
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    more(
+        &mut board,
+        3,
+        vec![SessionEvent::TitleSet(sessions::TitleSet {
+            title: "mine".to_string(),
+            generated: false,
+        })],
+    );
+    assert!(board.titles_owed().is_empty());
+    // A clear is a title given: nothing generates one after it.
+    more(
+        &mut board,
+        4,
+        vec![SessionEvent::TitleSet(sessions::TitleSet {
+            title: String::new(),
+            generated: false,
+        })],
+    );
+    assert!(board.titles_owed().is_empty());
+}
+
+#[test]
+fn an_ended_session_is_not_owed() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    more(
+        &mut board,
+        3,
+        vec![SessionEvent::SessionClosed(SessionClosed {
+            cause: "done".to_string(),
+        })],
+    );
+    assert!(board.titles_owed().is_empty());
+}
+
+#[test]
+fn the_owed_prompt_is_the_first_nonblank_prompt_cut_to_the_excerpt() {
+    let long = "\u{e9}".repeat(crate::TITLE_EXCERPT_BYTES);
+    let board = prompted(Origin::Session, None, &["  ", "first real", &long]);
+    assert_eq!(board.titles_owed()[0].prompt, "first real");
+    let board = prompted(Origin::Session, None, &[&long]);
+    let cut = &board.titles_owed()[0].prompt;
+    assert!(cut.len() <= crate::TITLE_EXCERPT_BYTES);
+    assert!(
+        cut.len() >= crate::TITLE_EXCERPT_BYTES - 1,
+        "a whole character at most is lost"
+    );
+    assert_eq!(crate::TITLE_EXCERPT_BYTES, 2048);
+}
+
+/// The titler run's events for `ID`'s title: enqueued under its own session,
+/// answered when `answer` is.
+fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
+    let mut events = vec![RunEvent::RunEnqueued(RunEnqueued {
+        session: TITLER.to_string(),
+        incarnation: 1,
+        mode: RunMode::OneShot,
+        grant: None,
+        spec: Some(runs::LaunchSpec {
+            title: Some(runs::TitlePurpose {
+                session: ID.to_string(),
+                project_id: "calm-otter".to_string(),
+            }),
+            ..Default::default()
+        }),
+    })
+    .to_any()];
+    if let Some(answer) = answer {
+        events.push(
+            RunEvent::TurnQueued(TurnQueued {
+                prompt_ref: String::new(),
+                resume: false,
+                message_ids: Vec::new(),
+                urgency: TurnUrgency::Wake,
+            })
+            .to_any(),
+        );
+        events.push(
+            RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+                turn: 1,
+                answer: answer.to_string(),
+                ..Default::default()
+            })
+            .to_any(),
+        );
+    }
+    if written {
+        events.push(RunEvent::TitleWritten(runs::TitleWritten { applied: true }).to_any());
+    }
+    events
+}
+
+#[test]
+fn a_session_with_a_title_run_enqueued_is_no_longer_owed() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    assert_eq!(board.titles_owed().len(), 1);
+    board
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            titling(None, false),
+        ))
+        .unwrap();
+    assert!(board.titles_owed().is_empty());
+}
+
+#[test]
+fn a_title_run_is_due_until_title_written() {
+    let due_of = |answer: Option<&str>, written: bool| {
+        let mut board = Board::new();
+        board
+            .project(&book(
+                RUN_DOMAIN,
+                run_root(TITLER, 1),
+                0,
+                titling(answer, written),
+            ))
+            .unwrap();
+        board.titles_due()
+    };
+    assert!(due_of(None, false).is_empty(), "no answer");
+    let due = due_of(Some("A title"), false);
+    let [one] = due.as_slice() else {
+        panic!("one due: {due:?}");
+    };
+    assert_eq!(one.session, ID);
+    assert_eq!(one.project_id, "calm-otter");
+    assert_eq!(one.answer, "A title");
+    assert_eq!(one.run, run_text(TITLER, 1));
+    assert!(due_of(Some("A title"), true).is_empty(), "written");
+}

@@ -81,6 +81,7 @@ pub fn create_request(asked: &Asked) -> v1::CreateRunRequest {
         command: request.run.saved_command.clone(),
         workspace: request.run.workspace.clone(),
         no_context: request.run.no_context,
+        title: request.title.clone(),
         request_id: asked.request_id.clone(),
         caller: Some(v1::Caller {
             cwd: asked.cwd.clone(),
@@ -130,6 +131,8 @@ pub fn asked_of(request: &v1::CreateRunRequest) -> (OneShot, Flags) {
         engine: request.engine.clone(),
         session: request.session.clone(),
         distill: None,
+        title: request.title.clone(),
+        titling: None,
     };
     let flags = Flags {
         degraded: globals.degraded,

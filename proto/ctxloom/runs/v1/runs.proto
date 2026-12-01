@@ -248,6 +248,16 @@ message LaunchSpec {
   // The project was not trusted, so its `.env` was not opened though a
   // template would have read it: the launch says so.
   bool dotenv_held_back = 23;
+  // What the run is FOR when it is a session's titler: the session whose
+  // title its answer is to suggest (a policy on the recorded answer).
+  optional TitlePurpose title = 24;
+}
+
+// A titler run's purpose: the session to title, and its project.
+message TitlePurpose {
+  // The session's id (its stream root, as text).
+  string session = 1;
+  string project_id = 2;
 }
 
 // A distill run's purpose: the item whose body the model was asked to
@@ -743,6 +753,25 @@ message DistillWritten {
 
   bytes end = 1;
   repeated bytes notices = 2;
+}
+
+// What a titler run's answer came to: the policy on the recorded answer offered
+// it to the session as a suggested title (`applied`), or found it unusable
+// (`applied` false: nothing was offered). Whether the session took the offer
+// is its own decision, in its stream. Keyed `title-written:<run>`, once.
+message RecordTitleWritten {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.TitleWritten"]
+  };
+
+  bool applied = 1;
+}
+
+message TitleWritten {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  bool applied = 1;
 }
 
 // What the daemon said of a run AFTER its end (additive): the notices of a

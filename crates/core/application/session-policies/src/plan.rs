@@ -31,7 +31,10 @@
 //!   is planned AHEAD of delivery and feed, so a task sent after it follows it;
 //! - end (D13, D14): a hosted child whose session closed is ended;
 //! - stop (S19, OD-57): a hosted child whose run was asked to stop has its
-//!   run stopped, the child left open.
+//!   run stopped, the child left open;
+//! - title: a live untitled session with a prompt is owed a titler, hosted
+//!   once, `title:<session>` (the policy of [`crate::title_written`] follows
+//!   its answer).
 //!
 //! Only this project's sessions are planned, though one board holds every
 //! project's (the one store, T14); a step on one of them reaches across to
@@ -42,7 +45,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use angzarr_embedded::v1::CommandBook;
-use daemon_board::{run_text, Board, Message};
+use daemon_board::{run_text, Board, Message, TitleOwed};
 use pending_messages::PendingMessage;
 use runs::TurnUrgency;
 use sessions::{SendMessage, SessionRef, SessionState, Urgency};
@@ -163,6 +166,8 @@ pub enum Step {
     /// Stop the hosted child's run, which its stream asked (S19's `session
     /// stop`, OD-57): its engine ends, the child stays open.
     Stop { key: String, at: RunAt },
+    /// Host a titler for a session owed a generated title (`title:<session>`).
+    Title { key: String, owed: TitleOwed },
 }
 
 impl Step {
@@ -184,7 +189,8 @@ impl Step {
             | Step::Feed { key, .. }
             | Step::Clear { key, .. }
             | Step::End { key, .. }
-            | Step::Stop { key, .. } => key,
+            | Step::Stop { key, .. }
+            | Step::Title { key, .. } => key,
         }
     }
 }
@@ -248,8 +254,25 @@ pub fn plan(scene: &Scene<'_>) -> Vec<Step> {
     notices(scene, &mut steps);
     rehosts(scene, &mut steps);
     runs(scene, &mut steps);
+    titles(scene, &mut steps);
     steps.retain(|step| !scene.done.contains(step.key()));
     steps
+}
+
+/// The titles owed: a titler is hosted for each live untitled session of this
+/// project that has a prompt, once (`title:<session>`).
+fn titles(scene: &Scene<'_>, steps: &mut Vec<Step>) {
+    steps.extend(
+        scene
+            .board
+            .titles_owed()
+            .into_iter()
+            .filter(|owed| owed.project_id == scene.project_id)
+            .map(|owed| Step::Title {
+                key: format!("title:{}", owed.session),
+                owed,
+            }),
+    );
 }
 
 /// The launches owed, and each launched child's first task: its owner's

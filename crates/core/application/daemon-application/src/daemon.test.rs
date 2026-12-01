@@ -717,6 +717,7 @@ async fn a_refused_first_task(edge: &Arc<TestEdge>) -> (Daemon<TestEdge>, Arc<Mu
             client_program: Default::default(),
             settings_places: Vec::new(),
             env: Vec::new(),
+            title: None,
         }),
     )
     .await;

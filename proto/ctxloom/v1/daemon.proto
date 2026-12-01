@@ -2521,6 +2521,10 @@ message CreateRunRequest {
   // (-- api-linter: core::0133::request-unknown-fields=disabled
   //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
+  // The title the run's session is minted with (`run --title`; a distill's
+  // and an interview's are their own): held as the session's title, so none
+  // is generated for it. Empty is untitled. Additive.
+  string title = 16 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A run by its name.

@@ -292,6 +292,15 @@ impl HoldFlushed {
 #[path = "ports.test.rs"]
 mod tests;
 
+/// What hosts a session's titler (the root's, in the daemon's own process
+/// environment: no client sent one): the one-shot to host for a session owed
+/// a generated title, its project, working directory and environment. None
+/// when this daemon is to generate none: the project declares no `distiller`
+/// agent, whose model is the titler's (a model is never inferred).
+pub trait TitleHosting: Send + Sync {
+    fn host_request(&self, owed: &daemon_board::TitleOwed) -> Option<crate::HostRequest>;
+}
+
 /// Where a distill run's recorded answer is written as the item's distilled
 /// form, and what it came to recorded on the run (the root's, through the
 /// daemon API). An error is why it was not recorded: the run is due again.

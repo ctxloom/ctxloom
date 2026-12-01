@@ -22,11 +22,11 @@ use crate::{
     apply, run_root, DistillWritten, EndCause, EnqueueRun, FinalReportedRecorded, LaunchPrepared,
     QueueTurn, RecordDistillWritten, RecordFinalReported, RecordLaunchFailed, RecordLaunchOrphaned,
     RecordLaunchPrepared, RecordRunExited, RecordRunNoticed, RecordRunnerAttached,
-    RecordRunnerLost, RecordRunnerStarted, RecordSummaryReported, RecordTurnCompleted,
-    RecordTurnFailed, RecordTurnStarted, RequestStop, RunCommand, RunDiagnosis, RunEnded,
-    RunEnqueued, RunEvent, RunNoticed, RunRejection, RunState, RunnerAttachedRecorded,
-    RunnerStartedRecorded, StopRequested, SummaryReportedRecorded, TurnCompletedRecorded,
-    TurnFailedRecorded, TurnQueued, TurnStartedRecorded,
+    RecordRunnerLost, RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten,
+    RecordTurnCompleted, RecordTurnFailed, RecordTurnStarted, RequestStop, RunCommand,
+    RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection, RunState,
+    RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested, SummaryReportedRecorded,
+    TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnQueued, TurnStartedRecorded,
 };
 use crate::{lease_alarm, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 use crate::{AlreadyEnqueued, NoRun, NotItsStream, RunIsEnded, TurnInFlight};
@@ -503,6 +503,31 @@ impl RunAggregate {
             end: fact.end,
             notices: fact.notices,
         }))
+    }
+
+    /// What a titler run's answer came to: recorded once, for a run whose
+    /// purpose is a title's and that has an answer.
+    #[handles_fact(RecordTitleWritten)]
+    fn title_written(
+        &self,
+        fact: RecordTitleWritten,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        let due = self.run.title.is_some() && self.run.answer.is_some() && !self.run.title_written;
+        recorded(due.then_some(TitleWritten {
+            applied: fact.applied,
+        }))
+    }
+
+    #[applies(TitleWritten)]
+    fn title_written_recorded(&mut self, event: TitleWritten, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
     }
 
     #[applies(DistillWritten)]

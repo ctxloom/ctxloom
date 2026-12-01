@@ -81,6 +81,7 @@ mod setup_reads;
 mod shown;
 mod start_up;
 mod terminal;
+mod titles;
 mod top;
 mod trust;
 mod watch;

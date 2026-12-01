@@ -297,6 +297,8 @@ pub struct Recording<'a> {
     pub runtime: &'a str,
     /// The run's purpose, when it is a distill's.
     pub distill: Option<runs::DistillPurpose>,
+    /// The run's purpose, when it is a session's titler.
+    pub title: Option<runs::TitlePurpose>,
     /// The project the run belongs to (its harp or id): whose seal key seals
     /// its secrets.
     pub project: &'a str,
@@ -315,6 +317,7 @@ pub fn spec_of(
         workspace_dir,
         runtime,
         distill,
+        title,
         project,
     } = recording;
     let keyed = (sealing, project);
@@ -366,6 +369,7 @@ pub fn spec_of(
         },
         dotenv_held_back: order.dotenv.view() == run_ports::Dotenv::HeldBack,
         distill,
+        title,
         owned: order.owned.clone(),
         user_home: order.user_home.clone().unwrap_or_default(),
     })

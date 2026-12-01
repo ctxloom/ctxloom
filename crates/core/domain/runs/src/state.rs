@@ -47,6 +47,11 @@ pub struct RunState {
     pub answer: Option<String>,
     /// A distill's answer was written, or refused, and recorded as such.
     pub distill_written: bool,
+    /// What the run is for when it is a session's titler, as its
+    /// `RunEnqueued` recorded it.
+    pub title: Option<crate::TitlePurpose>,
+    /// A titler's answer was offered, or found unusable, and recorded as such.
+    pub title_written: bool,
     /// What the daemon said of the run after its end was recorded.
     pub noticed: bool,
 }
@@ -89,6 +94,7 @@ fn fold(
             state.mode = Some(enqueued.mode);
             state.grant = enqueued.grant.clone();
             state.distill = enqueued.spec.as_ref().and_then(|spec| spec.distill.clone());
+            state.title = enqueued.spec.as_ref().and_then(|spec| spec.title.clone());
         }
         RunEvent::RunnerAttachedRecorded(_) => state.runner_attached = true,
         RunEvent::LaunchPrepared(_) => state.launch_prepared = true,
@@ -111,6 +117,7 @@ fn fold(
             free_the_gate(state, completed.turn, &completed.message_ids);
         }
         RunEvent::DistillWritten(_) => state.distill_written = true,
+        RunEvent::TitleWritten(_) => state.title_written = true,
         RunEvent::TurnFailedRecorded(failed) => {
             free_the_gate(state, failed.turn, &failed.message_ids);
         }

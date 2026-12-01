@@ -948,6 +948,7 @@ async fn launched_child(f: &Fixture, owner: &str, child: &str) {
         client_program: Default::default(),
         settings_places: Vec::new(),
         env: Vec::new(),
+        title: None,
     };
     let book = sessions::keyed_book(cover_of(owner), &launch, &format!("launch:{child}"));
     f.world.handle(book).await.unwrap();

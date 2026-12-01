@@ -309,6 +309,9 @@ impl<E: Edge + 'static> Api<E> {
             mode: v1::run::Mode::OneShot as i32,
             prompt: model.request.clone(),
             no_context: true,
+            // What a listing calls the run, so its session is not named for
+            // its system prompt.
+            title: format!("distill: {} {}", kind_word(kind), asked.write.name),
             caller: asked.write.caller.clone(),
             ..v1::CreateRunRequest::default()
         };

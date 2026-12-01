@@ -1063,6 +1063,7 @@ impl<D: Daemons> Caller<D> {
             client_program: program_of(self.context.client.as_ref()),
             settings_places: entries(inputs.places),
             env: entries(inputs.env),
+            title: None,
         };
         let key = format!("launch:{}:{}", owner.uid(), child.uid());
         Ok(self.write(api, owner, &command, &key).await?.1)

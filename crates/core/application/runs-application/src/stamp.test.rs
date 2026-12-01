@@ -88,6 +88,7 @@ fn every_guarded_command_is_stamped_with_the_credentials_requester() {
             client_program: Default::default(),
             settings_places: Vec::new(),
             env: Vec::new(),
+            title: None,
         }
         .into(),
     ];

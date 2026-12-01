@@ -46,6 +46,8 @@ fn asked() -> Asked {
             engine: "claude-code".to_string(),
             session: "old-heron".to_string(),
             distill: None,
+            title: "a launch title".to_string(),
+            titling: None,
         },
         request_id: "r1".to_string(),
         client: v1::Client {
@@ -66,6 +68,7 @@ fn test_a_create_request_carries_the_whole_line_and_reads_back_as_it() {
     assert_eq!(request.caller_cwd(), "/work");
     assert_eq!(request.caller_client(), Some(&asked.client));
     assert_eq!(request.request_id, "r1");
+    assert_eq!(request.title, "a launch title");
     assert_eq!(request.profiles, ["review"]);
     let env = request.caller_env().cloned().unwrap();
     assert_eq!(env.vars[0].name, "PATH");

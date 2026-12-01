@@ -135,6 +135,7 @@ fn recording() -> Recording<'static> {
         runtime: "host",
         distill: None,
         project: "demo",
+        title: None,
     }
 }
 

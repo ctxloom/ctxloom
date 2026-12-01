@@ -138,6 +138,22 @@ async fn a_one_shot_outside_a_project_is_hosted_with_none() {
 }
 
 #[tokio::test]
+async fn a_one_shot_is_hosted_with_the_title_it_was_asked_for() {
+    let f = fixture(vec![]);
+    let (hosted, asked) = one_shots(false);
+    let api = f.restarted().await.hosting_one_shots(hosted);
+    let titled = v1::CreateRunRequest {
+        title: "distill: fragment demo#x".to_string(),
+        ..one_shot("users/me")
+    };
+    api.create_run(titled).await.unwrap();
+    api.create_run(one_shot("users/me")).await.unwrap();
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked[0].request.title, "distill: fragment demo#x");
+    assert_eq!(asked[1].request.title, "", "untitled unless asked");
+}
+
+#[tokio::test]
 async fn a_one_shot_that_ended_before_it_was_hosted_is_answered_with_its_end() {
     let f = fixture(vec![]);
     let (hosted, _) = one_shots(true);

@@ -315,6 +315,16 @@ pub trait Calls: Send + Sync {
         let _ = due;
         Box::pin(async { Err(not_served("write_distilled")) })
     }
+    /// The one-shot that titles a session owed a generated title, in the
+    /// daemon's own `env`; none where the project declares no titler agent.
+    fn title_request(
+        &self,
+        owed: &daemon_board::TitleOwed,
+        env: &[(String, String)],
+    ) -> Option<daemon_application::HostRequest> {
+        let _ = (owed, env);
+        None
+    }
     /// `WatchSession` (the terminal wake): the session's signals, a stream
     /// the edge pumps from a blocking thread.
     fn watch_session(&self, request: v1::WatchSessionRequest) -> Answer<'_, crate::SessionTail> {
@@ -607,6 +617,14 @@ impl<E: Edge + 'static> Calls for Api<E> {
 
     fn write_distilled(&self, due: daemon_board::DistillDue) -> Answer<'_, ()> {
         Box::pin(async move { Api::write_distilled(self, &due).await })
+    }
+
+    fn title_request(
+        &self,
+        owed: &daemon_board::TitleOwed,
+        env: &[(String, String)],
+    ) -> Option<daemon_application::HostRequest> {
+        Api::title_request(self, owed, env)
     }
 
     fn create_hand_off(&self, request: v1::CreateHandOffRequest) -> Answer<'_, v1::HandOff> {

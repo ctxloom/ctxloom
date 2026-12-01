@@ -15,6 +15,9 @@
 //! - launch (K2): the owner's `ChildLaunched` gives the child's name claim and
 //!   `MintSession{owner}` in the target store, and a refusal of either gives
 //!   the fact `RecordChildLaunchFailed` on the owner (the compensation);
+//! - title: a live untitled session with a prompt is owed a generated title,
+//!   and a titler run's answer is offered to it (`SuggestTitle`,
+//!   `generated-title:<run>`; see `title`);
 //! - destroy (rulings 94, 98; M3): before a purge, `CloseSession` to each
 //!   child, `owner-destroyed:<owner>:<child>`, and `ForgetChild` on the
 //!   owner, `destroy:<child>`.
@@ -23,6 +26,9 @@
 //! session requester.
 
 mod plan;
+mod title;
+
+pub use title::{launch_title, title_prompt, title_written, TITLER_AGENT};
 
 pub use plan::{
     plan, supported, Fed, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES, ENDED_DRAINED,
@@ -374,7 +380,7 @@ pub fn launch(owner: &SessionRef, launched: &ChildLaunched) -> Option<Mint> {
                 // A hosted child works in the live project until its
                 // launch carries a workspace axis: none recorded reads `none`.
                 workspace: None,
-                title: None,
+                title: launched.title.clone(),
             },
         },
     })

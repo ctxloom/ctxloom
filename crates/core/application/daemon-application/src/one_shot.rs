@@ -180,6 +180,21 @@ impl OneShots {
         }
     }
 
+    /// Host `request` and go on, without waiting for it to be placed: for a
+    /// run nobody awaits (a session's titler), whose stream is its record.
+    pub fn start(&self, request: HostRequest) {
+        let told = Told {
+            reply: Arc::default(),
+            creator: std::thread::current(),
+            placed: Arc::default(),
+        };
+        if let Some(thread) = self.host.host(request, told) {
+            let mut threads = self.threads();
+            threads.retain(|thread| !thread.is_finished());
+            threads.push(thread);
+        }
+    }
+
     /// How many it hosts now: threads running a one-shot.
     pub fn hosting(&self) -> usize {
         self.threads()

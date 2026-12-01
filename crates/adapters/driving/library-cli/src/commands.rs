@@ -784,6 +784,12 @@ fn run() -> Command {
                 .help("Hand the engine no context and no MCP server (its hooks stay); excludes -p/-f/-t"),
         )
         .arg(
+            Arg::new("title")
+                .long("title")
+                .value_name("TITLE")
+                .help("Title the run's session is launched with (none: it is named for its first prompt)"),
+        )
+        .arg(
             Arg::new("dry-run")
                 .short('n')
                 .long("dry-run")

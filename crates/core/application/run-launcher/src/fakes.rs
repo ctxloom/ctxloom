@@ -255,6 +255,7 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
                 runtime: "host",
                 distill: None,
                 project: "",
+                title: None,
             },
             &TestSealing,
         )

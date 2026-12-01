@@ -1473,6 +1473,58 @@ fn a_distills_outcome_is_recorded_once_for_an_answered_distill_run_alone() {
     assert!(plain.fact(outcome(), "distill:r").is_empty());
 }
 
+// A titler run's outcome is a fact of its run, recorded once, for a run whose
+// spec says it titles a session and that has an answer.
+#[test]
+fn a_titles_outcome_is_recorded_once_for_an_answered_titler_run_alone() {
+    let outcome = || crate::RecordTitleWritten { applied: true };
+    let mut run = Run::new();
+    let mut command = enqueue();
+    command.spec = Some(crate::LaunchSpec {
+        title: Some(crate::TitlePurpose {
+            session: "s".to_string(),
+            project_id: "p".to_string(),
+        }),
+        ..Default::default()
+    });
+    run.command(command).unwrap();
+    assert_eq!(
+        run.state().title.as_ref().map(|t| t.session.as_str()),
+        Some("s")
+    );
+    assert!(
+        run.fact(outcome(), "title-written:r").is_empty(),
+        "no answer yet: nothing to write"
+    );
+    run.command(queue_turn()).unwrap();
+    run.fact(
+        RecordTurnCompleted {
+            turn: 1,
+            answer: "A title".to_string(),
+            ..Default::default()
+        },
+        "turn:r:1:completed",
+    );
+    assert_eq!(run.fact(outcome(), "title-written:r").len(), 1);
+    assert!(run.state().title_written);
+    assert!(
+        run.fact(outcome(), "title-written:r:again").is_empty(),
+        "once"
+    );
+    // An ordinary run's answer is no titler's.
+    let mut plain = Run::enqueued();
+    plain.command(queue_turn()).unwrap();
+    plain.fact(
+        RecordTurnCompleted {
+            turn: 1,
+            answer: "x".to_string(),
+            ..Default::default()
+        },
+        "turn:r:1:completed",
+    );
+    assert!(plain.fact(outcome(), "title-written:r").is_empty());
+}
+
 // P4 (owner ruling 2026-11-27): one event says the run ended and why. The
 // diagnosis a hosted run's host gives its end fact is recorded on the
 // `RunEnded` itself, and a run ended without one records none.

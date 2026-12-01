@@ -822,6 +822,8 @@ async fn the_plan_is_asked_with_the_request_and_its_notices_come_back() {
         engine: String::new(),
         session: String::new(),
         distill: None,
+        title: String::new(),
+        titling: None,
     };
     let done = rig.runs.one_shot(&Flags::default(), &request).await;
     assert_eq!(rig.asked.lock().unwrap()[0].profile, "dev");
@@ -1016,6 +1018,8 @@ async fn a_driven_engine_named_on_the_line_is_planned_as_named() {
         },
         session: String::new(),
         distill: None,
+        title: String::new(),
+        titling: None,
     };
     rig.runs
         .one_shot(&Flags::default(), &request)
@@ -2399,6 +2403,8 @@ async fn an_undriven_engine_is_planned_and_the_prompt_still_judged() {
         },
         session: String::new(),
         distill: None,
+        title: String::new(),
+        titling: None,
     };
     let error = rig
         .runs
@@ -3121,6 +3127,69 @@ async fn a_session_is_minted_on_the_workspace_its_plan_settled() {
             "{axis:?}"
         );
     }
+}
+
+// A one-shot's title is its session's, held from its mint; none given, none
+// is held (a title is generated for a person's or an agent's, never a
+// one-shot's).
+#[tokio::test]
+async fn a_one_shot_is_minted_with_the_title_it_was_asked_for() {
+    let mut rig = rig(Script::answering());
+    let answer = rig
+        .runs
+        .one_shot(
+            &Flags::default(),
+            &OneShot {
+                title: "distill: fragment demo#x".to_string(),
+                ..ask()
+            },
+        )
+        .await
+        .result
+        .unwrap();
+    let events = session_events(&rig.edge, &answer.session).await;
+    assert!(
+        events.iter().any(|e| matches!(e,
+            sessions::SessionEvent::SessionMinted(m) if m.title.as_deref() == Some("distill: fragment demo#x"))),
+        "{events:?}"
+    );
+    let mut plain = self::rig(Script::answering());
+    let answer = plain
+        .runs
+        .one_shot(&Flags::default(), &ask())
+        .await
+        .result
+        .unwrap();
+    let events = session_events(&plain.edge, &answer.session).await;
+    assert!(
+        events.iter().any(|e| matches!(e,
+            sessions::SessionEvent::SessionMinted(m) if m.title.is_none())),
+        "untitled unless asked"
+    );
+}
+
+// What a titler run is FOR rides its enqueue, so its answer is offered to the
+// session it titles by a policy on the record.
+#[tokio::test]
+async fn a_titlers_enqueue_carries_the_session_it_titles() {
+    let mut rig = rig(Script::answering());
+    rig.runs
+        .one_shot(
+            &Flags::default(),
+            &OneShot {
+                titling: Some(runs::TitlePurpose {
+                    session: "s".to_string(),
+                    project_id: "calm-otter".to_string(),
+                }),
+                ..ask()
+            },
+        )
+        .await
+        .result
+        .unwrap();
+    let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
+    let purpose = enqueued.spec.and_then(|spec| spec.title);
+    assert_eq!(purpose.map(|p| p.session), Some("s".to_string()));
 }
 
 // A resume works where its session worked: planned on the session's axis

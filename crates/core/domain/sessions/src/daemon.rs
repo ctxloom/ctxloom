@@ -196,6 +196,7 @@ pub(crate) fn child_launched(
         client_program: Some(launch.client_program.clone()),
         settings_places: launch.settings_places.clone(),
         env: launch.env.clone(),
+        title: launch.title.clone(),
     })
 }
 

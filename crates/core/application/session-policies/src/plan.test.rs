@@ -100,6 +100,7 @@ fn launched(prompt: &str) -> SessionEvent {
         client_program: Default::default(),
         settings_places: Vec::new(),
         env: Vec::new(),
+        title: None,
     })
 }
 
@@ -316,6 +317,7 @@ fn a_child_in_another_project_is_minted_there_by_its_owners_plan() {
         client_program: Default::default(),
         settings_places: Vec::new(),
         env: Vec::new(),
+        title: None,
     });
     let steps = world.plan();
     assert_eq!(keys(&steps), [format!("mint:{OWNER}:{CHILD}")]);
@@ -1358,4 +1360,49 @@ fn a_drain_of_an_earlier_incarnation_does_not_rehost_the_child() {
         "{:?}",
         keys(&world.plan())
     );
+}
+
+// ---------------------------------------------------------------- titles
+
+fn prompted_owner() -> World {
+    let mut owner = minted("boss", None);
+    owner.push(SessionEvent::PromptSubmitted(sessions::PromptSubmitted {
+        prompt_id: "p1".to_string(),
+        prompt: "fix the build".to_string(),
+        extra: Default::default(),
+    }));
+    World {
+        owner,
+        ..World::default()
+    }
+}
+
+#[test]
+fn plan_hosts_one_title_step_keyed_by_session() {
+    let world = prompted_owner();
+    let steps = world.plan();
+    let [Step::Title { key, owed }] = steps.as_slice() else {
+        panic!("one title step: {steps:?}");
+    };
+    assert_eq!(key, &format!("title:{OWNER}"));
+    assert_eq!(owed.session, OWNER);
+    assert_eq!(owed.prompt, "fix the build");
+    // Another project's plan does not host it.
+    assert!(world.plan_for("far-heron").is_empty());
+}
+
+#[test]
+fn a_title_step_taken_is_not_planned_again() {
+    let mut world = prompted_owner();
+    world.done.insert(format!("title:{OWNER}"));
+    assert!(world.plan().is_empty());
+}
+
+#[test]
+fn a_session_with_no_prompt_plans_no_title_step() {
+    let world = World {
+        owner: minted("boss", None),
+        ..World::default()
+    };
+    assert!(world.plan().is_empty());
 }

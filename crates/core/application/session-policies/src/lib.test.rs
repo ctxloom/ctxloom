@@ -260,6 +260,7 @@ fn launched() -> ChildLaunched {
         client_program: Default::default(),
         settings_places: Vec::new(),
         env: Vec::new(),
+        title: None,
     }
 }
 
@@ -293,6 +294,18 @@ fn a_launch_mints_the_child_in_the_target_store_for_its_owner() {
             title: None,
         }
     );
+}
+
+#[test]
+fn the_launch_policy_mints_the_child_with_its_launched_title() {
+    let titled = ChildLaunched {
+        title: Some("port the parser".to_string()),
+        ..launched()
+    };
+    let mint = launch(&at(OWNER), &titled).unwrap();
+    assert_eq!(mint.mint.command.title.as_deref(), Some("port the parser"));
+    let plain = launch(&at(OWNER), &launched()).unwrap();
+    assert_eq!(plain.mint.command.title, None);
 }
 
 #[test]

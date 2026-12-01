@@ -84,6 +84,7 @@ fn launch(child: &str, requester: Option<&str>) -> LaunchChild {
         client_program: crate::ChildProgram::default(),
         settings_places: Vec::new(),
         env: Vec::new(),
+        title: None,
     }
 }
 
@@ -410,6 +411,22 @@ fn a_launch_records_the_child_on_the_owner() {
             root: format!("/work/proj/wt-{CHILD}"),
         }]
     );
+}
+
+// A launch's title is recorded on the owner's `ChildLaunched`, which the
+// launch policy mints the child with.
+#[test]
+fn a_launch_records_the_title_it_was_given() {
+    let mut owner = Session::minted();
+    let titled = LaunchChild {
+        title: Some("port the parser".to_string()),
+        ..launch(CHILD, Some(ME))
+    };
+    let events = owner.run(titled).unwrap();
+    let [SessionEvent::ChildLaunched(launched)] = events.as_slice() else {
+        panic!("one launch: {events:?}");
+    };
+    assert_eq!(launched.title.as_deref(), Some("port the parser"));
 }
 
 // D25: only the owner session itself (or the user) launches its children.

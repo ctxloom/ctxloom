@@ -773,7 +773,6 @@ async fn start(
     // discovery file alone.
     let bearer = OsTokenSource.mint();
     let certificate = daemon_certificate()?;
-    let started_at = seconds_now();
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
     let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
@@ -785,7 +784,7 @@ async fn start(
         hosting: Arc::clone(shared) as Arc<dyn daemon_api::Hosting>,
         states: Arc::new(Locks(Arc::clone(fs))),
         harps: Arc::new(FreshHarps),
-        about: about(&stamp, started_at, pace),
+        about: about(&stamp, seconds_now(), pace),
     })
     // The one-shots it hosts (U4).
     .hosting_one_shots(Arc::clone(one_shots))
@@ -815,6 +814,7 @@ async fn start(
         &edge,
     );
     let distilling = Arc::clone(&calls);
+    let titling = Arc::clone(&calls);
     let listener = HookListener::serve_tcp_beside(
         coordinated(&edge, files),
         UserGate::new(&bearer),
@@ -845,7 +845,11 @@ async fn start(
         Arc::clone(say),
     )
     .hosting_one_shots(Arc::clone(one_shots))
-    .distilling(Arc::new(DistillWrites(distilling)));
+    .distilling(Arc::new(DistillWrites(distilling)))
+    .titling(Arc::new(TitleHostings {
+        calls: titling,
+        env: env.vars_utf8(),
+    }));
     let launcher = timed(launcher, pace)
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
@@ -2143,6 +2147,22 @@ impl daemon_application::Distilling for DistillWrites {
                 .await
                 .map_err(|error| format!("{error:?}"))
         })
+    }
+}
+
+/// What hosts a session's titler: the daemon API's one-shot for it, in the
+/// daemon's OWN process environment (no client sent one).
+struct TitleHostings {
+    calls: Arc<dyn daemon_api::Calls>,
+    env: Vec<(String, String)>,
+}
+
+impl daemon_application::TitleHosting for TitleHostings {
+    fn host_request(
+        &self,
+        owed: &daemon_board::TitleOwed,
+    ) -> Option<daemon_application::HostRequest> {
+        self.calls.title_request(owed, &self.env)
     }
 }
 

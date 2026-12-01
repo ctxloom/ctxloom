@@ -110,13 +110,17 @@ pub struct SetupSessions<'a> {
     pub stamp: &'a str,
 }
 
+/// What the interview's sessions are titled, so none is generated for them.
+const INTERVIEW_TITLE: &str = "init: interview";
+const CONFIGURED_TITLE: &str = "init: configured";
+
 impl SetupSessions<'_> {
     /// One interactive session of the default agent, opened with `prompt`
     /// (none: nothing), over the project as it is now: the daemon plans it
     /// in this process's directory and environment (S7), so it sees what the
     /// interview configured, and pulls its dependencies when `sync.on_run`
     /// asks.
-    fn launch(&self, prompt: &str) -> Result<Ended, LaunchFailure> {
+    fn launch(&self, prompt: &str, title: &str) -> Result<Ended, LaunchFailure> {
         let wiring =
             Wiring::new(Arc::clone(self.env)).map_err(|e| LaunchFailure::failed(Box::new(e)))?;
         let request = OneShot {
@@ -127,6 +131,8 @@ impl SetupSessions<'_> {
             engine: String::new(),
             session: String::new(),
             distill: None,
+            title: title.to_string(),
+            titling: None,
         };
         let done = OneShots::new(&wiring)
             .stamped(self.stamp)
@@ -159,11 +165,11 @@ fn ended_of(done: run_application::Done<run_application::Ended>) -> Result<Ended
 
 impl Sessions for SetupSessions<'_> {
     fn interview(&self, opening: &str) -> Result<Ended, LaunchFailure> {
-        self.launch(opening)
+        self.launch(opening, INTERVIEW_TITLE)
     }
 
     fn configured(&self) -> Result<Ended, LaunchFailure> {
-        self.launch("")
+        self.launch("", CONFIGURED_TITLE)
     }
 }
 

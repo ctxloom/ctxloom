@@ -18,7 +18,7 @@
 
 mod hosting;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::tombstone;
@@ -31,7 +31,7 @@ use angzarr_embedded::{
 use held_projection::{Fill, Held, Lock, Model};
 use runs::{RunEvent, RunState, TurnFailureClass, RUN_DOMAIN};
 use sessions::{
-    ChildLaunched, IncarnationEnded, SessionAggregate, SessionEvent, SessionState, Urgency,
+    ChildLaunched, IncarnationEnded, Origin, SessionAggregate, SessionEvent, SessionState, Urgency,
     SESSION_DOMAIN,
 };
 
@@ -101,6 +101,33 @@ pub struct DistillDue {
     pub answer: String,
 }
 
+/// The most of a session's first prompt a titler is shown, in bytes.
+pub const TITLE_EXCERPT_BYTES: usize = 2048;
+
+/// A live session owed a generated title: untitled, with a prompt to title it
+/// from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TitleOwed {
+    /// The session's id.
+    pub session: String,
+    pub project_id: String,
+    pub harp: String,
+    pub project_dir: String,
+    /// Its first prompt that says anything, cut to [`TITLE_EXCERPT_BYTES`].
+    pub prompt: String,
+}
+
+/// A titler run whose answer waits to be offered to its session as a title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TitleDue {
+    /// The run's stream root, as text.
+    pub run: String,
+    /// The session to title (its id), not the titler's own.
+    pub session: String,
+    pub project_id: String,
+    pub answer: String,
+}
+
 /// A message a session was sent, as its `MessageSent` says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
@@ -121,6 +148,8 @@ struct SessionFold {
     last_end: Option<(u32, String)>,
     /// Every incarnation's end, in the order ended.
     ends: Vec<IncarnationEnded>,
+    /// The first prompt submitted that says anything, whole.
+    first_prompt: Option<String>,
 }
 
 impl SessionFold {
@@ -137,6 +166,11 @@ impl SessionFold {
                 );
             }
             SessionEvent::ClearRequested(clear) => self.clears.push(clear.clear_id.clone()),
+            SessionEvent::PromptSubmitted(submitted) => {
+                if self.first_prompt.is_none() && !submitted.prompt.trim().is_empty() {
+                    self.first_prompt = Some(submitted.prompt.clone());
+                }
+            }
             SessionEvent::IncarnationEnded(ended) => {
                 self.last_end = Some((ended.incarnation, ended.cause.clone()));
                 self.ends.push(ended.clone());
@@ -171,6 +205,15 @@ pub fn run_text(session: &str, incarnation: u32) -> String {
     uuid::Uuid::from_slice(&root.value)
         .map(|id| id.hyphenated().to_string())
         .unwrap_or_default()
+}
+
+/// `prompt` cut to [`TITLE_EXCERPT_BYTES`], never splitting a character.
+fn excerpt(prompt: &str) -> String {
+    let mut end = prompt.len().min(TITLE_EXCERPT_BYTES);
+    while !prompt.is_char_boundary(end) {
+        end -= 1;
+    }
+    prompt[..end].to_string()
 }
 
 impl Board {
@@ -365,6 +408,57 @@ impl Board {
                         run: run.clone(),
                         session: state.session.clone(),
                         purpose: purpose.clone(),
+                        answer: answer.clone(),
+                    }),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    /// The sessions owed a generated title: live, of a person's or a
+    /// delegated agent's (a one-shot is never titled), untitled, with a first
+    /// prompt, and no titler run enqueued for them.
+    pub fn titles_owed(&self) -> Vec<TitleOwed> {
+        let titled: BTreeSet<&str> = self
+            .runs
+            .values()
+            .filter_map(|fold| fold.state.title.as_ref())
+            .map(|purpose| purpose.session.as_str())
+            .collect();
+        self.sessions
+            .iter()
+            .filter_map(|(id, fold)| {
+                let state = fold.aggregate.state();
+                let titlable = matches!(state.origin, Some(Origin::Session | Origin::Agent));
+                let live = !state.closed && state.open_incarnation.is_some();
+                if !titlable || !live || state.titled || titled.contains(id.as_str()) {
+                    return None;
+                }
+                Some(TitleOwed {
+                    session: id.clone(),
+                    project_id: state.project_id.clone(),
+                    harp: state.harp.clone(),
+                    project_dir: state.project_dir.clone(),
+                    prompt: excerpt(fold.first_prompt.as_deref()?),
+                })
+            })
+            .collect()
+    }
+
+    /// The titler runs whose answer is recorded and whose outcome is not: a
+    /// policy offers each to its session, and a daemon that restarts
+    /// mid-way finds it here again.
+    pub fn titles_due(&self) -> Vec<TitleDue> {
+        self.runs
+            .iter()
+            .filter_map(|(run, fold)| {
+                let state = &fold.state;
+                match (&state.title, &state.answer, state.title_written) {
+                    (Some(purpose), Some(answer), false) => Some(TitleDue {
+                        run: run.clone(),
+                        session: purpose.session.clone(),
+                        project_id: purpose.project_id.clone(),
                         answer: answer.clone(),
                     }),
                     _ => None,

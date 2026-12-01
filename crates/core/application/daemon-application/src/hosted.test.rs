@@ -350,6 +350,7 @@ impl Inputs {
                 .unwrap_or_default(),
             settings_places: self.launcher.iter().map(|(n, v)| plain(n, v)).collect(),
             env: self.env.iter().map(|(n, v)| sealed(n, v)).collect(),
+            title: None,
         }
     }
 }
@@ -1487,6 +1488,7 @@ async fn an_owner_is_told_its_childs_launch_failed() {
                 client_program: Default::default(),
                 settings_places: Vec::new(),
                 env: Vec::new(),
+                title: None,
             },
         )
         .await;
@@ -3722,4 +3724,264 @@ async fn a_distill_runs_recorded_answer_is_written_once_and_its_outcome_recorded
     );
     world.tick().await;
     assert_eq!(world.distilled.lock().unwrap().len(), 1, "written once");
+}
+
+// ------------------------------------------------------------ generated titles
+
+const PERSON: &str = "5f0c7a52-5555-5555-8555-000000000005";
+const TITLER: &str = "5f0c7a52-6666-5666-8666-000000000006";
+
+/// What hosts a titler as the root does, in its record alone: the owed
+/// sessions it was asked about are kept, and the one-shot it asks for names
+/// the session's prompt.
+struct Titling {
+    asked: Arc<Mutex<Vec<daemon_board::TitleOwed>>>,
+    declared: bool,
+}
+
+impl crate::TitleHosting for Titling {
+    fn host_request(&self, owed: &daemon_board::TitleOwed) -> Option<crate::HostRequest> {
+        self.asked.lock().unwrap().push(owed.clone());
+        self.declared.then(|| crate::HostRequest {
+            request: run_application::OneShot {
+                run: library_application::RunRequest {
+                    prompt: owed.prompt.clone(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    }
+}
+
+/// A host that keeps each one-shot it is asked to host.
+struct Hosted(Arc<Mutex<Vec<crate::HostRequest>>>);
+
+impl crate::OneShotHost for Hosted {
+    fn host(
+        &self,
+        request: crate::HostRequest,
+        _: crate::Told,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        self.0.lock().unwrap().push(request);
+        None
+    }
+}
+
+struct Titles {
+    world: World,
+    asked: Arc<Mutex<Vec<daemon_board::TitleOwed>>>,
+    hosted: Arc<Mutex<Vec<crate::HostRequest>>>,
+}
+
+/// A world whose daemon hosts titlers through `Titling`, and a person's
+/// session in it, minted and not yet prompted.
+async fn titling(declared: bool) -> Titles {
+    let mut world = World::new(Box::new(Plans));
+    world.name_project().await;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let hosted = Arc::new(Mutex::new(Vec::new()));
+    let daemon = world.daemon;
+    world.daemon = daemon
+        .titling(Arc::new(Titling {
+            asked: Arc::clone(&asked),
+            declared,
+        }))
+        .hosting_one_shots(Arc::new(crate::OneShots::new(Box::new(Hosted(
+            Arc::clone(&hosted),
+        )))));
+    world
+        .handle(
+            PERSON,
+            sessions::MintSession {
+                harp: "amber-swift-owl".to_string(),
+                project_id: "calm-otter".to_string(),
+                project_dir: "/work".to_string(),
+                output_dir: "/work/out".to_string(),
+                engine: ENGINE.to_string(),
+                origin: sessions::Origin::Session,
+                started_at: None,
+                depth: 0,
+                owner: None,
+                workspace: None,
+                title: None,
+            },
+        )
+        .await;
+    Titles {
+        world,
+        asked,
+        hosted,
+    }
+}
+
+async fn prompt_the_person(world: &World, prompt: &str) {
+    let fact = sessions::RecordPromptSubmitted {
+        prompt_id: "p1".to_string(),
+        prompt: prompt.to_string(),
+        extra: Default::default(),
+    };
+    world
+        .edge
+        .handle(sessions::fact_book(
+            session_cover(PERSON),
+            &fact,
+            "prompt:p1",
+        ))
+        .await
+        .unwrap();
+}
+
+// A live untitled session with a prompt is owed a titler, hosted once.
+#[tokio::test]
+async fn an_untitled_session_with_a_prompt_has_its_titler_hosted_once() {
+    let mut t = titling(true).await;
+    t.world.tick().await;
+    assert!(t.hosted.lock().unwrap().is_empty(), "no prompt yet");
+    prompt_the_person(&t.world, "fix the build").await;
+    t.world.tick().await;
+    t.world.tick().await;
+    t.world.tick().await;
+    let hosted = t.hosted.lock().unwrap();
+    let [one] = hosted.as_slice() else {
+        panic!("one titler hosted: {}", hosted.len());
+    };
+    assert_eq!(one.request.run.prompt, "fix the build");
+    assert_eq!(t.asked.lock().unwrap().len(), 1, "asked once");
+}
+
+// No titler agent declared: nothing is hosted, and the session keeps its
+// literal title.
+#[tokio::test]
+async fn a_project_that_declares_no_titler_hosts_none() {
+    let mut t = titling(false).await;
+    prompt_the_person(&t.world, "fix the build").await;
+    t.world.tick().await;
+    t.world.tick().await;
+    assert!(t.hosted.lock().unwrap().is_empty());
+}
+
+/// The titler run's stream: enqueued for `PERSON`'s title, one turn queued,
+/// and completed with `answer`.
+async fn titler_run(world: &World, answer: &str) -> Cover {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(TITLER, 1)),
+        edition: None,
+    };
+    let enqueue = runs::EnqueueRun {
+        session: TITLER.to_string(),
+        incarnation: 1,
+        mode: runs::RunMode::Structured,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: runs::CredentialEvidence::default(),
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        untrusted_settings: Vec::new(),
+        grant: None,
+        spec: Some(runs::LaunchSpec {
+            title: Some(runs::TitlePurpose {
+                session: PERSON.to_string(),
+                project_id: "calm-otter".to_string(),
+            }),
+            ..Default::default()
+        }),
+    };
+    let queue = runs::QueueTurn {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: Vec::new(),
+        urgency: TurnUrgency::Wake,
+    };
+    for command in [
+        runs::RunCommand::from(enqueue),
+        runs::RunCommand::from(queue),
+    ] {
+        world
+            .edge
+            .handle(CommandBook::command_of(cover.clone(), &command))
+            .await
+            .unwrap();
+    }
+    let completed = runs::RecordTurnCompleted {
+        turn: 1,
+        answer: answer.to_string(),
+        ..Default::default()
+    };
+    world
+        .edge
+        .handle(sessions::fact_book(
+            cover.clone(),
+            &completed,
+            "turn:t:1:completed",
+        ))
+        .await
+        .unwrap();
+    cover
+}
+
+async fn title_events(world: &World) -> Vec<sessions::TitleSet> {
+    world
+        .session_events(PERSON)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::TitleSet(set) => Some(set),
+            _ => None,
+        })
+        .collect()
+}
+
+// The answer is offered to its session, which records it as a generated
+// title once, and the run records it was dealt with.
+#[tokio::test]
+async fn a_titlers_answer_becomes_the_sessions_generated_title_once() {
+    let mut t = titling(true).await;
+    let run = titler_run(&t.world, "\"Fixing the build\"\nthanks").await;
+    t.world.tick().await;
+    t.world.tick().await;
+    assert_eq!(
+        title_events(&t.world).await,
+        [sessions::TitleSet {
+            title: "Fixing the build".to_string(),
+            generated: true,
+        }]
+    );
+    let recorded: Vec<RunEvent> = events(&t.world.edge, &run)
+        .await
+        .iter()
+        .map(|any| RunEvent::from_any(any).unwrap())
+        .collect();
+    assert!(
+        recorded
+            .iter()
+            .any(|event| matches!(event, RunEvent::TitleWritten(w) if w.applied)),
+        "{recorded:?}"
+    );
+    t.world.tick().await;
+    assert_eq!(title_events(&t.world).await.len(), 1, "once");
+}
+
+// An earlier rename wins: the session decides, and records nothing of the
+// suggestion.
+#[tokio::test]
+async fn a_suggested_title_loses_to_an_earlier_rename() {
+    let mut t = titling(true).await;
+    t.world
+        .handle(
+            PERSON,
+            sessions::SetSessionTitle {
+                title: "mine".to_string(),
+            },
+        )
+        .await;
+    titler_run(&t.world, "Theirs").await;
+    t.world.tick().await;
+    t.world.tick().await;
+    let titles = title_events(&t.world).await;
+    assert_eq!(titles.len(), 1, "{titles:?}");
+    assert!(!titles[0].generated);
 }

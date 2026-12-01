@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use daemon_ports::{Called, CommandBook, DaemonApi, Daemons, Projection, Synced, Unreached};
+use daemon_ports::{Called, CommandBook, DaemonApi, Daemons, Unreached};
 use daemon_proto::v1;
 use prost::Message;
 use sessions::SessionName;
@@ -124,31 +124,25 @@ impl DaemonApi for Fake {
         seen.books.push(book);
         Ok(true)
     }
-    async fn handle_sync(
+    async fn answer_approval(
         &self,
-        book: CommandBook,
-        projectors: Vec<String>,
-    ) -> Result<Synced, Called> {
-        assert_eq!(projectors, [PENDING_APPROVALS]);
+        r: v1::AnswerApprovalRequest,
+    ) -> Result<v1::AnswerApprovalResponse, Called> {
         let mut seen = self.0.lock().unwrap();
-        seen.asked.push("answer".to_string());
-        seen.books.push(book);
+        seen.asked.push(format!(
+            "answer {} {} [{}] {}",
+            r.name, r.option, r.message, r.request_id
+        ));
         if let Some(refusal) = seen.refuse.clone() {
             return Err(Called::Refused { code: 9, refusal });
         }
-        Ok(Synced {
-            applied: true,
-            projections: vec![Projection {
-                projector: PENDING_APPROVALS.to_string(),
-                projection: Some(
-                    prost_types::Any::from_msg(&v1::Approval {
-                        state: "answered".to_string(),
-                        ..v1::Approval::default()
-                    })
-                    .unwrap(),
-                ),
-                ..Projection::default()
-            }],
+        Ok(v1::AnswerApprovalResponse {
+            approval: Some(v1::Approval {
+                name: r.name,
+                state: "answered".to_string(),
+                ..v1::Approval::default()
+            }),
+            applied: Some(true),
         })
     }
 }
@@ -272,8 +266,10 @@ async fn an_ask_is_named_by_its_name_or_by_its_harp_while_one_waits() {
     );
 }
 
+// The client names the ask and the option, and mints the answer's id; the
+// daemon owns the key and the ask's stream.
 #[tokio::test]
-async fn an_answer_is_sent_to_the_asks_stream_with_its_option_and_message() {
+async fn an_answer_names_the_ask_its_option_and_message_and_the_id_minted_for_it() {
     let (caller, seen) = user();
     let answered = caller
         .answer_approval(&waiting("ask-a-b", CHILD_NAME), "deny", "not yet")
@@ -281,82 +277,41 @@ async fn an_answer_is_sent_to_the_asks_stream_with_its_option_and_message() {
         .unwrap();
     assert!(answered.applied);
     assert_eq!(answered.approval.state, "answered");
-    let seen = seen.lock().unwrap();
-    let book = &seen.books[0];
-    let cover = book.cover.as_ref().unwrap();
-    assert_eq!(cover.domain, approvals::APPROVALS_DOMAIN);
     assert_eq!(
-        cover.root.as_ref().map(|r| r.value.to_vec()),
-        Some(
-            uuid::Uuid::parse_str("0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b")
-                .unwrap()
-                .as_bytes()
-                .to_vec()
-        )
+        seen.lock().unwrap().asked,
+        ["answer projects/calm-quiet-heron/approvals/ask-a-b deny [not yet] id-1"]
     );
-    let page = book.page.as_ref().unwrap();
-    assert_eq!(page.command_id, Some(sessions::command_id("answer:id-1")));
-    let command = match page.body.as_ref() {
-        Some(angzarr_embedded::v1::command_page::Body::Command(command)) => {
-            approvals_proto::v1::AnswerApproval::decode(
-                command.payload.as_ref().unwrap().value.as_slice(),
-            )
-            .unwrap()
-        }
-        other => panic!("no command: {other:?}"),
-    };
-    assert_eq!(command.ask_id, "ask-a-b");
-    assert_eq!(command.option, "deny");
-    assert_eq!(command.message, "not yet");
 }
 
+// An ask of another project is answered by its own full name, wherever the
+// command runs.
 #[tokio::test]
-async fn a_settled_ask_or_an_option_not_offered_is_refused_before_anything_is_sent() {
+async fn an_answer_to_another_projects_ask_names_it_in_full() {
     let (caller, seen) = user();
-    let mut settled = waiting("ask-a-b", CHILD_NAME);
-    settled.state = "expired".to_string();
+    let mut ask = waiting("ask-broken-pursuit", CHILD_NAME);
+    ask.name = format!("{OTHER}/approvals/ask-broken-pursuit");
+    caller.answer_approval(&ask, "deny", "").await.unwrap();
     assert_eq!(
-        approvals_refusal(
-            caller
-                .answer_approval(&settled, "deny", "")
-                .await
-                .unwrap_err()
-        ),
-        ApprovalsRejection::ApprovalSettled {
-            ask_id: "ask-a-b".to_string(),
-            how: "expired".to_string()
-        }
+        seen.lock().unwrap().asked,
+        [format!(
+            "answer {OTHER}/approvals/ask-broken-pursuit deny [] id-1"
+        )]
     );
-    assert_eq!(
-        approvals_refusal(
-            caller
-                .answer_approval(&waiting("ask-a-b", CHILD_NAME), "deny-always", "")
-                .await
-                .unwrap_err()
-        ),
-        ApprovalsRejection::OptionNotOffered {
-            ask_id: "ask-a-b".to_string(),
-            option: "deny-always".to_string(),
-            offered: "allow-once, deny".to_string(),
-        }
-    );
-    assert!(seen.lock().unwrap().asked.is_empty());
 }
 
+// The daemon's refusals of an answer are the approvals domain's, typed with
+// what they say, read back as they came.
 #[tokio::test]
-async fn a_refusal_named_by_its_type_is_said_with_the_ask_as_it_is_now() {
+async fn a_refused_answer_is_the_approvals_domains_typed_refusal_read_back() {
     let (caller, seen) = user();
-    let mut now = waiting("ask-a-b", CHILD_NAME);
-    now.state = "answered".to_string();
-    now.option = "allow-once".to_string();
-    {
-        let mut seen = seen.lock().unwrap();
-        seen.got = vec![now];
-        seen.refuse = Some(prost_types::Any {
-            type_url: "type.googleapis.com/ctxloom.approvals.v1.ApprovalIsSettled".to_string(),
-            value: Vec::new(),
-        });
-    }
+    seen.lock().unwrap().refuse = Some(
+        prost_types::Any::from_msg(&approvals_proto::v1::ApprovalIsSettled {
+            ask_id: "ask-a-b".to_string(),
+            how: "answered (allow-once)".to_string(),
+            option: String::new(),
+        })
+        .unwrap(),
+    );
     let refused = caller
         .answer_approval(&waiting("ask-a-b", CHILD_NAME), "deny", "")
         .await
@@ -367,56 +322,6 @@ async fn a_refusal_named_by_its_type_is_said_with_the_ask_as_it_is_now() {
             ask_id: "ask-a-b".to_string(),
             how: "answered (allow-once)".to_string()
         }
-    );
-    seen.lock().unwrap().refuse = Some(prost_types::Any {
-        type_url: "type.googleapis.com/ctxloom.approvals.v1.MessageNotRelayed".to_string(),
-        value: Vec::new(),
-    });
-    let mut acp = waiting("ask-a-b", CHILD_NAME);
-    acp.engine = "opencode".to_string();
-    seen.lock().unwrap().got = vec![acp.clone()];
-    assert_eq!(
-        approvals_refusal(caller.answer_approval(&acp, "deny", "x").await.unwrap_err()),
-        ApprovalsRejection::MessageNotRelayed {
-            ask_id: "ask-a-b".to_string(),
-            engine: "opencode".to_string()
-        }
-    );
-}
-
-#[test]
-fn a_type_only_refusal_is_filled_from_the_ask() {
-    let ask = waiting("ask-a-b", CHILD_NAME);
-    let empty = || String::new();
-    assert_eq!(
-        filled(
-            ApprovalsRejection::ApprovalUnknown { ask_id: empty() },
-            &ask,
-            "x"
-        ),
-        ApprovalsRejection::ApprovalUnknown {
-            ask_id: "ask-a-b".to_string()
-        }
-    );
-    assert_eq!(
-        filled(
-            ApprovalsRejection::OptionNotOffered {
-                ask_id: empty(),
-                option: empty(),
-                offered: empty()
-            },
-            &ask,
-            "x"
-        ),
-        ApprovalsRejection::OptionNotOffered {
-            ask_id: "ask-a-b".to_string(),
-            option: "x".to_string(),
-            offered: "allow-once, deny".to_string()
-        }
-    );
-    assert_eq!(
-        filled(ApprovalsRejection::NameTaken { ask_id: empty() }, &ask, "x"),
-        ApprovalsRejection::NameTaken { ask_id: empty() }
     );
 }
 
@@ -567,40 +472,6 @@ async fn an_ask_of_another_project_is_named_by_its_full_name_and_read_there() {
     // A name of no shape is still refused as one.
     let bad = caller.approval("projects/x/approvals").await.unwrap_err();
     assert!(matches!(api_refusal(bad), ApiRejection::NameInvalid { .. }));
-}
-
-#[tokio::test]
-async fn a_refused_answer_to_another_projects_ask_reads_the_ask_back_where_it_is() {
-    let (caller, seen) = user();
-    let mut ask = waiting("ask-broken-pursuit", CHILD_NAME);
-    ask.name = format!("{OTHER}/approvals/ask-broken-pursuit");
-    let mut now = ask.clone();
-    now.state = "answered".to_string();
-    now.option = "deny".to_string();
-    {
-        let mut seen = seen.lock().unwrap();
-        seen.got = vec![now];
-        seen.refuse = Some(prost_types::Any {
-            type_url: "type.googleapis.com/ctxloom.approvals.v1.ApprovalIsSettled".to_string(),
-            value: Vec::new(),
-        });
-    }
-    let refused = caller.answer_approval(&ask, "deny", "").await.unwrap_err();
-    assert_eq!(
-        approvals_refusal(refused),
-        ApprovalsRejection::ApprovalSettled {
-            ask_id: "ask-broken-pursuit".to_string(),
-            how: "answered (deny)".to_string()
-        }
-    );
-    assert!(
-        seen.lock()
-            .unwrap()
-            .asked
-            .contains(&format!("get {OTHER}/approvals/ask-broken-pursuit")),
-        "{:?}",
-        seen.lock().unwrap().asked
-    );
 }
 
 #[tokio::test]

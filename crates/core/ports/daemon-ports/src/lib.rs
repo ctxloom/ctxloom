@@ -144,6 +144,45 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("GetApproval")) }
     }
 
+    /// `SendMessage` (the console's actions): a message to a session, the
+    /// daemon owning its key, its root and the checks. The default is a
+    /// daemon that does not serve it.
+    fn send_message(
+        &self,
+        request: v1::SendMessageRequest,
+    ) -> impl Future<Output = Result<v1::SendMessageResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("SendMessage")) }
+    }
+
+    /// `CloseSession`: a session closed. As [`DaemonApi::send_message`].
+    fn close_session(
+        &self,
+        request: v1::CloseSessionRequest,
+    ) -> impl Future<Output = Result<v1::CloseSessionResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("CloseSession")) }
+    }
+
+    /// `StopSession`: a session's run asked to stop. As
+    /// [`DaemonApi::send_message`].
+    fn stop_session(
+        &self,
+        request: v1::StopSessionRequest,
+    ) -> impl Future<Output = Result<v1::StopSessionResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("StopSession")) }
+    }
+
+    /// `AnswerApproval`: an ask answered. As [`DaemonApi::send_message`].
+    fn answer_approval(
+        &self,
+        request: v1::AnswerApprovalRequest,
+    ) -> impl Future<Output = Result<v1::AnswerApprovalResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("AnswerApproval")) }
+    }
+
     /// `ListApprovals` (step 8 U4): a project's asks. The default is a
     /// daemon that does not serve it.
     fn list_approvals(

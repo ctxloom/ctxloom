@@ -31,8 +31,8 @@ use daemon_ports::{Called, DaemonApi, Daemons};
 use daemon_proto::v1;
 use run_ports::NamedLocks;
 use sessions::{
-    ClearChild, CloseSession, LaunchChild, ProjectName, RequestRestart, RestartReason, SendMessage,
-    SessionName, SessionRef, TargetTrust, Urgency,
+    ClearChild, LaunchChild, ProjectName, RequestRestart, RestartReason, SessionName, SessionRef,
+    TargetTrust, Urgency,
 };
 
 use crate::client::CallError;
@@ -44,15 +44,6 @@ const EVERY_PROJECT: &str = "projects/-";
 
 /// The read model a session command's answer is projected by.
 const SESSION_INDEX: &str = "session-index";
-
-/// The cause a close from a tool is recorded with.
-const TOOL_CLOSE: &str = "closed by its owner";
-
-/// The cause a close from the user's own command is recorded with.
-const USER_CLOSE: &str = "closed by the user";
-
-/// Why a run is stopped by `session stop` (S19).
-const STOP_REASON: &str = "stopped by the user";
 
 /// The id of a close's one need, its cascade's confirmation (D16).
 pub const CLOSE_NEED: &str = "confirm";
@@ -596,8 +587,8 @@ impl<D: Daemons> Caller<D> {
         Ok((session, synced.applied))
     }
 
-    /// One send of `message_id` to `target` on `api`: its evidence the
-    /// target's as that daemon has it.
+    /// One `SendMessage` of `message_id` to `target` on `api`: the daemon
+    /// judges what the target takes, and owns the command and its key.
     async fn sent(
         &self,
         api: &D::Api,
@@ -606,31 +597,21 @@ impl<D: Daemons> Caller<D> {
         urgency: Urgency,
         text: &str,
         in_reply_to: Option<&str>,
-    ) -> Result<Option<(v1::Session, bool)>, Called> {
-        let held = self.read(api, target).await?;
-        if held.closed {
-            return Err(closed_refusal(target));
-        }
-        // The terminal wake: a primary nobody watches takes an inform alone;
-        // its sender is told so here, in its own words (none: refused).
-        if urgency == Urgency::Wake && held.owner.is_empty() && !held.wakeable {
-            return Ok(None);
-        }
-        let command = SendMessage {
-            message_id: message_id.to_string(),
-            urgency,
+    ) -> Result<v1::SendMessageResponse, Called> {
+        api.send_message(v1::SendMessageRequest {
+            name: target.to_string(),
             text: text.to_string(),
-            requester: self.requester(api).await?,
-            supported: sessions_application::urgencies_of(
-                !held.owner.is_empty(),
-                &held.engine,
-                held.wakeable,
-            ),
-            in_reply_to: in_reply_to.map(str::to_string),
-        };
-        self.write(api, target, &command, message_id)
-            .await
-            .map(Some)
+            urgency: sessions::urgency_word(urgency).to_string(),
+            in_reply_to: in_reply_to.unwrap_or_default().to_string(),
+            requester: self
+                .me
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+            request_id: message_id.to_string(),
+            caller: Some(self.context.clone()),
+        })
+        .await
     }
 
     /// `child_send`: `text` to the child `target`, at `urgency`, under an id
@@ -677,51 +658,32 @@ impl<D: Daemons> Caller<D> {
         let sent = on_daemon!(self, |api| self
             .sent(api, &name, &message_id, urgency, text, in_reply_to)
             .await)?;
-        let Some((session, applied)) = sent else {
-            return Err(CallError::Refused(Rejection::Api(
-                ApiRejection::WakeInformOnly {
-                    harp: name.harp().to_string(),
-                },
-            )));
-        };
         Ok(Written {
-            session,
+            session: sent.session.unwrap_or_default(),
             id: message_id,
-            applied,
+            applied: sent.applied.unwrap_or_default(),
         })
     }
 
-    async fn closed(
-        &self,
-        api: &D::Api,
-        target: &SessionName,
-        key: &str,
-    ) -> Result<(v1::Session, bool), Called> {
-        let cause = match self.me {
-            Some(_) => TOOL_CLOSE,
-            None => USER_CLOSE,
-        };
-        // A session closed already is told so, whoever closed it (the
-        // close records nothing on it).
-        let was_closed = self.read(api, target).await?.closed;
-        let command = CloseSession {
-            cause: cause.to_string(),
-            requester: self.requester(api).await?,
-        };
-        let (session, applied) = self.write(api, target, &command, key).await?;
-        Ok((session, applied && !was_closed))
-    }
-
-    /// `child_close`, `session close`: `target` closed, keyed by its
-    /// session, so a second close is the first's duplicate.
+    /// `child_close`, `session close`: `target` closed. The daemon keys it
+    /// by its session, so a second close is the first's duplicate, and says
+    /// whether this call closed it.
     pub async fn close(&self, target: &str) -> Result<Written, CallError> {
         let name = self.target(target)?;
-        let key = format!("close:{}", name.uid());
-        let (session, applied) = on_daemon!(self, |api| self.closed(api, &name, &key).await)?;
+        let request = v1::CloseSessionRequest {
+            name: name.to_string(),
+            requester: self
+                .me
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+            caller: Some(self.context.clone()),
+        };
+        let closed = on_daemon!(self, |api| api.close_session(request.clone()).await)?;
         Ok(Written {
-            session,
+            session: closed.session.unwrap_or_default(),
             id: name.uid(),
-            applied,
+            applied: closed.applied.unwrap_or_default(),
         })
     }
 
@@ -794,45 +756,19 @@ impl<D: Daemons> Caller<D> {
     }
 
     /// `session stop` (S19, OD-57): the run `target` is on now asked to
-    /// stop, keyed by that run; the session stays open.
+    /// stop, the daemon keying it by that run; the session stays open.
     pub async fn stop(&self, target: &str) -> Result<Written, CallError> {
         let name = self.target(target)?;
-        let stopped = on_daemon!(self, |api| self.stopped(api, &name).await)?;
-        let (session, applied) = stopped.map_err(|why| unhosted(&name, why))?;
+        let request = v1::StopSessionRequest {
+            name: name.to_string(),
+            caller: Some(self.context.clone()),
+        };
+        let stopped = on_daemon!(self, |api| api.stop_session(request.clone()).await)?;
         Ok(Written {
             id: name.uid(),
-            session,
-            applied,
+            session: stopped.session.unwrap_or_default(),
+            applied: stopped.applied.unwrap_or_default(),
         })
-    }
-
-    /// One stop of `target`'s current run on `api`: its run as that daemon
-    /// has it, keyed `stop:<session>:<incarnation>`; the reason for a session
-    /// with no owner, which the daemon stops no run of.
-    async fn stopped(
-        &self,
-        api: &D::Api,
-        target: &SessionName,
-    ) -> Result<Result<(v1::Session, bool), NotHosted>, Called> {
-        let held = self.read(api, target).await?;
-        if held.owner.is_empty() {
-            return Ok(Err(NotHosted::of(&held)));
-        }
-        let incarnation = held.incarnation;
-        let cover = angzarr_embedded::v1::Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
-            root: Some(runs::run_root(&target.uid(), incarnation)),
-            edition: None,
-        };
-        let key = format!("stop:{}:{incarnation}", target.uid());
-        let command = runs::RequestStop {
-            reason: STOP_REASON.to_string(),
-        };
-        // A run's command: no session projection to wait for.
-        let applied = api
-            .handle(sessions::keyed_book(cover, &command, &key))
-            .await?;
-        Ok(Ok((self.read(api, target).await?, applied)))
     }
 
     /// `session restart` (step 10e Stage 2a): the session `target` asked to
@@ -925,17 +861,10 @@ impl<D: Daemons> Caller<D> {
         let sent = on_daemon!(self, |api| self
             .sent(api, &name, &call, Urgency::Wake, task, None)
             .await)?;
-        let Some((session, applied)) = sent else {
-            return Err(CallError::Refused(Rejection::Api(
-                ApiRejection::WakeInformOnly {
-                    harp: name.harp().to_string(),
-                },
-            )));
-        };
         Ok(Written {
-            session,
+            session: sent.session.unwrap_or_default(),
             id: call,
-            applied: cleared || titled || applied,
+            applied: cleared || titled || sent.applied.unwrap_or_default(),
         })
     }
 

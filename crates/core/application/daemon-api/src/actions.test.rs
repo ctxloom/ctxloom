@@ -1,0 +1,264 @@
+//! The console's session actions as the daemon serves them: a message sent,
+//! a session closed, a run stopped, each thin over the domain command, the
+//! daemon owning its key, its root and the checks a client used to make.
+
+use angzarr_embedded::v1::Cover;
+use daemon_proto::v1;
+use run_ports::Edge;
+use sessions::{MintSession, Origin, SessionName};
+
+use crate::approvals::tests::{record_run, uid, CHILD_NAME, ROOT_NAME};
+use crate::server::tests::{fixture_folding, refused, resolve, Fixture, COMMIT, PROJECT, ROOT};
+
+fn caller() -> Option<v1::Caller> {
+    Some(v1::Caller {
+        cwd: ROOT.to_string(),
+        ..v1::Caller::default()
+    })
+}
+
+/// The project registered, a terminal session (`amber-quiet-heron`) and its
+/// hosted child (`brisk-copper-moth`) with a run, minted.
+async fn family(f: &Fixture) {
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-quiet-heron").await;
+    let mint = MintSession {
+        harp: "brisk-copper-moth".to_string(),
+        project_id: PROJECT.to_string(),
+        project_dir: ROOT.to_string(),
+        output_dir: format!("{ROOT}/ctxloom/brisk-copper-moth"),
+        engine: "claude-code".to_string(),
+        origin: Origin::Session,
+        started_at: None,
+        depth: 1,
+        owner: Some(sessions::SessionRef {
+            project_id: PROJECT.to_string(),
+            session: uid(ROOT_NAME),
+        }),
+        workspace: None,
+    };
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(SessionName::parse(CHILD_NAME).unwrap().root()),
+        edition: None,
+    };
+    f.world
+        .handle(sessions::keyed_book(cover, &mint, "mint:child"))
+        .await
+        .unwrap();
+    record_run(f, Some(300), "default").await;
+}
+
+fn send(name: &str, urgency: &str, id: &str) -> v1::SendMessageRequest {
+    v1::SendMessageRequest {
+        name: name.to_string(),
+        text: "look at the tests".to_string(),
+        urgency: urgency.to_string(),
+        request_id: id.to_string(),
+        caller: caller(),
+        ..v1::SendMessageRequest::default()
+    }
+}
+
+fn pending_of(session: &v1::Session) -> Vec<(String, String)> {
+    session
+        .pending
+        .iter()
+        .map(|m| (m.message_id.clone(), m.urgency.clone()))
+        .collect()
+}
+
+// The simplest use: an inform to a child lands pending under the id the
+// client gave, and the same id sent again is the same message.
+#[tokio::test]
+async fn an_inform_is_recorded_under_the_clients_id_and_sent_again_is_one_message() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    let sent = f
+        .api
+        .send_message(send(CHILD_NAME, "", "m-1"))
+        .await
+        .unwrap();
+    assert_eq!(sent.message_id, "m-1");
+    assert_eq!(sent.applied, Some(true));
+    assert_eq!(sent.session.unwrap().name, CHILD_NAME);
+    let again = f
+        .api
+        .send_message(send(CHILD_NAME, "inform", "m-1"))
+        .await
+        .unwrap();
+    assert_eq!(again.applied, Some(false));
+    let shown = f
+        .api
+        .get_session(v1::GetSessionRequest {
+            name: CHILD_NAME.to_string(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        pending_of(&shown),
+        vec![("m-1".to_string(), "inform".to_string())]
+    );
+}
+
+#[tokio::test]
+async fn a_send_with_no_id_is_given_one_the_client_can_send_again() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    let first = f
+        .api
+        .send_message(send(CHILD_NAME, "inform", ""))
+        .await
+        .unwrap();
+    assert!(!first.message_id.is_empty());
+    let again = f
+        .api
+        .send_message(send(CHILD_NAME, "inform", &first.message_id))
+        .await
+        .unwrap();
+    assert_eq!(again.applied, Some(false));
+}
+
+// A child on claude takes a steer from its owner, named as the requester.
+#[tokio::test]
+async fn a_steer_from_the_owner_is_taken_by_the_child_it_owns() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    let mut steer = send(CHILD_NAME, "steer", "s-1");
+    steer.requester = ROOT_NAME.to_string();
+    let sent = f.api.send_message(steer).await.unwrap();
+    assert_eq!(sent.applied, Some(true));
+    let shown = f
+        .api
+        .get_session(v1::GetSessionRequest {
+            name: CHILD_NAME.to_string(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(shown.pending[0].sender, ROOT_NAME);
+}
+
+#[tokio::test]
+async fn a_word_that_is_no_urgency_is_refused_as_a_name_invalid_for_it() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    let (_, invalid): (_, v1::NameInvalid) =
+        refused(f.api.send_message(send(CHILD_NAME, "shout", "m")).await);
+    assert_eq!(invalid.name, "shout");
+    assert_eq!(invalid.reason, "urgency");
+    let (_, bad): (_, v1::NameInvalid) =
+        refused(f.api.send_message(send("nonsense", "inform", "m")).await);
+    assert_eq!(bad.name, "nonsense");
+}
+
+// The terminal wake: a primary no MCP server watches takes an inform alone,
+// said as its own typed refusal; nothing is written.
+#[tokio::test]
+async fn a_wake_to_a_primary_nobody_watches_is_refused_and_writes_nothing() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    let (_, refusal): (_, v1::SessionIsInformOnly) =
+        refused(f.api.send_message(send(ROOT_NAME, "wake", "w-1")).await);
+    assert_eq!(refusal.harp, "amber-quiet-heron");
+    let shown = f
+        .api
+        .get_session(v1::GetSessionRequest {
+            name: ROOT_NAME.to_string(),
+        })
+        .await
+        .unwrap();
+    assert!(shown.pending.is_empty());
+}
+
+#[tokio::test]
+async fn a_closed_session_takes_no_message_and_a_session_nobody_recorded_is_not_found() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    f.close("brisk-copper-moth").await;
+    let (_, closed): (_, sessions_proto::v1::SessionIsClosed) =
+        refused(f.api.send_message(send(CHILD_NAME, "inform", "m")).await);
+    assert_eq!(closed.harp, "brisk-copper-moth");
+    let nobody = "projects/calm-quiet-heron/sessions/pale-grey-owl";
+    let (_, missing): (_, v1::SessionNotFound) =
+        refused(f.api.send_message(send(nobody, "inform", "m")).await);
+    assert_eq!(missing.name, nobody);
+}
+
+fn close(name: &str) -> v1::CloseSessionRequest {
+    v1::CloseSessionRequest {
+        name: name.to_string(),
+        requester: String::new(),
+        caller: caller(),
+    }
+}
+
+// A close is keyed by its session: the second is the first's duplicate and
+// says it applied nothing.
+#[tokio::test]
+async fn a_close_closes_the_session_and_a_second_close_applies_nothing() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    let closed = f.api.close_session(close(CHILD_NAME)).await.unwrap();
+    assert_eq!(closed.applied, Some(true));
+    assert!(closed.session.unwrap().closed);
+    let again = f.api.close_session(close(CHILD_NAME)).await.unwrap();
+    assert_eq!(again.applied, Some(false));
+}
+
+#[tokio::test]
+async fn a_close_of_a_session_nobody_recorded_is_not_found() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    let nobody = "projects/calm-quiet-heron/sessions/pale-grey-owl";
+    let (_, missing): (_, v1::SessionNotFound) = refused(f.api.close_session(close(nobody)).await);
+    assert_eq!(missing.name, nobody);
+}
+
+fn stop(name: &str) -> v1::StopSessionRequest {
+    v1::StopSessionRequest {
+        name: name.to_string(),
+        caller: caller(),
+    }
+}
+
+// A stop is the run's own command, keyed by the run it is on; the session
+// stays open and a second stop of that run applies nothing.
+#[tokio::test]
+async fn a_stop_asks_the_hosted_sessions_run_to_stop_once() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    let stopped = f.api.stop_session(stop(CHILD_NAME)).await.unwrap();
+    assert_eq!(stopped.applied, Some(true));
+    let session = stopped.session.unwrap();
+    assert_eq!(session.name, CHILD_NAME);
+    assert!(!session.closed);
+    let again = f.api.stop_session(stop(CHILD_NAME)).await.unwrap();
+    assert_eq!(again.applied, Some(false));
+}
+
+#[tokio::test]
+async fn a_stop_of_a_terminal_session_or_an_ended_one_is_refused_in_its_own_words() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    let (_, primary): (_, v1::PrimaryIsNotHosted) =
+        refused(f.api.stop_session(stop(ROOT_NAME)).await);
+    assert_eq!(primary.harp, "amber-quiet-heron");
+    f.mint("ended-primary").await;
+    let ended = "projects/calm-quiet-heron/sessions/ended-primary";
+    let (_, over): (_, v1::SessionRunIsEnded) = refused(f.api.stop_session(stop(ended)).await);
+    assert_eq!(over.harp, "ended-primary");
+}
+
+// The domain decides who may steer: a session that does not own the target
+// is refused `NotOwner`, naming it, as the kernel coded it.
+#[tokio::test]
+async fn a_steer_from_a_session_that_does_not_own_the_target_is_refused_naming_it() {
+    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    family(&f).await;
+    f.mint("calm-grey-fox").await;
+    let stranger = "projects/calm-quiet-heron/sessions/calm-grey-fox";
+    let mut steer = send(CHILD_NAME, "steer", "s-1");
+    steer.requester = stranger.to_string();
+    let (_, refusal): (_, sessions_proto::v1::NotOwner) = refused(f.api.send_message(steer).await);
+    assert_eq!(refusal.requester, uid(stranger));
+}

@@ -461,3 +461,27 @@ fn a_setup_error_is_the_calls_typed_refusal_or_failure_at_its_own_exit() {
         }
     }
 }
+
+// The session actions' refusals cross the wire as typed messages of their
+// own and read back as the API's rejections.
+#[test]
+fn the_session_actions_refusals_read_back_as_the_apis() {
+    let harp = "brisk-copper-moth".to_string();
+    let cases = [
+        (
+            Any::from_msg(&v1::SessionIsInformOnly { harp: harp.clone() }).unwrap(),
+            ApiRejection::WakeInformOnly { harp: harp.clone() },
+        ),
+        (
+            Any::from_msg(&v1::PrimaryIsNotHosted { harp: harp.clone() }).unwrap(),
+            ApiRejection::PrimaryNotHosted { harp: harp.clone() },
+        ),
+        (
+            Any::from_msg(&v1::SessionRunIsEnded { harp: harp.clone() }).unwrap(),
+            ApiRejection::RunEnded { harp },
+        ),
+    ];
+    for (wire, expected) in cases {
+        assert_eq!(rejection_of(&wire), Some(Rejection::Api(expected)));
+    }
+}

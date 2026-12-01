@@ -6,13 +6,12 @@
 
 use angzarr_embedded::v1::Cover;
 use approvals::{
-    fact_book, is_ask_name, AnswerApproval, ApprovalName, ApprovalsRejection,
-    RecordApprovalWithdrawn, APPROVALS_DOMAIN,
+    fact_book, is_ask_name, ApprovalName, ApprovalsRejection, RecordApprovalWithdrawn,
+    APPROVALS_DOMAIN,
 };
 use daemon_api_contract::{ApiRejection, Rejection};
 use daemon_ports::{Called, DaemonApi, Daemons};
 use daemon_proto::v1;
-use pending_approvals::PENDING_APPROVALS;
 
 use crate::caller::{on_daemon, Caller};
 use crate::client::CallError;
@@ -97,41 +96,6 @@ pub trait ApprovalAnswers {
         rule: &str,
         etag: Option<&str>,
     ) -> Result<v1::AllowToolResponse, CallError>;
-}
-
-/// `rejection`, an approvals refusal the coordinator named by its type
-/// alone, said with the fields of `approval` as the daemon has it now.
-fn filled(
-    rejection: ApprovalsRejection,
-    approval: &v1::Approval,
-    option: &str,
-) -> ApprovalsRejection {
-    let ask_id = ask_of(approval).to_string();
-    match rejection {
-        ApprovalsRejection::ApprovalUnknown { .. } => {
-            ApprovalsRejection::ApprovalUnknown { ask_id }
-        }
-        ApprovalsRejection::ApprovalSettled { .. } => ApprovalsRejection::ApprovalSettled {
-            ask_id,
-            how: settled_how(approval).unwrap_or_default(),
-        },
-        ApprovalsRejection::OptionNotOffered { .. } => ApprovalsRejection::OptionNotOffered {
-            ask_id,
-            option: option.to_string(),
-            offered: offered(approval),
-        },
-        ApprovalsRejection::MessageNotRelayed { .. } => ApprovalsRejection::MessageNotRelayed {
-            ask_id,
-            engine: approval.engine.clone(),
-        },
-        other => other,
-    }
-}
-
-/// An approval's option ids, comma separated, in order.
-fn offered(approval: &v1::Approval) -> String {
-    let ids: Vec<&str> = approval.options.iter().map(|o| o.id.as_str()).collect();
-    ids.join(", ")
 }
 
 impl<D: Daemons> Caller<D> {
@@ -247,77 +211,29 @@ impl<D: Daemons> Caller<D> {
         }
     }
 
-    async fn answered(
-        &self,
-        api: &D::Api,
-        approval: &v1::Approval,
-        command: &AnswerApproval,
-        key: &str,
-    ) -> Result<Answered, Called> {
-        let root = uuid::Uuid::parse_str(&approval.uid).unwrap_or_default();
-        let cover = Cover {
-            domain: APPROVALS_DOMAIN.to_string(),
-            root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
-            edition: None,
-        };
-        let book = sessions::keyed_book(cover, command, key);
-        let synced = api
-            .handle_sync(book, vec![PENDING_APPROVALS.to_string()])
-            .await?;
-        let approval = match synced.projection::<v1::Approval>(PENDING_APPROVALS) {
-            Some(approval) => approval,
-            None => self.got_named(api, &approval.name).await?,
-        };
-        Ok(Answered {
-            approval,
-            applied: synced.applied,
-        })
-    }
-
     /// `session approvals answer`: `approval` answered with `option` (and
-    /// `message`, a claude deny's), under an id minted once per call so its
-    /// retry on a new daemon is one answer. A settled ask, or an option it
-    /// does not offer, is refused as the domain would refuse it, said here
-    /// with the ask as the daemon has it (the coordinator's refusal carries
-    /// its type alone).
+    /// `message`, a claude deny's). The daemon keys it by an id minted once
+    /// per call, the same on the retry on a new daemon, so the retry is one
+    /// answer; a settled ask, or an option it does not offer, is refused by
+    /// the approvals domain, typed.
     pub async fn answer_approval(
         &self,
         approval: &v1::Approval,
         option: &str,
         message: &str,
     ) -> Result<Answered, CallError> {
-        let ask_id = ask_of(approval).to_string();
-        if let Some(settled) = settled_refusal(approval) {
-            return Err(settled);
-        }
-        if !approval.options.iter().any(|o| o.id == option) {
-            return Err(CallError::Refused(Rejection::Approvals(
-                ApprovalsRejection::OptionNotOffered {
-                    ask_id,
-                    option: option.to_string(),
-                    offered: offered(approval),
-                },
-            )));
-        }
-        let command = AnswerApproval {
-            ask_id,
+        let request = v1::AnswerApprovalRequest {
+            name: approval.name.clone(),
             option: option.to_string(),
             message: message.to_string(),
+            request_id: (self.ids)(),
+            caller: Some(self.context.clone()),
         };
-        let key = format!("answer:{}", (self.ids)());
-        let answered = on_daemon!(self, |api| self
-            .answered(api, approval, &command, &key)
-            .await);
-        match answered {
-            Err(CallError::Refused(Rejection::Approvals(rejection))) => {
-                let now = on_daemon!(self, |api| self.got_named(api, &approval.name).await)
-                    .unwrap_or_else(|_| approval.clone());
-                Err(CallError::Refused(Rejection::Approvals(filled(
-                    rejection, &now, option,
-                ))))
-            }
-            answered => answered,
-        }
+        let answered = on_daemon!(self, |api| api.answer_approval(request.clone()).await)?;
+        Ok(Answered {
+            approval: answered.approval.unwrap_or_else(|| approval.clone()),
+            applied: answered.applied.unwrap_or_default(),
+        })
     }
 
     /// The approval tool's ask (D10): this session's engine asks to run

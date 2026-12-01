@@ -471,6 +471,34 @@ impl DaemonApi for DaemonClient {
         call!(self, list_approvals, "ListApprovals", request)
     }
 
+    async fn send_message(
+        &self,
+        request: v1::SendMessageRequest,
+    ) -> Result<v1::SendMessageResponse, Called> {
+        call!(self, send_message, "SendMessage", request)
+    }
+
+    async fn close_session(
+        &self,
+        request: v1::CloseSessionRequest,
+    ) -> Result<v1::CloseSessionResponse, Called> {
+        call!(self, close_session, "CloseSession", request)
+    }
+
+    async fn stop_session(
+        &self,
+        request: v1::StopSessionRequest,
+    ) -> Result<v1::StopSessionResponse, Called> {
+        call!(self, stop_session, "StopSession", request)
+    }
+
+    async fn answer_approval(
+        &self,
+        request: v1::AnswerApprovalRequest,
+    ) -> Result<v1::AnswerApprovalResponse, Called> {
+        call!(self, answer_approval, "AnswerApproval", request)
+    }
+
     async fn wait_approval(
         &self,
         request: v1::WaitApprovalRequest,

@@ -317,6 +317,27 @@ impl daemon_api_client::DaemonApi for Launching {
             ..daemon_proto::v1::HandOff::default()
         })
     }
+    async fn send_message(
+        &self,
+        r: daemon_proto::v1::SendMessageRequest,
+    ) -> Result<daemon_proto::v1::SendMessageResponse, daemon_api_client::Called> {
+        self.0.lock().unwrap().push("write".to_string());
+        Ok(daemon_proto::v1::SendMessageResponse {
+            message_id: r.request_id,
+            applied: Some(true),
+            ..daemon_proto::v1::SendMessageResponse::default()
+        })
+    }
+    async fn close_session(
+        &self,
+        _: daemon_proto::v1::CloseSessionRequest,
+    ) -> Result<daemon_proto::v1::CloseSessionResponse, daemon_api_client::Called> {
+        self.0.lock().unwrap().push("write".to_string());
+        Ok(daemon_proto::v1::CloseSessionResponse {
+            applied: Some(true),
+            ..daemon_proto::v1::CloseSessionResponse::default()
+        })
+    }
     async fn handle_sync(
         &self,
         _: daemon_api_client::CommandBook,
@@ -470,8 +491,9 @@ fn session_caller(daemons: &Launching) -> daemon_api_client::Caller<Launching> {
     .unwrap_or_else(|_| panic!("a name"))
 }
 
-// `child_repurpose`: ONE call writes the clear, the title and the task (three
-// commands through the coordinator), and answers the child with its id.
+// `child_repurpose`: ONE call writes the clear, the title and the task (two
+// commands through the coordinator and a send), and answers the child with
+// its id.
 #[tokio::test]
 async fn child_repurpose_clears_titles_and_sends_in_one_call() {
     let daemons = Launching::default();

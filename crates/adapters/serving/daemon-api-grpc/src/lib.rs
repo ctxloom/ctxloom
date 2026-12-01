@@ -483,6 +483,46 @@ impl Ctxloom for Served {
         .await
     }
 
+    async fn send_message(
+        &self,
+        request: Request<v1::SendMessageRequest>,
+    ) -> Result<Response<v1::SendMessageResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.send_message(message).await
+        })
+        .await
+    }
+
+    async fn close_session(
+        &self,
+        request: Request<v1::CloseSessionRequest>,
+    ) -> Result<Response<v1::CloseSessionResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.close_session(message).await
+        })
+        .await
+    }
+
+    async fn stop_session(
+        &self,
+        request: Request<v1::StopSessionRequest>,
+    ) -> Result<Response<v1::StopSessionResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.stop_session(message).await
+        })
+        .await
+    }
+
+    async fn answer_approval(
+        &self,
+        request: Request<v1::AnswerApprovalRequest>,
+    ) -> Result<Response<v1::AnswerApprovalResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.answer_approval(message).await
+        })
+        .await
+    }
+
     async fn list_approvals(
         &self,
         request: Request<v1::ListApprovalsRequest>,

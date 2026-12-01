@@ -18,6 +18,14 @@ syntax = "proto3";
 // Get, 132 List, 133 Create, 134 Update, 135 Delete) or custom methods
 // (AIP-136). It is ONE service, `Ctxloom`, below.
 //
+// DOMAIN WRITES ARE NOT HERE (T16, S1 amended), EXCEPT FOUR (owner ruling
+// 2026-11-30, the console's actions): `SendMessage`, `CloseSession`,
+// `StopSession` and `AnswerApproval` are RPCs below, so a client that is not
+// ours names resources and the daemon owns the command ids, the roots, which
+// urgencies a session takes and the closed and not-hosted checks; each is
+// thin over the domain command in the table, sent through the daemon's own
+// core.
+//
 // DOMAIN WRITES ARE NOT HERE (T16, S1 amended). A write to the store is a
 // ctxloom command or fact proto sent through angzarr's own coordinator,
 // `io.angzarr.transport.distributed.v1.CommandHandlerCoordinatorService`
@@ -34,15 +42,15 @@ syntax = "proto3";
 //                                         (new with the rework: harps are
 //                                         permanent, S42; RenameSession goes)
 //   session keep <harp> [--undo]          sessions.SetKept          session-index
-//   session send <harp> <urgency> <text>  sessions.SendMessage      pending-messages
+//   session send <harp> <urgency> <text>  SendMessage (RPC, below)  sessions.SendMessage, served
 //   session clear <harp>                  sessions.ClearChild       session-index
-//   session close <harp>                  sessions.CloseSession     session-index
-//   session stop <harp> (not built)       runs.RequestStop          (Handle)
+//   session close <harp>                  CloseSession (RPC, below) sessions.CloseSession, served
+//   session stop <harp>                   StopSession (RPC, below)  runs.RequestStop, served
 //                                         (the session's current run; no
 //                                         latch, owner 2026-11-15)
 //   session launch <owner> ...            sessions.LaunchChild      session-index
 //                                         (after CreateHandOff)
-//   session approvals answer <ask> <opt>  approvals.AnswerApproval  pending-approvals
+//   session approvals answer <ask> <opt>  AnswerApproval (RPC, below) approvals.AnswerApproval, served
 //   trust                                 trust.GrantTrust          trust-index
 //   trust --undo                          trust.RevokeTrust         trust-index
 //   a one-shot's signal (API Q11)         runs.RequestStop          (Handle)
@@ -214,6 +222,26 @@ service Ctxloom {
   // The one write no single domain command can say: it reads Go's files and
   // sends a sequence of commands to several aggregates.
   rpc ImportSessions(ImportSessionsRequest) returns (ImportSessionsResponse);
+  // `session send`, `message_send`, `top`'s `m`: a message to a session, its
+  // urgency judged on what the target takes (an inform always; a wake or a
+  // steer only where its engine and owner allow), refused to a closed one.
+  // Additive proto extension, owner ruling 2026-11-30.
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse) {
+    option (google.api.method_signature) = "name,text";
+  }
+  // `session close`, `child_close`, `top`'s `c`: a session closed, which
+  // closes the children it owns (the cascade). Closing a closed session is
+  // answered, applying nothing. Additive proto extension, owner ruling
+  // 2026-11-30.
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse) {
+    option (google.api.method_signature) = "name";
+  }
+  // `session stop`, `top`'s `x`: the run a hosted session is on asked to
+  // stop; the session stays open. A session the daemon hosts no run of is
+  // refused. Additive proto extension, owner ruling 2026-11-30.
+  rpc StopSession(StopSessionRequest) returns (StopSessionResponse) {
+    option (google.api.method_signature) = "name";
+  }
   // `session transcript show`; `transcript list` is `ListSessions` with
   // `has_transcript`.
   rpc GetTranscript(GetTranscriptRequest) returns (Transcript) {
@@ -294,6 +322,12 @@ service Ctxloom {
   // the approval's `expire_time` plus a margin, never `within`'s read
   // deadline.
   rpc WaitApproval(WaitApprovalRequest) returns (Approval);
+  // `session approvals answer`, `top`'s digits: an ask answered with one of
+  // its options. A settled ask, or an option it does not offer, is refused by
+  // the approvals domain. Additive proto extension, owner ruling 2026-11-30.
+  rpc AnswerApproval(AnswerApprovalRequest) returns (AnswerApprovalResponse) {
+    option (google.api.method_signature) = "name,option";
+  }
   // (-- endregion --)
 
   // (-- region trusts: `projects/{project}/trust` (a singleton sub-resource,
@@ -1354,6 +1388,102 @@ message ImportSessionsResponse {
   repeated string already = 2;
   // Each session left.
   repeated Left left = 3;
+}
+
+// `session send`, `message_send`.
+message SendMessageRequest {
+  // The session the message is for, `projects/{project}/sessions/{session}`.
+  string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Session"];
+  // The message's text.
+  string text = 2 [(google.api.field_behavior) = REQUIRED];
+  // `inform`, `wake` or `steer`; empty is `inform`. Another word is refused
+  // `NameInvalid`, its reason `urgency`.
+  string urgency = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The message this one answers (a question is a send, its answer a send
+  // back), by its id.
+  string in_reply_to = 4 [(google.api.field_behavior) = OPTIONAL];
+  // The session sending it, by its full name; empty is the user. The
+  // domain decides who may send what (a steer is its owner's).
+  string requester = 5 [(google.api.field_behavior) = OPTIONAL];
+  // The message's id, and the client's id for this write (AIP-155): the
+  // same id sent again is one message. The daemon mints one when empty and
+  // answers it.
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // The client's working context (needs.proto), as every request made on a
+  // user's behalf carries it.
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What a send did.
+message SendMessageResponse {
+  // The target as the daemon has it after the send.
+  Session session = 1;
+  // The message's id.
+  string message_id = 2;
+  // Whether this call recorded it: false for an id sent before.
+  optional bool applied = 3;
+}
+
+// `session close`, `child_close`.
+message CloseSessionRequest {
+  // The session to close, `projects/{project}/sessions/{session}`.
+  string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Session"];
+  // The session closing it, by its full name; empty is the user. Its cause
+  // is recorded as told by whom.
+  string requester = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The client's working context (needs.proto).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What a close did.
+message CloseSessionResponse {
+  // The session as the daemon has it after the close.
+  Session session = 1;
+  // Whether this call closed it: false when it was closed already.
+  optional bool applied = 2;
+}
+
+// `session stop`.
+message StopSessionRequest {
+  // The session whose run to stop, `projects/{project}/sessions/{session}`.
+  string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Session"];
+  // The client's working context (needs.proto).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What a stop did.
+message StopSessionResponse {
+  // The session as the daemon has it after the request.
+  Session session = 1;
+  // Whether this call asked the stop: false when it was asked before.
+  optional bool applied = 2;
+}
+
+// A wake to a session nobody can wake: no ctxloom MCP server watches it
+// (as with `--no-context`), so it takes an inform alone.
+message SessionIsInformOnly {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  // The session's harp.
+  string harp = 1;
+}
+
+// A stop or restart of a terminal session: its own `ctxloom run` process
+// holds its engine, not the daemon.
+message PrimaryIsNotHosted {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  // The session's harp.
+  string harp = 1;
+}
+
+// A stop or restart of a session whose run has ended: no run is open to act
+// on.
+message SessionRunIsEnded {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  // The session's harp.
+  string harp = 1;
 }
 
 // `session remove <harp> [--even-if-live] [--yes]`.
@@ -2531,6 +2661,29 @@ message Approval {
   // The agent the asking session was planned for (what `allow-always`
   // writes into, `agents.<agent>.engines.<engine>.permissions`).
   string agent = 17;
+}
+
+// `session approvals answer`.
+message AnswerApprovalRequest {
+  // The ask, `projects/{project}/approvals/{approval}`.
+  string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Approval"];
+  // The option's id, one the ask offers (`allow-once`, `deny`, ...).
+  string option = 2 [(google.api.field_behavior) = REQUIRED];
+  // Said to the engine with a deny.
+  string message = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The client's id for this answer (AIP-155), sent again unchanged on a
+  // retry: the same id is one answer. The daemon mints one when empty.
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // The client's working context (needs.proto).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What an answer did.
+message AnswerApprovalResponse {
+  // The ask as the daemon has it after the answer.
+  Approval approval = 1;
+  // Whether this call answered it: false for an answer sent before.
+  optional bool applied = 2;
 }
 
 // claude's ask, sent by `ctxloom mcp serve`.

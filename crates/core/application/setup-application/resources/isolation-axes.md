@@ -8,8 +8,8 @@ explicitly — never rely on the default:
   the agent binding's `runtime:`) isolates the PROCESS. There is
   deliberately no "any container" value: rootless and rootful differ
   in UID mapping, so a workload can genuinely require one.
-- **workspace** (`none`|`worktree`, per-invocation `--workspace` /
-  `agent_run`'s `workspace`) isolates the FILES.
+- **workspace** (`none`|`worktree`, per-invocation `--workspace`
+  on `run`) isolates the FILES.
 
 A requested container is never substituted. Asking for
 `container-rootful` where only rootless is reachable, or for any

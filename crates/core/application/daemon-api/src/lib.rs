@@ -85,7 +85,7 @@ mod trust;
 mod watch;
 
 pub use ::runs::{LaunchFinding, RunRejection};
-pub use admit::{admit, program_of};
+pub use admit::{admit, program_of, API_REVISION};
 pub use approvals::{Approving, AskNames};
 pub use as_of::AsOf;
 pub use clean::Caches;

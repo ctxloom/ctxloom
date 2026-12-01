@@ -7,6 +7,7 @@ fn caller(version: &str) -> v1::Caller {
             program: "ctxloom".to_string(),
             program_dir: "/opt/ctxloom/bin".to_string(),
             version: version.to_string(),
+            api_revision: 0,
         }),
         ..v1::Caller::default()
     }
@@ -64,4 +65,57 @@ fn test_a_client_naming_no_program_leaves_the_daemons_own() {
         ..v1::Client::default()
     };
     assert_eq!(program_of(Some(&nameless)), None);
+}
+
+fn editor(revision: u32, stamp: &str) -> v1::Caller {
+    v1::Caller {
+        client: Some(v1::Client {
+            kind: v1::client::Kind::Editor as i32,
+            program: "code".to_string(),
+            program_dir: "/usr/share/code".to_string(),
+            version: stamp.to_string(),
+            api_revision: revision,
+        }),
+        ..v1::Caller::default()
+    }
+}
+
+fn revision_mismatch(refused: Result<(), ApiError>) -> v1::ClientApiRevisionMismatch {
+    match refused {
+        Err(ApiError::Refused(refused)) => refused
+            .refusal
+            .to_msg::<v1::ClientApiRevisionMismatch>()
+            .expect("a ClientApiRevisionMismatch"),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[test]
+fn test_an_editor_of_the_daemons_api_revision_is_admitted_whatever_its_stamp() {
+    assert!(admit("v1.2.3-abc", Some(&editor(API_REVISION, "0.0.1"))).is_ok());
+    assert!(admit("v1.2.3-abc", Some(&editor(API_REVISION, ""))).is_ok());
+}
+
+#[test]
+fn test_an_editor_of_another_api_revision_is_refused_naming_both() {
+    let refused = revision_mismatch(admit("v1", Some(&editor(API_REVISION + 1, "v1"))));
+    assert_eq!(refused.client_revision, API_REVISION + 1);
+    assert_eq!(refused.daemon_revision, API_REVISION);
+    let refused = revision_mismatch(admit("v1", Some(&editor(0, "v1"))));
+    assert_eq!(refused.client_revision, 0);
+}
+
+#[test]
+fn test_a_cli_with_the_daemons_revision_but_another_stamp_is_still_refused() {
+    let mut cli = caller("v1.2.4-def");
+    cli.client.as_mut().unwrap().kind = v1::client::Kind::Cli as i32;
+    cli.client.as_mut().unwrap().api_revision = API_REVISION;
+    let refused = mismatch(admit("v1.2.3-abc", Some(&cli)));
+    assert_eq!(refused.kind, v1::client::Kind::Cli as i32);
+}
+
+#[test]
+fn test_an_editors_program_is_never_taken_for_a_launch() {
+    let editor = editor(API_REVISION, "v1");
+    assert_eq!(program_of(editor.client.as_ref()), None);
 }

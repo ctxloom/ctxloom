@@ -337,6 +337,8 @@ Feature: session approvals — a child's permission ask, answered by the user
       And no ask is waiting under "amber-quiet-heron"
       And the file ".ctxloom/config.yaml" contains "Bash(rm -rf build/)"
       And the file ".ctxloom/config.yaml" contains "defaultMode: acceptEdits"
+      # The rule is the daemon's write (owner ruling 2026-11-30): this process writes no file.
+      And the daemon's log says it served "AllowTool"
       When I run "ctxloom agent show default --format json"
       Then the command succeeds
       And the output contains "Bash(rm -rf build/)"

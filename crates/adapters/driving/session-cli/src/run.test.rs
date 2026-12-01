@@ -776,6 +776,20 @@ fn keep_and_rename_answer_a_full_name_as_they_answer_its_harp() {
     }
 }
 
+// A full name `session list` prints is a name `retitle` takes back, and it
+// answers with the harp as it answers a harp.
+#[test]
+fn retitle_answers_a_full_name_as_it_answers_its_harp() {
+    const FULL: &str = "projects/calm-otter/sessions/amber-swift-owl";
+    for format in [Format::Json, Format::Text] {
+        let writes = Writes::default();
+        let short = child_go(&writes, format, &["retitle", "amber-swift-owl"]);
+        let full = child_go(&writes, format, &["retitle", FULL]);
+        assert!(short.result.is_ok() && full.result.is_ok());
+        assert_eq!(short.out, full.out);
+    }
+}
+
 // `session retitle <harp>` is the shared client's `retitle`, nothing more.
 #[test]
 fn retitle_asks_the_shared_client_and_says_so() {

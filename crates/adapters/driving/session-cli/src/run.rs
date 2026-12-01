@@ -331,16 +331,16 @@ fn own_write<W: ChildWrites>(
             Ok(Some(Done::default()))
         }
         Some(SessionVerb::Retitle(args)) => {
+            let harp = harp_of(&args.harp);
             runtime
                 .block_on(writes.retitle(&args.harp))
                 .map_err(call_failure)?;
             wrote(match format {
                 Format::Text => writeln!(
                     out,
-                    "{}: retitle requested; the titler's answer replaces its title",
-                    args.harp
+                    "{harp}: retitle requested; the titler's answer replaces its title"
                 ),
-                _ => write_json(out, &RetitleDoc::new(&args.harp)),
+                _ => write_json(out, &RetitleDoc::new(harp)),
             })?;
             Ok(Some(Done::default()))
         }

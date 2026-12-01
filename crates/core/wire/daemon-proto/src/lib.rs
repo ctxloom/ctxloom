@@ -149,6 +149,7 @@ macro_rules! library_writes {
             update_command (UpdateCommand) UpdateCommandRequest => UpdateCommandResponse,
             update_config (UpdateConfig) UpdateConfigRequest => UpdateConfigResponse,
             edit_config (EditConfig) EditConfigRequest => EditConfigResponse,
+            allow_tool (AllowTool) AllowToolRequest => AllowToolResponse,
             create_skill (CreateSkill) CreateSkillRequest => CreateSkillResponse,
             update_mcp_server (UpdateMcpServer) UpdateMcpServerRequest => UpdateMcpServerResponse,
             create_profile (CreateProfile) CreateProfileRequest => CreateProfileResponse,

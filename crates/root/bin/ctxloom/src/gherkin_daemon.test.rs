@@ -8204,7 +8204,7 @@ fn initialized_after_discover(w: &mut World) {
     let listed = mcp.request("tools/list", json!({}));
     assert_eq!(
         listed["result"]["tools"].as_array().map(Vec::len),
-        Some(10),
+        Some(11),
         "{listed}"
     );
 }

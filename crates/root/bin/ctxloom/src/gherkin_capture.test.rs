@@ -1045,7 +1045,7 @@ fn remove_refused_live(w: &mut World) {
 #[then("after it ended, its session is listed as ended under its own name")]
 fn listed_ended(w: &mut World) {
     let harp = w.watched_harp();
-    let ran = w.run_now(&["session", "list", "--format", "json"]);
+    let ran = w.run_now(&["session", "list", "--oneshots", "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(
         listed_state(&ran.stdout, &harp).as_deref(),

@@ -18,12 +18,13 @@ use super::library::Project;
 
 /// The tools the server offers, sorted (the approval prompt since step 8
 /// U4).
-const TOOLS: [&str; 10] = [
+const TOOLS: [&str; 11] = [
     "approval_prompt",
     "child_clear",
     "child_close",
     "child_launch",
     "child_repurpose",
+    "child_retitle",
     "context_assemble",
     "message_send",
     "session_list",

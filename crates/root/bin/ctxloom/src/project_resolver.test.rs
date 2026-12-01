@@ -117,7 +117,11 @@ fn library_names(project: &Project, dir: &Path, env: &[(&str, &str)]) -> String 
 
 /// The projects the sessions a listing from `dir` gives are named under.
 fn sessions_name(project: &Project, dir: &Path, env: &[(&str, &str)]) -> Vec<String> {
-    let ran = project.run_in_with(dir, env, &["session", "list", "--format", "json"]);
+    let ran = project.run_in_with(
+        dir,
+        env,
+        &["session", "list", "--oneshots", "--format", "json"],
+    );
     assert_eq!(ran.code, 0, "session list: {}", ran.said());
     ran.json()
         .get("sessions")

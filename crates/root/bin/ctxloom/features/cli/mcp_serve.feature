@@ -60,7 +60,7 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
       Given an initialized ctxloom project
       And a session "amber-quiet-heron" that is still running
       When its engine lists the tools of ctxloom's MCP server
-      Then the tools are "child_launch", "message_send", "child_close", "child_clear", "child_repurpose", "session_list", "session_show", "transcript_show", "context_assemble" and "approval_prompt"
+      Then the tools are "child_launch", "message_send", "child_close", "child_clear", "child_repurpose", "child_retitle", "session_list", "session_show", "transcript_show", "context_assemble" and "approval_prompt"
 
     Scenario: The server answers claude's discovery probe before it is initialized
       # new: claude sends `server/discover`, with a string id, before `initialize`.

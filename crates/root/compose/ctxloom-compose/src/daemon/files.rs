@@ -101,7 +101,8 @@ impl DaemonFiles {
         self.lock.parent().unwrap_or(&self.dir)
     }
 
-    fn discovery_path(&self) -> PathBuf {
+    /// Where the discovery file is (or will be published).
+    pub fn discovery_path(&self) -> PathBuf {
         self.instance_dir().join(DISCOVERY_FILE)
     }
 

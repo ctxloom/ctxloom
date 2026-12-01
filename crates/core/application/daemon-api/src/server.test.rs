@@ -40,17 +40,26 @@ pub(crate) struct World {
 impl World {
     /// The kernel with `board` and the pending launches folded inline.
     fn new(board: daemon_board::Boards) -> Arc<World> {
-        World::watching(None, Some(board))
+        World::watching((None, None), Some(board))
     }
 
     /// The kernel with `index` registered as an inline projector, as the
     /// daemon's kernel registers it: it is folded in the call that commits a
     /// book, before the call is answered.
     pub(crate) fn folding(index: Option<SessionIndexes>) -> Arc<World> {
-        World::watching(index, None)
+        World::watching((index, None), None)
     }
 
-    fn watching(index: Option<SessionIndexes>, board: Option<daemon_board::Boards>) -> Arc<World> {
+    /// The kernel with the read models given registered inline, as the daemon's
+    /// is: `models` are the session index and the pending messages.
+    fn watching(
+        models: (
+            Option<SessionIndexes>,
+            Option<pending_messages::PendingMessages>,
+        ),
+        board: Option<daemon_board::Boards>,
+    ) -> Arc<World> {
+        let (index, pending) = models;
         let mut registry = Registry::new();
         registry
             .aggregate::<sessions::SessionAggregate>(sessions::SessionAggregate::default)
@@ -88,6 +97,11 @@ impl World {
         if let Some(index) = index {
             registry
                 .projector_handler(&session_index::SOURCES, index)
+                .unwrap();
+        }
+        if let Some(pending) = pending {
+            registry
+                .projector_handler(&pending_messages::SOURCES, pending)
                 .unwrap();
         }
         let launches = pending_launches::PendingLaunches::default();
@@ -146,6 +160,25 @@ impl Edge for World {
             angzarr_embedded::angzarr_ports::EventStore::read(&self.store, stream, from, None)
                 .await?;
         Ok(slice.pages)
+    }
+}
+
+/// The destroy's purge, announced through the world's kernel as the daemon's
+/// is: the tombstone reaches the projectors registered on the stream.
+impl sessions_application::Announcing for World {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    async fn purge(
+        &self,
+        stream: StreamRef<'_>,
+        expected: u64,
+    ) -> Result<u64, Failure<std::convert::Infallible>> {
+        let sampled: Sampled = self.samples.lock().unwrap().next_sample();
+        Kernel::new(&self.registry)
+            .purge(&self.store, stream, expected, &sampled)
+            .await
     }
 }
 
@@ -260,13 +293,30 @@ pub(crate) struct Fixture {
 }
 
 pub(crate) fn fixture(harps: Vec<&'static str>) -> Fixture {
+    fixture_over(harps, false)
+}
+
+/// A fixture whose kernel folds the session index and the pending messages
+/// inline, as the daemon's does, so what a destroy's purge announces reaches
+/// them.
+pub(crate) fn fixture_folding(harps: Vec<&'static str>) -> Fixture {
+    fixture_over(harps, true)
+}
+
+fn fixture_over(harps: Vec<&'static str>, inline: bool) -> Fixture {
     let board = daemon_board::Boards::default();
-    let world = World::new(board.clone());
     let index = SessionIndexes::default();
+    let pending = pending_messages::PendingMessages::default();
+    let world = match inline {
+        true => World::watching(
+            (Some(index.clone()), Some(pending.clone())),
+            Some(board.clone()),
+        ),
+        false => World::new(board.clone()),
+    };
     let hosting = Arc::new(Loop::default());
     let places = Arc::new(FakePlaces::default());
     let locks = Arc::new(Locks::default());
-    let pending = pending_messages::PendingMessages::default();
     let timelines = session_timeline::SessionTimelines::default();
     let api = Api::new(Parts {
         edge: Arc::clone(&world),

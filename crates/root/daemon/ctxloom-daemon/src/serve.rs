@@ -235,7 +235,7 @@ pub(crate) fn serve(
         drop(sealing);
         said(&say, "exited");
         // Closed, not dropped (ruling 131).
-        store_closed(core.close().await, (&fs, home), &say);
+        store_closed(core.close().await, (&fs, home), &say).await;
         result
     });
     // Its runtime let go within a bound, never waited on for good: a live
@@ -258,15 +258,23 @@ const STORE_REST: Duration = Duration::from_secs(5);
 /// process does not go before the file is at rest: the last close of it may
 /// be a read's connection, closing on a thread of its own, and a process
 /// that exits first leaves the write-ahead log behind.
-fn store_closed(
+async fn store_closed(
     closed: Result<(), super::core_link::Unclosed>,
     (fs, home): (&Arc<dyn Fs>, &Path),
     say: &Say,
 ) {
     match closed {
         Ok(()) => {
-            if !Stores::new(Arc::clone(fs), home.to_path_buf()).at_rest(STORE_REST) {
+            let stores = Stores::new(Arc::clone(fs), home.to_path_buf());
+            if !stores.at_rest(STORE_REST) {
                 said(say, "the store's write-ahead log was left behind");
+                said(
+                    say,
+                    "the store's write-ahead log: the close itself reported no error",
+                );
+                for line in stores.why_not_at_rest().await {
+                    said(say, &format!("the store's write-ahead log: {line}"));
+                }
             }
         }
         Err(unclosed) => said(say, &format!("the store did not close: {unclosed}")),
@@ -797,7 +805,7 @@ async fn start(
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
         }),
-        Arc::new(super::places::StorePurges(core.store_handle())),
+        Arc::new(super::places::StorePurges(core.share())),
     );
     let calls = served(
         api,

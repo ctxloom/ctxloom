@@ -817,6 +817,37 @@ fn test_the_line_above_the_bottom_one_names_the_keys_that_act_on_the_session() {
 }
 
 #[test]
+fn test_the_footer_names_the_details_key_and_the_title_keys_within_a_narrow_terminal() {
+    let buffer = buffer_of(&toned(), true);
+    let above: String = (0..80).map(|x| buffer[(x, 22)].symbol()).collect();
+    for key in ["enter/d details", "t title", "g retitle"] {
+        assert!(above.contains(key), "{key} in {above:?}");
+    }
+    assert!(
+        !above.contains('\u{2026}'),
+        "the line fits 80 columns whole: {above:?}"
+    );
+}
+
+#[test]
+fn test_with_the_details_open_the_bottom_line_names_esc() {
+    let open = Frame {
+        details_open: true,
+        details_title: "details of amber".to_string(),
+        details: vec!["engine claude-code".to_string()],
+        details_marks: vec![Vec::new()],
+        ..toned()
+    };
+    let buffer = buffer_of(&open, true);
+    let bottom: String = (0..80).map(|x| buffer[(x, 23)].symbol()).collect();
+    assert!(bottom.contains("esc back to log"), "{bottom:?}");
+    assert!(bottom.contains("q quit"), "{bottom:?}");
+    let closed = buffer_of(&toned(), true);
+    let bottom: String = (0..80).map(|x| closed[(x, 23)].symbol()).collect();
+    assert!(!bottom.contains("esc back"), "{bottom:?}");
+}
+
+#[test]
 fn test_every_named_terminal_key_is_the_screens() {
     let none = KeyModifiers::NONE;
     for (code, key) in [

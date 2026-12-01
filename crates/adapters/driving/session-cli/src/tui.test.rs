@@ -6,7 +6,7 @@ use ratatui::backend::TestBackend;
 use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
 
-use super::{colour_wanted, named, paint, utf8_wanted, Look};
+use super::{colour_wanted, input_of, named, paint, utf8_wanted, wrap, Look};
 use crate::screen::{Frame, Key, Mark, Tone};
 
 fn look(colour: bool) -> Look {
@@ -814,4 +814,141 @@ fn test_the_line_above_the_bottom_one_names_the_keys_that_act_on_the_session() {
     for key in ["m message", "c close", "x stop"] {
         assert!(above.contains(key), "{key} in {above:?}");
     }
+}
+
+#[test]
+fn test_every_named_terminal_key_is_the_screens() {
+    let none = KeyModifiers::NONE;
+    for (code, key) in [
+        (KeyCode::Up, Key::Up),
+        (KeyCode::Tab, Key::Tab),
+        (KeyCode::Enter, Key::Enter),
+        (KeyCode::Backspace, Key::Backspace),
+        (KeyCode::Esc, Key::Esc),
+        (KeyCode::PageUp, Key::PageUp),
+        (KeyCode::PageDown, Key::PageDown),
+        (KeyCode::Home, Key::Home),
+        (KeyCode::End, Key::End),
+    ] {
+        assert_eq!(named(code, none), Some(key.clone()), "{key:?}");
+    }
+}
+
+fn mouse(kind: crossterm::event::MouseEventKind) -> crossterm::event::Event {
+    crossterm::event::Event::Mouse(crossterm::event::MouseEvent {
+        kind,
+        column: 0,
+        row: 0,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
+fn key_event(kind: crossterm::event::KeyEventKind) -> crossterm::event::Event {
+    crossterm::event::Event::Key(crossterm::event::KeyEvent::new_with_kind(
+        KeyCode::Up,
+        KeyModifiers::NONE,
+        kind,
+    ))
+}
+
+fn said(input: Option<crate::screen_run::Input>) -> String {
+    format!("{input:?}")
+}
+
+#[test]
+fn test_a_terminal_event_is_a_key_a_wheel_notch_or_a_resize_and_nothing_else() {
+    use crossterm::event::{Event, KeyEventKind, MouseEventKind};
+    assert_eq!(
+        said(input_of(key_event(KeyEventKind::Press))),
+        "Some(Key(Up))"
+    );
+    assert_eq!(
+        said(input_of(key_event(KeyEventKind::Repeat))),
+        "Some(Key(Up))"
+    );
+    assert_eq!(said(input_of(key_event(KeyEventKind::Release))), "None");
+    assert_eq!(
+        said(input_of(mouse(MouseEventKind::ScrollUp))),
+        "Some(Key(WheelUp))"
+    );
+    assert_eq!(
+        said(input_of(mouse(MouseEventKind::ScrollDown))),
+        "Some(Key(WheelDown))"
+    );
+    assert_eq!(said(input_of(mouse(MouseEventKind::Moved))), "None");
+    assert_eq!(
+        said(input_of(Event::Resize(120, 40))),
+        "Some(Resize(120, 40))"
+    );
+    assert_eq!(said(input_of(Event::FocusGained)), "None");
+    // A key the screen has no name for is none.
+    let unnamed = Event::Key(crossterm::event::KeyEvent::new(
+        KeyCode::F(5),
+        KeyModifiers::NONE,
+    ));
+    assert_eq!(said(input_of(unnamed)), "None");
+}
+
+#[test]
+fn test_wrap_leaves_text_that_fits_and_cuts_a_word_longer_than_the_line() {
+    assert_eq!(wrap("abcde", 5), ["abcde"]);
+    assert_eq!(wrap("abcdefghij", 5), ["abcde", "  fgh", "  ij"]);
+}
+
+#[test]
+fn test_wrap_breaks_at_a_space_past_the_indent_and_indents_each_line_after_the_first() {
+    assert_eq!(
+        wrap("  ab cd ef gh", 6),
+        ["  ab c", "    d", "    ef", "     g", "    h"]
+    );
+}
+
+#[test]
+fn test_an_ask_taller_than_the_pane_counts_exactly_the_lines_it_hides() {
+    let asks: Vec<String> = (0..60).map(|n| format!("    input {n}")).collect();
+    let lines = painted_asks(asks, 60, 24);
+    let shown = lines.iter().filter(|l| l.contains("input ")).count();
+    let marker = lines
+        .iter()
+        .find(|l| l.contains(" more lines)"))
+        .unwrap_or_else(|| panic!("{lines:#?}"));
+    let hidden: usize = marker
+        .split('(')
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{marker}"));
+    assert_eq!(shown + hidden, 60, "{lines:#?}");
+}
+
+#[test]
+fn test_a_plain_c_is_a_letter_and_only_control_c_quits() {
+    assert_eq!(
+        named(KeyCode::Char('c'), KeyModifiers::NONE),
+        Some(Key::Char('c'))
+    );
+}
+
+#[test]
+fn test_a_table_taller_than_its_pane_keeps_its_header_and_scrolls_to_the_selected_row() {
+    let names: Vec<String> = (0..30).map(|n| format!("row{n:02} live")).collect();
+    let rows: Vec<&str> = names.iter().map(String::as_str).collect();
+    let tall = Frame {
+        selected: Some(29),
+        ..table("NAME STATE", &rows)
+    };
+    let lines = painted_rows(&tall, 60);
+    let header = lines.iter().position(|l| l.contains("NAME STATE")).unwrap();
+    assert!(lines[header + 1].contains("row22"), "{lines:#?}");
+    assert!(lines.iter().any(|l| l.starts_with("> row29")), "{lines:#?}");
+}
+
+#[test]
+fn test_a_selected_session_with_asks_shows_no_empty_placeholder() {
+    let asked = Frame {
+        asks: vec!["> ask-a Bash".to_string()],
+        ..empty_panes(Some(1))
+    };
+    let lines = painted_rows(&asked, 80);
+    assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
 }

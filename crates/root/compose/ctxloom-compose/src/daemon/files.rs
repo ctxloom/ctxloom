@@ -215,7 +215,10 @@ impl DaemonFiles {
     /// written, when the switch says so (U6): half its bytes are in the
     /// atomic write's own temporary beside it, and the file it replaces is
     /// left as it was (an atomic write, T25).
+    // The real body ends in `process::abort`, so no in-process test can run it
+    // and tell it from a no-op: only the end-to-end scenario kills the daemon.
     #[cfg(feature = "test-support")]
+    #[cfg_attr(test, mutants::skip)]
     fn die_while_publishing(&self, discovery: &Discovery) {
         if !self.take_die_at("discovery") {
             return;

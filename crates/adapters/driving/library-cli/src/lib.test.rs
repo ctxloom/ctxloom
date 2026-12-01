@@ -1244,3 +1244,15 @@ fn test_a_confirmed_removal_refused_stale_is_previewed_again() {
         [true, false, true]
     );
 }
+
+// A frontend with no way to ask asks nothing: the default confirmation is
+// none (never a yes or a no), so a preview is printed and nothing applied.
+#[test]
+fn a_served_frontend_with_no_terminal_confirms_nothing() {
+    let library = Setup::default().library();
+    let served = ServedBy {
+        library: &library,
+        names: &Project,
+    };
+    assert_eq!(served.confirm("Remove demo?"), None);
+}

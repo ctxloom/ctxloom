@@ -596,3 +596,160 @@ fn a_daemon_nothing_listens_for_is_absent_at_the_first_check() {
         "one that answers is live"
     );
 }
+
+// The temporary directory of a call is the CALLER's, read as the platform's
+// standard library reads it; a call with no environment is the daemon's.
+#[test]
+fn a_calls_temporary_directory_is_the_callers_not_the_daemons() {
+    use super::caller_temp;
+    let own = Path::new("/daemon/tmp");
+    let unix = |pairs: &[(&str, &str)]| caller_temp(os::Flavor::Unix, &vars(pairs), own);
+    assert_eq!(unix(&[]), Path::new("/daemon/tmp"), "no environment");
+    assert_eq!(unix(&[("TMPDIR", "/c/tmp")]), Path::new("/c/tmp"));
+    assert_eq!(unix(&[("HOME", "/h")]), Path::new("/tmp"), "none named");
+    assert_eq!(unix(&[("TMPDIR", "")]), Path::new("/tmp"), "empty is none");
+    assert_eq!(
+        unix(&[("TMPDIRX", "/no"), ("TMPDIR", "/c/tmp")]),
+        Path::new("/c/tmp")
+    );
+    let windows = |pairs: &[(&str, &str)]| caller_temp(os::Flavor::Windows, &vars(pairs), own);
+    assert_eq!(windows(&[("Tmp", "C:\\t")]), Path::new("C:\\t"));
+    assert_eq!(
+        windows(&[("TEMP", "C:\\e"), ("USERPROFILE", "C:\\u")]),
+        Path::new("C:\\e")
+    );
+    assert_eq!(windows(&[("USERPROFILE", "C:\\u")]), Path::new("C:\\u"));
+    assert_eq!(windows(&[("WINDIR", "C:\\w")]), Path::new("C:\\w"));
+    assert_eq!(windows(&[("PATH", "x")]), Path::new("/daemon/tmp"));
+}
+
+// Under test-support the lease, the stamp and the instance directory are a
+// test's variables, and each is the default when it is unset or no use.
+#[cfg(feature = "test-support")]
+#[test]
+fn the_test_support_variables_override_the_lease_the_stamp_and_the_instance_dir() {
+    use super::{instance_override, lease_seconds, own_stamp};
+    assert_eq!(lease_seconds(&snapshot(&[])), run_ports::LEASE_SECONDS);
+    assert_eq!(
+        lease_seconds(&snapshot(&[(run_ports::TEST_LEASE_VARIABLE, "3")])),
+        3
+    );
+    assert_eq!(
+        lease_seconds(&snapshot(&[(run_ports::TEST_LEASE_VARIABLE, "")])),
+        run_ports::LEASE_SECONDS
+    );
+    assert_eq!(own_stamp(&snapshot(&[]), "v1"), "v1");
+    assert_eq!(
+        own_stamp(&snapshot(&[("CTXLOOM_TEST_STAMP", "")]), "v1"),
+        "v1"
+    );
+    assert_eq!(
+        own_stamp(&snapshot(&[("CTXLOOM_TEST_STAMP", "v9")]), "v1"),
+        "v9"
+    );
+    assert_eq!(instance_override(&snapshot(&[])), None);
+    assert_eq!(
+        instance_override(&snapshot(&[(super::files::INSTANCE_DIR_VARIABLE, "/lk")])),
+        Some(std::path::PathBuf::from("/lk"))
+    );
+}
+
+// Every request carries the caller's working directory, its whole
+// environment and its client.
+#[test]
+fn a_caller_carries_the_working_directory_the_environment_and_the_client() {
+    let caller = super::caller_of(
+        &snapshot(&[("A", "1")]),
+        daemon_proto::v1::client::Kind::Cli,
+        "v1",
+    );
+    assert_eq!(caller.cwd, "/");
+    assert!(caller.env.is_some_and(|env| !env.vars.is_empty()));
+    let client = caller.client.expect("a client");
+    assert_eq!(client.kind, daemon_proto::v1::client::Kind::Cli as i32);
+    assert!(!client.version.is_empty());
+}
+
+// A daemon found is this home's or a refusal naming both homes; one not
+// alive is none.
+#[test]
+fn a_found_daemon_is_served_only_when_it_is_this_homes() {
+    let world = crate::fixtures::World::new("serving-by");
+    let wiring = world.wiring();
+    let files = super::files_of(&wiring);
+    let home = wiring.home().display().to_string();
+    assert!(super::serving_by(&wiring, &files, |_| true)
+        .unwrap()
+        .is_none());
+    super::publish_for_test(&wiring, &dead_discovery(&home));
+    assert!(super::serving_by(&wiring, &files, |_| false)
+        .unwrap()
+        .is_none());
+    let found = super::serving_by(&wiring, &files, |_| true).unwrap();
+    assert_eq!(found.unwrap().home, home);
+    super::publish_for_test(&wiring, &dead_discovery("/another/home"));
+    assert!(matches!(
+        super::serving_by(&wiring, &files, |_| true),
+        Err(crate::LibError::DaemonOtherHome { daemon_home, .. }) if daemon_home == "/another/home"
+    ));
+}
+
+// A reach says its stamp, flushes unless it observes, never stops a daemon
+// once it is a session's, and names the log under `~` when below the home.
+#[test]
+fn a_reach_keeps_its_stamp_and_its_modes() {
+    let world = crate::fixtures::World::new("reach");
+    let wiring = world.wiring();
+    let reach = super::Reach::new(&wiring, "v7");
+    assert_eq!(reach.stamp(), "v7");
+    assert!(reach.flushes && reach.hears && !reach.never_stops);
+    let observing = super::Reach::new(&wiring, "v7").observing();
+    assert!(!observing.flushes && observing.hears);
+    let showing = super::Reach::new(&wiring, "v7").showing_warnings();
+    assert!(!showing.hears && showing.flushes);
+    assert!(
+        super::Reach::new(&wiring, "v7")
+            .never_stopping()
+            .never_stops
+    );
+}
+
+#[test]
+fn the_log_is_said_under_the_home_when_it_is_below_it() {
+    let world = crate::fixtures::World::new("reach-log");
+    let wiring = world.wiring();
+    let files = super::files_of(&wiring);
+    let said = super::Reach::new(&wiring, "v7").log(&files);
+    assert!(
+        said.starts_with('~') && said.ends_with("daemon.log"),
+        "{said}"
+    );
+}
+
+// A call's environment is the caller's, but for the project root: where the
+// call names a root it replaces the caller's own, however the platform spells
+// the name; where it names none the caller's stays.
+#[test]
+fn a_calls_root_replaces_the_callers_and_none_leaves_it() {
+    let temp = Path::new("/t");
+    let said = |flavor, root: Option<&str>, pairs: &[(&str, &str)]| {
+        let env = super::caller_env(flavor, temp, ("/w", root), pairs.iter().copied());
+        env.vars()
+            .filter(|(name, _)| name.to_string_lossy().eq_ignore_ascii_case("CTXLOOM_ROOT"))
+            .map(|(_, value)| value.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        said(os::Flavor::Unix, None, &[("CTXLOOM_ROOT", "/own")]),
+        ["/own"]
+    );
+    assert_eq!(
+        said(os::Flavor::Unix, Some("/r"), &[("CTXLOOM_ROOT", "/own")]),
+        ["/r"]
+    );
+    assert_eq!(
+        said(os::Flavor::Windows, Some("/r"), &[("ctxloom_root", "/own")]),
+        ["/r"]
+    );
+    assert_eq!(said(os::Flavor::Unix, Some("/r"), &[("A", "1")]), ["/r"]);
+}

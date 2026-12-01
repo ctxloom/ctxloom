@@ -664,6 +664,16 @@ fn test_instructions_loaded_decodes_its_payload() {
     assert_eq!(detail("globs"), Some("src/**\ndocs/**"));
 }
 
+// A list that is not all strings is one compact document, not joined lines.
+#[test]
+fn test_a_mixed_list_detail_is_kept_as_compact_json() {
+    let ev = decode(
+        r#"{"hook_event_name":"InstructionsLoaded","file_path":"/p/CLAUDE.md","globs":["src/**",7]}"#,
+    );
+    let detail = |k: &str| ev.details.get(k).map(String::as_str);
+    assert_eq!(detail("globs"), Some(r#"["src/**",7]"#));
+}
+
 #[test]
 fn test_task_created_decodes_its_payload() {
     let ev = decode(

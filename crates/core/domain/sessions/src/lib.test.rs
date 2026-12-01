@@ -173,3 +173,26 @@ fn the_owed_restart_crosses_the_wire_with_the_state() {
     assert_eq!(wire.restart_owed.as_ref().map(|o| o.incarnation), Some(3));
     assert_eq!(crate::SessionState::try_from(wire).unwrap(), state);
 }
+
+// A watch's facts are on the session's own stream (its stable id the root)
+// under the key naming the session, the watcher and the direction.
+#[test]
+fn a_watch_opened_and_closed_book_is_on_the_sessions_stream_under_its_key() {
+    use angzarr_embedded::v1::command_page;
+    let session = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
+    let key_of = |book: &angzarr_embedded::v1::CommandBook| {
+        let Some(command_page::Body::Fact(body)) = book.page.clone().and_then(|p| p.body) else {
+            panic!("a fact")
+        };
+        body.origin.unwrap().external_id
+    };
+    let uuid = uuid::Uuid::parse_str(session).unwrap();
+    let opened = crate::watch_opened_book(session, "mcp:1");
+    let cover = opened.cover.clone().unwrap();
+    assert_eq!(cover.domain, SESSION_DOMAIN);
+    assert_eq!(cover.root.unwrap().value, uuid.as_bytes().to_vec());
+    assert_eq!(key_of(&opened), format!("watch:{session}:mcp:1:open"));
+    let closed = crate::watch_closed_book(session, "mcp:1", "dropped");
+    assert_eq!(key_of(&closed), format!("watch:{session}:mcp:1:close"));
+    assert_eq!(closed.cover.unwrap().domain, SESSION_DOMAIN);
+}

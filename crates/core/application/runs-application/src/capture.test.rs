@@ -1350,3 +1350,69 @@ fn task_completed_observes_its_fact() {
         format!("hook:task-completed:{S}:t1")
     );
 }
+
+// A bind naming no native id is keyed by its transcript, as `bind_book` keys
+// it; one that names an id is keyed by the id.
+#[test]
+fn a_bind_with_no_native_id_is_keyed_by_its_transcript() {
+    let session = uuid(S);
+    let bound = |native_id: &str| {
+        Observation::Bound(sessions::BindEngineSession {
+            native_id: native_id.to_string(),
+            transcript_path: "/t/x.jsonl".to_string(),
+            engine_version: None,
+        })
+        .external_id(&session)
+    };
+    assert_eq!(bound(""), format!("bind:{session}:path:/t/x.jsonl"));
+    assert_eq!(bound("n9"), format!("bind:{session}:n9"));
+}
+
+fn detailed(event: &str, details: &[(&str, &str)], agent_id: &str) -> HookEvent {
+    HookEvent {
+        event: event.to_string(),
+        agent_id: agent_id.to_string(),
+        details: details
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        ..HookEvent::default()
+    }
+}
+
+// A sub-agent's stop with no agent, and a task with no id, name nothing to
+// record: they observe nothing; with theirs they are recorded.
+#[test]
+fn a_subagent_stop_and_a_task_without_their_ids_observe_nothing() {
+    assert!(observe(&detailed("subagent_stop", &[], "")).is_empty());
+    assert_eq!(observe(&detailed("subagent_stop", &[], "a1")).len(), 1);
+    for event in ["task_created", "task_completed"] {
+        assert!(observe(&detailed(event, &[], "")).is_empty(), "{event}");
+        assert_eq!(
+            observe(&detailed(event, &[("task_id", "t1")], "")).len(),
+            1,
+            "{event}"
+        );
+    }
+}
+
+// A session start binds when it names an id or a transcript, either alone,
+// and binds nothing when it names neither.
+#[test]
+fn a_session_start_binds_on_an_id_or_a_transcript_alone() {
+    let start = |native: &str, transcript: &str| HookEvent {
+        event: "session_start".to_string(),
+        native_session: native.to_string(),
+        transcript: transcript.to_string(),
+        source: "startup".to_string(),
+        ..HookEvent::default()
+    };
+    assert_eq!(observe(&start("n1", "")).len(), 1, "an id alone");
+    assert_eq!(
+        observe(&start("", "/t.jsonl")).len(),
+        1,
+        "a transcript alone"
+    );
+    assert_eq!(observe(&start("n1", "/t.jsonl")).len(), 1);
+    assert!(observe(&start("", "")).is_empty(), "neither");
+}

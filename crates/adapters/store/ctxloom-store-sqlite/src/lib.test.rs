@@ -775,3 +775,63 @@ async fn test_a_log_nothing_holds_is_taken_away_by_the_explaining_close() {
     );
     assert!(stores.at_rest(std::time::Duration::from_secs(10)));
 }
+
+// The connections open to the file are read from every process's open
+// files: while the store is open this process holds it, and once closed no
+// process does. Linux only (`/proc`).
+#[tokio::test]
+async fn test_open_connections_name_the_process_holding_the_file() {
+    if !Path::new("/proc/self/fd").exists() {
+        eprintln!("SKIP: /proc is not here");
+        return;
+    }
+    let home = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "ctxloom-conn-{}-{}",
+        std::process::id(),
+        line!()
+    ));
+    std::fs::create_dir_all(&home).unwrap();
+    let fs = Arc::new(Rooted::new(Path::new("/"), Path::new("/")).unwrap());
+    let stores = Stores::new(fs, home.clone());
+    let store = stores.open().await.unwrap();
+    let said = stores.open_connections();
+    assert!(
+        said.starts_with(&format!(
+            "open to the file: pid {} holds ",
+            std::process::id()
+        )) || said.contains(&format!("pid {} holds ", std::process::id())),
+        "{said}"
+    );
+    store.close().await.unwrap();
+    assert_eq!(stores.open_connections(), "no process has the file open");
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+// Why a store would not come to rest: the log's size, the connections, and
+// what a fresh connection did; once a store is closed, one opened and closed
+// on it takes the log away.
+#[tokio::test]
+async fn test_why_not_at_rest_says_a_fresh_connection_took_the_log_away() {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let stores = Stores::new(fs, at("/home/u/.ctxloom"));
+    stores.open().await.unwrap().close().await.unwrap();
+    let lines = stores.why_not_at_rest().await;
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(lines[0].starts_with("the log is "), "{lines:?}");
+    assert!(
+        lines[1].contains("connections") || lines[1].contains("file"),
+        "{lines:?}"
+    );
+    assert!(lines[2].contains("took the log away"), "{lines:?}");
+}
+
+// A fresh connection that cannot open the file is an error naming the open.
+#[tokio::test]
+async fn test_a_checkpoint_attempt_on_a_file_that_cannot_open_is_an_error() {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let stores = Stores::new(fs.clone(), at("/home/u/.ctxloom"));
+    fs.create_dir_all(&stores.path(), os::Mode::from_bits(0o700))
+        .unwrap();
+    let said = stores.checkpoint_attempt().await.unwrap_err();
+    assert!(said.starts_with("open: "), "{said}");
+}

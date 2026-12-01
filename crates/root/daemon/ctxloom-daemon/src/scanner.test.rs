@@ -210,3 +210,50 @@ fn read_files_returns_the_bytes_whose_id_is_still_current() {
         [("config.yaml".to_string(), b"schema_version: 8\n".to_vec())]
     );
 }
+
+// Only a path that is not there is nothing: any other error (a file where a
+// directory should be) is the scan's failure, never read as an empty tree.
+#[test]
+fn a_path_through_a_file_is_an_error_not_an_empty_library() {
+    let root = fixtures::root();
+    let tree = root.root().join(".ctxloom");
+    fixtures::mkdirs(&tree);
+    fixtures::put_mode(tree.join("content"), "a file, not a directory", 0o644);
+    let scanner = TreeScanner::new(fixtures::fs());
+    assert!(scanner.scan(&tree.display().to_string()).is_err());
+    assert!(scanner.through_link(&tree, "content/bundles/v2").is_err());
+    let mut found = std::collections::BTreeMap::new();
+    assert!(scanner
+        .walk(&tree.join("content/bundles"), "content/bundles", &mut found)
+        .is_err());
+    assert!(
+        !scanner.through_link(&tree, "config.yaml").unwrap(),
+        "a path that is not there is no link"
+    );
+}
+
+// The two path-keyed reads fail, never skip, on a path through a file, and
+// find a file only by its content id.
+#[test]
+fn path_reads_through_a_file_fail_and_a_changed_file_is_not_read() {
+    let root = fixtures::root();
+    let tree = root.root().join(".ctxloom");
+    fixtures::mkdirs(&tree);
+    fixtures::put_mode(tree.join("content"), "a file", 0o644);
+    fixtures::put_mode(tree.join("config.yaml"), "a: 1\n", 0o644);
+    let scanner = TreeScanner::new(fixtures::fs());
+    let dir = tree.display().to_string();
+    assert!(scanner.content_ids(&dir, &["content/x"]).is_err());
+    let id = library_tree::content_id(b"a: 1\n");
+    assert!(scanner
+        .read_files(&dir, &[("content/x", id.as_str())])
+        .is_err());
+    let read = scanner
+        .read_files(&dir, &[("config.yaml", id.as_str())])
+        .unwrap();
+    assert_eq!(read["config.yaml"], b"a: 1\n");
+    assert!(scanner
+        .read_files(&dir, &[("config.yaml", "not-its-id")])
+        .unwrap()
+        .is_empty());
+}

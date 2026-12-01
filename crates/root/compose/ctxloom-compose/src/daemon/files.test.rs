@@ -270,3 +270,101 @@ fn a_silent_holder_is_an_advertised_daemon_that_holds_the_lock_and_does_not_answ
     assert_eq!(files.silent_holder(|_| false), Some(sample()));
     drop(held);
 }
+
+// The test-support switch files are read from the daemon's directory: each
+// is its file's presence or its one line, and none is there until a test
+// writes it.
+#[test]
+fn the_switch_files_say_what_they_hold_and_nothing_when_absent() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    fixtures::mkdirs(files.path("x").parent().unwrap());
+    let put = |name: &str, text: &str| fixtures::put_mode(files.path(name), text, 0o644);
+
+    assert!(!files.deaf_to_stop() && !files.wedge_loop());
+    assert!(files.alarms_held_at().is_none());
+    assert!(files.shutdown_stop_wait().is_none());
+    assert!(files.idle_override().is_none());
+    assert!(files.start_up_fails().is_none());
+    assert!(!files.take_die_after_apply());
+
+    put("test-deaf-to-stop", "");
+    put("test-wedge-loop", "");
+    assert!(files.deaf_to_stop() && files.wedge_loop());
+
+    put("test-hold-alarms", "1700000000\n");
+    assert_eq!(files.alarms_held_at(), Some(1_700_000_000));
+    put("test-hold-alarms", "soon");
+    assert_eq!(files.alarms_held_at(), None, "no number holds nothing");
+
+    put("test-shutdown-stop-wait", "7\n");
+    assert_eq!(files.shutdown_stop_wait(), Some(Duration::from_secs(7)));
+    put("test-idle-seconds", "0");
+    assert_eq!(files.idle_override(), Some(Duration::ZERO));
+    put("test-idle-seconds", "42");
+    assert_eq!(files.idle_override(), Some(Duration::from_secs(42)));
+    put("test-idle-seconds", "later");
+    assert_eq!(files.idle_override(), None);
+    put("test-start-up-fails", "disk on fire\n");
+    assert_eq!(files.start_up_fails().as_deref(), Some("disk on fire"));
+
+    put("test-die-after-apply", "");
+    assert!(files.take_die_after_apply());
+    assert!(!files.take_die_after_apply(), "taken once");
+}
+
+// `test-die-at` is taken only by the step it names, and only once.
+#[test]
+fn the_die_at_switch_is_taken_by_its_own_step_alone() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    fixtures::mkdirs(files.path("x").parent().unwrap());
+    fixtures::put_mode(files.path("test-die-at"), "turn\n", 0o644);
+    assert!(!files.take_die_at("hook"), "another step's");
+    assert!(
+        fixtures::exists(files.path("test-die-at")),
+        "left for its own"
+    );
+    assert!(files.take_die_at("turn"));
+    assert!(!files.take_die_at("turn"), "taken once");
+}
+
+// A hold waits while the file names its point and returns once it does not;
+// it holds nothing for another point.
+#[test]
+fn a_hold_waits_only_while_the_file_names_its_point() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    fixtures::mkdirs(files.path("x").parent().unwrap());
+    let hold = files.path("test-hold-at");
+    fixtures::put_mode(&hold, "renamed", 0o644);
+    let start = std::time::Instant::now();
+    files.hold_at("staged");
+    assert!(start.elapsed() < Duration::from_secs(5), "another point");
+    let releaser = {
+        let hold = hold.clone();
+        let fs = fixtures::fs();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            fs.remove_file(&hold).unwrap();
+        })
+    };
+    let start = std::time::Instant::now();
+    files.hold_at("renamed");
+    assert!(
+        start.elapsed() >= Duration::from_millis(50),
+        "it waited for the file to go"
+    );
+    releaser.join().unwrap();
+}
+
+// The gone home is named as a person reads it, once it is gone.
+#[test]
+fn the_gone_home_is_named_only_once_it_is_gone() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    fixtures::mkdirs(&home);
+    assert_eq!(files.gone_home(), None);
+    fixtures::fs().remove_dir_all(&home).unwrap();
+    assert_eq!(files.gone_home(), Some(home.display().to_string()));
+}

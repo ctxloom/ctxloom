@@ -10,6 +10,9 @@ principal: the user. A client that can read the user's files can do what the
 user can. It runs on the daemon's machine; a client in a VM or container is
 not covered here.
 
+Which home and root a client names, and which session variables it scrubs: see
+[relocated-homes.md](relocated-homes.md).
+
 ## 1. Find the daemon
 
 Either run

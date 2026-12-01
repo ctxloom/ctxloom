@@ -1402,3 +1402,30 @@ async fn a_sweep_of_every_project_with_no_age_holds_every_purge() {
     assert!(report.purge_cutoff.is_empty());
     assert!(f.places.held().destroyed.is_empty());
 }
+
+// A preview asked under a request id whose removal is still open is a
+// preview: it plans, and never resumes the removal.
+#[tokio::test]
+async fn a_preview_under_the_id_of_an_open_removal_does_not_resume_it() {
+    let mut f = finished(HARP, transcript_and_notes(HARP)).await;
+    let api = f.api;
+    f.api = api.dying_at_writes(std::sync::Arc::new(|point: &str| {
+        if point == "trashed" {
+            panic!("killed at {point}");
+        }
+    }));
+    let request = |yes: bool| v1::DeleteSessionRequest {
+        request_id: "open-removal".to_string(),
+        ..delete(NAME, yes)
+    };
+    let died = crate::library_writes::harness::dying(f.api.delete_session(request(true))).await;
+    assert!(
+        died.is_none(),
+        "the removal was killed after it was intended"
+    );
+    let previewed = f.api.delete_session(request(false)).await;
+    assert!(
+        !matches!(&previewed, Ok(done) if done.applied == Some(true)),
+        "{previewed:?}"
+    );
+}

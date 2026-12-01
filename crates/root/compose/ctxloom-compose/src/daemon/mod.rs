@@ -739,6 +739,7 @@ pub fn calling_client(
         program: program.name.clone(),
         program_dir: program.dir.clone(),
         version: own_stamp(env, stamp).to_string(),
+        api_revision: 0,
     }
 }
 

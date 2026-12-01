@@ -95,7 +95,7 @@ pub struct Caller<D> {
     /// What every request made on its user's behalf carries of this client
     /// (owner, 2026-11-18): its directory, its whole environment (S7) and
     /// which client it is.
-    context: v1::Caller,
+    pub(crate) context: v1::Caller,
     pub(crate) ids: RequestIds,
     /// Mints a child's harp where a launch names none.
     names: Option<RequestIds>,
@@ -274,6 +274,28 @@ impl<D: Daemons> Caller<D> {
             locks: None,
             projects: None,
         })
+    }
+
+    /// The USER where her directory is in no ctxloom project: she can name
+    /// anything by its full name (an ask's `projects/{p}/approvals/{ask}`),
+    /// and nothing that means "this project's" ([`Caller::here`]).
+    pub fn user_anywhere(daemons: D, context: v1::Caller, ids: RequestIds) -> Caller<D> {
+        Caller {
+            daemons,
+            project: ProjectName::parse(EVERY_PROJECT)
+                .unwrap_or_else(|_| unreachable!("{EVERY_PROJECT} is a project name")),
+            me: None,
+            context,
+            ids,
+            names: None,
+            locks: None,
+            projects: None,
+        }
+    }
+
+    /// Whether this caller stands in no project ([`Caller::user_anywhere`]).
+    pub(crate) fn is_anywhere(&self) -> bool {
+        self.project.to_string() == EVERY_PROJECT
     }
 
     /// This caller, a launch into another project registering it through

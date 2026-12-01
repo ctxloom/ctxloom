@@ -38,6 +38,14 @@ fn standing(why: &str) -> v1::Notice {
     }
 }
 
+/// The read notice a session read of a projection behind carries.
+fn as_of_notice() -> v1::Notice {
+    v1::Notice {
+        code: "daemon-api-as-of".to_string(),
+        ..v1::Notice::default()
+    }
+}
+
 /// `metadata` carrying the daemon's warnings (OD-55): the standing one,
 /// named `why`, and a value that is no notice, passed over.
 fn warned(metadata: &mut tonic::metadata::MetadataMap, why: &str) {
@@ -109,6 +117,22 @@ impl Ctxloom for Fake {
     }
 
     /// A project resolved: named by the cwd it was asked from.
+    async fn get_session(
+        &self,
+        request: Request<v1::GetSessionRequest>,
+    ) -> Result<Response<v1::Session>, Status> {
+        self.admit(&request)?;
+        let mut response = Response::new(v1::Session {
+            name: request.into_inner().name,
+            ..v1::Session::default()
+        });
+        response.metadata_mut().append_bin(
+            daemon_proto::NOTICE_METADATA,
+            tonic::metadata::MetadataValue::from_bytes(&as_of_notice().encode_to_vec()),
+        );
+        Ok(response)
+    }
+
     async fn resolve_project(
         &self,
         request: Request<v1::ResolveProjectRequest>,
@@ -471,10 +495,10 @@ async fn another_bearer_and_an_unserved_method_are_said() {
     );
     assert_eq!(
         DaemonClient::new(&found, WITHIN)
-            .get_session(v1::GetSessionRequest::default())
+            .get_approval(v1::GetApprovalRequest::default())
             .await,
         Err(Called::Unimplemented {
-            method: "/ctxloom.v1.Ctxloom/GetSession".to_string()
+            method: "/ctxloom.v1.Ctxloom/GetApproval".to_string()
         })
     );
 }
@@ -1068,4 +1092,19 @@ async fn a_librarys_changes_are_watched_until_the_stream_ends() {
         broken.next().await.unwrap(),
         Err(Called::Failed { code, .. }) if code == Code::Internal as i32
     ));
+}
+
+// A read answered from a projection that is behind carries its "as of" notice
+// in the read notices; a client hearing is told it with the warnings, so the
+// command says it, once, on stderr.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_hearing_client_is_told_the_as_of_notice_a_read_carries() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let (hears, heard) = heard_by();
+    let client = DaemonClient::new(&found, WITHIN).hearing(hears);
+    client
+        .get_session(v1::GetSessionRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(*heard.lock().unwrap(), [vec![as_of_notice()]]);
 }

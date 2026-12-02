@@ -31,3 +31,12 @@ ctxloom-compose-test-findings = { $count } fatal findings
 # s4-Q14 (H3): DRAFT wording, the owner's to approve. A command's flush of
 # the home's holds could never deliver these (said once a session).
 ctxloom-compose-held-set-aside = set aside { $count } held facts of { $session }, which will never be recorded: { $why }; they are kept beside the session's hold under ~/.ctxloom/held, and not delivered again
+
+ctxloom-compose-unknown-backend = unknown backend "{ $backend }" (available: { $available })
+ctxloom-compose-unknown-runtime = unknown container runtime "{ $runtime }" ({ $known })
+ctxloom-compose-no-prune-runtime = container prune: no container runtime is available to prune
+ctxloom-compose-no-prune-runtime-fix = install and start docker or podman
+ctxloom-compose-no-build-runtime = container build: no container runtime is available to build with
+ctxloom-compose-no-build-runtime-fix = install and start docker or podman
+ctxloom-compose-devcontainer-exists = this project already has a devcontainer ({ $path }); edit it rather than scaffolding a new one - the agent image builds from it unless isolation_base says otherwise
+ctxloom-compose-not-ported = { $command } needs a live container runtime, and that part is not ported yet

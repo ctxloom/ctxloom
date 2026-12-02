@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 exit-code.workspace = true
 coded-diagnostic.workspace = true
-ctxloom-ports.workspace = true
 isolation-axes.workspace = true
 isolation-ports.workspace = true
 serde.workspace = true

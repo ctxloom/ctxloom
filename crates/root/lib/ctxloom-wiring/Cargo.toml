@@ -57,7 +57,6 @@ file-system.workspace = true
 liveness.workspace = true
 isolation-application.workspace = true
 container-cli.workspace = true
-container-runtime.workspace = true
 worktree-git.workspace = true
 tasks-ports.workspace = true
 project-registry.workspace = true

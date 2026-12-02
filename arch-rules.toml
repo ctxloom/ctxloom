@@ -206,11 +206,6 @@ reason = "test-only: the crate's own tests compile the served destroy (M5) throu
 # it is used for (moved here from the binary's workspace test, owner ruling
 # 2026-11-27); one that matches no finding is stale and fails.
 [[exception]]
-from = "container-cli"
-to = "isolation-application"
-reason = "its error and container rows, rendered"
-
-[[exception]]
 from = "ctxloom-cli"
 to = "library-application"
 reason = "the global `Flags` it parses"

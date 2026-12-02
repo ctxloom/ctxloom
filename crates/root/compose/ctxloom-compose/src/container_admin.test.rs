@@ -6,7 +6,7 @@
 //! content address: the image build is the live lane's, plan 5.6), and prune
 //! and build with a runtime present refuse as not ported rather than act.
 
-use exit_code::{Exit, ExitClass};
+use cli_support::{Exit, ExitClass};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -17,8 +17,7 @@ use isolation_ports::{
 
 use isolation_axes::Runtime;
 
-use super::container::{BASE, DEVCONTAINER_JSON};
-use super::{Containers, IsolationError, TOOLING_INSTRUCTIONS};
+use super::{ContainerError, Containers, BASE, DEVCONTAINER_JSON, TOOLING_INSTRUCTIONS};
 
 struct Machine {
     markers: Vec<String>,
@@ -152,7 +151,7 @@ fn check_of_an_unknown_backend_is_refused_naming_the_real_ones() {
         .unwrap_err();
     assert!(matches!(
         &error,
-        IsolationError::UnknownBackend { backend, available }
+        ContainerError::UnknownBackend { backend, available }
             if backend == "totally-bogus-engine" && available.contains("claude-code")
     ));
     assert_eq!(error.exit(), Exit::REFUSED);
@@ -234,7 +233,7 @@ fn build_of_an_unknown_backend_is_refused_before_any_daemon_is_touched() {
     let error = containers(no_machine(), engines(), &files)
         .build(Some("totally-bogus-engine"), None)
         .unwrap_err();
-    assert!(matches!(error, IsolationError::UnknownBackend { .. }));
+    assert!(matches!(error, ContainerError::UnknownBackend { .. }));
 }
 
 // prune: "A --runtime ctxloom does not know is refused, naming the ones it
@@ -245,7 +244,7 @@ fn prune_of_an_unknown_runtime_is_refused_naming_the_known_ones() {
     let error = containers(no_machine(), engines(), &files).prune(Some("rkt"), false);
     assert!(matches!(
         &error,
-        IsolationError::UnknownRuntime { runtime, known }
+        ContainerError::UnknownRuntime { runtime, known }
             if runtime == "rkt" && known == "alpha|beta"
     ));
     assert_eq!(error.exit(), Exit::REFUSED);
@@ -258,7 +257,7 @@ fn prune_with_no_runtime_is_refused() {
     let files = Files::default();
     for yes in [false, true] {
         let error = containers(no_machine(), engines(), &files).prune(None, yes);
-        assert!(matches!(error, IsolationError::NoPruneRuntime));
+        assert!(matches!(error, ContainerError::NoPruneRuntime));
         assert_eq!(error.exit(), Exit::REFUSED);
     }
 }
@@ -295,7 +294,7 @@ fn scaffold_refuses_an_existing_devcontainer_and_writes_nothing() {
             .scaffold()
             .unwrap_err();
         assert!(
-            matches!(&error, IsolationError::DevcontainerExists { path } if path.contains(".devcontainer")),
+            matches!(&error, ContainerError::DevcontainerExists { path } if path.contains(".devcontainer")),
             "{error:?}"
         );
         assert_eq!(
@@ -376,7 +375,7 @@ fn build_with_no_runtime_is_refused() {
     let error = containers(no_machine(), engines(), &files)
         .build(Some("mock"), None)
         .unwrap_err();
-    assert!(matches!(error, IsolationError::NoBuildRuntime));
+    assert!(matches!(error, ContainerError::NoBuildRuntime));
     assert_eq!(error.exit(), Exit::REFUSED);
 }
 
@@ -388,9 +387,9 @@ fn build_and_prune_with_a_runtime_refuse_as_not_ported() {
     let built = containers(beta(), engines(), &files)
         .build(Some("mock"), None)
         .unwrap_err();
-    assert!(matches!(built, IsolationError::NotPorted { .. }));
+    assert!(matches!(built, ContainerError::NotPorted { .. }));
     let pruned = containers(beta(), engines(), &files).prune(None, true);
-    assert!(matches!(pruned, IsolationError::NotPorted { .. }));
+    assert!(matches!(pruned, ContainerError::NotPorted { .. }));
     assert_eq!(pruned.exit(), Exit::REFUSED);
 }
 
@@ -418,19 +417,19 @@ fn build_considers_only_reachable_runtimes_narrowed_by_name() {
             .unwrap_err()
     };
     let down = [("alpha", false)];
-    assert!(matches!(build(&down, None), IsolationError::NoBuildRuntime));
+    assert!(matches!(build(&down, None), ContainerError::NoBuildRuntime));
     let mixed = [("alpha", false), ("beta", true)];
     assert!(matches!(
         build(&mixed, Some("alpha")),
-        IsolationError::NoBuildRuntime
+        ContainerError::NoBuildRuntime
     ));
     assert!(matches!(
         build(&mixed, Some("beta")),
-        IsolationError::NotPorted { .. }
+        ContainerError::NotPorted { .. }
     ));
     assert!(matches!(
         build(&mixed, None),
-        IsolationError::NotPorted { .. }
+        ContainerError::NotPorted { .. }
     ));
 }
 
@@ -450,18 +449,6 @@ fn check_of_a_runtime_whose_daemon_is_down_says_so_and_probes_no_image() {
     assert!(report.image.is_empty());
     assert!(!report.image_present);
     assert_eq!(report.guidance.len(), 1);
-}
-
-// The use-case trait delegates to the real operations.
-#[test]
-fn the_container_use_trait_delegates() {
-    use super::ContainerUse;
-    let files = Files::default();
-    let c = containers(beta(), engines(), &files);
-    assert!(matches!(
-        ContainerUse::build(&c, Some("mock"), None),
-        Err(IsolationError::NotPorted { .. })
-    ));
 }
 
 // An absent image is guided to its build, not left silent.

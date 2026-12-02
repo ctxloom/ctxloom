@@ -11,6 +11,7 @@
 pub mod capture;
 pub mod checkout;
 pub mod compose;
+pub mod container_admin;
 pub mod daemon;
 pub mod error;
 pub mod frontend;

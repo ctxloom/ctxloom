@@ -16,12 +16,12 @@
 mod commands;
 mod fault;
 mod text;
+mod uses;
 
-use cli_support::{Exit, ExitClass};
+use cli_support::Exit;
 use std::io::Write;
 
 use coded_diagnostic::Diagnostic;
-use isolation_application::ContainerUse;
 use presentation::{write_json, Format};
 
 pub use commands::nouns;
@@ -30,14 +30,10 @@ pub use fault::diagnostic_samples;
 pub use fault::{CliFault, EN_US};
 
 pub use cli_support::{Call, Failure};
+pub use uses::{CheckReport, ContainerUse, Declaration, ScaffoldReport, ToolingReport};
 
 fn failure(cause: impl Diagnostic + 'static, exit: Exit) -> Failure {
     Failure::new(cause, exit)
-}
-
-fn app(error: isolation_application::IsolationError) -> Failure {
-    let exit = error.exit();
-    failure(error, exit)
 }
 
 fn output(error: std::io::Error) -> Failure {
@@ -70,9 +66,7 @@ pub fn run<G>(
     match sub.subcommand() {
         None => return bare(call, out),
         Some(("check", m)) => {
-            let report = uses
-                .check(m.get_one::<String>("backend").map(String::as_str))
-                .map_err(app)?;
+            let report = uses.check(m.get_one::<String>("backend").map(String::as_str))?;
             match format {
                 Format::Text => text::check(&report, out),
                 _ => write_json(out, &report),
@@ -83,17 +77,16 @@ pub fn run<G>(
             uses.build(
                 m.get_one::<String>("backend").map(String::as_str),
                 m.get_one::<String>("runtime").map(String::as_str),
-            )
-            .map_err(app)?;
+            )?;
         }
         Some(("prune", m)) => {
-            return Err(app(uses.prune(
+            return Err(uses.prune(
                 m.get_one::<String>("runtime").map(String::as_str),
                 m.get_flag("yes"),
-            )));
+            ));
         }
         Some(("scaffold", _)) => {
-            let report = uses.scaffold().map_err(app)?;
+            let report = uses.scaffold()?;
             writeln!(out, "Devcontainer: {}", report.dir)
                 .and_then(|()| {
                     writeln!(
@@ -105,7 +98,7 @@ pub fn run<G>(
         }
         // `tooling` and `tooling list` are one command: the bare form lists.
         Some(("tooling", _)) => {
-            let report = uses.tooling().map_err(app)?;
+            let report = uses.tooling()?;
             match format {
                 Format::Text => text::tooling(&report, out),
                 _ => write_json(out, &report),

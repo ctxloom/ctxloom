@@ -3,12 +3,41 @@
 //! named where one applies.
 
 use cli_support::Exit;
-use isolation_application::{
-    CheckReport, ContainerUse, Declaration, IsolationError, ScaffoldReport, ToolingReport,
-};
+use coded_diagnostic::{code, Arg, Diagnostic};
 use presentation::Format;
 
-use super::{commands, run, Call, Failure};
+use super::{
+    commands, run, Call, CheckReport, ContainerUse, Declaration, Failure, ScaffoldReport,
+    ToolingReport,
+};
+
+/// A refusal the application raised, as the command receives it: its code and
+/// its exit are all the frontend passes on.
+#[derive(Debug)]
+struct Refusal(&'static str);
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl Diagnostic for Refusal {
+    fn code(&self) -> &str {
+        match self.0 {
+            "unknown-backend" => code!("unknown-backend"),
+            _ => code!("no-runtime"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        Vec::new()
+    }
+}
+
+fn refused(what: &'static str) -> Failure {
+    Failure::new(Refusal(what), Exit::REFUSED)
+}
 
 struct Fake {
     tooling: Vec<Declaration>,
@@ -29,43 +58,34 @@ fn report(backend: &str) -> CheckReport {
 }
 
 impl ContainerUse for Fake {
-    fn check(&self, backend: Option<&str>) -> Result<CheckReport, IsolationError> {
+    fn check(&self, backend: Option<&str>) -> Result<CheckReport, Failure> {
         match backend {
-            Some("bogus") => Err(IsolationError::UnknownBackend {
-                backend: "bogus".to_string(),
-                available: "claude-code, mock".to_string(),
-            }),
+            Some("bogus") => Err(refused("unknown-backend")),
             other => Ok(report(other.unwrap_or("claude-code"))),
         }
     }
 
-    fn build(&self, backend: Option<&str>, _: Option<&str>) -> Result<(), IsolationError> {
+    fn build(&self, backend: Option<&str>, _: Option<&str>) -> Result<(), Failure> {
         match backend {
-            Some("bogus") => Err(IsolationError::UnknownBackend {
-                backend: "bogus".to_string(),
-                available: "claude-code, mock".to_string(),
-            }),
-            _ => Err(IsolationError::NoBuildRuntime),
+            Some("bogus") => Err(refused("unknown-backend")),
+            _ => Err(refused("no-runtime")),
         }
     }
 
-    fn prune(&self, runtime: Option<&str>, _: bool) -> IsolationError {
+    fn prune(&self, runtime: Option<&str>, _: bool) -> Failure {
         match runtime {
-            Some("rkt") => IsolationError::UnknownRuntime {
-                runtime: "rkt".to_string(),
-                known: "docker|podman".to_string(),
-            },
-            _ => IsolationError::NoPruneRuntime,
+            Some("rkt") => refused("unknown-backend"),
+            _ => refused("no-runtime"),
         }
     }
 
-    fn scaffold(&self) -> Result<ScaffoldReport, IsolationError> {
+    fn scaffold(&self) -> Result<ScaffoldReport, Failure> {
         Ok(ScaffoldReport {
             dir: ".devcontainer".to_string(),
         })
     }
 
-    fn tooling(&self) -> Result<ToolingReport, IsolationError> {
+    fn tooling(&self) -> Result<ToolingReport, Failure> {
         Ok(ToolingReport {
             instructions: "INSTRUCTIONS FOR THE LLM".to_string(),
             declarations: self.tooling.clone(),
@@ -170,10 +190,7 @@ fn an_unknown_backend_fails_check_and_build_alike() {
     for verb in ["check", "build"] {
         let (result, _) = go(&fake(), &["container", verb, "bogus"], None);
         let failure = result.unwrap_err();
-        assert_eq!(
-            failure.cause.code(),
-            "isolation-application-unknown-backend"
-        );
+        assert_eq!(failure.cause.code(), "container-cli-unknown-backend");
         assert_eq!(failure.exit, Exit::REFUSED);
     }
 }
@@ -210,10 +227,7 @@ fn the_deleted_keys_and_flags_are_rejected_as_unknown() {
 fn prune_refusals_carry_their_exit_codes() {
     let (result, out) = go(&fake(), &["container", "prune"], None);
     let failure = result.unwrap_err();
-    assert_eq!(
-        failure.cause.code(),
-        "isolation-application-no-prune-runtime"
-    );
+    assert_eq!(failure.cause.code(), "container-cli-no-runtime");
     assert_eq!(failure.exit, Exit::REFUSED);
     assert!(out.is_empty());
     let (result, _) = go(&fake(), &["container", "prune", "--runtime", "rkt"], None);

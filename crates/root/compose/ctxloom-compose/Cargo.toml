@@ -12,6 +12,7 @@ coded-diagnostic.workspace = true
 angzarr-embedded = { workspace = true, features = ["sqlite"] }
 presentation.workspace = true
 angzarr-yaml.workspace = true
+isolation-axes.workspace = true
 isolation-ports.workspace = true
 clap.workspace = true
 config-files.workspace = true

@@ -158,3 +158,37 @@ fn the_configured_default_is_the_one_a_bare_command_means_when_it_is_an_engine()
         "a default that is no engine here is passed over"
     );
 }
+
+// The command's exit is the refusal's own: a machine with no runtime to prune
+// with declines (48), and the report of a check is carried across whole.
+#[test]
+fn the_admin_ends_a_refused_command_with_its_own_exit_and_carries_a_report() {
+    use cli_support::Exit;
+    use container_cli::ContainerUse;
+
+    let (_temp, engines) = engines_of(&["claude", "mock"], None);
+    let (_temp2, companions) = registered(&[], &[]);
+    let temp = root();
+    let work = temp.root().to_path_buf();
+    let base = crate::fixtures::host_snapshot();
+    let env = Arc::new(EnvSnapshot::from_parts(
+        base.flavor(),
+        Ok(work),
+        base.temp_dir().to_path_buf(),
+        vec![("PATH".into(), "/nonexistent-for-the-test".into())],
+    ));
+    let admin = super::Admin(ctxloom_compose::container_admin::Containers::on_host(
+        fs(),
+        env,
+        engines,
+        companions,
+        content_fs::UserFilesFs::new(fs()),
+    ));
+    let refused = admin.prune(None, false);
+    assert_eq!(refused.exit, Exit::REFUSED);
+    assert_eq!(refused.cause.code(), "ctxloom-compose-no-prune-runtime");
+    let report = admin.check(Some("mock")).unwrap();
+    assert_eq!(report.backend, "mock");
+    assert_eq!(report.runtime, "none");
+    assert!(!report.reachable);
+}

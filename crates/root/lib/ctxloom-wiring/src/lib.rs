@@ -35,6 +35,7 @@ pub use ctxloom_compose::{store_verb, test_error};
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut all = ctxloom_compose::diagnostic_samples();
+    all.extend(ctxloom_compose::container_admin::diagnostic_samples());
     all.extend(daemon::shutdown::samples());
     all
 }

@@ -46,6 +46,9 @@ run-ports-sealing-no-key-fix = register the project by running ctxloom in it, th
 run-ports-sealing-bad-key = the stored seal key { $file } of the project { $project } is not a key: it must be 64 hexadecimal digits
 run-ports-sealing-unknown-key = a value of the project { $project } was sealed to the key { $key_id }, which is not the project's stored seal key
 run-ports-sealing-unknown-key-fix = the value cannot be opened: set it again, or restore the stored key it was sealed to
+# DRAFT wording, the owner's to approve.
+run-ports-dotenv-seal-key-ignored = the project's .env names { $variable }, which is no longer read: ctxloom keeps each project's seal key itself
+run-ports-dotenv-seal-key-ignored-fix = remove the line from .env; a value sealed under that key can no longer be opened, so set it again
 run-ports-sealing-seal = could not seal { $field }: { $ext_err_txt }
 run-ports-sealing-open = could not open the sealed { $field }: { $ext_err_txt }
 run-ports-process-io = could not ask about or end the process: { $error }

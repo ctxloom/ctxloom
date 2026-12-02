@@ -12,11 +12,11 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use crate::spawning::Spawning;
 use agent_client_protocol::v1::schema::{
     RequestPermissionOutcome, RequestPermissionRequest, SelectedPermissionOutcome,
     SessionNotification, StopReason,
 };
+use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
 use run_ports::{scripted_process, Handing};
 use run_ports::{

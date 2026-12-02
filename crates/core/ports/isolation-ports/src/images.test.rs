@@ -8,6 +8,8 @@ fn dockerfile(path: &str) -> Devcontainer {
     Devcontainer {
         path: path.to_string(),
         compose: false,
+        containerfile: "/p/.devcontainer/Dockerfile".to_string(),
+        context: "/p/.devcontainer".to_string(),
     }
 }
 
@@ -21,7 +23,7 @@ fn an_unset_base_adopts_the_projects_devcontainer() {
     let dc = dockerfile(".devcontainer/devcontainer.json");
     assert_eq!(
         source_of(None, Some(&dc)),
-        Ok(Source::Devcontainer(dc.path.clone()))
+        Ok(Source::Devcontainer(dc.clone()))
     );
 }
 
@@ -59,6 +61,8 @@ fn a_compose_devcontainer_is_refused_where_it_would_be_the_base() {
     let dc = Devcontainer {
         path: ".devcontainer/devcontainer.json".to_string(),
         compose: true,
+        containerfile: String::new(),
+        context: String::new(),
     };
     let refused = Err(ImageError::ComposeDevcontainer {
         path: dc.path.clone(),

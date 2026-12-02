@@ -24,3 +24,88 @@ pub(crate) fn answers(
         .and_then(|outcome| outcome.status)
         .is_some_and(|status| status.success())
 }
+
+/// The engine commands that are not a container's `create`: each form has its
+/// own variant, so no caller writes engine flags of its own.
+pub(crate) enum EngineCommand<'a> {
+    ImageInspect(&'a str),
+    Build {
+        tag: &'a str,
+        base_arg: Option<&'a str>,
+        file: &'a Path,
+        context: &'a Path,
+    },
+    Tag {
+        from: &'a str,
+        to: &'a str,
+    },
+    /// The `ctxloom-agent-*` images, one `repository:tag` per line, those
+    /// older than `until` when given.
+    AgentImages {
+        until: Option<&'a str>,
+    },
+    ImageRemove(&'a str),
+}
+
+impl EngineCommand<'_> {
+    fn args(&self) -> Vec<String> {
+        let words = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+        match self {
+            EngineCommand::ImageInspect(image) => words(&["image", "inspect", image]),
+            EngineCommand::Build {
+                tag,
+                base_arg,
+                file,
+                context,
+            } => {
+                let mut args = words(&["build", "-t", tag]);
+                if let Some(base) = base_arg {
+                    args.extend(words(&["--build-arg", &format!("BASE_IMAGE={base}")]));
+                }
+                args.extend(words(&["-f", &file.display().to_string()]));
+                args.push(context.display().to_string());
+                args
+            }
+            EngineCommand::Tag { from, to } => words(&["tag", from, to]),
+            EngineCommand::AgentImages { until } => {
+                let mut args = words(&[
+                    "images",
+                    "--format",
+                    "{{.Repository}}:{{.Tag}}",
+                    "--filter",
+                    "reference=ctxloom-agent-*",
+                ]);
+                if let Some(until) = until {
+                    args.extend(words(&["--filter", &format!("until={until}")]));
+                }
+                args
+            }
+            EngineCommand::ImageRemove(image) => words(&["image", "rm", image]),
+        }
+    }
+}
+
+/// What a finished engine command left.
+pub(crate) struct Ran {
+    pub success: bool,
+    pub stdout: String,
+}
+
+/// Run `command` under `bin` in `env`, bounded by `deadline`: `None` when it
+/// could not be run or ran out of time.
+pub(crate) fn run(
+    bin: &Path,
+    command: &EngineCommand,
+    env: &EnvSnapshot,
+    deadline: Duration,
+    drain_grace: Duration,
+) -> Option<Ran> {
+    let spec = Spec::new(bin).args(command.args()).envs(env.vars());
+    let within = Within::new(deadline).drain_grace(drain_grace);
+    let outcome = run_within(&spec, &within).ok()?;
+    let status = outcome.status?;
+    Some(Ran {
+        success: status.success(),
+        stdout: String::from_utf8_lossy(&outcome.stdout).into_owned(),
+    })
+}

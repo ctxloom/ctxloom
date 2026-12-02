@@ -9,6 +9,7 @@
 
 mod bind;
 mod exec;
+mod images;
 mod markers;
 mod runtimes;
 mod spec;
@@ -16,6 +17,7 @@ mod spec;
 pub use bind::{
     bind_for, check_plan, BindRefusal, ContainerRuntime, PlatformFacts, Probe, Runtime,
 };
+pub use images::{HostImages, ImageFailure, ImageLayers};
 pub use markers::{markers_from, Machine, Real};
 pub use runtimes::HostRuntimes;
 pub use spec::{
@@ -34,6 +36,7 @@ pub const EN_US: (&str, &str) = (
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut samples = bind::diagnostic_samples();
     samples.extend(spec::diagnostic_samples());
+    samples.extend(images::diagnostic_samples());
     samples
 }
 

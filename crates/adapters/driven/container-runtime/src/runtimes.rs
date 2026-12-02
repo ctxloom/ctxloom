@@ -15,7 +15,7 @@ const DRAIN_GRACE: Duration = Duration::from_secs(2);
 /// Runtimes found on a `PATH`.
 pub struct HostRuntimes {
     fs: Arc<dyn Fs>,
-    env: Arc<EnvSnapshot>,
+    pub(crate) env: Arc<EnvSnapshot>,
     pub(crate) dirs: Vec<PathBuf>,
     pub(crate) answer_within: Duration,
     pub(crate) drain_grace: Duration,
@@ -54,10 +54,18 @@ impl HostRuntimes {
 }
 
 impl HostRuntimes {
+    /// Whether `runtime` has `image` locally.
+    pub(crate) fn image_present_by_name(&self, runtime: &str, image: &str) -> bool {
+        RUNTIMES.contains(&runtime)
+            && self
+                .find(runtime)
+                .is_some_and(|bin| self.answers(&bin, &["image", "inspect", image]))
+    }
+
     /// The executable `name` on the searched directories, by the file names
     /// the host looks a command up by (`docker`; on Windows `docker.exe` and
     /// the rest of `PATHEXT`'s).
-    fn find(&self, name: &str) -> Option<PathBuf> {
+    pub(crate) fn find(&self, name: &str) -> Option<PathBuf> {
         let names = self
             .fs
             .os()
@@ -84,7 +92,7 @@ impl HostRuntimes {
 }
 
 /// The names ctxloom knows container runtimes by, in preference order.
-const RUNTIMES: [&str; 2] = ["docker", "podman"];
+pub(crate) const RUNTIMES: [&str; 2] = ["docker", "podman"];
 
 impl ContainerRuntimes for HostRuntimes {
     fn known(&self) -> Vec<String> {
@@ -115,9 +123,6 @@ impl ContainerRuntimes for HostRuntimes {
     }
 
     fn image_present(&self, runtime: &str, image: &str) -> bool {
-        RUNTIMES.contains(&runtime)
-            && self
-                .find(runtime)
-                .is_some_and(|bin| self.answers(&bin, &["image", "inspect", image]))
+        self.image_present_by_name(runtime, image)
     }
 }

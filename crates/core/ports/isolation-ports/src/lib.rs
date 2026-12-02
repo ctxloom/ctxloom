@@ -20,7 +20,9 @@ mod images;
 pub use chosen::{Chosen, LayerMounts, Mask, MaskShape, ProjectMaps, Protected};
 #[cfg(any(test, feature = "test-support"))]
 pub use images::diagnostic_samples;
-pub use images::{identity, source_of, tag, Devcontainer, ImageChoice, ImageError, Images, Source};
+pub use images::{
+    identity, is_image_ref, source_of, tag, Devcontainer, ImageChoice, ImageError, Images, Source,
+};
 
 use coded_diagnostic::Diagnostic;
 

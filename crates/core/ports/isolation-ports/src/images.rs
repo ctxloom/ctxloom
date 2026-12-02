@@ -26,8 +26,13 @@ const WORD_DEVCONTAINER: &str = "devcontainer";
 pub struct Devcontainer {
     /// The `devcontainer.json` that was found.
     pub path: String,
-    /// Whether it is a docker-compose devcontainer, which is refused.
+    /// Whether it is a compose devcontainer, which is refused.
     pub compose: bool,
+    /// The Containerfile (Dockerfile) its `build` names, as an absolute path (empty when
+    /// `compose`).
+    pub containerfile: String,
+    /// The directory that Dockerfile builds in, as an absolute path.
+    pub context: String,
 }
 
 /// Where the base of an agent image comes from.
@@ -36,7 +41,7 @@ pub enum Source {
     /// ctxloom's own base image.
     Fallback,
     /// The project's devcontainer, by its `devcontainer.json`.
-    Devcontainer(String),
+    Devcontainer(Devcontainer),
     /// A local image the user named.
     Local(String),
 }
@@ -73,7 +78,7 @@ pub fn source_of(
         Some(WORD_DEVCONTAINER) => {
             adopt(devcontainer).and_then(|found| found.ok_or(ImageError::DevcontainerMissing))
         }
-        Some(reference) if image_ref(reference) => Ok(Source::Local(reference.to_string())),
+        Some(reference) if is_image_ref(reference) => Ok(Source::Local(reference.to_string())),
         Some(value) => Err(ImageError::BaseInvalid {
             value: value.to_string(),
         }),
@@ -86,13 +91,13 @@ fn adopt(devcontainer: Option<&Devcontainer>) -> Result<Option<Source>, ImageErr
         Some(found) if found.compose => Err(ImageError::ComposeDevcontainer {
             path: found.path.clone(),
         }),
-        Some(found) => Ok(Some(Source::Devcontainer(found.path.clone()))),
+        Some(found) => Ok(Some(Source::Devcontainer(found.clone()))),
         None => Ok(None),
     }
 }
 
-/// A local image ref: letters, digits and `. _ - / : @`, not leading with `-`.
-fn image_ref(value: &str) -> bool {
+/// Whether `value` is a local image ref: letters, digits and `. _ - / : @`, not leading with `-`.
+pub fn is_image_ref(value: &str) -> bool {
     !value.is_empty()
         && !value.starts_with('-')
         && value
@@ -137,9 +142,17 @@ pub trait Images {
     fn present(&self, runtime: &str, choice: &ImageChoice) -> bool;
 
     /// Build `choice`'s image under `runtime`; the only place a base image is
-    /// pulled. `project_dir` is the directory a devcontainer's paths are
-    /// relative to.
-    fn build(&self, runtime: &str, choice: &ImageChoice, project_dir: &str) -> Result<(), Failure>;
+    /// pulled.
+    fn build(&self, runtime: &str, choice: &ImageChoice) -> Result<(), Failure>;
+
+    /// The images ctxloom built under `runtime` (`ctxloom-agent-*`), narrowed
+    /// to those older than `older_than` (a duration such as `72h`, which the
+    /// runtime reads) when given.
+    fn agent_images(&self, runtime: &str, older_than: Option<&str>)
+        -> Result<Vec<String>, Failure>;
+
+    /// Remove the image named `image` under `runtime`.
+    fn remove(&self, runtime: &str, image: &str) -> Result<(), Failure>;
 }
 
 impl fmt::Display for ImageError {

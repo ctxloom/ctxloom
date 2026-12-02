@@ -446,6 +446,70 @@ fn a_command_asked_to_stop_ends_though_its_watch_says_nothing() {
     assert_eq!(ended.failure.cause.code(), "session-cli-output");
 }
 
+/// A source that counts its opens and asks the command to stop once its
+/// feeds have been idle `after` ticks in all.
+struct Counting {
+    opens: RefCell<usize>,
+    ticks: std::rc::Rc<RefCell<usize>>,
+    after: usize,
+}
+
+/// A watch that never speaks and, by default, is never opened again.
+struct Mute(std::rc::Rc<RefCell<usize>>);
+
+impl TopFeed for Mute {
+    fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
+        None
+    }
+
+    fn within(&mut self, _: std::time::Duration) -> crate::Within {
+        *self.0.borrow_mut() += 1;
+        crate::Within::Idle
+    }
+}
+
+impl TopSource for Counting {
+    fn open(
+        &self,
+        _all: bool,
+        _make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
+    ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+        *self.opens.borrow_mut() += 1;
+        Ok(Some(Box::new(Mute(std::rc::Rc::clone(&self.ticks)))))
+    }
+
+    fn wait(&self) {}
+
+    fn stopped(&self) -> Option<Failure> {
+        (*self.ticks.borrow() >= self.after).then(|| {
+            fault(CliFault::Output {
+                ext_err_txt: "stopped".into(),
+            })
+        })
+    }
+}
+
+// A watch is opened again after a silence only where it says so: one that
+// does not stays the one watch however long it is idle.
+#[test]
+fn a_watch_that_does_not_ask_to_be_reopened_is_never_opened_again_when_idle() {
+    let source = Counting {
+        opens: RefCell::new(0),
+        ticks: std::rc::Rc::default(),
+        after: REOPEN_AFTER_TICKS * 3,
+    };
+    top(
+        &args(&["top"]),
+        &source,
+        &NoAnswers,
+        Format::Json,
+        (true, false, Look::default()),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+    assert_eq!(*source.opens.borrow(), 1);
+}
+
 #[test]
 fn test_the_json_stream_is_colour_free_even_where_the_terminal_has_colour() {
     let source = Source {

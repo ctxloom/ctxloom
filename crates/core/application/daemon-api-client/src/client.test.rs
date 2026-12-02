@@ -7,7 +7,10 @@ use daemon_ports::{Any, Called, DaemonApi};
 use daemon_proto::v1;
 use exit_code::{Exit, ExitClass};
 
-use super::{newer, reconcile, reconcile_session, resolve, stop, CallError, Reconciled, SkewError};
+use super::{
+    newer, reconcile, reconcile_session, resolve, session_in, stop, CallError, Reconciled,
+    SkewError,
+};
 
 /// A daemon that hosts `hosted`, answers `stop` as told, and keeps what it
 /// was asked.
@@ -487,4 +490,23 @@ fn newer_is_run_ports_one_function() {
         assert_eq!(newer(a, b), run_ports::newer(a, b), "{a} vs {b}");
     }
     assert!(newer("v0.2.0-aaaaaaa", "v0.1.0-bbbbbbb"));
+}
+
+// A full name a command refuses is said as a diagnostic that carries each of
+// its args' values, not only its code.
+#[test]
+fn a_session_in_another_project_is_refused_carrying_its_name_and_both_projects() {
+    let text = "projects/calm-otter/sessions/brisk-copper-moth";
+    let Err(Called::Diagnosed { code, args }) = session_in("projects/brisk-lynx", text) else {
+        panic!("a foreign project's session is a diagnostic");
+    };
+    assert_eq!(code, "library-api-name-foreign-project");
+    assert_eq!(
+        args,
+        [
+            ("name".to_string(), text.to_string()),
+            ("project".to_string(), "projects/calm-otter".to_string()),
+            ("acting".to_string(), "projects/brisk-lynx".to_string()),
+        ]
+    );
 }

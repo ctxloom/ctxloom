@@ -55,10 +55,15 @@ pub use capture::{
 };
 pub use checkout::{checkout_file, checkout_harp, checkout_tree, mint_checkout_harp};
 pub use compose::engines;
-/// The container runtime's diagnostics, for the binary's catalog test: the
-/// binary reaches the engine adapter through this crate only.
+/// The container runtime's and the isolation ports' diagnostics, for the
+/// binary's catalog test: the binary reaches the engine adapter through this
+/// crate only.
 #[cfg(any(test, feature = "test-support"))]
-pub use container_runtime::diagnostic_samples as container_diagnostic_samples;
+pub fn container_diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
+    let mut samples = container_runtime::diagnostic_samples();
+    samples.extend(isolation_ports::diagnostic_samples());
+    samples
+}
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{LibError, EN_US};
@@ -176,6 +181,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         run_launcher::EN_US,
     ]);
     sources.push(container_runtime::EN_US);
+    sources.push(isolation_ports::EN_US);
     sources.extend(hook_listener::CATALOGS);
     sources.push(hook_tls::EN_US);
     sources.push(engine_claude::EN_US);

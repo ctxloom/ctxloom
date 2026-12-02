@@ -15,10 +15,20 @@
 use std::path::{Path, PathBuf};
 
 mod chosen;
+mod images;
 
 pub use chosen::{Chosen, LayerMounts, Mask, MaskShape, ProjectMaps, Protected};
+#[cfg(any(test, feature = "test-support"))]
+pub use images::diagnostic_samples;
+pub use images::{identity, source_of, tag, Devcontainer, ImageChoice, ImageError, Images, Source};
 
 use coded_diagnostic::Diagnostic;
+
+/// This crate's en-US messages, its name first.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
 
 /// Why an adapter could not do what it was asked: its own diagnostic.
 pub type Failure = Box<dyn Diagnostic>;

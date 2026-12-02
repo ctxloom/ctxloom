@@ -87,6 +87,25 @@ pub(crate) fn writes(
     }
 }
 
+/// The edit that makes the project's `default` profile include
+/// ctxloom-default's general bundles, as `profile edit --add-bundle` asks
+/// it, under a request id derived from the init's own.
+pub(crate) fn inheritance(
+    parent: &str,
+    request: &v1::InitProjectRequest,
+) -> v1::UpdateProfileRequest {
+    v1::UpdateProfileRequest {
+        profile: Some(v1::Profile {
+            name: format!("{parent}/bundles/project/profiles/default"),
+            ..<v1::Profile as Default>::default()
+        }),
+        add_bundles: init_application::default_profile_bundles(),
+        request_id: derived_id(&request.request_id, "setup:inherit-default"),
+        caller: request.caller.clone(),
+        ..v1::UpdateProfileRequest::default()
+    }
+}
+
 /// The runtime a first init writes: `--runtime`, else the answer to the
 /// runtime question; none when neither names one of the three axes.
 fn runtime_of(request: &v1::InitProjectRequest) -> String {
@@ -109,6 +128,33 @@ fn result(kind: &str, name: &str, outcome: &str, error: Option<v1::Notice>) -> v
 }
 
 impl<E: Edge + 'static> Api<E> {
+    /// The `default` profile includes ctxloom-default's general bundles when
+    /// the remote is registered, whether or not its clone fetched anything
+    /// (the notice of a failed clone says to run `deps pull`). A person who
+    /// declined the remote at the prompt gets a bare profile.
+    async fn inherit_default(
+        &self,
+        request: &v1::InitProjectRequest,
+        parent: &str,
+        done: &mut v1::InitProjectResponse,
+    ) {
+        let registered = done
+            .remotes
+            .iter()
+            .any(|r| r.remote_id == init_application::DEFAULT_REMOTE_ID && r.registered);
+        if !registered {
+            return;
+        }
+        let edit = inheritance(parent, request);
+        let wrote = self
+            .library_write(&edit, "profile edit", |library, flags, apply| {
+                library_api::served_writes::update_profile::plan(library, flags, &edit, apply)
+            })
+            .await;
+        done.setup
+            .push(outcome("inherit", "default", wrote.map(|_| ())));
+    }
+
     /// The default setup of a first init under `parent` (module docs), what
     /// came of each write said in `done.setup`; never a failure of the init.
     pub(crate) async fn default_setup(
@@ -117,6 +163,7 @@ impl<E: Edge + 'static> Api<E> {
         parent: &str,
         done: &mut v1::InitProjectResponse,
     ) {
+        self.inherit_default(request, parent, done).await;
         let Ok((site, _)) = self
             .resolve(
                 request.target(),

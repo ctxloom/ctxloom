@@ -180,3 +180,16 @@ fn test_the_interview_asks_where_agents_run_only_when_init_made_none() {
     assert!(words.contains("If there are agents, do not ask this at all."));
     assert!(words.contains("Pass `--runtime` on every agent"));
 }
+
+// The default profile inherits ctxloom-default's general bundles, so the
+// prompt says so, and says how to fetch them when the clone failed.
+#[test]
+fn test_the_interview_says_the_default_profile_includes_the_general_bundles_and_how_to_fetch_them()
+{
+    let words = SETUP_INTERVIEW
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(words.contains("`ctxloom-default/conduct`"));
+    assert!(words.contains("`ctxloom deps pull`"));
+}

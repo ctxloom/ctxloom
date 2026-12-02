@@ -5103,9 +5103,9 @@ model with, read through the catalog as init's interview is), in
 carries no fragment, profile or tag, no profile includes it, and no session
 is handed it; only the init and distill activities read it. The four
 ctxloom-default bundles are no longer built in, and `init` and `config
-create` seed a BARE `default` profile that inherits nothing: coding guidance
-comes from a remote, and a first `init` registers ctxloom-default as one (see
-the last paragraph of this section). The catalog
+create` scaffold a BARE `default` profile that names no bundle; a first
+`init` then registers ctxloom-default and makes that profile include its
+general bundles (see the last paragraph of this section). The catalog
 lists it under the read-only built-in origin `ctxloom/builtin` (ruling 127;
 `Catalog::with_builtins`, joined by the composition root through
 `Library::with_builtins`; `bundle list` gives `origin: BUILTIN` (OD-40) in
@@ -5140,9 +5140,15 @@ repositories were asked for (text: a line on stdout; json:
 A re-run asks nothing and registers only what `--remote` names. A clone that
 fails (offline) never fails init: the remote stays registered and the coded
 notice `deps-application-notice-remote-not-fetched` says its content was not
-fetched. The seeded `default` profile stays bare; the content is the remote's,
-chosen in the setup interview, and `init prompt` tells the LLM to ask which
-repositories to add and pass them as `--remote`.
+fetched. A first `init` that registers ctxloom-default also makes the `default`
+profile INHERIT its general bundles (owner ruling 2026-12-02, superseding 117 for
+`init`): `init_application::default_profile_bundles` (`ctxloom-default/conduct`,
+`/code-quality`, `/ai-coding-general`), added by `daemon_api::init_setup::inheritance`
+as `profile edit --add-bundle` adds them. The inheritance is written once the remote
+is REGISTERED, whether or not its clone fetched anything; the failed-clone notice
+says to run `ctxloom deps pull`. `--bare`, and declining the remote at the prompt,
+leave the profile bare. `init prompt` tells the LLM to ask which repositories to
+add and pass them as `--remote`.
 
 A first `init` also makes the DEFAULT SETUP (`init_application::setup`, written
 by `daemon_api::init_setup` through the existing `library_write` use cases):

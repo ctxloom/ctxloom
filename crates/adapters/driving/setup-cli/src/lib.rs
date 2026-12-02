@@ -479,6 +479,11 @@ fn say_setup(
         match (made.kind.as_str(), made.outcome.as_str()) {
             ("profile", "created") => writeln!(out, "Created profile \"{}\"", made.name),
             ("agent", "created") => writeln!(out, "Created agent \"{}\"", made.name),
+            ("inherit", "created") => writeln!(
+                out,
+                "Profile \"{}\" includes ctxloom-default's general bundles",
+                made.name
+            ),
             ("default-agent", "created") => writeln!(out, "Default agent: {}", made.name),
             _ => {
                 let why = Notice::text(format!(

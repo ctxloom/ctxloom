@@ -101,6 +101,20 @@ pub struct Plan {
     pub default_agent: &'static str,
 }
 
+/// ctxloom-default's language-independent bundles, which a first init's
+/// `default` profile includes (owner ruling 2026-12-02, superseding 117),
+/// each named under the default remote.
+const GENERAL_BUNDLES: [&str; 3] = ["conduct", "code-quality", "ai-coding-general"];
+
+/// The bundle references the `default` profile gains from a first init that
+/// registered ctxloom-default.
+pub fn default_profile_bundles() -> Vec<String> {
+    GENERAL_BUNDLES
+        .iter()
+        .map(|bundle| format!("{}/{bundle}", crate::DEFAULT_REMOTE_ID))
+        .collect()
+}
+
 /// The orchestrator's delegation fragment, ctxloom's own built-in.
 const DELEGATE: &str = "ctxloom#fragments/delegate-to-children";
 

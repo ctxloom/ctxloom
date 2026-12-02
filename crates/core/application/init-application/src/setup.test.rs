@@ -140,3 +140,25 @@ fn test_the_runtime_choices_are_the_three_axes_and_host_leads() {
         ["host", "container-rootless", "container-rootful"]
     );
 }
+
+#[test]
+fn test_the_default_profile_inherits_ctxloom_defaults_general_bundles() {
+    assert_eq!(
+        default_profile_bundles(),
+        [
+            "ctxloom-default/conduct",
+            "ctxloom-default/code-quality",
+            "ctxloom-default/ai-coding-general"
+        ]
+    );
+}
+
+#[test]
+fn test_every_inherited_bundle_is_named_under_the_default_remote() {
+    for bundle in default_profile_bundles() {
+        assert!(
+            bundle.starts_with(&format!("{}/", crate::DEFAULT_REMOTE_ID)),
+            "{bundle}"
+        );
+    }
+}

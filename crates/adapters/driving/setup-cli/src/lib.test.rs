@@ -289,6 +289,13 @@ fn made_setup(
             outcome: "created".to_string(),
             ..v1::InitSetupResult::default()
         };
+        if request
+            .remotes
+            .iter()
+            .any(|r| r.remote_id == init_application::DEFAULT_REMOTE_ID)
+        {
+            done.setup.push(said("inherit", "default"));
+        }
         done.setup
             .extend(plan.profiles.iter().map(|p| said("profile", &p.name)));
         if runtime.is_empty() {
@@ -1055,6 +1062,7 @@ fn init_of_a_new_project_says_what_it_made_and_registers_the_default_remote() {
         r.out,
         format!(
             "Created ctxloom directory: /work/.ctxloom\nAdded remote \"ctxloom-default\": {DEFAULT_URL}\n\
+             Profile \"default\" includes ctxloom-default's general bundles\n\
              Created profile \"orchestrator\"\nCreated profile \"working\"\nCreated profile \"reader\"\n\
              Created profile \"triage\"\nCreated profile \"distiller\"\nCreated profile \"reviewer-rust\"\n\
              {}\n{}\n",
@@ -1580,6 +1588,24 @@ fn init_at_a_terminal_asks_where_agents_run_once_and_says_where_they_run() {
         !out.contains(init_application::NO_AGENTS_WITHOUT_RUNTIME),
         "{out}"
     );
+    assert!(
+        out.contains("Profile \"default\" includes ctxloom-default's general bundles"),
+        "{out}"
+    );
+}
+
+/// A person who declines ctxloom-default at the prompt keeps a bare
+/// `default` profile: nothing is said about inheriting.
+#[test]
+fn init_with_the_default_remote_declined_says_nothing_of_inheriting() {
+    let person = Person {
+        terminal: true,
+        yes: false,
+        lines: &["", "", "", "host", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init"], &person, fresh_with_origins);
+    assert!(!out.contains("general bundles"), "{out}");
 }
 
 /// `--runtime` answers it: no question, and the agents are made.

@@ -4,7 +4,7 @@
 use daemon_proto::v1;
 use init_application::{setup_plan, Language};
 
-use super::{writes, SetupWrites};
+use super::{inheritance, writes, SetupWrites};
 
 const PARENT: &str = "projects/amber-quiet-heron";
 const REQUEST_ID: &str = "0a8a9d0a-72e1-4a53-a8d6-1e0f6f7d9b11";
@@ -103,4 +103,27 @@ fn test_an_init_with_no_request_id_derives_none() {
     let request = v1::InitProjectRequest::default();
     let made = writes(&setup_plan(&[]), (PARENT, "claude-code", "host"), &request);
     assert!(made.profiles.iter().all(|p| p.request_id.is_empty()));
+}
+
+#[test]
+fn test_the_default_profile_is_edited_to_add_the_general_bundles_under_the_project() {
+    let request = v1::InitProjectRequest {
+        request_id: REQUEST_ID.to_string(),
+        ..v1::InitProjectRequest::default()
+    };
+    let edit = inheritance(PARENT, &request);
+    assert_eq!(
+        edit.profile.as_ref().unwrap().name,
+        format!("{PARENT}/bundles/project/profiles/default")
+    );
+    assert_eq!(
+        edit.add_bundles,
+        [
+            "ctxloom-default/conduct",
+            "ctxloom-default/code-quality",
+            "ctxloom-default/ai-coding-general"
+        ]
+    );
+    assert_ne!(edit.request_id, REQUEST_ID, "derived, so a retry finds it");
+    assert!(edit.add_parents.is_empty() && edit.remove_bundles.is_empty());
 }

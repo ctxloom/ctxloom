@@ -186,13 +186,17 @@ feature file; it belongs in git history.
   catalog, so the project's copy is what it opens with (one without it is refused). A write to it is refused
   (`library-application-write-builtin-read-only`), naming the override (`bundle export`
   into the project's bundles directory). The scaffold seeds a BARE `default` profile,
-  which inherits nothing, and no remote. A first `init` then registers
+  which names no bundle, and no remote. A first `init` then registers
   `ctxloom-default` as a trusted remote (owner ruling 2026-12-02, superseding 110 and 111
   for init): `--bare` opts out; at a terminal it confirms the default
   (`[Y/n]`) and asks for more repositories until a blank line, each added as `--remote`
   adds one; off a terminal nothing is asked, only the flags apply, and the output says
   no additional repositories were asked for. A clone that fails (offline) does not fail
-  init: the remote stays registered and a coded notice says its content was not fetched.
+  init: the remote stays registered and a coded notice says its content was not fetched
+  and to run `ctxloom deps pull`. A first init also makes the `default` profile include
+  ctxloom-default's general bundles (conduct, code-quality, ai-coding-general; owner
+  ruling 2026-12-02, superseding 117 for init), written whether or not the clone fetched
+  them; `--bare`, or declining the remote, leaves it bare.
   `init prompt` tells the LLM to ask which repositories to add and pass them as
   `--remote`. A first `init` also makes default profiles (orchestrator, working,
   reader, triage, distiller, and a reviewer per language detected from the project's

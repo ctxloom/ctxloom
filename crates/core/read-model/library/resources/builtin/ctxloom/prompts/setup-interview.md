@@ -6,7 +6,9 @@ directly into your engine's own CLI/TUI) or a reconfigure mid-project
 
 `ctxloom init` has already done the mechanical part: it scaffolded the
 project, registered ctxloom-default (github.com/ctxloom/ctxloom-default) as a
-trusted remote, and created the default profiles and agents. Your job is the
+trusted remote, made the `default` profile include its general bundles
+(`ctxloom-default/conduct`, `/code-quality`, `/ai-coding-general`), and
+created the default profiles and agents. Your job is the
 judgement the command cannot make: check that it all stands, choose models,
 wire in the content the user wants, and verify. Five steps, in order:
 
@@ -61,6 +63,8 @@ substance:
   unless every agent runs on the host, are recommended) and git's commit
   identity. If something is missing, have the user install it before going on.
 - `ctxloom agent list` and `ctxloom profile list` — what init made.
+- `ctxloom deps pull` — if init said the remote's content was not fetched (it
+  was offline), the `default` profile still names the bundles; this fetches them.
 - `ctxloom engine list` — the engines this build drives.
 - `ctxloom container check` — whether containerized agents are viable here.
 - `ctxloom manage check` — hooks/MCP/statusline wiring per backend, and which

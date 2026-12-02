@@ -14,8 +14,8 @@ Feature: init — the setup interview, and what it does to a project that alread
   Covers: `ctxloom init` and `ctxloom init prompt`.
 
   `init` is the command someone runs once. On a directory with no `.ctxloom` it
-  scaffolds the project: its config, a BARE default profile that inherits
-  nothing, and ctxloom-default (github.com/ctxloom/ctxloom-default) as a trusted
+  scaffolds the project: its config, a default profile that includes
+  ctxloom-default's general bundles, and ctxloom-default (github.com/ctxloom/ctxloom-default) as a trusted
   remote, and default profiles and agents (one question at a terminal asks where
   agents run; off a terminal `--runtime` says, and without it there are profiles
   and no agents), all of which `--bare` leaves out. At a terminal it confirms that
@@ -38,8 +38,8 @@ Feature: init — the setup interview, and what it does to a project that alread
 
   WHAT THIS FILE COVERS, AND WHAT IT DELIBERATELY DOES NOT. A first-time init
   on a NEW `.ctxloom` reaches the network only for the remotes it registers
-  (ctxloom-default, and any `--remote`): its default profile is bare and its
-  setup interview is built in. The fresh-project scenarios here run off a
+  (ctxloom-default, and any `--remote`): its default profile only names the remote's
+  bundles and its setup interview is built in. The fresh-project scenarios here run off a
   terminal, so no question is asked and no session launched: they prove what
   the scaffold leaves and what is registered. The questions themselves
   (the default remote's confirmation and the repository loop) are proved
@@ -151,13 +151,15 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the output contains "file:///tmp/acceptance-remote.git"
       And the output does not contain "registered"
 
-  Rule: A first init seeds a bare default profile, and registers ctxloom-default beside it
+  Rule: A first init registers ctxloom-default, and its default profile includes that remote's general bundles
 
-    The default profile a first init seeds inherits nothing and names no
-    bundle (owner ruling 117): coding guidance comes from a remote, and a
-    first init registers ctxloom-default as one (owner ruling of 2026-12-02).
-    `--bare` leaves it out, and then a first init registers no
-    remote, clones nothing, pulls nothing and writes nothing under
+    The scaffold seeds a default profile that names no bundle (owner ruling
+    117); a first init registers ctxloom-default and makes that profile
+    include its general bundles (conduct, code-quality, ai-coding-general),
+    written whether or not the clone fetched them (owner ruling of
+    2026-12-02, superseding 117 for init). A clone that failed says to run
+    `ctxloom deps pull`. `--bare` leaves both out, and then a first init
+    registers no remote, clones nothing, pulls nothing and writes nothing under
     `.ctxloom/cache`, and a run's plan resolves the seeded profile with
     nothing missing. The one bundle ctxloom ships, `ctxloom` under the
     read-only BUILT-IN origin `ctxloom/builtin`, holds its operational prompts
@@ -255,7 +257,23 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the file ".ctxloom/remotes.yaml" does not contain "ctxloom-default"
       And the output contains "No additional repositories were asked for"
 
-    Scenario: A first init leaves a bare default profile, and ctxloom's own prompts built in
+    Scenario: A first init includes ctxloom-default's general bundles in the default profile, even when its clone failed
+      # new: owner ruling of 2026-12-02.
+      Given an empty project directory
+      And git cannot reach github
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --runtime host --format text
+        """
+      Then the command succeeds
+      And the output contains "Profile \"default\" includes ctxloom-default's general bundles"
+      And the output contains "ctxloom deps pull"
+      And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "ctxloom-default/conduct"
+      And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "ctxloom-default/code-quality"
+      And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "ctxloom-default/ai-coding-general"
+
+    Scenario: A first init with --bare leaves the default profile bare, and ctxloom's own prompts built in
       # new: owner rulings 110, 111, 117, with the default remote left out.
       Given an empty project directory
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"

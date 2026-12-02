@@ -39,5 +39,5 @@ deps-application-notice =
 deps-application-notice-fix = { $remedy }
 deps-application-notice-unexpanded = could not expand remote parent profile { $what }: { $cause } (its dependencies are preserved from the existing lockfile)
 deps-application-notice-remote-not-fetched = { $remote }: clone failed: { $detail } (the remote is registered; its content was not fetched)
-deps-application-notice-remote-not-fetched-fix = `ctxloom remote show { $remote }` clones it again once its repository is reachable
+deps-application-notice-remote-not-fetched-fix = run `ctxloom deps pull` to fetch { $remote } once its repository is reachable
 deps-application-notice-unlisted = could not list what { $identity } at { $sha } brings in: { $cause }

@@ -30,9 +30,9 @@ pub use interview::{
     RESTART_QUESTION,
 };
 pub use setup::{
-    detect as detect_languages, marker_files, plan as setup_plan, AgentSpec, Language, Plan,
-    ProfileSpec, NO_AGENTS_WITHOUT_RUNTIME, RUNTIME_CHOICES, RUNTIME_ID, RUNTIME_QUESTION,
-    SETUP_NOT_MADE,
+    default_profile_bundles, detect as detect_languages, marker_files, plan as setup_plan,
+    AgentSpec, Language, Plan, ProfileSpec, NO_AGENTS_WITHOUT_RUNTIME, RUNTIME_CHOICES, RUNTIME_ID,
+    RUNTIME_QUESTION, SETUP_NOT_MADE,
 };
 
 /// What the setup interview is read through: the project's catalog, as it is

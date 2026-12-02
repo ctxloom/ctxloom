@@ -64,6 +64,34 @@ impl Companions for Registered {
     }
 }
 
+/// What `containers::on_host` composes over besides the machine: the
+/// library's engines, the registered companions and the project's files.
+/// The use cases themselves are built only by `on_host`, at each caller.
+struct HostInputs {
+    fs: Arc<dyn file_system::Fs>,
+    engines: Engines,
+    registered: Registered,
+    files: UserFilesFs,
+}
+
+fn host_inputs(env: &Arc<EnvSnapshot>, flags: &Flags) -> Result<HostInputs, LibError> {
+    let wiring = Wiring::new(Arc::clone(env))?;
+    let library = Rc::new(crate::library::build(&wiring)?);
+    Ok(HostInputs {
+        fs: wiring.fs(),
+        engines: Engines {
+            names: crate::compose::engines().names(),
+            library: Rc::clone(&library),
+            flags: flags.clone(),
+        },
+        registered: Registered {
+            library: Rc::clone(&library),
+            flags: flags.clone(),
+        },
+        files: UserFilesFs::new(wiring.fs()),
+    })
+}
+
 /// Run `ctxloom container ...`.
 pub fn container(
     env: &Arc<EnvSnapshot>,
@@ -71,25 +99,48 @@ pub fn container(
     _catalog: &Catalog,
     out: &mut dyn std::io::Write,
 ) -> Result<Exit, Failure> {
-    let wired = |e: LibError| Failure::boxed(Box::new(e), Exit::FAILED);
-    let wiring = Wiring::new(Arc::clone(env)).map_err(wired)?;
-    let library = Rc::new(crate::library::build(&wiring).map_err(wired)?);
-    let flags = call.globals.clone();
+    let host =
+        host_inputs(env, &call.globals).map_err(|e| Failure::boxed(Box::new(e), Exit::FAILED))?;
     let containers = containers::on_host(
-        wiring.fs(),
+        host.fs,
         Arc::clone(env),
-        Engines {
-            names: crate::compose::engines().names(),
-            library: Rc::clone(&library),
-            flags: flags.clone(),
-        },
-        Registered {
-            library: Rc::clone(&library),
-            flags,
-        },
-        UserFilesFs::new(wiring.fs()),
+        host.engines,
+        host.registered,
+        host.files,
     );
     container_cli::run(&containers, call, out)
+}
+
+/// `container check`'s verdict for `init`: a container runtime is offered
+/// only where its report says one answers.
+pub struct ContainerCheck<'a> {
+    pub env: &'a Arc<EnvSnapshot>,
+    pub flags: &'a Flags,
+}
+
+impl setup_cli::ContainerReach for ContainerCheck<'_> {
+    fn unavailable(&self) -> Option<String> {
+        let report = match host_inputs(self.env, self.flags)
+            .map_err(|e| e.to_string())
+            .and_then(|host| {
+                containers::on_host(
+                    host.fs,
+                    Arc::clone(self.env),
+                    host.engines,
+                    host.registered,
+                    host.files,
+                )
+                .check(None)
+                .map_err(|e| e.to_string())
+            }) {
+            Ok(report) => report,
+            Err(unreadable) => return Some(unreadable),
+        };
+        if report.reachable {
+            return None;
+        }
+        Some(report.guidance.join("; "))
+    }
 }
 
 #[cfg(test)]

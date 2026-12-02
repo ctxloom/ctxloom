@@ -73,6 +73,15 @@ rule = "the kernel host adapter sees only ports and wire types; only the daemon'
 allow = []
 rule = "a support crate depends on no other workspace crate"
 
+# Test code the driven adapters share (engine-test-support: a launcher that
+# really spawns a fake program), so one adapter's tests never include another's
+# sources by path. It sees the ports it implements and nothing else. No role
+# lists it: a driven adapter's NORMAL edge to it is refused, and its dev edge
+# is the dev-dependency finding (a warning) that says the test code is shared.
+[roles."adapters/test-support"]
+allow = ["core/ports", "core/wire"]
+rule = "shared test code sees only ports and wire types, never an adapter; it is a dev-dependency only"
+
 [roles."adapters/driving"]
 # core/wire (owner M7, slice 2): the generated types are pure data, what an
 # API edge (the daemon's gRPC service, its client's CLI) renders and takes;

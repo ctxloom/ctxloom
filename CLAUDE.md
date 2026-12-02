@@ -86,6 +86,9 @@ the architecture; there is no other table of crates.
 - `adapters/support`: infrastructure driven adapters share, depending on no
   other workspace crate, each listed in `arch-rules.toml`'s `[classes]
   support` (step 10, G9: `git-cli`, the one git runner).
+- `adapters/test-support`: test code the driven adapters share
+  (`engine-test-support`: a launcher that spawns a fake program), seeing only
+  ports and wire types; a dev-dependency only, never a normal one.
 - `adapters/driving`: the frontends (the CLIs, `mcp-server`, `hook-cli`):
   translation only.
 - `adapters/serving`: the BACKEND's own servers (`daemon-api-grpc`, the
@@ -5165,8 +5168,13 @@ parent (the library refuses a profile with neither a parent nor a bundle, and
 that is where the inherited general bundles live); agents `orchestrator`,
 `developer`, `finder`, `triage`, `distiller` and the reviewers, all on the ONE engine the project resolves (no model tiers), with
 `orchestrator` the default agent. Where agents run is asked ONCE at a terminal
-(`host`, `container-rootless`, `container-rootful`); off a terminal it is
-`--runtime`. The answer is written EXPLICITLY as the runtime of every agent
+(`host`, `container-rootless`, `container-rootful`; Enter keeps `host`, shown as
+the default, and the question says host is not isolated: the agent runs as the
+user, with their files). The container runtimes are offered, and accepted from
+`--runtime`, only where the container check (`container check`) passes; where it
+fails host alone is offered with the check's diagnostic in one line, and
+`--runtime container-*` is refused (`setup-cli-runtime-container-unavailable`).
+Off a terminal it is `--runtime`. The answer is written EXPLICITLY as the runtime of every agent
 binding made, never an inherited default. With no runtime (off a terminal,
 no `--runtime`) the profiles are made, NO agents are, and init says so. A
 re-run makes nothing. `--bare` (which replaced `--no-default-remote`) means no
@@ -6079,7 +6087,14 @@ installs it as `%LOCALAPPDATA%\Programs\ctxloom\ctxloom.exe`, sets the user
 variable `CTXLOOM_HOME` to `%USERPROFILE%\.ctxloom` with `setx` (only when
 the registry's value differs), and says how to add the directory to the user
 `Path` when it is not on PATH (no registry edit for it); unverified on
-Windows. The checks are `just build` (purge flavour; CI adds `just
+Windows. `just build-static [profile] [flavour]` builds the static Linux guest
+binary (x86_64 musl, no dynamic interpreter, held by
+`scripts/static-binary-check.sh`, which `just lint` also runs on any such
+binary it finds); its C dependencies need musl-gcc, which the dev container
+image (`.devcontainer/Containerfile`) carries and the host need not, so run it
+as `just devcontainer build-static`: `just devcontainer <recipe> [args]` builds
+the image as `ctxloom-dev:local` and runs the recipe in it (podman, or
+`CONTAINER_ENGINE=docker`), output under `target/devcontainer`. The checks are `just build` (purge flavour; CI adds `just
 build-plain`),
 `just test` (cargo-nextest, the one test runner, mutation included, owner
 ruling 144; required: a missing nextest fails the gate),

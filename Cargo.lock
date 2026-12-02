@@ -2078,6 +2078,7 @@ version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
  "ctxloom-ports",
+ "engine-test-support",
  "file-system",
  "fixture-program",
  "mutants",
@@ -2102,6 +2103,7 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "coded-diagnostic",
+ "engine-test-support",
  "file-system",
  "fixture-program",
  "futures",
@@ -2112,6 +2114,13 @@ dependencies = [
  "serde",
  "serde_json",
  "surface-ports",
+]
+
+[[package]]
+name = "engine-test-support"
+version = "0.1.0"
+dependencies = [
+ "run-ports",
 ]
 
 [[package]]

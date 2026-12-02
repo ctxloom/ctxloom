@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use crate::spawning::Spawning;
+use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
 use run_ports::{scripted_process, Handing, SCRIPTED_PID};
 use run_ports::{

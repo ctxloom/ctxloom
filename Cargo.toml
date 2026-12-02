@@ -172,6 +172,7 @@ surface-files = { path = "crates/adapters/driven/surface-files" }
 engine-claude = { path = "crates/adapters/driven/engine-claude" }
 engine-mock = { path = "crates/adapters/driven/engine-mock" }
 engine-opencode = { path = "crates/adapters/driven/engine-opencode" }
+engine-test-support = { path = "crates/adapters/test-support/engine-test-support" }
 host-launcher = { path = "crates/adapters/driven/host-launcher" }
 surface-api = { path = "crates/core/application/surface-api" }
 surface-cli = { path = "crates/adapters/driving/surface-cli" }

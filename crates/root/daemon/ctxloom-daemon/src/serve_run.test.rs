@@ -1,0 +1,339 @@
+//! The serve loop and its watches driven in this process, with no daemon
+//! process: a real store and launcher over a temporary home, the loop's
+//! inputs (a drain, a cut lifeline, the idle limit) set by the test, and
+//! each exit told by the log line it says. A loop that must end is awaited
+//! under a bound, so a loop that no longer ends fails the test rather than
+//! hanging it.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use daemon_api::Hosting;
+use heartbeat::Heartbeat;
+use hook_listener::HealthStatus;
+
+use super::{Lifeline, Say};
+use crate::files::DaemonFiles;
+use crate::{fixtures, heartbeat, InProcessCore, Pace};
+
+/// Longest a loop that must end is awaited.
+const ENDS_WITHIN: Duration = Duration::from_secs(8);
+
+fn pace(idle: Duration) -> Pace {
+    Pace {
+        idle,
+        poll: Duration::from_millis(5),
+        hand_over: Duration::from_secs(1),
+    }
+}
+
+fn lines() -> (Arc<Mutex<Vec<String>>>, Say) {
+    let kept: Arc<Mutex<Vec<String>>> = Arc::default();
+    let sink = Arc::clone(&kept);
+    let say: Say = Arc::new(Mutex::new(Box::new(move |line: &str| {
+        sink.lock().unwrap().push(line.to_string());
+    })));
+    (kept, say)
+}
+
+fn said(kept: &Arc<Mutex<Vec<String>>>, line: &str) -> bool {
+    kept.lock().unwrap().iter().any(|said| said == line)
+}
+
+/// What `run` is given: a launcher over a real store in a temporary home,
+/// its single-instance lock held and its own advertisement published.
+struct Loop {
+    _root: file_system::Rooted,
+    core: InProcessCore<angzarr_embedded::angzarr_store_sqlite::SqliteStore>,
+    launcher: daemon_application::Daemon<super::CoreEdge>,
+    home: std::path::PathBuf,
+    files: DaemonFiles,
+    own: run_ports::Discovery,
+    held: crate::files::Instance,
+    shared: Arc<super::Shared>,
+    terminals: Arc<daemon_application::Terminals>,
+    say: Say,
+}
+
+impl Loop {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    async fn new(pace: Pace, say: Say) -> Loop {
+        let root = fixtures::root();
+        let fs = fixtures::fs();
+        let home = root.root().join("home").join(".ctxloom");
+        let temp = root.root().join("tmp");
+        fixtures::mkdirs(&temp);
+        let store = ctxloom_store_sqlite::Stores::new(Arc::clone(&fs), home.clone())
+            .open()
+            .await
+            .expect("the store opens");
+        let mut kept = crate::Projectors::default();
+        let core = InProcessCore::start_with(store, |store| {
+            kept = crate::Projectors::filled(store);
+            kept.clone()
+        })
+        .await;
+        let sealing: Arc<dyn run_ports::Sealing> = Arc::new(run_ports::TestSealing);
+        let shared = super::shared_over(&kept, (&fs, &home), pace);
+        let terminals = super::terminals_over(&core, &home, &temp, &sealing);
+        let env = Arc::new(process_env::EnvSnapshot::of(Vec::<(&str, &str)>::new()));
+        let launcher = super::launcher(
+            &fs,
+            (&home, &temp),
+            &core.edge(),
+            &kept,
+            (Vec::new(), None, &env),
+            (
+                super::told(&home, std::env::consts::OS.to_string(), None),
+                &sealing,
+                shared.wake(),
+            ),
+            Arc::clone(&say),
+        );
+        let files = DaemonFiles::new(Arc::clone(&fs), &home);
+        let held = files.hold_instance(Duration::ZERO).expect("the lock");
+        let own = run_ports::Discovery {
+            stamp: "v0.0.0-test".to_string(),
+            pid: 7,
+            endpoint: "https://127.0.0.1:4242".to_string(),
+            cert: run_ports::PublicCert::from_der(vec![0x30, 0x00]).unwrap(),
+            bearer: run_ports::Token::from_bytes([7; 32]),
+            home: home.display().to_string(),
+        };
+        files.publish(&own).expect("its advertisement");
+        Loop {
+            _root: root,
+            core,
+            launcher,
+            home,
+            files,
+            own,
+            held,
+            shared,
+            terminals,
+            say,
+        }
+    }
+
+    /// The loop, run to its end under a bound; the store closed after.
+    async fn run(self, pace: Pace, lifeline: &Lifeline) -> Result<(), String> {
+        self.run_timed(pace, lifeline).await.0
+    }
+
+    /// The same, with the hand-over period the launcher ended on.
+    async fn run_timed(
+        mut self,
+        pace: Pace,
+        lifeline: &Lifeline,
+    ) -> (Result<(), String>, Duration) {
+        let ended = tokio::time::timeout(
+            ENDS_WITHIN,
+            super::run(
+                &mut self.launcher,
+                &self.core,
+                (&self.files, &self.own, &self.held),
+                (pace, &self.shared, &self.terminals, lifeline),
+                &self.say,
+            ),
+        )
+        .await;
+        let period = self.launcher.hand_over_period();
+        drop(self.launcher);
+        drop(self.shared);
+        drop(self.terminals);
+        self.core.close().await.expect("the store closes");
+        (ended.expect("the loop ended within its bound"), period)
+    }
+}
+
+fn no_lifeline() -> Lifeline {
+    Lifeline {
+        fs: fixtures::fs(),
+        path: None,
+    }
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("a runtime")
+}
+
+// A daemon with nothing to do for its idle time, no run live, exits saying
+// it is idle.
+#[test]
+fn a_daemon_with_nothing_hosted_exits_once_its_idle_time_has_passed() {
+    runtime().block_on(async {
+        let (kept, say) = lines();
+        let pace = pace(Duration::ZERO);
+        let world = Loop::new(pace, say).await;
+        world.run(pace, &no_lifeline()).await.expect("exited");
+        assert!(said(&kept, "idle: exiting"), "{:?}", kept.lock().unwrap());
+    });
+}
+
+// A daemon asked to drain that hosts nothing and has no live frontend begins
+// the hand-over once and exits at once, however long its idle time is.
+#[test]
+fn a_drained_daemon_hosting_nothing_hands_over_and_exits_without_waiting_to_idle() {
+    runtime().block_on(async {
+        let (kept, say) = lines();
+        let pace = pace(Duration::from_secs(3600));
+        let world = Loop::new(pace, say).await;
+        world.shared.drain(None);
+        let before = world.launcher.hand_over_period();
+        assert_ne!(before, pace.hand_over, "the drain's period is news to it");
+        let (ended, period) = world.run_timed(pace, &no_lifeline()).await;
+        ended.expect("exited");
+        assert_eq!(
+            period, pace.hand_over,
+            "the launcher waits the drain's period"
+        );
+        let said_lines = kept.lock().unwrap().clone();
+        assert_eq!(
+            said_lines
+                .iter()
+                .filter(|line| *line == "asked to drain: handing what it hosts over")
+                .count(),
+            1,
+            "{said_lines:?}"
+        );
+        assert!(
+            said_lines
+                .iter()
+                .any(|line| line == "draining: no live frontend and nothing hosted: exiting"),
+            "{said_lines:?}"
+        );
+        assert!(
+            !said_lines.iter().any(|line| line == "idle: exiting"),
+            "{said_lines:?}"
+        );
+    });
+}
+
+// A daemon whose test is gone (its lifeline file missing) ends what it hosts
+// and exits at once, whatever its idle time.
+#[test]
+fn a_daemon_whose_lifeline_is_cut_ends_what_it_hosts_and_exits() {
+    runtime().block_on(async {
+        let (kept, say) = lines();
+        let pace = pace(Duration::from_secs(3600));
+        let world = Loop::new(pace, say).await;
+        let gone = Lifeline {
+            fs: fixtures::fs(),
+            path: Some(world._root.root().join("lifelines").join("gone.lock")),
+        };
+        world.run(pace, &gone).await.expect("exited");
+        assert!(
+            said(&kept, "its test is gone: ending what it hosts"),
+            "{:?}",
+            kept.lock().unwrap()
+        );
+    });
+}
+
+// A daemon whose test is alive (its lifeline lock held) is not stopped by it:
+// it goes on to its idle exit.
+#[test]
+fn a_daemon_whose_lifeline_is_held_is_not_ended_by_it() {
+    runtime().block_on(async {
+        let (kept, say) = lines();
+        let pace = pace(Duration::ZERO);
+        let world = Loop::new(pace, say).await;
+        let path = world._root.root().join("lifelines").join("alive.lock");
+        let _alive = file_lock::lock_within(&*fixtures::fs(), &path, Duration::ZERO).unwrap();
+        let alive = Lifeline {
+            fs: fixtures::fs(),
+            path: Some(path),
+        };
+        world.run(pace, &alive).await.expect("exited");
+        let said_lines = kept.lock().unwrap().clone();
+        assert!(
+            said_lines.iter().any(|line| line == "idle: exiting"),
+            "{said_lines:?}"
+        );
+        assert!(
+            !said_lines
+                .iter()
+                .any(|line| line.starts_with("its test is gone")),
+            "{said_lines:?}"
+        );
+    });
+}
+
+// The start-up's catch-up fails with the why its test-support switch
+// (`start_up_fails`) holds while the switch is there, and runs without it.
+#[test]
+fn a_start_up_the_switch_fails_answers_its_why_and_succeeds_without_it() {
+    runtime().block_on(async {
+        let (_kept, say) = lines();
+        let pace = pace(Duration::ZERO);
+        let mut world = Loop::new(pace, say).await;
+        let switch = world.home.join("daemon").join("test-start-up-fails");
+        fixtures::fs()
+            .write_atomic(
+                &switch,
+                b"the switch says no\n",
+                file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+            )
+            .unwrap();
+        let failed = super::started_up(&mut world.launcher, &world.core, &world.files)
+            .await
+            .expect_err("a start-up the switch fails");
+        assert_eq!(failed, "the switch says no");
+        fixtures::fs().remove_file(&switch).unwrap();
+        super::started_up(&mut world.launcher, &world.core, &world.files)
+            .await
+            .expect("without the switch it starts up");
+        drop(world.launcher);
+        drop(world.shared);
+        drop(world.terminals);
+        world.core.close().await.expect("closes");
+    });
+}
+
+// What stops the health watch is gone, with what it held, before the call
+// returns: the listener's shutdown is not overtaken by a late look.
+#[tokio::test]
+async fn a_health_watch_is_stopped_and_has_dropped_what_it_held() {
+    let held = Arc::new(());
+    let (started, running) = tokio::sync::oneshot::channel();
+    let watch = {
+        let held = Arc::clone(&held);
+        tokio::spawn(async move {
+            let _held = held;
+            let _ = started.send(());
+            std::future::pending::<()>().await;
+        })
+    };
+    running.await.expect("the watch is running");
+    super::stop_watching_health(watch).await;
+    assert_eq!(Arc::strong_count(&held), 1, "the watch is still alive");
+}
+
+// The daemon's health watch tells the health service SERVING while the loop's
+// beat is young, as the heartbeat's own bound says.
+#[tokio::test]
+async fn the_health_watch_says_serving_while_the_loop_beats() {
+    let said: Arc<Mutex<Vec<HealthStatus>>> = Arc::default();
+    let beat = Arc::new(Heartbeat::new());
+    let sink = Arc::clone(&said);
+    let watch = tokio::spawn(super::health_watch(
+        Arc::clone(&beat),
+        pace(Duration::ZERO),
+        move |status| {
+            let sink = Arc::clone(&sink);
+            async move { sink.lock().unwrap().push(status) }
+        },
+    ));
+    while said.lock().unwrap().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    heartbeat::stopped(watch).await;
+    assert_eq!(*said.lock().unwrap(), [HealthStatus::Serving]);
+}

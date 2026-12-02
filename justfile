@@ -383,6 +383,46 @@ release-binary profile="release" flavour="plain":
 release-binary-purge profile="release":
     @just --justfile {{TOP}}/justfile release-binary '{{profile}}' purge
 
+# The Linux guest build (S0): `release-binary` for x86_64-unknown-linux-musl, the one
+# static target (aarch64 is a later landing), held to naming no dynamic
+# interpreter (scripts/static-binary-check.sh) so it runs in any container image.
+# The target comes from rust-toolchain.toml. Prints the binary's path. The default
+# dev build stays glibc.
+[group('install')]
+[doc("Build the static Linux guest binary (x86_64 musl) and print its path: build-static [profile] [flavour]")]
+[no-exit-message]
+build-static profile="release" flavour="plain":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    built=$(CARGO_BUILD_TARGET=x86_64-unknown-linux-musl just --justfile {{TOP}}/justfile release-binary '{{profile}}' '{{flavour}}')
+    {{TOP}}/scripts/static-binary-check.sh "$built" >&2
+    echo "$built"
+
+# A just recipe run in the dev container (.devcontainer/Containerfile, built and
+# tagged ctxloom-dev:local first), for a build the host lacks the tools for:
+# `just devcontainer build-static` needs musl-gcc, which only the image carries.
+# The checkout and its git common directory are mounted at their own paths (the
+# justfile's TOP and the build's version stamp read git), the caller's uid owns
+# what it writes, and its cargo output goes to target/devcontainer, apart from
+# the host's glibc build, with cargo's download caches beside it.
+# CONTAINER_ENGINE picks podman (default) or docker.
+[group('install')]
+[doc("Run a just recipe in the dev container image: devcontainer <recipe> [args]")]
+[no-exit-message]
+devcontainer +args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    engine=${CONTAINER_ENGINE:-podman}
+    common=$(git -C {{TOP}} rev-parse --path-format=absolute --git-common-dir)
+    out={{TOP}}/target/devcontainer
+    mkdir -p "$out/cargo-registry" "$out/cargo-git"
+    "$engine" build -q -t ctxloom-dev:local -f {{TOP}}/.devcontainer/Containerfile {{TOP}}/.devcontainer >&2
+    userns=(); [ "$engine" = podman ] && userns=(--userns=keep-id)
+    exec "$engine" run --rm "${userns[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -e CARGO_TARGET_DIR="$out" -v "$out/cargo-registry:/usr/local/cargo/registry" -v "$out/cargo-git:/usr/local/cargo/git" \
+        -v {{TOP}}:{{TOP}} -v "$common:$common" -w {{TOP}} \
+        ctxloom-dev:local just {{args}}
+
 # The release's files for `os` (linux, macos or windows): the release-profile
 # binary, stripped, next to its debug file (linux `<name>.debug` by its
 # .gnu_debuglink and build id, macOS `<name>.dSYM.zip`, Windows `<name>.exe`
@@ -461,6 +501,13 @@ lint: lint-arch lint-path-deps lint-handoffs lint-one-writer lint-projectors
     fi
     {{TOP}}/scripts/os-cfg-check.sh
     {{TOP}}/scripts/exec-mode-check.sh
+    # The guest build is judged where `just build-static` made it, on the host or
+    # in the dev container (`just devcontainer build-static`); a checkout that has
+    # not built it has nothing to judge (the script's own proof is `selftest`).
+    for musl in "${CARGO_TARGET_DIR:-{{TOP}}/target}" {{TOP}}/target/devcontainer; do
+        musl=$musl/x86_64-unknown-linux-musl/release/ctxloom
+        if [ -f "$musl" ]; then {{TOP}}/scripts/static-binary-check.sh "$musl"; fi
+    done
     terse=(-q --message-format=short)
     [ "${VERBOSE:-}" = 1 ] && terse=()
     exec just --justfile {{TOP}}/justfile _run lint workspace cargo \
@@ -790,13 +837,14 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, handoff check, one-writer debt check, projector check, path deps, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, static-binary check, handoff check, one-writer debt check, projector check, path deps, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest:
     @{{TOP}}/scripts/drop-worktree.selftest.sh
     @{{TOP}}/scripts/mutants-batch.selftest.sh
     @{{TOP}}/scripts/mutants-verdict.selftest.sh
     @{{TOP}}/scripts/cherenkov-outcomes.selftest.sh
+    @{{TOP}}/scripts/mutants-inflight.selftest.sh
     @{{TOP}}/scripts/memory-cap.selftest.sh
     @{{TOP}}/scripts/closeout.selftest.sh
     @{{TOP}}/scripts/closeout-ratchet.selftest.sh
@@ -809,6 +857,7 @@ selftest:
     @{{TOP}}/scripts/scratch-tree-lock.selftest.sh
     @{{TOP}}/scripts/tests-lock.selftest.sh
     @{{TOP}}/scripts/exec-mode-check.selftest.sh
+    @{{TOP}}/scripts/static-binary-check.selftest.sh
     @{{TOP}}/scripts/handoff-check.selftest.sh
     @{{TOP}}/scripts/one-writer-check.selftest.sh
     @{{TOP}}/scripts/projector-check.selftest.sh

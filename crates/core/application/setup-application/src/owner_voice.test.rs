@@ -1,11 +1,7 @@
 use super::*;
 
-// D24: the owner's text, pinned. It began as the Go release/0.7 f36e8dfb2 text
-// (cmd/ctxloom/loadout.yaml, run.fragments.isolation-axes) and was corrected by
-// the owner on 2026-12-01 to the never-substitute ruling: a requested
-// container is never substituted, and the refusal exits 49, and again the same
-// day to drop the clause naming `agent_run`'s `workspace` field and to name
-// `child_launch` where the text named `agent_run`.
+// D24: the owner's text, pinned byte for byte. Only an owner ruling changes
+// it; a change re-pins the lengths and hashes below.
 fn fnv(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
@@ -14,13 +10,37 @@ fn fnv(text: &str) -> u64 {
 
 #[test]
 fn test_the_isolation_fragment_is_the_owners_text_unedited() {
-    assert_eq!(ISOLATION_AXES.len(), 2089);
-    assert_eq!(ISOLATION_AXES_DISTILLED.len(), 1829);
+    assert_eq!(ISOLATION_AXES.len(), 1922);
+    assert_eq!(ISOLATION_AXES_DISTILLED.len(), 1722);
     assert_eq!(fnv(ISOLATION_AXES), PINNED_FULL);
     assert_eq!(fnv(ISOLATION_AXES_DISTILLED), PINNED_DISTILLED);
     for text in [ISOLATION_AXES, ISOLATION_AXES_DISTILLED] {
         assert!(text.starts_with("## Isolation: specify both axes\n"));
         assert!(text.ends_with("requested.\n"));
+    }
+}
+
+// Nothing enforces a container runtime: the launcher starts every runner on
+// the host. Both texts say so, as the CLI's container guidance does, and claim
+// no refusal, no exit and no `--degraded` behaviour for it.
+#[test]
+fn test_the_isolation_fragment_says_a_container_agent_runs_on_the_host() {
+    for text in [ISOLATION_AXES, ISOLATION_AXES_DISTILLED] {
+        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            flat.contains("Container runtimes are not enforced yet"),
+            "{text}"
+        );
+        assert!(flat.contains("runs on the host, unsandboxed"), "{text}");
+        for false_claim in [
+            "exit 49",
+            "--degraded",
+            "never substituted",
+            "never the HOST",
+            "never to the HOST",
+        ] {
+            assert!(!flat.contains(false_claim), "{false_claim}: {text}");
+        }
     }
 }
 
@@ -33,5 +53,5 @@ fn test_the_fragment_follows_the_context_after_a_rule_and_stands_alone_in_an_emp
     assert!(with_own_fragment("c", false).ends_with(ISOLATION_AXES));
 }
 
-const PINNED_FULL: u64 = 8471220546171590464;
-const PINNED_DISTILLED: u64 = 8706495508261489190;
+const PINNED_FULL: u64 = 16752622759700121266;
+const PINNED_DISTILLED: u64 = 16807823233405441214;

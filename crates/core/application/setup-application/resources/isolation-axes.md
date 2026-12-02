@@ -11,11 +11,9 @@ explicitly — never rely on the default:
 - **workspace** (`none`|`worktree`, per-invocation `--workspace`
   on `run`) isolates the FILES.
 
-A requested container is never substituted. Asking for
-`container-rootful` where only rootless is reachable, or for any
-container where no runtime or image is available, is a fatal isolation
-finding (exit 49) — never a quiet downgrade to the other mode, and never
-to the HOST, `--degraded` included.
+Container runtimes are not enforced yet: an agent declaring
+`container-rootless` or `container-rootful` runs on the host,
+unsandboxed.
 
 They're independent: `container-rootless` can still mount the
 workspace at the SAME absolute path as the live project (process

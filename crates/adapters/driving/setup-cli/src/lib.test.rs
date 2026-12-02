@@ -2183,3 +2183,26 @@ fn init_whose_launch_is_refused_exits_with_the_launchs_own_code() {
         assert_eq!(failure.cause.code(), "deps-application-default-needs-name");
     }
 }
+
+// A word typed that is none of the choices is asked again; the one that is
+// one of them (in any case) is the answer, and a closed input is the first.
+#[test]
+fn a_choice_typed_that_is_not_offered_is_asked_again_until_one_is() {
+    let choose = v1::Choose {
+        text: "which".to_string(),
+        choices: vec!["alpha".to_string(), "beta".to_string()],
+        ..v1::Choose::default()
+    };
+    let person = Person {
+        lines: &["gamma", "BETA"],
+        ..Person::default()
+    };
+    assert_eq!(chosen(&person, &choose), "beta");
+    assert_eq!(person.asked.lock().unwrap().len(), 2);
+    let closed = Person::default();
+    assert_eq!(
+        chosen(&closed, &choose),
+        "alpha",
+        "a closed input takes the first"
+    );
+}

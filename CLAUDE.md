@@ -5157,8 +5157,10 @@ profiles `orchestrator` (it includes `ctxloom#fragments/delegate-to-children`),
 language detected from the project's marker files (`Cargo.toml`, `go.mod`,
 `package.json`, `pyproject.toml`, `requirements.txt`, `pom.xml`,
 `build.gradle`; the daemon checks them through `Libraries::present_files`);
-agents `orchestrator`, `developer`, `finder`, `triage`, `distiller` and the
-reviewers, all on the ONE engine the project resolves (no model tiers), with
+every one of those profiles takes the project's `default` profile as its
+parent (the library refuses a profile with neither a parent nor a bundle, and
+that is where the inherited general bundles live); agents `orchestrator`,
+`developer`, `finder`, `triage`, `distiller` and the reviewers, all on the ONE engine the project resolves (no model tiers), with
 `orchestrator` the default agent. Where agents run is asked ONCE at a terminal
 (`host`, `container-rootless`, `container-rootful`); off a terminal it is
 `--runtime`. The answer is written EXPLICITLY as the runtime of every agent

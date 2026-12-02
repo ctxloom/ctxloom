@@ -127,3 +127,16 @@ fn test_the_default_profile_is_edited_to_add_the_general_bundles_under_the_proje
     assert_ne!(edit.request_id, REQUEST_ID, "derived, so a retry finds it");
     assert!(edit.add_parents.is_empty() && edit.remove_bundles.is_empty());
 }
+
+#[test]
+fn test_each_created_profile_carries_its_parent_so_the_library_accepts_it() {
+    let made = made(&[Language::Rust], "host");
+    for create in &made.profiles {
+        assert_eq!(
+            create.profile.as_ref().unwrap().parents,
+            ["default"],
+            "{}",
+            create.profile_id
+        );
+    }
+}

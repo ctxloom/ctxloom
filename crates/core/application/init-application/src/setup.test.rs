@@ -162,3 +162,19 @@ fn test_every_inherited_bundle_is_named_under_the_default_remote() {
         );
     }
 }
+
+// The library refuses a profile with neither a parent nor a bundle
+// (`library-application-write-profile-empty`), so each profile the plan
+// makes names one: the project's `default` profile, which carries the
+// inherited general bundles.
+#[test]
+fn test_every_planned_profile_names_a_parent_or_a_bundle_and_the_parent_is_default() {
+    for profile in plan(&[Language::Rust, Language::Go]).profiles {
+        assert!(
+            !profile.parents.is_empty() || !profile.bundles.is_empty(),
+            "{}",
+            profile.name
+        );
+        assert_eq!(profile.parents, ["default"], "{}", profile.name);
+    }
+}

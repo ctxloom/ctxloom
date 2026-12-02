@@ -1062,7 +1062,7 @@ fn init_of_a_new_project_says_what_it_made_and_registers_the_default_remote() {
         r.out,
         format!(
             "Created ctxloom directory: /work/.ctxloom\nAdded remote \"ctxloom-default\": {DEFAULT_URL}\n\
-             Profile \"default\" includes ctxloom-default's general bundles\n\
+             Profile \"default\" includes the general bundles of ctxloom-default\n\
              Created profile \"orchestrator\"\nCreated profile \"working\"\nCreated profile \"reader\"\n\
              Created profile \"triage\"\nCreated profile \"distiller\"\nCreated profile \"reviewer-rust\"\n\
              {}\n{}\n",
@@ -1589,7 +1589,7 @@ fn init_at_a_terminal_asks_where_agents_run_once_and_says_where_they_run() {
         "{out}"
     );
     assert!(
-        out.contains("Profile \"default\" includes ctxloom-default's general bundles"),
+        out.contains("Profile \"default\" includes the general bundles of ctxloom-default"),
         "{out}"
     );
 }

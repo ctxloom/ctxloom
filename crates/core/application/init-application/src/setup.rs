@@ -82,6 +82,9 @@ pub fn detect(present: &[String]) -> Vec<Language> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileSpec {
     pub name: String,
+    /// The profiles it inherits: always the project's `default`, since the
+    /// library refuses a profile with neither a parent nor a bundle.
+    pub parents: Vec<String>,
     pub bundles: Vec<String>,
 }
 
@@ -115,12 +118,16 @@ pub fn default_profile_bundles() -> Vec<String> {
         .collect()
 }
 
+/// The profile a first init's profiles inherit, the project's own.
+pub const DEFAULT_PROFILE: &str = "default";
+
 /// The orchestrator's delegation fragment, ctxloom's own built-in.
 const DELEGATE: &str = "ctxloom#fragments/delegate-to-children";
 
 fn profile(name: &str, bundles: &[&str]) -> ProfileSpec {
     ProfileSpec {
         name: name.to_string(),
+        parents: vec![DEFAULT_PROFILE.to_string()],
         bundles: bundles.iter().map(ToString::to_string).collect(),
     }
 }

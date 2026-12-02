@@ -481,7 +481,7 @@ fn say_setup(
             ("agent", "created") => writeln!(out, "Created agent \"{}\"", made.name),
             ("inherit", "created") => writeln!(
                 out,
-                "Profile \"{}\" includes ctxloom-default's general bundles",
+                "Profile \"{}\" includes the general bundles of ctxloom-default",
                 made.name
             ),
             ("default-agent", "created") => writeln!(out, "Default agent: {}", made.name),

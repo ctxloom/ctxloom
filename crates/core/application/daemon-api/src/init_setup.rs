@@ -41,6 +41,7 @@ pub(crate) fn writes(
             parent: parent.to_string(),
             profile_id: profile.name.clone(),
             profile: Some(v1::Profile {
+                parents: profile.parents.clone(),
                 bundles: profile.bundles.clone(),
                 ..<v1::Profile as Default>::default()
             }),
@@ -226,6 +227,8 @@ impl<E: Edge + 'static> Api<E> {
         }
         if runtime.is_empty() {
             done.setup_note = init_application::NO_AGENTS_WITHOUT_RUNTIME.to_string();
+        } else {
+            done.setup_runtime = runtime;
         }
     }
 }

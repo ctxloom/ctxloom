@@ -532,6 +532,20 @@ async fn a_store_closed_with_its_log_left_says_so_and_why() {
     assert_eq!(said[2], "the store's write-ahead log: the log is 3 bytes");
 }
 
+// Where the platform can listen for SIGTERM, the daemon does, for its life.
+#[tokio::test]
+async fn a_daemon_listens_for_sigterm_where_the_platform_can() {
+    let shared = Arc::new(super::Shared::new(
+        session_index::SessionIndexes::default(),
+        daemon_board::Boards::default(),
+        unsaid(),
+    ));
+    let (_, say) = kept_say();
+    let heard = super::hear_terminate(&fixtures::fs(), &shared, &say);
+    let heard = heard.expect("a task listening for SIGTERM");
+    heard.abort();
+}
+
 // Owner ruling 2026-11-16 (PREVENT the early drain exit): a draining
 // daemon hosting nothing stays only while a frontend is live, within its
 // drain's time and grace, and never for a plain stop.

@@ -6,10 +6,9 @@ use cli_support::Exit;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use container_runtime::HostRuntimes;
 use content_fs::UserFilesFs;
 use ctxloom_cli::{Call, Failure};
-use isolation_application::Containers;
+use ctxloom_compose::containers;
 use isolation_ports::{Backends, Companions, Failure as PortFailure, Tooling};
 use library_application::{Flags, Library};
 use presentation::Catalog;
@@ -65,26 +64,32 @@ impl Companions for Registered {
     }
 }
 
-type HostContainers = Containers<HostRuntimes, Engines, Registered, UserFilesFs>;
+/// What `containers::on_host` composes over besides the machine: the
+/// library's engines, the registered companions and the project's files.
+/// The use cases themselves are built only by `on_host`, at each caller.
+struct HostInputs {
+    fs: Arc<dyn file_system::Fs>,
+    engines: Engines,
+    registered: Registered,
+    files: UserFilesFs,
+}
 
-/// The container use cases over this machine, the library's engines and
-/// registered companions, and the project's files.
-fn containers_of(env: &Arc<EnvSnapshot>, flags: &Flags) -> Result<HostContainers, LibError> {
+fn host_inputs(env: &Arc<EnvSnapshot>, flags: &Flags) -> Result<HostInputs, LibError> {
     let wiring = Wiring::new(Arc::clone(env))?;
     let library = Rc::new(crate::library::build(&wiring)?);
-    Ok(Containers::new(
-        HostRuntimes::from_env(wiring.fs(), Arc::clone(env)),
-        Engines {
+    Ok(HostInputs {
+        fs: wiring.fs(),
+        engines: Engines {
             names: crate::compose::engines().names(),
             library: Rc::clone(&library),
             flags: flags.clone(),
         },
-        Registered {
+        registered: Registered {
             library: Rc::clone(&library),
             flags: flags.clone(),
         },
-        UserFilesFs::new(wiring.fs()),
-    ))
+        files: UserFilesFs::new(wiring.fs()),
+    })
 }
 
 /// Run `ctxloom container ...`.
@@ -94,8 +99,15 @@ pub fn container(
     _catalog: &Catalog,
     out: &mut dyn std::io::Write,
 ) -> Result<Exit, Failure> {
-    let containers =
-        containers_of(env, &call.globals).map_err(|e| Failure::boxed(Box::new(e), Exit::FAILED))?;
+    let host =
+        host_inputs(env, &call.globals).map_err(|e| Failure::boxed(Box::new(e), Exit::FAILED))?;
+    let containers = containers::on_host(
+        host.fs,
+        Arc::clone(env),
+        host.engines,
+        host.registered,
+        host.files,
+    );
     container_cli::run(&containers, call, out)
 }
 
@@ -108,10 +120,19 @@ pub struct ContainerCheck<'a> {
 
 impl setup_cli::ContainerReach for ContainerCheck<'_> {
     fn unavailable(&self) -> Option<String> {
-        let report = match containers_of(self.env, self.flags)
+        let report = match host_inputs(self.env, self.flags)
             .map_err(|e| e.to_string())
-            .and_then(|containers| containers.check(None).map_err(|e| e.to_string()))
-        {
+            .and_then(|host| {
+                containers::on_host(
+                    host.fs,
+                    Arc::clone(self.env),
+                    host.engines,
+                    host.registered,
+                    host.files,
+                )
+                .check(None)
+                .map_err(|e| e.to_string())
+            }) {
             Ok(report) => report,
             Err(unreadable) => return Some(unreadable),
         };

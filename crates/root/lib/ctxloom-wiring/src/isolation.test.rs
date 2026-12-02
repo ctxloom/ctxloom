@@ -158,3 +158,38 @@ fn the_configured_default_is_the_one_a_bare_command_means_when_it_is_an_engine()
         "a default that is no engine here is passed over"
     );
 }
+
+// The use cases on this machine, over a PATH that holds no container runtime:
+// a prune declines (48) under the use case's own code, and a check still
+// answers, naming no runtime.
+#[test]
+fn on_a_host_with_no_runtime_prune_declines_and_check_reports_none() {
+    use cli_support::{Exit, ExitClass};
+    use coded_diagnostic::Diagnostic;
+
+    let (_temp, engines) = engines_of(&["claude", "mock"], None);
+    let (_temp2, companions) = registered(&[], &[]);
+    let temp = root();
+    let work = temp.root().to_path_buf();
+    let base = crate::fixtures::host_snapshot();
+    let env = Arc::new(EnvSnapshot::from_parts(
+        base.flavor(),
+        Ok(work),
+        base.temp_dir().to_path_buf(),
+        vec![("PATH".into(), "/nonexistent-for-the-test".into())],
+    ));
+    let containers = ctxloom_compose::containers::on_host(
+        fs(),
+        env,
+        engines,
+        companions,
+        content_fs::UserFilesFs::new(fs()),
+    );
+    let refused = containers.prune(None, false);
+    assert_eq!(refused.exit(), Exit::REFUSED);
+    assert_eq!(refused.code(), "container-application-no-prune-runtime");
+    let report = containers.check(Some("mock")).unwrap();
+    assert_eq!(report.backend, "mock");
+    assert_eq!(report.runtime, "none");
+    assert!(!report.reachable);
+}

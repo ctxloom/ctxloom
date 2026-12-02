@@ -216,8 +216,8 @@ reason = "test-only: the crate's own tests compile the served destroy (M5) throu
 # 2026-11-27); one that matches no finding is stale and fails.
 [[exception]]
 from = "container-cli"
-to = "isolation-application"
-reason = "its error and container rows, rendered"
+to = "container-application"
+reason = "`ContainerUse`, its reports and `ContainerError`, rendered, in process (no proto names containers); a thin isolation-api would retire this row"
 
 [[exception]]
 from = "ctxloom-cli"

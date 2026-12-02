@@ -2,10 +2,11 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use coded_diagnostic::Diagnostic;
 
+use run_ports::{Arrival, BindPlan};
+
 use crate::bind::{
-    bind_for, BindPlan, BindRefusal, ContainerRuntime as C, PlatformFacts, Probe, Runtime,
+    bind_for, check_plan, BindRefusal, ContainerRuntime as C, PlatformFacts, Probe, Runtime,
 };
-use crate::Arrival;
 
 const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const GATEWAY: IpAddr = IpAddr::V4(Ipv4Addr::new(172, 18, 0, 1));
@@ -92,7 +93,10 @@ fn a_loopback_bind_the_probe_found_unreachable_is_a_refusal_never_a_wider_bind()
                 runtime: runtime.name()
             }
         );
-        assert_eq!(refused.code(), "run-ports-bind-loopback-unreachable");
+        assert_eq!(
+            refused.code(),
+            "container-runtime-bind-loopback-unreachable"
+        );
     }
 }
 
@@ -145,7 +149,7 @@ fn no_plan_binds_an_unspecified_address() {
                         plan.arrival == Arrival::Loopback,
                         plan.bind_addr.is_loopback()
                     );
-                    assert_eq!(plan.check(), Ok(()));
+                    assert_eq!(check_plan(&plan), Ok(()));
                 }
             }
         }
@@ -158,23 +162,28 @@ fn no_plan_binds_an_unspecified_address() {
 fn a_told_ip_other_than_the_bound_one_is_refused() {
     let wider = plan(LOOPBACK, "192.168.1.5", Arrival::Loopback, false);
     assert_eq!(
-        wider.check().unwrap_err(),
+        check_plan(&wider).unwrap_err(),
         BindRefusal::ToldOtherThanBound {
             bind: LOOPBACK,
             told: "192.168.1.5".to_string()
         }
     );
     let unspecified_told = plan(GATEWAY, "0.0.0.0", Arrival::Ip, false);
-    assert!(unspecified_told.check().is_err());
+    assert!(check_plan(&unspecified_told).is_err());
     let v6 = plan(LOOPBACK, "::1", Arrival::Loopback, false);
-    assert!(v6.check().is_err());
+    assert!(check_plan(&v6).is_err());
     // The same IP, or a name (the runtime's alias), is fine.
     assert_eq!(
-        plan(GATEWAY, "172.18.0.1", Arrival::Ip, false).check(),
+        check_plan(&plan(GATEWAY, "172.18.0.1", Arrival::Ip, false)),
         Ok(())
     );
     assert_eq!(
-        plan(LOOPBACK, "host.lima.internal", Arrival::Loopback, false).check(),
+        check_plan(&plan(
+            LOOPBACK,
+            "host.lima.internal",
+            Arrival::Loopback,
+            false
+        )),
         Ok(())
     );
 }
@@ -188,7 +197,7 @@ fn a_plan_that_binds_unspecified_fails_its_check() {
         false,
     );
     assert_eq!(
-        bad.check().unwrap_err(),
+        check_plan(&bad).unwrap_err(),
         BindRefusal::UnspecifiedBind {
             addr: IpAddr::V4(Ipv4Addr::UNSPECIFIED)
         }
@@ -199,18 +208,18 @@ fn a_plan_that_binds_unspecified_fails_its_check() {
 fn the_refusals_display_their_args_exactly() {
     assert_eq!(
         BindRefusal::LoopbackUnreachable { runtime: "colima" }.to_string(),
-        "run-ports-bind-loopback-unreachable runtime=colima"
+        "container-runtime-bind-loopback-unreachable runtime=colima"
     );
     assert_eq!(
         BindRefusal::NoBridgeGateway { runtime: "docker" }.to_string(),
-        "run-ports-bind-no-bridge-gateway runtime=docker"
+        "container-runtime-bind-no-bridge-gateway runtime=docker"
     );
     assert_eq!(
         BindRefusal::UnspecifiedBind {
             addr: IpAddr::V4(Ipv4Addr::UNSPECIFIED)
         }
         .to_string(),
-        "run-ports-bind-unspecified addr=0.0.0.0"
+        "container-runtime-bind-unspecified addr=0.0.0.0"
     );
     assert_eq!(
         BindRefusal::ToldOtherThanBound {
@@ -218,6 +227,34 @@ fn the_refusals_display_their_args_exactly() {
             told: "10.0.0.1".to_string()
         }
         .to_string(),
-        "run-ports-bind-told-other-than-bound bind=127.0.0.1 told=10.0.0.1"
+        "container-runtime-bind-told-other-than-bound bind=127.0.0.1 told=10.0.0.1"
     );
+}
+
+#[test]
+fn every_refusal_has_a_message_using_exactly_its_args() {
+    let (name, catalog) = crate::EN_US;
+    assert_eq!(name, "container-runtime");
+    for sample in super::diagnostic_samples() {
+        let code = sample.code();
+        assert!(code.starts_with("container-runtime-bind-"), "{code}");
+        let line = catalog
+            .lines()
+            .find(|l| l.starts_with(&format!("{code} =")))
+            .unwrap_or_else(|| panic!("{code} has no message"));
+        let mut args: Vec<&str> = sample.args().into_iter().map(|(n, _)| n).collect();
+        args.sort_unstable();
+        let mut used: Vec<&str> = line
+            .split('$')
+            .skip(1)
+            .map(|rest| {
+                rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                    .next()
+                    .unwrap()
+            })
+            .collect();
+        used.sort_unstable();
+        used.dedup();
+        assert_eq!(args, used, "{code}");
+    }
 }

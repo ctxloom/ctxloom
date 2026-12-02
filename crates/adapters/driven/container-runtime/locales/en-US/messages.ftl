@@ -1,0 +1,9 @@
+# Messages for the crate's errors. Each id is an error's code, which begins with
+# the crate's name; the variables are its args.
+
+container-runtime-bind-loopback-unreachable = a probe from inside the { $runtime } child found the host's loopback unreachable, so the hook listener has no narrow address to bind
+container-runtime-bind-loopback-unreachable-fix = run the child where the runtime reaches the host's loopback (see the runtime's host-alias settings), or use the host runtime; ctxloom will not bind a wider address
+container-runtime-bind-no-bridge-gateway = the { $runtime } child's bridge network has no gateway address to bind the hook listener on
+container-runtime-bind-no-bridge-gateway-fix = create the run's user-defined bridge network first, then retry
+container-runtime-bind-unspecified = the hook listener would bind { $addr }, an address on every interface
+container-runtime-bind-told-other-than-bound = the child would be told to dial { $told }, which is not the listener's address { $bind }, so its token would go to an interface the listener is not on

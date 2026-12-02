@@ -1,5 +1,10 @@
 //! `container check|build|prune|scaffold|tooling`: the images isolated
-//! agents run in, and the questions that can be asked without a runtime.
+//! agents run in, and the questions that can be asked without a runtime. The
+//! use cases are generic over the isolation ports; the composition
+//! (`ctxloom-compose`'s `containers::on_host`) puts them over this machine's
+//! runtimes. This crate, `container-runtime` and the `container` command
+//! group are the only places that may name the container engines (podman,
+//! docker); the frontend calls [`ContainerUse`] and renders its reports.
 //!
 //! Go: `cli/container_cmd.go`, `operations/tooling.go` and
 //! `isolation/diagnose.go` (release/0.7). `build` and `prune` act on a live
@@ -7,12 +12,20 @@
 //! that is none of the engines, a runtime ctxloom does not know, and a
 //! machine with none (exit 48).
 
+use std::fmt;
+
+use coded_diagnostic::{code, Arg, Diagnostic};
 use ctxloom_ports::UserFiles;
+use exit_code::{Exit, ExitClass};
 use isolation_axes::Runtime;
-use isolation_ports::{Backends, Companions, ContainerRuntimes, RuntimeFacts};
+use isolation_ports::{Backends, Companions, ContainerRuntimes, Failure, RuntimeFacts};
 use serde::Serialize;
 
-use crate::IsolationError;
+/// This crate's en-US messages.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
 
 /// The instructions `container tooling list` emits above the declarations:
 /// Go's `resources/prompts/tooling.md`, byte for byte (the owner's words,
@@ -104,7 +117,7 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
     }
 
     /// The backend named, validated against the engines; or the default.
-    fn backend(&self, named: Option<&str>) -> Result<Option<String>, IsolationError> {
+    fn backend(&self, named: Option<&str>) -> Result<Option<String>, ContainerError> {
         let Some(named) = named else {
             return Ok(self.backends.default_backend());
         };
@@ -113,7 +126,7 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
             return Ok(Some(named.to_string()));
         }
         names.sort();
-        Err(IsolationError::UnknownBackend {
+        Err(ContainerError::UnknownBackend {
             backend: named.to_string(),
             available: names.join(", "),
         })
@@ -121,11 +134,11 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
 
     /// The runtimes that answer, narrowed by a `--runtime` that must be one
     /// ctxloom knows.
-    fn reachable(&self, runtime: Option<&str>) -> Result<Vec<RuntimeFacts>, IsolationError> {
+    fn reachable(&self, runtime: Option<&str>) -> Result<Vec<RuntimeFacts>, ContainerError> {
         if let Some(runtime) = runtime {
             let known = self.runtimes.known();
             if !known.iter().any(|name| name == runtime) {
-                return Err(IsolationError::UnknownRuntime {
+                return Err(ContainerError::UnknownRuntime {
                     runtime: runtime.to_string(),
                     known: known.join("|"),
                 });
@@ -142,7 +155,7 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
     /// Diagnose container capability for `backend` (the default when none).
     /// Diagnostic only: no probe outcome fails it; a backend that is none of
     /// the engines does.
-    pub fn check(&self, backend: Option<&str>) -> Result<CheckReport, IsolationError> {
+    pub fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError> {
         let backend = self.backend(backend)?;
         let markers = self.runtimes.in_container();
         let installed = self.runtimes.installed();
@@ -203,12 +216,12 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
         &self,
         backend: Option<&str>,
         runtime: Option<&str>,
-    ) -> Result<(), IsolationError> {
+    ) -> Result<(), ContainerError> {
         self.backend(backend)?;
         if self.reachable(runtime)?.is_empty() {
-            return Err(IsolationError::NoBuildRuntime);
+            return Err(ContainerError::NoBuildRuntime);
         }
-        Err(IsolationError::NotPorted {
+        Err(ContainerError::NotPorted {
             command: "container build".to_string(),
         })
     }
@@ -217,12 +230,12 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
     /// knows is refused, and so is a machine with none (exit 48). With one,
     /// the plan over its images is the live lane's, not ported: this always
     /// answers the refusal.
-    pub fn prune(&self, runtime: Option<&str>, yes: bool) -> IsolationError {
+    pub fn prune(&self, runtime: Option<&str>, yes: bool) -> ContainerError {
         let _ = yes;
         match self.reachable(runtime) {
             Err(refusal) => refusal,
-            Ok(available) if available.is_empty() => IsolationError::NoPruneRuntime,
-            Ok(_) => IsolationError::NotPorted {
+            Ok(available) if available.is_empty() => ContainerError::NoPruneRuntime,
+            Ok(_) => ContainerError::NotPorted {
                 command: "container prune".to_string(),
             },
         }
@@ -230,11 +243,11 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
 
     /// Give the project a devcontainer seeded from the embedded base, and
     /// never touch an existing one.
-    pub fn scaffold(&self) -> Result<ScaffoldReport, IsolationError> {
-        let adapter = IsolationError::Adapter;
+    pub fn scaffold(&self) -> Result<ScaffoldReport, ContainerError> {
+        let adapter = ContainerError::Adapter;
         for existing in [DEVCONTAINER, ".devcontainer.json"] {
             if self.files.exists(existing).map_err(adapter)? {
-                return Err(IsolationError::DevcontainerExists {
+                return Err(ContainerError::DevcontainerExists {
                     path: existing.to_string(),
                 });
             }
@@ -249,9 +262,9 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
             if !self
                 .files
                 .write_file(&path, text.as_bytes(), false)
-                .map_err(IsolationError::Adapter)?
+                .map_err(ContainerError::Adapter)?
             {
-                return Err(IsolationError::DevcontainerExists { path });
+                return Err(ContainerError::DevcontainerExists { path });
             }
         }
         Ok(ScaffoldReport {
@@ -260,11 +273,11 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
     }
 
     /// The registered companions' tooling declarations.
-    pub fn tooling(&self) -> Result<ToolingReport, IsolationError> {
+    pub fn tooling(&self) -> Result<ToolingReport, ContainerError> {
         let declarations = self
             .companions
             .tooling()
-            .map_err(IsolationError::Adapter)?
+            .map_err(ContainerError::Adapter)?
             .into_iter()
             .map(|t| Declaration {
                 source: t.source,
@@ -280,33 +293,137 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
 
 /// What the `container` commands call.
 pub trait ContainerUse {
-    fn check(&self, backend: Option<&str>) -> Result<CheckReport, IsolationError>;
-    fn build(&self, backend: Option<&str>, runtime: Option<&str>) -> Result<(), IsolationError>;
-    fn prune(&self, runtime: Option<&str>, yes: bool) -> IsolationError;
-    fn scaffold(&self) -> Result<ScaffoldReport, IsolationError>;
-    fn tooling(&self) -> Result<ToolingReport, IsolationError>;
+    fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError>;
+    fn build(&self, backend: Option<&str>, runtime: Option<&str>) -> Result<(), ContainerError>;
+    fn prune(&self, runtime: Option<&str>, yes: bool) -> ContainerError;
+    fn scaffold(&self) -> Result<ScaffoldReport, ContainerError>;
+    fn tooling(&self) -> Result<ToolingReport, ContainerError>;
 }
 
 impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> ContainerUse
     for Containers<R, B, C, U>
 {
-    fn check(&self, backend: Option<&str>) -> Result<CheckReport, IsolationError> {
+    fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError> {
         Containers::check(self, backend)
     }
 
-    fn build(&self, backend: Option<&str>, runtime: Option<&str>) -> Result<(), IsolationError> {
+    fn build(&self, backend: Option<&str>, runtime: Option<&str>) -> Result<(), ContainerError> {
         Containers::build(self, backend, runtime)
     }
 
-    fn prune(&self, runtime: Option<&str>, yes: bool) -> IsolationError {
+    fn prune(&self, runtime: Option<&str>, yes: bool) -> ContainerError {
         Containers::prune(self, runtime, yes)
     }
 
-    fn scaffold(&self) -> Result<ScaffoldReport, IsolationError> {
+    fn scaffold(&self) -> Result<ScaffoldReport, ContainerError> {
         Containers::scaffold(self)
     }
 
-    fn tooling(&self) -> Result<ToolingReport, IsolationError> {
+    fn tooling(&self) -> Result<ToolingReport, ContainerError> {
         Containers::tooling(self)
     }
 }
+
+/// Why a `container` command did not complete.
+#[derive(Debug)]
+pub enum ContainerError {
+    /// A backend that is none of the engines.
+    UnknownBackend { backend: String, available: String },
+    /// A `--runtime` that is none of the runtimes ctxloom knows.
+    UnknownRuntime { runtime: String, known: String },
+    /// `container prune` on a machine with no container runtime: its own
+    /// exit status (48, a decline), distinct from a removal that failed (32).
+    NoPruneRuntime,
+    /// `container build` on a machine with no container runtime.
+    NoBuildRuntime,
+    /// A scaffold over a project that already has a devcontainer.
+    DevcontainerExists { path: String },
+    /// A command whose work needs a live container runtime, which this port
+    /// does not do yet.
+    NotPorted { command: String },
+    /// An adapter's own failure.
+    Adapter(Failure),
+}
+
+impl ExitClass for ContainerError {
+    /// Refused (48) when the request declines against the line or the
+    /// machine's state; failed (32) when an adapter broke.
+    fn exit(&self) -> Exit {
+        match self {
+            ContainerError::Adapter(_) => Exit::FAILED,
+            ContainerError::UnknownBackend { .. }
+            | ContainerError::UnknownRuntime { .. }
+            | ContainerError::NoPruneRuntime
+            | ContainerError::NoBuildRuntime
+            | ContainerError::DevcontainerExists { .. }
+            | ContainerError::NotPorted { .. } => Exit::REFUSED,
+        }
+    }
+}
+
+impl fmt::Display for ContainerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl Diagnostic for ContainerError {
+    fn code(&self) -> &str {
+        match self {
+            ContainerError::UnknownBackend { .. } => code!("unknown-backend"),
+            ContainerError::UnknownRuntime { .. } => code!("unknown-runtime"),
+            ContainerError::NoPruneRuntime => code!("no-prune-runtime"),
+            ContainerError::NoBuildRuntime => code!("no-build-runtime"),
+            ContainerError::DevcontainerExists { .. } => code!("devcontainer-exists"),
+            ContainerError::NotPorted { .. } => code!("not-ported"),
+            ContainerError::Adapter(cause) => cause.code(),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            ContainerError::UnknownBackend { backend, available } => vec![
+                ("backend", backend.as_str().into()),
+                ("available", available.as_str().into()),
+            ],
+            ContainerError::UnknownRuntime { runtime, known } => vec![
+                ("runtime", runtime.as_str().into()),
+                ("known", known.as_str().into()),
+            ],
+            ContainerError::NoPruneRuntime | ContainerError::NoBuildRuntime => Vec::new(),
+            ContainerError::DevcontainerExists { path } => vec![("path", path.as_str().into())],
+            ContainerError::NotPorted { command } => vec![("command", command.as_str().into())],
+            ContainerError::Adapter(cause) => cause.args(),
+        }
+    }
+}
+
+impl std::error::Error for ContainerError {}
+
+/// One value of every error this crate defines (not the wrapper, whose code
+/// is its cause's), for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
+    vec![
+        Box::new(ContainerError::UnknownBackend {
+            backend: "bogus".to_string(),
+            available: "claude-code, mock".to_string(),
+        }),
+        Box::new(ContainerError::UnknownRuntime {
+            runtime: "rkt".to_string(),
+            known: "alpha|beta".to_string(),
+        }),
+        Box::new(ContainerError::NoPruneRuntime),
+        Box::new(ContainerError::NoBuildRuntime),
+        Box::new(ContainerError::DevcontainerExists {
+            path: ".devcontainer".to_string(),
+        }),
+        Box::new(ContainerError::NotPorted {
+            command: "container build".to_string(),
+        }),
+    ]
+}
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

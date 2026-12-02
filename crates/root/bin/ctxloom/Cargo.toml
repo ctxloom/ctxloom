@@ -12,6 +12,7 @@ coded-diagnostic.workspace = true
 presentation.workspace = true
 angzarr-yaml.workspace = true
 cache-files.workspace = true
+container-application.workspace = true
 container-cli.workspace = true
 isolation-application.workspace = true
 held-projection.workspace = true
@@ -37,6 +38,7 @@ hook-cli.workspace = true
 run-application.workspace = true
 run-launcher.workspace = true
 run-cli.workspace = true
+container-runtime.workspace = true
 hook-listener.workspace = true
 hook-tls.workspace = true
 daemon-api.workspace = true
@@ -89,6 +91,7 @@ test-support = [
     "session-files/test-support",
     "sessions/test-support",
     "sessions-application/test-support",
+    "container-application/test-support",
     "container-cli/test-support",
     "isolation-application/test-support",
     "held-projection/test-support",
@@ -101,6 +104,7 @@ test-support = [
     "run-application/test-support",
     "run-launcher/test-support",
     "run-cli/test-support",
+    "container-runtime/test-support",
     "hook-listener/test-support",
     "hook-tls/test-support",
     "daemon-api/test-support",

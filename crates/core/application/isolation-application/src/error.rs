@@ -27,43 +27,22 @@ pub enum IsolationError {
         spared: u64,
         skipped: u64,
     },
-    /// A backend that is none of the engines.
-    UnknownBackend { backend: String, available: String },
-    /// A `--runtime` that is none of the runtimes ctxloom knows.
-    UnknownRuntime { runtime: String, known: String },
-    /// `container prune` on a machine with no container runtime: its own
-    /// exit status (48, a decline), distinct from a removal that failed (32).
-    NoPruneRuntime,
-    /// `container build` on a machine with no container runtime.
-    NoBuildRuntime,
-    /// A scaffold over a project that already has a devcontainer.
-    DevcontainerExists { path: String },
-    /// A command whose work needs a live container runtime, which this port
-    /// does not do yet.
-    NotPorted { command: String },
     /// An adapter's own failure.
     Adapter(Failure),
 }
 
 impl ExitClass for IsolationError {
     /// How a command this ends exits (ruling 152): refused (48) when the
-    /// request declines against the line or the machine's state (an unknown
-    /// backend or runtime, no runtime to prune or build with, nothing
-    /// removed, a session nobody has, a devcontainer already there, a verb not
-    /// built); failed (32) when an adapter broke. Fatal findings (49) are the
-    /// run plan's alone.
+    /// request declines against the line or the machine's state (nothing
+    /// removed, a session nobody has, a session its worktrees keep); failed
+    /// (32) when an adapter broke. Fatal findings (49) are the run plan's
+    /// alone.
     fn exit(&self) -> Exit {
         match self {
             IsolationError::Adapter(_) => Exit::FAILED,
             IsolationError::NothingRemoved { .. }
             | IsolationError::KeepsSession { .. }
-            | IsolationError::UnknownBackend { .. }
-            | IsolationError::UnknownRuntime { .. }
-            | IsolationError::NoPruneRuntime
-            | IsolationError::NoBuildRuntime
-            | IsolationError::NoSession { .. }
-            | IsolationError::DevcontainerExists { .. }
-            | IsolationError::NotPorted { .. } => Exit::REFUSED,
+            | IsolationError::NoSession { .. } => Exit::REFUSED,
         }
     }
 }
@@ -80,12 +59,6 @@ impl Diagnostic for IsolationError {
             IsolationError::NoSession { .. } => code!("no-session"),
             IsolationError::NothingRemoved { .. } => code!("nothing-removed"),
             IsolationError::KeepsSession { .. } => code!("keeps-session"),
-            IsolationError::UnknownBackend { .. } => code!("unknown-backend"),
-            IsolationError::UnknownRuntime { .. } => code!("unknown-runtime"),
-            IsolationError::NoPruneRuntime => code!("no-prune-runtime"),
-            IsolationError::NoBuildRuntime => code!("no-build-runtime"),
-            IsolationError::DevcontainerExists { .. } => code!("devcontainer-exists"),
-            IsolationError::NotPorted { .. } => code!("not-ported"),
             IsolationError::Adapter(cause) => cause.code(),
         }
     }
@@ -107,17 +80,6 @@ impl Diagnostic for IsolationError {
                 ("spared", (*spared).into()),
                 ("skipped", (*skipped).into()),
             ],
-            IsolationError::UnknownBackend { backend, available } => vec![
-                ("backend", backend.as_str().into()),
-                ("available", available.as_str().into()),
-            ],
-            IsolationError::UnknownRuntime { runtime, known } => vec![
-                ("runtime", runtime.as_str().into()),
-                ("known", known.as_str().into()),
-            ],
-            IsolationError::NoPruneRuntime | IsolationError::NoBuildRuntime => Vec::new(),
-            IsolationError::DevcontainerExists { path } => vec![("path", path.as_str().into())],
-            IsolationError::NotPorted { command } => vec![("command", command.as_str().into())],
             IsolationError::Adapter(cause) => cause.args(),
         }
     }
@@ -150,22 +112,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             harp: "amber-swift-owl".to_string(),
             spared: 1,
             skipped: 0,
-        }),
-        Box::new(IsolationError::UnknownBackend {
-            backend: "bogus".to_string(),
-            available: "claude-code, mock".to_string(),
-        }),
-        Box::new(IsolationError::UnknownRuntime {
-            runtime: "rkt".to_string(),
-            known: "alpha|beta".to_string(),
-        }),
-        Box::new(IsolationError::NoPruneRuntime),
-        Box::new(IsolationError::NoBuildRuntime),
-        Box::new(IsolationError::DevcontainerExists {
-            path: ".devcontainer".to_string(),
-        }),
-        Box::new(IsolationError::NotPorted {
-            command: "container build".to_string(),
         }),
     ];
     all.extend(isolation_axes::diagnostic_samples());

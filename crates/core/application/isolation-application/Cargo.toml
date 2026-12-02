@@ -1,7 +1,7 @@
 [package]
 name = "isolation-application"
 version = "0.1.0"
-description = "The isolation use cases (S11): session worktrees list and purge, and container check, build, prune, scaffold and tooling, over the isolation ports"
+description = "The isolation use cases (S11): session worktrees list and purge, over the isolation ports"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 exit-code.workspace = true
 coded-diagnostic.workspace = true
-ctxloom-ports.workspace = true
 isolation-axes.workspace = true
 isolation-ports.workspace = true
 serde.workspace = true

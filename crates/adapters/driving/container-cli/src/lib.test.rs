@@ -3,8 +3,8 @@
 //! named where one applies.
 
 use cli_support::Exit;
-use isolation_application::{
-    CheckReport, ContainerUse, Declaration, IsolationError, ScaffoldReport, ToolingReport,
+use container_application::{
+    CheckReport, ContainerError, ContainerUse, Declaration, ScaffoldReport, ToolingReport,
 };
 use presentation::Format;
 
@@ -29,9 +29,9 @@ fn report(backend: &str) -> CheckReport {
 }
 
 impl ContainerUse for Fake {
-    fn check(&self, backend: Option<&str>) -> Result<CheckReport, IsolationError> {
+    fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError> {
         match backend {
-            Some("bogus") => Err(IsolationError::UnknownBackend {
+            Some("bogus") => Err(ContainerError::UnknownBackend {
                 backend: "bogus".to_string(),
                 available: "claude-code, mock".to_string(),
             }),
@@ -39,33 +39,33 @@ impl ContainerUse for Fake {
         }
     }
 
-    fn build(&self, backend: Option<&str>, _: Option<&str>) -> Result<(), IsolationError> {
+    fn build(&self, backend: Option<&str>, _: Option<&str>) -> Result<(), ContainerError> {
         match backend {
-            Some("bogus") => Err(IsolationError::UnknownBackend {
+            Some("bogus") => Err(ContainerError::UnknownBackend {
                 backend: "bogus".to_string(),
                 available: "claude-code, mock".to_string(),
             }),
-            _ => Err(IsolationError::NoBuildRuntime),
+            _ => Err(ContainerError::NoBuildRuntime),
         }
     }
 
-    fn prune(&self, runtime: Option<&str>, _: bool) -> IsolationError {
+    fn prune(&self, runtime: Option<&str>, _: bool) -> ContainerError {
         match runtime {
-            Some("rkt") => IsolationError::UnknownRuntime {
+            Some("rkt") => ContainerError::UnknownRuntime {
                 runtime: "rkt".to_string(),
                 known: "docker|podman".to_string(),
             },
-            _ => IsolationError::NoPruneRuntime,
+            _ => ContainerError::NoPruneRuntime,
         }
     }
 
-    fn scaffold(&self) -> Result<ScaffoldReport, IsolationError> {
+    fn scaffold(&self) -> Result<ScaffoldReport, ContainerError> {
         Ok(ScaffoldReport {
             dir: ".devcontainer".to_string(),
         })
     }
 
-    fn tooling(&self) -> Result<ToolingReport, IsolationError> {
+    fn tooling(&self) -> Result<ToolingReport, ContainerError> {
         Ok(ToolingReport {
             instructions: "INSTRUCTIONS FOR THE LLM".to_string(),
             declarations: self.tooling.clone(),
@@ -172,7 +172,7 @@ fn an_unknown_backend_fails_check_and_build_alike() {
         let failure = result.unwrap_err();
         assert_eq!(
             failure.cause.code(),
-            "isolation-application-unknown-backend"
+            "container-application-unknown-backend"
         );
         assert_eq!(failure.exit, Exit::REFUSED);
     }
@@ -212,7 +212,7 @@ fn prune_refusals_carry_their_exit_codes() {
     let failure = result.unwrap_err();
     assert_eq!(
         failure.cause.code(),
-        "isolation-application-no-prune-runtime"
+        "container-application-no-prune-runtime"
     );
     assert_eq!(failure.exit, Exit::REFUSED);
     assert!(out.is_empty());

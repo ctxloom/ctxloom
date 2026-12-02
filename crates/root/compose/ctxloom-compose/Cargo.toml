@@ -47,6 +47,7 @@ file-lock.workspace = true
 file-system.workspace = true
 liveness.workspace = true
 isolation-application.workspace = true
+container-application.workspace = true
 container-runtime.workspace = true
 worktree-git.workspace = true
 tasks-ports.workspace = true

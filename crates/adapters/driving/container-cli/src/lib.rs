@@ -21,7 +21,7 @@ use cli_support::{Exit, ExitClass};
 use std::io::Write;
 
 use coded_diagnostic::Diagnostic;
-use isolation_application::ContainerUse;
+use container_application::{ContainerError, ContainerUse};
 use presentation::{write_json, Format};
 
 pub use commands::nouns;
@@ -35,7 +35,7 @@ fn failure(cause: impl Diagnostic + 'static, exit: Exit) -> Failure {
     Failure::new(cause, exit)
 }
 
-fn app(error: isolation_application::IsolationError) -> Failure {
+fn app(error: ContainerError) -> Failure {
     let exit = error.exit();
     failure(error, exit)
 }

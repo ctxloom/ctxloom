@@ -1492,6 +1492,69 @@ async fn a_run_whose_lease_this_process_holds_is_launched_and_another_holders_is
     assert!(ends(&edge).await.iter().all(|end| *end != orphaned()));
 }
 
+/// A run of `session` enqueued and leased by this launcher's holder, its
+/// session never minted: owed, but not yet launchable.
+async fn owed_unminted(edge: &TestEdge, session: &str) {
+    use angzarr_embedded::CommandBookExt as _;
+    use run_ports::Edge as _;
+    let enqueue: runs::RunCommand = runs::EnqueueRun {
+        session: session.to_string(),
+        incarnation: 1,
+        mode: runs::RunMode::OneShot,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: runs::CredentialEvidence {
+            file_only: false,
+            builtin_variables: Vec::new(),
+            accepted_variables: Vec::new(),
+            accepted_set: false,
+        },
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        grant: None,
+        untrusted_settings: Vec::new(),
+        spec: None,
+        session_runtime: String::new(),
+    }
+    .into();
+    edge.handle(angzarr_embedded::v1::CommandBook::command_of(
+        crate::fakes::run_cover(session),
+        &enqueue,
+    ))
+    .await
+    .unwrap();
+    edge.handle(runs_application::lease_taken_book(
+        &runs::run_root(session, 1),
+        crate::fakes::HOLDER,
+        run_ports::LEASE_SECONDS,
+    ))
+    .await
+    .unwrap();
+}
+
+// A run is launched once ITS session's mint and loadout are recorded: another
+// run's being so, even at the same incarnation, makes nothing else ready.
+#[tokio::test]
+async fn a_run_is_launchable_by_its_own_record_not_by_another_runs() {
+    const UNMINTED: &str = "5f0c7a52-2222-5222-8222-000000000002";
+    let mut rig = rig(
+        ScriptedEngine::answering("A", None),
+        ScriptedRunner::exits(0),
+        orders_with(order("fake")),
+    );
+    owed_unminted(&rig.edge, UNMINTED).await;
+    enqueued(&rig.edge, SESSION, HARP).await;
+    let launched = rig.step().await;
+    assert_eq!(launched.len(), 1, "only the run whose record is whole");
+    assert_eq!(launched[0].session, SESSION);
+    assert_eq!(
+        names(&run_events(&rig.edge, UNMINTED).await),
+        ["RunEnqueued"],
+        "the other run is untouched"
+    );
+}
+
 async fn queued(edge: &Arc<TestEdge>, message: &str) {
     let cover = angzarr_embedded::v1::Cover {
         domain: runs::RUN_DOMAIN.to_string(),

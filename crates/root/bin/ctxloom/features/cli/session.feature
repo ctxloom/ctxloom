@@ -37,13 +37,13 @@ Feature: session — the record of what your assistant did, and the tools to pru
   Surfaces covered here:
 
     ctxloom session                     (bare: lists)
-    ctxloom session list [--state live|ended|unknown]
+    ctxloom session list [--state live|ended|unknown] [--ended] [--oneshots]
     ctxloom session show <harp>
     ctxloom session rename <harp> <title>
     ctxloom session keep <harp> [--undo]
     ctxloom session pause|resume|stop <harp>
     ctxloom session send <harp> {inform|wake|steer} "<text>"
-    ctxloom session search <word>... [--state live|ended|unknown]
+    ctxloom session search <word>... [--state live|ended|unknown] [--ended] [--oneshots]
     ctxloom session transcript              (bare: lists)
     ctxloom session transcript list [<harp>]
     ctxloom session transcript show <harp>
@@ -54,17 +54,19 @@ Feature: session — the record of what your assistant did, and the tools to pru
 
   Rule: Reading the record touches nothing
 
-    Scenario: The bare noun lists what has been recorded
+    Scenario: The bare noun lists the sessions that have not ended
       Given an initialized ctxloom project
-      And a recorded session "amber-swift-owl"
+      And a session "amber-swift-owl" with a transcript that is running again
+      And a finished session "brisk-copper-moth" with a transcript
       When I run "ctxloom session"
       Then the command succeeds
       And the output contains "amber-swift-owl"
+      And the output does not contain "brisk-copper-moth"
 
     Scenario: --all reaches past the current project
       Given an initialized ctxloom project
       And a recorded session "amber-swift-owl"
-      When I run "ctxloom session list --all"
+      When I run "ctxloom session list --ended --all"
       Then the command succeeds
       And the output contains "amber-swift-owl"
 
@@ -100,7 +102,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
       Then the command succeeds
       And the output contains "Seeded prompt for amber-swift-owl."
       And the output contains "engine:"
-      When I run "ctxloom session list --format json"
+      When I run "ctxloom session list --ended --format json"
       Then the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].summary" as "Seeded prompt for amber-swift-owl."
 
     # D30: a message sent a session waits until a turn carries it (an inform
@@ -129,13 +131,13 @@ Feature: session — the record of what your assistant did, and the tools to pru
       And a session "amber-swift-owl" with a transcript that is running again
       And a finished session "brisk-copper-moth" with a transcript
       And a finished session "calm-dusty-wren" with a transcript but no session lock
-      When I run "ctxloom session list --all --format json"
+      When I run "ctxloom session list --ended --all --format json"
       Then the command succeeds
       And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "LIVE"
       And the output reports no "sessions[name=projects/{project}/sessions/amber-swift-owl].end_time"
       And the output reports "sessions[name=projects/{project}/sessions/brisk-copper-moth].state" as "ENDED"
       And the output reports "sessions[name=projects/{project}/sessions/calm-dusty-wren].state" as "UNKNOWN"
-      When I run "ctxloom session list --all --format text"
+      When I run "ctxloom session list --ended --all --format text"
       Then the command succeeds
       And the output contains "STATE"
 
@@ -161,6 +163,31 @@ Feature: session — the record of what your assistant did, and the tools to pru
         | search seeded  | live    | LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
         | search seeded  | ended   | ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
 
+    # One rule across `session list`, `session search`, the MCP `session_list`
+    # and `ctxloom top` (cli/top.feature): a session whose lock proves it
+    # ended is left out unless `--ended` asks for it; `--state ended` names it
+    # too. `--ended` and `--oneshots` are independent filters. `session
+    # transcript list` is the transcript inventory and names them all.
+    Scenario Outline: Ended sessions are left out unless --ended asks for them
+      Given an initialized ctxloom project
+      And a session "amber-swift-owl" with a transcript that is running again
+      And a finished session "brisk-copper-moth" with a transcript
+      And a finished session "calm-dusty-wren" with a transcript but no session lock
+      When I run "ctxloom session <leaf> --all --format json"
+      Then the command succeeds
+      And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "LIVE"
+      And the output reports "sessions[name=projects/{project}/sessions/calm-dusty-wren].state" as "UNKNOWN"
+      And the output reports no "sessions[name=projects/{project}/sessions/brisk-copper-moth]"
+      When I run "ctxloom session <leaf> --all --ended --format json"
+      Then the command succeeds
+      And the output reports "sessions[name=projects/{project}/sessions/brisk-copper-moth].state" as "ENDED"
+      And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "LIVE"
+
+      Examples: both listings leave the ended out
+        | leaf          |
+        | list          |
+        | search seeded |
+
     Scenario: --state refuses a word that is not a state
       Given an initialized ctxloom project
       When I run "ctxloom session list --state running"
@@ -173,7 +200,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
       # substitution: a recorded session the query does not match stands in for the journey's March fixture.
       Given an initialized ctxloom project
       And a recorded session "amber-swift-owl"
-      When I run "ctxloom session search J001200-MATCHES-ABSOLUTELY-NOTHING"
+      When I run "ctxloom session search J001200-MATCHES-ABSOLUTELY-NOTHING --ended"
       Then the command succeeds
       And ctxloom says plainly that nothing matched
 
@@ -198,7 +225,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
       Then the command succeeds
       And the output contains "the auth refactor"
       And the output file "essence.md" of session "amber-swift-owl" exists
-      When I run "ctxloom session list --all"
+      When I run "ctxloom session list --ended --all"
       Then the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].name" as "projects/{project}/sessions/amber-swift-owl"
 
     Scenario: The harp-changing edit is gone, not hidden

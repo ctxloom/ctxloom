@@ -28,7 +28,7 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 
 use crate::engine::{EngineError, TurnOutcome};
 use crate::launch::{Launch, Stdio};
-use crate::launcher::{Exit, TurnCommand};
+use crate::launcher::{Exit, LaunchFailure, RunnerLauncher, TurnCommand};
 
 /// How a message reaches a child (D12: one message type, with an urgency).
 /// The same urgency means the same outcome on every engine (D20).
@@ -238,10 +238,29 @@ pub trait ChildEngine: Send + Sync {
     /// The protocol the child speaks on its stdin and stdout.
     fn stdio(&self) -> Stdio;
 
+    /// The permissions document a hosted child runs on, made from its
+    /// agent's `document` for the engine (JSON text; none, none): what the
+    /// engine denies every child it hosts is laid in (owner ruling
+    /// 2026-12-02: a child reaches its owner and delegates only through
+    /// ctxloom, so the engine's own messaging and subagents are denied
+    /// it). It is the document the child's run journals as its grant and
+    /// its home is prepared with. An engine that denies a child nothing
+    /// hands the agent's document on as it is.
+    fn permissions_document(&self, document: Option<&str>) -> Option<String> {
+        document.map(str::to_string)
+    }
+
     /// Start `launch`, the child `spec` planned, exactly as it is (its
-    /// program, arguments, environment and directory), conversed with as
-    /// `spec` says. An `Err` started nothing.
-    fn start(&self, spec: &ChildSpec, launch: &Launch) -> Result<StartedChild, ChildError>;
+    /// program, arguments, environment and directory), through `launcher`
+    /// ([`RunnerLauncher::start_child`]: whatever runs it, the engine only
+    /// converses over the pipes it is handed), conversed with as `spec`
+    /// says. An `Err` started nothing.
+    fn start(
+        &self,
+        spec: &ChildSpec,
+        launch: &Launch,
+        launcher: &dyn RunnerLauncher,
+    ) -> Result<StartedChild, ChildError>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -260,6 +279,17 @@ pub enum ChildError {
     Closed,
     /// Writing to the engine, or stopping it, failed.
     Io { ext_err_txt: String },
+}
+
+impl ChildError {
+    /// The child of `program` that its launcher could not start.
+    pub fn unstarted(program: &str, failure: LaunchFailure) -> ChildError {
+        ChildError::NotStarted {
+            program: program.to_string(),
+            deterministic: failure.deterministic,
+            ext_err_txt: failure.detail,
+        }
+    }
 }
 
 impl From<EngineError> for ChildError {

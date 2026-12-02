@@ -16,7 +16,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   session controls are not v1.
 
     ctxloom top [<harp>|<session name> [--tree]] [--here] [--format json|text]
-                [--state <state>]... [--agent <agent>]... [--profile <profile>]...
+                [--ended] [--state <state>]... [--agent <agent>]... [--profile <profile>]...
                 [--tag <tag>]... [--engine <engine>]... [--owner <harp>]...
                 [--sort <column>[:asc|desc]] [--log <harp>]
 
@@ -92,8 +92,13 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
 
   FILTERS. Flags of different kinds AND; a flag given more than once is an OR
   among its values. `--state` takes `live`, `ended` or `unknown` (as `session
-  list`) and, unless given, is `live` (DRAFT: a management view of what is
-  hosted; ended sessions are asked for). `--owner <harp>` keeps the
+  list`) and, unless given, is every state but `ended` (owner ruling
+  2026-12-02: one rule with `session list`; only ENDED is hidden by default).
+  `--ended` adds the ended sessions to that default (`WatchTopRequest.ended`,
+  as `session list --ended` and the MCP `session_list`'s `ended` do), and `e`
+  on the screen turns it on and off, opening the watch again, as the key help
+  says; with `--state` given, the states named are the filter and `--ended`
+  adds nothing. `--owner <harp>` keeps the
   session's direct children (a subtree is a SCOPE, not a filter, above). SORT COLUMNS: `name`, `state`, `agent`, `profile`, `engine`,
   `owner`, `started` (default `started:desc`).
 
@@ -726,7 +731,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     between the table and the asks), `1`..`9` (choose the nth option of the
     ask in focus), `y` and `n` (answer a confirmation), `s` (sort by the next
     column), `r` (reverse the sort), `f` (opens the filter prompt: the next
-    line is `<field>=<value>`, an empty one clears), `q` (quit), `m`, `c` and `x` (message, close and stop the selected session), `d` or `enter` (open its details, `esc` closes them), `pgup`, `pgdn`, `home` and `end` (scroll the log). A frame is:
+    line is `<field>=<value>`, an empty one clears), `q` (quit), `m`, `c` and `x` (message, close and stop the selected session), `d` or `enter` (open its details, `esc` closes them; with them open, `a` types its agent's description on the prompt line and Enter writes it as `agent edit --description` does, Esc or a blank line writing nothing), `pgup`, `pgdn`, `home` and `end` (scroll the log). A frame is:
     a header line naming the scope, the filter and the sort, an inbox table (its
     header row `NAME STATE AGENT HARP` and one row
     per session, the selected one marked `>`, a row an ask waits on in the state `! ASK`, and `! ASK x2` when two wait; a live session's state is `working` while a turn is in flight (a prompt with no turn end after it), `waiting` while a tool it started has not ended, and `idle` otherwise, and each state is followed by the time since the session's last activity (any log entry), `idle 3m`, `! ASK 12s`, rounded down to the largest whole unit: `s`, `m`, `h`, `d`), a line `--- asks of <harp>`,
@@ -782,6 +787,28 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And the details section shows "claude-code"
       When I press "esc"
       Then the details section is closed
+
+    Scenario: a in the details writes the agent's description as agent edit --description does, and the details show it
+      # new: owner 2026-12-02. The prompt line, as t for a title; Esc and a blank line write nothing.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "dev"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "d"
+      And I press "a" and type "Implements Rust changes"
+      Then the details section shows "Implements Rust changes"
+
+    Scenario: e turns the ended sessions on and off, which the screen leaves out by default
+      # new: owner ruling 2026-12-02: only ENDED is hidden by default, as in `session list`.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And "brisk-copper-moth"'s run ends
+      Then the frame has a row for "amber-quiet-heron" and no row for "brisk-copper-moth"
+      When I press "e"
+      Then the frame has a row for "brisk-copper-moth" again
+      When I press "e"
+      Then the frame has a row for "amber-quiet-heron" and no row for "brisk-copper-moth"
 
     Scenario: A scoped screen is an inbox of its scope alone
       # new: DRAFT.

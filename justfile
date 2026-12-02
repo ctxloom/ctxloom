@@ -90,6 +90,12 @@ staged_target_cap := env("STAGED_TARGET_CAP", "40G")
 # cargo-sweep@0.8.0`); any other version fails it.
 cargo_sweep_version := "0.8.0"
 
+# The unused-dependency gate (scripts/unused-deps-check.sh) is the released
+# cargo-machete pinned at cargo_machete_version (`cargo install --locked
+# cargo-machete@0.9.1`, as the dev container and CI install it); any other
+# version fails it.
+cargo_machete_version := "0.9.1"
+
 # Cherenkov is run once per family, each with its own config
 # (.cargo/mutants.<family>.toml): "<family>=<crate>,<crate> ...". ctxloom has
 # one (.cargo/mutants.toml, every crate's), so none is named.
@@ -383,6 +389,46 @@ release-binary profile="release" flavour="plain":
 release-binary-purge profile="release":
     @just --justfile {{TOP}}/justfile release-binary '{{profile}}' purge
 
+# The Linux guest build (S0): `release-binary` for x86_64-unknown-linux-musl, the one
+# static target (aarch64 is a later landing), held to naming no dynamic
+# interpreter (scripts/static-binary-check.sh) so it runs in any container image.
+# The target comes from rust-toolchain.toml. Prints the binary's path. The default
+# dev build stays glibc.
+[group('install')]
+[doc("Build the static Linux guest binary (x86_64 musl) and print its path: build-static [profile] [flavour]")]
+[no-exit-message]
+build-static profile="release" flavour="plain":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    built=$(CARGO_BUILD_TARGET=x86_64-unknown-linux-musl just --justfile {{TOP}}/justfile release-binary '{{profile}}' '{{flavour}}')
+    {{TOP}}/scripts/static-binary-check.sh "$built" >&2
+    echo "$built"
+
+# A just recipe run in the dev container (.devcontainer/Containerfile, built and
+# tagged ctxloom-dev:local first), for a build the host lacks the tools for:
+# `just devcontainer build-static` needs musl-gcc, which only the image carries.
+# The checkout and its git common directory are mounted at their own paths (the
+# justfile's TOP and the build's version stamp read git), the caller's uid owns
+# what it writes, and its cargo output goes to target/devcontainer, apart from
+# the host's glibc build, with cargo's download caches beside it.
+# CONTAINER_ENGINE picks podman (default) or docker.
+[group('install')]
+[doc("Run a just recipe in the dev container image: devcontainer <recipe> [args]")]
+[no-exit-message]
+devcontainer +args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    engine=${CONTAINER_ENGINE:-podman}
+    common=$(git -C {{TOP}} rev-parse --path-format=absolute --git-common-dir)
+    out={{TOP}}/target/devcontainer
+    mkdir -p "$out/cargo-registry" "$out/cargo-git"
+    "$engine" build -q -t ctxloom-dev:local -f {{TOP}}/.devcontainer/Containerfile {{TOP}}/.devcontainer >&2
+    userns=(); [ "$engine" = podman ] && userns=(--userns=keep-id)
+    exec "$engine" run --rm "${userns[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -e CARGO_TARGET_DIR="$out" -v "$out/cargo-registry:/usr/local/cargo/registry" -v "$out/cargo-git:/usr/local/cargo/git" \
+        -v {{TOP}}:{{TOP}} -v "$common:$common" -w {{TOP}} \
+        ctxloom-dev:local just {{args}}
+
 # The release's files for `os` (linux, macos or windows): the release-profile
 # binary, stripped, next to its debug file (linux `<name>.debug` by its
 # .gnu_debuglink and build id, macOS `<name>.dSYM.zip`, Windows `<name>.exe`
@@ -444,7 +490,7 @@ _arch-lint-ready:
 [group('check')]
 [doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
 [no-exit-message]
-lint: lint-arch lint-path-deps lint-handoffs lint-one-writer lint-projectors
+lint: lint-arch lint-path-deps lint-unused-deps lint-handoffs lint-one-writer lint-projectors lint-containment
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -461,6 +507,13 @@ lint: lint-arch lint-path-deps lint-handoffs lint-one-writer lint-projectors
     fi
     {{TOP}}/scripts/os-cfg-check.sh
     {{TOP}}/scripts/exec-mode-check.sh
+    # The guest build is judged where `just build-static` made it, on the host or
+    # in the dev container (`just devcontainer build-static`); a checkout that has
+    # not built it has nothing to judge (the script's own proof is `selftest`).
+    for musl in "${CARGO_TARGET_DIR:-{{TOP}}/target}" {{TOP}}/target/devcontainer; do
+        musl=$musl/x86_64-unknown-linux-musl/release/ctxloom
+        if [ -f "$musl" ]; then {{TOP}}/scripts/static-binary-check.sh "$musl"; fi
+    done
     terse=(-q --message-format=short)
     [ "${VERBOSE:-}" = 1 ] && terse=()
     exec just --justfile {{TOP}}/justfile _run lint workspace cargo \
@@ -501,6 +554,20 @@ lint-one-writer:
 lint-projectors:
     @{{TOP}}/scripts/projector-check.sh
 
+# The containment gate (design containerization r11, section 7; G1-G6 and G9):
+# only the container boundary (container-runtime, container-application,
+# container-cli) names an engine, the axis words and variants are spelled only
+# in isolation-axes, `isolation_axes::decide` has no caller, and no root flag or
+# engine socket appears outside container-runtime; Rust outside tests and the
+# user-facing text (Fluent, the README and the docs but for docs/reviews, docs/plans
+# and docs/decisions) are scanned, test paths are exempt in
+# scripts/containment-allow.txt. `just lint` runs it.
+[group('check')]
+[doc("Only the container boundary names an engine, an axis word or a root flag (ast-grep, allow list scripts/containment-allow.txt)")]
+[no-exit-message]
+lint-containment:
+    @{{TOP}}/scripts/containment-check.sh
+
 # No dependency, [patch] or [replace] entry reaches outside the repository by
 # path, and no .cargo/config.toml is tracked (scripts/path-deps-check.sh): it
 # judges the staged index. Local sibling checkouts go in the gitignored
@@ -510,6 +577,17 @@ lint-projectors:
 [no-exit-message]
 lint-path-deps:
     @just --justfile {{TOP}}/justfile _run path-deps staged path-deps {{TOP}}/scripts/path-deps-check.sh {{TOP}}
+
+# No crate declares a dependency its sources never name: cargo-machete, at
+# cargo_machete_version, over the whole workspace (scripts/unused-deps-check.sh).
+# A dependency only generated code uses is listed in its crate's
+# [package.metadata.cargo-machete] ignored, with where it is used. Part of
+# `just lint`.
+[group('check')]
+[doc("No unused dependency in any crate (cargo-machete, pinned; ignores in [package.metadata.cargo-machete])")]
+[no-exit-message]
+lint-unused-deps:
+    @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' just --justfile {{TOP}}/justfile _run lint-unused-deps workspace unused-deps {{TOP}}/scripts/unused-deps-check.sh {{TOP}}
 
 # api-linter over the daemon's API protos, proto/ctxloom/v1 (owner rulings
 # S36/S37/S57, D6; step 10 U1): the pinned release (scripts/lint-api.sh: its
@@ -790,13 +868,14 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, handoff check, one-writer debt check, projector check, path deps, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, static-binary check, handoff check, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest:
     @{{TOP}}/scripts/drop-worktree.selftest.sh
     @{{TOP}}/scripts/mutants-batch.selftest.sh
     @{{TOP}}/scripts/mutants-verdict.selftest.sh
     @{{TOP}}/scripts/cherenkov-outcomes.selftest.sh
+    @{{TOP}}/scripts/mutants-inflight.selftest.sh
     @{{TOP}}/scripts/memory-cap.selftest.sh
     @{{TOP}}/scripts/closeout.selftest.sh
     @{{TOP}}/scripts/closeout-ratchet.selftest.sh
@@ -809,11 +888,14 @@ selftest:
     @{{TOP}}/scripts/scratch-tree-lock.selftest.sh
     @{{TOP}}/scripts/tests-lock.selftest.sh
     @{{TOP}}/scripts/exec-mode-check.selftest.sh
+    @{{TOP}}/scripts/static-binary-check.selftest.sh
     @{{TOP}}/scripts/handoff-check.selftest.sh
     @{{TOP}}/scripts/one-writer-check.selftest.sh
     @{{TOP}}/scripts/projector-check.selftest.sh
+    @{{TOP}}/scripts/containment-check.selftest.sh
     @if [ -e {{TOP}}/.dev ]; then just dev::selftest; fi
     @{{TOP}}/scripts/path-deps-check.selftest.sh
+    @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' {{TOP}}/scripts/unused-deps-check.selftest.sh
     @{{TOP}}/scripts/vendor-googleapis.selftest.sh
     @{{TOP}}/scripts/commit-msg.selftest.sh
     @{{TOP}}/scripts/release-package.selftest.sh

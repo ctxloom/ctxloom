@@ -272,6 +272,9 @@ pub struct ListArgs {
     /// Include the internal one-shots' sessions (titlers, distills), left out by default
     #[arg(long)]
     pub oneshots: bool,
+    /// Include the ended sessions, left out by default (`--state ended` names them too)
+    #[arg(long)]
+    pub ended: bool,
 }
 
 #[derive(Args, Debug)]
@@ -288,6 +291,9 @@ pub struct SearchArgs {
     /// Include the internal one-shots' sessions (titlers, distills), left out by default
     #[arg(long)]
     pub oneshots: bool,
+    /// Include the ended sessions, left out by default (`--state ended` names them too)
+    #[arg(long)]
+    pub ended: bool,
 }
 
 #[derive(Args, Debug)]

@@ -50,6 +50,7 @@ fn owed(n: u8, incarnation: u32) -> EventBook {
     let event = SessionEvent::IncarnationOwed(IncarnationOwed {
         incarnation,
         reason: "new".to_string(),
+        runtime: String::new(),
     });
     book(SESSION_DOMAIN, root, vec![page(0, event.to_any())])
 }
@@ -372,6 +373,7 @@ fn a_book_after_the_first_page_does_not_start_its_stream_afresh() {
         let event = SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "again".to_string(),
+            runtime: String::new(),
         });
         book(SESSION_DOMAIN, root, vec![page(1, event.to_any())])
     };
@@ -388,6 +390,7 @@ fn a_book_after_a_tombstone_replaces_what_the_session_owed() {
     let event = SessionEvent::IncarnationOwed(IncarnationOwed {
         incarnation: 2,
         reason: "new".to_string(),
+        runtime: String::new(),
     });
     model
         .project(&closed(
@@ -418,6 +421,7 @@ fn minted(n: u8, harp: &str) -> EventBook {
             owner: None,
             workspace: None,
             title: None,
+            runtime: String::new(),
         })
         .to_any(),
     )];

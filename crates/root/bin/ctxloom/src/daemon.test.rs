@@ -1694,7 +1694,7 @@ fn a_daemon_whose_start_up_catch_up_fails_serves_and_says_so_until_one_succeeds(
         .home()
         .join(".ctxloom/daemon/test-start-up-fails");
     files::put(&switch, "the store is made to fail\n");
-    let listed = world.run(&["session", "list", "--format", "text"]);
+    let listed = world.run(&["session", "list", "--ended", "--format", "text"]);
     assert_eq!(listed.code, 0, "{}\n{}", listed.said(), world.log());
     assert!(
         listed
@@ -1762,7 +1762,7 @@ fn a_daemon_whose_start_up_catch_up_fails_serves_and_says_so_until_one_succeeds(
             .is_none_or(|warnings| warnings.is_empty())
             .then_some(())
     });
-    let again = world.run(&["session", "list", "--format", "text"]);
+    let again = world.run(&["session", "list", "--ended", "--format", "text"]);
     assert_eq!(again.code, 0, "{}", again.said());
     assert!(
         !again.stderr.contains("start-up catch-up failed"),
@@ -2179,7 +2179,7 @@ fn a_sigterm_drains_the_daemon_and_a_changed_timeout_is_the_drains() {
         let status = w.ok(&["daemon", "status", "--format", "json"]);
         (status["daemons"][0]["draining"] == Value::Bool(true)).then_some(())
     });
-    let refused = world.run(&["session", "list", "--format", "json"]);
+    let refused = world.run(&["session", "list", "--ended", "--format", "json"]);
     assert_eq!(refused.code, 48, "{}", refused.said());
     assert!(
         refused.stderr.contains("daemon-api-contract-draining"),
@@ -2679,7 +2679,7 @@ fn a_child_in_another_project_tells_its_owner_and_ends_with_its_close() {
         world.show(OWNER)["children"],
         Value::Array(vec![Value::String(name.clone())])
     );
-    let listed = world.ok_in(&api, &["session", "list", "--format", "json"]);
+    let listed = world.ok_in(&api, &["session", "list", "--ended", "--format", "json"]);
     assert!(listed.to_string().contains(&name), "{listed}");
 
     // The owner's side reaches it by its full name: a wake is its next

@@ -288,7 +288,11 @@ fn watching_health(
     listener: &HookListener,
     pace: Pace,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(health_watch(Arc::clone(heartbeat), listener.health(), pace))
+    let health = listener.health();
+    tokio::spawn(health_watch(Arc::clone(heartbeat), pace, move |status| {
+        let health = health.clone();
+        async move { health.set("", status).await }
+    }))
 }
 
 /// Stopped before the listener's shutdown sets NOT_SERVING, so a late look
@@ -297,21 +301,19 @@ async fn stop_watching_health(watch: tokio::task::JoinHandle<()>) {
     heartbeat::stopped(watch).await;
 }
 
-/// Tell the listener's health service whether the loop beats: SERVING while
-/// its beat is younger than [`heartbeat::stale_after`] of the daemon's poll.
-async fn health_watch(
-    heartbeat: Arc<heartbeat::Heartbeat>,
-    health: hook_listener::Health,
-    pace: Pace,
-) {
+/// Tell `report` (the listener's health service) whether the loop beats:
+/// SERVING while its beat is younger than [`heartbeat::stale_after`] of the
+/// daemon's poll.
+async fn health_watch<F, Fut>(heartbeat: Arc<heartbeat::Heartbeat>, pace: Pace, report: F)
+where
+    F: Fn(hook_listener::HealthStatus) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
     heartbeat::watch(
         &heartbeat,
         heartbeat::stale_after(pace.poll),
         heartbeat::LOOK_EVERY,
-        |status| {
-            let health = health.clone();
-            async move { health.set("", status).await }
-        },
+        report,
     )
     .await;
 }
@@ -846,10 +848,8 @@ async fn start(
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .distilling(Arc::new(DistillWrites(distilling)))
-    .titling(Arc::new(TitleHostings {
-        calls: titling,
-        env: env.vars_utf8(),
-    }));
+    .titling(Arc::new(TitleHostings { calls: titling }))
+    .dated(Arc::new(SystemClock));
     let launcher = timed(launcher, pace)
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
@@ -1428,6 +1428,19 @@ fn stays_for(live: &[u32], within: bool, plain: bool) -> bool {
     !plain && within && !live.is_empty()
 }
 
+/// Whether the round counts as the daemon's activity, which holds off its
+/// idle exit: it did work (`busy`), hosts children, or hosts a session it
+/// prepared for a frontend.
+fn keeps_running(busy: bool, children: usize, terminals: usize) -> bool {
+    busy || children > 0 || terminals > 0
+}
+
+/// Whether the loop is to begin handing over now: it was asked to drain
+/// (`asked`), is not already handing over, and is not deaf to drains.
+fn drain_begins(handing_over: bool, deaf: bool, asked: bool) -> bool {
+    !handing_over && !deaf && asked
+}
+
 /// Tick until the daemon is asked to stop, its single-instance lock file
 /// is no longer the one it holds (`held`: removed or replaced, so it
 /// excludes nobody), its home's ctxloom directory is gone, another daemon's discovery replaced its own (`own`, in
@@ -1492,7 +1505,11 @@ async fn run<E: run_ports::Edge + 'static>(
         // Asked to drain (`daemon stop --drain`, `ctxloom shutdown`, a
         // SIGTERM; OD-54): it hands what it hosts over to the next daemon,
         // and exits once it hosts nothing.
-        if !handing_over && !deaf && daemon_api::Hosting::draining(shared.as_ref()) {
+        if drain_begins(
+            handing_over,
+            deaf,
+            daemon_api::Hosting::draining(shared.as_ref()),
+        ) {
             said(say, "asked to drain: handing what it hosts over");
             launcher.hand_over();
             handing_over = true;
@@ -1552,7 +1569,7 @@ async fn run<E: run_ports::Edge + 'static>(
         // A session it prepares (asked for, or its frontend's TUI running)
         // keeps it: its frontend is a client it serves (U5).
         let idle = idle_limit(files, pace);
-        if busy || launcher.hosting() > 0 || terminals.hosting() > 0 {
+        if keeps_running(busy, launcher.hosting(), terminals.hosting()) {
             quiet_since = Instant::now();
             said_idle_passed(files, say, "what it hosts");
         } else if quiet_since.elapsed() >= idle {
@@ -2150,19 +2167,36 @@ impl daemon_application::Distilling for DistillWrites {
     }
 }
 
-/// What hosts a session's titler: the daemon API's one-shot for it, in the
-/// daemon's OWN process environment (no client sent one).
+/// What hosts a session's titler: the daemon API's one-shot for it, run as
+/// the agent the project's config names for titling, in what the titled
+/// session's own launch handed over. The daemon's OWN process environment is
+/// never a titler's: it is scrubbed on purpose (`DAEMON_ENV`).
 struct TitleHostings {
     calls: Arc<dyn daemon_api::Calls>,
-    env: Vec<(String, String)>,
 }
 
 impl daemon_application::TitleHosting for TitleHostings {
     fn host_request(
         &self,
         owed: &daemon_board::TitleOwed,
-    ) -> Option<daemon_application::HostRequest> {
-        self.calls.title_request(owed, &self.env)
+        handed: &daemon_application::ChildInputs,
+    ) -> daemon_application::TitleHost {
+        self.calls.title_request(owed, handed)
+    }
+}
+
+/// The system's wall clock, which a titler's backoff is measured on.
+struct SystemClock;
+
+impl daemon_application::WallClock for SystemClock {
+    fn now(&self) -> angzarr_embedded::Timestamp {
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        angzarr_embedded::Timestamp {
+            seconds: i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
+            nanos: i32::try_from(since.subsec_nanos()).unwrap_or(0),
+        }
     }
 }
 
@@ -2274,3 +2308,7 @@ impl Ears for Pumps {
 #[cfg(test)]
 #[path = "serve.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "serve_run.test.rs"]
+mod run_tests;

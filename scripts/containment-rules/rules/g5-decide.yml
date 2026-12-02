@@ -1,0 +1,21 @@
+id: G5-decide
+language: rust
+severity: error
+message: isolation_axes::decide is called or imported outside the one place that decides a target.
+note: >
+  r11 section 7, G5. Inside a macro's arguments the innermost token tree
+  holding the call is the hit.
+rule:
+  any:
+    - pattern: isolation_axes::decide($$$)
+    - kind: use_declaration
+      regex: '\bisolation_axes::(decide\b|\{[^}]*\bdecide\b)'
+    - kind: token_tree
+      regex: '\bisolation_axes\s*::\s*decide\b'
+      not:
+        has:
+          stopBy: end
+          kind: token_tree
+          regex: '\bisolation_axes\s*::\s*decide\b'
+  not:
+    matches: in-test-code

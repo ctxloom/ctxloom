@@ -82,7 +82,7 @@ pub type AlarmConsumer = fn(&mut Registry);
 /// (owner ruling 2026-11-16: the daemon commits every trigger, an ask and
 /// its answer or withdrawal alike) and resumed at its start: the approvals'
 /// expiry (step 8 U5, D12). A CLI command's core registers none.
-pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[approvals_expiry, runs_lease];
+pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[approvals_expiry, runs_lease, sessions_title_retry];
 
 /// A run's lease (P5): a take, renewal or grace arms `run-lease:<run>` at
 /// its instant plus the lease's time, a release or the run's end cancels it,
@@ -94,6 +94,17 @@ fn runs_lease(registry: &mut Registry) {
         .expect("the runs' lease arming registers")
         .policy(runs::DeliverToRuns)
         .expect("the runs' lease delivery registers");
+}
+
+/// A titler's backoff: a retryable failure arms `title-retry:<session>:<attempt>`
+/// at its recording plus the backoff, and the alarm reached is delivered to the
+/// session, which records the retry due if the failure is still the one held.
+fn sessions_title_retry(registry: &mut Registry) {
+    registry
+        .policy(sessions::ArmsTitleRetry)
+        .expect("the sessions' title-retry arming registers")
+        .policy(sessions::DeliverToSessions)
+        .expect("the sessions' title-retry delivery registers");
 }
 
 /// The approvals' expiry (step 8 U5): an ask arms `approval-expiry:<ask>`

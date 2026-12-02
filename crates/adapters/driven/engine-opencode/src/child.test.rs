@@ -16,7 +16,9 @@ use agent_client_protocol::v1::schema::{
     RequestPermissionOutcome, RequestPermissionRequest, SelectedPermissionOutcome,
     SessionNotification, StopReason,
 };
+use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
+use run_ports::{scripted_process, Handing};
 use run_ports::{
     ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions, ChildSpec,
     EngineSettings, Exit, FailureClass, Launch, LaunchKind, Queued, StartedChild, Stdio,
@@ -121,7 +123,7 @@ fn spec(program: &str) -> ChildSpec {
 fn launched(spec: &ChildSpec) -> Result<StartedChild, ChildError> {
     let command = Opencode::new().command(spec)?;
     let launch = Launch::new(LaunchKind::Child, "opencode", Stdio::Acp, command);
-    Opencode::new().start(spec, &launch)
+    Opencode::new().start(spec, &launch, &Spawning)
 }
 
 fn run_with(body: &str, adjust: impl FnOnce(&mut ChildSpec)) -> Running {
@@ -747,4 +749,101 @@ fn the_pid_is_the_engines_own() {
     assert_eq!(written, pid.to_string());
     let shown = format!("{:?}", running.child);
     assert!(shown.contains(&format!("pid: {pid}")), "{shown}");
+}
+
+// The engine ends its input through the stdin its launcher handed it: an end
+// closes that pipe, so the far end hears every line written and then the end
+// of input. The far end answers the opening, and every step waits on what
+// the other side did, never on a clock.
+#[test]
+fn an_opencode_child_ends_its_input_through_the_handed_stdin() {
+    let (process, mut peer) = scripted_process();
+    let asked = spec("opencode");
+    let command = Opencode::new().command(&asked).unwrap();
+    let launch = Launch::new(LaunchKind::Child, "opencode", Stdio::Acp, command);
+    let mut child = Opencode::new()
+        .start(&asked, &launch, &Handing::the(process))
+        .expect("the handed process starts the child");
+
+    let id = |line: &str| -> String {
+        let value: serde_json::Value = serde_json::from_str(line).unwrap();
+        value["id"].to_string()
+    };
+    let initialize = peer.heard().expect("the opening starts with initialize");
+    assert!(initialize.contains("\"initialize\""), "{initialize}");
+    peer.say(&format!(
+        r#"{{"jsonrpc":"2.0","id":{},"result":{{"protocolVersion":1}}}}"#,
+        id(&initialize)
+    ));
+    let new = peer.heard().expect("then session/new");
+    assert!(new.contains("session/new"), "{new}");
+    peer.say(&format!(
+        r#"{{"jsonrpc":"2.0","id":{},"result":{{"sessionId":"S1"}}}}"#,
+        id(&new)
+    ));
+    assert_eq!(
+        child.observations.next(),
+        Some(ChildObservation::Started {
+            native_id: "S1".to_string()
+        })
+    );
+
+    // A zero grace goes straight to the handle's `terminate`; the input is
+    // closed by the end regardless, and the far end sees that as its EOF.
+    let ended = child.control.end(Duration::ZERO).unwrap();
+    assert_eq!(ended.exit.signal, Some(15));
+    while peer.heard().is_some() {}
+}
+
+// Owner ruling 2026-12-02: a hosted child delegates only through ctxloom's
+// children, so the document it runs on denies opencode's own subagent tool,
+// `task` (1.18.4 has no messaging tool of its own). opencode drops a tool from
+// what the model is sent when the LAST rule matching it is a `deny` of `*`,
+// so the deny is laid last: an agent's own `"*": "allow"` after it would give
+// the tool back. The document's other rules keep their order; its own `task`
+// rule gives way to the deny.
+#[test]
+fn a_hosted_childs_document_denies_opencodes_own_subagents_last() {
+    let opencode = Opencode::new();
+    assert_eq!(
+        opencode.permissions_document(None).as_deref(),
+        Some(r#"{"task":"deny"}"#)
+    );
+    assert_eq!(
+        opencode
+            .permissions_document(Some(
+                r#"{"task":{"general":"allow"},"edit":"ask","*":"allow"}"#
+            ))
+            .as_deref(),
+        Some(r#"{"edit":"ask","*":"allow","task":"deny"}"#)
+    );
+}
+
+// opencode reads a bare action as the rule for every tool (1.18.4:
+// `"permission": "allow"` is `{"*": "allow"}`), so that is what it stays,
+// with the deny after it.
+#[test]
+fn a_bare_action_stays_the_rule_for_every_tool_before_the_deny() {
+    assert_eq!(
+        Opencode::new()
+            .permissions_document(Some(r#""allow""#))
+            .as_deref(),
+        Some(r#"{"*":"allow","task":"deny"}"#)
+    );
+}
+
+// A document opencode cannot take (no JSON; JSON neither an object nor an
+// action) is handed on as it was: the launch's prepare refuses one that is no
+// JSON (`BadPermissions`), and opencode refuses to start on the other, so no
+// child runs on either.
+#[test]
+fn a_document_opencode_cannot_take_is_left_for_the_launch_to_refuse() {
+    for document in ["{not json", "[1]"] {
+        assert_eq!(
+            Opencode::new()
+                .permissions_document(Some(document))
+                .as_deref(),
+            Some(document)
+        );
+    }
 }

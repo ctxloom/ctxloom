@@ -787,9 +787,8 @@ fn host_notice(
 }
 
 /// The notice for a runtime the agent chose that is not the one the lower
-/// layers gave: a container replaced by the host weakens isolation, and the
-/// two container ownerships are never interchangeable. A stronger runtime
-/// needs no word.
+/// layers gave: a runtime replaced by one lower in isolation-axes' order
+/// weakens isolation. A stronger runtime needs no word.
 fn runtime_notice(effective: &Effective) -> Option<Notice> {
     let engines::Override::Replaced { replaced, change } = &effective.runtime_override else {
         return None;
@@ -802,13 +801,6 @@ fn runtime_notice(effective: &Effective) -> Option<Notice> {
         engines::Change::Strengthens => return None,
         engines::Change::Weakens => (
             "weakens isolation",
-            format!(
-                "remove `runtime` from agent {} to keep {}",
-                effective.agent, replaced.value
-            ),
-        ),
-        engines::Change::OwnershipSwap => (
-            "the two container ownerships are not interchangeable",
             format!(
                 "remove `runtime` from agent {} to keep {}",
                 effective.agent, replaced.value

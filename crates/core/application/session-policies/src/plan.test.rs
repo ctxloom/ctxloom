@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use angzarr_embedded::v1::{command_page, event_page, Cover, EventBook, EventPage};
-use angzarr_embedded::{Any, Payload};
+use angzarr_embedded::{Any, Payload, Timestamp};
 use daemon_board::{run_text, Board};
 use pending_messages::Pending;
 use runs::{
@@ -80,10 +80,12 @@ fn minted(harp: &str, owner: Option<&str>) -> Vec<SessionEvent> {
             owner: owner.map(at),
             workspace: None,
             title: None,
+            runtime: String::new(),
         }),
         SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 1,
             reason: "first".to_string(),
+            runtime: String::new(),
         }),
     ]
 }
@@ -101,6 +103,8 @@ fn launched(prompt: &str) -> SessionEvent {
         settings_places: Vec::new(),
         env: Vec::new(),
         title: None,
+        runtime: String::new(),
+        workspace: String::new(),
     })
 }
 
@@ -117,6 +121,15 @@ fn sent(id: &str, urgency: Urgency, text: &str) -> SessionEvent {
 fn closed() -> SessionEvent {
     SessionEvent::SessionClosed(SessionClosed {
         cause: "done".to_string(),
+        requester: None,
+    })
+}
+
+/// The child's close, asked for by its owner.
+fn closed_by_owner() -> SessionEvent {
+    SessionEvent::SessionClosed(SessionClosed {
+        cause: "done".to_string(),
+        requester: Some(at(OWNER)),
     })
 }
 
@@ -233,6 +246,7 @@ impl World {
             hosted: &hosted,
             done: &self.done,
             wakeable: &self.wakeable,
+            now: Timestamp::default(),
         })
     }
 }
@@ -318,6 +332,8 @@ fn a_child_in_another_project_is_minted_there_by_its_owners_plan() {
         settings_places: Vec::new(),
         env: Vec::new(),
         title: None,
+        runtime: String::new(),
+        workspace: String::new(),
     });
     let steps = world.plan();
     assert_eq!(keys(&steps), [format!("mint:{OWNER}:{CHILD}")]);
@@ -738,6 +754,9 @@ fn a_childs_failed_titler_is_told_to_its_owner_once_as_an_inform() {
         .push(SessionEvent::TitleFailed(sessions::TitleFailed {
             retitle: String::new(),
             reason: "run-credential-refused".to_string(),
+            attempt: 1,
+            kind: sessions::TitleFailureKind::NeedsChange,
+            inputs: String::new(),
         }));
     let steps = world.plan();
     let key = format!("notice:{CHILD}:title:");
@@ -770,8 +789,8 @@ fn a_turn_a_steer_cut_is_not_told_to_its_owner_as_failed() {
     );
 }
 
-// An interruption no steer asked for is still a failure, and so is a steered
-// turn that failed some other way.
+// An interruption no steer, close or stop asked for is still a failure, and
+// so is a steered turn that failed some other way.
 #[test]
 fn an_interruption_no_steer_asked_for_is_still_told_as_failed() {
     for run in [
@@ -784,6 +803,76 @@ fn an_interruption_no_steer_asked_for_is_still_told_as_failed() {
             "told: {told:?}"
         );
     }
+}
+
+// Owner 2026-12-02: a close or a stop ends the engine, which interrupts the
+// turn in flight on purpose, as a steer does: the turn it cut is no failure to
+// tell the owner.
+#[test]
+fn a_turn_a_close_or_a_stop_cut_is_not_told_to_its_owner_as_failed() {
+    let cut = steered_run(TurnFailureClass::Interrupted, false);
+    let mut closed_child = World::with_child().hosting(cut.clone());
+    closed_child.child.push(closed());
+    let mut stopped = cut;
+    stopped.push(RunEvent::StopRequested(runs::StopRequested {
+        reason: "stop".to_string(),
+    }));
+    for (what, world) in [
+        ("closed", closed_child),
+        ("stopped", World::with_child().hosting(stopped)),
+    ] {
+        let told = texts_of(&world);
+        assert!(
+            !told.iter().any(|t| t.contains("failed its turn")),
+            "{what}: {told:?}"
+        );
+    }
+}
+
+// What a close or a stop cuts is the interruption alone: a turn that failed
+// some other way is still a failure to tell.
+#[test]
+fn a_turn_that_failed_for_another_reason_is_told_though_its_child_was_closed() {
+    let mut world = World::with_child().hosting(steered_run(TurnFailureClass::RateLimited, false));
+    world.child.push(closed());
+    let told = texts_of(&world);
+    assert!(
+        told.iter().any(|t| t == "child kid failed its turn for m1"),
+        "told: {told:?}"
+    );
+}
+
+// Owner 2026-12-02: an owner that closed its own child asked for the end of
+// its run, so it is told nothing of it; a close by anyone else (the user) is
+// told once, as the run's end `closed`.
+#[test]
+fn a_run_end_its_owner_closed_is_not_told_but_the_users_close_is() {
+    let key = format!("notice:{CHILD}:1");
+    let mut by_owner = ended_child("closed");
+    by_owner.child.push(closed_by_owner());
+    assert!(
+        !keys(&by_owner.plan()).contains(&key.as_str()),
+        "{:?}",
+        keys(&by_owner.plan())
+    );
+    let mut by_user = ended_child("closed");
+    by_user.child.push(closed());
+    let steps = by_user.plan();
+    let Some(found) = steps.iter().find(|s| s.key() == key) else {
+        panic!("no notice in {:?}", keys(&steps));
+    };
+    let notice: SendMessage = command(found);
+    assert_eq!(notice.text, "child kid ended its run 1: closed");
+}
+
+/// The texts of the notices `world`'s plan sends its owner.
+fn texts_of(world: &World) -> Vec<String> {
+    world
+        .plan()
+        .iter()
+        .filter(|s| s.key().starts_with("notice:"))
+        .map(|s| command::<SendMessage>(s).text)
+        .collect()
 }
 
 // OD-58: a daemon child on an engine with a child adapter (claude-code and
@@ -885,6 +974,7 @@ fn a_rehosted_opencode_owner_is_woken_by_its_childs_notice() {
         SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: sessions::REHOSTED.to_string(),
+            runtime: String::new(),
         }),
     ]);
     let key = format!("notice:{CHILD}:1:1");
@@ -1067,6 +1157,7 @@ fn a_child_that_exited_closed_or_owes_its_next_is_not_rehosted() {
         .push(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "rehost".to_string(),
+            runtime: String::new(),
         }));
     assert!(!rehosted(owed), "its next is owed already");
     let mut primary = World {
@@ -1113,6 +1204,7 @@ fn a_later_incarnation_is_started_resuming_its_native_session() {
         .push(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "rehost".to_string(),
+            runtime: String::new(),
         }));
     owed.run.clear();
     let steps = owed.plan();
@@ -1284,6 +1376,7 @@ fn a_restart_closed_by_the_next_incarnation_is_not_rehosted_again() {
         .push(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "restart".to_string(),
+            runtime: String::new(),
         }));
     world.run.clear();
     let steps = world.plan();
@@ -1341,6 +1434,7 @@ fn an_end_of_an_earlier_incarnation_does_not_rehost_the_child() {
         .push(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "rehost".to_string(),
+            runtime: String::new(),
         }));
     // The older incarnation's end is told after the later one was owed.
     world.child.push(incarnation_ended(1, "orphaned"));
@@ -1382,6 +1476,7 @@ fn a_drain_of_an_earlier_incarnation_does_not_rehost_the_child() {
         .push(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "rehost".to_string(),
+            runtime: String::new(),
         }));
     world.child.push(incarnation_ended(1, crate::ENDED_DRAINED));
     assert!(
@@ -1415,7 +1510,7 @@ fn plan_hosts_one_title_step_keyed_by_session() {
     let [Step::Title { key, owed }] = steps.as_slice() else {
         panic!("one title step: {steps:?}");
     };
-    assert_eq!(key, &format!("title:{OWNER}"));
+    assert_eq!(key, &format!("title-run:{OWNER}::1"));
     assert_eq!(owed.session, OWNER);
     assert_eq!(owed.prompt, "fix the build");
     // Another project's plan does not host it.
@@ -1431,13 +1526,13 @@ fn a_retitle_is_planned_under_its_own_key() {
             id: "q1".to_string(),
         }));
     let steps = world.plan();
-    assert_eq!(keys(&steps), [format!("title:{OWNER}:q1")]);
+    assert_eq!(keys(&steps), [format!("title-run:{OWNER}:q1:1")]);
 }
 
 #[test]
 fn a_title_step_taken_is_not_planned_again() {
     let mut world = prompted_owner();
-    world.done.insert(format!("title:{OWNER}"));
+    world.done.insert(format!("title-run:{OWNER}::1"));
     assert!(world.plan().is_empty());
 }
 

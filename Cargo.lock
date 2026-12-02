@@ -430,7 +430,6 @@ dependencies = [
  "approvals-proto",
  "coded-diagnostic",
  "mutants",
- "prost",
  "scheduler",
  "serde_json",
  "sessions",
@@ -444,7 +443,6 @@ version = "0.1.0"
 dependencies = [
  "angzarr-build",
  "prost",
- "prost-types",
 ]
 
 [[package]]
@@ -834,13 +832,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
+name = "container-application"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "ctxloom-ports",
+ "exit-code",
+ "isolation-axes",
+ "isolation-ports",
+ "serde",
+]
+
+[[package]]
 name = "container-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
  "cli-support",
  "coded-diagnostic",
- "isolation-application",
+ "container-application",
  "mutants",
  "presentation",
  "serde_json",
@@ -850,12 +860,14 @@ dependencies = [
 name = "container-runtime"
 version = "0.1.0"
 dependencies = [
+ "coded-diagnostic",
  "file-system",
  "fixture-program",
  "isolation-ports",
  "mutants",
  "os",
  "process-env",
+ "run-ports",
  "run-within",
 ]
 
@@ -1033,9 +1045,11 @@ dependencies = [
  "cache-files",
  "coded-diagnostic",
  "config-files",
+ "container-application",
  "container-cli",
  "content-fs",
  "ctxloom-cli",
+ "ctxloom-compose",
  "ctxloom-daemon",
  "ctxloom-wiring",
  "cucumber",
@@ -1060,7 +1074,6 @@ dependencies = [
  "hook-cli",
  "hook-listener",
  "hook-tls",
- "init-application",
  "isolation-application",
  "library",
  "library-api",
@@ -1112,16 +1125,15 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
- "approvals",
  "auth-application",
  "clap",
  "cli-support",
  "coded-diagnostic",
  "companion-probe",
  "config-files",
+ "container-application",
  "container-runtime",
  "content-fs",
- "credentials",
  "ctxloom-compose",
  "ctxloom-ports",
  "daemon-api",
@@ -1152,7 +1164,6 @@ dependencies = [
  "hook-sink-grpc",
  "hook-tls",
  "host-launcher",
- "init-application",
  "isolation-application",
  "isolation-ports",
  "library",
@@ -1177,7 +1188,6 @@ dependencies = [
  "runs-application",
  "scheduler",
  "scheduler-loop",
- "serde",
  "serde_json",
  "session-files",
  "session-ports",
@@ -1186,7 +1196,6 @@ dependencies = [
  "setup-application",
  "surface-files",
  "surface-ports",
- "system",
  "tasks-ports",
  "tokio",
  "trust",
@@ -1251,7 +1260,6 @@ dependencies = [
  "ports",
  "presentation",
  "process-env",
- "project-dir",
  "project-registry",
  "prost",
  "reclaim-application",
@@ -1331,18 +1339,11 @@ name = "ctxloom-wiring"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "angzarr-yaml",
- "approvals",
- "auth-application",
  "clap",
  "cli-support",
  "coded-diagnostic",
- "companion-probe",
- "config-files",
  "container-cli",
- "container-runtime",
  "content-fs",
- "credentials",
  "ctxloom-cli",
  "ctxloom-compose",
  "ctxloom-ports",
@@ -1352,75 +1353,47 @@ dependencies = [
  "daemon-client",
  "daemon-ports",
  "daemon-proto",
- "deps",
  "deps-application",
  "deps-cli",
- "deps-files",
  "deps-ports",
- "doctor-checks",
  "duration-text",
  "editor-process",
  "engine-claude",
- "engine-mock",
  "engine-opencode",
  "fact-spool",
  "file-lock",
  "file-system",
  "fixture-program",
- "forge-github",
  "harp-core",
- "harp-names",
  "hook-cli",
- "hook-listener",
- "hook-sink-grpc",
- "hook-tls",
- "host-launcher",
  "init-application",
- "isolation-application",
  "isolation-ports",
  "library",
  "library-api",
  "library-application",
  "library-cli",
- "library-tree",
- "liveness",
  "mcp-server",
  "mutants",
  "os",
- "ports",
  "presentation",
  "process-env",
- "project-dir",
- "project-registry",
  "prost",
  "reclaim-application",
- "remote-git",
  "run-application",
  "run-cli",
- "run-launcher",
  "run-ports",
  "runs",
  "runs-application",
- "scheduler",
- "scheduler-loop",
  "serde",
  "serde_json",
  "session-cli",
- "session-files",
- "session-ports",
  "sessions",
- "sessions-application",
  "setup-application",
  "setup-cli",
  "surface-cli",
- "surface-files",
  "surface-ports",
- "system",
- "tasks-ports",
  "tokio",
- "trust",
  "uuid",
- "worktree-git",
 ]
 
 [[package]]
@@ -1579,7 +1552,6 @@ dependencies = [
  "library-api",
  "library-application",
  "mutants",
- "pending-approvals",
  "prost",
  "prost-types",
  "run-ports",
@@ -1590,7 +1562,6 @@ dependencies = [
  "sessions",
  "sessions-application",
  "sessions-proto",
- "setup-application",
  "tokio",
  "trust",
  "trust-proto",
@@ -1663,7 +1634,6 @@ dependencies = [
  "pending-approvals",
  "pending-launches",
  "pending-messages",
- "prost",
  "run-application",
  "run-launcher",
  "run-ports",
@@ -2063,12 +2033,12 @@ version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
  "ctxloom-ports",
+ "engine-test-support",
  "file-system",
  "fixture-program",
  "mutants",
  "os",
  "run-ports",
- "run-within",
  "serde_json",
  "surface-ports",
 ]
@@ -2088,6 +2058,7 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "coded-diagnostic",
+ "engine-test-support",
  "file-system",
  "fixture-program",
  "futures",
@@ -2095,10 +2066,16 @@ dependencies = [
  "mutants",
  "os",
  "run-ports",
- "run-within",
  "serde",
  "serde_json",
  "surface-ports",
+]
+
+[[package]]
+name = "engine-test-support"
+version = "0.1.0"
+dependencies = [
+ "run-ports",
 ]
 
 [[package]]
@@ -3143,10 +3120,10 @@ dependencies = [
 name = "init-application"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic",
  "ctxloom-ports",
  "deps-application",
  "exit-code",
+ "isolation-axes",
  "mutants",
  "presentation",
 ]
@@ -3205,12 +3182,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
-name = "isolation"
+name = "isolation-api"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic",
- "exit-code",
- "mutants",
+ "isolation-axes",
 ]
 
 [[package]]
@@ -3218,14 +3193,22 @@ name = "isolation-application"
 version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
- "ctxloom-ports",
  "exit-code",
- "isolation",
+ "isolation-axes",
  "isolation-ports",
  "mutants",
  "serde",
  "serde_json",
  "session-ports",
+]
+
+[[package]]
+name = "isolation-axes"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "exit-code",
+ "mutants",
 ]
 
 [[package]]
@@ -3397,6 +3380,7 @@ dependencies = [
  "duration-text",
  "env-template",
  "flate2",
+ "isolation-axes",
  "presentation",
  "secret-mask",
  "sha2 0.10.9",
@@ -3443,6 +3427,7 @@ dependencies = [
  "duration-text",
  "env-template",
  "exit-code",
+ "isolation-axes",
  "library",
  "mutants",
  "presentation",
@@ -3472,6 +3457,7 @@ dependencies = [
  "cli-support",
  "coded-diagnostic",
  "daemon-proto",
+ "isolation-api",
  "library-api",
  "library-application",
  "presentation",
@@ -4697,11 +4683,11 @@ dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
  "env-template",
+ "isolation-axes",
  "isolation-ports",
  "library-tree",
  "mutants",
  "pending-launches",
- "ports",
  "run-ports",
  "runs",
  "runs-application",
@@ -4785,7 +4771,6 @@ version = "0.1.0"
 dependencies = [
  "angzarr-build",
  "prost",
- "prost-types",
 ]
 
 [[package]]
@@ -4908,8 +4893,6 @@ dependencies = [
  "angzarr-embedded-macros",
  "coded-diagnostic",
  "mutants",
- "prost",
- "prost-types",
  "scheduler-proto",
  "time",
  "uuid",
@@ -5269,7 +5252,6 @@ dependencies = [
  "mutants",
  "pending-messages",
  "prost",
- "serde",
  "serde_json",
  "sessions",
  "sha2 0.10.9",
@@ -5323,6 +5305,7 @@ dependencies = [
  "coded-diagnostic",
  "mutants",
  "prost",
+ "scheduler",
  "sessions-proto",
  "uuid",
 ]
@@ -5338,7 +5321,6 @@ dependencies = [
  "exit-code",
  "mutants",
  "ports",
- "runs",
  "serde",
  "serde_json",
  "session-index",
@@ -5400,11 +5382,11 @@ dependencies = [
  "deps-application",
  "doctor-checks",
  "init-application",
+ "isolation-api",
  "library-api",
  "mutants",
  "presentation",
  "reclaim-application",
- "serde",
  "serde_json",
  "sessions-application",
  "setup-api",
@@ -6426,7 +6408,6 @@ dependencies = [
  "angzarr-embedded-macros",
  "coded-diagnostic",
  "mutants",
- "prost",
  "sessions",
  "trust-proto",
 ]
@@ -6449,7 +6430,6 @@ version = "0.1.0"
 dependencies = [
  "angzarr-build",
  "prost",
- "prost-types",
 ]
 
 [[package]]
@@ -6599,7 +6579,6 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-macros",
  "mutants",
- "prost",
  "sessions",
  "user-settings-proto",
 ]
@@ -6610,7 +6589,6 @@ version = "0.1.0"
 dependencies = [
  "angzarr-build",
  "prost",
- "prost-types",
 ]
 
 [[package]]

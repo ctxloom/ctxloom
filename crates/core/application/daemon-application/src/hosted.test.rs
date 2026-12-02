@@ -181,10 +181,17 @@ impl ChildEngine for Scripted {
         run_ports::Stdio::StreamJson
     }
 
+    /// The agent's document under the engine's mark for a child, so a test
+    /// tells the child's document from the agent's.
+    fn permissions_document(&self, document: Option<&str>) -> Option<String> {
+        Some(child_document(document))
+    }
+
     fn start(
         &self,
         spec: &ChildSpec,
         launch: &run_ports::Launch,
+        _: &dyn run_ports::RunnerLauncher,
     ) -> Result<StartedChild, ChildError> {
         self.started.lock().unwrap().push(spec.clone());
         self.launches.lock().unwrap().push(launch.clone());
@@ -351,6 +358,8 @@ impl Inputs {
             settings_places: self.launcher.iter().map(|(n, v)| plain(n, v)).collect(),
             env: self.env.iter().map(|(n, v)| sealed(n, v)).collect(),
             title: None,
+            runtime: String::new(),
+            workspace: String::new(),
         }
     }
 }
@@ -705,8 +714,9 @@ impl World {
                 started_at: None,
                 depth: u32::from(owner.is_some()),
                 owner: owner.map(here),
-                workspace: None,
+                workspace: String::new(),
                 title: None,
+                runtime: String::new(),
             },
         )
         .await;
@@ -899,6 +909,13 @@ async fn a_childs_path_is_joined_as_its_platform_joins_it_and_it_is_told_her_hom
 struct Finds;
 
 impl run_ports::RunnerLauncher for Finds {
+    fn launch_piped(
+        &self,
+        _: &run_ports::TurnCommand,
+    ) -> Result<run_ports::PipedProcess, run_ports::LaunchFailure> {
+        unreachable!("this fake hosts no piped process")
+    }
+
     fn launch(
         &self,
         _: &TurnCommand,
@@ -986,6 +1003,11 @@ struct Permitted;
 /// The document `Permitted`'s agent wrote, as it wrote it.
 const DOCUMENT: &str = r#"{"defaultMode":"plan","allow":["Bash(ls)"]}"#;
 
+/// What [`Scripted`] gives a hosted child of the agent's `document`.
+fn child_document(document: Option<&str>) -> String {
+    format!("child:{}", document.unwrap_or("none"))
+}
+
 impl ChildPlans for Permitted {
     fn output_root(
         &self,
@@ -1017,34 +1039,33 @@ impl ChildPlans for Permitted {
     }
 }
 
-// Rulings 133-137: a hosted child's session home is prepared with its
-// agent's own permissions document for the engine, verbatim, as every
-// launch's is.
+// Rulings 133-137 and the owner's ruling of 2026-12-02: a hosted child's
+// session home is prepared with its agent's own permissions document for the
+// engine as the engine gives it to a child (`ChildEngine::permissions_document`,
+// claude's denying its own messaging and subagents), with no document too.
 #[tokio::test]
-async fn a_hosted_childs_home_is_prepared_with_its_agents_permissions() {
+async fn a_hosted_childs_home_is_prepared_with_its_agents_permissions_as_a_childs() {
     let mut world = World::new(Box::new(Permitted));
     world.mint(OWNER, "boss", None).await;
     world.mint(CHILD, "kid", Some(OWNER)).await;
     world.tick().await;
     assert_eq!(world.daemon.hosting(), 1, "hosted");
     assert_eq!(
-        world
-            .homes
-            .text("/work", "kid", "home/permissions.json")
-            .as_deref(),
-        Some(DOCUMENT)
+        world.homes.text("/work", "kid", "home/permissions.json"),
+        Some(child_document(Some(DOCUMENT)))
     );
     let plain = World::hosting().await;
     assert_eq!(
         plain.homes.text("/work", "kid", "home/permissions.json"),
-        None,
-        "none written: the engine's default"
+        Some(child_document(None)),
+        "no document of the agent's: the engine's for a child alone"
     );
 }
 
 // Step 9 (owner ruling 2026-11-17): a hosted child's run journals what it
-// was given, its servers by name (ctxloom's own) and its agent's document,
-// in its RunEnqueued.
+// was given, its servers by name (ctxloom's own) and its agent's document as
+// the engine gives it to a child (owner ruling 2026-12-02), in its
+// RunEnqueued.
 #[tokio::test]
 async fn a_hosted_childs_run_journals_what_it_was_given() {
     let mut world = World::new(Box::new(Permitted));
@@ -1064,7 +1085,7 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
         grant,
         Some(runs::Grant {
             mcp_servers: vec!["ctxloom".to_string()],
-            permissions: DOCUMENT.to_string(),
+            permissions: child_document(Some(DOCUMENT)),
         })
     );
 }
@@ -1489,6 +1510,8 @@ async fn an_owner_is_told_its_childs_launch_failed() {
                 settings_places: Vec::new(),
                 env: Vec::new(),
                 title: None,
+                runtime: String::new(),
+                workspace: String::new(),
             },
         )
         .await;
@@ -2099,6 +2122,39 @@ async fn a_worktree_agents_child_is_minted_on_its_axis_and_works_in_its_checkout
     assert_eq!(workspaces, [CHECKOUT]);
 }
 
+// Nothing was required early: a child whose launch names no runtime is
+// minted with none recorded, its empty workspace axis is still settled by its
+// plan (read as none until it is), and it runs on the host, as it always did.
+#[tokio::test]
+async fn the_old_behaviour_is_unchanged_a_child_launched_with_no_runtime_runs_on_the_host() {
+    let (world, _, _) = in_a_worktree(isolation_ports::Removal::Removed).await;
+    let runtimes: Vec<String> = world
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::SessionMinted(minted) => Some(minted.runtime),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(runtimes, [""]);
+    let started: Vec<String> = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::RunnerStartedRecorded(started) => Some(started.runtime),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, ["host"]);
+    // The spec was handed to the engine to start, once, as a child's launch:
+    // what the run fact records is what happened, not a constant.
+    let launches = world.engine.launches.lock().unwrap();
+    assert_eq!(launches.len(), 1);
+    assert_eq!(launches[0].kind, run_ports::LaunchKind::Child);
+}
+
 // s4-Q11: at its exit its checkout is let go WIP-safe through the port: the
 // files the launch placed taken out, then the port's removal (never
 // forced); a checkout holding work is left, and said with its branch.
@@ -2286,6 +2342,7 @@ async fn a_child_past_its_rehost_budget_stays_ended_and_its_owner_is_told() {
                 sessions::RehostSession {
                     recent_rehosts: 0,
                     cause: String::new(),
+                    runtime: String::new(),
                 },
             )
             .await;
@@ -2685,6 +2742,16 @@ async fn a_period_changed_during_the_drain_is_the_drains() {
     );
 }
 
+// A drain with nothing hosted has nothing to steer: its first round is not
+// busy (it reports busy only for what it did).
+#[tokio::test]
+async fn a_draining_daemon_hosting_nothing_is_not_busy() {
+    let mut world = World::new(Box::new(Plans));
+    world.daemon.hand_over();
+    assert!(!world.tick().await, "first round of the hand-over");
+    assert!(!world.tick().await, "and after it");
+}
+
 // OD-54 (2): the drain warns at once, in the daemon's log: each busy
 // child steered, and when it is handed over at the latest.
 #[tokio::test]
@@ -3031,6 +3098,74 @@ async fn recorded_agent(world: &World) -> String {
             _ => None,
         })
         .expect("a recorded loadout")
+}
+
+/// The trees a hosted child's loadout was recorded covering.
+async fn covered_trees(world: &World) -> Vec<String> {
+    world
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            SessionEvent::LoadoutRecorded(recorded) => {
+                Some(recorded.covered.into_iter().map(|p| p.tree).collect())
+            }
+            _ => None,
+        })
+        .expect("a recorded loadout")
+}
+
+/// A first observation of `tree`, a library tree, recorded on the world's edge.
+async fn observed(world: &World, tree: &library_tree::TreeName) {
+    let fact = library_tree::RecordTreeObserved {
+        name: tree.to_string(),
+        kind: library_tree::kind_of(&tree.to_string()),
+        base_cause: String::new(),
+        head_before: "h".to_string(),
+        head_after: "h".to_string(),
+        tree_after: "t".to_string(),
+        changes: Vec::new(),
+        dirty_after: Vec::new(),
+        baseline: true,
+    };
+    world
+        .edge
+        .handle(library_tree::observation_book(tree, &fact))
+        .await
+        .unwrap();
+}
+
+// A hosted child's loadout covers the library trees it draws on as they stood
+// when it was planned: the home's and its own project's checkouts', never
+// another project's.
+#[tokio::test]
+async fn a_hosted_childs_loadout_covers_the_home_and_its_projects_trees_only() {
+    let mut world = World::new(Box::new(Plans));
+    world.name_project().await;
+    let checkout = |project: &str| {
+        library_tree::TreeName::parse_checkout(&format!(
+            "projects/{project}/checkouts/brisk-copper-moth/library"
+        ))
+        .expect("a checkout's tree")
+    };
+    observed(
+        &world,
+        &library_tree::TreeName::home("brisk-copper-moth").unwrap(),
+    )
+    .await;
+    observed(&world, &checkout("calm-quiet-heron")).await;
+    observed(&world, &checkout("other-quiet-heron")).await;
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.tick().await;
+    assert_eq!(world.daemon.hosting(), 1, "hosted");
+    assert_eq!(
+        covered_trees(&world).await,
+        [
+            "projects/calm-quiet-heron/checkouts/brisk-copper-moth/library",
+            library_tree::HOME_TREE,
+        ]
+    );
 }
 
 /// A plan of the child that settles the agent `dev`.
@@ -3642,6 +3777,7 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
             }),
             ..Default::default()
         }),
+        session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
         prompt_ref: String::new(),
@@ -3731,27 +3867,69 @@ async fn a_distill_runs_recorded_answer_is_written_once_and_its_outcome_recorded
 const PERSON: &str = "5f0c7a52-5555-5555-8555-000000000005";
 const TITLER: &str = "5f0c7a52-6666-5666-8666-000000000006";
 
-/// What hosts a titler as the root does, in its record alone: the owed
-/// sessions it was asked about are kept, and the one-shot it asks for names
-/// the session's prompt.
+/// What the root's titler hosting answers for a session owed a title.
+#[derive(Clone)]
+enum Reply {
+    /// Host a one-shot that depends on `inputs`.
+    Host { inputs: String },
+    /// Refuse the launch, as a failure of this kind on these inputs.
+    Declined {
+        kind: sessions::TitleFailureKind,
+        inputs: String,
+    },
+    /// Nothing is hosted for it.
+    Skip,
+}
+
+/// What hosts a titler as the root does, in its record alone: what it was
+/// asked about is kept, with the hand-off it was given, and it answers as
+/// `reply` says.
 struct Titling {
-    asked: Arc<Mutex<Vec<daemon_board::TitleOwed>>>,
-    declared: bool,
+    asked: Arc<Mutex<Vec<(daemon_board::TitleOwed, crate::ChildInputs)>>>,
+    reply: Arc<Mutex<Reply>>,
 }
 
 impl crate::TitleHosting for Titling {
-    fn host_request(&self, owed: &daemon_board::TitleOwed) -> Option<crate::HostRequest> {
-        self.asked.lock().unwrap().push(owed.clone());
-        self.declared.then(|| crate::HostRequest {
-            request: run_application::OneShot {
-                run: library_application::RunRequest {
-                    prompt: owed.prompt.clone(),
+    fn host_request(
+        &self,
+        owed: &daemon_board::TitleOwed,
+        handed: &crate::ChildInputs,
+    ) -> crate::TitleHost {
+        self.asked
+            .lock()
+            .unwrap()
+            .push((owed.clone(), handed.clone()));
+        match self.reply.lock().unwrap().clone() {
+            Reply::Host { inputs } => crate::TitleHost::Host {
+                request: Box::new(crate::HostRequest {
+                    env: handed.env.clone(),
+                    request: run_application::OneShot {
+                        run: library_application::RunRequest {
+                            prompt: owed.prompt.clone(),
+                            ..Default::default()
+                        },
+                        titling: Some(runs::TitlePurpose {
+                            session: owed.session.clone(),
+                            project_id: owed.project_id.clone(),
+                            retitle: owed.retitle.clone(),
+                            attempt: owed.attempt,
+                            inputs: inputs.clone(),
+                        }),
+                        ..Default::default()
+                    },
                     ..Default::default()
-                },
-                ..Default::default()
+                }),
+                inputs,
             },
-            ..Default::default()
-        })
+            Reply::Declined { kind, inputs } => {
+                crate::TitleHost::Declined(session_policies::TitleFailure {
+                    reason: "runs-no-credential".to_string(),
+                    kind,
+                    inputs,
+                })
+            }
+            Reply::Skip => crate::TitleHost::Skip,
+        }
     }
 }
 
@@ -3769,24 +3947,72 @@ impl crate::OneShotHost for Hosted {
     }
 }
 
+/// A host whose one-shot runs on a thread held until the test releases it.
+struct Held(Arc<std::sync::atomic::AtomicBool>);
+
+impl crate::OneShotHost for Held {
+    fn host(&self, _: crate::HostRequest, _: crate::Told) -> Option<std::thread::JoinHandle<()>> {
+        let release = Arc::clone(&self.0);
+        std::thread::Builder::new()
+            .spawn(move || {
+                while !release.load(std::sync::atomic::Ordering::SeqCst) {
+                    std::thread::yield_now();
+                }
+            })
+            .ok()
+    }
+}
+
+// What a daemon hosts is its children and its one-shots together: one of
+// each is two, and a one-shot let go leaves the child.
+#[tokio::test]
+async fn a_daemon_hosts_its_children_and_its_one_shots_together() {
+    let mut world = World::hosting().await;
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let one_shots = Arc::new(crate::OneShots::new(Box::new(Held(Arc::clone(&release)))));
+    world.daemon = world.daemon.hosting_one_shots(Arc::clone(&one_shots));
+    assert_eq!(world.daemon.hosting(), 1, "the child alone");
+    one_shots.start(crate::HostRequest::default());
+    assert_eq!(world.daemon.hosting(), 2, "the child and the one-shot");
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    for thread in one_shots.take_threads() {
+        thread.join().unwrap();
+    }
+    assert_eq!(world.daemon.hosting(), 1, "the one-shot let go");
+}
+
 struct Titles {
     world: World,
-    asked: Arc<Mutex<Vec<daemon_board::TitleOwed>>>,
+    asked: Arc<Mutex<Vec<(daemon_board::TitleOwed, crate::ChildInputs)>>>,
     hosted: Arc<Mutex<Vec<crate::HostRequest>>>,
+    reply: Arc<Mutex<Reply>>,
 }
 
 /// A world whose daemon hosts titlers through `Titling`, and a person's
 /// session in it, minted and not yet prompted.
 async fn titling(declared: bool) -> Titles {
+    let reply = if declared {
+        Reply::Host {
+            inputs: "agent=small".to_string(),
+        }
+    } else {
+        Reply::Skip
+    };
+    titling_as(reply).await
+}
+
+/// A world whose titler hosting answers `reply`.
+async fn titling_as(reply: Reply) -> Titles {
     let mut world = World::new(Box::new(Plans));
     world.name_project().await;
+    let reply = Arc::new(Mutex::new(reply));
     let asked = Arc::new(Mutex::new(Vec::new()));
     let hosted = Arc::new(Mutex::new(Vec::new()));
     let daemon = world.daemon;
     world.daemon = daemon
         .titling(Arc::new(Titling {
             asked: Arc::clone(&asked),
-            declared,
+            reply: Arc::clone(&reply),
         }))
         .hosting_one_shots(Arc::new(crate::OneShots::new(Box::new(Hosted(
             Arc::clone(&hosted),
@@ -3804,8 +4030,9 @@ async fn titling(declared: bool) -> Titles {
                 started_at: None,
                 depth: 0,
                 owner: None,
-                workspace: None,
+                workspace: String::new(),
                 title: None,
+                runtime: String::new(),
             },
         )
         .await;
@@ -3813,6 +4040,7 @@ async fn titling(declared: bool) -> Titles {
         world,
         asked,
         hosted,
+        reply,
     }
 }
 
@@ -3862,6 +4090,107 @@ async fn a_project_that_declares_no_titler_hosts_none() {
     assert!(t.hosted.lock().unwrap().is_empty());
 }
 
+// A session no launch recorded (a primary a person started) hands the titler
+// nothing: its environment is empty, never the daemon's own.
+#[tokio::test]
+async fn a_primary_sessions_titler_is_given_no_hand_off() {
+    let mut t = titling(true).await;
+    prompt_the_person(&t.world, "fix the build").await;
+    t.world.tick().await;
+    t.world.tick().await;
+    let asked = t.asked.lock().unwrap();
+    let (owed, handed) = &asked[0];
+    assert_eq!(owed.attempt, 1);
+    assert!(
+        handed.env.is_empty() && handed.launcher.is_empty(),
+        "{handed:?}"
+    );
+    let hosted = t.hosted.lock().unwrap();
+    assert!(hosted[0].env.is_empty());
+}
+
+async fn title_failures(world: &World) -> Vec<sessions::TitleFailed> {
+    world
+        .session_events(PERSON)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::TitleFailed(failed) => Some(failed),
+            _ => None,
+        })
+        .collect()
+}
+
+// A launch the root refuses is recorded on the session as the failure its
+// kind says, once for the attempt, and nothing is hosted.
+#[tokio::test]
+async fn a_titler_launch_the_root_declines_is_recorded_as_a_failure_of_its_kind() {
+    let mut t = titling_as(Reply::Declined {
+        kind: sessions::TitleFailureKind::NeedsChange,
+        inputs: "agent=small".to_string(),
+    })
+    .await;
+    prompt_the_person(&t.world, "fix the build").await;
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    assert!(t.hosted.lock().unwrap().is_empty());
+    let failed = title_failures(&t.world).await;
+    let [one] = failed.as_slice() else {
+        panic!("one failure: {failed:?}");
+    };
+    assert_eq!(
+        (
+            one.attempt,
+            one.kind,
+            one.inputs.as_str(),
+            one.reason.as_str()
+        ),
+        (
+            1,
+            sessions::TitleFailureKind::NeedsChange,
+            "agent=small",
+            "runs-no-credential"
+        )
+    );
+}
+
+// A needs-change failure waits for what it depended on to change: the same
+// inputs host nothing and record nothing; different ones host the next attempt.
+#[tokio::test]
+async fn a_needs_change_failure_is_tried_again_only_when_its_inputs_change() {
+    let mut t = titling_as(Reply::Declined {
+        kind: sessions::TitleFailureKind::NeedsChange,
+        inputs: "agent=small".to_string(),
+    })
+    .await;
+    prompt_the_person(&t.world, "fix the build").await;
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    assert_eq!(title_failures(&t.world).await.len(), 1);
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    assert_eq!(
+        title_failures(&t.world).await.len(),
+        1,
+        "unchanged: not again"
+    );
+    assert!(t.hosted.lock().unwrap().is_empty());
+    *t.reply.lock().unwrap() = Reply::Host {
+        inputs: "agent=other".to_string(),
+    };
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    let hosted = t.hosted.lock().unwrap();
+    let [one] = hosted.as_slice() else {
+        panic!("the second attempt hosted: {}", hosted.len());
+    };
+    assert_eq!(one.request.titling.as_ref().unwrap().attempt, 2);
+}
+
 /// The titler run's stream: enqueued for `PERSON`'s title, one turn queued,
 /// and completed with `answer`.
 async fn titler_run(world: &World, answer: &str) -> Cover {
@@ -3887,9 +4216,12 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
                 session: PERSON.to_string(),
                 project_id: "calm-otter".to_string(),
                 retitle: String::new(),
+                attempt: 1,
+                inputs: String::new(),
             }),
             ..Default::default()
         }),
+        session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
         prompt_ref: String::new(),
@@ -3976,6 +4308,7 @@ async fn a_suggested_title_loses_to_an_earlier_rename() {
             PERSON,
             sessions::SetSessionTitle {
                 title: "mine".to_string(),
+                requester: None,
             },
         )
         .await;
@@ -3985,4 +4318,95 @@ async fn a_suggested_title_loses_to_an_earlier_rename() {
     let titles = title_events(&t.world).await;
     assert_eq!(titles.len(), 1, "{titles:?}");
     assert!(!titles[0].generated);
+}
+
+// ------------------------------------------------- a close cuts a turn
+
+/// The child's owner, as its mint names it.
+async fn owner_of_child(world: &World) -> SessionRef {
+    world
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            SessionEvent::SessionMinted(minted) => minted.owner,
+            _ => None,
+        })
+        .expect("the child is minted for its owner")
+}
+
+/// The notices told to the owner of the child: their texts, in order.
+async fn owner_notices(world: &World) -> Vec<String> {
+    world
+        .session_events(OWNER)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::MessageSent(sent)
+                if sent.message_id.starts_with(session_policies::NOTICE_PREFIX) =>
+            {
+                Some(sent.text)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A busy child closed by `requester` (none: the user): its turn is cut by
+/// the close's end of its engine, and then it exits. Its incarnation's end.
+async fn close_mid_turn(world: &mut World, requester: Option<SessionRef>) -> Vec<(u32, String)> {
+    busy_child(world).await;
+    world
+        .handle(
+            CHILD,
+            sessions::CloseSession {
+                cause: "done".to_string(),
+                requester,
+            },
+        )
+        .await;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(world.engine.asked.lock().unwrap().ends, 1, "ended once");
+    // The close's end interrupts the turn in flight: it ends failed, then
+    // the engine exits.
+    world.say(ChildObservation::TurnEnded {
+        message_ids: vec!["m-1".to_string()],
+        outcome: TurnOutcome::Failed {
+            class: run_ports::FailureClass::Interrupted,
+            detail: "aborted_streaming".to_string(),
+            native_id: Some("n1".to_string()),
+        },
+    });
+    world.say(exited());
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    ended(world, CHILD).await
+}
+
+// Owner 2026-12-02: an owner that closes its own child mid-turn is told
+// nothing of it: not the turn the close cut, not the run's end. Its run ends
+// `closed`.
+#[tokio::test]
+async fn a_child_its_owner_closed_mid_turn_tells_its_owner_nothing() {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    let owner = owner_of_child(&world).await;
+    let ended = close_mid_turn(&mut world, Some(owner)).await;
+    assert_eq!(ended, [(1, "closed".to_string())]);
+    assert_eq!(owner_notices(&world).await, Vec::<String>::new());
+}
+
+// Owner 2026-12-02: a child the user closed mid-turn is told to its owner
+// once, as the run's end `closed`; the turn the close cut is no failure.
+#[tokio::test]
+async fn a_child_the_user_closed_mid_turn_is_told_to_its_owner_once() {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    let ended = close_mid_turn(&mut world, None).await;
+    assert_eq!(ended, [(1, "closed".to_string())]);
+    assert_eq!(
+        owner_notices(&world).await,
+        ["child kid ended its run 1: closed"]
+    );
 }

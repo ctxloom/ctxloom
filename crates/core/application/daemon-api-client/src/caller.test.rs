@@ -2,7 +2,6 @@
 //! (OD-2), its reads, and its writes through the coordinator, keyed by one
 //! id per call, so the retry on a new daemon is the same command (S8).
 
-use coded_diagnostic::Diagnostic as _;
 use std::sync::{Arc, Mutex};
 
 use daemon_ports::{Called, CommandBook, DaemonApi, Daemons, Projection, Synced, Unreached};
@@ -39,6 +38,11 @@ struct Seen {
     /// Whether every write the daemon answers was already recorded (a
     /// duplicate: applied false).
     duplicate: bool,
+    /// The kinds of write (`ClearChild`, ...) the daemon answers as already
+    /// recorded, whatever else it applies.
+    duplicate_writes: Vec<&'static str>,
+    /// Whether a sent message is answered as already recorded.
+    duplicate_send: bool,
     /// Each call, `<daemon>:<what>`.
     asked: Vec<String>,
     /// Each write's book.
@@ -123,6 +127,22 @@ impl DaemonApi for Fake {
         })
     }
 
+    async fn update_agent(
+        &self,
+        r: v1::UpdateAgentRequest,
+    ) -> Result<v1::UpdateAgentResponse, Called> {
+        let agent = r.agent.clone().unwrap_or_default();
+        let mask = r.update_mask.clone().unwrap_or_default().paths.join(",");
+        self.ask(&format!(
+            "update-agent {} {mask} {:?} home={} validate={}",
+            agent.name, agent.description, r.home, r.validate_only
+        ));
+        Ok(v1::UpdateAgentResponse {
+            agent: Some(agent),
+            ..v1::UpdateAgentResponse::default()
+        })
+    }
+
     async fn get_project(&self, r: v1::GetProjectRequest) -> Result<v1::Project, Called> {
         self.ask(&format!("project {}", r.name));
         Ok(v1::Project {
@@ -176,7 +196,7 @@ impl DaemonApi for Fake {
         &self,
         r: v1::ListSessionsRequest,
     ) -> Result<v1::ListSessionsResponse, Called> {
-        self.ask(&format!("list {}", r.parent));
+        self.ask(&format!("list {} {}", r.parent, r.ended));
         Ok(v1::ListSessionsResponse::default())
     }
 
@@ -408,7 +428,7 @@ impl DaemonApi for Fake {
                 ..v1::Session::default()
             }),
             message_id: r.request_id,
-            applied: Some(true),
+            applied: Some(!self.seen.lock().unwrap().duplicate_send),
         })
     }
 
@@ -507,6 +527,16 @@ impl DaemonApi for Fake {
             .as_ref()
             .and_then(|c| c.root.clone())
             .expect("a cover's root");
+        let kind = book
+            .page
+            .as_ref()
+            .and_then(|page| page.body.clone())
+            .and_then(|body| match body {
+                angzarr_embedded::v1::command_page::Body::Command(command) => command.payload,
+                _ => None,
+            })
+            .map(|payload| payload.type_url.rsplit('.').next().unwrap().to_string())
+            .unwrap_or_default();
         {
             let mut seen = self.seen.lock().unwrap();
             seen.books.push(book);
@@ -536,7 +566,10 @@ impl DaemonApi for Fake {
             }],
             false => Vec::new(),
         };
-        let applied = !self.seen.lock().unwrap().duplicate;
+        let applied = {
+            let seen = self.seen.lock().unwrap();
+            !seen.duplicate && !seen.duplicate_writes.contains(&kind.as_str())
+        };
         Ok(Synced {
             applied,
             projections,
@@ -733,8 +766,8 @@ fn an_urgency_is_one_of_three_words() {
 async fn the_reads_ask_in_the_callers_own_project() {
     let world = World::new();
     let caller = world.caller(false);
-    caller.list_sessions(false).await.unwrap();
-    caller.list_sessions(true).await.unwrap();
+    caller.list_sessions(false, false).await.unwrap();
+    caller.list_sessions(true, true).await.unwrap();
     let shown = caller.get_session("brisk-copper-moth").await.unwrap();
     assert_eq!(shown.name, CHILD);
     let transcript = caller.get_transcript("brisk-copper-moth").await.unwrap();
@@ -745,13 +778,38 @@ async fn the_reads_ask_in_the_callers_own_project() {
         .unwrap();
     assert_eq!(assembled.context, "CTX");
     let expected = [
-        "1:list projects/calm-quiet-heron".to_string(),
-        "2:list projects/-".to_string(),
+        "1:list projects/calm-quiet-heron false".to_string(),
+        "2:list projects/- true".to_string(),
         format!("3:session {CHILD}"),
         format!("4:transcript {CHILD}/transcript"),
         "5:assemble projects/calm-quiet-heron demo#fragments/go t".to_string(),
     ];
     assert_eq!(world.asked(), expected);
+}
+
+// The user's `top` reads the agents of the project of the session it shows,
+// each with what it says it is for, and writes one's description as `agent
+// edit --description` does: the Agent named by its resource name, the mask
+// naming `description` alone, the project's config (not `--home`), applied.
+#[tokio::test]
+async fn the_agents_of_a_named_project_are_read_and_a_description_written() {
+    let world = World::new();
+    world.seen.lock().unwrap().agents = vec!["dev".to_string()];
+    let caller = world.user(false);
+    let agents = caller.agents_of("projects/bold-api-pine").await.unwrap();
+    assert_eq!(agents, [("dev".to_string(), String::new())]);
+    caller
+        .describe_agent("projects/bold-api-pine", "dev", "Implements Rust changes")
+        .await
+        .unwrap();
+    assert_eq!(
+        world.asked(),
+        [
+            "1:agents projects/bold-api-pine".to_string(),
+            "2:update-agent projects/bold-api-pine/agents/dev description \"Implements Rust changes\" home=false validate=false"
+                .to_string(),
+        ]
+    );
 }
 
 // A send names the target by its resource name and the sender by its own;
@@ -835,16 +893,12 @@ fn written_in_order(world: &World) -> Vec<(String, angzarr_embedded::v1::Uuid)> 
 }
 
 // A retitle asks the session's own stream to be owed a title again, as the
-// user, keyed from the one id minted for the call; a project with no titler
-// agent is refused with its code, and nothing is written.
+// user, keyed from the one id minted for the call. Whether the project's
+// config names a titling agent is the daemon's to say, on the session.
 #[tokio::test]
-async fn a_retitle_is_requested_keyed_from_one_id_and_refused_without_a_titler() {
+async fn a_retitle_is_requested_keyed_from_one_id() {
     let world = World::new();
     let caller = world.caller(true);
-    let refused = caller.retitle("brisk-copper-moth").await.unwrap_err();
-    assert_eq!(refused.code(), "daemon-api-client-no-titler");
-    assert!(world.commands().is_empty(), "nothing written");
-    world.seen.lock().unwrap().agents = vec!["distiller".to_string()];
     let written = caller.retitle("brisk-copper-moth").await.unwrap();
     assert_eq!(written.id, "id-1");
     let child = sessions::SessionName::parse(CHILD).unwrap();
@@ -1912,6 +1966,30 @@ async fn a_repurpose_is_applied_when_only_its_task_was_new() {
         .await
         .unwrap();
     assert!(written.applied, "the wake was sent, so the call applied");
+}
+
+// Each step alone makes the call applied: a clear new while the title and
+// the task are recorded, a title new while the clear and the task are
+// recorded.
+#[tokio::test]
+async fn a_repurpose_is_applied_when_only_its_clear_or_only_its_title_was_new() {
+    for (recorded, new) in [
+        ("SetSessionTitle", "the clear"),
+        ("ClearChild", "the title"),
+    ] {
+        let world = World::new();
+        {
+            let mut seen = world.seen.lock().unwrap();
+            seen.duplicate_writes = vec![recorded];
+            seen.duplicate_send = true;
+        }
+        let written = world
+            .caller(true)
+            .repurpose("brisk-copper-moth", "t", "x")
+            .await
+            .unwrap();
+        assert!(written.applied, "only {new} was new, so the call applied");
+    }
 }
 
 // A hook's two calls carry the caller's own context (its client) with the

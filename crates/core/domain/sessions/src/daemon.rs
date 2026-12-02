@@ -61,7 +61,10 @@ pub fn urgency_word(urgency: Urgency) -> &'static str {
 
 /// `requester`'s authority over `held` (S-f): the user's (none named), or
 /// the session that is `held`'s owner. Any other session is NotOwner.
-fn owner_may(held: &SessionState, requester: Option<&SessionRef>) -> Result<(), SessionRejection> {
+pub(crate) fn owner_may(
+    held: &SessionState,
+    requester: Option<&SessionRef>,
+) -> Result<(), SessionRejection> {
     match requester {
         None => Ok(()),
         Some(requester) if held.owner.as_ref() == Some(requester) => Ok(()),
@@ -91,6 +94,7 @@ pub(crate) fn closed(
     owner_may(held, close.requester.as_ref())?;
     Ok((!held.closed).then(|| SessionClosed {
         cause: close.cause.clone(),
+        requester: close.requester.clone(),
     }))
 }
 
@@ -116,6 +120,7 @@ pub(crate) fn message_sent(
         IncarnationOwed {
             incarnation: held.incarnation + 1,
             reason: "wake".to_string(),
+            runtime: held.runtime.clone(),
         }
     });
     Ok((
@@ -197,6 +202,8 @@ pub(crate) fn child_launched(
         settings_places: launch.settings_places.clone(),
         env: launch.env.clone(),
         title: launch.title.clone(),
+        runtime: launch.runtime.clone(),
+        workspace: launch.workspace.clone(),
     })
 }
 
@@ -252,12 +259,14 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
         SessionEvent::SessionClosed(closed) => {
             state.closed = true;
             state.closed_cause = closed.cause.clone();
+            state.closed_by = closed.requester.clone();
         }
         // An explicit resume reopened it (owner 2026-11-15): it takes work
         // again, and its close's cause is cleared.
         SessionEvent::SessionReopened(_) => {
             state.closed = false;
             state.closed_cause.clear();
+            state.closed_by = None;
         }
         SessionEvent::ChildLaunched(launched) => {
             if !holds(state, launched.child.as_ref()) {

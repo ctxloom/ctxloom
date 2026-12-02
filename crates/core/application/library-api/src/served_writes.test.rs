@@ -1015,6 +1015,7 @@ fn test_an_agent_write_answers_the_agent_or_the_swaps_preview() {
         driving: String::new(),
         env: Vec::new(),
         session_home: String::new(),
+        description: String::new(),
         engines: serde_json::Value::Null,
         engine_lines: Vec::new(),
     };

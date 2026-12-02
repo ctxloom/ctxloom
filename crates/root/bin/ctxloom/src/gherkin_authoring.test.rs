@@ -73,13 +73,13 @@ const DISTILLED: &str = "J000700-DISTILLED-HOUSE-STYLE: name by purpose; short f
 const CONTEXT_FILE: &str = "ctxloom-context.md";
 
 /// The setup interview's opening carries this heading (its last phase).
-const INTERVIEW_MARK: &str = "Phase 5 \u{2014} Close";
+const INTERVIEW_MARK: &str = "Step 5 \u{2014} Content, then close";
 
 /// The assistant stub. `$here/distilled-answer` is what it answers a request
 /// to compress text with.
 const STUB: &str = r#"here="$(dirname "$0")"
 case "$*" in
-  *"Phase 5 "*" Close"*)
+  *"Step 5 "*" Content, then close"*)
     rec="$here/claude-interview"
     for a in "$@"; do printf '%s\n' "$a" >> "$rec"; done
     [ -f "$here/carol-says" ] && cat "$here/carol-says" >> "$rec"
@@ -269,8 +269,10 @@ impl World {
         let editor = self.editor_dir().join("editor.sh");
         self.common.project.write_home(
             ".ctxloom/config.yaml",
+            // Distilling runs the agent the config names for it: the
+            // assistant stub's.
             &format!(
-                "schema_version: 9\neditor:\n  command: sh\n  args:\n    - '{}'\n",
+                "schema_version: 10\neditor:\n  command: sh\n  args:\n    - '{}'\nagents:\n  distiller:\n    engine: claude-code\ninfrastructure:\n  distilling: distiller\n",
                 editor.display()
             ),
         );
@@ -329,7 +331,7 @@ impl World {
         let dir = self.common.project.dir().to_path_buf();
         if !files::exists(dir.join(".git")) {
             git_in(&dir, &["init", "-q", "-b", "main"]);
-            self.run_ok(Place::Team, "ctxloom init");
+            self.run_ok(Place::Team, "ctxloom init --bare");
             let origin = self.team_origin();
             files::mkdirs(origin.parent().expect("a parent"));
             git_in(
@@ -356,7 +358,7 @@ impl World {
         self.standards_repository();
         let dir = self.standards_dir();
         if !files::exists(dir.join(".ctxloom/config.yaml")) {
-            self.run_ok(Place::Standards, "ctxloom init");
+            self.run_ok(Place::Standards, "ctxloom init --bare");
         }
         if !files::exists(dir.join(TREE).join("bundle.yaml")) {
             self.stage_edit("house-style.md", HOUSE_STYLE);

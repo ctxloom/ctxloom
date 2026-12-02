@@ -196,6 +196,7 @@ fn agent_row(engine: &str) -> AgentRow {
         runtime: "host".to_string(),
         driving: String::new(),
         env: Vec::new(),
+        description: String::new(),
         engines: serde_json::json!({}),
         engine_lines: Vec::new(),
     }
@@ -230,6 +231,27 @@ fn test_an_agent_listing_shows_the_engine_blocks_in_the_config_s_shape() {
         shown(|out| agent_list(out, &[row])),
         "Agents (1):\n  dev (engine: claude-code)\n    profiles: p1, p2\n    runtime: host\n    engines.claude-code: {model: haiku, permissions: {defaultMode: plan}}\n      permissions passed to claude-code verbatim; ctxloom does not check it\n    engines.opencode: {effort: high}\n"
     );
+}
+
+// An agent's description is what it is for: the listing and the show say it.
+#[test]
+fn test_an_agent_listing_and_show_say_what_the_agent_is_for() {
+    let row = AgentRow {
+        description: st("Implements Rust changes test-first"),
+        ..agent_row("claude-code")
+    };
+    assert!(shown(|out| agent_list(out, std::slice::from_ref(&row)))
+        .contains("    description: Implements Rust changes test-first\n"));
+    let show = AgentShow {
+        definition: row,
+        resolved: None,
+        resolution_error: st("x"),
+        requirements: Vec::new(),
+        requirements_error: String::new(),
+        not_carried: Vec::new(),
+    };
+    assert!(shown(|out| agent_show(out, &show))
+        .contains("Description: Implements Rust changes test-first\n"));
 }
 
 // An agent show that did not resolve prints the blocks as written, and says

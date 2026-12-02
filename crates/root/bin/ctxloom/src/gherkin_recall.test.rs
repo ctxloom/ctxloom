@@ -147,7 +147,7 @@ fn march(w: &mut World) {
     super::adopt::token(w);
     w.common.set_env("CTXLOOM_ROOT", String::new());
     w.before_run();
-    w.common.run_lines("ctxloom init", "");
+    w.common.run_lines("ctxloom init --bare", "");
     w.ran().succeeds();
     let bin = w.model_dir();
     stub_model(&bin);

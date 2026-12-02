@@ -1,0 +1,17 @@
+id: G2-engine-name
+language: rust
+severity: error
+message: A container engine is named outside container-runtime, container-application and container-cli.
+note: >
+  Only the container command group and the engine adapter may name an engine
+  (r11 section 7, G2; owner ruling 2026-12-02). Comments are not scanned.
+rule:
+  any:
+    - kind: string_literal
+    - kind: raw_string_literal
+    - kind: identifier
+    - kind: type_identifier
+    - kind: field_identifier
+  regex: '(?i)\b(podman|docker|wsl)'
+  not:
+    matches: in-test-code

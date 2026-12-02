@@ -100,6 +100,8 @@ impl TopFeed for Feed {
 #[derive(Default)]
 struct Source {
     logs: RefCell<Vec<bool>>,
+    /// The `ended` of each watch opened.
+    ended: RefCell<Vec<bool>>,
 }
 
 impl TopSource for Source {
@@ -108,9 +110,9 @@ impl TopSource for Source {
         _: bool,
         make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
     ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
-        self.logs
-            .borrow_mut()
-            .push(make("projects/p", "projects/p")?.all_logs);
+        let request = make("projects/p", "projects/p")?;
+        self.logs.borrow_mut().push(request.all_logs);
+        self.ended.borrow_mut().push(request.ended);
         Ok(Some(Box::new(Feed(Some(snapshot())))))
     }
 
@@ -156,6 +158,26 @@ impl TopAnswers for Answers {
         Ok("titled".to_string())
     }
 
+    fn agent_descriptions(&self, project: &str) -> Result<Vec<(String, String)>, String> {
+        self.acted.borrow_mut().push(format!("agents {project}"));
+        Ok(vec![(
+            "reviewer".to_string(),
+            "Reviews a change".to_string(),
+        )])
+    }
+
+    fn describe_agent(
+        &self,
+        project: &str,
+        agent: &str,
+        description: &str,
+    ) -> Result<String, String> {
+        self.acted
+            .borrow_mut()
+            .push(format!("describe {project} {agent} {description}"));
+        Ok("described".to_string())
+    }
+
     fn retitle(&self, session: &str) -> Result<String, String> {
         self.acted.borrow_mut().push(format!("retitle {session}"));
         Ok("retitle requested".to_string())
@@ -192,6 +214,7 @@ impl Display for Scripted {
             asks: frame.asks.clone(),
             log_title: frame.log_title.clone(),
             log: frame.log.clone(),
+            details: frame.details.clone(),
             alerts: frame.alerts.clone(),
             bell: frame.bell,
             small: frame.small.clone(),
@@ -243,6 +266,40 @@ fn moving_the_selection_keeps_the_one_watch_that_carries_every_log() {
     let (_, source, _) = run(&[], vec![vec![key(Key::Down)], vec![quit()]]);
     let asked = source.logs.borrow();
     assert_eq!(*asked, [true], "the watch was opened again");
+}
+
+// The ended sessions are left out of the watch unless `--ended` asks, and
+// `e` turns them on or off: each turn opens the watch again, asking for what
+// is now wanted, and the screen says which.
+#[test]
+fn the_ended_key_opens_the_watch_again_asking_for_the_ended_or_not() {
+    let (frames, source, _) = run(
+        &[],
+        vec![
+            vec![key(Key::Char('e'))],
+            vec![key(Key::Char('e'))],
+            vec![quit()],
+        ],
+    );
+    assert_eq!(*source.ended.borrow(), [false, true, false]);
+    assert!(
+        frames
+            .iter()
+            .any(|f| f.status.iter().any(|l| l.contains("ended sessions shown"))),
+        "shown is said"
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|f| f.status.iter().any(|l| l.contains("ended sessions hidden"))),
+        "hidden is said"
+    );
+}
+
+#[test]
+fn the_ended_flag_starts_the_watch_asking_for_them_and_the_key_turns_them_off() {
+    let (_, source, _) = run(&["--ended"], vec![vec![key(Key::Char('e'))], vec![quit()]]);
+    assert_eq!(*source.ended.borrow(), [true, false]);
 }
 
 #[test]
@@ -792,6 +849,39 @@ fn test_resize_lines_are_not_mistaken_for_malformed_ones() {
     assert_eq!(resized("resize axb"), None);
     assert_eq!(resized("80x24"), None);
     assert_eq!(resized("resize 70000x24"), None);
+}
+
+// With the details open the screen reads the agent's description from the
+// daemon (`TopAnswers::agent_descriptions`), shows it, and `a` writes the
+// one typed through the call `agent edit --description` makes
+// (`TopAnswers::describe_agent`); the description is then read again.
+#[test]
+fn test_the_agent_description_is_read_shown_and_written_from_the_details() {
+    let script = vec![
+        vec![key(Key::Down), key(Key::Char('d'))],
+        vec![
+            key(Key::Char('a')),
+            Input::Line("Reviews a Rust change".to_string()),
+        ],
+        vec![quit()],
+    ];
+    let (frames, _, answers) = run(&[], script);
+    let acted = answers.acted.borrow();
+    assert!(
+        acted.contains(&"describe projects/p reviewer Reviews a Rust change".to_string()),
+        "{acted:?}"
+    );
+    let reads = acted.iter().filter(|a| a.starts_with("agents ")).count();
+    assert_eq!(
+        reads, 2,
+        "read once to show, once more after the write: {acted:?}"
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|f| f.details.join("\n").contains("Reviews a change")),
+        "the description was shown"
+    );
 }
 
 // Top's title edit and retitle go to the same client calls `session rename`

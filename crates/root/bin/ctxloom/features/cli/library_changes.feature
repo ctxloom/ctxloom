@@ -220,7 +220,7 @@ Feature: library changes — the daemon records what changed in a library, once,
     Scenario: A fresh project's first record is init's own scaffold, then its baseline
       # new: DRAFT (owner, 2026-11-18, the library is git-free): replaces "A project with no commit yet is baselined on its untracked files, after init's own scaffold"; the scanner sees no commit or HEAD, and the scaffold's files are its step's, so its baseline lists no change of its own.
       Given an empty project directory
-      And I run "ctxloom init --format json"
+      And I run "ctxloom init --bare --format json"
       When I run "ctxloom test library-events --format json"
       Then the command succeeds
       And the output reports "events" having "3" entries

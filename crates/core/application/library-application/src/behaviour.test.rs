@@ -1476,7 +1476,7 @@ fn test_a_launch_that_weakens_the_engine_s_runtime_says_so() {
     assert!(
         swapped
             .iter()
-            .any(|n| n.contains("container-rootful replaces") && n.contains("not interchangeable")),
+            .any(|n| n.contains("container-rootful replaces") && n.contains("weakens isolation")),
         "{swapped:?}"
     );
     for agent in ["tighter", "silent"] {

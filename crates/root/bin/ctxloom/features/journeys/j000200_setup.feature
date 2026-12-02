@@ -20,7 +20,7 @@ Feature: Setting up ctxloom on a project
     And her company has a ctxloom repository
     When Alice sets ctxloom up in her project and adds her personal and company repositories as remotes:
       """
-      ctxloom init --remote https://github.com/alice/ctxloom-content
+      ctxloom init --bare --remote https://github.com/alice/ctxloom-content
       ctxloom remote create acme https://github.com/acme/ctxloom-content
       """
     And she puts each repository's bundle in her profile, pulls them, and starts a session:
@@ -42,7 +42,7 @@ Feature: Setting up ctxloom on a project
     And her company has a ctxloom repository
     When Alice sets ctxloom up, adds her company's repository, puts its bundle in her profile and starts a session without pulling:
       """
-      ctxloom init
+      ctxloom init --bare
       ctxloom remote create acme https://github.com/acme/ctxloom-content
       ctxloom profile edit default --add-bundle acme/standards
       ctxloom run
@@ -65,7 +65,7 @@ Feature: Setting up ctxloom on a project
     And her company has a ctxloom repository
     When Alice sets ctxloom up at a terminal, naming her personal repository:
       """
-      ctxloom init --remote https://github.com/alice/ctxloom-content
+      ctxloom init --bare --remote https://github.com/alice/ctxloom-content
       """
     And she keeps the output directory init suggests
     And she keeps init's suggestion that conditional guidance loads only when it applies
@@ -88,7 +88,7 @@ Feature: Setting up ctxloom on a project
     And her personal repository carries a fragment with a premise
     When Alice sets ctxloom up at a terminal, naming her personal repository:
       """
-      ctxloom init --remote https://github.com/alice/ctxloom-content
+      ctxloom init --bare --remote https://github.com/alice/ctxloom-content
       """
     And she keeps the output directory init suggests
     And she answers that conditional guidance always loads

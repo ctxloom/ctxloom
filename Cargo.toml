@@ -107,6 +107,7 @@ trust-index = { path = "crates/core/read-model/trust-index" }
 library-domain-proto = { path = "crates/core/wire/library-domain-proto" }
 library-tree = { path = "crates/core/domain/library-tree" }
 library-checkout = { path = "crates/core/read-model/library-checkout" }
+isolation-api = { path = "crates/core/application/isolation-api" }
 library-api = { path = "crates/core/application/library-api" }
 approvals-proto = { path = "crates/core/wire/approvals-proto" }
 approvals = { path = "crates/core/domain/approvals" }
@@ -172,6 +173,7 @@ surface-files = { path = "crates/adapters/driven/surface-files" }
 engine-claude = { path = "crates/adapters/driven/engine-claude" }
 engine-mock = { path = "crates/adapters/driven/engine-mock" }
 engine-opencode = { path = "crates/adapters/driven/engine-opencode" }
+engine-test-support = { path = "crates/adapters/test-support/engine-test-support" }
 host-launcher = { path = "crates/adapters/driven/host-launcher" }
 surface-api = { path = "crates/core/application/surface-api" }
 surface-cli = { path = "crates/adapters/driving/surface-cli" }
@@ -183,8 +185,9 @@ init-application = { path = "crates/core/application/init-application" }
 setup-api = { path = "crates/core/application/setup-api" }
 setup-cli = { path = "crates/adapters/driving/setup-cli" }
 isolation-ports = { path = "crates/core/ports/isolation-ports" }
-isolation = { path = "crates/core/read-model/isolation" }
+isolation-axes = { path = "crates/core/domain/isolation-axes" }
 isolation-application = { path = "crates/core/application/isolation-application" }
+container-application = { path = "crates/core/application/container-application" }
 worktree-git = { path = "crates/adapters/driven/worktree-git" }
 tasks-ports = { path = "crates/core/ports/tasks-ports" }
 taskloom-cli-client = { path = "crates/adapters/driven/taskloom-cli-client" }

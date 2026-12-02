@@ -105,6 +105,13 @@ pub fn report_of(answered: &v1::CleanResponse) -> CleanReport {
     }
 }
 
+/// Whether this machine can run an agent in a container: the container
+/// check (`ctxloom container check`), asked once by `init`.
+pub trait ContainerReach {
+    /// None when the check passes; else the check's own diagnostic, one line.
+    fn unavailable(&self) -> Option<String>;
+}
+
 pub struct UseCases<'a> {
     pub auth: &'a Auth,
     /// `clean`, the daemon's (step 10b U9).
@@ -121,6 +128,9 @@ pub struct UseCases<'a> {
     pub initializing: &'a dyn Initializing,
     /// Whether a person is there, and her answer.
     pub terminal: &'a dyn Terminal,
+    /// Whether this machine passes the container check; `init` offers and
+    /// accepts a container runtime only when it does.
+    pub containers: &'a dyn ContainerReach,
     /// The interactive sessions the interview launches.
     pub sessions: &'a dyn Sessions,
     /// The setup interview, read through the project's catalog (owner
@@ -320,13 +330,22 @@ fn personal_name(index: usize) -> String {
 /// again, at most [`init_application::PREMISED_TRIES`] times, while her
 /// answer is neither; then, or for a bare Enter or a closed input, the
 /// first), a `Confirm` with her yes or no.
-fn answered(terminal: &dyn Terminal, needs: &[v1::Need]) -> Vec<v1::Answer> {
+fn answered(
+    uses: &UseCases<'_>,
+    catalog: &Catalog,
+    err: &mut dyn Write,
+    needs: &[v1::Need],
+) -> Vec<v1::Answer> {
     use v1::answer::Answer as Given;
     use v1::need::Kind;
+    let terminal = uses.terminal;
     needs
         .iter()
         .filter_map(|need| {
             let given = match need.kind.as_ref()? {
+                Kind::Choose(choose) if need.id == init_application::RUNTIME_ID => Given::Chosen(
+                    chosen(terminal, &runtime_choose(uses, catalog, err, choose)),
+                ),
                 Kind::Ask(ask) => Given::Text(
                     terminal
                         .ask(&ask.text, &ask.suggestion)
@@ -344,6 +363,66 @@ fn answered(terminal: &dyn Terminal, needs: &[v1::Need]) -> Vec<v1::Answer> {
             })
         })
         .collect()
+}
+
+/// The runtime question as this machine can answer it: the daemon's three
+/// runtimes where the container check passes, host alone (the first, the
+/// suggestion) where it does not, with one line saying why. Either way the
+/// question says host is not isolated.
+fn runtime_choose(
+    uses: &UseCases<'_>,
+    catalog: &Catalog,
+    err: &mut dyn Write,
+    offered: &v1::Choose,
+) -> v1::Choose {
+    let first = offered.choices.first().cloned().unwrap_or_default();
+    match uses.containers.unavailable() {
+        None => {
+            let (last, rest) = offered.choices.split_last().unwrap_or((&first, &[]));
+            let choices = if rest.is_empty() {
+                last.clone()
+            } else {
+                format!("{} or {last}", rest.join(", "))
+            };
+            v1::Choose {
+                text: catalog.message(&CliFault::RuntimeQuestion { choices }),
+                choices: offered.choices.clone(),
+                ..v1::Choose::default()
+            }
+        }
+        Some(reason) => {
+            say_warning(
+                &CliFault::RuntimeContainersAbsent { reason },
+                PROG,
+                Format::Text,
+                catalog,
+                err,
+            );
+            v1::Choose {
+                text: catalog.message(&CliFault::RuntimeQuestionHostOnly),
+                choices: vec![first],
+                ..v1::Choose::default()
+            }
+        }
+    }
+}
+
+/// `--runtime` names a container runtime and the container check fails here:
+/// refused before anything is written. `host` needs no check.
+fn refuse_unavailable_runtime(uses: &UseCases<'_>, runtime: &str) -> Result<(), Failure> {
+    if runtime.is_empty() || runtime == init_application::RUNTIME_CHOICES[0] {
+        return Ok(());
+    }
+    match uses.containers.unavailable() {
+        None => Ok(()),
+        Some(reason) => Err(failure(
+            CliFault::RuntimeContainerUnavailable {
+                runtime: runtime.to_string(),
+                reason,
+            },
+            Exit::REFUSED,
+        )),
+    }
 }
 
 /// A `Choose` asked as [`answered`] asks it.
@@ -375,6 +454,50 @@ fn remotes_of(sub: &ArgMatches) -> Vec<v1::InitRemote> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The remotes a first init registers, and whether anyone was asked for more:
+/// ctxloom-default unless `--bare` (at a terminal, confirmed
+/// first), then each `--remote`, then each repository she types at a terminal
+/// until a blank line, each named as `--remote`'s are.
+struct Remotes {
+    list: Vec<v1::InitRemote>,
+    /// She was asked for additional repositories (a terminal, a first init).
+    asked: bool,
+}
+
+fn remotes_for_first_init(sub: &ArgMatches, terminal: &dyn Terminal) -> Remotes {
+    let mut list = Vec::new();
+    let at_terminal = terminal.is_terminal();
+    if !sub.get_flag("bare")
+        && (!at_terminal || terminal.confirm(init_application::DEFAULT_REMOTE_QUESTION))
+    {
+        list.push(v1::InitRemote {
+            remote_id: init_application::DEFAULT_REMOTE_ID.to_string(),
+            url: init_application::DEFAULT_REMOTE_URL.to_string(),
+            forge: String::new(),
+        });
+    }
+    let forge = sub.get_one::<String>("forge").cloned().unwrap_or_default();
+    let mut personal = remotes_of(sub);
+    if at_terminal {
+        while let Some(typed) = terminal.ask(init_application::MORE_REMOTES_QUESTION, "") {
+            let url = typed.trim();
+            if url.is_empty() {
+                break;
+            }
+            personal.push(v1::InitRemote {
+                remote_id: personal_name(personal.len()),
+                url: url.to_string(),
+                forge: forge.clone(),
+            });
+        }
+    }
+    list.extend(personal);
+    Remotes {
+        list,
+        asked: at_terminal,
+    }
 }
 
 /// What the apply answered of the companions and the remotes, said in
@@ -422,6 +545,47 @@ fn say_registered(
     Ok(())
 }
 
+/// What the apply answered of the default setup, said in text: each profile
+/// and agent made, where the agents run, the default agent, each write that
+/// failed (a warning), and why no agents were made when none were.
+fn say_setup(
+    done: &v1::InitProjectResponse,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    catalog: &Catalog,
+) -> Result<(), Failure> {
+    for made in &done.setup {
+        match (made.kind.as_str(), made.outcome.as_str()) {
+            ("profile", "created") => writeln!(out, "Created profile \"{}\"", made.name),
+            ("agent", "created") => writeln!(out, "Created agent \"{}\"", made.name),
+            ("inherit", "created") => writeln!(
+                out,
+                "Profile \"{}\" includes the general bundles of ctxloom-default",
+                made.name
+            ),
+            ("default-agent", "created") => writeln!(out, "Default agent: {}", made.name),
+            _ => {
+                let why = Notice::text(format!(
+                    "failed to create {} \"{}\": {}",
+                    made.kind,
+                    made.name,
+                    made.error.as_ref().map_or("", |e| e.text.as_str())
+                ));
+                say_warning(&why, PROG, Format::Text, catalog, err);
+                Ok(())
+            }
+        }
+        .map_err(output)?;
+    }
+    if !done.setup_runtime.is_empty() {
+        writeln!(out, "Agents run in: {}", done.setup_runtime).map_err(output)?;
+    }
+    if !done.setup_note.is_empty() {
+        writeln!(out, "{}", done.setup_note).map_err(output)?;
+    }
+    Ok(())
+}
+
 fn init(
     uses: &UseCases<'_>,
     sub: &ArgMatches,
@@ -446,8 +610,16 @@ fn init(
     // answers, off one nobody does and each question keeps its suggestion
     // unwritten; then the apply creates the project whole.
     let at_terminal = uses.terminal.is_terminal();
+    let bare = sub.get_flag("bare");
+    let runtime = sub
+        .get_one::<String>("runtime")
+        .cloned()
+        .unwrap_or_default();
+    refuse_unavailable_runtime(uses, &runtime)?;
     let preview = uses.initializing.init_project(v1::InitProjectRequest {
         validate_only: true,
+        bare,
+        runtime: runtime.clone(),
         caller: v1::Caller::of(
             Some(uses.globals.clone()),
             Some(v1::Presentable {
@@ -458,19 +630,35 @@ fn init(
         ..v1::InitProjectRequest::default()
     })?;
     let answers = if at_terminal {
-        answered(uses.terminal, &preview.needs)
+        answered(uses, catalog, err, &preview.needs)
     } else {
         Vec::new()
+    };
+    // The default remote and the repository questions are a first init's, as
+    // its other questions are: a re-run registers what `--remote` names and
+    // asks nothing.
+    let remotes = if preview.existed {
+        Remotes {
+            list: remotes_of(sub),
+            asked: true,
+        }
+    } else {
+        remotes_for_first_init(sub, uses.terminal)
     };
     let mut done = uses.initializing.init_project(v1::InitProjectRequest {
         etag: preview.etag.clone(),
         answers,
-        remotes: remotes_of(sub),
+        remotes: remotes.list,
+        bare,
+        runtime,
         caller: v1::Caller::of(Some(uses.globals.clone()), None),
         ..v1::InitProjectRequest::default()
     })?;
     say_v1(&done.notices, format, catalog, err);
     uses.initializing.bind_project(&done.project_id)?;
+    if !remotes.asked {
+        done.additional_remotes_note = init_application::NO_ADDITIONAL_REMOTES_ASKED.to_string();
+    }
     if format == Format::Json {
         // ONE message (ruling 146): what the apply answered, its notices
         // (and each remote's) said, so not in it.
@@ -483,6 +671,10 @@ fn init(
     } else {
         say_created(&done, out)?;
         say_registered(&done, catalog, out, err)?;
+        say_setup(&done, out, err, catalog)?;
+        if !done.additional_remotes_note.is_empty() {
+            writeln!(out, "{}", done.additional_remotes_note).map_err(output)?;
+        }
     }
     // Delegated agents authenticate with a token the human mints and
     // exports; init guides her to it, and never blocks on it or asks for it.

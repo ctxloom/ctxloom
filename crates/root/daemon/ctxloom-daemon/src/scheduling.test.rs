@@ -713,6 +713,7 @@ mod leases {
             untrusted_settings: Vec::new(),
             grant: None,
             spec: None,
+            session_runtime: String::new(),
         }
         .into();
         core.edge()
@@ -928,6 +929,151 @@ mod leases {
                     .unwrap()
                     .iter()
                     .any(|line| line.starts_with("alarm fired")),
+                "{:?}",
+                said.lock().unwrap()
+            );
+            assert!(scheduler.stop(Duration::from_secs(10)).await);
+            core.close().await.unwrap();
+        });
+    }
+}
+
+// A titler's backoff (production's consumers, the scheduler on a fake
+// clock): a retryable failure arms its retry, and the alarm reached is
+// delivered to the session, which records the retry due. RED when the
+// sessions' title-retry policies are not among `ALARM_CONSUMERS`: no alarm
+// is armed and no retry is ever owed.
+mod title_retries {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
+    use angzarr_embedded::{CommandBookExt as _, Payload as _, StreamRef, Timestamp};
+    use run_ports::Edge as _;
+    use scheduler_ports::FakeClock;
+    use sessions::{
+        fact_book, MintSession, Origin, RecordTitleFailed, SessionCommand, SessionEvent,
+        TitleFailureKind, SESSION_DOMAIN,
+    };
+
+    use super::{core_over, home, log, scheduler, Core};
+    use crate::core_link::ALARM_CONSUMERS;
+
+    fn cover() -> Cover {
+        Cover {
+            domain: SESSION_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes([9; 16])),
+            edition: None,
+        }
+    }
+
+    async fn send(core: &Core, book: CommandBook) {
+        core.edge()
+            .handle(book)
+            .await
+            .unwrap_or_else(|failure| panic!("{failure:?}"));
+    }
+
+    /// The session's events, each with its recorded instant.
+    async fn events(core: &Core) -> Vec<(SessionEvent, Timestamp)> {
+        let cover = cover();
+        let stream = StreamRef::try_from(&cover).unwrap();
+        angzarr_embedded::EventStore::read(core.store(), stream, 0, None)
+            .await
+            .unwrap()
+            .pages
+            .into_iter()
+            .filter_map(|page| {
+                let at = page.meta.as_ref()?.recorded_at?;
+                match page.body {
+                    Some(angzarr_embedded::v1::event_page::Body::Event(event)) => {
+                        Some((SessionEvent::from_any(&event).ok()?, at))
+                    }
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    async fn retries_due(core: &Core) -> usize {
+        events(core)
+            .await
+            .iter()
+            .filter(|(event, _)| matches!(event, SessionEvent::TitleRetryDue(_)))
+            .count()
+    }
+
+    // A retryable titler failure is retried at its backoff, and not a
+    // moment before.
+    #[test]
+    fn a_retryable_title_failure_is_owed_its_retry_at_its_backoff() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            send(
+                &core,
+                CommandBook::command_of(
+                    cover(),
+                    &SessionCommand::from(MintSession {
+                        harp: "amber-swift-owl".to_string(),
+                        project_id: "calm-otter".to_string(),
+                        project_dir: "/w".to_string(),
+                        output_dir: "/o".to_string(),
+                        engine: "claude-code".to_string(),
+                        origin: Origin::Session,
+                        started_at: None,
+                        depth: 0,
+                        owner: None,
+                        workspace: String::new(),
+                        title: None,
+                        runtime: String::new(),
+                    }),
+                ),
+            )
+            .await;
+            send(
+                &core,
+                fact_book(
+                    cover(),
+                    &RecordTitleFailed {
+                        retitle: String::new(),
+                        reason: "run-application-empty-answer".to_string(),
+                        attempt: 1,
+                        kind: TitleFailureKind::Retryable,
+                        inputs: "agent=a".to_string(),
+                    },
+                    "title-failed:1",
+                ),
+            )
+            .await;
+            let failed_at = events(&core)
+                .await
+                .into_iter()
+                .find_map(|(e, at)| matches!(e, SessionEvent::TitleFailed(_)).then_some(at))
+                .expect("the failure was recorded");
+            let due = Timestamp {
+                seconds: failed_at.seconds + sessions::title_backoff_seconds(1).unwrap(),
+                nanos: failed_at.nanos,
+            };
+            let before = Timestamp {
+                seconds: due.seconds - 1,
+                nanos: due.nanos,
+            };
+            let clock = Arc::new(FakeClock::at(before.seconds));
+            clock.set(before);
+            let (said, say) = log();
+            let mut scheduler = scheduler(&core, dues, &clock, say);
+            scheduler.ticked_at(before).await;
+            assert_eq!(retries_due(&core).await, 0, "not yet");
+            clock.set(due);
+            scheduler.wake();
+            scheduler.fired(1).await;
+            assert_eq!(retries_due(&core).await, 1);
+            assert!(
+                said.lock()
+                    .unwrap()
+                    .iter()
+                    .any(|line| line.starts_with("alarm fired: ") && line.contains("title-retry:")),
                 "{:?}",
                 said.lock().unwrap()
             );

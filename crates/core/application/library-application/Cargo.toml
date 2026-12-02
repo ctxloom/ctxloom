@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 exit-code.workspace = true
 coded-diagnostic.workspace = true
+# The axes' words and the order of the runtimes: their one home.
+isolation-axes.workspace = true
 angzarr-yaml.workspace = true
 # The one span grammar (`daemon.drain_timeout`; `now` is zero).
 duration-text.workspace = true

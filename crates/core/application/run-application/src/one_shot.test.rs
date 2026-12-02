@@ -36,6 +36,9 @@ struct Seen {
     edge: Arc<TestEdge>,
     hide_end: AtomicBool,
     claims_refused: AtomicBool,
+    /// The next claim of a name finds another session's claim of it made in
+    /// between choosing the name and claiming it.
+    claim_raced: AtomicBool,
     /// A session's mint refused (its harp sent as one no session may have),
     /// after its name was claimed.
     mint_refused: AtomicBool,
@@ -171,6 +174,28 @@ impl Edge for Seen {
                             &mint,
                         ))
                         .await;
+                }
+            }
+        }
+        if names && self.claim_raced.swap(false, Ordering::SeqCst) {
+            use angzarr_embedded::Payload;
+            if let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
+                book.page.as_ref().and_then(|p| p.body.as_ref())
+            {
+                if let Some(Ok(sessions::NameClaimCommand::ClaimName(mut mine))) = command
+                    .payload
+                    .as_ref()
+                    .map(sessions::NameClaimCommand::from_any)
+                {
+                    mine.session = "5f0c7a52-4444-5444-8444-000000000004".to_string();
+                    let theirs = sessions::NameClaimCommand::from(mine);
+                    self.edge
+                        .handle(CommandBook::command_of(
+                            book.cover.clone().unwrap_or_default(),
+                            &theirs,
+                        ))
+                        .await
+                        .unwrap();
                 }
             }
         }
@@ -1105,6 +1130,7 @@ async fn names_that_are_all_taken_refuse_the_run_with_the_kernels_refusal() {
         "{error:?}"
     );
     assert_eq!(error.exit(), Exit::REFUSED);
+    assert_eq!(names_taken_of(&error), "c-c-c");
     assert!(rig.runner.seen.lock().unwrap().is_empty());
     // The run was enqueued before the names were tried, so it is ended; nothing
     // was served.
@@ -1118,6 +1144,40 @@ async fn names_that_are_all_taken_refuse_the_run_with_the_kernels_refusal() {
         !timeline.iter().any(|t| t == "serve" || t == "certificate"),
         "{timeline:?}"
     );
+}
+
+/// The name a names-taken refusal says is taken: its message says `{ $harp }`,
+/// so the refusal must carry it.
+fn names_taken_of(error: &RunError) -> String {
+    match error {
+        RunError::Session(CoreError::Refused { args, .. }) => {
+            args.get("harp").cloned().unwrap_or_default()
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+// A name chosen free that another run claims first is the claim refused
+// `NamesTaken`, read by the refusal's type: the run's refusal for names taken,
+// not an unexplained failure, and no other name is tried.
+#[tokio::test]
+async fn a_claim_lost_to_another_run_is_the_names_taken_refusal() {
+    let mut rig = rig(Script::answering());
+    rig.runs.core.0.claim_raced.store(true, Ordering::SeqCst);
+    let error = rig
+        .runs
+        .one_shot(&Flags::default(), &ask())
+        .await
+        .result
+        .unwrap_err();
+    assert!(
+        matches!(&error, RunError::Session(CoreError::Refused { code, .. }) if code == "sessions-names-taken"),
+        "{error:?}"
+    );
+    assert_eq!(error.exit(), Exit::REFUSED);
+    assert_eq!(names_taken_of(&error), "amber-swift-owl");
+    assert_eq!(rig.runs.core.0.claims.load(Ordering::SeqCst), 1);
+    assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -3181,6 +3241,8 @@ async fn a_titlers_enqueue_carries_the_session_it_titles() {
                     session: "s".to_string(),
                     project_id: "calm-otter".to_string(),
                     retitle: String::new(),
+                    attempt: 1,
+                    inputs: String::new(),
                 }),
                 ..ask()
             },
@@ -3220,6 +3282,8 @@ async fn a_persons_run_is_minted_a_oneshot_and_ctxloom_s_own_runs_internal() {
             session: "s".to_string(),
             project_id: "calm-otter".to_string(),
             retitle: String::new(),
+            attempt: 1,
+            inputs: String::new(),
         }),
         ..ask()
     };

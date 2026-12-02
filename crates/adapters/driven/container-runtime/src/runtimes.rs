@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use file_system::{Fs, Kind};
-use isolation_ports::{ContainerRuntimes, RuntimeFacts, RUNTIMES};
+use isolation_ports::{ContainerRuntimes, RuntimeFacts};
 use process_env::EnvSnapshot;
 use run_within::{run_within, Spec, Within};
 
@@ -90,7 +90,14 @@ impl HostRuntimes {
     }
 }
 
+/// The names ctxloom knows container runtimes by, in preference order.
+const RUNTIMES: [&str; 2] = ["docker", "podman"];
+
 impl ContainerRuntimes for HostRuntimes {
+    fn known(&self) -> Vec<String> {
+        RUNTIMES.iter().map(ToString::to_string).collect()
+    }
+
     // The real machine's markers: what they are depends on where the tests run
     // (a clean host has none), so no hermetic test can pin the result.
     #[cfg_attr(test, mutants::skip)]

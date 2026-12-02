@@ -132,8 +132,9 @@ fn mint(harp: &str) -> MintSession {
         started_at: None,
         depth: 0,
         owner: None,
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     }
 }
 
@@ -237,6 +238,7 @@ fn a_titled_session_keeps_its_harp_and_carries_its_title() {
         FIRST,
         sessions::SetSessionTitle {
             title: "the auth refactor".to_string(),
+            requester: None,
         },
     );
     assert_eq!(harps(&index), ["amber-swift-owl"]);
@@ -264,6 +266,9 @@ fn a_failed_titler_is_the_records_title_failure() {
     let fact = sessions::RecordTitleFailed {
         retitle: String::new(),
         reason: "run-credential-refused".to_string(),
+        attempt: 1,
+        kind: sessions::TitleFailureKind::NeedsChange,
+        inputs: String::new(),
     };
     project.run_book(
         &mut index,
@@ -922,6 +927,7 @@ fn a_record_carries_its_name_and_the_resource_its_title() {
         FIRST,
         sessions::SetSessionTitle {
             title: "the auth refactor".to_string(),
+            requester: None,
         },
     );
     let index = index.projector().index();
@@ -1350,4 +1356,87 @@ fn test_a_session_resource_carries_the_agent_profiles_and_bundles_of_its_loadout
     assert_eq!(after.agent, "reviewer");
     assert_eq!(after.profiles, vec!["review"]);
     assert_eq!(after.tags, vec!["team-rules", "review-kit"]);
+}
+
+/// An index of `n` sessions: the first owns the rest, and each holds a prompt.
+fn owned_sessions(n: u8) -> Index {
+    let owner = sessions::SessionRef {
+        project_id: "calm-otter".to_string(),
+        session: id_text(FIRST),
+    };
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("boss"));
+    project.run_book(&mut index, prompt(FIRST, "p1", "Lead"));
+    for kid in 2..=n {
+        project.run(
+            &mut index,
+            FIRST,
+            sessions::LaunchChild {
+                child_project_id: "calm-otter".to_string(),
+                child_session: id_text(kid),
+                child_root: format!("/w/{kid}"),
+                harp: format!("kid-{kid}"),
+                engine: "claude-code".to_string(),
+                trust: sessions::TargetTrust {
+                    same_project: true,
+                    trusted: false,
+                },
+                delegation_limit: 255,
+                requester: None,
+                prompt: String::new(),
+                ..Default::default()
+            },
+        );
+        project.run(
+            &mut index,
+            kid,
+            MintSession {
+                owner: Some(owner.clone()),
+                depth: 1,
+                ..mint(&format!("kid-{kid}"))
+            },
+        );
+        project.run_book(&mut index, prompt(kid, "p1", "Work"));
+    }
+    index
+}
+
+/// What resourcing every session of an index of `n` does.
+fn work_of_every_resource(n: u8) -> super::tally::Work {
+    let index = owned_sessions(n);
+    let held = index.projector().index();
+    super::tally::take();
+    for record in held.records() {
+        held.resource(&record);
+    }
+    super::tally::take()
+}
+
+// A refresh of `top` resources every session: the work to do so grows with
+// the sessions, not with their square.
+#[test]
+fn resourcing_every_session_does_work_in_proportion_to_the_sessions() {
+    let few = work_of_every_resource(16);
+    let many = work_of_every_resource(32);
+    assert!(
+        many.records <= 2 * few.records + 2,
+        "records built: {few:?} for 16, {many:?} for 32"
+    );
+    assert!(
+        many.ids <= 2 * few.ids + 2,
+        "ids rendered: {few:?} for 16, {many:?} for 32"
+    );
+}
+
+// A session's resource reads its transcript for the title; it copies none.
+#[test]
+fn resourcing_a_session_copies_no_transcript() {
+    let index = owned_sessions(4);
+    let held = index.projector().index();
+    let record = held.find_by_id(&id_text(FIRST)).unwrap();
+    super::tally::take();
+    let resource = held.resource(&record);
+    assert_eq!(resource.summary, "Lead");
+    assert_eq!(super::tally::take().cloned, 0);
 }

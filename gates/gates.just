@@ -750,6 +750,7 @@ _cherenkov-judge gate files out="" verdict="yes": _mutants-no-features
         [ -n "$sid" ] || return 0
         left=$(ps -o pid=,args= -s "$sid" 2>/dev/null) || true
         if [ -n "$left" ]; then
+            printf '%s\n' "$left" >> "$work/left"
             echo "$gate: killed what the run left running:"
             sed 's/^ */  /' <<< "$left"
             pkill -KILL -s "$sid" || true
@@ -818,6 +819,11 @@ _cherenkov-judge gate files out="" verdict="yes": _mutants-no-features
                 [ "$rc" = 4 ] || rc=1
                 echo "cherenkov ($fam) exit $fam_rc; stderr tail:" >> "$out/run-failure.txt"
                 tail -n 20 "$out/events/$fam.stderr" >> "$out/run-failure.txt"
+                # What the memory cap reaped (its own log lines) and what the sweep
+                # above killed are the test programs in flight at the death.
+                { cat "$work/left" 2>/dev/null || true
+                  sed -n 's/^[^:]*: reaped pid \([0-9]*\) (\([^)]*\)).*/\1 [\2]/p' "$out/events/$fam.stderr"; } > "$work/inflight"
+                '{{gates_root}}/gates/mutants-inflight.sh' "$out/events/$fam.jsonl" "$work/inflight" >> "$out/run-failure.txt"
             fi
         fi
     done
@@ -1286,6 +1292,14 @@ _extract-path-deps log rc:
     #!/usr/bin/env bash
     set -euo pipefail
     cat "$1"
+
+# lint-unused-deps' failure: the crates and the names machete reported.
+[positional-arguments]
+_extract-unused-deps log rc:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    n=$(grep -c $'^\t' "$1" || true)
+    if [ "$n" -gt 0 ]; then echo "$n unused dependencies:"; grep -E $' -- |^\t' "$1"; else cat "$1"; fi
 
 # rustfmt -l: a line per file it would change.
 [positional-arguments]

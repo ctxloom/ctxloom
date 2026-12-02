@@ -354,7 +354,7 @@ impl World {
             .status()
             .expect("git runs");
         assert!(git.success());
-        let made = self.project.run_in_with(&dir, &[IDLE], &["init"]);
+        let made = self.project.run_in_with(&dir, &[IDLE], &["init", "--bare"]);
         assert_eq!(made.code, 0, "{}", made.said());
         let seeded = self
             .project

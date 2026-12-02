@@ -365,7 +365,8 @@ fn commands(
             started_at: Some(entry.started_at),
             depth: 0,
             owner: None,
-            workspace: None,
+            workspace: String::new(),
+            runtime: String::new(),
             title: None,
         }
         .into_input(),

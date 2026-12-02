@@ -7,11 +7,25 @@
 //! The search directories are the caller's, so a test (or a hermetic lane)
 //! can hide the machine's runtimes by giving none.
 
+mod bind;
 mod markers;
 mod runtimes;
 
+pub use bind::{
+    bind_for, check_plan, BindRefusal, ContainerRuntime, PlatformFacts, Probe, Runtime,
+};
 pub use markers::{markers_from, Machine, Real};
 pub use runtimes::HostRuntimes;
+
+/// This crate's en-US messages, its name first.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
+
+/// One value of every error, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub use bind::diagnostic_samples;
 
 #[cfg(test)]
 #[path = "markers.test.rs"]

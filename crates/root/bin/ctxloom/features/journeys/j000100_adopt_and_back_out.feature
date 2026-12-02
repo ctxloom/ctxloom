@@ -37,7 +37,7 @@ Feature: Adopting ctxloom without regret — the first hour, and the exit verifi
     # new: her first step.
     When Alice sets ctxloom up in her project:
       """
-      ctxloom init
+      ctxloom init --bare
       """
     Then the command succeeds
     And nothing in her project outside .ctxloom was written

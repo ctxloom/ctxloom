@@ -159,6 +159,10 @@ message EnqueueRun {
   // what a run launched with. Numbered as in `RunEnqueued`. Unlike the
   // evidence above it is journaled.
   optional LaunchSpec spec = 17;
+  // The runtime axis the session was minted on, as its caller read it:
+  // EVIDENCE, like the fields above, judged against the spec's runtime once
+  // that is recorded; `RunEnqueued` carries none of it. Read by nobody yet.
+  string session_runtime = 18;
 }
 
 // region the launch spec (P3, owner rulings 2026-11-25)
@@ -261,6 +265,12 @@ message TitlePurpose {
   // The retitle request it answers (`RequestRetitle.id`); empty for the
   // automatic title of an untitled session.
   string retitle = 3;
+  // The attempt it is, counted from 1 within the retitle id: a titler run is
+  // keyed by it, so a resend of the same attempt is a duplicate.
+  uint32 attempt = 4;
+  // The NAMES the titler's launch depended on (never values), recorded so a
+  // failure of the run says what a retry would need changed.
+  string inputs = 5;
 }
 
 // A distill run's purpose: the item whose body the model was asked to

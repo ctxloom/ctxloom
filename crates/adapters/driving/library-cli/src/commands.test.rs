@@ -146,6 +146,26 @@ fn test_each_item_create_names_its_own_reference_form() {
     );
 }
 
+// An item noun's create and remove speak of its own kind.
+#[test]
+fn test_each_item_nouns_create_and_remove_name_its_own_kind() {
+    let about = |noun: &str, verb: &str| {
+        nouns()
+            .into_iter()
+            .find(|n| n.get_name() == noun)
+            .unwrap_or_else(|| panic!("the {noun} noun"))
+            .find_subcommand(verb)
+            .unwrap_or_else(|| panic!("{noun} {verb}"))
+            .get_about()
+            .map(ToString::to_string)
+            .unwrap()
+    };
+    assert_eq!(about("fragment", "create"), "Create a new fragment");
+    assert_eq!(about("command", "create"), "Create a new command");
+    assert_eq!(about("fragment", "remove"), "Remove a fragment");
+    assert_eq!(about("command", "remove"), "Remove a command");
+}
+
 // An item noun's distill speaks of its own kind: a fragment's, a fragment
 // and its reference; a command's, a command.
 #[test]

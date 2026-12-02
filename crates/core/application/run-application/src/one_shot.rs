@@ -331,9 +331,6 @@ struct Resume {
     native_id: String,
     /// The workspace axis it was minted on (none recorded: `none`).
     workspace: String,
-    /// The directory it was minted in (`SessionMinted.project_dir`): a
-    /// resume works there, not where the command was typed.
-    project_dir: String,
 }
 
 /// The engine a run is on: the one asked for, else the plan's.
@@ -582,7 +579,6 @@ where
             engine: state.engine,
             native_id: state.native_id,
             workspace: state.workspace.unwrap_or_else(|| "none".to_string()),
-            project_dir: state.project_dir,
         })
     }
 
@@ -624,6 +620,7 @@ where
             harp: resume.harp.clone(),
             engine: engine.to_string(),
             workspace: workspace.to_string(),
+            runtime: String::new(),
         }
         .into();
         self.core
@@ -675,7 +672,6 @@ where
             self.placing(resume.as_ref(), &engine, axis.word()).await?;
         let placed = Placed {
             harp: harp_of(resume.as_ref(), chosen.as_ref()),
-            project_dir: self.working_dir(resume.as_ref()),
             resume: resume.as_ref().map(|resume| resume.native_id.clone()),
             session,
             incarnation,
@@ -1108,15 +1104,6 @@ where
         error
     }
 
-    /// Where the engine works: where a resumed session was minted, else the
-    /// project.
-    fn working_dir(&self, resume: Option<&Resume>) -> String {
-        resume
-            .map(|resume| resume.project_dir.clone())
-            .filter(|dir| !dir.is_empty())
-            .unwrap_or_else(|| self.place.project_dir.clone())
-    }
-
     /// The run enqueued and its session minted, as the caller follows it.
     fn start(
         &mut self,
@@ -1140,7 +1127,10 @@ where
     /// context and prompt, the environment naming the run and session, the
     /// settings, the workspace, the surfaces. It is RECORDED on the run's
     /// enqueue ([`Runs::enqueue_recorded`]) and read back from the stream by
-    /// the launcher; nothing is handed to it.
+    /// the launcher; nothing is handed to it. Where the engine works is not
+    /// recorded here: the launcher reads it from the session's minted
+    /// `project_dir` (`run_launcher::order_of`), so a resume works where its
+    /// session was minted, not where the command was typed.
     fn order_for(
         &self,
         previewed: &Previewed,
@@ -1195,7 +1185,7 @@ where
             prompt: plan.prompt,
             env,
             user_home: self.place.user_home.clone(),
-            cwd: Some(placed.project_dir.clone()),
+            cwd: None,
             workspace,
             interactive,
             model: plan.model,
@@ -1504,7 +1494,8 @@ where
             depth: 0,
             owner: None,
             // The axis is a session trait: a resume works in the same place.
-            workspace: Some(axis.word().to_string()),
+            workspace: axis.word().to_string(),
+            runtime: String::new(),
             title: minting.title.map(str::to_string),
         }
         .into();
@@ -1607,9 +1598,6 @@ struct Placed {
     harp: String,
     incarnation: u32,
     resume: Option<String>,
-    /// The directory the engine runs in: where a resumed session was
-    /// minted, else the project's.
-    project_dir: String,
 }
 
 /// The plan's fatal findings, beside a refusal of other checks, are said as
@@ -1700,7 +1688,7 @@ fn names_taken(harp: &str) -> CoreError {
     };
     CoreError::Refused {
         code: rejection.code().to_string(),
-        args: BTreeMap::new(),
+        args: BTreeMap::from([("harp".to_string(), harp.to_string())]),
     }
 }
 

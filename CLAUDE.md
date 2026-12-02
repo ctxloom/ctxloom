@@ -86,6 +86,9 @@ the architecture; there is no other table of crates.
 - `adapters/support`: infrastructure driven adapters share, depending on no
   other workspace crate, each listed in `arch-rules.toml`'s `[classes]
   support` (step 10, G9: `git-cli`, the one git runner).
+- `adapters/test-support`: test code the driven adapters share
+  (`engine-test-support`: a launcher that spawns a fake program), seeing only
+  ports and wire types; a dev-dependency only, never a normal one.
 - `adapters/driving`: the frontends (the CLIs, `mcp-server`, `hook-cli`):
   translation only.
 - `adapters/serving`: the BACKEND's own servers (`daemon-api-grpc`, the
@@ -149,8 +152,8 @@ the architecture; there is no other table of crates.
   "shared below both"): a frontend (the `*-cli` crates, `mcp-server`,
   `hook-cli`, `ctxloom-wiring`) depends on backends, never the reverse. The
   mapping between a use case's result and the API's message is the area's
-  `*-api` crate in `core/application` (`library-api`, `setup-api`,
-  `surface-api`), which both the daemon and the CLI depend on.
+  `*-api` crate in `core/application` (`isolation-api`, `library-api`,
+  `setup-api`, `surface-api`), which both the daemon and the CLI depend on.
   What both share is `ctxloom-compose` (`root/compose`), and `arch-rules.toml`
   forbids `root/daemon` and the core any edge to `adapters/driving` or
   `root/lib`. The plan that removed each edge is
@@ -172,6 +175,8 @@ nouns joins it through its `Extension` seam (`ctxloom-wiring` wires `library-cli
 in).
 
 Divergence from Go: a config whose `schema_version` is newer, older or unreadable is refused (exit 48, D15 strict decode); Go warns and continues. A `non_tty_format` of yaml, toml or markdown is refused (D28).
+
+Infrastructure agents (owner 2026-12-01): config schema 10's closed top-level `infrastructure:` map names, per function (`titling`, `distilling`), the agent that function runs (`library::config::schema::INFRASTRUCTURE`, `library_application::Function`, `Library::infrastructure_agent`). An unknown function is an unknown key; a named agent the config does not declare is `library-application-infrastructure-agent-unknown`; a function with no key is OFF and said, never defaulted (titling off is never an event: `daemon_api::titles::title_request` hosts nothing and the session stays owed; `session show`, `session list` and `top` DERIVE `infrastructure-titling-off` as a session's `title_failure` by reading its project's config, for a session `Board::awaiting_titler` lists and only where it shows no failure of its own, one config read per project per read, `TitlingOff::mark`). Distilling (`daemon_api::distill`) runs the agent `infrastructure.distilling` names, in its caller's environment as ever; with no key it is refused `library-application-infrastructure-off`, said, never skipped. No agent is found by its name: an agent called `distiller` is no one's unless the map names it. The 9 to 10 step (`config::generations`) writes both keys = `distiller` where one is declared, in memory only (a layer is never rewritten on read). The titler is a real agent run (`daemon_api::titles`), in the environment its session's own launch recorded (`ChildLaunched`, opened by the daemon) and in NONE for a session no launch recorded; the daemon's own, scrubbed environment is never a titler's. A titler failure is typed (`TitleFailureKind`: retryable from the run error's variant, needs-change for a refused launch), numbered by attempt (`title-failed:<session>:<retitle>:<attempt>`, the session refuses any attempt but failures + 1) and carries the NAMES it depended on (`inputs`): retryable ones are owed again at most 3 times, after 1 min, 10 min, 1 h from the failure event's time; needs-change ones only when the current inputs differ or on retitle; a run ended by a stop or drain is no failure (`Board::titles_owed`). The titler run's enqueue is NOT keyed (it is placed under a freshly minted session); one run per attempt and resend-safety live in the plan-step key (`title_run_key`), the board's asked-set (`TitlePurpose.attempt`), the per-attempt failure key, and the session's failures + 1 rule, all four, nowhere else.
 
 Slice S2 (library write side) adds, in the S1 crates, a write half: `library::write`
 (pure planning: the config section merge with sorted keys, item/envelope/mcp/
@@ -531,7 +536,7 @@ content tree.
 
 INIT ANSWERS ONE MESSAGE (owner ruling 2026-11-19, batch 3; ruling 146): the
 apply's `InitProjectRequest` carries each `--remote` (`remotes`, additive,
-named `personal`, `personal-2`, ...) and the apply, after the project is
+named `personal`, `personal-2`, ...), and a first init's ctxloom-default and typed repositories (the last section of "Built-in content") and the apply, after the project is
 made, registers each as `remote create` registers it
 (`Api::create_remote_write`) and each companion its answers accepted as
 `companion add` does, each under a request id derived from the init's own
@@ -1408,7 +1413,7 @@ the host calls it: `workspace.test.rs`'s
 `test_nothing_but_the_m10b_kept_list_calls_hook_environment` holds its callers
 to run-ports' own module), `Bearer::compose|parse` (the composite
 `<run-id>.<64 hex>`), `PublicCert`'s environment form (base64 of the DER on
-one line), `CertNames::for_plan`, the bind table (`run_ports::bind_for`, its
+one line), `CertNames::for_plan`, the bind table (`container_runtime::bind_for`, its
 container rows ruling 33's tested table and typed refusals, no row wired to
 a launch) and the hook's env-named arrival (a hook that finds
 `CTXLOOM_ENDPOINT` set delivers there alone, `HookSink::from_environment`,
@@ -1449,7 +1454,7 @@ limit on the number of connections; a request is capped at `hook-listener`'s
 `MAX_REQUEST_BYTES`.
 Revisit trigger: agents run in containers (a per-container bearer and real
 scopes return there; angzarr's `Gate`/`Allowlist`/`Principal` seam and
-`bind_for` are kept for it). A one-shot child's model can read the same
+`container_runtime::bind_for` are kept for it). A one-shot child's model can read the same
 environment, so it can write any session.
 The run is driven on a multi-thread runtime (`ctxloom-compose`'s `run_runtime`,
 one worker), because `Running::finish` blocks the driving thread.
@@ -1528,7 +1533,10 @@ retries a failed turn, `session send <harp> wake` resumes it. `session stop
 engine, its incarnation ends `stopped`, and the child stays open, its
 launch record kept, for its next message. Each incarnation a child's run ended
 is told to its open owner (`child <harp> ended its run <n>: <cause>`), but
-an end a re-host continues (orphaned, drained) and an idle reap. A hosted
+an end a re-host continues (orphaned, drained), an idle reap, and a `closed`
+end its own owner asked for (`SessionClosed.requester`; a close by the user
+is told once). A turn a steer, a close or a stop cut (`Interrupted`) is not
+told as failed. A hosted
 child's checkout is made with git in its LAUNCHER's environment (the
 launch's: her `GIT_*`, her `SSH_AUTH_SOCK`, the sealed values opened by
 the daemon), a sweep's in the daemon's
@@ -1649,7 +1657,18 @@ and ctxloom ALLOWS its own MCP server's tools by laying `permissions.allow:
 "verbatim", as `deny_tools` already was), where the document lives: the
 session home's `settings.json`, or the hooks file under `host`; never
 `ctxloom-hooks.json` in the session home. A launch with no context, which
-offers no server, lays none. engine-opencode writes the session home's `opencode.json`
+offers no server, lays none. A hosted child's document is its engine's for a
+child (`ChildEngine::permissions_document`, laid in the daemon's
+`plan_child`, so its grant journals it; owner ruling 2026-12-02): claude's
+denies `SendMessage` and `Agent` by bare name (`Task` is `Agent`'s alias),
+which drops both from the child's tools in every mode, `bypassPermissions`
+too (probed on 2.1.334); opencode's ends with `"task": "deny"`, its
+subagent tool (it has no messaging tool), as the LAST rule, since opencode
+drops a tool when the last rule matching it denies `*` and an agent's later
+`"*": "allow"` would give it back (a bare action document is `{"*": it}`;
+probed on 1.18.4). A child reaches its owner only with ctxloom's
+`message_send` and delegates only by `child_launch`. A terminal or a
+one-shot, the titler included, keeps them. engine-opencode writes the session home's `opencode.json`
 (`OPENCODE_CONFIG_DIR`, which opencode 1.18.4 reads after the project's) with
 the document as its `permission` object (none, no `permission`, so no earlier
 run's lingers; read from the 1.18.4 bundle, not run live), over the user's
@@ -1969,8 +1988,8 @@ re-assembled context at its next hook, ONCE per batch:
   changed fragments, whole (asked of the library by the owed paths), else
   a pointer to `ctxloom context assemble`, else nothing (still owed).
 
-A frontend (a driving adapter) sees the areas' API crates (`@api`: `library-api`,
-`setup-api`, `surface-api`), the wire types and the presentation crates, and
+A frontend (a driving adapter) sees the areas' API crates (`@api`: `isolation-api`,
+`library-api`, `setup-api`, `surface-api`), the wire types and the presentation crates, and
 no other application crate unless `arch-rules.toml` lists the edge as an
 exception with what it is used for (owner ruling 2026-11-27; the binary's
 `CLI_APPLICATION_DEPARTURES` and its test were that rule's first home, step
@@ -2105,6 +2124,25 @@ legacy code):
   on the store adapter or the kernel host; `root/daemon` (`ctxloom-daemon`) and
   `root/bin` may. The binary hosts both programs in one executable, so the
   shape cannot keep a CLI PROCESS from the store: that is G1.
+
+### The container boundary: `just lint-containment`
+
+`scripts/containment-check.sh` (ast-grep rules in `scripts/containment-rules/`;
+design `.plan/containerization.design-r11.md` section 7, whose rule ids it uses)
+holds the container boundary in the text: G1 only `ctxloom-compose` lists
+`container-runtime`, which lists no `run-launcher`; G2 only `container-runtime`,
+`container-application` and `container-cli` name a container engine, in Rust literals and identifiers and in user text (Fluent, the README, `docs/*.md`
+but for `docs/reviews`, `docs/plans` and `docs/decisions`; agent prompts are not
+scanned); G3 the axis words and string comparisons of a runtime, in Rust only, G4 the `Runtime`/`Ownership` variants,
+spelled only in `isolation-axes`; G5 no caller of `isolation_axes::decide`; G6
+none of these, nor `ContainerLauncher`/`MountTable`/`ContainerSpec`, in the engine
+adapters, the driving adapters but `container-cli`, or run-launcher's
+`launch.rs`, with no allowance; G9 root flags and engine sockets only in
+`container-runtime`. Comments and `cfg(test)` code are not scanned. An entry of
+`scripts/containment-allow.txt` is `<path glob> | <rules> | <why>`; test paths
+are exempt by pattern (`why` starting `test:`); an entry that matches no file or
+covers no hit fails. `just lint` runs it. Self-test:
+`scripts/containment-check.selftest.sh` (`just selftest`).
 
 ### No side channels: the direction, and what is ruled (owner, 2026-11-26)
 
@@ -5090,7 +5128,7 @@ in the project `stale` where a dry `materialize --yes` of the default
 agent's profiles, for the kinds the record says it claimed, would change or
 take something out.
 
-## Built-in content (owner rulings 110, 111, narrowed by 117, 123, 126-128)
+## Built-in content (owner rulings 110, 111, narrowed by 117, 123, 126-128; init's remotes, ruling of 2026-12-02)
 
 ctxloom ships ONE bundle in the binary, `ctxloom`, its operational prompts:
 `prompts/setup-interview.md` (the interview `ctxloom init` opens with and
@@ -5103,8 +5141,9 @@ model with, read through the catalog as init's interview is), in
 carries no fragment, profile or tag, no profile includes it, and no session
 is handed it; only the init and distill activities read it. The four
 ctxloom-default bundles are no longer built in, and `init` and `config
-create` seed a BARE `default` profile that inherits nothing (accepted cost: a
-fresh project has no coding guidance until a remote is added). The catalog
+create` scaffold a BARE `default` profile that names no bundle; a first
+`init` then registers ctxloom-default and makes that profile include its
+general bundles (see the last paragraph of this section). The catalog
 lists it under the read-only built-in origin `ctxloom/builtin` (ruling 127;
 `Catalog::with_builtins`, joined by the composition root through
 `Library::with_builtins`; `bundle list` gives `origin: BUILTIN` (OD-40) in
@@ -5123,10 +5162,59 @@ refused (`library-application-write-builtin-read-only`), its fix naming the
 override (`bundle export ctxloom <bundles dir>`); an export, and an import of
 the name, are not writes to it. Under `test-support` only,
 `CTXLOOM_TEST_NO_BUILTINS` withholds it, so the Go-parity and Go-ported tests
-(`Project::on_gos_catalog`) hold the catalog Go had. `init` and `config
-create` seed no remote (the registry is empty) and `init` pulls nothing.
-Divergence from Go: Go seeded and cloned the `ctxloom-default` remote and
-pulled the profile's dependencies; that repository stays an ordinary remote.
+(`Project::on_gos_catalog`) hold the catalog Go had. `config create` seeds no remote (the registry is empty). A FIRST `init`
+registers ctxloom-default (`init_application::DEFAULT_REMOTE_ID` and
+`DEFAULT_REMOTE_URL`, `https://github.com/ctxloom/ctxloom-default`; owner
+ruling 2026-12-02, which supersedes rulings 110 and 111 for `init`) as a
+trusted remote through the path `--remote` takes (`InitRemote` in
+`InitProjectRequest.remotes`, then `remote create`'s register-and-clone), so a
+first run has content to browse. `--bare` leaves it out. At a
+terminal the CLI confirms it as `[Y/n]`, then asks for more repositories one at
+a time (`owner/repo` or a URL, a blank line to finish), each added as
+`--remote` adds one (named `personal`, `personal-2`, ...). Off a terminal
+nothing is asked: the flags alone apply, and the output says no additional
+repositories were asked for (text: a line on stdout; json:
+`additional_remotes_note`, set by the client, which knows whether it asked).
+A re-run asks nothing and registers only what `--remote` names. A clone that
+fails (offline) never fails init: the remote stays registered and the coded
+notice `deps-application-notice-remote-not-fetched` says its content was not
+fetched. A first `init` that registers ctxloom-default also makes the `default`
+profile INHERIT its general bundles (owner ruling 2026-12-02, superseding 117 for
+`init`): `init_application::default_profile_bundles` (`ctxloom-default/conduct`,
+`/code-quality`, `/ai-coding-general`), added by `daemon_api::init_setup::inheritance`
+as `profile edit --add-bundle` adds them. The inheritance is written once the remote
+is REGISTERED, whether or not its clone fetched anything; the failed-clone notice
+says to run `ctxloom deps pull`, and a `ctxloom run` before it fails naming `deps pull`
+(init.feature proves it). `--bare`, and declining the remote at the prompt,
+leave the profile bare. `init prompt` tells the LLM to ask which repositories to
+add and pass them as `--remote`.
+
+A first `init` also makes the DEFAULT SETUP (`init_application::setup`, written
+by `daemon_api::init_setup` through the existing `library_write` use cases):
+profiles `orchestrator` (it includes `ctxloom#fragments/delegate-to-children`),
+`working`, `reader`, `triage`, `distiller`, and a `reviewer-<language>` per
+language detected from the project's marker files (`Cargo.toml`, `go.mod`,
+`package.json`, `pyproject.toml`, `requirements.txt`, `pom.xml`,
+`build.gradle`; the daemon checks them through `Libraries::present_files`);
+every one of those profiles takes the project's `default` profile as its
+parent (the library refuses a profile with neither a parent nor a bundle, and
+that is where the inherited general bundles live); agents `orchestrator`,
+`developer`, `finder`, `triage`, `distiller` and the reviewers, all on the ONE engine the project resolves (no model tiers), with
+`orchestrator` the default agent. Where agents run is asked ONCE at a terminal
+(`host`, `container-rootless`, `container-rootful`; Enter keeps `host`, shown as
+the default, and the question says host is not isolated: the agent runs as the
+user, with their files). The container runtimes are offered, and accepted from
+`--runtime`, only where the container check (`container check`) passes; where it
+fails host alone is offered with the check's diagnostic in one line, and
+`--runtime container-*` is refused (`setup-cli-runtime-container-unavailable`).
+Off a terminal it is `--runtime`. The answer is written EXPLICITLY as the runtime of every agent
+binding made, never an inherited default. With no runtime (off a terminal,
+no `--runtime`) the profiles are made, NO agents are, and init says so. A
+re-run makes nothing. `--bare` (which replaced `--no-default-remote`) means no
+default remote, no default profiles and no agents. Choosing models is the
+`init prompt`'s job: it tells the LLM to research the engine's CURRENT models by
+live web search, suggest one per agent (cheap for finder and triage, strong
+for developer and reviewers) and apply them with the user's OK.
 
 ## Distill (plan step 5, finishes M3; owner T30, S51, OD-38, OD-39)
 
@@ -5614,7 +5702,8 @@ check still refuses a wake of a session that cannot be woken at all);
 (slice 4 U3, s4-Q1: `name`, `agent`, `task`, all optional; the session's
 own child, as `session launch` is the user's; its description the owner's
 approved text, which tells the engine to give a child its task and to
-prefer such children to its own subagents), `child_close`, `child_clear` and `child_repurpose` (owner 2026-11-30, its description a DRAFT: a finished child turned to a new task in one call, `Caller::repurpose`: `ClearChild`, `SetSessionTitle`, then `SendMessage` as a wake, each keyed from ONE id minted for the call, the clear first so a session that is not the caller's open child is refused before anything else is written; the session policy plans a clear ahead of delivery and feed, so the engine's one ordered queue holds the clear before the task), each
+prefer such children to its own subagents, and (approved 2026-12-02) that
+a child has neither its engine's subagents nor its message tool), `child_close`, `child_clear` and `child_repurpose` (owner 2026-11-30, its description a DRAFT: a finished child turned to a new task in one call, `Caller::repurpose`: `ClearChild`, `SetSessionTitle`, then `SendMessage` as a wake, each keyed from ONE id minted for the call, the clear first so a session that is not the caller's open child is refused before anything else is written; the session policy plans a clear ahead of delivery and feed, so the engine's one ordered queue holds the clear before the task), each
 described in the owner's approved words (2026-11-14), one Markdown file per
 tool beside the crate (`mcp-server/tools/<tool>.md`), embedded by
 `include_str!` at compile time and offered without the file's closing
@@ -5753,7 +5842,20 @@ the dry run's `settings.session_home` and Settings row, `agent show`'s
 `resolved.session_home`, `engine show`'s agents, and an `Agent`'s own
 `session_home` (the binding's word); `agent create|edit --session-home
 <session|host>` writes it (empty clears it; another word is
-`library-application-write-unknown-session-home`). Agent writes go to the
+`library-application-write-unknown-session-home`).
+
+Agent description (owner ruling 2026-12-02): `agents.<n>.description` is
+an OPTIONAL free-text key (no `schema_version` change: an additive optional key
+reads in every layer already stamped), `Agent.description` on the resource,
+printed by `agent list` and `agent show` and written by `agent create|edit
+--description` (empty clears it). The MCP tool `child_launch` REQUIRES `agent`:
+a call without one (or with an empty one) is refused `mcp-server-agent-required`,
+naming the project's agents with their descriptions (`Caller::agents`, one
+`ListAgents`), and launches nothing. The project's `default_agent` is the
+HUMAN's default (`session launch`, `run`); a session never falls back to it.
+`child_repurpose` and every other tool take no agent.
+
+Agent writes go to the
 project config unless `--home` (vocabulary §4's spelling) sends them to the
 home config, and each layer takes the values valid for it (owner ruling of
 2026-11-14): `session` anywhere, `host` only on a home write, where it
@@ -6032,7 +6134,14 @@ installs it as `%LOCALAPPDATA%\Programs\ctxloom\ctxloom.exe`, sets the user
 variable `CTXLOOM_HOME` to `%USERPROFILE%\.ctxloom` with `setx` (only when
 the registry's value differs), and says how to add the directory to the user
 `Path` when it is not on PATH (no registry edit for it); unverified on
-Windows. The checks are `just build` (purge flavour; CI adds `just
+Windows. `just build-static [profile] [flavour]` builds the static Linux guest
+binary (x86_64 musl, no dynamic interpreter, held by
+`scripts/static-binary-check.sh`, which `just lint` also runs on any such
+binary it finds); its C dependencies need musl-gcc, which the dev container
+image (`.devcontainer/Containerfile`) carries and the host need not, so run it
+as `just devcontainer build-static`: `just devcontainer <recipe> [args]` builds
+the image as `ctxloom-dev:local` and runs the recipe in it on the dev container
+engine (`CONTAINER_ENGINE`), output under `target/devcontainer`. The checks are `just build` (purge flavour; CI adds `just
 build-plain`),
 `just test` (cargo-nextest, the one test runner, mutation included, owner
 ruling 144; required: a missing nextest fails the gate),

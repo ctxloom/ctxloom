@@ -493,6 +493,28 @@ macro_rules! common_steps {
                 w.common_mut().set_env("CTXLOOM_ROOT", String::new());
             }
 
+            /// A file at the project's root, as the project's own language
+            /// leaves it (init reads these to choose reviewers).
+            #[given(expr = "the project holds a file {string}")]
+            fn project_holds_a_file(w: &mut World, rel: String) {
+                w.common_mut().project.write(&rel, "[package]\n");
+            }
+
+            /// Git resolves github.com to a path that does not exist, so a
+            /// clone of any github repository fails at once and nothing
+            /// reaches the network (a first init's default remote is one).
+            #[given("git cannot reach github")]
+            fn git_cannot_reach_github(w: &mut World) {
+                let home = w.common_mut().project.home().to_path_buf();
+                let held = crate::tests::files::read(home.join(".gitconfig")).unwrap_or_default();
+                w.common_mut().project.write_home(
+                    ".gitconfig",
+                    &format!(
+                        "{held}[url \"file:///nonexistent-github/\"]\n\tinsteadOf = https://github.com/\n"
+                    ),
+                );
+            }
+
             /// A project from before git was required (step 10, G1).
             #[given("an initialized ctxloom project outside git")]
             fn initialized_outside_git(w: &mut World) {

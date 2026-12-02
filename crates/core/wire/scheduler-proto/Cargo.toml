@@ -17,3 +17,8 @@ angzarr-build.workspace = true
 
 [lints]
 workspace = true
+
+[package.metadata.cargo-machete]
+# The generated messages (include!d from OUT_DIR) hold ::prost_types::Timestamp;
+# machete does not read generated code.
+ignored = ["prost-types"]

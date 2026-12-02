@@ -3,17 +3,28 @@
 # NOT ported: the scenario tagged @pending: the first-init rule's first (it
 #   asks its questions over a pty, and says what it chose for the rest, which
 #   is not built). The rule's companion scenarios run with a terminal stood in.
-# Divergence from Go (owner rulings 110, 111, 117): a first init seeds no
-#   remote, pulls nothing, and seeds a bare default profile.
+# Divergence from Go (owner rulings 117 and of 2026-12-02): a first init seeds
+#   a bare default profile, and registers ctxloom-default as a trusted remote
+#   (cloning it as `remote create` does), and makes the default profiles and
+#   agents, unless --bare. Acceptance inits that must not clone github use
+#   --bare, or `git cannot reach github`.
 @doc
 Feature: init — the setup interview, and what it does to a project that already has one
 
   Covers: `ctxloom init` and `ctxloom init prompt`.
 
   `init` is the command someone runs once. On a directory with no `.ctxloom` it
-  scaffolds the project: its config, an empty remotes registry, and a BARE
-  default profile that inherits nothing, so nothing is cloned or pulled and
-  it works offline. Then — on a terminal — it hands
+  scaffolds the project: its config, a default profile that includes
+  ctxloom-default's general bundles, and ctxloom-default (github.com/ctxloom/ctxloom-default) as a trusted
+  remote, and default profiles and agents (one question at a terminal asks where
+  agents run; off a terminal `--runtime` says, and without it there are profiles
+  and no agents), all of which `--bare` leaves out. At a terminal it confirms that
+  remote as `[Y/n]` and asks for more bundle repositories, one at a time (an
+  `owner/repo` or a URL, a blank line to finish), each added as `--remote`
+  adds one. Off a terminal nothing is asked and only the flags apply, and the
+  output says no additional repositories were asked for. A remote whose clone
+  fails (offline) stays registered, and a coded warning says its content was
+  not fetched; init goes on. Then — on a terminal — it hands
   the whole thing to your engine for one setup interview:
   companions, then profiles and content, then agents bound to them. It writes
   no engine file into the project: the interview, like every `ctxloom run`, is
@@ -26,12 +37,15 @@ Feature: init — the setup interview, and what it does to a project that alread
   closed input (end of input, no one to answer) declines, as does anything else.
 
   WHAT THIS FILE COVERS, AND WHAT IT DELIBERATELY DOES NOT. A first-time init
-  on a NEW `.ctxloom` reaches no network: its default profile is bare and
-  its setup interview is built in (owner rulings 110, 111, 117). The
-  fresh-project scenarios here run off a terminal, so no question is asked
-  and no session launched: they prove what the scaffold leaves, with nothing
-  fetched. The pending fresh-project rule answers init's questions over a real
-  pty with the setup session skipped (`--skip-launch`). The other scenarios
+  on a NEW `.ctxloom` reaches the network only for the remotes it registers
+  (ctxloom-default, and any `--remote`): its default profile only names the remote's
+  bundles and its setup interview is built in. The fresh-project scenarios here run off a
+  terminal, so no question is asked and no session launched: they prove what
+  the scaffold leaves and what is registered. The questions themselves
+  (the default remote's confirmation and the repository loop) are proved
+  against the CLI's terminal port in setup-cli's unit tests, and over a
+  stood-in terminal in j000200_setup.feature and the companion scenarios
+  below, because a real pty is not in this harness. The other scenarios
   run against a project that ALREADY has a `.ctxloom` directory, which takes
   init's already-exists branch: no questions, no scaffold. That branch is not
   a lesser case — it is what every re-run of `init` does, and it is where the
@@ -111,7 +125,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
       When Alice adds her own content repository while re-running setup:
         """
-        ctxloom init --remote file:///tmp/acceptance-remote.git --forge git --format json
+        ctxloom init --bare --remote file:///tmp/acceptance-remote.git --forge git --format json
         """
       Then the command succeeds
       # DRAFT (owner ruling 2026-11-19, ruling 146): init answers ONE json
@@ -130,19 +144,22 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
       When Alice adds her own content repository while re-running setup:
         """
-        ctxloom init --remote file:///tmp/acceptance-remote.git --format text
+        ctxloom init --bare --remote file:///tmp/acceptance-remote.git --format text
         """
       Then the command succeeds
       And the output contains "Added remote"
       And the output contains "file:///tmp/acceptance-remote.git"
       And the output does not contain "registered"
 
-  Rule: A first init seeds a bare default profile, and nothing is fetched for it
+  Rule: A first init registers ctxloom-default, and its default profile includes that remote's general bundles
 
-    The default profile a first init seeds inherits nothing and names no
-    bundle (owner ruling 117, narrowing 110 and 111): a fresh project starts
-    with no coding guidance until she adds a remote. A first init seeds no
-    remote, clones nothing, pulls nothing and writes nothing under
+    The scaffold seeds a default profile that names no bundle (owner ruling
+    117); a first init registers ctxloom-default and makes that profile
+    include its general bundles (conduct, code-quality, ai-coding-general),
+    written whether or not the clone fetched them (owner ruling of
+    2026-12-02, superseding 117 for init). A clone that failed says to run
+    `ctxloom deps pull`. `--bare` leaves both out, and then a first init
+    registers no remote, clones nothing, pulls nothing and writes nothing under
     `.ctxloom/cache`, and a run's plan resolves the seeded profile with
     nothing missing. The one bundle ctxloom ships, `ctxloom` under the
     read-only BUILT-IN origin `ctxloom/builtin`, holds its operational prompts
@@ -150,16 +167,133 @@ Feature: init — the setup interview, and what it does to a project that alread
     it is listed beside the project's own bundles, but no seeded profile
     includes it and no session is handed it; only init and distill use the
     prompts, and the interview attaches the fragment to the orchestrator
-    profile it creates. The `ctxloom-default` repository stays an
-    ordinary remote for whoever wants its content.
+    profile it creates.
 
-    Scenario: A first init leaves a bare default profile, and ctxloom's own prompts built in
-      # new: owner rulings 110, 111, 117.
+    Scenario: A first init registers ctxloom-default, and says no additional repositories were asked for
+      # new: owner ruling of 2026-12-02.
+      Given an empty project directory
+      And git cannot reach github
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --runtime host --format text
+        """
+      Then the command succeeds
+      And the file ".ctxloom/remotes.yaml" contains "ctxloom-default"
+      And the file ".ctxloom/remotes.yaml" contains "github.com/ctxloom/ctxloom-default"
+      And the output contains "No additional repositories were asked for"
+
+    Scenario: The one json message of a first init off a terminal carries the default remote and the not-asked note
+      # new: owner ruling of 2026-12-02.
+      Given an empty project directory
+      And git cannot reach github
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --runtime host --format json
+        """
+      Then the command succeeds
+      And the JSON output array "remotes" contains an object whose "remote_id" is "ctxloom-default" and whose "registered" is "true"
+      And the output contains "additional_remotes_note"
+
+    Scenario: A first init makes the default profiles and agents, each agent with its runtime written
+      # new: owner ruling of 2026-12-02.
+      Given an empty project directory
+      And git cannot reach github
+      And the project holds a file "Cargo.toml"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --runtime container-rootless --format text
+        """
+      Then the command succeeds
+      And the output contains 'Created profile "orchestrator"'
+      And the output contains 'Created profile "reviewer-rust"'
+      And the output contains 'Created agent "developer"'
+      And the output contains 'Created agent "reviewer-rust"'
+      And the output contains "Agents run in: container-rootless"
+      And the output contains "Default agent: orchestrator"
+      When I run "ctxloom agent show developer --format text"
+      Then the command succeeds
+      And the output contains "container-rootless"
+
+    Scenario: A first init off a terminal without a runtime makes profiles and no agents, and says so
+      # new: owner ruling of 2026-12-02: a runtime is never an inherited default.
+      Given an empty project directory
+      And git cannot reach github
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --format text
+        """
+      Then the command succeeds
+      And the output contains 'Created profile "working"'
+      And the output contains "No agents were created: no runtime was chosen"
+      And the output does not contain "Created agent"
+
+    Scenario: Re-running init does not register ctxloom-default a second time
+      # new: owner ruling of 2026-12-02.
+      Given an empty project directory
+      And git cannot reach github
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When I run "ctxloom init --runtime host --format text"
+      And I run "ctxloom init --runtime host --format text"
+      Then the command succeeds
+      And the output contains "ctxloom directory already exists"
+      And the output does not contain "Added remote"
+      When I run "ctxloom remote list"
+      Then the command succeeds
+      And the output contains "ctxloom-default"
+
+    Scenario: A first init with --bare registers no remote
+      # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
-        ctxloom init
+        ctxloom init --bare --format text
+        """
+      Then the command succeeds
+      And the file ".ctxloom/remotes.yaml" does not contain "ctxloom-default"
+      And the output contains "No additional repositories were asked for"
+
+    Scenario: A first init includes the general bundles of ctxloom-default in the default profile, even when its clone failed
+      # new: owner ruling of 2026-12-02.
+      Given an empty project directory
+      And git cannot reach github
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --runtime host --format text
+        """
+      Then the command succeeds
+      And the output contains 'Profile "default" includes the general bundles of ctxloom-default'
+      And the output contains "ctxloom deps pull"
+      And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "ctxloom-default/conduct"
+      And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "ctxloom-default/code-quality"
+      And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "ctxloom-default/ai-coding-general"
+
+    Scenario: A run on a project whose default bundles were never fetched says what to do
+      # new: the default profile names ctxloom-default's bundles, whose clone failed.
+      Given an empty project directory
+      And git cannot reach github
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --runtime host --format text
+        """
+      Then the command succeeds
+      When I run "ctxloom run --dry-run --format text hello"
+      Then the command fails
+      And the output contains "deps pull"
+
+    Scenario: A first init with --bare leaves the default profile bare, and ctxloom's own prompts built in
+      # new: owner rulings 110, 111, 117, with the default remote left out.
+      Given an empty project directory
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --bare
         """
       Then the command succeeds
       And the output does not contain "Pulled"
@@ -214,7 +348,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: DRAFT (owner, 2026-11-18, the library is git-free): replaces step 10 G1's "A first init outside git runs git init, says so, and commits nothing".
       Given an empty project directory
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
-      When I run "ctxloom init"
+      When I run "ctxloom init --bare"
       Then the command succeeds
       And the output does not contain "git repository"
       And the file ".git" does not exist
@@ -224,7 +358,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: step 10, G1; a work tree is enough.
       Given an empty project directory in a subdirectory of a git repository
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
-      When I run "ctxloom init"
+      When I run "ctxloom init --bare"
       Then the command succeeds
       And the output does not contain "made this directory a git repository"
       And the file ".git" does not exist
@@ -234,7 +368,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: DRAFT (owner, 2026-11-18, the library is git-free): replaces step 10 G1's "Re-running init on a project outside git makes it a repository, and leaves its configuration alone".
       Given an initialized ctxloom project outside git
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
-      When I run "ctxloom init --format text"
+      When I run "ctxloom init --bare --format text"
       Then the command succeeds
       And the output contains "ctxloom directory already exists"
       And the file ".git" does not exist
@@ -245,7 +379,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: DRAFT (owner, 2026-11-18, the library is git-free): replaces step 10 G11's "With no git on the PATH, init fails before it scaffolds anything".
       Given an empty project directory
       And git is not on the PATH
-      When I run "ctxloom init"
+      When I run "ctxloom init --bare"
       Then the command succeeds
       And the file ".ctxloom/config.yaml" exists
 
@@ -255,7 +389,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: step 10 U6, the apply is one CreateDirectory, then the checkout and its baseline.
       Given an empty project directory that is a git repository
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
-      When I run "ctxloom init"
+      When I run "ctxloom init --bare"
       And I run "ctxloom test library-events --format json"
       Then the command succeeds
       And the output reports "events[0].type" as "ChangeIntended"
@@ -271,7 +405,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Given an empty project directory that is a git repository
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
       And the daemon will be killed outright after the write is staged, before it is renamed in
-      When I run "ctxloom init"
+      When I run "ctxloom init --bare"
       Then the command succeeds
       And the command started a new daemon and sent the write once more, under the same id
       And the file ".ctxloom/config.yaml" exists
@@ -285,7 +419,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       And claude-code is the only engine installed, and nothing reaches the network
       When Alice runs init at a terminal, taking every recommendation:
         """
-        ctxloom init
+        ctxloom init --bare
         """
       Then init asked her nothing about git
       And the file ".git" does not exist
@@ -295,7 +429,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: step 10 U6, a question off a terminal keeps its suggestion and is not an error.
       Given an empty project directory that is a git repository
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
-      When I run "ctxloom init --format json"
+      When I run "ctxloom init --bare --format json"
       Then the command succeeds
       And the file ".ctxloom/config.yaml" does not contain "output:"
       And the file ".ctxloom/config.yaml" does not contain "premised"
@@ -304,7 +438,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: step 10 U6 and D9: init always reaches or starts the daemon; no in-process scaffold.
       Given an empty project directory
       And no ctxloom daemon can be started for this home
-      When I run "ctxloom init"
+      When I run "ctxloom init --bare"
       Then the command exits with code 32
       And the output contains "no ctxloom daemon could be started"
       And the file ".ctxloom" does not exist
@@ -329,7 +463,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to ""
       When Alice re-runs setup with no agent token exported:
         """
-        ctxloom init
+        ctxloom init --bare
         """
       Then the command succeeds
       And the output contains "claude setup-token"
@@ -354,7 +488,7 @@ Feature: init — the setup interview, and what it does to a project that alread
             auth:
               file: ~/.claude/.credentials.json
         """
-      When I run "ctxloom init"
+      When I run "ctxloom init --bare"
       Then the command succeeds
       And the output contains "engines.claude-code.auth names only a file"
       And the output contains "CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY"
@@ -413,10 +547,10 @@ Feature: init — the setup interview, and what it does to a project that alread
         ctxloom init prompt
         """
       Then the command succeeds
-      And the output contains "Phase 1 — Open, orient, scan"
-      And the output contains "Phase 2 — Companions"
-      And the output contains "Phase 4 — Agents"
-      And the output contains "Phase 5 — Close"
+      And the output contains "Step 1 — Open, orient, scan"
+      And the output contains "Step 2 — Companions"
+      And the output contains "Step 4 — Models"
+      And the output contains "Step 5 — Content, then close"
 
     # Owner ruling 128: init reads the interview THROUGH the catalog. A
     # project bundle named `ctxloom` overrides the built-in one whole, once
@@ -443,7 +577,7 @@ Feature: init — the setup interview, and what it does to a project that alread
         """
       Then the command succeeds
       And the output contains "OUR-OWN-SETUP-INTERVIEW"
-      And the output does not contain "Phase 1 — Open, orient, scan"
+      And the output does not contain "Step 1 — Open, orient, scan"
 
     Scenario: A project bundle named ctxloom without the interview is refused, naming it
       # new: owner ruling 128, on a project the user trusts (step 8, D4).
@@ -465,7 +599,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Then the command exits with code 48
       And the output contains "overrides ctxloom's built-in one whole, and has no prompt \"setup-interview\""
       And the output contains "add prompts/setup-interview.md to it, or rename that bundle to use ctxloom's own"
-      And the output does not contain "Phase 1 — Open, orient, scan"
+      And the output does not contain "Step 1 — Open, orient, scan"
 
     # One body: the built-in bundle's prompt is what `init prompt` prints.
     Scenario: The setup interview is the built-in bundle's prompt
@@ -476,8 +610,8 @@ Feature: init — the setup interview, and what it does to a project that alread
         ctxloom command show ctxloom#prompts/setup-interview
         """
       Then the command succeeds
-      And the output contains "Phase 1 — Open, orient, scan"
-      And the output contains "Phase 5 — Close"
+      And the output contains "Step 1 — Open, orient, scan"
+      And the output contains "Step 5 — Content, then close"
       # Distill is not built yet; its prompt resolves all the same.
       When I run "ctxloom command show ctxloom#prompts/distill"
       Then the command succeeds
@@ -542,7 +676,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       And claude-code is the only engine installed, and nothing reaches the network
       And the "ltk" program is on Alice's machine
       And the "reprise" program is not on Alice's machine
-      When Alice runs "ctxloom init" at a terminal, answering:
+      When Alice runs "ctxloom init --bare" at a terminal, answering:
         | question                | answer      |
         | Add companions by name? | ltk reprise |
       Then init told her it added the companion "ltk"
@@ -556,7 +690,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Given an empty project directory
       And claude-code is the only engine installed, and nothing reaches the network
       And the shipped companions "ltk" and "reprise" are on Alice's machine
-      When Alice runs "ctxloom init" at a terminal, answering:
+      When Alice runs "ctxloom init --bare" at a terminal, answering:
         | question                   | answer |
         | Add the ltk companion?     | yes    |
         | Add the reprise companion? | no     |
@@ -572,7 +706,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the shipped companion "reprise" is not on Alice's machine
       When Alice runs init at a terminal, taking every recommendation:
         """
-        ctxloom init
+        ctxloom init --bare
         """
       Then init offered her the companion "ltk"
       And init did not offer her the companion "reprise"

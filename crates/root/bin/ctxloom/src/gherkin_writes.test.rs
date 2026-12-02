@@ -126,7 +126,7 @@ fn is_setup_write(line: &str) -> bool {
     let first = |verb: &str| words.first().map(String::as_str) == Some(verb);
     let second = |verb: &str| words.get(1).map(String::as_str) == Some(verb);
     (first("deps") && (second("pull") || second("upgrade")))
-        || first("init") && words.len() == 1
+        || first("init") && !second("prompt")
         || first("manage") && words.iter().any(|w| w == "install")
         || first("materialize")
         || first("session") && (second("keep") || second("rename") || second("import"))
@@ -148,10 +148,12 @@ fn takes_or_edits(line: &str) -> bool {
 /// `mcp server set`): the record's `verb`.
 pub(super) fn verb_of(line: &str) -> String {
     let words = words(line);
-    let take = if words.first().map(String::as_str) == Some("mcp") {
-        3
-    } else {
-        2
+    // `init` is one word: what follows it is a flag, or `prompt`, which
+    // writes nothing.
+    let take = match words.first().map(String::as_str) {
+        Some("mcp") => 3,
+        Some("init") => 1,
+        _ => 2,
     };
     words
         .iter()
@@ -981,6 +983,7 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
         "ctxloom deps pull",
         "ctxloom deps upgrade --yes",
         "ctxloom init",
+        "ctxloom init --bare --format json",
         "ctxloom manage install --engine claude-code --no-pull",
         "ctxloom manage gitignore install",
         "ctxloom materialize --target out --yes",
@@ -1003,4 +1006,11 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
     assert!(!is_library_write(
         "ctxloom session remove amber-swift-owl --yes"
     ));
+}
+
+#[test]
+fn an_init_with_flags_is_the_verb_init() {
+    assert_eq!(verb_of("ctxloom init --bare --format json"), "init");
+    assert_eq!(verb_of("ctxloom init"), "init");
+    assert_eq!(verb_of("ctxloom bundle create x"), "bundle create");
 }

@@ -139,7 +139,7 @@ Feature: trust — the user's verdict on a project's own settings
         """
       When I run "ctxloom init prompt"
       Then the command succeeds
-      And the output contains "Phase 1 — Open, orient, scan"
+      And the output contains "Step 1 — Open, orient, scan"
       And the output does not contain "OUR-OWN-SETUP-INTERVIEW"
       And the output contains "library-application-notice-prompt-untrusted"
       And the output contains "ctxloom trust"
@@ -227,7 +227,7 @@ Feature: trust — the user's verdict on a project's own settings
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
       And a second project "api" beside this one, initialized with ctxloom
-      When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with project "../api" and task "review the change"
+      When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with agent "default", project "../api" and task "review the change"
       Then the tool failed with "sessions-untrusted-target", naming "api"
 
     Scenario: Once the user trusts the other project, the same launch runs there

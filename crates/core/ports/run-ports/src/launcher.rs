@@ -212,19 +212,43 @@ pub trait RunnerLauncher: Send + Sync {
         Ok(command.program.clone())
     }
 
+    /// Spawn a long-lived command with its stdin, stdout and stderr handed
+    /// to the caller and no deadline: the process a child's engine converses
+    /// with. Ending it is the handle's. An `Err` started nothing. Required:
+    /// a launcher that hosts none says so itself.
+    fn launch_piped(&self, command: &TurnCommand) -> Result<crate::PipedProcess, LaunchFailure>;
+
+    /// Start `launch`, a child's (T10), on pipes handed to its engine
+    /// ([`RunnerLauncher::launch_piped`]), exactly as the launch says (its
+    /// program as found, its whole environment). Any other kind is refused:
+    /// a turn and a terminal start through [`RunnerLauncher::start`]. An
+    /// `Err` started nothing.
+    fn start_child(&self, launch: &Launch) -> Result<crate::PipedProcess, LaunchFailure> {
+        match launch.kind {
+            LaunchKind::Child => self.launch_piped(&launch.command()),
+            LaunchKind::OneShot | LaunchKind::Terminal | LaunchKind::Editor => Err(LaunchFailure {
+                deterministic: true,
+                detail: format!(
+                    "{} is not a child: it starts through its own launch",
+                    launch.engine
+                ),
+            }),
+        }
+    }
+
     /// Start `launch` (T10), as its kind is started: a one-shot's turn
     /// under `limits` ([`RunnerLauncher::launch`]), a terminal or an
     /// editor on this process's terminal
-    /// ([`RunnerLauncher::launch_terminal`]). A child is its engine's to
-    /// start (`ChildEngine::start`): refused, nothing started. An `Err`
-    /// started nothing.
+    /// ([`RunnerLauncher::launch_terminal`]). A child is started by
+    /// [`RunnerLauncher::start_child`], for its engine to converse with:
+    /// refused here, nothing started. An `Err` started nothing.
     fn start(&self, launch: &Launch, limits: &Limits) -> Result<Box<dyn Running>, LaunchFailure> {
         match launch.kind {
             LaunchKind::OneShot => self.launch(&launch.command(), limits),
             LaunchKind::Terminal | LaunchKind::Editor => self.launch_terminal(&launch.command()),
             LaunchKind::Child => Err(LaunchFailure {
                 deterministic: true,
-                detail: format!("a child of {} is started by its engine", launch.engine),
+                detail: format!("a child of {} starts through start_child", launch.engine),
             }),
         }
     }

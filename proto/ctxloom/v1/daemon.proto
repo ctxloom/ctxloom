@@ -966,6 +966,13 @@ message InitProjectRequest {
   // accepted ride `answers` already (`companion:<name>` confirmed, and the
   // by-name question's text) and are answered in `companions`.
   repeated InitRemote remotes = 3 [(google.api.field_behavior) = OPTIONAL];
+  // `--bare` (additive): the apply makes only the scaffold, with no default
+  // profiles or agents (the client sends no default remote either).
+  bool bare = 4 [(google.api.field_behavior) = OPTIONAL];
+  // `--runtime` (additive): where the default agents run, one of `host`,
+  // `container-rootless`, `container-rootful`; written into every agent. The
+  // `runtime` need's answer says the same; with neither, no agents are made.
+  string runtime = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // One `--remote` of `init`, as `CreateRemote` takes it (additive, 2026-11-20).
@@ -1046,6 +1053,30 @@ message InitProjectResponse {
   // 2026-11-20 (additive): what came of each companion the answers accepted
   // or named, in order asked.
   repeated InitCompanionResult companions = 9;
+  // A first init that was not at a terminal asked for no additional
+  // repositories, and says so here; empty when it was asked, or on a re-run.
+  // Set by the client, which knows whether it asked.
+  string additional_remotes_note = 10;
+  // Additive: what came of each default profile and agent a first init made,
+  // in order; empty for `--bare` and a re-run.
+  repeated InitSetupResult setup = 11;
+  // Additive: why a first init made no agents (no runtime was chosen), else
+  // empty.
+  string setup_note = 12;
+  // Additive: the runtime written into every agent a first init made, else
+  // empty.
+  string setup_runtime = 13;
+}
+
+// What came of one default profile, agent, or the default agent's binding.
+message InitSetupResult {
+  // `profile`, `agent` or `default-agent`.
+  string kind = 1;
+  string name = 2;
+  // `created`, `already` or `failed`.
+  string outcome = 3;
+  // For `failed`, why.
+  Notice error = 4;
 }
 
 // `context assemble`: the context a run would get.
@@ -1333,6 +1364,10 @@ message ListSessionsRequest {
   // Include the internal one-shots' sessions (a titler's, a distill's),
   // which a listing leaves out. Additive.
   bool oneshots = 5 [(google.api.field_behavior) = OPTIONAL];
+  // Include the sessions whose lock proves them ended, which a listing
+  // leaves out unless `state` asks for them by name. Independent of
+  // `oneshots`.
+  bool ended = 6 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // The sessions found, most recently started first.
@@ -1356,6 +1391,10 @@ message SearchSessionsRequest {
   // Include the internal one-shots' sessions (a titler's, a distill's),
   // which a search leaves out as a listing does.
   bool oneshots = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Include the sessions whose lock proves them ended, which a search
+  // leaves out as a listing does, unless `state` asks for them by name.
+  // Independent of `oneshots`.
+  bool ended = 5 [(google.api.field_behavior) = OPTIONAL];
   // The most results to answer in one page (AIP-158); 0 is the server's
   // choice. Every page is the whole list today.
   int32 page_size = 80 [(google.api.field_behavior) = OPTIONAL];
@@ -1895,7 +1934,7 @@ message WatchTopRequest {
   string session = 2 [(google.api.field_behavior) = OPTIONAL];
   // With `session`: it and every descendant, not it alone.
   bool subtree = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Only sessions in these states; none, `LIVE` alone.
+  // Only sessions in these states; none, every state but `ENDED` (see `ended`).
   repeated Session.State states = 4 [(google.api.field_behavior) = OPTIONAL];
   repeated string agents = 5 [(google.api.field_behavior) = OPTIONAL];
   repeated string profiles = 6 [(google.api.field_behavior) = OPTIONAL];
@@ -1916,6 +1955,9 @@ message WatchTopRequest {
   // Include the internal one-shots' sessions (a titler's, a distill's),
   // which the view leaves out unless one is scoped to by name. Additive.
   bool oneshots = 13 [(google.api.field_behavior) = OPTIONAL];
+  // With no `states`, include the ended sessions too: the view leaves them
+  // out unless asked. Independent of `oneshots`. Additive.
+  bool ended = 14 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // DRAFT: one line of `ctxloom top`'s stream, exactly one field set.

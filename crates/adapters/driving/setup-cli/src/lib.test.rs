@@ -39,6 +39,16 @@ struct Person {
     /// is closed.
     lines: &'static [&'static str],
     asked: Mutex<Vec<String>>,
+    /// What each ask showed as the answer a bare Enter gives, in order.
+    suggested: Mutex<Vec<String>>,
+    /// Her machine fails the container check, with this diagnostic.
+    no_containers: Option<&'static str>,
+}
+
+impl ContainerReach for Person {
+    fn unavailable(&self) -> Option<String> {
+        self.no_containers.map(ToString::to_string)
+    }
 }
 
 impl Terminal for Person {
@@ -51,7 +61,8 @@ impl Terminal for Person {
         self.yes
     }
 
-    fn ask(&self, question: &str, _: &str) -> Option<String> {
+    fn ask(&self, question: &str, suggested: &str) -> Option<String> {
+        self.suggested.lock().unwrap().push(suggested.to_string());
         let mut asked = self.asked.lock().unwrap();
         let typed = self.lines.get(asked.len()).map(|l| (*l).to_string());
         asked.push(question.to_string());
@@ -181,7 +192,7 @@ impl super::Initializing for InitIn<'_> {
             let asked = if existed {
                 Vec::new()
             } else {
-                needs::needs(&self.shipped)
+                needs::needs(&self.shipped, !request.bare && request.runtime.is_empty())
                     .into_iter()
                     .map(|need| v1::Need {
                         id: need.id,
@@ -257,6 +268,58 @@ impl super::Initializing for InitIn<'_> {
     }
 }
 
+/// The default setup the daemon makes of a first init, as it answers it.
+fn made_setup(
+    request: &daemon_proto::v1::InitProjectRequest,
+    done: &mut daemon_proto::v1::InitProjectResponse,
+) {
+    use daemon_proto::v1;
+    if !done.existed && !request.bare {
+        let runtime = if request.runtime.is_empty() {
+            let given: Vec<(String, init_application::needs::Given)> = request
+                .answers
+                .iter()
+                .filter_map(|a| match a.answer.clone()? {
+                    v1::answer::Answer::Chosen(word) => Some((
+                        a.need_id.clone(),
+                        init_application::needs::Given::Chosen(word),
+                    )),
+                    _ => None,
+                })
+                .collect();
+            init_application::needs::chosen(&given)
+                .runtime
+                .unwrap_or_default()
+        } else {
+            request.runtime.clone()
+        };
+        let plan = init_application::setup_plan(&[init_application::Language::Rust]);
+        let said = |kind: &str, name: &str| v1::InitSetupResult {
+            kind: kind.to_string(),
+            name: name.to_string(),
+            outcome: "created".to_string(),
+            ..v1::InitSetupResult::default()
+        };
+        if request
+            .remotes
+            .iter()
+            .any(|r| r.remote_id == init_application::DEFAULT_REMOTE_ID)
+        {
+            done.setup.push(said("inherit", "default"));
+        }
+        done.setup
+            .extend(plan.profiles.iter().map(|p| said("profile", &p.name)));
+        if runtime.is_empty() {
+            done.setup_note = init_application::no_agents_without_runtime();
+        } else {
+            done.setup
+                .extend(plan.agents.iter().map(|a| said("agent", &a.name)));
+            done.setup.push(said("default-agent", plan.default_agent));
+            done.setup_runtime = runtime;
+        }
+    }
+}
+
 impl InitIn<'_> {
     /// What the apply registers beside the project, as the daemon answers
     /// it: the companions her answers accepted (a project made now only),
@@ -311,6 +374,7 @@ impl InitIn<'_> {
                 });
             }
         }
+        made_setup(request, &mut done);
         for remote in &request.remotes {
             let outcome = self.deps.remote_create(&deps_application::CreateRequest {
                 name: remote.remote_id.clone(),
@@ -641,6 +705,7 @@ fn go_with_companions(
         doctor: &doctor,
         initializing: &initializing,
         terminal: person,
+        containers: person,
         sessions,
         prompts: sessions,
     };
@@ -997,7 +1062,7 @@ fn init_prompt_does_not_guide() {
 // Owner rulings 110, 111: a new project's default content is built in, so
 // a first init pulls nothing and says nothing of pulling.
 #[test]
-fn init_of_a_new_project_says_what_it_made_and_pulls_nothing() {
+fn init_of_a_new_project_says_what_it_made_and_registers_the_default_remote() {
     let r = go(&["init"], Format::Text, |world, fixture| {
         world.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
         let url = "file:///srv/origin.git";
@@ -1005,7 +1070,18 @@ fn init_of_a_new_project_says_what_it_made_and_pulls_nothing() {
         fixture.profile("dev", &[&Fixture::reference(url, "demo")]);
     });
     assert_eq!(r.exit.unwrap(), Exit::OK);
-    assert_eq!(r.out, "Created ctxloom directory: /work/.ctxloom\n");
+    assert_eq!(
+        r.out,
+        format!(
+            "Created ctxloom directory: /work/.ctxloom\nAdded remote \"ctxloom-default\": {DEFAULT_URL}\n\
+             Profile \"default\" includes the general bundles of ctxloom-default\n\
+             Created profile \"orchestrator\"\nCreated profile \"working\"\nCreated profile \"reader\"\n\
+             Created profile \"triage\"\nCreated profile \"distiller\"\nCreated profile \"reviewer-rust\"\n\
+             {}\n{}\n",
+            init_application::no_agents_without_runtime(),
+            init_application::NO_ADDITIONAL_REMOTES_ASKED
+        )
+    );
 }
 
 // Step 10c U6: the project the daemon named for a first init is bound at
@@ -1064,6 +1140,9 @@ fn a_first_init_at_a_terminal_asks_for_the_output_directory_and_says_where_outpu
             init_application::OUTPUT_DIR_QUESTION.to_string(),
             init_application::PREMISED_QUESTION.to_string(),
             init_application::COMPANIONS_BY_NAME.to_string(),
+            "Run agents on the host or in containers? Answer host, container-rootless or container-rootful. Host is not isolated: the agent runs as you, with your files.".to_string(),
+            init_application::DEFAULT_REMOTE_QUESTION.to_string(),
+            init_application::MORE_REMOTES_QUESTION.to_string(),
         ]
     );
 }
@@ -1240,6 +1319,384 @@ fn init_adds_each_remote_and_reports_one_that_would_not_register_as_a_warning() 
     );
 }
 
+const DEFAULT_URL: &str = "https://github.com/ctxloom/ctxloom-default";
+
+/// A fresh project whose three remotes the fake origin serves.
+fn fresh_with_origins(world: &World, f: &Fixture) {
+    world.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
+    for url in [
+        DEFAULT_URL,
+        "https://example.com/a/b.git",
+        "https://example.com/c/d.git",
+    ] {
+        f.remotes.serve(url);
+    }
+}
+
+/// At a terminal she is asked to confirm ctxloom-default, then for more
+/// repositories until a blank line; each is registered as `--remote` does.
+/// The asks are positional: three needs of the preview, the confirmation,
+/// then the repositories.
+#[test]
+fn init_at_a_terminal_adds_the_default_remote_and_each_repository_typed_until_a_blank() {
+    let sessions = Launches {
+        interview_code: Some(1),
+        ..Launches::default()
+    };
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &[
+            "",
+            "",
+            "",
+            "",
+            "",
+            "https://example.com/a/b.git",
+            "https://example.com/c/d.git",
+            "",
+        ],
+        ..Person::default()
+    };
+    let mut out = Vec::new();
+    let r2 = go_with(
+        &["init"],
+        Format::Text,
+        fresh_with_origins,
+        &mut out,
+        &person,
+        &sessions,
+    );
+    let out = String::from_utf8(out).unwrap();
+    r2.exit.expect("ran");
+    assert!(
+        out.contains(&format!("Added remote \"ctxloom-default\": {DEFAULT_URL}")),
+        "{out}"
+    );
+    assert!(
+        out.contains("Added remote \"personal\": https://example.com/a/b.git"),
+        "{out}"
+    );
+    assert!(
+        out.contains("Added remote \"personal-2\": https://example.com/c/d.git"),
+        "{out}"
+    );
+    assert!(
+        !out.contains(init_application::NO_ADDITIONAL_REMOTES_ASKED),
+        "{out}"
+    );
+    let asked = person.asked.lock().unwrap();
+    assert!(asked
+        .iter()
+        .any(|q| q == init_application::DEFAULT_REMOTE_QUESTION));
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|q| *q == init_application::MORE_REMOTES_QUESTION)
+            .count(),
+        3,
+        "two repositories and the blank that ends the loop: {asked:?}"
+    );
+}
+
+/// Declining the confirmation leaves ctxloom-default out; the loop still runs.
+#[test]
+fn init_at_a_terminal_that_declines_the_default_remote_adds_only_the_repositories_typed() {
+    let person = Person {
+        terminal: true,
+        yes: false,
+        lines: &["", "", "", "", "", "https://example.com/a/b.git", ""],
+        ..Person::default()
+    };
+    let r = go_with(
+        &["init"],
+        Format::Text,
+        fresh_with_origins,
+        &mut Vec::new(),
+        &person,
+        &Launches {
+            interview_code: Some(1),
+            ..Launches::default()
+        },
+    );
+    r.exit.expect("ran");
+    let asked = person.asked.lock().unwrap();
+    assert!(asked
+        .iter()
+        .any(|q| q == init_application::DEFAULT_REMOTE_QUESTION));
+}
+
+/// The text of a run at a terminal with scripted answers.
+fn said_at_a_terminal(line: &[&str], person: &Person, configure: fn(&World, &Fixture)) -> String {
+    let mut out = Vec::new();
+    let r = go_with(
+        line,
+        Format::Text,
+        configure,
+        &mut out,
+        person,
+        &Launches {
+            interview_code: Some(1),
+            ..Launches::default()
+        },
+    );
+    r.exit.expect("ran");
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn init_at_a_terminal_that_declines_the_default_does_not_register_it() {
+    let person = Person {
+        terminal: true,
+        yes: false,
+        lines: &["", "", "", "", "", "https://example.com/a/b.git", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init"], &person, fresh_with_origins);
+    assert!(!out.contains("ctxloom-default"), "{out}");
+    assert!(
+        out.contains("Added remote \"personal\": https://example.com/a/b.git"),
+        "{out}"
+    );
+}
+
+/// `--bare` opts out, and her confirmation is not put.
+#[test]
+fn init_with_no_default_remote_registers_no_default_and_does_not_ask_to_confirm_it() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init", "--bare"], &person, fresh_with_origins);
+    assert!(!out.contains("ctxloom-default"), "{out}");
+    let asked = person.asked.lock().unwrap();
+    assert!(
+        !asked
+            .iter()
+            .any(|q| q == init_application::DEFAULT_REMOTE_QUESTION),
+        "{asked:?}"
+    );
+    assert!(asked
+        .iter()
+        .any(|q| q == init_application::MORE_REMOTES_QUESTION));
+}
+
+/// Off a terminal nothing is asked: the default is added, the flags' remotes
+/// too, and the output says no additional repositories were asked for.
+#[test]
+fn init_off_a_terminal_adds_the_default_and_says_no_additional_repositories_were_asked_for() {
+    let person = Person::default();
+    let out = said_at_a_terminal(
+        &["init", "--remote", "https://example.com/a/b.git"],
+        &person,
+        fresh_with_origins,
+    );
+    assert!(
+        out.contains(&format!("Added remote \"ctxloom-default\": {DEFAULT_URL}")),
+        "{out}"
+    );
+    assert!(
+        out.contains("Added remote \"personal\": https://example.com/a/b.git"),
+        "{out}"
+    );
+    assert!(
+        out.contains(init_application::NO_ADDITIONAL_REMOTES_ASKED),
+        "{out}"
+    );
+    assert!(person.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn init_off_a_terminal_with_no_default_remote_registers_nothing_and_still_says_none_were_asked() {
+    let out = said_at_a_terminal(&["init", "--bare"], &Person::default(), fresh_with_origins);
+    assert!(!out.contains("Added remote"), "{out}");
+    assert!(
+        out.contains(init_application::NO_ADDITIONAL_REMOTES_ASKED),
+        "{out}"
+    );
+}
+
+/// In json the same sentence is in the one message.
+#[test]
+fn init_in_json_off_a_terminal_carries_the_default_remote_and_the_not_asked_note() {
+    let r = go(&["init"], Format::Json, fresh_with_origins);
+    assert_eq!(r.exit.unwrap(), Exit::OK);
+    let said: serde_json::Value = serde_json::from_str(&r.out).unwrap();
+    let remotes = said["remotes"].as_array().expect("remotes");
+    assert_eq!(remotes.len(), 1, "{said}");
+    assert_eq!(remotes[0]["remote_id"], "ctxloom-default");
+    assert_eq!(remotes[0]["url"], DEFAULT_URL);
+    assert_eq!(
+        said["additional_remotes_note"],
+        init_application::NO_ADDITIONAL_REMOTES_ASKED,
+        "{said}"
+    );
+}
+
+/// At a terminal in json the repositories were asked: no note.
+#[test]
+fn init_in_json_at_a_terminal_has_no_not_asked_note() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "", "", ""],
+        ..Person::default()
+    };
+    let mut out = Vec::new();
+    let r = go_with(
+        &["init"],
+        Format::Json,
+        fresh_with_origins,
+        &mut out,
+        &person,
+        &Launches {
+            interview_code: Some(1),
+            ..Launches::default()
+        },
+    );
+    r.exit.expect("ran");
+    let said: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert!(said.get("additional_remotes_note").is_none(), "{said}");
+}
+
+/// A re-run changes nothing it was not asked to: the default is a first
+/// init's, so a project that has it is not registered it a second time.
+#[test]
+fn a_re_run_of_init_registers_no_default_remote_again() {
+    let out = said_at_a_terminal(&["init"], &Person::default(), |_, f| {
+        f.remotes.serve(DEFAULT_URL)
+    });
+    assert!(!out.contains("Added remote"), "{out}");
+    assert!(out.contains("already exists"), "{out}");
+}
+
+/// At a terminal the runtime is asked once, after the other needs, and
+/// every default agent is made with the answer.
+#[test]
+fn init_at_a_terminal_asks_where_agents_run_once_and_says_where_they_run() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "container-rootless", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init"], &person, fresh_with_origins);
+    let asked = person.asked.lock().unwrap();
+    assert_eq!(
+        asked.iter().filter(|q| is_runtime_question(q)).count(),
+        1,
+        "{asked:?}"
+    );
+    assert!(out.contains("Created profile \"orchestrator\""), "{out}");
+    assert!(out.contains("Created agent \"developer\""), "{out}");
+    assert!(out.contains("Agents run in: container-rootless"), "{out}");
+    assert!(out.contains("Default agent: orchestrator"), "{out}");
+    assert!(
+        !out.contains(&init_application::no_agents_without_runtime()),
+        "{out}"
+    );
+    assert!(
+        out.contains("Profile \"default\" includes the general bundles of ctxloom-default"),
+        "{out}"
+    );
+}
+
+/// A person who declines ctxloom-default at the prompt keeps a bare
+/// `default` profile: nothing is said about inheriting.
+#[test]
+fn init_with_the_default_remote_declined_says_nothing_of_inheriting() {
+    let person = Person {
+        terminal: true,
+        yes: false,
+        lines: &["", "", "", "host", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init"], &person, fresh_with_origins);
+    assert!(!out.contains("general bundles"), "{out}");
+}
+
+/// `--runtime` answers it: no question, and the agents are made.
+#[test]
+fn init_with_runtime_asks_no_runtime_question_and_makes_the_agents() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init", "--runtime", "host"], &person, fresh_with_origins);
+    let asked = person.asked.lock().unwrap();
+    assert!(!asked.iter().any(|q| is_runtime_question(q)), "{asked:?}");
+    assert!(out.contains("Agents run in: host"), "{out}");
+}
+
+#[test]
+fn init_off_a_terminal_with_runtime_makes_the_agents_and_asks_nothing() {
+    let person = Person::default();
+    let out = said_at_a_terminal(&["init", "--runtime", "host"], &person, fresh_with_origins);
+    assert!(out.contains("Created agent \"finder\""), "{out}");
+    assert!(out.contains("Agents run in: host"), "{out}");
+    assert!(person.asked.lock().unwrap().is_empty());
+}
+
+/// Off a terminal without `--runtime`: profiles, no agents, and it says so.
+#[test]
+fn init_off_a_terminal_without_runtime_makes_profiles_and_no_agents_and_says_so() {
+    let out = said_at_a_terminal(&["init"], &Person::default(), fresh_with_origins);
+    assert!(out.contains("Created profile \"working\""), "{out}");
+    assert!(!out.contains("Created agent"), "{out}");
+    assert!(
+        out.contains(&init_application::no_agents_without_runtime()),
+        "{out}"
+    );
+}
+
+/// `--bare` is a scaffold alone: no remote, no profiles, no agents, no
+/// runtime question.
+#[test]
+fn init_bare_makes_no_default_remote_profile_or_agent_and_asks_no_runtime() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init", "--bare"], &person, fresh_with_origins);
+    assert!(!out.contains("Created profile"), "{out}");
+    assert!(!out.contains("Created agent"), "{out}");
+    assert!(!out.contains("ctxloom-default"), "{out}");
+    let asked = person.asked.lock().unwrap();
+    assert!(!asked.iter().any(|q| is_runtime_question(q)), "{asked:?}");
+}
+
+/// A re-run makes no profile or agent, and asks no runtime.
+#[test]
+fn a_re_run_of_init_makes_no_profile_or_agent() {
+    let out = said_at_a_terminal(&["init", "--runtime", "host"], &Person::default(), none);
+    assert!(!out.contains("Created"), "{out}");
+}
+
+/// In json the setup is in the one message.
+#[test]
+fn init_in_json_carries_the_setup_results_and_the_runtime() {
+    let r = go(
+        &["init", "--runtime", "host"],
+        Format::Json,
+        fresh_with_origins,
+    );
+    let said: serde_json::Value = serde_json::from_str(&r.out).unwrap();
+    let setup = said["setup"].as_array().expect("setup");
+    assert!(
+        setup
+            .iter()
+            .any(|s| s["kind"] == "agent" && s["name"] == "orchestrator"),
+        "{said}"
+    );
+    assert_eq!(said["setup_runtime"], "host", "{said}");
+}
+
 // Owner ruling 2026-11-19 (ruling 146): init answers ONE json message, the
 // apply's: the project made and each --remote's result in it, no prose.
 #[test]
@@ -1258,10 +1715,11 @@ fn init_in_json_answers_one_message_with_the_remotes_in_it() {
     assert_eq!(said["app_dir"], "/work/.ctxloom", "{said}");
     assert_eq!(said["project_id"], "calm-otter", "{said}");
     let remotes = said["remotes"].as_array().expect("the remotes' results");
-    assert_eq!(remotes.len(), 1, "{said}");
-    assert_eq!(remotes[0]["remote_id"], "personal");
-    assert_eq!(remotes[0]["url"], "https://example.com/a/b.git");
-    assert_eq!(remotes[0]["registered"], true);
+    assert_eq!(remotes.len(), 2, "the default, then the flag's: {said}");
+    assert_eq!(remotes[0]["remote_id"], "ctxloom-default");
+    assert_eq!(remotes[1]["remote_id"], "personal");
+    assert_eq!(remotes[1]["url"], "https://example.com/a/b.git");
+    assert_eq!(remotes[1]["registered"], true);
     assert!(!r.out.contains("Added remote"), "{}", r.out);
 }
 
@@ -1455,6 +1913,7 @@ fn a_noun_the_line_does_not_carry_is_a_usage_failure() {
         doctor: &doctor,
         initializing: &initializing,
         terminal: &Person::default(),
+        containers: &Person::default(),
         sessions: &Launches::default(),
         prompts: &Launches::default(),
     };
@@ -1723,4 +2182,160 @@ fn init_whose_launch_is_refused_exits_with_the_launchs_own_code() {
         assert_eq!(failure.exit, exit, "{session}");
         assert_eq!(failure.cause.code(), "deps-application-default-needs-name");
     }
+}
+
+// A word typed that is none of the choices is asked again; the one that is
+// one of them (in any case) is the answer, and a closed input is the first.
+#[test]
+fn a_choice_typed_that_is_not_offered_is_asked_again_until_one_is() {
+    let choose = v1::Choose {
+        text: "which".to_string(),
+        choices: vec!["alpha".to_string(), "beta".to_string()],
+        ..v1::Choose::default()
+    };
+    let person = Person {
+        lines: &["gamma", "BETA"],
+        ..Person::default()
+    };
+    assert_eq!(chosen(&person, &choose), "beta");
+    assert_eq!(person.asked.lock().unwrap().len(), 2);
+    let closed = Person::default();
+    assert_eq!(
+        chosen(&closed, &choose),
+        "alpha",
+        "a closed input takes the first"
+    );
+}
+
+/// Whether `question` is the one that asks where the agents run.
+fn is_runtime_question(question: &str) -> bool {
+    question.contains("Run agents on the host")
+}
+
+/// The runtime question the person was asked, with what a bare Enter gives.
+fn runtime_asked(person: &Person) -> (String, String) {
+    let asked = person.asked.lock().unwrap();
+    let at = asked
+        .iter()
+        .position(|q| is_runtime_question(q))
+        .expect("the runtime question was asked");
+    (
+        asked[at].clone(),
+        person.suggested.lock().unwrap()[at].clone(),
+    )
+}
+
+/// Where the check passes, the three runtimes are offered, host is what
+/// Enter gives and is shown as the default, and the question says host is
+/// not isolated.
+#[test]
+fn init_at_a_terminal_offers_containers_when_the_check_passes_and_enter_keeps_host() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init"], &person, fresh_with_origins);
+    let (question, suggested) = runtime_asked(&person);
+    assert_eq!(suggested, "host");
+    for word in ["host", "container-rootless", "container-rootful"] {
+        assert!(question.contains(word), "{question}");
+    }
+    assert!(question.contains("not isolated"), "{question}");
+    assert!(question.contains("as you, with your files"), "{question}");
+    assert!(out.contains("Agents run in: host"), "{out}");
+}
+
+/// Where the check fails, host alone is offered, the one line says why
+/// (the check's own diagnostic), a container word typed is not taken, and
+/// Enter still gives host.
+#[test]
+fn init_at_a_terminal_offers_host_alone_and_says_why_when_the_check_fails() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "container-rootless", "container-rootful", ""],
+        no_containers: Some("podman is installed but its daemon did not answer"),
+        ..Person::default()
+    };
+    let mut out = Vec::new();
+    let r = go_with(
+        &["init"],
+        Format::Text,
+        fresh_with_origins,
+        &mut out,
+        &person,
+        &Launches {
+            interview_code: Some(1),
+            ..Launches::default()
+        },
+    );
+    r.exit.expect("ran");
+    let out = String::from_utf8(out).unwrap();
+    let (question, suggested) = runtime_asked(&person);
+    assert_eq!(suggested, "host");
+    assert!(!question.contains("container-"), "{question}");
+    assert!(question.contains("not isolated"), "{question}");
+    assert_eq!(
+        r.err
+            .lines()
+            .filter(|l| l.contains("podman is installed but its daemon did not answer"))
+            .count(),
+        1,
+        "{}",
+        r.err
+    );
+    assert!(out.contains("Agents run in: host"), "{out}");
+}
+
+/// Off a terminal, `--runtime container-*` on a machine whose check fails is
+/// refused with a coded error, before anything is written.
+#[test]
+fn init_off_a_terminal_refuses_a_container_runtime_when_the_check_fails() {
+    let person = Person {
+        no_containers: Some("no container runtime is reachable"),
+        ..Person::default()
+    };
+    for word in ["container-rootless", "container-rootful"] {
+        let mut out = Vec::new();
+        let r = go_with(
+            &["init", "--runtime", word],
+            Format::Text,
+            fresh_with_origins,
+            &mut out,
+            &person,
+            &Launches::default(),
+        );
+        let failure = r.exit.expect_err("refused");
+        assert_eq!(
+            failure.cause.code(),
+            "setup-cli-runtime-container-unavailable"
+        );
+        assert_eq!(failure.exit, Exit::REFUSED);
+        assert!(r.world.files.lock().unwrap().is_empty(), "wrote files");
+    }
+}
+
+/// Where the check passes, off a terminal `--runtime container-rootless`
+/// makes the agents.
+#[test]
+fn init_off_a_terminal_accepts_a_container_runtime_when_the_check_passes() {
+    let out = said_at_a_terminal(
+        &["init", "--runtime", "container-rootless"],
+        &Person::default(),
+        fresh_with_origins,
+    );
+    assert!(out.contains("Agents run in: container-rootless"), "{out}");
+}
+
+/// `--runtime host` needs no check: it is accepted where the check fails.
+#[test]
+fn init_off_a_terminal_accepts_host_when_the_check_fails() {
+    let person = Person {
+        no_containers: Some("no container runtime is reachable"),
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init", "--runtime", "host"], &person, fresh_with_origins);
+    assert!(out.contains("Agents run in: host"), "{out}");
 }

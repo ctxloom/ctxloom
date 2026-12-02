@@ -265,7 +265,7 @@ fn test_an_agent_override_of_runtime_is_exact_and_says_what_it_replaced() {
         got.runtime_override,
         Override::Replaced {
             replaced,
-            change: Change::OwnershipSwap
+            change: Change::Weakens
         }
     );
 
@@ -284,7 +284,7 @@ fn test_an_agent_silent_about_runtime_inherits_the_engine_default_not_the_host()
 }
 
 #[test]
-fn test_moving_between_runtimes_is_weaker_stronger_or_an_ownership_swap() {
+fn runtime_change_ranks_host_rootful_rootless() {
     assert_eq!(
         runtime_change("container-rootless", "host"),
         Some(Change::Weakens)
@@ -301,15 +301,20 @@ fn test_moving_between_runtimes_is_weaker_stronger_or_an_ownership_swap() {
         runtime_change("host", "container-rootful"),
         Some(Change::Strengthens)
     );
-    // never interchangeable, in either direction
+    // the order is isolation-axes': host < container-rootful < container-rootless
     assert_eq!(
         runtime_change("container-rootless", "container-rootful"),
-        Some(Change::OwnershipSwap)
+        Some(Change::Weakens)
     );
     assert_eq!(
         runtime_change("container-rootful", "container-rootless"),
-        Some(Change::OwnershipSwap)
+        Some(Change::Strengthens)
     );
+    // a word the axes do not know cannot be shown to be no weaker: it weakens,
+    // and a word restated is still no change
+    assert_eq!(runtime_change("host", "laptop"), Some(Change::Weakens));
+    assert_eq!(runtime_change("laptop", "host"), Some(Change::Weakens));
+    assert_eq!(runtime_change("laptop", "laptop"), None);
     assert_eq!(runtime_change("host", "host"), None);
     assert_eq!(
         runtime_change("container-rootless", "container-rootless"),

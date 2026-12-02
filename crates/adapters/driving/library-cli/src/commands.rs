@@ -93,7 +93,7 @@ fn each(name: &'static str, help: &'static str) -> Arg {
 }
 
 /// A flag whose being named is the point, an empty value included.
-fn named(name: &'static str, help: &'static str) -> Arg {
+fn named(name: &'static str, help: impl Into<clap::builder::StyledStr>) -> Arg {
     Arg::new(name)
         .long(name)
         .value_name(name.to_uppercase())
@@ -544,8 +544,15 @@ fn agent_write(name: &'static str, about: &'static str) -> Command {
                 .help("Comma-separated profile name(s)/ref(s) to compose"),
         )
         .arg(named(
+            "description",
+            "What the agent is for, in a few words of free text; a launcher chooses an agent by it (empty clears it)",
+        ))
+        .arg(named(
             "runtime",
-            "Runtime axis: host|container-rootless|container-rootful (empty = project default)",
+            format!(
+                "Runtime axis: {} (empty = project default)",
+                isolation_api::runtime_words().join("|")
+            ),
         ))
         .arg(named(
             "session-home",

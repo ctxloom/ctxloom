@@ -116,7 +116,12 @@ impl ChildEngine for Child {
         Stdio::StreamJson
     }
 
-    fn start(&self, _: &ChildSpec, _: &run_ports::Launch) -> Result<StartedChild, ChildError> {
+    fn start(
+        &self,
+        _: &ChildSpec,
+        _: &run_ports::Launch,
+        _: &dyn run_ports::RunnerLauncher,
+    ) -> Result<StartedChild, ChildError> {
         unreachable!("launch_of starts nothing")
     }
 }

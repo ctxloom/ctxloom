@@ -63,6 +63,7 @@ fn minted() -> SessionEvent {
         owner: None,
         workspace: None,
         title: None,
+        runtime: String::new(),
     })
 }
 
@@ -78,6 +79,7 @@ fn owed(reason: &str) -> SessionEvent {
     SessionEvent::IncarnationOwed(IncarnationOwed {
         incarnation: 2,
         reason: reason.to_string(),
+        runtime: String::new(),
     })
 }
 
@@ -313,6 +315,7 @@ fn after_gives_what_arrived_since_the_last_told_entry() {
                 150,
                 SessionEvent::SessionClosed(SessionClosed {
                     cause: "user".to_string(),
+                    requester: None,
                 }),
             )],
         ))
@@ -380,6 +383,7 @@ fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
                     130,
                     SessionEvent::SessionClosed(SessionClosed {
                         cause: "user".to_string(),
+                        requester: None,
                     }),
                 ),
                 (

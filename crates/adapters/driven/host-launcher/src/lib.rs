@@ -16,8 +16,10 @@
 //! makes) is started as its kind is, through the port's
 //! [`RunnerLauncher::start`]: a one-shot's turn as a turn, a terminal's (and
 //! an editor's) as the terminal session below, each exactly as the launch
-//! says (its program as found, its whole environment); a child is its
-//! engine's to start, and is refused.
+//! says (its program as found, its whole environment); a child is started by
+//! [`RunnerLauncher::start_child`] on the pipes of
+//! [`RunnerLauncher::launch_piped`] (a process tree of its own, no deadline,
+//! ended through its handle) and is refused by `start`.
 //!
 //! The human's terminal session is `run_within::run_terminal`: the command
 //! has this process's stdin, stdout and stderr, stays in this process's
@@ -45,10 +47,11 @@ use std::thread::JoinHandle;
 
 use file_system::Fs;
 use run_ports::{
-    Exit, LaunchFailure, Limits, ProgramNotFound, RunnerLauncher, Running, TurnCommand, TurnOutput,
+    Exit, LaunchFailure, Limits, PipedProcess, ProcessControl, ProcessError, ProgramNotFound,
+    RunnerLauncher, Running, TurnCommand, TurnOutput, Waited,
 };
 pub use run_within::Stop;
-use run_within::{run_terminal, run_within_stopped_by, RunError, Spec, Within};
+use run_within::{run_piped, run_terminal, run_within_stopped_by, Piped, RunError, Spec, Within};
 
 mod find;
 
@@ -159,6 +162,52 @@ fn exit_of(status: std::process::ExitStatus) -> Exit {
     }
 }
 
+/// A process on this host, as a handle: its tree is waited on and ended.
+struct HostProcess(Piped);
+
+fn process_error(error: &RunError) -> ProcessError {
+    ProcessError::Io {
+        error: error.to_string(),
+    }
+}
+
+fn waited_of(status: std::process::ExitStatus) -> Waited {
+    Waited {
+        exit: exit_of(status),
+        detail: String::new(),
+    }
+}
+
+impl ProcessControl for HostProcess {
+    fn pid(&self) -> u32 {
+        self.0.id()
+    }
+
+    fn try_wait(&self) -> Result<Option<Waited>, ProcessError> {
+        self.0
+            .try_wait()
+            .map(|status| status.map(waited_of))
+            .map_err(|error| process_error(&error))
+    }
+
+    fn wait(&self) -> Result<Waited, ProcessError> {
+        self.0
+            .wait()
+            .map(waited_of)
+            .map_err(|error| process_error(&error))
+    }
+
+    fn terminate(&self, grace: std::time::Duration) -> Result<(), ProcessError> {
+        self.0
+            .terminate_tree(grace)
+            .map_err(|error| process_error(&error))
+    }
+
+    fn kill(&self) -> Result<(), ProcessError> {
+        self.0.kill_tree().map_err(|error| process_error(&error))
+    }
+}
+
 impl RunnerLauncher for HostLauncher {
     fn launch(
         &self,
@@ -185,6 +234,16 @@ impl RunnerLauncher for HostLauncher {
                 truncated: outcome.truncated,
                 drain_incomplete: outcome.drain_incomplete,
             })
+        })
+    }
+
+    fn launch_piped(&self, command: &TurnCommand) -> Result<PipedProcess, LaunchFailure> {
+        let (piped, pipes) = run_piped(&spec(command), |_| {}).map_err(|error| failure(&error))?;
+        Ok(PipedProcess {
+            stdin: Box::new(pipes.stdin),
+            stdout: Box::new(pipes.stdout),
+            stderr: Box::new(pipes.stderr),
+            process: Arc::new(HostProcess(piped)),
         })
     }
 

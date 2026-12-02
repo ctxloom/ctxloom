@@ -40,8 +40,9 @@ async fn minted(edge: &KernelEdge) {
             started_at: None,
             depth: 0,
             owner: None,
-            workspace: None,
+            workspace: String::new(),
             title: None,
+            runtime: String::new(),
         },
     ))
     .await

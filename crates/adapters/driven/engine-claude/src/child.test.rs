@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
+use run_ports::{scripted_process, Handing, SCRIPTED_PID};
 use run_ports::{
     ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions, ChildSpec,
     EngineSettings, Exit, FailureClass, Launch, LaunchKind, Queued, StartedChild, Stdio,
@@ -111,7 +113,7 @@ fn spec(program: &str) -> ChildSpec {
 fn launched(spec: &ChildSpec) -> Result<StartedChild, ChildError> {
     let command = Claude::new().command(spec)?;
     let launch = Launch::new(LaunchKind::Child, "claude-code", Stdio::StreamJson, command);
-    Claude::new().start(spec, &launch)
+    Claude::new().start(spec, &launch, &Spawning)
 }
 
 fn run(body: &str) -> Running {
@@ -311,7 +313,7 @@ fn a_child_starts_its_launch_as_it_is() {
         command,
     );
     let child = Claude::new()
-        .start(&asked, &launch)
+        .start(&asked, &launch, &Spawning)
         .expect("the found program starts");
     let ended = child.control.end(Duration::from_secs(5)).unwrap();
     assert_eq!(ended.exit.code, Some(0));
@@ -764,4 +766,114 @@ fn an_interrupt_asks_a_turn_in_flight_and_nothing_when_idle() {
             ..
         }
     ));
+}
+
+// The engine converses over the pipes its launcher hands it: it writes the
+// message to the handed stdin, reads the turn from the handed stdout, and
+// ends the process through the handed handle. The far end is a test's, so
+// every step waits on what the other side did, never on a clock.
+#[test]
+fn a_claude_child_converses_over_handed_pipes() {
+    let (process, mut peer) = scripted_process();
+    let asked = spec("claude");
+    let command = Claude::new().command(&asked).unwrap();
+    let launch = Launch::new(LaunchKind::Child, "claude-code", Stdio::StreamJson, command);
+    let mut child = Claude::new()
+        .start(&asked, &launch, &Handing::the(process))
+        .expect("the handed process starts the child");
+    assert_eq!(child.control.pid(), SCRIPTED_PID);
+
+    peer.say(r#"{"type":"system","subtype":"init","cwd":"/work","session_id":"S1","tools":[]}"#);
+    assert_eq!(
+        child.observations.next(),
+        Some(ChildObservation::Started {
+            native_id: "S1".to_string()
+        })
+    );
+    child
+        .control
+        .send(message("m-1", "hello"), Urgency::Wake)
+        .unwrap();
+    let written = peer.heard().expect("the message was written to stdin");
+    assert!(written.contains("hello"), "{written}");
+    peer.say(r#"{"type":"user","message":{"role":"user","content":"hello"},"session_id":"S1","isReplay":true}"#);
+    peer.say(r#"{"type":"result","subtype":"success","is_error":false,"result":"re: hello","session_id":"S1"}"#);
+    assert_eq!(child.observations.next(), Some(started("m-1")));
+    assert_eq!(
+        child.observations.next(),
+        Some(answered("m-1", "re: hello", "S1"))
+    );
+
+    // Its end: the engine exits on its input's end; the handle says how.
+    peer.say_stderr("bye");
+    let gone = Exit {
+        code: Some(0),
+        signal: None,
+    };
+    peer.exit(gone);
+    let ended = child.control.end(Duration::from_secs(10)).unwrap();
+    assert_eq!(ended.exit, gone);
+    assert!(matches!(
+        child.observations.next(),
+        Some(ChildObservation::Exited { exit, .. }) if exit == gone
+    ));
+}
+
+// A launcher that cannot start the child makes the engine's start fail with
+// the launcher's own reason, deterministic as it said.
+#[test]
+fn a_child_the_launcher_cannot_start_is_not_started() {
+    let asked = spec("claude");
+    let command = Claude::new().command(&asked).unwrap();
+    let launch = Launch::new(
+        LaunchKind::OneShot,
+        "claude-code",
+        Stdio::StreamJson,
+        command,
+    );
+    let Err(ChildError::NotStarted { deterministic, .. }) =
+        Claude::new().start(&asked, &launch, &Handing::the(scripted_process().0))
+    else {
+        panic!("a one-shot launch was started as a child");
+    };
+    assert!(deterministic);
+}
+
+// Owner ruling 2026-12-02: a hosted child reaches its owner only through
+// ctxloom (`message_send`) and delegates only through ctxloom's children, so
+// the document it runs on denies claude's own `SendMessage` and its subagent
+// tool `Agent` (`Task` is its alias) by bare name: claude then drops both from
+// the child's tools whatever the document's mode, `bypassPermissions` too.
+// The document's own deny comes first, and no tool is named twice.
+#[test]
+fn a_hosted_childs_document_denies_claudes_own_messaging_and_subagents() {
+    let claude = Claude::new();
+    assert_eq!(
+        claude
+            .permissions_document(Some(r#"{"defaultMode":"bypassPermissions"}"#))
+            .as_deref(),
+        Some(r#"{"defaultMode":"bypassPermissions","deny":["SendMessage","Agent"]}"#)
+    );
+    assert_eq!(
+        claude.permissions_document(None).as_deref(),
+        Some(r#"{"deny":["SendMessage","Agent"]}"#)
+    );
+    assert_eq!(
+        claude
+            .permissions_document(Some(r#"{"deny":["Bash","Agent"]}"#))
+            .as_deref(),
+        Some(r#"{"deny":["Bash","Agent","SendMessage"]}"#)
+    );
+}
+
+// A document claude cannot read is handed on as it was, for the launch's
+// prepare to refuse (`BadPermissions`): no child runs on it.
+#[test]
+fn a_document_claude_cannot_read_is_left_for_the_launch_to_refuse() {
+    assert_eq!(
+        Claude::new()
+            .permissions_document(Some("{not json"))
+            .as_deref(),
+        Some("{not json")
+    );
 }

@@ -50,6 +50,9 @@ pub struct SessionState {
     /// incarnation after it.
     pub closed: bool,
     pub closed_cause: String,
+    /// Who asked for the close (`SessionClosed.requester`); `None`: the user,
+    /// or not closed.
+    pub closed_by: Option<SessionRef>,
     /// The children this session holds as an owner, oldest first: launched
     /// and not yet ended, failed or forgotten (K2).
     pub children: Vec<Child>,
@@ -68,9 +71,20 @@ pub struct SessionState {
     pub title_failed_for: Option<String>,
     /// Why it failed.
     pub title_failure: String,
+    /// The failures recorded for `title_failed_for`: the next attempt is this
+    /// plus one.
+    pub title_failures: u32,
+    /// When the last was recorded.
+    pub title_failed_at: Option<Timestamp>,
+    /// The last one's kind, as the wire's `TitleFailureKind` number.
+    pub title_failure_kind: i32,
+    /// The names the last one depended on.
+    pub title_failure_inputs: String,
     /// The workspace axis it was minted on; none recorded (a session from
     /// before it was): `none`.
     pub workspace: Option<String>,
+    /// The runtime axis it was minted on; empty when none was recorded.
+    pub runtime: String,
     /// The terminal wake outstanding, by its nonce; empty when none is.
     pub wake_outstanding: String,
     /// The last wake, disarmed unanswered with nothing issued or redeemed
@@ -117,6 +131,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             owner: value.owner.map(sessions_proto::v1::SessionRef::from),
             closed: value.closed,
             closed_cause: value.closed_cause,
+            closed_by: value.closed_by.map(sessions_proto::v1::SessionRef::from),
             children: value
                 .children
                 .into_iter()
@@ -128,7 +143,12 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             retitle: value.retitle,
             title_failed_for: value.title_failed_for,
             title_failure: value.title_failure,
+            title_failures: value.title_failures,
+            title_failed_at: value.title_failed_at,
+            title_failure_kind: value.title_failure_kind,
+            title_failure_inputs: value.title_failure_inputs,
             workspace: value.workspace,
+            runtime: value.runtime,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
             pending_messages: value.pending_messages,
@@ -182,6 +202,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             owner: value.owner.map(SessionRef::try_from).transpose()?,
             closed: value.closed,
             closed_cause: value.closed_cause,
+            closed_by: value.closed_by.map(SessionRef::try_from).transpose()?,
             children: value
                 .children
                 .into_iter()
@@ -193,7 +214,12 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             retitle: value.retitle,
             title_failed_for: value.title_failed_for,
             title_failure: value.title_failure,
+            title_failures: value.title_failures,
+            title_failed_at: value.title_failed_at,
+            title_failure_kind: value.title_failure_kind,
+            title_failure_inputs: value.title_failure_inputs,
             workspace: value.workspace,
+            runtime: value.runtime,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
             pending_messages: value.pending_messages,

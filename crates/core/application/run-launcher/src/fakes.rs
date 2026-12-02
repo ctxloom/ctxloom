@@ -198,11 +198,14 @@ async fn session_recorded(edge: &TestEdge, session: &str, harp: &str, order: Opt
         started_at: None,
         depth: 0,
         owner: None,
-        workspace: order.map(|o| match o.workspace.axis {
-            crate::Axis::Worktree => "worktree".to_string(),
-            crate::Axis::None => "none".to_string(),
-        }),
+        workspace: order
+            .map(|o| match o.workspace.axis {
+                crate::Axis::Worktree => "worktree".to_string(),
+                crate::Axis::None => "none".to_string(),
+            })
+            .unwrap_or_default(),
         title: None,
+        runtime: String::new(),
     }
     .into();
     edge.handle(command_book(session_cover(session), mint.to_any()))
@@ -286,6 +289,7 @@ pub async fn enqueued_by(edge: &TestEdge, session: &str, harp: &str, holder: &st
         grant,
         untrusted_settings: Vec::new(),
         spec,
+        session_runtime: String::new(),
     }
     .into();
     edge.handle(command_book(run_cover(session), enqueue.to_any()))
@@ -460,6 +464,13 @@ impl ScriptedRunner {
 }
 
 impl RunnerLauncher for ScriptedRunner {
+    fn launch_piped(
+        &self,
+        _: &run_ports::TurnCommand,
+    ) -> Result<run_ports::PipedProcess, run_ports::LaunchFailure> {
+        unreachable!("this fake hosts no piped process")
+    }
+
     fn launch(&self, command: &TurnCommand, _: &Limits) -> Result<Box<dyn Running>, LaunchFailure> {
         self.seen.lock().unwrap().push(command.clone());
         self.spawn()

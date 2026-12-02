@@ -80,7 +80,10 @@ impl From<Generation8> for Generation9 {
 }
 
 /// 9 to 10: `env` of an engine block or an agent is a mapping of templates;
-/// each name of the old list is the pass-through entry it always meant.
+/// each name of the old list is the pass-through entry it always meant. A
+/// declared `distiller` agent, which titling and distilling used to find by
+/// that name, is named for both in `infrastructure` (a key already written is
+/// kept), so what each launches is unchanged.
 ///
 /// LOAD-BEARING: this step is pure and loses nothing (a name N becomes
 /// `N: "${env:N}"`, exactly the old meaning), so a read of any older layer is
@@ -94,7 +97,29 @@ impl From<Generation9> for Generation10 {
                 }
             }
         }
+        name_distiller(&mut value);
         Generation10(stamped(value, 10))
+    }
+}
+
+/// The agent the infrastructure functions were hard-wired to.
+const DISTILLER: &str = "distiller";
+
+/// Name a declared `distiller` agent for each infrastructure function that
+/// does not name one; with none declared, nothing is written.
+fn name_distiller(value: &mut Value) {
+    let declared = matches!(value.get("agents"), Some(agents) if agents.get(DISTILLER).is_some());
+    if !declared {
+        return;
+    }
+    let infrastructure = value.entry("infrastructure");
+    if !matches!(infrastructure, Value::Map(_)) {
+        *infrastructure = Value::Map(Vec::new());
+    }
+    for function in super::schema::INFRASTRUCTURE {
+        if infrastructure.get(function).is_none() {
+            *infrastructure.entry(function) = Value::Scalar(DISTILLER.to_string());
+        }
     }
 }
 

@@ -58,6 +58,7 @@ fn the_daemon_reads_the_start_then_the_end_as_the_exit() {
 fn the_daemon_reads_the_session_closed() {
     let closed = page(any_of(&sessions::SessionClosed {
         cause: "user".to_string(),
+        requester: None,
     }));
     assert!(seen_in(Seen::default(), &[], &[closed]).closed);
 }
@@ -163,6 +164,7 @@ fn a_pass_reads_only_what_the_streams_gained_since_the_last() {
         sessions::SESSION_DOMAIN,
         any_of(&sessions::SessionClosed {
             cause: "user".to_string(),
+            requester: None,
         }),
     );
     assert!(reports.seen(&at).closed);

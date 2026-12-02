@@ -106,9 +106,9 @@ fn typed_of(json: &serde_json::Value) -> Typed {
 /// What a section that is not set shows: its record's zero.
 fn empty_section(section: &str) -> Typed {
     match section {
-        "isolation_engines" | "companions" => Typed::Seq(Vec::new()),
+        "companions" => Typed::Seq(Vec::new()),
         "editor" | "config" | "sync" | "agents" | "permissions" | "delegation"
-        | "shell_timeout" | "isolation_images" | "ui" => Typed::Map(Vec::new()),
+        | "shell_timeout" | "ui" => Typed::Map(Vec::new()),
         _ => Typed::Str(String::new()),
     }
 }

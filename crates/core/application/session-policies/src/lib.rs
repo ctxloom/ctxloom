@@ -28,11 +28,13 @@
 mod plan;
 mod title;
 
-pub use title::{launch_title, title_failed, title_prompt, title_written, TITLER_AGENT};
+pub use title::{
+    launch_title, title_failed, title_prompt, title_run_key, title_written, TitleFailure,
+};
 
 pub use plan::{
-    plan, supported, Fed, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES, ENDED_DRAINED,
-    ENDED_RESTARTED,
+    plan, supported, Fed, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES, ENDED_CLOSED,
+    ENDED_DRAINED, ENDED_RESTARTED,
 };
 
 use angzarr_embedded::markup::DomainMessage;
@@ -377,9 +379,11 @@ pub fn launch(owner: &SessionRef, launched: &ChildLaunched) -> Option<Mint> {
                 started_at: None,
                 depth: launched.depth,
                 owner: Some(owner.clone()),
-                // A hosted child works in the live project until its
-                // launch carries a workspace axis: none recorded reads `none`.
-                workspace: None,
+                // The axes its launch named, as given (empty: none named,
+                // which the daemon settles for the workspace and reads as the
+                // host for the runtime).
+                workspace: launched.workspace.clone(),
+                runtime: launched.runtime.clone(),
                 title: launched.title.clone(),
             },
         },

@@ -180,6 +180,7 @@ fn the_next_incarnation_closes_the_restart_and_a_fold_from_zero_agrees() {
         session_event(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "restart".to_string(),
+            runtime: String::new(),
         })),
     ];
     let board = board(carried_out, vec![engine_ended()]);
@@ -241,6 +242,7 @@ fn a_closed_agent_is_idle_whatever_it_was_owed() {
             restart_owed(RestartReason::Operator),
             session_event(SessionEvent::SessionClosed(SessionClosed {
                 cause: "closed".to_string(),
+                requester: None,
             })),
         ],
         vec![],

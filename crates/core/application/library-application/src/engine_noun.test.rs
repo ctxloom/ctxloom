@@ -94,10 +94,7 @@ fn test_an_agent_s_settings_are_listed_with_sources_and_a_weaker_runtime_says_so
         Some("container-rootless")
     );
     assert_eq!(loose.runtime.change, Some("weakens"));
-    assert_eq!(
-        agent("other").settings.runtime.change,
-        Some("ownership-swap")
-    );
+    assert_eq!(agent("other").settings.runtime.change, Some("weakens"));
     let kept = &agent("kept").settings;
     assert_eq!(kept.runtime.value, "container-rootless");
     assert_eq!(kept.runtime.source, "engine");

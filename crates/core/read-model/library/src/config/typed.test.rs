@@ -12,13 +12,13 @@ fn parse(text: &str) -> Value {
 #[test]
 fn test_the_yaml_go_prints() {
     let doc = typed(
-        &parse("schema_version: 8\nisolation_pids_limit: 512\nisolation_memory_limit: 4g\ncompanions:\n  acme: {state: disabled}\n  beta: {state: enabled}\nconfig:\n  statusline: none\nagents:\n  dev:\n    engine: claude-code\n    env: [ALPHA]\n"),
+        &parse("schema_version: 8\ncompanions:\n  acme: {state: disabled}\n  beta: {state: enabled}\nconfig:\n  statusline: none\nagents:\n  dev:\n    engine: claude-code\n    env: [ALPHA]\n"),
         &[],
         Order::Sorted,
     );
     assert_eq!(
         to_yaml(&doc),
-        "agents:\n  dev:\n    engine: claude-code\n    env:\n      - ALPHA\ncompanions:\n  acme:\n    state: disabled\n  beta:\n    state: enabled\nconfig:\n  statusline: none\nisolation_memory_limit: 4g\nisolation_pids_limit: \"512\"\nschema_version: 8\n"
+        "agents:\n  dev:\n    engine: claude-code\n    env:\n      - ALPHA\ncompanions:\n  acme:\n    state: disabled\n  beta:\n    state: enabled\nconfig:\n  statusline: none\nschema_version: 8\n"
     );
 }
 
@@ -28,7 +28,9 @@ fn test_the_yaml_go_prints() {
 #[test]
 fn test_the_schema_decides_which_scalars_are_numbers_and_booleans() {
     let doc = typed(
-        &parse("delegation:\n  concurrency: 3\nsync:\n  on_run: none\nisolation_pids_limit: 512\neditor:\n  command: \"true\"\n"),
+        &parse(
+            "delegation:\n  concurrency: 3\nsync:\n  on_run: none\neditor:\n  command: \"true\"\n",
+        ),
         &[],
         Order::Sorted,
     );
@@ -50,7 +52,6 @@ fn test_the_schema_decides_which_scalars_are_numbers_and_booleans() {
         get("sync"),
         Typed::Map(vec![("on_run".into(), Typed::Str("none".into()))])
     );
-    assert_eq!(get("isolation_pids_limit"), Typed::Str("512".into()));
     assert_eq!(
         get("editor"),
         Typed::Map(vec![("command".into(), Typed::Str("true".into()))])

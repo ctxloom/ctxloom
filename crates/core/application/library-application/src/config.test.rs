@@ -15,6 +15,45 @@ fn config(text: &str) -> Config {
     }
 }
 
+// Owner ruling 2026-12-01: a function of ctxloom's own runs the agent the
+// infrastructure map names for it; a function with no key is off.
+#[test]
+fn test_an_infrastructure_function_is_the_agent_named_for_it() {
+    use super::Function;
+    let c = config("infrastructure:\n  titling: small\n  distilling: strong\n");
+    assert_eq!(
+        c.infrastructure(Function::Titling).as_deref(),
+        Some("small")
+    );
+    assert_eq!(
+        c.infrastructure(Function::Distilling).as_deref(),
+        Some("strong")
+    );
+}
+
+#[test]
+fn test_an_infrastructure_function_with_no_key_is_off() {
+    use super::Function;
+    let c = config("infrastructure:\n  titling: small\n");
+    assert_eq!(c.infrastructure(Function::Distilling), None);
+    assert_eq!(
+        config("editor:\n  command: vim\n").infrastructure(Function::Titling),
+        None
+    );
+}
+
+// An agent's `description` is what the listing and the refusal of an unnamed
+// child launch say it is for; none written is empty.
+#[test]
+fn test_an_agent_row_carries_the_description_its_binding_says() {
+    let c = config("agents:\n  dev:\n    description: Implements Rust changes\n  plain:\n    engine: claude-code\n");
+    assert_eq!(
+        c.agent("dev").unwrap().row().description,
+        "Implements Rust changes"
+    );
+    assert_eq!(c.agent("plain").unwrap().row().description, "");
+}
+
 // config.content_form (owner ruling 59): distilled unless it says original.
 #[test]
 fn test_distilled_forms_are_preferred_unless_the_content_form_is_original() {
@@ -333,6 +372,58 @@ mod loading {
                 .and_then(|e| e.get("command"))
                 .and_then(angzarr_yaml::Value::as_str),
             Some("nano")
+        );
+    }
+
+    const WITH_AGENTS: &str = "schema_version: 10\nagents:\n  small:\n    engine: opencode\n";
+
+    #[test]
+    fn test_an_infrastructure_function_naming_an_undeclared_agent_is_refused_with_a_code() {
+        use coded_diagnostic::Diagnostic as _;
+        let (_, mem) = Setup {
+            layers: &[&format!("{WITH_AGENTS}infrastructure:\n  titling: ghost\n")],
+            ..Setup::default()
+        }
+        .fixture();
+        let files: &dyn ConfigFiles = mem.as_ref();
+        let error = load(files, &[], &Flags::default(), &mut Vec::new()).expect_err("refused");
+        assert_eq!(
+            error.code(),
+            "library-application-infrastructure-agent-unknown"
+        );
+        let args: Vec<String> = error
+            .args()
+            .into_iter()
+            .map(|(name, arg)| format!("{name}={arg:?}"))
+            .collect();
+        assert!(
+            args.iter()
+                .any(|a| a.starts_with("function=") && a.contains("titling")),
+            "{args:?}"
+        );
+        assert!(
+            args.iter()
+                .any(|a| a.starts_with("agent=") && a.contains("ghost")),
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn test_an_infrastructure_agent_declared_in_another_layer_is_accepted() {
+        let (value, _) = loaded(
+            &[
+                WITH_AGENTS,
+                "schema_version: 10\ninfrastructure:\n  titling: small\n",
+            ],
+            &[],
+            &Flags::default(),
+        );
+        assert_eq!(
+            value
+                .get("infrastructure")
+                .and_then(|i| i.get("titling"))
+                .and_then(angzarr_yaml::Value::as_str),
+            Some("small")
         );
     }
 

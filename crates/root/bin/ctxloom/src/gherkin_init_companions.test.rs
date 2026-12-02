@@ -12,7 +12,9 @@
 //!
 //! Init's questions come in a fixed order: where outputs go, when
 //! conditional guidance loads, an offer of each shipped companion on her
-//! machine, the companions by name; then the interview, then the restart.
+//! machine, the companions by name, the default remote's confirmation, the
+//! repositories to add (ended by a blank line); then the interview, then the
+//! restart.
 //! A table answers by question; a question it does not name is answered with
 //! a bare Enter (the recommendation), and the restart is declined.
 
@@ -110,7 +112,10 @@ impl World {
             typed.push('\n');
         }
         typed.push_str(&answer("Add companions by name?"));
-        typed.push_str("\nn\n");
+        // Then the end of the repositories asked for (a blank line: the
+        // scenarios run `init --bare`, which asks no default-remote
+        // confirmation and no runtime), and the restart (declined).
+        typed.push_str("\n\nn\n");
         typed
     }
 
@@ -262,7 +267,7 @@ fn includes_own(w: &mut World) {
         })
         .unwrap_or_default();
     assert!(
-        interview.contains("Phase 5 \u{2014} Close"),
+        interview.contains("Step 5 \u{2014} Content, then close"),
         "the interview lacks ctxloom's own ({context}): {interview}"
     );
 }

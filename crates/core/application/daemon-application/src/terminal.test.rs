@@ -60,6 +60,13 @@ impl Waits for Clock {
 struct Finder;
 
 impl RunnerLauncher for Finder {
+    fn launch_piped(
+        &self,
+        _: &run_ports::TurnCommand,
+    ) -> Result<run_ports::PipedProcess, run_ports::LaunchFailure> {
+        unreachable!("this fake hosts no piped process")
+    }
+
     fn launch(
         &self,
         _: &TurnCommand,

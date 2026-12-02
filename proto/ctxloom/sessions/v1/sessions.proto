@@ -72,6 +72,9 @@ message SessionState {
   optional SessionRef owner = 22;
   bool closed = 23;
   string closed_cause = 24;
+  // Who asked for the close (`SessionClosed.requester`); absent: the user, or
+  // not closed.
+  optional SessionRef closed_by = 44;
   repeated Child children = 25;
   // The free-text title `session rename` sets (S55); empty when none is.
   string title = 26;
@@ -117,6 +120,27 @@ message SessionState {
   // owed a title for that id again. A title set clears it.
   optional string title_failed_for = 37;
   string title_failure = 38;
+  // The titler failures recorded for `title_failed_for`: the next attempt is
+  // this plus one. A failure for another retitle id starts the count again.
+  uint32 title_failures = 39;
+  // When the last of them was recorded (the failure event's own time).
+  google.protobuf.Timestamp title_failed_at = 40;
+  // What the last of them said a retry needs, and the names it depended on.
+  TitleFailureKind title_failure_kind = 41;
+  string title_failure_inputs = 42;
+  // The runtime axis it was minted on (`SessionMinted.runtime`); empty: none
+  // was recorded. Every incarnation owed records it.
+  string runtime = 43;
+}
+
+// What a titler failure says about trying again.
+enum TitleFailureKind {
+  TITLE_FAILURE_KIND_UNSPECIFIED = 0;
+  // The run ended without an answer: the same launch may do better later.
+  TITLE_FAILURE_KIND_RETRYABLE = 1;
+  // The launch was refused for what the config or the hand-off holds: only a
+  // change to it (its `inputs` differing) or a retitle is worth another try.
+  TITLE_FAILURE_KIND_NEEDS_CHANGE = 2;
 }
 
 // What a session's context covers (see `SessionState.context`).
@@ -187,12 +211,15 @@ message MintSession {
   optional SessionRef owner = 9;
   // The workspace axis the session was minted on (`none`, `worktree`; a
   // session trait, owner ruling 2026-11-12): a resume works in the same
-  // place. Absent on a session from before it was recorded, which reads as
-  // `none`.
-  optional string workspace = 10;
+  // place. Empty on a mint that names none, which reads as `none`.
+  string workspace = 10;
   // The title the session is launched with (a child's, a one-shot's): held
   // as its title and counted as `titled`, so nothing generates one for it.
   optional string title = 11;
+  // The runtime axis the session is minted on (`host`, `container-rootless`,
+  // `container-rootful`): a session trait, recorded as given. Empty on a mint
+  // that names none; nothing reads it yet.
+  string runtime = 12;
 }
 
 // Record what the SessionStart hook bound: the engine's session id and
@@ -235,9 +262,13 @@ message SetSessionTitle {
     component: "ctxloom.sessions.v1.SessionState"
     emits: ["ctxloom.sessions.v1.TitleSet"]
     refuses: "ctxloom.sessions.v1.NoSession"
+    refuses: "ctxloom.sessions.v1.NotOwner"
   };
 
   string title = 1;
+  // The requester, a plain address: absent passes, as for every guarded
+  // command; present, it must be the session's owner.
+  optional SessionRef requester = 2;
 }
 
 // Offer a generated title for the session (the title policy, from a titler
@@ -268,17 +299,21 @@ message RequestRetitle {
     component: "ctxloom.sessions.v1.SessionState"
     emits: ["ctxloom.sessions.v1.RetitleRequested"]
     refuses: "ctxloom.sessions.v1.NoSession"
+    refuses: "ctxloom.sessions.v1.NotOwner"
   };
 
   // Names the request: the titler run is keyed by it.
   string id = 1;
+  // As `SetSessionTitle.requester`.
+  optional SessionRef requester = 2;
 }
 
 // A session's titler could not be hosted or ended without an answer (a fact,
 // recorded by the daemon that hosted it): the session is no longer owed a
 // title for that attempt, and says why. `retitle` is the retitle id it was
 // for, empty for the automatic title; `reason` is the failure's text, never a
-// credential. Keyed `title-failed:<session>:<retitle>`, once.
+// credential. Keyed `title-failed:<session>:<retitle>:<attempt>`, once; the
+// session refuses an `attempt` other than its failures so far plus one.
 message RecordTitleFailed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.SessionState"
@@ -287,6 +322,12 @@ message RecordTitleFailed {
 
   string retitle = 1;
   string reason = 2;
+  // The attempt it was for, counted from 1 within one retitle id.
+  uint32 attempt = 3;
+  TitleFailureKind kind = 4;
+  // The NAMES the failure depended on (never values), compared with the
+  // current ones to judge whether a `NEEDS_CHANGE` failure is worth a retry.
+  string inputs = 5;
 }
 
 // Seed rotations the store never recorded (`session adopt --yes`). Each
@@ -345,6 +386,8 @@ message SessionMinted {
   optional string workspace = 10;
   // The launch title (`MintSession.title`).
   optional string title = 11;
+  // The runtime axis the session was minted on (`MintSession.runtime`).
+  string runtime = 12;
 }
 
 // The binding the session holds after a bind. A bind that displaced an
@@ -389,6 +432,19 @@ message TitleFailed {
 
   string retitle = 1;
   string reason = 2;
+  uint32 attempt = 3;
+  TitleFailureKind kind = 4;
+  string inputs = 5;
+}
+
+// The scheduler's alarm for a titler's backoff was reached and the session,
+// re-checking it against its own failures, is owed its next attempt: a record
+// that wakes the daemon's round, folding nothing.
+message TitleRetryDue {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  // The attempt it makes owed: the failures held plus one.
+  uint32 attempt = 1;
 }
 
 message SessionAdopted {
@@ -458,6 +514,9 @@ message ResumeSession {
   // the session's own. Another is refused: claude keys a conversation by
   // its working directory, so a resume elsewhere would not find it.
   string workspace = 3;
+  // The runtime axis the resume was asked for; carried as given, read by
+  // nobody yet.
+  string runtime = 4;
 }
 
 // Re-host a daemon's child (T19, S18, S47; owner s4-Q9): owe it its next
@@ -491,6 +550,9 @@ message RehostSession {
   // lost; `drain`, handed over by a draining daemon (not counted);
   // `restart`, a restart owed (`RestartOwed`, Stage 2a; not counted).
   string cause = 2;
+  // The runtime axis the re-host was asked for; carried as given, read by
+  // nobody yet.
+  string runtime = 3;
 }
 
 // Step 10e Stage 2a (owner rulings 2026-11-20): why a session's engine is
@@ -550,6 +612,9 @@ message IncarnationOwed {
 
   uint32 incarnation = 1;
   string reason = 2;
+  // The runtime the incarnation is owed on: the session's own, as its mint
+  // recorded it (empty for a session minted without one).
+  string runtime = 3;
 }
 
 message IncarnationEnded {

@@ -43,14 +43,6 @@
     "command": "vim"
   },
   "isolation_base": "ctxloom",
-  "isolation_engines": [
-    "claude-code"
-  ],
-  "isolation_images": {
-    "claude-code": "example.com/img:1"
-  },
-  "isolation_memory_limit": "4g",
-  "isolation_pids_limit": "512",
   "llm": {
     "configs": {
       "claude-code": {

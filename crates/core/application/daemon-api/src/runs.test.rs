@@ -274,6 +274,7 @@ async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
         untrusted_settings: Vec::new(),
         grant: None,
         spec: None,
+        session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
         prompt_ref: String::new(),

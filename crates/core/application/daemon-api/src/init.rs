@@ -254,6 +254,7 @@ impl<E: Edge + 'static> Api<E> {
             caller: request.caller.clone(),
             request_id: request.request_id.clone(),
             validate_only: request.validate_only,
+            bare: true,
             ..v1::InitProjectRequest::default()
         };
         let done = self
@@ -348,7 +349,7 @@ impl<E: Edge + 'static> Api<E> {
         };
         let initialized = initialized?;
         if request.validate_only {
-            return Ok((self.previewed(&site, initialized, notices)?, None));
+            return Ok((self.previewed(&site, initialized, notices, request)?, None));
         }
         let pending = match known.as_ref() {
             Some(known) => match known.end {
@@ -421,7 +422,8 @@ impl<E: Edge + 'static> Api<E> {
         } else {
             init_application::accepted_companions(&companion_answers(&request.answers))
         };
-        if names.is_empty() && request.remotes.is_empty() {
+        let setup = !request.bare && !done.existed;
+        if names.is_empty() && request.remotes.is_empty() && !setup {
             return Ok(done);
         }
         let parent = match project {
@@ -436,6 +438,9 @@ impl<E: Edge + 'static> Api<E> {
         for remote in &request.remotes {
             let result = self.add_remote(request, &parent, remote).await;
             done.remotes.push(result);
+        }
+        if setup {
+            self.default_setup(request, &parent, &mut done).await;
         }
         Ok(done)
     }
@@ -564,11 +569,13 @@ impl<E: Edge + 'static> Api<E> {
         site: &crate::library_reads::ReadSite<'_>,
         initialized: ProjectInitialized,
         notices: Vec<v1::Notice>,
+        request: &v1::InitProjectRequest,
     ) -> Result<v1::InitProjectResponse, ApiError> {
+        let ask_runtime = !request.bare && request.runtime.is_empty();
         let asked = if initialized.existed {
             Vec::new()
         } else {
-            needs::needs(&self.shipped_available(site)?)
+            needs::needs(&self.shipped_available(site)?, ask_runtime)
                 .iter()
                 .map(need_of)
                 .collect()

@@ -365,17 +365,80 @@ impl<D: Daemons> Caller<D> {
         }
     }
 
-    /// `session_list`: this project's sessions (`all`: every project's).
-    pub async fn list_sessions(&self, all: bool) -> Result<v1::ListSessionsResponse, CallError> {
+    /// `session_list`: this project's sessions (`all`: every project's), the
+    /// ended ones too when `ended`.
+    pub async fn list_sessions(
+        &self,
+        all: bool,
+        ended: bool,
+    ) -> Result<v1::ListSessionsResponse, CallError> {
         let parent = match all {
             true => EVERY_PROJECT.to_string(),
             false => self.project.to_string(),
         };
         let request = v1::ListSessionsRequest {
             parent,
+            ended,
             ..v1::ListSessionsRequest::default()
         };
         on_daemon!(self, |api| api.list_sessions(request.clone()).await)
+    }
+
+    /// This caller's project's agents, each its id and what it says it is
+    /// for (empty, nothing), in the daemon's order: what a launch that named
+    /// no agent is refused with.
+    pub async fn agents(&self) -> Result<Vec<(String, String)>, CallError> {
+        self.agents_of(&self.project.to_string()).await
+    }
+
+    /// The agents of `project` (its parent name, `projects/<p>`), as
+    /// [`Caller::agents`] reads them.
+    pub async fn agents_of(&self, project: &str) -> Result<Vec<(String, String)>, CallError> {
+        let request = v1::ListAgentsRequest {
+            parent: project.to_string(),
+            caller: Some(self.context.clone()),
+            ..v1::ListAgentsRequest::default()
+        };
+        let listed = on_daemon!(self, |api| api.list_agents(request.clone()).await)?;
+        Ok(listed
+            .answer
+            .agents
+            .into_iter()
+            .map(|agent| {
+                let id = agent
+                    .name
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                (id, agent.description)
+            })
+            .collect())
+    }
+
+    /// `agent edit --description`: `agent` of `project` (its parent name)
+    /// given `description` in the project's own config, the Agent named by
+    /// its resource name and the mask naming the one field.
+    pub async fn describe_agent(
+        &self,
+        project: &str,
+        agent: &str,
+        description: &str,
+    ) -> Result<(), CallError> {
+        let request = v1::UpdateAgentRequest {
+            agent: Some(v1::Agent {
+                name: format!("{project}/agents/{agent}"),
+                description: description.to_string(),
+                ..<v1::Agent as Default>::default()
+            }),
+            update_mask: Some(daemon_proto::google::protobuf::FieldMask {
+                paths: vec!["description".to_string()],
+            }),
+            request_id: (self.ids)(),
+            caller: Some(self.context.clone()),
+            ..v1::UpdateAgentRequest::default()
+        };
+        on_daemon!(self, |api| api.update_agent(request.clone()).await).map(drop)
     }
 
     /// `session_show`: the session `target` names.
@@ -729,6 +792,7 @@ impl<D: Daemons> Caller<D> {
     ) -> Result<(v1::Session, bool), Called> {
         let command = sessions::SetSessionTitle {
             title: title.to_string(),
+            requester: None,
         };
         self.write(api, target, &command, key).await
     }
@@ -749,42 +813,21 @@ impl<D: Daemons> Caller<D> {
         })
     }
 
-    /// Whether the project of `target` declares the titler agent, which a
-    /// retitle asks of the daemon (a model is never inferred).
-    async fn titler_declared(&self, api: &D::Api, target: &SessionName) -> Result<bool, Called> {
-        let listed = api
-            .list_agents(v1::ListAgentsRequest {
-                parent: target.project().to_string(),
-                caller: Some(self.context.clone()),
-                ..v1::ListAgentsRequest::default()
-            })
-            .await?;
-        let wanted = format!("/agents/{}", sessions::TITLER_AGENT);
-        Ok(listed
-            .answer
-            .agents
-            .iter()
-            .any(|agent| agent.name.ends_with(&wanted)))
-    }
-
     /// `session retitle <harp>`, `child_retitle`, top's retitle key (ONE
     /// WRITER, the one implementation every frontend calls): the session's
     /// title generated again by the titler, which REPLACES the one held
     /// unless a title is set before its answer. `RequestRetitle` is sent as
-    /// the user, under an id minted once for the call. Refused
-    /// ([`CallError::NoTitler`]) where the project declares no titler agent.
+    /// the user, under an id minted once for the call. Whether the project's
+    /// config names a titling agent is the daemon's to judge: where it names
+    /// none, the session records that titling is off.
     pub async fn retitle(&self, target: &str) -> Result<Written, CallError> {
         let name = self.target(target)?;
-        let declared = on_daemon!(self, |api| self.titler_declared(api, &name).await)
-            .map_err(|error| known(error, &name))?;
-        if !declared {
-            return Err(CallError::NoTitler {
-                agent: sessions::TITLER_AGENT.to_string(),
-            });
-        }
         let call = (self.ids)();
         let key = format!("retitle:{}:{call}", name.uid());
-        let command = sessions::RequestRetitle { id: call.clone() };
+        let command = sessions::RequestRetitle {
+            id: call.clone(),
+            requester: None,
+        };
         let (session, applied) =
             on_daemon!(self, |api| self.write(api, &name, &command, &key).await)
                 .map_err(|error| known(error, &name))?;
@@ -1114,6 +1157,10 @@ impl<D: Daemons> Caller<D> {
             settings_places: entries(inputs.places),
             env: entries(inputs.env),
             title: into.title.map(str::to_string),
+            // Neither axis is named by a client yet; an unnamed one is
+            // accepted and the child runs on the host as it always did.
+            runtime: String::new(),
+            workspace: String::new(),
         };
         let key = format!("launch:{}:{}", owner.uid(), child.uid());
         Ok(self.write(api, owner, &command, &key).await?.1)
@@ -1160,6 +1207,37 @@ struct LaunchInto<'a> {
     target: Option<&'a v1::Project>,
     /// The title the child is launched with.
     title: Option<&'a str>,
+}
+
+/// What `top` asks of the daemon about the agents of the sessions it shows.
+#[allow(async_fn_in_trait)]
+pub trait AgentDescriptions {
+    /// The agents of `project` (`projects/<p>`), each its id and what it says
+    /// it is for.
+    async fn agent_descriptions(&self, project: &str) -> Result<Vec<(String, String)>, CallError>;
+
+    /// `agent edit --description` of `agent` of `project`.
+    async fn describe(
+        &self,
+        project: &str,
+        agent: &str,
+        description: &str,
+    ) -> Result<(), CallError>;
+}
+
+impl<D: Daemons> AgentDescriptions for Caller<D> {
+    async fn agent_descriptions(&self, project: &str) -> Result<Vec<(String, String)>, CallError> {
+        self.agents_of(project).await
+    }
+
+    async fn describe(
+        &self,
+        project: &str,
+        agent: &str,
+        description: &str,
+    ) -> Result<(), CallError> {
+        self.describe_agent(project, agent, description).await
+    }
 }
 
 /// The child verbs a command sends as the user (`session launch|send|clear|

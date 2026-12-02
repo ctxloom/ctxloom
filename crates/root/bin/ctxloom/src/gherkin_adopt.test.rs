@@ -197,7 +197,7 @@ fn only_credential(w: &mut World, variable: String) {
 #[given("Alice has set ctxloom up in her project")]
 fn set_up(w: &mut World) {
     w.before_run();
-    w.common.run_lines("ctxloom init", "");
+    w.common.run_lines("ctxloom init --bare", "");
     w.ran().succeeds();
     // init is the daemon's (step 10c U6): the daemon it started is stopped
     // and its directory taken away, so she has set the project up and no
@@ -838,7 +838,7 @@ fn says_when_it_ended(w: &mut World) {
     let listed = w
         .common
         .project
-        .run_with(&env, &["session", "list", "--format", "json"]);
+        .run_with(&env, &["session", "list", "--ended", "--format", "json"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
     let rows = super::super::parse_one(&listed.stdout);
     let name = format!("/sessions/{harp}");

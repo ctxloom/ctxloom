@@ -45,6 +45,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use angzarr_embedded::v1::CommandBook;
+use angzarr_embedded::Timestamp;
 use daemon_board::{run_text, Board, Message, TitleOwed};
 use pending_messages::PendingMessage;
 use runs::TurnUrgency;
@@ -211,6 +212,8 @@ pub struct Scene<'a> {
     /// The sessions (stable ids) whose ctxloom MCP server watches them now
     /// (`WatchSession`): a primary among them can be woken.
     pub wakeable: &'a BTreeSet<String>,
+    /// The instant of the plan: what a titler's backoff is measured to.
+    pub now: Timestamp,
 }
 
 impl<'a> Scene<'a> {
@@ -260,19 +263,17 @@ pub fn plan(scene: &Scene<'_>) -> Vec<Step> {
 }
 
 /// The titles owed: a titler is hosted for each live untitled session of this
-/// project that has a prompt, once (`title:<session>`).
+/// project that has a prompt, once for each attempt
+/// ([`crate::title_run_key`]).
 fn titles(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     steps.extend(
         scene
             .board
-            .titles_owed()
+            .titles_owed(scene.now)
             .into_iter()
             .filter(|owed| owed.project_id == scene.project_id)
             .map(|owed| Step::Title {
-                key: match owed.retitle.as_str() {
-                    "" => format!("title:{}", owed.session),
-                    retitle => format!("title:{}:{retitle}", owed.session),
-                },
+                key: crate::title_run_key(&owed),
                 owed,
             }),
     );
@@ -360,6 +361,7 @@ fn closes(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             .is_some_and(|o| o.children.iter().any(|c| c.session.as_ref() == Some(&me)));
         let closed = sessions::SessionClosed {
             cause: session.closed_cause.clone(),
+            requester: session.closed_by.clone(),
         };
         // Its owner, in this project or another (step 8 U2b).
         if holds {
@@ -396,6 +398,10 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             if [ORPHANED, ENDED_DRAINED, ENDED_RESTARTED].contains(&ended.cause.as_str()) {
                 continue;
             }
+            // A close its own owner asked for is no news to the owner.
+            if ended.cause == ENDED_CLOSED && child.closed_by.as_ref() == Some(owner_ref) {
+                continue;
+            }
             if let Some(told) = crate::notice(&me, &child.harp, owner_ref, ended, &owner_takes) {
                 steps.push(Step::Send(told.into()));
             }
@@ -404,9 +410,13 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             let Some(run) = scene.board.run(id, incarnation) else {
                 continue;
             };
+            // A close or a stop ends the engine, which interrupts the turn in
+            // flight on purpose, as a steer does.
+            let ending = child.closed || run.state.stop_requested;
             for ended in &run.ended_turns {
-                // A turn a steer cut was interrupted on purpose: no failure.
-                if ended.steered {
+                // A turn a steer, close or stop cut was interrupted on
+                // purpose: no failure.
+                if ended.steered || (ended.interrupted && ending) {
                     continue;
                 }
                 let key = format!("{}{id}:{incarnation}:{}", crate::NOTICE_PREFIX, ended.turn);
@@ -466,6 +476,10 @@ const ORPHANED: &str = "orphaned";
 /// Why a hosted child's incarnation ends when a draining daemon ended it to
 /// hand it over to the next daemon (OD-54).
 pub const ENDED_DRAINED: &str = "drained";
+
+/// Why a hosted child's incarnation ends when its session was closed and the
+/// daemon ended its engine for it.
+pub const ENDED_CLOSED: &str = "closed";
 
 /// Why a hosted child's incarnation ends when the daemon ended its engine to
 /// restart it with resume (step 10e Stage 2a): the session owes the next

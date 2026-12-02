@@ -1,0 +1,22 @@
+[package]
+name = "isolation-axes"
+version = "0.1.0"
+description = "The isolation axes: the runtime and workspace vocabulary, the ranking of runtimes, and the pure decision of what a run is granted. A container is never substituted or dropped to the host; an ownership mismatch is fatal"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+exit-code.workspace = true
+coded-diagnostic.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
+
+[lints]
+workspace = true

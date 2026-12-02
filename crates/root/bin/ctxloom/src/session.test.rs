@@ -185,9 +185,9 @@ fn test_all_reaches_past_the_current_project() {
     let home = Home::new();
     home.seed(HARP, &[]);
     home.seed("calm-dusty-wren", &["--project", "brisk-tall-oak"]);
-    let here = rows(&home.run(&["session", "list"]));
+    let here = rows(&home.run(&["session", "list", "--ended"]));
     assert_eq!(harps(&here), [HARP]);
-    let everywhere = rows(&home.run(&["session", "list", "--all"]));
+    let everywhere = rows(&home.run(&["session", "list", "--ended", "--all"]));
     let mut got = harps(&everywhere);
     got.sort();
     assert_eq!(got, ["amber-swift-owl", "calm-dusty-wren"]);
@@ -205,7 +205,7 @@ fn test_a_fresh_project_has_recorded_nothing() {
         (&["--format", "text"], false),
     ] {
         let mut args = flags.to_vec();
-        args.extend(["session", "list"]);
+        args.extend(["session", "list", "--ended"]);
         let ran = home.run(&args);
         assert_eq!(ran.code, 0, "{flags:?}: {}", ran.said());
         if json {
@@ -222,9 +222,9 @@ fn test_a_fresh_project_has_recorded_nothing() {
 fn test_reading_creates_nothing() {
     let home = Home::new();
     for args in [
-        &["session", "list"][..],
-        &["session", "list", "--all"],
-        &["session", "search", "x"],
+        &["session", "list", "--ended"][..],
+        &["session", "list", "--ended", "--all"],
+        &["session", "search", "x", "--ended"],
         &["session", "transcript", "list"],
     ] {
         assert_eq!(home.run(args).code, 0, "{args:?}");
@@ -269,7 +269,7 @@ fn test_showing_a_session_prints_its_record_titled_by_its_first_prompt() {
         shown.said()
     );
     assert!(shown.stdout.contains("engine:"), "{}", shown.said());
-    let listed = rows(&home.run(&["session", "list", "--format", "json"]));
+    let listed = rows(&home.run(&["session", "list", "--ended", "--format", "json"]));
     assert_eq!(
         row(&listed, HARP)["summary"],
         "Seeded prompt for amber-swift-owl."
@@ -291,7 +291,7 @@ fn test_the_listing_takes_each_sessions_state_from_its_lock() {
     );
     home.seed("calm-dusty-wren", &["--transcript", "--ended-ago", "7200"]);
     let _running = home.running("amber-swift-owl");
-    let listed = rows(&home.run(&["session", "list", "--all", "--format", "json"]));
+    let listed = rows(&home.run(&["session", "list", "--ended", "--all", "--format", "json"]));
     assert_eq!(row(&listed, "amber-swift-owl")["state"], state("live"));
     assert!(
         row(&listed, "amber-swift-owl").get("end_time").is_none(),
@@ -304,7 +304,7 @@ fn test_the_listing_takes_each_sessions_state_from_its_lock() {
         state("unknown"),
         "no lock file"
     );
-    let text = home.run(&["session", "list", "--all", "--format", "text"]);
+    let text = home.run(&["session", "list", "--ended", "--all", "--format", "text"]);
     assert_eq!(text.code, 0, "{}", text.said());
     assert!(text.stdout.contains("STATE"), "{}", text.stdout);
 }
@@ -399,9 +399,9 @@ fn test_a_phrase_from_the_first_prompt_finds_the_session() {
     let home = Home::new();
     home.seed(HARP, &["--transcript"]);
     home.seed("brisk-copper-moth", &["--transcript"]);
-    let found = rows(&home.run(&["session", "search", "amber-swift-owl.", "--all"]));
+    let found = rows(&home.run(&["session", "search", "amber-swift-owl.", "--all", "--ended"]));
     assert_eq!(harps(&found), [HARP]);
-    let by_title = rows(&home.run(&["session", "search", "Seeded", "prompt", "--all"]));
+    let by_title = rows(&home.run(&["session", "search", "Seeded", "prompt", "--all", "--ended"]));
     assert_eq!(by_title.len(), 2);
 }
 
@@ -442,7 +442,7 @@ fn test_keep_marks_the_listing_and_undo_releases_it() {
     home.finished(HARP);
     let kept = home.run(&["session", "keep", HARP]);
     assert_eq!(kept.code, 0, "{}", kept.said());
-    let listed = rows(&home.run(&["session", "list", "--all", "--format", "json"]));
+    let listed = rows(&home.run(&["session", "list", "--ended", "--all", "--format", "json"]));
     assert_eq!(row(&listed, HARP)["kept"], true);
     let removal = home.run(&["session", "remove", HARP, "--yes"]);
     assert_ne!(removal.code, 0, "{}", removal.said());
@@ -453,7 +453,7 @@ fn test_keep_marks_the_listing_and_undo_releases_it() {
     );
     assert!(files::exists(home.native_file(HARP)));
     assert_eq!(home.run(&["session", "keep", HARP, "--undo"]).code, 0);
-    let listed = rows(&home.run(&["session", "list", "--all", "--format", "json"]));
+    let listed = rows(&home.run(&["session", "list", "--ended", "--all", "--format", "json"]));
     assert!(row(&listed, HARP).get("kept").is_none());
     let removal = home.run(&["session", "remove", HARP, "--yes"]);
     assert_eq!(removal.code, 0, "{}", removal.said());
@@ -487,7 +487,7 @@ fn test_remove_reports_before_it_removes() {
         "{all}"
     );
     assert!(files::exists(home.native_file(HARP)));
-    let listed = home.run(&["session", "list", "--all"]);
+    let listed = home.run(&["session", "list", "--ended", "--all"]);
     assert!(said(&listed).contains(HARP), "{}", listed.said());
 }
 
@@ -505,7 +505,7 @@ fn test_remove_yes_takes_the_index_entry_and_the_transcript_and_leaves_the_outpu
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert!(!files::exists(home.native_file(HARP)));
     assert!(files::exists(&essence), "the output dir is the human's");
-    let listed = home.run(&["session", "list", "--all"]);
+    let listed = home.run(&["session", "list", "--ended", "--all"]);
     assert!(!said(&listed).contains(HARP), "{}", listed.said());
 }
 
@@ -548,7 +548,7 @@ fn test_remove_yes_destroys_the_whole_session_its_directory_lock_and_events() {
     );
     let shown = home.run(&["session", "show", HARP]);
     assert_ne!(shown.code, 0, "its events are gone: {}", shown.said());
-    let listed = home.run(&["session", "list", "--all"]);
+    let listed = home.run(&["session", "list", "--ended", "--all"]);
     assert!(!said(&listed).contains(HARP), "{}", listed.said());
     assert!(
         said(&listed).contains("brisk-copper-moth"),
@@ -733,7 +733,7 @@ fn test_a_rename_sets_the_title_and_moves_nothing() {
     );
     assert_eq!(shown["title"], "the auth refactor");
     assert!(files::exists(&essence), "the output folder did not move");
-    let listed = rows(&home.run(&["session", "list", "--all"]));
+    let listed = rows(&home.run(&["session", "list", "--ended", "--all"]));
     assert_eq!(harps(&listed), [HARP.to_string()]);
 }
 
@@ -897,7 +897,7 @@ fn test_import_gives_the_listing_go_gives_for_each_sidecar_generation() {
     assert_eq!(report["imported"].as_array().unwrap().len(), 3, "{report}");
     assert_eq!(report["left"].as_array().unwrap().len(), 0, "{report}");
 
-    let listed = rows(&home.run(&["session", "list", "--all", "--format", "json"]));
+    let listed = rows(&home.run(&["session", "list", "--ended", "--all", "--format", "json"]));
     let owl = row(&listed, "amber-swift-owl");
     assert_eq!(owl["engine"], "claude-code");
     assert_eq!(owl["start_time"], "2026-04-10T00:00:00Z");
@@ -950,7 +950,7 @@ fn test_a_rerun_of_import_adds_nothing() {
     home.go_sessions();
     assert_eq!(home.run(&["session", "import"]).code, 0);
     let before = home
-        .run(&["session", "list", "--all", "--format", "json"])
+        .run(&["session", "list", "--ended", "--all", "--format", "json"])
         .stdout;
     let again = home.run(&["session", "import"]);
     assert_eq!(again.code, 0, "{}", again.said());
@@ -958,7 +958,7 @@ fn test_a_rerun_of_import_adds_nothing() {
     assert_eq!(report["imported"].as_array().unwrap().len(), 0, "{report}");
     assert_eq!(report["already"].as_array().unwrap().len(), 3, "{report}");
     assert_eq!(
-        home.run(&["session", "list", "--all", "--format", "json"])
+        home.run(&["session", "list", "--ended", "--all", "--format", "json"])
             .stdout,
         before
     );

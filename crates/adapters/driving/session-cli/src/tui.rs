@@ -524,13 +524,13 @@ fn session_keys_of(asks_focused: bool, log_focused: bool) -> &'static str {
 /// the focus.
 fn help_of(frame: &Frame) -> &'static str {
     if frame.details_open {
-        return " esc back to log  up/down select  q quit";
+        return " esc back to log  a agent description  up/down select  q quit";
     }
     match (frame.asks_focused, frame.log_focused) {
         (_, true) => " pgup/pgdn page  home oldest  end newest  wheel scroll  tab table  q quit",
         (true, false) => " up/down ask  1-9 answer  tab log  q quit",
         (false, false) => {
-            " up/down select  tab asks  1-9 answer  f filter  s sort  r reverse  q quit"
+            " up/down select tab asks 1-9 answer f filter s sort r reverse e ended q quit"
         }
     }
 }

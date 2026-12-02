@@ -11,6 +11,7 @@
 pub mod capture;
 pub mod checkout;
 pub mod compose;
+pub mod containers;
 pub mod daemon;
 pub mod error;
 pub mod frontend;
@@ -54,6 +55,10 @@ pub use capture::{
 };
 pub use checkout::{checkout_file, checkout_harp, checkout_tree, mint_checkout_harp};
 pub use compose::engines;
+/// The container runtime's diagnostics, for the binary's catalog test: the
+/// binary reaches the engine adapter through this crate only.
+#[cfg(any(test, feature = "test-support"))]
+pub use container_runtime::diagnostic_samples as container_diagnostic_samples;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{LibError, EN_US};
@@ -157,6 +162,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
     ];
     sources.extend(sessions_application::CATALOGS);
     sources.extend(isolation_application::CATALOGS);
+    sources.push(container_application::EN_US);
     sources.push(worktree_git::EN_US);
     sources.extend([library_tree::EN_US, library_api::EN_US]);
     sources.push(tasks_ports::EN_US);
@@ -169,6 +175,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         run_application::EN_US,
         run_launcher::EN_US,
     ]);
+    sources.push(container_runtime::EN_US);
     sources.extend(hook_listener::CATALOGS);
     sources.push(hook_tls::EN_US);
     sources.push(engine_claude::EN_US);

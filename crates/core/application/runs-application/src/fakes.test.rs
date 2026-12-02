@@ -255,8 +255,9 @@ impl World {
                 started_at: None,
                 depth,
                 owner: None,
-                workspace: None,
+                workspace: String::new(),
                 title: None,
+                runtime: String::new(),
             },
         ))
         .await
@@ -287,6 +288,7 @@ impl World {
                 grant: None,
                 untrusted_settings: Vec::new(),
                 spec: None,
+                session_runtime: String::new(),
             },
         ))
         .await

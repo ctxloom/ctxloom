@@ -287,6 +287,20 @@ fn test_create_refuses_a_name_that_is_there_and_edit_a_name_that_is_not() {
     assert_eq!(mem.writes(), 0);
 }
 
+// A write of one agent leaves the agents the config already holds.
+#[test]
+fn test_writing_one_agent_keeps_the_others_the_config_holds() {
+    let (library, mem) =
+        world_with("schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n");
+    write(&library, "other", &dev(), false).result.unwrap();
+    let text = mem.config(Scope::Project).unwrap();
+    assert!(
+        text.contains("\n  dev:\n    engine: claude-code\n"),
+        "{text}"
+    );
+    assert!(text.contains("\n  other:\n"), "{text}");
+}
+
 // agent.feature: An edit naming only --runtime leaves every other axis intact
 #[test]
 fn test_an_edit_changes_only_the_axes_it_names() {
@@ -702,10 +716,7 @@ fn test_a_runtime_that_replaces_the_engine_s_is_said_when_written() {
         "{weaker}"
     );
     let swapped = said("container-rootful", "swapped");
-    assert!(
-        swapped.contains("notice-runtime-ownership-swap"),
-        "{swapped}"
-    );
+    assert!(swapped.contains("notice-runtime-weakens"), "{swapped}");
     assert_eq!(said("container-rootless", "same"), "");
 }
 

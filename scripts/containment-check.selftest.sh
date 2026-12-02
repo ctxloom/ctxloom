@@ -38,6 +38,7 @@ expect() { # code, dir, label, [rule id the failure must name]
 runtime=crates/adapters/driven/container-runtime/src/lib.rs
 cli=crates/adapters/driving/container-cli/src/lib.rs
 crate_allow='crates/adapters/driven/container-runtime/* | * | the engine adapter'
+detector_allow='crates/core/ports/run-ports/src/dotenv_seal_key.rs | G7 | the notice detector that says a .env names a seal key'
 
 # the_clean_fixture_passes
 expect 0 "$(fixture 'fn f() { let rt = tokio::runtime::Runtime::new(); let _ = Runtime::word(); }')" the_clean_fixture_passes
@@ -106,6 +107,17 @@ expect 1 "$(fixture 'const F: &str = "--privileged";')" "G9: --privileged" G9
 expect 1 "$(fixture 'const F: &str = "--cap-add=ALL";')" "G9: --cap-add" G9
 expect 1 "$(fixture 'const S: &str = "/run/user/1000/podman/podman.sock";')" "G9: an engine socket" G9
 expect 0 "$(fixture 'const F: &str = "--privileged";' "$crate_allow" "$runtime")" "G9: container-runtime may name them"
+
+# G7: the seal-key variable names
+detector=crates/core/ports/run-ports/src/dotenv_seal_key.rs
+expect 1 "$(fixture 'const V: &str = "CTXLOOM_SEAL_KEY";')" "G7: the seal-key name in another crate" G7
+expect 1 "$(fixture 'const V: &str = "CTXLOOM_SEAL_KEY_PREVIOUS";')" "G7: the previous-keys name in another crate" G7
+expect 1 "$(fixture 'fn f() { let _ = r#"export CTXLOOM_SEAL_KEY=x"#; }')" "G7: a raw string holding the name" G7
+expect 0 "$(fixture 'const V: [&str; 2] = ["CTXLOOM_SEAL_KEY", "CTXLOOM_SEAL_KEY_PREVIOUS"];' "$detector_allow" "$detector")" "G7: the notice's detector may name them"
+expect 1 "$(fixture 'const V: &str = "CTXLOOM_SEAL_KEY";' 'crates/core/application/x/* | G9 | another rule only' )" "G7: an allowance covers only its own rules" G7
+expect 0 "$(fixture '#[cfg(test)]
+mod tests { const V: &str = "CTXLOOM_SEAL_KEY"; }')" "G7: a cfg(test) module"
+expect 0 "$(fixture 'const V: &str = "CTXLOOM_SEAL_KEY";' '*.test.rs | * | test: test files assert on the names' crates/core/application/x/src/lib.test.rs)" "G7: a test file by path"
 
 # The allow file
 expect 1 "$(fixture 'struct S;' "$crate_allow" "$runtime")" every_allow_entry_matches_a_hit

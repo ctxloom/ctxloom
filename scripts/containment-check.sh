@@ -17,11 +17,14 @@
 #      or ContainerSpec, in crates/adapters/driven/engine-*,
 #      crates/adapters/driving/* (but container-cli) or run-launcher's
 #      src/launch.rs. NO allowance covers production code there.
+#   G7 seal key: the literals `CTXLOOM_SEAL_KEY` and `CTXLOOM_SEAL_KEY_PREVIOUS`
+#      (any string containing them). The project's `.env` is no key source; only
+#      run-ports' notice detector names them, and test code.
 #   G9 root flags: `--privileged`, `--cap-add`, `--device`, `--security-opt`,
 #      `--userns`, `docker.sock`, `podman.sock` as literals.
 # The Rust rules are ast-grep's (scripts/containment-rules/); comments are not
 # scanned, and code under `#[cfg(test)]`/`#[cfg(any(test, ..))]` is test code.
-# G7, G8, G10-G12 land with the files they govern (r11 7.2-7.3).
+# G8, G10-G12 land with the files they govern (r11 7.2-7.3).
 #
 # Scanned: crates/**/*.rs, crates/**/Cargo.toml, and as user-facing text
 # crates/**/*.ftl, README.md and docs/**/*.md but for docs/reviews, docs/plans
@@ -52,7 +55,7 @@ import fnmatch, json, os, re, subprocess, sys, tomllib
 
 config = sys.argv[1]
 ALLOW = "scripts/containment-allow.txt"
-RULES = {"G1", "G2", "G3", "G4", "G5", "G6", "G9"}
+RULES = {"G1", "G2", "G3", "G4", "G5", "G6", "G7", "G9"}
 ENGINE = re.compile(r"(?i)\b(podman|docker|wsl)")
 ZONE = ("crates/adapters/driven/engine-*", "crates/adapters/driving/*", "crates/*/run-launcher/src/launch.rs")
 ZONE_OUT = ("crates/adapters/driving/container-cli/*",)
@@ -95,7 +98,7 @@ def is_user_text(path):
 all_files = sorted(set(files()))
 hits = []  # (rule id, display rule, file, line, text)
 
-# G2-G6, G9 in Rust: ast-grep.
+# G2-G7, G9 in Rust: ast-grep.
 if os.path.isdir("crates"):
     out = subprocess.run(
         ["ast-grep", "scan", "--config", config, "--json=stream", "crates"],

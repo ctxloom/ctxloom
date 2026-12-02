@@ -13,5 +13,8 @@ crates/core/application/container-application/* | G2 | the `ctxloom container` c
 crates/adapters/driving/container-cli/* | G2 | the `ctxloom container` command group, which names the engines it checks and prunes (r11 7.4)
 crates/core/domain/isolation-axes/* | G3,G4 | the axis vocabulary: the one place the runtime words and variants are spelled, which every other crate takes them from (r11 7.3, G3)
 
+# --- the seal key (r11 7.3, G7) ---
+crates/core/ports/run-ports/src/dotenv_seal_key.rs | G7 | the notice's detector: the one place the seal-key variable names are spelled, to say a .env that names one is ignored
+
 # --- test code, fixtures and features, by path (owner ruling 2026-12-02) ---
 *.test.rs | * | test: unit test files (the `#[path = "x.test.rs"] mod tests` convention) assert on the words the production code takes from the boundary

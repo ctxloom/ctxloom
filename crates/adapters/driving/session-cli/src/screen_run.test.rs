@@ -100,6 +100,8 @@ impl TopFeed for Feed {
 #[derive(Default)]
 struct Source {
     logs: RefCell<Vec<bool>>,
+    /// The `ended` of each watch opened.
+    ended: RefCell<Vec<bool>>,
 }
 
 impl TopSource for Source {
@@ -108,9 +110,9 @@ impl TopSource for Source {
         _: bool,
         make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
     ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
-        self.logs
-            .borrow_mut()
-            .push(make("projects/p", "projects/p")?.all_logs);
+        let request = make("projects/p", "projects/p")?;
+        self.logs.borrow_mut().push(request.all_logs);
+        self.ended.borrow_mut().push(request.ended);
         Ok(Some(Box::new(Feed(Some(snapshot())))))
     }
 
@@ -243,6 +245,40 @@ fn moving_the_selection_keeps_the_one_watch_that_carries_every_log() {
     let (_, source, _) = run(&[], vec![vec![key(Key::Down)], vec![quit()]]);
     let asked = source.logs.borrow();
     assert_eq!(*asked, [true], "the watch was opened again");
+}
+
+// The ended sessions are left out of the watch unless `--ended` asks, and
+// `e` turns them on or off: each turn opens the watch again, asking for what
+// is now wanted, and the screen says which.
+#[test]
+fn the_ended_key_opens_the_watch_again_asking_for_the_ended_or_not() {
+    let (frames, source, _) = run(
+        &[],
+        vec![
+            vec![key(Key::Char('e'))],
+            vec![key(Key::Char('e'))],
+            vec![quit()],
+        ],
+    );
+    assert_eq!(*source.ended.borrow(), [false, true, false]);
+    assert!(
+        frames
+            .iter()
+            .any(|f| f.status.iter().any(|l| l.contains("ended sessions shown"))),
+        "shown is said"
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|f| f.status.iter().any(|l| l.contains("ended sessions hidden"))),
+        "hidden is said"
+    );
+}
+
+#[test]
+fn the_ended_flag_starts_the_watch_asking_for_them_and_the_key_turns_them_off() {
+    let (_, source, _) = run(&["--ended"], vec![vec![key(Key::Char('e'))], vec![quit()]]);
+    assert_eq!(*source.ended.borrow(), [true, false]);
 }
 
 #[test]

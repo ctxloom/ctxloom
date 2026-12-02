@@ -309,16 +309,53 @@ async fn host_one_shot(
     done
 }
 
+/// What an error of a titler's run says about trying again, by its VARIANT,
+/// never its text: a launch the plan or the run's rules refuse, or whose
+/// pieces cannot be had, needs a change before another try can differ; an end
+/// without an answer may do better later. `None` for an end the daemon
+/// caused: that is no failure of the titler, and its attempt is owed again.
+fn failure_kind(error: &run_application::RunError) -> Option<sessions::TitleFailureKind> {
+    use run_application::RunError;
+    use sessions::TitleFailureKind::{NeedsChange, Retryable};
+    match error {
+        RunError::Plan(_)
+        | RunError::Refused(_)
+        | RunError::Project(_)
+        | RunError::Resume(_)
+        | RunError::TooLong(_)
+        | RunError::BatchArguments(_)
+        | RunError::Sealing(_)
+        | RunError::ProgramNotFound(_) => Some(NeedsChange),
+        RunError::Stopped { .. } => None,
+        RunError::Lock(_)
+        | RunError::Session(_)
+        | RunError::Launch(_)
+        | RunError::NotStarted { .. }
+        | RunError::Turn { .. }
+        | RunError::EmptyAnswer
+        | RunError::NotEnded { .. }
+        | RunError::Hosted(_)
+        | RunError::Unreached(_)
+        | RunError::Called(_) => Some(Retryable),
+    }
+}
+
 /// The fact a titler's failure records on the session it was for: its run
 /// could not be hosted or ended without an answer, said by the code of its
-/// error (never a secret). None for a run that is no titler's, or answered.
+/// error (never a secret), its kind by the error's variant. None for a run
+/// that is no titler's, or answered, or ended by the daemon.
 fn title_failure(
     request: &run_application::OneShot,
     done: &Done<Answer>,
 ) -> Option<session_policies::KeyedFact<sessions::RecordTitleFailed>> {
     let purpose = request.titling.as_ref()?;
     let error = done.result.as_ref().err()?;
-    session_policies::title_failed(purpose, coded_diagnostic::Diagnostic::code(error))
+    let failure = session_policies::TitleFailure {
+        reason: coded_diagnostic::Diagnostic::code(error).to_string(),
+        kind: failure_kind(error)?,
+        inputs: purpose.inputs.clone(),
+    };
+    session_policies::title_failed(purpose, &failure)
 }
 
 /// Record that failure on the session's stream (event-sourced: the board

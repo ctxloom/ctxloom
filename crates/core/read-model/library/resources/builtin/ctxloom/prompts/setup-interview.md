@@ -369,15 +369,28 @@ with `ctxloom agent list`, then tell the user how to use what they built
 (`ctxloom run --agent orchestrator`, which fans the code reviewers out via
 `child_launch` when asked).
 
-### 4d. ctxloom's own agents — distiller and triage
+### 4d. ctxloom's own agents — titling, distilling and triage
 
-ctxloom itself calls an LLM: to distil bundle content, and to judge whether a
-deferred task's revive condition has fired. Those calls are
+ctxloom itself calls an LLM: to title sessions, to distil bundle content, and
+to judge whether a deferred task's revive condition has fired. Those calls are
 ordinary runs, so they need ordinary agents — set them up here, with the user,
-the same as any other.
+the same as any other, then NAME them in the config's `infrastructure` map:
 
-Create a `distiller` and a `triage` agent. They take the same flags as
-anything above, and the two that matter are:
+```yaml
+infrastructure:
+  titling: <agent name>
+  distilling: <agent name>
+```
+
+The names are the user's: an agent called `distiller` has no meaning of its
+own. One agent may serve both functions, or each may have its own (a small
+local model for titles, a stronger one for distilling). A function with no key
+is OFF and ctxloom says so (a session whose titling is off shows
+`infrastructure-titling-off` as why it has no generated title); it never
+quietly picks a default model.
+
+Create the agents (and a `triage` agent for trigger verdicts). They take the
+same flags as anything above, and the two that matter are:
 
 - `--engine` — these run often and on cheap work, so a small fast model is
   usually right; the user chooses, you explain the trade-off.
@@ -386,6 +399,11 @@ anything above, and the two that matter are:
   consequence plainly: if the user containerises their work agents and leaves
   these on the host, ctxloom's OWN LLM calls — over session transcripts and
   bundle content — run on the host with no boundary.
+- Credentials — a titling agent runs in the environment its session's own
+  launch recorded (for a child) and in none for a session a person started, so
+  a titling agent that needs a credential cannot title such a session. A local
+  engine that needs none (opencode on Ollama) can; say so when the user picks
+  one.
 
 Their `--profiles` are a real choice, not a formality. Behavioural guidance
 (write tests first, use this linter) is noise to a summariser and can distort
@@ -393,8 +411,8 @@ it; domain guidance (the glossary, the architecture vocabulary, what this
 project's terms mean) is what makes a distillation or a trigger verdict
 sensible rather than generic. Steer toward the latter.
 
-Nothing falls back if these are missing: a project without them cannot distil
-or evaluate triggers, and the command says so rather than quietly using some
+Nothing falls back if these are missing: a project without them cannot title,
+distil or evaluate triggers, and the command says so rather than quietly using some
 built-in default. That is deliberate — a hidden default is how ctxloom's own
 LLM calls drifted out of the user's control in the first place.
 

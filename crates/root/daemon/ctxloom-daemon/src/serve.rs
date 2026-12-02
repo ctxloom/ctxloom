@@ -846,10 +846,8 @@ async fn start(
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .distilling(Arc::new(DistillWrites(distilling)))
-    .titling(Arc::new(TitleHostings {
-        calls: titling,
-        env: env.vars_utf8(),
-    }));
+    .titling(Arc::new(TitleHostings { calls: titling }))
+    .dated(Arc::new(SystemClock));
     let launcher = timed(launcher, pace)
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
@@ -2150,19 +2148,36 @@ impl daemon_application::Distilling for DistillWrites {
     }
 }
 
-/// What hosts a session's titler: the daemon API's one-shot for it, in the
-/// daemon's OWN process environment (no client sent one).
+/// What hosts a session's titler: the daemon API's one-shot for it, run as
+/// the agent the project's config names for titling, in what the titled
+/// session's own launch handed over. The daemon's OWN process environment is
+/// never a titler's: it is scrubbed on purpose (`DAEMON_ENV`).
 struct TitleHostings {
     calls: Arc<dyn daemon_api::Calls>,
-    env: Vec<(String, String)>,
 }
 
 impl daemon_application::TitleHosting for TitleHostings {
     fn host_request(
         &self,
         owed: &daemon_board::TitleOwed,
-    ) -> Option<daemon_application::HostRequest> {
-        self.calls.title_request(owed, &self.env)
+        handed: &daemon_application::ChildInputs,
+    ) -> daemon_application::TitleHost {
+        self.calls.title_request(owed, handed)
+    }
+}
+
+/// The system's wall clock, which a titler's backoff is measured on.
+struct SystemClock;
+
+impl daemon_application::WallClock for SystemClock {
+    fn now(&self) -> angzarr_embedded::Timestamp {
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        angzarr_embedded::Timestamp {
+            seconds: i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
+            nanos: i32::try_from(since.subsec_nanos()).unwrap_or(0),
+        }
     }
 }
 

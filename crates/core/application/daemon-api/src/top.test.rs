@@ -4,6 +4,8 @@
 use daemon_proto::v1;
 
 use crate::server::tests::{fixture, refused, resolve, Fixture, COMMIT};
+use crate::titles::tests::{Declaring, WITHOUT_TITLER, WITH_TITLER};
+use crate::titles::TITLING_OFF;
 use session_index::State;
 
 const PROJECT: &str = "projects/calm-quiet-heron";
@@ -299,6 +301,43 @@ async fn a_view_that_asks_for_ended_sessions_has_them() {
         .unwrap();
     let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
     assert_eq!(names(&snapshot), vec![session_name("ended-quiet-wren")]);
+}
+
+// With no states named, the view holds every session but the ended, as a
+// listing does (the live and the unknown); `ended` adds the ended ones.
+#[tokio::test]
+async fn a_view_leaves_out_the_ended_unless_asked_with_the_flag() {
+    let f = opened(&["amber-swift-owl", "ended-quiet-wren", "unknown-calm-wren"]).await;
+    f.locks
+        .0
+        .lock()
+        .unwrap()
+        .insert("unknown-calm-wren".to_string(), State::Unknown);
+    let seen = |ended: bool| {
+        let api = &f.api;
+        let wanted = v1::WatchTopRequest { ended, ..request() };
+        async move {
+            let mut stream = api.watch_top(wanted).await.unwrap();
+            let mut seen = names(&snapshot_of(next_of(&mut stream).await.unwrap()));
+            seen.sort();
+            seen
+        }
+    };
+    assert_eq!(
+        seen(false).await,
+        [
+            session_name("amber-swift-owl"),
+            session_name("unknown-calm-wren")
+        ]
+    );
+    assert_eq!(
+        seen(true).await,
+        [
+            session_name("amber-swift-owl"),
+            session_name("ended-quiet-wren"),
+            session_name("unknown-calm-wren")
+        ]
+    );
 }
 
 #[tokio::test]
@@ -966,4 +1005,25 @@ async fn mint_owned(f: &Fixture, harp: &str, owner: &str) {
         .handle(sessions::keyed_book(cover, &mint, &format!("mint:{harp}")))
         .await
         .unwrap();
+}
+
+// A session awaiting a titler, in a project whose config names none, is said
+// to have titling off as the top view reads it; the config is read, nothing is
+// recorded on the session.
+#[tokio::test]
+async fn the_top_view_says_titling_is_off_where_the_config_names_no_titling_agent() {
+    let failure_in = |layer: &'static str| async move {
+        let f = fixture(vec!["calm-quiet-heron"]);
+        f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+        f.mint("amber-swift-owl").await;
+        f.prompt("amber-swift-owl").await;
+        f.catch_up().await;
+        let api = f.reading(std::sync::Arc::new(Declaring(layer)));
+        let mut stream = api.watch_top(request()).await.unwrap();
+        let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
+        assert_eq!(snapshot.sessions.len(), 1);
+        snapshot.sessions[0].title_failure.clone()
+    };
+    assert_eq!(failure_in(WITHOUT_TITLER).await, TITLING_OFF);
+    assert_eq!(failure_in(WITH_TITLER).await, "");
 }

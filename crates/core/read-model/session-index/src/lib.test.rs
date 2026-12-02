@@ -266,6 +266,9 @@ fn a_failed_titler_is_the_records_title_failure() {
     let fact = sessions::RecordTitleFailed {
         retitle: String::new(),
         reason: "run-credential-refused".to_string(),
+        attempt: 1,
+        kind: sessions::TitleFailureKind::NeedsChange,
+        inputs: String::new(),
     };
     project.run_book(
         &mut index,

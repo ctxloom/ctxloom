@@ -293,9 +293,13 @@ impl daemon_api_client::DaemonApi for Launching {
     }
     async fn list_sessions(
         &self,
-        _: daemon_proto::v1::ListSessionsRequest,
+        r: daemon_proto::v1::ListSessionsRequest,
     ) -> Result<daemon_proto::v1::ListSessionsResponse, daemon_api_client::Called> {
-        unreachable!()
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("list {} ended={}", r.parent, r.ended));
+        Ok(daemon_proto::v1::ListSessionsResponse::default())
     }
     async fn search_sessions(
         &self,
@@ -545,6 +549,39 @@ fn session_caller(daemons: &Launching) -> daemon_api_client::Caller<Launching> {
     .unwrap_or_else(|_| panic!("a name"))
 }
 
+// `session_list` leaves the ended sessions out unless `ended` asks for them,
+// the rule of `session list` and `ctxloom top`, carried on the request.
+#[tokio::test]
+async fn session_list_asks_for_the_ended_sessions_only_with_the_flag() {
+    let daemons = Launching::default();
+    for given in [json!({}), json!({"ended": true}), json!({"all": true})] {
+        super::dispatch(
+            &session_caller(&daemons),
+            &Engine::default(),
+            "session_list",
+            &args(given),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("listed"));
+    }
+    assert_eq!(
+        *daemons.0.lock().unwrap(),
+        [
+            "list projects/calm-quiet-heron ended=false",
+            "list projects/calm-quiet-heron ended=true",
+            "list projects/- ended=false"
+        ]
+    );
+}
+
+// The tool's schema offers `ended`, a boolean, beside `all`.
+#[test]
+fn session_list_offers_the_ended_flag() {
+    let listed = super::tools();
+    let tool = listed.iter().find(|t| t.name == "session_list").unwrap();
+    assert_eq!(tool.input_schema["properties"]["ended"]["type"], "boolean");
+}
+
 // `child_repurpose`: ONE call writes the clear, the title and the task (two
 // commands through the coordinator and a send), and answers the child with
 // its id.
@@ -573,8 +610,8 @@ async fn child_repurpose_clears_titles_and_sends_in_one_call() {
     );
 }
 
-// `child_retitle` is the shared client's `retitle`: it needs its child, and a
-// daemon that lists no titler agent refuses it with that code.
+// `child_retitle` is the shared client's `retitle`: it needs its child, and
+// asks the daemon, which says on the session whether titling is on.
 #[tokio::test]
 async fn child_retitle_needs_its_child_and_goes_through_the_shared_retitle() {
     let refused = super::dispatch(
@@ -585,14 +622,14 @@ async fn child_retitle_needs_its_child_and_goes_through_the_shared_retitle() {
     )
     .await;
     assert!(refused.is_err(), "no child");
-    let refused = super::dispatch(
+    let asked = super::dispatch(
         &session_caller(&Launching::default()),
         &Engine::default(),
         "child_retitle",
         &args(json!({"child": "brisk-copper-moth"})),
     )
     .await;
-    assert!(refused.is_err(), "the fake daemon lists no agents");
+    assert!(asked.is_ok(), "{asked:?}");
 }
 
 #[tokio::test]

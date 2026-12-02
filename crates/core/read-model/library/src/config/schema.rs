@@ -280,6 +280,10 @@ fn engine_block() -> Node {
     ])
 }
 
+/// The functions of ctxloom's own that an agent can be named for
+/// (`infrastructure.<function>`): the closed set the schema accepts.
+pub const INFRASTRUCTURE: [&str; 2] = ["titling", "distilling"];
+
 /// The schema of a config (`resources/schema/input/config-schema.json`).
 fn root() -> Node {
     Node::Object {
@@ -359,6 +363,17 @@ fn root() -> Node {
                 )])),
             ),
             ("agents", map_of(binding())),
+            // Owner ruling 2026-12-01: ctxloom's own functions each name an
+            // agent; a function with no key is off.
+            (
+                "infrastructure",
+                object(
+                    INFRASTRUCTURE
+                        .iter()
+                        .map(|function| (*function, non_empty()))
+                        .collect(),
+                ),
+            ),
             ("default_agent", string()),
             (
                 "ui",
@@ -845,13 +860,14 @@ pub(crate) fn field_order(path: &[String]) -> Vec<String> {
 
 /// The top-level keys, in the order a section is named: `config show nonsense`
 /// lists them.
-pub const SECTIONS: [&str; 19] = [
+pub const SECTIONS: [&str; 20] = [
     "schema_version",
     "engines",
     "editor",
     "config",
     "sync",
     "agents",
+    "infrastructure",
     "default_agent",
     "workspace",
     "runtime",

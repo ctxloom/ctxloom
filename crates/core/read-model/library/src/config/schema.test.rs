@@ -28,7 +28,7 @@ fn test_a_config_using_every_key_correctly_has_no_violation() {
 fn test_an_unknown_top_level_key_is_named_with_the_keys_there_are() {
     assert_eq!(
         texts("schema_version: 8\nzzz: 1\n"),
-        ["unknown key `zzz` in config.yaml: ctxloom does not know it (known keys at the top level: agents, companions, config, daemon, default_agent, delegation, editor, engines, isolation_base, legacy, non_tty_format, output, runtime, schema_version, session_purge_age, session_reap_age, session_transcript_retention, shell_timeout, sync, ui, workspace)"]
+        ["unknown key `zzz` in config.yaml: ctxloom does not know it (known keys at the top level: agents, companions, config, daemon, default_agent, delegation, editor, engines, infrastructure, isolation_base, legacy, non_tty_format, output, runtime, schema_version, session_purge_age, session_reap_age, session_transcript_retention, shell_timeout, sync, ui, workspace)"]
     );
     // The inline profiles block, the native mcp block and the retired turn cap
     // are keys the schema does not describe.
@@ -190,8 +190,9 @@ fn test_the_sections_are_the_top_level_keys_in_go_s_order() {
     assert_eq!(SECTIONS[0], "schema_version");
     assert_eq!(SECTIONS[1], "engines");
     // Owner ruling 134: `permissions` is no longer a section.
-    assert_eq!(SECTIONS.len(), 19);
-    assert_eq!(SECTIONS[18], "non_tty_format");
+    assert_eq!(SECTIONS.len(), 20);
+    assert_eq!(SECTIONS[19], "non_tty_format");
+    assert!(SECTIONS.contains(&"infrastructure"));
     assert!(!SECTIONS.contains(&"permissions"));
 }
 
@@ -805,4 +806,28 @@ fn test_a_literal_that_looks_like_a_secret_is_found_and_a_reference_is_not() {
         ["engines.claude-code.env.KEY", "agents.dev.env.TOKEN"]
     );
     assert!(secret_literals(&parse("agents:\n  dev:\n    engine: claude-code\n")).is_empty());
+}
+
+// Owner ruling 2026-12-01: ctxloom's own functions each name an agent, in a
+// closed map.
+#[test]
+fn test_infrastructure_names_an_agent_per_function() {
+    let doc = "schema_version: 10\ninfrastructure:\n  titling: titler\n  distilling: distiller\n";
+    assert_eq!(texts(doc), Vec::<String>::new());
+}
+
+#[test]
+fn test_an_unknown_infrastructure_function_is_refused_naming_the_functions_there_are() {
+    assert_eq!(
+        texts("schema_version: 10\ninfrastructure:\n  summarising: x\n"),
+        ["unknown key `infrastructure.summarising` in config.yaml: ctxloom does not know it (known keys at `infrastructure`: distilling, titling)"]
+    );
+}
+
+#[test]
+fn test_an_infrastructure_agent_name_must_not_be_empty() {
+    assert_eq!(
+        texts("schema_version: 10\ninfrastructure:\n  titling: ''\n").len(),
+        1
+    );
 }

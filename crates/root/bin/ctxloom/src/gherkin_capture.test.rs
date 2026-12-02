@@ -747,7 +747,7 @@ fn transcript_ends_late(w: &mut World) {
 #[then("the session is listed as ended under its own name")]
 fn listed_ended_by_harp(w: &mut World) {
     let harp = w.harp();
-    let ran = w.run_now(&["session", "list", "--format", "json"]);
+    let ran = w.run_now(&["session", "list", "--ended", "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(
         listed_state(&ran.stdout, &harp).as_deref(),
@@ -937,7 +937,7 @@ fn resumed_after_clear(w: &mut World) {
 const WATCHED_STUB: &str = r#"here="$(dirname "$0")"
 harp="${CTXLOOM_SESSION##*/}"
 echo "$harp" > "$here/watched-harp"
-ctxloom session list --format json > "$here/live-list" 2> "$here/live-list.err"
+ctxloom session list --ended --format json > "$here/live-list" 2> "$here/live-list.err"
 ctxloom session rename "$harp" "titled while live" --format json > "$here/live-rename" 2>&1
 echo "$?" > "$here/live-rename.code"
 ctxloom session remove "$harp" --yes --format json > "$here/live-remove" 2>&1
@@ -1045,7 +1045,7 @@ fn remove_refused_live(w: &mut World) {
 #[then("after it ended, its session is listed as ended under its own name")]
 fn listed_ended(w: &mut World) {
     let harp = w.watched_harp();
-    let ran = w.run_now(&["session", "list", "--format", "json"]);
+    let ran = w.run_now(&["session", "list", "--ended", "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(
         listed_state(&ran.stdout, &harp).as_deref(),

@@ -1883,46 +1883,93 @@ fn a_bind_on_an_unbound_session_records_a_new_engine_version_alone() {
     assert_eq!(changed.unwrap().engine_version, "2.0");
 }
 
-fn title_failed(retitle: &str, reason: &str) -> crate::RecordTitleFailed {
+fn title_failed(
+    retitle: &str,
+    attempt: u32,
+    kind: crate::TitleFailureKind,
+) -> crate::RecordTitleFailed {
     crate::RecordTitleFailed {
         retitle: retitle.to_string(),
-        reason: reason.to_string(),
+        reason: "runs-no-credential".to_string(),
+        attempt,
+        kind,
+        inputs: "agent=small".to_string(),
     }
 }
 
+const RETRYABLE: crate::TitleFailureKind = crate::TitleFailureKind::Retryable;
+const NEEDS_CHANGE: crate::TitleFailureKind = crate::TitleFailureKind::NeedsChange;
+
 #[test]
-fn a_failed_titler_is_recorded_once_for_its_attempt_and_a_title_clears_it() {
+fn a_failed_titler_is_recorded_with_its_attempt_kind_and_inputs() {
     let mut session = Session::minted();
-    let key = "title-failed:s:";
-    let recorded = session.fact(title_failed("", "no credential"), key);
+    let recorded = session.fact(title_failed("", 1, NEEDS_CHANGE), "title-failed:s::1");
     assert_eq!(
         recorded,
         vec![SessionEvent::TitleFailed(crate::TitleFailed {
             retitle: String::new(),
-            reason: "no credential".to_string(),
+            reason: "runs-no-credential".to_string(),
+            attempt: 1,
+            kind: NEEDS_CHANGE,
+            inputs: "agent=small".to_string(),
         })]
     );
     let state = session.state();
     assert_eq!(state.title_failed_for.as_deref(), Some(""));
-    assert_eq!(state.title_failure, "no credential");
-    // A resend is a duplicate, and so is the same attempt under another key.
+    assert_eq!(state.title_failures, 1);
+    assert_eq!(state.title_failure, "runs-no-credential");
+    assert_eq!(state.title_failure_kind, i32::from(NEEDS_CHANGE));
+    assert_eq!(state.title_failure_inputs, "agent=small");
+    assert!(state.title_failed_at.is_some());
+}
+
+#[test]
+fn a_failure_is_refused_unless_its_attempt_is_the_failures_so_far_plus_one() {
+    let mut session = Session::minted();
     assert!(session
-        .fact(title_failed("", "no credential"), key)
+        .fact(title_failed("", 2, RETRYABLE), "title-failed:s::2")
         .is_empty());
-    assert!(session
-        .fact(title_failed("", "other words"), "title-failed:s:again")
-        .is_empty());
-    // A new attempt (a retitle) is its own failure; a title set ends it.
     assert_eq!(
         session
-            .fact(title_failed("q1", "x"), "title-failed:s:q1")
+            .fact(title_failed("", 1, RETRYABLE), "title-failed:s::1")
             .len(),
         1
     );
+    // The same attempt again (a racing second daemon, a late resend) counts once.
+    assert!(session
+        .fact(title_failed("", 1, RETRYABLE), "title-failed:s::1:again")
+        .is_empty());
+    assert_eq!(
+        session
+            .fact(title_failed("", 2, RETRYABLE), "title-failed:s::2")
+            .len(),
+        1
+    );
+    assert!(session
+        .fact(title_failed("", 4, RETRYABLE), "title-failed:s::4")
+        .is_empty());
+    assert_eq!(session.state().title_failures, 2);
+}
+
+#[test]
+fn a_retitle_counts_its_own_failures_and_a_title_ends_them() {
+    let mut session = Session::minted();
+    session.fact(title_failed("", 1, RETRYABLE), "title-failed:s::1");
+    // Another retitle id starts the count again at 1.
+    assert_eq!(
+        session
+            .fact(title_failed("q1", 1, RETRYABLE), "title-failed:s:q1:1")
+            .len(),
+        1
+    );
+    assert_eq!(session.state().title_failures, 1);
     session.run(title("mine")).unwrap();
     let state = session.state();
     assert_eq!(state.title_failed_for, None);
+    assert_eq!(state.title_failures, 0);
     assert!(state.title_failure.is_empty());
     // A stream holding no session records nothing.
-    assert!(Session::new().fact(title_failed("", "x"), key).is_empty());
+    assert!(Session::new()
+        .fact(title_failed("", 1, RETRYABLE), "title-failed:s::1")
+        .is_empty());
 }

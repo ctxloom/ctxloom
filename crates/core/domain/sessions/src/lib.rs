@@ -33,10 +33,12 @@ mod names;
 mod projects;
 mod refusal;
 mod rejection;
+mod retry;
 mod state;
 mod wake;
 
 use angzarr_embedded::Timestamp;
+use scheduler::RecordAlarmReached;
 
 /// The session aggregate's commands, one variant per command type.
 pub type SessionCommand = SessionStateCommand;
@@ -70,6 +72,10 @@ pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;
 pub use rejection::{SessionRejection, EN_US};
+pub use retry::{
+    title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry, DeliverToSessions,
+    TITLE_RETRYABLE_ATTEMPTS, TITLE_RETRY_ALARM_PREFIX,
+};
 pub use state::{
     Child, NameClaimState, OpenRemoval, ProjectNameState, ProjectState, SessionState, NAMES_DOMAIN,
     PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN, SESSION_DOMAIN,
@@ -101,24 +107,12 @@ fn minted_applied(state: &mut SessionState, minted: &SessionMinted, recorded_at:
 pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timestamp) {
     match event {
         SessionEvent::SessionMinted(minted) => minted_applied(state, minted, recorded_at),
-        SessionEvent::EngineSessionBound(bound) => {
-            if let Some(displaced) = &bound.displaced {
-                // A displaced binding joins the lineage once: a duplicate
-                // entry would convert the same segment twice on a rebuild.
-                if !state
-                    .rotations
-                    .iter()
-                    .any(|r| r.native_id == displaced.native_id)
-                {
-                    state.rotations.push(stamped(displaced, recorded_at));
-                }
-            }
-            state.native_id = bound.native_id.clone();
-            state.transcript_path = bound.transcript_path.clone();
-            state.engine_version = bound.engine_version.clone();
-        }
+        SessionEvent::EngineSessionBound(bound) => session_bound(state, bound, recorded_at),
         SessionEvent::KeptChanged(changed) => state.kept = changed.kept,
-        SessionEvent::TitleSet(_) | SessionEvent::TitleFailed(_) => title_event(state, event),
+        SessionEvent::TitleSet(_) | SessionEvent::TitleFailed(_) => {
+            on_title(state, event, recorded_at)
+        }
+        SessionEvent::TitleRetryDue(_) => {}
         SessionEvent::RetitleRequested(requested) => state.retitle = requested.id.clone(),
         SessionEvent::SessionAdopted(adopted) => {
             for rotation in &adopted.rotations {
@@ -326,6 +320,24 @@ fn launch_titled(state: &mut SessionState, title: Option<&str>) {
     }
 }
 
+/// An engine session bound: the displaced binding joins the lineage once (a
+/// duplicate entry would convert the same segment twice on a rebuild), and
+/// the binding is the session's.
+fn session_bound(state: &mut SessionState, bound: &EngineSessionBound, recorded_at: Timestamp) {
+    if let Some(displaced) = &bound.displaced {
+        if !state
+            .rotations
+            .iter()
+            .any(|r| r.native_id == displaced.native_id)
+        {
+            state.rotations.push(stamped(displaced, recorded_at));
+        }
+    }
+    state.native_id = bound.native_id.clone();
+    state.transcript_path = bound.transcript_path.clone();
+    state.engine_version = bound.engine_version.clone();
+}
+
 /// A title recorded: held, a title given from now on, and generated or not.
 fn titled(state: &mut SessionState, set: &TitleSet) {
     state.title = set.title.clone();
@@ -336,16 +348,24 @@ fn titled(state: &mut SessionState, set: &TitleSet) {
     state.retitle.clear();
     state.title_failed_for = None;
     state.title_failure.clear();
+    state.title_failures = 0;
+    state.title_failed_at = None;
+    state.title_failure_kind = 0;
+    state.title_failure_inputs.clear();
 }
 
 /// Fold a title's event: set, or failed to be written (for which attempt, and
 /// why).
-fn title_event(state: &mut SessionState, event: &SessionEvent) {
+fn on_title(state: &mut SessionState, event: &SessionEvent, recorded_at: Timestamp) {
     match event {
         SessionEvent::TitleSet(set) => titled(state, set),
         SessionEvent::TitleFailed(failed) => {
+            state.title_failures = failures_for(state, &failed.retitle) + 1;
             state.title_failed_for = Some(failed.retitle.clone());
             state.title_failure = failed.reason.clone();
+            state.title_failed_at = Some(recorded_at);
+            state.title_failure_kind = i32::from(failed.kind);
+            state.title_failure_inputs = failed.inputs.clone();
         }
         _ => {}
     }
@@ -366,11 +386,6 @@ fn title_set(
         }),
     )
 }
-
-/// The agent a session's titler runs under: the one `init` sets up as the
-/// distiller. A project that declares none generates no titles and refuses a
-/// retitle.
-pub const TITLER_AGENT: &str = "distiller";
 
 /// The longest generated title, in characters.
 pub const GENERATED_TITLE_CHARS: usize = 60;
@@ -399,15 +414,47 @@ fn retitle_requested(
     }))
 }
 
-/// What a failed titler records: the failure, on a live session, once for
-/// the attempt it was for; `None` when that attempt's failure is held.
+/// The titler failures held for the retitle id `retitle`: the count restarts
+/// with each id, and a title set ends it.
+pub fn failures_for(held: &SessionState, retitle: &str) -> u32 {
+    if held.title_failed_for.as_deref() == Some(retitle) {
+        held.title_failures
+    } else {
+        0
+    }
+}
+
+/// What a failed titler records: the failure, on a live session, for the
+/// attempt that follows the failures held; `None` for any other attempt (a
+/// resend, a failure that raced a later one, one out of order).
 fn title_failed(held: &SessionState, failed: &RecordTitleFailed) -> Option<TitleFailed> {
-    (live(held).is_ok() && held.title_failed_for.as_deref() != Some(failed.retitle.as_str())).then(
-        || TitleFailed {
+    (live(held).is_ok() && failed.attempt == failures_for(held, &failed.retitle) + 1).then(|| {
+        TitleFailed {
             retitle: failed.retitle.clone(),
             reason: failed.reason.clone(),
-        },
-    )
+            attempt: failed.attempt,
+            kind: failed.kind,
+            inputs: failed.inputs.clone(),
+        }
+    })
+}
+
+/// What the scheduler's alarm reached records: the next titler attempt owed,
+/// when `alarm` is the retry alarm armed for the failure held, at the instant
+/// it was armed, on a live session whose failure is retryable; else `None`.
+fn title_retry_due(
+    held: &SessionState,
+    root: &[u8],
+    alarm: &RecordAlarmReached,
+) -> Option<TitleRetryDue> {
+    let failed_at = held.title_failed_at?;
+    let failures = held.title_failures;
+    let retryable = held.title_failure_kind == i32::from(TitleFailureKind::Retryable);
+    let ours = alarm.alarm_id == title_retry_alarm(root, failures);
+    let due = title_retry_at(failed_at, failures) == Some(alarm.at);
+    (live(held).is_ok() && retryable && ours && due).then(|| TitleRetryDue {
+        attempt: failures + 1,
+    })
 }
 
 /// What a suggested title records: a generated `TitleSet`, or `None` when a

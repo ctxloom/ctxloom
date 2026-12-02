@@ -315,15 +315,15 @@ pub trait Calls: Send + Sync {
         let _ = due;
         Box::pin(async { Err(not_served("write_distilled")) })
     }
-    /// The one-shot that titles a session owed a generated title, in the
-    /// daemon's own `env`; none where the project declares no titler agent.
+    /// What titles a session owed a generated title, as `handed` (its
+    /// session's recorded launch) has the agent run.
     fn title_request(
         &self,
         owed: &daemon_board::TitleOwed,
-        env: &[(String, String)],
-    ) -> Option<daemon_application::HostRequest> {
-        let _ = (owed, env);
-        None
+        handed: &daemon_application::ChildInputs,
+    ) -> daemon_application::TitleHost {
+        let _ = (owed, handed);
+        daemon_application::TitleHost::Skip
     }
     /// `WatchSession` (the terminal wake): the session's signals, a stream
     /// the edge pumps from a blocking thread.
@@ -622,9 +622,9 @@ impl<E: Edge + 'static> Calls for Api<E> {
     fn title_request(
         &self,
         owed: &daemon_board::TitleOwed,
-        env: &[(String, String)],
-    ) -> Option<daemon_application::HostRequest> {
-        Api::title_request(self, owed, env)
+        handed: &daemon_application::ChildInputs,
+    ) -> daemon_application::TitleHost {
+        Api::title_request(self, owed, handed)
     }
 
     fn create_hand_off(&self, request: v1::CreateHandOffRequest) -> Answer<'_, v1::HandOff> {
@@ -1735,6 +1735,9 @@ impl<E: Edge + 'static> Api<E> {
         // When the session's stream last changed as the index folded it (the
         // index's lock let go first: it is the fold's own).
         session.state_change_time = self.parts.index.last_recorded(&record.id).map(Into::into);
+        if let Some(titling) = self.titling_off() {
+            titling.mark([&mut session]);
+        }
         let owed = self.parts.pending.pending().pending(&record.id);
         {
             let index = self.parts.index.index();
@@ -1821,6 +1824,9 @@ impl<E: Edge + 'static> Api<E> {
             session.state_change_time =
                 self.parts.index.last_recorded(&session.uid).map(Into::into);
         }
+        if let Some(titling) = self.titling_off() {
+            titling.mark(found.iter_mut().map(|(session, _)| session));
+        }
         Ok(found)
     }
 
@@ -1834,7 +1840,7 @@ impl<E: Edge + 'static> Api<E> {
             .under(&request.parent)
             .await?
             .into_iter()
-            .filter(|(session, _)| in_state(session, request.state))
+            .filter(|(session, _)| shown_in_state(session, request.state, request.ended))
             .filter(|(_, view)| !request.has_transcript || view.captured.is_some())
             .filter(|(session, _)| request.oneshots || !session.internal)
             .map(|(mut session, view)| {
@@ -1861,7 +1867,7 @@ impl<E: Edge + 'static> Api<E> {
             .under(&request.parent)
             .await?
             .into_iter()
-            .filter(|(session, _)| in_state(session, request.state))
+            .filter(|(session, _)| shown_in_state(session, request.state, request.ended))
             .filter(|(session, _)| request.oneshots || !session.internal)
             .filter(|(_, view)| view.matches(&request.words))
             .map(|(session, _)| session)
@@ -1924,6 +1930,16 @@ fn state_of(state: State) -> v1::session::State {
 /// Whether `session` is in `state` (unspecified: any).
 fn in_state(session: &v1::Session, state: i32) -> bool {
     state == v1::session::State::Unspecified as i32 || session.state == state
+}
+
+/// Whether a listing or a search shows `session`: it is in `state`
+/// (unspecified: any), and an ended one is shown only when `ended` asks for
+/// it or `state` names it.
+fn shown_in_state(session: &v1::Session, state: i32, ended: bool) -> bool {
+    let hidden = session.state == v1::session::State::Ended as i32
+        && !ended
+        && state != v1::session::State::Ended as i32;
+    in_state(session, state) && !hidden
 }
 
 #[cfg(test)]

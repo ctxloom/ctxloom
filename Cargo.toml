@@ -183,7 +183,7 @@ init-application = { path = "crates/core/application/init-application" }
 setup-api = { path = "crates/core/application/setup-api" }
 setup-cli = { path = "crates/adapters/driving/setup-cli" }
 isolation-ports = { path = "crates/core/ports/isolation-ports" }
-isolation = { path = "crates/core/read-model/isolation" }
+isolation-axes = { path = "crates/core/domain/isolation-axes" }
 isolation-application = { path = "crates/core/application/isolation-application" }
 worktree-git = { path = "crates/adapters/driven/worktree-git" }
 tasks-ports = { path = "crates/core/ports/tasks-ports" }

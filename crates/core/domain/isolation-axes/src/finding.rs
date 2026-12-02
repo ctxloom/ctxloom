@@ -4,7 +4,7 @@ use std::fmt;
 
 use coded_diagnostic::{code, Arg, Diagnostic};
 
-use crate::Ownership;
+use crate::{Ownership, Runtime};
 
 /// Why a run's isolation cannot be had. Never downgraded by `--degraded`.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -29,10 +29,37 @@ impl Finding {
     }
 }
 
-pub(crate) fn word(ownership: Ownership) -> &'static str {
-    match ownership {
-        Ownership::Rootless => "container-rootless",
-        Ownership::Rootful => "container-rootful",
+fn word(ownership: Ownership) -> &'static str {
+    Runtime::Container(ownership).word()
+}
+
+/// An axis word nothing names. Not a finding: it is a bad input, and says so.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Unknown {
+    Runtime { value: String },
+    Workspace { value: String },
+}
+
+impl fmt::Display for Unknown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl Diagnostic for Unknown {
+    fn code(&self) -> &str {
+        match self {
+            Unknown::Runtime { .. } => code!("runtime-unknown"),
+            Unknown::Workspace { .. } => code!("workspace-unknown"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            Unknown::Runtime { value } | Unknown::Workspace { value } => {
+                vec![("value", value.as_str().into())]
+            }
+        }
     }
 }
 
@@ -86,6 +113,12 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(Finding::ImageUnavailable {
             demanded: Ownership::Rootful,
+        }),
+        Box::new(Unknown::Runtime {
+            value: "rkt".to_string(),
+        }),
+        Box::new(Unknown::Workspace {
+            value: "clone".to_string(),
         }),
     ]
 }

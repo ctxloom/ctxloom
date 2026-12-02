@@ -33,10 +33,12 @@ mod names;
 mod projects;
 mod refusal;
 mod rejection;
+mod retry;
 mod state;
 mod wake;
 
 use angzarr_embedded::Timestamp;
+use scheduler::RecordAlarmReached;
 
 /// The session aggregate's commands, one variant per command type.
 pub type SessionCommand = SessionStateCommand;
@@ -70,6 +72,10 @@ pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;
 pub use rejection::{SessionRejection, EN_US};
+pub use retry::{
+    title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry, DeliverToSessions,
+    TITLE_RETRYABLE_ATTEMPTS, TITLE_RETRY_ALARM_PREFIX,
+};
 pub use state::{
     Child, NameClaimState, OpenRemoval, ProjectNameState, ProjectState, SessionState, NAMES_DOMAIN,
     PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN, SESSION_DOMAIN,
@@ -102,6 +108,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         SessionEvent::TitleSet(_) | SessionEvent::TitleFailed(_) => {
             on_title(state, event, recorded_at)
         }
+        SessionEvent::TitleRetryDue(_) => {}
         SessionEvent::RetitleRequested(requested) => state.retitle = requested.id.clone(),
         SessionEvent::SessionAdopted(adopted) => {
             for rotation in &adopted.rotations {
@@ -420,6 +427,24 @@ fn title_failed(held: &SessionState, failed: &RecordTitleFailed) -> Option<Title
             kind: failed.kind,
             inputs: failed.inputs.clone(),
         }
+    })
+}
+
+/// What the scheduler's alarm reached records: the next titler attempt owed,
+/// when `alarm` is the retry alarm armed for the failure held, at the instant
+/// it was armed, on a live session whose failure is retryable; else `None`.
+fn title_retry_due(
+    held: &SessionState,
+    root: &[u8],
+    alarm: &RecordAlarmReached,
+) -> Option<TitleRetryDue> {
+    let failed_at = held.title_failed_at?;
+    let failures = held.title_failures;
+    let retryable = held.title_failure_kind == i32::from(TitleFailureKind::Retryable);
+    let ours = alarm.alarm_id == title_retry_alarm(root, failures);
+    let due = title_retry_at(failed_at, failures) == Some(alarm.at);
+    (live(held).is_ok() && retryable && ours && due).then(|| TitleRetryDue {
+        attempt: failures + 1,
     })
 }
 

@@ -129,14 +129,6 @@ pub struct TitleOwed {
     pub needs_change_since: Option<String>,
 }
 
-/// The most titler attempts one retitle id gets when its failures are
-/// retryable.
-pub const TITLE_RETRYABLE_ATTEMPTS: u32 = 3;
-
-/// How long after its failure a retryable attempt waits, seconds, by the
-/// failures so far (1 minute, 10 minutes, 1 hour).
-const TITLE_BACKOFF_SECONDS: [i64; 3] = [60, 600, 3600];
-
 /// A titler run whose answer waits to be offered to its session as a title.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TitleDue {
@@ -440,7 +432,7 @@ impl Board {
     /// delegated agent's (a one-shot is never titled), untitled, with a first
     /// prompt, and owed an attempt: the first, or the one after the failures
     /// recorded for the retitle id, when the failure's kind and age allow it
-    /// (retryable: under [`TITLE_RETRYABLE_ATTEMPTS`] and past its backoff;
+    /// (retryable: under [`sessions::TITLE_RETRYABLE_ATTEMPTS`] and past its backoff;
     /// needs-change: listed with the inputs it failed on, for the caller to
     /// compare). An attempt whose titler run is enqueued is asked, unless that
     /// run ended without an answer for want of a daemon to finish it (a stop,
@@ -681,9 +673,8 @@ fn retry_gate(
     if state.title_failure_kind == i32::from(sessions::TitleFailureKind::NeedsChange) {
         return Some(Some(state.title_failure_inputs.clone()));
     }
-    let wait = *TITLE_BACKOFF_SECONDS.get(usize::try_from(failures - 1).ok()?)?;
-    let failed_at = state.title_failed_at.unwrap_or_default();
-    (failures < TITLE_RETRYABLE_ATTEMPTS && now.seconds >= failed_at.seconds + wait).then_some(None)
+    let due = sessions::title_retry_at(state.title_failed_at.unwrap_or_default(), failures)?;
+    (now.seconds >= due.seconds).then_some(None)
 }
 
 #[cfg(test)]

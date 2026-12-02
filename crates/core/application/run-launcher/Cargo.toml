@@ -12,7 +12,6 @@ coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
 isolation-ports.workspace = true
 pending-launches.workspace = true
-ports.workspace = true
 run-ports.workspace = true
 env-template.workspace = true
 runs.workspace = true

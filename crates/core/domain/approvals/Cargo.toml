@@ -12,7 +12,6 @@ angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded-macros.workspace = true
 approvals-proto.workspace = true
-prost.workspace = true
 # An ask's expiry is the scheduler's alarm (U5: the arm policy towards it,
 # its delivery, and the reached fact the aggregate handles).
 scheduler.workspace = true

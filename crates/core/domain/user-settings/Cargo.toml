@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 angzarr-embedded-macros.workspace = true
-prost.workspace = true
 # The stream's root is the UUIDv5 of its name, as every ctxloom root is.
 sessions.workspace = true
 user-settings-proto.workspace = true

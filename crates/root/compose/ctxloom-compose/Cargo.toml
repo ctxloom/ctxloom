@@ -19,7 +19,6 @@ content-fs.workspace = true
 editor-process.workspace = true
 companion-probe.workspace = true
 doctor-checks.workspace = true
-init-application.workspace = true
 reclaim-application.workspace = true
 auth-application.workspace = true
 ctxloom-ports.workspace = true
@@ -54,7 +53,6 @@ tasks-ports.workspace = true
 project-registry.workspace = true
 session-files.workspace = true
 sessions-application.workspace = true
-system.workspace = true
 # taskloom's harp ids and the Names port they implement, by commit.
 harp-names.workspace = true
 os.workspace = true
@@ -76,14 +74,11 @@ trust.workspace = true
 # A library tree (step 10a U0): its aggregate, its wire types (the
 # checkout's view) and the model the daemon registers and keeps warm.
 library-tree.workspace = true
-# The permission asks (step 8 U4): registered in the kernel, read by the API.
-approvals.workspace = true
 runs-application.workspace = true
 run-ports.workspace = true
 run-application.workspace = true
 run-launcher.workspace = true
 host-launcher.workspace = true
-credentials.workspace = true
 # The read models the daemon registers in its kernel (S32), sharing one fold
 # with its catch-ups, their gaps filled from the store.
 # The daemon's one launcher (T18), which the root only composes.
@@ -99,7 +94,6 @@ daemon-proto.workspace = true
 # Each session's hold of capture facts (s4-Q14, H2): a hook holds there.
 fact-spool.workspace = true
 # The test-only commands' sample list and the daemon's answers.
-serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

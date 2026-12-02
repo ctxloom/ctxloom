@@ -32,6 +32,7 @@ isolation a property of the runtime, not a request to the engine —
 some vendor CLIs ignore env-var isolation hints and write
 credentials/state to a global path regardless.
 
-A bad or missing agent name silently degrades to `host`+`none` with only
-a stderr warning, discarding the runtime and permissions you asked for —
-confirm the name resolves before trusting the isolation you requested.
+An agent name that resolves to no defined agent is refused
+(`library-application-launch-no-agent`). Only `--degraded` lets a run whose
+undefined name is the configured default agent go ahead, with no agent: none
+of the runtime and permissions you requested.

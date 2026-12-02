@@ -12,7 +12,9 @@
 //!
 //! Init's questions come in a fixed order: where outputs go, when
 //! conditional guidance loads, an offer of each shipped companion on her
-//! machine, the companions by name; then the interview, then the restart.
+//! machine, the companions by name, the default remote's confirmation, the
+//! repositories to add (ended by a blank line); then the interview, then the
+//! restart.
 //! A table answers by question; a question it does not name is answered with
 //! a bare Enter (the recommendation), and the restart is declined.
 
@@ -110,7 +112,10 @@ impl World {
             typed.push('\n');
         }
         typed.push_str(&answer("Add companions by name?"));
-        typed.push_str("\nn\n");
+        // Then the default remote's confirmation (declined: the scenarios
+        // stay off the network), the end of the repositories asked for (a
+        // blank line), and the restart (declined).
+        typed.push_str("\nn\n\nn\n");
         typed
     }
 

@@ -531,7 +531,7 @@ content tree.
 
 INIT ANSWERS ONE MESSAGE (owner ruling 2026-11-19, batch 3; ruling 146): the
 apply's `InitProjectRequest` carries each `--remote` (`remotes`, additive,
-named `personal`, `personal-2`, ...) and the apply, after the project is
+named `personal`, `personal-2`, ...), and a first init's ctxloom-default and typed repositories (the last section of "Built-in content") and the apply, after the project is
 made, registers each as `remote create` registers it
 (`Api::create_remote_write`) and each companion its answers accepted as
 `companion add` does, each under a request id derived from the init's own
@@ -5090,7 +5090,7 @@ in the project `stale` where a dry `materialize --yes` of the default
 agent's profiles, for the kinds the record says it claimed, would change or
 take something out.
 
-## Built-in content (owner rulings 110, 111, narrowed by 117, 123, 126-128)
+## Built-in content (owner rulings 110, 111, narrowed by 117, 123, 126-128; init's remotes, ruling of 2026-12-02)
 
 ctxloom ships ONE bundle in the binary, `ctxloom`, its operational prompts:
 `prompts/setup-interview.md` (the interview `ctxloom init` opens with and
@@ -5103,8 +5103,9 @@ model with, read through the catalog as init's interview is), in
 carries no fragment, profile or tag, no profile includes it, and no session
 is handed it; only the init and distill activities read it. The four
 ctxloom-default bundles are no longer built in, and `init` and `config
-create` seed a BARE `default` profile that inherits nothing (accepted cost: a
-fresh project has no coding guidance until a remote is added). The catalog
+create` seed a BARE `default` profile that inherits nothing: coding guidance
+comes from a remote, and a first `init` registers ctxloom-default as one (see
+the last paragraph of this section). The catalog
 lists it under the read-only built-in origin `ctxloom/builtin` (ruling 127;
 `Catalog::with_builtins`, joined by the composition root through
 `Library::with_builtins`; `bundle list` gives `origin: BUILTIN` (OD-40) in
@@ -5123,10 +5124,25 @@ refused (`library-application-write-builtin-read-only`), its fix naming the
 override (`bundle export ctxloom <bundles dir>`); an export, and an import of
 the name, are not writes to it. Under `test-support` only,
 `CTXLOOM_TEST_NO_BUILTINS` withholds it, so the Go-parity and Go-ported tests
-(`Project::on_gos_catalog`) hold the catalog Go had. `init` and `config
-create` seed no remote (the registry is empty) and `init` pulls nothing.
-Divergence from Go: Go seeded and cloned the `ctxloom-default` remote and
-pulled the profile's dependencies; that repository stays an ordinary remote.
+(`Project::on_gos_catalog`) hold the catalog Go had. `config create` seeds no remote (the registry is empty). A FIRST `init`
+registers ctxloom-default (`init_application::DEFAULT_REMOTE_ID` and
+`DEFAULT_REMOTE_URL`, `https://github.com/ctxloom/ctxloom-default`; owner
+ruling 2026-12-02, which supersedes rulings 110 and 111 for `init`) as a
+trusted remote through the path `--remote` takes (`InitRemote` in
+`InitProjectRequest.remotes`, then `remote create`'s register-and-clone), so a
+first run has content to browse. `--no-default-remote` leaves it out. At a
+terminal the CLI confirms it as `[Y/n]`, then asks for more repositories one at
+a time (`owner/repo` or a URL, a blank line to finish), each added as
+`--remote` adds one (named `personal`, `personal-2`, ...). Off a terminal
+nothing is asked: the flags alone apply, and the output says no additional
+repositories were asked for (text: a line on stdout; json:
+`additional_remotes_note`, set by the client, which knows whether it asked).
+A re-run asks nothing and registers only what `--remote` names. A clone that
+fails (offline) never fails init: the remote stays registered and the coded
+notice `deps-application-notice-remote-not-fetched` says its content was not
+fetched. The seeded `default` profile stays bare; the content is the remote's,
+chosen in the setup interview, and `init prompt` tells the LLM to ask which
+repositories to add and pass them as `--remote`.
 
 ## Distill (plan step 5, finishes M3; owner T30, S51, OD-38, OD-39)
 

@@ -3,17 +3,24 @@
 # NOT ported: the scenario tagged @pending: the first-init rule's first (it
 #   asks its questions over a pty, and says what it chose for the rest, which
 #   is not built). The rule's companion scenarios run with a terminal stood in.
-# Divergence from Go (owner rulings 110, 111, 117): a first init seeds no
-#   remote, pulls nothing, and seeds a bare default profile.
+# Divergence from Go (owner rulings 117 and of 2026-12-02): a first init seeds
+#   a bare default profile, and registers ctxloom-default as a trusted remote
+#   (cloning it as `remote create` does), unless --no-default-remote.
 @doc
 Feature: init — the setup interview, and what it does to a project that already has one
 
   Covers: `ctxloom init` and `ctxloom init prompt`.
 
   `init` is the command someone runs once. On a directory with no `.ctxloom` it
-  scaffolds the project: its config, an empty remotes registry, and a BARE
-  default profile that inherits nothing, so nothing is cloned or pulled and
-  it works offline. Then — on a terminal — it hands
+  scaffolds the project: its config, a BARE default profile that inherits
+  nothing, and ctxloom-default (github.com/ctxloom/ctxloom-default) as a trusted
+  remote, which `--no-default-remote` leaves out. At a terminal it confirms that
+  remote as `[Y/n]` and asks for more bundle repositories, one at a time (an
+  `owner/repo` or a URL, a blank line to finish), each added as `--remote`
+  adds one. Off a terminal nothing is asked and only the flags apply, and the
+  output says no additional repositories were asked for. A remote whose clone
+  fails (offline) stays registered, and a coded warning says its content was
+  not fetched; init goes on. Then — on a terminal — it hands
   the whole thing to your engine for one setup interview:
   companions, then profiles and content, then agents bound to them. It writes
   no engine file into the project: the interview, like every `ctxloom run`, is
@@ -26,12 +33,15 @@ Feature: init — the setup interview, and what it does to a project that alread
   closed input (end of input, no one to answer) declines, as does anything else.
 
   WHAT THIS FILE COVERS, AND WHAT IT DELIBERATELY DOES NOT. A first-time init
-  on a NEW `.ctxloom` reaches no network: its default profile is bare and
-  its setup interview is built in (owner rulings 110, 111, 117). The
-  fresh-project scenarios here run off a terminal, so no question is asked
-  and no session launched: they prove what the scaffold leaves, with nothing
-  fetched. The pending fresh-project rule answers init's questions over a real
-  pty with the setup session skipped (`--skip-launch`). The other scenarios
+  on a NEW `.ctxloom` reaches the network only for the remotes it registers
+  (ctxloom-default, and any `--remote`): its default profile is bare and its
+  setup interview is built in. The fresh-project scenarios here run off a
+  terminal, so no question is asked and no session launched: they prove what
+  the scaffold leaves and what is registered. The questions themselves
+  (the default remote's confirmation and the repository loop) are proved
+  against the CLI's terminal port in setup-cli's unit tests, and over a
+  stood-in terminal in j000200_setup.feature and the companion scenarios
+  below, because a real pty is not in this harness. The other scenarios
   run against a project that ALREADY has a `.ctxloom` directory, which takes
   init's already-exists branch: no questions, no scaffold. That branch is not
   a lesser case — it is what every re-run of `init` does, and it is where the
@@ -137,11 +147,12 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the output contains "file:///tmp/acceptance-remote.git"
       And the output does not contain "registered"
 
-  Rule: A first init seeds a bare default profile, and nothing is fetched for it
+  Rule: A first init seeds a bare default profile, and registers ctxloom-default beside it
 
     The default profile a first init seeds inherits nothing and names no
-    bundle (owner ruling 117, narrowing 110 and 111): a fresh project starts
-    with no coding guidance until she adds a remote. A first init seeds no
+    bundle (owner ruling 117): coding guidance comes from a remote, and a
+    first init registers ctxloom-default as one (owner ruling of 2026-12-02).
+    `--no-default-remote` leaves it out, and then a first init registers no
     remote, clones nothing, pulls nothing and writes nothing under
     `.ctxloom/cache`, and a run's plan resolves the seeded profile with
     nothing missing. The one bundle ctxloom ships, `ctxloom` under the
@@ -150,16 +161,65 @@ Feature: init — the setup interview, and what it does to a project that alread
     it is listed beside the project's own bundles, but no seeded profile
     includes it and no session is handed it; only init and distill use the
     prompts, and the interview attaches the fragment to the orchestrator
-    profile it creates. The `ctxloom-default` repository stays an
-    ordinary remote for whoever wants its content.
+    profile it creates.
 
-    Scenario: A first init leaves a bare default profile, and ctxloom's own prompts built in
-      # new: owner rulings 110, 111, 117.
+    Scenario: A first init registers ctxloom-default, and says no additional repositories were asked for
+      # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
-        ctxloom init
+        ctxloom init --format text
+        """
+      Then the command succeeds
+      And the file ".ctxloom/remotes.yaml" contains "ctxloom-default"
+      And the file ".ctxloom/remotes.yaml" contains "github.com/ctxloom/ctxloom-default"
+      And the output contains "No additional repositories were asked for"
+
+    Scenario: The one json message of a first init off a terminal carries the default remote and the not-asked note
+      # new: owner ruling of 2026-12-02.
+      Given an empty project directory
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --format json
+        """
+      Then the command succeeds
+      And the JSON output array "remotes" contains an object whose "remote_id" is "ctxloom-default" and whose "registered" is "true"
+      And the output contains "additional_remotes_note"
+
+    Scenario: Re-running init does not register ctxloom-default a second time
+      # new: owner ruling of 2026-12-02.
+      Given an empty project directory
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When I run "ctxloom init --format text"
+      And I run "ctxloom init --format text"
+      Then the command succeeds
+      And the output contains "ctxloom directory already exists"
+      And the output does not contain "Added remote"
+      When I run "ctxloom remote list"
+      Then the command succeeds
+      And the output contains "ctxloom-default"
+
+    Scenario: A first init with --no-default-remote registers no remote
+      # new: owner ruling of 2026-12-02.
+      Given an empty project directory
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --no-default-remote --format text
+        """
+      Then the command succeeds
+      And the file ".ctxloom/remotes.yaml" does not contain "ctxloom-default"
+      And the output contains "No additional repositories were asked for"
+
+    Scenario: A first init leaves a bare default profile, and ctxloom's own prompts built in
+      # new: owner rulings 110, 111, 117, with the default remote left out.
+      Given an empty project directory
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --no-default-remote
         """
       Then the command succeeds
       And the output does not contain "Pulled"

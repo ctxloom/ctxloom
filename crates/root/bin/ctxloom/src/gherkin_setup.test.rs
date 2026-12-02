@@ -293,9 +293,11 @@ fn accepts_restart(w: &mut World) {
     w.common.set_env("CTXLOOM_TEST_TERMINAL", "1".to_string());
     w.before_run();
     let init = w.setup.init.clone();
-    // Init's companion question (M4), answered with none, before the
+    // Init's companion question (M4), answered with none; the default
+    // remote's confirmation, declined (the journey stays off the network);
+    // the end of the repositories asked for, a blank line; then the
     // restart's.
-    let typed = format!("{}\ny\n", w.setup.answers);
+    let typed = format!("{}\nn\n\ny\n", w.setup.answers);
     w.common_mut().run_lines(&init, &typed);
 }
 

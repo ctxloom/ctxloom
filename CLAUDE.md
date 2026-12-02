@@ -1410,7 +1410,7 @@ the host calls it: `workspace.test.rs`'s
 `test_nothing_but_the_m10b_kept_list_calls_hook_environment` holds its callers
 to run-ports' own module), `Bearer::compose|parse` (the composite
 `<run-id>.<64 hex>`), `PublicCert`'s environment form (base64 of the DER on
-one line), `CertNames::for_plan`, the bind table (`run_ports::bind_for`, its
+one line), `CertNames::for_plan`, the bind table (`container_runtime::bind_for`, its
 container rows ruling 33's tested table and typed refusals, no row wired to
 a launch) and the hook's env-named arrival (a hook that finds
 `CTXLOOM_ENDPOINT` set delivers there alone, `HookSink::from_environment`,
@@ -1451,7 +1451,7 @@ limit on the number of connections; a request is capped at `hook-listener`'s
 `MAX_REQUEST_BYTES`.
 Revisit trigger: agents run in containers (a per-container bearer and real
 scopes return there; angzarr's `Gate`/`Allowlist`/`Principal` seam and
-`bind_for` are kept for it). A one-shot child's model can read the same
+`container_runtime::bind_for` are kept for it). A one-shot child's model can read the same
 environment, so it can write any session.
 The run is driven on a multi-thread runtime (`ctxloom-compose`'s `run_runtime`,
 one worker), because `Running::finish` blocks the driving thread.

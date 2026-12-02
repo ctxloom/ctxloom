@@ -850,12 +850,14 @@ dependencies = [
 name = "container-runtime"
 version = "0.1.0"
 dependencies = [
+ "coded-diagnostic",
  "file-system",
  "fixture-program",
  "isolation-ports",
  "mutants",
  "os",
  "process-env",
+ "run-ports",
  "run-within",
 ]
 
@@ -1034,6 +1036,7 @@ dependencies = [
  "coded-diagnostic",
  "config-files",
  "container-cli",
+ "container-runtime",
  "content-fs",
  "ctxloom-cli",
  "ctxloom-daemon",

@@ -45,7 +45,7 @@ mod version;
 mod wake;
 
 pub use argv::{check_command_line, CommandTooLong, Measure, MAX_ARG_STRLEN, WINDOWS_COMMAND_LINE};
-pub use bind::{bind_for, BindPlan, BindRefusal, ContainerRuntime, PlatformFacts, Probe, Runtime};
+pub use bind::BindPlan;
 pub use child::{
     ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions,
     ChildSpec, Ended, Queued, StartedChild, Urgency,
@@ -129,7 +129,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     samples.extend(held::diagnostic_samples());
     samples.extend(sealing::diagnostic_samples());
     samples.extend(hook::diagnostic_samples());
-    samples.extend(bind::diagnostic_samples());
     samples.push(Box::new(CommandTooLong {
         os: "windows".to_string(),
         measure: Measure::CommandLine,

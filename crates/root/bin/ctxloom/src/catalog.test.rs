@@ -200,6 +200,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "cache-files",
         "config-files",
         "container-cli",
+        "container-runtime",
         "content-fs",
         "ctxloom",
         "ctxloom-cli",

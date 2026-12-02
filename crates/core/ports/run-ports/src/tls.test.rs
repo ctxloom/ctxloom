@@ -2,8 +2,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use coded_diagnostic::Diagnostic;
 
-use crate::bind::{bind_for, ContainerRuntime, PlatformFacts, Runtime};
+use crate::bind::BindPlan;
 use crate::tls::{CertError, CertNames, HookCertificate, PublicCert};
+use crate::Arrival;
 
 const SEQUENCE_DER: [u8; 5] = [0x30, 0x03, 0x01, 0x02, 0x03];
 const SEQUENCE_B64: &str = "MAMBAgM=";
@@ -16,10 +17,18 @@ fn loopback6() -> IpAddr {
     IpAddr::V6(Ipv6Addr::LOCALHOST)
 }
 
+fn plan(bind_addr: IpAddr, told: &str, arrival: Arrival) -> BindPlan {
+    BindPlan {
+        bind_addr,
+        told_host: told.to_string(),
+        arrival,
+        forward_port: false,
+    }
+}
+
 #[test]
 fn the_host_run_names_the_loopback_addresses_only() {
-    let plan = bind_for(Runtime::Host, &PlatformFacts::NONE).unwrap();
-    let names = CertNames::for_plan(&plan);
+    let names = CertNames::for_plan(&plan(loopback4(), "127.0.0.1", Arrival::Loopback));
     assert_eq!(names.ips(), vec![loopback4(), loopback6()]);
     assert!(names.dns().is_empty());
 }
@@ -27,32 +36,18 @@ fn the_host_run_names_the_loopback_addresses_only() {
 #[test]
 fn a_bridge_run_names_the_gateway_and_the_hosts_alias() {
     let gateway = IpAddr::V4(Ipv4Addr::new(172, 18, 0, 1));
-    let plan = bind_for(
-        Runtime::Container(ContainerRuntime::DockerRootful),
-        &PlatformFacts {
-            bridge_gateway: Some(gateway),
-            ..PlatformFacts::NONE
-        },
-    )
-    .unwrap();
-    let names = CertNames::for_plan(&plan);
+    let names = CertNames::for_plan(&plan(gateway, "host.docker.internal", Arrival::Ip));
     assert_eq!(names.ips(), vec![loopback4(), gateway, loopback6()]);
     assert_eq!(names.dns(), vec!["host.docker.internal".to_string()]);
 }
 
 #[test]
-fn every_runtimes_alias_is_a_name_and_nothing_is_named_twice() {
-    for (runtime, alias) in [
-        (ContainerRuntime::PodmanRootless, "host.containers.internal"),
-        (ContainerRuntime::DockerDesktop, "host.docker.internal"),
-        (ContainerRuntime::Colima, "host.lima.internal"),
-        (ContainerRuntime::Lima, "host.lima.internal"),
-    ] {
-        let plan = bind_for(Runtime::Container(runtime), &PlatformFacts::NONE).unwrap();
-        let names = CertNames::for_plan(&plan);
-        assert_eq!(names.dns(), vec![alias.to_string()], "{runtime:?}");
+fn an_alias_is_a_name_and_a_loopback_bind_is_not_named_twice() {
+    for alias in ["host.containers.internal", "host.lima.internal"] {
+        let names = CertNames::for_plan(&plan(loopback4(), alias, Arrival::Loopback));
+        assert_eq!(names.dns(), vec![alias.to_string()], "{alias}");
         // The bind is the loopback the list already holds.
-        assert_eq!(names.ips(), vec![loopback4(), loopback6()], "{runtime:?}");
+        assert_eq!(names.ips(), vec![loopback4(), loopback6()], "{alias}");
     }
 }
 

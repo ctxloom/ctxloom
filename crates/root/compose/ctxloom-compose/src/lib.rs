@@ -169,6 +169,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         run_application::EN_US,
         run_launcher::EN_US,
     ]);
+    sources.push(container_runtime::EN_US);
     sources.extend(hook_listener::CATALOGS);
     sources.push(hook_tls::EN_US);
     sources.push(engine_claude::EN_US);

@@ -748,3 +748,60 @@ fn test_only_a_checkout_under_the_worktrees_for_a_known_project_is_released() {
     );
     assert_eq!(rig.removed(), [format!("/work {CHECKOUT}")]);
 }
+
+// The start's flush of a judged run's hold says what it did not deliver, as
+// the log will say it if the run is later ended: only what is not whole, and
+// only the parts that are so (no "0 set aside").
+#[tokio::test]
+async fn test_a_graced_runs_hold_is_remembered_unflushed_only_when_not_whole_and_says_what_is_left()
+{
+    for (answer, remembered) in [
+        (crate::HoldFlushed::default(), None),
+        (
+            crate::HoldFlushed {
+                delivered: 2,
+                ..crate::HoldFlushed::default()
+            },
+            None,
+        ),
+        (
+            crate::HoldFlushed {
+                set_aside: 2,
+                ..crate::HoldFlushed::default()
+            },
+            Some("2 set aside"),
+        ),
+        (
+            crate::HoldFlushed {
+                left: Some("a newer ctxloom".to_string()),
+                ..crate::HoldFlushed::default()
+            },
+            Some("left held: a newer ctxloom"),
+        ),
+        (
+            crate::HoldFlushed {
+                set_aside: 1,
+                left: Some("a newer ctxloom".to_string()),
+                ..crate::HoldFlushed::default()
+            },
+            Some("1 set aside; left held: a newer ctxloom"),
+        ),
+    ] {
+        let rig = Rig::new();
+        rig.prepared(true).await;
+        let hold = rig.hold(None, answer.clone());
+        let mut daemon = rig
+            .daemon()
+            .flushing_at_start(Arc::clone(&hold) as Arc<dyn crate::StartHolds>);
+        daemon
+            .start_up(&rig.edge.store, rig.edge.catalog())
+            .await
+            .unwrap();
+        assert_eq!(*hold.asked.lock().unwrap(), [TUI.to_string()], "{answer:?}");
+        assert_eq!(
+            daemon.unflushed.get(TUI).map(String::as_str),
+            remembered,
+            "{answer:?}"
+        );
+    }
+}

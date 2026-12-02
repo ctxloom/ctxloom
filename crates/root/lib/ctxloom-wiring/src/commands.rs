@@ -186,6 +186,10 @@ impl Commands {
             flags: &call.globals,
             stamp: &stamp,
         };
+        let containers = crate::isolation::ContainerCheck {
+            env: &env,
+            flags: &call.globals,
+        };
         let cleaning = crate::library::DaemonServed::new(Arc::clone(&env), stamp.clone());
         let uses = setup_cli::UseCases {
             auth: &wired.setup.auth,
@@ -196,6 +200,7 @@ impl Commands {
             doctor: &wired.setup.doctor,
             initializing: &cleaning,
             terminal: &terminal,
+            containers: &containers,
             sessions: &sessions,
             prompts: &sessions,
         };

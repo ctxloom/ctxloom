@@ -98,7 +98,7 @@ fn init() -> Command {
                 .long("runtime")
                 .value_name("RUNTIME")
                 .value_parser(["host", "container-rootless", "container-rootful"])
-                .help("where the default agents run, written into every agent a first init creates (asked at a terminal; off one, without it no agents are created)"),
+                .help("where the default agents run, written into every agent a first init creates (asked at a terminal, Enter keeps host; off one, without it no agents are created). A container runtime is offered and accepted only where `ctxloom container check` passes; host is not isolated: the agent runs as you, with your files"),
         )
         .arg(
             Arg::new("forge")

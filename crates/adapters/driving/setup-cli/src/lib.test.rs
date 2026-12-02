@@ -39,6 +39,16 @@ struct Person {
     /// is closed.
     lines: &'static [&'static str],
     asked: Mutex<Vec<String>>,
+    /// What each ask showed as the answer a bare Enter gives, in order.
+    suggested: Mutex<Vec<String>>,
+    /// Her machine fails the container check, with this diagnostic.
+    no_containers: Option<&'static str>,
+}
+
+impl ContainerReach for Person {
+    fn unavailable(&self) -> Option<String> {
+        self.no_containers.map(ToString::to_string)
+    }
 }
 
 impl Terminal for Person {
@@ -51,7 +61,8 @@ impl Terminal for Person {
         self.yes
     }
 
-    fn ask(&self, question: &str, _: &str) -> Option<String> {
+    fn ask(&self, question: &str, suggested: &str) -> Option<String> {
+        self.suggested.lock().unwrap().push(suggested.to_string());
         let mut asked = self.asked.lock().unwrap();
         let typed = self.lines.get(asked.len()).map(|l| (*l).to_string());
         asked.push(question.to_string());
@@ -694,6 +705,7 @@ fn go_with_companions(
         doctor: &doctor,
         initializing: &initializing,
         terminal: person,
+        containers: person,
         sessions,
         prompts: sessions,
     };
@@ -1128,7 +1140,7 @@ fn a_first_init_at_a_terminal_asks_for_the_output_directory_and_says_where_outpu
             init_application::OUTPUT_DIR_QUESTION.to_string(),
             init_application::PREMISED_QUESTION.to_string(),
             init_application::COMPANIONS_BY_NAME.to_string(),
-            init_application::RUNTIME_QUESTION.to_string(),
+            "Run agents on the host or in containers? Answer host, container-rootless or container-rootful. Host is not isolated: the agent runs as you, with your files.".to_string(),
             init_application::DEFAULT_REMOTE_QUESTION.to_string(),
             init_application::MORE_REMOTES_QUESTION.to_string(),
         ]
@@ -1573,10 +1585,7 @@ fn init_at_a_terminal_asks_where_agents_run_once_and_says_where_they_run() {
     let out = said_at_a_terminal(&["init"], &person, fresh_with_origins);
     let asked = person.asked.lock().unwrap();
     assert_eq!(
-        asked
-            .iter()
-            .filter(|q| *q == init_application::RUNTIME_QUESTION)
-            .count(),
+        asked.iter().filter(|q| is_runtime_question(q)).count(),
         1,
         "{asked:?}"
     );
@@ -1619,12 +1628,7 @@ fn init_with_runtime_asks_no_runtime_question_and_makes_the_agents() {
     };
     let out = said_at_a_terminal(&["init", "--runtime", "host"], &person, fresh_with_origins);
     let asked = person.asked.lock().unwrap();
-    assert!(
-        !asked
-            .iter()
-            .any(|q| q == init_application::RUNTIME_QUESTION),
-        "{asked:?}"
-    );
+    assert!(!asked.iter().any(|q| is_runtime_question(q)), "{asked:?}");
     assert!(out.contains("Agents run in: host"), "{out}");
 }
 
@@ -1664,12 +1668,7 @@ fn init_bare_makes_no_default_remote_profile_or_agent_and_asks_no_runtime() {
     assert!(!out.contains("Created agent"), "{out}");
     assert!(!out.contains("ctxloom-default"), "{out}");
     let asked = person.asked.lock().unwrap();
-    assert!(
-        !asked
-            .iter()
-            .any(|q| q == init_application::RUNTIME_QUESTION),
-        "{asked:?}"
-    );
+    assert!(!asked.iter().any(|q| is_runtime_question(q)), "{asked:?}");
 }
 
 /// A re-run makes no profile or agent, and asks no runtime.
@@ -1914,6 +1913,7 @@ fn a_noun_the_line_does_not_carry_is_a_usage_failure() {
         doctor: &doctor,
         initializing: &initializing,
         terminal: &Person::default(),
+        containers: &Person::default(),
         sessions: &Launches::default(),
         prompts: &Launches::default(),
     };
@@ -2205,4 +2205,137 @@ fn a_choice_typed_that_is_not_offered_is_asked_again_until_one_is() {
         "alpha",
         "a closed input takes the first"
     );
+}
+
+/// Whether `question` is the one that asks where the agents run.
+fn is_runtime_question(question: &str) -> bool {
+    question.contains("Run agents on the host")
+}
+
+/// The runtime question the person was asked, with what a bare Enter gives.
+fn runtime_asked(person: &Person) -> (String, String) {
+    let asked = person.asked.lock().unwrap();
+    let at = asked
+        .iter()
+        .position(|q| is_runtime_question(q))
+        .expect("the runtime question was asked");
+    (
+        asked[at].clone(),
+        person.suggested.lock().unwrap()[at].clone(),
+    )
+}
+
+/// Where the check passes, the three runtimes are offered, host is what
+/// Enter gives and is shown as the default, and the question says host is
+/// not isolated.
+#[test]
+fn init_at_a_terminal_offers_containers_when_the_check_passes_and_enter_keeps_host() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init"], &person, fresh_with_origins);
+    let (question, suggested) = runtime_asked(&person);
+    assert_eq!(suggested, "host");
+    for word in ["host", "container-rootless", "container-rootful"] {
+        assert!(question.contains(word), "{question}");
+    }
+    assert!(question.contains("not isolated"), "{question}");
+    assert!(question.contains("as you, with your files"), "{question}");
+    assert!(out.contains("Agents run in: host"), "{out}");
+}
+
+/// Where the check fails, host alone is offered, the one line says why
+/// (the check's own diagnostic), a container word typed is not taken, and
+/// Enter still gives host.
+#[test]
+fn init_at_a_terminal_offers_host_alone_and_says_why_when_the_check_fails() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "container-rootless", "container-rootful", ""],
+        no_containers: Some("podman is installed but its daemon did not answer"),
+        ..Person::default()
+    };
+    let mut out = Vec::new();
+    let r = go_with(
+        &["init"],
+        Format::Text,
+        fresh_with_origins,
+        &mut out,
+        &person,
+        &Launches {
+            interview_code: Some(1),
+            ..Launches::default()
+        },
+    );
+    r.exit.expect("ran");
+    let out = String::from_utf8(out).unwrap();
+    let (question, suggested) = runtime_asked(&person);
+    assert_eq!(suggested, "host");
+    assert!(!question.contains("container-"), "{question}");
+    assert!(question.contains("not isolated"), "{question}");
+    assert_eq!(
+        r.err
+            .lines()
+            .filter(|l| l.contains("podman is installed but its daemon did not answer"))
+            .count(),
+        1,
+        "{}",
+        r.err
+    );
+    assert!(out.contains("Agents run in: host"), "{out}");
+}
+
+/// Off a terminal, `--runtime container-*` on a machine whose check fails is
+/// refused with a coded error, before anything is written.
+#[test]
+fn init_off_a_terminal_refuses_a_container_runtime_when_the_check_fails() {
+    let person = Person {
+        no_containers: Some("no container runtime is reachable"),
+        ..Person::default()
+    };
+    for word in ["container-rootless", "container-rootful"] {
+        let mut out = Vec::new();
+        let r = go_with(
+            &["init", "--runtime", word],
+            Format::Text,
+            fresh_with_origins,
+            &mut out,
+            &person,
+            &Launches::default(),
+        );
+        let failure = r.exit.expect_err("refused");
+        assert_eq!(
+            failure.cause.code(),
+            "setup-cli-runtime-container-unavailable"
+        );
+        assert_eq!(failure.exit, Exit::REFUSED);
+        assert!(r.world.files.lock().unwrap().is_empty(), "wrote files");
+    }
+}
+
+/// Where the check passes, off a terminal `--runtime container-rootless`
+/// makes the agents.
+#[test]
+fn init_off_a_terminal_accepts_a_container_runtime_when_the_check_passes() {
+    let out = said_at_a_terminal(
+        &["init", "--runtime", "container-rootless"],
+        &Person::default(),
+        fresh_with_origins,
+    );
+    assert!(out.contains("Agents run in: container-rootless"), "{out}");
+}
+
+/// `--runtime host` needs no check: it is accepted where the check fails.
+#[test]
+fn init_off_a_terminal_accepts_host_when_the_check_fails() {
+    let person = Person {
+        no_containers: Some("no container runtime is reachable"),
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init", "--runtime", "host"], &person, fresh_with_origins);
+    assert!(out.contains("Agents run in: host"), "{out}");
 }

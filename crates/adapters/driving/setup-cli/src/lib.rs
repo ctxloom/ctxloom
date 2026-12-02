@@ -105,6 +105,13 @@ pub fn report_of(answered: &v1::CleanResponse) -> CleanReport {
     }
 }
 
+/// Whether this machine can run an agent in a container: the container
+/// check (`ctxloom container check`), asked once by `init`.
+pub trait ContainerReach {
+    /// None when the check passes; else the check's own diagnostic, one line.
+    fn unavailable(&self) -> Option<String>;
+}
+
 pub struct UseCases<'a> {
     pub auth: &'a Auth,
     /// `clean`, the daemon's (step 10b U9).
@@ -121,6 +128,9 @@ pub struct UseCases<'a> {
     pub initializing: &'a dyn Initializing,
     /// Whether a person is there, and her answer.
     pub terminal: &'a dyn Terminal,
+    /// Whether this machine passes the container check; `init` offers and
+    /// accepts a container runtime only when it does.
+    pub containers: &'a dyn ContainerReach,
     /// The interactive sessions the interview launches.
     pub sessions: &'a dyn Sessions,
     /// The setup interview, read through the project's catalog (owner
@@ -320,13 +330,22 @@ fn personal_name(index: usize) -> String {
 /// again, at most [`init_application::PREMISED_TRIES`] times, while her
 /// answer is neither; then, or for a bare Enter or a closed input, the
 /// first), a `Confirm` with her yes or no.
-fn answered(terminal: &dyn Terminal, needs: &[v1::Need]) -> Vec<v1::Answer> {
+fn answered(
+    uses: &UseCases<'_>,
+    catalog: &Catalog,
+    err: &mut dyn Write,
+    needs: &[v1::Need],
+) -> Vec<v1::Answer> {
     use v1::answer::Answer as Given;
     use v1::need::Kind;
+    let terminal = uses.terminal;
     needs
         .iter()
         .filter_map(|need| {
             let given = match need.kind.as_ref()? {
+                Kind::Choose(choose) if need.id == init_application::RUNTIME_ID => Given::Chosen(
+                    chosen(terminal, &runtime_choose(uses, catalog, err, choose)),
+                ),
                 Kind::Ask(ask) => Given::Text(
                     terminal
                         .ask(&ask.text, &ask.suggestion)
@@ -344,6 +363,66 @@ fn answered(terminal: &dyn Terminal, needs: &[v1::Need]) -> Vec<v1::Answer> {
             })
         })
         .collect()
+}
+
+/// The runtime question as this machine can answer it: the daemon's three
+/// runtimes where the container check passes, host alone (the first, the
+/// suggestion) where it does not, with one line saying why. Either way the
+/// question says host is not isolated.
+fn runtime_choose(
+    uses: &UseCases<'_>,
+    catalog: &Catalog,
+    err: &mut dyn Write,
+    offered: &v1::Choose,
+) -> v1::Choose {
+    let first = offered.choices.first().cloned().unwrap_or_default();
+    match uses.containers.unavailable() {
+        None => {
+            let (last, rest) = offered.choices.split_last().unwrap_or((&first, &[]));
+            let choices = if rest.is_empty() {
+                last.clone()
+            } else {
+                format!("{} or {last}", rest.join(", "))
+            };
+            v1::Choose {
+                text: catalog.message(&CliFault::RuntimeQuestion { choices }),
+                choices: offered.choices.clone(),
+                ..v1::Choose::default()
+            }
+        }
+        Some(reason) => {
+            say_warning(
+                &CliFault::RuntimeContainersAbsent { reason },
+                PROG,
+                Format::Text,
+                catalog,
+                err,
+            );
+            v1::Choose {
+                text: catalog.message(&CliFault::RuntimeQuestionHostOnly),
+                choices: vec![first],
+                ..v1::Choose::default()
+            }
+        }
+    }
+}
+
+/// `--runtime` names a container runtime and the container check fails here:
+/// refused before anything is written. `host` needs no check.
+fn refuse_unavailable_runtime(uses: &UseCases<'_>, runtime: &str) -> Result<(), Failure> {
+    if runtime.is_empty() || runtime == init_application::RUNTIME_CHOICES[0] {
+        return Ok(());
+    }
+    match uses.containers.unavailable() {
+        None => Ok(()),
+        Some(reason) => Err(failure(
+            CliFault::RuntimeContainerUnavailable {
+                runtime: runtime.to_string(),
+                reason,
+            },
+            Exit::REFUSED,
+        )),
+    }
 }
 
 /// A `Choose` asked as [`answered`] asks it.
@@ -536,6 +615,7 @@ fn init(
         .get_one::<String>("runtime")
         .cloned()
         .unwrap_or_default();
+    refuse_unavailable_runtime(uses, &runtime)?;
     let preview = uses.initializing.init_project(v1::InitProjectRequest {
         validate_only: true,
         bare,
@@ -550,7 +630,7 @@ fn init(
         ..v1::InitProjectRequest::default()
     })?;
     let answers = if at_terminal {
-        answered(uses.terminal, &preview.needs)
+        answered(uses, catalog, err, &preview.needs)
     } else {
         Vec::new()
     };

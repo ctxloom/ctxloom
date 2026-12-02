@@ -753,8 +753,9 @@ impl<D: Daemons> Caller<D> {
     /// WRITER, the one implementation every frontend calls): the session's
     /// title generated again by the titler, which REPLACES the one held
     /// unless a title is set before its answer. `RequestRetitle` is sent as
-    /// the user, under an id minted once for the call. Refused
-    /// ([`CallError::NoTitler`]) where the project declares no titler agent.
+    /// the user, under an id minted once for the call. Whether the project's
+    /// config names a titling agent is the daemon's to judge: where it names
+    /// none, the session records that titling is off.
     pub async fn retitle(&self, target: &str) -> Result<Written, CallError> {
         let name = self.target(target)?;
         let call = (self.ids)();

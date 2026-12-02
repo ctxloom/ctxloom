@@ -5808,7 +5808,20 @@ the dry run's `settings.session_home` and Settings row, `agent show`'s
 `resolved.session_home`, `engine show`'s agents, and an `Agent`'s own
 `session_home` (the binding's word); `agent create|edit --session-home
 <session|host>` writes it (empty clears it; another word is
-`library-application-write-unknown-session-home`). Agent writes go to the
+`library-application-write-unknown-session-home`).
+
+Agent description (owner ruling 2026-12-02): `agents.<n>.description` is
+an OPTIONAL free-text key (no `schema_version` change: an additive optional key
+reads in every layer already stamped), `Agent.description` on the resource,
+printed by `agent list` and `agent show` and written by `agent create|edit
+--description` (empty clears it). The MCP tool `child_launch` REQUIRES `agent`:
+a call without one (or with an empty one) is refused `mcp-server-agent-required`,
+naming the project's agents with their descriptions (`Caller::agents`, one
+`ListAgents`), and launches nothing. The project's `default_agent` is the
+HUMAN's default (`session launch`, `run`); a session never falls back to it.
+`child_repurpose` and every other tool take no agent.
+
+Agent writes go to the
 project config unless `--home` (vocabulary §4's spelling) sends them to the
 home config, and each layer takes the values valid for it (owner ruling of
 2026-11-14): `session` anywhere, `host` only on a home write, where it

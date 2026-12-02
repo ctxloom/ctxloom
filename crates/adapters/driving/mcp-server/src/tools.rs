@@ -76,6 +76,7 @@ const TRANSCRIPT_SHOW: &str = include_str!("../tools/transcript_show.md");
 const CONTEXT_ASSEMBLE: &str = include_str!("../tools/context_assemble.md");
 // The owner's approved text (slice 4 U3), with step 8's sentence on
 // `project` (texts.md §7, D14), accepted verbatim (owner, 2026-11-16; reviewed before release).
+// Its closing sentence on `agent` is a DRAFT, for the owner's approval.
 const CHILD_LAUNCH: &str = include_str!("../tools/child_launch.md");
 const MESSAGE_SEND: &str = include_str!("../tools/message_send.md");
 const CHILD_CLOSE: &str = include_str!("../tools/child_close.md");
@@ -140,12 +141,12 @@ pub fn tools() -> Vec<Tool> {
             schema(
                 json!({
                     "name": {"type": "string", "description": "The child's name, a harp (default: one minted)"},
-                    "agent": {"type": "string", "description": "The agent it is planned for (default: the project's)"},
+                    "agent": {"type": "string", "description": "The agent it runs as, chosen by its purpose from the project's agent list"},
                     "task": {"type": "string", "description": "Its first task (default: none; it waits for its first message)"},
                     "project": {"type": "string", "description": "The directory of the ctxloom project the child works in, relative to your project's root; omit it for your own project."},
                     "title": {"type": "string", "description": "The child's title, a few words (default: generated from its first prompt)"}
                 }),
-                &[],
+                &["agent"],
             ),
         ),
         Tool::new(
@@ -222,6 +223,10 @@ pub enum ToolArgs {
     Unknown { tool: String },
     /// An urgency that is none of the three words.
     Urgency { given: String },
+    /// `child_launch` named no agent: a session chooses its child's agent by
+    /// purpose, and the project's default is the user's. `agents` lists each
+    /// agent, one per line, with what it is for.
+    AgentRequired { agents: String },
 }
 
 impl fmt::Display for ToolArgs {
@@ -238,6 +243,7 @@ impl Diagnostic for ToolArgs {
             ToolArgs::Missing { .. } => code!("argument-missing"),
             ToolArgs::Unknown { .. } => code!("unknown-tool"),
             ToolArgs::Urgency { .. } => code!("urgency-invalid"),
+            ToolArgs::AgentRequired { .. } => code!("agent-required"),
         }
     }
 
@@ -249,6 +255,7 @@ impl Diagnostic for ToolArgs {
             ],
             ToolArgs::Unknown { tool } => vec![("tool", tool.as_str().into())],
             ToolArgs::Urgency { given } => vec![("given", given.as_str().into())],
+            ToolArgs::AgentRequired { agents } => vec![("agents", agents.as_str().into())],
         }
     }
 }
@@ -448,11 +455,20 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
 /// `child_launch`: a child launched, answered with it as the daemon has it.
 async fn launch<D: Daemons>(caller: &Caller<D>, args: &JsonObject) -> Result<Vec<String>, Refused> {
     let optional = |name: &str| args.get(name).and_then(Value::as_str);
+    let Some(agent) = optional("agent").filter(|agent| !agent.is_empty()) else {
+        let agents = caller
+            .agents()
+            .await
+            .map_err(|e: CallError| -> Refused { Box::new(e) })?;
+        return Err(Box::new(ToolArgs::AgentRequired {
+            agents: agents_listed(&agents),
+        }));
+    };
     let launch = Launch {
         owner: None,
         harp: optional("name").map(str::to_string),
         engine: String::new(),
-        agent: optional("agent").unwrap_or_default().to_string(),
+        agent: agent.to_string(),
         task: optional("task").unwrap_or_default().to_string(),
         project: optional("project").map(str::to_string),
         title: optional("title").map(str::to_string),
@@ -462,6 +478,19 @@ async fn launch<D: Daemons>(caller: &Caller<D>, args: &JsonObject) -> Result<Vec
         .await
         .map_err(|e: CallError| -> Refused { Box::new(e) })?;
     Ok(vec![json_text(&written.session)])
+}
+
+/// The agents a refusal names, one per line: `id: what it is for`, or the id
+/// alone for an agent that says nothing of itself.
+fn agents_listed(agents: &[(String, String)]) -> String {
+    agents
+        .iter()
+        .map(|(id, description)| match description.is_empty() {
+            true => id.clone(),
+            false => format!("{id}: {description}"),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `child_retitle`: the shared client's retitle of the child, answered with

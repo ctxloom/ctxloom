@@ -95,9 +95,16 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
       And a session "amber-quiet-heron" that is still running
       And a second project "api" beside this one, initialized with ctxloom
       And I run "ctxloom trust --yes" in the project "api"
-      When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with project "../api" and task "review the change"
+      When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with agent "default", project "../api" and task "review the change"
       Then the tool answered with the child's session, named under the project "api"
       And the child "brisk-copper-moth" of "amber-quiet-heron" ran its first turn on "review the change", in the root of "api"
+
+    Scenario: child_launch with no agent is refused, naming the project's agents
+      # new: a session chooses its child's agent; the project's default agent is the user's.
+      Given an initialized ctxloom project
+      And a session "amber-quiet-heron" that is still running
+      When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with task "review the change"
+      Then the tool failed with "mcp-server-agent-required", naming "dev"
 
     Scenario: A tool whose daemon is killed under it is retried once on a new daemon
       # new: the retry is the server's too.

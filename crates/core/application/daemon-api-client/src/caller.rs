@@ -384,6 +384,32 @@ impl<D: Daemons> Caller<D> {
         on_daemon!(self, |api| api.list_sessions(request.clone()).await)
     }
 
+    /// This caller's project's agents, each its id and what it says it is
+    /// for (empty, nothing), in the daemon's order: what a launch that named
+    /// no agent is refused with.
+    pub async fn agents(&self) -> Result<Vec<(String, String)>, CallError> {
+        let request = v1::ListAgentsRequest {
+            parent: self.project.to_string(),
+            caller: Some(self.context.clone()),
+            ..v1::ListAgentsRequest::default()
+        };
+        let listed = on_daemon!(self, |api| api.list_agents(request.clone()).await)?;
+        Ok(listed
+            .answer
+            .agents
+            .into_iter()
+            .map(|agent| {
+                let id = agent
+                    .name
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                (id, agent.description)
+            })
+            .collect())
+    }
+
     /// `session_show`: the session `target` names.
     pub async fn get_session(&self, target: &str) -> Result<v1::Session, CallError> {
         let name = self.target(target)?;

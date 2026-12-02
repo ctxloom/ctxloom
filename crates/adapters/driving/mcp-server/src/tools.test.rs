@@ -33,7 +33,7 @@ fn the_tools_offered_are_the_built_ones_each_with_an_object_schema() {
         }
     }
     let launch = offered.iter().find(|t| t.name == "child_launch").unwrap();
-    assert_eq!(launch.input_schema["required"], json!([]));
+    assert_eq!(launch.input_schema["required"], json!(["agent"]));
     // One messaging system: the urgency defaults to inform, so only the
     // addressee and the text are required; a reply names the message it
     // answers.
@@ -129,7 +129,7 @@ fn each_argument_error_reports_its_args() {
 }
 
 // Every tool offered has a description, the owner's approved text
-// (2026-11-14; child_retitle and child_launch's title sentence 2026-12-01) byte for byte: embedded from `tools/<tool>.md`, without the
+// (2026-11-14; child_retitle and child_launch's title sentence 2026-12-01; child_launch's agent sentence is a DRAFT, 2026-12-02) byte for byte: embedded from `tools/<tool>.md`, without the
 // file's closing newline. Written out here, so an edit to a file is seen.
 #[test]
 fn every_tool_offered_is_described_in_the_approved_words() {
@@ -138,7 +138,7 @@ fn every_tool_offered_is_described_in_the_approved_words() {
         ("session_show", "Show one session as the daemon has it: its state, owner, children and pending messages."),
         ("transcript_show", "Show a session's transcript, its lines as its hooks have delivered them so far."),
         ("context_assemble", "Load the fragments you chose from this project's premise index, by the names it lists."),
-        ("child_launch", "Launch a child of yours: a session of its own, run by the user's daemon, that takes its task as its first turn and stays open between tasks until you close it. Give it its task when you launch it, or send it one after: a child with no task sits idle. To have it work in another ctxloom project, give that project's directory as `project` (relative to your own project's root); it runs there on that project's own config, and only once the user has trusted that project. Prefer children launched this way to your engine's own subagents; each is a recorded, resumable session of its own that the user can see and steer. Give it a `title` saying in a few words what it is for; without one, the titler names it from its task."),
+        ("child_launch", "Launch a child of yours: a session of its own, run by the user's daemon, that takes its task as its first turn and stays open between tasks until you close it. Give it its task when you launch it, or send it one after: a child with no task sits idle. To have it work in another ctxloom project, give that project's directory as `project` (relative to your own project's root); it runs there on that project's own config, and only once the user has trusted that project. Prefer children launched this way to your engine's own subagents; each is a recorded, resumable session of its own that the user can see and steer. Give it a `title` saying in a few words what it is for; without one, the titler names it from its task. Give it an `agent`, chosen by its purpose from the project's agent list; a launch that names none is refused, and the refusal names the agents."),
         ("message_send", "Send a message to a session: one of your children, your owner (`to` is `parent`), or any session in any project by its full name (as session_list gives it). Urgency is inform (read at its next turn), wake (start a turn) or steer (interrupt its turn), inform by default; steer is for your own children, and any other session refuses it. To answer a message, send back with its id as `in_reply_to`."),
         ("child_close", "Close one of your children: its engine is ended, and it takes no more messages."),
         ("child_clear", "Clear one of your children's conversation, as its engine's own /clear does."),
@@ -307,6 +307,30 @@ impl daemon_api_client::DaemonApi for Launching {
     ) -> Result<daemon_proto::v1::ListSessionsResponse, daemon_api_client::Called> {
         unreachable!()
     }
+    async fn list_agents(
+        &self,
+        r: daemon_proto::v1::ListAgentsRequest,
+    ) -> Result<
+        daemon_api_client::Read<daemon_proto::v1::ListAgentsResponse>,
+        daemon_api_client::Called,
+    > {
+        self.0.lock().unwrap().push(format!("agents {}", r.parent));
+        let agent = |name: &str, description: &str| daemon_proto::v1::Agent {
+            name: format!("{}/agents/{name}", r.parent),
+            description: description.to_string(),
+            ..<daemon_proto::v1::Agent as Default>::default()
+        };
+        Ok(daemon_api_client::Read {
+            answer: daemon_proto::v1::ListAgentsResponse {
+                agents: vec![
+                    agent("developer", "Implements Rust changes test-first"),
+                    agent("worker", ""),
+                ],
+                ..daemon_proto::v1::ListAgentsResponse::default()
+            },
+            notices: Vec::new(),
+        })
+    }
     async fn create_hand_off(
         &self,
         r: daemon_proto::v1::CreateHandOffRequest,
@@ -434,7 +458,7 @@ async fn child_launch_launches_the_sessions_own_child() {
         &caller,
         &Engine::default(),
         "child_launch",
-        &args(json!({})),
+        &args(json!({"agent": "reviewer"})),
     )
     .await
     .unwrap_or_else(|_| panic!("launched"));
@@ -443,6 +467,43 @@ async fn child_launch_launches_the_sessions_own_child() {
         session["name"],
         "projects/calm-quiet-heron/sessions/minted-child-name"
     );
+}
+
+// A launch that names no agent is refused, naming the project's agents with
+// what each is for, and launches nothing: no fallback to the project's
+// default agent, which is the user's to take and not a session's.
+#[tokio::test]
+async fn child_launch_without_an_agent_is_refused_naming_the_agents() {
+    for given in [json!({"task": "t"}), json!({"agent": "", "task": "t"})] {
+        let daemons = Launching::default();
+        let caller = daemon_api_client::Caller::new(
+            daemons.clone(),
+            "projects/calm-quiet-heron/sessions/amber-quiet-heron",
+            daemon_proto::v1::Caller::default(),
+            Box::new(|| "id-1".to_string()),
+        )
+        .unwrap_or_else(|_| panic!("a name"));
+        let refused = super::dispatch(&caller, &Engine::default(), "child_launch", &args(given))
+            .await
+            .expect_err("refused");
+        assert_eq!(refused.code(), "mcp-server-agent-required");
+        let args = refused.args();
+        let (_, agents) = args
+            .iter()
+            .find(|(name, _)| *name == "agents")
+            .expect("the agents are an argument");
+        let agents = format!("{agents:?}");
+        assert!(
+            agents.contains("developer: Implements Rust changes test-first")
+                && agents.contains("worker"),
+            "{agents}"
+        );
+        assert_eq!(
+            *daemons.0.lock().unwrap(),
+            ["agents projects/calm-quiet-heron".to_string()],
+            "nothing was launched"
+        );
+    }
 }
 
 // Step 8 Q1, Q-C: `child_launch`'s `project` is the directory of the
@@ -472,7 +533,7 @@ async fn child_launch_with_a_project_launches_the_child_there() {
         &caller,
         &Engine::default(),
         "child_launch",
-        &args(json!({"name": "brisk-copper-moth", "project": "../api", "task": "t"})),
+        &args(json!({"name": "brisk-copper-moth", "agent": "reviewer", "project": "../api", "task": "t"})),
     )
     .await
     .unwrap_or_else(|_| panic!("launched"));
@@ -486,7 +547,7 @@ async fn child_launch_with_a_project_launches_the_child_there() {
         daemons.0.lock().unwrap()[..2],
         [
             "resolve /work/api".to_string(),
-            "hand-off amber-quiet-heron projects/bold-api-pine".to_string(),
+            "hand-off amber-quiet-heron reviewerprojects/bold-api-pine".to_string(),
         ]
     );
 }

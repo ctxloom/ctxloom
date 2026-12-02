@@ -188,7 +188,7 @@ feature file; it belongs in git history.
   into the project's bundles directory). The scaffold seeds a BARE `default` profile,
   which inherits nothing, and no remote. A first `init` then registers
   `ctxloom-default` as a trusted remote (owner ruling 2026-12-02, superseding 110 and 111
-  for init): `--no-default-remote` opts out; at a terminal it confirms the default
+  for init): `--bare` opts out; at a terminal it confirms the default
   (`[Y/n]`) and asks for more repositories until a blank line, each added as `--remote`
   adds one; off a terminal nothing is asked, only the flags apply, and the output says
   no additional repositories were asked for. A clone that fails (offline) does not fail

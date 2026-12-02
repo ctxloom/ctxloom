@@ -5130,7 +5130,7 @@ registers ctxloom-default (`init_application::DEFAULT_REMOTE_ID` and
 ruling 2026-12-02, which supersedes rulings 110 and 111 for `init`) as a
 trusted remote through the path `--remote` takes (`InitRemote` in
 `InitProjectRequest.remotes`, then `remote create`'s register-and-clone), so a
-first run has content to browse. `--no-default-remote` leaves it out. At a
+first run has content to browse. `--bare` leaves it out. At a
 terminal the CLI confirms it as `[Y/n]`, then asks for more repositories one at
 a time (`owner/repo` or a URL, a blank line to finish), each added as
 `--remote` adds one (named `personal`, `personal-2`, ...). Off a terminal

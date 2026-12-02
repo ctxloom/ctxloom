@@ -17,6 +17,7 @@
 mod companions;
 mod interview;
 pub mod needs;
+mod setup;
 
 pub use ctxloom_ports::{Failure, Scaffold, UserFiles};
 use exit_code::Exit;
@@ -27,6 +28,10 @@ pub use companions::{
 pub use interview::{
     interview, Ended, Interviewed, LaunchFailure, Outcome, Sessions, Terminal, RESTART_COMMAND,
     RESTART_QUESTION,
+};
+pub use setup::{
+    detect as detect_languages, marker_files, plan as setup_plan, AgentSpec, Language, Plan,
+    ProfileSpec, RUNTIME_CHOICES, RUNTIME_ID, RUNTIME_QUESTION,
 };
 
 /// What the setup interview is read through: the project's catalog, as it is
@@ -104,7 +109,7 @@ pub const PREMISED_TRIES: usize = 3;
 pub const DEFAULT_REMOTE_ID: &str = "ctxloom-default";
 
 /// ctxloom-default's repository: the standard bundles a first init registers
-/// as a trusted remote unless `--no-default-remote` opts out.
+/// as a trusted remote unless `--bare` opts out.
 pub const DEFAULT_REMOTE_URL: &str = "https://github.com/ctxloom/ctxloom-default";
 
 /// What a first init asks at the terminal before registering

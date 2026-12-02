@@ -1388,7 +1388,7 @@ fn init_at_a_terminal_that_declines_the_default_does_not_register_it() {
     );
 }
 
-/// `--no-default-remote` opts out, and her confirmation is not put.
+/// `--bare` opts out, and her confirmation is not put.
 #[test]
 fn init_with_no_default_remote_registers_no_default_and_does_not_ask_to_confirm_it() {
     let person = Person {
@@ -1397,11 +1397,7 @@ fn init_with_no_default_remote_registers_no_default_and_does_not_ask_to_confirm_
         lines: &["", "", "", ""],
         ..Person::default()
     };
-    let out = said_at_a_terminal(
-        &["init", "--no-default-remote"],
-        &person,
-        fresh_with_origins,
-    );
+    let out = said_at_a_terminal(&["init", "--bare"], &person, fresh_with_origins);
     assert!(!out.contains("ctxloom-default"), "{out}");
     let asked = person.asked.lock().unwrap();
     assert!(
@@ -1442,11 +1438,7 @@ fn init_off_a_terminal_adds_the_default_and_says_no_additional_repositories_were
 
 #[test]
 fn init_off_a_terminal_with_no_default_remote_registers_nothing_and_still_says_none_were_asked() {
-    let out = said_at_a_terminal(
-        &["init", "--no-default-remote"],
-        &Person::default(),
-        fresh_with_origins,
-    );
+    let out = said_at_a_terminal(&["init", "--bare"], &Person::default(), fresh_with_origins);
     assert!(!out.contains("Added remote"), "{out}");
     assert!(
         out.contains(init_application::NO_ADDITIONAL_REMOTES_ASKED),

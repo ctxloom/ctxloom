@@ -137,7 +137,7 @@ fn test_the_interview_and_fragment_name_no_retired_delegation_tool() {
 // A model that runs `ctxloom init` has no terminal to be asked at, so the
 // prompt tells it to ask the person which bundle repositories to add and to
 // pass each as --remote; ctxloom-default is already added unless
-// --no-default-remote says otherwise.
+// --bare says otherwise.
 #[test]
 fn test_the_interview_tells_the_llm_to_ask_which_repos_to_add_and_pass_them_as_remote() {
     let words = SETUP_INTERVIEW
@@ -146,5 +146,5 @@ fn test_the_interview_tells_the_llm_to_ask_which_repos_to_add_and_pass_them_as_r
         .join(" ");
     assert!(words.contains("ask the user which additional bundle repositories to add"));
     assert!(words.contains("`ctxloom init --remote <owner/repo or URL>`"));
-    assert!(words.contains("--no-default-remote"));
+    assert!(words.contains("--bare"));
 }

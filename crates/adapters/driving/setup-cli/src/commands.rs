@@ -73,13 +73,13 @@ fn init() -> Command {
         .about("Set up ctxloom in this project (or re-run it)")
         .long_about(
             "A first init registers ctxloom-default (github.com/ctxloom/ctxloom-default) as a \
-             trusted remote; --no-default-remote leaves it out. At a terminal it asks to confirm \
+             trusted remote; --bare leaves it out. At a terminal it asks to confirm \
              that, then asks for more bundle repositories one at a time (owner/repo or URL, a \
              blank line to finish), each registered as --remote registers it. Off a terminal \
              nothing is asked: only the flags apply, and the output says no additional \
              repositories were asked for.",
         )
-        .after_help("Examples:\n  ctxloom init\n  ctxloom init --remote owner/repo\n  ctxloom init --no-default-remote\n  ctxloom init prompt")
+        .after_help("Examples:\n  ctxloom init\n  ctxloom init --remote owner/repo\n  ctxloom init --bare\n  ctxloom init prompt")
         .arg(
             Arg::new("remote")
                 .long("remote")
@@ -88,9 +88,16 @@ fn init() -> Command {
                 .help("Personal ctxloom repo to add as a trusted remote (owner/repo or URL); repeatable"),
         )
         .arg(flag(
-            "no-default-remote",
-            "do not register ctxloom-default (github.com/ctxloom/ctxloom-default) as a trusted remote on a first init",
+            "bare",
+            "a first init only scaffolds: no ctxloom-default remote, and no default profiles or agents",
         ))
+        .arg(
+            Arg::new("runtime")
+                .long("runtime")
+                .value_name("RUNTIME")
+                .value_parser(["host", "container-rootless", "container-rootful"])
+                .help("where the default agents run, written into every agent a first init creates (asked at a terminal; off one, without it no agents are created)"),
+        )
         .arg(
             Arg::new("forge")
                 .long("forge")

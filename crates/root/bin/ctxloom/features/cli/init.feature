@@ -5,7 +5,7 @@
 #   is not built). The rule's companion scenarios run with a terminal stood in.
 # Divergence from Go (owner rulings 117 and of 2026-12-02): a first init seeds
 #   a bare default profile, and registers ctxloom-default as a trusted remote
-#   (cloning it as `remote create` does), unless --no-default-remote.
+#   (cloning it as `remote create` does), unless --bare.
 @doc
 Feature: init — the setup interview, and what it does to a project that already has one
 
@@ -14,7 +14,7 @@ Feature: init — the setup interview, and what it does to a project that alread
   `init` is the command someone runs once. On a directory with no `.ctxloom` it
   scaffolds the project: its config, a BARE default profile that inherits
   nothing, and ctxloom-default (github.com/ctxloom/ctxloom-default) as a trusted
-  remote, which `--no-default-remote` leaves out. At a terminal it confirms that
+  remote, which `--bare` leaves out. At a terminal it confirms that
   remote as `[Y/n]` and asks for more bundle repositories, one at a time (an
   `owner/repo` or a URL, a blank line to finish), each added as `--remote`
   adds one. Off a terminal nothing is asked and only the flags apply, and the
@@ -152,7 +152,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     The default profile a first init seeds inherits nothing and names no
     bundle (owner ruling 117): coding guidance comes from a remote, and a
     first init registers ctxloom-default as one (owner ruling of 2026-12-02).
-    `--no-default-remote` leaves it out, and then a first init registers no
+    `--bare` leaves it out, and then a first init registers no
     remote, clones nothing, pulls nothing and writes nothing under
     `.ctxloom/cache`, and a run's plan resolves the seeded profile with
     nothing missing. The one bundle ctxloom ships, `ctxloom` under the
@@ -201,13 +201,13 @@ Feature: init — the setup interview, and what it does to a project that alread
       Then the command succeeds
       And the output contains "ctxloom-default"
 
-    Scenario: A first init with --no-default-remote registers no remote
+    Scenario: A first init with --bare registers no remote
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
-        ctxloom init --no-default-remote --format text
+        ctxloom init --bare --format text
         """
       Then the command succeeds
       And the file ".ctxloom/remotes.yaml" does not contain "ctxloom-default"
@@ -219,7 +219,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
-        ctxloom init --no-default-remote
+        ctxloom init --bare
         """
       Then the command succeeds
       And the output does not contain "Pulled"

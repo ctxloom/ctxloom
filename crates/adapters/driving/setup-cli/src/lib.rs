@@ -378,7 +378,7 @@ fn remotes_of(sub: &ArgMatches) -> Vec<v1::InitRemote> {
 }
 
 /// The remotes a first init registers, and whether anyone was asked for more:
-/// ctxloom-default unless `--no-default-remote` (at a terminal, confirmed
+/// ctxloom-default unless `--bare` (at a terminal, confirmed
 /// first), then each `--remote`, then each repository she types at a terminal
 /// until a blank line, each named as `--remote`'s are.
 struct Remotes {
@@ -390,7 +390,7 @@ struct Remotes {
 fn remotes_for_first_init(sub: &ArgMatches, terminal: &dyn Terminal) -> Remotes {
     let mut list = Vec::new();
     let at_terminal = terminal.is_terminal();
-    if !sub.get_flag("no-default-remote")
+    if !sub.get_flag("bare")
         && (!at_terminal || terminal.confirm(init_application::DEFAULT_REMOTE_QUESTION))
     {
         list.push(v1::InitRemote {

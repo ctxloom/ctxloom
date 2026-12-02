@@ -1,0 +1,15 @@
+id: G3-axis-word
+language: rust
+severity: error
+message: An axis word is spelled as a literal; take it from isolation-axes.
+note: >
+  The runtime words come from one place, isolation-axes (`Runtime::word`,
+  `Runtime::CONTAINER_WORDS`), so no other crate's spelling can drift
+  (r11 section 7, G3).
+rule:
+  any:
+    - kind: string_literal
+    - kind: raw_string_literal
+  regex: 'container-root(less|ful)'
+  not:
+    matches: in-test-code

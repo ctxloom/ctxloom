@@ -226,7 +226,7 @@ impl<E: Edge + 'static> Api<E> {
                 .push(outcome("default-agent", &default.agent, wrote.map(|_| ())));
         }
         if runtime.is_empty() {
-            done.setup_note = init_application::NO_AGENTS_WITHOUT_RUNTIME.to_string();
+            done.setup_note = init_application::no_agents_without_runtime();
         } else {
             done.setup_runtime = runtime;
         }

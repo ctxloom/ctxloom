@@ -109,3 +109,18 @@ fn an_unknown_word_says_which_axis_and_the_value() {
     assert_eq!(runtime.args()[0].0, "value");
     assert_eq!(workspace.args()[0].0, "value");
 }
+
+#[test]
+fn the_no_runtime_remedy_names_no_engine_and_points_at_the_container_check() {
+    let line = EN_US
+        .1
+        .lines()
+        .find(|l| l.starts_with("isolation-axes-no-runtime-fix ="))
+        .expect("the remedy has a message");
+    let lower = line.to_lowercase();
+    assert!(
+        !lower.contains("docker") && !lower.contains("podman"),
+        "{line}"
+    );
+    assert!(line.contains("ctxloom container check"), "{line}");
+}

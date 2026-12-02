@@ -1,0 +1,17 @@
+# Code compiled only for tests: anything inside an item or statement that a
+# `#[cfg(test)]`, `#[cfg(any(test, ..))]` or `#[cfg(all(test, ..))]` attribute
+# governs (other attributes may sit between). `cfg(not(test))` is production.
+id: in-test-code
+language: rust
+rule:
+  inside:
+    stopBy: end
+    follows:
+      stopBy:
+        not:
+          any:
+            - kind: attribute_item
+            - kind: line_comment
+            - kind: block_comment
+      kind: attribute_item
+      regex: '^#\[cfg\((test|(any|all)\((.*,\s*)?test\b.*)\)\]$'

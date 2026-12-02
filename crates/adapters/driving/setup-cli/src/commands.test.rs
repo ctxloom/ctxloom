@@ -128,3 +128,30 @@ fn init_takes_bare_and_a_runtime_and_no_longer_no_default_remote() {
     assert!(init(&["--runtime", "elsewhere"]).is_err());
     assert!(init(&["--no-default-remote"]).is_err());
 }
+
+#[test]
+fn init_help_names_the_three_runtime_words() {
+    let init = init();
+    let help = init.get_long_about().expect("long help").to_string();
+    assert!(
+        help.contains("host, container-rootless or container-rootful"),
+        "{help}"
+    );
+}
+
+#[test]
+fn init_runtime_accepts_each_runtime_word_and_no_other() {
+    for word in ["host", "container-rootless", "container-rootful"] {
+        let m = parse(&["init", "--runtime", word]);
+        let (_, init) = m.subcommand().expect("init");
+        assert_eq!(
+            init.get_one::<String>("runtime").map(String::as_str),
+            Some(word)
+        );
+    }
+    let refused = nouns()
+        .into_iter()
+        .fold(Command::new("ctxloom"), Command::subcommand)
+        .try_get_matches_from(["ctxloom", "init", "--runtime", "rkt"]);
+    assert!(refused.is_err());
+}

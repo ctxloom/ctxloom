@@ -1,0 +1,17 @@
+# The allowances of `just lint-containment` (scripts/containment-check.sh; design
+# containerization r11, section 7). One per line:
+#   <path pattern> | <rules> | <why>
+# The pattern is a glob whose `*` also matches `/`; <rules> lists rule ids (G1,
+# G2, G3, G4, G5, G9) or `*`. A `why` starting `test:` exempts test code,
+# fixtures or features by path, and only such an entry may cover the strict zone
+# (G6). An entry arrives WITH the file it covers: one that matches no file or
+# covers no hit fails, so this list only shrinks.
+
+# --- the container boundary itself (r11 7.3 and 7.4; owner ruling 2026-12-02) ---
+crates/adapters/driven/container-runtime/* | * | the engine adapter: it drives the podman and docker CLIs and maps the axis variants to them (r11 7.3, "as it stands")
+crates/core/application/container-application/* | G2 | the `ctxloom container` command group's use cases, which report on the engines by name (r11 7.4)
+crates/adapters/driving/container-cli/* | G2 | the `ctxloom container` command group, which names the engines it checks and prunes (r11 7.4)
+crates/core/domain/isolation-axes/* | G3,G4 | the axis vocabulary: the one place the runtime words and variants are spelled, which every other crate takes them from (r11 7.3, G3)
+
+# --- test code, fixtures and features, by path (owner ruling 2026-12-02) ---
+*.test.rs | * | test: unit test files (the `#[path = "x.test.rs"] mod tests` convention) assert on the words the production code takes from the boundary

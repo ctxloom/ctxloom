@@ -172,6 +172,50 @@ async fn show_and_list_say_nothing_of_titling_where_an_agent_is_named() {
     assert_eq!(listed_failure(&api).await, "");
 }
 
+// Only a session that awaits a titler is said to have none: its neighbour of
+// the same project that was never prompted is said nothing of.
+#[tokio::test]
+async fn titling_is_said_off_of_the_session_that_awaits_one_and_not_of_its_neighbour() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.mint("brisk-copper-moth").await;
+    f.prompt("amber-swift-owl").await;
+    f.catch_up().await;
+    let api = f.reading(Arc::new(Declaring(WITHOUT_TITLER)));
+    let listed = api
+        .list_sessions(v1::ListSessionsRequest {
+            parent: "projects/calm-quiet-heron".to_string(),
+            ..v1::ListSessionsRequest::default()
+        })
+        .await
+        .unwrap();
+    let said: Vec<(String, String)> = listed
+        .sessions
+        .iter()
+        .map(|s| {
+            (
+                s.name.rsplit('/').next().unwrap_or_default().to_string(),
+                s.title_failure.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said.iter()
+            .find(|(name, _)| name == "amber-swift-owl")
+            .map(|(_, failure)| failure.as_str()),
+        Some(TITLING_OFF),
+        "{said:?}"
+    );
+    assert_eq!(
+        said.iter()
+            .find(|(name, _)| name == "brisk-copper-moth")
+            .map(|(_, failure)| failure.as_str()),
+        Some(""),
+        "{said:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_session_with_no_prompt_is_not_said_to_await_a_titler() {
     let f = fixture(vec!["calm-quiet-heron"]);

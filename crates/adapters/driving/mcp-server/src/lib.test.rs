@@ -15,6 +15,8 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "mcp-server-unknown-tool",
             "mcp-server-urgency-invalid",
             "mcp-server-agent-required",
+            "mcp-server-unknown-argument",
+            "mcp-server-argument-type",
             "mcp-server-approval-expired",
             "mcp-server-approval-denied-at-once",
             "mcp-server-approval-denied",

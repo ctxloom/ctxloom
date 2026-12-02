@@ -228,6 +228,14 @@ pub enum ToolArgs {
     /// purpose, and the project's default is the user's. `agents` lists each
     /// agent, one per line, with what it is for.
     AgentRequired { agents: String },
+    /// An argument the tool's schema does not declare.
+    UnknownArgument { tool: String, argument: String },
+    /// An argument not of the type the tool's schema declares.
+    ArgumentType {
+        tool: String,
+        argument: String,
+        expected: String,
+    },
 }
 
 impl fmt::Display for ToolArgs {
@@ -245,6 +253,8 @@ impl Diagnostic for ToolArgs {
             ToolArgs::Unknown { .. } => code!("unknown-tool"),
             ToolArgs::Urgency { .. } => code!("urgency-invalid"),
             ToolArgs::AgentRequired { .. } => code!("agent-required"),
+            ToolArgs::UnknownArgument { .. } => code!("unknown-argument"),
+            ToolArgs::ArgumentType { .. } => code!("argument-type"),
         }
     }
 
@@ -257,8 +267,78 @@ impl Diagnostic for ToolArgs {
             ToolArgs::Unknown { tool } => vec![("tool", tool.as_str().into())],
             ToolArgs::Urgency { given } => vec![("given", given.as_str().into())],
             ToolArgs::AgentRequired { agents } => vec![("agents", agents.as_str().into())],
+            ToolArgs::UnknownArgument { tool, argument } => vec![
+                ("tool", tool.as_str().into()),
+                ("argument", argument.as_str().into()),
+            ],
+            ToolArgs::ArgumentType {
+                tool,
+                argument,
+                expected,
+            } => vec![
+                ("tool", tool.as_str().into()),
+                ("argument", argument.as_str().into()),
+                ("expected", expected.as_str().into()),
+            ],
         }
     }
+}
+
+/// Whether `value` is of the JSON Schema `type` word `expected`.
+fn is_of_type(value: &Value, expected: &str) -> bool {
+    match expected {
+        "string" => value.is_string(),
+        "boolean" => value.is_boolean(),
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "integer" => value.is_i64() || value.is_u64(),
+        "number" => value.is_number(),
+        "null" => value.is_null(),
+        _ => true,
+    }
+}
+
+/// `args` held to `tool`'s own declared input schema: every key is one of
+/// its `properties`, and each is of the `type` declared there (an array's
+/// items of their `items.type`). The schema offered by `tools()` is the one
+/// read, so what a tool declares and what it takes cannot drift apart. A
+/// tool that is not offered (the test build's) declares nothing to check.
+/// The check holds only the schema keywords the tools use: `properties`,
+/// `type` and `items.type`.
+pub(crate) fn check_arguments(tool: &str, args: &JsonObject) -> Result<(), ToolArgs> {
+    let Some(offered) = tools().into_iter().find(|t| t.name == tool) else {
+        return Ok(());
+    };
+    let declared = offered
+        .input_schema
+        .get("properties")
+        .and_then(Value::as_object);
+    for (name, value) in args {
+        let Some(property) = declared.and_then(|d| d.get(name)) else {
+            return Err(ToolArgs::UnknownArgument {
+                tool: tool.to_string(),
+                argument: name.clone(),
+            });
+        };
+        let wrong = |expected: &str| ToolArgs::ArgumentType {
+            tool: tool.to_string(),
+            argument: name.clone(),
+            expected: expected.to_string(),
+        };
+        let Some(expected) = property.get("type").and_then(Value::as_str) else {
+            continue;
+        };
+        if !is_of_type(value, expected) {
+            return Err(wrong(expected));
+        }
+        let item_type = property.pointer("/items/type").and_then(Value::as_str);
+        if let (Some(item_type), Value::Array(items)) = (item_type, value) {
+            if !items.iter().all(|item| is_of_type(item, item_type)) {
+                return Err(wrong(expected));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Why a call came to nothing, as its tool says it.
@@ -362,6 +442,7 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
 ) -> Result<Vec<String>, Refused> {
     let refused = |e: ToolArgs| -> Refused { Box::new(e) };
     let failed = |e: CallError| -> Refused { Box::new(e) };
+    check_arguments(tool, args).map_err(refused)?;
     match tool {
         "session_list" => {
             let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);

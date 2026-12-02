@@ -471,6 +471,67 @@ fn a_round_that_did_work_or_hosts_anything_keeps_the_daemon_from_idling() {
     assert!(keeps_running(true, 1, 1));
 }
 
+/// A log that keeps its lines.
+fn kept_say() -> (Arc<Mutex<Vec<String>>>, Say) {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&lines);
+    let say: Say = Arc::new(Mutex::new(Box::new(move |line: &str| {
+        kept.lock().unwrap().push(line.to_string());
+    })));
+    (lines, say)
+}
+
+// A store that closed and left nothing behind says nothing.
+#[tokio::test]
+async fn a_store_closed_at_rest_says_nothing() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    fixtures::mkdirs(&home);
+    let (lines, say) = kept_say();
+    super::store_closed(Ok(()), (&fixtures::fs(), &home), &say).await;
+    assert_eq!(*lines.lock().unwrap(), Vec::<String>::new());
+}
+
+// A store that did not close says so, and why.
+#[tokio::test]
+async fn a_store_that_did_not_close_says_why() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    fixtures::mkdirs(&home);
+    let (lines, say) = kept_say();
+    let unclosed = crate::Unclosed::StillHeld { holders: 2 };
+    let why = unclosed.to_string();
+    super::store_closed(Err(unclosed), (&fixtures::fs(), &home), &say).await;
+    assert_eq!(
+        *lines.lock().unwrap(),
+        [format!("the store did not close: {why}")]
+    );
+}
+
+// A store that closed with its log still beside it, past the wait for the
+// last connection, says the log was left behind, and what it found.
+#[tokio::test]
+async fn a_store_closed_with_its_log_left_says_so_and_why() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    fixtures::mkdirs(&home);
+    let fs = fixtures::fs();
+    let wal = ctxloom_store_sqlite::Stores::new(Arc::clone(&fs), &home)
+        .path()
+        .with_extension("db-wal");
+    fixtures::mkdirs(wal.parent().unwrap());
+    fixtures::put_mode(&wal, "log", 0o600);
+    let (lines, say) = kept_say();
+    super::store_closed(Ok(()), (&fs, &home), &say).await;
+    let said = lines.lock().unwrap().clone();
+    assert_eq!(said[0], "the store's write-ahead log was left behind");
+    assert_eq!(
+        said[1],
+        "the store's write-ahead log: the close itself reported no error"
+    );
+    assert_eq!(said[2], "the store's write-ahead log: the log is 3 bytes");
+}
+
 // Owner ruling 2026-11-16 (PREVENT the early drain exit): a draining
 // daemon hosting nothing stays only while a frontend is live, within its
 // drain's time and grace, and never for a plain stop.

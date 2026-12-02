@@ -749,24 +749,6 @@ impl<D: Daemons> Caller<D> {
         })
     }
 
-    /// Whether the project of `target` declares the titler agent, which a
-    /// retitle asks of the daemon (a model is never inferred).
-    async fn titler_declared(&self, api: &D::Api, target: &SessionName) -> Result<bool, Called> {
-        let listed = api
-            .list_agents(v1::ListAgentsRequest {
-                parent: target.project().to_string(),
-                caller: Some(self.context.clone()),
-                ..v1::ListAgentsRequest::default()
-            })
-            .await?;
-        let wanted = format!("/agents/{}", sessions::TITLER_AGENT);
-        Ok(listed
-            .answer
-            .agents
-            .iter()
-            .any(|agent| agent.name.ends_with(&wanted)))
-    }
-
     /// `session retitle <harp>`, `child_retitle`, top's retitle key (ONE
     /// WRITER, the one implementation every frontend calls): the session's
     /// title generated again by the titler, which REPLACES the one held
@@ -775,13 +757,6 @@ impl<D: Daemons> Caller<D> {
     /// ([`CallError::NoTitler`]) where the project declares no titler agent.
     pub async fn retitle(&self, target: &str) -> Result<Written, CallError> {
         let name = self.target(target)?;
-        let declared = on_daemon!(self, |api| self.titler_declared(api, &name).await)
-            .map_err(|error| known(error, &name))?;
-        if !declared {
-            return Err(CallError::NoTitler {
-                agent: sessions::TITLER_AGENT.to_string(),
-            });
-        }
         let call = (self.ids)();
         let key = format!("retitle:{}:{call}", name.uid());
         let command = sessions::RequestRetitle { id: call.clone() };

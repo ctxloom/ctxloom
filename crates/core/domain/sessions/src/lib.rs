@@ -372,11 +372,6 @@ fn title_set(
     )
 }
 
-/// The agent a session's titler runs under: the one `init` sets up as the
-/// distiller. A project that declares none generates no titles and refuses a
-/// retitle.
-pub const TITLER_AGENT: &str = "distiller";
-
 /// The longest generated title, in characters.
 pub const GENERATED_TITLE_CHARS: usize = 60;
 

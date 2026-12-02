@@ -155,6 +155,7 @@ fn a_later_book_continues_the_stream_and_one_after_a_tombstone_starts_it_afresh(
         .unwrap();
     let closed = SessionEvent::SessionClosed(SessionClosed {
         cause: "done".to_string(),
+        requester: None,
     })
     .to_any();
     board
@@ -194,13 +195,15 @@ fn a_run_keeps_its_state_and_the_turns_it_ended() {
                 turn: 1,
                 message_ids: vec!["m1".to_string()],
                 failed: false,
-                steered: false
+                steered: false,
+                interrupted: false
             },
             EndedTurn {
                 turn: 3,
                 message_ids: vec!["m2".to_string()],
                 failed: true,
-                steered: false
+                steered: false,
+                interrupted: true
             },
         ]
     );
@@ -250,6 +253,34 @@ fn a_turn_a_steer_cut_is_marked_steered() {
         cut,
         failed(TurnFailureClass::EngineError)
     ]));
+}
+
+// A turn that failed as interrupted is told apart from any other failure,
+// whoever interrupted it: a close or a stop cuts a turn with no steer.
+#[test]
+fn a_turn_that_failed_interrupted_is_marked_interrupted() {
+    let interrupted_of = |class| {
+        let failed = RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+            turn: 1,
+            class,
+            detail: String::new(),
+            message_ids: vec!["m1".to_string()],
+        })
+        .to_any();
+        let mut board = Board::new();
+        let mut all = run_events()[..1].to_vec();
+        all.push(failed);
+        board
+            .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, all))
+            .unwrap();
+        let turn = board.run(ID, 1).unwrap().ended_turns[0].clone();
+        (turn.interrupted, turn.steered)
+    };
+    assert_eq!(interrupted_of(TurnFailureClass::Interrupted), (true, false));
+    assert_eq!(
+        interrupted_of(TurnFailureClass::EngineError),
+        (false, false)
+    );
 }
 
 #[test]
@@ -1033,6 +1064,7 @@ fn an_ended_session_is_not_owed() {
         3,
         vec![SessionEvent::SessionClosed(SessionClosed {
             cause: "done".to_string(),
+            requester: None,
         })],
     );
     assert!(board.titles_owed(NOW).is_empty());

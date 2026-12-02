@@ -1533,7 +1533,10 @@ retries a failed turn, `session send <harp> wake` resumes it. `session stop
 engine, its incarnation ends `stopped`, and the child stays open, its
 launch record kept, for its next message. Each incarnation a child's run ended
 is told to its open owner (`child <harp> ended its run <n>: <cause>`), but
-an end a re-host continues (orphaned, drained) and an idle reap. A hosted
+an end a re-host continues (orphaned, drained), an idle reap, and a `closed`
+end its own owner asked for (`SessionClosed.requester`; a close by the user
+is told once). A turn a steer, a close or a stop cut (`Interrupted`) is not
+told as failed. A hosted
 child's checkout is made with git in its LAUNCHER's environment (the
 launch's: her `GIT_*`, her `SSH_AUTH_SOCK`, the sealed values opened by
 the daemon), a sweep's in the daemon's

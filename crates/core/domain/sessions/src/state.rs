@@ -50,6 +50,9 @@ pub struct SessionState {
     /// incarnation after it.
     pub closed: bool,
     pub closed_cause: String,
+    /// Who asked for the close (`SessionClosed.requester`); `None`: the user,
+    /// or not closed.
+    pub closed_by: Option<SessionRef>,
     /// The children this session holds as an owner, oldest first: launched
     /// and not yet ended, failed or forgotten (K2).
     pub children: Vec<Child>,
@@ -128,6 +131,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             owner: value.owner.map(sessions_proto::v1::SessionRef::from),
             closed: value.closed,
             closed_cause: value.closed_cause,
+            closed_by: value.closed_by.map(sessions_proto::v1::SessionRef::from),
             children: value
                 .children
                 .into_iter()
@@ -198,6 +202,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             owner: value.owner.map(SessionRef::try_from).transpose()?,
             closed: value.closed,
             closed_cause: value.closed_cause,
+            closed_by: value.closed_by.map(SessionRef::try_from).transpose()?,
             children: value
                 .children
                 .into_iter()

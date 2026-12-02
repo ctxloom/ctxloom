@@ -17,6 +17,7 @@ use angzarr_embedded::markup::{
     Bug, Context, Emit, FactEmit, Failed, PageContext, Refuses, Snapshots,
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
+use scheduler::RecordAlarmReached;
 
 use crate::refusal::refuse;
 use crate::{
@@ -36,6 +37,7 @@ use crate::{
     NoOpenIncarnation, NotOwner, OwnerIsClosed, RecordChildLaunchFailed, SendMessage,
     SessionClosed, SessionIsClosed, UntrustedTarget, UrgencyUnsupported,
 };
+use crate::{title_retry_due, TitleRetryDue};
 use crate::{
     wake, DeliverMessages, DisarmWake, IssueWake, MessagesDelivered, WakeDisarmed, WakeIssued,
     WakeOutstanding, WakeRedeemed,
@@ -215,6 +217,30 @@ impl SessionAggregate {
 
     #[applies(TitleFailed)]
     fn title_failed_applied(&mut self, event: TitleFailed, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    /// The scheduler says an alarm of this session is reached: re-checked
+    /// against the session's own failures, it records [`TitleRetryDue`] only
+    /// for the titler-retry alarm of the attempt now owed, at the instant it
+    /// was armed, while that failure is retryable and the session is live.
+    /// Anything else (another alarm, another instant, a later failure, a
+    /// needs-change one) records nothing.
+    #[handles_fact(RecordAlarmReached)]
+    fn alarm_reached(
+        &self,
+        fact: RecordAlarmReached,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let root = ctx
+            .root()
+            .map(|root| root.value.to_vec())
+            .unwrap_or_default();
+        record(title_retry_due(&self.session, &root, &fact))
+    }
+
+    #[applies(TitleRetryDue)]
+    fn title_retry_due_applied(&mut self, event: TitleRetryDue, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

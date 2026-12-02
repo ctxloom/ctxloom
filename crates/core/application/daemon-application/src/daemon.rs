@@ -103,6 +103,10 @@ impl Placed {
     }
 }
 
+/// Why a titler's hand-off could not be opened: the code its failure is
+/// recorded under.
+const HAND_OFF_UNREADABLE: &str = "title-hand-off-unreadable";
+
 /// What a step came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Taken {
@@ -273,6 +277,9 @@ pub struct Daemon<E: Edge> {
     /// Its clock (OD-54), which times a hand-over's period; none, a busy
     /// child is waited for until its turn ends.
     pub(crate) clock: Option<Arc<dyn Monotonic>>,
+    /// The wall clock a titler's backoff is measured on; none, the epoch
+    /// (no backoff passes).
+    dated: Option<Arc<dyn crate::WallClock>>,
     /// How long a hand-over waits for a busy child ([`HAND_OVER_PERIOD`]).
     hand_over_period: std::time::Duration,
     /// When its hand-over began, on its clock.
@@ -412,6 +419,7 @@ impl<E: Edge + 'static> Daemon<E> {
             stopping: BTreeSet::new(),
             restarting: BTreeSet::new(),
             clock: None,
+            dated: None,
             hand_over_period: HAND_OVER_PERIOD,
             hand_over_began: None,
             guided_once: false,
@@ -437,17 +445,58 @@ impl<E: Edge + 'static> Daemon<E> {
         self
     }
 
-    /// A titler hosted for `owed`, without waiting for it: its run is the
-    /// record, and the board no longer lists the session as owed once it is
-    /// enqueued. A daemon that hosts none, or a project with no titler agent,
-    /// hosts none.
-    fn host_title(&self, owed: &daemon_board::TitleOwed) -> Taken {
-        if let (Some(titling), Some(one_shots)) = (&self.titling, &self.one_shots) {
-            if let Some(request) = titling.host_request(owed) {
-                one_shots.start(request);
+    /// The titler of `owed`'s attempt, hosted without waiting for it: its run
+    /// is the record, and the board no longer lists the attempt once it is
+    /// enqueued. Its launch refused, the refusal is recorded on the session
+    /// as that attempt's failure, typed. A needs-change failure whose inputs
+    /// are unchanged is left for a later round: nothing it depends on moved.
+    async fn host_title(&mut self, owed: &daemon_board::TitleOwed) -> Taken {
+        let (Some(titling), Some(one_shots)) = (self.titling.clone(), self.one_shots.clone())
+        else {
+            return Taken::Done;
+        };
+        // What the titled session's own launch recorded; a session no launch
+        // recorded hands it nothing, and the daemon's environment is never
+        // its own.
+        let host = match self.child_inputs(&owed.session, None) {
+            Ok(handed) => titling.host_request(owed, &handed),
+            Err(_) => crate::TitleHost::Declined(session_policies::TitleFailure {
+                reason: HAND_OFF_UNREADABLE.to_string(),
+                kind: sessions::TitleFailureKind::NeedsChange,
+                inputs: HAND_OFF_UNREADABLE.to_string(),
+            }),
+        };
+        let unchanged = |inputs: &str| {
+            owed.needs_change_since
+                .as_deref()
+                .is_some_and(|was| was == inputs)
+        };
+        match host {
+            crate::TitleHost::Skip => Taken::Done,
+            crate::TitleHost::Host { request, inputs } => {
+                if unchanged(&inputs) {
+                    return Taken::Again;
+                }
+                one_shots.start(*request);
+                Taken::Done
+            }
+            crate::TitleHost::Declined(failure) => {
+                if unchanged(&failure.inputs) {
+                    return Taken::Again;
+                }
+                let purpose = runs::TitlePurpose {
+                    session: owed.session.clone(),
+                    project_id: owed.project_id.clone(),
+                    retitle: owed.retitle.clone(),
+                    attempt: owed.attempt,
+                    inputs: failure.inputs.clone(),
+                };
+                match session_policies::title_failed(&purpose, &failure) {
+                    Some(fact) => self.send(&Sent::from(fact)).await,
+                    None => Taken::Done,
+                }
             }
         }
-        Taken::Done
     }
 
     /// The titler runs the board lists as answered and not yet written:
@@ -510,6 +559,12 @@ impl<E: Edge + 'static> Daemon<E> {
     pub fn owing(mut self, trees: Arc<dyn crate::owed::SessionTrees>) -> Daemon<E> {
         let owed = crate::owed::OwedContexts::new(Arc::clone(&self.edge), trees);
         self.owed = Some(crate::owed::caught_up(owed));
+        self
+    }
+
+    /// The daemon, measuring a titler's backoff on `clock`.
+    pub fn dated(mut self, clock: Arc<dyn crate::WallClock>) -> Daemon<E> {
+        self.dated = Some(clock);
         self
     }
 
@@ -1164,6 +1219,11 @@ impl<E: Edge + 'static> Daemon<E> {
             .into_iter()
             .collect();
         let wakeable = self.wakeable();
+        let now = self
+            .dated
+            .as_ref()
+            .map(|clock| clock.now())
+            .unwrap_or_default();
         let board = self.board.projector().board();
         let projects: BTreeSet<String> = board
             .sessions()
@@ -1179,6 +1239,7 @@ impl<E: Edge + 'static> Daemon<E> {
                     hosted: &hosted,
                     done: &skip,
                     wakeable: &wakeable,
+                    now,
                 })
                 .into_iter()
                 .map(|step| (project.clone(), step)),
@@ -1292,7 +1353,7 @@ impl<E: Edge + 'static> Daemon<E> {
             },
             // Its run asked to stop (S19): its engine ended, the child left
             // open, its hand-off kept for its next run.
-            Step::Title { owed, .. } => self.host_title(&owed),
+            Step::Title { owed, .. } => self.host_title(&owed).await,
             Step::Stop { at, .. } => match self.hosted.get(&at.run()) {
                 Some(hosted) => {
                     self.stopping.insert(at.run());

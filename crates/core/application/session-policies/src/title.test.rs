@@ -25,6 +25,8 @@ fn the_titler_is_asked_for_a_title_of_the_prompt_and_is_launched_titled() {
         project_dir: "/work".to_string(),
         prompt: "fix the build".to_string(),
         retitle: String::new(),
+        attempt: 1,
+        needs_change_since: None,
     };
     let asked = title_prompt(&owed);
     assert!(asked.contains("fix the build"));
@@ -71,16 +73,54 @@ fn a_failed_titler_records_its_failure_on_its_session_keyed_by_the_attempt() {
         session: SESSION.to_string(),
         project_id: "calm-otter".to_string(),
         retitle: "r1".to_string(),
+        attempt: 2,
+        inputs: String::new(),
     };
-    let failed = crate::title_failed(&purpose, "no credential").unwrap();
-    assert_eq!(failed.external_id, format!("title-failed:{SESSION}:r1"));
+    let why = crate::TitleFailure {
+        reason: "no credential".to_string(),
+        kind: sessions::TitleFailureKind::NeedsChange,
+        inputs: "agent=small".to_string(),
+    };
+    let failed = crate::title_failed(&purpose, &why).unwrap();
+    assert_eq!(failed.external_id, format!("title-failed:{SESSION}:r1:2"));
     assert_eq!(failed.cover, session_cover(SESSION).unwrap());
     assert_eq!(failed.project_id, "calm-otter");
     assert_eq!(failed.fact.retitle, "r1");
     assert_eq!(failed.fact.reason, "no credential");
+    assert_eq!(failed.fact.attempt, 2);
+    assert_eq!(failed.fact.kind, sessions::TitleFailureKind::NeedsChange);
+    assert_eq!(failed.fact.inputs, "agent=small");
+    // Another attempt is another key; the same attempt resent is the same.
+    let again = crate::title_failed(
+        &runs::TitlePurpose {
+            attempt: 3,
+            ..purpose.clone()
+        },
+        &why,
+    )
+    .unwrap();
+    assert_ne!(again.external_id, failed.external_id);
     let bad = runs::TitlePurpose {
         session: "not-a-uuid".to_string(),
         ..purpose
     };
-    assert!(crate::title_failed(&bad, "x").is_none());
+    assert!(crate::title_failed(&bad, &why).is_none());
+}
+
+#[test]
+fn the_titler_run_of_an_attempt_is_keyed_by_session_retitle_and_attempt() {
+    let owed = TitleOwed {
+        session: SESSION.to_string(),
+        project_id: "calm-otter".to_string(),
+        harp: "amber-swift-owl".to_string(),
+        project_dir: "/work".to_string(),
+        prompt: "x".to_string(),
+        retitle: "r1".to_string(),
+        attempt: 2,
+        needs_change_since: None,
+    };
+    assert_eq!(
+        crate::title_run_key(&owed),
+        format!("title-run:{SESSION}:r1:2")
+    );
 }

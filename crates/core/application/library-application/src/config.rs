@@ -157,12 +157,52 @@ pub fn load(
     let merged = override_with(merged, environ, flags, notices)?;
     let mut merged = reduced_when_unreadable(merged, shape_failure);
     stamp(&mut merged);
+    if !shape_failure {
+        check_infrastructure(&merged)?;
+    }
     Ok(Config {
         value: merged,
         raw,
         source: files.source(),
         held_back,
     })
+}
+
+/// A function of ctxloom's own that runs an agent named in the config
+/// (`infrastructure.<function>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Function {
+    Titling,
+    Distilling,
+}
+
+impl Function {
+    /// The key it is named by under `infrastructure`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Function::Titling => "titling",
+            Function::Distilling => "distilling",
+        }
+    }
+}
+
+/// Every function the config can name an agent for must name one it declares.
+fn check_infrastructure(merged: &Value) -> Result<(), AppError> {
+    let Some(Value::Map(named)) = merged.get("infrastructure") else {
+        return Ok(());
+    };
+    for (function, agent) in named {
+        let Some(agent) = agent.as_str() else {
+            continue;
+        };
+        if merged.get("agents").and_then(|a| a.get(agent)).is_none() {
+            return Err(AppError::InfrastructureAgentUnknown {
+                function: function.clone(),
+                agent: agent.to_string(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The path of the project's own config file, when there is a project and it
@@ -446,6 +486,17 @@ impl Config {
     /// The agent named `name`.
     pub fn agent(&self, name: &str) -> Option<Agent> {
         self.agents().into_iter().find(|a| a.name == name)
+    }
+
+    /// The agent named for `function`; none where the config names none, and
+    /// the function is then off.
+    pub fn infrastructure(&self, function: Function) -> Option<String> {
+        let name = self
+            .value
+            .get("infrastructure")
+            .and_then(|i| i.get(function.key()))
+            .and_then(Value::as_str)?;
+        Some(name.to_string())
     }
 
     pub fn default_agent(&self) -> String {

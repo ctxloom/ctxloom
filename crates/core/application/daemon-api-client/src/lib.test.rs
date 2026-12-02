@@ -11,7 +11,6 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
         [
             "daemon-api-client-version-skew",
             "daemon-api-client-launch-lock",
-            "daemon-api-client-no-titler",
         ]
     );
 }

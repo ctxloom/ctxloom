@@ -3181,6 +3181,8 @@ async fn a_titlers_enqueue_carries_the_session_it_titles() {
                     session: "s".to_string(),
                     project_id: "calm-otter".to_string(),
                     retitle: String::new(),
+                    attempt: 1,
+                    inputs: String::new(),
                 }),
                 ..ask()
             },
@@ -3220,6 +3222,8 @@ async fn a_persons_run_is_minted_a_oneshot_and_ctxloom_s_own_runs_internal() {
             session: "s".to_string(),
             project_id: "calm-otter".to_string(),
             retitle: String::new(),
+            attempt: 1,
+            inputs: String::new(),
         }),
         ..ask()
     };

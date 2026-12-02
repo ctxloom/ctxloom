@@ -83,3 +83,45 @@ fn test_every_step_has_a_forward_form_and_the_chain_is_whole() {
     assert_eq!(m.applied, [7, 8, 9]);
     assert_eq!((m.from, m.to), (7, 10));
 }
+
+fn infrastructure(v: &Value, function: &str) -> Option<String> {
+    v.get("infrastructure")
+        .and_then(|i| i.get(function))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+#[test]
+fn test_a_declared_distiller_becomes_both_infrastructure_functions() {
+    let v = migrate(
+        parse("schema_version: 9\nagents:\n  distiller:\n    engine: opencode\n"),
+        9,
+    );
+    assert_eq!(infrastructure(&v, "titling").as_deref(), Some("distiller"));
+    assert_eq!(
+        infrastructure(&v, "distilling").as_deref(),
+        Some("distiller")
+    );
+}
+
+#[test]
+fn test_no_distiller_leaves_every_infrastructure_function_off() {
+    let v = migrate(
+        parse("schema_version: 9\nagents:\n  dev:\n    engine: opencode\n"),
+        9,
+    );
+    assert!(v.get("infrastructure").is_none());
+    let v = migrate(parse("schema_version: 9\n"), 9);
+    assert!(v.get("infrastructure").is_none());
+}
+
+#[test]
+fn test_a_migration_keeps_an_infrastructure_map_already_written() {
+    let doc = "schema_version: 9\ninfrastructure:\n  titling: mine\nagents:\n  distiller: {}\n";
+    let v = migrate(parse(doc), 9);
+    assert_eq!(infrastructure(&v, "titling").as_deref(), Some("mine"));
+    assert_eq!(
+        infrastructure(&v, "distilling").as_deref(),
+        Some("distiller")
+    );
+}

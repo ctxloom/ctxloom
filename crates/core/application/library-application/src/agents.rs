@@ -35,6 +35,21 @@ impl Library {
         })
     }
 
+    /// The agent the config names for `function` (`infrastructure.<function>`);
+    /// none where it names none, and the function is then off.
+    pub fn infrastructure_agent(
+        &self,
+        flags: &Flags,
+        function: crate::Function,
+    ) -> Outcome<Option<AgentRow>> {
+        self.run(flags, |p| {
+            Ok(p.config
+                .infrastructure(function)
+                .and_then(|name| p.config.agent(&name))
+                .map(|agent| agent.row()))
+        })
+    }
+
     /// `agent show <name>`; `say` words a diagnostic.
     pub fn agent_show(
         &self,

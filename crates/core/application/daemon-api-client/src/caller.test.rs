@@ -2,7 +2,6 @@
 //! (OD-2), its reads, and its writes through the coordinator, keyed by one
 //! id per call, so the retry on a new daemon is the same command (S8).
 
-use coded_diagnostic::Diagnostic as _;
 use std::sync::{Arc, Mutex};
 
 use daemon_ports::{Called, CommandBook, DaemonApi, Daemons, Projection, Synced, Unreached};
@@ -835,16 +834,12 @@ fn written_in_order(world: &World) -> Vec<(String, angzarr_embedded::v1::Uuid)> 
 }
 
 // A retitle asks the session's own stream to be owed a title again, as the
-// user, keyed from the one id minted for the call; a project with no titler
-// agent is refused with its code, and nothing is written.
+// user, keyed from the one id minted for the call. Whether the project's
+// config names a titling agent is the daemon's to say, on the session.
 #[tokio::test]
-async fn a_retitle_is_requested_keyed_from_one_id_and_refused_without_a_titler() {
+async fn a_retitle_is_requested_keyed_from_one_id() {
     let world = World::new();
     let caller = world.caller(true);
-    let refused = caller.retitle("brisk-copper-moth").await.unwrap_err();
-    assert_eq!(refused.code(), "daemon-api-client-no-titler");
-    assert!(world.commands().is_empty(), "nothing written");
-    world.seen.lock().unwrap().agents = vec!["distiller".to_string()];
     let written = caller.retitle("brisk-copper-moth").await.unwrap();
     assert_eq!(written.id, "id-1");
     let child = sessions::SessionName::parse(CHILD).unwrap();

@@ -318,6 +318,38 @@ fn test_an_agent_bound_to_nothing_is_dropped_with_a_warning() {
     );
 }
 
+// Owner ruling 2026-12-01: the agent a function of ctxloom's own runs is the one
+// the infrastructure map names for it, whatever it is called; no key, no agent.
+#[test]
+fn test_the_infrastructure_agent_is_the_one_named_for_the_function() {
+    use crate::Function;
+    let layers = ["schema_version: 10\nagents:\n  distiller:\n    engine: claude-code\n  small:\n    engine: opencode\n    env: {A: '${env:A}'}\ninfrastructure:\n  titling: small\n"];
+    let library = setup(&layers).library();
+    // A project's `env` is held back until it is trusted.
+    let trusted = crate::Flags {
+        trusted: true,
+        ..plain()
+    };
+    let titling = library
+        .infrastructure_agent(&trusted, Function::Titling)
+        .result
+        .unwrap()
+        .expect("named");
+    assert_eq!(
+        (titling.name.as_str(), titling.engine.as_str()),
+        ("small", "opencode")
+    );
+    assert_eq!(titling.env, ["A"]);
+    let distilling = library
+        .infrastructure_agent(&trusted, Function::Distilling)
+        .result
+        .unwrap();
+    assert!(
+        distilling.is_none(),
+        "an agent called distiller is no one's by its name"
+    );
+}
+
 // confload overlay: the environment overrides the files, --config-set the
 // environment; a malformed --config-set is a notice.
 #[test]

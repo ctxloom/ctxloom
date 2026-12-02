@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use angzarr_embedded::v1::{command_page, event_page, Cover, EventBook, EventPage};
-use angzarr_embedded::{Any, Payload};
+use angzarr_embedded::{Any, Payload, Timestamp};
 use daemon_board::{run_text, Board};
 use pending_messages::Pending;
 use runs::{
@@ -233,6 +233,7 @@ impl World {
             hosted: &hosted,
             done: &self.done,
             wakeable: &self.wakeable,
+            now: Timestamp::default(),
         })
     }
 }
@@ -738,6 +739,9 @@ fn a_childs_failed_titler_is_told_to_its_owner_once_as_an_inform() {
         .push(SessionEvent::TitleFailed(sessions::TitleFailed {
             retitle: String::new(),
             reason: "run-credential-refused".to_string(),
+            attempt: 1,
+            kind: sessions::TitleFailureKind::NeedsChange,
+            inputs: String::new(),
         }));
     let steps = world.plan();
     let key = format!("notice:{CHILD}:title:");
@@ -1415,7 +1419,7 @@ fn plan_hosts_one_title_step_keyed_by_session() {
     let [Step::Title { key, owed }] = steps.as_slice() else {
         panic!("one title step: {steps:?}");
     };
-    assert_eq!(key, &format!("title:{OWNER}"));
+    assert_eq!(key, &format!("title-run:{OWNER}::1"));
     assert_eq!(owed.session, OWNER);
     assert_eq!(owed.prompt, "fix the build");
     // Another project's plan does not host it.
@@ -1431,13 +1435,13 @@ fn a_retitle_is_planned_under_its_own_key() {
             id: "q1".to_string(),
         }));
     let steps = world.plan();
-    assert_eq!(keys(&steps), [format!("title:{OWNER}:q1")]);
+    assert_eq!(keys(&steps), [format!("title-run:{OWNER}:q1:1")]);
 }
 
 #[test]
 fn a_title_step_taken_is_not_planned_again() {
     let mut world = prompted_owner();
-    world.done.insert(format!("title:{OWNER}"));
+    world.done.insert(format!("title-run:{OWNER}::1"));
     assert!(world.plan().is_empty());
 }
 

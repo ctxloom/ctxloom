@@ -92,6 +92,7 @@ impl<E: Edge + 'static> Api<E> {
             all_logs: request.all_logs,
             project,
             scope,
+            titling: self.titling_off(),
             request,
         };
         Ok(TopStream::open(scene))
@@ -136,6 +137,8 @@ struct Scene {
     project: Option<String>,
     /// The session scoped to, by its stable id, and whether its subtree.
     scope: Option<(String, bool)>,
+    /// What derives a session's "titling off" from its project's config.
+    titling: Option<crate::titles::TitlingOff>,
     request: v1::WatchTopRequest,
 }
 
@@ -187,6 +190,10 @@ impl Scene {
                 .collect();
             (resources, known)
         };
+        let mut resources = resources;
+        if let Some(titling) = &self.titling {
+            titling.mark(resources.iter_mut().map(|(_, session)| session));
+        }
         let timelines = self.timelines.as_ref().map(|held| held.index());
         let sessions = resources
             .into_iter()

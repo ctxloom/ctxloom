@@ -8,20 +8,26 @@
 //! and set them with the user's say-so.
 
 /// The question that asks where the agents run, once for all of them.
-pub const RUNTIME_QUESTION: &str =
-    "Run agents on the host or in containers? Answer host, container-rootless or container-rootful.";
+pub fn runtime_question() -> String {
+    let [host, rootless, rootful] = RUNTIME_CHOICES;
+    format!("Run agents on the host or in containers? Answer {host}, {rootless} or {rootful}.")
+}
 
 /// The id of the runtime question.
 pub const RUNTIME_ID: &str = "runtime";
 
-/// The runtime answers, the first the suggestion. Each is written as it is
-/// into every agent init creates: never an inherited default.
-pub const RUNTIME_CHOICES: [&str; 3] = ["host", "container-rootless", "container-rootful"];
+/// The runtime answers, the first the suggestion: the axis' own words. Each is
+/// written as it is into every agent init creates: never an inherited default.
+pub const RUNTIME_CHOICES: [&str; 3] = isolation_axes::Runtime::WORDS;
 
 /// What a first init says when it made profiles and no agents: no runtime
 /// was chosen, and an agent's runtime is never left to a default.
-pub const NO_AGENTS_WITHOUT_RUNTIME: &str =
-    "No agents were created: no runtime was chosen. Run `ctxloom init --runtime <host|container-rootless|container-rootful>`, or create them with `ctxloom agent create`.";
+pub fn no_agents_without_runtime() -> String {
+    format!(
+        "No agents were created: no runtime was chosen. Run `ctxloom init --runtime <{}>`, or create them with `ctxloom agent create`.",
+        RUNTIME_CHOICES.join("|")
+    )
+}
 
 /// What a first init says when it could not make its default setup at all.
 pub const SETUP_NOT_MADE: &str =

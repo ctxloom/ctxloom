@@ -1,0 +1,12 @@
+id: G9-root-flag
+language: rust
+severity: error
+message: A root-granting engine flag or an engine socket is named outside container-runtime.
+note: r11 section 7, G9 (`--privileged`, `--cap-add`, `--device`, `--security-opt`, `--userns`, `docker.sock`, `podman.sock`).
+rule:
+  any:
+    - kind: string_literal
+    - kind: raw_string_literal
+  regex: '--(privileged|cap-add|device|security-opt|userns)\b|\b(docker|podman)\.sock\b'
+  not:
+    matches: in-test-code

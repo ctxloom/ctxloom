@@ -1047,9 +1047,9 @@ dependencies = [
  "config-files",
  "container-application",
  "container-cli",
- "container-runtime",
  "content-fs",
  "ctxloom-cli",
+ "ctxloom-compose",
  "ctxloom-daemon",
  "ctxloom-wiring",
  "cucumber",
@@ -3123,6 +3123,7 @@ dependencies = [
  "ctxloom-ports",
  "deps-application",
  "exit-code",
+ "isolation-axes",
  "mutants",
  "presentation",
 ]
@@ -3179,6 +3180,13 @@ name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
+
+[[package]]
+name = "isolation-api"
+version = "0.1.0"
+dependencies = [
+ "isolation-axes",
+]
 
 [[package]]
 name = "isolation-application"
@@ -3393,7 +3401,6 @@ dependencies = [
  "daemon-proto",
  "deps-application",
  "deps-ports",
- "isolation-axes",
  "library-application",
  "library-checkout",
  "library-domain-proto",
@@ -3450,6 +3457,7 @@ dependencies = [
  "cli-support",
  "coded-diagnostic",
  "daemon-proto",
+ "isolation-api",
  "library-api",
  "library-application",
  "presentation",
@@ -5374,6 +5382,7 @@ dependencies = [
  "deps-application",
  "doctor-checks",
  "init-application",
+ "isolation-api",
  "library-api",
  "mutants",
  "presentation",

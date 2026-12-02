@@ -9,8 +9,6 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
-# The axes' words and the order of the runtimes: their one home.
-isolation-axes.workspace = true
 angzarr-embedded.workspace = true
 # What git sees of a tree (U12's port).
 ctxloom-ports.workspace = true

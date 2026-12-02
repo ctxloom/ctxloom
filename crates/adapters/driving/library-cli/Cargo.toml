@@ -16,6 +16,7 @@ clap.workspace = true
 daemon-proto.workspace = true
 library-application.workspace = true
 # The library's resource names, one naming with the daemon's (U2).
+isolation-api.workspace = true
 library-api.workspace = true
 serde.workspace = true
 serde_json.workspace = true

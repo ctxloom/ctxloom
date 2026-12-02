@@ -686,6 +686,20 @@ fn test_the_catalog_has_the_shared_project_dir_messages_and_the_samples_carry_it
     );
 }
 
+#[test]
+fn test_the_container_runtimes_diagnostic_samples_are_taken_through_this_crate() {
+    let through: Vec<String> = crate::container_diagnostic_samples()
+        .iter()
+        .map(|d| d.code().to_string())
+        .collect();
+    let own: Vec<String> = container_runtime::diagnostic_samples()
+        .iter()
+        .map(|d| d.code().to_string())
+        .collect();
+    assert!(!through.is_empty());
+    assert_eq!(through, own);
+}
+
 // Owner ruling 2026-11-14 (revising 2026-11-13's "only run and init mint"):
 // a command that must NAME its project mints its id at the resolved root;
 // a dry run never mints (`Minting::Never`), so it can never reach the

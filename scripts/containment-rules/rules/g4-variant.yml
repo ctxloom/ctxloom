@@ -1,0 +1,21 @@
+id: G4-variant
+language: rust
+severity: error
+message: A runtime or ownership variant is named outside the crates that own the decision.
+note: >
+  r11 section 7, G4 (`Runtime::Container`, `Runtime::Host`, `Ownership::Rootless`,
+  `Ownership::Rootful`, path-qualified). Inside a macro's arguments (a token
+  tree, not a parsed path) the innermost token tree holding one is the hit.
+rule:
+  any:
+    - kind: scoped_identifier
+      regex: '(^|::)(Runtime::(Container|Host)|Ownership::(Rootless|Rootful))$'
+    - kind: token_tree
+      regex: '\bRuntime\s*::\s*(Container|Host)\b|\bOwnership\s*::\s*(Rootless|Rootful)\b'
+      not:
+        has:
+          stopBy: end
+          kind: token_tree
+          regex: '\bRuntime\s*::\s*(Container|Host)\b|\bOwnership\s*::\s*(Rootless|Rootful)\b'
+  not:
+    matches: in-test-code

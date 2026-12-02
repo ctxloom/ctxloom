@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use content_fs::UserFilesFs;
 use ctxloom_cli::{Call, Failure};
-use ctxloom_compose::containers;
+use ctxloom_compose::containers::{self, ImageSettings};
 use isolation_ports::{Backends, Companions, Failure as PortFailure, Tooling};
 use library_application::{Flags, Library};
 use presentation::Catalog;
@@ -72,11 +72,13 @@ struct HostInputs {
     engines: Engines,
     registered: Registered,
     files: UserFilesFs,
+    settings: ImageSettings,
 }
 
 fn host_inputs(env: &Arc<EnvSnapshot>, flags: &Flags) -> Result<HostInputs, LibError> {
     let wiring = Wiring::new(Arc::clone(env))?;
     let library = Rc::new(crate::library::build(&wiring)?);
+    let base = library.image_base(flags).result.ok().flatten();
     Ok(HostInputs {
         fs: wiring.fs(),
         engines: Engines {
@@ -89,6 +91,10 @@ fn host_inputs(env: &Arc<EnvSnapshot>, flags: &Flags) -> Result<HostInputs, LibE
             flags: flags.clone(),
         },
         files: UserFilesFs::new(wiring.fs()),
+        settings: ImageSettings {
+            base,
+            devcontainer: None,
+        },
     })
 }
 
@@ -107,6 +113,7 @@ pub fn container(
         host.engines,
         host.registered,
         host.files,
+        host.settings,
     );
     container_cli::run(&containers, call, out)
 }
@@ -129,6 +136,7 @@ impl setup_cli::ContainerReach for ContainerCheck<'_> {
                     host.engines,
                     host.registered,
                     host.files,
+                    host.settings,
                 )
                 .check(None)
                 .map_err(|e| e.to_string())

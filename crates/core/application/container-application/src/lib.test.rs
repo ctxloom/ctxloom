@@ -2,9 +2,9 @@
 //! (release/0.7, f36e8dfb21): check, build's validation, prune's two
 //! refusals, scaffold, and tooling collection.
 //!
-//! plan supersedes Go: the image is named `ctxloom-agent-<backend>` (no
-//! content address: the image build is the live lane's, plan 5.6), and prune
-//! and build with a runtime present refuse as not ported rather than act.
+//! plan supersedes Go: the image is named by the `Images` port (an engine and
+//! the identity of what went into it), `build` builds it unless it is there,
+//! and `prune` removes the superseded ones, in both builds.
 
 use exit_code::{Exit, ExitClass};
 use std::cell::RefCell;
@@ -12,20 +12,20 @@ use std::collections::BTreeMap;
 
 use ctxloom_ports::{Failure, Put, UserFiles};
 use isolation_ports::{
-    Backends, Companions, ContainerRuntimes, Failure as IsolationFailure, RuntimeFacts, Tooling,
+    Backends, Companions, ContainerRuntimes, Devcontainer, Failure as IsolationFailure,
+    ImageChoice, ImageError, Images, RuntimeFacts, Source, Tooling,
 };
 
 use isolation_axes::Runtime;
 
 use super::{
-    diagnostic_samples, ContainerError, ContainerUse, Containers, BASE, DEVCONTAINER_JSON, EN_US,
-    TOOLING_INSTRUCTIONS,
+    diagnostic_samples, ContainerError, ContainerUse, Containers, ImageSettings, BASE,
+    DEVCONTAINER_JSON, EN_US, TOOLING_INSTRUCTIONS,
 };
 
 struct Machine {
     markers: Vec<String>,
     runtimes: Vec<RuntimeFacts>,
-    images: Vec<(String, String)>,
 }
 
 impl ContainerRuntimes for Machine {
@@ -40,9 +40,66 @@ impl ContainerRuntimes for Machine {
     fn installed(&self) -> Vec<RuntimeFacts> {
         self.runtimes.clone()
     }
+}
 
-    fn image_present(&self, runtime: &str, image: &str) -> bool {
-        self.images.iter().any(|(r, i)| r == runtime && i == image)
+/// The agent images of a fake machine: which exist under which runtime, what
+/// was built, listed and removed. An engine's image is `img-<engine>`.
+#[derive(Default)]
+struct FakeImages {
+    present: Vec<(String, String)>,
+    listed: Vec<String>,
+    refuse_removing: Vec<String>,
+    built: RefCell<Vec<String>>,
+    removed: RefCell<Vec<String>>,
+    asked_age: RefCell<Vec<Option<String>>>,
+}
+
+impl Images for &FakeImages {
+    fn choose(
+        &self,
+        engine: &str,
+        base: Option<&str>,
+        devcontainer: Option<&Devcontainer>,
+    ) -> Result<ImageChoice, IsolationFailure> {
+        let source = isolation_ports::source_of(base, devcontainer)
+            .map_err(|e: ImageError| Box::new(e) as IsolationFailure)?;
+        Ok(ImageChoice {
+            engine: engine.to_string(),
+            source,
+            image: format!("img-{engine}"),
+        })
+    }
+
+    fn present(&self, runtime: &str, choice: &ImageChoice) -> bool {
+        self.present
+            .iter()
+            .any(|(r, i)| r == runtime && *i == choice.image)
+    }
+
+    fn build(&self, runtime: &str, choice: &ImageChoice) -> Result<(), IsolationFailure> {
+        self.built
+            .borrow_mut()
+            .push(format!("{runtime} {}", choice.image));
+        Ok(())
+    }
+
+    fn agent_images(
+        &self,
+        _runtime: &str,
+        older_than: Option<&str>,
+    ) -> Result<Vec<String>, IsolationFailure> {
+        self.asked_age
+            .borrow_mut()
+            .push(older_than.map(str::to_string));
+        Ok(self.listed.clone())
+    }
+
+    fn remove(&self, _runtime: &str, image: &str) -> Result<(), IsolationFailure> {
+        if self.refuse_removing.iter().any(|i| i == image) {
+            return Err(Box::new(ImageError::DevcontainerMissing));
+        }
+        self.removed.borrow_mut().push(image.to_string());
+        Ok(())
     }
 }
 
@@ -126,7 +183,6 @@ fn no_machine() -> Machine {
     Machine {
         markers: Vec::new(),
         runtimes: Vec::new(),
-        images: Vec::new(),
     }
 }
 
@@ -137,12 +193,31 @@ fn engines() -> Engines {
     }
 }
 
-fn containers(
+fn containers<'a>(
     machine: Machine,
     engines: Engines,
-    files: &Files,
-) -> Containers<Machine, Engines, Registered, &Files> {
-    Containers::new(machine, engines, Registered(Vec::new()), files)
+    files: &'a Files,
+) -> Containers<Machine, Engines, Registered, &'a Files, &'a FakeImages> {
+    // One images fake per call, leaked: the tests that look inside it build it themselves.
+    let images: &'a FakeImages = Box::leak(Box::default());
+    with_images(machine, engines, files, images, ImageSettings::default())
+}
+
+fn with_images<'a>(
+    machine: Machine,
+    engines: Engines,
+    files: &'a Files,
+    images: &'a FakeImages,
+    settings: ImageSettings,
+) -> Containers<Machine, Engines, Registered, &'a Files, &'a FakeImages> {
+    Containers::new(
+        machine,
+        engines,
+        Registered(Vec::new()),
+        files,
+        images,
+        settings,
+    )
 }
 
 // "An unknown backend is a usage error, and the real ones are named".
@@ -215,16 +290,25 @@ fn check_reports_the_runtime_the_markers_and_the_image() {
             name: "beta".to_string(),
             reachable: true,
         }],
-        images: vec![("beta".to_string(), "ctxloom-agent-mock".to_string())],
     };
-    let report = containers(machine, engines(), &files)
-        .check(Some("mock"))
-        .unwrap();
+    let images = FakeImages {
+        present: vec![("beta".to_string(), "img-mock".to_string())],
+        ..FakeImages::default()
+    };
+    let report = with_images(
+        machine,
+        engines(),
+        &files,
+        &images,
+        ImageSettings::default(),
+    )
+    .check(Some("mock"))
+    .unwrap();
     assert!(report.in_container);
     assert_eq!(report.markers, vec!["/.dockerenv".to_string()]);
     assert_eq!(report.runtime, "beta");
     assert!(report.reachable);
-    assert_eq!(report.image, "ctxloom-agent-mock");
+    assert_eq!(report.image, "img-mock");
     assert!(report.image_present);
     assert!(report.guidance.is_empty(), "{:?}", report.guidance);
 }
@@ -244,7 +328,9 @@ fn build_of_an_unknown_backend_is_refused_before_any_daemon_is_touched() {
 #[test]
 fn prune_of_an_unknown_runtime_is_refused_naming_the_known_ones() {
     let files = Files::default();
-    let error = containers(no_machine(), engines(), &files).prune(Some("rkt"), false);
+    let error = containers(no_machine(), engines(), &files)
+        .prune(Some("rkt"), false, None)
+        .unwrap_err();
     assert!(matches!(
         &error,
         ContainerError::UnknownRuntime { runtime, known }
@@ -259,7 +345,9 @@ fn prune_of_an_unknown_runtime_is_refused_naming_the_known_ones() {
 fn prune_with_no_runtime_is_refused() {
     let files = Files::default();
     for yes in [false, true] {
-        let error = containers(no_machine(), engines(), &files).prune(None, yes);
+        let error = containers(no_machine(), engines(), &files)
+            .prune(None, yes, None)
+            .unwrap_err();
         assert!(matches!(error, ContainerError::NoPruneRuntime));
         assert_eq!(error.exit(), Exit::REFUSED);
     }
@@ -322,9 +410,17 @@ fn tooling_carries_the_instructions_and_the_declarations() {
         source: "tooled".to_string(),
         content: "TOOLING-DECL-TOOLED".to_string(),
     }]);
-    let report = Containers::new(no_machine(), engines(), registered, &files)
-        .tooling()
-        .unwrap();
+    let images = FakeImages::default();
+    let report = Containers::new(
+        no_machine(),
+        engines(),
+        registered,
+        &files,
+        &images,
+        ImageSettings::default(),
+    )
+    .tooling()
+    .unwrap();
     assert_eq!(report.instructions, TOOLING_INSTRUCTIONS);
     assert_eq!(report.declarations.len(), 1);
     assert_eq!(report.declarations[0].source, "tooled");
@@ -367,7 +463,6 @@ fn beta() -> Machine {
             name: "beta".to_string(),
             reachable: true,
         }],
-        images: Vec::new(),
     }
 }
 
@@ -382,18 +477,124 @@ fn build_with_no_runtime_is_refused() {
     assert_eq!(error.exit(), Exit::REFUSED);
 }
 
-// plan 5.6: the image build and the prune plan are the live lane's. With a
-// runtime they refuse as not ported, never as a success that did nothing.
+// `container build` builds the engine's image under the first reachable
+// runtime, and builds nothing when the image is already there.
 #[test]
-fn build_and_prune_with_a_runtime_refuse_as_not_ported() {
+fn build_builds_the_missing_image_and_leaves_a_present_one_alone() {
     let files = Files::default();
-    let built = containers(beta(), engines(), &files)
+    let images = FakeImages::default();
+    let report = with_images(beta(), engines(), &files, &images, ImageSettings::default())
+        .build(Some("mock"), None)
+        .unwrap();
+    assert_eq!(
+        (report.image.as_str(), report.runtime.as_str(), report.built),
+        ("img-mock", "beta", true)
+    );
+    assert_eq!(*images.built.borrow(), ["beta img-mock"]);
+
+    let there = FakeImages {
+        present: vec![("beta".to_string(), "img-mock".to_string())],
+        ..FakeImages::default()
+    };
+    let report = with_images(beta(), engines(), &files, &there, ImageSettings::default())
+        .build(Some("mock"), None)
+        .unwrap();
+    assert!(!report.built);
+    assert!(there.built.borrow().is_empty());
+}
+
+// The project's settings reach the choice: a compose devcontainer as the
+// base refuses the build with the port's own error, and nothing is built.
+#[test]
+fn build_passes_the_projects_base_settings_to_the_choice() {
+    let files = Files::default();
+    let images = FakeImages::default();
+    let settings = ImageSettings {
+        base: None,
+        devcontainer: Some(Devcontainer {
+            path: ".devcontainer/devcontainer.json".to_string(),
+            compose: true,
+            containerfile: String::new(),
+            context: String::new(),
+        }),
+    };
+    let error = with_images(beta(), engines(), &files, &images, settings)
         .build(Some("mock"), None)
         .unwrap_err();
-    assert!(matches!(built, ContainerError::NotPorted { .. }));
-    let pruned = containers(beta(), engines(), &files).prune(None, true);
-    assert!(matches!(pruned, ContainerError::NotPorted { .. }));
-    assert_eq!(pruned.exit(), Exit::REFUSED);
+    assert!(matches!(&error, ContainerError::Adapter(cause)
+        if cause.code() == "isolation-ports-compose-devcontainer"));
+    assert!(images.built.borrow().is_empty());
+    let local = ImageSettings {
+        base: Some("mine:1".to_string()),
+        devcontainer: None,
+    };
+    let c = with_images(beta(), engines(), &files, &images, local);
+    assert_eq!(
+        c.image_of("mock").unwrap().source,
+        Source::Local("mine:1".to_string())
+    );
+}
+
+// prune: a dry run lists the superseded agent images and removes none;
+// `--yes` removes them; the current engines' images are never candidates.
+#[test]
+fn prune_plans_the_superseded_images_and_removes_them_only_when_told() {
+    let files = Files::default();
+    let images = FakeImages {
+        listed: vec![
+            "img-mock".to_string(),
+            "old-a".to_string(),
+            "img-claude-code".to_string(),
+            "old-b".to_string(),
+        ],
+        ..FakeImages::default()
+    };
+    let plan = with_images(beta(), engines(), &files, &images, ImageSettings::default())
+        .prune(None, false, Some("72h"))
+        .unwrap();
+    assert!(plan.dry_run);
+    assert_eq!(plan.images, ["old-a", "old-b"]);
+    assert!(images.removed.borrow().is_empty());
+    assert_eq!(*images.asked_age.borrow(), [Some("72h".to_string())]);
+
+    let done = with_images(beta(), engines(), &files, &images, ImageSettings::default())
+        .prune(None, true, None)
+        .unwrap();
+    assert!(!done.dry_run);
+    assert_eq!(done.images, ["old-a", "old-b"]);
+    assert_eq!(*images.removed.borrow(), ["old-a", "old-b"]);
+    assert!(done.failed.is_empty());
+}
+
+// A removal the runtime refuses is named and the rest are still removed.
+#[test]
+fn prune_names_an_image_it_could_not_remove_and_removes_the_rest() {
+    let files = Files::default();
+    let images = FakeImages {
+        listed: vec!["old-a".to_string(), "old-b".to_string()],
+        refuse_removing: vec!["old-a".to_string()],
+        ..FakeImages::default()
+    };
+    let done = with_images(beta(), engines(), &files, &images, ImageSettings::default())
+        .prune(None, true, None)
+        .unwrap();
+    assert_eq!(done.failed, ["old-a"]);
+    assert_eq!(*images.removed.borrow(), ["old-b"]);
+}
+
+// With no engine to build for there is nothing to build: a refusal.
+#[test]
+fn build_with_no_default_engine_is_refused() {
+    let files = Files::default();
+    let none = Engines {
+        names: Vec::new(),
+        default: None,
+    };
+    let error = containers(beta(), none, &files)
+        .build(None, None)
+        .unwrap_err();
+    assert!(matches!(error, ContainerError::NoBackend));
+    assert_eq!(error.exit(), Exit::REFUSED);
 }
 
 fn machine_of(runtimes: &[(&str, bool)]) -> Machine {
@@ -406,7 +607,6 @@ fn machine_of(runtimes: &[(&str, bool)]) -> Machine {
                 reachable: *reachable,
             })
             .collect(),
-        images: Vec::new(),
     }
 }
 
@@ -417,23 +617,20 @@ fn build_considers_only_reachable_runtimes_narrowed_by_name() {
     let build = |runtimes: &[(&str, bool)], only: Option<&str>| {
         containers(machine_of(runtimes), engines(), &files)
             .build(Some("mock"), only)
-            .unwrap_err()
+            .map(|report| report.runtime)
     };
     let down = [("alpha", false)];
-    assert!(matches!(build(&down, None), ContainerError::NoBuildRuntime));
+    assert!(matches!(
+        build(&down, None),
+        Err(ContainerError::NoBuildRuntime)
+    ));
     let mixed = [("alpha", false), ("beta", true)];
     assert!(matches!(
         build(&mixed, Some("alpha")),
-        ContainerError::NoBuildRuntime
+        Err(ContainerError::NoBuildRuntime)
     ));
-    assert!(matches!(
-        build(&mixed, Some("beta")),
-        ContainerError::NotPorted { .. }
-    ));
-    assert!(matches!(
-        build(&mixed, None),
-        ContainerError::NotPorted { .. }
-    ));
+    assert_eq!(build(&mixed, Some("beta")).unwrap(), "beta");
+    assert_eq!(build(&mixed, None).unwrap(), "beta");
 }
 
 // The check names an installed runtime whose daemon is down, and probes nothing.
@@ -464,7 +661,7 @@ fn check_of_a_reachable_runtime_without_the_image_says_how_to_get_it() {
     assert!(!report.image_present);
     assert_eq!(report.guidance.len(), 1);
     assert!(
-        report.guidance[0].contains("ctxloom-agent-mock is not present"),
+        report.guidance[0].contains("agent image img-mock is not present"),
         "{:?}",
         report.guidance
     );
@@ -476,10 +673,8 @@ fn check_of_a_reachable_runtime_without_the_image_says_how_to_get_it() {
 fn the_container_use_trait_delegates() {
     let files = Files::default();
     let c = containers(beta(), engines(), &files);
-    assert!(matches!(
-        ContainerUse::build(&c, Some("mock"), None),
-        Err(ContainerError::NotPorted { .. })
-    ));
+    assert!(ContainerUse::build(&c, Some("mock"), None).is_ok());
+    assert!(ContainerUse::prune(&c, None, false, None).is_ok());
 }
 
 // Every sample says its code under this crate's prefix (Display is the code

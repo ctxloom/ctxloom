@@ -204,9 +204,6 @@ pub trait ContainerRuntimes {
 
     /// The runtimes installed, in preference order, each probed.
     fn installed(&self) -> Vec<RuntimeFacts>;
-
-    /// Whether `image` exists locally under `runtime`.
-    fn image_present(&self, runtime: &str, image: &str) -> bool;
 }
 
 /// The engines a `container` command may be asked about.

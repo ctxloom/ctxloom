@@ -80,17 +80,34 @@ pub fn run<G>(
             .map_err(output)?;
         }
         Some(("build", m)) => {
-            uses.build(
-                m.get_one::<String>("backend").map(String::as_str),
-                m.get_one::<String>("runtime").map(String::as_str),
-            )
-            .map_err(app)?;
+            let report = uses
+                .build(
+                    m.get_one::<String>("backend").map(String::as_str),
+                    m.get_one::<String>("runtime").map(String::as_str),
+                )
+                .map_err(app)?;
+            match format {
+                Format::Text => text::build(&report, out),
+                _ => write_json(out, &report),
+            }
+            .map_err(output)?;
         }
         Some(("prune", m)) => {
-            return Err(app(uses.prune(
-                m.get_one::<String>("runtime").map(String::as_str),
-                m.get_flag("yes"),
-            )));
+            let report = uses
+                .prune(
+                    m.get_one::<String>("runtime").map(String::as_str),
+                    m.get_flag("yes"),
+                    m.get_one::<String>("min-age").map(String::as_str),
+                )
+                .map_err(app)?;
+            match format {
+                Format::Text => text::prune(&report, out),
+                _ => write_json(out, &report),
+            }
+            .map_err(output)?;
+            if !report.failed.is_empty() {
+                return Ok(Exit::FAILED);
+            }
         }
         Some(("scaffold", _)) => {
             let report = uses.scaffold().map_err(app)?;

@@ -2,7 +2,7 @@
 
 use std::io::{self, Write};
 
-use container_application::{CheckReport, ToolingReport};
+use container_application::{BuildReport, CheckReport, PruneReport, ToolingReport};
 
 /// Go's `renderContainerCheck`.
 pub(crate) fn check(report: &CheckReport, out: &mut dyn Write) -> io::Result<()> {
@@ -54,6 +54,45 @@ pub(crate) fn tooling(report: &ToolingReport, out: &mut dyn Write) -> io::Result
             out,
             "\n### {}\n\n{}\n",
             declaration.source, declaration.content
+        )?;
+    }
+    Ok(())
+}
+
+/// `container build`: what was built, or that it was already there.
+pub(crate) fn build(report: &BuildReport, out: &mut dyn Write) -> io::Result<()> {
+    if report.built {
+        writeln!(out, "Built {} under {}.", report.image, report.runtime)
+    } else {
+        writeln!(
+            out,
+            "{} is already present under {}; nothing built.",
+            report.image, report.runtime
+        )
+    }
+}
+
+/// `container prune`: the plan, or what was removed and what was not.
+pub(crate) fn prune(report: &PruneReport, out: &mut dyn Write) -> io::Result<()> {
+    if report.images.is_empty() {
+        return writeln!(out, "No superseded agent images under {}.", report.runtime);
+    }
+    let verb = if report.dry_run {
+        "Would remove"
+    } else {
+        "Removed"
+    };
+    for image in &report.images {
+        let kept = report.failed.contains(image);
+        match (report.dry_run, kept) {
+            (_, true) => writeln!(out, "Could not remove {image}")?,
+            _ => writeln!(out, "{verb} {image}")?,
+        }
+    }
+    if report.dry_run {
+        writeln!(
+            out,
+            "Nothing was removed; run again with --yes to remove them."
         )?;
     }
     Ok(())

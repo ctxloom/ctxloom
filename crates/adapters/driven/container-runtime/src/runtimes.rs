@@ -121,8 +121,4 @@ impl ContainerRuntimes for HostRuntimes {
             })
             .collect()
     }
-
-    fn image_present(&self, runtime: &str, image: &str) -> bool {
-        self.image_present_by_name(runtime, image)
-    }
 }

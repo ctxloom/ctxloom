@@ -195,9 +195,9 @@ fn an_image_is_present_when_the_runtime_inspects_it() {
         "[ \"$1 $2 $3\" = \"image inspect ctxloom-agent-mock\" ] && exit 0; exit 1",
     );
     let found = runtimes(&fs, &[&bin]);
-    assert!(found.image_present("docker", "ctxloom-agent-mock"));
-    assert!(!found.image_present("docker", "ctxloom-agent-other"));
-    assert!(!found.image_present("podman", "ctxloom-agent-mock"));
+    assert!(found.image_present_by_name("docker", "ctxloom-agent-mock"));
+    assert!(!found.image_present_by_name("docker", "ctxloom-agent-other"));
+    assert!(!found.image_present_by_name("podman", "ctxloom-agent-mock"));
 }
 
 // A directory called docker is no program, whatever its mode.

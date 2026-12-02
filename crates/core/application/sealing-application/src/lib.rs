@@ -19,8 +19,9 @@ pub struct ProjectSealing {
     seen: Arc<dyn KeysSeen>,
 }
 
-/// What a project the daemon has not registered names in a refusal: it has no
-/// stored key to name.
+/// What a project the daemon has not registered, or one with no id, names in
+/// a refusal: it has no stored key to name. The id is the project's one
+/// identity for its key.
 const UNREGISTERED: &str = "(not registered)";
 
 impl ProjectSealing {
@@ -43,6 +44,7 @@ impl ProjectSealing {
         let evidence = self
             .facts
             .evidence(project)
+            .filter(|evidence| !evidence.project_id.is_empty())
             .ok_or_else(|| SealingError::NoKey {
                 project: project.to_string(),
                 file: UNREGISTERED.to_string(),

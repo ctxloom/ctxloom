@@ -27,8 +27,8 @@ impl ProjectSecrets for Reading {
     }
 }
 
-fn write_key(home: &Path, text: &str) {
-    let path = ctxloom_sealing::stored_key_path(home, "p-1");
+fn write_key(home: &Path, id: &str, text: &str) {
+    let path = ctxloom_sealing::stored_key_path(home, id);
     let fs = fixtures::fs();
     fs.create_dir_all(path.parent().unwrap(), os::Mode::from_bits(0o700))
         .unwrap();
@@ -40,12 +40,13 @@ fn write_key(home: &Path, text: &str) {
     .unwrap();
 }
 
-// The memo's stamp is the stored key file's: a key replaced by hand while the
-// daemon runs is read again; a project's `.env` plays no part.
+// The memo's stamp is the digest of the stored key file's bytes: a key replaced
+// by hand while the daemon runs is read again, though the new key is as long
+// as the old and the file's time may not move; a project's `.env` plays no part.
 #[test]
 fn the_key_memo_rereads_a_key_replaced_by_hand() {
     let home = fixtures::root();
-    write_key(home.root(), "a");
+    write_key(home.root(), "p-1", "aaaa");
     let inner = Arc::new(Reading(AtomicUsize::new(0)));
     let cached = Cached::new(
         fixtures::fs(),
@@ -62,13 +63,42 @@ fn the_key_memo_rereads_a_key_replaced_by_hand() {
         "the same set, read once"
     );
     assert_eq!(inner.0.load(Ordering::SeqCst), 1);
-    write_key(home.root(), "a-longer-value");
+    write_key(home.root(), "p-1", "bbbb");
     cached.key_set("demo", &evidence).unwrap();
     assert_eq!(
         inner.0.load(Ordering::SeqCst),
         2,
-        "a changed key file reads again"
+        "a replacement of the same length reads again"
     );
+}
+
+// One identity for the memo and the key path: two projects, one memo, two sets.
+#[test]
+fn two_projects_share_a_memo_and_never_a_key_set() {
+    let home = fixtures::root();
+    write_key(home.root(), "p-1", "aaaa");
+    write_key(home.root(), "p-2", "aaaa");
+    let inner = Arc::new(Reading(AtomicUsize::new(0)));
+    let cached = Cached::new(
+        fixtures::fs(),
+        Arc::clone(&inner) as Arc<dyn ProjectSecrets>,
+        home.root(),
+    );
+    let of = |id: &str| ProjectEvidence {
+        project_id: id.to_string(),
+    };
+    let one = cached.key_set("one", &of("p-1")).unwrap();
+    let two = cached.key_set("two", &of("p-2")).unwrap();
+    assert_ne!(one.current(), two.current());
+    assert_eq!(
+        cached.key_set("one", &of("p-1")).unwrap().current(),
+        one.current()
+    );
+    assert_eq!(
+        cached.key_set("two", &of("p-2")).unwrap().current(),
+        two.current()
+    );
+    assert_eq!(inner.0.load(Ordering::SeqCst), 2, "one read each");
 }
 
 #[test]

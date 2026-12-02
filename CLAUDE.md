@@ -2815,29 +2815,31 @@ later step reads the record. A re-host is a NEW enqueue, planned then
 the first run's record stands. There is no hand-off file, no `HandOffs`
 port, no claim sweep and no program cache (`HandedPrograms`). SEAL KEYS ARE PER PROJECT
 (owner rulings 2026-11-27, task threefold-canyon, reworked): the daemon holds
-one key set per project. ctxloom GENERATES the key at the project's first
-sealing and keeps it itself, `<CTXLOOM_HOME>/projects/<project id>/seal.key`
-(a random 256-bit key as 64 hex digits, mode 0600, never in the repository;
-written beside itself and moved in NOREPLACE, so two first launches racing make
-ONE key, and each reads back the one that stands: `ctxloom-sealing`'s
-`DotenvSecrets::generate`, forced by `concurrent_first_sealings_make_one_key`);
-a TRUSTED project's root `.env` OVERRIDES it when it sets `CTXLOOM_SEAL_KEY`
-(64 hex digits; `CTXLOOM_SEAL_KEY_PREVIOUS`, comma-separated, opened but never
-sealed to, for rotation; the generated key, if there is one, is opened too, so
-an override set later loses nothing), read only and never written. An
-untrusted project's `.env` is simply held back, so a launch proceeds on the
-generated key, and a missing or keyless `.env` is no refusal. The layering (owner 2026-11-27): the
+ONE key per project. ctxloom GENERATES it when it is first needed and keeps
+it itself, `<CTXLOOM_HOME>/keys/<project id>/seal.key` (a random 256-bit key as
+64 hex digits; `keys/` holds only keys, its directories 0700 and the file 0600,
+never in the repository; written beside itself and moved in NOREPLACE, so two
+first needs racing make ONE key, and each reads back the one that stands:
+`ctxloom-sealing`'s `StoredSecrets::generate`, forced by
+`concurrent_first_sealings_make_one_key`). A key at the old
+`projects/<id>/seal.key` is moved once, and that place is read by no one after.
+A link or a non-file in the key's place is refused, never followed; a key file
+others could read is made private. NO project file is a key source (the `.env`
+included), there is no previous-key list, and no message mentions the `.env`:
+a value sealed under another key fails with the coded unknown-key error. The
+names of the old override variables appear nowhere outside tests (containment
+gate G7). The layering (owner 2026-11-27): the
 `projects` aggregate records `RecordSealKeySeen{key_id, fingerprint, current}`
 (the ids of a project's keys, never key material; `ProjectRow` folds them);
 `run_ports::ProjectSecrets` gives a project's opaque `KeySet` (its `Debug`
 withholds the keys) from the evidence the application gathers first
-(`ProjectFacts`: the project's id, its registered root and the trust), and `run_ports::Sealer`
+(`ProjectFacts`: the project's id, which names its key), and `run_ports::Sealer`
 seals and opens with it; `ctxloom-sealing` holds the driven adapters,
-`DotenvSecrets` (the generated key's file and the smallest `.env` reader) and `AngzarrSealer` (the OS
+`StoredSecrets` (the key's file; it opens no project file) and `AngzarrSealer` (the OS
 random source); `sealing-application`'s `ProjectSealing` is the `Sealing` the
 use cases call, and tells a key set's ids once (`KeysSeen`, sent through the
 core's edge by `ctxloom-daemon`'s `project_secrets.rs`, which also holds the
-per-project key-set cache keyed by the `.env`'s stat: edge state, like the
+per-project key-set cache keyed by the project id and the digest of the key file's bytes: edge state, like the
 scanner's memo). A value sealed to a key the project's set no longer holds is
 `run-ports-sealing-unknown-key`, naming the key and the project. so a launch from a git worktree reads the LIVE project's file. Every seal and
 open names the project its value belongs to (`run_ports::Sealing`: the run's,

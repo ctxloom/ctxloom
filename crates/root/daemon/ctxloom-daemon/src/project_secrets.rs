@@ -9,7 +9,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
 
 use file_system::Fs;
 use run_ports::{
@@ -39,16 +38,21 @@ impl ProjectFacts for Registered {
     }
 }
 
-/// What a project's key file was when its key set was read: its size and
-/// its time (absent before the key is first made).
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Stamp {
-    len: u64,
-    modified: Option<SystemTime>,
+/// The SHA-256 of a project's key file when its key set was read (none: no
+/// file yet). It is a digest of the key and never shown: its `Debug` is blank.
+#[derive(Clone, PartialEq, Eq)]
+struct Stamp(Option<[u8; 32]>);
+
+impl std::fmt::Debug for Stamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Stamp")
+    }
 }
 
-/// Each project's key set, by its id, read again when its key file's stat
-/// moves, so a key replaced by hand while the daemon runs is read anew.
+/// Each project's key set, by its id, read again when the digest of its key
+/// file's bytes moves, so a key replaced by hand while the daemon runs is read
+/// anew, same length or not. The id is the identity the key's path has too;
+/// the caller refuses a project with none.
 pub(crate) struct Cached {
     pub(crate) fs: Arc<dyn Fs>,
     pub(crate) inner: Arc<dyn ProjectSecrets>,
@@ -70,14 +74,11 @@ impl Cached {
 
 impl ProjectSecrets for Cached {
     fn key_set(&self, project: &str, evidence: &ProjectEvidence) -> Result<KeySet, SealingError> {
-        let meta = self.fs.metadata(&ctxloom_sealing::stored_key_path(
+        let stamp = Stamp(ctxloom_sealing::stored_key_digest(
+            &*self.fs,
             &self.home,
             &evidence.project_id,
         ));
-        let stamp = Stamp {
-            len: meta.as_ref().map_or(0, |meta| meta.len),
-            modified: meta.as_ref().ok().map(|meta| meta.modified),
-        };
         let mut sets = self.sets.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((held, keys)) = sets.get(&evidence.project_id) {
             if *held == stamp {
@@ -87,7 +88,7 @@ impl ProjectSecrets for Cached {
         let keys = self.inner.key_set(project, evidence);
         match &keys {
             Ok(keys) => {
-                // The stamp is taken before the read, so a key made by this
+                // The stamp was taken before the read, so a key made by this
                 // very read leaves a stale stamp: the next call reads again,
                 // once, and then stands.
                 sets.insert(evidence.project_id.clone(), (stamp, keys.clone()));

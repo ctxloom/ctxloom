@@ -15,14 +15,20 @@ fn info(id: &str) -> KeyInfo {
     }
 }
 
-/// One registered project, `demo`.
+/// One registered project, `demo`, and `nameless`, whose row holds no id.
 struct Facts;
 
 impl ProjectFacts for Facts {
     fn evidence(&self, project: &str) -> Option<ProjectEvidence> {
-        (project == "demo").then(|| ProjectEvidence {
-            project_id: "p-demo".to_string(),
-        })
+        match project {
+            "demo" => Some(ProjectEvidence {
+                project_id: "p-demo".to_string(),
+            }),
+            "nameless" => Some(ProjectEvidence {
+                project_id: String::new(),
+            }),
+            _ => None,
+        }
     }
 }
 
@@ -132,6 +138,18 @@ fn a_project_the_daemon_does_not_know_has_no_key() {
         Err(SealingError::NoKey { ref project, .. }) if project == "stranger"
     ));
     assert!(told.0.lock().unwrap().is_empty(), "nothing told of no key");
+}
+
+// A key is the project id's: a row with none has no key, and the secrets port
+// is never asked (it would key its cache by an empty id).
+#[test]
+fn a_project_with_no_id_has_no_key() {
+    let (sealing, told) = sealing(set("k-1", &[]));
+    assert!(matches!(
+        sealing.seal("nameless", "A", b"v"),
+        Err(SealingError::NoKey { ref project, .. }) if project == "nameless"
+    ));
+    assert!(told.0.lock().unwrap().is_empty());
 }
 
 #[test]

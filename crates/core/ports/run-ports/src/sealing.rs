@@ -218,7 +218,7 @@ impl Sealing for TestSealing {
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let project = "calm-otter".to_string();
-    let file = "/home/u/.ctxloom/projects/p-1/seal.key".to_string();
+    let file = "/home/u/.ctxloom/keys/p-1/seal.key".to_string();
     let field = "ANTHROPIC_API_KEY".to_string();
     let ext_err_txt = "authentication failed".to_string();
     vec![

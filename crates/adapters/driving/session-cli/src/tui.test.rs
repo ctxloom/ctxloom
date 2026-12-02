@@ -385,39 +385,100 @@ fn test_the_marks_change_nothing_the_seam_says() {
 }
 
 fn last_line(frame: &Frame) -> String {
+    row_at(frame, 23)
+}
+
+fn screen_row(frame: &Frame) -> String {
+    row_at(frame, 22)
+}
+
+fn row_at(frame: &Frame, y: u16) -> String {
     let buffer = buffer_of(frame, true);
     (0..80)
-        .map(|x| buffer[(x, 23)].symbol())
+        .map(|x| buffer[(x, y)].symbol())
         .collect::<String>()
         .trim_end()
         .to_string()
 }
 
 #[test]
-fn test_the_bottom_line_names_the_tables_keys() {
-    let line = last_line(&toned());
-    for key in [
-        "up/down select",
-        "tab asks",
-        "1-9 answer",
-        "f filter",
-        "s sort",
-        "r reverse",
-        "e ended",
-        "q quit",
+fn test_the_bottom_bar_is_two_rows_the_screens_own_above_the_general() {
+    for frame in [
+        toned(),
+        Frame {
+            asks_focused: true,
+            ..toned()
+        },
+        Frame {
+            log_focused: true,
+            ..toned()
+        },
+        Frame {
+            details_open: true,
+            details_title: "details of amber".to_string(),
+            details: vec!["engine claude-code".to_string()],
+            details_marks: vec![Vec::new()],
+            ..toned()
+        },
     ] {
-        assert!(line.contains(key), "{key} in {line:?}");
+        let (own, general) = (screen_row(&frame), last_line(&frame));
+        assert!(
+            general.contains("q quit") && general.contains("tab next pane"),
+            "{general:?}"
+        );
+        assert!(
+            !own.contains("q quit") && !own.contains("tab next pane"),
+            "{own:?}"
+        );
+        assert!(!own.is_empty(), "the screen's own row is not blank");
+    }
+}
+
+#[test]
+fn test_a_screens_own_hint_is_not_on_the_general_row_and_the_reverse() {
+    let table = toned();
+    assert!(screen_row(&table).contains("f filter"));
+    assert!(!last_line(&table).contains("f filter"));
+    let log = Frame {
+        log_focused: true,
+        ..toned()
+    };
+    assert!(screen_row(&log).contains("pgup/pgdn"));
+    assert!(!last_line(&log).contains("pgup"));
+}
+
+#[test]
+fn test_a_screen_row_too_long_for_the_terminal_ends_in_an_ellipsis() {
+    let row = screen_row(&toned());
+    assert!(row.ends_with('\u{2026}'), "{row:?}");
+}
+
+#[test]
+fn test_the_screen_row_names_the_tables_session_keys_and_the_bottom_one_the_general_keys() {
+    let own = screen_row(&toned());
+    for key in [
+        "enter/d details",
+        "m message",
+        "c close",
+        "x stop",
+        "f filter",
+    ] {
+        assert!(own.contains(key), "{key} in {own:?}");
+    }
+    let general = last_line(&toned());
+    for key in ["tab next pane", "q quit"] {
+        assert!(general.contains(key), "{key} in {general:?}");
     }
 }
 
 #[test]
 fn test_the_bottom_line_follows_the_focus_to_the_asks() {
-    let line = last_line(&Frame {
+    let line = screen_row(&Frame {
         asks_focused: true,
         ..toned()
     });
     assert!(
-        line.contains("up/down ask") && line.contains("tab log"),
+        line.contains("up/down ask") && line.contains("1-9 answer"),
         "{line:?}"
     );
     assert!(!line.contains("filter"), "{line:?}");
@@ -425,11 +486,11 @@ fn test_the_bottom_line_follows_the_focus_to_the_asks() {
 
 #[test]
 fn test_the_bottom_line_names_the_scrolling_keys_while_the_log_has_the_focus() {
-    let line = last_line(&Frame {
+    let line = screen_row(&Frame {
         log_focused: true,
         ..toned()
     });
-    for key in ["pgup/pgdn", "home", "end", "tab table"] {
+    for key in ["pgup/pgdn", "home", "end", "wheel scroll"] {
         assert!(line.contains(key), "{key} in {line:?}");
     }
 }
@@ -535,7 +596,11 @@ fn test_a_row_wider_than_the_terminal_ends_in_an_ellipsis_in_its_last_column() {
 #[test]
 fn test_a_row_that_fits_is_not_cut() {
     let lines = painted_rows(&table(WITH, &["amber live"]), 40);
-    assert!(lines.iter().all(|l| !l.contains('\u{2026}')), "{lines:#?}");
+    let row = lines
+        .iter()
+        .find(|l| l.contains("amber live"))
+        .expect("the row");
+    assert!(!row.contains('\u{2026}'), "{row:?}");
 }
 
 #[test]
@@ -825,8 +890,8 @@ fn test_the_footer_names_the_details_key_and_the_title_keys_within_a_narrow_term
         assert!(above.contains(key), "{key} in {above:?}");
     }
     assert!(
-        !above.contains('\u{2026}'),
-        "the line fits 80 columns whole: {above:?}"
+        above.trim_end().ends_with('\u{2026}'),
+        "the rest is cut at a hint, with an ellipsis: {above:?}"
     );
 }
 
@@ -840,12 +905,12 @@ fn test_with_the_details_open_the_bottom_line_names_esc() {
         ..toned()
     };
     let buffer = buffer_of(&open, true);
-    let bottom: String = (0..80).map(|x| buffer[(x, 23)].symbol()).collect();
-    assert!(bottom.contains("esc back to log"), "{bottom:?}");
-    assert!(bottom.contains("q quit"), "{bottom:?}");
+    let own: String = (0..80).map(|x| buffer[(x, 22)].symbol()).collect();
+    assert!(own.contains("esc back to log"), "{own:?}");
+    assert!(last_line(&open).contains("q quit"));
     let closed = buffer_of(&toned(), true);
-    let bottom: String = (0..80).map(|x| closed[(x, 23)].symbol()).collect();
-    assert!(!bottom.contains("esc back"), "{bottom:?}");
+    let own: String = (0..80).map(|x| closed[(x, 22)].symbol()).collect();
+    assert!(!own.contains("esc back"), "{own:?}");
 }
 
 #[test]

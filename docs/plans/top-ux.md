@@ -74,18 +74,22 @@ seam changes.
 
 BEFORE: nothing says what the keys are.
 
-AFTER (last line of the screen, dim):
+AFTER (the last two lines of the screen, dim):
 
 ```
- up/down select  tab asks  1-9 answer  f filter  s sort  r reverse  q quit
+ enter/d details  m message  t title  g retitle  c close  x stop  f filter …
+ tab next pane  q quit
 ```
 
-The line follows the focus: with the asks focused it reads `up/down ask  1-9
-answer  tab table  q quit`. The key names are the screen's own (`Key`), so the
-words can be derived from it in `tui.rs`; the model need not change.
+The upper row is the screen's own keys and follows the focus (table, asks, log,
+or the open details); the lower row is the general keys, the same everywhere.
+Both are read from one table (`bindings::BINDINGS`), each hint carrying its
+scope and the keys it names; a screen test presses those keys, so a hint for a
+key the screen ignores fails. A row wider than the terminal ends after its
+last whole hint with an ellipsis.
 
 - Cost: one terminal row; a few lines in `paint`; a test on the painted row.
-  On a terminal narrower than the line, the line is cut from the right.
+  On a terminal narrower than a row, the row is cut after its last whole hint, with an ellipsis.
 - Seam: unchanged (the seam names its keys already, `the_seam_names_its_keys`).
 - Gain: high. It is the one thing every tool above has and `top` lacks.
 

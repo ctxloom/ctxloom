@@ -2401,3 +2401,57 @@ fn test_the_settled_asks_of_another_session_are_not_shown_under_this_one() {
     assert!(asks.iter().all(|l| !l.contains("ask-far")), "{asks:?}");
     assert!(asks.iter().any(|l| l.contains("ask-a")), "{asks:?}");
 }
+
+/// A screen in `scope`, with something for each of its keys to act on.
+fn in_scope(scope: crate::bindings::Scope) -> Screen {
+    use crate::bindings::Scope;
+    let mut screen = waiting_with("rm -rf build/", "Bash");
+    screen.apply(snapshot(
+        vec![
+            session("brisk-copper-moth", "", "", 10),
+            session("quiet-amber-owl", "", "", 20),
+        ],
+        vec![
+            ask("ask-a", "brisk-copper-moth"),
+            ask("ask-b", "brisk-copper-moth"),
+        ],
+    ));
+    for n in 0..60 {
+        screen.apply(said(n));
+    }
+    match scope {
+        Scope::General | Scope::Table => {}
+        Scope::Asks => {
+            screen.key(Key::Tab);
+        }
+        Scope::Log => {
+            screen.key(Key::Tab);
+            screen.key(Key::Tab);
+            screen.key(Key::PageUp);
+        }
+        Scope::Details => {
+            screen.key(Key::Enter);
+        }
+    }
+    screen
+}
+
+#[test]
+fn test_every_hinted_key_does_something_in_the_scope_that_names_it() {
+    use crate::bindings::{Scope, BINDINGS};
+    for binding in BINDINGS {
+        let scope = binding.scope;
+        let does = binding.keys.iter().any(|key| {
+            let mut screen = in_scope(scope);
+            let before = format!("{:?}", screen.frame());
+            let effect = screen.key(key.clone());
+            effect.is_some() || before != format!("{:?}", screen.frame())
+        });
+        assert!(
+            does,
+            "{:?} {:?}: no key of it does anything",
+            scope, binding.hint
+        );
+    }
+    let _ = Scope::General;
+}

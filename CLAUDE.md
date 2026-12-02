@@ -3571,8 +3571,10 @@ the words, the `ASK`/`!` state and the `tool`/`user:` prefixes say it too. The
 selected row is reversed whole and takes no tones. The seam ignores the marks.
 
 THE SCREEN'S LAYOUT (owner 2026-11-28, `docs/plans/top-ux.md`): the display
-adds, from the frame alone and never in the seam: a key-help line at the
-bottom that follows the focus (`Frame.asks_focused`, `help_of`), the section
+adds, from the frame alone and never in the seam: a two-row key bar at the
+bottom: the screen's own keys above (following the focus: `Frame.asks_focused`,
+`log_focused`, `details_open`), the general keys below, both read from
+`bindings::BINDINGS` (`scope_of`), the section
 titles drawn as rules across the pane (`rule`: the model's `--- asks of <harp>`
 is kept for the seam, the display strips its dashes; box-drawing lines where
 the terminal is UTF-8, hyphens else), the table cut to the width with an

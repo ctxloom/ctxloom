@@ -19,6 +19,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::DefaultTerminal;
 
+use crate::bindings::{general_row, scope_of, scope_row};
 use crate::run::Failure;
 use crate::screen::{too_small, Frame, Key, Mark, Tone};
 use crate::screen_run::{drawing, Display, Input};
@@ -387,10 +388,13 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
     screen.render_widget(
         Paragraph::new(vec![
             Line::styled(
-                session_keys_of(frame.asks_focused, frame.log_focused),
+                scope_row(scope_of(frame), usize::from(help.width)),
                 style_of(Tone::Quiet, colour),
             ),
-            Line::styled(help_of(frame), style_of(Tone::Quiet, colour)),
+            Line::styled(
+                general_row(usize::from(help.width)),
+                style_of(Tone::Quiet, colour),
+            ),
         ]),
         help,
     );
@@ -508,31 +512,6 @@ fn rule(title: &str, width: u16, look: &Look) -> Line<'static> {
         ),
         Span::styled(tail, quiet),
     ])
-}
-
-/// The keys that act on the selected session, said above the bottom line
-/// while the table has the focus.
-fn session_keys_of(asks_focused: bool, log_focused: bool) -> &'static str {
-    match asks_focused || log_focused {
-        true => "",
-        false => " enter/d details  m message  t title  g retitle  c close  x stop  (c, x ask)",
-    }
-}
-
-/// The keys the screen answers to, as the bottom line says them: those of
-/// the details while they are open, the table, or the asks while they have
-/// the focus.
-fn help_of(frame: &Frame) -> &'static str {
-    if frame.details_open {
-        return " esc back to log  up/down select  q quit";
-    }
-    match (frame.asks_focused, frame.log_focused) {
-        (_, true) => " pgup/pgdn page  home oldest  end newest  wheel scroll  tab table  q quit",
-        (true, false) => " up/down ask  1-9 answer  tab log  q quit",
-        (false, false) => {
-            " up/down select tab asks 1-9 answer f filter s sort r reverse e ended q quit"
-        }
-    }
 }
 
 /// The keys of the terminal, read on a thread of their own until `stop`.

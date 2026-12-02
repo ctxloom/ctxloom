@@ -38,6 +38,11 @@ struct Seen {
     /// Whether every write the daemon answers was already recorded (a
     /// duplicate: applied false).
     duplicate: bool,
+    /// The kinds of write (`ClearChild`, ...) the daemon answers as already
+    /// recorded, whatever else it applies.
+    duplicate_writes: Vec<&'static str>,
+    /// Whether a sent message is answered as already recorded.
+    duplicate_send: bool,
     /// Each call, `<daemon>:<what>`.
     asked: Vec<String>,
     /// Each write's book.
@@ -407,7 +412,7 @@ impl DaemonApi for Fake {
                 ..v1::Session::default()
             }),
             message_id: r.request_id,
-            applied: Some(true),
+            applied: Some(!self.seen.lock().unwrap().duplicate_send),
         })
     }
 
@@ -506,6 +511,16 @@ impl DaemonApi for Fake {
             .as_ref()
             .and_then(|c| c.root.clone())
             .expect("a cover's root");
+        let kind = book
+            .page
+            .as_ref()
+            .and_then(|page| page.body.clone())
+            .and_then(|body| match body {
+                angzarr_embedded::v1::command_page::Body::Command(command) => command.payload,
+                _ => None,
+            })
+            .map(|payload| payload.type_url.rsplit('.').next().unwrap().to_string())
+            .unwrap_or_default();
         {
             let mut seen = self.seen.lock().unwrap();
             seen.books.push(book);
@@ -535,7 +550,10 @@ impl DaemonApi for Fake {
             }],
             false => Vec::new(),
         };
-        let applied = !self.seen.lock().unwrap().duplicate;
+        let applied = {
+            let seen = self.seen.lock().unwrap();
+            !seen.duplicate && !seen.duplicate_writes.contains(&kind.as_str())
+        };
         Ok(Synced {
             applied,
             projections,
@@ -1907,6 +1925,30 @@ async fn a_repurpose_is_applied_when_only_its_task_was_new() {
         .await
         .unwrap();
     assert!(written.applied, "the wake was sent, so the call applied");
+}
+
+// Each step alone makes the call applied: a clear new while the title and
+// the task are recorded, a title new while the clear and the task are
+// recorded.
+#[tokio::test]
+async fn a_repurpose_is_applied_when_only_its_clear_or_only_its_title_was_new() {
+    for (recorded, new) in [
+        ("SetSessionTitle", "the clear"),
+        ("ClearChild", "the title"),
+    ] {
+        let world = World::new();
+        {
+            let mut seen = world.seen.lock().unwrap();
+            seen.duplicate_writes = vec![recorded];
+            seen.duplicate_send = true;
+        }
+        let written = world
+            .caller(true)
+            .repurpose("brisk-copper-moth", "t", "x")
+            .await
+            .unwrap();
+        assert!(written.applied, "only {new} was new, so the call applied");
+    }
 }
 
 // A hook's two calls carry the caller's own context (its client) with the

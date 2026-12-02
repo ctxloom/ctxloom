@@ -2,6 +2,8 @@ mcp-server-no-session = ctxloom's MCP server serves a session, and { $variable }
 mcp-server-no-session-fix = an engine ctxloom launched starts it; nobody runs `ctxloom mcp serve` by hand
 mcp-server-failed = ctxloom's MCP server could not serve: { $ext_err_txt }
 mcp-server-argument-missing = { $tool } needs its { $argument } argument
+mcp-server-unknown-argument = { $tool } takes no argument { $argument }, so the call did nothing; use only the arguments its schema declares
+mcp-server-argument-type = { $tool }'s { $argument } argument must be of type { $expected }, so the call did nothing
 mcp-server-unknown-tool = ctxloom's MCP server offers no tool { $tool }
 mcp-server-agent-required = child_launch needs its agent argument: choose the agent whose purpose fits the child's task, from these:
     { $agents }

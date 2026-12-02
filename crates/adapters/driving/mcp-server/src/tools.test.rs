@@ -1,5 +1,6 @@
 //! The tools as an engine lists them, and their arguments as read.
 
+use coded_diagnostic::Arg;
 use serde_json::json;
 
 use super::{json_text, text, texts, tools, ToolArgs, TOOL_NAMES};
@@ -503,6 +504,147 @@ async fn child_launch_without_an_agent_is_refused_naming_the_agents() {
             *daemons.0.lock().unwrap(),
             ["agents projects/calm-quiet-heron".to_string()],
             "nothing was launched"
+        );
+    }
+}
+
+// A call naming an argument the tool does not declare is refused and runs
+// nothing: `prompt` for `task` once launched a child with no task and said
+// it launched.
+#[tokio::test]
+async fn child_launch_with_an_undeclared_argument_is_refused_and_launches_nothing() {
+    let daemons = Launching::default();
+    let caller = daemon_api_client::Caller::new(
+        daemons.clone(),
+        "projects/calm-quiet-heron/sessions/amber-quiet-heron",
+        daemon_proto::v1::Caller::default(),
+        Box::new(|| "id-1".to_string()),
+    )
+    .unwrap_or_else(|_| panic!("a name"))
+    .naming(Box::new(|| "minted-child-name".to_string()));
+    let refused = super::dispatch(
+        &caller,
+        &Engine::default(),
+        "child_launch",
+        &args(json!({"agent": "reviewer", "prompt": "x"})),
+    )
+    .await
+    .expect_err("refused");
+    assert_eq!(refused.code(), "mcp-server-unknown-argument");
+    assert_eq!(
+        format!("{:?}", refused.args()),
+        format!(
+            "{:?}",
+            vec![
+                ("tool", Arg::from("child_launch")),
+                ("argument", Arg::from("prompt"))
+            ]
+        )
+    );
+    assert!(
+        daemons.0.lock().unwrap().is_empty(),
+        "nothing reached the daemon"
+    );
+}
+
+// The guard that stays green: the declared `task` still launches.
+#[tokio::test]
+async fn child_launch_with_the_declared_task_still_launches() {
+    let daemons = Launching::default();
+    let caller = daemon_api_client::Caller::new(
+        daemons.clone(),
+        "projects/calm-quiet-heron/sessions/amber-quiet-heron",
+        daemon_proto::v1::Caller::default(),
+        Box::new(|| "id-1".to_string()),
+    )
+    .unwrap_or_else(|_| panic!("a name"))
+    .naming(Box::new(|| "minted-child-name".to_string()));
+    super::dispatch(
+        &caller,
+        &Engine::default(),
+        "child_launch",
+        &args(json!({"agent": "reviewer", "task": "x"})),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("launched"));
+    assert_eq!(
+        *daemons.0.lock().unwrap(),
+        [
+            "hand-off amber-quiet-heron reviewer".to_string(),
+            "write".to_string()
+        ]
+    );
+}
+
+// An argument of the wrong type is refused, saying the type the tool's own
+// schema declares, and runs nothing.
+#[tokio::test]
+async fn an_argument_of_the_wrong_type_is_refused_and_runs_nothing() {
+    for (tool, given, argument, expected) in [
+        (
+            "child_launch",
+            json!({"agent": "reviewer", "task": 7}),
+            "task",
+            "string",
+        ),
+        ("session_list", json!({"all": "yes"}), "all", "boolean"),
+        (
+            "context_assemble",
+            json!({"bundles": "one"}),
+            "bundles",
+            "array",
+        ),
+        (
+            "context_assemble",
+            json!({"bundles": [1]}),
+            "bundles",
+            "array",
+        ),
+    ] {
+        let daemons = Launching::default();
+        let caller = daemon_api_client::Caller::new(
+            daemons.clone(),
+            "projects/calm-quiet-heron/sessions/amber-quiet-heron",
+            daemon_proto::v1::Caller::default(),
+            Box::new(|| "id-1".to_string()),
+        )
+        .unwrap_or_else(|_| panic!("a name"))
+        .naming(Box::new(|| "minted-child-name".to_string()));
+        let refused = super::dispatch(&caller, &Engine::default(), tool, &args(given))
+            .await
+            .expect_err("refused");
+        assert_eq!(refused.code(), "mcp-server-argument-type", "{tool}");
+        assert_eq!(
+            format!("{:?}", refused.args()),
+            format!(
+                "{:?}",
+                vec![
+                    ("tool", Arg::from(tool)),
+                    ("argument", Arg::from(argument)),
+                    ("expected", Arg::from(expected))
+                ]
+            ),
+            "{tool}"
+        );
+        assert!(daemons.0.lock().unwrap().is_empty(), "{tool}");
+    }
+}
+
+// The check reads each tool's own declared schema, so it holds for every
+// tool offered: any key the schema does not declare is refused.
+#[test]
+fn every_tool_refuses_a_key_its_schema_does_not_declare() {
+    for tool in tools() {
+        let given = args(json!({"no_such_argument": 1}));
+        let refused = super::check_arguments(tool.name.as_ref(), &given).expect_err("refused");
+        assert_eq!(
+            refused,
+            ToolArgs::UnknownArgument {
+                tool: tool.name.to_string(),
+                argument: "no_such_argument".to_string()
+            },
+            "{}",
+            tool.name
         );
     }
 }

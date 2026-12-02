@@ -238,9 +238,13 @@ impl Scene {
     /// Whether `session` passes the filters: kinds AND, a kind's values OR.
     fn matches(&self, session: &v1::Session) -> bool {
         let request = &self.request;
-        let states = match request.states.is_empty() {
-            true => vec![v1::session::State::Live as i32],
-            false => request.states.clone(),
+        let states = match (request.states.is_empty(), request.ended) {
+            (true, false) => vec![v1::session::State::Live as i32],
+            (true, true) => vec![
+                v1::session::State::Live as i32,
+                v1::session::State::Ended as i32,
+            ],
+            (false, _) => request.states.clone(),
         };
         let any = |wanted: &[String], have: &[&str]| {
             wanted.is_empty() || wanted.iter().any(|want| have.contains(&want.as_str()))

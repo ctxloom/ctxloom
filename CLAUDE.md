@@ -86,6 +86,9 @@ the architecture; there is no other table of crates.
 - `adapters/support`: infrastructure driven adapters share, depending on no
   other workspace crate, each listed in `arch-rules.toml`'s `[classes]
   support` (step 10, G9: `git-cli`, the one git runner).
+- `adapters/test-support`: test code the driven adapters share
+  (`engine-test-support`: a launcher that spawns a fake program), seeing only
+  ports and wire types; a dev-dependency only, never a normal one.
 - `adapters/driving`: the frontends (the CLIs, `mcp-server`, `hook-cli`):
   translation only.
 - `adapters/serving`: the BACKEND's own servers (`daemon-api-grpc`, the

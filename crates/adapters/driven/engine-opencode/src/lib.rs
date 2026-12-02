@@ -181,9 +181,5 @@ impl EngineSurfaces for Opencode {
 }
 
 #[cfg(test)]
-#[path = "../../engine-claude/src/spawning.test.rs"]
-mod spawning;
-
-#[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

@@ -2401,3 +2401,103 @@ fn test_the_settled_asks_of_another_session_are_not_shown_under_this_one() {
     assert!(asks.iter().all(|l| !l.contains("ask-far")), "{asks:?}");
     assert!(asks.iter().any(|l| l.contains("ask-a")), "{asks:?}");
 }
+
+/// A screen in `scope`, with something for each of its keys to act on.
+fn in_scope(scope: crate::bindings::Scope) -> Screen {
+    use crate::bindings::Scope;
+    let mut screen = waiting_with("rm -rf build/", "Bash");
+    screen.apply(snapshot(
+        vec![
+            session("brisk-copper-moth", "", "", 10),
+            session("quiet-amber-owl", "", "", 20),
+        ],
+        vec![
+            ask("ask-a", "brisk-copper-moth"),
+            ask("ask-b", "brisk-copper-moth"),
+        ],
+    ));
+    for n in 0..60 {
+        screen.apply(said(n));
+    }
+    match scope {
+        Scope::General | Scope::Table => {}
+        Scope::Asks => {
+            screen.key(Key::Tab);
+        }
+        Scope::Log => {
+            screen.key(Key::Tab);
+            screen.key(Key::Tab);
+            screen.key(Key::PageUp);
+        }
+        Scope::Details => {
+            screen.key(Key::Enter);
+        }
+    }
+    screen
+}
+
+#[test]
+fn test_every_hinted_key_does_something_in_the_scope_that_names_it() {
+    use crate::bindings::{Scope, BINDINGS};
+    for binding in BINDINGS {
+        let scope = binding.scope;
+        let does = binding.keys.iter().any(|key| {
+            let mut screen = in_scope(scope);
+            let before = format!("{:?}", screen.frame());
+            let effect = screen.key(key.clone());
+            effect.is_some() || before != format!("{:?}", screen.frame())
+        });
+        assert!(
+            does,
+            "{:?} {:?}: no key of it does anything",
+            scope, binding.hint
+        );
+    }
+    let _ = Scope::General;
+}
+
+#[test]
+fn test_tab_skips_the_asks_while_the_selected_session_has_none() {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![],
+    ));
+    screen.key(Key::Down);
+    assert!(!screen.frame().asks_waiting);
+    screen.key(Key::Tab);
+    assert!(screen.frame().log_focused && !screen.frame().asks_focused);
+    screen.key(Key::Tab);
+    assert!(!screen.frame().log_focused && !screen.frame().asks_focused);
+}
+
+#[test]
+fn test_tab_visits_the_asks_once_one_arrives() {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![],
+    ));
+    screen.key(Key::Down);
+    assert!(!screen.frame().asks_waiting);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![ask("ask-a", "brisk-copper-moth")],
+    ));
+    assert!(screen.frame().asks_waiting);
+    screen.key(Key::Tab);
+    assert!(screen.frame().asks_focused);
+}
+
+#[test]
+fn test_the_focus_leaves_the_asks_when_the_last_ask_is_gone() {
+    let mut screen = waiting_with("rm -rf build/", "Bash");
+    screen.key(Key::Tab);
+    assert!(screen.frame().asks_focused);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![],
+    ));
+    let frame = screen.frame();
+    assert!(!frame.asks_focused && !frame.asks_waiting, "{frame:?}");
+}

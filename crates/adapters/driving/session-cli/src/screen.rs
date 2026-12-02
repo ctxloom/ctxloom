@@ -325,6 +325,10 @@ pub struct Frame {
     /// Whether the asks, not the table, have the focus: the display's key
     /// help follows it.
     pub asks_focused: bool,
+    /// Whether the selected session has an ask waiting. With none, the
+    /// display draws no asks pane, the focus skips it and no answer key is
+    /// hinted.
+    pub asks_waiting: bool,
     /// Whether the log has the focus (the help line names its keys).
     pub log_focused: bool,
     /// The tones of each line of `details`.
@@ -733,6 +737,21 @@ impl Screen {
         asks
     }
 
+    /// Whether the selected session has an ask waiting.
+    fn has_waiting_asks(&self) -> bool {
+        self.selected_name()
+            .is_some_and(|name| !self.waiting_asks(&name).is_empty())
+    }
+
+    /// The pane with the focus: the asks only while one waits, the table
+    /// when the asks it had were answered or went.
+    fn focus(&self) -> Focus {
+        match self.focus == Focus::Asks && !self.has_waiting_asks() {
+            true => Focus::Table,
+            false => self.focus,
+        }
+    }
+
     /// The ask the digit keys answer: the cursor's among the waiting ones.
     fn ask_in_focus(&self, session: &str) -> Option<&v1::Approval> {
         let waiting = self.waiting_asks(session);
@@ -783,13 +802,14 @@ impl Screen {
             };
         }
         let before = self.selected_name();
+        self.focus = self.focus();
         match key {
             Key::Char('q') => Some(Effect::Quit),
             Key::Tab => {
-                self.focus = match self.focus {
-                    Focus::Table => Focus::Asks,
-                    Focus::Asks => Focus::Log,
-                    Focus::Log => Focus::Table,
+                self.focus = match (self.focus, self.has_waiting_asks()) {
+                    (Focus::Table, true) => Focus::Asks,
+                    (Focus::Table, false) | (Focus::Asks, _) => Focus::Log,
+                    (Focus::Log, _) => Focus::Table,
                 };
                 None
             }
@@ -1372,8 +1392,9 @@ impl Screen {
             row_marks,
             ask_marks,
             log_marks,
-            asks_focused: self.focus == Focus::Asks,
-            log_focused: self.focus == Focus::Log,
+            asks_focused: self.focus() == Focus::Asks,
+            asks_waiting: self.has_waiting_asks(),
+            log_focused: self.focus() == Focus::Log,
             groups: self.groups(&rows),
             harps: rows
                 .iter()

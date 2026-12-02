@@ -383,6 +383,21 @@ release-binary profile="release" flavour="plain":
 release-binary-purge profile="release":
     @just --justfile {{TOP}}/justfile release-binary '{{profile}}' purge
 
+# The Linux guest build (S0): `release-binary` for x86_64-unknown-linux-musl, the one
+# static target (aarch64 is a later landing), held to naming no dynamic
+# interpreter (scripts/static-binary-check.sh) so it runs in any container image.
+# The target comes from rust-toolchain.toml. Prints the binary's path. The default
+# dev build stays glibc.
+[group('install')]
+[doc("Build the static Linux guest binary (x86_64 musl) and print its path: build-static [profile] [flavour]")]
+[no-exit-message]
+build-static profile="release" flavour="plain":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    built=$(CARGO_BUILD_TARGET=x86_64-unknown-linux-musl just --justfile {{TOP}}/justfile release-binary '{{profile}}' '{{flavour}}')
+    {{TOP}}/scripts/static-binary-check.sh "$built" >&2
+    echo "$built"
+
 # The release's files for `os` (linux, macos or windows): the release-profile
 # binary, stripped, next to its debug file (linux `<name>.debug` by its
 # .gnu_debuglink and build id, macOS `<name>.dSYM.zip`, Windows `<name>.exe`
@@ -461,6 +476,10 @@ lint: lint-arch lint-path-deps lint-handoffs lint-one-writer lint-projectors
     fi
     {{TOP}}/scripts/os-cfg-check.sh
     {{TOP}}/scripts/exec-mode-check.sh
+    # The guest build is judged where `just build-static` made it; a checkout
+    # that has not built it has nothing to judge (the script's own proof is `selftest`).
+    musl="${CARGO_TARGET_DIR:-{{TOP}}/target}/x86_64-unknown-linux-musl/release/ctxloom"
+    if [ -f "$musl" ]; then {{TOP}}/scripts/static-binary-check.sh "$musl"; fi
     terse=(-q --message-format=short)
     [ "${VERBOSE:-}" = 1 ] && terse=()
     exec just --justfile {{TOP}}/justfile _run lint workspace cargo \
@@ -790,7 +809,7 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, handoff check, one-writer debt check, projector check, path deps, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, static-binary check, handoff check, one-writer debt check, projector check, path deps, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest:
     @{{TOP}}/scripts/drop-worktree.selftest.sh
@@ -809,6 +828,7 @@ selftest:
     @{{TOP}}/scripts/scratch-tree-lock.selftest.sh
     @{{TOP}}/scripts/tests-lock.selftest.sh
     @{{TOP}}/scripts/exec-mode-check.selftest.sh
+    @{{TOP}}/scripts/static-binary-check.selftest.sh
     @{{TOP}}/scripts/handoff-check.selftest.sh
     @{{TOP}}/scripts/one-writer-check.selftest.sh
     @{{TOP}}/scripts/projector-check.selftest.sh

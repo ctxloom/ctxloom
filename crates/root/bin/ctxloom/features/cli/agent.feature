@@ -430,6 +430,22 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       Then the command succeeds
       And the output does not contain "ALPHA_TOKEN"
 
+  Rule: --description says what an agent is for, and the listing and show read it back
+
+    Scenario: Create records the description, list and show read it back, and an empty edit clears it
+      Given an initialized ctxloom project
+      And a profile "dev" exists
+      When I run "ctxloom agent create developer --engine claude-code --profiles dev --description 'Implements Rust changes test-first'"
+      Then the command succeeds
+      When I run "ctxloom agent list --format text"
+      Then the output contains "description: Implements Rust changes test-first"
+      When I run "ctxloom agent show developer --format text"
+      Then the output contains "Description: Implements Rust changes test-first"
+      When I run "ctxloom agent edit developer --description ''"
+      Then the command succeeds
+      When I run "ctxloom agent show developer --format text"
+      Then the output does not contain "Implements Rust changes"
+
   # RED (awaiting review): committed red on port/engines-schema. An agent is an
   # engine with its settings; model, effort and permissions are the agent's
   # (owner rulings 40-44), the runtime/env it may override from the engine.

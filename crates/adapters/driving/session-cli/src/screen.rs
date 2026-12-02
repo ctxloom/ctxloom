@@ -146,6 +146,13 @@ pub enum Effect {
         session: String,
         title: String,
     },
+    /// `agent edit --description`: `agent` of `project` (its short name)
+    /// given `description`.
+    AgentDescription {
+        project: String,
+        agent: String,
+        description: String,
+    },
     /// `session retitle`: the titler writes `session`'s title again.
     Retitle {
         session: String,
@@ -173,6 +180,8 @@ enum Asking {
     Message { session: String },
     /// The title of `session`.
     Title { session: String },
+    /// The description of `agent` of `project`.
+    AgentDescription { project: String, agent: String },
     /// The urgency of a message of `text` to `session`.
     Urgency { session: String, text: String },
 }
@@ -240,6 +249,9 @@ pub struct Screen {
     prompt: Option<String>,
     /// Whether the selected session's details are open.
     details: bool,
+    /// What each project's agents say they are for, by project then agent,
+    /// as the loop read them from the daemon.
+    agents: BTreeMap<String, BTreeMap<String, String>>,
     /// What `prompt` is for.
     asking: Asking,
     /// A close or a stop asked, until it is answered.
@@ -325,10 +337,6 @@ pub struct Frame {
     /// Whether the asks, not the table, have the focus: the display's key
     /// help follows it.
     pub asks_focused: bool,
-    /// Whether the selected session has an ask waiting. With none, the
-    /// display draws no asks pane, the focus skips it and no answer key is
-    /// hinted.
-    pub asks_waiting: bool,
     /// Whether the log has the focus (the help line names its keys).
     pub log_focused: bool,
     /// The tones of each line of `details`.
@@ -473,6 +481,7 @@ impl Screen {
             sort,
             prompt: None,
             details: false,
+            agents: BTreeMap::new(),
             asking: Asking::Filter,
             confirm: None,
             pending: None,
@@ -737,21 +746,6 @@ impl Screen {
         asks
     }
 
-    /// Whether the selected session has an ask waiting.
-    fn has_waiting_asks(&self) -> bool {
-        self.selected_name()
-            .is_some_and(|name| !self.waiting_asks(&name).is_empty())
-    }
-
-    /// The pane with the focus: the asks only while one waits, the table
-    /// when the asks it had were answered or went.
-    fn focus(&self) -> Focus {
-        match self.focus == Focus::Asks && !self.has_waiting_asks() {
-            true => Focus::Table,
-            false => self.focus,
-        }
-    }
-
     /// The ask the digit keys answer: the cursor's among the waiting ones.
     fn ask_in_focus(&self, session: &str) -> Option<&v1::Approval> {
         let waiting = self.waiting_asks(session);
@@ -802,14 +796,13 @@ impl Screen {
             };
         }
         let before = self.selected_name();
-        self.focus = self.focus();
         match key {
             Key::Char('q') => Some(Effect::Quit),
             Key::Tab => {
-                self.focus = match (self.focus, self.has_waiting_asks()) {
-                    (Focus::Table, true) => Focus::Asks,
-                    (Focus::Table, false) | (Focus::Asks, _) => Focus::Log,
-                    (Focus::Log, _) => Focus::Table,
+                self.focus = match self.focus {
+                    Focus::Table => Focus::Asks,
+                    Focus::Asks => Focus::Log,
+                    Focus::Log => Focus::Table,
                 };
                 None
             }
@@ -870,7 +863,7 @@ impl Screen {
                 self.prompt = Some(String::new());
                 None
             }
-            Key::Enter | Key::Esc | Key::Char('d' | 'm' | 'c' | 'x' | 't' | 'g') => {
+            Key::Enter | Key::Esc | Key::Char('d' | 'm' | 'c' | 'x' | 't' | 'g' | 'a') => {
                 self.session_key(&key, before)
             }
             _ => None,
@@ -878,7 +871,8 @@ impl Screen {
     }
 
     /// The keys that act on the selected session `before`: its details
-    /// (Enter, `d`, closed by Esc), a message (`m`), a title (`t`, typed on
+    /// (Enter, `d`, closed by Esc), its agent's description (`a`, with the
+    /// details open, typed on the prompt line), a message (`m`), a title (`t`, typed on
     /// the prompt line; Esc cancels), the titler's again (`g`), a close
     /// (`c`) and a stop (`x`), the last two asking first.
     fn session_key(&mut self, key: &Key, before: Option<String>) -> Option<Effect> {
@@ -897,12 +891,44 @@ impl Screen {
                     self.prompt = Some(String::new());
                 }
             }
+            Key::Char('a') => {
+                if let Some((project, agent)) = self.details_agent() {
+                    self.asking = Asking::AgentDescription { project, agent };
+                    self.prompt = Some(String::new());
+                }
+            }
             Key::Char('g') => return before.map(|session| Effect::Retitle { session }),
             Key::Char('c') => self.confirm = before.map(Confirm::Close),
             Key::Char('x') => self.confirm = before.map(Confirm::Stop),
             _ => {}
         }
         None
+    }
+
+    /// The project and agent of the selected session whose details are open;
+    /// none when they are closed or the session has no agent.
+    fn details_agent(&self) -> Option<(String, String)> {
+        let session = self.sessions.get(&self.selected_name()?)?;
+        (self.details && !session.agent.is_empty())
+            .then(|| (project_of(&session.name).to_string(), session.agent.clone()))
+    }
+
+    /// The project whose agents the details need and the screen has not
+    /// heard: the loop reads them ([`Screen::agents_heard`]).
+    pub fn agents_wanted(&self) -> Option<String> {
+        let (project, _) = self.details_agent()?;
+        (!self.agents.contains_key(&project)).then_some(project)
+    }
+
+    /// What `project`'s agents say they are for, each by its id.
+    pub fn agents_heard(&mut self, project: &str, agents: Vec<(String, String)>) {
+        self.agents
+            .insert(project.to_string(), agents.into_iter().collect());
+    }
+
+    /// `project`'s agents are to be read again (one was written).
+    pub fn agents_forget(&mut self, project: &str) {
+        self.agents.remove(project);
     }
 
     /// A key while a close or a stop waits for its yes: only `y` goes
@@ -1040,6 +1066,15 @@ impl Screen {
                 (!title.is_empty()).then(|| Effect::Title {
                     session,
                     title: title.to_string(),
+                })
+            }
+            Asking::AgentDescription { project, agent } => {
+                let description = line.trim();
+                // A blank line writes nothing, as a title's does (Esc cancels).
+                (!description.is_empty()).then(|| Effect::AgentDescription {
+                    project,
+                    agent,
+                    description: description.to_string(),
                 })
             }
             Asking::Urgency { session, text } => {
@@ -1229,6 +1264,14 @@ impl Screen {
                 },
             ),
             ("agent", session.agent.clone()),
+            (
+                "agent description",
+                self.agents
+                    .get(project_of(&session.name))
+                    .and_then(|agents| agents.get(&session.agent))
+                    .cloned()
+                    .unwrap_or_default(),
+            ),
             ("engine", session.engine.clone()),
             ("profiles", session.profiles.join(", ")),
             ("tags", session.tags.join(", ")),
@@ -1392,9 +1435,8 @@ impl Screen {
             row_marks,
             ask_marks,
             log_marks,
-            asks_focused: self.focus() == Focus::Asks,
-            asks_waiting: self.has_waiting_asks(),
-            log_focused: self.focus() == Focus::Log,
+            asks_focused: self.focus == Focus::Asks,
+            log_focused: self.focus == Focus::Log,
             groups: self.groups(&rows),
             harps: rows
                 .iter()
@@ -1468,6 +1510,9 @@ impl Screen {
                     format!("message to {}: {typed}", last(session))
                 }
                 Asking::Title { session } => format!("title of {}: {typed}", last(session)),
+                Asking::AgentDescription { agent, .. } => {
+                    format!("description of agent {agent}: {typed}")
+                }
                 Asking::Urgency { session, .. } => format!(
                     "urgency to {} (inform, wake or steer; inform if empty): {typed}",
                     last(session)

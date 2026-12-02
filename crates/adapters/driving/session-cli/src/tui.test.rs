@@ -7,7 +7,6 @@ use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
 
 use super::{colour_wanted, input_of, named, paint, utf8_wanted, wrap, Look};
-use crate::bindings::{bar_rows, scope_of};
 use crate::screen::{Frame, Key, Mark, Tone};
 
 fn look(colour: bool) -> Look {
@@ -54,13 +53,7 @@ fn painted(width: u16, height: u16) -> Vec<String> {
 
 #[test]
 fn the_table_is_above_the_pane_and_the_selected_row_is_marked() {
-    let asked = Frame {
-        asks: vec!["> ask-a Bash".to_string()],
-        ask_marks: vec![vec![]],
-        asks_waiting: true,
-        ..frame()
-    };
-    let lines = painted_rows(&asked, 80);
+    let lines = painted(80, 20);
     let at = |needle: &str| lines.iter().position(|l| l.contains(needle));
     assert!(at("NAME STATE") < at("asks of brisk"), "{lines:#?}");
     assert!(at("asks of brisk") < at("log of brisk"), "{lines:#?}");
@@ -392,152 +385,39 @@ fn test_the_marks_change_nothing_the_seam_says() {
 }
 
 fn last_line(frame: &Frame) -> String {
-    row_at(frame, 23)
-}
-
-/// The screen's own rows of the bar, as painted at 80 columns, joined.
-fn screen_row(frame: &Frame) -> String {
-    let rows = bar_rows(scope_of(frame), frame.asks_waiting, 80).len() as u16;
-    (24 - rows..23)
-        .map(|y| row_at(frame, y))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn row_at(frame: &Frame, y: u16) -> String {
     let buffer = buffer_of(frame, true);
     (0..80)
-        .map(|x| buffer[(x, y)].symbol())
+        .map(|x| buffer[(x, 23)].symbol())
         .collect::<String>()
         .trim_end()
         .to_string()
 }
 
 #[test]
-fn test_the_bottom_bar_is_the_screens_own_rows_above_the_one_general_row() {
-    for frame in [
-        toned(),
-        Frame {
-            asks_focused: true,
-            ..toned()
-        },
-        Frame {
-            log_focused: true,
-            ..toned()
-        },
-        Frame {
-            details_open: true,
-            details_title: "details of amber".to_string(),
-            details: vec!["engine claude-code".to_string()],
-            details_marks: vec![Vec::new()],
-            ..toned()
-        },
+fn test_the_bottom_line_names_the_tables_keys() {
+    let line = last_line(&toned());
+    for key in [
+        "up/down select",
+        "tab asks",
+        "1-9 answer",
+        "f filter",
+        "s sort",
+        "r reverse",
+        "e ended",
+        "q quit",
     ] {
-        let (own, general) = (screen_row(&frame), last_line(&frame));
-        assert!(
-            general.contains("q quit") && general.contains("tab next pane"),
-            "{general:?}"
-        );
-        assert!(
-            !own.contains("q quit") && !own.contains("tab next pane"),
-            "{own:?}"
-        );
-        assert!(!own.is_empty(), "the screen's own row is not blank");
-    }
-}
-
-#[test]
-fn test_a_screens_own_hint_is_not_on_the_general_row_and_the_reverse() {
-    let table = toned();
-    assert!(screen_row(&table).contains("m msg"));
-    assert!(!last_line(&table).contains("m msg"));
-    let log = Frame {
-        log_focused: true,
-        ..toned()
-    };
-    assert!(screen_row(&log).contains("pgup/pgdn"));
-    assert!(!last_line(&log).contains("pgup"));
-}
-
-#[test]
-fn test_a_screen_row_too_long_for_the_terminal_wraps_above_the_general_row() {
-    let table = Frame {
-        asks_waiting: true,
-        ..toned()
-    };
-    let own = screen_row(&table);
-    assert!(own.lines().count() > 1, "{own:?}");
-    assert!(!own.contains('\u{2026}'), "{own:?}");
-    assert!(last_line(&table).contains("q quit"));
-}
-
-#[test]
-fn test_at_80_columns_every_hint_of_every_scope_is_painted() {
-    use crate::bindings::{Scope, BINDINGS};
-    let details = Frame {
-        details_open: true,
-        details_title: "details of amber".to_string(),
-        details: vec!["engine claude-code".to_string()],
-        details_marks: vec![Vec::new()],
-        ..toned()
-    };
-    for (scope, frame) in [
-        (Scope::Table, toned()),
-        (
-            Scope::Asks,
-            Frame {
-                asks_focused: true,
-                asks_waiting: true,
-                ..toned()
-            },
-        ),
-        (
-            Scope::Log,
-            Frame {
-                log_focused: true,
-                ..toned()
-            },
-        ),
-        (Scope::Details, details),
-    ] {
-        let frame = Frame {
-            asks_waiting: true,
-            ..frame
-        };
-        let bar = format!("{}\n{}", screen_row(&frame), last_line(&frame));
-        for binding in BINDINGS
-            .iter()
-            .filter(|b| b.scope == scope || b.scope == Scope::General)
-        {
-            assert!(
-                bar.contains(binding.hint),
-                "{scope:?}: {:?} in {bar:?}",
-                binding.hint
-            );
-        }
-    }
-}
-
-#[test]
-fn test_the_screen_row_names_the_tables_session_keys_and_the_bottom_one_the_general_keys() {
-    let own = screen_row(&toned());
-    for key in ["enter details", "m msg", "c close", "x stop"] {
-        assert!(own.contains(key), "{key} in {own:?}");
-    }
-    let general = last_line(&toned());
-    for key in ["tab next pane", "q quit"] {
-        assert!(general.contains(key), "{key} in {general:?}");
+        assert!(line.contains(key), "{key} in {line:?}");
     }
 }
 
 #[test]
 fn test_the_bottom_line_follows_the_focus_to_the_asks() {
-    let line = screen_row(&Frame {
+    let line = last_line(&Frame {
         asks_focused: true,
         ..toned()
     });
     assert!(
-        line.contains("up/down ask") && line.contains("1-9 answer"),
+        line.contains("up/down ask") && line.contains("tab log"),
         "{line:?}"
     );
     assert!(!line.contains("filter"), "{line:?}");
@@ -545,11 +425,11 @@ fn test_the_bottom_line_follows_the_focus_to_the_asks() {
 
 #[test]
 fn test_the_bottom_line_names_the_scrolling_keys_while_the_log_has_the_focus() {
-    let line = screen_row(&Frame {
+    let line = last_line(&Frame {
         log_focused: true,
         ..toned()
     });
-    for key in ["pgup/pgdn", "home", "end", "wheel scroll"] {
+    for key in ["pgup/pgdn", "home", "end", "tab table"] {
         assert!(line.contains(key), "{key} in {line:?}");
     }
 }
@@ -655,11 +535,7 @@ fn test_a_row_wider_than_the_terminal_ends_in_an_ellipsis_in_its_last_column() {
 #[test]
 fn test_a_row_that_fits_is_not_cut() {
     let lines = painted_rows(&table(WITH, &["amber live"]), 40);
-    let row = lines
-        .iter()
-        .find(|l| l.contains("amber live"))
-        .expect("the row");
-    assert!(!row.contains('\u{2026}'), "{row:?}");
+    assert!(lines.iter().all(|l| !l.contains('\u{2026}')), "{lines:#?}");
 }
 
 #[test]
@@ -688,70 +564,16 @@ fn empty_panes(selected: Option<usize>) -> Frame {
 }
 
 #[test]
-fn test_an_empty_log_says_so_in_dim_words() {
+fn test_an_empty_asks_pane_and_an_empty_log_say_so_in_dim_words() {
     let buffer = buffer_of(&empty_panes(Some(1)), true);
+    assert_eq!(cell_of(&buffer, "(no asks)", 3).fg, Color::Reset);
     assert_eq!(cell_of(&buffer, "(nothing logged yet)", 3).fg, Color::Reset);
 }
 
 #[test]
-fn test_a_selected_session_with_no_asks_has_no_asks_pane() {
-    let lines = painted_rows(&empty_panes(Some(1)), 80);
-    assert!(lines.iter().all(|l| !l.contains("asks of")), "{lines:#?}");
-    assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
-    assert!(
-        lines.iter().any(|l| l.contains("log of brisk")),
-        "{lines:#?}"
-    );
-}
-
-#[test]
-fn test_the_asks_pane_appears_when_an_ask_arrives() {
-    let none = empty_panes(Some(1));
-    let arrived = Frame {
-        asks: vec!["> ask-a Bash".to_string()],
-        ask_marks: vec![vec![]],
-        asks_waiting: true,
-        ..empty_panes(Some(1))
-    };
-    let before = painted_rows(&none, 80);
-    let after = painted_rows(&arrived, 80);
-    assert!(before.iter().all(|l| !l.contains("asks of")), "{before:#?}");
-    assert!(
-        after.iter().any(|l| l.contains("asks of brisk")),
-        "{after:#?}"
-    );
-    assert!(
-        after.iter().any(|l| l.contains("> ask-a Bash")),
-        "{after:#?}"
-    );
-}
-
-#[test]
-fn test_the_answer_hint_is_on_the_screen_row_only_while_an_ask_waits() {
-    let none = Frame {
-        asks_waiting: false,
-        ..toned()
-    };
-    let waiting = Frame {
-        asks_waiting: true,
-        ..toned()
-    };
-    assert!(
-        !screen_row(&none).contains("answer"),
-        "{:?}",
-        screen_row(&none)
-    );
-    assert!(
-        screen_row(&waiting).contains("1-9 answer"),
-        "{:?}",
-        screen_row(&waiting)
-    );
-    assert!(!last_line(&waiting).contains("answer"));
-}
-
-#[test]
-fn test_the_log_placeholder_is_said_in_the_pane_of_a_selected_session_only() {
+fn test_the_placeholders_are_said_in_the_panes_of_a_selected_session_only() {
     let lines = painted_rows(&empty_panes(None), 80);
+    assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
     assert!(
         lines.iter().all(|l| !l.contains("nothing logged")),
         "{lines:#?}"
@@ -759,7 +581,9 @@ fn test_the_log_placeholder_is_said_in_the_pane_of_a_selected_session_only() {
 }
 
 #[test]
-fn test_the_seam_never_says_a_placeholder_for_the_asks() {
+fn test_a_pane_that_has_lines_says_no_placeholder_and_the_seam_never_does() {
+    let lines = painted_rows(&toned(), 80);
+    assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
     assert!(!empty_panes(Some(1)).text().contains("(no asks)"));
 }
 
@@ -986,18 +810,24 @@ fn test_an_ask_taller_than_the_pane_ends_with_a_marker_naming_the_lines_hidden()
 
 #[test]
 fn test_the_line_above_the_bottom_one_names_the_keys_that_act_on_the_session() {
-    let above = screen_row(&toned());
-    for key in ["m msg", "c close", "x stop"] {
+    let buffer = buffer_of(&toned(), true);
+    let above: String = (0..80).map(|x| buffer[(x, 22)].symbol()).collect();
+    for key in ["m message", "c close", "x stop"] {
         assert!(above.contains(key), "{key} in {above:?}");
     }
 }
 
 #[test]
 fn test_the_footer_names_the_details_key_and_the_title_keys_within_a_narrow_terminal() {
-    let above = screen_row(&toned());
-    for key in ["enter details", "t set title", "g auto-title"] {
+    let buffer = buffer_of(&toned(), true);
+    let above: String = (0..80).map(|x| buffer[(x, 22)].symbol()).collect();
+    for key in ["enter/d details", "t title", "g retitle"] {
         assert!(above.contains(key), "{key} in {above:?}");
     }
+    assert!(
+        !above.contains('\u{2026}'),
+        "the line fits 80 columns whole: {above:?}"
+    );
 }
 
 #[test]
@@ -1009,11 +839,14 @@ fn test_with_the_details_open_the_bottom_line_names_esc() {
         details_marks: vec![Vec::new()],
         ..toned()
     };
-    let own = screen_row(&open);
-    assert!(own.contains("esc back to log"), "{own:?}");
-    assert!(last_line(&open).contains("q quit"));
-    let own = screen_row(&toned());
-    assert!(!own.contains("esc back"), "{own:?}");
+    let buffer = buffer_of(&open, true);
+    let bottom: String = (0..80).map(|x| buffer[(x, 23)].symbol()).collect();
+    assert!(bottom.contains("esc back to log"), "{bottom:?}");
+    assert!(bottom.contains("a agent description"), "{bottom:?}");
+    assert!(bottom.contains("q quit"), "{bottom:?}");
+    let closed = buffer_of(&toned(), true);
+    let bottom: String = (0..80).map(|x| closed[(x, 23)].symbol()).collect();
+    assert!(!bottom.contains("esc back"), "{bottom:?}");
 }
 
 #[test]

@@ -2583,6 +2583,10 @@ message Agent {
   // binding's; empty, under the mask, cleared. Not yet answered by a read.
   // Additive proto extension, owner ruling 2026-11-18.
   map<string, string> roots = 13 [(google.api.field_behavior) = INPUT_ONLY];
+  // What the agent is for, in a few words of free text, as the binding says
+  // it; empty, unsaid. A launcher chooses an agent by it. Under a write's
+  // mask, empty clears it.
+  string description = 14 [(google.api.field_behavior) = OPTIONAL];
   // OUTPUT_ONLY, FULL.
   ResolvedAgent resolved = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
   // FULL: why the agent did not resolve; empty when it did.

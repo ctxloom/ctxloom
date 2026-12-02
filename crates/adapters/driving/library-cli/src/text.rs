@@ -594,6 +594,7 @@ pub fn agent_list(out: &mut dyn Write, rows: &[AgentRow]) -> io::Result<()> {
             writeln!(out, "    profiles: {}", row.profiles.join(", "))?;
         }
         for (key, value) in [
+            ("description", &row.description),
             ("runtime", &row.runtime),
             ("session_home", &row.session_home),
             ("driving", &row.driving),
@@ -637,6 +638,9 @@ pub fn agent_show(out: &mut dyn Write, show: &AgentShow) -> io::Result<()> {
         writeln!(out, "Engine (declared): (default)")?;
     } else {
         writeln!(out, "Engine (declared): {}", def.engine)?;
+    }
+    if !def.description.is_empty() {
+        writeln!(out, "Description: {}", def.description)?;
     }
     match show.resolved.as_ref() {
         Some(resolved) => settings_lines(out, &resolved.settings, &resolved.engine, "")?,

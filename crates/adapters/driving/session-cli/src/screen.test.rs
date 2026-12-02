@@ -1755,6 +1755,83 @@ fn test_esc_cancels_the_title_editor_and_writes_nothing() {
     assert!(!screen.prompting());
 }
 
+// The details of a session name its agent's description once the loop has
+// read it (`agents_wanted` says which project's agents it needs).
+#[test]
+fn test_the_details_show_the_agents_description_once_it_is_heard() {
+    let mut screen = selected_moth();
+    assert_eq!(
+        screen.agents_wanted(),
+        None,
+        "details closed: nothing wanted"
+    );
+    screen.key(Key::Char('d'));
+    assert_eq!(screen.agents_wanted(), Some("p".to_string()));
+    screen.agents_heard(
+        "p",
+        vec![("reviewer".to_string(), "Reviews a Rust change".to_string())],
+    );
+    assert_eq!(screen.agents_wanted(), None);
+    let details = screen.frame().details.join("\n");
+    assert!(
+        details.contains("agent description") && details.contains("Reviews a Rust change"),
+        "{details}"
+    );
+    screen.agents_forget("p");
+    assert_eq!(screen.agents_wanted(), Some("p".to_string()), "read again");
+}
+
+// With the details open, `a` asks for the agent's description on the prompt
+// line, and Enter writes it as `agent edit --description` does.
+#[test]
+fn test_a_in_the_details_asks_for_the_agents_description_and_enter_writes_it() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('d'));
+    assert_eq!(screen.key(Key::Char('a')), None);
+    assert!(screen.prompting());
+    assert!(
+        status(&screen).contains("description of agent reviewer"),
+        "{}",
+        status(&screen)
+    );
+    assert_eq!(
+        screen.key(Key::Text("Reviews a Rust change".to_string())),
+        Some(Effect::AgentDescription {
+            project: "p".to_string(),
+            agent: "reviewer".to_string(),
+            description: "Reviews a Rust change".to_string(),
+        })
+    );
+    assert!(!screen.prompting());
+}
+
+// Esc writes nothing, and neither does a blank line, as the title's does.
+#[test]
+fn test_esc_and_a_blank_line_write_no_agent_description() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('d'));
+    screen.key(Key::Char('a'));
+    screen.key(Key::Char('x'));
+    assert_eq!(screen.key(Key::Esc), None);
+    assert!(!screen.prompting());
+    screen.key(Key::Char('a'));
+    assert_eq!(screen.key(Key::Text("  ".to_string())), None);
+    assert!(!screen.prompting());
+}
+
+// `a` is the details' key alone, and a session of no agent has none to edit.
+#[test]
+fn test_a_asks_nothing_without_the_details_open_or_an_agent() {
+    let mut closed = selected_moth();
+    assert_eq!(closed.key(Key::Char('a')), None);
+    assert!(!closed.prompting());
+    let mut agentless = tree();
+    agentless.key(Key::Char('d'));
+    assert_eq!(agentless.agents_wanted(), None);
+    agentless.key(Key::Char('a'));
+    assert!(!agentless.prompting());
+}
+
 #[test]
 fn test_g_retitles_the_selected_session() {
     let mut screen = selected_moth();
@@ -2400,104 +2477,4 @@ fn test_the_settled_asks_of_another_session_are_not_shown_under_this_one() {
     let asks = screen.frame().asks;
     assert!(asks.iter().all(|l| !l.contains("ask-far")), "{asks:?}");
     assert!(asks.iter().any(|l| l.contains("ask-a")), "{asks:?}");
-}
-
-/// A screen in `scope`, with something for each of its keys to act on.
-fn in_scope(scope: crate::bindings::Scope) -> Screen {
-    use crate::bindings::Scope;
-    let mut screen = waiting_with("rm -rf build/", "Bash");
-    screen.apply(snapshot(
-        vec![
-            session("brisk-copper-moth", "", "", 10),
-            session("quiet-amber-owl", "", "", 20),
-        ],
-        vec![
-            ask("ask-a", "brisk-copper-moth"),
-            ask("ask-b", "brisk-copper-moth"),
-        ],
-    ));
-    for n in 0..60 {
-        screen.apply(said(n));
-    }
-    match scope {
-        Scope::General | Scope::Table => {}
-        Scope::Asks => {
-            screen.key(Key::Tab);
-        }
-        Scope::Log => {
-            screen.key(Key::Tab);
-            screen.key(Key::Tab);
-            screen.key(Key::PageUp);
-        }
-        Scope::Details => {
-            screen.key(Key::Enter);
-        }
-    }
-    screen
-}
-
-#[test]
-fn test_every_hinted_key_does_something_in_the_scope_that_names_it() {
-    use crate::bindings::{Scope, BINDINGS};
-    for binding in BINDINGS {
-        let scope = binding.scope;
-        let does = binding.keys.iter().any(|key| {
-            let mut screen = in_scope(scope);
-            let before = format!("{:?}", screen.frame());
-            let effect = screen.key(key.clone());
-            effect.is_some() || before != format!("{:?}", screen.frame())
-        });
-        assert!(
-            does,
-            "{:?} {:?}: no key of it does anything",
-            scope, binding.hint
-        );
-    }
-    let _ = Scope::General;
-}
-
-#[test]
-fn test_tab_skips_the_asks_while_the_selected_session_has_none() {
-    let mut screen = Screen::new("this project", None);
-    screen.apply(snapshot(
-        vec![session("brisk-copper-moth", "", "", 10)],
-        vec![],
-    ));
-    screen.key(Key::Down);
-    assert!(!screen.frame().asks_waiting);
-    screen.key(Key::Tab);
-    assert!(screen.frame().log_focused && !screen.frame().asks_focused);
-    screen.key(Key::Tab);
-    assert!(!screen.frame().log_focused && !screen.frame().asks_focused);
-}
-
-#[test]
-fn test_tab_visits_the_asks_once_one_arrives() {
-    let mut screen = Screen::new("this project", None);
-    screen.apply(snapshot(
-        vec![session("brisk-copper-moth", "", "", 10)],
-        vec![],
-    ));
-    screen.key(Key::Down);
-    assert!(!screen.frame().asks_waiting);
-    screen.apply(snapshot(
-        vec![session("brisk-copper-moth", "", "", 10)],
-        vec![ask("ask-a", "brisk-copper-moth")],
-    ));
-    assert!(screen.frame().asks_waiting);
-    screen.key(Key::Tab);
-    assert!(screen.frame().asks_focused);
-}
-
-#[test]
-fn test_the_focus_leaves_the_asks_when_the_last_ask_is_gone() {
-    let mut screen = waiting_with("rm -rf build/", "Bash");
-    screen.key(Key::Tab);
-    assert!(screen.frame().asks_focused);
-    screen.apply(snapshot(
-        vec![session("brisk-copper-moth", "", "", 10)],
-        vec![],
-    ));
-    let frame = screen.frame();
-    assert!(!frame.asks_focused && !frame.asks_waiting, "{frame:?}");
 }

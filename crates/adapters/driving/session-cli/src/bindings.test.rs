@@ -14,7 +14,7 @@ fn test_the_general_row_names_tab_and_quit() {
 #[test]
 fn test_each_scopes_row_holds_its_own_hints_and_not_the_general_ones() {
     for scope in [Scope::Table, Scope::Asks, Scope::Log, Scope::Details] {
-        let row = scope_row(scope, WIDE);
+        let row = scope_row(scope, true, WIDE);
         assert!(!row.trim().is_empty(), "{scope:?} has a row");
         assert!(!row.contains("q quit"), "{scope:?}: {row:?}");
         assert!(!row.contains("tab next pane"), "{scope:?}: {row:?}");
@@ -25,18 +25,18 @@ fn test_each_scopes_row_holds_its_own_hints_and_not_the_general_ones() {
 
 #[test]
 fn test_a_scopes_hints_are_not_another_scopes() {
-    assert!(scope_row(Scope::Table, WIDE).contains("f filter"));
-    assert!(!scope_row(Scope::Log, WIDE).contains("f filter"));
-    assert!(scope_row(Scope::Log, WIDE).contains("pgup/pgdn page"));
-    assert!(!scope_row(Scope::Table, WIDE).contains("pgup"));
-    assert!(scope_row(Scope::Details, WIDE).contains("esc back to log"));
-    assert!(scope_row(Scope::Asks, WIDE).contains("up/down ask"));
+    assert!(scope_row(Scope::Table, true, WIDE).contains("f filter"));
+    assert!(!scope_row(Scope::Log, true, WIDE).contains("f filter"));
+    assert!(scope_row(Scope::Log, true, WIDE).contains("pgup/pgdn page"));
+    assert!(!scope_row(Scope::Table, true, WIDE).contains("pgup"));
+    assert!(scope_row(Scope::Details, true, WIDE).contains("esc back to log"));
+    assert!(scope_row(Scope::Asks, true, WIDE).contains("up/down ask"));
 }
 
 #[test]
 fn test_a_row_that_does_not_fit_ends_after_its_last_whole_hint_with_an_ellipsis() {
-    let full = scope_row(Scope::Table, WIDE);
-    let cut = scope_row(Scope::Table, 40);
+    let full = scope_row(Scope::Table, true, WIDE);
+    let cut = scope_row(Scope::Table, true, 40);
     assert!(cut.chars().count() <= 40, "{cut:?}");
     assert!(cut.ends_with('\u{2026}'), "{cut:?}");
     let kept = cut.trim_end_matches('\u{2026}').trim_end();
@@ -50,7 +50,7 @@ fn test_a_row_that_does_not_fit_ends_after_its_last_whole_hint_with_an_ellipsis(
 
 #[test]
 fn test_a_row_that_fits_has_no_ellipsis() {
-    assert!(!scope_row(Scope::Log, WIDE).contains('\u{2026}'));
+    assert!(!scope_row(Scope::Log, true, WIDE).contains('\u{2026}'));
     assert!(!general_row(WIDE).contains('\u{2026}'));
 }
 
@@ -59,4 +59,10 @@ fn test_every_binding_names_at_least_one_key() {
     for binding in BINDINGS {
         assert!(!binding.keys.is_empty(), "{}", binding.hint);
     }
+}
+
+#[test]
+fn test_the_answer_hint_is_in_a_row_only_while_asks_wait() {
+    assert!(scope_row(Scope::Table, true, WIDE).contains("1-9 answer"));
+    assert!(!scope_row(Scope::Table, false, WIDE).contains("answer"));
 }

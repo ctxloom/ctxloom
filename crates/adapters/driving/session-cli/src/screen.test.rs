@@ -2455,3 +2455,49 @@ fn test_every_hinted_key_does_something_in_the_scope_that_names_it() {
     }
     let _ = Scope::General;
 }
+
+#[test]
+fn test_tab_skips_the_asks_while_the_selected_session_has_none() {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![],
+    ));
+    screen.key(Key::Down);
+    assert!(!screen.frame().asks_waiting);
+    screen.key(Key::Tab);
+    assert!(screen.frame().log_focused && !screen.frame().asks_focused);
+    screen.key(Key::Tab);
+    assert!(!screen.frame().log_focused && !screen.frame().asks_focused);
+}
+
+#[test]
+fn test_tab_visits_the_asks_once_one_arrives() {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![],
+    ));
+    screen.key(Key::Down);
+    assert!(!screen.frame().asks_waiting);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![ask("ask-a", "brisk-copper-moth")],
+    ));
+    assert!(screen.frame().asks_waiting);
+    screen.key(Key::Tab);
+    assert!(screen.frame().asks_focused);
+}
+
+#[test]
+fn test_the_focus_leaves_the_asks_when_the_last_ask_is_gone() {
+    let mut screen = waiting_with("rm -rf build/", "Bash");
+    screen.key(Key::Tab);
+    assert!(screen.frame().asks_focused);
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 10)],
+        vec![],
+    ));
+    let frame = screen.frame();
+    assert!(!frame.asks_focused && !frame.asks_waiting, "{frame:?}");
+}

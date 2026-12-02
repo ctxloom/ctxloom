@@ -53,7 +53,13 @@ fn painted(width: u16, height: u16) -> Vec<String> {
 
 #[test]
 fn the_table_is_above_the_pane_and_the_selected_row_is_marked() {
-    let lines = painted(80, 20);
+    let asked = Frame {
+        asks: vec!["> ask-a Bash".to_string()],
+        ask_marks: vec![vec![]],
+        asks_waiting: true,
+        ..frame()
+    };
+    let lines = painted_rows(&asked, 80);
     let at = |needle: &str| lines.iter().position(|l| l.contains(needle));
     assert!(at("NAME STATE") < at("asks of brisk"), "{lines:#?}");
     assert!(at("asks of brisk") < at("log of brisk"), "{lines:#?}");
@@ -629,16 +635,70 @@ fn empty_panes(selected: Option<usize>) -> Frame {
 }
 
 #[test]
-fn test_an_empty_asks_pane_and_an_empty_log_say_so_in_dim_words() {
+fn test_an_empty_log_says_so_in_dim_words() {
     let buffer = buffer_of(&empty_panes(Some(1)), true);
-    assert_eq!(cell_of(&buffer, "(no asks)", 3).fg, Color::Reset);
     assert_eq!(cell_of(&buffer, "(nothing logged yet)", 3).fg, Color::Reset);
 }
 
 #[test]
-fn test_the_placeholders_are_said_in_the_panes_of_a_selected_session_only() {
-    let lines = painted_rows(&empty_panes(None), 80);
+fn test_a_selected_session_with_no_asks_has_no_asks_pane() {
+    let lines = painted_rows(&empty_panes(Some(1)), 80);
+    assert!(lines.iter().all(|l| !l.contains("asks of")), "{lines:#?}");
     assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
+    assert!(
+        lines.iter().any(|l| l.contains("log of brisk")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn test_the_asks_pane_appears_when_an_ask_arrives() {
+    let none = empty_panes(Some(1));
+    let arrived = Frame {
+        asks: vec!["> ask-a Bash".to_string()],
+        ask_marks: vec![vec![]],
+        asks_waiting: true,
+        ..empty_panes(Some(1))
+    };
+    let before = painted_rows(&none, 80);
+    let after = painted_rows(&arrived, 80);
+    assert!(before.iter().all(|l| !l.contains("asks of")), "{before:#?}");
+    assert!(
+        after.iter().any(|l| l.contains("asks of brisk")),
+        "{after:#?}"
+    );
+    assert!(
+        after.iter().any(|l| l.contains("> ask-a Bash")),
+        "{after:#?}"
+    );
+}
+
+#[test]
+fn test_the_answer_hint_is_on_the_screen_row_only_while_an_ask_waits() {
+    let none = Frame {
+        asks_waiting: false,
+        ..toned()
+    };
+    let waiting = Frame {
+        asks_waiting: true,
+        ..toned()
+    };
+    assert!(
+        !screen_row(&none).contains("answer"),
+        "{:?}",
+        screen_row(&none)
+    );
+    assert!(
+        screen_row(&waiting).contains("1-9 answer"),
+        "{:?}",
+        screen_row(&waiting)
+    );
+    assert!(!last_line(&waiting).contains("answer"));
+}
+
+#[test]
+fn test_the_log_placeholder_is_said_in_the_pane_of_a_selected_session_only() {
+    let lines = painted_rows(&empty_panes(None), 80);
     assert!(
         lines.iter().all(|l| !l.contains("nothing logged")),
         "{lines:#?}"
@@ -646,9 +706,7 @@ fn test_the_placeholders_are_said_in_the_panes_of_a_selected_session_only() {
 }
 
 #[test]
-fn test_a_pane_that_has_lines_says_no_placeholder_and_the_seam_never_does() {
-    let lines = painted_rows(&toned(), 80);
-    assert!(lines.iter().all(|l| !l.contains("(no asks)")), "{lines:#?}");
+fn test_the_seam_never_says_a_placeholder_for_the_asks() {
     assert!(!empty_panes(Some(1)).text().contains("(no asks)"));
 }
 

@@ -26,6 +26,9 @@ pub struct Binding {
     pub scope: Scope,
     /// The hint, as the bar says it.
     pub hint: &'static str,
+    /// Whether the hint is said only while the selected session has an ask
+    /// waiting.
+    pub needs_ask: bool,
     /// Keys that do what the hint says; the screen's tests press them, so a
     /// hint for a key the screen ignores fails there. Test builds only: the
     /// bar says the hint and never reads the keys.
@@ -37,13 +40,22 @@ const fn bind(scope: Scope, hint: &'static str, _keys: &'static [Key]) -> Bindin
     Binding {
         scope,
         hint,
+        needs_ask: false,
         #[cfg(test)]
         keys: _keys,
     }
 }
 
+const fn needing_ask(binding: Binding) -> Binding {
+    Binding {
+        needs_ask: true,
+        ..binding
+    }
+}
+
 /// Every hint, most useful first: a row that does not fit loses its tail.
 pub const BINDINGS: &[Binding] = &[
+    needing_ask(bind(Scope::Table, "1-9 answer", &[Key::Digit(1)])),
     bind(
         Scope::Table,
         "enter/d details",
@@ -58,7 +70,6 @@ pub const BINDINGS: &[Binding] = &[
     bind(Scope::Table, "s sort", &[Key::Char('s')]),
     bind(Scope::Table, "r reverse", &[Key::Char('r')]),
     bind(Scope::Table, "e ended", &[Key::Char('e')]),
-    bind(Scope::Table, "1-9 answer", &[Key::Digit(1)]),
     bind(Scope::Table, "up/down select", &[Key::Down, Key::Up]),
     bind(Scope::Asks, "up/down ask", &[Key::Down, Key::Up]),
     bind(Scope::Asks, "1-9 answer", &[Key::Digit(1)]),
@@ -85,10 +96,10 @@ pub fn scope_of(frame: &Frame) -> Scope {
 /// The hints of `scope` as one row of at most `width` columns: a leading
 /// space, the hints two spaces apart, and where they do not all fit, an
 /// ellipsis after the last whole hint that does.
-fn row_of(scope: Scope, width: usize) -> String {
+fn row_of(scope: Scope, asks: bool, width: usize) -> String {
     let hints: Vec<&str> = BINDINGS
         .iter()
-        .filter(|b| b.scope == scope)
+        .filter(|b| b.scope == scope && (asks || !b.needs_ask))
         .map(|b| b.hint)
         .collect();
     let whole = format!(" {}", hints.join("  "));
@@ -110,14 +121,15 @@ fn row_of(scope: Scope, width: usize) -> String {
     )
 }
 
-/// The screen's own row for `scope`, cut to `width`.
-pub fn scope_row(scope: Scope, width: usize) -> String {
-    row_of(scope, width)
+/// The screen's own row for `scope`, cut to `width`; `asks` is whether an
+/// ask waits.
+pub fn scope_row(scope: Scope, asks: bool, width: usize) -> String {
+    row_of(scope, asks, width)
 }
 
 /// The general row, cut to `width`.
 pub fn general_row(width: usize) -> String {
-    row_of(Scope::General, width)
+    row_of(Scope::General, true, width)
 }
 
 #[cfg(test)]

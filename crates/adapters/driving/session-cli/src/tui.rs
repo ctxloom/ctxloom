@@ -196,10 +196,13 @@ fn paint_pane(
         }
         wrapped.extend(pieces.map(|piece| (piece, Vec::new())));
     }
-    let asks_lines = wrapped.len().max(usize::from(frame.selected.is_some()));
-    let asks_height = (1 + asks_lines)
-        .min(usize::from(pane.height) * 2 / 3)
-        .max(1) as u16;
+    // No asks, no pane: the log has all of it.
+    let asks_height = match wrapped.is_empty() {
+        true => 0,
+        false => (1 + wrapped.len())
+            .min(usize::from(pane.height) * 2 / 3)
+            .max(1) as u16,
+    };
     let [asks_area, log_area] =
         Layout::vertical([Constraint::Length(asks_height), Constraint::Min(1)]).areas(pane);
     let room = usize::from(asks_height).saturating_sub(1);
@@ -211,9 +214,6 @@ fn paint_pane(
     let mut asks = vec![rule(&frame.asks_title, asks_area.width, look)];
     for (line, marks) in &wrapped {
         asks.push(toned(line, marks, Style::default(), colour));
-    }
-    if frame.asks.is_empty() && frame.selected.is_some() {
-        asks.push(Line::styled("  (no asks)", style_of(Tone::Quiet, colour)));
     }
     screen.render_widget(Paragraph::new(asks), asks_area);
     let mut log = vec![rule(&frame.log_title, log_area.width, look)];
@@ -388,7 +388,7 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
     screen.render_widget(
         Paragraph::new(vec![
             Line::styled(
-                scope_row(scope_of(frame), usize::from(help.width)),
+                scope_row(scope_of(frame), frame.asks_waiting, usize::from(help.width)),
                 style_of(Tone::Quiet, colour),
             ),
             Line::styled(

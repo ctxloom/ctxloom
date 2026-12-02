@@ -221,11 +221,10 @@ AFTER:
   (nothing logged yet)
 ```
 
-and for an empty asks pane `  (no asks)`, dim. The display can add the line
-when the frame's list is empty, without a model change; the cost is that the
-seam would then differ from the terminal in what it shows, which scenarios
-read ("an empty asks section"). If the seam must match, it is a model change
-and `asks_section_empty` (a step) needs to read the placeholder.
+and an empty asks pane is not drawn at all (owner 2026-12-02): the display
+leaves it out when the frame's asks list is empty, the log takes the room, Tab
+skips the asks, and the answer hint is not said. The seam still holds the
+(empty) asks section, which scenarios read ("an empty asks section").
 
 - Cost: tiny. Seam: unchanged if display alone.
 - Gain: low to medium; it removes a "is it broken?" moment.

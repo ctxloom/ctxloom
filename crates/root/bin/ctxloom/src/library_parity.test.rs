@@ -327,15 +327,15 @@ fn as_changed(golden: &str) -> String {
         // Owner ruling 134: an agent has no engine-neutral `permissions` (Go
         // listed an empty one).
         .replace(",\n    \"permissions\": {}", "")
-        // Owner ruling of 2026-12-01: a requested container is never
-        // substituted, `--degraded` included (the gold project's
-        // fail-loud-launch fragment says so; Go's golden says the old rule).
-        .replace(GO_NEVER_SUBSTITUTED, NEVER_SUBSTITUTED)
+        // Owner ruling of 2026-12-02: the gold project's fail-loud-launch
+        // fragment says what this build does with a container runtime (it
+        // runs the agent on the host); Go's golden says Go's rule.
+        .replace(GO_CONTAINER_RULE, CONTAINER_RULE)
 }
 
-const GO_NEVER_SUBSTITUTED: &str =
+const GO_CONTAINER_RULE: &str =
     "`--degraded` falls back to the HOST, never to a different ownership mode.";
-const NEVER_SUBSTITUTED: &str = "A requested container is never substituted, by the other ownership mode or by the HOST, `--degraded` included: the refusal exits 49.";
+const CONTAINER_RULE: &str = "Container runtimes are not enforced yet: an agent declaring `container-rootless` or `container-rootful` runs on the host, unsandboxed.";
 
 /// The premise index's own first line: on demand (`config.premised`, owner
 /// ruling of 2026-11-12) it ends the assembled context, which Go never did

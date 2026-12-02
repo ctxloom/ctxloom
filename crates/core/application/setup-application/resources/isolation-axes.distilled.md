@@ -11,10 +11,8 @@ explicitly; never rely on the default.
 - **workspace** (`none` | `worktree`, per-invocation `--workspace`
   on `run`) isolates the FILES.
 
-A requested container is never substituted: `container-rootful` where only
-rootless is reachable, or any container with no runtime or image, is a fatal
-isolation finding (exit 49). Never the other mode, never the HOST, `--degraded`
-included.
+Container runtimes are not enforced yet: an agent declaring
+`container-rootless` or `container-rootful` runs on the host, unsandboxed.
 
 The axes are independent. `container-rootless` can mount the workspace at the
 live project's absolute path (process isolated, edits land where the editor
@@ -29,6 +27,7 @@ are the boundary: isolation becomes a property of the runtime, not a request
 to the engine — some vendor CLIs ignore env-var isolation hints and write
 credentials/state to a global path regardless.
 
-A bad or missing agent name silently degrades to `host`+`none` with only a
-stderr warning, discarding the runtime and permissions you asked for: confirm
-the name resolves before trusting the isolation you requested.
+An agent name that resolves to no defined agent is refused
+(`library-application-launch-no-agent`). Only `--degraded` lets a run whose
+undefined name is the configured default agent go ahead, with no agent: none
+of the runtime and permissions you requested.

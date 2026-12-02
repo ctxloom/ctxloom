@@ -928,7 +928,11 @@ fn served_three_times(w: &mut World, rpc: String) {
 fn served_no_other(w: &mut World, allowed: String) {
     let served = served_watches(w);
     assert!(
-        served.iter().all(|r| r == "WatchTop" || *r == allowed),
+        // `WatchSession` is the owner's terminal-wake watch, held open by its
+        // running `mcp serve`, not one of the watches under test.
+        served
+            .iter()
+            .all(|r| r == "WatchTop" || r == "WatchSession" || *r == allowed),
         "{served:?}"
     );
 }

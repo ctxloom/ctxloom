@@ -483,12 +483,12 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When the ask's time runs out
       Then within 10 seconds a line has "approval_settled.approval.state" as "expired"
 
-    Scenario: An ask withdrawn by a steer arrives as approval_settled, withdrawn
+    Scenario: An ask withdrawn by an interrupt arrives as approval_settled, withdrawn
       # new: DRAFT.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       And I start "ctxloom top --format json" and read its output as it streams
-      When I run 'ctxloom session send brisk-copper-moth steer "stop and look at main.rs"'
+      When I run 'ctxloom session send brisk-copper-moth interrupt "stop and look at main.rs"'
       Then the child's engine cancelled its approval prompt call
       And within 10 seconds a line has "approval_settled.approval.state" as "withdrawn"
 
@@ -1026,28 +1026,28 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When I press "q"
       Then nothing was written outside the frames
 
-    Scenario: m sends a message to the selected session, asking its text then its urgency, as `session send` does
-      # new: DRAFT (owner ruling 2026-11-30). The urgency's default is inform.
+    Scenario: m sends a message to the selected session, asking its text then its delivery, as `session send` does
+      # new: DRAFT (owner ruling 2026-11-30). The delivery's default is wake.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is open and idle
       When I start "ctxloom top --format text" in a terminal and read its frames
       And I press "down" until "brisk-copper-moth" is marked
       And I press "m" and type "check the tests"
-      Then the status says "urgency to brisk-copper-moth"
+      Then the status says "delivery to brisk-copper-moth"
       When I press "wake"
       Then the status says "recorded"
       And the child ran a turn on "check the tests"
 
-    Scenario: A message with no urgency typed is an inform
+    Scenario: A message with no delivery typed is a wake
       # new: DRAFT.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is open and idle
       When I start "ctxloom top --format text" in a terminal and read its frames
       And I press "down" until "brisk-copper-moth" is marked
       And I press "m" and type "check the tests"
-      And I press "inform"
+      And I press ""
       Then the status says "recorded"
-      And the child ran no turn, and lists "check the tests" as waiting for one
+      And the child ran a turn on "check the tests"
 
     Scenario: c asks before it closes the selected session, and the default is no
       # new: DRAFT.

@@ -573,8 +573,8 @@ async fn child_repurpose_clears_titles_and_sends_in_one_call() {
     );
 }
 
-// `child_retitle` is the shared client's `retitle`: it needs its child, and a
-// daemon that lists no titler agent refuses it with that code.
+// `child_retitle` is the shared client's `retitle`: it needs its child, and
+// asks the daemon, which says on the session whether titling is on.
 #[tokio::test]
 async fn child_retitle_needs_its_child_and_goes_through_the_shared_retitle() {
     let refused = super::dispatch(
@@ -585,14 +585,14 @@ async fn child_retitle_needs_its_child_and_goes_through_the_shared_retitle() {
     )
     .await;
     assert!(refused.is_err(), "no child");
-    let refused = super::dispatch(
+    let asked = super::dispatch(
         &session_caller(&Launching::default()),
         &Engine::default(),
         "child_retitle",
         &args(json!({"child": "brisk-copper-moth"})),
     )
     .await;
-    assert!(refused.is_err(), "the fake daemon lists no agents");
+    assert!(asked.is_ok(), "{asked:?}");
 }
 
 #[tokio::test]

@@ -29,7 +29,7 @@ support = ["git-cli"]
 # (daemon-api-contract, daemon-api-client; never the server, daemon-api),
 # which a frontend (a driving adapter) may see; every other
 # application crate it uses is a listed exception below, with its reason.
-api = ["library-api", "setup-api", "surface-api", "daemon-api-contract", "daemon-api-client"]
+api = ["isolation-api", "library-api", "setup-api", "surface-api", "daemon-api-contract", "daemon-api-client"]
 
 [roles."core/wire"]
 allow = ["core/wire"]
@@ -217,7 +217,7 @@ reason = "test-only: the crate's own tests compile the served destroy (M5) throu
 [[exception]]
 from = "container-cli"
 to = "container-application"
-reason = "`ContainerUse`, its reports and `ContainerError`, rendered, in process (no proto names containers); a thin isolation-api would retire this row"
+reason = "`ContainerUse`, its reports and `ContainerError`, rendered, in process (no proto names containers)"
 
 [[exception]]
 from = "ctxloom-cli"

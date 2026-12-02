@@ -547,7 +547,7 @@ fn agent_write(name: &'static str, about: &'static str) -> Command {
             "runtime",
             format!(
                 "Runtime axis: {} (empty = project default)",
-                library_api::runtime_words().join("|")
+                isolation_api::runtime_words().join("|")
             ),
         ))
         .arg(named(

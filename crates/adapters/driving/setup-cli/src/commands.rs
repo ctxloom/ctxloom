@@ -68,19 +68,28 @@ fn doctor() -> Command {
         ))
 }
 
+/// The runtime words as a sentence: `a, b or c`.
+fn runtime_phrase() -> String {
+    match isolation_api::runtime_words() {
+        [head @ .., last] => format!("{} or {last}", head.join(", ")),
+        [] => String::new(),
+    }
+}
+
 fn init() -> Command {
     Command::new("init")
         .about("Set up ctxloom in this project (or re-run it)")
-        .long_about(
+        .long_about(format!(
             "A first init registers ctxloom-default (github.com/ctxloom/ctxloom-default) as a \
              trusted remote and makes default profiles and agents (one question at a \
-             terminal asks where agents run: host, container-rootless or container-rootful; \
+             terminal asks where agents run: {runtimes}; \
              off a terminal pass --runtime, or no agents are made); --bare leaves all of \
              that out. At a terminal it asks to confirm the remote, then asks for more bundle repositories one at a time (owner/repo or URL, a \
              blank line to finish), each registered as --remote registers it. Off a terminal \
              nothing is asked: only the flags apply, and the output says no additional \
              repositories were asked for.",
-        )
+            runtimes = runtime_phrase(),
+        ))
         .after_help("Examples:\n  ctxloom init\n  ctxloom init --remote owner/repo\n  ctxloom init --bare\n  ctxloom init prompt")
         .arg(
             Arg::new("remote")
@@ -97,7 +106,7 @@ fn init() -> Command {
             Arg::new("runtime")
                 .long("runtime")
                 .value_name("RUNTIME")
-                .value_parser(["host", "container-rootless", "container-rootful"])
+                .value_parser(isolation_api::runtime_words().to_vec())
                 .help("where the default agents run, written into every agent a first init creates (asked at a terminal, Enter keeps host; off one, without it no agents are created). A container runtime is offered and accepted only where `ctxloom container check` passes; host is not isolated: the agent runs as you, with your files"),
         )
         .arg(

@@ -152,8 +152,8 @@ the architecture; there is no other table of crates.
   "shared below both"): a frontend (the `*-cli` crates, `mcp-server`,
   `hook-cli`, `ctxloom-wiring`) depends on backends, never the reverse. The
   mapping between a use case's result and the API's message is the area's
-  `*-api` crate in `core/application` (`library-api`, `setup-api`,
-  `surface-api`), which both the daemon and the CLI depend on.
+  `*-api` crate in `core/application` (`isolation-api`, `library-api`,
+  `setup-api`, `surface-api`), which both the daemon and the CLI depend on.
   What both share is `ctxloom-compose` (`root/compose`), and `arch-rules.toml`
   forbids `root/daemon` and the core any edge to `adapters/driving` or
   `root/lib`. The plan that removed each edge is
@@ -1974,8 +1974,8 @@ re-assembled context at its next hook, ONCE per batch:
   changed fragments, whole (asked of the library by the owed paths), else
   a pointer to `ctxloom context assemble`, else nothing (still owed).
 
-A frontend (a driving adapter) sees the areas' API crates (`@api`: `library-api`,
-`setup-api`, `surface-api`), the wire types and the presentation crates, and
+A frontend (a driving adapter) sees the areas' API crates (`@api`: `isolation-api`,
+`library-api`, `setup-api`, `surface-api`), the wire types and the presentation crates, and
 no other application crate unless `arch-rules.toml` lists the edge as an
 exception with what it is used for (owner ruling 2026-11-27; the binary's
 `CLI_APPLICATION_DEPARTURES` and its test were that rule's first home, step

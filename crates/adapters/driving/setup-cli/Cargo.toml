@@ -17,6 +17,7 @@ daemon-proto.workspace = true
 deps-application.workspace = true
 doctor-checks.workspace = true
 init-application.workspace = true
+isolation-api.workspace = true
 library-api.workspace = true
 reclaim-application.workspace = true
 serde.workspace = true

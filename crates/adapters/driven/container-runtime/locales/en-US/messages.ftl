@@ -7,3 +7,4 @@ container-runtime-bind-no-bridge-gateway = the { $runtime } child's bridge netwo
 container-runtime-bind-no-bridge-gateway-fix = create the run's user-defined bridge network first, then retry
 container-runtime-bind-unspecified = the hook listener would bind { $addr }, an address on every interface
 container-runtime-bind-told-other-than-bound = the child would be told to dial { $told }, which is not the listener's address { $bind }, so its token would go to an interface the listener is not on
+container-runtime-spec-not-contained = ctxloom refused to create a container: { $token } is not a form its containers are made with ({ $why }); this is a defect in ctxloom, not in the project

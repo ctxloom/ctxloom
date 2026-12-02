@@ -7,7 +7,6 @@ use std::time::Duration;
 use file_system::{Fs, Kind};
 use isolation_ports::{ContainerRuntimes, RuntimeFacts};
 use process_env::EnvSnapshot;
-use run_within::{run_within, Spec, Within};
 
 /// How long, once a runtime has answered, its output is waited for: a helper
 /// it started that outlives it can hold the pipes open.
@@ -78,15 +77,9 @@ impl HostRuntimes {
     }
 
     /// Run `bin args` in the runtimes' environment, bounded: whether it
-    /// exited 0 in time. A runtime that never answers is killed with
-    /// everything it started, not waited on.
+    /// exited 0 in time.
     fn answers(&self, bin: &Path, args: &[&str]) -> bool {
-        let spec = Spec::new(bin).args(args).envs(self.env.vars());
-        let within = Within::new(self.answer_within).drain_grace(self.drain_grace);
-        run_within(&spec, &within)
-            .ok()
-            .and_then(|outcome| outcome.status)
-            .is_some_and(|status| status.success())
+        crate::exec::answers(bin, args, &self.env, self.answer_within, self.drain_grace)
     }
 }
 

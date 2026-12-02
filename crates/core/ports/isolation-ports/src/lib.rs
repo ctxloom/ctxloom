@@ -14,6 +14,10 @@
 
 use std::path::{Path, PathBuf};
 
+mod chosen;
+
+pub use chosen::{Chosen, LayerMounts, Mask, MaskShape, ProjectMaps, Protected};
+
 use coded_diagnostic::Diagnostic;
 
 /// Why an adapter could not do what it was asked: its own diagnostic.

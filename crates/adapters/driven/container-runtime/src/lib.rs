@@ -8,14 +8,20 @@
 //! can hide the machine's runtimes by giving none.
 
 mod bind;
+mod exec;
 mod markers;
 mod runtimes;
+mod spec;
 
 pub use bind::{
     bind_for, check_plan, BindRefusal, ContainerRuntime, PlatformFacts, Probe, Runtime,
 };
 pub use markers::{markers_from, Machine, Real};
 pub use runtimes::HostRuntimes;
+pub use spec::{
+    CheckProbe, Cli, ContainerSpec, Flavour, Ids, Mount, MountKind, Ownership, ProbeDir,
+    RenderedArgv, SpecKind, Violation, Why, PROBE_DST, PROBE_MARKER,
+};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (
@@ -25,7 +31,11 @@ pub const EN_US: (&str, &str) = (
 
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
-pub use bind::diagnostic_samples;
+pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
+    let mut samples = bind::diagnostic_samples();
+    samples.extend(spec::diagnostic_samples());
+    samples
+}
 
 #[cfg(test)]
 #[path = "markers.test.rs"]

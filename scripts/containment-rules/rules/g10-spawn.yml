@@ -1,0 +1,16 @@
+id: G10-spawn
+language: rust
+severity: error
+message: A process is spawned in container-runtime outside exec.rs.
+note: >
+  r11 section 7, G10. Inside container-runtime the one module that spawns a
+  process is exec.rs, which takes a rendered argv, so no other code assembles
+  or runs a container command line. The check script keeps only the hits under
+  container-runtime and outside exec.rs; it accepts no allowance for them.
+rule:
+  any:
+    - pattern: Command::new($$$)
+    - pattern: Spec::new($$$)
+    - pattern: $X.spawn($$$)
+  not:
+    matches: in-test-code

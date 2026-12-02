@@ -50,7 +50,11 @@ fn the_samples_cover_every_fault_with_distinct_codes() {
         vec![
             "setup-cli-output",
             "setup-cli-no-such-command",
-            "setup-cli-token-not-exported"
+            "setup-cli-token-not-exported",
+            "setup-cli-runtime-question",
+            "setup-cli-runtime-question-host-only",
+            "setup-cli-runtime-containers-absent",
+            "setup-cli-runtime-container-unavailable"
         ]
     );
 }
@@ -65,5 +69,36 @@ fn the_token_notice_has_its_code_args_and_words_and_fix() {
     assert_eq!(
         catalog.message(&notice),
         "delegated agents need a token, and none is exported (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)"
+    );
+}
+
+#[test]
+fn the_runtime_words_say_host_is_not_isolated_and_why_containers_are_absent() {
+    let catalog = presentation::Catalog::en_us(&[EN_US]).expect("a catalog");
+    let both = CliFault::RuntimeQuestion {
+        choices: "host, container-rootless or container-rootful".to_string(),
+    };
+    assert_eq!(
+        catalog.message(&both),
+        "Run agents on the host or in containers? Answer host, container-rootless or container-rootful. Host is not isolated: the agent runs as you, with your files."
+    );
+    assert_eq!(
+        catalog.message(&CliFault::RuntimeQuestionHostOnly),
+        "Run agents on the host? Host is not isolated: the agent runs as you, with your files."
+    );
+    let absent = CliFault::RuntimeContainersAbsent {
+        reason: "no podman".to_string(),
+    };
+    assert_eq!(
+        catalog.message(&absent),
+        "containers are not offered: no podman"
+    );
+    let refused = CliFault::RuntimeContainerUnavailable {
+        runtime: "container-rootless".to_string(),
+        reason: "no podman".to_string(),
+    };
+    assert_eq!(
+        catalog.message(&refused),
+        "container-rootless was asked for, but this machine fails the container check: no podman"
     );
 }

@@ -5165,8 +5165,13 @@ parent (the library refuses a profile with neither a parent nor a bundle, and
 that is where the inherited general bundles live); agents `orchestrator`,
 `developer`, `finder`, `triage`, `distiller` and the reviewers, all on the ONE engine the project resolves (no model tiers), with
 `orchestrator` the default agent. Where agents run is asked ONCE at a terminal
-(`host`, `container-rootless`, `container-rootful`); off a terminal it is
-`--runtime`. The answer is written EXPLICITLY as the runtime of every agent
+(`host`, `container-rootless`, `container-rootful`; Enter keeps `host`, shown as
+the default, and the question says host is not isolated: the agent runs as the
+user, with their files). The container runtimes are offered, and accepted from
+`--runtime`, only where the container check (`container check`) passes; where it
+fails host alone is offered with the check's diagnostic in one line, and
+`--runtime container-*` is refused (`setup-cli-runtime-container-unavailable`).
+Off a terminal it is `--runtime`. The answer is written EXPLICITLY as the runtime of every agent
 binding made, never an inherited default. With no runtime (off a terminal,
 no `--runtime`) the profiles are made, NO agents are, and init says so. A
 re-run makes nothing. `--bare` (which replaced `--no-default-remote`) means no

@@ -13,6 +13,17 @@ pub enum CliFault {
     /// A notice, not a failure: no agent token is exported, so delegated
     /// agents cannot authenticate (init guides her to mint one).
     TokenNotExported,
+    /// The runtime question when containers are offered. Not a failure: the
+    /// words init asks with, so they are in the catalog like the rest.
+    RuntimeQuestion { choices: String },
+    /// The runtime question when only host is offered.
+    RuntimeQuestionHostOnly,
+    /// A notice, not a failure: why the container runtimes are not offered
+    /// (the container check's own diagnostic).
+    RuntimeContainersAbsent { reason: String },
+    /// `--runtime` asked for a container runtime and the container check
+    /// fails on this machine: refused.
+    RuntimeContainerUnavailable { runtime: String, reason: String },
 }
 
 impl fmt::Display for CliFault {
@@ -27,6 +38,12 @@ impl Diagnostic for CliFault {
             CliFault::Output { .. } => code!("output"),
             CliFault::NoSuchCommand { .. } => code!("no-such-command"),
             CliFault::TokenNotExported => code!("token-not-exported"),
+            CliFault::RuntimeQuestion { .. } => code!("runtime-question"),
+            CliFault::RuntimeQuestionHostOnly => code!("runtime-question-host-only"),
+            CliFault::RuntimeContainersAbsent { .. } => code!("runtime-containers-absent"),
+            CliFault::RuntimeContainerUnavailable { .. } => {
+                code!("runtime-container-unavailable")
+            }
         }
     }
 
@@ -41,6 +58,15 @@ impl Diagnostic for CliFault {
                 ),
                 ("export", "CLAUDE_CODE_OAUTH_TOKEN".into()),
                 ("command", "claude setup-token".into()),
+            ],
+            CliFault::RuntimeQuestion { choices } => vec![("choices", choices.as_str().into())],
+            CliFault::RuntimeQuestionHostOnly => Vec::new(),
+            CliFault::RuntimeContainersAbsent { reason } => {
+                vec![("reason", reason.as_str().into())]
+            }
+            CliFault::RuntimeContainerUnavailable { runtime, reason } => vec![
+                ("runtime", runtime.as_str().into()),
+                ("reason", reason.as_str().into()),
             ],
         }
     }
@@ -63,6 +89,17 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             noun: "doctor".to_string(),
         }),
         Box::new(CliFault::TokenNotExported),
+        Box::new(CliFault::RuntimeQuestion {
+            choices: "host, container-rootless or container-rootful".to_string(),
+        }),
+        Box::new(CliFault::RuntimeQuestionHostOnly),
+        Box::new(CliFault::RuntimeContainersAbsent {
+            reason: "no container runtime is reachable".to_string(),
+        }),
+        Box::new(CliFault::RuntimeContainerUnavailable {
+            runtime: "container-rootless".to_string(),
+            reason: "no container runtime is reachable".to_string(),
+        }),
     ]
 }
 

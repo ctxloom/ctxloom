@@ -65,18 +65,14 @@ impl Companions for Registered {
     }
 }
 
-/// Run `ctxloom container ...`.
-pub fn container(
-    env: &Arc<EnvSnapshot>,
-    call: &Call<'_>,
-    _catalog: &Catalog,
-    out: &mut dyn std::io::Write,
-) -> Result<Exit, Failure> {
-    let wired = |e: LibError| Failure::boxed(Box::new(e), Exit::FAILED);
-    let wiring = Wiring::new(Arc::clone(env)).map_err(wired)?;
-    let library = Rc::new(crate::library::build(&wiring).map_err(wired)?);
-    let flags = call.globals.clone();
-    let containers = Containers::new(
+type HostContainers = Containers<HostRuntimes, Engines, Registered, UserFilesFs>;
+
+/// The container use cases over this machine, the library's engines and
+/// registered companions, and the project's files.
+fn containers_of(env: &Arc<EnvSnapshot>, flags: &Flags) -> Result<HostContainers, LibError> {
+    let wiring = Wiring::new(Arc::clone(env))?;
+    let library = Rc::new(crate::library::build(&wiring)?);
+    Ok(Containers::new(
         HostRuntimes::from_env(wiring.fs(), Arc::clone(env)),
         Engines {
             names: crate::compose::engines().names(),
@@ -85,11 +81,45 @@ pub fn container(
         },
         Registered {
             library: Rc::clone(&library),
-            flags,
+            flags: flags.clone(),
         },
         UserFilesFs::new(wiring.fs()),
-    );
+    ))
+}
+
+/// Run `ctxloom container ...`.
+pub fn container(
+    env: &Arc<EnvSnapshot>,
+    call: &Call<'_>,
+    _catalog: &Catalog,
+    out: &mut dyn std::io::Write,
+) -> Result<Exit, Failure> {
+    let containers =
+        containers_of(env, &call.globals).map_err(|e| Failure::boxed(Box::new(e), Exit::FAILED))?;
     container_cli::run(&containers, call, out)
+}
+
+/// `container check`'s verdict for `init`: a container runtime is offered
+/// only where its report says one answers.
+pub struct ContainerCheck<'a> {
+    pub env: &'a Arc<EnvSnapshot>,
+    pub flags: &'a Flags,
+}
+
+impl setup_cli::ContainerReach for ContainerCheck<'_> {
+    fn unavailable(&self) -> Option<String> {
+        let report = match containers_of(self.env, self.flags)
+            .map_err(|e| e.to_string())
+            .and_then(|containers| containers.check(None).map_err(|e| e.to_string()))
+        {
+            Ok(report) => report,
+            Err(unreadable) => return Some(unreadable),
+        };
+        if report.reachable {
+            return None;
+        }
+        Some(report.guidance.join("; "))
+    }
 }
 
 #[cfg(test)]

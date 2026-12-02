@@ -903,6 +903,13 @@ async fn a_childs_path_is_joined_as_its_platform_joins_it_and_it_is_told_her_hom
 struct Finds;
 
 impl run_ports::RunnerLauncher for Finds {
+    fn launch_piped(
+        &self,
+        _: &run_ports::TurnCommand,
+    ) -> Result<run_ports::PipedProcess, run_ports::LaunchFailure> {
+        unreachable!("this fake hosts no piped process")
+    }
+
     fn launch(
         &self,
         _: &TurnCommand,
@@ -2131,6 +2138,11 @@ async fn the_old_behaviour_is_unchanged_a_child_launched_with_no_runtime_runs_on
         })
         .collect();
     assert_eq!(started, ["host"]);
+    // The spec was handed to the engine to start, once, as a child's launch:
+    // what the run fact records is what happened, not a constant.
+    let launches = world.engine.launches.lock().unwrap();
+    assert_eq!(launches.len(), 1);
+    assert_eq!(launches[0].kind, run_ports::LaunchKind::Child);
 }
 
 // s4-Q11: at its exit its checkout is let go WIP-safe through the port: the

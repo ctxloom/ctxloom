@@ -214,14 +214,9 @@ pub trait RunnerLauncher: Send + Sync {
 
     /// Spawn a long-lived command with its stdin, stdout and stderr handed
     /// to the caller and no deadline: the process a child's engine converses
-    /// with. Ending it is the handle's. An `Err` started nothing. The
-    /// default is a launcher that hosts no such process (a terminal's).
-    fn launch_piped(&self, command: &TurnCommand) -> Result<crate::PipedProcess, LaunchFailure> {
-        Err(LaunchFailure {
-            deterministic: true,
-            detail: format!("this launcher hosts no piped process: {}", command.program),
-        })
-    }
+    /// with. Ending it is the handle's. An `Err` started nothing. Required:
+    /// a launcher that hosts none says so itself.
+    fn launch_piped(&self, command: &TurnCommand) -> Result<crate::PipedProcess, LaunchFailure>;
 
     /// Start `launch`, a child's (T10), on pipes handed to its engine
     /// ([`RunnerLauncher::launch_piped`]), exactly as the launch says (its

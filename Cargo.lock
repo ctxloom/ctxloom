@@ -2068,7 +2068,6 @@ dependencies = [
  "mutants",
  "os",
  "run-ports",
- "run-within",
  "serde_json",
  "surface-ports",
 ]
@@ -2095,7 +2094,6 @@ dependencies = [
  "mutants",
  "os",
  "run-ports",
- "run-within",
  "serde",
  "serde_json",
  "surface-ports",
@@ -4700,6 +4698,7 @@ dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
  "env-template",
+ "isolation-axes",
  "isolation-ports",
  "library-tree",
  "mutants",

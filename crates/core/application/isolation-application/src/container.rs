@@ -165,7 +165,7 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
         };
         let Some(runtime) = chosen else {
             report.guidance.push(format!(
-                "no container runtime is reachable: {} is refused (exit 49), even under --degraded, and is never run on the host - install and start a container runtime, or declare `runtime: {}` on an agent that should run unsandboxed",
+                "no container runtime is reachable, and container runtimes are not enforced yet: an agent declaring {} currently runs on the host, unsandboxed - declare `runtime: {}` to say so plainly",
                 demanded_words(),
                 Runtime::HOST_WORD
             ));
@@ -176,7 +176,7 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
         if !runtime.reachable {
             report.shared_fs = format!("unprobed: the {} daemon did not answer", runtime.name);
             report.guidance.push(format!(
-                "{} is installed but its daemon did not answer: start it, or {} is refused (exit 49), even under --degraded, and is never run on the host",
+                "{} is installed but its daemon did not answer; container runtimes are not enforced yet, so an agent declaring {} currently runs on the host, unsandboxed",
                 runtime.name,
                 demanded_words()
             ));

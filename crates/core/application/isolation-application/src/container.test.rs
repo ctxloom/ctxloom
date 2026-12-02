@@ -339,18 +339,20 @@ fn tooling_with_nothing_declared_has_no_declarations() {
     assert!(!report.instructions.is_empty());
 }
 
-// The standing guidance: a demanded container is refused with the finding's
-// exit (49), whatever --degraded says, and never runs on the host.
+// Nothing enforces a container runtime yet, so the guidance says what is
+// true: such an agent runs on the host, unsandboxed. It claims no refusal.
 #[test]
-fn the_standing_guidance_says_exit_49_and_never_the_host() {
+fn the_guidance_says_container_runtimes_are_not_enforced_and_the_agent_runs_on_the_host() {
     let files = Files::default();
     let report = containers(no_machine(), engines(), &files)
         .check(None)
         .unwrap();
     let said = report.guidance.join(" ");
-    assert!(said.contains("exit 49"), "{said}");
-    assert!(said.contains("never run on the host"), "{said}");
-    assert!(!said.contains("exit 21"), "{said}");
+    assert!(said.contains("not enforced yet"), "{said}");
+    assert!(said.contains("runs on the host, unsandboxed"), "{said}");
+    for false_claim in ["exit 49", "exit 21", "is refused", "never run on the host"] {
+        assert!(!said.contains(false_claim), "{false_claim}: {said}");
+    }
     for word in Runtime::CONTAINER_WORDS {
         assert!(said.contains(word), "{said}");
     }

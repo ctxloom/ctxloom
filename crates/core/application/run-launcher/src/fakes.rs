@@ -464,6 +464,13 @@ impl ScriptedRunner {
 }
 
 impl RunnerLauncher for ScriptedRunner {
+    fn launch_piped(
+        &self,
+        _: &run_ports::TurnCommand,
+    ) -> Result<run_ports::PipedProcess, run_ports::LaunchFailure> {
+        unreachable!("this fake hosts no piped process")
+    }
+
     fn launch(&self, command: &TurnCommand, _: &Limits) -> Result<Box<dyn Running>, LaunchFailure> {
         self.seen.lock().unwrap().push(command.clone());
         self.spawn()

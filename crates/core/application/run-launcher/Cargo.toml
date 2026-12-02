@@ -28,6 +28,8 @@ trust = { workspace = true, optional = true }
 # checkouts; no production code of the launcher reads a library tree.
 library-tree = { workspace = true, optional = true }
 uuid.workspace = true
+# The word of the runtime a start is on: its one home.
+isolation-axes.workspace = true
 
 [dev-dependencies]
 trust.workspace = true

@@ -55,6 +55,10 @@ pub use capture::{
 };
 pub use checkout::{checkout_file, checkout_harp, checkout_tree, mint_checkout_harp};
 pub use compose::engines;
+/// The container runtime's diagnostics, for the binary's catalog test: the
+/// binary reaches the engine adapter through this crate only.
+#[cfg(any(test, feature = "test-support"))]
+pub use container_runtime::diagnostic_samples as container_diagnostic_samples;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{LibError, EN_US};

@@ -507,6 +507,7 @@ lint: lint-arch lint-path-deps lint-unused-deps lint-handoffs lint-one-writer li
     fi
     {{TOP}}/scripts/os-cfg-check.sh
     {{TOP}}/scripts/exec-mode-check.sh
+    {{TOP}}/scripts/flat-isolation-key-check.sh
     # The guest build is judged where `just build-static` made it, on the host or
     # in the dev container (`just devcontainer build-static`); a checkout that has
     # not built it has nothing to judge (the script's own proof is `selftest`).
@@ -868,7 +869,7 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, static-binary check, handoff check, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest:
     @{{TOP}}/scripts/drop-worktree.selftest.sh
@@ -888,6 +889,7 @@ selftest:
     @{{TOP}}/scripts/scratch-tree-lock.selftest.sh
     @{{TOP}}/scripts/tests-lock.selftest.sh
     @{{TOP}}/scripts/exec-mode-check.selftest.sh
+    @{{TOP}}/scripts/flat-isolation-key-check.selftest.sh
     @{{TOP}}/scripts/static-binary-check.selftest.sh
     @{{TOP}}/scripts/handoff-check.selftest.sh
     @{{TOP}}/scripts/one-writer-check.selftest.sh

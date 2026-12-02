@@ -252,7 +252,7 @@ Feature: container — the images isolated agents run in, and the questions you 
     `container scaffold` writes .devcontainer/ — a devcontainer.json building
     the Dockerfile beside it, seeded from ctxloom's embedded default base — so
     the agent image's base becomes a file you edit. It writes no config: an
-    unset isolation_base already adopts a project devcontainer.
+    unset isolation.base already adopts a project devcontainer.
 
     A project that already has a devcontainer is refused outright: that is the
     environment the human develops in, and the agent image already builds on
@@ -268,7 +268,7 @@ Feature: container — the images isolated agents run in, and the questions you 
       Then the command succeeds
       And the file ".devcontainer/Dockerfile" contains "FROM"
       And the file ".devcontainer/devcontainer.json" contains "Dockerfile"
-      And the file ".ctxloom/config.yaml" does not contain "isolation_base"
+      And the file ".ctxloom/config.yaml" does not contain "isolation:"
 
     # THE DESTROYER: the refusal must leave the human's bytes exactly where
     # they were — asserted by the marker SURVIVING and by the embedded

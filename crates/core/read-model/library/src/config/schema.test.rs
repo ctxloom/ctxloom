@@ -18,7 +18,7 @@ fn texts(doc: &str) -> Vec<String> {
 // the fixture `cfg/v8`: every key of the schema, correctly used
 #[test]
 fn test_a_config_using_every_key_correctly_has_no_violation() {
-    let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\nisolation_base: ctxloom\noutput:\n  dir: /var/out\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nnon_tty_format: json\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime: host\n    driving: oneshot\n    env: {ALPHA: '${env:ALPHA}'}\ndefault_agent: dev\nengines:\n  claude-code:\n    auth: login\n";
+    let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\nisolation:\n  base: ctxloom\noutput:\n  dir: /var/out\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nnon_tty_format: json\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime: host\n    driving: oneshot\n    env: {ALPHA: '${env:ALPHA}'}\ndefault_agent: dev\nengines:\n  claude-code:\n    auth: login\n";
     assert_eq!(texts(doc), Vec::<String>::new());
 }
 
@@ -28,7 +28,7 @@ fn test_a_config_using_every_key_correctly_has_no_violation() {
 fn test_an_unknown_top_level_key_is_named_with_the_keys_there_are() {
     assert_eq!(
         texts("schema_version: 8\nzzz: 1\n"),
-        ["unknown key `zzz` in config.yaml: ctxloom does not know it (known keys at the top level: agents, companions, config, daemon, default_agent, delegation, editor, engines, infrastructure, isolation_base, legacy, non_tty_format, output, runtime, schema_version, session_purge_age, session_reap_age, session_transcript_retention, shell_timeout, sync, ui, workspace)"]
+        ["unknown key `zzz` in config.yaml: ctxloom does not know it (known keys at the top level: agents, companions, config, daemon, default_agent, delegation, editor, engines, infrastructure, isolation, legacy, non_tty_format, output, runtime, schema_version, session_purge_age, session_reap_age, session_transcript_retention, shell_timeout, sync, ui, workspace)"]
     );
     // The inline profiles block, the native mcp block and the retired turn cap
     // are keys the schema does not describe.
@@ -118,6 +118,38 @@ fn the_deleted_keys_and_flags_are_rejected_as_unknown() {
             "{key}: {said:?}"
         );
     }
+}
+
+// S2: the flat `isolation_base` is gone with the five unread keys; the same setting lives under
+// the `isolation` section as `isolation.base`
+#[test]
+fn no_flat_isolation_key_is_accepted_and_isolation_base_is_accepted_under_the_section() {
+    for key in [
+        "isolation_base",
+        "isolation_images",
+        "isolation_devcontainer_service",
+        "isolation_engines",
+        "isolation_memory_limit",
+        "isolation_pids_limit",
+    ] {
+        let said = texts(&format!("schema_version: 8\n{key}: x\n"));
+        assert!(
+            said[0].starts_with(&format!("unknown key `{key}` in config.yaml")),
+            "{key}: {said:?}"
+        );
+    }
+    assert_eq!(
+        texts("schema_version: 8\nisolation:\n  base: devcontainer\n"),
+        Vec::<String>::new()
+    );
+    assert!(SECTIONS.contains(&"isolation"));
+    assert!(!SECTIONS.contains(&"isolation_base"));
+    let said = texts("schema_version: 8\nisolation:\n  bse: x\n");
+    assert!(
+        said[0].starts_with("unknown key `isolation.bse` in config.yaml"),
+        "{said:?}"
+    );
+    assert!(!texts("schema_version: 8\nisolation:\n  base: ''\n").is_empty());
 }
 
 // the schema's four duration and age patterns, and the one that is any of two shapes

@@ -269,9 +269,13 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
                 Err(refusal) => report.guidance.push(refusal.to_string()),
             }
         }
-        report.shared_fs =
-            "unprobed: the shared-filesystem marker probe runs in the live lane, not here"
-                .to_string();
+        report.shared_fs = if report.image.is_empty() {
+            "unprobed: no backend names an image to probe with".to_string()
+        } else if report.image_present {
+            self.runtimes.shared_fs(&runtime.name, &report.image)
+        } else {
+            "unprobed: the agent image is not present to probe with".to_string()
+        };
         Ok(report)
     }
 

@@ -185,6 +185,7 @@ fn on_a_host_with_no_runtime_prune_declines_and_check_reports_none() {
         companions,
         content_fs::UserFilesFs::new(fs()),
         ctxloom_compose::containers::ImageSettings::default(),
+        temp.root(),
     );
     let refused = containers.prune(None, false, None).unwrap_err();
     assert_eq!(refused.exit(), Exit::REFUSED);

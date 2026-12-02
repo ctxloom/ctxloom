@@ -30,6 +30,8 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 ENV TERM=xterm-256color \
     COLORTERM=truecolor
 
+# Accepted residual: these apt packages are unpinned (latest at build time);
+# hash-pinning them needs a dated snapshot mirror or vendored .debs.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         git ripgrep curl ca-certificates unzip jq strace \

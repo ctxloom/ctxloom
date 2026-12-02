@@ -5,6 +5,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use process_env::EnvSnapshot;
+
+use crate::spec::RenderedArgv;
 use run_within::{run_within, Spec, Within};
 
 /// Run `bin args` in `env`, bounded: whether it exited 0 within `answer_within`.
@@ -45,6 +47,12 @@ pub(crate) enum EngineCommand<'a> {
         until: Option<&'a str>,
     },
     ImageRemove(&'a str),
+    /// A container's `create`, as a spec rendered it.
+    Create(&'a RenderedArgv),
+    /// Start the container `0` and wait for it, its output attached.
+    Start(&'a str),
+    /// Remove the container `0`, running or not.
+    ContainerRemove(&'a str),
 }
 
 impl EngineCommand<'_> {
@@ -81,6 +89,9 @@ impl EngineCommand<'_> {
                 args
             }
             EngineCommand::ImageRemove(image) => words(&["image", "rm", image]),
+            EngineCommand::Create(argv) => argv.as_slice().to_vec(),
+            EngineCommand::Start(name) => words(&["start", "-a", name]),
+            EngineCommand::ContainerRemove(name) => words(&["rm", "-f", name]),
         }
     }
 }

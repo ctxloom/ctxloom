@@ -5,13 +5,14 @@ use std::sync::Arc;
 
 use container_application::Containers;
 pub use container_application::ImageSettings;
-use container_runtime::{HostImages, HostRuntimes, ImageLayers};
+use container_runtime::{HostImages, HostRuntimes, ImageLayers, ProbeSite};
 use ctxloom_ports::UserFiles;
 use isolation_ports::{Backends, Companions};
 use process_env::EnvSnapshot;
 
 /// The use cases over this machine's runtimes, found on `env`'s `PATH`, with
-/// the project's image `settings`. `mock` runs on the base alone.
+/// the project's image `settings`, probing the shared filesystem under the
+/// ctxloom `home`. `mock` runs on the base alone.
 pub fn on_host<B: Backends, C: Companions, U: UserFiles>(
     fs: Arc<dyn file_system::Fs>,
     env: Arc<EnvSnapshot>,
@@ -19,6 +20,7 @@ pub fn on_host<B: Backends, C: Companions, U: UserFiles>(
     companions: C,
     files: U,
     settings: ImageSettings,
+    home: &std::path::Path,
 ) -> Containers<HostRuntimes, B, C, U, HostImages> {
     let scratch = env.temp_dir().to_path_buf();
     let images = HostImages::new(
@@ -34,12 +36,9 @@ pub fn on_host<B: Backends, C: Companions, U: UserFiles>(
         ),
         scratch,
     );
-    Containers::new(
-        HostRuntimes::from_env(fs, env),
-        backends,
-        companions,
-        files,
-        images,
-        settings,
-    )
+    let mut runtimes = HostRuntimes::from_env(Arc::clone(&fs), env);
+    if let Some(site) = ProbeSite::detect(&*fs, home.to_path_buf()) {
+        runtimes = runtimes.probing(site);
+    }
+    Containers::new(runtimes, backends, companions, files, images, settings)
 }

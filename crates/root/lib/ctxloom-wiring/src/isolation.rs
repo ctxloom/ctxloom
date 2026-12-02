@@ -73,6 +73,7 @@ struct HostInputs {
     registered: Registered,
     files: UserFilesFs,
     settings: ImageSettings,
+    home: std::path::PathBuf,
 }
 
 fn host_inputs(env: &Arc<EnvSnapshot>, flags: &Flags) -> Result<HostInputs, LibError> {
@@ -95,6 +96,7 @@ fn host_inputs(env: &Arc<EnvSnapshot>, flags: &Flags) -> Result<HostInputs, LibE
             base,
             devcontainer: None,
         },
+        home: wiring.home().to_path_buf(),
     })
 }
 
@@ -114,6 +116,7 @@ pub fn container(
         host.registered,
         host.files,
         host.settings,
+        &host.home,
     );
     container_cli::run(&containers, call, out)
 }
@@ -137,6 +140,7 @@ impl setup_cli::ContainerReach for ContainerCheck<'_> {
                     host.registered,
                     host.files,
                     host.settings,
+                    &host.home,
                 )
                 .check(None)
                 .map_err(|e| e.to_string())

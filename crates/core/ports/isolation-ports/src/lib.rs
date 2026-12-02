@@ -204,6 +204,10 @@ pub trait ContainerRuntimes {
 
     /// The runtimes installed, in preference order, each probed.
     fn installed(&self) -> Vec<RuntimeFacts>;
+
+    /// Whether a container of `image` under `runtime` shares a directory with
+    /// the host: `ok`, `mismatch: ...` or `unprobed: ...`.
+    fn shared_fs(&self, runtime: &str, image: &str) -> String;
 }
 
 /// The engines a `container` command may be asked about.

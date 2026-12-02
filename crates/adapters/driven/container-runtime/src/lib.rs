@@ -11,6 +11,7 @@ mod bind;
 mod exec;
 mod images;
 mod markers;
+mod probe;
 mod runtimes;
 mod spec;
 
@@ -19,6 +20,7 @@ pub use bind::{
 };
 pub use images::{HostImages, ImageFailure, ImageLayers};
 pub use markers::{markers_from, Machine, Real};
+pub use probe::ProbeSite;
 pub use runtimes::HostRuntimes;
 pub use spec::{
     CheckProbe, Cli, ContainerSpec, Flavour, Ids, Mount, MountKind, Ownership, ProbeDir,

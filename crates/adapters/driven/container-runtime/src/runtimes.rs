@@ -8,13 +8,16 @@ use file_system::{Fs, Kind};
 use isolation_ports::{ContainerRuntimes, RuntimeFacts};
 use process_env::EnvSnapshot;
 
+use crate::probe::ProbeSite;
+
 /// How long, once a runtime has answered, its output is waited for: a helper
 /// it started that outlives it can hold the pipes open.
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 /// Runtimes found on a `PATH`.
 pub struct HostRuntimes {
-    fs: Arc<dyn Fs>,
+    pub(crate) fs: Arc<dyn Fs>,
+    pub(crate) site: Option<ProbeSite>,
     pub(crate) env: Arc<EnvSnapshot>,
     pub(crate) dirs: Vec<PathBuf>,
     pub(crate) answer_within: Duration,
@@ -32,6 +35,7 @@ impl HostRuntimes {
     ) -> HostRuntimes {
         HostRuntimes {
             fs,
+            site: None,
             env,
             dirs,
             answer_within,
@@ -43,6 +47,13 @@ impl HostRuntimes {
     /// seconds by default).
     pub fn drain_grace(mut self, grace: Duration) -> HostRuntimes {
         self.drain_grace = grace;
+        self
+    }
+
+    /// Where, and as whom, the shared-filesystem probe runs. Without one the
+    /// probe is unprobed.
+    pub fn probing(mut self, site: ProbeSite) -> HostRuntimes {
+        self.site = Some(site);
         self
     }
 
@@ -107,6 +118,10 @@ impl ContainerRuntimes for HostRuntimes {
             Arc::clone(&self.fs),
             Arc::clone(&self.env),
         ))
+    }
+
+    fn shared_fs(&self, runtime: &str, image: &str) -> String {
+        self.probe_shared_fs(runtime, image)
     }
 
     fn installed(&self) -> Vec<RuntimeFacts> {

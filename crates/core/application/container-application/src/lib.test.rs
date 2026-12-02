@@ -40,6 +40,10 @@ impl ContainerRuntimes for Machine {
     fn installed(&self) -> Vec<RuntimeFacts> {
         self.runtimes.clone()
     }
+
+    fn shared_fs(&self, runtime: &str, image: &str) -> String {
+        format!("probed {runtime} with {image}")
+    }
 }
 
 /// The agent images of a fake machine: which exist under which runtime, what
@@ -310,6 +314,7 @@ fn check_reports_the_runtime_the_markers_and_the_image() {
     assert!(report.reachable);
     assert_eq!(report.image, "img-mock");
     assert!(report.image_present);
+    assert_eq!(report.shared_fs, "probed beta with img-mock");
     assert!(report.guidance.is_empty(), "{:?}", report.guidance);
 }
 
@@ -659,6 +664,10 @@ fn check_of_a_reachable_runtime_without_the_image_says_how_to_get_it() {
         .check(Some("mock"))
         .unwrap();
     assert!(!report.image_present);
+    assert_eq!(
+        report.shared_fs,
+        "unprobed: the agent image is not present to probe with"
+    );
     assert_eq!(report.guidance.len(), 1);
     assert!(
         report.guidance[0].contains("agent image img-mock is not present"),
@@ -751,4 +760,20 @@ fn the_opencode_layer_pins_the_glibc_tarball_by_checksum() {
     assert!(!OPENCODE_LAYER.contains("musl") && !OPENCODE_LAYER.contains("baseline"));
     assert!(OPENCODE_LAYER.contains("sha256sum -c -"));
     assert!(OPENCODE_LAYER.contains("FROM ${BASE_IMAGE}\n"));
+}
+
+// With no backend there is no image to probe with.
+#[test]
+fn check_with_no_backend_names_no_image_and_probes_nothing() {
+    let files = Files::default();
+    let none = Engines {
+        names: Vec::new(),
+        default: None,
+    };
+    let report = containers(beta(), none, &files).check(None).unwrap();
+    assert!(report.image.is_empty());
+    assert_eq!(
+        report.shared_fs,
+        "unprobed: no backend names an image to probe with"
+    );
 }

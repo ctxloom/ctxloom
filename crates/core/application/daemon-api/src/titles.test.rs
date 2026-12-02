@@ -65,7 +65,7 @@ fn owed() -> TitleOwed {
     }
 }
 
-async fn api(layer: &'static str) -> Api<World> {
+pub(crate) async fn api(layer: &'static str) -> Api<World> {
     let f = fixture(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;

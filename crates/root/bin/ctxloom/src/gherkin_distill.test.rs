@@ -81,6 +81,9 @@ pub(super) fn remember(w: &mut World, reply: &str) {
 
 // --------------------------------------------------- content_distill.feature
 
+/// A project whose config names an agent for distilling.
+const DISTILLING_CONFIG: &str = "schema_version: 10\nagents:\n  distiller:\n    engine: claude-code\ninfrastructure:\n  distilling: distiller\n";
+
 /// `lore`: a long fragment whose content holds "dead-letter queue", which
 /// nothing else in the project does, and a command `guidance` of its own
 /// content; and the stub model answering what the Background said.
@@ -93,6 +96,9 @@ fn long_fragment(w: &mut World, bundle: String, fragment: String) {
         .unwrap_or_else(|| PLAIN_ANSWER.to_string());
     w.distill_model(&reply);
     let project = &w.common.project;
+    // Distilling runs the agent the config names for it, never one found by
+    // a name: this project names the claude stub's.
+    project.write(".ctxloom/config.yaml", DISTILLING_CONFIG);
     let root = tree(&bundle);
     project.write(
         &format!("{root}/bundle.yaml"),

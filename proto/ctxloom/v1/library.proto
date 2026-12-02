@@ -4975,6 +4975,13 @@ message LibraryInfrastructureAgentUnknown {
   string agent = 2;
 }
 
+// `library-application-infrastructure-off`: A function that runs the agent `infrastructure` names for it, asked where the config names none: the function is OFF.
+message LibraryInfrastructureOff {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  // `function`, as the diagnostic says it.
+  string function = 1;
+}
+
 // `library-application-unknown-section`: `config show <section>` of a section there is not.
 message LibraryUnknownSection {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;

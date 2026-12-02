@@ -87,6 +87,9 @@ pub(crate) fn typed(error: &AppError) -> Option<ApiRefusal> {
                 agent: agent.clone(),
             })
         }
+        AppError::InfrastructureOff { function } => ApiRefusal::of(&v1::LibraryInfrastructureOff {
+            function: function.clone(),
+        }),
         AppError::UnknownSection { section, available } => {
             ApiRefusal::of(&v1::LibraryUnknownSection {
                 section: section.clone(),
@@ -270,6 +273,10 @@ pub fn rejection(refusal: &Any) -> Option<Report> {
             Report::new(code("infrastructure-agent-unknown"))
                 .arg("function", Arg::Str(r.function))
                 .arg("agent", Arg::Str(r.agent))
+        }
+        "ctxloom.v1.LibraryInfrastructureOff" => {
+            let r = decode::<v1::LibraryInfrastructureOff>(refusal)?;
+            Report::new(code("infrastructure-off")).arg("function", Arg::Str(r.function))
         }
         "ctxloom.v1.LibraryUnknownSection" => {
             let r = decode::<v1::LibraryUnknownSection>(refusal)?;

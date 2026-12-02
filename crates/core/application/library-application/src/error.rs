@@ -48,6 +48,9 @@ pub enum AppError {
     ConfigBreaksSchema { violations: String },
     /// An `infrastructure` function naming an agent the config does not declare.
     InfrastructureAgentUnknown { function: String, agent: String },
+    /// A function that runs the agent `infrastructure` names for it, asked
+    /// where the config names none: the function is OFF.
+    InfrastructureOff { function: String },
     /// `config show <section>` of a section there is not.
     UnknownSection { section: String, available: String },
     /// A bundle that is there and cannot be read.
@@ -217,6 +220,7 @@ impl Diagnostic for AppError {
             AppError::ConfigUnknownKey { .. } => code!("config-unknown-key"),
             AppError::ConfigBreaksSchema { .. } => code!("config-breaks-schema"),
             AppError::InfrastructureAgentUnknown { .. } => code!("infrastructure-agent-unknown"),
+            AppError::InfrastructureOff { .. } => code!("infrastructure-off"),
             AppError::UnknownSection { .. } => code!("unknown-section"),
             AppError::BundleUnreadable { .. } => code!("bundle-unreadable"),
             AppError::NoBundlesDir => code!("no-bundles-dir"),
@@ -276,6 +280,9 @@ impl Diagnostic for AppError {
                 ("function", function.as_str().into()),
                 ("agent", agent.as_str().into()),
             ],
+            AppError::InfrastructureOff { function } => {
+                vec![("function", function.as_str().into())]
+            }
             AppError::UnknownSection { section, available } => vec![
                 ("section", section.as_str().into()),
                 ("available", available.as_str().into()),
@@ -790,6 +797,9 @@ fn error_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(AppError::InfrastructureAgentUnknown {
             function: s("titling"),
             agent: s("ghost"),
+        }),
+        Box::new(AppError::InfrastructureOff {
+            function: s("distilling"),
         }),
         Box::new(AppError::UnknownSection {
             section: s("nonsense"),

@@ -9,6 +9,8 @@ library-application-config-breaks-schema = failed to load config: the config bre
 library-application-config-breaks-schema-fix = give the key a value the schema accepts, or remove it (ctxloom config edit)
 library-application-infrastructure-agent-unknown = failed to load config: infrastructure.{ $function } names the agent { $agent }, which the config does not declare
 library-application-infrastructure-agent-unknown-fix = declare agents.{ $agent } in config.yaml, or name another agent under infrastructure.{ $function } (ctxloom config edit)
+library-application-infrastructure-off = { $function } is off: the config names no agent for it under infrastructure
+library-application-infrastructure-off-fix = name one in config.yaml (infrastructure.{ $function }: <agent name>), an agent declared under agents (ctxloom config edit)
 library-application-unknown-section =
     unknown section: { $section }
 

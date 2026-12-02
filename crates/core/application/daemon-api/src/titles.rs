@@ -120,4 +120,4 @@ impl<E: Edge + 'static> Api<E> {
 
 #[cfg(test)]
 #[path = "titles.test.rs"]
-mod tests;
+pub(crate) mod tests;

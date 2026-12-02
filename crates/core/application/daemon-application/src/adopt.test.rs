@@ -704,3 +704,47 @@ async fn an_adopted_owed_run_whose_reports_were_both_held_leaves_a_checkout_hold
         "{said}"
     );
 }
+
+/// A swept run that worked at `workspace` for the project `project_dir`.
+fn swept_at(workspace: &str, project_dir: &str) -> run_launcher::Swept {
+    run_launcher::Swept {
+        run: runs::run_root(TUI, 1),
+        session: TUI.to_string(),
+        incarnation: 1,
+        started: true,
+        project_dir: project_dir.to_string(),
+        workspace: workspace.to_string(),
+        released: run_launcher::Released::Nothing,
+    }
+}
+
+// OD-19: a lost run's checkout is let go only when it is a checkout of
+// ctxloom's own, under its worktrees, for a project that is known: never the
+// worktrees directory itself, anything outside it, or a run with no project.
+#[test]
+fn test_only_a_checkout_under_the_worktrees_for_a_known_project_is_released() {
+    let rig = Rig::new();
+    let releases = rig
+        .daemon()
+        .releases()
+        .expect("a daemon that places releases");
+    let root = "/home/u/.ctxloom/worktrees";
+    for (workspace, project_dir, why) in [
+        ("/work/elsewhere", "/work", "outside the worktrees"),
+        (root, "/work", "the worktrees directory itself"),
+        (CHECKOUT, "", "no project known"),
+        ("", "/work", "never started"),
+    ] {
+        assert_eq!(
+            releases.release(&swept_at(workspace, project_dir)),
+            run_launcher::Released::Nothing,
+            "{why}"
+        );
+    }
+    assert!(rig.removed().is_empty(), "nothing was asked to be removed");
+    assert_eq!(
+        releases.release(&swept_at(CHECKOUT, "/work")),
+        run_launcher::Released::Removed(CHECKOUT.to_string())
+    );
+    assert_eq!(rig.removed(), [format!("/work {CHECKOUT}")]);
+}

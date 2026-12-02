@@ -5146,7 +5146,8 @@ profile INHERIT its general bundles (owner ruling 2026-12-02, superseding 117 fo
 `/code-quality`, `/ai-coding-general`), added by `daemon_api::init_setup::inheritance`
 as `profile edit --add-bundle` adds them. The inheritance is written once the remote
 is REGISTERED, whether or not its clone fetched anything; the failed-clone notice
-says to run `ctxloom deps pull`. `--bare`, and declining the remote at the prompt,
+says to run `ctxloom deps pull`, and a `ctxloom run` before it fails naming `deps pull`
+(init.feature proves it). `--bare`, and declining the remote at the prompt,
 leave the profile bare. `init prompt` tells the LLM to ask which repositories to
 add and pass them as `--remote`.
 

@@ -273,6 +273,20 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "ctxloom-default/code-quality"
       And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "ctxloom-default/ai-coding-general"
 
+    Scenario: A run on a project whose default bundles were never fetched says what to do
+      # new: the default profile names ctxloom-default's bundles, whose clone failed.
+      Given an empty project directory
+      And git cannot reach github
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      When Alice sets ctxloom up on a project, off a terminal:
+        """
+        ctxloom init --runtime host --format text
+        """
+      Then the command succeeds
+      When I run "ctxloom run --dry-run --format text hello"
+      Then the command fails
+      And the output contains "deps pull"
+
     Scenario: A first init with --bare leaves the default profile bare, and ctxloom's own prompts built in
       # new: owner rulings 110, 111, 117, with the default remote left out.
       Given an empty project directory

@@ -288,7 +288,11 @@ fn watching_health(
     listener: &HookListener,
     pace: Pace,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(health_watch(Arc::clone(heartbeat), listener.health(), pace))
+    let health = listener.health();
+    tokio::spawn(health_watch(Arc::clone(heartbeat), pace, move |status| {
+        let health = health.clone();
+        async move { health.set("", status).await }
+    }))
 }
 
 /// Stopped before the listener's shutdown sets NOT_SERVING, so a late look
@@ -297,21 +301,19 @@ async fn stop_watching_health(watch: tokio::task::JoinHandle<()>) {
     heartbeat::stopped(watch).await;
 }
 
-/// Tell the listener's health service whether the loop beats: SERVING while
-/// its beat is younger than [`heartbeat::stale_after`] of the daemon's poll.
-async fn health_watch(
-    heartbeat: Arc<heartbeat::Heartbeat>,
-    health: hook_listener::Health,
-    pace: Pace,
-) {
+/// Tell `report` (the listener's health service) whether the loop beats:
+/// SERVING while its beat is younger than [`heartbeat::stale_after`] of the
+/// daemon's poll.
+async fn health_watch<F, Fut>(heartbeat: Arc<heartbeat::Heartbeat>, pace: Pace, report: F)
+where
+    F: Fn(hook_listener::HealthStatus) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
     heartbeat::watch(
         &heartbeat,
         heartbeat::stale_after(pace.poll),
         heartbeat::LOOK_EVERY,
-        |status| {
-            let health = health.clone();
-            async move { health.set("", status).await }
-        },
+        report,
     )
     .await;
 }
@@ -2306,3 +2308,7 @@ impl Ears for Pumps {
 #[cfg(test)]
 #[path = "serve.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "serve_run.test.rs"]
+mod run_tests;

@@ -107,13 +107,34 @@ fn a_close_records_the_session_closed_and_a_second_records_nothing() {
     assert_eq!(
         events,
         vec![SessionEvent::SessionClosed(SessionClosed {
-            cause: "done".to_string()
+            cause: "done".to_string(),
+            requester: None,
         })]
     );
     let state = session.state();
     assert!(state.closed);
     assert_eq!(state.closed_cause, "done");
     assert!(session.run(close(None)).unwrap().is_empty());
+}
+
+// A close records who asked, so the owner that closed its own child is not
+// told of it: the owner's address on the event and in the state, and the
+// user's (no requester) as none.
+#[test]
+fn a_close_records_who_asked_for_it() {
+    let mut owned = child();
+    let events = owned.run(close(Some(OWNER))).unwrap();
+    assert_eq!(
+        events,
+        vec![SessionEvent::SessionClosed(SessionClosed {
+            cause: "done".to_string(),
+            requester: Some(at(OWNER)),
+        })]
+    );
+    assert_eq!(owned.state().closed_by, Some(at(OWNER)));
+    let mut user = Session::minted();
+    user.run(close(None)).unwrap();
+    assert_eq!(user.state().closed_by, None);
 }
 
 #[test]

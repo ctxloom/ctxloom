@@ -4309,3 +4309,94 @@ async fn a_suggested_title_loses_to_an_earlier_rename() {
     assert_eq!(titles.len(), 1, "{titles:?}");
     assert!(!titles[0].generated);
 }
+
+// ------------------------------------------------- a close cuts a turn
+
+/// The child's owner, as its mint names it.
+async fn owner_of_child(world: &World) -> SessionRef {
+    world
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            SessionEvent::SessionMinted(minted) => minted.owner,
+            _ => None,
+        })
+        .expect("the child is minted for its owner")
+}
+
+/// The notices told to the owner of the child: their texts, in order.
+async fn owner_notices(world: &World) -> Vec<String> {
+    world
+        .session_events(OWNER)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::MessageSent(sent)
+                if sent.message_id.starts_with(session_policies::NOTICE_PREFIX) =>
+            {
+                Some(sent.text)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A busy child closed by `requester` (none: the user): its turn is cut by
+/// the close's end of its engine, and then it exits. Its incarnation's end.
+async fn close_mid_turn(world: &mut World, requester: Option<SessionRef>) -> Vec<(u32, String)> {
+    busy_child(world).await;
+    world
+        .handle(
+            CHILD,
+            sessions::CloseSession {
+                cause: "done".to_string(),
+                requester,
+            },
+        )
+        .await;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(world.engine.asked.lock().unwrap().ends, 1, "ended once");
+    // The close's end interrupts the turn in flight: it ends failed, then
+    // the engine exits.
+    world.say(ChildObservation::TurnEnded {
+        message_ids: vec!["m-1".to_string()],
+        outcome: TurnOutcome::Failed {
+            class: run_ports::FailureClass::Interrupted,
+            detail: "aborted_streaming".to_string(),
+            native_id: Some("n1".to_string()),
+        },
+    });
+    world.say(exited());
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    ended(world, CHILD).await
+}
+
+// Owner 2026-12-02: an owner that closes its own child mid-turn is told
+// nothing of it: not the turn the close cut, not the run's end. Its run ends
+// `closed`.
+#[tokio::test]
+async fn a_child_its_owner_closed_mid_turn_tells_its_owner_nothing() {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    let owner = owner_of_child(&world).await;
+    let ended = close_mid_turn(&mut world, Some(owner)).await;
+    assert_eq!(ended, [(1, "closed".to_string())]);
+    assert_eq!(owner_notices(&world).await, Vec::<String>::new());
+}
+
+// Owner 2026-12-02: a child the user closed mid-turn is told to its owner
+// once, as the run's end `closed`; the turn the close cut is no failure.
+#[tokio::test]
+async fn a_child_the_user_closed_mid_turn_is_told_to_its_owner_once() {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    let ended = close_mid_turn(&mut world, None).await;
+    assert_eq!(ended, [(1, "closed".to_string())]);
+    assert_eq!(
+        owner_notices(&world).await,
+        ["child kid ended its run 1: closed"]
+    );
+}

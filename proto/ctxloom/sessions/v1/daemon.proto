@@ -332,6 +332,9 @@ message SessionClosed {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
   string cause = 1;
+  // Who asked for the close, as `CloseSession.requester` named them; absent,
+  // the user. A child's owner that closed it is not told of it.
+  optional SessionRef requester = 2;
 }
 
 // A closed session was reopened (owner 2026-11-15: an explicit resume

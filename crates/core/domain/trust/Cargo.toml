@@ -29,3 +29,8 @@ test-support = []
 
 [lints]
 workspace = true
+
+[package.metadata.cargo-machete]
+# The generated domain layer (include!d from OUT_DIR) names ::trust_proto::v1,
+# build.rs's extern path; machete does not read generated code.
+ignored = ["trust-proto"]

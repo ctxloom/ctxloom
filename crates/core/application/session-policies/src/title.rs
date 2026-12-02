@@ -69,8 +69,18 @@ pub fn title_written(
     Some((suggest, written))
 }
 
-/// The key of a titler's run for one attempt, `title-run:<session>:<retitle>:
-/// <attempt>`: one run is in flight per attempt, whoever plans it.
+/// The plan-step key of a titler's run for one attempt,
+/// `title-run:<session>:<retitle>:<attempt>`.
+///
+/// Invariant: the run's enqueue itself is NOT keyed, because a titler's run
+/// is placed under a freshly minted session, so no key can name its stream.
+/// One run per attempt, and a resend that cannot double-record, rest on four
+/// things together: this step key (a step done is not planned again), the
+/// board's asked-set (`TitlePurpose.attempt`: an attempt whose run exists is
+/// not owed again), the failure fact keyed per attempt
+/// (`title-failed:<session>:<retitle>:<attempt>`), and the session refusing
+/// any attempt but failures + 1. Do not add a key to the enqueue, and do not
+/// weaken any of the four.
 pub fn title_run_key(owed: &TitleOwed) -> String {
     format!(
         "title-run:{}:{}:{}",

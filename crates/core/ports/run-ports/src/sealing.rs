@@ -140,6 +140,9 @@ pub enum SealingError {
     /// The value was sealed to a key the project's set does not hold (the
     /// stored key was replaced): the key's id and the project.
     UnknownKey { project: String, key_id: String },
+    /// The project is not registered with the daemon, or its record holds no
+    /// id, so it has no key to be had: the project as it was named.
+    Unregistered { project: String },
     /// An export would overwrite a file: it is never overwritten.
     KeyFileExists { file: String },
     /// An import names a key other than the one the project has: the project.
@@ -167,6 +170,7 @@ impl Diagnostic for SealingError {
             SealingError::NoKey { .. } => code!("sealing-no-key"),
             SealingError::BadKey { .. } => code!("sealing-bad-key"),
             SealingError::UnknownKey { .. } => code!("sealing-unknown-key"),
+            SealingError::Unregistered { .. } => code!("sealing-unregistered"),
             SealingError::KeyFileExists { .. } => code!("sealing-key-file-exists"),
             SealingError::KeyConflict { .. } => code!("sealing-key-conflict"),
             SealingError::KeyFile { .. } => code!("sealing-key-file"),
@@ -183,6 +187,7 @@ impl Diagnostic for SealingError {
                     ("file", file.clone().into()),
                 ]
             }
+            SealingError::Unregistered { project } => vec![("project", project.clone().into())],
             SealingError::KeyFileExists { file } => vec![("file", file.clone().into())],
             SealingError::KeyConflict { project } => vec![("project", project.clone().into())],
             SealingError::KeyFile { file, ext_err_txt } => vec![
@@ -249,6 +254,9 @@ pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(SealingError::UnknownKey {
             project,
             key_id: "k-1a2b3c4d".to_string(),
+        }),
+        Box::new(SealingError::Unregistered {
+            project: "calm-otter".to_string(),
         }),
         Box::new(SealingError::KeyFileExists {
             file: "/home/u/p-1.key".to_string(),

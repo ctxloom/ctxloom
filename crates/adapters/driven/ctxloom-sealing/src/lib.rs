@@ -106,7 +106,9 @@ impl StoredSecrets {
     ) -> Result<std::path::PathBuf, SealingError> {
         let id = evidence.project_id.as_str();
         if id.is_empty() {
-            return Err(no_key(project, &self.home.join(KEYS_DIR)));
+            return Err(SealingError::Unregistered {
+                project: project.to_string(),
+            });
         }
         if id.contains(['/', '\\']) || id == "." || id == ".." {
             return Err(SealingError::Seal {
@@ -267,7 +269,7 @@ impl StoredSecrets {
     }
 
     /// The path of the key of `project_id`, and its text if it has one (a key
-    /// at the old place moved first); an id that names no key is `NoKey`.
+    /// at the old place moved first); an id that names no project is `Unregistered`.
     fn existing(
         &self,
         project: &str,

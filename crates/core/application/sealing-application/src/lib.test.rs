@@ -131,11 +131,11 @@ fn the_keys_ids_are_told_once_however_many_values_are_sealed() {
 }
 
 #[test]
-fn a_project_the_daemon_does_not_know_has_no_key() {
+fn a_project_the_daemon_does_not_know_is_unregistered() {
     let (sealing, told) = sealing(set("k-1", &[]));
     assert!(matches!(
         sealing.seal("stranger", "A", b"v"),
-        Err(SealingError::NoKey { ref project, .. }) if project == "stranger"
+        Err(SealingError::Unregistered { ref project }) if project == "stranger"
     ));
     assert!(told.0.lock().unwrap().is_empty(), "nothing told of no key");
 }
@@ -143,11 +143,11 @@ fn a_project_the_daemon_does_not_know_has_no_key() {
 // A key is the project id's: a row with none has no key, and the secrets port
 // is never asked (it would key its cache by an empty id).
 #[test]
-fn a_project_with_no_id_has_no_key() {
+fn a_project_with_no_id_is_unregistered() {
     let (sealing, told) = sealing(set("k-1", &[]));
     assert!(matches!(
         sealing.seal("nameless", "A", b"v"),
-        Err(SealingError::NoKey { ref project, .. }) if project == "nameless"
+        Err(SealingError::Unregistered { ref project }) if project == "nameless"
     ));
     assert!(told.0.lock().unwrap().is_empty());
 }

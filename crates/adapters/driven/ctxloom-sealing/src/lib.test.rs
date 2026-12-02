@@ -317,7 +317,7 @@ fn a_project_with_no_id_has_no_key_and_two_projects_have_two() {
     };
     assert!(matches!(
         secrets.key_set("demo", &none),
-        Err(SealingError::NoKey { .. })
+        Err(SealingError::Unregistered { .. })
     ));
     assert!(!host().exists(&home.root().join("keys")).unwrap());
     let a = secrets.key_set("a", &evidence()).unwrap();
@@ -537,11 +537,11 @@ fn a_project_with_no_id_can_neither_export_nor_import() {
     put_at(&src.root().join("k"), KEY);
     assert!(matches!(
         secrets(&home).import_key("demo", "", &src.root().join("k")),
-        Err(SealingError::NoKey { .. })
+        Err(SealingError::Unregistered { .. })
     ));
     assert!(matches!(
         secrets(&home).export_key("demo", "", &src.root().join("o")),
-        Err(SealingError::NoKey { .. })
+        Err(SealingError::Unregistered { .. })
     ));
 }
 

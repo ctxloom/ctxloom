@@ -842,6 +842,7 @@ fn test_with_the_details_open_the_bottom_line_names_esc() {
     let buffer = buffer_of(&open, true);
     let bottom: String = (0..80).map(|x| buffer[(x, 23)].symbol()).collect();
     assert!(bottom.contains("esc back to log"), "{bottom:?}");
+    assert!(bottom.contains("a agent description"), "{bottom:?}");
     assert!(bottom.contains("q quit"), "{bottom:?}");
     let closed = buffer_of(&toned(), true);
     let bottom: String = (0..80).map(|x| closed[(x, 23)].symbol()).collect();

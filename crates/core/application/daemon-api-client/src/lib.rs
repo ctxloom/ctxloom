@@ -31,8 +31,8 @@ mod waker;
 pub use ::runs::{LaunchFinding, RunRejection};
 pub use approvals::{ask_of, settled_how, settled_of, settled_refusal, Answered, ApprovalAnswers};
 pub use caller::{
-    launch_lock_name, urgency_of, Caller, ChildWrites, Launch, ProjectResolver, Written,
-    DELEGATION_LIMIT,
+    launch_lock_name, urgency_of, AgentDescriptions, Caller, ChildWrites, Launch, ProjectResolver,
+    Written, DELEGATION_LIMIT,
 };
 pub use client::{
     newer, reconcile, reconcile_session, resolve, stop, CallError, Reconciled, SkewError,

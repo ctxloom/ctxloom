@@ -4,7 +4,9 @@ use std::sync::Arc;
 use file_system::{Fs, Perms, Rooted};
 use run_ports::{KeySet, ProjectEvidence, ProjectSecrets, Sealer, SealingError};
 
-use super::{legacy_key_path, stored_key_digest, stored_key_path, AngzarrSealer, StoredSecrets};
+use super::{
+    legacy_key_path, stored_key_digest, stored_key_path, AngzarrSealer, Imported, StoredSecrets,
+};
 
 const KEY: &str = "0101010101010101010101010101010101010101010101010101010101010101";
 const OTHER: &str = "0303030303030303030303030303030303030303030303030303030303030303";
@@ -388,4 +390,191 @@ fn the_key_digest_tells_a_same_length_replacement_apart() {
     let second = stored_key_digest(&*host(), home.root(), "p-1").unwrap();
     assert_ne!(first, second);
     assert_eq!(KEY.len(), OTHER.len());
+}
+
+// ---- export and import of a project's key ----
+
+fn secrets(home: &Rooted) -> StoredSecrets {
+    StoredSecrets::new(host(), home.root())
+}
+
+fn read_text(path: &Path) -> String {
+    host().read_to_string(path).unwrap()
+}
+
+#[test]
+fn export_writes_the_key_to_a_new_private_file_and_nothing_else() {
+    let home = home();
+    store_key(home.root(), KEY);
+    let out = Rooted::temp().unwrap();
+    let dest = out.root().join("p-1.key");
+    secrets(&home).export_key("demo", "p-1", &dest).unwrap();
+    assert_eq!(read_text(&dest), format!("{KEY}\n"));
+    if let Some(mode) = mode_of(&dest) {
+        assert_eq!(mode, os::Mode::from_bits(0o600));
+    }
+    assert_eq!(read_text(&stored_key_path(home.root(), "p-1")).trim(), KEY);
+}
+
+#[test]
+fn export_refuses_to_overwrite_a_file_and_leaves_it_as_it_was() {
+    let home = home();
+    store_key(home.root(), KEY);
+    let out = Rooted::temp().unwrap();
+    let dest = out.root().join("p-1.key");
+    put_at(&dest, "precious");
+    let error = secrets(&home).export_key("demo", "p-1", &dest).unwrap_err();
+    assert!(
+        matches!(&error, SealingError::KeyFileExists { file } if *file == dest.display().to_string()),
+        "{error:?}"
+    );
+    assert_eq!(read_text(&dest), "precious");
+    assert!(!error.to_string().contains(KEY));
+}
+
+#[test]
+fn export_of_a_project_with_no_key_is_a_no_key_refusal_and_writes_no_file() {
+    let home = home();
+    let out = Rooted::temp().unwrap();
+    let dest = out.root().join("p-1.key");
+    let error = secrets(&home).export_key("demo", "p-1", &dest).unwrap_err();
+    assert!(matches!(error, SealingError::NoKey { .. }), "{error:?}");
+    assert!(!host().exists(&dest).unwrap());
+    assert!(
+        !host().exists(&home.root().join("keys")).unwrap(),
+        "export makes no key"
+    );
+}
+
+#[test]
+fn export_into_a_missing_directory_is_a_key_file_refusal() {
+    let home = home();
+    store_key(home.root(), KEY);
+    let out = Rooted::temp().unwrap();
+    let error = secrets(&home)
+        .export_key("demo", "p-1", &out.root().join("no/such/dir/k"))
+        .unwrap_err();
+    assert!(matches!(error, SealingError::KeyFile { .. }), "{error:?}");
+}
+
+#[test]
+fn import_installs_a_key_when_the_project_has_none() {
+    let home = home();
+    let src = Rooted::temp().unwrap();
+    put_at(&src.root().join("k"), &format!("{OTHER}\n"));
+    let done = secrets(&home)
+        .import_key("demo", "p-1", &src.root().join("k"))
+        .unwrap();
+    assert_eq!(done, Imported::Installed);
+    let path = stored_key_path(home.root(), "p-1");
+    assert_eq!(read_text(&path).trim(), OTHER);
+    if let Some(mode) = mode_of(&path) {
+        assert_eq!(mode, os::Mode::from_bits(0o600));
+    }
+    assert_eq!(
+        secrets(&home)
+            .key_set("demo", &evidence())
+            .unwrap()
+            .current()
+            .id,
+        keys(OTHER).current().id
+    );
+}
+
+#[test]
+fn import_of_the_same_key_changes_nothing() {
+    let home = home();
+    store_key(home.root(), KEY);
+    let src = Rooted::temp().unwrap();
+    put_at(&src.root().join("k"), &KEY.to_uppercase());
+    let done = secrets(&home)
+        .import_key("demo", "p-1", &src.root().join("k"))
+        .unwrap();
+    assert_eq!(done, Imported::Unchanged);
+    assert_eq!(read_text(&stored_key_path(home.root(), "p-1")).trim(), KEY);
+}
+
+#[test]
+fn import_of_a_different_key_is_refused_and_the_stored_key_stands() {
+    let home = home();
+    store_key(home.root(), KEY);
+    let src = Rooted::temp().unwrap();
+    put_at(&src.root().join("k"), OTHER);
+    let error = secrets(&home)
+        .import_key("demo", "p-1", &src.root().join("k"))
+        .unwrap_err();
+    assert!(
+        matches!(&error, SealingError::KeyConflict { project } if project == "demo"),
+        "{error:?}"
+    );
+    assert_eq!(read_text(&stored_key_path(home.root(), "p-1")).trim(), KEY);
+    assert!(!error.to_string().contains(OTHER) && !error.to_string().contains(KEY));
+}
+
+#[test]
+fn import_of_a_file_that_is_no_key_or_is_missing_is_refused_naming_the_file_not_the_value() {
+    let home = home();
+    let src = Rooted::temp().unwrap();
+    for bad in ["not hex", "0101", &"zz".repeat(32)] {
+        put_at(&src.root().join("k"), bad);
+        let error = secrets(&home)
+            .import_key("demo", "p-1", &src.root().join("k"))
+            .unwrap_err();
+        assert!(matches!(&error, SealingError::KeyFile { .. }), "{error:?}");
+        assert!(!error.to_string().contains(bad));
+    }
+    let error = secrets(&home)
+        .import_key("demo", "p-1", &src.root().join("absent"))
+        .unwrap_err();
+    assert!(matches!(error, SealingError::KeyFile { .. }));
+    assert!(!host().exists(&stored_key_path(home.root(), "p-1")).unwrap());
+}
+
+#[test]
+fn a_project_with_no_id_can_neither_export_nor_import() {
+    let home = home();
+    let src = Rooted::temp().unwrap();
+    put_at(&src.root().join("k"), KEY);
+    assert!(matches!(
+        secrets(&home).import_key("demo", "", &src.root().join("k")),
+        Err(SealingError::NoKey { .. })
+    ));
+    assert!(matches!(
+        secrets(&home).export_key("demo", "", &src.root().join("o")),
+        Err(SealingError::NoKey { .. })
+    ));
+}
+
+#[test]
+fn export_then_import_on_a_fresh_home_gives_the_same_key() {
+    let a = home();
+    let b = home();
+    let first = secrets(&a).key_set("demo", &evidence()).unwrap();
+    let out = Rooted::temp().unwrap();
+    let file = out.root().join("k");
+    secrets(&a).export_key("demo", "p-1", &file).unwrap();
+    secrets(&b).import_key("demo", "p-1", &file).unwrap();
+    let second = secrets(&b).key_set("demo", &evidence()).unwrap();
+    assert_eq!(first.current().id, second.current().id);
+}
+
+// Replacing a key is destructive (what it sealed no longer opens): the purge
+// build's alone.
+#[cfg(feature = "purge")]
+#[test]
+fn replace_installs_a_different_key_over_the_stored_one() {
+    let home = home();
+    store_key(home.root(), KEY);
+    let src = Rooted::temp().unwrap();
+    put_at(&src.root().join("k"), OTHER);
+    secrets(&home)
+        .replace_key("demo", "p-1", &src.root().join("k"))
+        .unwrap();
+    assert_eq!(
+        read_text(&stored_key_path(home.root(), "p-1")).trim(),
+        OTHER
+    );
+    if let Some(mode) = mode_of(&stored_key_path(home.root(), "p-1")) {
+        assert_eq!(mode, os::Mode::from_bits(0o600));
+    }
 }

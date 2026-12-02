@@ -224,11 +224,28 @@ impl StoredSecrets {
             return Ok(held);
         }
         self.private_dirs(project, path)?;
-        let dir = path.parent().ok_or_else(|| no_key(project, path))?;
         let fresh = RecipientPrivateKey::generate().map_err(|e| failed(e.to_string()))?;
         let text = hex::encode(fresh.expose_secret());
+        if self.place_new(project, path, &text)? {
+            return Ok(text);
+        }
+        self.stored(project, path)?
+            .ok_or_else(|| SealingError::BadKey {
+                project: project.to_string(),
+                file: path.display().to_string(),
+            })
+    }
+
+    /// `text` as the key at `path`, written beside it and moved in without
+    /// replacing: whether it was placed, false where a key already stands. The
+    /// directories are `private_dirs`' to have made.
+    fn place_new(&self, project: &str, path: &Path, text: &str) -> Result<bool, SealingError> {
+        let dir = path.parent().ok_or_else(|| no_key(project, path))?;
         let mut nonce = [0u8; 8];
-        getrandom::fill(&mut nonce).map_err(|e| failed(e.to_string()))?;
+        getrandom::fill(&mut nonce).map_err(|e| SealingError::Seal {
+            field: String::new(),
+            ext_err_txt: e.to_string(),
+        })?;
         let beside = dir.join(format!("{GENERATED_KEY_FILE}.{}.tmp", hex::encode(nonce)));
         self.fs
             .write_atomic(
@@ -242,17 +259,146 @@ impl StoredSecrets {
         match placed {
             Ok(()) => {
                 let _ = self.fs.sync_dir(dir);
-                Ok(text)
+                Ok(true)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => self
-                .stored(project, path)?
-                .ok_or_else(|| SealingError::BadKey {
-                    project: project.to_string(),
-                    file: path.display().to_string(),
-                }),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
             Err(_) => Err(no_key(project, path)),
         }
     }
+
+    /// The path of the key of `project_id`, and its text if it has one (a key
+    /// at the old place moved first); an id that names no key is `NoKey`.
+    fn existing(
+        &self,
+        project: &str,
+        project_id: &str,
+    ) -> Result<(std::path::PathBuf, Option<String>), SealingError> {
+        let evidence = ProjectEvidence {
+            project_id: project_id.to_string(),
+        };
+        let path = self.key_path(project, &evidence)?;
+        self.adopt_legacy(project, project_id, &path)?;
+        let held = self.stored(project, &path)?;
+        Ok((path, held))
+    }
+
+    /// Writes the key of `project_id` to the NEW file `dest`, created 0600 and
+    /// never overwriting: the key never leaves this process but in that file,
+    /// and no message holds it. A project with no key has none to export (an
+    /// export makes none).
+    pub fn export_key(
+        &self,
+        project: &str,
+        project_id: &str,
+        dest: &Path,
+    ) -> Result<(), SealingError> {
+        let (path, held) = self.existing(project, project_id)?;
+        let text = held.ok_or_else(|| no_key(project, &path))?;
+        let said = |e: std::io::Error| SealingError::KeyFile {
+            file: dest.display().to_string(),
+            ext_err_txt: e.to_string(),
+        };
+        let mut file = match self.fs.open(
+            dest,
+            file_system::Open::CreateNew(os::Mode::from_bits(0o600)),
+        ) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(SealingError::KeyFileExists {
+                    file: dest.display().to_string(),
+                })
+            }
+            Err(e) => return Err(said(e)),
+        };
+        let wrote = std::io::Write::write_all(&mut file, format!("{text}\n").as_bytes())
+            .and_then(|()| file.sync_all());
+        if let Err(e) = wrote {
+            let _ = self.fs.remove_file(dest);
+            return Err(said(e));
+        }
+        Ok(())
+    }
+
+    /// The key in `source`, as hex normalised, or why it is none.
+    fn read_import(&self, source: &Path) -> Result<String, SealingError> {
+        let said = |why: String| SealingError::KeyFile {
+            file: source.display().to_string(),
+            ext_err_txt: why,
+        };
+        let bytes = self.fs.read(source).map_err(|e| said(e.to_string()))?;
+        let text = String::from_utf8_lossy(&bytes);
+        let decoded = hex::decode(text.trim())
+            .ok()
+            .filter(|bytes| bytes.len() == 32)
+            .ok_or_else(|| said("not 64 hexadecimal digits".to_string()))?;
+        Ok(hex::encode(decoded))
+    }
+
+    /// Installs the key in `source` as `project_id`'s, when the project has no
+    /// key; the same key already there changes nothing; a different one is
+    /// refused (`KeyConflict`) and the stored key stands.
+    pub fn import_key(
+        &self,
+        project: &str,
+        project_id: &str,
+        source: &Path,
+    ) -> Result<Imported, SealingError> {
+        let (path, held) = self.existing(project, project_id)?;
+        let wanted = self.read_import(source)?;
+        let same_as = |held: &str| -> Result<Imported, SealingError> {
+            let held = key_of(project, &path, held)?;
+            if hex::encode(held.expose_secret()) == wanted {
+                Ok(Imported::Unchanged)
+            } else {
+                Err(SealingError::KeyConflict {
+                    project: project.to_string(),
+                })
+            }
+        };
+        if let Some(held) = held {
+            return same_as(&held);
+        }
+        self.private_dirs(project, &path)?;
+        if self.place_new(project, &path, &wanted)? {
+            return Ok(Imported::Installed);
+        }
+        // another start made a key between the check and the move
+        match self.stored(project, &path)? {
+            Some(held) => same_as(&held),
+            None => Err(no_key(project, &path)),
+        }
+    }
+
+    /// Installs the key in `source` as `project_id`'s whatever it has now: the
+    /// values the old key sealed no longer open. Destroys a key, so the purge
+    /// build's alone.
+    #[cfg(feature = "purge")]
+    pub fn replace_key(
+        &self,
+        project: &str,
+        project_id: &str,
+        source: &Path,
+    ) -> Result<(), SealingError> {
+        let (path, _) = self.existing(project, project_id)?;
+        let wanted = self.read_import(source)?;
+        self.private_dirs(project, &path)?;
+        self.fs
+            .write_atomic(
+                &path,
+                wanted.as_bytes(),
+                file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+            )
+            .map_err(|_| no_key(project, &path))
+    }
+}
+
+/// What an import did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Imported {
+    /// The project had no key: this one is its key now.
+    Installed,
+    /// The project already had this very key.
+    Unchanged,
 }
 
 /// `project` has no key: its place `path` cannot be read or made.

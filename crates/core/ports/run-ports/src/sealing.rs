@@ -140,6 +140,13 @@ pub enum SealingError {
     /// The value was sealed to a key the project's set does not hold (the
     /// stored key was replaced): the key's id and the project.
     UnknownKey { project: String, key_id: String },
+    /// An export would overwrite a file: it is never overwritten.
+    KeyFileExists { file: String },
+    /// An import names a key other than the one the project has: the project.
+    KeyConflict { project: String },
+    /// A key file could not be written, or read, or is no key: the file and
+    /// why, never a value.
+    KeyFile { file: String, ext_err_txt: String },
     /// The sealing itself failed.
     Seal { field: String, ext_err_txt: String },
     /// The value did not open: another key, another field, or damage.
@@ -160,6 +167,9 @@ impl Diagnostic for SealingError {
             SealingError::NoKey { .. } => code!("sealing-no-key"),
             SealingError::BadKey { .. } => code!("sealing-bad-key"),
             SealingError::UnknownKey { .. } => code!("sealing-unknown-key"),
+            SealingError::KeyFileExists { .. } => code!("sealing-key-file-exists"),
+            SealingError::KeyConflict { .. } => code!("sealing-key-conflict"),
+            SealingError::KeyFile { .. } => code!("sealing-key-file"),
             SealingError::Seal { .. } => code!("sealing-seal"),
             SealingError::Open { .. } => code!("sealing-open"),
         }
@@ -173,6 +183,12 @@ impl Diagnostic for SealingError {
                     ("file", file.clone().into()),
                 ]
             }
+            SealingError::KeyFileExists { file } => vec![("file", file.clone().into())],
+            SealingError::KeyConflict { project } => vec![("project", project.clone().into())],
+            SealingError::KeyFile { file, ext_err_txt } => vec![
+                ("file", file.clone().into()),
+                ("ext_err_txt", ext_err_txt.clone().into()),
+            ],
             SealingError::UnknownKey { project, key_id } => vec![
                 ("project", project.clone().into()),
                 ("key_id", key_id.clone().into()),
@@ -233,6 +249,16 @@ pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(SealingError::UnknownKey {
             project,
             key_id: "k-1a2b3c4d".to_string(),
+        }),
+        Box::new(SealingError::KeyFileExists {
+            file: "/home/u/p-1.key".to_string(),
+        }),
+        Box::new(SealingError::KeyConflict {
+            project: "calm-otter".to_string(),
+        }),
+        Box::new(SealingError::KeyFile {
+            file: "/home/u/p-1.key".to_string(),
+            ext_err_txt: "not 64 hexadecimal digits".to_string(),
         }),
         Box::new(SealingError::Seal {
             field: field.clone(),

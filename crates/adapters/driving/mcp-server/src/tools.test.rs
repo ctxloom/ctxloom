@@ -129,9 +129,8 @@ fn each_argument_error_reports_its_args() {
 }
 
 // Every tool offered has a description, the owner's approved text
-// (2026-11-14; child_retitle and child_launch's title sentence 2026-12-01;
-// child_launch's sentence on a child's denied tools 2026-12-02) byte for
-// byte: embedded from `tools/<tool>.md`, without the file's closing newline. Written out here, so an edit to a file is seen.
+// (2026-11-14; child_retitle and child_launch's title sentence 2026-12-01) byte for byte: embedded from `tools/<tool>.md`, without the
+// file's closing newline. Written out here, so an edit to a file is seen.
 #[test]
 fn every_tool_offered_is_described_in_the_approved_words() {
     let approved = [
@@ -139,7 +138,7 @@ fn every_tool_offered_is_described_in_the_approved_words() {
         ("session_show", "Show one session as the daemon has it: its state, owner, children and pending messages."),
         ("transcript_show", "Show a session's transcript, its lines as its hooks have delivered them so far."),
         ("context_assemble", "Load the fragments you chose from this project's premise index, by the names it lists."),
-        ("child_launch", "Launch a child of yours: a session of its own, run by the user's daemon, that takes its task as its first turn and stays open between tasks until you close it. Give it its task when you launch it, or send it one after: a child with no task sits idle. To have it work in another ctxloom project, give that project's directory as `project` (relative to your own project's root); it runs there on that project's own config, and only once the user has trusted that project. Prefer children launched this way to your engine's own subagents; each is a recorded, resumable session of its own that the user can see and steer. A child has neither its engine's own subagents nor its engine's own message tool: it delegates by launching children of its own, and reaches you, as you reach it, with message_send. Give it a `title` saying in a few words what it is for; without one, the titler names it from its task."),
+        ("child_launch", "Launch a child of yours: a session of its own, run by the user's daemon, that takes its task as its first turn and stays open between tasks until you close it. Give it its task when you launch it, or send it one after: a child with no task sits idle. To have it work in another ctxloom project, give that project's directory as `project` (relative to your own project's root); it runs there on that project's own config, and only once the user has trusted that project. Prefer children launched this way to your engine's own subagents; each is a recorded, resumable session of its own that the user can see and steer. Give it a `title` saying in a few words what it is for; without one, the titler names it from its task."),
         ("message_send", "Send a message to a session: one of your children, your owner (`to` is `parent`), or any session in any project by its full name (as session_list gives it). Urgency is inform (read at its next turn), wake (start a turn) or steer (interrupt its turn), inform by default; steer is for your own children, and any other session refuses it. To answer a message, send back with its id as `in_reply_to`."),
         ("child_close", "Close one of your children: its engine is ended, and it takes no more messages."),
         ("child_clear", "Clear one of your children's conversation, as its engine's own /clear does."),

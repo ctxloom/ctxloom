@@ -238,18 +238,6 @@ pub trait ChildEngine: Send + Sync {
     /// The protocol the child speaks on its stdin and stdout.
     fn stdio(&self) -> Stdio;
 
-    /// The permissions document a hosted child runs on, made from its
-    /// agent's `document` for the engine (JSON text; none, none): what the
-    /// engine denies every child it hosts is laid in (owner ruling
-    /// 2026-12-02: a child reaches its owner and delegates only through
-    /// ctxloom, so the engine's own messaging and subagents are denied
-    /// it). It is the document the child's run journals as its grant and
-    /// its home is prepared with. An engine that denies a child nothing
-    /// hands the agent's document on as it is.
-    fn permissions_document(&self, document: Option<&str>) -> Option<String> {
-        document.map(str::to_string)
-    }
-
     /// Start `launch`, the child `spec` planned, exactly as it is (its
     /// program, arguments, environment and directory), through `launcher`
     /// ([`RunnerLauncher::start_child`]: whatever runs it, the engine only

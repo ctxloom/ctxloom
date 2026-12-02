@@ -30,8 +30,6 @@ use run_ports::{
     Stdio, TurnCommand, TurnRequest, Urgency, Waited,
 };
 
-use surface_ports::Json;
-
 use crate::conversation::Conversation;
 use crate::{drive, stream, Claude};
 
@@ -45,15 +43,6 @@ const POLL: Duration = Duration::from_millis(10);
 /// The most of stderr kept for the exit's detail.
 const STDERR_KEPT: usize = 4096;
 
-/// claude's own tools a hosted child is denied (owner ruling 2026-12-02), by
-/// bare name, which drops each from the child's tools in every mode,
-/// `bypassPermissions` too (claude's permissions docs, "Manage
-/// permissions"): `SendMessage`, which reaches no ctxloom session (a child
-/// answers its owner with ctxloom's `message_send`), and `Agent`, its
-/// subagents (`Task` is its alias), which the child could launch but never
-/// message (it delegates to ctxloom's children, `child_launch`, instead).
-const CHILD_DENIED: [&str; 2] = ["SendMessage", "Agent"];
-
 impl ChildEngine for Claude {
     fn command(&self, spec: &ChildSpec) -> Result<TurnCommand, ChildError> {
         Ok(child_command(spec)?)
@@ -61,19 +50,6 @@ impl ChildEngine for Claude {
 
     fn stdio(&self) -> Stdio {
         Stdio::StreamJson
-    }
-
-    /// The agent's document with [`CHILD_DENIED`] laid into its `deny`
-    /// ([`drive::with_deny`]: its own first, none twice). One claude cannot
-    /// read is handed on as it was: the launch's prepare refuses it
-    /// (`BadPermissions`), so no child runs on it.
-    fn permissions_document(&self, document: Option<&str>) -> Option<String> {
-        let parsed = match document.map(Json::parse).transpose() {
-            Ok(parsed) => parsed,
-            Err(_) => return document.map(str::to_string),
-        };
-        let denied: Vec<String> = CHILD_DENIED.iter().map(|t| (*t).to_string()).collect();
-        drive::with_deny(parsed, &denied).map(|laid| laid.compact())
     }
 
     fn start(

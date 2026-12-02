@@ -50,3 +50,9 @@ client = ["dep:tonic", "dep:tonic-prost"]
 
 [lints]
 workspace = true
+
+[package.metadata.cargo-machete]
+# Used only by generated code (include!d from OUT_DIR), which machete does not
+# read: pbjson-build's serde impls call ::pbjson, and the service stubs
+# (features server and client) name tonic and tonic_prost.
+ignored = ["pbjson", "tonic", "tonic-prost"]

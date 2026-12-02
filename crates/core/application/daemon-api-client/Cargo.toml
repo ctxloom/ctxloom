@@ -8,7 +8,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-pending-approvals.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
 daemon-ports.workspace = true
@@ -17,7 +16,6 @@ exit-code.workspace = true
 library-api.workspace = true
 prost.workspace = true
 run-ports.workspace = true
-setup-application.workspace = true
 runs.workspace = true
 session-index.workspace = true
 session-policies.workspace = true

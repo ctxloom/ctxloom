@@ -399,7 +399,7 @@ fn test_a_daemon_killed_between_the_plan_and_the_start_report_orphans_nothing() 
     // The daemon answered the plan; the frontend waits at the gate.
     let killed = rig.kill_daemon();
     // The next command starts a new daemon, whose start sweeps.
-    let listed = rig.run(&["session", "list"]);
+    let listed = rig.run(&["session", "list", "--ended"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
     let now = rig.daemon_pid().expect("a new daemon serves");
     assert_ne!(now, killed, "another daemon");
@@ -459,7 +459,7 @@ fn test_a_daemon_killed_under_a_live_tui_is_adopted_and_the_exit_releases_the_ch
         "the TUI works in its checkout: {checkout}"
     );
     let killed = rig.kill_daemon();
-    let listed = rig.run(&["session", "list", "--format", "json"]);
+    let listed = rig.run(&["session", "list", "--ended", "--format", "json"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
     assert_ne!(rig.daemon_pid(), Some(killed), "another daemon");
     assert!(rig.incarnations_ended(&harp).is_empty(), "still live");
@@ -605,7 +605,7 @@ fn test_a_tui_exit_held_while_no_daemon_serves_ends_its_run_with_its_exit_code()
     files::put(&unblock, "go");
     let _ = blocking.wait();
     // The next command starts a new daemon, whose start judges the run.
-    let listed = rig.run(&["session", "list"]);
+    let listed = rig.run(&["session", "list", "--ended"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
     assert_ne!(rig.daemon_pid(), Some(killed), "another daemon");
     assert_eq!(rig.ended(&harp), "runner-exit", "{}", rig.log());

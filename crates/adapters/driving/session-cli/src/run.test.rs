@@ -138,10 +138,12 @@ impl daemon_api_client::SessionReads for Reads {
         all: bool,
         state: v1::session::State,
         oneshots: bool,
+        ended: bool,
     ) -> Result<v1::ListSessionsResponse, daemon_api_client::CallError> {
-        self.asked
-            .borrow_mut()
-            .push(format!("list {all} {} {oneshots}", state.as_str_name()));
+        self.asked.borrow_mut().push(format!(
+            "list {all} {} {oneshots} {ended}",
+            state.as_str_name()
+        ));
         if let Some(refused) = &self.refuse {
             return Err(refused.clone());
         }
@@ -157,9 +159,10 @@ impl daemon_api_client::SessionReads for Reads {
         all: bool,
         state: v1::session::State,
         oneshots: bool,
+        ended: bool,
     ) -> Result<v1::ListSessionsResponse, daemon_api_client::CallError> {
         self.asked.borrow_mut().push(format!(
-            "search {} {all} {} {oneshots}",
+            "search {} {all} {} {oneshots} {ended}",
             words.join(" "),
             state.as_str_name()
         ));
@@ -348,7 +351,7 @@ fn a_bare_session_lists() {
     );
     assert_eq!(
         *reads.asked.borrow(),
-        ["list false STATE_UNSPECIFIED false"]
+        ["list false STATE_UNSPECIFIED false false"]
     );
 }
 
@@ -362,11 +365,37 @@ fn all_and_state_reach_the_daemon() {
     assert_eq!(
         *reads.asked.borrow(),
         [
-            "list true ENDED false",
-            "list false LIVE false",
-            "list false UNKNOWN false",
-            "list false STATE_UNSPECIFIED true"
+            "list true ENDED false false",
+            "list false LIVE false false",
+            "list false UNKNOWN false false",
+            "list false STATE_UNSPECIFIED true false"
         ]
+    );
+}
+
+// One rule across list, search and top: the ended sessions are left out
+// unless `--ended` asks for them; the flag is independent of `--oneshots`.
+#[test]
+fn a_list_asks_for_the_ended_sessions_only_with_the_flag() {
+    let reads = Reads::default();
+    read_go(&reads, Format::Json, &["list", "--ended"]);
+    read_go(&reads, Format::Json, &["list", "--ended", "--oneshots"]);
+    assert_eq!(
+        *reads.asked.borrow(),
+        [
+            "list false STATE_UNSPECIFIED false true",
+            "list false STATE_UNSPECIFIED true true"
+        ]
+    );
+}
+
+#[test]
+fn a_search_asks_for_the_ended_sessions_only_with_the_flag() {
+    let reads = Reads::default();
+    read_go(&reads, Format::Json, &["search", "x", "--ended"]);
+    assert_eq!(
+        *reads.asked.borrow(),
+        ["search x false STATE_UNSPECIFIED false true"]
     );
 }
 
@@ -423,7 +452,7 @@ fn a_search_carries_its_words_and_scope() {
     );
     assert_eq!(
         *reads.asked.borrow(),
-        ["search lockfile migration true LIVE false"]
+        ["search lockfile migration true LIVE false false"]
     );
 }
 
@@ -437,8 +466,8 @@ fn a_search_asks_for_the_internal_oneshots_only_with_the_flag() {
     assert_eq!(
         *reads.asked.borrow(),
         [
-            "search x false STATE_UNSPECIFIED false",
-            "search x false STATE_UNSPECIFIED true"
+            "search x false STATE_UNSPECIFIED false false",
+            "search x false STATE_UNSPECIFIED true false"
         ]
     );
 }

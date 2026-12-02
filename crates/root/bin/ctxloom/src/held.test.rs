@@ -43,7 +43,7 @@ fn ended() -> Env {
 
 /// The session's resource name, as the daemon lists it.
 fn name_of(env: &Env, harp: &str) -> String {
-    let listed = env.run(&["session", "list", "--all", "--format", "json"]);
+    let listed = env.run(&["session", "list", "--ended", "--all", "--format", "json"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
     listed.json()["sessions"]
         .as_array()

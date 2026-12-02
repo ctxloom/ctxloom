@@ -1834,7 +1834,7 @@ impl<E: Edge + 'static> Api<E> {
             .under(&request.parent)
             .await?
             .into_iter()
-            .filter(|(session, _)| in_state(session, request.state))
+            .filter(|(session, _)| shown_in_state(session, request.state, request.ended))
             .filter(|(_, view)| !request.has_transcript || view.captured.is_some())
             .filter(|(session, _)| request.oneshots || !session.internal)
             .map(|(mut session, view)| {
@@ -1861,7 +1861,7 @@ impl<E: Edge + 'static> Api<E> {
             .under(&request.parent)
             .await?
             .into_iter()
-            .filter(|(session, _)| in_state(session, request.state))
+            .filter(|(session, _)| shown_in_state(session, request.state, request.ended))
             .filter(|(session, _)| request.oneshots || !session.internal)
             .filter(|(_, view)| view.matches(&request.words))
             .map(|(session, _)| session)
@@ -1924,6 +1924,16 @@ fn state_of(state: State) -> v1::session::State {
 /// Whether `session` is in `state` (unspecified: any).
 fn in_state(session: &v1::Session, state: i32) -> bool {
     state == v1::session::State::Unspecified as i32 || session.state == state
+}
+
+/// Whether a listing or a search shows `session`: it is in `state`
+/// (unspecified: any), and an ended one is shown only when `ended` asks for
+/// it or `state` names it.
+fn shown_in_state(session: &v1::Session, state: i32, ended: bool) -> bool {
+    let hidden = session.state == v1::session::State::Ended as i32
+        && !ended
+        && state != v1::session::State::Ended as i32;
+    in_state(session, state) && !hidden
 }
 
 #[cfg(test)]

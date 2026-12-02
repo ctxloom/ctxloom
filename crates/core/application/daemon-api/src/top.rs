@@ -238,9 +238,10 @@ impl Scene {
     /// Whether `session` passes the filters: kinds AND, a kind's values OR.
     fn matches(&self, session: &v1::Session) -> bool {
         let request = &self.request;
-        let states = match request.states.is_empty() {
-            true => vec![v1::session::State::Live as i32],
-            false => request.states.clone(),
+        // No states named: every state but the ended, which `ended` adds.
+        let in_state = match request.states.is_empty() {
+            true => request.ended || session.state != v1::session::State::Ended as i32,
+            false => request.states.contains(&session.state),
         };
         let any = |wanted: &[String], have: &[&str]| {
             wanted.is_empty() || wanted.iter().any(|want| have.contains(&want.as_str()))
@@ -248,7 +249,7 @@ impl Scene {
         let harp_of = |name: &str| name.rsplit('/').next().unwrap_or_default().to_string();
         // An internal one-shot is out of view unless asked for, or scoped to.
         (request.oneshots || !session.internal || !request.session.is_empty())
-            && states.contains(&session.state)
+            && in_state
             && any(&request.agents, &[session.agent.as_str()])
             && any(&request.engines, &[session.engine.as_str()])
             && any(

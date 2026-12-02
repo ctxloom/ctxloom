@@ -450,7 +450,7 @@ pub(super) fn second_project_running(w: &mut World, name: &str, harp: &str) {
     w.daemon_spec.holders.push(assistant);
     // Live to her daemon's reads before a scenario asks.
     until(w, "the second project's session live", DAEMON_WAIT, |w| {
-        let ran = run_in_beside(w, name, &["session", "list", "--format", "json"]);
+        let ran = run_in_beside(w, name, &["session", "list", "--ended", "--format", "json"]);
         (ran.code == 0 && ran.stdout.contains(harp) && ran.stdout.contains("LIVE")).then_some(())
     });
 }
@@ -587,7 +587,7 @@ pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
     if w.daemon_spec.run.is_some() || w.daemon_spec.daemon.is_none() || w.daemon_spec.killed {
         return;
     }
-    let ran = run_now(w, &["session", "list", "--format", "json"]);
+    let ran = run_now(w, &["session", "list", "--ended", "--format", "json"]);
     if ran.code != 0 || listed_state(w, owner).is_none() {
         return;
     }
@@ -1746,7 +1746,7 @@ fn listed_in(w: &World, dir: &std::path::Path) -> Vec<String> {
     let ran = w.common.project.run_in_with(
         dir,
         &env_pairs(&env),
-        &["session", "list", "--format", "json"],
+        &["session", "list", "--ended", "--format", "json"],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     let listed = ran.json();
@@ -1867,7 +1867,7 @@ fn alices_session_with_child(w: &mut World, owner: String, child: String) {
 
 /// The state `session list` gives `harp`, if it lists it.
 fn listed_state(w: &World, harp: &str) -> Option<String> {
-    let ran = run_now(w, &["session", "list", "--format", "json"]);
+    let ran = run_now(w, &["session", "list", "--ended", "--format", "json"]);
     let listed = ran.json();
     let rows = listed
         .as_array()
@@ -3763,7 +3763,7 @@ fn once_startable_next_command_records(w: &mut World) {
         .set_env(IDLE_VARIABLE, SPAWNED_IDLE_SECONDS.to_string());
     // The next command: one that reaches the daemon (the transcript is read
     // in process, and reaches none).
-    let next = run_now(w, &["session", "list", "--format", "json"]);
+    let next = run_now(w, &["session", "list", "--ended", "--format", "json"]);
     assert_eq!(next.code, 0, "{}", next.said());
     assert!(holds(w).is_empty(), "{:?}", holds(w));
     let harp = fired(w).harp.clone();
@@ -6016,7 +6016,7 @@ fn one_store(w: &mut World) {
     let all = w
         .common
         .project
-        .run(&["session", "list", "--all", "--format", "json"]);
+        .run(&["session", "list", "--ended", "--all", "--format", "json"]);
     assert_eq!(all.code, 0, "{}", all.said());
     for harp in ["amber-swift-owl", "brisk-copper-moth"] {
         assert!(all.stdout.contains(harp), "{harp}: {}", all.said());
@@ -6636,7 +6636,10 @@ fn rename_converged(_: &mut World, _h: String) {
 #[then(regex = r#"^nothing lists "([^"]+)", its streams are purged and no trash is left$"#)]
 fn remove_converged(w: &mut World, harp: String) {
     writes::kill_taken(w);
-    let listed = run_now(w, &["session", "list", "--all", "--format", "json"]);
+    let listed = run_now(
+        w,
+        &["session", "list", "--ended", "--all", "--format", "json"],
+    );
     assert_eq!(listed.code, 0, "{}", listed.said());
     assert!(
         !listed.stdout.contains(&harp),
@@ -7019,7 +7022,7 @@ fn status_warns_no_more(w: &mut World) {
 
 #[then("\"ctxloom session list\" says nothing of the start-up")]
 fn listed_says_nothing_of_the_start_up(w: &mut World) {
-    let listed = run_now(w, &["session", "list"]);
+    let listed = run_now(w, &["session", "list", "--ended"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
     assert!(!listed.stderr.contains("start-up"), "{}", listed.said());
 }
@@ -7346,7 +7349,7 @@ fn tui_gated(w: &mut World, step: &cucumber::gherkin::Step, block: bool) {
         wait_for(w, "the daemon's lock held", || lock_held(&lock));
     } else {
         // A new daemon starts, and sweeps, while the frontend waits.
-        let listed = run_now(w, &["session", "list"]);
+        let listed = run_now(w, &["session", "list", "--ended"]);
         assert_eq!(listed.code, 0, "{}", listed.said());
     }
     files::remove(&gate);
@@ -8382,7 +8385,7 @@ fn exit_report_held(w: &mut World) {
 #[when("a ctxloom command starts a new daemon")]
 fn command_starts_a_daemon(w: &mut World) {
     unblock(w);
-    let listed = run_now(w, &["session", "list"]);
+    let listed = run_now(w, &["session", "list", "--ended"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
     let killed = w.daemon_spec.killed_pid.expect("a daemon was killed");
     assert_ne!(discovery_now(w).pid, killed, "another daemon");

@@ -293,9 +293,13 @@ impl daemon_api_client::DaemonApi for Launching {
     }
     async fn list_sessions(
         &self,
-        _: daemon_proto::v1::ListSessionsRequest,
+        r: daemon_proto::v1::ListSessionsRequest,
     ) -> Result<daemon_proto::v1::ListSessionsResponse, daemon_api_client::Called> {
-        unreachable!()
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("list {} ended={}", r.parent, r.ended));
+        Ok(daemon_proto::v1::ListSessionsResponse::default())
     }
     async fn search_sessions(
         &self,
@@ -543,6 +547,39 @@ fn session_caller(daemons: &Launching) -> daemon_api_client::Caller<Launching> {
         Box::new(|| "id-1".to_string()),
     )
     .unwrap_or_else(|_| panic!("a name"))
+}
+
+// `session_list` leaves the ended sessions out unless `ended` asks for them,
+// the rule of `session list` and `ctxloom top`, carried on the request.
+#[tokio::test]
+async fn session_list_asks_for_the_ended_sessions_only_with_the_flag() {
+    let daemons = Launching::default();
+    for given in [json!({}), json!({"ended": true}), json!({"all": true})] {
+        super::dispatch(
+            &session_caller(&daemons),
+            &Engine::default(),
+            "session_list",
+            &args(given),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("listed"));
+    }
+    assert_eq!(
+        *daemons.0.lock().unwrap(),
+        [
+            "list projects/calm-quiet-heron ended=false",
+            "list projects/calm-quiet-heron ended=true",
+            "list projects/- ended=false"
+        ]
+    );
+}
+
+// The tool's schema offers `ended`, a boolean, beside `all`.
+#[test]
+fn session_list_offers_the_ended_flag() {
+    let listed = super::tools();
+    let tool = listed.iter().find(|t| t.name == "session_list").unwrap();
+    assert_eq!(tool.input_schema["properties"]["ended"]["type"], "boolean");
 }
 
 // `child_repurpose`: ONE call writes the clear, the title and the task (two

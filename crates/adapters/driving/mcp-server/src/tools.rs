@@ -100,7 +100,10 @@ pub fn tools() -> Vec<Tool> {
             "session_list",
             describe(SESSION_LIST),
             schema(
-                json!({"all": {"type": "boolean", "description": "Every project's sessions, not only this one's"}}),
+                json!({
+                    "all": {"type": "boolean", "description": "Every project's sessions, not only this one's"},
+                    "ended": {"type": "boolean", "description": "Include the ended sessions, left out by default"}
+                }),
                 &[],
             ),
         ),
@@ -354,7 +357,8 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
     match tool {
         "session_list" => {
             let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
-            let listed = caller.list_sessions(all).await.map_err(failed)?;
+            let ended = args.get("ended").and_then(Value::as_bool).unwrap_or(false);
+            let listed = caller.list_sessions(all, ended).await.map_err(failed)?;
             Ok(vec![json_text(&listed)])
         }
         "session_show" => {

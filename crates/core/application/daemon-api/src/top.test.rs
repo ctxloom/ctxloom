@@ -301,6 +301,43 @@ async fn a_view_that_asks_for_ended_sessions_has_them() {
     assert_eq!(names(&snapshot), vec![session_name("ended-quiet-wren")]);
 }
 
+// With no states named, the view holds every session but the ended, as a
+// listing does (the live and the unknown); `ended` adds the ended ones.
+#[tokio::test]
+async fn a_view_leaves_out_the_ended_unless_asked_with_the_flag() {
+    let f = opened(&["amber-swift-owl", "ended-quiet-wren", "unknown-calm-wren"]).await;
+    f.locks
+        .0
+        .lock()
+        .unwrap()
+        .insert("unknown-calm-wren".to_string(), State::Unknown);
+    let seen = |ended: bool| {
+        let api = &f.api;
+        let wanted = v1::WatchTopRequest { ended, ..request() };
+        async move {
+            let mut stream = api.watch_top(wanted).await.unwrap();
+            let mut seen = names(&snapshot_of(next_of(&mut stream).await.unwrap()));
+            seen.sort();
+            seen
+        }
+    };
+    assert_eq!(
+        seen(false).await,
+        [
+            session_name("amber-swift-owl"),
+            session_name("unknown-calm-wren")
+        ]
+    );
+    assert_eq!(
+        seen(true).await,
+        [
+            session_name("amber-swift-owl"),
+            session_name("ended-quiet-wren"),
+            session_name("unknown-calm-wren")
+        ]
+    );
+}
+
 #[tokio::test]
 async fn a_one_session_scope_holds_that_session_alone() {
     let f = opened(&["amber-swift-owl", "brisk-copper-moth"]).await;

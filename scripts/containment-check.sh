@@ -17,9 +17,10 @@
 #      or ContainerSpec, in crates/adapters/driven/engine-*,
 #      crates/adapters/driving/* (but container-cli) or run-launcher's
 #      src/launch.rs. NO allowance covers production code there.
-#   G7 seal key: the literals `CTXLOOM_SEAL_KEY` and `CTXLOOM_SEAL_KEY_PREVIOUS`
-#      (any string containing them). The project's `.env` is no key source; only
-#      run-ports' notice detector names them, and test code.
+#   G7 seal key: the names `CTXLOOM_SEAL_KEY` and `CTXLOOM_SEAL_KEY_PREVIOUS`
+#      (any Rust string containing them, and user-facing text). The project's
+#      `.env` is no key source and a project has one key: nothing outside test
+#      code and fixtures spells the names, and there is no allowance for it.
 #   G9 root flags: `--privileged`, `--cap-add`, `--device`, `--security-opt`,
 #      `--userns`, `docker.sock`, `podman.sock` as literals.
 # The Rust rules are ast-grep's (scripts/containment-rules/); comments are not
@@ -135,6 +136,8 @@ for path in all_files:
         for i, line in enumerate(f, 1):
             if ENGINE.search(line):
                 hits.append(("G2", "G2-engine-name", path, i, " ".join(line.split())))
+            if "CTXLOOM_SEAL_KEY" in line:
+                hits.append(("G7", "G7-seal-key-name", path, i, " ".join(line.split())))
 
 # G6: the strict zone. A G2-G5 hit there becomes G6; a container type outside it is none.
 judged = []
@@ -179,6 +182,8 @@ for rule, rid, path, line, text in judged:
             elif e["ids"] == {"*"} or ZONED & e["ids"]:
                 zone_allowed.append(f"{path}:{line}: {rid}: covered by '{e['text']}'")
             continue
+        if rule == "G7" and not e["test"]:
+            continue  # the seal-key names take an allowance for test paths alone
         if e["ids"] == {"*"} or rule in e["ids"]:
             e["used"] += 1
             allowed = True

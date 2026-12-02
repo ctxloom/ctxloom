@@ -547,9 +547,6 @@ pub enum Notice {
     /// The project's `.env` is read only once the project is trusted, and a
     /// template of this launch would have read it.
     UntrustedDotenv,
-    /// The trusted project's `.env` names a seal key, which is no key source:
-    /// the name, never the value.
-    DotenvSealKey(run_ports::DotenvSealKeyIgnored),
     /// A `CTXLOOM_PERMIT_<NAME>` in the caller's environment is no longer
     /// read; its replacement is an entry of `engines.<engine>.env`.
     PermitRetired {
@@ -617,7 +614,6 @@ impl Diagnostic for Notice {
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
             Notice::EnvNotPassed { .. } => code!("notice-env-not-passed"),
             Notice::UntrustedDotenv => code!("notice-untrusted-dotenv"),
-            Notice::DotenvSealKey(ignored) => ignored.code(),
             Notice::PermitRetired { .. } => code!("notice-permit-retired"),
             Notice::RuntimeOverride { change, .. } => match change {
                 library::config::engines::Change::Weakens => code!("notice-runtime-weakens"),
@@ -736,7 +732,6 @@ impl Diagnostic for Notice {
             ],
             Notice::EnvNotPassed { variable } => vec![("variable", variable.as_str().into())],
             Notice::UntrustedDotenv => Vec::new(),
-            Notice::DotenvSealKey(ignored) => ignored.args(),
             Notice::PermitRetired {
                 permit,
                 engine,
@@ -1006,9 +1001,6 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             variable: s("HOME"),
         }),
         Box::new(Notice::UntrustedDotenv),
-        Box::new(Notice::DotenvSealKey(run_ports::DotenvSealKeyIgnored {
-            variable: s("CTXLOOM_SEAL_KEY"),
-        })),
         Box::new(Notice::PermitRetired {
             permit: s("CTXLOOM_PERMIT_OPENCODE_API_KEY"),
             engine: s("opencode"),

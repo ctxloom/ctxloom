@@ -381,15 +381,15 @@ impl Project {
         }
     }
 
-    /// The project's `.env` for the templates `entries` hold: held back where
-    /// the project is not trusted (the file is not opened, and nothing of it
-    /// is said); else, whether or not any template reads it, the text is
-    /// scanned for a seal key it names (a notice, the file is no key source)
-    /// and the entries those templates name are kept (the rest of the file
-    /// never leaves the plan). An unreadable line is said by its number, never
-    /// its text.
+    /// The project's `.env` for the templates `entries` hold: none where no
+    /// template reads it; held back where the project is not trusted (the
+    /// file is not opened); else the entries of the file those templates name
+    /// (the rest of the file never leaves the plan). An unreadable line is
+    /// said by its number, never its text.
     fn dotenv_of(&mut self, entries: &[env_template::Entry]) -> run_ports::ProjectDotenv {
-        let reads = entries.iter().any(|e| e.template.reads_dotenv());
+        if !entries.iter().any(|e| e.template.reads_dotenv()) {
+            return run_ports::ProjectDotenv::Absent;
+        }
         // An `env:` reference the caller's own environment satisfies reads
         // nothing of the file: only a name it does not hold needs it.
         let held = |name: &str| self.environ.iter().any(|(k, v)| k == name && !v.is_empty());
@@ -411,13 +411,13 @@ impl Project {
                 })
             })
             .collect();
+        if wanted.is_empty() {
+            return run_ports::ProjectDotenv::Absent;
+        }
         // Untrusted, the file is not opened: only whether there is one is
         // asked, so a run with none says its reference is unset and not that
-        // a file was held back. A run no template reads it for asks nothing.
+        // a file was held back.
         if !self.flags.trusted {
-            if !reads || wanted.is_empty() {
-                return run_ports::ProjectDotenv::Absent;
-            }
             return match self.files.project_dotenv(false) {
                 ctxloom_ports::ProjectDotenvText::Withheld => run_ports::ProjectDotenv::HeldBack,
                 _ => run_ports::ProjectDotenv::Absent,
@@ -426,15 +426,6 @@ impl Project {
         let ctxloom_ports::ProjectDotenvText::Text(text) = self.files.project_dotenv(true) else {
             return run_ports::ProjectDotenv::Absent;
         };
-        for variable in run_ports::seal_key_names_in(&text) {
-            self.notices
-                .push(Notice::DotenvSealKey(run_ports::DotenvSealKeyIgnored {
-                    variable: variable.to_string(),
-                }));
-        }
-        if !reads || wanted.is_empty() {
-            return run_ports::ProjectDotenv::Absent;
-        }
         let parsed = env_template::dotenv::parse(&text);
         if !parsed.skipped.is_empty() {
             let lines = parsed

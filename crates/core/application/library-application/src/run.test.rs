@@ -249,61 +249,6 @@ fn test_an_untrusted_plan_with_no_dotenv_holds_nothing_back() {
     );
 }
 
-// The `.env` is no seal key source: a trusted project's file that names one is
-// said, by name, whether or not any template reads the file (template-free
-// fixture A) and whether or not one does (fixture B, DOTENV_CONFIG).
-const SEAL_ENV: &str =
-    "CTXLOOM_SEAL_KEY=0101\nexport CTXLOOM_SEAL_KEY_PREVIOUS=0202\nOC_KEY=file-key\n";
-
-fn seal_notices(trusted: bool, config: &'static str) -> Vec<String> {
-    let library = Setup {
-        bundles: &[("demo", DEMO), ("project", PROJECT)],
-        layers: &[config, "schema_version: 10\n"],
-        dotenv: Some(SEAL_ENV),
-        ..Setup::default()
-    }
-    .library();
-    let flags = crate::Flags { trusted, ..plain() };
-    let out = library.dry_run(
-        &flags,
-        &RunRequest {
-            engine: "claude-code".to_string(),
-            profile: "dev".to_string(),
-            ..RunRequest::default()
-        },
-    );
-    out.notices
-        .iter()
-        .filter(|n| matches!(n, crate::Notice::DotenvSealKey(_)))
-        .map(|n| format!("{n:?}"))
-        .collect()
-}
-
-#[test]
-fn test_a_trusted_dotenv_naming_the_seal_key_is_said_with_no_template() {
-    let said = seal_notices(true, "schema_version: 10\n");
-    assert_eq!(said.len(), 2, "{said:?}");
-    assert!(
-        said[0].contains("CTXLOOM_SEAL_KEY\"") && said[1].contains("CTXLOOM_SEAL_KEY_PREVIOUS")
-    );
-    assert!(
-        said.iter()
-            .all(|s| !s.contains("0101") && !s.contains("0202")),
-        "never a value: {said:?}"
-    );
-}
-
-#[test]
-fn test_a_trusted_dotenv_naming_the_seal_key_is_said_with_a_template() {
-    assert_eq!(seal_notices(true, DOTENV_CONFIG).len(), 2);
-}
-
-#[test]
-fn test_an_untrusted_dotenv_is_not_opened_and_says_nothing_of_a_seal_key() {
-    assert!(seal_notices(false, "schema_version: 10\n").is_empty());
-    assert!(seal_notices(false, DOTENV_CONFIG).is_empty());
-}
-
 // A run that names an engine and no agent says the engine's own settings and
 // where each environment variable comes from; one that names neither has none.
 #[test]

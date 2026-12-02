@@ -20,9 +20,7 @@ fn test_every_sample_has_a_prefixed_code_and_an_english_message() {
     for sample in &samples {
         let code = sample.code().to_string();
         let own = code.starts_with("library-application-");
-        let nested = code.starts_with("library-")
-            || code.starts_with("ctxloom-")
-            || code.starts_with("run-ports-");
+        let nested = code.starts_with("library-") || code.starts_with("ctxloom-");
         assert!(own || nested, "{code}");
         let said = english(sample.as_ref());
         assert!(!said.is_empty() && said != code, "{code}: {said}");

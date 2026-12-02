@@ -14,7 +14,6 @@ mod bind;
 mod child;
 mod closed;
 mod discovery;
-mod dotenv_seal_key;
 mod edge;
 mod engine;
 mod env_apply;
@@ -56,7 +55,6 @@ pub use discovery::{
     Discovery, DAEMON_CERT_LIFETIME_SECONDS, DAEMON_DIR, DAEMON_LOCK_FILE, DISCOVERY_FILE,
     DISCOVERY_FORMAT,
 };
-pub use dotenv_seal_key::{seal_key_names_in, DotenvSealKeyIgnored, SEAL_KEY_NAMES};
 pub use edge::{Arrival, Edge, SyncAnswered, Unserved};
 pub use engine::{
     copy_in, Advice, ContextDelivery, Credentials, Engine, EngineError, FailureClass, HomeFile,
@@ -130,7 +128,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut samples = token::diagnostic_samples();
     samples.extend(held::diagnostic_samples());
     samples.extend(sealing::diagnostic_samples());
-    samples.extend(dotenv_seal_key::diagnostic_samples());
     samples.extend(hook::diagnostic_samples());
     samples.push(Box::new(CommandTooLong {
         os: "windows".to_string(),

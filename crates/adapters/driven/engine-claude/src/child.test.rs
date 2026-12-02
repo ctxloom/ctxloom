@@ -838,3 +838,42 @@ fn a_child_the_launcher_cannot_start_is_not_started() {
     };
     assert!(deterministic);
 }
+
+// Owner ruling 2026-12-02: a hosted child reaches its owner only through
+// ctxloom (`message_send`) and delegates only through ctxloom's children, so
+// the document it runs on denies claude's own `SendMessage` and its subagent
+// tool `Agent` (`Task` is its alias) by bare name: claude then drops both from
+// the child's tools whatever the document's mode, `bypassPermissions` too.
+// The document's own deny comes first, and no tool is named twice.
+#[test]
+fn a_hosted_childs_document_denies_claudes_own_messaging_and_subagents() {
+    let claude = Claude::new();
+    assert_eq!(
+        claude
+            .permissions_document(Some(r#"{"defaultMode":"bypassPermissions"}"#))
+            .as_deref(),
+        Some(r#"{"defaultMode":"bypassPermissions","deny":["SendMessage","Agent"]}"#)
+    );
+    assert_eq!(
+        claude.permissions_document(None).as_deref(),
+        Some(r#"{"deny":["SendMessage","Agent"]}"#)
+    );
+    assert_eq!(
+        claude
+            .permissions_document(Some(r#"{"deny":["Bash","Agent"]}"#))
+            .as_deref(),
+        Some(r#"{"deny":["Bash","Agent","SendMessage"]}"#)
+    );
+}
+
+// A document claude cannot read is handed on as it was, for the launch's
+// prepare to refuse (`BadPermissions`): no child runs on it.
+#[test]
+fn a_document_claude_cannot_read_is_left_for_the_launch_to_refuse() {
+    assert_eq!(
+        Claude::new()
+            .permissions_document(Some("{not json"))
+            .as_deref(),
+        Some("{not json")
+    );
+}

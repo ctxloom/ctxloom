@@ -181,6 +181,12 @@ impl ChildEngine for Scripted {
         run_ports::Stdio::StreamJson
     }
 
+    /// The agent's document under the engine's mark for a child, so a test
+    /// tells the child's document from the agent's.
+    fn permissions_document(&self, document: Option<&str>) -> Option<String> {
+        Some(child_document(document))
+    }
+
     fn start(
         &self,
         spec: &ChildSpec,
@@ -997,6 +1003,11 @@ struct Permitted;
 /// The document `Permitted`'s agent wrote, as it wrote it.
 const DOCUMENT: &str = r#"{"defaultMode":"plan","allow":["Bash(ls)"]}"#;
 
+/// What [`Scripted`] gives a hosted child of the agent's `document`.
+fn child_document(document: Option<&str>) -> String {
+    format!("child:{}", document.unwrap_or("none"))
+}
+
 impl ChildPlans for Permitted {
     fn output_root(
         &self,
@@ -1028,34 +1039,33 @@ impl ChildPlans for Permitted {
     }
 }
 
-// Rulings 133-137: a hosted child's session home is prepared with its
-// agent's own permissions document for the engine, verbatim, as every
-// launch's is.
+// Rulings 133-137 and the owner's ruling of 2026-12-02: a hosted child's
+// session home is prepared with its agent's own permissions document for the
+// engine as the engine gives it to a child (`ChildEngine::permissions_document`,
+// claude's denying its own messaging and subagents), with no document too.
 #[tokio::test]
-async fn a_hosted_childs_home_is_prepared_with_its_agents_permissions() {
+async fn a_hosted_childs_home_is_prepared_with_its_agents_permissions_as_a_childs() {
     let mut world = World::new(Box::new(Permitted));
     world.mint(OWNER, "boss", None).await;
     world.mint(CHILD, "kid", Some(OWNER)).await;
     world.tick().await;
     assert_eq!(world.daemon.hosting(), 1, "hosted");
     assert_eq!(
-        world
-            .homes
-            .text("/work", "kid", "home/permissions.json")
-            .as_deref(),
-        Some(DOCUMENT)
+        world.homes.text("/work", "kid", "home/permissions.json"),
+        Some(child_document(Some(DOCUMENT)))
     );
     let plain = World::hosting().await;
     assert_eq!(
         plain.homes.text("/work", "kid", "home/permissions.json"),
-        None,
-        "none written: the engine's default"
+        Some(child_document(None)),
+        "no document of the agent's: the engine's for a child alone"
     );
 }
 
 // Step 9 (owner ruling 2026-11-17): a hosted child's run journals what it
-// was given, its servers by name (ctxloom's own) and its agent's document,
-// in its RunEnqueued.
+// was given, its servers by name (ctxloom's own) and its agent's document as
+// the engine gives it to a child (owner ruling 2026-12-02), in its
+// RunEnqueued.
 #[tokio::test]
 async fn a_hosted_childs_run_journals_what_it_was_given() {
     let mut world = World::new(Box::new(Permitted));
@@ -1075,7 +1085,7 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
         grant,
         Some(runs::Grant {
             mcp_servers: vec!["ctxloom".to_string()],
-            permissions: DOCUMENT.to_string(),
+            permissions: child_document(Some(DOCUMENT)),
         })
     );
 }

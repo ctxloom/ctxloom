@@ -100,7 +100,7 @@ fn test_the_runtime_is_asked_last_and_once_when_the_default_setup_wants_it() {
         ]
     );
     let last = asked.last().unwrap();
-    assert_eq!(last.text, RUNTIME_QUESTION);
+    assert_eq!(last.text, runtime_question());
     assert_eq!(
         last.kind,
         Kind::Choose {

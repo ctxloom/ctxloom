@@ -310,7 +310,7 @@ fn made_setup(
         done.setup
             .extend(plan.profiles.iter().map(|p| said("profile", &p.name)));
         if runtime.is_empty() {
-            done.setup_note = init_application::NO_AGENTS_WITHOUT_RUNTIME.to_string();
+            done.setup_note = init_application::no_agents_without_runtime();
         } else {
             done.setup
                 .extend(plan.agents.iter().map(|a| said("agent", &a.name)));
@@ -1078,7 +1078,7 @@ fn init_of_a_new_project_says_what_it_made_and_registers_the_default_remote() {
              Created profile \"orchestrator\"\nCreated profile \"working\"\nCreated profile \"reader\"\n\
              Created profile \"triage\"\nCreated profile \"distiller\"\nCreated profile \"reviewer-rust\"\n\
              {}\n{}\n",
-            init_application::NO_AGENTS_WITHOUT_RUNTIME,
+            init_application::no_agents_without_runtime(),
             init_application::NO_ADDITIONAL_REMOTES_ASKED
         )
     );
@@ -1594,7 +1594,7 @@ fn init_at_a_terminal_asks_where_agents_run_once_and_says_where_they_run() {
     assert!(out.contains("Agents run in: container-rootless"), "{out}");
     assert!(out.contains("Default agent: orchestrator"), "{out}");
     assert!(
-        !out.contains(init_application::NO_AGENTS_WITHOUT_RUNTIME),
+        !out.contains(&init_application::no_agents_without_runtime()),
         "{out}"
     );
     assert!(
@@ -1648,7 +1648,7 @@ fn init_off_a_terminal_without_runtime_makes_profiles_and_no_agents_and_says_so(
     assert!(out.contains("Created profile \"working\""), "{out}");
     assert!(!out.contains("Created agent"), "{out}");
     assert!(
-        out.contains(init_application::NO_AGENTS_WITHOUT_RUNTIME),
+        out.contains(&init_application::no_agents_without_runtime()),
         "{out}"
     );
 }

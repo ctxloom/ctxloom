@@ -5,7 +5,7 @@
 //! write is not written. The apply reads its answers back here.
 
 use crate::companions::{offer_question, BY_NAME_ID, COMPANIONS_BY_NAME};
-use crate::setup::{RUNTIME_CHOICES, RUNTIME_ID, RUNTIME_QUESTION};
+use crate::setup::{runtime_question, RUNTIME_CHOICES, RUNTIME_ID};
 use crate::{
     OUTPUT_DIR_QUESTION, OUTPUT_DIR_SUGGESTED, PREMISED_ALWAYS, PREMISED_QUESTION,
     PREMISED_SUGGESTED,
@@ -91,7 +91,7 @@ pub fn needs(available: &[String], ask_runtime: bool) -> Vec<Need> {
     if ask_runtime {
         asked.push(Need {
             id: RUNTIME_ID.to_string(),
-            text: RUNTIME_QUESTION.to_string(),
+            text: runtime_question(),
             kind: Kind::Choose {
                 choices: RUNTIME_CHOICES.iter().map(ToString::to_string).collect(),
             },

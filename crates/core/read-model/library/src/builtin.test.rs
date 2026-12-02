@@ -145,6 +145,38 @@ fn test_the_interview_tells_the_llm_to_ask_which_repos_to_add_and_pass_them_as_r
         .collect::<Vec<_>>()
         .join(" ");
     assert!(words.contains("ask the user which additional bundle repositories to add"));
-    assert!(words.contains("`ctxloom init --remote <owner/repo or URL>`"));
+    assert!(words.contains("--remote <owner/repo or URL>"));
+    assert!(words.contains("--runtime <host|container-rootless|container-rootful>"));
     assert!(words.contains("--bare"));
+}
+
+// ctxloom picks no model; the prompt has the LLM research the engine's CURRENT
+// models on the live web, never from its training data, suggest a cheap model
+// for finder and triage and a strong one for developer and reviewers, and
+// apply them only with the user's agreement.
+#[test]
+fn test_the_interview_has_the_llm_research_current_models_on_the_web_and_suggest_per_agent() {
+    let words = SETUP_INTERVIEW
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(words.contains("live web search"));
+    assert!(words.contains("Do not answer from your training data"));
+    assert!(words.contains("**cheap and fast** for `finder`, `triage` and `distiller`"));
+    assert!(words.contains("**strong** for `developer` and the `reviewer-*` agents"));
+    assert!(words.contains("Apply only what the user agrees to"));
+    assert!(words.contains("ctxloom agent edit <name> --model <model>"));
+}
+
+// Init made the agents, so the prompt asks nothing it already knows: the
+// runtime is asked only when there are no agents, and written on every one.
+#[test]
+fn test_the_interview_asks_where_agents_run_only_when_init_made_none() {
+    let words = SETUP_INTERVIEW
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(words.contains("**If there are no agents**"));
+    assert!(words.contains("If there are agents, do not ask this at all."));
+    assert!(words.contains("Pass `--runtime` on every agent"));
 }

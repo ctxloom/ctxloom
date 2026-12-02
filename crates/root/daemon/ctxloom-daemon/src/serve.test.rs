@@ -9,8 +9,8 @@ use daemon_application::{ChildHomes, Ears};
 use run_ports::{ChildObservation, Exit};
 
 use super::{
-    advertised, said, stays_for, step_of, why_it_exits, Advertised, Homes, Lifeline, Pumps, Say,
-    Workspaces,
+    advertised, drain_begins, keeps_running, said, stays_for, step_of, why_it_exits, Advertised,
+    Homes, Lifeline, Pumps, Say, Workspaces,
 };
 use crate::files::DaemonFiles;
 use crate::fixtures;
@@ -446,6 +446,29 @@ fn a_drains_period_is_the_requests_else_the_configs_else_the_default() {
         "the first ask's"
     );
     assert!(asked.draining());
+}
+
+// The drain begins once: when asked, not yet handing over, and not deaf to
+// it; never unasked, never twice, never while deaf.
+#[test]
+fn a_drain_begins_only_when_asked_and_not_yet_begun_and_not_deaf() {
+    assert!(drain_begins(false, false, true));
+    assert!(!drain_begins(false, false, false), "nobody asked");
+    assert!(!drain_begins(true, false, true), "already handing over");
+    assert!(!drain_begins(false, true, true), "deaf to it");
+    assert!(!drain_begins(true, true, true));
+    assert!(!drain_begins(true, false, false));
+    assert!(!drain_begins(false, true, false));
+}
+
+// Only a round with nothing done and nothing hosted lets the idle clock run.
+#[test]
+fn a_round_that_did_work_or_hosts_anything_keeps_the_daemon_from_idling() {
+    assert!(!keeps_running(false, 0, 0));
+    assert!(keeps_running(true, 0, 0), "it did work");
+    assert!(keeps_running(false, 1, 0), "it hosts a child");
+    assert!(keeps_running(false, 0, 1), "it hosts a prepared session");
+    assert!(keeps_running(true, 1, 1));
 }
 
 // Owner ruling 2026-11-16 (PREVENT the early drain exit): a draining

@@ -48,6 +48,9 @@ pub struct EndedTurn {
     /// It failed as interrupted after a steer's `InterruptRequested` named
     /// it: the steer cut it on purpose, so it is no failure to report.
     pub steered: bool,
+    /// It failed as interrupted, whoever asked: a steer (`steered`), or the
+    /// close or stop that ended its engine.
+    pub interrupted: bool,
 }
 
 /// How a turn failed: its class and the engine's own words.
@@ -291,6 +294,7 @@ impl Board {
                                 message_ids: done.message_ids.clone(),
                                 failed: false,
                                 steered: false,
+                                interrupted: false,
                             });
                         }
                         RunEvent::TurnFailedRecorded(failed) => {
@@ -308,6 +312,7 @@ impl Board {
                                 message_ids: failed.message_ids.clone(),
                                 failed: true,
                                 steered: cut,
+                                interrupted: failed.class == TurnFailureClass::Interrupted,
                             });
                         }
                         RunEvent::InterruptRequested(asked) => {

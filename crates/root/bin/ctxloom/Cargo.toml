@@ -31,7 +31,6 @@ library.workspace = true
 library-application.workspace = true
 deps.workspace = true
 deps-application.workspace = true
-init-application.workspace = true
 reclaim-application.workspace = true
 setup-cli.workspace = true
 hook-cli.workspace = true

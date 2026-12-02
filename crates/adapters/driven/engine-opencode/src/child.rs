@@ -80,6 +80,12 @@ const POLL: Duration = Duration::from_millis(10);
 /// The most of stderr kept for the exit's detail.
 const STDERR_KEPT: usize = 4096;
 
+/// opencode's own tool a hosted child is denied (owner ruling 2026-12-02):
+/// `task`, its subagents, which the child could launch but never message (it
+/// delegates to ctxloom's children, `child_launch`, instead). 1.18.4 has no
+/// messaging tool of its own; a child answers its owner with `message_send`.
+const CHILD_DENIED: &str = "task";
+
 impl ChildEngine for Opencode {
     fn command(&self, spec: &ChildSpec) -> Result<TurnCommand, ChildError> {
         Ok(child_command(spec, &password()?)?)
@@ -87,6 +93,27 @@ impl ChildEngine for Opencode {
 
     fn stdio(&self) -> Stdio {
         Stdio::Acp
+    }
+
+    /// The agent's document (opencode's config `permission`) with
+    /// `"`[`CHILD_DENIED`]`": "deny"` as its LAST rule: opencode drops a tool
+    /// from what the model is sent when the last rule matching it denies `*`
+    /// (1.18.4), so no rule of the agent's after it can give the tool back.
+    /// The document's own rule for the tool gives way; a bare action is the
+    /// rule for every tool (`*`), as opencode reads it. One opencode cannot
+    /// take is handed on as it was: the launch's prepare refuses one that is
+    /// no JSON (`BadPermissions`), and opencode refuses a config holding any
+    /// other, so no child runs on it.
+    fn permissions_document(&self, document: Option<&str>) -> Option<String> {
+        let mut rules = match document.map(Json::parse) {
+            None => Json::Object(Vec::new()),
+            Some(Ok(rules @ Json::Object(_))) => rules,
+            Some(Ok(action @ Json::String(_))) => Json::object([("*", action)]),
+            Some(_) => return document.map(str::to_string),
+        };
+        rules.remove(CHILD_DENIED);
+        rules.set(CHILD_DENIED, Json::text("deny"));
+        Some(rules.compact())
     }
 
     fn start(

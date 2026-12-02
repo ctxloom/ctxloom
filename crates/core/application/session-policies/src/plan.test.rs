@@ -121,6 +121,15 @@ fn sent(id: &str, urgency: Urgency, text: &str) -> SessionEvent {
 fn closed() -> SessionEvent {
     SessionEvent::SessionClosed(SessionClosed {
         cause: "done".to_string(),
+        requester: None,
+    })
+}
+
+/// The child's close, asked for by its owner.
+fn closed_by_owner() -> SessionEvent {
+    SessionEvent::SessionClosed(SessionClosed {
+        cause: "done".to_string(),
+        requester: Some(at(OWNER)),
     })
 }
 
@@ -780,8 +789,8 @@ fn a_turn_a_steer_cut_is_not_told_to_its_owner_as_failed() {
     );
 }
 
-// An interruption no steer asked for is still a failure, and so is a steered
-// turn that failed some other way.
+// An interruption no steer, close or stop asked for is still a failure, and
+// so is a steered turn that failed some other way.
 #[test]
 fn an_interruption_no_steer_asked_for_is_still_told_as_failed() {
     for run in [
@@ -794,6 +803,76 @@ fn an_interruption_no_steer_asked_for_is_still_told_as_failed() {
             "told: {told:?}"
         );
     }
+}
+
+// Owner 2026-12-02: a close or a stop ends the engine, which interrupts the
+// turn in flight on purpose, as a steer does: the turn it cut is no failure to
+// tell the owner.
+#[test]
+fn a_turn_a_close_or_a_stop_cut_is_not_told_to_its_owner_as_failed() {
+    let cut = steered_run(TurnFailureClass::Interrupted, false);
+    let mut closed_child = World::with_child().hosting(cut.clone());
+    closed_child.child.push(closed());
+    let mut stopped = cut;
+    stopped.push(RunEvent::StopRequested(runs::StopRequested {
+        reason: "stop".to_string(),
+    }));
+    for (what, world) in [
+        ("closed", closed_child),
+        ("stopped", World::with_child().hosting(stopped)),
+    ] {
+        let told = texts_of(&world);
+        assert!(
+            !told.iter().any(|t| t.contains("failed its turn")),
+            "{what}: {told:?}"
+        );
+    }
+}
+
+// What a close or a stop cuts is the interruption alone: a turn that failed
+// some other way is still a failure to tell.
+#[test]
+fn a_turn_that_failed_for_another_reason_is_told_though_its_child_was_closed() {
+    let mut world = World::with_child().hosting(steered_run(TurnFailureClass::RateLimited, false));
+    world.child.push(closed());
+    let told = texts_of(&world);
+    assert!(
+        told.iter().any(|t| t == "child kid failed its turn for m1"),
+        "told: {told:?}"
+    );
+}
+
+// Owner 2026-12-02: an owner that closed its own child asked for the end of
+// its run, so it is told nothing of it; a close by anyone else (the user) is
+// told once, as the run's end `closed`.
+#[test]
+fn a_run_end_its_owner_closed_is_not_told_but_the_users_close_is() {
+    let key = format!("notice:{CHILD}:1");
+    let mut by_owner = ended_child("closed");
+    by_owner.child.push(closed_by_owner());
+    assert!(
+        !keys(&by_owner.plan()).contains(&key.as_str()),
+        "{:?}",
+        keys(&by_owner.plan())
+    );
+    let mut by_user = ended_child("closed");
+    by_user.child.push(closed());
+    let steps = by_user.plan();
+    let Some(found) = steps.iter().find(|s| s.key() == key) else {
+        panic!("no notice in {:?}", keys(&steps));
+    };
+    let notice: SendMessage = command(found);
+    assert_eq!(notice.text, "child kid ended its run 1: closed");
+}
+
+/// The texts of the notices `world`'s plan sends its owner.
+fn texts_of(world: &World) -> Vec<String> {
+    world
+        .plan()
+        .iter()
+        .filter(|s| s.key().starts_with("notice:"))
+        .map(|s| command::<SendMessage>(s).text)
+        .collect()
 }
 
 // OD-58: a daemon child on an engine with a child adapter (claude-code and

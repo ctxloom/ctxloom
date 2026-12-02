@@ -20,7 +20,6 @@ init-application.workspace = true
 isolation-api.workspace = true
 library-api.workspace = true
 reclaim-application.workspace = true
-serde.workspace = true
 sessions-application.workspace = true
 setup-api.workspace = true
 

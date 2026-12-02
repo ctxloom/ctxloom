@@ -242,6 +242,7 @@ fn a_closed_agent_is_idle_whatever_it_was_owed() {
             restart_owed(RestartReason::Operator),
             session_event(SessionEvent::SessionClosed(SessionClosed {
                 cause: "closed".to_string(),
+                requester: None,
             })),
         ],
         vec![],

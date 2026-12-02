@@ -90,6 +90,12 @@ staged_target_cap := env("STAGED_TARGET_CAP", "40G")
 # cargo-sweep@0.8.0`); any other version fails it.
 cargo_sweep_version := "0.8.0"
 
+# The unused-dependency gate (scripts/unused-deps-check.sh) is the released
+# cargo-machete pinned at cargo_machete_version (`cargo install --locked
+# cargo-machete@0.9.1`, as the dev container and CI install it); any other
+# version fails it.
+cargo_machete_version := "0.9.1"
+
 # Cherenkov is run once per family, each with its own config
 # (.cargo/mutants.<family>.toml): "<family>=<crate>,<crate> ...". ctxloom has
 # one (.cargo/mutants.toml, every crate's), so none is named.
@@ -484,7 +490,7 @@ _arch-lint-ready:
 [group('check')]
 [doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
 [no-exit-message]
-lint: lint-arch lint-path-deps lint-handoffs lint-one-writer lint-projectors lint-containment
+lint: lint-arch lint-path-deps lint-unused-deps lint-handoffs lint-one-writer lint-projectors lint-containment
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -571,6 +577,17 @@ lint-containment:
 [no-exit-message]
 lint-path-deps:
     @just --justfile {{TOP}}/justfile _run path-deps staged path-deps {{TOP}}/scripts/path-deps-check.sh {{TOP}}
+
+# No crate declares a dependency its sources never name: cargo-machete, at
+# cargo_machete_version, over the whole workspace (scripts/unused-deps-check.sh).
+# A dependency only generated code uses is listed in its crate's
+# [package.metadata.cargo-machete] ignored, with where it is used. Part of
+# `just lint`.
+[group('check')]
+[doc("No unused dependency in any crate (cargo-machete, pinned; ignores in [package.metadata.cargo-machete])")]
+[no-exit-message]
+lint-unused-deps:
+    @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' just --justfile {{TOP}}/justfile _run lint-unused-deps workspace unused-deps {{TOP}}/scripts/unused-deps-check.sh {{TOP}}
 
 # api-linter over the daemon's API protos, proto/ctxloom/v1 (owner rulings
 # S36/S37/S57, D6; step 10 U1): the pinned release (scripts/lint-api.sh: its
@@ -851,7 +868,7 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, static-binary check, handoff check, one-writer debt check, projector check, containment check, path deps, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, static-binary check, handoff check, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest:
     @{{TOP}}/scripts/drop-worktree.selftest.sh
@@ -878,6 +895,7 @@ selftest:
     @{{TOP}}/scripts/containment-check.selftest.sh
     @if [ -e {{TOP}}/.dev ]; then just dev::selftest; fi
     @{{TOP}}/scripts/path-deps-check.selftest.sh
+    @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' {{TOP}}/scripts/unused-deps-check.selftest.sh
     @{{TOP}}/scripts/vendor-googleapis.selftest.sh
     @{{TOP}}/scripts/commit-msg.selftest.sh
     @{{TOP}}/scripts/release-package.selftest.sh

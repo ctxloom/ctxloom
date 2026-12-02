@@ -398,6 +398,31 @@ build-static profile="release" flavour="plain":
     {{TOP}}/scripts/static-binary-check.sh "$built" >&2
     echo "$built"
 
+# A just recipe run in the dev container (.devcontainer/Containerfile, built and
+# tagged ctxloom-dev:local first), for a build the host lacks the tools for:
+# `just devcontainer build-static` needs musl-gcc, which only the image carries.
+# The checkout and its git common directory are mounted at their own paths (the
+# justfile's TOP and the build's version stamp read git), the caller's uid owns
+# what it writes, and its cargo output goes to target/devcontainer, apart from
+# the host's glibc build, with cargo's download caches beside it.
+# CONTAINER_ENGINE picks podman (default) or docker.
+[group('install')]
+[doc("Run a just recipe in the dev container image: devcontainer <recipe> [args]")]
+[no-exit-message]
+devcontainer +args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    engine=${CONTAINER_ENGINE:-podman}
+    common=$(git -C {{TOP}} rev-parse --path-format=absolute --git-common-dir)
+    out={{TOP}}/target/devcontainer
+    mkdir -p "$out/cargo-registry" "$out/cargo-git"
+    "$engine" build -q -t ctxloom-dev:local -f {{TOP}}/.devcontainer/Containerfile {{TOP}}/.devcontainer >&2
+    userns=(); [ "$engine" = podman ] && userns=(--userns=keep-id)
+    exec "$engine" run --rm "${userns[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -e CARGO_TARGET_DIR="$out" -v "$out/cargo-registry:/usr/local/cargo/registry" -v "$out/cargo-git:/usr/local/cargo/git" \
+        -v {{TOP}}:{{TOP}} -v "$common:$common" -w {{TOP}} \
+        ctxloom-dev:local just {{args}}
+
 # The release's files for `os` (linux, macos or windows): the release-profile
 # binary, stripped, next to its debug file (linux `<name>.debug` by its
 # .gnu_debuglink and build id, macOS `<name>.dSYM.zip`, Windows `<name>.exe`
@@ -476,10 +501,13 @@ lint: lint-arch lint-path-deps lint-handoffs lint-one-writer lint-projectors
     fi
     {{TOP}}/scripts/os-cfg-check.sh
     {{TOP}}/scripts/exec-mode-check.sh
-    # The guest build is judged where `just build-static` made it; a checkout
-    # that has not built it has nothing to judge (the script's own proof is `selftest`).
-    musl="${CARGO_TARGET_DIR:-{{TOP}}/target}/x86_64-unknown-linux-musl/release/ctxloom"
-    if [ -f "$musl" ]; then {{TOP}}/scripts/static-binary-check.sh "$musl"; fi
+    # The guest build is judged where `just build-static` made it, on the host or
+    # in the dev container (`just devcontainer build-static`); a checkout that has
+    # not built it has nothing to judge (the script's own proof is `selftest`).
+    for musl in "${CARGO_TARGET_DIR:-{{TOP}}/target}" {{TOP}}/target/devcontainer; do
+        musl=$musl/x86_64-unknown-linux-musl/release/ctxloom
+        if [ -f "$musl" ]; then {{TOP}}/scripts/static-binary-check.sh "$musl"; fi
+    done
     terse=(-q --message-format=short)
     [ "${VERBOSE:-}" = 1 ] && terse=()
     exec just --justfile {{TOP}}/justfile _run lint workspace cargo \

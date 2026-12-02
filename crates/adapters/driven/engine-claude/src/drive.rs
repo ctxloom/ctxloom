@@ -489,7 +489,7 @@ fn with_ours(permissions: Option<Json>) -> Json {
 /// over it (owner ruling 2026-11-12: they ride the launch): each tool in its
 /// `deny` once, after the document's own; with no document, the deny list
 /// alone; with neither, none.
-fn with_deny(document: Option<Json>, deny: &[String]) -> Option<Json> {
+pub(crate) fn with_deny(document: Option<Json>, deny: &[String]) -> Option<Json> {
     let deny: Vec<&String> = deny.iter().filter(|t| !t.is_empty()).collect();
     if deny.is_empty() {
         return document;

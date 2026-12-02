@@ -1841,14 +1841,21 @@ impl<E: Edge + 'static> Daemon<E> {
             .cloned()
             .unwrap_or_default();
         let loadout = crate::reactions::loadout_of_plan(&agent, &plan.profiles, &plan.fragments);
+        let mut hosted = run_application::hosted_child(
+            &previewed,
+            engine.name(),
+            &self.engines(),
+            engine.engine.credentials(),
+            env,
+        );
+        // The document a child runs on is its engine's for a child (owner
+        // ruling 2026-12-02): what it journals as its grant and its home is
+        // prepared with.
+        hosted.permissions = engine
+            .child
+            .permissions_document(hosted.permissions.as_deref());
         Ok(Planned {
-            hosted: run_application::hosted_child(
-                &previewed,
-                engine.name(),
-                &self.engines(),
-                engine.engine.credentials(),
-                env,
-            ),
+            hosted,
             axis: plan.axes.0.clone(),
             agent,
             loadout,

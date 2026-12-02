@@ -4966,6 +4966,15 @@ message LibraryConfigBreaksSchema {
   string violations = 1;
 }
 
+// `library-application-infrastructure-agent-unknown`: An `infrastructure` function naming an agent the config does not declare.
+message LibraryInfrastructureAgentUnknown {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  // `function`, as the diagnostic says it.
+  string function = 1;
+  // `agent`, as the diagnostic says it.
+  string agent = 2;
+}
+
 // `library-application-unknown-section`: `config show <section>` of a section there is not.
 message LibraryUnknownSection {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;

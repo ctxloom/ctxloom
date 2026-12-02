@@ -46,6 +46,8 @@ pub enum AppError {
     ConfigUnknownKey { violations: String },
     /// A config that breaks the schema otherwise: each violation.
     ConfigBreaksSchema { violations: String },
+    /// An `infrastructure` function naming an agent the config does not declare.
+    InfrastructureAgentUnknown { function: String, agent: String },
     /// `config show <section>` of a section there is not.
     UnknownSection { section: String, available: String },
     /// A bundle that is there and cannot be read.
@@ -214,6 +216,7 @@ impl Diagnostic for AppError {
             AppError::ConfigVersionUnreadable { .. } => code!("config-version-unreadable"),
             AppError::ConfigUnknownKey { .. } => code!("config-unknown-key"),
             AppError::ConfigBreaksSchema { .. } => code!("config-breaks-schema"),
+            AppError::InfrastructureAgentUnknown { .. } => code!("infrastructure-agent-unknown"),
             AppError::UnknownSection { .. } => code!("unknown-section"),
             AppError::BundleUnreadable { .. } => code!("bundle-unreadable"),
             AppError::NoBundlesDir => code!("no-bundles-dir"),
@@ -269,6 +272,10 @@ impl Diagnostic for AppError {
             | AppError::ConfigBreaksSchema { violations } => {
                 vec![("violations", violations.as_str().into())]
             }
+            AppError::InfrastructureAgentUnknown { function, agent } => vec![
+                ("function", function.as_str().into()),
+                ("agent", agent.as_str().into()),
+            ],
             AppError::UnknownSection { section, available } => vec![
                 ("section", section.as_str().into()),
                 ("available", available.as_str().into()),
@@ -779,6 +786,10 @@ fn error_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(AppError::ConfigBreaksSchema {
             violations: s("\n  - [config] value"),
+        }),
+        Box::new(AppError::InfrastructureAgentUnknown {
+            function: s("titling"),
+            agent: s("ghost"),
         }),
         Box::new(AppError::UnknownSection {
             section: s("nonsense"),

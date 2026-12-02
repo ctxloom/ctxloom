@@ -19,7 +19,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::DefaultTerminal;
 
-use crate::bindings::{general_row, scope_of, scope_row};
+use crate::bindings::{bar_rows, scope_of};
 use crate::run::Failure;
 use crate::screen::{too_small, Frame, Key, Mark, Tone};
 use crate::screen_run::{drawing, Display, Input};
@@ -311,11 +311,12 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
     let marks_of = |all: &'_ Vec<Vec<Mark>>, at: usize| all.get(at).cloned().unwrap_or_default();
     let top = (frame.rows.len() + frame.groups.len() + 2)
         .min(usize::from(screen.area().height) * 2 / 5) as u16;
+    let bar = bar_rows(scope_of(frame), frame.asks_waiting, usize::from(area.width));
     let [header, table, pane, help] = Layout::vertical([
         Constraint::Length(1 + frame.status.len() as u16),
         Constraint::Length(top.max(2)),
         Constraint::Min(1),
-        Constraint::Length(2),
+        Constraint::Length(bar.len() as u16),
     ])
     .areas(screen.area());
     let mut head = vec![header_of(frame, colour)];
@@ -386,16 +387,11 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
 
     paint_pane(screen, frame, look, pane);
     screen.render_widget(
-        Paragraph::new(vec![
-            Line::styled(
-                scope_row(scope_of(frame), frame.asks_waiting, usize::from(help.width)),
-                style_of(Tone::Quiet, colour),
-            ),
-            Line::styled(
-                general_row(usize::from(help.width)),
-                style_of(Tone::Quiet, colour),
-            ),
-        ]),
+        Paragraph::new(
+            bar.into_iter()
+                .map(|row| Line::styled(row, style_of(Tone::Quiet, colour)))
+                .collect::<Vec<_>>(),
+        ),
         help,
     );
 }

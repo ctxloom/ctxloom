@@ -56,21 +56,16 @@ const fn needing_ask(binding: Binding) -> Binding {
 /// Every hint, most useful first: a row that does not fit loses its tail.
 pub const BINDINGS: &[Binding] = &[
     needing_ask(bind(Scope::Table, "1-9 answer", &[Key::Digit(1)])),
-    bind(
-        Scope::Table,
-        "enter/d details",
-        &[Key::Enter, Key::Char('d')],
-    ),
-    bind(Scope::Table, "m message", &[Key::Char('m')]),
+    bind(Scope::Table, "enter details", &[Key::Enter, Key::Char('d')]),
+    bind(Scope::Table, "m msg", &[Key::Char('m')]),
     bind(Scope::Table, "t set title", &[Key::Char('t')]),
-    bind(Scope::Table, "g regenerate title", &[Key::Char('g')]),
+    bind(Scope::Table, "g auto-title", &[Key::Char('g')]),
     bind(Scope::Table, "c close", &[Key::Char('c')]),
     bind(Scope::Table, "x stop", &[Key::Char('x')]),
     bind(Scope::Table, "f filter", &[Key::Char('f')]),
     bind(Scope::Table, "s sort", &[Key::Char('s')]),
     bind(Scope::Table, "r reverse", &[Key::Char('r')]),
     bind(Scope::Table, "e ended", &[Key::Char('e')]),
-    bind(Scope::Table, "up/down select", &[Key::Down, Key::Up]),
     bind(Scope::Asks, "up/down ask", &[Key::Down, Key::Up]),
     bind(Scope::Asks, "1-9 answer", &[Key::Digit(1)]),
     bind(Scope::Log, "pgup/pgdn page", &[Key::PageUp, Key::PageDown]),
@@ -78,7 +73,6 @@ pub const BINDINGS: &[Binding] = &[
     bind(Scope::Log, "end newest", &[Key::End]),
     bind(Scope::Log, "wheel scroll", &[Key::WheelUp, Key::WheelDown]),
     bind(Scope::Details, "esc back to log", &[Key::Esc]),
-    bind(Scope::Details, "up/down select", &[Key::Down, Key::Up]),
     bind(Scope::General, "tab next pane", &[Key::Tab]),
     bind(Scope::General, "q quit", &[Key::Char('q')]),
 ];
@@ -93,43 +87,41 @@ pub fn scope_of(frame: &Frame) -> Scope {
     }
 }
 
-/// The hints of `scope` as one row of at most `width` columns: a leading
-/// space, the hints two spaces apart, and where they do not all fit, an
-/// ellipsis after the last whole hint that does.
-fn row_of(scope: Scope, asks: bool, width: usize) -> String {
-    let hints: Vec<&str> = BINDINGS
+/// The hints of `scope` laid out in rows of at most `width` columns: each
+/// row a leading space and its hints two spaces apart, a hint never split,
+/// the next one starting a new row where it does not fit. None is dropped.
+fn rows_of(scope: Scope, asks: bool, width: usize) -> Vec<String> {
+    let mut rows: Vec<String> = Vec::new();
+    for binding in BINDINGS
         .iter()
         .filter(|b| b.scope == scope && (asks || !b.needs_ask))
-        .map(|b| b.hint)
-        .collect();
-    let whole = format!(" {}", hints.join("  "));
-    if whole.chars().count() <= width {
-        return whole;
-    }
-    let mut row = String::new();
-    for hint in hints {
-        let next = format!("{row} {hint}");
-        // The ellipsis must still fit after it, two columns for " \u{2026}".
-        if next.chars().count() + 2 > width {
-            break;
+    {
+        match rows.last_mut() {
+            Some(row) if row.chars().count() + 2 + binding.hint.chars().count() <= width => {
+                row.push_str("  ");
+                row.push_str(binding.hint);
+            }
+            _ => rows.push(format!(" {}", binding.hint)),
         }
-        row = format!("{next} ");
     }
-    format!(
-        "{}\u{2026}",
-        if row.is_empty() { " " } else { row.as_str() }
-    )
+    rows
 }
 
-/// The screen's own row for `scope`, cut to `width`; `asks` is whether an
-/// ask waits.
-pub fn scope_row(scope: Scope, asks: bool, width: usize) -> String {
-    row_of(scope, asks, width)
+/// The screen's own rows for `scope`; `asks` is whether an ask waits.
+pub fn scope_rows(scope: Scope, asks: bool, width: usize) -> Vec<String> {
+    rows_of(scope, asks, width)
 }
 
-/// The general row, cut to `width`.
-pub fn general_row(width: usize) -> String {
-    row_of(Scope::General, true, width)
+/// The general rows.
+pub fn general_rows(width: usize) -> Vec<String> {
+    rows_of(Scope::General, true, width)
+}
+
+/// The whole bar: the screen's own rows, then the general ones, last.
+pub fn bar_rows(scope: Scope, asks: bool, width: usize) -> Vec<String> {
+    let mut rows = scope_rows(scope, asks, width);
+    rows.extend(general_rows(width));
+    rows
 }
 
 #[cfg(test)]

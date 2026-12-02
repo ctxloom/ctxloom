@@ -74,10 +74,11 @@ seam changes.
 
 BEFORE: nothing says what the keys are.
 
-AFTER (the last two lines of the screen, dim):
+AFTER (the last lines of the screen, dim; shown at 80 columns, asks waiting adds `1-9 answer`):
 
 ```
- enter/d details  m message  t set title  g regenerate title  c close  x stop  f filter …
+ enter details  m msg  t set title  g auto-title  c close  x stop  f filter  s sort
+ r reverse  e ended
  tab next pane  q quit
 ```
 
@@ -85,11 +86,13 @@ The upper row is the screen's own keys and follows the focus (table, asks, log,
 or the open details); the lower row is the general keys, the same everywhere.
 Both are read from one table (`bindings::BINDINGS`), each hint carrying its
 scope and the keys it names; a screen test presses those keys, so a hint for a
-key the screen ignores fails. A row wider than the terminal ends after its
-last whole hint with an ellipsis.
+key the screen ignores fails. A scope's own hints that do not fit
+the width wrap onto more rows, cut only between hints, so no hint is hidden;
+the general row is always last. `t` types a title (`session rename`), `g` has
+the titler generate one again (`session retitle`); self-evident keys
+(up/down select) are not hinted.
 
-- Cost: one terminal row; a few lines in `paint`; a test on the painted row.
-  On a terminal narrower than a row, the row is cut after its last whole hint, with an ellipsis.
+- Cost: two or more terminal rows (the bar grows as the screen's own hints wrap); a test that every hint of every scope is painted at 80 columns.
 - Seam: unchanged (the seam names its keys already, `the_seam_names_its_keys`).
 - Gain: high. It is the one thing every tool above has and `top` lacks.
 

@@ -7,6 +7,7 @@ use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
 
 use super::{colour_wanted, input_of, named, paint, utf8_wanted, wrap, Look};
+use crate::bindings::{bar_rows, scope_of};
 use crate::screen::{Frame, Key, Mark, Tone};
 
 fn look(colour: bool) -> Look {
@@ -394,8 +395,13 @@ fn last_line(frame: &Frame) -> String {
     row_at(frame, 23)
 }
 
+/// The screen's own rows of the bar, as painted at 80 columns, joined.
 fn screen_row(frame: &Frame) -> String {
-    row_at(frame, 22)
+    let rows = bar_rows(scope_of(frame), frame.asks_waiting, 80).len() as u16;
+    (24 - rows..23)
+        .map(|y| row_at(frame, y))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn row_at(frame: &Frame, y: u16) -> String {
@@ -408,7 +414,7 @@ fn row_at(frame: &Frame, y: u16) -> String {
 }
 
 #[test]
-fn test_the_bottom_bar_is_two_rows_the_screens_own_above_the_general() {
+fn test_the_bottom_bar_is_the_screens_own_rows_above_the_one_general_row() {
     for frame in [
         toned(),
         Frame {
@@ -443,8 +449,8 @@ fn test_the_bottom_bar_is_two_rows_the_screens_own_above_the_general() {
 #[test]
 fn test_a_screens_own_hint_is_not_on_the_general_row_and_the_reverse() {
     let table = toned();
-    assert!(screen_row(&table).contains("m message"));
-    assert!(!last_line(&table).contains("m message"));
+    assert!(screen_row(&table).contains("m msg"));
+    assert!(!last_line(&table).contains("m msg"));
     let log = Frame {
         log_focused: true,
         ..toned()
@@ -454,15 +460,68 @@ fn test_a_screens_own_hint_is_not_on_the_general_row_and_the_reverse() {
 }
 
 #[test]
-fn test_a_screen_row_too_long_for_the_terminal_ends_in_an_ellipsis() {
-    let row = screen_row(&toned());
-    assert!(row.ends_with('\u{2026}'), "{row:?}");
+fn test_a_screen_row_too_long_for_the_terminal_wraps_above_the_general_row() {
+    let table = Frame {
+        asks_waiting: true,
+        ..toned()
+    };
+    let own = screen_row(&table);
+    assert!(own.lines().count() > 1, "{own:?}");
+    assert!(!own.contains('\u{2026}'), "{own:?}");
+    assert!(last_line(&table).contains("q quit"));
+}
+
+#[test]
+fn test_at_80_columns_every_hint_of_every_scope_is_painted() {
+    use crate::bindings::{Scope, BINDINGS};
+    let details = Frame {
+        details_open: true,
+        details_title: "details of amber".to_string(),
+        details: vec!["engine claude-code".to_string()],
+        details_marks: vec![Vec::new()],
+        ..toned()
+    };
+    for (scope, frame) in [
+        (Scope::Table, toned()),
+        (
+            Scope::Asks,
+            Frame {
+                asks_focused: true,
+                asks_waiting: true,
+                ..toned()
+            },
+        ),
+        (
+            Scope::Log,
+            Frame {
+                log_focused: true,
+                ..toned()
+            },
+        ),
+        (Scope::Details, details),
+    ] {
+        let frame = Frame {
+            asks_waiting: true,
+            ..frame
+        };
+        let bar = format!("{}\n{}", screen_row(&frame), last_line(&frame));
+        for binding in BINDINGS
+            .iter()
+            .filter(|b| b.scope == scope || b.scope == Scope::General)
+        {
+            assert!(
+                bar.contains(binding.hint),
+                "{scope:?}: {:?} in {bar:?}",
+                binding.hint
+            );
+        }
+    }
 }
 
 #[test]
 fn test_the_screen_row_names_the_tables_session_keys_and_the_bottom_one_the_general_keys() {
     let own = screen_row(&toned());
-    for key in ["enter/d details", "m message", "c close", "x stop"] {
+    for key in ["enter details", "m msg", "c close", "x stop"] {
         assert!(own.contains(key), "{key} in {own:?}");
     }
     let general = last_line(&toned());
@@ -927,24 +986,18 @@ fn test_an_ask_taller_than_the_pane_ends_with_a_marker_naming_the_lines_hidden()
 
 #[test]
 fn test_the_line_above_the_bottom_one_names_the_keys_that_act_on_the_session() {
-    let buffer = buffer_of(&toned(), true);
-    let above: String = (0..80).map(|x| buffer[(x, 22)].symbol()).collect();
-    for key in ["m message", "c close", "x stop"] {
+    let above = screen_row(&toned());
+    for key in ["m msg", "c close", "x stop"] {
         assert!(above.contains(key), "{key} in {above:?}");
     }
 }
 
 #[test]
 fn test_the_footer_names_the_details_key_and_the_title_keys_within_a_narrow_terminal() {
-    let buffer = buffer_of(&toned(), true);
-    let above: String = (0..80).map(|x| buffer[(x, 22)].symbol()).collect();
-    for key in ["enter/d details", "t set title", "g regenerate title"] {
+    let above = screen_row(&toned());
+    for key in ["enter details", "t set title", "g auto-title"] {
         assert!(above.contains(key), "{key} in {above:?}");
     }
-    assert!(
-        above.trim_end().ends_with('\u{2026}'),
-        "the rest is cut at a hint, with an ellipsis: {above:?}"
-    );
 }
 
 #[test]
@@ -956,12 +1009,10 @@ fn test_with_the_details_open_the_bottom_line_names_esc() {
         details_marks: vec![Vec::new()],
         ..toned()
     };
-    let buffer = buffer_of(&open, true);
-    let own: String = (0..80).map(|x| buffer[(x, 22)].symbol()).collect();
+    let own = screen_row(&open);
     assert!(own.contains("esc back to log"), "{own:?}");
     assert!(last_line(&open).contains("q quit"));
-    let closed = buffer_of(&toned(), true);
-    let own: String = (0..80).map(|x| closed[(x, 22)].symbol()).collect();
+    let own = screen_row(&toned());
     assert!(!own.contains("esc back"), "{own:?}");
 }
 

@@ -1659,9 +1659,13 @@ child (`ChildEngine::permissions_document`, laid in the daemon's
 `plan_child`, so its grant journals it; owner ruling 2026-12-02): claude's
 denies `SendMessage` and `Agent` by bare name (`Task` is `Agent`'s alias),
 which drops both from the child's tools in every mode, `bypassPermissions`
-too (probed on 2.1.334). A child reaches its owner only with ctxloom's
+too (probed on 2.1.334); opencode's ends with `"task": "deny"`, its
+subagent tool (it has no messaging tool), as the LAST rule, since opencode
+drops a tool when the last rule matching it denies `*` and an agent's later
+`"*": "allow"` would give it back (a bare action document is `{"*": it}`;
+probed on 1.18.4). A child reaches its owner only with ctxloom's
 `message_send` and delegates only by `child_launch`. A terminal or a
-one-shot keeps both. engine-opencode writes the session home's `opencode.json`
+one-shot, the titler included, keeps them. engine-opencode writes the session home's `opencode.json`
 (`OPENCODE_CONFIG_DIR`, which opencode 1.18.4 reads after the project's) with
 the document as its `permission` object (none, no `permission`, so no earlier
 run's lingers; read from the 1.18.4 bundle, not run live), over the user's

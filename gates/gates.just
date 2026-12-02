@@ -1293,6 +1293,14 @@ _extract-path-deps log rc:
     set -euo pipefail
     cat "$1"
 
+# lint-unused-deps' failure: the crates and the names machete reported.
+[positional-arguments]
+_extract-unused-deps log rc:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    n=$(grep -c $'^\t' "$1" || true)
+    if [ "$n" -gt 0 ]; then echo "$n unused dependencies:"; grep -E $' -- |^\t' "$1"; else cat "$1"; fi
+
 # rustfmt -l: a line per file it would change.
 [positional-arguments]
 _extract-fmt log rc:

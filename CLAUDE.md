@@ -1533,7 +1533,10 @@ retries a failed turn, `session send <harp> wake` resumes it. `session stop
 engine, its incarnation ends `stopped`, and the child stays open, its
 launch record kept, for its next message. Each incarnation a child's run ended
 is told to its open owner (`child <harp> ended its run <n>: <cause>`), but
-an end a re-host continues (orphaned, drained) and an idle reap. A hosted
+an end a re-host continues (orphaned, drained), an idle reap, and a `closed`
+end its own owner asked for (`SessionClosed.requester`; a close by the user
+is told once). A turn a steer, a close or a stop cut (`Interrupted`) is not
+told as failed. A hosted
 child's checkout is made with git in its LAUNCHER's environment (the
 launch's: her `GIT_*`, her `SSH_AUTH_SOCK`, the sealed values opened by
 the daemon), a sweep's in the daemon's
@@ -1654,7 +1657,18 @@ and ctxloom ALLOWS its own MCP server's tools by laying `permissions.allow:
 "verbatim", as `deny_tools` already was), where the document lives: the
 session home's `settings.json`, or the hooks file under `host`; never
 `ctxloom-hooks.json` in the session home. A launch with no context, which
-offers no server, lays none. engine-opencode writes the session home's `opencode.json`
+offers no server, lays none. A hosted child's document is its engine's for a
+child (`ChildEngine::permissions_document`, laid in the daemon's
+`plan_child`, so its grant journals it; owner ruling 2026-12-02): claude's
+denies `SendMessage` and `Agent` by bare name (`Task` is `Agent`'s alias),
+which drops both from the child's tools in every mode, `bypassPermissions`
+too (probed on 2.1.334); opencode's ends with `"task": "deny"`, its
+subagent tool (it has no messaging tool), as the LAST rule, since opencode
+drops a tool when the last rule matching it denies `*` and an agent's later
+`"*": "allow"` would give it back (a bare action document is `{"*": it}`;
+probed on 1.18.4). A child reaches its owner only with ctxloom's
+`message_send` and delegates only by `child_launch`. A terminal or a
+one-shot, the titler included, keeps them. engine-opencode writes the session home's `opencode.json`
 (`OPENCODE_CONFIG_DIR`, which opencode 1.18.4 reads after the project's) with
 the document as its `permission` object (none, no `permission`, so no earlier
 run's lingers; read from the 1.18.4 bundle, not run live), over the user's
@@ -5669,7 +5683,8 @@ check still refuses a wake of a session that cannot be woken at all);
 (slice 4 U3, s4-Q1: `name`, `agent`, `task`, all optional; the session's
 own child, as `session launch` is the user's; its description the owner's
 approved text, which tells the engine to give a child its task and to
-prefer such children to its own subagents), `child_close`, `child_clear` and `child_repurpose` (owner 2026-11-30, its description a DRAFT: a finished child turned to a new task in one call, `Caller::repurpose`: `ClearChild`, `SetSessionTitle`, then `SendMessage` as a wake, each keyed from ONE id minted for the call, the clear first so a session that is not the caller's open child is refused before anything else is written; the session policy plans a clear ahead of delivery and feed, so the engine's one ordered queue holds the clear before the task), each
+prefer such children to its own subagents, and (approved 2026-12-02) that
+a child has neither its engine's subagents nor its message tool), `child_close`, `child_clear` and `child_repurpose` (owner 2026-11-30, its description a DRAFT: a finished child turned to a new task in one call, `Caller::repurpose`: `ClearChild`, `SetSessionTitle`, then `SendMessage` as a wake, each keyed from ONE id minted for the call, the clear first so a session that is not the caller's open child is refused before anything else is written; the session policy plans a clear ahead of delivery and feed, so the engine's one ordered queue holds the clear before the task), each
 described in the owner's approved words (2026-11-14), one Markdown file per
 tool beside the crate (`mcp-server/tools/<tool>.md`), embedded by
 `include_str!` at compile time and offered without the file's closing

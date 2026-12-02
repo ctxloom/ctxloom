@@ -50,6 +50,7 @@ fn the_daemon_reads_the_start_then_the_end_as_the_exit() {
 fn the_daemon_reads_the_session_closed() {
     let closed = page(any_of(&sessions::SessionClosed {
         cause: "user".to_string(),
+        requester: None,
     }));
     assert!(seen_in(&[], &[closed]).closed);
 }

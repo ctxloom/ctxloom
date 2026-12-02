@@ -164,6 +164,7 @@ fn a_childs_close_ends_it_on_its_owner() {
         &at(OWNER),
         &SessionClosed {
             cause: "owner-closed".to_string(),
+            requester: None,
         },
     )
     .unwrap();

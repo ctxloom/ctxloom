@@ -1,12 +1,12 @@
-//! The owner's voice (D24): text ctxloom delivers on its own behalf, copied
-//! byte for byte from Go ctxloom's `cmd/ctxloom/loadout.yaml` at release/0.7
-//! f36e8dfb2 (`run.fragments.isolation-axes`, its `content` and its
-//! `distilled`). Nothing here is edited; any change is the owner's.
+//! The owner's voice (D24): text ctxloom delivers on its own behalf, from Go
+//! ctxloom's `cmd/ctxloom/loadout.yaml` at release/0.7 f36e8dfb2
+//! (`run.fragments.isolation-axes`, its `content` and its `distilled`) as the
+//! owner has since corrected it. Its bytes are pinned; any change is the
+//! owner's.
 //!
-//! The text names `agent_run`, an MCP tool the D8 cut list has not ruled on.
 //! It is delivered because a project whose profiles carry no content of their
 //! own would otherwise assemble to nothing, and Go refuses to materialize
-//! nothing; if the cut list takes the tool, the owner rewrites this file.
+//! nothing.
 //! (`discover` and `check-triggers` name `search_library` and
 //! `evaluate_triggers`, which D24 holds back; they are not here.)
 

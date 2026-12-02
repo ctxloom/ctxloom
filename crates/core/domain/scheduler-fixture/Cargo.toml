@@ -24,3 +24,8 @@ mutants.workspace = true
 
 [lints]
 workspace = true
+
+[package.metadata.cargo-machete]
+# The generated fixture messages (include!d from OUT_DIR) derive ::prost::Message
+# and hold ::prost_types::Timestamp; machete does not read generated code.
+ignored = ["prost", "prost-types"]

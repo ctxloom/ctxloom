@@ -202,6 +202,9 @@ pub enum Notice {
         sha: String,
         cause: Report,
     },
+    /// A remote that is registered whose repository could not be cloned: its
+    /// content was not fetched, and `remote show` tries again.
+    RemoteNotFetched { remote: String, detail: String },
 }
 
 impl Notice {
@@ -230,6 +233,14 @@ impl Notice {
         }
     }
 
+    /// A registered remote whose repository could not be cloned.
+    pub fn remote_not_fetched(remote: &str, detail: &str) -> Notice {
+        Notice::RemoteNotFetched {
+            remote: remote.to_string(),
+            detail: detail.to_string(),
+        }
+    }
+
     /// A part of the closure that could not be read.
     pub fn unexpanded(what: impl Into<String>, cause: &dyn Diagnostic) -> Notice {
         Notice::Unexpanded {
@@ -251,6 +262,7 @@ impl Diagnostic for Notice {
             Notice::Text { .. } => code!("notice"),
             Notice::Unexpanded { .. } => code!("notice-unexpanded"),
             Notice::Unlisted { .. } => code!("notice-unlisted"),
+            Notice::RemoteNotFetched { .. } => code!("notice-remote-not-fetched"),
         }
     }
 
@@ -272,6 +284,10 @@ impl Diagnostic for Notice {
                 ("identity", identity.as_str().into()),
                 ("sha", sha.as_str().into()),
                 ("cause", Arg::Nested(Box::new(cause.clone()))),
+            ],
+            Notice::RemoteNotFetched { remote, detail } => vec![
+                ("remote", remote.as_str().into()),
+                ("detail", detail.as_str().into()),
             ],
         }
     }
@@ -342,6 +358,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             detail: s("hooks: refusing to write .claude/settings.json"),
         }),
         Box::new(Notice::with_fix("fetch failed", "retry")),
+        Box::new(Notice::remote_not_fetched(
+            "origin",
+            "could not resolve host",
+        )),
         Box::new(Notice::unlisted(
             "ctxloom+git://h/r//bundles/a",
             "0123456789",

@@ -100,6 +100,29 @@ pub const PREMISED_QUESTION: &str = "Should conditional guidance (a fragment wit
 /// leaves the suggestion standing.
 pub const PREMISED_TRIES: usize = 3;
 
+/// The id ctxloom-default is registered under by a first init.
+pub const DEFAULT_REMOTE_ID: &str = "ctxloom-default";
+
+/// ctxloom-default's repository: the standard bundles a first init registers
+/// as a trusted remote unless `--no-default-remote` opts out.
+pub const DEFAULT_REMOTE_URL: &str = "https://github.com/ctxloom/ctxloom-default";
+
+/// What a first init asks at the terminal before registering
+/// ctxloom-default, as `[Y/n]`.
+pub const DEFAULT_REMOTE_QUESTION: &str =
+    "Add ctxloom-default (https://github.com/ctxloom/ctxloom-default), ctxloom's standard bundles, as a trusted remote?";
+
+/// What a first init asks at the terminal, one repository at a time, until
+/// a blank line.
+pub const MORE_REMOTES_QUESTION: &str =
+    "Another bundle repository to add as a trusted remote (owner/repo or URL; blank to finish)?";
+
+/// What a first init off a terminal says in place of the repository
+/// questions it did not ask (text on stdout, `additional_remotes_note` in
+/// json).
+pub const NO_ADDITIONAL_REMOTES_ASKED: &str =
+    "No additional repositories were asked for (no terminal): add some with --remote <owner/repo or URL>.";
+
 /// `init prompt`: the interview body, as Go prints it (a line after it),
 /// and what reading it noticed.
 pub fn prompt(prompts: &dyn Prompts) -> Result<PromptRead, PromptFailure> {

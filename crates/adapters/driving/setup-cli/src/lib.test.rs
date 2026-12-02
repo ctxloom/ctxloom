@@ -997,7 +997,7 @@ fn init_prompt_does_not_guide() {
 // Owner rulings 110, 111: a new project's default content is built in, so
 // a first init pulls nothing and says nothing of pulling.
 #[test]
-fn init_of_a_new_project_says_what_it_made_and_pulls_nothing() {
+fn init_of_a_new_project_says_what_it_made_and_registers_the_default_remote() {
     let r = go(&["init"], Format::Text, |world, fixture| {
         world.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
         let url = "file:///srv/origin.git";
@@ -1005,7 +1005,13 @@ fn init_of_a_new_project_says_what_it_made_and_pulls_nothing() {
         fixture.profile("dev", &[&Fixture::reference(url, "demo")]);
     });
     assert_eq!(r.exit.unwrap(), Exit::OK);
-    assert_eq!(r.out, "Created ctxloom directory: /work/.ctxloom\n");
+    assert_eq!(
+        r.out,
+        format!(
+            "Created ctxloom directory: /work/.ctxloom\nAdded remote \"ctxloom-default\": {DEFAULT_URL}\n{}\n",
+            init_application::NO_ADDITIONAL_REMOTES_ASKED
+        )
+    );
 }
 
 // Step 10c U6: the project the daemon named for a first init is bound at
@@ -1064,6 +1070,8 @@ fn a_first_init_at_a_terminal_asks_for_the_output_directory_and_says_where_outpu
             init_application::OUTPUT_DIR_QUESTION.to_string(),
             init_application::PREMISED_QUESTION.to_string(),
             init_application::COMPANIONS_BY_NAME.to_string(),
+            init_application::DEFAULT_REMOTE_QUESTION.to_string(),
+            init_application::MORE_REMOTES_QUESTION.to_string(),
         ]
     );
 }
@@ -1240,6 +1248,266 @@ fn init_adds_each_remote_and_reports_one_that_would_not_register_as_a_warning() 
     );
 }
 
+const DEFAULT_URL: &str = "https://github.com/ctxloom/ctxloom-default";
+
+/// A fresh project whose three remotes the fake origin serves.
+fn fresh_with_origins(world: &World, f: &Fixture) {
+    world.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
+    for url in [
+        DEFAULT_URL,
+        "https://example.com/a/b.git",
+        "https://example.com/c/d.git",
+    ] {
+        f.remotes.serve(url);
+    }
+}
+
+/// At a terminal she is asked to confirm ctxloom-default, then for more
+/// repositories until a blank line; each is registered as `--remote` does.
+/// The asks are positional: three needs of the preview, the confirmation,
+/// then the repositories.
+#[test]
+fn init_at_a_terminal_adds_the_default_remote_and_each_repository_typed_until_a_blank() {
+    let sessions = Launches {
+        interview_code: Some(1),
+        ..Launches::default()
+    };
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &[
+            "",
+            "",
+            "",
+            "",
+            "https://example.com/a/b.git",
+            "https://example.com/c/d.git",
+            "",
+        ],
+        ..Person::default()
+    };
+    let mut out = Vec::new();
+    let r2 = go_with(
+        &["init"],
+        Format::Text,
+        fresh_with_origins,
+        &mut out,
+        &person,
+        &sessions,
+    );
+    let out = String::from_utf8(out).unwrap();
+    r2.exit.expect("ran");
+    assert!(
+        out.contains(&format!("Added remote \"ctxloom-default\": {DEFAULT_URL}")),
+        "{out}"
+    );
+    assert!(
+        out.contains("Added remote \"personal\": https://example.com/a/b.git"),
+        "{out}"
+    );
+    assert!(
+        out.contains("Added remote \"personal-2\": https://example.com/c/d.git"),
+        "{out}"
+    );
+    assert!(
+        !out.contains(init_application::NO_ADDITIONAL_REMOTES_ASKED),
+        "{out}"
+    );
+    let asked = person.asked.lock().unwrap();
+    assert!(asked
+        .iter()
+        .any(|q| q == init_application::DEFAULT_REMOTE_QUESTION));
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|q| *q == init_application::MORE_REMOTES_QUESTION)
+            .count(),
+        3,
+        "two repositories and the blank that ends the loop: {asked:?}"
+    );
+}
+
+/// Declining the confirmation leaves ctxloom-default out; the loop still runs.
+#[test]
+fn init_at_a_terminal_that_declines_the_default_remote_adds_only_the_repositories_typed() {
+    let person = Person {
+        terminal: true,
+        yes: false,
+        lines: &["", "", "", "", "https://example.com/a/b.git", ""],
+        ..Person::default()
+    };
+    let r = go_with(
+        &["init"],
+        Format::Text,
+        fresh_with_origins,
+        &mut Vec::new(),
+        &person,
+        &Launches {
+            interview_code: Some(1),
+            ..Launches::default()
+        },
+    );
+    r.exit.expect("ran");
+    let asked = person.asked.lock().unwrap();
+    assert!(asked
+        .iter()
+        .any(|q| q == init_application::DEFAULT_REMOTE_QUESTION));
+}
+
+/// The text of a run at a terminal with scripted answers.
+fn said_at_a_terminal(line: &[&str], person: &Person, configure: fn(&World, &Fixture)) -> String {
+    let mut out = Vec::new();
+    let r = go_with(
+        line,
+        Format::Text,
+        configure,
+        &mut out,
+        person,
+        &Launches {
+            interview_code: Some(1),
+            ..Launches::default()
+        },
+    );
+    r.exit.expect("ran");
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn init_at_a_terminal_that_declines_the_default_does_not_register_it() {
+    let person = Person {
+        terminal: true,
+        yes: false,
+        lines: &["", "", "", "", "https://example.com/a/b.git", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init"], &person, fresh_with_origins);
+    assert!(!out.contains("ctxloom-default"), "{out}");
+    assert!(
+        out.contains("Added remote \"personal\": https://example.com/a/b.git"),
+        "{out}"
+    );
+}
+
+/// `--no-default-remote` opts out, and her confirmation is not put.
+#[test]
+fn init_with_no_default_remote_registers_no_default_and_does_not_ask_to_confirm_it() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(
+        &["init", "--no-default-remote"],
+        &person,
+        fresh_with_origins,
+    );
+    assert!(!out.contains("ctxloom-default"), "{out}");
+    let asked = person.asked.lock().unwrap();
+    assert!(
+        !asked
+            .iter()
+            .any(|q| q == init_application::DEFAULT_REMOTE_QUESTION),
+        "{asked:?}"
+    );
+    assert!(asked
+        .iter()
+        .any(|q| q == init_application::MORE_REMOTES_QUESTION));
+}
+
+/// Off a terminal nothing is asked: the default is added, the flags' remotes
+/// too, and the output says no additional repositories were asked for.
+#[test]
+fn init_off_a_terminal_adds_the_default_and_says_no_additional_repositories_were_asked_for() {
+    let person = Person::default();
+    let out = said_at_a_terminal(
+        &["init", "--remote", "https://example.com/a/b.git"],
+        &person,
+        fresh_with_origins,
+    );
+    assert!(
+        out.contains(&format!("Added remote \"ctxloom-default\": {DEFAULT_URL}")),
+        "{out}"
+    );
+    assert!(
+        out.contains("Added remote \"personal\": https://example.com/a/b.git"),
+        "{out}"
+    );
+    assert!(
+        out.contains(init_application::NO_ADDITIONAL_REMOTES_ASKED),
+        "{out}"
+    );
+    assert!(person.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn init_off_a_terminal_with_no_default_remote_registers_nothing_and_still_says_none_were_asked() {
+    let out = said_at_a_terminal(
+        &["init", "--no-default-remote"],
+        &Person::default(),
+        fresh_with_origins,
+    );
+    assert!(!out.contains("Added remote"), "{out}");
+    assert!(
+        out.contains(init_application::NO_ADDITIONAL_REMOTES_ASKED),
+        "{out}"
+    );
+}
+
+/// In json the same sentence is in the one message.
+#[test]
+fn init_in_json_off_a_terminal_carries_the_default_remote_and_the_not_asked_note() {
+    let r = go(&["init"], Format::Json, fresh_with_origins);
+    assert_eq!(r.exit.unwrap(), Exit::OK);
+    let said: serde_json::Value = serde_json::from_str(&r.out).unwrap();
+    let remotes = said["remotes"].as_array().expect("remotes");
+    assert_eq!(remotes.len(), 1, "{said}");
+    assert_eq!(remotes[0]["remote_id"], "ctxloom-default");
+    assert_eq!(remotes[0]["url"], DEFAULT_URL);
+    assert_eq!(
+        said["additional_remotes_note"],
+        init_application::NO_ADDITIONAL_REMOTES_ASKED,
+        "{said}"
+    );
+}
+
+/// At a terminal in json the repositories were asked: no note.
+#[test]
+fn init_in_json_at_a_terminal_has_no_not_asked_note() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "", ""],
+        ..Person::default()
+    };
+    let mut out = Vec::new();
+    let r = go_with(
+        &["init"],
+        Format::Json,
+        fresh_with_origins,
+        &mut out,
+        &person,
+        &Launches {
+            interview_code: Some(1),
+            ..Launches::default()
+        },
+    );
+    r.exit.expect("ran");
+    let said: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert!(said.get("additional_remotes_note").is_none(), "{said}");
+}
+
+/// A re-run changes nothing it was not asked to: the default is a first
+/// init's, so a project that has it is not registered it a second time.
+#[test]
+fn a_re_run_of_init_registers_no_default_remote_again() {
+    let out = said_at_a_terminal(&["init"], &Person::default(), |_, f| {
+        f.remotes.serve(DEFAULT_URL)
+    });
+    assert!(!out.contains("Added remote"), "{out}");
+    assert!(out.contains("already exists"), "{out}");
+}
+
 // Owner ruling 2026-11-19 (ruling 146): init answers ONE json message, the
 // apply's: the project made and each --remote's result in it, no prose.
 #[test]
@@ -1258,10 +1526,11 @@ fn init_in_json_answers_one_message_with_the_remotes_in_it() {
     assert_eq!(said["app_dir"], "/work/.ctxloom", "{said}");
     assert_eq!(said["project_id"], "calm-otter", "{said}");
     let remotes = said["remotes"].as_array().expect("the remotes' results");
-    assert_eq!(remotes.len(), 1, "{said}");
-    assert_eq!(remotes[0]["remote_id"], "personal");
-    assert_eq!(remotes[0]["url"], "https://example.com/a/b.git");
-    assert_eq!(remotes[0]["registered"], true);
+    assert_eq!(remotes.len(), 2, "the default, then the flag's: {said}");
+    assert_eq!(remotes[0]["remote_id"], "ctxloom-default");
+    assert_eq!(remotes[1]["remote_id"], "personal");
+    assert_eq!(remotes[1]["url"], "https://example.com/a/b.git");
+    assert_eq!(remotes[1]["registered"], true);
     assert!(!r.out.contains("Added remote"), "{}", r.out);
 }
 

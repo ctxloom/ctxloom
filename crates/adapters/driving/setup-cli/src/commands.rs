@@ -71,7 +71,15 @@ fn doctor() -> Command {
 fn init() -> Command {
     Command::new("init")
         .about("Set up ctxloom in this project (or re-run it)")
-        .after_help("Examples:\n  ctxloom init\n  ctxloom init --remote owner/repo\n  ctxloom init prompt")
+        .long_about(
+            "A first init registers ctxloom-default (github.com/ctxloom/ctxloom-default) as a \
+             trusted remote; --no-default-remote leaves it out. At a terminal it asks to confirm \
+             that, then asks for more bundle repositories one at a time (owner/repo or URL, a \
+             blank line to finish), each registered as --remote registers it. Off a terminal \
+             nothing is asked: only the flags apply, and the output says no additional \
+             repositories were asked for.",
+        )
+        .after_help("Examples:\n  ctxloom init\n  ctxloom init --remote owner/repo\n  ctxloom init --no-default-remote\n  ctxloom init prompt")
         .arg(
             Arg::new("remote")
                 .long("remote")
@@ -79,6 +87,10 @@ fn init() -> Command {
                 .value_name("REPO")
                 .help("Personal ctxloom repo to add as a trusted remote (owner/repo or URL); repeatable"),
         )
+        .arg(flag(
+            "no-default-remote",
+            "do not register ctxloom-default (github.com/ctxloom/ctxloom-default) as a trusted remote on a first init",
+        ))
         .arg(
             Arg::new("forge")
                 .long("forge")

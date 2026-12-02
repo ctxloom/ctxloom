@@ -64,6 +64,26 @@ fn test_a_clone_that_fails_leaves_the_remote_registered_with_a_warning() {
     assert!(fx.files.registry_text().expect("written").contains("gone:"));
 }
 
+// A remote registered whose content could not be fetched says so with a
+// coded notice (its remote, url and cause as args), not plain words, so a
+// client can tell it from any other warning.
+#[test]
+fn test_a_clone_that_fails_says_so_in_a_coded_notice() {
+    use coded_diagnostic::Diagnostic as _;
+    let fx = Fixture::new();
+    let outcome = fx
+        .deps
+        .remote_create(&create("gone", "file:///nonexistent/x.git"));
+    let notice = &outcome.notices[0];
+    assert_eq!(notice.code(), "deps-application-notice-remote-not-fetched");
+    let args: Vec<String> = notice
+        .args()
+        .into_iter()
+        .map(|(n, _)| n.to_string())
+        .collect();
+    assert_eq!(args, ["remote", "detail"]);
+}
+
 #[test]
 fn test_a_name_and_an_address_are_required_in_that_order() {
     let fx = Fixture::new();

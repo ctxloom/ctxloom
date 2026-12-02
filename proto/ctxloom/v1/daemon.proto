@@ -1046,6 +1046,10 @@ message InitProjectResponse {
   // 2026-11-20 (additive): what came of each companion the answers accepted
   // or named, in order asked.
   repeated InitCompanionResult companions = 9;
+  // A first init that was not at a terminal asked for no additional
+  // repositories, and says so here; empty when it was asked, or on a re-run.
+  // Set by the client, which knows whether it asked.
+  string additional_remotes_note = 10;
 }
 
 // `context assemble`: the context a run would get.

@@ -18,6 +18,18 @@ re-scaffold** — never re-propose, overwrite, or re-explain something already
 in place unless the user actually wants to change it. If the user says
 "skip", acknowledge and move on — nothing below is mandatory.
 
+## Before phase 1 — which bundle repositories (only if you run `ctxloom init` yourself)
+
+`ctxloom init` registers ctxloom-default (github.com/ctxloom/ctxloom-default),
+ctxloom's standard bundles, as a trusted remote on a first init;
+`--no-default-remote` leaves it out. At a terminal it asks the person for more
+repositories itself. When YOU run it (you have no terminal to be asked at),
+nothing is asked, so first ask the user which additional bundle repositories to
+add (owner/repo or URL, any number, none is fine) and whether to keep
+ctxloom-default, then run `ctxloom init --remote <owner/repo or URL>` once per
+repository (add `--no-default-remote` if they declined ctxloom-default). Skip
+this when init is already done or you were launched by `ctxloom init` itself.
+
 ## Phase 1 — Open, orient, scan
 
 **Open the interview by orienting the user** — this is the first thing they

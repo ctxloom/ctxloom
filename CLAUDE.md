@@ -5144,6 +5144,26 @@ fetched. The seeded `default` profile stays bare; the content is the remote's,
 chosen in the setup interview, and `init prompt` tells the LLM to ask which
 repositories to add and pass them as `--remote`.
 
+A first `init` also makes the DEFAULT SETUP (`init_application::setup`, written
+by `daemon_api::init_setup` through the existing `library_write` use cases):
+profiles `orchestrator` (it includes `ctxloom#fragments/delegate-to-children`),
+`working`, `reader`, `triage`, `distiller`, and a `reviewer-<language>` per
+language detected from the project's marker files (`Cargo.toml`, `go.mod`,
+`package.json`, `pyproject.toml`, `requirements.txt`, `pom.xml`,
+`build.gradle`; the daemon checks them through `Libraries::present_files`);
+agents `orchestrator`, `developer`, `finder`, `triage`, `distiller` and the
+reviewers, all on the ONE engine the project resolves (no model tiers), with
+`orchestrator` the default agent. Where agents run is asked ONCE at a terminal
+(`host`, `container-rootless`, `container-rootful`); off a terminal it is
+`--runtime`. The answer is written EXPLICITLY as the runtime of every agent
+binding made, never an inherited default. With no runtime (off a terminal,
+no `--runtime`) the profiles are made, NO agents are, and init says so. A
+re-run makes nothing. `--bare` (which replaced `--no-default-remote`) means no
+default remote, no default profiles and no agents. Choosing models is the
+`init prompt`'s job: it tells the LLM to research the engine's CURRENT models by
+live web search, suggest one per agent (cheap for finder and triage, strong
+for developer and reviewers) and apply them with the user's OK.
+
 ## Distill (plan step 5, finishes M3; owner T30, S51, OD-38, OD-39)
 
 A distilled form names its source: each `.distilled.md` records, in its

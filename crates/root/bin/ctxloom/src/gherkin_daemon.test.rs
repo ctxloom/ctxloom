@@ -466,7 +466,7 @@ pub(super) fn set_up_and_running(w: &mut World, dir: &Path, harp: &str) {
     assert!(git.success(), "the directory is a repository");
     let env = env_of(w);
     let env = env_pairs(&env);
-    let made = w.common.project.run_in_with(dir, &env, &["init"]);
+    let made = w.common.project.run_in_with(dir, &env, &["init", "--bare"]);
     assert_eq!(made.code, 0, "{}", made.said());
     let seeded =
         w.common
@@ -1788,7 +1788,7 @@ fn second_project(w: &mut World, name: String) {
     let ran = w
         .common
         .project
-        .run_in_with(&dir, &env_pairs(&env), &["init"]);
+        .run_in_with(&dir, &env_pairs(&env), &["init", "--bare"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     w.daemon_spec.second = Some(dir);
 }

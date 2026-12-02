@@ -194,7 +194,14 @@ feature file; it belongs in git history.
   no additional repositories were asked for. A clone that fails (offline) does not fail
   init: the remote stays registered and a coded notice says its content was not fetched.
   `init prompt` tells the LLM to ask which repositories to add and pass them as
-  `--remote`. The prompts change only with a ctxloom release.
+  `--remote`. A first `init` also makes default profiles (orchestrator, working,
+  reader, triage, distiller, and a reviewer per language detected from the project's
+  marker files) and, once where agents run is chosen (one question at a terminal,
+  `--runtime` off one), the agents on them, each with that runtime written explicitly,
+  all on the project's one engine. Without a runtime there are profiles and no agents,
+  and init says so. `--bare` skips the default remote, profiles and agents. Models are
+  chosen by the init prompt, which researches current ones on the live web. The prompts
+  change only with a ctxloom release.
 
 ### Specs
 - **Journeys are use cases; cli features are contracts.** A journey (`features/journeys/`)

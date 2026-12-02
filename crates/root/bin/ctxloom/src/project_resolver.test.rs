@@ -463,7 +463,7 @@ fn test_a_dry_run_whose_daemon_cannot_start_fails_with_the_clients_error() {
 #[test]
 fn test_init_names_the_project_a_read_then_names() {
     let project = Project::configured();
-    let init = project.run_in(project.dir(), &["init", "--format", "json"]);
+    let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
     assert_eq!(init.code, 0, "init: {}", init.said());
     assert!(project.exists(".ctxloom/project-id"), "init minted it");
     let id = project.read(".ctxloom/project-id");
@@ -485,7 +485,7 @@ fn test_init_names_the_project_a_read_then_names() {
 #[test]
 fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
     let project = Project::bare_in_git();
-    let init = project.run_in(project.dir(), &["init", "--format", "json"]);
+    let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
     assert_eq!(init.code, 0, "init: {}", init.said());
     let old = project
         .read(".ctxloom/project-id")
@@ -500,7 +500,7 @@ fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
     files::remove_tree(project.dir().join(".ctxloom"));
     project.git(&["init", "-q"]);
     project.git(&["commit", "-q", "--allow-empty", "-m", "another repository"]);
-    let again = project.run_in(project.dir(), &["init", "--format", "json"]);
+    let again = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
     assert_eq!(again.code, 0, "re-bound: {}", again.said());
     let new = project
         .read(".ctxloom/project-id")
@@ -531,7 +531,7 @@ fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
 #[test]
 fn test_an_init_remote_on_an_unnamed_ctxloom_names_the_project_and_registers_it() {
     let project = Project::bare_in_git();
-    let init = project.run_in(project.dir(), &["init", "--format", "json"]);
+    let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
     assert_eq!(init.code, 0, "init: {}", init.said());
     // As a clone has it: the `.ctxloom` tracked, no id, nothing bound.
     files::remove(project.dir().join(".ctxloom/project-id"));
@@ -540,6 +540,7 @@ fn test_an_init_remote_on_an_unnamed_ctxloom_names_the_project_and_registers_it(
         project.dir(),
         &[
             "init",
+            "--bare",
             "--remote",
             "file:///nowhere/acceptance-remote.git",
             "--format",
@@ -570,7 +571,7 @@ fn test_an_init_remote_on_an_unnamed_ctxloom_names_the_project_and_registers_it(
 #[test]
 fn test_a_command_where_the_roots_ctxloom_names_another_repositorys_project_is_refused() {
     let project = Project::bare_in_git();
-    let init = project.run_in(project.dir(), &["init", "--format", "json"]);
+    let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
     assert_eq!(init.code, 0, "init: {}", init.said());
     let listed = project.run_in(project.dir(), &["session", "list", "--format", "json"]);
     assert_eq!(listed.code, 0, "session list: {}", listed.said());

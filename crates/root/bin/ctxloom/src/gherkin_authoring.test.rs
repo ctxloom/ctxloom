@@ -329,7 +329,7 @@ impl World {
         let dir = self.common.project.dir().to_path_buf();
         if !files::exists(dir.join(".git")) {
             git_in(&dir, &["init", "-q", "-b", "main"]);
-            self.run_ok(Place::Team, "ctxloom init");
+            self.run_ok(Place::Team, "ctxloom init --bare");
             let origin = self.team_origin();
             files::mkdirs(origin.parent().expect("a parent"));
             git_in(
@@ -356,7 +356,7 @@ impl World {
         self.standards_repository();
         let dir = self.standards_dir();
         if !files::exists(dir.join(".ctxloom/config.yaml")) {
-            self.run_ok(Place::Standards, "ctxloom init");
+            self.run_ok(Place::Standards, "ctxloom init --bare");
         }
         if !files::exists(dir.join(TREE).join("bundle.yaml")) {
             self.stage_edit("house-style.md", HOUSE_STYLE);

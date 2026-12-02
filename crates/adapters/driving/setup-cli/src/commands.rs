@@ -73,8 +73,10 @@ fn init() -> Command {
         .about("Set up ctxloom in this project (or re-run it)")
         .long_about(
             "A first init registers ctxloom-default (github.com/ctxloom/ctxloom-default) as a \
-             trusted remote; --bare leaves it out. At a terminal it asks to confirm \
-             that, then asks for more bundle repositories one at a time (owner/repo or URL, a \
+             trusted remote and makes default profiles and agents (one question at a \
+             terminal asks where agents run: host, container-rootless or container-rootful; \
+             off a terminal pass --runtime, or no agents are made); --bare leaves all of \
+             that out. At a terminal it asks to confirm the remote, then asks for more bundle repositories one at a time (owner/repo or URL, a \
              blank line to finish), each registered as --remote registers it. Off a terminal \
              nothing is asked: only the flags apply, and the output says no additional \
              repositories were asked for.",

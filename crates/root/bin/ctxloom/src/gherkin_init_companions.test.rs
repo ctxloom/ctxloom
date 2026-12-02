@@ -112,10 +112,10 @@ impl World {
             typed.push('\n');
         }
         typed.push_str(&answer("Add companions by name?"));
-        // Then the default remote's confirmation (declined: the scenarios
-        // stay off the network), the end of the repositories asked for (a
-        // blank line), and the restart (declined).
-        typed.push_str("\nn\n\nn\n");
+        // Then the end of the repositories asked for (a blank line: the
+        // scenarios run `init --bare`, which asks no default-remote
+        // confirmation and no runtime), and the restart (declined).
+        typed.push_str("\n\nn\n");
         typed
     }
 

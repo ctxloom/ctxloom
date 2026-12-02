@@ -20,7 +20,7 @@ Feature: Companions shape how a project is set up
     # substitution: Alice names each companion when init offers, before the interview; the Thens say what the interview carries.
     Given her company ships a companion "acme" carrying the company's onboarding steps
     And her own tooling ships a companion "alice-tools" carrying her setup preferences
-    When Alice runs "ctxloom init" at a terminal, answering:
+    When Alice runs "ctxloom init --bare" at a terminal, answering:
       | question                | answer           |
       | Add companions by name? | acme alice-tools |
     And she takes the setup interview it starts
@@ -40,7 +40,7 @@ Feature: Companions shape how a project is set up
       ctxloom companion add acme
       ctxloom companion add alice-tools
       ctxloom companion disable acme
-      ctxloom init
+      ctxloom init --bare
       """
     Then the setup interview includes ctxloom's own setup guidance
     And it does not include the company's onboarding steps
@@ -52,7 +52,7 @@ Feature: Companions shape how a project is set up
     # substitution: Alice names the company's companion when init offers, then takes the interview with her real assistant.
     Given her company ships a companion "acme" whose setup guidance asks her assistant to confirm a company codeword
     And Alice's assistant is a real <engine> assistant
-    When Alice runs "ctxloom init" at a terminal, answering:
+    When Alice runs "ctxloom init --bare" at a terminal, answering:
       | question                | answer |
       | Add companions by name? | acme   |
     And she takes the setup interview it starts

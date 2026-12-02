@@ -126,7 +126,7 @@ fn is_setup_write(line: &str) -> bool {
     let first = |verb: &str| words.first().map(String::as_str) == Some(verb);
     let second = |verb: &str| words.get(1).map(String::as_str) == Some(verb);
     (first("deps") && (second("pull") || second("upgrade")))
-        || first("init") && words.len() == 1
+        || first("init") && !second("prompt")
         || first("manage") && words.iter().any(|w| w == "install")
         || first("materialize")
         || first("session") && (second("keep") || second("rename") || second("import"))
@@ -981,6 +981,7 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
         "ctxloom deps pull",
         "ctxloom deps upgrade --yes",
         "ctxloom init",
+        "ctxloom init --bare --format json",
         "ctxloom manage install --engine claude-code --no-pull",
         "ctxloom manage gitignore install",
         "ctxloom materialize --target out --yes",

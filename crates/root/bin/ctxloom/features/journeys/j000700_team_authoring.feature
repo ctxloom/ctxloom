@@ -38,7 +38,7 @@ Feature: A team's standards, authored once in a repository of their own, reach e
     # assistant sets it up as content for others rather than as a codebase.
     When Carol sets ctxloom up in "team-standards":
       """
-      ctxloom init
+      ctxloom init --bare
       """
     And she tells her assistant in the setup interview:
       """

@@ -66,3 +66,11 @@ fn test_the_answer_hint_is_in_a_row_only_while_asks_wait() {
     assert!(scope_row(Scope::Table, true, WIDE).contains("1-9 answer"));
     assert!(!scope_row(Scope::Table, false, WIDE).contains("answer"));
 }
+
+#[test]
+fn test_the_two_title_hints_say_what_each_does() {
+    let row = scope_row(Scope::Table, false, WIDE);
+    assert!(row.contains("t set title"), "{row:?}");
+    assert!(row.contains("g regenerate title"), "{row:?}");
+    assert!(!row.contains("retitle"), "{row:?}");
+}

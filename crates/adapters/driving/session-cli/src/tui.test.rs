@@ -443,8 +443,8 @@ fn test_the_bottom_bar_is_two_rows_the_screens_own_above_the_general() {
 #[test]
 fn test_a_screens_own_hint_is_not_on_the_general_row_and_the_reverse() {
     let table = toned();
-    assert!(screen_row(&table).contains("f filter"));
-    assert!(!last_line(&table).contains("f filter"));
+    assert!(screen_row(&table).contains("m message"));
+    assert!(!last_line(&table).contains("m message"));
     let log = Frame {
         log_focused: true,
         ..toned()
@@ -462,13 +462,7 @@ fn test_a_screen_row_too_long_for_the_terminal_ends_in_an_ellipsis() {
 #[test]
 fn test_the_screen_row_names_the_tables_session_keys_and_the_bottom_one_the_general_keys() {
     let own = screen_row(&toned());
-    for key in [
-        "enter/d details",
-        "m message",
-        "c close",
-        "x stop",
-        "f filter",
-    ] {
+    for key in ["enter/d details", "m message", "c close", "x stop"] {
         assert!(own.contains(key), "{key} in {own:?}");
     }
     let general = last_line(&toned());
@@ -944,7 +938,7 @@ fn test_the_line_above_the_bottom_one_names_the_keys_that_act_on_the_session() {
 fn test_the_footer_names_the_details_key_and_the_title_keys_within_a_narrow_terminal() {
     let buffer = buffer_of(&toned(), true);
     let above: String = (0..80).map(|x| buffer[(x, 22)].symbol()).collect();
-    for key in ["enter/d details", "t title", "g retitle"] {
+    for key in ["enter/d details", "t set title", "g regenerate title"] {
         assert!(above.contains(key), "{key} in {above:?}");
     }
     assert!(

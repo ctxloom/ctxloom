@@ -77,7 +77,7 @@ BEFORE: nothing says what the keys are.
 AFTER (the last two lines of the screen, dim):
 
 ```
- enter/d details  m message  t title  g retitle  c close  x stop  f filter …
+ enter/d details  m message  t set title  g regenerate title  c close  x stop  f filter …
  tab next pane  q quit
 ```
 

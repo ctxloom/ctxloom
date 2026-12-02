@@ -101,11 +101,13 @@ impl fmt::Debug for PipedProcess {
 
 /// The handle of a process that never ran: it is over from the start, with
 /// no exit and the reason as its detail, and there is nothing to end.
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NeverStarted {
     detail: String,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl NeverStarted {
     pub fn because(detail: &str) -> NeverStarted {
         NeverStarted {
@@ -124,6 +126,7 @@ impl NeverStarted {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl ProcessControl for NeverStarted {
     fn pid(&self) -> u32 {
         0
@@ -146,6 +149,7 @@ impl ProcessControl for NeverStarted {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl PipedProcess {
     /// Pipes with nothing on them and a process that never ran, for a fake
     /// launcher whose children are scripted.

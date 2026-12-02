@@ -97,7 +97,9 @@ pub use permit::{
     carried, carriers_for, credential_set, owned_names, permits, Permits, CARRIER_PREFIX,
     PERMIT_PREFIX,
 };
-pub use process::{NeverStarted, PipedProcess, ProcessControl, ProcessError, Waited};
+#[cfg(any(test, feature = "test-support"))]
+pub use process::NeverStarted;
+pub use process::{PipedProcess, ProcessControl, ProcessError, Waited};
 pub use program::{check_batch_arguments, is_batch_file, BatchArguments, ProgramNotFound};
 pub use records::{check_rel, RecordsError, SessionRecords};
 #[cfg(any(test, feature = "test-support"))]

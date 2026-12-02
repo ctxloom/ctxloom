@@ -111,6 +111,16 @@ fn a_commands_debug_shows_no_credential_value() {
 struct Searchless;
 
 impl RunnerLauncher for Searchless {
+    fn launch_piped(
+        &self,
+        _: &crate::TurnCommand,
+    ) -> Result<crate::PipedProcess, crate::LaunchFailure> {
+        Err(crate::LaunchFailure {
+            deterministic: true,
+            detail: "this launcher hosts no piped process".to_string(),
+        })
+    }
+
     fn launch(&self, _: &TurnCommand, _: &Limits) -> Result<Box<dyn Running>, LaunchFailure> {
         unreachable!("never launched")
     }

@@ -776,15 +776,11 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
     }
 }
 
-/// The runtime every start of this launcher is on: its launcher spawns on the
-/// host, and says so in `RunnerStarted`.
-const RUNTIME: &str = "host";
-
 /// The launcher's word that the runner is spawned: the runtime it runs on,
 /// where (`cwd`, its placed workspace), and the pid the spawn gave.
 fn runner_started(cwd: Option<&str>, pid: u32) -> RunnerFact {
     RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
-        runtime: RUNTIME.to_string(),
+        runtime: isolation_axes::Runtime::HOST_WORD.to_string(),
         workspace: cwd.unwrap_or_default().to_string(),
         pid,
     })

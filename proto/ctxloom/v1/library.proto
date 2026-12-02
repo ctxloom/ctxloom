@@ -157,8 +157,8 @@ message SourcedDocument {
 
 // The runtime an agent runs in, and what its own replaced (never silent):
 // `overrides` the value that would have stood, `overrides_source` its
-// layer, `change` how they differ (`weakens`, `strengthens`,
-// `ownership-swap`). was: RuntimeSetting.
+// layer, `change` how they differ (`weakens` or `strengthens`). was:
+// RuntimeSetting.
 message RuntimeSetting {
   // The runtime the agent runs in (`host`, `container-rootless`,
   // `container-rootful`).
@@ -170,8 +170,8 @@ message RuntimeSetting {
   string overrides = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The layer `overrides` came from.
   string overrides_source = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // How the value differs from `overrides`: `weakens`, `strengthens` or
-  // `ownership-swap`; empty when nothing was replaced.
+  // How the value differs from `overrides`: `weakens` or `strengthens`;
+  // empty when nothing was replaced.
   string change = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 

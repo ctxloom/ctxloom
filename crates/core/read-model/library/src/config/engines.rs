@@ -65,18 +65,26 @@ pub struct Sourced<T> {
 /// How a runtime differs from the one another layer would have given.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Change {
-    /// A container runtime replaced by the host: nothing contains the engine.
+    /// A runtime replaced by one lower in isolation-axes' order (a container
+    /// by the host, or rootless by rootful), or by a word the axes do not
+    /// know: it cannot be shown to be no weaker.
     Weakens,
-    /// The host replaced by a container.
+    /// A runtime replaced by one higher in that order.
     Strengthens,
 }
 
 /// The isolation guard: what moving from runtime `from` to runtime `to` is,
 /// `None` when they are the same. Pure; the order is `isolation-axes`':
 /// host < container-rootful < container-rootless. A word the axes do not know
-/// is none the guard can rank: the schema refuses it where the config is read.
+/// cannot be ranked, so a change to or from one is `Weakens`: a typo over a
+/// default is never silently restated.
 pub fn runtime_change(from: &str, to: &str) -> Option<Change> {
-    let (from, to) = (Runtime::of(from).ok()?, Runtime::of(to).ok()?);
+    if from == to {
+        return None;
+    }
+    let (Ok(from), Ok(to)) = (Runtime::of(from), Runtime::of(to)) else {
+        return Some(Change::Weakens);
+    };
     match from.rank().cmp(&to.rank()) {
         Ordering::Equal => None,
         Ordering::Greater => Some(Change::Weakens),

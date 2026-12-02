@@ -310,8 +310,11 @@ fn runtime_change_ranks_host_rootful_rootless() {
         runtime_change("container-rootful", "container-rootless"),
         Some(Change::Strengthens)
     );
-    // a word the axes do not know is no change the guard can rank
-    assert_eq!(runtime_change("host", "laptop"), None);
+    // a word the axes do not know cannot be shown to be no weaker: it weakens,
+    // and a word restated is still no change
+    assert_eq!(runtime_change("host", "laptop"), Some(Change::Weakens));
+    assert_eq!(runtime_change("laptop", "host"), Some(Change::Weakens));
+    assert_eq!(runtime_change("laptop", "laptop"), None);
     assert_eq!(runtime_change("host", "host"), None);
     assert_eq!(
         runtime_change("container-rootless", "container-rootless"),

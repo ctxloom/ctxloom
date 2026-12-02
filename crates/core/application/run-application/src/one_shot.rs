@@ -1702,7 +1702,7 @@ fn names_taken(harp: &str) -> CoreError {
     };
     CoreError::Refused {
         code: rejection.code().to_string(),
-        args: BTreeMap::new(),
+        args: BTreeMap::from([("harp".to_string(), harp.to_string())]),
     }
 }
 

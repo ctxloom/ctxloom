@@ -15,7 +15,7 @@ use daemon_api_contract::{ApiError, ApiRefusal};
 
 #[test]
 fn test_every_need_init_asks_is_optional_and_keeps_its_kind() {
-    let asked: Vec<v1::Need> = needs::needs(&["mempalace".to_string()])
+    let asked: Vec<v1::Need> = needs::needs(&["mempalace".to_string()], true)
         .iter()
         .map(need_of)
         .collect();

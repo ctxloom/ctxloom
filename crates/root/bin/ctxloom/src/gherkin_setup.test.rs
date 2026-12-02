@@ -159,7 +159,7 @@ fn receives_company(w: &mut World) {
 
 /// The marker the interview's opening prompt carries, and so the stub knows
 /// it is the interview: a heading from the end of the setup interview body.
-const INTERVIEW_MARK: &str = "Phase 5 \u{2014} Close";
+const INTERVIEW_MARK: &str = "Step 5 \u{2014} Content, then close";
 
 /// What scenario 2 keeps between steps.
 #[derive(Default)]
@@ -293,9 +293,11 @@ fn accepts_restart(w: &mut World) {
     w.common.set_env("CTXLOOM_TEST_TERMINAL", "1".to_string());
     w.before_run();
     let init = w.setup.init.clone();
-    // Init's companion question (M4), answered with none, before the
+    // Init's companion question (M4), answered with none; the end of the
+    // repositories asked for, a blank line (the journey runs `init --bare`,
+    // which asks no default-remote confirmation and no runtime); then the
     // restart's.
-    let typed = format!("{}\ny\n", w.setup.answers);
+    let typed = format!("{}\n\ny\n", w.setup.answers);
     w.common_mut().run_lines(&init, &typed);
 }
 

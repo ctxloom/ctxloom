@@ -533,7 +533,7 @@ content tree.
 
 INIT ANSWERS ONE MESSAGE (owner ruling 2026-11-19, batch 3; ruling 146): the
 apply's `InitProjectRequest` carries each `--remote` (`remotes`, additive,
-named `personal`, `personal-2`, ...) and the apply, after the project is
+named `personal`, `personal-2`, ...), and a first init's ctxloom-default and typed repositories (the last section of "Built-in content") and the apply, after the project is
 made, registers each as `remote create` registers it
 (`Api::create_remote_write`) and each companion its answers accepted as
 `companion add` does, each under a request id derived from the init's own
@@ -5092,7 +5092,7 @@ in the project `stale` where a dry `materialize --yes` of the default
 agent's profiles, for the kinds the record says it claimed, would change or
 take something out.
 
-## Built-in content (owner rulings 110, 111, narrowed by 117, 123, 126-128)
+## Built-in content (owner rulings 110, 111, narrowed by 117, 123, 126-128; init's remotes, ruling of 2026-12-02)
 
 ctxloom ships ONE bundle in the binary, `ctxloom`, its operational prompts:
 `prompts/setup-interview.md` (the interview `ctxloom init` opens with and
@@ -5105,8 +5105,9 @@ model with, read through the catalog as init's interview is), in
 carries no fragment, profile or tag, no profile includes it, and no session
 is handed it; only the init and distill activities read it. The four
 ctxloom-default bundles are no longer built in, and `init` and `config
-create` seed a BARE `default` profile that inherits nothing (accepted cost: a
-fresh project has no coding guidance until a remote is added). The catalog
+create` scaffold a BARE `default` profile that names no bundle; a first
+`init` then registers ctxloom-default and makes that profile include its
+general bundles (see the last paragraph of this section). The catalog
 lists it under the read-only built-in origin `ctxloom/builtin` (ruling 127;
 `Catalog::with_builtins`, joined by the composition root through
 `Library::with_builtins`; `bundle list` gives `origin: BUILTIN` (OD-40) in
@@ -5125,10 +5126,54 @@ refused (`library-application-write-builtin-read-only`), its fix naming the
 override (`bundle export ctxloom <bundles dir>`); an export, and an import of
 the name, are not writes to it. Under `test-support` only,
 `CTXLOOM_TEST_NO_BUILTINS` withholds it, so the Go-parity and Go-ported tests
-(`Project::on_gos_catalog`) hold the catalog Go had. `init` and `config
-create` seed no remote (the registry is empty) and `init` pulls nothing.
-Divergence from Go: Go seeded and cloned the `ctxloom-default` remote and
-pulled the profile's dependencies; that repository stays an ordinary remote.
+(`Project::on_gos_catalog`) hold the catalog Go had. `config create` seeds no remote (the registry is empty). A FIRST `init`
+registers ctxloom-default (`init_application::DEFAULT_REMOTE_ID` and
+`DEFAULT_REMOTE_URL`, `https://github.com/ctxloom/ctxloom-default`; owner
+ruling 2026-12-02, which supersedes rulings 110 and 111 for `init`) as a
+trusted remote through the path `--remote` takes (`InitRemote` in
+`InitProjectRequest.remotes`, then `remote create`'s register-and-clone), so a
+first run has content to browse. `--bare` leaves it out. At a
+terminal the CLI confirms it as `[Y/n]`, then asks for more repositories one at
+a time (`owner/repo` or a URL, a blank line to finish), each added as
+`--remote` adds one (named `personal`, `personal-2`, ...). Off a terminal
+nothing is asked: the flags alone apply, and the output says no additional
+repositories were asked for (text: a line on stdout; json:
+`additional_remotes_note`, set by the client, which knows whether it asked).
+A re-run asks nothing and registers only what `--remote` names. A clone that
+fails (offline) never fails init: the remote stays registered and the coded
+notice `deps-application-notice-remote-not-fetched` says its content was not
+fetched. A first `init` that registers ctxloom-default also makes the `default`
+profile INHERIT its general bundles (owner ruling 2026-12-02, superseding 117 for
+`init`): `init_application::default_profile_bundles` (`ctxloom-default/conduct`,
+`/code-quality`, `/ai-coding-general`), added by `daemon_api::init_setup::inheritance`
+as `profile edit --add-bundle` adds them. The inheritance is written once the remote
+is REGISTERED, whether or not its clone fetched anything; the failed-clone notice
+says to run `ctxloom deps pull`, and a `ctxloom run` before it fails naming `deps pull`
+(init.feature proves it). `--bare`, and declining the remote at the prompt,
+leave the profile bare. `init prompt` tells the LLM to ask which repositories to
+add and pass them as `--remote`.
+
+A first `init` also makes the DEFAULT SETUP (`init_application::setup`, written
+by `daemon_api::init_setup` through the existing `library_write` use cases):
+profiles `orchestrator` (it includes `ctxloom#fragments/delegate-to-children`),
+`working`, `reader`, `triage`, `distiller`, and a `reviewer-<language>` per
+language detected from the project's marker files (`Cargo.toml`, `go.mod`,
+`package.json`, `pyproject.toml`, `requirements.txt`, `pom.xml`,
+`build.gradle`; the daemon checks them through `Libraries::present_files`);
+every one of those profiles takes the project's `default` profile as its
+parent (the library refuses a profile with neither a parent nor a bundle, and
+that is where the inherited general bundles live); agents `orchestrator`,
+`developer`, `finder`, `triage`, `distiller` and the reviewers, all on the ONE engine the project resolves (no model tiers), with
+`orchestrator` the default agent. Where agents run is asked ONCE at a terminal
+(`host`, `container-rootless`, `container-rootful`); off a terminal it is
+`--runtime`. The answer is written EXPLICITLY as the runtime of every agent
+binding made, never an inherited default. With no runtime (off a terminal,
+no `--runtime`) the profiles are made, NO agents are, and init says so. A
+re-run makes nothing. `--bare` (which replaced `--no-default-remote`) means no
+default remote, no default profiles and no agents. Choosing models is the
+`init prompt`'s job: it tells the LLM to research the engine's CURRENT models by
+live web search, suggest one per agent (cheap for finder and triage, strong
+for developer and reviewers) and apply them with the user's OK.
 
 ## Distill (plan step 5, finishes M3; owner T30, S51, OD-38, OD-39)
 

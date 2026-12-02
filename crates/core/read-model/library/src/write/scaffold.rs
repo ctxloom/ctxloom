@@ -3,7 +3,9 @@
 //! remotes registry and the seeded default profile. The two texts were Go's
 //! `resources/` at release/0.7 ca14d6046; they diverge from Go by owner
 //! rulings 110, 111 and 117: the registry seeds no remote (Go's seeded
-//! `ctxloom-default`), and the profile is bare: it inherits nothing. And the
+//! `ctxloom-default`), and the scaffold's profile is bare: it names no bundle (a
+//! first `init` adds ctxloom-default's general bundles after it, owner ruling
+//! 2026-12-02, which narrows 117 to the scaffold). And the
 //! nested
 //! `.ctxloom/.gitignore` of ctxloom's private state, which `manage gitignore
 //! install` writes too, and which doctor checks for.

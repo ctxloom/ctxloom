@@ -377,6 +377,50 @@ fn remotes_of(sub: &ArgMatches) -> Vec<v1::InitRemote> {
         .unwrap_or_default()
 }
 
+/// The remotes a first init registers, and whether anyone was asked for more:
+/// ctxloom-default unless `--bare` (at a terminal, confirmed
+/// first), then each `--remote`, then each repository she types at a terminal
+/// until a blank line, each named as `--remote`'s are.
+struct Remotes {
+    list: Vec<v1::InitRemote>,
+    /// She was asked for additional repositories (a terminal, a first init).
+    asked: bool,
+}
+
+fn remotes_for_first_init(sub: &ArgMatches, terminal: &dyn Terminal) -> Remotes {
+    let mut list = Vec::new();
+    let at_terminal = terminal.is_terminal();
+    if !sub.get_flag("bare")
+        && (!at_terminal || terminal.confirm(init_application::DEFAULT_REMOTE_QUESTION))
+    {
+        list.push(v1::InitRemote {
+            remote_id: init_application::DEFAULT_REMOTE_ID.to_string(),
+            url: init_application::DEFAULT_REMOTE_URL.to_string(),
+            forge: String::new(),
+        });
+    }
+    let forge = sub.get_one::<String>("forge").cloned().unwrap_or_default();
+    let mut personal = remotes_of(sub);
+    if at_terminal {
+        while let Some(typed) = terminal.ask(init_application::MORE_REMOTES_QUESTION, "") {
+            let url = typed.trim();
+            if url.is_empty() {
+                break;
+            }
+            personal.push(v1::InitRemote {
+                remote_id: personal_name(personal.len()),
+                url: url.to_string(),
+                forge: forge.clone(),
+            });
+        }
+    }
+    list.extend(personal);
+    Remotes {
+        list,
+        asked: at_terminal,
+    }
+}
+
 /// What the apply answered of the companions and the remotes, said in
 /// text: each companion added, each one that was not (a warning), each
 /// remote added, each one that would not register (a warning); init goes on.
@@ -422,6 +466,47 @@ fn say_registered(
     Ok(())
 }
 
+/// What the apply answered of the default setup, said in text: each profile
+/// and agent made, where the agents run, the default agent, each write that
+/// failed (a warning), and why no agents were made when none were.
+fn say_setup(
+    done: &v1::InitProjectResponse,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    catalog: &Catalog,
+) -> Result<(), Failure> {
+    for made in &done.setup {
+        match (made.kind.as_str(), made.outcome.as_str()) {
+            ("profile", "created") => writeln!(out, "Created profile \"{}\"", made.name),
+            ("agent", "created") => writeln!(out, "Created agent \"{}\"", made.name),
+            ("inherit", "created") => writeln!(
+                out,
+                "Profile \"{}\" includes the general bundles of ctxloom-default",
+                made.name
+            ),
+            ("default-agent", "created") => writeln!(out, "Default agent: {}", made.name),
+            _ => {
+                let why = Notice::text(format!(
+                    "failed to create {} \"{}\": {}",
+                    made.kind,
+                    made.name,
+                    made.error.as_ref().map_or("", |e| e.text.as_str())
+                ));
+                say_warning(&why, PROG, Format::Text, catalog, err);
+                Ok(())
+            }
+        }
+        .map_err(output)?;
+    }
+    if !done.setup_runtime.is_empty() {
+        writeln!(out, "Agents run in: {}", done.setup_runtime).map_err(output)?;
+    }
+    if !done.setup_note.is_empty() {
+        writeln!(out, "{}", done.setup_note).map_err(output)?;
+    }
+    Ok(())
+}
+
 fn init(
     uses: &UseCases<'_>,
     sub: &ArgMatches,
@@ -446,8 +531,15 @@ fn init(
     // answers, off one nobody does and each question keeps its suggestion
     // unwritten; then the apply creates the project whole.
     let at_terminal = uses.terminal.is_terminal();
+    let bare = sub.get_flag("bare");
+    let runtime = sub
+        .get_one::<String>("runtime")
+        .cloned()
+        .unwrap_or_default();
     let preview = uses.initializing.init_project(v1::InitProjectRequest {
         validate_only: true,
+        bare,
+        runtime: runtime.clone(),
         caller: v1::Caller::of(
             Some(uses.globals.clone()),
             Some(v1::Presentable {
@@ -462,15 +554,31 @@ fn init(
     } else {
         Vec::new()
     };
+    // The default remote and the repository questions are a first init's, as
+    // its other questions are: a re-run registers what `--remote` names and
+    // asks nothing.
+    let remotes = if preview.existed {
+        Remotes {
+            list: remotes_of(sub),
+            asked: true,
+        }
+    } else {
+        remotes_for_first_init(sub, uses.terminal)
+    };
     let mut done = uses.initializing.init_project(v1::InitProjectRequest {
         etag: preview.etag.clone(),
         answers,
-        remotes: remotes_of(sub),
+        remotes: remotes.list,
+        bare,
+        runtime,
         caller: v1::Caller::of(Some(uses.globals.clone()), None),
         ..v1::InitProjectRequest::default()
     })?;
     say_v1(&done.notices, format, catalog, err);
     uses.initializing.bind_project(&done.project_id)?;
+    if !remotes.asked {
+        done.additional_remotes_note = init_application::NO_ADDITIONAL_REMOTES_ASKED.to_string();
+    }
     if format == Format::Json {
         // ONE message (ruling 146): what the apply answered, its notices
         // (and each remote's) said, so not in it.
@@ -483,6 +591,10 @@ fn init(
     } else {
         say_created(&done, out)?;
         say_registered(&done, catalog, out, err)?;
+        say_setup(&done, out, err, catalog)?;
+        if !done.additional_remotes_note.is_empty() {
+            writeln!(out, "{}", done.additional_remotes_note).map_err(output)?;
+        }
     }
     // Delegated agents authenticate with a token the human mints and
     // exports; init guides her to it, and never blocks on it or asks for it.

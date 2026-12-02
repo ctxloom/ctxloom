@@ -251,6 +251,19 @@ impl daemon_api::Libraries for ProjectLibraries {
         app.path.parent().map(|root| root.display().to_string())
     }
 
+    fn present_files(&self, root: &str, env: &[(String, String)], names: &[&str]) -> Vec<String> {
+        let wiring = self.at(root, env);
+        let fs = wiring.fs();
+        names
+            .iter()
+            .filter(|name| {
+                fs.exists(&std::path::Path::new(root).join(name))
+                    .unwrap_or(false)
+            })
+            .map(ToString::to_string)
+            .collect()
+    }
+
     fn read(
         &self,
         dir: &str,

@@ -44,7 +44,7 @@ fn envelope(stderr: &str) -> Value {
 fn both(config: &str) -> [(i32, Value); 2] {
     let project = project(config);
     let run = project.run_with(&TERMINAL, &["run"]);
-    let init = project.run_input(&["init"], "y\n", &TERMINAL);
+    let init = project.run_input(&["init", "--bare"], "y\n", &TERMINAL);
     [run, init].map(|ran| (ran.code, envelope(&ran.stderr)))
 }
 

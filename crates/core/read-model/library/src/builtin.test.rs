@@ -133,3 +133,78 @@ fn test_the_interview_and_fragment_name_no_retired_delegation_tool() {
         assert!(!text.contains("agent_report"));
     }
 }
+
+// A model that runs `ctxloom init` has no terminal to be asked at, so the
+// prompt tells it to ask the person which bundle repositories to add and to
+// pass each as --remote; ctxloom-default is already added unless
+// --bare says otherwise.
+#[test]
+fn test_the_interview_tells_the_llm_to_ask_which_repos_to_add_and_pass_them_as_remote() {
+    let words = SETUP_INTERVIEW
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(words.contains("ask the user which additional bundle repositories to add"));
+    assert!(words.contains("--remote <owner/repo or URL>"));
+    assert!(words.contains("--runtime <host|container-rootless|container-rootful>"));
+    assert!(words.contains("--bare"));
+}
+
+// ctxloom picks no model; the prompt has the LLM research the engine's CURRENT
+// models on the live web, never from its training data, suggest a cheap model
+// for finder and triage and a strong one for developer and reviewers, and
+// apply them only with the user's agreement.
+#[test]
+fn test_the_interview_has_the_llm_research_current_models_on_the_web_and_suggest_per_agent() {
+    let words = SETUP_INTERVIEW
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(words.contains("live web search"));
+    assert!(words.contains("Do not answer from your training data"));
+    assert!(words.contains("**cheap and fast** for `finder`, `triage` and `distiller`"));
+    assert!(words.contains("**strong** for `developer` and the `reviewer-*` agents"));
+    assert!(words.contains("Apply only what the user agrees to"));
+    assert!(words.contains("ctxloom agent edit <name> --model <model>"));
+}
+
+// Init made the agents, so the prompt asks nothing it already knows: the
+// runtime is asked only when there are no agents, and written on every one.
+#[test]
+fn test_the_interview_asks_where_agents_run_only_when_init_made_none() {
+    let words = SETUP_INTERVIEW
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(words.contains("**If there are no agents**"));
+    assert!(words.contains("If there are agents, do not ask this at all."));
+    assert!(words.contains("Pass `--runtime` on every agent"));
+}
+
+// The default profile inherits ctxloom-default's general bundles, so the
+// prompt says so, and says how to fetch them when the clone failed.
+#[test]
+fn test_the_interview_says_the_default_profile_includes_the_general_bundles_and_how_to_fetch_them()
+{
+    let words = SETUP_INTERVIEW
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(words.contains("`ctxloom-default/conduct`"));
+    assert!(words.contains("`ctxloom deps pull`"));
+}
+
+// The titler's infrastructure map: both functions are offered, not assumed,
+// and a function with no key is off.
+#[test]
+fn test_the_interview_offers_titling_and_distilling_agents_by_name() {
+    let words = SETUP_INTERVIEW
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(words.contains("infrastructure: {titling: <agent>, distilling: <agent>}"));
+    assert!(words.contains("infrastructure.distilling: distiller"));
+    assert!(words.contains("A function with no key is OFF"));
+    assert!(words.contains("`infrastructure-titling-off`"));
+    assert!(words.contains("opencode on Ollama"));
+}

@@ -102,3 +102,29 @@ fn auth_status_and_a_bare_auth_parse() {
         .is_some());
     assert!(parse(&["auth"]).subcommand_matches("auth").is_some());
 }
+
+#[test]
+fn init_takes_bare_and_a_runtime_and_no_longer_no_default_remote() {
+    let init = |args: &[&str]| {
+        let mut line = vec!["ctxloom", "init"];
+        line.extend(args);
+        nouns()
+            .into_iter()
+            .fold(Command::new("ctxloom"), Command::subcommand)
+            .try_get_matches_from(line)
+    };
+    let m = init(&["--bare"]).expect("parses");
+    assert!(m.subcommand_matches("init").unwrap().get_flag("bare"));
+    for runtime in ["host", "container-rootless", "container-rootful"] {
+        let m = init(&["--runtime", runtime]).expect("parses");
+        assert_eq!(
+            m.subcommand_matches("init")
+                .unwrap()
+                .get_one::<String>("runtime")
+                .map(String::as_str),
+            Some(runtime)
+        );
+    }
+    assert!(init(&["--runtime", "elsewhere"]).is_err());
+    assert!(init(&["--no-default-remote"]).is_err());
+}

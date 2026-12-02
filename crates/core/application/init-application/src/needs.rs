@@ -5,6 +5,7 @@
 //! write is not written. The apply reads its answers back here.
 
 use crate::companions::{offer_question, BY_NAME_ID, COMPANIONS_BY_NAME};
+use crate::setup::{RUNTIME_CHOICES, RUNTIME_ID, RUNTIME_QUESTION};
 use crate::{
     OUTPUT_DIR_QUESTION, OUTPUT_DIR_SUGGESTED, PREMISED_ALWAYS, PREMISED_QUESTION,
     PREMISED_SUGGESTED,
@@ -49,12 +50,16 @@ pub enum Given {
 pub struct Chosen {
     pub output_dir: Option<String>,
     pub premised: Option<String>,
+    /// The runtime every default agent is written with, one of
+    /// [`RUNTIME_CHOICES`].
+    pub runtime: Option<String>,
 }
 
 /// init's needs, in the order they are put: the output folder, the
 /// conditional guidance, an offer of each shipped companion `available` on
-/// the caller's machine, then companions by name.
-pub fn needs(available: &[String]) -> Vec<Need> {
+/// the caller's machine, then companions by name, then (`ask_runtime`: a
+/// default setup that has no `--runtime`) where the agents run.
+pub fn needs(available: &[String], ask_runtime: bool) -> Vec<Need> {
     let mut asked = vec![
         Need {
             id: OUTPUT_DIR_ID.to_string(),
@@ -83,6 +88,15 @@ pub fn needs(available: &[String]) -> Vec<Need> {
             suggestion: String::new(),
         },
     });
+    if ask_runtime {
+        asked.push(Need {
+            id: RUNTIME_ID.to_string(),
+            text: RUNTIME_QUESTION.to_string(),
+            kind: Kind::Choose {
+                choices: RUNTIME_CHOICES.iter().map(ToString::to_string).collect(),
+            },
+        });
+    }
     asked
 }
 
@@ -106,6 +120,13 @@ pub fn chosen(answers: &[(String, Given)]) -> Chosen {
                 } else {
                     PREMISED_SUGGESTED.to_string()
                 });
+            }
+            (RUNTIME_ID, Given::Chosen(word)) => {
+                let word = word.trim().to_lowercase();
+                chosen.runtime = RUNTIME_CHOICES
+                    .iter()
+                    .find(|choice| **choice == word)
+                    .map(ToString::to_string);
             }
             _ => {}
         }

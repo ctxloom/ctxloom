@@ -70,6 +70,7 @@ mod hook_context;
 mod imports;
 mod infrastructure;
 mod init;
+mod init_setup;
 mod legacy_stores;
 mod library_reads;
 pub mod library_writes;

@@ -39,7 +39,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
       Given an empty project directory
       And her daemon root is elsewhere, and her home holds a ctxloom directory of her own
       And a directory "newproj" in her home
-      When I run "ctxloom init --format text" in her home's directory "newproj"
+      When I run "ctxloom init --bare --format text" in her home's directory "newproj"
       Then the command succeeds
       And the output does not contain "already exists"
       And the home's file "newproj/.ctxloom/remotes.yaml" exists
@@ -63,7 +63,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
       Given an empty project directory
       And her daemon root is elsewhere, and her home holds a ctxloom directory of her own
       And a directory "newproj" in her home
-      When I run "ctxloom init --root --format text" in her home's directory "newproj"
+      When I run "ctxloom init --bare --root --format text" in her home's directory "newproj"
       Then the command succeeds
       And the output contains "ctxloom directory already exists"
       And the home's file "newproj/.ctxloom/remotes.yaml" does not exist
@@ -73,7 +73,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
       Given an empty project directory
       And her daemon root is elsewhere, and her home holds a ctxloom directory of her own
       And a directory "newproj" in her home
-      When I run "ctxloom init --root=$PROJECT_DIR --format text" in her home's directory "newproj"
+      When I run "ctxloom init --bare --root=$PROJECT_DIR --format text" in her home's directory "newproj"
       Then the command succeeds
       And the file ".ctxloom/remotes.yaml" exists
       And the home's file "newproj/.ctxloom/remotes.yaml" does not exist
@@ -85,7 +85,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
       And her daemon root is elsewhere, and her home holds a ctxloom directory of her own
       And a directory "newproj" in her home
       And the environment variable "CTXLOOM_ROOT" names the project directory
-      When I run "ctxloom init --format text" in her home's directory "newproj"
+      When I run "ctxloom init --bare --format text" in her home's directory "newproj"
       Then the command succeeds
       And the file ".ctxloom/remotes.yaml" exists
       And the home's file "newproj/.ctxloom/remotes.yaml" does not exist
@@ -96,7 +96,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
       And her daemon root is elsewhere, and her home holds a ctxloom directory of her own
       And a directory "newproj" in her home
       And the environment variable "CTXLOOM_ROOT" names the project directory
-      When I run "ctxloom init --root --format text" in her home's directory "newproj"
+      When I run "ctxloom init --bare --root --format text" in her home's directory "newproj"
       Then the command succeeds
       And the output contains "ctxloom directory already exists"
       And the file ".ctxloom/remotes.yaml" does not exist
@@ -106,7 +106,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
     Scenario: init at a git root makes the project there
       # new: the project root flag, owner ruling 2026-11-22.
       Given an empty project directory that is a git repository
-      When I run "ctxloom init --format text"
+      When I run "ctxloom init --bare --format text"
       Then the command succeeds
       And the file ".ctxloom/remotes.yaml" exists
 
@@ -115,7 +115,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
     Scenario: `--home-dir=<dir>` puts the store there, whatever her home holds
       # new: the daemon root flag, owner ruling 2026-11-23.
       Given an empty project directory that is a git repository
-      When I run "ctxloom init --home-dir=elsewhere --format text"
+      When I run "ctxloom init --bare --home-dir=elsewhere --format text"
       Then the command succeeds
       And the file ".ctxloom/remotes.yaml" exists
       And the file "elsewhere/ctxloom.db" exists
@@ -125,7 +125,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
       # new: the daemon root flag, owner ruling 2026-11-23.
       Given an empty project directory that is a git repository
       And her daemon root is elsewhere, and her home holds a ctxloom directory of her own
-      When I run "ctxloom init --home-dir=flagged --format text"
+      When I run "ctxloom init --bare --home-dir=flagged --format text"
       Then the command succeeds
       And the file "flagged/ctxloom.db" exists
       And the home's file "../daemon-root/ctxloom.db" does not exist
@@ -136,7 +136,7 @@ Feature: the project root — `--root`, `CTXLOOM_ROOT`, and where a project is l
       # new: owner ruling 2026-11-27, application home variables.
       Given an empty project directory that is a git repository
       And her HOME is a session home and `CTXLOOM_HOME` names her real data directory
-      When I run "ctxloom init --format text"
+      When I run "ctxloom init --bare --format text"
       Then the command succeeds
       And the home's file "../real-data/ctxloom.db" exists
       And the home's file "../session-home/.ctxloom/ctxloom.db" does not exist

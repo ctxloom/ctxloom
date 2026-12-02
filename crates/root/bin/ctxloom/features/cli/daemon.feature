@@ -240,7 +240,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | write                                                          |
         | ctxloom session remove amber-swift-owl --yes                   |
         | ctxloom deps upgrade --yes                                     |
-        | ctxloom init                                                   |
+        | ctxloom init --bare                                                   |
         | ctxloom manage install --engine claude-code --no-pull         |
         | ctxloom manage gitignore install                               |
         | ctxloom materialize --target out --yes                         |

@@ -34,6 +34,18 @@ pub trait Libraries: Send + Sync {
     /// `env`, finds (its `.ctxloom`'s directory); none outside a project.
     fn root(&self, dir: &str, env: &[(String, String)]) -> Option<String>;
 
+    /// Which of `names` are files at the directory `root`: what the
+    /// default setup of a first init detects languages from.
+    /// A library that cannot look finds none, so detects no language.
+    fn present_files(
+        &self,
+        _root: &str,
+        _env: &[(String, String)],
+        _names: &[&str],
+    ) -> Vec<String> {
+        Vec::new()
+    }
+
     /// `read` over the library a process at `dir`, in `env`, opens.
     fn read(
         &self,

@@ -78,11 +78,11 @@ impl Deps {
         self.save_registry(&registry)?;
         let warning = match ByAddress(self.remotes.as_ref()).ensure(&remote.url) {
             Ok(()) => String::new(),
-            Err(detail) => format!("{}: clone failed: {detail}", remote.name),
+            Err(detail) => {
+                notices.push(Notice::remote_not_fetched(&remote.name, &detail));
+                format!("{}: clone failed: {detail}", remote.name)
+            }
         };
-        if !warning.is_empty() {
-            notices.push(Notice::text(warning.clone()));
-        }
         Ok(Created {
             status: "added",
             name: remote.name,

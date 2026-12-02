@@ -1,9 +1,11 @@
-description: "Local default profile scaffolded by `ctxloom init`: bare, it inherits nothing. Add the bundles and profiles of the remotes you add; `ctxloom init prompt` re-enters the setup interview any time."
+description: "Local default profile scaffolded by `ctxloom init`. A first init adds its default remote's general bundles here; add the bundles and profiles of the remotes you add; `ctxloom init prompt` re-enters the setup interview any time."
 tags:
   - default
 # A LOCAL profile (owned and editable in this project's .ctxloom), not a bare
 # remote reference.
 #
-# BARE (owner ruling 117): it inherits nothing and names no bundle. ctxloom's
-# one built-in bundle holds its operational prompts, which no profile
-# includes; a fresh project has no coding guidance until a remote is added.
+# The scaffold seeds it BARE (owner ruling 117): it names no bundle, and
+# ctxloom's one built-in bundle holds operational prompts no profile includes.
+# A first `init` that registers the default remote then adds that remote's
+# general bundles to it (owner ruling 2026-12-02); `--bare`, and `config
+# create`, leave it as it is here.

@@ -73,6 +73,7 @@ pub const BINDINGS: &[Binding] = &[
     bind(Scope::Log, "end newest", &[Key::End]),
     bind(Scope::Log, "wheel scroll", &[Key::WheelUp, Key::WheelDown]),
     bind(Scope::Details, "esc back to log", &[Key::Esc]),
+    bind(Scope::Details, "a agent desc", &[Key::Char('a')]),
     bind(Scope::General, "tab next pane", &[Key::Tab]),
     bind(Scope::General, "q quit", &[Key::Char('q')]),
 ];

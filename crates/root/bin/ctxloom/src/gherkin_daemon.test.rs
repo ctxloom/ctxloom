@@ -4728,7 +4728,7 @@ fn orchestrator_launches(w: &mut World, child: String) {
         w,
         "amber-quiet-heron",
         "child_launch",
-        json!({"name": child, "task": "a task"}),
+        json!({"name": child, "agent": "dev", "task": "a task"}),
     );
     let launched = tool_session(w);
     assert!(
@@ -5689,16 +5689,17 @@ fn run_at_terminal_changed(w: &mut World, line: String, setting: String, answer:
 // ------------------------------------- step 8: approvals and trust, red
 
 #[given(
-    expr = "the engine of {string} calls {string} for {string} with project {string} and task {string}"
+    expr = "the engine of {string} calls {string} for {string} with agent {string}, project {string} and task {string}"
 )]
 #[when(
-    expr = "the engine of {string} calls {string} for {string} with project {string} and task {string}"
+    expr = "the engine of {string} calls {string} for {string} with agent {string}, project {string} and task {string}"
 )]
 fn tool_call_with_project(
     w: &mut World,
     owner: String,
     tool: String,
     child: String,
+    agent: String,
     project: String,
     task: String,
 ) {
@@ -5712,8 +5713,21 @@ fn tool_call_with_project(
         w,
         &owner,
         &tool,
-        json!({"name": child, "project": project, "task": task}),
+        json!({"name": child, "agent": agent, "project": project, "task": task}),
     );
+}
+
+#[when(expr = "the engine of {string} calls {string} for {string} with task {string}")]
+fn tool_call_naming_no_agent(
+    w: &mut World,
+    owner: String,
+    tool: String,
+    child: String,
+    task: String,
+) {
+    hosting_daemon(w);
+    w.before_run();
+    engine_calls(w, &owner, &tool, json!({"name": child, "task": task}));
 }
 
 #[then(expr = "the tool failed with {string}, naming {string}")]

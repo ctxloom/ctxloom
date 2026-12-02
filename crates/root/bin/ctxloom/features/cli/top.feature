@@ -731,7 +731,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     between the table and the asks), `1`..`9` (choose the nth option of the
     ask in focus), `y` and `n` (answer a confirmation), `s` (sort by the next
     column), `r` (reverse the sort), `f` (opens the filter prompt: the next
-    line is `<field>=<value>`, an empty one clears), `q` (quit), `m`, `c` and `x` (message, close and stop the selected session), `d` or `enter` (open its details, `esc` closes them), `pgup`, `pgdn`, `home` and `end` (scroll the log). A frame is:
+    line is `<field>=<value>`, an empty one clears), `q` (quit), `m`, `c` and `x` (message, close and stop the selected session), `d` or `enter` (open its details, `esc` closes them; with them open, `a` types its agent's description on the prompt line and Enter writes it as `agent edit --description` does, Esc or a blank line writing nothing), `pgup`, `pgdn`, `home` and `end` (scroll the log). A frame is:
     a header line naming the scope, the filter and the sort, an inbox table (its
     header row `NAME STATE AGENT HARP` and one row
     per session, the selected one marked `>`, a row an ask waits on in the state `! ASK`, and `! ASK x2` when two wait; a live session's state is `working` while a turn is in flight (a prompt with no turn end after it), `waiting` while a tool it started has not ended, and `idle` otherwise, and each state is followed by the time since the session's last activity (any log entry), `idle 3m`, `! ASK 12s`, rounded down to the largest whole unit: `s`, `m`, `h`, `d`), a line `--- asks of <harp>`,
@@ -787,6 +787,16 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And the details section shows "claude-code"
       When I press "esc"
       Then the details section is closed
+
+    Scenario: a in the details writes the agent's description as agent edit --description does, and the details show it
+      # new: owner 2026-12-02. The prompt line, as t for a title; Esc and a blank line write nothing.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "dev"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "d"
+      And I press "a" and type "Implements Rust changes"
+      Then the details section shows "Implements Rust changes"
 
     Scenario: e turns the ended sessions on and off, which the screen leaves out by default
       # new: owner ruling 2026-12-02: only ENDED is hidden by default, as in `session list`.

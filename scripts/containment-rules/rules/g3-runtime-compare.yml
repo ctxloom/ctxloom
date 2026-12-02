@@ -1,0 +1,19 @@
+id: G3-runtime-compare
+language: rust
+severity: error
+message: A runtime is compared with a word; compare the isolation-axes type instead.
+note: >
+  r11 section 7, G3 - a runtime field compared with a string literal (== or !=,
+  either side), or a match on its string form.
+rule:
+  any:
+    - pattern: $X.runtime == $LIT
+    - pattern: $X.runtime != $LIT
+    - pattern: $LIT == $X.runtime
+    - pattern: $LIT != $X.runtime
+    - pattern: match $X.runtime.as_str() { $$$ }
+  not:
+    matches: in-test-code
+constraints:
+  LIT:
+    kind: string_literal

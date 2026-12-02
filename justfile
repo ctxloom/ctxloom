@@ -490,7 +490,7 @@ _arch-lint-ready:
 [group('check')]
 [doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
 [no-exit-message]
-lint: lint-arch lint-path-deps lint-unused-deps lint-handoffs lint-one-writer lint-projectors
+lint: lint-arch lint-path-deps lint-unused-deps lint-handoffs lint-one-writer lint-projectors lint-containment
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -553,6 +553,20 @@ lint-one-writer:
 [no-exit-message]
 lint-projectors:
     @{{TOP}}/scripts/projector-check.sh
+
+# The containment gate (design containerization r11, section 7; G1-G6 and G9):
+# only the container boundary (container-runtime, container-application,
+# container-cli) names an engine, the axis words and variants are spelled only
+# in isolation-axes, `isolation_axes::decide` has no caller, and no root flag or
+# engine socket appears outside container-runtime; Rust outside tests and the
+# user-facing text (Fluent, the README and the docs but for docs/reviews, docs/plans
+# and docs/decisions) are scanned, test paths are exempt in
+# scripts/containment-allow.txt. `just lint` runs it.
+[group('check')]
+[doc("Only the container boundary names an engine, an axis word or a root flag (ast-grep, allow list scripts/containment-allow.txt)")]
+[no-exit-message]
+lint-containment:
+    @{{TOP}}/scripts/containment-check.sh
 
 # No dependency, [patch] or [replace] entry reaches outside the repository by
 # path, and no .cargo/config.toml is tracked (scripts/path-deps-check.sh): it
@@ -854,7 +868,7 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, static-binary check, handoff check, one-writer debt check, projector check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, static-binary check, handoff check, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest:
     @{{TOP}}/scripts/drop-worktree.selftest.sh
@@ -878,6 +892,7 @@ selftest:
     @{{TOP}}/scripts/handoff-check.selftest.sh
     @{{TOP}}/scripts/one-writer-check.selftest.sh
     @{{TOP}}/scripts/projector-check.selftest.sh
+    @{{TOP}}/scripts/containment-check.selftest.sh
     @if [ -e {{TOP}}/.dev ]; then just dev::selftest; fi
     @{{TOP}}/scripts/path-deps-check.selftest.sh
     @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' {{TOP}}/scripts/unused-deps-check.selftest.sh

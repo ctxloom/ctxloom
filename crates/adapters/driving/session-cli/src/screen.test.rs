@@ -1755,6 +1755,83 @@ fn test_esc_cancels_the_title_editor_and_writes_nothing() {
     assert!(!screen.prompting());
 }
 
+// The details of a session name its agent's description once the loop has
+// read it (`agents_wanted` says which project's agents it needs).
+#[test]
+fn test_the_details_show_the_agents_description_once_it_is_heard() {
+    let mut screen = selected_moth();
+    assert_eq!(
+        screen.agents_wanted(),
+        None,
+        "details closed: nothing wanted"
+    );
+    screen.key(Key::Char('d'));
+    assert_eq!(screen.agents_wanted(), Some("p".to_string()));
+    screen.agents_heard(
+        "p",
+        vec![("reviewer".to_string(), "Reviews a Rust change".to_string())],
+    );
+    assert_eq!(screen.agents_wanted(), None);
+    let details = screen.frame().details.join("\n");
+    assert!(
+        details.contains("agent description") && details.contains("Reviews a Rust change"),
+        "{details}"
+    );
+    screen.agents_forget("p");
+    assert_eq!(screen.agents_wanted(), Some("p".to_string()), "read again");
+}
+
+// With the details open, `a` asks for the agent's description on the prompt
+// line, and Enter writes it as `agent edit --description` does.
+#[test]
+fn test_a_in_the_details_asks_for_the_agents_description_and_enter_writes_it() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('d'));
+    assert_eq!(screen.key(Key::Char('a')), None);
+    assert!(screen.prompting());
+    assert!(
+        status(&screen).contains("description of agent reviewer"),
+        "{}",
+        status(&screen)
+    );
+    assert_eq!(
+        screen.key(Key::Text("Reviews a Rust change".to_string())),
+        Some(Effect::AgentDescription {
+            project: "p".to_string(),
+            agent: "reviewer".to_string(),
+            description: "Reviews a Rust change".to_string(),
+        })
+    );
+    assert!(!screen.prompting());
+}
+
+// Esc writes nothing, and neither does a blank line, as the title's does.
+#[test]
+fn test_esc_and_a_blank_line_write_no_agent_description() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('d'));
+    screen.key(Key::Char('a'));
+    screen.key(Key::Char('x'));
+    assert_eq!(screen.key(Key::Esc), None);
+    assert!(!screen.prompting());
+    screen.key(Key::Char('a'));
+    assert_eq!(screen.key(Key::Text("  ".to_string())), None);
+    assert!(!screen.prompting());
+}
+
+// `a` is the details' key alone, and a session of no agent has none to edit.
+#[test]
+fn test_a_asks_nothing_without_the_details_open_or_an_agent() {
+    let mut closed = selected_moth();
+    assert_eq!(closed.key(Key::Char('a')), None);
+    assert!(!closed.prompting());
+    let mut agentless = tree();
+    agentless.key(Key::Char('d'));
+    assert_eq!(agentless.agents_wanted(), None);
+    agentless.key(Key::Char('a'));
+    assert!(!agentless.prompting());
+}
+
 #[test]
 fn test_g_retitles_the_selected_session() {
     let mut screen = selected_moth();
@@ -2408,7 +2485,7 @@ fn in_scope(scope: crate::bindings::Scope) -> Screen {
     let mut screen = waiting_with("rm -rf build/", "Bash");
     screen.apply(snapshot(
         vec![
-            session("brisk-copper-moth", "", "", 10),
+            session("brisk-copper-moth", "", "reviewer", 10),
             session("quiet-amber-owl", "", "", 20),
         ],
         vec![

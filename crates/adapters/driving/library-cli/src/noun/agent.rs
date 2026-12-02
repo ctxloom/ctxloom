@@ -134,6 +134,7 @@ pub(crate) fn agent_given(sub: &ArgMatches) -> Result<(v1::Agent, Vec<String>), 
         }
     };
     text("engine", "engine", &mut agent.engine);
+    text("description", "description", &mut agent.description);
     text("model", "model", &mut agent.model);
     text("effort", "effort", &mut agent.effort);
     if let Some(profiles) = given_list(sub, "profiles") {
@@ -339,6 +340,9 @@ fn agent_written(row: &AgentRow, verb: &str, out: &mut dyn Write) -> io::Result<
     }
     if !row.session_home.is_empty() {
         parts.push(format!("session_home: {}", row.session_home));
+    }
+    if !row.description.is_empty() {
+        parts.push(format!("description: {}", row.description));
     }
     writeln!(out, "{verb} agent \"{}\" ({})", row.name, parts.join(", "))
 }

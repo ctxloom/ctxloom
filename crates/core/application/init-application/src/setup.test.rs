@@ -142,6 +142,22 @@ fn test_the_runtime_choices_are_the_three_axes_and_host_leads() {
 }
 
 #[test]
+fn test_the_runtime_question_names_the_three_words() {
+    assert_eq!(
+        runtime_question(),
+        "Run agents on the host or in containers? Answer host, container-rootless or container-rootful."
+    );
+}
+
+#[test]
+fn test_the_no_runtime_notice_names_the_flag_and_the_three_words() {
+    assert_eq!(
+        no_agents_without_runtime(),
+        "No agents were created: no runtime was chosen. Run `ctxloom init --runtime <host|container-rootless|container-rootful>`, or create them with `ctxloom agent create`."
+    );
+}
+
+#[test]
 fn test_the_default_profile_inherits_ctxloom_defaults_general_bundles() {
     assert_eq!(
         default_profile_bundles(),

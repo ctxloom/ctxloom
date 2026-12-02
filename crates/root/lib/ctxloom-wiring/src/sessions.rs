@@ -78,7 +78,12 @@ struct TopAnswering<'a, A> {
     runtime: tokio::runtime::Runtime,
 }
 
-impl<A: daemon_api_client::ApprovalAnswers + daemon_api_client::ChildWrites> TopAnswering<'_, A> {
+impl<
+        A: daemon_api_client::ApprovalAnswers
+            + daemon_api_client::ChildWrites
+            + daemon_api_client::AgentDescriptions,
+    > TopAnswering<'_, A>
+{
     /// The daemon's caller, made at the first answer.
     fn answers_of(&self) -> Result<&A, String> {
         match self.answers.get_or_init(|| (self.make)()) {
@@ -88,9 +93,32 @@ impl<A: daemon_api_client::ApprovalAnswers + daemon_api_client::ChildWrites> Top
     }
 }
 
-impl<A: daemon_api_client::ApprovalAnswers + daemon_api_client::ChildWrites> session_cli::TopAnswers
-    for TopAnswering<'_, A>
+impl<
+        A: daemon_api_client::ApprovalAnswers
+            + daemon_api_client::ChildWrites
+            + daemon_api_client::AgentDescriptions,
+    > session_cli::TopAnswers for TopAnswering<'_, A>
 {
+    fn agent_descriptions(&self, project: &str) -> Result<Vec<(String, String)>, String> {
+        let answers = self.answers_of()?;
+        self.runtime
+            .block_on(answers.agent_descriptions(project))
+            .map_err(|error| self.catalog.message(&error))
+    }
+
+    fn describe_agent(
+        &self,
+        project: &str,
+        agent: &str,
+        description: &str,
+    ) -> Result<String, String> {
+        let answers = self.answers_of()?;
+        self.runtime
+            .block_on(answers.describe(project, agent, description))
+            .map_err(|error| self.catalog.message(&error))?;
+        Ok(format!("described {agent}"))
+    }
+
     // The session verbs of the screen are the CLI's, each ONE call of the
     // daemon's client (`ChildWrites`): no work of this process but the words.
     fn send(&self, session: &str, urgency: &str, text: &str) -> Result<String, String> {

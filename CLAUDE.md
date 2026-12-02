@@ -152,8 +152,8 @@ the architecture; there is no other table of crates.
   "shared below both"): a frontend (the `*-cli` crates, `mcp-server`,
   `hook-cli`, `ctxloom-wiring`) depends on backends, never the reverse. The
   mapping between a use case's result and the API's message is the area's
-  `*-api` crate in `core/application` (`library-api`, `setup-api`,
-  `surface-api`), which both the daemon and the CLI depend on.
+  `*-api` crate in `core/application` (`isolation-api`, `library-api`,
+  `setup-api`, `surface-api`), which both the daemon and the CLI depend on.
   What both share is `ctxloom-compose` (`root/compose`), and `arch-rules.toml`
   forbids `root/daemon` and the core any edge to `adapters/driving` or
   `root/lib`. The plan that removed each edge is
@@ -1988,8 +1988,8 @@ re-assembled context at its next hook, ONCE per batch:
   changed fragments, whole (asked of the library by the owed paths), else
   a pointer to `ctxloom context assemble`, else nothing (still owed).
 
-A frontend (a driving adapter) sees the areas' API crates (`@api`: `library-api`,
-`setup-api`, `surface-api`), the wire types and the presentation crates, and
+A frontend (a driving adapter) sees the areas' API crates (`@api`: `isolation-api`,
+`library-api`, `setup-api`, `surface-api`), the wire types and the presentation crates, and
 no other application crate unless `arch-rules.toml` lists the edge as an
 exception with what it is used for (owner ruling 2026-11-27; the binary's
 `CLI_APPLICATION_DEPARTURES` and its test were that rule's first home, step
@@ -2124,6 +2124,25 @@ legacy code):
   on the store adapter or the kernel host; `root/daemon` (`ctxloom-daemon`) and
   `root/bin` may. The binary hosts both programs in one executable, so the
   shape cannot keep a CLI PROCESS from the store: that is G1.
+
+### The container boundary: `just lint-containment`
+
+`scripts/containment-check.sh` (ast-grep rules in `scripts/containment-rules/`;
+design `.plan/containerization.design-r11.md` section 7, whose rule ids it uses)
+holds the container boundary in the text: G1 only `ctxloom-compose` lists
+`container-runtime`, which lists no `run-launcher`; G2 only `container-runtime`,
+`container-application` and `container-cli` name a container engine, in Rust literals and identifiers and in user text (Fluent, the README, `docs/*.md`
+but for `docs/reviews`, `docs/plans` and `docs/decisions`; agent prompts are not
+scanned); G3 the axis words and string comparisons of a runtime, in Rust only, G4 the `Runtime`/`Ownership` variants,
+spelled only in `isolation-axes`; G5 no caller of `isolation_axes::decide`; G6
+none of these, nor `ContainerLauncher`/`MountTable`/`ContainerSpec`, in the engine
+adapters, the driving adapters but `container-cli`, or run-launcher's
+`launch.rs`, with no allowance; G9 root flags and engine sockets only in
+`container-runtime`. Comments and `cfg(test)` code are not scanned. An entry of
+`scripts/containment-allow.txt` is `<path glob> | <rules> | <why>`; test paths
+are exempt by pattern (`why` starting `test:`); an entry that matches no file or
+covers no hit fails. `just lint` runs it. Self-test:
+`scripts/containment-check.selftest.sh` (`just selftest`).
 
 ### No side channels: the direction, and what is ruled (owner, 2026-11-26)
 
@@ -5825,7 +5844,20 @@ the dry run's `settings.session_home` and Settings row, `agent show`'s
 `resolved.session_home`, `engine show`'s agents, and an `Agent`'s own
 `session_home` (the binding's word); `agent create|edit --session-home
 <session|host>` writes it (empty clears it; another word is
-`library-application-write-unknown-session-home`). Agent writes go to the
+`library-application-write-unknown-session-home`).
+
+Agent description (owner ruling 2026-12-02): `agents.<n>.description` is
+an OPTIONAL free-text key (no `schema_version` change: an additive optional key
+reads in every layer already stamped), `Agent.description` on the resource,
+printed by `agent list` and `agent show` and written by `agent create|edit
+--description` (empty clears it). The MCP tool `child_launch` REQUIRES `agent`:
+a call without one (or with an empty one) is refused `mcp-server-agent-required`,
+naming the project's agents with their descriptions (`Caller::agents`, one
+`ListAgents`), and launches nothing. The project's `default_agent` is the
+HUMAN's default (`session launch`, `run`); a session never falls back to it.
+`child_repurpose` and every other tool take no agent.
+
+Agent writes go to the
 project config unless `--home` (vocabulary §4's spelling) sends them to the
 home config, and each layer takes the values valid for it (owner ruling of
 2026-11-14): `session` anywhere, `host` only on a home write, where it
@@ -6110,8 +6142,8 @@ binary (x86_64 musl, no dynamic interpreter, held by
 binary it finds); its C dependencies need musl-gcc, which the dev container
 image (`.devcontainer/Containerfile`) carries and the host need not, so run it
 as `just devcontainer build-static`: `just devcontainer <recipe> [args]` builds
-the image as `ctxloom-dev:local` and runs the recipe in it (podman, or
-`CONTAINER_ENGINE=docker`), output under `target/devcontainer`. The checks are `just build` (purge flavour; CI adds `just
+the image as `ctxloom-dev:local` and runs the recipe in it on the dev container
+engine (`CONTAINER_ENGINE`), output under `target/devcontainer`. The checks are `just build` (purge flavour; CI adds `just
 build-plain`),
 `just test` (cargo-nextest, the one test runner, mutation included, owner
 ruling 144; required: a missing nextest fails the gate),

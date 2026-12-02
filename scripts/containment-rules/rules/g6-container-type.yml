@@ -1,0 +1,15 @@
+id: G6-container-type
+language: rust
+severity: error
+message: A container launch type is named; the check reports it only inside the strict zone.
+note: >
+  r11 section 7, G6: `ContainerLauncher`, `MountTable` and `ContainerSpec` stay out
+  of the engine adapters, the driving adapters (but container-cli) and
+  run-launcher's launch.rs. containment-check.sh drops the hits outside that zone.
+rule:
+  any:
+    - kind: type_identifier
+    - kind: identifier
+  regex: '^(ContainerLauncher|MountTable|ContainerSpec)$'
+  not:
+    matches: in-test-code

@@ -11,11 +11,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 check="$here/containment-check.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-n=0
 
 fixture() { # source, [allow], [path under the fixture]
-  n=$((n + 1))
-  local d="$work/$n" rel=${3:-crates/core/application/x/src/lib.rs}
+  local d rel=${3:-crates/core/application/x/src/lib.rs}
+  d=$(mktemp -d "$work/f.XXXXXX")
   mkdir -p "$d/$(dirname "$rel")" "$d/scripts"
   printf '%s\n' "$1" > "$d/$rel"
   [ -n "${2:-}" ] && printf '%s\n' "$2" > "$d/scripts/containment-allow.txt"
@@ -83,6 +82,7 @@ expect 1 "$(fixture 'fn f() -> bool { matches!(r, isolation_axes::Runtime::Host)
 # G5: decide
 expect 1 "$(fixture 'fn f() { let _ = isolation_axes::decide(d, &facts); }')" "G5: isolation_axes::decide called" G5
 expect 1 "$(fixture 'use isolation_axes::decide;')" "G5: isolation_axes::decide imported" G5
+expect 1 "$(fixture 'fn f() { println!("{:?}", isolation_axes::decide(d, &facts)); }')" "G5: called inside a macro" G5
 
 # G6: the strict zone, where no allowance is accepted
 expect 1 "$(fixture 'struct S { spec: ContainerSpec }' '' crates/adapters/driving/run-cli/src/lib.rs)" "G6: a container type in a driving adapter" G6

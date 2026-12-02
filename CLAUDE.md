@@ -2111,6 +2111,24 @@ legacy code):
   `root/bin` may. The binary hosts both programs in one executable, so the
   shape cannot keep a CLI PROCESS from the store: that is G1.
 
+### The container boundary: `just lint-containment`
+
+`scripts/containment-check.sh` (ast-grep rules in `scripts/containment-rules/`;
+design `.plan/containerization.design-r11.md` section 7, whose rule ids it uses)
+holds the container boundary in the text: G1 only `ctxloom-compose` lists
+`container-runtime`, which lists no `run-launcher`; G2 only `container-runtime`,
+`container-application` and `container-cli` name a container engine, in Rust literals and identifiers and in Fluent and Markdown text; G3 the axis
+words and string comparisons of a runtime, G4 the `Runtime`/`Ownership` variants,
+spelled only in `isolation-axes`; G5 no caller of `isolation_axes::decide`; G6
+none of these, nor `ContainerLauncher`/`MountTable`/`ContainerSpec`, in the engine
+adapters, the driving adapters but `container-cli`, or run-launcher's
+`launch.rs`, with no allowance; G9 root flags and engine sockets only in
+`container-runtime`. Comments and `cfg(test)` code are not scanned. An entry of
+`scripts/containment-allow.txt` is `<path glob> | <rules> | <why>`; test paths
+are exempt by pattern (`why` starting `test:`); an entry that matches no file or
+covers no hit fails. It joins `just lint` once the tree passes it. Self-test:
+`scripts/containment-check.selftest.sh` (`just selftest`).
+
 ### No side channels: the direction, and what is ruled (owner, 2026-11-26)
 
 Every guard above removes one way two components talk other than by a message

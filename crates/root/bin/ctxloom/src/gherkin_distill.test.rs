@@ -33,6 +33,9 @@ fn tree(bundle: &str) -> String {
 /// of the sources here.
 const PLAIN_ANSWER: &str = "DISTILLED-FORM-OF-rules: be kind; say why.";
 
+/// A project whose config names an agent for distilling.
+const DISTILLING_CONFIG: &str = "schema_version: 10\nagents:\n  distiller:\n    engine: claude-code\ninfrastructure:\n  distilling: distiller\n";
+
 impl World {
     /// The stub model, first on `PATH`, answering `reply`, with the token a
     /// child run needs; and the project's agent back on Claude Code.
@@ -42,10 +45,11 @@ impl World {
         let bin = self.adopt_scratch().join("bin");
         super::recall::stub_model(&bin);
         files::put(bin.join("model-reply"), reply);
-        self.common.project.write(
-            ".ctxloom/config.yaml",
-            crate::tests::library::MINIMAL_CONFIG,
-        );
+        // Distilling runs the agent the config names for it, never one
+        // found by a name: this project names the claude stub's.
+        self.common
+            .project
+            .write(".ctxloom/config.yaml", DISTILLING_CONFIG);
     }
 
     /// The body of a distilled form, after its front matter; none, none.
@@ -81,9 +85,6 @@ pub(super) fn remember(w: &mut World, reply: &str) {
 
 // --------------------------------------------------- content_distill.feature
 
-/// A project whose config names an agent for distilling.
-const DISTILLING_CONFIG: &str = "schema_version: 10\nagents:\n  distiller:\n    engine: claude-code\ninfrastructure:\n  distilling: distiller\n";
-
 /// `lore`: a long fragment whose content holds "dead-letter queue", which
 /// nothing else in the project does, and a command `guidance` of its own
 /// content; and the stub model answering what the Background said.
@@ -96,9 +97,6 @@ fn long_fragment(w: &mut World, bundle: String, fragment: String) {
         .unwrap_or_else(|| PLAIN_ANSWER.to_string());
     w.distill_model(&reply);
     let project = &w.common.project;
-    // Distilling runs the agent the config names for it, never one found by
-    // a name: this project names the claude stub's.
-    project.write(".ctxloom/config.yaml", DISTILLING_CONFIG);
     let root = tree(&bundle);
     project.write(
         &format!("{root}/bundle.yaml"),

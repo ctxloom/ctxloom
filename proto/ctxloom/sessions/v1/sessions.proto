@@ -117,6 +117,24 @@ message SessionState {
   // owed a title for that id again. A title set clears it.
   optional string title_failed_for = 37;
   string title_failure = 38;
+  // The titler failures recorded for `title_failed_for`: the next attempt is
+  // this plus one. A failure for another retitle id starts the count again.
+  uint32 title_failures = 39;
+  // When the last of them was recorded (the failure event's own time).
+  google.protobuf.Timestamp title_failed_at = 40;
+  // What the last of them said a retry needs, and the names it depended on.
+  TitleFailureKind title_failure_kind = 41;
+  string title_failure_inputs = 42;
+}
+
+// What a titler failure says about trying again.
+enum TitleFailureKind {
+  TITLE_FAILURE_KIND_UNSPECIFIED = 0;
+  // The run ended without an answer: the same launch may do better later.
+  TITLE_FAILURE_KIND_RETRYABLE = 1;
+  // The launch was refused for what the config or the hand-off holds: only a
+  // change to it (its `inputs` differing) or a retitle is worth another try.
+  TITLE_FAILURE_KIND_NEEDS_CHANGE = 2;
 }
 
 // What a session's context covers (see `SessionState.context`).
@@ -278,7 +296,8 @@ message RequestRetitle {
 // recorded by the daemon that hosted it): the session is no longer owed a
 // title for that attempt, and says why. `retitle` is the retitle id it was
 // for, empty for the automatic title; `reason` is the failure's text, never a
-// credential. Keyed `title-failed:<session>:<retitle>`, once.
+// credential. Keyed `title-failed:<session>:<retitle>:<attempt>`, once; the
+// session refuses an `attempt` other than its failures so far plus one.
 message RecordTitleFailed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.SessionState"
@@ -287,6 +306,12 @@ message RecordTitleFailed {
 
   string retitle = 1;
   string reason = 2;
+  // The attempt it was for, counted from 1 within one retitle id.
+  uint32 attempt = 3;
+  TitleFailureKind kind = 4;
+  // The NAMES the failure depended on (never values), compared with the
+  // current ones to judge whether a `NEEDS_CHANGE` failure is worth a retry.
+  string inputs = 5;
 }
 
 // Seed rotations the store never recorded (`session adopt --yes`). Each
@@ -389,6 +414,9 @@ message TitleFailed {
 
   string retitle = 1;
   string reason = 2;
+  uint32 attempt = 3;
+  TitleFailureKind kind = 4;
+  string inputs = 5;
 }
 
 message SessionAdopted {

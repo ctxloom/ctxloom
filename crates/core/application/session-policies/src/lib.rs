@@ -28,7 +28,9 @@
 mod plan;
 mod title;
 
-pub use title::{launch_title, title_failed, title_prompt, title_written, TITLER_AGENT};
+pub use title::{
+    launch_title, title_failed, title_prompt, title_run_key, title_written, TitleFailure,
+};
 
 pub use plan::{
     plan, supported, Fed, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES, ENDED_DRAINED,

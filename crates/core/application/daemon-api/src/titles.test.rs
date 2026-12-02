@@ -9,7 +9,9 @@ use library_application::Library;
 
 use crate::server::tests::World;
 use crate::server::tests::{fixture, resolve, COMMIT, PROJECT, ROOT};
+use crate::titles::TITLING_OFF;
 use crate::{Api, ApiError, Libraries};
+use daemon_application::{ChildInputs, TitleHost};
 
 /// The library of a project whose config says `layer`.
 struct Declaring(&'static str);
@@ -46,10 +48,9 @@ impl Libraries for Declaring {
     }
 }
 
-const WITH_TITLER: &str =
-    "schema_version: 9\nagents:\n  distiller:\n    engine: claude-code\n  dev:\n    engine: claude-code\ndefault_agent: dev\n";
+const WITH_TITLER: &str = "schema_version: 10\nagents:\n  distiller:\n    engine: claude-code\n  small:\n    engine: opencode\n  dev:\n    engine: claude-code\ndefault_agent: dev\ninfrastructure:\n  titling: small\n";
 const WITHOUT_TITLER: &str =
-    "schema_version: 9\nagents:\n  dev:\n    engine: claude-code\ndefault_agent: dev\n";
+    "schema_version: 10\nagents:\n  distiller:\n    engine: claude-code\n  dev:\n    engine: claude-code\ndefault_agent: dev\n";
 
 fn owed() -> TitleOwed {
     TitleOwed {
@@ -59,6 +60,8 @@ fn owed() -> TitleOwed {
         project_dir: ROOT.to_string(),
         prompt: "fix the build".to_string(),
         retitle: "q1".to_string(),
+        attempt: 2,
+        needs_change_since: None,
     }
 }
 
@@ -69,29 +72,65 @@ async fn api(layer: &'static str) -> Api<World> {
     f.restarted().await.reading(Arc::new(Declaring(layer)))
 }
 
+fn handed(env: &[(&str, &str)]) -> ChildInputs {
+    ChildInputs {
+        env: env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        ..ChildInputs::default()
+    }
+}
+
 #[tokio::test]
-async fn a_project_declaring_the_titler_agent_hosts_a_no_context_one_shot_under_it() {
+async fn the_agent_infrastructure_names_for_titling_hosts_a_no_context_one_shot() {
     let api = api(WITH_TITLER).await;
-    let env = vec![("HOME".to_string(), "/home/u".to_string())];
-    let request = api.title_request(&owed(), &env).expect("a titler");
+    let TitleHost::Host { request, inputs } =
+        api.title_request(&owed(), &handed(&[("HOME", "/home/u")]))
+    else {
+        panic!("a titler");
+    };
     let project = request.project.expect("its project");
     assert_eq!(project.id, PROJECT);
     assert_eq!(request.cwd, ROOT);
     assert_eq!(request.env.get("HOME").map(String::as_str), Some("/home/u"));
-    assert_eq!(request.request.run.agent, "distiller");
+    // The agent is the one the map names, not the one called `distiller`.
+    assert_eq!(request.request.run.agent, "small");
     assert!(request.request.run.no_context);
     assert!(request.request.run.prompt.contains("fix the build"));
     assert_eq!(request.request.title, "title: amber-swift-owl");
     let purpose = request.request.titling.expect("what it is for");
     assert_eq!(purpose.session, owed().session);
     assert_eq!(purpose.project_id, PROJECT);
-    assert_eq!(purpose.retitle, "q1");
+    assert_eq!((purpose.retitle.as_str(), purpose.attempt), ("q1", 2));
+    assert_eq!(purpose.inputs, inputs);
+    assert!(
+        inputs.contains("small") && inputs.contains("opencode"),
+        "{inputs}"
+    );
 }
 
 #[tokio::test]
-async fn a_project_declaring_no_titler_agent_hosts_none() {
+async fn a_project_whose_config_names_no_titling_agent_declines_it_as_off() {
     let api = api(WITHOUT_TITLER).await;
-    assert!(api.title_request(&owed(), &[]).is_none());
+    let TitleHost::Declined(failure) = api.title_request(&owed(), &ChildInputs::default()) else {
+        panic!("off is said, not skipped");
+    };
+    assert_eq!(failure.reason, TITLING_OFF);
+    assert_eq!(failure.kind, sessions::TitleFailureKind::NeedsChange);
+    // Naming one changes what it depends on.
+    let named = api_inputs(WITH_TITLER).await;
+    assert_ne!(failure.inputs, named);
+}
+
+async fn api_inputs(layer: &'static str) -> String {
+    match api(layer)
+        .await
+        .title_request(&owed(), &ChildInputs::default())
+    {
+        TitleHost::Host { inputs, .. } => inputs,
+        _ => panic!("a titler"),
+    }
 }
 
 #[tokio::test]
@@ -101,5 +140,8 @@ async fn a_session_of_a_project_nobody_registered_is_titled_by_none() {
         project_id: "far-heron".to_string(),
         ..owed()
     };
-    assert!(api.title_request(&stranger, &[]).is_none());
+    assert!(matches!(
+        api.title_request(&stranger, &ChildInputs::default()),
+        TitleHost::Skip
+    ));
 }

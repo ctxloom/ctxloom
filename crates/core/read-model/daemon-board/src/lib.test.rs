@@ -4,6 +4,7 @@
 use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
+use angzarr_embedded::Timestamp;
 use angzarr_embedded::{Any, Payload, ProjectorHandler};
 use runs::{
     run_root, RunEnqueued, RunEvent, RunMode, TurnCompletedRecorded, TurnFailedRecorded,
@@ -962,7 +963,7 @@ fn more(board: &mut Board, first: u64, events: Vec<SessionEvent>) {
 #[test]
 fn an_untitled_live_human_session_with_a_prompt_is_owed_a_title() {
     let board = prompted(Origin::Session, None, &["fix the build"]);
-    let owed = board.titles_owed();
+    let owed = board.titles_owed(NOW);
     assert_eq!(owed.len(), 1);
     let owed: &crate::TitleOwed = &owed[0];
     assert_eq!(owed.session, ID);
@@ -971,30 +972,33 @@ fn an_untitled_live_human_session_with_a_prompt_is_owed_a_title() {
     assert_eq!(owed.project_dir, "/work");
     assert_eq!(owed.prompt, "fix the build");
     // A delegated child's session is owed one as well.
-    assert_eq!(prompted(Origin::Agent, None, &["x"]).titles_owed().len(), 1);
+    assert_eq!(
+        prompted(Origin::Agent, None, &["x"]).titles_owed(NOW).len(),
+        1
+    );
 }
 
 #[test]
 fn a_session_with_no_prompt_yet_is_not_owed_a_title() {
     assert!(prompted(Origin::Session, None, &[])
-        .titles_owed()
+        .titles_owed(NOW)
         .is_empty());
     assert!(prompted(Origin::Session, None, &["  \n "])
-        .titles_owed()
+        .titles_owed(NOW)
         .is_empty());
 }
 
 #[test]
 fn a_oneshot_session_is_never_owed_a_title() {
     assert!(prompted(Origin::Oneshot, None, &["x"])
-        .titles_owed()
+        .titles_owed(NOW)
         .is_empty());
 }
 
 #[test]
 fn a_titled_or_launch_titled_session_is_not_owed() {
     assert!(prompted(Origin::Agent, Some("planning"), &["x"])
-        .titles_owed()
+        .titles_owed(NOW)
         .is_empty());
     let mut board = prompted(Origin::Session, None, &["x"]);
     more(
@@ -1005,7 +1009,7 @@ fn a_titled_or_launch_titled_session_is_not_owed() {
             generated: false,
         })],
     );
-    assert!(board.titles_owed().is_empty());
+    assert!(board.titles_owed(NOW).is_empty());
     // A clear is a title given: nothing generates one after it.
     more(
         &mut board,
@@ -1015,7 +1019,7 @@ fn a_titled_or_launch_titled_session_is_not_owed() {
             generated: false,
         })],
     );
-    assert!(board.titles_owed().is_empty());
+    assert!(board.titles_owed(NOW).is_empty());
 }
 
 #[test]
@@ -1028,16 +1032,16 @@ fn an_ended_session_is_not_owed() {
             cause: "done".to_string(),
         })],
     );
-    assert!(board.titles_owed().is_empty());
+    assert!(board.titles_owed(NOW).is_empty());
 }
 
 #[test]
 fn the_owed_prompt_is_the_first_nonblank_prompt_cut_to_the_excerpt() {
     let long = "\u{e9}".repeat(crate::TITLE_EXCERPT_BYTES);
     let board = prompted(Origin::Session, None, &["  ", "first real", &long]);
-    assert_eq!(board.titles_owed()[0].prompt, "first real");
+    assert_eq!(board.titles_owed(NOW)[0].prompt, "first real");
     let board = prompted(Origin::Session, None, &[&long]);
-    let cut = &board.titles_owed()[0].prompt;
+    let cut = &board.titles_owed(NOW)[0].prompt;
     assert!(cut.len() <= crate::TITLE_EXCERPT_BYTES);
     assert!(
         cut.len() >= crate::TITLE_EXCERPT_BYTES - 1,
@@ -1049,7 +1053,7 @@ fn the_owed_prompt_is_the_first_nonblank_prompt_cut_to_the_excerpt() {
 #[test]
 fn a_retitle_owes_a_titled_session_a_title_until_its_titler_run_is_enqueued() {
     let mut board = prompted(Origin::Session, Some("mine"), &["x"]);
-    assert!(board.titles_owed().is_empty());
+    assert!(board.titles_owed(NOW).is_empty());
     more(
         &mut board,
         3,
@@ -1057,7 +1061,7 @@ fn a_retitle_owes_a_titled_session_a_title_until_its_titler_run_is_enqueued() {
             id: "q1".to_string(),
         })],
     );
-    let owed = board.titles_owed();
+    let owed = board.titles_owed(NOW);
     assert_eq!(owed.len(), 1);
     assert_eq!(owed[0].retitle, "q1");
     let mut run = titling(None, false);
@@ -1073,22 +1077,28 @@ fn a_retitle_owes_a_titled_session_a_title_until_its_titler_run_is_enqueued() {
     board
         .project(&book(RUN_DOMAIN, run_root(TITLER, 1), 0, run))
         .unwrap();
-    assert!(board.titles_owed().is_empty(), "its run is enqueued");
+    assert!(board.titles_owed(NOW).is_empty(), "its run is enqueued");
 }
 
 #[test]
 fn a_session_whose_titler_failed_is_not_owed_that_attempt_again_but_a_retitle_is_new() {
     let mut board = prompted(Origin::Session, None, &["x"]);
-    assert_eq!(board.titles_owed().len(), 1);
+    assert_eq!(board.titles_owed(NOW).len(), 1);
     more(
         &mut board,
         3,
         vec![SessionEvent::TitleFailed(sessions::TitleFailed {
             retitle: String::new(),
             reason: "no credential".to_string(),
+            attempt: 1,
+            kind: sessions::TitleFailureKind::NeedsChange,
+            inputs: "agent=a".to_string(),
         })],
     );
-    assert!(board.titles_owed().is_empty(), "failed, so not owed again");
+    let owed = board.titles_owed(NOW);
+    assert_eq!(owed.len(), 1, "the next attempt, for its caller to judge");
+    assert_eq!(owed[0].attempt, 2);
+    assert_eq!(owed[0].needs_change_since.as_deref(), Some("agent=a"));
     more(
         &mut board,
         4,
@@ -1096,16 +1106,25 @@ fn a_session_whose_titler_failed_is_not_owed_that_attempt_again_but_a_retitle_is
             id: "q1".to_string(),
         })],
     );
-    assert_eq!(board.titles_owed().len(), 1, "a retitle is a new attempt");
+    let owed = board.titles_owed(NOW);
+    assert_eq!(owed.len(), 1, "a retitle is a new attempt");
+    assert_eq!(
+        (owed[0].attempt, owed[0].needs_change_since.clone()),
+        (1, None)
+    );
     more(
         &mut board,
         5,
         vec![SessionEvent::TitleFailed(sessions::TitleFailed {
             retitle: "q1".to_string(),
             reason: "no credential".to_string(),
+            attempt: 1,
+            kind: sessions::TitleFailureKind::NeedsChange,
+            inputs: "agent=a".to_string(),
         })],
     );
-    assert!(board.titles_owed().is_empty());
+    let owed = board.titles_owed(NOW);
+    assert_eq!((owed[0].attempt, owed[0].retitle.as_str()), (2, "q1"));
 }
 
 #[test]
@@ -1126,7 +1145,7 @@ fn an_automatic_titler_run_does_not_answer_a_later_retitle() {
             id: "q1".to_string(),
         })],
     );
-    assert_eq!(board.titles_owed().len(), 1);
+    assert_eq!(board.titles_owed(NOW).len(), 1);
 }
 
 /// The titler run's events for `ID`'s title: enqueued under its own session,
@@ -1142,6 +1161,8 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
                 session: ID.to_string(),
                 project_id: "calm-otter".to_string(),
                 retitle: String::new(),
+                attempt: 1,
+                inputs: String::new(),
             }),
             ..Default::default()
         }),
@@ -1175,7 +1196,7 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
 #[test]
 fn a_session_with_a_title_run_enqueued_is_no_longer_owed() {
     let mut board = prompted(Origin::Session, None, &["x"]);
-    assert_eq!(board.titles_owed().len(), 1);
+    assert_eq!(board.titles_owed(NOW).len(), 1);
     board
         .project(&book(
             RUN_DOMAIN,
@@ -1184,7 +1205,7 @@ fn a_session_with_a_title_run_enqueued_is_no_longer_owed() {
             titling(None, false),
         ))
         .unwrap();
-    assert!(board.titles_owed().is_empty());
+    assert!(board.titles_owed(NOW).is_empty());
 }
 
 #[test]
@@ -1211,4 +1232,173 @@ fn a_title_run_is_due_until_title_written() {
     assert_eq!(one.answer, "A title");
     assert_eq!(one.run, run_text(TITLER, 1));
     assert!(due_of(Some("A title"), true).is_empty(), "written");
+}
+
+const NOW: Timestamp = Timestamp {
+    seconds: 30,
+    nanos: 0,
+};
+
+fn later(seconds: i64) -> Timestamp {
+    Timestamp { seconds, nanos: 0 }
+}
+
+fn failed(attempt: u32, kind: sessions::TitleFailureKind) -> SessionEvent {
+    SessionEvent::TitleFailed(sessions::TitleFailed {
+        retitle: String::new(),
+        reason: "ended-without-answer".to_string(),
+        attempt,
+        kind,
+        inputs: "agent=a".to_string(),
+    })
+}
+
+/// A titler run for `ID`'s automatic title, attempt `attempt`, ended by `end`.
+fn attempt_run(attempt: u32, end: Option<runs::EndCause>, answered: bool) -> Vec<Any> {
+    let mut events = titling(answered.then_some("A title"), false);
+    if let RunEvent::RunEnqueued(enqueued) = RunEvent::from_any(&events[0]).unwrap() {
+        let mut spec = enqueued.spec.clone().unwrap();
+        spec.title.as_mut().unwrap().attempt = attempt;
+        events[0] = RunEvent::RunEnqueued(RunEnqueued {
+            spec: Some(spec),
+            ..enqueued
+        })
+        .to_any();
+    }
+    if let Some(cause) = end {
+        events.push(
+            RunEvent::RunEnded(runs::RunEnded {
+                cause,
+                exit_code: None,
+                detail: String::new(),
+                code: String::new(),
+                args: Vec::new(),
+                refusals: Vec::new(),
+                notices: Vec::new(),
+                exit_status: 0,
+            })
+            .to_any(),
+        );
+    }
+    events
+}
+
+#[test]
+fn a_retryable_failure_owes_the_next_attempt_after_its_backoff_and_not_before() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    more(
+        &mut board,
+        3,
+        vec![failed(1, sessions::TitleFailureKind::Retryable)],
+    );
+    assert!(
+        board.titles_owed(later(59)).is_empty(),
+        "inside the first minute"
+    );
+    let owed = board.titles_owed(later(60));
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].attempt, 2);
+    assert_eq!(owed[0].needs_change_since, None);
+    more(
+        &mut board,
+        4,
+        vec![failed(2, sessions::TitleFailureKind::Retryable)],
+    );
+    // The books here carry no recording time, so each failure is at 0.
+    assert!(board.titles_owed(later(599)).is_empty());
+    assert_eq!(board.titles_owed(later(600))[0].attempt, 3);
+}
+
+#[test]
+fn a_third_retryable_failure_ends_the_retries_for_good() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    more(
+        &mut board,
+        3,
+        (1..=3)
+            .map(|n| failed(n, sessions::TitleFailureKind::Retryable))
+            .collect(),
+    );
+    assert!(board.titles_owed(later(i64::MAX / 2)).is_empty());
+}
+
+#[test]
+fn a_needs_change_failure_has_no_clock_and_carries_the_inputs_it_failed_on() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    more(
+        &mut board,
+        3,
+        vec![failed(1, sessions::TitleFailureKind::NeedsChange)],
+    );
+    let owed = board.titles_owed(later(1_000_000));
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].attempt, 2);
+    assert_eq!(owed[0].needs_change_since.as_deref(), Some("agent=a"));
+}
+
+#[test]
+fn an_attempts_run_enqueued_is_asked_and_the_next_attempt_is_its_own() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    board
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            attempt_run(1, None, false),
+        ))
+        .unwrap();
+    assert!(board.titles_owed(later(100_000)).is_empty());
+    more(
+        &mut board,
+        3,
+        vec![failed(1, sessions::TitleFailureKind::Retryable)],
+    );
+    assert_eq!(board.titles_owed(later(60))[0].attempt, 2);
+    board
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 2),
+            0,
+            attempt_run(2, None, false),
+        ))
+        .unwrap();
+    assert!(board.titles_owed(later(100_000)).is_empty());
+}
+
+#[test]
+fn a_run_lost_to_a_stop_is_owed_again_as_the_same_attempt() {
+    for cause in [
+        runs::EndCause::Stopped,
+        runs::EndCause::RunnerLoss,
+        runs::EndCause::Drained,
+        runs::EndCause::DrainInterrupted,
+        runs::EndCause::LaunchOrphaned,
+    ] {
+        let mut board = prompted(Origin::Session, None, &["x"]);
+        board
+            .project(&book(
+                RUN_DOMAIN,
+                run_root(TITLER, 1),
+                0,
+                attempt_run(1, Some(cause), false),
+            ))
+            .unwrap();
+        let owed = board.titles_owed(NOW);
+        assert_eq!(owed.len(), 1, "{cause:?}");
+        assert_eq!(owed[0].attempt, 1, "{cause:?}");
+    }
+}
+
+#[test]
+fn a_run_that_ended_with_its_answer_is_not_lost() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    board
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            attempt_run(1, Some(runs::EndCause::Stopped), true),
+        ))
+        .unwrap();
+    assert!(board.titles_owed(NOW).is_empty());
 }

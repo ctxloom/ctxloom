@@ -25,6 +25,7 @@ use angzarr_embedded::angzarr_ports::tombstone;
 use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
+use angzarr_embedded::Timestamp;
 use angzarr_embedded::{
     Any, CatchUp, Domain, PageContext, Payload, PayloadError, ProjectorHandler,
 };
@@ -117,7 +118,24 @@ pub struct TitleOwed {
     pub prompt: String,
     /// The retitle request it answers; empty for the automatic title.
     pub retitle: String,
+    /// The attempt this is, from 1 within the retitle id: the titler run and
+    /// its failure are keyed by it.
+    pub attempt: u32,
+    /// Set when the last attempt failed in a way only a change of what it
+    /// depended on cures ([`sessions::TitleFailureKind::NeedsChange`]): the
+    /// inputs it failed on. The caller, who can read the current ones, hosts
+    /// this attempt only if they differ; a retitle (a new id) is owed with
+    /// none set.
+    pub needs_change_since: Option<String>,
 }
+
+/// The most titler attempts one retitle id gets when its failures are
+/// retryable.
+pub const TITLE_RETRYABLE_ATTEMPTS: u32 = 3;
+
+/// How long after its failure a retryable attempt waits, seconds, by the
+/// failures so far (1 minute, 10 minutes, 1 hour).
+const TITLE_BACKOFF_SECONDS: [i64; 3] = [60, 600, 3600];
 
 /// A titler run whose answer waits to be offered to its session as a title.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -418,15 +436,29 @@ impl Board {
             .collect()
     }
 
-    /// The sessions owed a generated title: live, of a person's or a
+    /// The sessions owed a generated title at `now`: live, of a person's or a
     /// delegated agent's (a one-shot is never titled), untitled, with a first
-    /// prompt, and no titler run enqueued for them.
-    pub fn titles_owed(&self) -> Vec<TitleOwed> {
-        let titled: BTreeSet<(&str, &str)> = self
+    /// prompt, and owed an attempt: the first, or the one after the failures
+    /// recorded for the retitle id, when the failure's kind and age allow it
+    /// (retryable: under [`TITLE_RETRYABLE_ATTEMPTS`] and past its backoff;
+    /// needs-change: listed with the inputs it failed on, for the caller to
+    /// compare). An attempt whose titler run is enqueued is asked, unless that
+    /// run ended without an answer for want of a daemon to finish it (a stop,
+    /// a drain, a lost runner): that is no failure, and the attempt is owed
+    /// again.
+    pub fn titles_owed(&self, now: Timestamp) -> Vec<TitleOwed> {
+        let asked: BTreeSet<(&str, &str, u32)> = self
             .runs
             .values()
+            .filter(|fold| !lost(&fold.state))
             .filter_map(|fold| fold.state.title.as_ref())
-            .map(|purpose| (purpose.session.as_str(), purpose.retitle.as_str()))
+            .map(|purpose| {
+                (
+                    purpose.session.as_str(),
+                    purpose.retitle.as_str(),
+                    purpose.attempt,
+                )
+            })
             .collect();
         self.sessions
             .iter()
@@ -435,14 +467,14 @@ impl Board {
                 let titlable = matches!(state.origin, Some(Origin::Session | Origin::Agent));
                 let live = !state.closed && state.open_incarnation.is_some();
                 let wanted = !state.titled || !state.retitle.is_empty();
-                // Asked: a titler run was enqueued for it, or its titler failed
-                // for it (recorded, so not tried again however the daemon
-                // restarts).
-                let asked = titled.contains(&(id.as_str(), state.retitle.as_str()))
-                    || state.title_failed_for.as_deref() == Some(state.retitle.as_str());
-                if !titlable || !live || !wanted || asked {
+                if !titlable || !live || !wanted {
                     return None;
                 }
+                let failures = sessions::failures_for(state, &state.retitle);
+                if asked.contains(&(id.as_str(), state.retitle.as_str(), failures + 1)) {
+                    return None;
+                }
+                let needs_change_since = retry_gate(state, failures, now)?;
                 Some(TitleOwed {
                     session: id.clone(),
                     project_id: state.project_id.clone(),
@@ -450,6 +482,8 @@ impl Board {
                     project_dir: state.project_dir.clone(),
                     prompt: excerpt(fold.first_prompt.as_deref()?),
                     retitle: state.retitle.clone(),
+                    attempt: failures + 1,
+                    needs_change_since,
                 })
             })
             .collect()
@@ -613,6 +647,43 @@ pub fn catch_up() -> CatchUp<Boards> {
 /// `boards` caught up from a store: its catch-up, sharing its fold (S32).
 pub fn caught_up(boards: Boards) -> CatchUp<Boards> {
     CatchUp::new(&SOURCES, boards).expect("the board reads the session and run domains")
+}
+
+/// Whether a titler run ended with no answer, for want of a daemon to see it
+/// through: not a failure of the titler.
+fn lost(run: &runs::RunState) -> bool {
+    use runs::EndCause;
+    run.answer.is_none()
+        && matches!(
+            run.ended,
+            Some(
+                EndCause::Stopped
+                    | EndCause::RunnerLoss
+                    | EndCause::Drained
+                    | EndCause::DrainInterrupted
+                    | EndCause::LaunchOrphaned
+            )
+        )
+}
+
+/// Whether the session, after `failures` failures of its titler for its
+/// retitle id, is owed another attempt at `now`: `None` when not, else the
+/// inputs a needs-change failure failed on (`Some(None)`: no failure to wait
+/// on).
+fn retry_gate(
+    state: &sessions::SessionState,
+    failures: u32,
+    now: Timestamp,
+) -> Option<Option<String>> {
+    if failures == 0 {
+        return Some(None);
+    }
+    if state.title_failure_kind == i32::from(sessions::TitleFailureKind::NeedsChange) {
+        return Some(Some(state.title_failure_inputs.clone()));
+    }
+    let wait = *TITLE_BACKOFF_SECONDS.get(usize::try_from(failures - 1).ok()?)?;
+    let failed_at = state.title_failed_at.unwrap_or_default();
+    (failures < TITLE_RETRYABLE_ATTEMPTS && now.seconds >= failed_at.seconds + wait).then_some(None)
 }
 
 #[cfg(test)]

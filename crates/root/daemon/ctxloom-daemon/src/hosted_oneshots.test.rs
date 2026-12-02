@@ -78,28 +78,41 @@ fn every_runs_launcher_parks_its_turns() {
     runtime.block_on(core.close()).unwrap();
 }
 
-// A titler that could not be hosted, or ended without an answer, records its
-// failure on the session it was for; a person's run, or an answered titler,
-// records none.
-#[test]
-fn a_failed_titler_records_the_failure_its_error_codes() {
-    use run_application::{Answer, Done, OneShot, RunError};
-
-    let titler = OneShot {
+fn titler() -> run_application::OneShot {
+    run_application::OneShot {
         titling: Some(runs::TitlePurpose {
             session: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a".to_string(),
             project_id: "calm-otter".to_string(),
             retitle: "q1".to_string(),
+            attempt: 2,
+            inputs: "agent=small".to_string(),
         }),
-        ..OneShot::default()
-    };
-    let failed: Done<Answer> = Done {
-        result: Err(RunError::EmptyAnswer),
+        ..run_application::OneShot::default()
+    }
+}
+
+fn ended(error: run_application::RunError) -> run_application::Done<run_application::Answer> {
+    run_application::Done {
+        result: Err(error),
         notices: Vec::new(),
-    };
-    let fact = super::title_failure(&titler, &failed).expect("a failed titler records");
+    }
+}
+
+// A titler that could not be hosted, or ended without an answer, records its
+// failure on the session it was for, as the attempt it was; a person's run,
+// or an answered titler, records none.
+#[test]
+fn a_failed_titler_records_the_failure_its_error_codes() {
+    use run_application::{Answer, Done, OneShot, RunError};
+
+    let failed = ended(RunError::EmptyAnswer);
+    let fact = super::title_failure(&titler(), &failed).expect("a failed titler records");
     assert_eq!(fact.fact.reason, "run-application-empty-answer");
     assert_eq!(fact.fact.retitle, "q1");
+    assert_eq!(
+        (fact.fact.attempt, fact.fact.inputs.as_str()),
+        (2, "agent=small")
+    );
     assert!(super::title_failure(&OneShot::default(), &failed).is_none());
     let answered: Done<Answer> = Done {
         result: Ok(Answer {
@@ -110,5 +123,37 @@ fn a_failed_titler_records_the_failure_its_error_codes() {
         }),
         notices: Vec::new(),
     };
-    assert!(super::title_failure(&titler, &answered).is_none());
+    assert!(super::title_failure(&titler(), &answered).is_none());
+}
+
+// The kind comes from the error's own variant, never from its text: a launch
+// the plan or the run's rules refuse needs a change; an end without an answer
+// may do better later; an end the daemon caused is no failure.
+#[test]
+fn a_titlers_failure_kind_is_taken_from_the_variant_of_its_error() {
+    use run_application::RunError;
+    use sessions::TitleFailureKind::{NeedsChange, Retryable};
+
+    let kind = |error| super::title_failure(&titler(), &ended(error)).map(|f| f.fact.kind);
+    let refused = RunError::Refused(runs::RunRejection::LaunchRefused {
+        refusals: Vec::new(),
+        fatal_findings: 0,
+        findings: Vec::new(),
+    });
+    assert_eq!(kind(refused), Some(NeedsChange));
+    assert_eq!(kind(RunError::EmptyAnswer), Some(Retryable));
+    assert_eq!(
+        kind(RunError::NotStarted {
+            detail: "slow".to_string()
+        }),
+        Some(Retryable)
+    );
+    assert_eq!(
+        kind(RunError::Stopped {
+            signal: "SIGTERM".to_string(),
+            status: 15
+        }),
+        None,
+        "a stop is no failure of the titler"
+    );
 }

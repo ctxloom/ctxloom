@@ -261,6 +261,12 @@ message TitlePurpose {
   // The retitle request it answers (`RequestRetitle.id`); empty for the
   // automatic title of an untitled session.
   string retitle = 3;
+  // The attempt it is, counted from 1 within the retitle id: a titler run is
+  // keyed by it, so a resend of the same attempt is a duplicate.
+  uint32 attempt = 4;
+  // The NAMES the titler's launch depended on (never values), recorded so a
+  // failure of the run says what a retry would need changed.
+  string inputs = 5;
 }
 
 // A distill run's purpose: the item whose body the model was asked to

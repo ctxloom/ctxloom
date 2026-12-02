@@ -315,15 +315,15 @@ pub trait Calls: Send + Sync {
         let _ = due;
         Box::pin(async { Err(not_served("write_distilled")) })
     }
-    /// The one-shot that titles a session owed a generated title, in the
-    /// daemon's own `env`; none where the project declares no titler agent.
+    /// What titles a session owed a generated title, as `handed` (its
+    /// session's recorded launch) has the agent run.
     fn title_request(
         &self,
         owed: &daemon_board::TitleOwed,
-        env: &[(String, String)],
-    ) -> Option<daemon_application::HostRequest> {
-        let _ = (owed, env);
-        None
+        handed: &daemon_application::ChildInputs,
+    ) -> daemon_application::TitleHost {
+        let _ = (owed, handed);
+        daemon_application::TitleHost::Skip
     }
     /// `WatchSession` (the terminal wake): the session's signals, a stream
     /// the edge pumps from a blocking thread.
@@ -622,9 +622,9 @@ impl<E: Edge + 'static> Calls for Api<E> {
     fn title_request(
         &self,
         owed: &daemon_board::TitleOwed,
-        env: &[(String, String)],
-    ) -> Option<daemon_application::HostRequest> {
-        Api::title_request(self, owed, env)
+        handed: &daemon_application::ChildInputs,
+    ) -> daemon_application::TitleHost {
+        Api::title_request(self, owed, handed)
     }
 
     fn create_hand_off(&self, request: v1::CreateHandOffRequest) -> Answer<'_, v1::HandOff> {

@@ -9,6 +9,7 @@ fn owed(reason: &str) -> SessionEvent {
     SessionEvent::IncarnationOwed(IncarnationOwed {
         incarnation: 2,
         reason: reason.to_string(),
+        runtime: String::new(),
     })
 }
 

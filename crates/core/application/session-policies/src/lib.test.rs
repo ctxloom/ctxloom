@@ -261,6 +261,8 @@ fn launched() -> ChildLaunched {
         settings_places: Vec::new(),
         env: Vec::new(),
         title: None,
+        runtime: String::new(),
+        workspace: String::new(),
     }
 }
 
@@ -290,8 +292,9 @@ fn a_launch_mints_the_child_in_the_target_store_for_its_owner() {
             started_at: None,
             depth: 1,
             owner: Some(at(OWNER)),
-            workspace: None,
+            workspace: String::new(),
             title: None,
+            runtime: String::new(),
         }
     );
 }
@@ -306,6 +309,28 @@ fn the_launch_policy_mints_the_child_with_its_launched_title() {
     assert_eq!(mint.mint.command.title.as_deref(), Some("port the parser"));
     let plain = launch(&at(OWNER), &launched()).unwrap();
     assert_eq!(plain.mint.command.title, None);
+}
+
+// The axes a launch named ride to the child's mint as given; a launch that
+// named none mints a child that names none (the daemon settles it as before).
+#[test]
+fn the_launch_policy_mints_the_child_with_the_axes_its_launch_named() {
+    let named = ChildLaunched {
+        runtime: "container-rootless".to_string(),
+        workspace: "worktree".to_string(),
+        ..launched()
+    };
+    let mint = launch(&at(OWNER), &named).unwrap();
+    assert_eq!(mint.mint.command.runtime, "container-rootless");
+    assert_eq!(mint.mint.command.workspace, "worktree");
+    let plain = launch(&at(OWNER), &launched()).unwrap();
+    assert_eq!(
+        (
+            plain.mint.command.runtime.as_str(),
+            plain.mint.command.workspace.as_str()
+        ),
+        ("", "")
+    );
 }
 
 #[test]
@@ -357,8 +382,9 @@ fn child_stream() -> Harness<SessionAggregate> {
         started_at: None,
         depth: 1,
         owner: Some(at(OWNER)),
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     }
     .into();
     harness.when(mint).result().unwrap();

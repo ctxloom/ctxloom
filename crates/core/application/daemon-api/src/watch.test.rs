@@ -226,8 +226,9 @@ async fn test_a_book_the_kernel_folded_is_visible_to_the_very_next_read() {
         started_at: None,
         depth: 0,
         owner: None,
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     };
     let uid = sessions::SessionName::parse(name).unwrap().uid();
     assert!(index.index().find_by_id(&uid).is_none(), "nothing yet");

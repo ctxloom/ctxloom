@@ -132,8 +132,9 @@ fn mint(harp: &str) -> MintSession {
         started_at: None,
         depth: 0,
         owner: None,
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     }
 }
 
@@ -237,6 +238,7 @@ fn a_titled_session_keeps_its_harp_and_carries_its_title() {
         FIRST,
         sessions::SetSessionTitle {
             title: "the auth refactor".to_string(),
+            requester: None,
         },
     );
     assert_eq!(harps(&index), ["amber-swift-owl"]);
@@ -922,6 +924,7 @@ fn a_record_carries_its_name_and_the_resource_its_title() {
         FIRST,
         sessions::SetSessionTitle {
             title: "the auth refactor".to_string(),
+            requester: None,
         },
     );
     let index = index.projector().index();

@@ -729,6 +729,7 @@ impl<D: Daemons> Caller<D> {
     ) -> Result<(v1::Session, bool), Called> {
         let command = sessions::SetSessionTitle {
             title: title.to_string(),
+            requester: None,
         };
         self.write(api, target, &command, key).await
     }
@@ -784,7 +785,10 @@ impl<D: Daemons> Caller<D> {
         }
         let call = (self.ids)();
         let key = format!("retitle:{}:{call}", name.uid());
-        let command = sessions::RequestRetitle { id: call.clone() };
+        let command = sessions::RequestRetitle {
+            id: call.clone(),
+            requester: None,
+        };
         let (session, applied) =
             on_daemon!(self, |api| self.write(api, &name, &command, &key).await)
                 .map_err(|error| known(error, &name))?;
@@ -1114,6 +1118,10 @@ impl<D: Daemons> Caller<D> {
             settings_places: entries(inputs.places),
             env: entries(inputs.env),
             title: into.title.map(str::to_string),
+            // Neither axis is named by a client yet; an unnamed one is
+            // accepted and the child runs on the host as it always did.
+            runtime: String::new(),
+            workspace: String::new(),
         };
         let key = format!("launch:{}:{}", owner.uid(), child.uid());
         Ok(self.write(api, owner, &command, &key).await?.1)

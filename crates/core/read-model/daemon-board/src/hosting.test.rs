@@ -180,6 +180,7 @@ fn the_next_incarnation_closes_the_restart_and_a_fold_from_zero_agrees() {
         session_event(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "restart".to_string(),
+            runtime: String::new(),
         })),
     ];
     let board = board(carried_out, vec![engine_ended()]);

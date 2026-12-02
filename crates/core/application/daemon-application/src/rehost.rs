@@ -96,6 +96,7 @@ impl<E: Edge + 'static> Daemon<E> {
             command: RehostSession {
                 recent_rehosts: recent,
                 cause: cause.to_string(),
+                runtime: String::new(),
             },
         };
         match self.edge.handle(rehost.book()).await {

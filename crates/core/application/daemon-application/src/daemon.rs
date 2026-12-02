@@ -1212,9 +1212,11 @@ impl<E: Edge + 'static> Daemon<E> {
             } => {
                 // The axis it works on, recorded at its mint (s4-Q11): its
                 // agent's `workspace`, as its plan settles it.
-                if mint.mint.command.workspace.is_none() {
+                if mint.mint.command.workspace.is_empty() {
                     let session = mint.claim.command.session.clone();
-                    mint.mint.command.workspace = self.axis_of(&session, &mint.mint.command);
+                    mint.mint.command.workspace = self
+                        .axis_of(&session, &mint.mint.command)
+                        .unwrap_or_default();
                 }
                 // Its output folder, which its plan leaves to its project:
                 // that project's `output.dir`, as its config says, and its

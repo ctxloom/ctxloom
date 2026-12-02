@@ -160,6 +160,7 @@ fn enqueue() -> EnqueueRun {
         untrusted_settings: Vec::new(),
         grant: None,
         spec: None,
+        session_runtime: String::new(),
     }
 }
 

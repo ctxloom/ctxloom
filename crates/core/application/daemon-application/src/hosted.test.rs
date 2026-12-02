@@ -351,6 +351,8 @@ impl Inputs {
             settings_places: self.launcher.iter().map(|(n, v)| plain(n, v)).collect(),
             env: self.env.iter().map(|(n, v)| sealed(n, v)).collect(),
             title: None,
+            runtime: String::new(),
+            workspace: String::new(),
         }
     }
 }
@@ -705,8 +707,9 @@ impl World {
                 started_at: None,
                 depth: u32::from(owner.is_some()),
                 owner: owner.map(here),
-                workspace: None,
+                workspace: String::new(),
                 title: None,
+                runtime: String::new(),
             },
         )
         .await;
@@ -1489,6 +1492,8 @@ async fn an_owner_is_told_its_childs_launch_failed() {
                 settings_places: Vec::new(),
                 env: Vec::new(),
                 title: None,
+                runtime: String::new(),
+                workspace: String::new(),
             },
         )
         .await;
@@ -2099,6 +2104,34 @@ async fn a_worktree_agents_child_is_minted_on_its_axis_and_works_in_its_checkout
     assert_eq!(workspaces, [CHECKOUT]);
 }
 
+// Nothing was required early: a child whose launch names no runtime is
+// minted with none recorded, its empty workspace axis is still settled by its
+// plan (read as none until it is), and it runs on the host, as it always did.
+#[tokio::test]
+async fn the_old_behaviour_is_unchanged_a_child_launched_with_no_runtime_runs_on_the_host() {
+    let (world, _, _) = in_a_worktree(isolation_ports::Removal::Removed).await;
+    let runtimes: Vec<String> = world
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::SessionMinted(minted) => Some(minted.runtime),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(runtimes, [""]);
+    let started: Vec<String> = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::RunnerStartedRecorded(started) => Some(started.runtime),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, ["host"]);
+}
+
 // s4-Q11: at its exit its checkout is let go WIP-safe through the port: the
 // files the launch placed taken out, then the port's removal (never
 // forced); a checkout holding work is left, and said with its branch.
@@ -2286,6 +2319,7 @@ async fn a_child_past_its_rehost_budget_stays_ended_and_its_owner_is_told() {
                 sessions::RehostSession {
                     recent_rehosts: 0,
                     cause: String::new(),
+                    runtime: String::new(),
                 },
             )
             .await;
@@ -3642,6 +3676,7 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
             }),
             ..Default::default()
         }),
+        session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
         prompt_ref: String::new(),
@@ -3804,8 +3839,9 @@ async fn titling(declared: bool) -> Titles {
                 started_at: None,
                 depth: 0,
                 owner: None,
-                workspace: None,
+                workspace: String::new(),
                 title: None,
+                runtime: String::new(),
             },
         )
         .await;
@@ -3890,6 +3926,7 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
             }),
             ..Default::default()
         }),
+        session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
         prompt_ref: String::new(),
@@ -3976,6 +4013,7 @@ async fn a_suggested_title_loses_to_an_earlier_rename() {
             PERSON,
             sessions::SetSessionTitle {
                 title: "mine".to_string(),
+                requester: None,
             },
         )
         .await;

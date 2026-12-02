@@ -159,6 +159,10 @@ message EnqueueRun {
   // what a run launched with. Numbered as in `RunEnqueued`. Unlike the
   // evidence above it is journaled.
   optional LaunchSpec spec = 17;
+  // The runtime axis the session was minted on, as its caller read it:
+  // EVIDENCE, like the fields above, judged against the spec's runtime once
+  // that is recorded; `RunEnqueued` carries none of it. Read by nobody yet.
+  string session_runtime = 18;
 }
 
 // region the launch spec (P3, owner rulings 2026-11-25)

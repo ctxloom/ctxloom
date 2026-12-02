@@ -949,6 +949,8 @@ async fn launched_child(f: &Fixture, owner: &str, child: &str) {
         settings_places: Vec::new(),
         env: Vec::new(),
         title: None,
+        runtime: String::new(),
+        workspace: String::new(),
     };
     let book = sessions::keyed_book(cover_of(owner), &launch, &format!("launch:{child}"));
     f.world.handle(book).await.unwrap();
@@ -962,8 +964,9 @@ async fn launched_child(f: &Fixture, owner: &str, child: &str) {
         started_at: None,
         depth: 1,
         owner: Some(at_session(owner)),
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     };
     let book = sessions::keyed_book(cover_of(child), &mint, &format!("mint:{child}"));
     f.world.handle(book).await.unwrap();

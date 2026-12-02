@@ -228,8 +228,9 @@ pub(crate) fn mint(harp: &str) -> MintSession {
         started_at: None,
         depth: 0,
         owner: None,
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     }
 }
 
@@ -673,6 +674,7 @@ fn keep_marks_and_unmarks_and_records_only_a_change() {
 fn title(text: &str) -> crate::SetSessionTitle {
     crate::SetSessionTitle {
         title: text.to_string(),
+        requester: None,
     }
 }
 
@@ -818,7 +820,10 @@ fn a_suggested_title_on_a_stream_with_no_session_is_refused() {
 }
 
 fn retitle(id: &str) -> crate::RequestRetitle {
-    crate::RequestRetitle { id: id.to_string() }
+    crate::RequestRetitle {
+        id: id.to_string(),
+        requester: None,
+    }
 }
 
 #[test]

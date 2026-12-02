@@ -21,10 +21,11 @@ use crate::{
 
 /// The incarnation a mint owes: the first (owner ruling 2026-11-04, S5
 /// review Q1 (b)).
-pub(crate) fn first_owed() -> IncarnationOwed {
+pub(crate) fn first_owed(runtime: &str) -> IncarnationOwed {
     IncarnationOwed {
         incarnation: 1,
         reason: "first".to_string(),
+        runtime: runtime.to_string(),
     }
 }
 
@@ -76,6 +77,7 @@ pub(crate) fn resumed(
         IncarnationOwed {
             incarnation: held.incarnation + 1,
             reason: RESUMED.to_string(),
+            runtime: held.runtime.clone(),
         },
     ))
 }
@@ -130,6 +132,7 @@ pub(crate) fn rehosted(
     Ok(IncarnationOwed {
         incarnation: held.incarnation + 1,
         reason: cause.to_string(),
+        runtime: held.runtime.clone(),
     })
 }
 

@@ -110,7 +110,7 @@ impl SessionAggregate {
         })?;
         // Owner ruling 2026-11-04 (S5 review Q1 (b)): a new session owes its
         // first incarnation in the same decision.
-        Ok((minted, lifeline::first_owed()))
+        Ok((minted, lifeline::first_owed(&cmd.runtime)))
     }
 
     /// Bind the engine's session and transcript: a FACT (owner ruling
@@ -141,7 +141,7 @@ impl SessionAggregate {
     }
 
     /// Set the session's title (S55); `None` when it is the one held.
-    #[handles_cmd(SetSessionTitle, refuses(NoSession))]
+    #[handles_cmd(SetSessionTitle, refuses(NoSession, NotOwner))]
     fn set_title(
         &self,
         cmd: SetSessionTitle,
@@ -153,7 +153,7 @@ impl SessionAggregate {
                 SessionRejection,
                 rejection,
                 Refuses<Self, SetSessionTitle>,
-                [NoSession => NoSession]
+                [NoSession => NoSession, NotOwner{requester} => NotOwner]
             )
         })
     }
@@ -179,7 +179,7 @@ impl SessionAggregate {
 
     /// Ask for the title to be generated again; `None` when that request
     /// already stands.
-    #[handles_cmd(RequestRetitle, refuses(NoSession))]
+    #[handles_cmd(RequestRetitle, refuses(NoSession, NotOwner))]
     fn request_retitle(
         &self,
         cmd: RequestRetitle,
@@ -191,7 +191,7 @@ impl SessionAggregate {
                 SessionRejection,
                 rejection,
                 Refuses<Self, RequestRetitle>,
-                [NoSession => NoSession]
+                [NoSession => NoSession, NotOwner{requester} => NotOwner]
             )
         })
     }

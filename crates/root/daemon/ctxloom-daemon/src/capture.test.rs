@@ -63,8 +63,9 @@ async fn world() -> (Store, Arc<TheEdge>) {
         started_at: None,
         depth: 0,
         owner: None,
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     };
     edge.handle(angzarr_embedded::v1::CommandBook::command_of(
         session_cover(),
@@ -880,8 +881,9 @@ fn mint_book() -> angzarr_embedded::v1::CommandBook {
         started_at: None,
         depth: 0,
         owner: None,
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     };
     angzarr_embedded::v1::CommandBook::command_of(
         session_cover(),

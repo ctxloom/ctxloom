@@ -105,6 +105,7 @@ async fn answered_run(f: &crate::server::tests::Fixture, session: &str) {
             }),
             ..Default::default()
         }),
+        session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
         prompt_ref: String::new(),

@@ -117,6 +117,9 @@ message SessionState {
   // owed a title for that id again. A title set clears it.
   optional string title_failed_for = 37;
   string title_failure = 38;
+  // The runtime axis it was minted on (`SessionMinted.runtime`); empty: none
+  // was recorded. Every incarnation owed records it.
+  string runtime = 39;
 }
 
 // What a session's context covers (see `SessionState.context`).
@@ -187,12 +190,15 @@ message MintSession {
   optional SessionRef owner = 9;
   // The workspace axis the session was minted on (`none`, `worktree`; a
   // session trait, owner ruling 2026-11-12): a resume works in the same
-  // place. Absent on a session from before it was recorded, which reads as
-  // `none`.
-  optional string workspace = 10;
+  // place. Empty on a mint that names none, which reads as `none`.
+  string workspace = 10;
   // The title the session is launched with (a child's, a one-shot's): held
   // as its title and counted as `titled`, so nothing generates one for it.
   optional string title = 11;
+  // The runtime axis the session is minted on (`host`, `container-rootless`,
+  // `container-rootful`): a session trait, recorded as given. Empty on a mint
+  // that names none; nothing reads it yet.
+  string runtime = 12;
 }
 
 // Record what the SessionStart hook bound: the engine's session id and
@@ -235,9 +241,13 @@ message SetSessionTitle {
     component: "ctxloom.sessions.v1.SessionState"
     emits: ["ctxloom.sessions.v1.TitleSet"]
     refuses: "ctxloom.sessions.v1.NoSession"
+    refuses: "ctxloom.sessions.v1.NotOwner"
   };
 
   string title = 1;
+  // The requester, a plain address: absent passes, as for every guarded
+  // command; present, it must be the session's owner.
+  optional SessionRef requester = 2;
 }
 
 // Offer a generated title for the session (the title policy, from a titler
@@ -268,10 +278,13 @@ message RequestRetitle {
     component: "ctxloom.sessions.v1.SessionState"
     emits: ["ctxloom.sessions.v1.RetitleRequested"]
     refuses: "ctxloom.sessions.v1.NoSession"
+    refuses: "ctxloom.sessions.v1.NotOwner"
   };
 
   // Names the request: the titler run is keyed by it.
   string id = 1;
+  // As `SetSessionTitle.requester`.
+  optional SessionRef requester = 2;
 }
 
 // A session's titler could not be hosted or ended without an answer (a fact,
@@ -345,6 +358,8 @@ message SessionMinted {
   optional string workspace = 10;
   // The launch title (`MintSession.title`).
   optional string title = 11;
+  // The runtime axis the session was minted on (`MintSession.runtime`).
+  string runtime = 12;
 }
 
 // The binding the session holds after a bind. A bind that displaced an
@@ -458,6 +473,9 @@ message ResumeSession {
   // the session's own. Another is refused: claude keys a conversation by
   // its working directory, so a resume elsewhere would not find it.
   string workspace = 3;
+  // The runtime axis the resume was asked for; carried as given, read by
+  // nobody yet.
+  string runtime = 4;
 }
 
 // Re-host a daemon's child (T19, S18, S47; owner s4-Q9): owe it its next
@@ -491,6 +509,9 @@ message RehostSession {
   // lost; `drain`, handed over by a draining daemon (not counted);
   // `restart`, a restart owed (`RestartOwed`, Stage 2a; not counted).
   string cause = 2;
+  // The runtime axis the re-host was asked for; carried as given, read by
+  // nobody yet.
+  string runtime = 3;
 }
 
 // Step 10e Stage 2a (owner rulings 2026-11-20): why a session's engine is
@@ -550,6 +571,9 @@ message IncarnationOwed {
 
   uint32 incarnation = 1;
   string reason = 2;
+  // The runtime the incarnation is owed on: the session's own, as its mint
+  // recorded it (empty for a session minted without one).
+  string runtime = 3;
 }
 
 message IncarnationEnded {

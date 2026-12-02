@@ -2732,6 +2732,16 @@ async fn a_period_changed_during_the_drain_is_the_drains() {
     );
 }
 
+// A drain with nothing hosted has nothing to steer: its first round is not
+// busy (it reports busy only for what it did).
+#[tokio::test]
+async fn a_draining_daemon_hosting_nothing_is_not_busy() {
+    let mut world = World::new(Box::new(Plans));
+    world.daemon.hand_over();
+    assert!(!world.tick().await, "first round of the hand-over");
+    assert!(!world.tick().await, "and after it");
+}
+
 // OD-54 (2): the drain warns at once, in the daemon's log: each busy
 // child steered, and when it is handed over at the latest.
 #[tokio::test]
@@ -3925,6 +3935,40 @@ impl crate::OneShotHost for Hosted {
         self.0.lock().unwrap().push(request);
         None
     }
+}
+
+/// A host whose one-shot runs on a thread held until the test releases it.
+struct Held(Arc<std::sync::atomic::AtomicBool>);
+
+impl crate::OneShotHost for Held {
+    fn host(&self, _: crate::HostRequest, _: crate::Told) -> Option<std::thread::JoinHandle<()>> {
+        let release = Arc::clone(&self.0);
+        std::thread::Builder::new()
+            .spawn(move || {
+                while !release.load(std::sync::atomic::Ordering::SeqCst) {
+                    std::thread::yield_now();
+                }
+            })
+            .ok()
+    }
+}
+
+// What a daemon hosts is its children and its one-shots together: one of
+// each is two, and a one-shot let go leaves the child.
+#[tokio::test]
+async fn a_daemon_hosts_its_children_and_its_one_shots_together() {
+    let mut world = World::hosting().await;
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let one_shots = Arc::new(crate::OneShots::new(Box::new(Held(Arc::clone(&release)))));
+    world.daemon = world.daemon.hosting_one_shots(Arc::clone(&one_shots));
+    assert_eq!(world.daemon.hosting(), 1, "the child alone");
+    one_shots.start(crate::HostRequest::default());
+    assert_eq!(world.daemon.hosting(), 2, "the child and the one-shot");
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    for thread in one_shots.take_threads() {
+        thread.join().unwrap();
+    }
+    assert_eq!(world.daemon.hosting(), 1, "the one-shot let go");
 }
 
 struct Titles {

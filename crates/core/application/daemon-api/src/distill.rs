@@ -316,6 +316,9 @@ impl<E: Edge + 'static> Api<E> {
             ..v1::CreateRunRequest::default()
         };
         let mut host = self.one_shot_request(&run_request).await?;
+        // The agent the config names for distilling runs it, in its caller's
+        // environment as ever; none named, distilling is off and says so.
+        self.run_as_infrastructure(&mut host, library_application::Function::Distilling)?;
         // The write follows from the run's recorded answer, by this purpose,
         // so it survives a daemon that restarts (owner 2026-11-28).
         host.request.distill = Some(runs::DistillPurpose {

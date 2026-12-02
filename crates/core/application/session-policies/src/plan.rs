@@ -45,6 +45,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use angzarr_embedded::v1::CommandBook;
+use angzarr_embedded::Timestamp;
 use daemon_board::{run_text, Board, Message, TitleOwed};
 use pending_messages::PendingMessage;
 use runs::TurnUrgency;
@@ -211,6 +212,8 @@ pub struct Scene<'a> {
     /// The sessions (stable ids) whose ctxloom MCP server watches them now
     /// (`WatchSession`): a primary among them can be woken.
     pub wakeable: &'a BTreeSet<String>,
+    /// The instant of the plan: what a titler's backoff is measured to.
+    pub now: Timestamp,
 }
 
 impl<'a> Scene<'a> {
@@ -260,19 +263,17 @@ pub fn plan(scene: &Scene<'_>) -> Vec<Step> {
 }
 
 /// The titles owed: a titler is hosted for each live untitled session of this
-/// project that has a prompt, once (`title:<session>`).
+/// project that has a prompt, once for each attempt
+/// ([`crate::title_run_key`]).
 fn titles(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     steps.extend(
         scene
             .board
-            .titles_owed()
+            .titles_owed(scene.now)
             .into_iter()
             .filter(|owed| owed.project_id == scene.project_id)
             .map(|owed| Step::Title {
-                key: match owed.retitle.as_str() {
-                    "" => format!("title:{}", owed.session),
-                    retitle => format!("title:{}:{retitle}", owed.session),
-                },
+                key: crate::title_run_key(&owed),
                 owed,
             }),
     );

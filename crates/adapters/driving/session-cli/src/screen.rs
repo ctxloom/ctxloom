@@ -158,6 +158,9 @@ pub enum Effect {
     Stop {
         session: String,
     },
+    /// The ended sessions were turned on or off: the watch is opened again,
+    /// asking for what is now wanted.
+    Reopen,
     Quit,
 }
 
@@ -197,6 +200,8 @@ struct Pending {
 
 /// The screen's state.
 pub struct Screen {
+    /// Whether the watch asks for the ended sessions too.
+    ended: bool,
     scope: String,
     /// The watch's rows, by name.
     sessions: BTreeMap<String, v1::Session>,
@@ -443,6 +448,7 @@ impl Screen {
     /// meaning the owner tree.
     pub fn new(scope: &str, sort: Option<Sort>) -> Screen {
         Screen {
+            ended: false,
             scope: scope.to_string(),
             sessions: BTreeMap::new(),
             asks: BTreeMap::new(),
@@ -735,6 +741,17 @@ impl Screen {
             .copied()
     }
 
+    /// Whether the watch is to ask for the ended sessions.
+    pub fn shows_ended(&self) -> bool {
+        self.ended
+    }
+
+    /// The watch starts out asking for the ended sessions, or not.
+    pub fn with_ended(mut self, ended: bool) -> Screen {
+        self.ended = ended;
+        self
+    }
+
     /// Whether the filter prompt is open.
     pub fn prompting(&self) -> bool {
         self.prompt.is_some()
@@ -816,6 +833,17 @@ impl Screen {
                     None => Sort::first().reversed(),
                 });
                 None
+            }
+            Key::Char('e') => {
+                self.ended = !self.ended;
+                self.notice = Some(
+                    match self.ended {
+                        true => "ended sessions shown",
+                        false => "ended sessions hidden",
+                    }
+                    .to_string(),
+                );
+                Some(Effect::Reopen)
             }
             Key::Char('f') => {
                 self.asking = Asking::Filter;

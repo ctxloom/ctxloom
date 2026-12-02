@@ -790,8 +790,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       Then the command succeeds
       And the output contains "Runtime: host (agent; replaces engine container-rootless: weakens isolation)"
 
-    Scenario: Rootless and rootful are never taken for one another
-      # new: ownership differs
+    Scenario: Moving from rootless to rootful weakens isolation, by the runtime order
       Given an initialized ctxloom project
       And the project already has the file ".ctxloom/config.yaml":
         """
@@ -802,11 +801,11 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
         """
       When I run "ctxloom agent create swapped --engine claude-code --runtime container-rootful --format text"
       Then the command succeeds
-      And the output contains "ownership differs, not interchangeable"
+      And the output contains "weakens isolation"
       When I run "ctxloom agent show swapped --format json"
       Then the command succeeds
       And the output reports "resolved.runtime.value" as "container-rootful"
-      And the output reports "resolved.runtime.change" as "ownership-swap"
+      And the output reports "resolved.runtime.change" as "weakens"
 
     # Ruling 66 (2026-11-10): env MERGES. The engine's names apply to every
     # run on it, the agent's own are added key by key (agent > engine), on

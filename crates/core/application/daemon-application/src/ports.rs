@@ -292,13 +292,43 @@ impl HoldFlushed {
 #[path = "ports.test.rs"]
 mod tests;
 
-/// What hosts a session's titler (the root's, in the daemon's own process
-/// environment: no client sent one): the one-shot to host for a session owed
-/// a generated title, its project, working directory and environment. None
-/// when this daemon is to generate none: the project declares no `distiller`
-/// agent, whose model is the titler's (a model is never inferred).
+/// What hosting a session's titler comes to.
+pub enum TitleHost {
+    /// The one-shot that titles the session, and the NAMES its launch
+    /// depends on (the agent, the variables its environment references; never
+    /// values), which a failure of it records.
+    Host {
+        request: Box<crate::HostRequest>,
+        inputs: String,
+    },
+    /// Its launch is refused for a reason the session records, typed (a
+    /// hand-off the daemon cannot open). A project whose config names no
+    /// titling agent is [`TitleHost::Skip`], not this: titling off is no
+    /// failure and is never recorded.
+    Declined(session_policies::TitleFailure),
+    /// None is to be generated: this daemon reads no library, the session's
+    /// project is unknown, or its config names no titling agent (the session
+    /// stays owed).
+    Skip,
+}
+
+/// What hosts a session's titler (the root's): the one-shot to host for a
+/// session owed a generated title, as the agent the project's config names
+/// under `infrastructure.titling` runs it. `handed` is what the session's own
+/// launch recorded (its sealed environment, opened), empty for a session no
+/// launch recorded: the daemon's own environment is never the titler's.
 pub trait TitleHosting: Send + Sync {
-    fn host_request(&self, owed: &daemon_board::TitleOwed) -> Option<crate::HostRequest>;
+    fn host_request(
+        &self,
+        owed: &daemon_board::TitleOwed,
+        handed: &crate::ChildInputs,
+    ) -> TitleHost;
+}
+
+/// The wall clock, for what is measured from the time an event was recorded
+/// (a titler's backoff).
+pub trait WallClock: Send + Sync {
+    fn now(&self) -> angzarr_embedded::Timestamp;
 }
 
 /// Where a distill run's recorded answer is written as the item's distilled

@@ -63,7 +63,12 @@ impl ChildEngine for Named {
         run_ports::Stdio::StreamJson
     }
 
-    fn start(&self, _: &ChildSpec, _: &run_ports::Launch) -> Result<StartedChild, ChildError> {
+    fn start(
+        &self,
+        _: &ChildSpec,
+        _: &run_ports::Launch,
+        _: &dyn run_ports::RunnerLauncher,
+    ) -> Result<StartedChild, ChildError> {
         unreachable!("no child is started in these tests")
     }
 }
@@ -256,8 +261,9 @@ pub(crate) async fn mint(
                 project_id: "calm-otter".to_string(),
                 session: owner.to_string(),
             }),
-            workspace: None,
+            workspace: String::new(),
             title: None,
+            runtime: String::new(),
         }),
     );
     edge.handle(book).await.unwrap();
@@ -718,6 +724,8 @@ async fn a_refused_first_task(edge: &Arc<TestEdge>) -> (Daemon<TestEdge>, Arc<Mu
             settings_places: Vec::new(),
             env: Vec::new(),
             title: None,
+            runtime: String::new(),
+            workspace: String::new(),
         }),
     )
     .await;

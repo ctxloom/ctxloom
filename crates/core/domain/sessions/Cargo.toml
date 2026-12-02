@@ -14,6 +14,7 @@ coded-diagnostic.workspace = true
 angzarr-embedded-macros.workspace = true
 # The generated domain layer names prost::Name and the wire types.
 prost.workspace = true
+scheduler.workspace = true
 sessions-proto.workspace = true
 uuid.workspace = true
 

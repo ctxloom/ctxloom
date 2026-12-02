@@ -141,6 +141,30 @@ models is yours to propose, and it must rest on what is current **today**:
    `ctxloom config edit` for the config file. Confirm with `ctxloom agent
    list`.
 
+**ctxloom's own LLM calls — titling and distilling.** ctxloom calls an LLM
+itself, to title sessions and to distil bundle content. Those are ordinary runs
+on agents the user NAMES in the config's `infrastructure` map
+(`infrastructure: {titling: <agent>, distilling: <agent>}`). A function with no
+key is OFF and ctxloom says so (a session whose titling is off shows
+`infrastructure-titling-off` as why it has no generated title); it never
+quietly picks a default model. So offer both, do not assume them:
+
+- **Distilling:** propose `infrastructure.distilling: distiller`, since init
+  made that agent, running on the cheap model Step 4 found.
+- **Titling:** propose a small agent, on the cheap or local model the research
+  found (the `distiller` may serve both, or create a `titler` the same way as
+  any agent, with `--runtime` explicit).
+- Apply what the user agrees to with `ctxloom config set
+  infrastructure.<function> <agent>`, or `ctxloom config edit`; `ctxloom
+  doctor` shows a named agent the config does not declare.
+- **Credentials:** a titling agent runs in the environment its session's own
+  launch recorded (for a child) and in none for a session a person started, so
+  one that needs a credential cannot title such a session. A local engine that
+  needs none (opencode on Ollama) can; say so when the user picks.
+- **Runtime:** if work agents run in containers and these stay on the host,
+  ctxloom's own calls over transcripts and bundle content run with no boundary;
+  say so plainly.
+
 ## Step 5 — Content, then close
 
 Remotes are already cloned locally: read `ctxloom://remotes`, then

@@ -260,5 +260,9 @@ pub(crate) fn mcp_entry(server: &McpServer) -> Json {
 }
 
 #[cfg(test)]
+#[path = "spawning.test.rs"]
+mod spawning;
+
+#[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

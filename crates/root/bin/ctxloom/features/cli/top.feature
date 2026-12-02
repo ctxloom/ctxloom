@@ -16,7 +16,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   session controls are not v1.
 
     ctxloom top [<harp>|<session name> [--tree]] [--here] [--format json|text]
-                [--state <state>]... [--agent <agent>]... [--profile <profile>]...
+                [--ended] [--state <state>]... [--agent <agent>]... [--profile <profile>]...
                 [--tag <tag>]... [--engine <engine>]... [--owner <harp>]...
                 [--sort <column>[:asc|desc]] [--log <harp>]
 
@@ -92,8 +92,13 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
 
   FILTERS. Flags of different kinds AND; a flag given more than once is an OR
   among its values. `--state` takes `live`, `ended` or `unknown` (as `session
-  list`) and, unless given, is `live` (DRAFT: a management view of what is
-  hosted; ended sessions are asked for). `--owner <harp>` keeps the
+  list`) and, unless given, is every state but `ended` (owner ruling
+  2026-12-02: one rule with `session list`; only ENDED is hidden by default).
+  `--ended` adds the ended sessions to that default (`WatchTopRequest.ended`,
+  as `session list --ended` and the MCP `session_list`'s `ended` do), and `e`
+  on the screen turns it on and off, opening the watch again, as the key help
+  says; with `--state` given, the states named are the filter and `--ended`
+  adds nothing. `--owner <harp>` keeps the
   session's direct children (a subtree is a SCOPE, not a filter, above). SORT COLUMNS: `name`, `state`, `agent`, `profile`, `engine`,
   `owner`, `started` (default `started:desc`).
 
@@ -782,6 +787,18 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And the details section shows "claude-code"
       When I press "esc"
       Then the details section is closed
+
+    Scenario: e turns the ended sessions on and off, which the screen leaves out by default
+      # new: owner ruling 2026-12-02: only ENDED is hidden by default, as in `session list`.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And "brisk-copper-moth"'s run ends
+      Then the frame has a row for "amber-quiet-heron" and no row for "brisk-copper-moth"
+      When I press "e"
+      Then the frame has a row for "brisk-copper-moth" again
+      When I press "e"
+      Then the frame has a row for "amber-quiet-heron" and no row for "brisk-copper-moth"
 
     Scenario: A scoped screen is an inbox of its scope alone
       # new: DRAFT.

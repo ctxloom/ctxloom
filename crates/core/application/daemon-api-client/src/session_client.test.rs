@@ -115,7 +115,7 @@ impl DaemonApi for Fake {
         &self,
         r: v1::ListSessionsRequest,
     ) -> Result<v1::ListSessionsResponse, Called> {
-        self.ask(&format!("list {}", r.state), None)?;
+        self.ask(&format!("list {} {}", r.state, r.ended), None)?;
         self.names.lock().unwrap().push(r.parent);
         Ok(v1::ListSessionsResponse {
             sessions: vec![v1::Session::default()],
@@ -127,7 +127,10 @@ impl DaemonApi for Fake {
         &self,
         r: v1::SearchSessionsRequest,
     ) -> Result<v1::ListSessionsResponse, Called> {
-        self.ask(&format!("search {} {}", r.state, r.words.join(" ")), None)?;
+        self.ask(
+            &format!("search {} {} {}", r.state, r.ended, r.words.join(" ")),
+            None,
+        )?;
         self.names.lock().unwrap().push(r.parent);
         Ok(v1::ListSessionsResponse::default())
     }
@@ -343,14 +346,23 @@ fn outside(daemons: &Fakes) -> Client<Fakes> {
 async fn a_listing_resolves_its_project_first_and_sends_its_environment() {
     let daemons = Fakes::new();
     let listed = in_project(&daemons)
-        .list_sessions(false, v1::session::State::Live, false)
+        .list_sessions(false, v1::session::State::Live, false, true)
         .await
         .unwrap();
     assert_eq!(listed.sessions.len(), 1);
-    assert_eq!(daemons.asked(), ["1:resolve", "1:list 1"]);
+    assert_eq!(daemons.asked(), ["1:resolve", "1:list 1 true"]);
     assert_eq!(daemons.names(), ["p-1", "projects/calm-otter"]);
     let envs = daemons.template.envs.lock().unwrap().clone();
     assert_eq!(envs, [Some(caller("/work")), None]);
+}
+
+// The transcript inventory is not the listing: it names the ended sessions
+// too, whose transcripts are most of what it is for.
+#[tokio::test]
+async fn the_transcript_listing_asks_for_the_ended_sessions_too() {
+    let daemons = Fakes::new();
+    in_project(&daemons).list_transcripts(false).await.unwrap();
+    assert_eq!(daemons.asked(), ["1:resolve", "1:list 0 true"]);
 }
 
 // --all lists every project's; in a project it is resolved all the same,
@@ -359,17 +371,17 @@ async fn a_listing_resolves_its_project_first_and_sends_its_environment() {
 async fn every_projects_listing_is_the_wildcard_parent() {
     let daemons = Fakes::new();
     in_project(&daemons)
-        .list_sessions(true, v1::session::State::Unspecified, false)
+        .list_sessions(true, v1::session::State::Unspecified, false, false)
         .await
         .unwrap();
-    assert_eq!(daemons.asked(), ["1:resolve", "1:list 0"]);
+    assert_eq!(daemons.asked(), ["1:resolve", "1:list 0 false"]);
     assert_eq!(daemons.names(), ["p-1", "projects/-"]);
     let outside_daemons = Fakes::new();
     outside(&outside_daemons)
-        .list_sessions(true, v1::session::State::Unspecified, false)
+        .list_sessions(true, v1::session::State::Unspecified, false, false)
         .await
         .unwrap();
-    assert_eq!(outside_daemons.asked(), ["1:list 0"]);
+    assert_eq!(outside_daemons.asked(), ["1:list 0 false"]);
     assert_eq!(outside_daemons.names(), ["projects/-"]);
 }
 
@@ -379,7 +391,7 @@ async fn every_projects_listing_is_the_wildcard_parent() {
 async fn outside_a_project_its_own_listing_is_refused() {
     let daemons = Fakes::new();
     let refused = outside(&daemons)
-        .list_sessions(false, v1::session::State::Unspecified, false)
+        .list_sessions(false, v1::session::State::Unspecified, false, false)
         .await
         .unwrap_err();
     assert_eq!(
@@ -399,7 +411,7 @@ async fn an_unnamed_projects_own_listing_and_search_are_empty_and_ask_no_daemon(
     let daemons = Fakes::new();
     let client = outside(&daemons).unnamed();
     let listed = client
-        .list_sessions(false, v1::session::State::Unspecified, false)
+        .list_sessions(false, v1::session::State::Unspecified, false, false)
         .await
         .unwrap();
     assert_eq!(listed, v1::ListSessionsResponse::default());
@@ -409,16 +421,17 @@ async fn an_unnamed_projects_own_listing_and_search_are_empty_and_ask_no_daemon(
             false,
             v1::session::State::Unspecified,
             false,
+            false,
         )
         .await
         .unwrap();
     assert_eq!(found, v1::ListSessionsResponse::default());
     assert!(daemons.asked().is_empty(), "{:?}", daemons.asked());
     client
-        .list_sessions(true, v1::session::State::Unspecified, false)
+        .list_sessions(true, v1::session::State::Unspecified, false, false)
         .await
         .unwrap();
-    assert_eq!(daemons.asked(), ["1:list 0"]);
+    assert_eq!(daemons.asked(), ["1:list 0 false"]);
     assert_eq!(daemons.names(), ["projects/-"]);
     let refused = client.get_session("amber-swift-owl").await.unwrap_err();
     assert_eq!(
@@ -433,10 +446,10 @@ async fn a_named_project_is_listed_by_its_daemon_even_marked_unnamed() {
     let daemons = Fakes::new();
     in_project(&daemons)
         .unnamed()
-        .list_sessions(false, v1::session::State::Unspecified, false)
+        .list_sessions(false, v1::session::State::Unspecified, false, false)
         .await
         .unwrap();
-    assert_eq!(daemons.asked(), ["1:resolve", "1:list 0"]);
+    assert_eq!(daemons.asked(), ["1:resolve", "1:list 0 false"]);
 }
 
 // show and search address the project the daemon named.
@@ -452,6 +465,7 @@ async fn show_and_search_address_the_resolved_project() {
             false,
             v1::session::State::Live,
             true,
+            true,
         )
         .await
         .unwrap();
@@ -461,7 +475,7 @@ async fn show_and_search_address_the_resolved_project() {
             "1:resolve",
             "1:get-session",
             "2:resolve",
-            "2:search 1 lock file"
+            "2:search 1 true lock file"
         ]
     );
     let envs = daemons.template.envs.lock().unwrap().clone();
@@ -478,18 +492,18 @@ async fn a_call_whose_daemon_dies_is_made_once_more_on_a_new_one() {
     let daemons = Fakes::new();
     daemons.template.dying.lock().unwrap().push(1);
     in_project(&daemons)
-        .list_sessions(false, v1::session::State::Unspecified, false)
+        .list_sessions(false, v1::session::State::Unspecified, false, false)
         .await
         .unwrap();
     assert_eq!(
         daemons.asked(),
-        ["1:resolve", "1:list 0", "2:resolve", "2:list 0"]
+        ["1:resolve", "1:list 0 false", "2:resolve", "2:list 0 false"]
     );
     assert_eq!(daemons.reaches(), 2);
     let twice = Fakes::new();
     twice.template.dying.lock().unwrap().extend([1, 2]);
     let failed = in_project(&twice)
-        .list_sessions(false, v1::session::State::Unspecified, false)
+        .list_sessions(false, v1::session::State::Unspecified, false, false)
         .await
         .unwrap_err();
     assert!(
@@ -944,7 +958,7 @@ async fn what_runs_before_a_retry_runs_once_between_the_two_daemons() {
         seen.lock().unwrap().push(*reached.lock().unwrap());
     }));
     client
-        .list_sessions(false, v1::session::State::Unspecified, false)
+        .list_sessions(false, v1::session::State::Unspecified, false, false)
         .await
         .unwrap();
     assert_eq!(*ran.lock().unwrap(), [1], "once, after the first reach");
@@ -954,7 +968,7 @@ async fn what_runs_before_a_retry_runs_once_between_the_two_daemons() {
     let counted = Arc::clone(&none);
     in_project(&fine)
         .before_retry(Box::new(move || *counted.lock().unwrap() += 1))
-        .list_sessions(false, v1::session::State::Unspecified, false)
+        .list_sessions(false, v1::session::State::Unspecified, false, false)
         .await
         .unwrap();
     assert_eq!(*none.lock().unwrap(), 0, "no retry, nothing run");

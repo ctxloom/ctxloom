@@ -131,7 +131,7 @@ pub const EN_US: (&str, &str) = (
 
 /// Every catalog this crate's diagnostics are rendered from: its own and the
 /// decision table's findings'.
-pub const CATALOGS: [(&str, &str); 2] = [EN_US, isolation::EN_US];
+pub const CATALOGS: [(&str, &str); 2] = [EN_US, isolation_axes::EN_US];
 
 /// One value of every error this crate defines (not the wrapper, whose code
 /// is its cause's), for the catalog test.
@@ -157,7 +157,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(IsolationError::UnknownRuntime {
             runtime: "rkt".to_string(),
-            known: "docker|podman".to_string(),
+            known: "alpha|beta".to_string(),
         }),
         Box::new(IsolationError::NoPruneRuntime),
         Box::new(IsolationError::NoBuildRuntime),
@@ -168,6 +168,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             command: "container build".to_string(),
         }),
     ];
-    all.extend(isolation::diagnostic_samples());
+    all.extend(isolation_axes::diagnostic_samples());
     all
 }

@@ -193,3 +193,18 @@ fn test_the_interview_says_the_default_profile_includes_the_general_bundles_and_
     assert!(words.contains("`ctxloom-default/conduct`"));
     assert!(words.contains("`ctxloom deps pull`"));
 }
+
+// The titler's infrastructure map: both functions are offered, not assumed,
+// and a function with no key is off.
+#[test]
+fn test_the_interview_offers_titling_and_distilling_agents_by_name() {
+    let words = SETUP_INTERVIEW
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(words.contains("infrastructure: {titling: <agent>, distilling: <agent>}"));
+    assert!(words.contains("infrastructure.distilling: distiller"));
+    assert!(words.contains("A function with no key is OFF"));
+    assert!(words.contains("`infrastructure-titling-off`"));
+    assert!(words.contains("opencode on Ollama"));
+}

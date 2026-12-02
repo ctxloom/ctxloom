@@ -68,9 +68,20 @@ pub struct SessionState {
     pub title_failed_for: Option<String>,
     /// Why it failed.
     pub title_failure: String,
+    /// The failures recorded for `title_failed_for`: the next attempt is this
+    /// plus one.
+    pub title_failures: u32,
+    /// When the last was recorded.
+    pub title_failed_at: Option<Timestamp>,
+    /// The last one's kind, as the wire's `TitleFailureKind` number.
+    pub title_failure_kind: i32,
+    /// The names the last one depended on.
+    pub title_failure_inputs: String,
     /// The workspace axis it was minted on; none recorded (a session from
     /// before it was): `none`.
     pub workspace: Option<String>,
+    /// The runtime axis it was minted on; empty when none was recorded.
+    pub runtime: String,
     /// The terminal wake outstanding, by its nonce; empty when none is.
     pub wake_outstanding: String,
     /// The last wake, disarmed unanswered with nothing issued or redeemed
@@ -128,7 +139,12 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             retitle: value.retitle,
             title_failed_for: value.title_failed_for,
             title_failure: value.title_failure,
+            title_failures: value.title_failures,
+            title_failed_at: value.title_failed_at,
+            title_failure_kind: value.title_failure_kind,
+            title_failure_inputs: value.title_failure_inputs,
             workspace: value.workspace,
+            runtime: value.runtime,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
             pending_messages: value.pending_messages,
@@ -193,7 +209,12 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             retitle: value.retitle,
             title_failed_for: value.title_failed_for,
             title_failure: value.title_failure,
+            title_failures: value.title_failures,
+            title_failed_at: value.title_failed_at,
+            title_failure_kind: value.title_failure_kind,
+            title_failure_inputs: value.title_failure_inputs,
             workspace: value.workspace,
+            runtime: value.runtime,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
             pending_messages: value.pending_messages,

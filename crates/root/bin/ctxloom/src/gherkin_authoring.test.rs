@@ -269,8 +269,10 @@ impl World {
         let editor = self.editor_dir().join("editor.sh");
         self.common.project.write_home(
             ".ctxloom/config.yaml",
+            // Distilling runs the agent the config names for it: the
+            // assistant stub's.
             &format!(
-                "schema_version: 9\neditor:\n  command: sh\n  args:\n    - '{}'\n",
+                "schema_version: 10\neditor:\n  command: sh\n  args:\n    - '{}'\nagents:\n  distiller:\n    engine: claude-code\ninfrastructure:\n  distilling: distiller\n",
                 editor.display()
             ),
         );

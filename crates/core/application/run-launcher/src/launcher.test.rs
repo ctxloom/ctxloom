@@ -145,7 +145,7 @@ async fn a_spawned_silent_turn_is_already_started_when_a_catch_up_reads_it() {
 }
 
 #[tokio::test]
-async fn the_runner_start_says_the_engine_the_directory_and_the_pid_of_the_spawn() {
+async fn runner_started_records_the_runtime_not_the_engine() {
     let mut rig = rig(
         ScriptedEngine::answering("A", None),
         ScriptedRunner::exits(0),
@@ -167,7 +167,9 @@ async fn the_runner_start_says_the_engine_the_directory_and_the_pid_of_the_spawn
             started.workspace.as_str(),
             started.pid
         ),
-        ("fake", "/work/proj", crate::fakes::SCRIPTED_PID)
+        // The order names the engine `fake`; the runtime the launcher started
+        // it on is the host.
+        ("host", "/work/proj", crate::fakes::SCRIPTED_PID)
     );
 }
 

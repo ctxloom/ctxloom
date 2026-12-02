@@ -11,11 +11,9 @@
 
 use daemon_board::{TitleDue, TitleOwed};
 use runs::{RecordTitleWritten, RUN_DOMAIN};
-use sessions::{generated_title, RecordTitleFailed, SuggestTitle};
+use sessions::{generated_title, RecordTitleFailed, SuggestTitle, TitleFailureKind};
 
 use crate::{session_cover, Keyed, KeyedFact};
-
-pub use sessions::TITLER_AGENT;
 
 /// What the titler is asked: a title for the session, from its first request.
 pub fn title_prompt(owed: &TitleOwed) -> String {
@@ -71,20 +69,57 @@ pub fn title_written(
     Some((suggest, written))
 }
 
-/// What a titler that could not be hosted, or ended without an answer,
-/// records on the session it was for, keyed `title-failed:<session>:<retitle>`
-/// so a resend is a duplicate. `None` when the session is named by no UUID.
+/// The plan-step key of a titler's run for one attempt,
+/// `title-run:<session>:<retitle>:<attempt>`.
+///
+/// Invariant: the run's enqueue itself is NOT keyed, because a titler's run
+/// is placed under a freshly minted session, so no key can name its stream.
+/// One run per attempt, and a resend that cannot double-record, rest on four
+/// things together: this step key (a step done is not planned again), the
+/// board's asked-set (`TitlePurpose.attempt`: an attempt whose run exists is
+/// not owed again), the failure fact keyed per attempt
+/// (`title-failed:<session>:<retitle>:<attempt>`), and the session refusing
+/// any attempt but failures + 1. Do not add a key to the enqueue, and do not
+/// weaken any of the four.
+pub fn title_run_key(owed: &TitleOwed) -> String {
+    format!(
+        "title-run:{}:{}:{}",
+        owed.session, owed.retitle, owed.attempt
+    )
+}
+
+/// Why a titler's attempt failed, as its session records it: the code of its
+/// error (never a secret), whether trying again can help, and the NAMES the
+/// failure depended on (never values).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TitleFailure {
+    pub reason: String,
+    pub kind: TitleFailureKind,
+    pub inputs: String,
+}
+
+/// What a titler attempt that could not be hosted, or ended without an
+/// answer, records on the session it was for, keyed
+/// `title-failed:<session>:<retitle>:<attempt>` so a resend is a duplicate
+/// (the session refuses any attempt but the next one). `None` when the
+/// session is named by no UUID.
 pub fn title_failed(
     purpose: &runs::TitlePurpose,
-    reason: &str,
+    failure: &TitleFailure,
 ) -> Option<KeyedFact<RecordTitleFailed>> {
     Some(KeyedFact {
         project_id: purpose.project_id.clone(),
         cover: session_cover(&purpose.session)?,
-        external_id: format!("title-failed:{}:{}", purpose.session, purpose.retitle),
+        external_id: format!(
+            "title-failed:{}:{}:{}",
+            purpose.session, purpose.retitle, purpose.attempt
+        ),
         fact: RecordTitleFailed {
             retitle: purpose.retitle.clone(),
-            reason: reason.to_string(),
+            reason: failure.reason.clone(),
+            attempt: purpose.attempt,
+            kind: failure.kind,
+            inputs: failure.inputs.clone(),
         },
     })
 }

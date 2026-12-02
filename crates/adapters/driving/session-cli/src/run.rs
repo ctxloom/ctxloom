@@ -409,7 +409,13 @@ pub fn read<R: SessionReads>(
             Some(SessionVerb::Search(args)) => {
                 let state = api_state(args.state.as_ref())?;
                 let found = reads
-                    .search_sessions(args.words.clone(), args.all, state, args.oneshots)
+                    .search_sessions(
+                        args.words.clone(),
+                        args.all,
+                        state,
+                        args.oneshots,
+                        args.ended,
+                    )
                     .await
                     .map_err(call_failure)?;
                 listing(&found, format, out)
@@ -633,7 +639,7 @@ async fn list<R: SessionReads>(
 ) -> Result<Done, Failure> {
     let state = api_state(args.state.as_ref())?;
     let listed = reads
-        .list_sessions(args.all, state, args.oneshots)
+        .list_sessions(args.all, state, args.oneshots, args.ended)
         .await
         .map_err(call_failure)?;
     listing(&listed, format, out)

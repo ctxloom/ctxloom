@@ -185,6 +185,7 @@ impl ChildEngine for Scripted {
         &self,
         spec: &ChildSpec,
         launch: &run_ports::Launch,
+        _: &dyn run_ports::RunnerLauncher,
     ) -> Result<StartedChild, ChildError> {
         self.started.lock().unwrap().push(spec.clone());
         self.launches.lock().unwrap().push(launch.clone());
@@ -351,6 +352,8 @@ impl Inputs {
             settings_places: self.launcher.iter().map(|(n, v)| plain(n, v)).collect(),
             env: self.env.iter().map(|(n, v)| sealed(n, v)).collect(),
             title: None,
+            runtime: String::new(),
+            workspace: String::new(),
         }
     }
 }
@@ -705,8 +708,9 @@ impl World {
                 started_at: None,
                 depth: u32::from(owner.is_some()),
                 owner: owner.map(here),
-                workspace: None,
+                workspace: String::new(),
                 title: None,
+                runtime: String::new(),
             },
         )
         .await;
@@ -899,6 +903,13 @@ async fn a_childs_path_is_joined_as_its_platform_joins_it_and_it_is_told_her_hom
 struct Finds;
 
 impl run_ports::RunnerLauncher for Finds {
+    fn launch_piped(
+        &self,
+        _: &run_ports::TurnCommand,
+    ) -> Result<run_ports::PipedProcess, run_ports::LaunchFailure> {
+        unreachable!("this fake hosts no piped process")
+    }
+
     fn launch(
         &self,
         _: &TurnCommand,
@@ -1489,6 +1500,8 @@ async fn an_owner_is_told_its_childs_launch_failed() {
                 settings_places: Vec::new(),
                 env: Vec::new(),
                 title: None,
+                runtime: String::new(),
+                workspace: String::new(),
             },
         )
         .await;
@@ -2099,6 +2112,39 @@ async fn a_worktree_agents_child_is_minted_on_its_axis_and_works_in_its_checkout
     assert_eq!(workspaces, [CHECKOUT]);
 }
 
+// Nothing was required early: a child whose launch names no runtime is
+// minted with none recorded, its empty workspace axis is still settled by its
+// plan (read as none until it is), and it runs on the host, as it always did.
+#[tokio::test]
+async fn the_old_behaviour_is_unchanged_a_child_launched_with_no_runtime_runs_on_the_host() {
+    let (world, _, _) = in_a_worktree(isolation_ports::Removal::Removed).await;
+    let runtimes: Vec<String> = world
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::SessionMinted(minted) => Some(minted.runtime),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(runtimes, [""]);
+    let started: Vec<String> = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::RunnerStartedRecorded(started) => Some(started.runtime),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, ["host"]);
+    // The spec was handed to the engine to start, once, as a child's launch:
+    // what the run fact records is what happened, not a constant.
+    let launches = world.engine.launches.lock().unwrap();
+    assert_eq!(launches.len(), 1);
+    assert_eq!(launches[0].kind, run_ports::LaunchKind::Child);
+}
+
 // s4-Q11: at its exit its checkout is let go WIP-safe through the port: the
 // files the launch placed taken out, then the port's removal (never
 // forced); a checkout holding work is left, and said with its branch.
@@ -2286,6 +2332,7 @@ async fn a_child_past_its_rehost_budget_stays_ended_and_its_owner_is_told() {
                 sessions::RehostSession {
                     recent_rehosts: 0,
                     cause: String::new(),
+                    runtime: String::new(),
                 },
             )
             .await;
@@ -3642,6 +3689,7 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
             }),
             ..Default::default()
         }),
+        session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
         prompt_ref: String::new(),
@@ -3731,27 +3779,69 @@ async fn a_distill_runs_recorded_answer_is_written_once_and_its_outcome_recorded
 const PERSON: &str = "5f0c7a52-5555-5555-8555-000000000005";
 const TITLER: &str = "5f0c7a52-6666-5666-8666-000000000006";
 
-/// What hosts a titler as the root does, in its record alone: the owed
-/// sessions it was asked about are kept, and the one-shot it asks for names
-/// the session's prompt.
+/// What the root's titler hosting answers for a session owed a title.
+#[derive(Clone)]
+enum Reply {
+    /// Host a one-shot that depends on `inputs`.
+    Host { inputs: String },
+    /// Refuse the launch, as a failure of this kind on these inputs.
+    Declined {
+        kind: sessions::TitleFailureKind,
+        inputs: String,
+    },
+    /// Nothing is hosted for it.
+    Skip,
+}
+
+/// What hosts a titler as the root does, in its record alone: what it was
+/// asked about is kept, with the hand-off it was given, and it answers as
+/// `reply` says.
 struct Titling {
-    asked: Arc<Mutex<Vec<daemon_board::TitleOwed>>>,
-    declared: bool,
+    asked: Arc<Mutex<Vec<(daemon_board::TitleOwed, crate::ChildInputs)>>>,
+    reply: Arc<Mutex<Reply>>,
 }
 
 impl crate::TitleHosting for Titling {
-    fn host_request(&self, owed: &daemon_board::TitleOwed) -> Option<crate::HostRequest> {
-        self.asked.lock().unwrap().push(owed.clone());
-        self.declared.then(|| crate::HostRequest {
-            request: run_application::OneShot {
-                run: library_application::RunRequest {
-                    prompt: owed.prompt.clone(),
+    fn host_request(
+        &self,
+        owed: &daemon_board::TitleOwed,
+        handed: &crate::ChildInputs,
+    ) -> crate::TitleHost {
+        self.asked
+            .lock()
+            .unwrap()
+            .push((owed.clone(), handed.clone()));
+        match self.reply.lock().unwrap().clone() {
+            Reply::Host { inputs } => crate::TitleHost::Host {
+                request: Box::new(crate::HostRequest {
+                    env: handed.env.clone(),
+                    request: run_application::OneShot {
+                        run: library_application::RunRequest {
+                            prompt: owed.prompt.clone(),
+                            ..Default::default()
+                        },
+                        titling: Some(runs::TitlePurpose {
+                            session: owed.session.clone(),
+                            project_id: owed.project_id.clone(),
+                            retitle: owed.retitle.clone(),
+                            attempt: owed.attempt,
+                            inputs: inputs.clone(),
+                        }),
+                        ..Default::default()
+                    },
                     ..Default::default()
-                },
-                ..Default::default()
+                }),
+                inputs,
             },
-            ..Default::default()
-        })
+            Reply::Declined { kind, inputs } => {
+                crate::TitleHost::Declined(session_policies::TitleFailure {
+                    reason: "runs-no-credential".to_string(),
+                    kind,
+                    inputs,
+                })
+            }
+            Reply::Skip => crate::TitleHost::Skip,
+        }
     }
 }
 
@@ -3771,22 +3861,36 @@ impl crate::OneShotHost for Hosted {
 
 struct Titles {
     world: World,
-    asked: Arc<Mutex<Vec<daemon_board::TitleOwed>>>,
+    asked: Arc<Mutex<Vec<(daemon_board::TitleOwed, crate::ChildInputs)>>>,
     hosted: Arc<Mutex<Vec<crate::HostRequest>>>,
+    reply: Arc<Mutex<Reply>>,
 }
 
 /// A world whose daemon hosts titlers through `Titling`, and a person's
 /// session in it, minted and not yet prompted.
 async fn titling(declared: bool) -> Titles {
+    let reply = if declared {
+        Reply::Host {
+            inputs: "agent=small".to_string(),
+        }
+    } else {
+        Reply::Skip
+    };
+    titling_as(reply).await
+}
+
+/// A world whose titler hosting answers `reply`.
+async fn titling_as(reply: Reply) -> Titles {
     let mut world = World::new(Box::new(Plans));
     world.name_project().await;
+    let reply = Arc::new(Mutex::new(reply));
     let asked = Arc::new(Mutex::new(Vec::new()));
     let hosted = Arc::new(Mutex::new(Vec::new()));
     let daemon = world.daemon;
     world.daemon = daemon
         .titling(Arc::new(Titling {
             asked: Arc::clone(&asked),
-            declared,
+            reply: Arc::clone(&reply),
         }))
         .hosting_one_shots(Arc::new(crate::OneShots::new(Box::new(Hosted(
             Arc::clone(&hosted),
@@ -3804,8 +3908,9 @@ async fn titling(declared: bool) -> Titles {
                 started_at: None,
                 depth: 0,
                 owner: None,
-                workspace: None,
+                workspace: String::new(),
                 title: None,
+                runtime: String::new(),
             },
         )
         .await;
@@ -3813,6 +3918,7 @@ async fn titling(declared: bool) -> Titles {
         world,
         asked,
         hosted,
+        reply,
     }
 }
 
@@ -3862,6 +3968,107 @@ async fn a_project_that_declares_no_titler_hosts_none() {
     assert!(t.hosted.lock().unwrap().is_empty());
 }
 
+// A session no launch recorded (a primary a person started) hands the titler
+// nothing: its environment is empty, never the daemon's own.
+#[tokio::test]
+async fn a_primary_sessions_titler_is_given_no_hand_off() {
+    let mut t = titling(true).await;
+    prompt_the_person(&t.world, "fix the build").await;
+    t.world.tick().await;
+    t.world.tick().await;
+    let asked = t.asked.lock().unwrap();
+    let (owed, handed) = &asked[0];
+    assert_eq!(owed.attempt, 1);
+    assert!(
+        handed.env.is_empty() && handed.launcher.is_empty(),
+        "{handed:?}"
+    );
+    let hosted = t.hosted.lock().unwrap();
+    assert!(hosted[0].env.is_empty());
+}
+
+async fn title_failures(world: &World) -> Vec<sessions::TitleFailed> {
+    world
+        .session_events(PERSON)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::TitleFailed(failed) => Some(failed),
+            _ => None,
+        })
+        .collect()
+}
+
+// A launch the root refuses is recorded on the session as the failure its
+// kind says, once for the attempt, and nothing is hosted.
+#[tokio::test]
+async fn a_titler_launch_the_root_declines_is_recorded_as_a_failure_of_its_kind() {
+    let mut t = titling_as(Reply::Declined {
+        kind: sessions::TitleFailureKind::NeedsChange,
+        inputs: "agent=small".to_string(),
+    })
+    .await;
+    prompt_the_person(&t.world, "fix the build").await;
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    assert!(t.hosted.lock().unwrap().is_empty());
+    let failed = title_failures(&t.world).await;
+    let [one] = failed.as_slice() else {
+        panic!("one failure: {failed:?}");
+    };
+    assert_eq!(
+        (
+            one.attempt,
+            one.kind,
+            one.inputs.as_str(),
+            one.reason.as_str()
+        ),
+        (
+            1,
+            sessions::TitleFailureKind::NeedsChange,
+            "agent=small",
+            "runs-no-credential"
+        )
+    );
+}
+
+// A needs-change failure waits for what it depended on to change: the same
+// inputs host nothing and record nothing; different ones host the next attempt.
+#[tokio::test]
+async fn a_needs_change_failure_is_tried_again_only_when_its_inputs_change() {
+    let mut t = titling_as(Reply::Declined {
+        kind: sessions::TitleFailureKind::NeedsChange,
+        inputs: "agent=small".to_string(),
+    })
+    .await;
+    prompt_the_person(&t.world, "fix the build").await;
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    assert_eq!(title_failures(&t.world).await.len(), 1);
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    assert_eq!(
+        title_failures(&t.world).await.len(),
+        1,
+        "unchanged: not again"
+    );
+    assert!(t.hosted.lock().unwrap().is_empty());
+    *t.reply.lock().unwrap() = Reply::Host {
+        inputs: "agent=other".to_string(),
+    };
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    let hosted = t.hosted.lock().unwrap();
+    let [one] = hosted.as_slice() else {
+        panic!("the second attempt hosted: {}", hosted.len());
+    };
+    assert_eq!(one.request.titling.as_ref().unwrap().attempt, 2);
+}
+
 /// The titler run's stream: enqueued for `PERSON`'s title, one turn queued,
 /// and completed with `answer`.
 async fn titler_run(world: &World, answer: &str) -> Cover {
@@ -3887,9 +4094,12 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
                 session: PERSON.to_string(),
                 project_id: "calm-otter".to_string(),
                 retitle: String::new(),
+                attempt: 1,
+                inputs: String::new(),
             }),
             ..Default::default()
         }),
+        session_runtime: String::new(),
     };
     let queue = runs::QueueTurn {
         prompt_ref: String::new(),
@@ -3976,6 +4186,7 @@ async fn a_suggested_title_loses_to_an_earlier_rename() {
             PERSON,
             sessions::SetSessionTitle {
                 title: "mine".to_string(),
+                requester: None,
             },
         )
         .await;

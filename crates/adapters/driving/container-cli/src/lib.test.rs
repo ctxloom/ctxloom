@@ -178,6 +178,33 @@ fn an_unknown_backend_fails_check_and_build_alike() {
     }
 }
 
+// The flags nothing read are not accepted: the parser names each as unknown.
+#[test]
+fn the_deleted_keys_and_flags_are_rejected_as_unknown() {
+    for flag in [
+        "--overlay-image",
+        "--base",
+        "--devcontainer-service",
+        "--engines",
+    ] {
+        let refused = clap::Command::new("ctxloom")
+            .subcommands(commands::nouns())
+            .try_get_matches_from(["ctxloom", "container", "build", flag, "x"]);
+        assert_eq!(
+            refused.unwrap_err().kind(),
+            clap::error::ErrorKind::UnknownArgument,
+            "{flag}"
+        );
+    }
+    let refused = clap::Command::new("ctxloom")
+        .subcommands(commands::nouns())
+        .try_get_matches_from(["ctxloom", "container", "build", "--keep-cache"]);
+    assert_eq!(
+        refused.unwrap_err().kind(),
+        clap::error::ErrorKind::UnknownArgument
+    );
+}
+
 // "With no container runtime on this machine, prune exits 3".
 #[test]
 fn prune_refusals_carry_their_exit_codes() {

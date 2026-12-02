@@ -28,8 +28,11 @@ mod launcher;
 mod lease;
 mod login;
 mod permit;
+mod process;
 mod program;
 mod records;
+#[cfg(any(test, feature = "test-support"))]
+mod scripted;
 mod sealing;
 mod session_hold;
 mod settings;
@@ -94,8 +97,13 @@ pub use permit::{
     carried, carriers_for, credential_set, owned_names, permits, Permits, CARRIER_PREFIX,
     PERMIT_PREFIX,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use process::NeverStarted;
+pub use process::{PipedProcess, ProcessControl, ProcessError, Waited};
 pub use program::{check_batch_arguments, is_batch_file, BatchArguments, ProgramNotFound};
 pub use records::{check_rel, RecordsError, SessionRecords};
+#[cfg(any(test, feature = "test-support"))]
+pub use scripted::{scripted_process, Handing, Peer, SCRIPTED_PID};
 #[cfg(any(test, feature = "test-support"))]
 pub use sealing::TestSealing;
 pub use sealing::{
@@ -143,6 +151,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     }));
     samples.extend(tls::diagnostic_samples());
     samples.extend(child::diagnostic_samples());
+    samples.extend(process::diagnostic_samples());
     samples.push(Box::new(EngineError::NotYet {
         engine: "claude-code".to_string(),
         operation: "drive_interactive".to_string(),

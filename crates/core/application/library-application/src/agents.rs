@@ -20,9 +20,6 @@ use crate::Flags;
 /// The engines this build knows by name.
 pub const ENGINES: &[&str] = library::config::schema::ENGINES;
 
-/// The runtimes an engine can be given.
-pub(crate) const RUNTIMES: [&str; 3] = ["host", "container-rootless", "container-rootful"];
-
 /// Commands the container image stages itself (and so are not required of
 /// the host).
 const STAGED: [&str; 4] = ["ctxloom", "ltk", "taskloom", "reprise"];
@@ -32,6 +29,21 @@ impl Library {
     pub fn agent_list(&self, flags: &Flags) -> Outcome<Vec<AgentRow>> {
         self.run(flags, |p| {
             Ok(p.config.agents().iter().map(Agent::row).collect())
+        })
+    }
+
+    /// The agent the config names for `function` (`infrastructure.<function>`);
+    /// none where it names none, and the function is then off.
+    pub fn infrastructure_agent(
+        &self,
+        flags: &Flags,
+        function: crate::Function,
+    ) -> Outcome<Option<AgentRow>> {
+        self.run(flags, |p| {
+            Ok(p.config
+                .infrastructure(function)
+                .and_then(|name| p.config.agent(&name))
+                .map(|agent| agent.row()))
         })
     }
 

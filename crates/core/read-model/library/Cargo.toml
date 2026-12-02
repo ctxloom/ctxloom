@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
+# The axes' words and the order of the runtimes: their one home.
+isolation-axes.workspace = true
 # The one config reader (D15): the parsed tree, versioned documents.
 angzarr-yaml.workspace = true
 # The skill archive's zip (owner-approved third party, 2026-11-04): deflate

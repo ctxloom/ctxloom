@@ -18,7 +18,7 @@ fn texts(doc: &str) -> Vec<String> {
 // the fixture `cfg/v8`: every key of the schema, correctly used
 #[test]
 fn test_a_config_using_every_key_correctly_has_no_violation() {
-    let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\nisolation_images:\n  claude-code: example.com/img:1\nisolation_base: ctxloom\nisolation_memory_limit: 4g\nisolation_pids_limit: 512\noutput:\n  dir: /var/out\nisolation_engines: [claude-code]\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nnon_tty_format: json\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime: host\n    driving: oneshot\n    env: {ALPHA: '${env:ALPHA}'}\ndefault_agent: dev\nengines:\n  claude-code:\n    auth: login\n";
+    let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\nisolation_base: ctxloom\noutput:\n  dir: /var/out\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nnon_tty_format: json\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime: host\n    driving: oneshot\n    env: {ALPHA: '${env:ALPHA}'}\ndefault_agent: dev\nengines:\n  claude-code:\n    auth: login\n";
     assert_eq!(texts(doc), Vec::<String>::new());
 }
 
@@ -28,7 +28,7 @@ fn test_a_config_using_every_key_correctly_has_no_violation() {
 fn test_an_unknown_top_level_key_is_named_with_the_keys_there_are() {
     assert_eq!(
         texts("schema_version: 8\nzzz: 1\n"),
-        ["unknown key `zzz` in config.yaml: ctxloom does not know it (known keys at the top level: agents, companions, config, daemon, default_agent, delegation, editor, engines, isolation_base, isolation_devcontainer_service, isolation_engines, isolation_images, isolation_memory_limit, isolation_pids_limit, legacy, non_tty_format, output, runtime, schema_version, session_purge_age, session_reap_age, session_transcript_retention, shell_timeout, sync, ui, workspace)"]
+        ["unknown key `zzz` in config.yaml: ctxloom does not know it (known keys at the top level: agents, companions, config, daemon, default_agent, delegation, editor, engines, infrastructure, isolation_base, legacy, non_tty_format, output, runtime, schema_version, session_purge_age, session_reap_age, session_transcript_retention, shell_timeout, sync, ui, workspace)"]
     );
     // The inline profiles block, the native mcp block and the retired turn cap
     // are keys the schema does not describe.
@@ -69,10 +69,6 @@ fn test_a_value_the_schema_refuses_is_worded_as_go_words_it() {
         texts("schema_version: 8\nsession_reap_age: soon\n"),
         ["config.yaml: `session_reap_age` breaks the schema: does not match pattern '^[0-9]+(d|w|h|m|s)$'"]
     );
-    assert_eq!(
-        texts("schema_version: 8\nisolation_pids_limit: lots\n"),
-        ["config.yaml: `isolation_pids_limit` breaks the schema: matches none of the shapes the schema allows here"]
-    );
 }
 
 // the wrong-shape messages: what the key holds, and what it should
@@ -106,6 +102,24 @@ fn test_a_value_of_the_wrong_shape_says_what_it_holds_and_what_was_expected() {
     assert!(!validate(&parse("schema_version: 8\nruntime: laptop\n"))[0].is_shape());
 }
 
+// the five keys nothing read are gone from the schema: each is now an unknown key
+#[test]
+fn the_deleted_keys_and_flags_are_rejected_as_unknown() {
+    for key in [
+        "isolation_images",
+        "isolation_devcontainer_service",
+        "isolation_engines",
+        "isolation_memory_limit",
+        "isolation_pids_limit",
+    ] {
+        let said = texts(&format!("schema_version: 8\n{key}: x\n"));
+        assert!(
+            said[0].starts_with(&format!("unknown key `{key}` in config.yaml")),
+            "{key}: {said:?}"
+        );
+    }
+}
+
 // the schema's four duration and age patterns, and the one that is any of two shapes
 #[test]
 fn test_durations_ages_and_limits_take_the_shapes_the_schema_gives_them() {
@@ -116,9 +130,6 @@ fn test_durations_ages_and_limits_take_the_shapes_the_schema_gives_them() {
     assert!(texts("ui:\n  list_window: 0\n").is_empty());
     assert!(texts("ui:\n  list_window: 12h\n").is_empty());
     assert_eq!(texts("ui:\n  list_window: lots\n").len(), 1);
-    assert!(texts("isolation_memory_limit: unlimited\n").is_empty());
-    assert!(texts("isolation_pids_limit: 0\n").is_empty());
-    assert!(texts("isolation_pids_limit: unlimited\n").is_empty());
     assert!(texts("non_tty_format: json\n").is_empty());
     assert!(texts("non_tty_format: text\n").is_empty());
     assert_eq!(texts("non_tty_format: pdf\n").len(), 1);
@@ -179,15 +190,16 @@ fn test_the_sections_are_the_top_level_keys_in_go_s_order() {
     assert_eq!(SECTIONS[0], "schema_version");
     assert_eq!(SECTIONS[1], "engines");
     // Owner ruling 134: `permissions` is no longer a section.
-    assert_eq!(SECTIONS.len(), 24);
-    assert_eq!(SECTIONS[23], "non_tty_format");
+    assert_eq!(SECTIONS.len(), 20);
+    assert_eq!(SECTIONS[19], "non_tty_format");
+    assert!(SECTIONS.contains(&"infrastructure"));
     assert!(!SECTIONS.contains(&"permissions"));
 }
 
 // the string patterns the schema writes, each accepting and refusing
 #[test]
 fn test_each_string_pattern_accepts_and_refuses() {
-    let cases: [(Pat, &[&str], &[&str]); 4] = [
+    let cases: [(Pat, &[&str], &[&str]); 3] = [
         (
             Pat::PrefixKey,
             &["ctrl-b", "ctrl+x"],
@@ -203,11 +215,6 @@ fn test_each_string_pattern_accepts_and_refuses() {
             &["1d", "30m", "9s", "12w", "5h"],
             &["d", "12", "12x", "", "1.5d"],
         ),
-        (
-            Pat::PidsLimit,
-            &["512", "  8 ", "unlimited", "UNLIMITED"],
-            &["", " ", "a1", "-1", "1.5"],
-        ),
     ];
     for (pat, good, bad) in cases {
         for s in good {
@@ -216,33 +223,6 @@ fn test_each_string_pattern_accepts_and_refuses() {
         for s in bad {
             assert!(!pat.matches(s), "{pat:?} refuses {s:?}");
         }
-    }
-}
-
-// the memory limit: a number, a binary or decimal unit, or `unlimited`
-#[test]
-fn test_a_memory_limit_is_a_number_with_a_unit_or_unlimited() {
-    for ok in [
-        "4g",
-        "4G",
-        "4GiB",
-        "4 g",
-        " 4g ",
-        "1.5gb",
-        "unlimited",
-        "UNLIMITED",
-        "512",
-        "512b",
-        "512B",
-        "2kb",
-        "3TIB",
-    ] {
-        assert!(Pat::MemoryLimit.matches(ok), "{ok:?}");
-    }
-    for bad in [
-        "2Ki", "g", "4x", "4gbb", "4.", "4.g", "", "ib", "4 ii", "4bb", "-4g", "4gi b",
-    ] {
-        assert!(!Pat::MemoryLimit.matches(bad), "{bad:?}");
     }
 }
 
@@ -826,4 +806,28 @@ fn test_a_literal_that_looks_like_a_secret_is_found_and_a_reference_is_not() {
         ["engines.claude-code.env.KEY", "agents.dev.env.TOKEN"]
     );
     assert!(secret_literals(&parse("agents:\n  dev:\n    engine: claude-code\n")).is_empty());
+}
+
+// Owner ruling 2026-12-01: ctxloom's own functions each name an agent, in a
+// closed map.
+#[test]
+fn test_infrastructure_names_an_agent_per_function() {
+    let doc = "schema_version: 10\ninfrastructure:\n  titling: titler\n  distilling: distiller\n";
+    assert_eq!(texts(doc), Vec::<String>::new());
+}
+
+#[test]
+fn test_an_unknown_infrastructure_function_is_refused_naming_the_functions_there_are() {
+    assert_eq!(
+        texts("schema_version: 10\ninfrastructure:\n  summarising: x\n"),
+        ["unknown key `infrastructure.summarising` in config.yaml: ctxloom does not know it (known keys at `infrastructure`: distilling, titling)"]
+    );
+}
+
+#[test]
+fn test_an_infrastructure_agent_name_must_not_be_empty() {
+    assert_eq!(
+        texts("schema_version: 10\ninfrastructure:\n  titling: ''\n").len(),
+        1
+    );
 }

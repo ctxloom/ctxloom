@@ -157,8 +157,8 @@ message SourcedDocument {
 
 // The runtime an agent runs in, and what its own replaced (never silent):
 // `overrides` the value that would have stood, `overrides_source` its
-// layer, `change` how they differ (`weakens`, `strengthens`,
-// `ownership-swap`). was: RuntimeSetting.
+// layer, `change` how they differ (`weakens` or `strengthens`). was:
+// RuntimeSetting.
 message RuntimeSetting {
   // The runtime the agent runs in (`host`, `container-rootless`,
   // `container-rootful`).
@@ -170,8 +170,8 @@ message RuntimeSetting {
   string overrides = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The layer `overrides` came from.
   string overrides_source = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // How the value differs from `overrides`: `weakens`, `strengthens` or
-  // `ownership-swap`; empty when nothing was replaced.
+  // How the value differs from `overrides`: `weakens` or `strengthens`;
+  // empty when nothing was replaced.
   string change = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
@@ -4964,6 +4964,22 @@ message LibraryConfigBreaksSchema {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   // `violations`, as the diagnostic says it.
   string violations = 1;
+}
+
+// `library-application-infrastructure-agent-unknown`: An `infrastructure` function naming an agent the config does not declare.
+message LibraryInfrastructureAgentUnknown {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  // `function`, as the diagnostic says it.
+  string function = 1;
+  // `agent`, as the diagnostic says it.
+  string agent = 2;
+}
+
+// `library-application-infrastructure-off`: A function that runs the agent `infrastructure` names for it, asked where the config names none: the function is OFF.
+message LibraryInfrastructureOff {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  // `function`, as the diagnostic says it.
+  string function = 1;
 }
 
 // `library-application-unknown-section`: `config show <section>` of a section there is not.

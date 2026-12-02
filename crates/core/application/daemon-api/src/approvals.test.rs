@@ -63,8 +63,9 @@ async fn asking_with(
             project_id: PROJECT.to_string(),
             session: uid(ROOT_NAME),
         }),
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     };
     let cover = Cover {
         domain: sessions::SESSION_DOMAIN.to_string(),
@@ -108,6 +109,7 @@ pub(crate) async fn record_run(f: &Fixture, timeout: Option<u64>, agent: &str) {
         untrusted_settings: Vec::new(),
         grant: None,
         spec: Some(spec),
+        session_runtime: String::new(),
     };
     let run_cover = Cover {
         domain: runs::RUN_DOMAIN.to_string(),

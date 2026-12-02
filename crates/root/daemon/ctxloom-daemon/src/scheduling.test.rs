@@ -713,6 +713,7 @@ mod leases {
             untrusted_settings: Vec::new(),
             grant: None,
             spec: None,
+            session_runtime: String::new(),
         }
         .into();
         core.edge()

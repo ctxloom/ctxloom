@@ -298,6 +298,10 @@ fn not_this(what: &str) -> LaunchFailure {
 }
 
 impl RunnerLauncher for Frontended {
+    fn launch_piped(&self, _: &TurnCommand) -> Result<run_ports::PipedProcess, LaunchFailure> {
+        Err(not_this("piped process"))
+    }
+
     fn launch(&self, _: &TurnCommand, _: &Limits) -> Result<Box<dyn Running>, LaunchFailure> {
         Err(not_this("turn"))
     }

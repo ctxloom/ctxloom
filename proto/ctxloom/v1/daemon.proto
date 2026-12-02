@@ -1364,6 +1364,10 @@ message ListSessionsRequest {
   // Include the internal one-shots' sessions (a titler's, a distill's),
   // which a listing leaves out. Additive.
   bool oneshots = 5 [(google.api.field_behavior) = OPTIONAL];
+  // Include the sessions whose lock proves them ended, which a listing
+  // leaves out unless `state` asks for them by name. Independent of
+  // `oneshots`.
+  bool ended = 6 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // The sessions found, most recently started first.
@@ -1387,6 +1391,10 @@ message SearchSessionsRequest {
   // Include the internal one-shots' sessions (a titler's, a distill's),
   // which a search leaves out as a listing does.
   bool oneshots = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Include the sessions whose lock proves them ended, which a search
+  // leaves out as a listing does, unless `state` asks for them by name.
+  // Independent of `oneshots`.
+  bool ended = 5 [(google.api.field_behavior) = OPTIONAL];
   // The most results to answer in one page (AIP-158); 0 is the server's
   // choice. Every page is the whole list today.
   int32 page_size = 80 [(google.api.field_behavior) = OPTIONAL];
@@ -1926,7 +1934,7 @@ message WatchTopRequest {
   string session = 2 [(google.api.field_behavior) = OPTIONAL];
   // With `session`: it and every descendant, not it alone.
   bool subtree = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Only sessions in these states; none, `LIVE` alone.
+  // Only sessions in these states; none, every state but `ENDED` (see `ended`).
   repeated Session.State states = 4 [(google.api.field_behavior) = OPTIONAL];
   repeated string agents = 5 [(google.api.field_behavior) = OPTIONAL];
   repeated string profiles = 6 [(google.api.field_behavior) = OPTIONAL];
@@ -1947,6 +1955,9 @@ message WatchTopRequest {
   // Include the internal one-shots' sessions (a titler's, a distill's),
   // which the view leaves out unless one is scoped to by name. Additive.
   bool oneshots = 13 [(google.api.field_behavior) = OPTIONAL];
+  // With no `states`, include the ended sessions too: the view leaves them
+  // out unless asked. Independent of `oneshots`. Additive.
+  bool ended = 14 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // DRAFT: one line of `ctxloom top`'s stream, exactly one field set.

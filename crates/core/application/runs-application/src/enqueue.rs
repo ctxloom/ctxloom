@@ -135,6 +135,8 @@ impl<E: Edge> Enqueuer<E> {
             untrusted_settings: request.evidence.untrusted_settings,
             grant: request.grant,
             spec: request.spec,
+            // Evidence no caller gathers yet: empty is "not stated".
+            session_runtime: String::new(),
         };
         let book = CommandBook::command_of(cover, &runs::RunCommand::from(enqueue));
         self.edge.handle(book).await.map_err(refused)?;

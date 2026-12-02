@@ -7,7 +7,6 @@
 use angzarr_yaml::Value;
 use ctxloom_ports::Scope;
 
-use crate::agents::RUNTIMES;
 use crate::config::Agent;
 use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
@@ -245,7 +244,7 @@ impl Project {
             }
         }
         if let Some(runtime) = request.runtime.as_deref().filter(|r| !r.is_empty()) {
-            if !RUNTIMES.contains(&runtime) {
+            if isolation_axes::Runtime::of(runtime).is_err() {
                 return Err(WriteError::UnknownRuntime {
                     name: name.to_string(),
                     value: runtime.to_string(),

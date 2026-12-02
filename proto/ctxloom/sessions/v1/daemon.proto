@@ -122,7 +122,8 @@ message ClearChild {
 
 // Launch a child of this session, the OWNER (K2): recorded on the owner's
 // stream, then a launch policy mints the child in its target store. Keyed
-// `launch:<owner>:<child_root>`. The child's stable id is minted by the
+// `launch:<owner uid>:<child uid>`, both the streams' root ids as the client
+// chose them. The child's stable id is minted by the
 // caller (minting is random; decide is deterministic).
 message LaunchChild {
   option (io.angzarr.v1.command) = {
@@ -172,6 +173,13 @@ message LaunchChild {
   // The child's title, given at its launch: its mint holds it, so no title is
   // generated for it. Left out: the child is untitled until one is.
   optional string title = 14;
+  // The child's isolation axes, as the launch named them (the runtime axis:
+  // `host`, `container-rootless`, `container-rootful`; the workspace axis:
+  // `none`, `worktree`). Recorded on `ChildLaunched` and carried to the
+  // child's mint as given; nothing reads them yet, and a launch that names
+  // neither is accepted as before.
+  string runtime = 15;
+  string workspace = 16;
 }
 
 // The launching client's program: file name and directory.
@@ -377,6 +385,8 @@ message ChildLaunched {
   repeated ChildEnvEntry env = 13;
   // As `LaunchChild`, numbered alike.
   optional string title = 14;
+  string runtime = 15;
+  string workspace = 16;
 }
 
 message ChildLaunchFailed {

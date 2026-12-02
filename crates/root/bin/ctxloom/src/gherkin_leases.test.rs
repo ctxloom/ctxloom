@@ -145,7 +145,7 @@ fn frontend_frozen(w: &mut World) {
 #[when("the daemon is killed and the next command starts another")]
 fn daemon_restarted(w: &mut World) {
     super::daemon_spec::kill_daemon(w);
-    let ran = run_now(w, &["session", "list"]);
+    let ran = run_now(w, &["session", "list", "--ended"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 

@@ -46,6 +46,7 @@ mod rehost;
 mod reports;
 mod tail;
 mod terminal;
+mod unlaunched;
 mod watches;
 
 pub use daemon::{Daemon, Folds, Place, Ports, Taken, HAND_OVER_PERIOD};
@@ -55,8 +56,8 @@ pub use one_shot::{
 };
 pub use ports::{
     child_env_field, ChildHomes, ChildInputs, ChildPlans, ChildWorkspaces, Distilling, Ears,
-    ForLaunch, HoldFlushed, HostedEngine, Monotonic, Program, Recording, StartHolds, TitleHosting,
-    Transcripts,
+    ForLaunch, HoldFlushed, HostedEngine, Monotonic, Program, Recording, StartHolds, TitleHost,
+    TitleHosting, Transcripts, WallClock,
 };
 pub use reports::RunRecord;
 pub use run_launcher::{LostRun, Reaper, Swept};

@@ -414,6 +414,41 @@ impl Fixture {
         )
     }
 
+    /// An API over this fixture's own models, its library reads answered
+    /// through `libraries`.
+    pub(crate) fn reading(&self, libraries: Arc<dyn crate::Libraries>) -> Api<World> {
+        Api::new(Parts {
+            edge: Arc::clone(&self.world),
+            index: self.index.clone(),
+            pending: self.pending.clone(),
+            board: self.board.clone(),
+            hosting: Arc::clone(&self.hosting) as Arc<dyn Hosting>,
+            states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
+            harps: Arc::new(Offered(Vec::new())),
+            about: About::default(),
+        })
+        .timelining(self.timelines.clone())
+        .reading(libraries)
+    }
+
+    /// The session `harp` is told its first prompt, as its hooks tell it.
+    pub(crate) async fn prompt(&self, harp: &str) {
+        let name = format!("projects/calm-quiet-heron/sessions/{harp}");
+        let root = sessions::SessionName::parse(&name).unwrap().root();
+        let cover = Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(root),
+            edition: None,
+        };
+        let prompt = sessions::RecordPromptSubmitted {
+            prompt_id: "p1".to_string(),
+            prompt: "fix the build".to_string(),
+            ..Default::default()
+        };
+        let book = sessions::fact_book(cover, &prompt, &format!("prompt:{harp}"));
+        self.world.handle(book).await.unwrap();
+    }
+
     /// Mint the session `harp` of the project.
     pub(crate) async fn mint(&self, harp: &str) {
         self.mint_as(harp, Origin::Session).await;
@@ -438,8 +473,9 @@ impl Fixture {
             started_at: None,
             depth: 0,
             owner: None,
-            workspace: None,
+            workspace: String::new(),
             title: None,
+            runtime: String::new(),
         };
         let book = sessions::keyed_book(cover, &mint, &format!("mint:{harp}"));
         self.world.handle(book).await.unwrap();
@@ -1257,6 +1293,97 @@ async fn list_sessions_leaves_out_the_internal_oneshots_unless_asked() {
     assert_eq!(listed(true).await.len(), 3);
 }
 
+// A session whose lock proves it ended is left out of a listing unless the
+// request asks for it (`ended`) or names the state (`state: ENDED`); the live
+// and the unknown stay. `ended` and `oneshots` are independent filters.
+#[tokio::test]
+async fn list_sessions_leaves_out_the_ended_unless_asked() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.mint("ended-copper-moth").await;
+    f.mint("unknown-quiet-wren").await;
+    f.locks
+        .0
+        .lock()
+        .unwrap()
+        .insert("unknown-quiet-wren".to_string(), State::Unknown);
+    f.mint_as("ended-title-moth", Origin::Internal).await;
+    f.catch_up().await;
+    let listed = |ended: bool, oneshots: bool, state: v1::session::State| {
+        let api = &f.api;
+        async move {
+            let mut names: Vec<String> = api
+                .list_sessions(v1::ListSessionsRequest {
+                    parent: "projects/calm-quiet-heron".to_string(),
+                    ended,
+                    oneshots,
+                    state: state as i32,
+                    ..v1::ListSessionsRequest::default()
+                })
+                .await
+                .unwrap()
+                .sessions
+                .into_iter()
+                .map(|s| s.name.rsplit('/').next().unwrap().to_string())
+                .collect();
+            names.sort();
+            names
+        }
+    };
+    use v1::session::State as S;
+    assert_eq!(
+        listed(false, false, S::Unspecified).await,
+        ["amber-swift-owl", "unknown-quiet-wren"]
+    );
+    assert_eq!(
+        listed(true, false, S::Unspecified).await,
+        ["amber-swift-owl", "ended-copper-moth", "unknown-quiet-wren"]
+    );
+    // Independent: the internal one-shot (ended by its name) needs both.
+    assert_eq!(listed(false, true, S::Unspecified).await.len(), 2);
+    assert_eq!(listed(true, true, S::Unspecified).await.len(), 4);
+    // Naming the state is asking for it.
+    assert_eq!(listed(false, false, S::Ended).await, ["ended-copper-moth"]);
+}
+
+// SearchSessions follows the listing's rule for ended sessions.
+#[tokio::test]
+async fn search_sessions_leaves_out_the_ended_unless_asked() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.mint("ended-copper-moth").await;
+    f.catch_up().await;
+    let found = |ended: bool, state: v1::session::State| {
+        let api = &f.api;
+        async move {
+            let mut names: Vec<String> = api
+                .search_sessions(v1::SearchSessionsRequest {
+                    parent: "projects/-".to_string(),
+                    ended,
+                    state: state as i32,
+                    ..v1::SearchSessionsRequest::default()
+                })
+                .await
+                .unwrap()
+                .sessions
+                .into_iter()
+                .map(|s| s.name.rsplit('/').next().unwrap().to_string())
+                .collect();
+            names.sort();
+            names
+        }
+    };
+    use v1::session::State as S;
+    assert_eq!(found(false, S::Unspecified).await, ["amber-swift-owl"]);
+    assert_eq!(
+        found(true, S::Unspecified).await,
+        ["amber-swift-owl", "ended-copper-moth"]
+    );
+    assert_eq!(found(false, S::Ended).await, ["ended-copper-moth"]);
+}
+
 #[tokio::test]
 async fn list_sessions_lists_a_projects_sessions_by_state() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -1273,6 +1400,7 @@ async fn list_sessions_lists_a_projects_sessions_by_state() {
         .api
         .list_sessions(v1::ListSessionsRequest {
             parent: "projects/calm-quiet-heron".to_string(),
+            ended: true,
             ..v1::ListSessionsRequest::default()
         })
         .await
@@ -1315,7 +1443,7 @@ async fn search_sessions_matches_every_word() {
     let f = fixture(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
-    f.mint("ended-copper-moth").await;
+    f.mint("quiet-copper-moth").await;
     f.catch_up().await;
     let found = f
         .api
@@ -1329,7 +1457,7 @@ async fn search_sessions_matches_every_word() {
     let names: Vec<String> = found.sessions.into_iter().map(|s| s.name).collect();
     assert_eq!(
         names,
-        ["projects/calm-quiet-heron/sessions/ended-copper-moth"]
+        ["projects/calm-quiet-heron/sessions/quiet-copper-moth"]
     );
 }
 

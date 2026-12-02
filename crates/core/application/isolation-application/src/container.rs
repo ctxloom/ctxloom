@@ -8,7 +8,8 @@
 //! machine with none (exit 48).
 
 use ctxloom_ports::UserFiles;
-use isolation_ports::{Backends, Companions, ContainerRuntimes, RuntimeFacts, RUNTIMES};
+use isolation_axes::Runtime;
+use isolation_ports::{Backends, Companions, ContainerRuntimes, RuntimeFacts};
 use serde::Serialize;
 
 use crate::IsolationError;
@@ -30,6 +31,15 @@ pub(crate) const BASE: &str = include_str!("../assets/base.Containerfile");
 pub(crate) const DEVCONTAINER_JSON: &str =
     "{\n  \"build\": {\n    \"dockerfile\": \"Dockerfile\"\n  }\n}\n";
 
+/// The runtimes a container demand names, as an agent writes them.
+fn demanded_words() -> String {
+    Runtime::CONTAINER_WORDS
+        .iter()
+        .map(|word| format!("`runtime: {word}`"))
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
 /// The container-capability report (`container check`).
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct CheckReport {
@@ -40,7 +50,7 @@ pub struct CheckReport {
     pub in_container: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub markers: Vec<String>,
-    /// `docker`, `podman` or `none`.
+    /// The runtime's name, or `none`.
     pub runtime: String,
     pub reachable: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -113,10 +123,11 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
     /// ctxloom knows.
     fn reachable(&self, runtime: Option<&str>) -> Result<Vec<RuntimeFacts>, IsolationError> {
         if let Some(runtime) = runtime {
-            if !RUNTIMES.contains(&runtime) {
+            let known = self.runtimes.known();
+            if !known.iter().any(|name| name == runtime) {
                 return Err(IsolationError::UnknownRuntime {
                     runtime: runtime.to_string(),
-                    known: RUNTIMES.join("|"),
+                    known: known.join("|"),
                 });
             }
         }
@@ -153,10 +164,11 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
             guidance: Vec::new(),
         };
         let Some(runtime) = chosen else {
-            report.guidance.push(
-                "no container runtime is reachable: `runtime: container-rootless` / `runtime: container-rootful` agents abort startup (exit 21), even under --degraded - install docker or podman and start it, or declare `runtime: host` on an agent that should run unsandboxed"
-                    .to_string(),
-            );
+            report.guidance.push(format!(
+                "no container runtime is reachable, and container runtimes are not enforced yet: an agent declaring {} currently runs on the host, unsandboxed - declare `runtime: {}` to say so plainly",
+                demanded_words(),
+                Runtime::HOST_WORD
+            ));
             return Ok(report);
         };
         report.runtime = runtime.name.clone();
@@ -164,8 +176,9 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
         if !runtime.reachable {
             report.shared_fs = format!("unprobed: the {} daemon did not answer", runtime.name);
             report.guidance.push(format!(
-                "{} is installed but its daemon did not answer: start it, or `runtime: container-rootless` / `runtime: container-rootful` agents abort startup (exit 21), even under --degraded",
-                runtime.name
+                "{} is installed but its daemon did not answer; container runtimes are not enforced yet, so an agent declaring {} currently runs on the host, unsandboxed",
+                runtime.name,
+                demanded_words()
             ));
             return Ok(report);
         }

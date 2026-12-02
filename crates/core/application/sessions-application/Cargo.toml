@@ -20,7 +20,6 @@ ports.workspace = true
 session-index.workspace = true
 serde.workspace = true
 # The destroy's commands to the children and the owner (M3).
-session-policies.workspace = true
 session-ports.workspace = true
 sessions.workspace = true
 # Go's instants are RFC 3339 text.

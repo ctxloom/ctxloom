@@ -1,6 +1,6 @@
 //! A primary's hooks deliver its pending messages (the terminal wake, owner
 //! ruling 2026-11-18), in ONE daemon call (the lean hook RPC): the prompt's
-//! informs and wakes; a tool call's delivers none (a primary takes no
+//! wakes; a tool call's delivers none (a primary takes no
 //! steer); a stale wake line is blocked, a human's prompt never.
 
 use std::sync::{Arc, Mutex};
@@ -11,10 +11,10 @@ use crate::HookMessage;
 const HARP: &str = "amber-quiet-heron";
 const NONCE: &str = "0123456789abcdef";
 
-fn message(id: &str, urgency: &str, text: &str) -> HookMessage {
+fn message(id: &str, delivery: &str, text: &str) -> HookMessage {
     HookMessage {
         id: id.to_string(),
-        urgency: urgency.to_string(),
+        delivery: delivery.to_string(),
         text: text.to_string(),
         sender: String::new(),
         in_reply_to: None,
@@ -57,13 +57,13 @@ fn prompt(setup: &crate::Setup, text: &str) -> String {
 
 fn mixed() -> Vec<HookMessage> {
     vec![
-        message("m1", "inform", "the tests pass"),
+        message("m1", "wake", "the tests pass"),
         message("m2", "steer", "stop and rebase"),
         message("m3", "wake", "child kid finished its turn"),
     ]
 }
 
-// A human's prompt: its informs and wakes are OFFERED, each in an element
+// A human's prompt: its wakes are OFFERED, each in an element
 // with its id, and NOTHING is recorded until the hook acknowledges them
 // (after it printed): then they are, with no wake. Never blocked.
 #[test]
@@ -73,13 +73,13 @@ fn a_prompt_offers_the_informs_and_wakes_and_records_them_only_when_acknowledged
     let out = &answered.stdout;
     assert!(
         out.contains(
-            r#"<message id="m1" from="the user" urgency="inform">the tests pass</message>"#
+            r#"<message id="m1" from="the user" delivery="wake">the tests pass</message>"#
         ),
         "{out}"
     );
     assert!(
         out.contains(
-            r#"<message id="m3" from="the user" urgency="wake">child kid finished its turn</message>"#
+            r#"<message id="m3" from="the user" delivery="wake">child kid finished its turn</message>"#
         ),
         "{out}"
     );
@@ -191,9 +191,9 @@ fn with_no_daemon_a_prompt_goes_on_and_a_wake_line_is_blocked() {
 
 // A tool call delivers no message: it would deliver a steer alone, and a
 // primary is offered none (owner ruling 2026-11-18; a child's are fed as
-// turns). Its one call asks for no urgency (it carries the owed context
+// turns). Its one call asks for no delivery (it carries the owed context
 // alone); the skill mates line is answered as ever. A prompt asks for its
-// informs and wakes, in one call too.
+// wakes, in one call too.
 #[test]
 fn a_tool_call_asks_for_no_messages_and_delivers_none() {
     let (setup, delivered, asked) = asking(Some(mixed()), false);
@@ -212,16 +212,13 @@ fn a_tool_call_asks_for_no_messages_and_delivers_none() {
     let asked = asked.lock().unwrap();
     let calls: Vec<(&str, Vec<String>)> = asked
         .iter()
-        .map(|(hook, urgencies, _)| (hook.as_str(), urgencies.clone()))
+        .map(|(hook, deliveries, _)| (hook.as_str(), deliveries.clone()))
         .collect();
     assert_eq!(
         calls,
         [
             ("PostToolUse", Vec::new()),
-            (
-                "UserPromptSubmit",
-                vec!["inform".to_string(), "wake".to_string()]
-            ),
+            ("UserPromptSubmit", vec!["wake".to_string()]),
         ],
         "one call per hook"
     );

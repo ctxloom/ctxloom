@@ -149,7 +149,7 @@ fn sent(session: &mut Session, ids: &[&str]) {
     for id in ids {
         session.given([SessionEvent::MessageSent(MessageSent {
             message_id: id.to_string(),
-            urgency: crate::Urgency::Inform,
+            delivery: crate::Delivery::Wake,
             text: format!("text of {id}"),
             sender: None,
             in_reply_to: None,

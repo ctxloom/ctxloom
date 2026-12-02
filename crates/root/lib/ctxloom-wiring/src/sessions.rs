@@ -93,13 +93,14 @@ impl<A: daemon_api_client::ApprovalAnswers + daemon_api_client::ChildWrites> ses
 {
     // The session verbs of the screen are the CLI's, each ONE call of the
     // daemon's client (`ChildWrites`): no work of this process but the words.
-    fn send(&self, session: &str, urgency: &str, text: &str) -> Result<String, String> {
-        let urgency = daemon_api_client::urgency_of(urgency)
-            .ok_or_else(|| format!("{urgency} is no urgency: inform, wake or steer"))?;
+    fn send(&self, session: &str, delivery: &str, text: &str) -> Result<String, String> {
+        let delivery = daemon_api_client::delivery_of(delivery).ok_or_else(|| {
+            format!("{delivery} is no delivery: wake, steer, urgent or interrupt")
+        })?;
         let answers = self.answers_of()?;
         let written = self
             .runtime
-            .block_on(answers.send_as(session, urgency, text, None))
+            .block_on(answers.send_as(session, delivery, text, None))
             .map_err(|error| self.catalog.message(&error))?;
         Ok(match written.applied {
             true => format!("{} recorded", written.id),

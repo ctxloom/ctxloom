@@ -3,7 +3,7 @@ syntax = "proto3";
 // The daemon's domain model on the SESSION (owner D28, the corrected CQRS/ES
 // model; the decisions are docs/decisions/daemon-night-20261110.md D-N9 on):
 // a session's terminal close, the one message type (mail and the wake, D11,
-// D12) with its urgency, the clear (D16, D17), and the owner link (D19, D26):
+// D12) with its delivery, the clear (D16, D17), and the owner link (D19, D26):
 // a child is launched by a command on its OWNER's stream, which then holds
 // the child until it ends or is forgotten, and the child holds its owner
 // from its mint. "Only its own children" is a rule of the session TREE (S-f),
@@ -25,17 +25,24 @@ message SessionRef {
   string session = 2;
 }
 
-// How soon a message is to be acted on (D12). The engine's adapter maps each
-// to what it can do; one it cannot honour is refused on the evidence of what
-// it can (S-c).
-enum Urgency {
-  URGENCY_UNSPECIFIED = 0;
-  // With the next turn, whoever starts it; never starts one (D30).
-  URGENCY_INFORM = 1;
-  // Start a turn when the session is idle; wait while one is in flight.
-  URGENCY_WAKE = 2;
-  // Redirect the turn in progress: interrupt it, then this.
-  URGENCY_STEER = 3;
+// How a message reaches its session (D12), engine-neutral, least to most
+// disruptive. The engine's adapter maps each to what it can do; one it cannot
+// honour is refused on the evidence of what it can (S-c), never weakened.
+enum Delivery {
+  DELIVERY_UNSPECIFIED = 0;
+  reserved 1;
+  reserved "DELIVERY_INFORM";
+  // Start a turn when the session is idle; wait for the turn in flight to end.
+  DELIVERY_WAKE = 2;
+  // Join the turn in flight without cutting it: read at its next tool
+  // boundary, else it starts the next turn. To an idle session, a wake.
+  DELIVERY_STEER = 3;
+  // Cut the running turn: kill its running tools, record it interrupted, and
+  // start a turn on this message. To an idle session, a wake.
+  DELIVERY_INTERRUPT = 4;
+  // End the turn in flight at its next point without an error (a running tool
+  // finishes), then start a turn on this message. Not every engine has it.
+  DELIVERY_URGENT = 5;
 }
 
 // One child the owner holds: the child session, and the directory it works
@@ -86,19 +93,19 @@ message SendMessage {
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.SessionIsClosed"
     refuses: "ctxloom.sessions.v1.NotOwner"
-    refuses: "ctxloom.sessions.v1.UrgencyUnsupported"
+    refuses: "ctxloom.sessions.v1.DeliveryUnsupported"
+    refuses: "ctxloom.sessions.v1.SessionNotWakeable"
   };
 
   string message_id = 1;
-  Urgency urgency = 2;
+  Delivery delivery = 2;
   // Journaled (M4: message text is not a secret).
   string text = 3;
   // The requester, a plain address (absent, the user).
   optional SessionRef requester = 4;
-  // The EVIDENCE (S-c): the urgencies the recipient's engine can honour, as
-  // the sending application asked its adapter. None proves nothing: every
-  // urgency is refused.
-  repeated Urgency supported = 5;
+  // The session's engine and watches decide what it takes; the command
+  // carries no capability evidence.
+  reserved 5;
   // The id of the message this one answers, when it is an answer: a question
   // is a send, its answer a send back naming it (additive).
   optional string in_reply_to = 6;
@@ -354,7 +361,7 @@ message MessageSent {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
   string message_id = 1;
-  Urgency urgency = 2;
+  Delivery delivery = 2;
   string text = 3;
   // Who sent it, when a session did; absent: the user.
   optional SessionRef sender = 4;
@@ -505,12 +512,24 @@ message UntrustedTarget {
   string root = 1;
 }
 
-// An urgency the recipient's engine cannot honour (S-c); `urgency` is its
-// word (`inform`, `wake` or `steer`).
-message UrgencyUnsupported {
+// A delivery the recipient's engine cannot honour (S-c): `delivery` is its
+// word (`wake`, `steer`, `urgent` or `interrupt`), `engine` the recipient's
+// engine, `takes` the words it does take, comma-separated.
+message DeliveryUnsupported {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
-  string urgency = 1;
+  string delivery = 1;
+  string engine = 2;
+  string takes = 3;
+}
+
+// A message to a session nobody can wake: no ctxloom MCP server watches it
+// (as with `--no-context`), so no delivery reaches it.
+message SessionNotWakeable {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  // The session's harp.
+  string harp = 1;
 }
 
 // A wake while another is outstanding (the terminal wake: one at a time).

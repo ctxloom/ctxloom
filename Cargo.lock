@@ -5324,7 +5324,6 @@ dependencies = [
  "serde",
  "serde_json",
  "session-index",
- "session-policies",
  "session-ports",
  "sessions",
  "sessions-application",

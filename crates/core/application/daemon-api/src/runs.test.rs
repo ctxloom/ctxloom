@@ -280,7 +280,8 @@ async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
         prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
-        urgency: runs::TurnUrgency::Wake,
+        delivery: runs::TurnDelivery::Wake,
+        requester: None,
     };
     for command in [
         runs::RunCommand::from(enqueue),

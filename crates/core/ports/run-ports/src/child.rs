@@ -3,7 +3,7 @@
 //!
 //! Where [`crate::Engine`] gives the command of ONE turn (a process per turn),
 //! a [`ChildEngine`] starts a child that stays: the caller sends it messages
-//! with an [`Urgency`] (D12), interrupts its turn, clears its conversation
+//! with a [`MessageDelivery`] (D12), interrupts its turn, clears its conversation
 //! (D16, D17: the engine's own clear, a native-id rotation in the same
 //! session) and ends it, and hears what came of each turn as
 //! [`ChildObservation`]s. Each engine's adapter speaks its engine's own
@@ -30,28 +30,35 @@ use crate::engine::{EngineError, TurnOutcome};
 use crate::launch::{Launch, Stdio};
 use crate::launcher::{Exit, LaunchFailure, RunnerLauncher, TurnCommand};
 
-/// How a message reaches a child (D12: one message type, with an urgency).
-/// The same urgency means the same outcome on every engine (D20).
+/// How a message reaches a child (D12: one message type, with a delivery).
+/// The same delivery means the same outcome on every engine (D20); an engine
+/// that cannot honour one refuses it, never weakens it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Urgency {
-    /// With the next turn: it starts none of its own, and rides on the next
-    /// message that does.
-    Inform,
+pub enum MessageDelivery {
     /// Start a turn when the child is idle; one that arrives mid-turn waits
     /// for the turn in flight to end.
     Wake,
-    /// Redirect the turn in flight: it is interrupted, and this message is
-    /// the next turn, before any that waited. To an idle child it is a wake.
+    /// Join the turn in flight without cutting it: read once the running tool
+    /// calls finish, inside that turn; if the turn ends first it starts the
+    /// next. To an idle child it is a wake.
     Steer,
+    /// End the turn in flight at its next point without an error (a running
+    /// tool finishes), then start a turn on this message. To an idle child it
+    /// is a wake.
+    Urgent,
+    /// Cut the turn in flight now (its running tools are killed), then start
+    /// a turn on this message. To an idle child it is a wake.
+    Interrupt,
 }
 
-impl Urgency {
-    /// The urgency's name, as the design spells it.
+impl MessageDelivery {
+    /// The delivery's name, as the surfaces spell it.
     pub fn name(self) -> &'static str {
         match self {
-            Urgency::Inform => "inform",
-            Urgency::Wake => "wake",
-            Urgency::Steer => "steer",
+            MessageDelivery::Wake => "wake",
+            MessageDelivery::Steer => "steer",
+            MessageDelivery::Urgent => "urgent",
+            MessageDelivery::Interrupt => "interrupt",
         }
     }
 }
@@ -188,8 +195,8 @@ pub trait ChildControl: Send + Sync {
     /// The engine process's id, from the spawn.
     fn pid(&self) -> u32;
 
-    /// Send `message` with `urgency`.
-    fn send(&self, message: ChildMessage, urgency: Urgency) -> Result<Queued, ChildError>;
+    /// Send `message` with `delivery`.
+    fn send(&self, message: ChildMessage, delivery: MessageDelivery) -> Result<Queued, ChildError>;
 
     /// Ask the turn in flight to stop. False when there was none to ask (or
     /// it was already asked).
@@ -238,6 +245,11 @@ pub trait ChildEngine: Send + Sync {
     /// The protocol the child speaks on its stdin and stdout.
     fn stdio(&self) -> Stdio;
 
+    /// The deliveries the engine honours: what a send's capability evidence
+    /// is made of. A delivery outside it is refused at the send, never
+    /// weakened. Every engine takes at least [`MessageDelivery::Wake`].
+    fn deliveries(&self) -> &'static [MessageDelivery];
+
     /// The permissions document a hosted child runs on, made from its
     /// agent's `document` for the engine (JSON text; none, none): what the
     /// engine denies every child it hosts is laid in (owner ruling
@@ -279,6 +291,9 @@ pub enum ChildError {
     Closed,
     /// Writing to the engine, or stopping it, failed.
     Io { ext_err_txt: String },
+    /// A delivery the engine cannot honour reached it: the send's capability
+    /// evidence should have refused it first; it is never weakened.
+    DeliveryUnsupported { delivery: &'static str },
 }
 
 impl ChildError {
@@ -312,6 +327,7 @@ impl Diagnostic for ChildError {
             ChildError::NotStarted { .. } => code!("child-not-started"),
             ChildError::Closed => code!("child-closed"),
             ChildError::Io { .. } => code!("child-io"),
+            ChildError::DeliveryUnsupported { .. } => code!("child-delivery-unsupported"),
         }
     }
 
@@ -328,6 +344,7 @@ impl Diagnostic for ChildError {
             ],
             ChildError::Closed => Vec::new(),
             ChildError::Io { ext_err_txt } => vec![("ext_err_txt", ext_err_txt.as_str().into())],
+            ChildError::DeliveryUnsupported { delivery } => vec![("delivery", (*delivery).into())],
         }
     }
 }
@@ -342,6 +359,7 @@ pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             ext_err_txt: "No such file or directory (os error 2)".to_string(),
         }),
         Box::new(ChildError::Closed),
+        Box::new(ChildError::DeliveryUnsupported { delivery: "urgent" }),
         Box::new(ChildError::Io {
             ext_err_txt: "Broken pipe (os error 32)".to_string(),
         }),

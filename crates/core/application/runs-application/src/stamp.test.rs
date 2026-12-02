@@ -2,8 +2,8 @@
 
 use angzarr_embedded::v1::Uuid;
 use sessions::{
-    ClearChild, CloseSession, LaunchChild, SendMessage, SessionCommand, SessionRef, SetKept,
-    TargetTrust, Urgency,
+    ClearChild, CloseSession, Delivery, LaunchChild, SendMessage, SessionCommand, SessionRef,
+    SetKept, TargetTrust,
 };
 
 use crate::identity::Identity;
@@ -59,10 +59,9 @@ fn every_guarded_command_is_stamped_with_the_credentials_requester() {
         .into(),
         SendMessage {
             message_id: "m".to_string(),
-            urgency: Urgency::Wake,
+            delivery: Delivery::Wake,
             text: String::new(),
             requester: forged(),
-            supported: Vec::new(),
             in_reply_to: None,
         }
         .into(),

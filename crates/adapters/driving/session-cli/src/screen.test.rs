@@ -1699,7 +1699,7 @@ fn status(screen: &Screen) -> String {
 }
 
 #[test]
-fn test_m_asks_for_the_text_then_the_urgency_and_defaults_to_inform() {
+fn test_m_asks_for_the_text_then_the_delivery_and_defaults_to_wake() {
     let mut screen = selected_moth();
     assert_eq!(screen.key(Key::Char('m')), None);
     assert!(screen.prompting());
@@ -1709,12 +1709,12 @@ fn test_m_asks_for_the_text_then_the_urgency_and_defaults_to_inform() {
         status(&screen)
     );
     assert_eq!(screen.key(Key::Text("check the logs".to_string())), None);
-    assert!(status(&screen).contains("urgency"), "{}", status(&screen));
+    assert!(status(&screen).contains("delivery"), "{}", status(&screen));
     assert_eq!(
         screen.key(Key::Text(String::new())),
         Some(Effect::Send {
             session: MOTH.to_string(),
-            urgency: "inform".to_string(),
+            delivery: "wake".to_string(),
             text: "check the logs".to_string(),
         })
     );
@@ -1778,7 +1778,7 @@ fn test_the_urgency_typed_is_the_one_sent() {
             screen.key(Key::Text(word.to_string())),
             Some(Effect::Send {
                 session: MOTH.to_string(),
-                urgency: word.to_string(),
+                delivery: word.to_string(),
                 text: "go".to_string(),
             })
         );
@@ -1822,7 +1822,7 @@ fn test_text_typed_by_keys_is_the_message_too() {
         screen.key(Key::Enter),
         Some(Effect::Send {
             session: MOTH.to_string(),
-            urgency: "inform".to_string(),
+            delivery: "wake".to_string(),
             text: "hi".to_string(),
         })
     );

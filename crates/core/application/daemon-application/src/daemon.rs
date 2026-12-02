@@ -11,11 +11,11 @@ use pending_messages::PendingMessages;
 use run_ports::{ChildControl, ChildMessage, Edge, HeldLock, RunnerLauncher};
 
 use crate::unlaunched::Unlaunched;
-use runs::{RunMode, TurnUrgency};
+use runs::RunMode;
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Facts, Identity, RunnerFact};
 use session_index::SessionIndexes;
 use session_policies::{plan, Fed, RunAt, Scene, Sent, Step};
-use sessions::Urgency;
+use sessions::Delivery;
 
 use crate::one_shot::{OneShots, STOP_SIGNAL};
 use crate::ports::{
@@ -325,12 +325,13 @@ pub struct Ports<E: Edge> {
     pub say: Box<dyn FnMut(&str) + Send>,
 }
 
-/// A message's urgency as a child takes it, within a turn of `turn`.
-pub(crate) fn child_urgency(message: Urgency, turn: TurnUrgency) -> run_ports::Urgency {
-    match (message, turn) {
-        (Urgency::Inform, _) => run_ports::Urgency::Inform,
-        (_, TurnUrgency::Steer) | (Urgency::Steer, _) => run_ports::Urgency::Steer,
-        _ => run_ports::Urgency::Wake,
+/// A message's delivery as a child takes it: one to one.
+pub(crate) fn child_delivery(message: Delivery) -> run_ports::MessageDelivery {
+    match message {
+        Delivery::Wake => run_ports::MessageDelivery::Wake,
+        Delivery::Steer => run_ports::MessageDelivery::Steer,
+        Delivery::Urgent => run_ports::MessageDelivery::Urgent,
+        Delivery::Interrupt => run_ports::MessageDelivery::Interrupt,
     }
 }
 
@@ -988,9 +989,8 @@ impl<E: Edge + 'static> Daemon<E> {
                 project_id: session.project_id.clone(),
                 session: at.session.clone(),
             };
-            // A child it hosts takes every urgency over its engine's
-            // stream (D15), whatever engine it is on.
-            let supported = [Urgency::Inform, Urgency::Wake, Urgency::Steer];
+            // What the session itself takes: its engine's table.
+            let supported = sessions::takes(session);
             if let Some(keyed) = busy
                 .then(|| session_policies::drain_guidance(&child, at.incarnation, &supported))
                 .flatten()
@@ -1225,7 +1225,6 @@ impl<E: Edge + 'static> Daemon<E> {
             .owed()
             .into_iter()
             .collect();
-        let wakeable = self.wakeable();
         let now = self
             .dated
             .as_ref()
@@ -1245,7 +1244,6 @@ impl<E: Edge + 'static> Daemon<E> {
                     pending: &pending,
                     hosted: &hosted,
                     done: &skip,
-                    wakeable: &wakeable,
                     now,
                 })
                 .into_iter()
@@ -1347,12 +1345,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 cause,
                 ..
             } => self.rehost(project_id, &at, &harp, &owner, &cause).await,
-            Step::Feed {
-                at,
-                urgency,
-                messages,
-                ..
-            } => self.feed(&at, urgency, &messages),
+            Step::Feed { at, messages, .. } => self.feed(&at, &messages),
             Step::Clear { at, .. } => match self.hosted.get(&at.run()) {
                 Some(hosted) => match hosted.control.clear() {
                     Ok(_) => Taken::Done,
@@ -1381,21 +1374,21 @@ impl<E: Edge + 'static> Daemon<E> {
         }
     }
 
-    /// Hand a turn to its hosted child: each message with its urgency, the
-    /// informs riding on the message that starts the turn.
-    fn feed(&mut self, at: &RunAt, urgency: TurnUrgency, messages: &[Fed]) -> Taken {
+    /// Hand a turn to its hosted child: the first message with its own
+    /// delivery (it starts the turn, or acts on the one in flight), the rest
+    /// joined to it (a steer: they ride the turn it starts).
+    fn feed(&mut self, at: &RunAt, messages: &[Fed]) -> Taken {
         let Some(hosted) = self.hosted.get_mut(&at.run()) else {
             return Taken::Again;
         };
-        let mut ordered: Vec<&Fed> = messages
-            .iter()
-            .filter(|m| m.urgency == Urgency::Inform)
-            .collect();
-        ordered.extend(messages.iter().filter(|m| m.urgency != Urgency::Inform));
-        for message in ordered {
+        for (at, message) in messages.iter().enumerate() {
+            let delivery = match at {
+                0 => child_delivery(message.delivery),
+                _ => run_ports::MessageDelivery::Steer,
+            };
             let sent = hosted.control.send(
                 ChildMessage::new(message.message_id.clone(), message.text.clone()),
-                child_urgency(message.urgency, urgency),
+                delivery,
             );
             if sent.is_err() {
                 return Taken::Again;

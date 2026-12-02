@@ -283,6 +283,10 @@ pub enum TurnOutcome {
         detail: String,
         native_id: Option<String>,
     },
+    /// The turn ended because it was asked to stop (a child's interrupt or
+    /// urgent): claude's `aborted_*`, opencode's `cancelled`. Not a failure
+    /// of the engine; whether anyone asked is the run's record to judge.
+    Cut { native_id: Option<String> },
 }
 
 /// How an engine is handed a credential (owner ruling 2026-11-08, item 8).

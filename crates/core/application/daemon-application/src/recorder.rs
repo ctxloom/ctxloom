@@ -111,6 +111,12 @@ impl<E: Edge> Recorder<E> {
                         message_ids,
                     })
                 }
+                TurnOutcome::Cut { .. } => RunnerFact::TurnFailed(runs::RecordTurnFailed {
+                    turn,
+                    class: runs::TurnFailureClass::Interrupted,
+                    detail: "the turn was cut".to_string(),
+                    message_ids,
+                }),
             }),
             ChildObservation::Exited { exit, .. } => {
                 let _ = facts

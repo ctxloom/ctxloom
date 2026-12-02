@@ -95,9 +95,9 @@ pub trait TopAnswers {
     /// `write_rule`; what to say of it, or why not.
     fn answer(&self, ask: &v1::Approval, option: &str, write_rule: bool) -> Result<String, String>;
 
-    /// `text` sent to `session` (its full name) at `urgency`, as `session
+    /// `text` sent to `session` (its full name) at `delivery`, as `session
     /// send` sends it: what to say of it, or why not.
-    fn send(&self, _session: &str, _urgency: &str, _text: &str) -> Result<String, String> {
+    fn send(&self, _session: &str, _delivery: &str, _text: &str) -> Result<String, String> {
         Err("a message cannot be sent from here".to_string())
     }
 
@@ -348,10 +348,10 @@ fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) 
         }
         Some(Effect::Send {
             session,
-            urgency,
+            delivery,
             text,
         }) => {
-            said(screen, answers.send(&session, &urgency, &text));
+            said(screen, answers.send(&session, &delivery, &text));
             true
         }
         Some(Effect::Title { session, title }) => {

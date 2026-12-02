@@ -1230,7 +1230,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 prompt_ref: String::new(),
                 resume: true,
                 message_ids: vec!["m1".to_string()],
-                urgency: runs::TurnUrgency::Wake,
+                delivery: runs::TurnDelivery::Wake,
             }),
             runs::RunEvent::TurnFailedRecorded(runs::TurnFailedRecorded {
                 turn: 1,

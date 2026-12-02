@@ -145,7 +145,7 @@ pub(crate) fn session_text(session: &v1::Session, out: &mut dyn Write) -> io::Re
             writeln!(
                 out,
                 "  {} ({}): {first}",
-                message.message_id, message.urgency
+                message.message_id, message.delivery
             )?;
         }
     }

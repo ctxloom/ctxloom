@@ -222,7 +222,8 @@ fn queue_turn() -> QueueTurn {
         prompt_ref: "prompt:1".to_string(),
         resume: false,
         message_ids: Vec::new(),
-        urgency: crate::TurnUrgency::Wake,
+        delivery: crate::TurnDelivery::Wake,
+        requester: None,
     }
 }
 

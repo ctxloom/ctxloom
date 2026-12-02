@@ -15,7 +15,18 @@ fn name() -> String {
     format!("projects/calm-quiet-heron/sessions/{HARP}")
 }
 
-/// `text` sent to the session as the inform `id`.
+/// A watch of the session opened: it can be woken.
+async fn watch(f: &Fixture) {
+    f.world
+        .handle(sessions::watch_opened_book(
+            &sessions::SessionName::parse(&name()).unwrap().uid(),
+            "mcp:1",
+        ))
+        .await
+        .unwrap();
+}
+
+/// `text` sent to the session as the wake `id`.
 async fn send(f: &Fixture, id: &str, text: &str) {
     let root = sessions::SessionName::parse(&name()).unwrap().root();
     let cover = Cover {
@@ -25,20 +36,20 @@ async fn send(f: &Fixture, id: &str, text: &str) {
     };
     let send = sessions::SendMessage {
         message_id: id.to_string(),
-        urgency: sessions::Urgency::Inform,
+        delivery: sessions::Delivery::Wake,
         text: text.to_string(),
         requester: None,
-        supported: vec![sessions::Urgency::Inform, sessions::Urgency::Wake],
         in_reply_to: None,
     };
     let book = sessions::keyed_book(cover, &send, &format!("send:{id}"));
     f.world.handle(book).await.unwrap();
 }
 
-/// A primary `HARP` holding the inform `m1`, every projection caught up.
+/// A primary `HARP` holding the wake `m1`, every projection caught up.
 async fn holding_one() -> Fixture {
     let f = fixture(vec![]);
     f.mint(HARP).await;
+    watch(&f).await;
     send(&f, "m1", "the first words").await;
     f.catch_up().await;
     f.catch_up_pending().await;
@@ -51,7 +62,7 @@ fn at_a_prompt(nonce: &str) -> v1::DeliverHookContextRequest {
     v1::DeliverHookContextRequest {
         name: name(),
         carried_by: "UserPromptSubmit".to_string(),
-        urgencies: vec!["inform".to_string(), "wake".to_string()],
+        deliveries: vec!["wake".to_string()],
         wake_nonce: nonce.to_string(),
         ..v1::DeliverHookContextRequest::default()
     }
@@ -131,6 +142,7 @@ async fn test_two_hooks_within_one_round_may_both_carry_a_message_and_neither_lo
 async fn test_a_message_cut_by_the_budget_stays_pending_and_is_offered_next() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
+    watch(&f).await;
     send(&f, "m1", &"a".repeat(3000)).await;
     send(&f, "m2", &"b".repeat(3000)).await;
     f.catch_up().await;
@@ -185,6 +197,7 @@ async fn test_the_ack_of_ids_already_acked_is_a_harmless_no_op() {
 async fn test_an_ack_for_a_session_the_index_does_not_hold_is_refused() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
+    watch(&f).await;
     let refused = f.api.acknowledge_hook_delivery(ack(&["m1"], "")).await;
     assert!(
         matches!(refused, Err(crate::ApiError::Refused(_))),
@@ -271,6 +284,7 @@ async fn test_a_wake_prompts_ack_redeems_its_wake() {
 async fn test_a_session_the_index_does_not_hold_is_refused_without_a_round() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
+    watch(&f).await;
     let refused = f.api.deliver_hook_context(at_a_prompt("")).await;
     assert!(
         matches!(refused, Err(crate::ApiError::Refused(_))),
@@ -285,6 +299,7 @@ async fn test_a_session_the_index_does_not_hold_is_refused_without_a_round() {
 async fn test_a_daemon_notice_is_offered_from_ctxloom_and_only_a_users_send_from_the_user() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
+    watch(&f).await;
     send(&f, "notice:kid:1", "child kid ended its run 1: done").await;
     send(&f, "drain:kid:1", "ctxloom is being upgraded").await;
     send(&f, "m1", "from the user").await;
@@ -293,15 +308,15 @@ async fn test_a_daemon_notice_is_offered_from_ctxloom_and_only_a_users_send_from
     let read = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
     let c = &read.context;
     assert!(
-        c.contains(r#"<message id="notice:kid:1" from="ctxloom" urgency="inform">"#),
+        c.contains(r#"<message id="notice:kid:1" from="ctxloom" delivery="wake">"#),
         "{c}"
     );
     assert!(
-        c.contains(r#"<message id="drain:kid:1" from="ctxloom" urgency="inform">"#),
+        c.contains(r#"<message id="drain:kid:1" from="ctxloom" delivery="wake">"#),
         "{c}"
     );
     assert!(
-        c.contains(r#"<message id="m1" from="the user" urgency="inform">"#),
+        c.contains(r#"<message id="m1" from="the user" delivery="wake">"#),
         "{c}"
     );
     assert_eq!(c.matches(r#"from="the user""#).count(), 1, "{c}");

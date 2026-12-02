@@ -2761,7 +2761,7 @@ fn test_a_prompt_hook_prints_the_contained_message_then_acknowledges_it() {
         .unwrap_or_default()
         .to_string();
     assert!(
-        context.contains(r#"<message id="m1" from="the user" urgency="inform">ok"#),
+        context.contains(r#"<message id="m1" from="the user" delivery="inform">ok"#),
         "{context}"
     );
     assert_eq!(context.matches("</message>").count(), 1, "{context}");

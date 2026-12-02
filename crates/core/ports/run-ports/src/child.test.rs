@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use coded_diagnostic::Diagnostic;
 
 use crate::{
-    ChildError, ChildMessage, ChildPermissions, ChildSpec, EngineError, EngineSettings, Urgency,
+    ChildError, ChildMessage, ChildPermissions, ChildSpec, EngineError, EngineSettings,
+    MessageDelivery,
 };
 
 fn spec() -> ChildSpec {
@@ -27,9 +28,10 @@ fn spec() -> ChildSpec {
 
 #[test]
 fn the_urgencies_are_named_as_the_design_names_them() {
-    assert_eq!(Urgency::Inform.name(), "inform");
-    assert_eq!(Urgency::Wake.name(), "wake");
-    assert_eq!(Urgency::Steer.name(), "steer");
+    assert_eq!(MessageDelivery::Wake.name(), "wake");
+    assert_eq!(MessageDelivery::Steer.name(), "steer");
+    assert_eq!(MessageDelivery::Urgent.name(), "urgent");
+    assert_eq!(MessageDelivery::Interrupt.name(), "interrupt");
 }
 
 #[test]

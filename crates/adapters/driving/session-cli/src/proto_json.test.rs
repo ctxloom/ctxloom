@@ -24,7 +24,7 @@ fn a_session_is_its_proto3_json() {
         children: vec!["projects/calm-otter/sessions/brisk-copper-moth".to_string()],
         pending: vec![v1::PendingMessage {
             message_id: "m1".to_string(),
-            urgency: "inform".to_string(),
+            delivery: "inform".to_string(),
             text: "hi".to_string(),
             sender: String::new(),
             in_reply_to: None,
@@ -43,7 +43,7 @@ fn a_session_is_its_proto3_json() {
             "start_time": "2026-07-17T17:27:32Z",
             "kept": true,
             "children": ["projects/calm-otter/sessions/brisk-copper-moth"],
-            "pending": [{"message_id": "m1", "urgency": "inform", "text": "hi"}],
+            "pending": [{"message_id": "m1", "delivery": "inform", "text": "hi"}],
             "incarnation": 2,
             "title": "the auth refactor",
         })
@@ -178,7 +178,7 @@ fn every_field_of_a_session() -> v1::Session {
         ],
         pending: vec![v1::PendingMessage {
             message_id: "m1".to_string(),
-            urgency: "inform".to_string(),
+            delivery: "inform".to_string(),
             text: "hi".to_string(),
             sender: "projects/calm-otter/sessions/c".to_string(),
             in_reply_to: None,

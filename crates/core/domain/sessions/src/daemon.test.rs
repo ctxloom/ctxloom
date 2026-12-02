@@ -6,9 +6,9 @@
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::{
     Child, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
-    ClearRequested, CloseSession, EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent,
-    MintSession, RecordChildLaunchFailed, RecordIncarnationEnded, SendMessage, SessionClosed,
-    SessionEvent, SessionRef, TargetTrust, Urgency,
+    ClearRequested, CloseSession, Delivery, EndChild, ForgetChild, IncarnationOwed, LaunchChild,
+    MessageSent, MintSession, RecordChildLaunchFailed, RecordIncarnationEnded, SendMessage,
+    SessionClosed, SessionEvent, SessionRef, TargetTrust,
 };
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
@@ -44,17 +44,21 @@ fn close(requester: Option<&str>) -> CloseSession {
     }
 }
 
-fn every_urgency() -> Vec<Urgency> {
-    vec![Urgency::Inform, Urgency::Wake, Urgency::Steer]
+fn every_delivery() -> Vec<Delivery> {
+    vec![
+        Delivery::Wake,
+        Delivery::Steer,
+        Delivery::Interrupt,
+        Delivery::Urgent,
+    ]
 }
 
-fn send(id: &str, urgency: Urgency, requester: Option<&str>) -> SendMessage {
+fn send(id: &str, delivery: Delivery, requester: Option<&str>) -> SendMessage {
     SendMessage {
         message_id: id.to_string(),
-        urgency,
+        delivery,
         text: format!("text of {id}"),
         requester: requester.map(at),
-        supported: every_urgency(),
         in_reply_to: None,
     }
 }
@@ -177,7 +181,7 @@ fn a_closed_session_takes_no_message_clear_or_child() {
     for (code, refused) in [
         (
             "sessions-session-closed",
-            session.run(send("m1", Urgency::Wake, None)).unwrap_err(),
+            session.run(send("m1", Delivery::Wake, None)).unwrap_err(),
         ),
         (
             "sessions-session-closed",
@@ -197,18 +201,18 @@ fn a_closed_session_takes_no_message_clear_or_child() {
 
 // ------------------------------------------------------------- messages
 
-// D12, D28: one message type; it records its id, urgency, text and sender.
+// D12, D28: one message type; it records its id, delivery, text and sender.
 #[test]
-fn a_message_records_its_id_urgency_text_and_sender() {
+fn a_message_records_its_id_delivery_text_and_sender() {
     let mut session = child();
     let events = session
-        .run(send("m1", Urgency::Inform, Some(OWNER)))
+        .run(send("m1", Delivery::Wake, Some(OWNER)))
         .unwrap();
     assert_eq!(
         events,
         vec![SessionEvent::MessageSent(MessageSent {
             message_id: "m1".to_string(),
-            urgency: Urgency::Inform,
+            delivery: Delivery::Wake,
             text: "text of m1".to_string(),
             sender: Some(at(OWNER)),
             in_reply_to: None,
@@ -216,101 +220,152 @@ fn a_message_records_its_id_urgency_text_and_sender() {
     );
 }
 
-// D11, S-f: only the owner and the user send a session mail.
+// D11, S-f: a steer, an urgent and an interrupt act on the target's running
+// turn, so only the owner and the user send them.
 #[test]
-fn a_steer_from_a_session_that_is_not_the_owner_is_refused() {
-    let mut session = child();
-    let (code, _) = session
-        .run(send("m1", Urgency::Steer, Some(STRANGER)))
-        .unwrap_err();
-    assert_eq!(code, "sessions-not-owner");
-    let mut top = Session::minted();
-    let (code, _) = top
-        .run(send("m1", Urgency::Steer, Some(OWNER)))
-        .unwrap_err();
-    assert_eq!(code, "sessions-not-owner");
+fn a_steer_urgent_or_interrupt_from_a_session_that_is_not_the_owner_is_refused() {
+    for delivery in [Delivery::Steer, Delivery::Urgent, Delivery::Interrupt] {
+        let mut session = child();
+        let (code, _) = session
+            .run(send("m1", delivery, Some(STRANGER)))
+            .unwrap_err();
+        assert_eq!(code, "sessions-not-owner", "{delivery:?}");
+        let mut top = Session::minted();
+        let (code, _) = top.run(send("m1", delivery, Some(OWNER))).unwrap_err();
+        assert_eq!(code, "sessions-not-owner", "{delivery:?}");
+    }
 }
 
-// An INFORM or a WAKE may come from any session (recording its sender); a
-// steer, which interrupts the target's turn, stays the owner's and the
-// user's.
+// The owner and the user may send each mode.
 #[test]
-fn an_inform_or_a_wake_from_any_session_is_recorded_with_its_sender_and_a_steer_is_not() {
+fn the_owner_and_the_user_may_steer_urgent_and_interrupt() {
+    for delivery in [Delivery::Steer, Delivery::Urgent, Delivery::Interrupt] {
+        let mut session = child();
+        assert!(session.run(send("m1", delivery, Some(OWNER))).is_ok());
+        let mut session = child();
+        assert!(session.run(send("m1", delivery, None)).is_ok());
+    }
+}
+
+// A WAKE may come from any session, recording its sender.
+#[test]
+fn a_wake_from_any_session_is_recorded_with_its_sender() {
     let mut session = child();
-    let events = session
-        .run(send("m1", Urgency::Inform, Some(STRANGER)))
-        .unwrap();
-    assert_eq!(
-        events,
-        vec![SessionEvent::MessageSent(MessageSent {
-            message_id: "m1".to_string(),
-            urgency: Urgency::Inform,
-            text: "text of m1".to_string(),
-            sender: Some(at(STRANGER)),
-            in_reply_to: None,
-        })]
-    );
     let woken = session
-        .run(send("m2", Urgency::Wake, Some(STRANGER)))
+        .run(send("m2", Delivery::Wake, Some(STRANGER)))
         .unwrap();
     assert!(
         matches!(
             woken.first(),
             Some(SessionEvent::MessageSent(sent))
-                if sent.urgency == Urgency::Wake && sent.sender == Some(at(STRANGER))
+                if sent.delivery == Delivery::Wake && sent.sender == Some(at(STRANGER))
         ),
         "{woken:?}"
-    );
-    let (code, _) = session
-        .run(send("m4", Urgency::Steer, Some(STRANGER)))
-        .unwrap_err();
-    assert_eq!(code, "sessions-not-owner");
-    let mut top = Session::minted();
-    assert_eq!(
-        top.run(send("m3", Urgency::Inform, Some(OWNER)))
-            .unwrap()
-            .len(),
-        1
     );
 }
 
 #[test]
 fn a_message_to_a_stream_holding_no_session_is_refused() {
     let mut session = Session::new();
-    let (code, _) = session.run(send("m1", Urgency::Wake, None)).unwrap_err();
+    let (code, _) = session.run(send("m1", Delivery::Wake, None)).unwrap_err();
     assert_eq!(code, "sessions-no-session");
 }
 
-// S-c: an urgency the engine cannot honour is refused on the evidence; no
-// evidence proves nothing, so every urgency is refused.
-#[test]
-fn an_urgency_the_engine_cannot_honour_is_refused() {
+/// A primary with a watch of it open: it takes a wake.
+fn watched() -> Session {
     let mut session = Session::minted();
-    let (code, args) = session
-        .run(SendMessage {
-            supported: vec![Urgency::Inform, Urgency::Wake],
-            ..send("m1", Urgency::Steer, None)
+    session.fact(
+        crate::RecordWatchOpened {
+            watcher: "mcp:1".to_string(),
+        },
+        "watch:s:mcp:1:open",
+    );
+    session
+}
+
+// S-c: a delivery the session's engine cannot honour is refused on the
+// session's own record, naming the mode, the engine and what it takes.
+#[test]
+fn a_delivery_the_engine_cannot_honour_is_refused() {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(at(OWNER)),
+            depth: 1,
+            engine: "opencode".to_string(),
+            ..mint(HARP)
         })
-        .unwrap_err();
-    assert_eq!(code, "sessions-urgency-unsupported");
-    assert_eq!(args["urgency"], "steer");
-    let (code, args) = session
-        .run(SendMessage {
-            supported: Vec::new(),
-            ..send("m2", Urgency::Inform, None)
-        })
-        .unwrap_err();
-    assert_eq!(code, "sessions-urgency-unsupported");
-    assert_eq!(args["urgency"], "inform");
+        .unwrap();
+    let (code, args) = session.run(send("m1", Delivery::Urgent, None)).unwrap_err();
+    assert_eq!(code, "sessions-delivery-unsupported");
+    assert_eq!(args["delivery"], "urgent");
+    assert_eq!(args["engine"], "opencode");
+    assert_eq!(args["takes"], "wake, steer, interrupt");
+    session.run(send("m2", Delivery::Interrupt, None)).unwrap();
+}
+
+// OD-58: a child on an engine with a child adapter (claude-code, opencode)
+// takes what the adapter does; one on any other engine nothing. A primary
+// takes a wake only while a watch of it is open (the terminal wake, owner
+// ruling 2026-11-18), never the rest.
+#[test]
+fn the_deliveries_a_session_takes() {
+    use crate::{takes, SessionState};
+    let mut child = SessionState {
+        engine: "claude-code".to_string(),
+        owner: Some(at(OWNER)),
+        ..SessionState::default()
+    };
+    assert_eq!(
+        takes(&child),
+        [
+            Delivery::Wake,
+            Delivery::Steer,
+            Delivery::Urgent,
+            Delivery::Interrupt
+        ]
+    );
+    child.engine = "opencode".to_string();
+    assert_eq!(
+        takes(&child),
+        [Delivery::Wake, Delivery::Steer, Delivery::Interrupt],
+        "opencode has no urgent"
+    );
+    child.engine = "mock".to_string();
+    assert!(takes(&child).is_empty(), "no child adapter");
+    let mut primary = SessionState {
+        engine: "claude-code".to_string(),
+        ..SessionState::default()
+    };
+    assert!(takes(&primary).is_empty(), "unwatched");
+    primary.watchers.push("mcp:1".to_string());
+    assert_eq!(takes(&primary), [Delivery::Wake], "watched");
+}
+
+// A primary takes a wake only while a watch of it is open, and then nothing
+// but a wake.
+#[test]
+fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
+    let mut unwatched = Session::minted();
+    for delivery in every_delivery() {
+        let (code, args) = unwatched.run(send("m1", delivery, None)).unwrap_err();
+        assert_eq!(code, "sessions-not-wakeable", "{delivery:?}");
+        assert_eq!(args["harp"], HARP);
+    }
+    let mut watched = watched();
+    watched.run(send("m1", Delivery::Wake, None)).unwrap();
+    let (code, args) = watched.run(send("m2", Delivery::Steer, None)).unwrap_err();
+    assert_eq!(code, "sessions-delivery-unsupported");
+    assert_eq!(args["takes"], "wake");
 }
 
 // M2: a wake to an open session with no open incarnation owes the next one
 // in the same decision.
 #[test]
 fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
-    let mut session = Session::minted();
+    let mut session = child();
     session.fact(ended(1), "end:s:1");
-    let events = session.run(send("m1", Urgency::Wake, None)).unwrap();
+    let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
     assert_eq!(events.len(), 2, "{events:?}");
     assert!(matches!(&events[0], SessionEvent::MessageSent(m) if m.message_id == "m1"));
     assert_eq!(
@@ -324,37 +379,37 @@ fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
     let state = session.state();
     assert_eq!((state.incarnation, state.open_incarnation), (2, Some(2)));
     // A second wake finds the incarnation owed: nothing more is owed.
-    let events = session.run(send("m2", Urgency::Wake, None)).unwrap();
+    let events = session.run(send("m2", Delivery::Wake, None)).unwrap();
     assert_eq!(events.len(), 1, "{events:?}");
 }
 
-// D30, M2: an inform owes nothing; a wake to a session with its run open
-// owes nothing; nor does a wake to a stopped session.
+// M2: a wake, a steer, an urgent and an interrupt each start a turn when the
+// session is idle, so each owes the next incarnation to a session with none
+// open; one to a session with its run open owes nothing.
 #[test]
-fn only_a_wake_to_an_idle_session_owes_an_incarnation() {
-    let mut open = Session::minted();
-    assert_eq!(open.run(send("m1", Urgency::Wake, None)).unwrap().len(), 1);
+fn every_delivery_to_an_idle_session_owes_an_incarnation() {
+    let mut open = child();
+    assert_eq!(open.run(send("m1", Delivery::Wake, None)).unwrap().len(), 1);
 
-    let mut informed = Session::minted();
-    informed.fact(ended(1), "end:s:1");
-    assert_eq!(
-        informed
-            .run(send("m1", Urgency::Inform, None))
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(informed.state().open_incarnation, None);
+    for delivery in every_delivery() {
+        let mut idle = child();
+        idle.fact(ended(1), "end:s:1");
+        assert_eq!(
+            idle.run(send("m1", delivery, None)).unwrap().len(),
+            2,
+            "{delivery:?} owes its next incarnation"
+        );
+    }
 
     // Owner 2026-11-15: no stop latch. A stream holding a stop order (a
     // retired event, recorded before) is woken like any idle session.
-    let mut stopped = Session::minted();
+    let mut stopped = child();
     stopped.given([SessionEvent::StopOrdered(crate::StopOrdered {
         reason: "u".to_string(),
     })]);
     stopped.fact(ended(1), "end:s:1");
     assert_eq!(
-        stopped.run(send("m1", Urgency::Wake, None)).unwrap().len(),
+        stopped.run(send("m1", Delivery::Wake, None)).unwrap().len(),
         2,
         "the wake owes its next incarnation"
     );
@@ -364,12 +419,12 @@ fn only_a_wake_to_an_idle_session_owes_an_incarnation() {
 // same message is DUPLICATE, and another message is not.
 #[test]
 fn a_message_redelivered_under_its_id_is_a_duplicate() {
-    let mut session = Session::minted();
-    let message = send("m1", Urgency::Inform, None);
+    let mut session = child();
+    let message = send("m1", Delivery::Wake, None);
     let first = session.keyed(&message, "m1").unwrap();
     assert_eq!(first.map(|events| events.len()), Some(1));
     assert_eq!(session.keyed(&message, "m1").unwrap(), None, "a duplicate");
-    let other = send("m2", Urgency::Inform, None);
+    let other = send("m2", Delivery::Wake, None);
     assert_eq!(
         session.keyed(&other, "m2").unwrap().map(|e| e.len()),
         Some(1)

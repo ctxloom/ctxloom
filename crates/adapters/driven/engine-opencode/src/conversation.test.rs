@@ -3,7 +3,8 @@
 //! WHERE in that order a message is sent, never by time.
 
 use run_ports::{
-    ChildError, ChildMessage, ChildObservation, Exit, FailureClass, Queued, TurnOutcome, Urgency,
+    ChildError, ChildMessage, ChildObservation, Exit, FailureClass, MessageDelivery, Queued,
+    TurnOutcome,
 };
 
 use crate::conversation::{Act, Conversation, Heard, Opening, Stop};
@@ -66,9 +67,7 @@ fn answered(ids: &[&str], answer: &str, native: &str) -> ChildObservation {
 fn cancelled(ids: &[&str], native: &str) -> ChildObservation {
     ChildObservation::TurnEnded {
         message_ids: ids.iter().map(|i| i.to_string()).collect(),
-        outcome: TurnOutcome::Failed {
-            class: FailureClass::Interrupted,
-            detail: "the turn was cancelled".to_string(),
+        outcome: TurnOutcome::Cut {
             native_id: Some(native.to_string()),
         },
     }
@@ -88,7 +87,7 @@ fn an_opening_initializes_makes_a_session_and_sets_its_model() {
     // A message before the child is up waits for it.
     assert_eq!(
         conversation
-            .send(message("m-1", "early"), Urgency::Wake)
+            .send(message("m-1", "early"), MessageDelivery::Wake)
             .unwrap(),
         (Queued::Held, Vec::new())
     );
@@ -143,7 +142,7 @@ fn a_resumed_child_loads_its_session_and_ignores_the_replay() {
         }]
     );
     conversation
-        .send(message("m-1", "again"), Urgency::Wake)
+        .send(message("m-1", "again"), MessageDelivery::Wake)
         .unwrap();
     said(&mut conversation, "msg_new", "fresh");
     assert_eq!(
@@ -162,7 +161,7 @@ fn an_opening_that_fails_ends_the_input_and_the_exit_says_why() {
         (Vec::new(), vec![Act::CloseInput])
     );
     assert_eq!(
-        conversation.send(message("m-1", "x"), Urgency::Wake),
+        conversation.send(message("m-1", "x"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
     let exit = Exit {
@@ -200,7 +199,7 @@ fn the_answer_is_the_turns_last_agent_message() {
     let mut conversation = opened();
     assert_eq!(
         conversation
-            .send(message("m-1", "use a tool"), Urgency::Wake)
+            .send(message("m-1", "use a tool"), MessageDelivery::Wake)
             .unwrap(),
         (
             Queued::Written,
@@ -217,7 +216,7 @@ fn the_answer_is_the_turns_last_agent_message() {
     );
     // The next turn starts with no text of the last.
     conversation
-        .send(message("m-2", "quiet"), Urgency::Wake)
+        .send(message("m-2", "quiet"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(
         conversation.hear(end_turn(2)).0,
@@ -229,11 +228,11 @@ fn the_answer_is_the_turns_last_agent_message() {
 fn a_wake_mid_turn_is_held_and_asked_when_the_turn_replies() {
     let mut conversation = opened();
     conversation
-        .send(message("m-1", "long"), Urgency::Wake)
+        .send(message("m-1", "long"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(
         conversation
-            .send(message("m-2", "next"), Urgency::Wake)
+            .send(message("m-2", "next"), MessageDelivery::Wake)
             .unwrap(),
         (Queued::Held, Vec::new())
     );
@@ -247,23 +246,20 @@ fn a_wake_mid_turn_is_held_and_asked_when_the_turn_replies() {
     );
 }
 
+// opencode has no way to end a turn without killing its work: an urgent is
+// refused, never weakened to another delivery.
 #[test]
-fn an_inform_rides_on_the_next_prompt_and_starts_none() {
+fn an_urgent_is_refused_and_nothing_is_asked() {
     let mut conversation = opened();
     assert_eq!(
-        conversation
-            .send(message("i-1", "for context"), Urgency::Inform)
-            .unwrap(),
-        (Queued::Held, Vec::new())
+        conversation.send(message("u-1", "stop writing"), MessageDelivery::Urgent),
+        Err(ChildError::DeliveryUnsupported { delivery: "urgent" })
     );
     assert_eq!(
         conversation
-            .send(message("m-1", "now"), Urgency::Wake)
+            .send(message("m-1", "now"), MessageDelivery::Wake)
             .unwrap(),
-        (
-            Queued::Written,
-            vec![prompt(1, "S1", &["i-1", "m-1"], "for context\n\nnow")]
-        )
+        (Queued::Written, vec![prompt(1, "S1", &["m-1"], "now")])
     );
 }
 
@@ -273,22 +269,16 @@ fn an_inform_rides_on_the_next_prompt_and_starts_none() {
 fn a_steer_mid_turn_joins_it_and_each_prompt_ends_its_own_messages() {
     let mut conversation = opened();
     conversation
-        .send(message("m-1", "sleep 10"), Urgency::Wake)
+        .send(message("m-1", "sleep 10"), MessageDelivery::Wake)
         .unwrap();
     conversation
-        .send(message("m-2", "held"), Urgency::Wake)
-        .unwrap();
-    conversation
-        .send(message("i-1", "aside"), Urgency::Inform)
+        .send(message("m-2", "held"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(
         conversation
-            .send(message("m-3", "mango"), Urgency::Steer)
+            .send(message("m-3", "mango"), MessageDelivery::Steer)
             .unwrap(),
-        (
-            Queued::Written,
-            vec![prompt(2, "S1", &["i-1", "m-3"], "aside\n\nmango")]
-        )
+        (Queued::Written, vec![prompt(2, "S1", &["m-3"], "mango")])
     );
     said(&mut conversation, "msg_b", "mango");
     assert_eq!(
@@ -298,44 +288,40 @@ fn a_steer_mid_turn_joins_it_and_each_prompt_ends_its_own_messages() {
     assert_eq!(
         conversation.hear(end_turn(2)),
         (
-            vec![answered(&["i-1", "m-3"], "mango", "S1")],
+            vec![answered(&["m-3"], "mango", "S1")],
             vec![prompt(3, "S1", &["m-2"], "held")]
         )
     );
 }
 
 #[test]
-fn a_steer_after_an_interrupt_is_held_first_and_asked_when_the_cancel_lands() {
+fn an_interrupt_cancels_and_is_held_first_and_asked_when_the_cancel_lands() {
     let mut conversation = opened();
     conversation
-        .send(message("m-1", "sleep 25"), Urgency::Wake)
+        .send(message("m-1", "sleep 25"), MessageDelivery::Wake)
         .unwrap();
     conversation
-        .send(message("m-2", "held"), Urgency::Wake)
+        .send(message("m-2", "held"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(
-        conversation.interrupt().unwrap(),
+        conversation
+            .send(message("m-3", "first"), MessageDelivery::Interrupt)
+            .unwrap(),
         (
-            true,
+            Queued::Interrupting,
             vec![Act::Cancel {
                 session: "S1".to_string()
             }]
         )
     );
-    // Asked once per turn.
+    // The cancel is asked once per turn; a later interrupt goes after the first.
+    assert_eq!(
+        conversation
+            .send(message("m-4", "second"), MessageDelivery::Interrupt)
+            .unwrap(),
+        (Queued::Interrupting, Vec::new())
+    );
     assert_eq!(conversation.interrupt().unwrap(), (false, Vec::new()));
-    assert_eq!(
-        conversation
-            .send(message("m-3", "first"), Urgency::Steer)
-            .unwrap(),
-        (Queued::Interrupting, Vec::new())
-    );
-    assert_eq!(
-        conversation
-            .send(message("m-4", "second"), Urgency::Steer)
-            .unwrap(),
-        (Queued::Interrupting, Vec::new())
-    );
     assert_eq!(
         conversation.hear(Heard::Answered {
             key: 1,
@@ -361,11 +347,27 @@ fn a_steer_after_an_interrupt_is_held_first_and_asked_when_the_cancel_lands() {
     assert!(conversation.interrupt().unwrap().0);
 }
 
+// A steer sent after a cancel was asked (a close or a stop) waits for it.
+#[test]
+fn a_steer_after_a_hard_stop_is_held_first_and_asked_when_the_cancel_lands() {
+    let mut conversation = opened();
+    conversation
+        .send(message("m-1", "sleep 25"), MessageDelivery::Wake)
+        .unwrap();
+    assert!(conversation.interrupt().unwrap().0);
+    assert_eq!(
+        conversation
+            .send(message("m-3", "first"), MessageDelivery::Steer)
+            .unwrap(),
+        (Queued::Interrupting, Vec::new())
+    );
+}
+
 #[test]
 fn a_cancel_the_turn_outran_is_said_refused() {
     let mut conversation = opened();
     conversation
-        .send(message("m-1", "quick"), Urgency::Wake)
+        .send(message("m-1", "quick"), MessageDelivery::Wake)
         .unwrap();
     conversation.interrupt().unwrap();
     assert_eq!(
@@ -400,13 +402,13 @@ fn a_clear_makes_a_new_session_and_is_the_rotation() {
     // What follows a clear waits for it, a steer too.
     assert_eq!(
         conversation
-            .send(message("m-1", "recall"), Urgency::Wake)
+            .send(message("m-1", "recall"), MessageDelivery::Wake)
             .unwrap(),
         (Queued::Held, Vec::new())
     );
     assert_eq!(
         conversation
-            .send(message("m-2", "steer"), Urgency::Steer)
+            .send(message("m-2", "steer"), MessageDelivery::Steer)
             .unwrap(),
         (Queued::Held, Vec::new())
     );
@@ -435,7 +437,7 @@ fn a_clear_mid_turn_waits_and_resets_the_model() {
     conversation.hear(Heard::SessionReady(Ok("S1".to_string())));
     conversation.hear(Heard::ModelSet(Ok(())));
     conversation
-        .send(message("m-1", "work"), Urgency::Wake)
+        .send(message("m-1", "work"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(conversation.clear().unwrap(), (Queued::Held, Vec::new()));
     assert_eq!(
@@ -466,7 +468,7 @@ fn a_clear_mid_turn_waits_and_resets_the_model() {
 fn a_turn_that_stops_short_or_errs_fails() {
     let mut conversation = opened();
     conversation
-        .send(message("m-1", "a"), Urgency::Wake)
+        .send(message("m-1", "a"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(
         conversation
@@ -488,7 +490,9 @@ fn a_turn_that_stops_short_or_errs_fails() {
         (2, Stop::MaxTurnRequests, "max_turn_requests"),
         (3, Stop::Refusal, "refusal"),
     ] {
-        conversation.send(message("m", "b"), Urgency::Wake).unwrap();
+        conversation
+            .send(message("m", "b"), MessageDelivery::Wake)
+            .unwrap();
         let (seen, _) = conversation.hear(Heard::Answered {
             key,
             stop: Ok(stop),
@@ -501,7 +505,7 @@ fn a_turn_that_stops_short_or_errs_fails() {
         );
     }
     conversation
-        .send(message("m-9", "c"), Urgency::Wake)
+        .send(message("m-9", "c"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(
         conversation
@@ -528,7 +532,7 @@ fn an_answer_when_idle_is_nothing() {
     // Words with no turn in flight are not kept for the next.
     said(&mut conversation, "msg_x", "stray");
     conversation
-        .send(message("m-1", "a"), Urgency::Wake)
+        .send(message("m-1", "a"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(
         conversation.hear(end_turn(1)).0,
@@ -540,19 +544,16 @@ fn an_answer_when_idle_is_nothing() {
 fn an_end_cancels_the_turn_closes_the_input_and_names_what_was_held() {
     let mut conversation = opened();
     conversation
-        .send(message("m-1", "work"), Urgency::Wake)
+        .send(message("m-1", "work"), MessageDelivery::Wake)
         .unwrap();
     conversation
-        .send(message("m-2", "later"), Urgency::Wake)
-        .unwrap();
-    conversation
-        .send(message("i-1", "aside"), Urgency::Inform)
+        .send(message("m-2", "later"), MessageDelivery::Wake)
         .unwrap();
     conversation.clear().unwrap();
     assert_eq!(
         conversation.end().unwrap(),
         (
-            vec!["i-1".to_string(), "m-2".to_string()],
+            vec!["m-2".to_string()],
             vec![
                 Act::Cancel {
                     session: "S1".to_string()
@@ -596,7 +597,7 @@ fn a_release_closes_the_input_once() {
     assert_eq!(conversation.release(), vec![Act::CloseInput]);
     assert!(conversation.release().is_empty());
     assert_eq!(
-        conversation.send(message("m-1", "x"), Urgency::Inform),
+        conversation.send(message("m-1", "x"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
 }
@@ -605,10 +606,10 @@ fn a_release_closes_the_input_once() {
 fn an_exit_mid_turn_fails_every_prompt_in_flight() {
     let mut conversation = opened();
     conversation
-        .send(message("m-1", "a"), Urgency::Wake)
+        .send(message("m-1", "a"), MessageDelivery::Wake)
         .unwrap();
     conversation
-        .send(message("m-2", "b"), Urgency::Steer)
+        .send(message("m-2", "b"), MessageDelivery::Steer)
         .unwrap();
     let exit = Exit {
         code: Some(7),
@@ -634,7 +635,7 @@ fn an_exit_mid_turn_fails_every_prompt_in_flight() {
         ]
     );
     assert_eq!(
-        conversation.send(message("m-3", "c"), Urgency::Wake),
+        conversation.send(message("m-3", "c"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
 }

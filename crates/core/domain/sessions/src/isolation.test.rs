@@ -5,9 +5,9 @@
 
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::{
-    BindEngineSession, ChildProgram, IncarnationOwed, LaunchChild, MintSession,
+    BindEngineSession, ChildProgram, Delivery, IncarnationOwed, LaunchChild, MintSession,
     RecordIncarnationEnded, RehostSession, RequestRetitle, ResumeSession, SendMessage,
-    SessionEvent, SessionRef, SetSessionTitle, TargetTrust, Urgency,
+    SessionEvent, SessionRef, SetSessionTitle, TargetTrust,
 };
 use angzarr_embedded::markup::DomainMessage;
 use prost::Message;
@@ -161,13 +161,18 @@ fn incarnation_owed_records_the_runtime_it_is_given() {
     assert_eq!(owed_of(&events).runtime, "container-rootful");
 
     let mut session = ended_on("host");
+    session.fact(
+        crate::RecordWatchOpened {
+            watcher: "mcp:1".to_string(),
+        },
+        "watch:s:mcp:1:open",
+    );
     let events = session
         .run(SendMessage {
             message_id: "m1".to_string(),
-            urgency: Urgency::Wake,
+            delivery: Delivery::Wake,
             text: "wake".to_string(),
             requester: None,
-            supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
             in_reply_to: None,
         })
         .unwrap();

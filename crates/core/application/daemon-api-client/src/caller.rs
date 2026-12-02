@@ -31,8 +31,8 @@ use daemon_ports::{Called, DaemonApi, Daemons};
 use daemon_proto::v1;
 use run_ports::NamedLocks;
 use sessions::{
-    ClearChild, LaunchChild, ProjectName, RequestRestart, RestartReason, SessionName, SessionRef,
-    TargetTrust, Urgency,
+    ClearChild, Delivery, LaunchChild, ProjectName, RequestRestart, RestartReason, SessionName,
+    SessionRef, TargetTrust,
 };
 
 use crate::client::CallError;
@@ -214,12 +214,13 @@ fn known(error: CallError, target: &SessionName) -> CallError {
     }
 }
 
-/// The urgency `word` names (`inform`, `wake`, `steer`).
-pub fn urgency_of(word: &str) -> Option<Urgency> {
+/// The delivery `word` names (`wake`, `steer`, `urgent`, `interrupt`).
+pub fn delivery_of(word: &str) -> Option<Delivery> {
     match word {
-        "inform" => Some(Urgency::Inform),
-        "wake" => Some(Urgency::Wake),
-        "steer" => Some(Urgency::Steer),
+        "wake" => Some(Delivery::Wake),
+        "steer" => Some(Delivery::Steer),
+        "urgent" => Some(Delivery::Urgent),
+        "interrupt" => Some(Delivery::Interrupt),
         _ => None,
     }
 }
@@ -603,14 +604,14 @@ impl<D: Daemons> Caller<D> {
         api: &D::Api,
         target: &SessionName,
         message_id: &str,
-        urgency: Urgency,
+        delivery: Delivery,
         text: &str,
         in_reply_to: Option<&str>,
     ) -> Result<v1::SendMessageResponse, Called> {
         api.send_message(v1::SendMessageRequest {
             name: target.to_string(),
             text: text.to_string(),
-            urgency: sessions::urgency_word(urgency).to_string(),
+            delivery: sessions::delivery_word(delivery).to_string(),
             in_reply_to: in_reply_to.unwrap_or_default().to_string(),
             requester: self
                 .me
@@ -623,38 +624,38 @@ impl<D: Daemons> Caller<D> {
         .await
     }
 
-    /// `child_send`: `text` to the child `target`, at `urgency`, under an id
+    /// `child_send`: `text` to the child `target`, at `delivery`, under an id
     /// minted here (the same on the retry).
     pub async fn send(
         &self,
         target: &str,
-        urgency: Urgency,
+        delivery: Delivery,
         text: &str,
     ) -> Result<Written, CallError> {
-        self.send_as(target, urgency, text, None).await
+        self.send_as(target, delivery, text, None).await
     }
 
-    /// `session send`: `text` to `target`, at `urgency`, under `id` (none:
+    /// `session send`: `text` to `target`, at `delivery`, under `id` (none:
     /// one minted here, the same on the retry), so the same id sent again is
     /// one message.
     pub async fn send_as(
         &self,
         target: &str,
-        urgency: Urgency,
+        delivery: Delivery,
         text: &str,
         id: Option<&str>,
     ) -> Result<Written, CallError> {
-        self.message(target, urgency, text, id, None).await
+        self.message(target, delivery, text, id, None).await
     }
 
-    /// `message_send`: `text` to `target`, at `urgency`, answering the
+    /// `message_send`: `text` to `target`, at `delivery`, answering the
     /// message `in_reply_to` when it names one (a question is a send, its
     /// answer a send back). `target` is a harp of this caller's project or
     /// a full name; the domain judges who may send what.
     pub async fn message(
         &self,
         target: &str,
-        urgency: Urgency,
+        delivery: Delivery,
         text: &str,
         id: Option<&str>,
         in_reply_to: Option<&str>,
@@ -665,10 +666,13 @@ impl<D: Daemons> Caller<D> {
             None => (self.ids)(),
         };
         let sent = on_daemon!(self, |api| self
-            .sent(api, &name, &message_id, urgency, text, in_reply_to)
+            .sent(api, &name, &message_id, delivery, text, in_reply_to)
             .await)?;
         Ok(Written {
-            session: sent.session.unwrap_or_default(),
+            session: v1::Session {
+                name: name.to_string(),
+                ..v1::Session::default()
+            },
             id: message_id,
             applied: sent.applied.unwrap_or_default(),
         })
@@ -894,10 +898,13 @@ impl<D: Daemons> Caller<D> {
         let (_, titled) = on_daemon!(self, |api| self.titled(api, &name, title, &title_key).await)
             .map_err(|error| known(error, &name))?;
         let sent = on_daemon!(self, |api| self
-            .sent(api, &name, &call, Urgency::Wake, task, None)
+            .sent(api, &name, &call, Delivery::Wake, task, None)
             .await)?;
         Ok(Written {
-            session: sent.session.unwrap_or_default(),
+            session: v1::Session {
+                name: name.to_string(),
+                ..v1::Session::default()
+            },
             id: call,
             applied: cleared || titled || sent.applied.unwrap_or_default(),
         })
@@ -1159,12 +1166,12 @@ pub trait ChildWrites {
     /// `session launch`: a child of `launch`'s owner.
     async fn launch(&self, launch: &Launch) -> Result<Written, CallError>;
 
-    /// `session send`: `text` to `target` at `urgency`, under `id` (none:
+    /// `session send`: `text` to `target` at `delivery`, under `id` (none:
     /// one minted).
     async fn send_as(
         &self,
         target: &str,
-        urgency: Urgency,
+        delivery: Delivery,
         text: &str,
         id: Option<&str>,
     ) -> Result<Written, CallError>;
@@ -1203,11 +1210,11 @@ impl<D: Daemons> ChildWrites for Caller<D> {
     async fn send_as(
         &self,
         target: &str,
-        urgency: Urgency,
+        delivery: Delivery,
         text: &str,
         id: Option<&str>,
     ) -> Result<Written, CallError> {
-        Caller::send_as(self, target, urgency, text, id).await
+        Caller::send_as(self, target, delivery, text, id).await
     }
 
     async fn clear(&self, target: &str) -> Result<Written, CallError> {

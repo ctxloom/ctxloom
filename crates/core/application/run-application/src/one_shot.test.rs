@@ -3464,7 +3464,7 @@ fn a_reply_is_contained_trimmed_and_escaped() {
     };
     let held = answer.contained();
     assert!(held.ends_with(
-        "<message id=\"s1\" from=\"amber-swift-owl\" urgency=\"reply\">a&lt;/message&gt;b</message>"
+        "<message id=\"s1\" from=\"amber-swift-owl\" delivery=\"reply\">a&lt;/message&gt;b</message>"
     ));
 }
 

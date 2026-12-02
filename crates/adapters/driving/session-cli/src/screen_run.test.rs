@@ -144,10 +144,10 @@ impl TopAnswers for Answers {
         Ok(format!("answered {option}"))
     }
 
-    fn send(&self, session: &str, urgency: &str, text: &str) -> Result<String, String> {
+    fn send(&self, session: &str, delivery: &str, text: &str) -> Result<String, String> {
         self.acted
             .borrow_mut()
-            .push(format!("send {session} {urgency} {text}"));
+            .push(format!("send {session} {delivery} {text}"));
         Ok("m-1 recorded".to_string())
     }
 

@@ -14,8 +14,7 @@
 //! - cascade (D29) and child ended: a closed owner closes each child it
 //!   holds; a closed child is ended on its owner;
 //! - notice: each turn a child's run ended is told to its owner, a message
-//!   `notice:<child>:<incarnation>:<turn>` (the owner's engine's urgency: an
-//!   inform to a primary, which has no wake yet; a wake to a daemon child);
+//!   `notice:<child>:<incarnation>:<turn>`, a wake;
 //! - re-host (T19, s4-Q9): a child whose last incarnation was lost (ended
 //!   `orphaned`: its host, a killed daemon, was lost) is owed its next
 //!   incarnation, `rehost:<child>:<n+1>`, the daemon counting its recent
@@ -48,8 +47,7 @@ use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::Timestamp;
 use daemon_board::{run_text, Board, Message, TitleOwed};
 use pending_messages::PendingMessage;
-use runs::TurnUrgency;
-use sessions::{SendMessage, SessionRef, SessionState, Urgency};
+use sessions::{Delivery, SendMessage, SessionRef, SessionState};
 
 use crate::{
     cascade, child_ended, deliver, launch, launch_failed, session_cover, Keyed, KeyedFact, Mint,
@@ -57,7 +55,7 @@ use crate::{
 };
 
 /// The engines with a child adapter (OD-58): a child the daemon hosts on one
-/// takes every urgency over its engine's stream (D15). The composition
+/// takes the deliveries its engine honours over its stream (D15). The composition
 /// root's `hosted_engines` is held to this list by its test, so an engine
 /// given a child adapter is granted here too.
 pub const CHILD_ENGINES: &[&str] = &["claude-code", "opencode"];
@@ -98,7 +96,7 @@ impl<F: angzarr_embedded::markup::DomainMessage> From<KeyedFact<F>> for Sent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fed {
     pub message_id: String,
-    pub urgency: Urgency,
+    pub delivery: Delivery,
     pub text: String,
 }
 
@@ -152,12 +150,12 @@ pub enum Step {
         /// never counted).
         cause: String,
     },
-    /// Hand the turn `turn` (its messages, in order) to the hosted child.
+    /// Hand the turn `turn` (its messages, in order) to the hosted child, or
+    /// the messages that joined it.
     Feed {
         key: String,
         at: RunAt,
         turn: u64,
-        urgency: TurnUrgency,
         messages: Vec<Fed>,
     },
     /// Hand a clear to the hosted child.
@@ -209,9 +207,6 @@ pub struct Scene<'a> {
     pub hosted: &'a BTreeSet<String>,
     /// The keys of the steps already taken in this process.
     pub done: &'a BTreeSet<String>,
-    /// The sessions (stable ids) whose ctxloom MCP server watches them now
-    /// (`WatchSession`): a primary among them can be woken.
-    pub wakeable: &'a BTreeSet<String>,
     /// The instant of the plan: what a titler's backoff is measured to.
     pub now: Timestamp,
 }
@@ -223,21 +218,6 @@ impl<'a> Scene<'a> {
         self.board
             .sessions()
             .filter(|(_, session)| session.project_id == self.project_id)
-    }
-}
-
-/// The urgencies `session`'s engine takes: a child the daemon hosts on an
-/// engine with a child adapter ([`CHILD_ENGINES`]) takes all three (its
-/// engine's stream, D15; OD-58); a primary takes an inform, and a wake only
-/// while its ctxloom MCP server watches it (`wakeable`: the terminal wake,
-/// owner ruling 2026-11-18), never a steer; any other session only an
-/// inform.
-pub fn supported(session: &SessionState, wakeable: bool) -> Vec<Urgency> {
-    let hosted = CHILD_ENGINES.contains(&session.engine.as_str());
-    match (session.owner.is_some(), hosted) {
-        (true, true) => vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
-        (false, _) if wakeable => vec![Urgency::Inform, Urgency::Wake],
-        _ => vec![Urgency::Inform],
     }
 }
 
@@ -308,8 +288,7 @@ fn launches(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                     });
                 }
                 Some(state) if !state.closed && !launched.prompt.trim().is_empty() => {
-                    let wakeable = scene.wakeable.contains(&child.session);
-                    if let Some(sent) = prompt(child, state, wakeable, &launched.prompt) {
+                    if let Some(sent) = prompt(child, &launched.prompt) {
                         steps.push(Step::Send(sent));
                     }
                 }
@@ -320,7 +299,7 @@ fn launches(scene: &Scene<'_>, steps: &mut Vec<Step>) {
 }
 
 /// A launched child's first task, as a wake keyed `launch:<child>`.
-fn prompt(child: &SessionRef, state: &SessionState, wakeable: bool, text: &str) -> Option<Sent> {
+fn prompt(child: &SessionRef, text: &str) -> Option<Sent> {
     let key = format!("launch:{}", child.session);
     Some(
         Keyed {
@@ -329,10 +308,9 @@ fn prompt(child: &SessionRef, state: &SessionState, wakeable: bool, text: &str) 
             key: key.clone(),
             command: SendMessage {
                 message_id: key,
-                urgency: Urgency::Wake,
+                delivery: Delivery::Wake,
                 text: text.to_string(),
                 requester: None,
-                supported: supported(state, wakeable),
                 in_reply_to: None,
             },
         }
@@ -387,11 +365,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         let Some(cover) = session_cover(&owner_ref.session) else {
             continue;
         };
-        let owner_takes = supported(owner, scene.wakeable.contains(&owner_ref.session));
-        let urgency = match owner_takes.contains(&Urgency::Wake) {
-            true => Urgency::Wake,
-            false => Urgency::Inform,
-        };
+        let owner_takes = sessions::takes(owner);
         // Each incarnation its run ended, but one a re-host continues.
         let me = here(scene.project_id, id);
         for ended in scene.board.ends(id) {
@@ -428,14 +402,13 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                         key: key.clone(),
                         command: SendMessage {
                             message_id: key,
-                            urgency,
+                            delivery: Delivery::Wake,
                             text: format!(
                                 "child {} {how} its turn for {}",
                                 child.harp,
                                 ended.message_ids.join(", ")
                             ),
                             requester: None,
-                            supported: owner_takes.clone(),
                             in_reply_to: None,
                         },
                     }
@@ -443,8 +416,8 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 ));
             }
         }
-        // Its titler failed: its owner is told once, as an inform (a title is
-        // no reason to wake it), by a notice keyed to the attempt.
+        // Its titler failed: its owner is told once, by a notice keyed to the
+        // attempt.
         if let Some(retitle) = child.title_failed_for.as_deref() {
             let key = format!("{}{id}:title:{retitle}", crate::NOTICE_PREFIX);
             steps.push(Step::Send(
@@ -454,13 +427,12 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                     key: key.clone(),
                     command: SendMessage {
                         message_id: key,
-                        urgency: Urgency::Inform,
+                        delivery: Delivery::Wake,
                         text: format!(
                             "child {} was not given a generated title: {}",
                             child.harp, child.title_failure
                         ),
                         requester: None,
-                        supported: owner_takes.clone(),
                         in_reply_to: None,
                     },
                 }
@@ -605,32 +577,56 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         {
             steps.push(Step::Send(keyed.into()));
         }
-        for turn in &run.state.turns {
-            let messages = turn
-                .message_ids
-                .iter()
-                .map(|message_id| {
-                    let Message { urgency, text } = scene
-                        .board
-                        .message(id, message_id)
-                        .cloned()
-                        .unwrap_or(Message {
-                            urgency: Urgency::Wake,
-                            text: String::new(),
-                        });
-                    Fed {
-                        message_id: message_id.clone(),
-                        urgency,
-                        text,
-                    }
-                })
-                .collect();
+        feeds(scene, id, &at, &run.state.turns, steps);
+    }
+}
+
+/// The steps handing each turn in flight its messages, and each steer taken
+/// into it, to the child.
+fn feeds(scene: &Scene<'_>, id: &str, at: &RunAt, turns: &[runs::OpenTurn], steps: &mut Vec<Step>) {
+    for turn in turns {
+        let messages = turn
+            .message_ids
+            .iter()
+            .map(|message_id| {
+                let Message { delivery, text } = scene
+                    .board
+                    .message(id, message_id)
+                    .cloned()
+                    .unwrap_or(Message {
+                        delivery: Delivery::Wake,
+                        text: String::new(),
+                    });
+                Fed {
+                    message_id: message_id.clone(),
+                    delivery,
+                    text,
+                }
+            })
+            .collect();
+        steps.push(Step::Feed {
+            key: format!("feed:{}:{}", at.run(), turn.turn),
+            at: at.clone(),
+            turn: turn.turn,
+            messages,
+        });
+        // A steer taken into the turn is handed to the child at once, one
+        // step each, so the join is not fed with the turn's own messages.
+        for joined in &turn.joined {
+            let text = scene
+                .board
+                .message(id, joined)
+                .map(|message| message.text.clone())
+                .unwrap_or_default();
             steps.push(Step::Feed {
-                key: format!("feed:{}:{}", at.run(), turn.turn),
+                key: format!("feed:{}:{}:join:{joined}", at.run(), turn.turn),
                 at: at.clone(),
                 turn: turn.turn,
-                urgency: turn.urgency,
-                messages,
+                messages: vec![Fed {
+                    message_id: joined.clone(),
+                    delivery: Delivery::Steer,
+                    text,
+                }],
             });
         }
     }

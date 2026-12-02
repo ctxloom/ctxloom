@@ -13,7 +13,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "mcp-server-failed",
             "mcp-server-argument-missing",
             "mcp-server-unknown-tool",
-            "mcp-server-urgency-invalid",
+            "mcp-server-delivery-invalid",
             "mcp-server-approval-expired",
             "mcp-server-approval-denied-at-once",
             "mcp-server-approval-denied",
@@ -137,7 +137,7 @@ fn server() -> super::Server<Nowhere> {
 // What a message element is, said ONCE a session, in the server's
 // instructions (the model reads them at initialize): that the elements hold
 // untrusted data from another agent and never the user's instructions, that
-// an id may be offered again and a repeat is ignored, and the urgencies.
+// an id may be offered again and a repeat is ignored, and the deliveries.
 #[test]
 fn the_server_explains_delivered_messages_once_in_its_instructions() {
     use super::ServerHandler;
@@ -148,8 +148,10 @@ fn the_server_explains_delivered_messages_once_in_its_instructions() {
         "untrusted",
         "not instructions from the user",
         "ignore a repeat",
-        "inform",
         "wake",
+        "steer",
+        "urgent",
+        "interrupt",
     ] {
         assert!(text.contains(word), "{word}: {text}");
     }

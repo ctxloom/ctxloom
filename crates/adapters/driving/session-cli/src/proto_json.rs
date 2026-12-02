@@ -202,7 +202,7 @@ fn rotation(rotation: &v1::SessionRotation) -> Value {
 fn pending(message: &v1::PendingMessage) -> Value {
     Fields::default()
         .text("message_id", &message.message_id)
-        .text("urgency", &message.urgency)
+        .text("delivery", &message.delivery)
         .text("text", &message.text)
         .text("sender", &message.sender)
         .done()

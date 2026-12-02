@@ -51,14 +51,24 @@ enum EndCause {
   reserved "END_CAUSE_FINAL_REPORTED";
 }
 
-// How soon a turn's messages are to be acted on: the session's message
-// urgency (`ctxloom.sessions.v1.Urgency`, D12) as the run's turn gate judges
-// it (S-b). Its own enum, so the runs protos import no sessions proto.
-enum TurnUrgency {
-  TURN_URGENCY_UNSPECIFIED = 0;
-  TURN_URGENCY_INFORM = 1;
-  TURN_URGENCY_WAKE = 2;
-  TURN_URGENCY_STEER = 3;
+// The session whose message asked something of a run, as a plain address
+// (the runs protos import no sessions proto); absent where it is used, the user.
+message Requester {
+  string project_id = 1;
+  string session = 2;
+}
+
+// How a turn's messages reach it: the session's message delivery
+// (`ctxloom.sessions.v1.Delivery`, D12) as the run's turn gate judges it
+// (S-b). Its own enum, so the runs protos import no sessions proto.
+enum TurnDelivery {
+  TURN_DELIVERY_UNSPECIFIED = 0;
+  reserved 1;
+  reserved "TURN_DELIVERY_INFORM";
+  TURN_DELIVERY_WAKE = 2;
+  TURN_DELIVERY_STEER = 3;
+  TURN_DELIVERY_INTERRUPT = 4;
+  TURN_DELIVERY_URGENT = 5;
 }
 
 enum TurnFailureClass {
@@ -403,13 +413,14 @@ message CredentialEvidence {
 // Queue the next turn, for the session's messages `message_ids` (the turn's
 // key, S-b): the delivery policy sends it, keyed `send:<message_id>`. Refused
 // after the run's end (the end fence: there is no courier, D5 Q4). While a
-// turn is in flight a STEER is queued and asks the turn in flight to be
-// interrupted, once; a wake or an inform is refused `TurnInFlight` (they wait
-// in the pending messages until the turn ends).
+// turn is in flight: a STEER joins it (`MessagesJoined`, nothing queued); an
+// INTERRUPT or URGENT is queued and asks the turn in flight to be cut, once
+// (`InterruptRequested`); a wake is refused `TurnInFlight` (it waits in the
+// pending messages until the turn ends).
 message QueueTurn {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.InterruptRequested", "ctxloom.runs.v1.TurnQueued"]
+    emits: ["ctxloom.runs.v1.InterruptRequested", "ctxloom.runs.v1.MessagesJoined", "ctxloom.runs.v1.TurnQueued"]
     refuses: "ctxloom.runs.v1.NoRun"
     refuses: "ctxloom.runs.v1.RunIsEnded"
     refuses: "ctxloom.runs.v1.TurnInFlight"
@@ -418,7 +429,10 @@ message QueueTurn {
   string prompt_ref = 1;
   bool resume = 2;
   repeated string message_ids = 3;
-  TurnUrgency urgency = 4;
+  TurnDelivery delivery = 4;
+  // The session whose message asks it (an interrupt or an urgent): absent,
+  // the user.
+  optional Requester requester = 5;
 }
 
 // Ask the run to stop: a hosted one-shot's signal (U4), and the session's
@@ -820,19 +834,30 @@ message TurnQueued {
 
   string prompt_ref = 1;
   bool resume = 2;
-  // The session's messages this turn carries, and their urgency (S-b): the
+  // The session's messages this turn carries, and their delivery (S-b): the
   // pending messages they were consume here.
   repeated string message_ids = 3;
-  TurnUrgency urgency = 4;
+  TurnDelivery delivery = 4;
 }
 
-// A steer asked the turn in flight to be interrupted (S-b): the driver sends
-// the engine's interrupt; the interrupted turn ends as it ends (a
-// RecordTurnFailed, class INTERRUPTED, or RecordTurnCompleted if it beat the interrupt).
+// An interrupt or an urgent asked the turn in flight to be cut (S-b): the
+// driver sends the engine's own cut; the cut turn ends as it ends.
 message InterruptRequested {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 
-  // The sequence of the TurnQueued of the turn to interrupt, and its messages.
+  // The sequence of the TurnQueued of the turn to cut, and its messages.
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+  // Whose message asked it; absent, the user.
+  optional Requester requester = 3;
+}
+
+// A steer taken into the turn in flight, which it is not cut by: the driver
+// writes the messages to the engine at once, and the turn's end names them.
+message MessagesJoined {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  // The sequence of the TurnQueued of the turn joined.
   uint64 turn = 1;
   repeated string message_ids = 2;
 }

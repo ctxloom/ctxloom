@@ -234,15 +234,17 @@ pub struct LaunchArgs {
     pub title: Option<String>,
 }
 
-/// How a message is acted on.
+/// How a message reaches its session.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UrgencyWord {
-    /// Read at the session's next turn, whoever starts it
-    Inform,
-    /// Start a turn when the session is idle
+pub enum DeliveryWord {
+    /// Start a turn when the session is idle; wait for the turn in flight to end
     Wake,
-    /// Interrupt the turn in flight, and run next
+    /// Join the turn in flight without cutting it
     Steer,
+    /// End the turn in flight at its next point without an error, then start a turn (not every engine)
+    Urgent,
+    /// Cut the turn in flight now, killing its running tools, then start a turn
+    Interrupt,
 }
 
 #[derive(Args, Debug)]
@@ -250,9 +252,9 @@ pub struct SendArgs {
     /// The session's name
     #[arg(value_name = "SESSION-NAME")]
     pub harp: String,
-    /// How it is acted on: inform, wake or steer
-    #[arg(value_name = "URGENCY", value_enum)]
-    pub urgency: UrgencyWord,
+    /// How it reaches the session: wake, steer, urgent or interrupt
+    #[arg(value_name = "DELIVERY", value_enum)]
+    pub delivery: DeliveryWord,
     /// The message
     #[arg(value_name = "TEXT")]
     pub text: String,

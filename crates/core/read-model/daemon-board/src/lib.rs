@@ -32,8 +32,8 @@ use angzarr_embedded::{
 use held_projection::{Fill, Held, Lock, Model};
 use runs::{RunEvent, RunState, TurnFailureClass, RUN_DOMAIN};
 use sessions::{
-    ChildLaunched, IncarnationEnded, Origin, SessionAggregate, SessionEvent, SessionState, Urgency,
-    SESSION_DOMAIN,
+    ChildLaunched, Delivery, IncarnationEnded, Origin, SessionAggregate, SessionEvent,
+    SessionState, SESSION_DOMAIN,
 };
 
 pub use hosting::{Agent, RestartDue};
@@ -146,7 +146,7 @@ pub struct TitleDue {
 /// A message a session was sent, as its `MessageSent` says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
-    pub urgency: Urgency,
+    pub delivery: Delivery,
     pub text: String,
 }
 
@@ -175,7 +175,7 @@ impl SessionFold {
                 self.messages.insert(
                     sent.message_id.clone(),
                     Message {
-                        urgency: sent.urgency,
+                        delivery: sent.delivery,
                         text: sent.text.clone(),
                     },
                 );

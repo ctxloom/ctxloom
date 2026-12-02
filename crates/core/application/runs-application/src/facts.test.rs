@@ -363,7 +363,8 @@ async fn every_agent_fact_applies_in_every_state() {
                     prompt_ref: "p".to_string(),
                     resume: false,
                     message_ids: Vec::new(),
-                    urgency: runs::TurnUrgency::Wake,
+                    delivery: runs::TurnDelivery::Wake,
+                    requester: None,
                 };
                 world
                     .edge

@@ -26,6 +26,7 @@ mod generated {
 mod aggregate;
 mod context;
 mod daemon;
+mod deliveries;
 mod harp;
 mod lifeline;
 mod name;
@@ -59,7 +60,8 @@ pub type ProjectNameEvent = ProjectNameStateEvent;
 
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, owes, touched, CONFIG_CHANGED};
-pub use daemon::{command_id, keyed_book, urgency_word};
+pub use daemon::{command_id, delivery_word, keyed_book};
+pub use deliveries::{engine_deliveries, takes};
 pub use generated::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};

@@ -215,7 +215,7 @@ use ::process_env::EnvSnapshot;
 use ctxloom_compose::Wiring;
 
 // T18: the daemon hosts a child on claude or opencode, each by its name;
-// OD-58: they are the engines granted every urgency, so a child adapter
+// OD-58: they are the engines granted every delivery, so a child adapter
 // added here is granted there too.
 #[test]
 fn the_daemon_hosts_children_on_claude_and_opencode() {
@@ -227,6 +227,28 @@ fn the_daemon_hosts_children_on_claude_and_opencode() {
         .collect();
     assert_eq!(names, ["claude-code", "opencode"]);
     assert_eq!(names, session_policies::CHILD_ENGINES);
+}
+
+// The sessions domain decides what a child takes from its engine's table
+// (`sessions::engine_deliveries`); each hosted engine's adapter declares the
+// same, so a send the aggregate accepts is one the adapter can write.
+#[test]
+fn the_sessions_table_of_deliveries_is_the_adapters() {
+    let env = EnvSnapshot::of([(ctxloom_compose::fixtures::home_var(), "/nowhere")]);
+    let wiring = Wiring::new(std::sync::Arc::new(env)).unwrap();
+    for engine in hosted_engines(&wiring, "ctxloom") {
+        let adapter: Vec<&str> = engine
+            .child
+            .deliveries()
+            .iter()
+            .map(|delivery| delivery.name())
+            .collect();
+        let table: Vec<&str> = sessions::engine_deliveries(engine.name())
+            .iter()
+            .map(|delivery| sessions::delivery_word(*delivery))
+            .collect();
+        assert_eq!(adapter, table, "{}", engine.name());
+    }
 }
 /// What `engine` prepares for a child's home at `/h` (no context, no
 /// permissions): its files and seeds, by path, as text.

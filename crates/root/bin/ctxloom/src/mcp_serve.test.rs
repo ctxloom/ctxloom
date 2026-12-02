@@ -500,7 +500,7 @@ fn test_a_session_lists_and_informs_a_session_of_another_project() {
     // all), and nothing is sent.
     let woken = mcp.call(
         "message_send",
-        json!({"to": peer, "text": "wake up", "urgency": "wake"}),
+        json!({"to": peer, "text": "wake up", "delivery": "wake"}),
     );
     assert_eq!(woken["isError"], true, "{woken}");
     let sent = mcp.call(
@@ -517,7 +517,7 @@ fn test_a_session_lists_and_informs_a_session_of_another_project() {
         panic!("one message pending: {shown}");
     };
     assert_eq!(message["text"], "the parser is yours", "{shown}");
-    assert_eq!(message["urgency"], "inform", "{shown}");
+    assert_eq!(message["delivery"], "inform", "{shown}");
     assert_eq!(message["sender"], me, "{shown}");
     assert_eq!(message["in_reply_to"], "q-17", "{shown}");
     let (code, err) = mcp.finish();

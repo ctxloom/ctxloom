@@ -1745,7 +1745,7 @@ impl<E: Edge + 'static> Api<E> {
                 .into_iter()
                 .map(|message| v1::PendingMessage {
                     message_id: message.message_id,
-                    urgency: sessions::urgency_word(message.urgency).to_string(),
+                    delivery: sessions::delivery_word(message.delivery).to_string(),
                     text: message.text,
                     sender: message
                         .sender

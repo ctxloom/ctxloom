@@ -12,11 +12,11 @@ use library_application::{AuthSource, DryRun, Previewed, Source, Sourced};
 use run_launcher::fakes::{session_cover, TestEdge};
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation, ChildSpec, Edge, Ended,
-    Engine, EngineError, Exit, HomeFile, PrepareRequest, Prepared, Queued, StartedChild,
-    TurnCommand, TurnOutcome, TurnOutput, TurnRequest, Urgency as ChildUrgency,
+    Engine, EngineError, Exit, HomeFile, MessageDelivery as ChildDelivery, PrepareRequest,
+    Prepared, Queued, StartedChild, TurnCommand, TurnOutcome, TurnOutput, TurnRequest,
 };
-use runs::{RunEvent, TurnUrgency};
-use sessions::{SessionEvent, SessionRef, Urgency};
+use runs::{RunEvent, TurnDelivery};
+use sessions::{Delivery, SessionEvent, SessionRef};
 
 use crate::{
     child_env_field, ChildHomes, ChildPlans, Daemon, Ears, Folds, HostedEngine, Place, Ports,
@@ -28,12 +28,12 @@ const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
 /// The child's resource name: its project's harp (named in `hosting`) and
 /// its own.
 const CHILD_NAME: &str = "projects/calm-quiet-heron/sessions/kid";
-const ENGINE: &str = "scripted";
+const ENGINE: &str = "claude-code";
 
 /// What the child's control was asked.
 #[derive(Default)]
 struct Asked {
-    sent: Vec<(String, ChildUrgency)>,
+    sent: Vec<(String, ChildDelivery)>,
     clears: usize,
     ends: usize,
 }
@@ -45,8 +45,8 @@ impl ChildControl for Control {
         4242
     }
 
-    fn send(&self, message: ChildMessage, urgency: ChildUrgency) -> Result<Queued, ChildError> {
-        self.0.lock().unwrap().sent.push((message.id, urgency));
+    fn send(&self, message: ChildMessage, delivery: ChildDelivery) -> Result<Queued, ChildError> {
+        self.0.lock().unwrap().sent.push((message.id, delivery));
         Ok(Queued::Written)
     }
 
@@ -169,6 +169,14 @@ impl Engine for Scripted {
 }
 
 impl ChildEngine for Scripted {
+    fn deliveries(&self) -> &'static [run_ports::MessageDelivery] {
+        &[
+            run_ports::MessageDelivery::Wake,
+            run_ports::MessageDelivery::Steer,
+            run_ports::MessageDelivery::Urgent,
+            run_ports::MessageDelivery::Interrupt,
+        ]
+    }
     /// Its spec's environment as it is, under the configured program.
     fn command(&self, spec: &ChildSpec) -> Result<TurnCommand, ChildError> {
         let mut command = TurnCommand::new(ENGINE);
@@ -720,6 +728,11 @@ impl World {
             },
         )
         .await;
+        // A primary is told of its children only while someone watches it.
+        self.edge
+            .handle(sessions::watch_opened_book(session, "test-watcher"))
+            .await
+            .unwrap();
     }
 
     /// A child of the owner, hosted.
@@ -1394,31 +1407,44 @@ async fn a_childs_clear_is_recorded_before_the_bind_of_its_new_conversation() {
     assert_eq!(said, ["clear n2 clear", "bind n2"]);
 }
 
-// A turn queued on the hosted run is fed to its child once, the informs it
-// carries riding before the message that starts it.
+// A turn queued on the hosted run is fed to its child once: the message that
+// starts it with its own delivery, the rest joined to it as steers.
 #[tokio::test]
-async fn a_queued_turn_is_fed_informs_first() {
+async fn a_queued_turn_is_fed_its_first_message_then_the_rest_joined() {
     let mut world = World::hosting().await;
-    let send = |id: &str, urgency| sessions::SendMessage {
+    let send = |id: &str, delivery| sessions::SendMessage {
         message_id: id.to_string(),
-        urgency,
+        delivery,
         text: format!("text of {id}"),
         requester: None,
-        supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
         in_reply_to: None,
     };
-    world.handle(CHILD, send("m-wake", Urgency::Wake)).await;
-    world.handle(CHILD, send("m-inform", Urgency::Inform)).await;
+    world.handle(CHILD, send("m-wake", Delivery::Wake)).await;
+    world.handle(CHILD, send("m-steer", Delivery::Steer)).await;
     for _ in 0..3 {
         world.tick().await;
     }
     assert_eq!(
         world.engine.asked.lock().unwrap().sent,
         [
-            ("m-inform".to_string(), ChildUrgency::Inform),
-            ("m-wake".to_string(), ChildUrgency::Wake),
+            ("m-wake".to_string(), ChildDelivery::Wake),
+            ("m-steer".to_string(), ChildDelivery::Steer),
         ]
     );
+}
+
+// A message's delivery as the child takes it: one to one.
+#[test]
+fn a_messages_delivery_is_the_childs_one_to_one() {
+    use crate::daemon::child_delivery;
+    for (message, child) in [
+        (Delivery::Wake, ChildDelivery::Wake),
+        (Delivery::Steer, ChildDelivery::Steer),
+        (Delivery::Urgent, ChildDelivery::Urgent),
+        (Delivery::Interrupt, ChildDelivery::Interrupt),
+    ] {
+        assert_eq!(child_delivery(message), child);
+    }
 }
 
 // One session-setup path (owner, 2026-11-12): a hosted child's home is set
@@ -1524,28 +1550,6 @@ async fn an_owner_is_told_its_childs_launch_failed() {
         .into_iter()
         .any(|event| matches!(event, SessionEvent::ChildLaunchFailed(_)));
     assert!(failed, "{:?}", world.session_events(OWNER).await);
-}
-
-// A message's urgency as the child takes it within its turn.
-#[test]
-fn a_messages_urgency_is_the_childs_within_its_turn() {
-    use crate::daemon::child_urgency;
-    assert_eq!(
-        child_urgency(Urgency::Inform, TurnUrgency::Steer),
-        ChildUrgency::Inform
-    );
-    assert_eq!(
-        child_urgency(Urgency::Wake, TurnUrgency::Steer),
-        ChildUrgency::Steer
-    );
-    assert_eq!(
-        child_urgency(Urgency::Steer, TurnUrgency::Wake),
-        ChildUrgency::Steer
-    );
-    assert_eq!(
-        child_urgency(Urgency::Wake, TurnUrgency::Wake),
-        ChildUrgency::Wake
-    );
 }
 
 // GetDaemon (slice 2 step 5): the runs it hosts, each by its session and
@@ -2357,6 +2361,16 @@ async fn a_child_past_its_rehost_budget_stays_ended_and_its_owner_is_told() {
         .start_up(&world.edge.store, world.edge.catalog())
         .await
         .unwrap();
+    // A daemon's start closes the watches the last one held; the owner's
+    // is opened again, as its client's would be.
+    world
+        .edge
+        .handle(sessions::watch_opened_book(
+            OWNER,
+            "test-watcher-after-start",
+        ))
+        .await
+        .unwrap();
     for _ in 0..3 {
         world.tick().await;
     }
@@ -2393,10 +2407,9 @@ async fn a_hosted_childs_turn_is_in_flight_until_it_ends() {
             CHILD,
             sessions::SendMessage {
                 message_id: "m-1".to_string(),
-                urgency: Urgency::Wake,
+                delivery: Delivery::Wake,
                 text: "go".to_string(),
                 requester: None,
-                supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
                 in_reply_to: None,
             },
         )
@@ -2449,10 +2462,9 @@ fn exited() -> ChildObservation {
 fn wake(id: &str) -> sessions::SendMessage {
     sessions::SendMessage {
         message_id: id.to_string(),
-        urgency: Urgency::Wake,
+        delivery: Delivery::Wake,
         text: format!("text of {id}"),
         requester: None,
-        supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
         in_reply_to: None,
     }
 }
@@ -2505,22 +2517,22 @@ fn answered(ids: &[&str]) -> ChildObservation {
     }
 }
 
-/// The messages sent to the child: their ids, urgencies and texts.
-async fn messages_sent(world: &World) -> Vec<(String, Urgency, String)> {
+/// The messages sent to the child: their ids, deliveries and texts.
+async fn messages_sent(world: &World) -> Vec<(String, Delivery, String)> {
     world
         .session_events(CHILD)
         .await
         .into_iter()
         .filter_map(|event| match event {
-            SessionEvent::MessageSent(sent) => Some((sent.message_id, sent.urgency, sent.text)),
+            SessionEvent::MessageSent(sent) => Some((sent.message_id, sent.delivery, sent.text)),
             _ => None,
         })
         .collect()
 }
 
 // OD-54 (1): a busy child is STEERED with the approved guidance, the
-// session's own steer delivered as any is, interrupting its turn now; it is
-// ended once the guidance's turn ends, and only then.
+// session's own steer delivered as any is, joining the turn in flight; it is
+// ended once that turn, which carries the guidance, ends, and only then.
 #[tokio::test]
 async fn a_draining_daemon_steers_a_busy_child_and_ends_it_once_its_guidance_turn_ends() {
     let mut world = hosting_from(&ForAgent::default()).await;
@@ -2531,7 +2543,7 @@ async fn a_draining_daemon_steers_a_busy_child_and_ends_it_once_its_guidance_tur
     }
     let guidance = (
         guidance_id(),
-        Urgency::Steer,
+        Delivery::Steer,
         session_policies::DRAIN_GUIDANCE.to_string(),
     );
     assert!(
@@ -2545,32 +2557,21 @@ async fn a_draining_daemon_steers_a_busy_child_and_ends_it_once_its_guidance_tur
             .lock()
             .unwrap()
             .sent
-            .contains(&(guidance_id(), ChildUrgency::Steer)),
-        "handed to the child as a steer, interrupting its turn"
+            .contains(&(guidance_id(), ChildDelivery::Steer)),
+        "handed to the child as a steer, joining its turn"
     );
     assert_eq!(world.engine.asked.lock().unwrap().ends, 0, "not cut");
-    world.say(ChildObservation::TurnEnded {
-        message_ids: vec!["m-1".to_string()],
-        outcome: TurnOutcome::Failed {
-            class: run_ports::FailureClass::Interrupted,
-            detail: "interrupted".to_string(),
-            native_id: Some("n1".to_string()),
-        },
-    });
-    world.say(ChildObservation::TurnStarted {
-        message_ids: vec![guidance_id()],
-    });
     for _ in 0..2 {
         world.tick().await;
     }
     assert_eq!(
         world.engine.asked.lock().unwrap().ends,
         0,
-        "its guidance's turn is in flight"
+        "the guidance joined the turn in flight, which has not ended"
     );
     // A wake sent meanwhile is the next daemon's: never a turn here.
     world.handle(CHILD, wake("m-late")).await;
-    world.say(answered(&[&guidance_id()]));
+    world.say(answered(&["m-1", &guidance_id()]));
     for _ in 0..3 {
         world.tick().await;
     }
@@ -3243,8 +3244,8 @@ async fn settle(world: &mut World) {
     }
 }
 
-/// The messages the child's control was handed, by id and urgency.
-fn handed_to_child(world: &World) -> Vec<(String, ChildUrgency)> {
+/// The messages the child's control was handed, by id and delivery.
+fn handed_to_child(world: &World) -> Vec<(String, ChildDelivery)> {
     world.engine.asked.lock().unwrap().sent.clone()
 }
 
@@ -3378,11 +3379,10 @@ async fn a_second_agents_launch_is_not_blocked_while_the_first_is_parked() {
     );
 }
 
-// While parked: a steer still reaches the turn in flight; an inform waits
-// and is delivered into the resumed session with the wake that starts its
-// turn.
+// While parked: a steer still reaches the turn in flight; a wake waits
+// and starts the resumed session's first turn.
 #[tokio::test]
-async fn a_parked_child_takes_a_steer_and_holds_an_inform_for_the_resumed_session() {
+async fn a_parked_child_takes_a_steer_and_holds_a_wake_for_the_resumed_session() {
     let mut world = hosting_from(&ForAgent::default()).await;
     busy_child(&mut world).await;
     world.handle(CHILD, restart_request()).await;
@@ -3391,10 +3391,9 @@ async fn a_parked_child_takes_a_steer_and_holds_an_inform_for_the_resumed_sessio
             CHILD,
             sessions::SendMessage {
                 message_id: "i-1".to_string(),
-                urgency: Urgency::Inform,
+                delivery: Delivery::Wake,
                 text: "fyi".to_string(),
                 requester: None,
-                supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
                 in_reply_to: None,
             },
         )
@@ -3402,44 +3401,33 @@ async fn a_parked_child_takes_a_steer_and_holds_an_inform_for_the_resumed_sessio
     settle(&mut world).await;
     assert!(
         !handed_to_child(&world).iter().any(|(id, _)| id == "i-1"),
-        "the inform waits"
+        "the wake waits"
     );
     world
         .handle(
             CHILD,
             sessions::SendMessage {
                 message_id: "s-1".to_string(),
-                urgency: Urgency::Steer,
+                delivery: Delivery::Steer,
                 text: "stop".to_string(),
                 requester: None,
-                supported: vec![Urgency::Inform, Urgency::Wake, Urgency::Steer],
                 in_reply_to: None,
             },
         )
         .await;
     settle(&mut world).await;
     assert!(
-        handed_to_child(&world).contains(&("s-1".to_string(), ChildUrgency::Steer)),
+        handed_to_child(&world).contains(&("s-1".to_string(), ChildDelivery::Steer)),
         "the steer reaches the turn in flight"
     );
     assert_eq!(world.engine.asked.lock().unwrap().ends, 0, "still parked");
-    // The turns end; the restart is carried out; the inform is still owed.
-    world.say(ChildObservation::TurnEnded {
-        message_ids: vec!["m-1".to_string()],
-        outcome: TurnOutcome::Failed {
-            class: run_ports::FailureClass::Interrupted,
-            detail: "interrupted".to_string(),
-            native_id: Some("n1".to_string()),
-        },
-    });
-    world.say(answered(&["s-1", "i-1"]));
+    // The turn ends carrying the steer; the restart is carried out; the wake
+    // is still owed and starts the resumed session's turn.
+    world.say(answered(&["m-1", "s-1"]));
     settle(&mut world).await;
     world.say(exited());
     settle(&mut world).await;
     assert_eq!(world.daemon.hosting(), 1, "resumed");
-    assert!(world.daemon.in_flight() || owed(&world).await.len() == 2);
-    world.handle(CHILD, wake("w-1")).await;
-    settle(&mut world).await;
     let queued: Vec<Vec<String>> = world
         .events_of_run(2)
         .await
@@ -3449,8 +3437,7 @@ async fn a_parked_child_takes_a_steer_and_holds_an_inform_for_the_resumed_sessio
             _ => None,
         })
         .collect();
-    assert_eq!(queued.len(), 1, "{queued:?}");
-    assert!(queued[0].contains(&"w-1".to_string()));
+    assert_eq!(queued, vec![vec!["i-1".to_string()]]);
 }
 
 // A daemon restarted mid-park (its folds start from 0, its hosting lost):
@@ -3783,7 +3770,8 @@ async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
         prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
-        urgency: TurnUrgency::Wake,
+        delivery: TurnDelivery::Wake,
+        requester: None,
     };
     for command in [
         runs::RunCommand::from(enqueue),
@@ -4227,7 +4215,8 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
-        urgency: TurnUrgency::Wake,
+        delivery: TurnDelivery::Wake,
+        requester: None,
     };
     for command in [
         runs::RunCommand::from(enqueue),

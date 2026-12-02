@@ -9,15 +9,15 @@ use daemon_board::{run_text, Board};
 use pending_messages::Pending;
 use runs::{
     run_root, InterruptRequested, QueueTurn, RunEnqueued, RunEvent, RunMode, TurnCompletedRecorded,
-    TurnFailedRecorded, TurnFailureClass, TurnQueued, TurnUrgency, RUN_DOMAIN,
+    TurnDelivery, TurnFailedRecorded, TurnFailureClass, TurnQueued, RUN_DOMAIN,
 };
 use sessions::{
-    ChildLaunched, ClearRequested, CloseSession, EndChild, IncarnationOwed, MessageSent, Origin,
-    SendMessage, SessionClosed, SessionEvent, SessionMinted, SessionRef, StopOrdered, Urgency,
+    ChildLaunched, ClearRequested, CloseSession, Delivery, EndChild, IncarnationOwed, MessageSent,
+    Origin, SendMessage, SessionClosed, SessionEvent, SessionMinted, SessionRef, StopOrdered,
     SESSION_DOMAIN,
 };
 
-use crate::{plan, supported, Fed, RunAt, Scene, Step, CHILD_ENGINE, CHILD_ENGINES};
+use crate::{plan, Fed, RunAt, Scene, Step, CHILD_ENGINE};
 
 const PROJECT: &str = "calm-otter";
 const OWNER: &str = "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a";
@@ -108,10 +108,10 @@ fn launched(prompt: &str) -> SessionEvent {
     })
 }
 
-fn sent(id: &str, urgency: Urgency, text: &str) -> SessionEvent {
+fn sent(id: &str, delivery: Delivery, text: &str) -> SessionEvent {
     SessionEvent::MessageSent(MessageSent {
         message_id: id.to_string(),
-        urgency,
+        delivery,
         text: text.to_string(),
         sender: None,
         in_reply_to: None,
@@ -143,12 +143,12 @@ fn enqueued() -> RunEvent {
     })
 }
 
-fn queued(ids: &[&str], urgency: TurnUrgency) -> RunEvent {
+fn queued(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
     RunEvent::TurnQueued(TurnQueued {
         prompt_ref: String::new(),
         resume: true,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
-        urgency,
+        delivery,
     })
 }
 
@@ -161,9 +161,6 @@ struct World {
     run: Vec<RunEvent>,
     hosted: bool,
     done: BTreeSet<String>,
-    /// The sessions whose ctxloom MCP server watches them (the terminal
-    /// wake).
-    wakeable: BTreeSet<String>,
 }
 
 impl World {
@@ -177,9 +174,12 @@ impl World {
     }
 
     /// The owner holding the child, the child minted for it.
+    /// A child of a primary owner whose ctxloom MCP server watches it: the
+    /// owner takes a wake, so its child's reports reach it.
     fn with_child() -> World {
         let mut world = World::launched("");
         world.child = minted("kid", Some(OWNER));
+        world.owner.push(watched());
         world
     }
 
@@ -245,10 +245,16 @@ impl World {
             pending: &pending.owed().into_iter().collect(),
             hosted: &hosted,
             done: &self.done,
-            wakeable: &self.wakeable,
             now: Timestamp::default(),
         })
     }
+}
+
+/// A watch of the session opened: it can be woken (the terminal wake).
+fn watched() -> SessionEvent {
+    SessionEvent::WatchOpened(sessions::WatchOpened {
+        watcher: "mcp".to_string(),
+    })
 }
 
 fn keys(steps: &[Step]) -> Vec<&str> {
@@ -359,12 +365,8 @@ fn a_minted_child_is_sent_its_launch_prompt_as_a_wake() {
     assert_eq!(keys(&steps)[0], key);
     let send: SendMessage = command(&steps[0]);
     assert_eq!(send.message_id, key);
-    assert_eq!(send.urgency, Urgency::Wake);
+    assert_eq!(send.delivery, Delivery::Wake);
     assert_eq!(send.text, "port the parser");
-    assert_eq!(
-        send.supported,
-        [Urgency::Inform, Urgency::Wake, Urgency::Steer]
-    );
     let Step::Send(sent) = &steps[0] else {
         unreachable!()
     };
@@ -433,14 +435,13 @@ fn a_run_enqueued_elsewhere_is_not_started_again() {
 #[test]
 fn a_hosted_child_with_a_wake_pending_is_given_its_turn() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
-    world.child.push(sent("m1", Urgency::Inform, "fyi"));
-    assert!(world.plan().is_empty(), "an inform alone waits (D30)");
-    world.child.push(sent("m2", Urgency::Wake, "go"));
+    assert!(world.plan().is_empty(), "nothing pending, nothing given");
+    world.child.push(sent("m1", Delivery::Wake, "go"));
     let steps = world.plan();
-    assert_eq!(keys(&steps), ["send:m2"]);
+    assert_eq!(keys(&steps), ["send:m1"]);
     let turn: QueueTurn = command(&steps[0]);
-    assert_eq!(turn.message_ids, ["m1", "m2"]);
-    assert_eq!(turn.urgency, TurnUrgency::Wake);
+    assert_eq!(turn.message_ids, ["m1"]);
+    assert_eq!(turn.delivery, TurnDelivery::Wake);
     let Step::Send(sent) = &steps[0] else {
         unreachable!()
     };
@@ -454,9 +455,9 @@ fn a_hosted_child_with_a_wake_pending_is_given_its_turn() {
 #[test]
 fn a_queued_turn_is_fed_to_the_hosted_child_once() {
     let mut world =
-        World::with_child().hosting(vec![enqueued(), queued(&["m1", "m2"], TurnUrgency::Wake)]);
-    world.child.push(sent("m1", Urgency::Inform, "fyi"));
-    world.child.push(sent("m2", Urgency::Wake, "go"));
+        World::with_child().hosting(vec![enqueued(), queued(&["m1", "m2"], TurnDelivery::Wake)]);
+    world.child.push(sent("m1", Delivery::Steer, "fyi"));
+    world.child.push(sent("m2", Delivery::Wake, "go"));
     let steps = world.plan();
     let key = format!("feed:{}:1", run_text(CHILD, 1));
     assert_eq!(keys(&steps), [key.as_str()]);
@@ -466,16 +467,15 @@ fn a_queued_turn_is_fed_to_the_hosted_child_once() {
             key: key.clone(),
             at: child_run(),
             turn: 1,
-            urgency: TurnUrgency::Wake,
             messages: vec![
                 Fed {
                     message_id: "m1".to_string(),
-                    urgency: Urgency::Inform,
+                    delivery: Delivery::Steer,
                     text: "fyi".to_string()
                 },
                 Fed {
                     message_id: "m2".to_string(),
-                    urgency: Urgency::Wake,
+                    delivery: Delivery::Wake,
                     text: "go".to_string()
                 },
             ],
@@ -489,12 +489,12 @@ fn a_queued_turn_is_fed_to_the_hosted_child_once() {
 #[test]
 fn a_wake_waits_for_the_turn_in_flight_and_a_steer_does_not() {
     let mut world =
-        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnUrgency::Wake)]);
-    world.child.push(sent("m1", Urgency::Wake, "one"));
+        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)]);
+    world.child.push(sent("m1", Delivery::Wake, "one"));
     world.done.insert(format!("feed:{}:1", run_text(CHILD, 1)));
-    world.child.push(sent("m2", Urgency::Wake, "two"));
+    world.child.push(sent("m2", Delivery::Wake, "two"));
     assert!(world.plan().is_empty());
-    world.child.push(sent("m3", Urgency::Steer, "stop"));
+    world.child.push(sent("m3", Delivery::Steer, "stop"));
     assert_eq!(keys(&world.plan()), ["send:m3"]);
 }
 
@@ -502,16 +502,12 @@ fn a_wake_waits_for_the_turn_in_flight_and_a_steer_does_not() {
 #[test]
 fn a_turn_whose_message_is_not_on_the_board_is_fed_without_text() {
     let world =
-        World::with_child().hosting(vec![enqueued(), queued(&["gone"], TurnUrgency::Steer)]);
-    let Step::Feed {
-        messages, urgency, ..
-    } = &world.plan()[0]
-    else {
+        World::with_child().hosting(vec![enqueued(), queued(&["gone"], TurnDelivery::Steer)]);
+    let Step::Feed { messages, .. } = &world.plan()[0] else {
         panic!()
     };
-    assert_eq!(*urgency, TurnUrgency::Steer);
     assert_eq!(messages[0].text, "");
-    assert_eq!(messages[0].urgency, Urgency::Wake);
+    assert_eq!(messages[0].delivery, Delivery::Wake);
 }
 
 // M1: a clear asked of a hosted child is handed to it once.
@@ -546,7 +542,7 @@ fn a_clear_is_planned_before_the_message_sent_after_it() {
         .push(SessionEvent::ClearRequested(ClearRequested {
             clear_id: "c1".to_string(),
         }));
-    world.child.push(sent("m1", Urgency::Wake, "new task"));
+    world.child.push(sent("m1", Delivery::Wake, "new task"));
     let steps = world.plan();
     assert_eq!(
         keys(&steps),
@@ -557,13 +553,13 @@ fn a_clear_is_planned_before_the_message_sent_after_it() {
 #[test]
 fn a_clear_is_planned_before_a_turn_is_fed() {
     let mut world =
-        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnUrgency::Wake)]);
+        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)]);
     world
         .child
         .push(SessionEvent::ClearRequested(ClearRequested {
             clear_id: "c1".to_string(),
         }));
-    world.child.push(sent("m1", Urgency::Wake, "new task"));
+    world.child.push(sent("m1", Delivery::Wake, "new task"));
     let steps = world.plan();
     let order = keys(&steps);
     let clear = order
@@ -579,7 +575,7 @@ fn a_clear_is_planned_before_a_turn_is_fed() {
 #[test]
 fn a_closed_hosted_child_is_ended() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
-    world.child.push(sent("m1", Urgency::Wake, "go"));
+    world.child.push(sent("m1", Delivery::Wake, "go"));
     world.child.push(closed());
     let steps = world.plan();
     let end = format!("end:{}", run_text(CHILD, 1));
@@ -672,7 +668,7 @@ fn a_closed_child_its_owner_released_is_not_ended_again() {
 fn each_turn_a_child_ended_is_told_to_its_owner() {
     let world = World::with_child().hosting(vec![
         enqueued(),
-        queued(&["m1"], TurnUrgency::Wake),
+        queued(&["m1"], TurnDelivery::Wake),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
             turn: 1,
             native_key: String::new(),
@@ -682,7 +678,7 @@ fn each_turn_a_child_ended_is_told_to_its_owner() {
             answer: String::new(),
             ..Default::default()
         }),
-        queued(&["m2"], TurnUrgency::Wake),
+        queued(&["m2"], TurnDelivery::Wake),
         RunEvent::TurnFailedRecorded(TurnFailedRecorded {
             turn: 3,
             class: TurnFailureClass::EngineError,
@@ -695,9 +691,8 @@ fn each_turn_a_child_ended_is_told_to_its_owner() {
     let second = format!("notice:{CHILD}:1:3");
     let notice: SendMessage = command(steps.iter().find(|s| s.key() == first).unwrap());
     assert_eq!(notice.message_id, first);
-    assert_eq!(notice.urgency, Urgency::Inform);
+    assert_eq!(notice.delivery, Delivery::Wake);
     assert_eq!(notice.text, "child kid finished its turn for m1");
-    assert_eq!(notice.supported, [Urgency::Inform]);
     let Step::Send(sent) = steps.iter().find(|s| s.key() == first).unwrap() else {
         unreachable!()
     };
@@ -717,12 +712,13 @@ fn each_turn_a_child_ended_is_told_to_its_owner() {
 /// A run whose first turn failed after a second, a steer, queued; `interrupt`
 /// says whether the steer's `InterruptRequested` is on the stream.
 fn steered_run(failure_class: TurnFailureClass, interrupt: bool) -> Vec<RunEvent> {
-    let mut run = vec![enqueued(), queued(&["m1"], TurnUrgency::Wake)];
-    run.push(queued(&["m2"], TurnUrgency::Steer));
+    let mut run = vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)];
+    run.push(queued(&["m2"], TurnDelivery::Steer));
     if interrupt {
         run.push(RunEvent::InterruptRequested(InterruptRequested {
             turn: 1,
             message_ids: vec!["m1".to_string()],
+            requester: None,
         }));
     }
     run.push(RunEvent::TurnFailedRecorded(TurnFailedRecorded {
@@ -747,7 +743,7 @@ fn notice_texts(run: Vec<RunEvent>) -> Vec<String> {
 // A child whose titler failed: its owner is told once, as an inform, keyed to
 // the attempt, so a retitle that fails is a notice of its own.
 #[test]
-fn a_childs_failed_titler_is_told_to_its_owner_once_as_an_inform() {
+fn a_childs_failed_titler_is_told_to_its_owner_once() {
     let mut world = World::with_child();
     world
         .child
@@ -763,7 +759,7 @@ fn a_childs_failed_titler_is_told_to_its_owner_once_as_an_inform() {
     let told: Vec<&Step> = steps.iter().filter(|s| s.key() == key).collect();
     assert_eq!(told.len(), 1, "{:?}", keys(&steps));
     let notice: SendMessage = command(told[0]);
-    assert_eq!(notice.urgency, Urgency::Inform);
+    assert_eq!(notice.delivery, Delivery::Wake);
     assert!(
         notice.text.contains("run-credential-refused"),
         "{}",
@@ -875,54 +871,13 @@ fn texts_of(world: &World) -> Vec<String> {
         .collect()
 }
 
-// OD-58: a daemon child on an engine with a child adapter (claude-code and
-// opencode) takes every urgency; one on any other engine only an inform. A
-// primary takes an inform, and a wake only while its ctxloom MCP server
-// watches it (the terminal wake, owner ruling 2026-11-18); never a steer.
-#[test]
-fn the_urgencies_a_session_takes() {
-    let every = [Urgency::Inform, Urgency::Wake, Urgency::Steer];
-    let mut child = sessions::SessionState {
-        engine: CHILD_ENGINE.to_string(),
-        owner: Some(at(OWNER)),
-        ..sessions::SessionState::default()
-    };
-    assert_eq!(supported(&child, false), every);
-    child.engine = "opencode".to_string();
-    assert_eq!(supported(&child, false), every, "opencode's child adapter");
-    child.engine = "mock".to_string();
-    assert_eq!(
-        supported(&child, false),
-        [Urgency::Inform],
-        "no child adapter"
-    );
-    assert_eq!(
-        supported(&child, true),
-        [Urgency::Inform],
-        "a watch wakes a primary alone"
-    );
-    assert_eq!(CHILD_ENGINES, ["claude-code", "opencode"]);
-    for engine in CHILD_ENGINES {
-        let primary = sessions::SessionState {
-            engine: engine.to_string(),
-            ..sessions::SessionState::default()
-        };
-        assert_eq!(supported(&primary, false), [Urgency::Inform], "{engine}");
-        assert_eq!(
-            supported(&primary, true),
-            [Urgency::Inform, Urgency::Wake],
-            "{engine}, watched"
-        );
-    }
-}
-
 // The terminal wake: a child's turn's end is told to a primary owner its
 // ctxloom MCP server watches as a WAKE, so it is woken.
 #[test]
 fn a_watched_primary_owner_is_woken_by_its_childs_notice() {
     let mut world = World::with_child().hosting(vec![
         enqueued(),
-        queued(&["m1"], TurnUrgency::Wake),
+        queued(&["m1"], TurnDelivery::Wake),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
             turn: 1,
             native_key: String::new(),
@@ -933,7 +888,7 @@ fn a_watched_primary_owner_is_woken_by_its_childs_notice() {
             ..Default::default()
         }),
     ]);
-    world.wakeable.insert(OWNER.to_string());
+    world.owner.push(watched());
     let key = format!("notice:{CHILD}:1:1");
     let steps = world.plan();
     let notice: SendMessage = command(
@@ -942,8 +897,7 @@ fn a_watched_primary_owner_is_woken_by_its_childs_notice() {
             .find(|s| s.key() == key)
             .unwrap_or_else(|| panic!("{:?}", keys(&steps))),
     );
-    assert_eq!(notice.urgency, Urgency::Wake);
-    assert_eq!(notice.supported, [Urgency::Inform, Urgency::Wake]);
+    assert_eq!(notice.delivery, Delivery::Wake);
 }
 
 // OD-58: an owner that is itself a hosted child on opencode, re-hosted (its
@@ -952,7 +906,7 @@ fn a_watched_primary_owner_is_woken_by_its_childs_notice() {
 fn a_rehosted_opencode_owner_is_woken_by_its_childs_notice() {
     let mut world = World::with_child().hosting(vec![
         enqueued(),
-        queued(&["m1"], TurnUrgency::Wake),
+        queued(&["m1"], TurnDelivery::Wake),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
             turn: 1,
             native_key: String::new(),
@@ -985,11 +939,7 @@ fn a_rehosted_opencode_owner_is_woken_by_its_childs_notice() {
             .find(|s| s.key() == key)
             .unwrap_or_else(|| panic!("{:?}", keys(&steps))),
     );
-    assert_eq!(notice.urgency, Urgency::Wake);
-    assert_eq!(
-        notice.supported,
-        [Urgency::Inform, Urgency::Wake, Urgency::Steer]
-    );
+    assert_eq!(notice.delivery, Delivery::Wake);
 }
 
 // One board holds every project's sessions (T14): a plan is its project's
@@ -1111,7 +1061,7 @@ fn each_incarnation_a_child_ended_is_told_to_its_owner() {
         };
         let notice: SendMessage = command(found);
         assert_eq!(notice.text, format!("child kid ended its run 1: {cause}"));
-        assert_eq!(notice.urgency, Urgency::Inform, "a primary owner");
+        assert_eq!(notice.delivery, Delivery::Wake, "a watched primary owner");
         let Step::Send(sent) = found else {
             unreachable!()
         };
@@ -1267,7 +1217,7 @@ fn a_closed_child_in_another_project_is_ended_on_its_owner() {
 fn each_turn_a_child_in_another_project_ended_is_told_to_its_owner() {
     let world = World::with_child().across().hosting(vec![
         enqueued(),
-        queued(&["m1"], TurnUrgency::Wake),
+        queued(&["m1"], TurnDelivery::Wake),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
             turn: 1,
             native_key: String::new(),
@@ -1285,7 +1235,7 @@ fn each_turn_a_child_in_another_project_ended_is_told_to_its_owner() {
     assert_eq!(sent.book.cover.as_ref().unwrap().root, Some(root(OWNER)));
     let notice: SendMessage = command(steps.iter().find(|s| s.key() == key).unwrap());
     assert_eq!(notice.text, "child kid finished its turn for m1");
-    assert_eq!(notice.urgency, Urgency::Inform);
+    assert_eq!(notice.delivery, Delivery::Wake);
     assert!(!keys(&world.plan()).contains(&key.as_str()));
 }
 
@@ -1400,16 +1350,15 @@ fn a_restart_closed_by_the_next_incarnation_is_not_rehosted_again() {
 #[test]
 fn a_restart_waiting_for_the_turn_lets_a_steer_through_and_holds_the_rest() {
     let mut world =
-        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnUrgency::Wake)]);
+        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)]);
     world.child.push(bound());
-    world.child.push(sent("m1", Urgency::Wake, "one"));
+    world.child.push(sent("m1", Delivery::Wake, "one"));
     world.child.push(restart_owed());
     world.done.insert(format!("feed:{}:1", run_text(CHILD, 1)));
-    world.child.push(sent("m2", Urgency::Wake, "two"));
-    world.child.push(sent("m3", Urgency::Inform, "fyi"));
+    world.child.push(sent("m2", Delivery::Wake, "two"));
     assert!(world.plan().is_empty(), "{:?}", keys(&world.plan()));
-    world.child.push(sent("m4", Urgency::Steer, "stop"));
-    assert_eq!(keys(&world.plan()), ["send:m4"]);
+    world.child.push(sent("m3", Delivery::Steer, "stop"));
+    assert_eq!(keys(&world.plan()), ["send:m3"]);
 }
 
 // Idle with a restart owed, a wake is not given a turn: the restart is at
@@ -1418,7 +1367,7 @@ fn a_restart_waiting_for_the_turn_lets_a_steer_through_and_holds_the_rest() {
 fn an_idle_agent_with_a_restart_owed_is_given_no_turn() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
     world.child.push(bound());
-    world.child.push(sent("m1", Urgency::Wake, "go"));
+    world.child.push(sent("m1", Delivery::Wake, "go"));
     assert_eq!(keys(&world.plan()), ["send:m1"]);
     world.child.push(restart_owed());
     assert!(world.plan().is_empty(), "{:?}", keys(&world.plan()));
@@ -1453,7 +1402,7 @@ fn an_end_of_an_earlier_incarnation_does_not_rehost_the_child() {
 #[test]
 fn only_a_turn_for_a_pending_message_delivers() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
-    world.child.push(sent("m2", Urgency::Wake, "go"));
+    world.child.push(sent("m2", Delivery::Wake, "go"));
     let steps = world.plan();
     assert!(steps[0].delivers(), "send:m2");
 

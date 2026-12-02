@@ -7,12 +7,12 @@ use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::Timestamp;
 use angzarr_embedded::{Any, Payload, ProjectorHandler};
 use runs::{
-    run_root, RunEnqueued, RunEvent, RunMode, TurnCompletedRecorded, TurnFailedRecorded,
-    TurnFailureClass, TurnQueued, TurnUrgency, RUN_DOMAIN,
+    run_root, RunEnqueued, RunEvent, RunMode, TurnCompletedRecorded, TurnDelivery,
+    TurnFailedRecorded, TurnFailureClass, TurnQueued, RUN_DOMAIN,
 };
 use sessions::{
-    ChildLaunched, ClearRequested, IncarnationOwed, MessageSent, Origin, SessionClosed,
-    SessionEvent, SessionMinted, SessionRef, Urgency, SESSION_DOMAIN,
+    ChildLaunched, ClearRequested, Delivery, IncarnationOwed, MessageSent, Origin, SessionClosed,
+    SessionEvent, SessionMinted, SessionRef, SESSION_DOMAIN,
 };
 
 use crate::{catch_up, run_text, Board, Boards, EndedTurn, Message, TurnFailure};
@@ -103,7 +103,7 @@ fn run_events() -> Vec<Any> {
             prompt_ref: String::new(),
             resume: true,
             message_ids: vec!["m1".to_string()],
-            urgency: TurnUrgency::Wake,
+            delivery: TurnDelivery::Wake,
         })
         .to_any(),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
@@ -119,7 +119,7 @@ fn run_events() -> Vec<Any> {
             prompt_ref: String::new(),
             resume: true,
             message_ids: vec!["m2".to_string()],
-            urgency: TurnUrgency::Wake,
+            delivery: TurnDelivery::Wake,
         })
         .to_any(),
         RunEvent::TurnFailedRecorded(TurnFailedRecorded {
@@ -233,6 +233,7 @@ fn a_turn_a_steer_cut_is_marked_steered() {
     let cut = RunEvent::InterruptRequested(InterruptRequested {
         turn: 1,
         message_ids: vec!["m1".to_string()],
+        requester: None,
     })
     .to_any();
     let steered_of = |events: Vec<Any>| {
@@ -390,7 +391,7 @@ fn a_session_keeps_its_launches_messages_and_clears() {
         SessionEvent::ChildLaunched(launched.clone()).to_any(),
         SessionEvent::MessageSent(MessageSent {
             message_id: "m1".to_string(),
-            urgency: Urgency::Wake,
+            delivery: Delivery::Wake,
             text: "hello".to_string(),
             sender: None,
             in_reply_to: None,
@@ -409,7 +410,7 @@ fn a_session_keeps_its_launches_messages_and_clears() {
     assert_eq!(
         board.message(ID, "m1"),
         Some(&Message {
-            urgency: Urgency::Wake,
+            delivery: Delivery::Wake,
             text: "hello".to_string()
         })
     );
@@ -555,7 +556,7 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             prompt_ref: String::new(),
             resume: true,
             message_ids: vec!["m3".to_string()],
-            urgency: TurnUrgency::Wake,
+            delivery: TurnDelivery::Wake,
         })
         .to_any(),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
@@ -649,7 +650,7 @@ fn distilling(answer: Option<&str>, written: bool) -> Board {
                 prompt_ref: String::new(),
                 resume: false,
                 message_ids: Vec::new(),
-                urgency: TurnUrgency::Wake,
+                delivery: TurnDelivery::Wake,
             })
             .to_any(),
         );
@@ -771,6 +772,7 @@ fn a_cut_is_matched_by_turn_or_by_message_ids() {
             RunEvent::InterruptRequested(InterruptRequested {
                 turn: cut_turn,
                 message_ids: cut_ids.iter().map(ToString::to_string).collect(),
+                requester: None,
             })
             .to_any(),
         );
@@ -1242,7 +1244,7 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
                 prompt_ref: String::new(),
                 resume: false,
                 message_ids: Vec::new(),
-                urgency: TurnUrgency::Wake,
+                delivery: TurnDelivery::Wake,
             })
             .to_any(),
         );

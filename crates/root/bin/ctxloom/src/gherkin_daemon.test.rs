@@ -6438,7 +6438,7 @@ fn tool_send(
     owner: String,
     tool: String,
     child: String,
-    urgency: String,
+    delivery: String,
     text: String,
 ) {
     w.daemon_spec.tool_child = Some(child.clone());
@@ -6451,7 +6451,7 @@ fn tool_send(
         w,
         &owner,
         &tool,
-        json!({"to": child, "urgency": urgency, "text": text}),
+        json!({"to": child, "delivery": delivery, "text": text}),
     );
 }
 
@@ -8066,13 +8066,13 @@ fn description_says(w: &mut World, text: String) {
 }
 
 #[when(
-    regex = r#"^the engine of "([^"]+)" calls "message_send" for "([^"]+)" with the urgency "([^"]*)" and "([^"]*)"$"#
+    regex = r#"^the engine of "([^"]+)" calls "message_send" for "([^"]+)" with the delivery "([^"]*)" and "([^"]*)"$"#
 )]
 fn tool_send_any_urgency(
     w: &mut World,
     owner: String,
     child: String,
-    urgency: String,
+    delivery: String,
     text: String,
 ) {
     w.daemon_spec.tool_child = Some(child.clone());
@@ -8080,7 +8080,7 @@ fn tool_send_any_urgency(
         w,
         &owner,
         "message_send",
-        json!({"to": child, "urgency": urgency, "text": text}),
+        json!({"to": child, "delivery": delivery, "text": text}),
     );
 }
 

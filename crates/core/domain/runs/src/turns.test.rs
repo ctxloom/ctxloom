@@ -4,16 +4,17 @@
 
 use crate::aggregate::tests::Run;
 use crate::{
-    InterruptRequested, QueueTurn, RecordTurnCompleted, RecordTurnFailed, RecordTurnStarted,
-    RunEvent, TurnFailureClass, TurnQueued, TurnUrgency,
+    InterruptRequested, MessagesJoined, QueueTurn, RecordTurnCompleted, RecordTurnFailed,
+    RecordTurnStarted, Requester, RunEvent, TurnDelivery, TurnFailureClass, TurnQueued,
 };
 
-fn queue(ids: &[&str], urgency: TurnUrgency) -> QueueTurn {
+fn queue(ids: &[&str], delivery: TurnDelivery) -> QueueTurn {
     QueueTurn {
         prompt_ref: String::new(),
         resume: true,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
-        urgency,
+        delivery,
+        requester: None,
     }
 }
 
@@ -34,10 +35,10 @@ fn completed(turn: u64, of: &[&str]) -> RecordTurnCompleted {
 
 // S-b: a turn carries its messages, and its event says so.
 #[test]
-fn a_turn_queued_carries_its_messages_and_their_urgency() {
+fn a_turn_queued_carries_its_messages_and_their_delivery() {
     let mut run = Run::enqueued();
     let events = run
-        .command(queue(&["m1", "m2"], TurnUrgency::Wake))
+        .command(queue(&["m1", "m2"], TurnDelivery::Wake))
         .unwrap();
     assert_eq!(
         events,
@@ -45,80 +46,137 @@ fn a_turn_queued_carries_its_messages_and_their_urgency() {
             prompt_ref: String::new(),
             resume: true,
             message_ids: ids(&["m1", "m2"]),
-            urgency: TurnUrgency::Wake,
+            delivery: TurnDelivery::Wake,
         })]
     );
     assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
-// S-b: a steer while a turn is in flight is queued and asks the turn in
-// flight to be interrupted, in one decision.
+// An interrupt while a turn is in flight is queued and asks the turn in
+// flight to be cut, in one decision, naming whose message asked.
 #[test]
-fn a_steer_while_a_turn_is_in_flight_interrupts_it_and_is_queued() {
+fn an_interrupt_while_a_turn_is_in_flight_cuts_it_and_is_queued() {
     let mut run = Run::enqueued();
-    run.command(queue(&["m1"], TurnUrgency::Wake)).unwrap();
-    let events = run.command(queue(&["m2"], TurnUrgency::Steer)).unwrap();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    let asking = Some(Requester {
+        project_id: "p".to_string(),
+        session: "owner".to_string(),
+    });
+    let events = run
+        .command(QueueTurn {
+            requester: asking.clone(),
+            ..queue(&["m2"], TurnDelivery::Interrupt)
+        })
+        .unwrap();
     assert_eq!(
         events,
         vec![
             RunEvent::InterruptRequested(InterruptRequested {
                 turn: 1,
                 message_ids: ids(&["m1"]),
+                requester: asking,
             }),
             RunEvent::TurnQueued(TurnQueued {
                 prompt_ref: String::new(),
                 resume: true,
                 message_ids: ids(&["m2"]),
-                urgency: TurnUrgency::Steer,
+                delivery: TurnDelivery::Interrupt,
             }),
         ]
     );
-    // The interrupted turn is still the one in flight until it ends.
+    // The cut turn is still the one in flight until it ends.
     assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
-// S-b: one interrupt per turn in flight; a later steer queues behind the
-// first.
+// An urgent cuts the turn at its next point: the run records it as the cut
+// it is, with the same request and the next turn, as an interrupt does.
 #[test]
-fn a_second_steer_asks_no_second_interrupt() {
+fn an_urgent_while_a_turn_is_in_flight_asks_the_cut_and_is_queued() {
     let mut run = Run::enqueued();
-    run.command(queue(&["m1"], TurnUrgency::Wake)).unwrap();
-    run.command(queue(&["m2"], TurnUrgency::Steer)).unwrap();
-    let events = run.command(queue(&["m3"], TurnUrgency::Steer)).unwrap();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    let events = run.command(queue(&["m2"], TurnDelivery::Urgent)).unwrap();
+    assert!(
+        matches!(
+            events.as_slice(),
+            [RunEvent::InterruptRequested(_), RunEvent::TurnQueued(q)]
+                if q.delivery == TurnDelivery::Urgent
+        ),
+        "{events:?}"
+    );
+}
+
+// A steer joins the turn in flight: it is not queued, asks no cut, and the
+// turn holds its message until an end names it.
+#[test]
+fn a_steer_while_a_turn_is_in_flight_joins_it_and_cuts_nothing() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    let events = run.command(queue(&["m2"], TurnDelivery::Steer)).unwrap();
+    assert_eq!(
+        events,
+        vec![RunEvent::MessagesJoined(MessagesJoined {
+            turn: 1,
+            message_ids: ids(&["m2"]),
+        })]
+    );
+    let state = run.state();
+    assert_eq!(state.turns.len(), 1);
+    assert_eq!(state.turns[0].message_ids, ids(&["m1"]));
+    assert_eq!(state.turns[0].joined, ids(&["m2"]));
+    assert!(!state.turns[0].interrupt_requested);
+    // An end naming the joined message ends the turn it joined.
+    run.fact(completed(0, &["m1", "m2"]), "turn:r:m1:completed");
+    assert_eq!(run.state().turn_in_flight, None);
+}
+
+// One cut per turn in flight; a later interrupt queues behind the first.
+#[test]
+fn a_second_interrupt_asks_no_second_cut() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.command(queue(&["m2"], TurnDelivery::Interrupt))
+        .unwrap();
+    let events = run
+        .command(queue(&["m3"], TurnDelivery::Interrupt))
+        .unwrap();
     assert!(
         matches!(events.as_slice(), [RunEvent::TurnQueued(q)] if q.message_ids == ids(&["m3"])),
         "{events:?}"
     );
 }
 
-// S-b: a wake or an inform waits while a turn is in flight, or while a steer
-// is queued behind it.
+// A wake waits while a turn is in flight, or while a cut is queued behind it.
 #[test]
-fn a_wake_or_an_inform_while_a_turn_is_in_flight_is_refused() {
+fn a_wake_while_a_turn_is_in_flight_is_refused() {
     let mut run = Run::enqueued();
-    run.command(queue(&["m1"], TurnUrgency::Wake)).unwrap();
-    for urgency in [TurnUrgency::Wake, TurnUrgency::Inform] {
-        let (code, args) = run.command(queue(&["m9"], urgency)).unwrap_err();
-        assert_eq!(code, "runs-turn-in-flight");
-        assert_eq!(args["turn"], "1");
-    }
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    let (code, args) = run.command(queue(&["m9"], TurnDelivery::Wake)).unwrap_err();
+    assert_eq!(code, "runs-turn-in-flight");
+    assert_eq!(args["turn"], "1");
 }
 
 // S-b: a steer to an idle run is a turn like any other: nothing to interrupt.
 #[test]
-fn a_steer_to_an_idle_run_is_queued_with_no_interrupt() {
-    let mut run = Run::enqueued();
-    let events = run.command(queue(&["m1"], TurnUrgency::Steer)).unwrap();
-    assert!(matches!(events.as_slice(), [RunEvent::TurnQueued(_)]));
+fn a_steer_interrupt_or_urgent_to_an_idle_run_is_queued_with_no_cut() {
+    for delivery in [
+        TurnDelivery::Steer,
+        TurnDelivery::Interrupt,
+        TurnDelivery::Urgent,
+    ] {
+        let mut run = Run::enqueued();
+        let events = run.command(queue(&["m1"], delivery)).unwrap();
+        assert!(matches!(events.as_slice(), [RunEvent::TurnQueued(_)]));
+    }
 }
 
-// S-b, the race: the interrupted turn's end hands the gate to the steer
+// S-b, the race: the interrupted turn's end hands the gate to the interrupt
 // queued behind it, and a wake still waits; the steer's own end frees it.
 #[test]
-fn the_interrupted_turns_end_hands_the_gate_to_the_steer() {
+fn the_cut_turns_end_hands_the_gate_to_the_interrupt() {
     let mut run = Run::enqueued();
-    run.command(queue(&["m1"], TurnUrgency::Wake)).unwrap(); // seq 1
-    run.command(queue(&["m2"], TurnUrgency::Steer)).unwrap(); // seq 2, 3
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap(); // seq 1
+    run.command(queue(&["m2"], TurnDelivery::Interrupt))
+        .unwrap(); // seq 2, 3
     run.fact(
         RecordTurnFailed {
             turn: 1,
@@ -129,14 +187,14 @@ fn the_interrupted_turns_end_hands_the_gate_to_the_steer() {
         "turn:r:m1:failed",
     );
     assert_eq!(run.state().turn_in_flight, Some(3));
-    let (code, args) = run.command(queue(&["m4"], TurnUrgency::Wake)).unwrap_err();
+    let (code, args) = run.command(queue(&["m4"], TurnDelivery::Wake)).unwrap_err();
     assert_eq!(
         (code.as_str(), args["turn"].as_str()),
         ("runs-turn-in-flight", "3")
     );
     run.fact(completed(3, &["m2"]), "turn:r:m2:completed");
     assert_eq!(run.state().turn_in_flight, None);
-    assert!(run.command(queue(&["m4"], TurnUrgency::Wake)).is_ok());
+    assert!(run.command(queue(&["m4"], TurnDelivery::Wake)).is_ok());
 }
 
 // S-b: a turn's end is matched by its messages, whatever number it carries
@@ -144,7 +202,7 @@ fn the_interrupted_turns_end_hands_the_gate_to_the_steer() {
 #[test]
 fn a_turn_ends_by_its_message_ids() {
     let mut run = Run::enqueued();
-    run.command(queue(&["m1", "m2"], TurnUrgency::Wake))
+    run.command(queue(&["m1", "m2"], TurnDelivery::Wake))
         .unwrap();
     run.fact(completed(0, &["m1", "m2"]), "turn:r:m1:completed");
     assert_eq!(run.state().turn_in_flight, None);
@@ -154,7 +212,7 @@ fn a_turn_ends_by_its_message_ids() {
 #[test]
 fn an_end_naming_no_open_turn_frees_nothing() {
     let mut run = Run::enqueued();
-    run.command(queue(&["m1"], TurnUrgency::Wake)).unwrap();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     run.fact(completed(1, &["other"]), "turn:r:other:completed");
     assert_eq!(run.state().turn_in_flight, Some(1));
 }
@@ -175,7 +233,7 @@ fn a_turn_the_run_never_queued_records_its_facts_and_frees_nothing() {
     let ended = run.fact(completed(1, &[]), "turn:r:1:completed");
     assert_eq!(ended.len(), 1);
     assert_eq!(run.state().turn_in_flight, None);
-    assert!(run.command(queue(&["m1"], TurnUrgency::Wake)).is_ok());
+    assert!(run.command(queue(&["m1"], TurnDelivery::Wake)).is_ok());
 }
 
 // S-a: a turn's start is confirmed by its messages (claude's isReplay echo),
@@ -183,7 +241,7 @@ fn a_turn_the_run_never_queued_records_its_facts_and_frees_nothing() {
 #[test]
 fn a_turn_started_records_its_messages() {
     let mut run = Run::enqueued();
-    run.command(queue(&["m1"], TurnUrgency::Wake)).unwrap();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     let events = run.fact(
         RecordTurnStarted {
             turn: 1,
@@ -200,8 +258,9 @@ fn a_turn_started_records_its_messages() {
 #[test]
 fn the_gate_is_rebuilt_from_the_stream() {
     let mut run = Run::enqueued();
-    run.command(queue(&["m1"], TurnUrgency::Wake)).unwrap();
-    run.command(queue(&["m2"], TurnUrgency::Steer)).unwrap();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.command(queue(&["m2"], TurnDelivery::Interrupt))
+        .unwrap();
     let state = run.state();
     assert_eq!(state.turns.len(), 2);
     assert!(state.turns[0].interrupt_requested);
@@ -214,7 +273,7 @@ fn the_gate_is_rebuilt_from_the_stream() {
 #[test]
 fn a_turn_completed_records_its_answer() {
     let mut run = Run::enqueued();
-    run.command(queue(&["m1"], TurnUrgency::Wake)).unwrap();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     let events = run.fact(
         RecordTurnCompleted {
             answer: "the reply".to_string(),
@@ -236,7 +295,7 @@ fn a_turn_completed_records_its_answer() {
 fn the_turn_number_is_resolved_from_the_turns_messages() {
     for named in [0, 99] {
         let mut run = Run::enqueued();
-        run.command(queue(&["m1"], TurnUrgency::Wake)).unwrap();
+        run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
         let events = run.fact(
             completed(named, &["m1"]),
             &format!("turn:r:m1:completed:{named}"),
@@ -252,7 +311,7 @@ fn the_turn_number_is_resolved_from_the_turns_messages() {
 #[test]
 fn a_turn_failed_resolves_its_number_the_same_way() {
     let mut run = Run::enqueued();
-    run.command(queue(&["m1"], TurnUrgency::Wake)).unwrap();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     let events = run.fact(
         RecordTurnFailed {
             turn: 0,

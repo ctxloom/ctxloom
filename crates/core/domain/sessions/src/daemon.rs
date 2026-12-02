@@ -10,11 +10,12 @@
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
 
+use crate::wake::wakeable;
 use crate::{
-    live, Child, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
-    ClearRequested, CloseSession, EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent,
-    RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent, SessionRef,
-    SessionRejection, SessionState, Urgency,
+    live, takes, Child, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
+    ClearRequested, CloseSession, Delivery, EndChild, ForgetChild, IncarnationOwed, LaunchChild,
+    MessageSent, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent, SessionRef,
+    SessionRejection, SessionState,
 };
 
 /// The namespace every keyed command id is derived in:
@@ -50,12 +51,13 @@ pub fn keyed_book<M: DomainMessage>(cover: Cover, command: &M, key: &str) -> Com
     }
 }
 
-/// An urgency's word, as a refusal names it.
-pub fn urgency_word(urgency: Urgency) -> &'static str {
-    match urgency {
-        Urgency::Inform => "inform",
-        Urgency::Wake => "wake",
-        Urgency::Steer => "steer",
+/// A delivery's word, as a refusal and the surfaces name it.
+pub fn delivery_word(delivery: Delivery) -> &'static str {
+    match delivery {
+        Delivery::Wake => "wake",
+        Delivery::Steer => "steer",
+        Delivery::Urgent => "urgent",
+        Delivery::Interrupt => "interrupt",
     }
 }
 
@@ -99,34 +101,49 @@ pub(crate) fn closed(
 }
 
 /// What a message records: refused on a closed session, a steer from
-/// a session that is not the owner, and with an urgency the engine cannot honour (S-c); a
-/// wake to a session with no incarnation open also owes the next (M2).
+/// a steer, urgent or interrupt from a session that is not the owner, to a
+/// primary nobody watches, and with a delivery the session's engine cannot
+/// honour (S-c); any delivery to a session
+/// with no incarnation open also owes the next (M2), because each starts a
+/// turn when the session is idle.
 pub(crate) fn message_sent(
     held: &SessionState,
     send: &SendMessage,
 ) -> Result<(MessageSent, Option<IncarnationOwed>), SessionRejection> {
     let held = open(live(held)?)?;
-    // An inform or a wake reaches any session from any session; a steer
-    // interrupts its target's turn, so it stays the owner's.
-    if send.urgency == Urgency::Steer {
+    // A wake reaches any session from any session; a steer, urgent or
+    // interrupt acts on its target's running turn, so it stays the owner's.
+    if send.delivery != Delivery::Wake {
         owner_may(held, send.requester.as_ref())?;
     }
-    if !send.supported.contains(&send.urgency) {
-        return Err(SessionRejection::UrgencyUnsupported {
-            urgency: urgency_word(send.urgency).to_string(),
+    // No watch of a primary is open: nothing starts a turn on it, so no
+    // delivery reaches it.
+    if held.owner.is_none() && !wakeable(held) {
+        return Err(SessionRejection::NotWakeable {
+            harp: held.harp.clone(),
         });
     }
-    let owed = (send.urgency == Urgency::Wake && held.open_incarnation.is_none()).then(|| {
-        IncarnationOwed {
-            incarnation: held.incarnation + 1,
-            reason: "wake".to_string(),
-            runtime: held.runtime.clone(),
-        }
+    let takes = takes(held);
+    if !takes.contains(&send.delivery) {
+        return Err(SessionRejection::DeliveryUnsupported {
+            delivery: delivery_word(send.delivery).to_string(),
+            engine: held.engine.clone(),
+            takes: takes
+                .iter()
+                .map(|delivery| delivery_word(*delivery))
+                .collect::<Vec<_>>()
+                .join(", "),
+        });
+    }
+    let owed = held.open_incarnation.is_none().then(|| IncarnationOwed {
+        incarnation: held.incarnation + 1,
+        reason: "wake".to_string(),
+        runtime: held.runtime.clone(),
     });
     Ok((
         MessageSent {
             message_id: send.message_id.clone(),
-            urgency: send.urgency,
+            delivery: send.delivery,
             text: send.text.clone(),
             sender: send.requester.clone(),
             in_reply_to: send.in_reply_to.clone(),

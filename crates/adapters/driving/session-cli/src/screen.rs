@@ -134,11 +134,11 @@ pub enum Effect {
         ask: v1::Approval,
         option: String,
     },
-    /// `text` to `session` (its full name) at `urgency` (`inform`, `wake` or
-    /// `steer`), as `session send` sends it.
+    /// `text` to `session` (its full name) at `delivery` (`wake`, `steer`,
+    /// `urgent` or `interrupt`), as `session send` sends it.
     Send {
         session: String,
-        urgency: String,
+        delivery: String,
         text: String,
     },
     /// `session rename`: `session` (its full name) given `title`.
@@ -173,8 +173,8 @@ enum Asking {
     Message { session: String },
     /// The title of `session`.
     Title { session: String },
-    /// The urgency of a message of `text` to `session`.
-    Urgency { session: String, text: String },
+    /// The delivery of a message of `text` to `session`.
+    Delivery { session: String, text: String },
 }
 
 /// A close or a stop waiting for its yes.
@@ -1006,7 +1006,7 @@ impl Screen {
             Asking::Message { session } => {
                 let text = line.trim();
                 if !text.is_empty() {
-                    self.asking = Asking::Urgency {
+                    self.asking = Asking::Delivery {
                         session,
                         text: text.to_string(),
                     };
@@ -1022,20 +1022,20 @@ impl Screen {
                     title: title.to_string(),
                 })
             }
-            Asking::Urgency { session, text } => {
-                let urgency = match line.trim() {
-                    "" => "inform",
-                    word @ ("inform" | "wake" | "steer") => word,
+            Asking::Delivery { session, text } => {
+                let delivery = match line.trim() {
+                    "" => "wake",
+                    word @ ("wake" | "steer" | "urgent" | "interrupt") => word,
                     other => {
                         self.notice = Some(plain(&format!(
-                            "{other} is no urgency: inform, wake or steer"
+                            "{other} is no delivery: wake, steer, urgent or interrupt"
                         )));
                         return None;
                     }
                 };
                 Some(Effect::Send {
                     session,
-                    urgency: urgency.to_string(),
+                    delivery: delivery.to_string(),
                     text,
                 })
             }
@@ -1447,8 +1447,8 @@ impl Screen {
                     format!("message to {}: {typed}", last(session))
                 }
                 Asking::Title { session } => format!("title of {}: {typed}", last(session)),
-                Asking::Urgency { session, .. } => format!(
-                    "urgency to {} (inform, wake or steer; inform if empty): {typed}",
+                Asking::Delivery { session, .. } => format!(
+                    "delivery to {} (wake, steer, urgent or interrupt; wake if empty): {typed}",
                     last(session)
                 ),
             }));

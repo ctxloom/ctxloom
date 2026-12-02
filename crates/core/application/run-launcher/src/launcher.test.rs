@@ -1567,7 +1567,8 @@ async fn queued(edge: &Arc<TestEdge>, message: &str) {
             prompt_ref: String::new(),
             resume: false,
             message_ids: vec![message.to_string()],
-            urgency: runs::TurnUrgency::Wake,
+            delivery: runs::TurnDelivery::Wake,
+            requester: None,
         }),
     );
     run_ports::Edge::handle(&**edge, book).await.unwrap();

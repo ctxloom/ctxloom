@@ -2,7 +2,7 @@
 //! under 20 ms added per hook at p95): ONE call answers everything a live
 //! session's hook carries, read from the PROJECTIONS with no round awaited.
 //!
-//! - A primary's pending messages of the urgencies the hook delivers (a
+//! - A primary's pending messages of the deliveries the hook delivers (a
 //!   prompt's: informs and wakes), as `setup_application::messages_context`
 //!   fits them to the hook's budget, each in its own element with its id.
 //!   This is a READ: it marks nothing delivered (owner, 2026-11-19: "we
@@ -85,7 +85,7 @@ impl<E: Edge + 'static> Api<E> {
         })
     }
 
-    /// The messages of `request.urgencies` pending for the primary `record`,
+    /// The messages of `request.deliveries` pending for the primary `record`,
     /// within `budget`: their context and the ids it carries, marking
     /// nothing delivered. A child's messages are its turns, so it is given
     /// none here.
@@ -110,14 +110,14 @@ impl<E: Edge + 'static> Api<E> {
                         &message.message_id,
                     ),
                     id: message.message_id,
-                    urgency: sessions::urgency_word(message.urgency).to_string(),
+                    delivery: sessions::delivery_word(message.delivery).to_string(),
                     text: message.text,
                     in_reply_to: message.in_reply_to,
                 })
                 .collect()
         };
-        let urgencies: Vec<&str> = request.urgencies.iter().map(String::as_str).collect();
-        let offered = messages_context(&pending, &urgencies, &record.harp, budget);
+        let deliveries: Vec<&str> = request.deliveries.iter().map(String::as_str).collect();
+        let offered = messages_context(&pending, &deliveries, &record.harp, budget);
         Ok((offered.context, offered.ids))
     }
 

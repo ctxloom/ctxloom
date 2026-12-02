@@ -1,6 +1,6 @@
 use daemon_proto::google::protobuf::value::Kind;
 
-use super::{document, engine_ref, profile_id, profile_name, skill_name};
+use super::{agent, document, engine_ref, profile_id, profile_name, skill_name};
 
 #[test]
 fn a_document_keeps_its_shape() {
@@ -335,6 +335,7 @@ fn agent_row() -> AgentRow {
         driving: "terminal".into(),
         env: strings(&["TOKEN"]),
         session_home: "session".into(),
+        description: String::new(),
         engines: serde_json::json!({
             "claude-code": {"model": "opus", "effort": "high", "permissions": {"allow": ["Read"]}},
             "opencode": {}
@@ -1270,4 +1271,19 @@ fn an_assembly_names_what_it_used_and_keeps_what_it_did_not_find() {
         ),
         ("demo#fragments/p", "when")
     );
+}
+
+// The listing answers what an agent says it is for, in the resource's
+// `description`; one that says nothing answers empty.
+#[test]
+fn an_agent_resource_carries_its_binding_s_description() {
+    let said = AgentRow {
+        description: "Implements Rust changes".into(),
+        ..agent_row()
+    };
+    assert_eq!(
+        agent("users/me", &said, "").description,
+        "Implements Rust changes"
+    );
+    assert_eq!(agent("users/me", &agent_row(), "").description, "");
 }

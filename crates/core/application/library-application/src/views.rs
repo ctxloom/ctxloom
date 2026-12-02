@@ -391,6 +391,9 @@ pub struct AgentRow {
     /// block's then stands; owner ruling of 2026-11-13).
     #[serde(skip_serializing_if = "no_text")]
     pub session_home: String,
+    /// What the agent is for, as its binding says it; empty, unsaid.
+    #[serde(skip_serializing_if = "no_text")]
+    pub description: String,
     /// The agent's per-engine blocks as the config holds them
     /// (`agents.<n>.engines`, owner rulings 57 and 67); absent when none.
     #[serde(skip_serializing_if = "no_blocks")]

@@ -42,6 +42,18 @@ fn test_an_infrastructure_function_with_no_key_is_off() {
     );
 }
 
+// An agent's `description` is what the listing and the refusal of an unnamed
+// child launch say it is for; none written is empty.
+#[test]
+fn test_an_agent_row_carries_the_description_its_binding_says() {
+    let c = config("agents:\n  dev:\n    description: Implements Rust changes\n  plain:\n    engine: claude-code\n");
+    assert_eq!(
+        c.agent("dev").unwrap().row().description,
+        "Implements Rust changes"
+    );
+    assert_eq!(c.agent("plain").unwrap().row().description, "");
+}
+
 // config.content_form (owner ruling 59): distilled unless it says original.
 #[test]
 fn test_distilled_forms_are_preferred_unless_the_content_form_is_original() {

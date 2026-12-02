@@ -786,6 +786,7 @@ fn agent_request(
         roots: given("roots", agent.roots.is_empty()).then(|| pairs(&agent.roots)),
         env: given("env", agent.env.is_empty()).then(|| agent.env.clone()),
         session_home: text("session_home", &agent.session_home),
+        description: text("description", &agent.description),
         home,
     }
 }

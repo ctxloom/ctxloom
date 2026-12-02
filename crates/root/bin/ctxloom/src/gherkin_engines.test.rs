@@ -648,7 +648,7 @@ fn still_listed(w: &mut World) {
     w.ran().succeeds();
     assert_eq!(dev_engine(w), "opencode");
     w.common
-        .run_lines("ctxloom session list --all --format json", "");
+        .run_lines("ctxloom session list --ended --all --format json", "");
     w.ran().succeeds();
     // The daemon's listing: each session its resource, named
     // `projects/{project}/sessions/{harp}`.

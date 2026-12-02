@@ -117,7 +117,11 @@ fn library_names(project: &Project, dir: &Path, env: &[(&str, &str)]) -> String 
 
 /// The projects the sessions a listing from `dir` gives are named under.
 fn sessions_name(project: &Project, dir: &Path, env: &[(&str, &str)]) -> Vec<String> {
-    let ran = project.run_in_with(dir, env, &["session", "list", "--format", "json"]);
+    let ran = project.run_in_with(
+        dir,
+        env,
+        &["session", "list", "--ended", "--format", "json"],
+    );
     assert_eq!(ran.code, 0, "session list: {}", ran.said());
     ran.json()
         .get("sessions")
@@ -241,7 +245,7 @@ fn test_a_fresh_projects_json_read_mints_at_the_root_and_names_it() {
     let listed = project.run_in_with(
         project.dir(),
         &env,
-        &["session", "list", "--format", "json"],
+        &["session", "list", "--ended", "--format", "json"],
     );
     assert_eq!(listed.code, 0, "{}", listed.said());
     assert_eq!(listed.json(), serde_json::json!({}), "{}", listed.said());
@@ -493,7 +497,10 @@ fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
         .trim()
         .to_string();
     // A read that registers the project, with its root commit.
-    let listed = project.run_in(project.dir(), &["session", "list", "--format", "json"]);
+    let listed = project.run_in(
+        project.dir(),
+        &["session", "list", "--ended", "--format", "json"],
+    );
     assert_eq!(listed.code, 0, "session list: {}", listed.said());
     // The repository deleted and made again: another root commit.
     files::remove_tree(project.dir().join(".git"));
@@ -519,7 +526,10 @@ fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
     );
     assert!(index.contains(&new), "{index}");
     assert!(!index.contains(&old), "{index}");
-    let listed = project.run_in(project.dir(), &["session", "list", "--format", "json"]);
+    let listed = project.run_in(
+        project.dir(),
+        &["session", "list", "--ended", "--format", "json"],
+    );
     assert_eq!(listed.code, 0, "and it is usable: {}", listed.said());
 }
 
@@ -560,7 +570,10 @@ fn test_an_init_remote_on_an_unnamed_ctxloom_names_the_project_and_registers_it(
     );
     let remotes = project.read(".ctxloom/remotes.yaml").expect("remotes.yaml");
     assert!(remotes.contains("acceptance-remote"), "{remotes}");
-    let listed = project.run_in(project.dir(), &["session", "list", "--format", "json"]);
+    let listed = project.run_in(
+        project.dir(),
+        &["session", "list", "--ended", "--format", "json"],
+    );
     assert_eq!(listed.code, 0, "and it is usable: {}", listed.said());
 }
 
@@ -572,13 +585,19 @@ fn test_a_command_where_the_roots_ctxloom_names_another_repositorys_project_is_r
     let project = Project::bare_in_git();
     let init = project.run_in(project.dir(), &["init", "--format", "json"]);
     assert_eq!(init.code, 0, "init: {}", init.said());
-    let listed = project.run_in(project.dir(), &["session", "list", "--format", "json"]);
+    let listed = project.run_in(
+        project.dir(),
+        &["session", "list", "--ended", "--format", "json"],
+    );
     assert_eq!(listed.code, 0, "session list: {}", listed.said());
     // The repository made again, its `.ctxloom` (project-id too) kept.
     files::remove_tree(project.dir().join(".git"));
     project.git(&["init", "-q"]);
     project.git(&["commit", "-q", "--allow-empty", "-m", "another repository"]);
-    let again = project.run_in(project.dir(), &["session", "list", "--format", "json"]);
+    let again = project.run_in(
+        project.dir(),
+        &["session", "list", "--ended", "--format", "json"],
+    );
     assert_eq!(again.code, 48, "refused: {}", again.said());
     again.contains("sessions-project-identity-changed");
 }

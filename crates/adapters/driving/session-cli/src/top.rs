@@ -61,6 +61,9 @@ pub struct Top {
     /// Include the internal one-shots' sessions (titlers, distills), left out by default
     #[arg(long)]
     pub oneshots: bool,
+    /// Include the ended sessions, left out by default; `e` turns them on and off (with --state, that decides)
+    #[arg(long)]
+    pub ended: bool,
     /// Only sessions in this state: live, ended, unknown (default: live)
     #[arg(long, value_name = "STATE")]
     pub state: Vec<String>,
@@ -219,6 +222,7 @@ impl Top {
             log_session,
             all_logs: false,
             oneshots: self.oneshots,
+            ended: self.ended,
             ..Default::default()
         })
     }

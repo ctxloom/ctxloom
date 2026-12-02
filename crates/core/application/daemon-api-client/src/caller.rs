@@ -365,14 +365,20 @@ impl<D: Daemons> Caller<D> {
         }
     }
 
-    /// `session_list`: this project's sessions (`all`: every project's).
-    pub async fn list_sessions(&self, all: bool) -> Result<v1::ListSessionsResponse, CallError> {
+    /// `session_list`: this project's sessions (`all`: every project's), the
+    /// ended ones too when `ended`.
+    pub async fn list_sessions(
+        &self,
+        all: bool,
+        ended: bool,
+    ) -> Result<v1::ListSessionsResponse, CallError> {
         let parent = match all {
             true => EVERY_PROJECT.to_string(),
             false => self.project.to_string(),
         };
         let request = v1::ListSessionsRequest {
             parent,
+            ended,
             ..v1::ListSessionsRequest::default()
         };
         on_daemon!(self, |api| api.list_sessions(request.clone()).await)

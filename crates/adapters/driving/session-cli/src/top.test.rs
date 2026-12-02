@@ -88,6 +88,19 @@ fn filters_become_the_requests_and_states_are_words_of_the_listing() {
     assert_eq!(request.owners, vec!["amber-quiet-heron"]);
 }
 
+// One rule with `session list`: the ended are left out unless `--ended`.
+#[test]
+fn the_ended_flag_reaches_the_request_and_is_off_by_default() {
+    let asked = |line: &[&str]| {
+        args(line)
+            .request("projects/calm", "projects/calm")
+            .unwrap()
+            .ended
+    };
+    assert!(!asked(&["top"]));
+    assert!(asked(&["top", "--ended"]));
+}
+
 #[test]
 fn a_state_that_is_none_is_refused_naming_the_states() {
     let failure = args(&["top", "--state", "running"])

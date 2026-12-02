@@ -40,7 +40,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
       Then the command succeeds
       And the output contains "removed nothing"
       And the output contains "ctxloom session remove amber-swift-owl --yes"
-      When I run "ctxloom session list --all"
+      When I run "ctxloom session list --ended --all"
       Then the output contains "amber-swift-owl"
 
     Scenario: --yes destroys the session and leaves its output dir
@@ -53,7 +53,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
       And the file ".ctxloom/sessions/amber-swift-owl" does not exist
       And nothing is left under ".ctxloom/state/trash"
       And the output file "essence.md" of session "amber-swift-owl" exists
-      When I run "ctxloom session list --all"
+      When I run "ctxloom session list --ended --all"
       Then the output does not contain "amber-swift-owl"
 
     Scenario: A removal whose daemon is killed before it answers is answered as applied on its retry
@@ -65,7 +65,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
       And the command started a new daemon and sent the write once more, under the same id
       And the write was applied once, and its second delivery was a duplicate
       And the output does not contain "sessions-session-unknown"
-      When I run "ctxloom session list --all"
+      When I run "ctxloom session list --ended --all"
       Then the output does not contain "amber-swift-owl"
 
   Rule: Only a session whose lock proves it ended is removed, unless --even-if-live
@@ -82,7 +82,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
       Then the command exits with code 48
       And the output contains "cannot be proven dead"
       And the output contains "ctxloom session remove amber-swift-owl --yes --even-if-live"
-      When I run "ctxloom session list --all"
+      When I run "ctxloom session list --ended --all"
       Then the output contains "amber-swift-owl"
 
     Scenario: --even-if-live removes it anyway
@@ -90,7 +90,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
       Given a finished session "amber-swift-owl" with a transcript but no session lock
       When I run "ctxloom session remove amber-swift-owl --yes --even-if-live"
       Then the command succeeds
-      When I run "ctxloom session list --all"
+      When I run "ctxloom session list --ended --all"
       Then the output does not contain "amber-swift-owl"
 
     Scenario: A session running again is refused
@@ -115,7 +115,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
       When I run "ctxloom session remove brisk-copper-moth --yes"
       Then the command exits with code 48
       And the output contains "retention"
-      When I run "ctxloom session list --all"
+      When I run "ctxloom session list --ended --all"
       Then the output contains "brisk-copper-moth"
 
     Scenario: A kept session is refused at any age, and --undo releases it

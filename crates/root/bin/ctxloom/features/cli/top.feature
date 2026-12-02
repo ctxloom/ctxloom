@@ -16,7 +16,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   session controls are not v1.
 
     ctxloom top [<harp>|<session name> [--tree]] [--here] [--format json|text]
-                [--state <state>]... [--agent <agent>]... [--profile <profile>]...
+                [--ended] [--state <state>]... [--agent <agent>]... [--profile <profile>]...
                 [--tag <tag>]... [--engine <engine>]... [--owner <harp>]...
                 [--sort <column>[:asc|desc]] [--log <harp>]
 
@@ -93,7 +93,11 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   FILTERS. Flags of different kinds AND; a flag given more than once is an OR
   among its values. `--state` takes `live`, `ended` or `unknown` (as `session
   list`) and, unless given, is `live` (DRAFT: a management view of what is
-  hosted; ended sessions are asked for). `--owner <harp>` keeps the
+  hosted; ended sessions are asked for). `--ended` adds the ended sessions to
+  that default (`WatchTopRequest.ended`, as `session list --ended` and the MCP
+  `session_list`'s `ended` do), and `e` on the screen turns it on and off,
+  opening the watch again, as the key help says; with `--state` given, the
+  states named are the filter and `--ended` adds nothing. `--owner <harp>` keeps the
   session's direct children (a subtree is a SCOPE, not a filter, above). SORT COLUMNS: `name`, `state`, `agent`, `profile`, `engine`,
   `owner`, `started` (default `started:desc`).
 

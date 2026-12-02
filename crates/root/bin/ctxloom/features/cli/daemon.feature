@@ -128,7 +128,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       # new: spawn on demand.
       Given an initialized ctxloom project
       And no ctxloom daemon is serving for this home
-      When I run "ctxloom session list --format json"
+      When I run "ctxloom session list --ended --format json"
       Then the command succeeds
       And a ctxloom daemon serves for this home, started detached in a session of its own
       And the daemon's output goes to "~/.ctxloom/daemon/daemon.log"
@@ -137,7 +137,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       # new: the single-instance lock.
       Given an initialized ctxloom project
       And no ctxloom daemon is serving for this home
-      When two commands are run at once, "ctxloom session list" and "ctxloom bundle list"
+      When two commands are run at once, "ctxloom session list --ended" and "ctxloom bundle list"
       Then both commands succeed
       And exactly one daemon served them both
 
@@ -145,7 +145,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       # new: a stale discovery file.
       Given an initialized ctxloom project
       And the discovery file names a daemon that no longer runs
-      When I run "ctxloom session list"
+      When I run "ctxloom session list --ended"
       Then the command succeeds
       And a new daemon serves, and the discovery file names it
 
@@ -269,7 +269,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
     Scenario: The discovery file is hers alone, and holds what a client needs
       # new: the discovery file.
       Given an initialized ctxloom project
-      When I run "ctxloom session list"
+      When I run "ctxloom session list --ended"
       Then the command succeeds
       And the discovery file is readable by its owner alone, in a directory only its owner can enter
       And the discovery file names the daemon's endpoint, its certificate, a user bearer and its pid
@@ -375,7 +375,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       # new: OD-52 (2026-11-15)
       Given an initialized ctxloom project
       And the daemon's start-up catch-up will fail with "the store is made to fail"
-      When I run "ctxloom session list"
+      When I run "ctxloom session list --ended"
       Then the command succeeds
       And the output contains "the daemon's start-up catch-up failed: the store is made to fail"
       And the output contains "may be missing events"
@@ -553,7 +553,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Given an initialized ctxloom project
       And a session "brisk-copper-moth" that is still running
       And the session's hooks held its prompt and its turn's end while an older daemon served
-      When I run "ctxloom session list --format json"
+      When I run "ctxloom session list --ended --format json"
       Then the command succeeds
       And nothing is held for "brisk-copper-moth"
       And the session's transcript holds the prompt, then the turn's end, each once
@@ -564,7 +564,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       And a session "brisk-copper-moth" that is still running
       And a ctxloom daemon of an older version is serving for this home
       When the session's assistant fires ten MessageDisplay hooks at once
-      And I run "ctxloom session list --format json"
+      And I run "ctxloom session list --ended --format json"
       Then nothing is held for "brisk-copper-moth"
       And the session's transcript holds each of the ten pieces, once
 
@@ -573,7 +573,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Given an initialized ctxloom project
       And a session "brisk-copper-moth" that is still running
       And the session's hooks held its prompt, then dropped its turn's end past the hold's bound, while an older daemon served
-      When I run "ctxloom session list --format json"
+      When I run "ctxloom session list --ended --format json"
       Then the command succeeds
       And the session's transcript holds the prompt, then a gap where the turn's end was dropped, each once
       And the gap says when the turn's end was dropped, and that the hold was at its bound
@@ -586,7 +586,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Given an initialized ctxloom project
       And the daemon will be killed outright <when>
       When Alice asks her assistant one thing, which the killed daemon leaves unfinished
-      And I run "ctxloom session list --format json"
+      And I run "ctxloom session list --ended --format json"
       Then the command succeeds
       And no run is left owed a runner, no incarnation is left open and no fact is recorded twice
 
@@ -604,7 +604,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is in the middle of a turn
       And the daemon will be killed outright while a turn is in flight
-      When I run "ctxloom session list"
+      When I run "ctxloom session list --ended"
       Then the command succeeds
       And the run the killed daemon hosted ended lost, and its turn in flight ended failed, with its owner told
       And "brisk-copper-moth" runs again as its session's next incarnation, in its own conversation
@@ -615,7 +615,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that has been re-hosted 60 times in the last hour
       And the daemon will be killed outright while a turn is in flight
-      When I run "ctxloom session list"
+      When I run "ctxloom session list --ended"
       Then the command succeeds
       And "brisk-copper-moth" was not re-hosted again, and ended runner-lost
       And "amber-quiet-heron" was told that its child ended
@@ -625,7 +625,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" whose session settings its agent has edited
       And the daemon will be killed outright while a turn is in flight
-      When I run "ctxloom session list"
+      When I run "ctxloom session list --ended"
       Then the command succeeds
       And the re-hosted child's session settings are the ones the user's config makes, and its agent's edit is gone
 
@@ -827,7 +827,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
     Scenario: A session's name is its project's harp and its own
       # new: six words.
       Given an initialized ctxloom project with a recorded session "amber-swift-owl"
-      When I run "ctxloom session list --format json"
+      When I run "ctxloom session list --ended --format json"
       Then the command succeeds
       And the output reports "sessions[0].name" as the project's harp and the session's, "projects/<project harp>/sessions/amber-swift-owl"
 
@@ -837,7 +837,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       # new: one per-user store.
       Given an initialized ctxloom project with a recorded session "amber-swift-owl"
       And a second initialized project with a recorded session "brisk-copper-moth"
-      When I run "ctxloom session list --format json"
+      When I run "ctxloom session list --ended --format json"
       Then the command succeeds
       And the output reports "sessions[0].name" containing "/sessions/amber-swift-owl"
       And the output does not contain "brisk-copper-moth"
@@ -847,7 +847,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       # new: no import of the per-project stores.
       Given an initialized ctxloom project
       And the project has a store of its own from before the one store
-      When I run "ctxloom session list"
+      When I run "ctxloom session list --ended"
       Then the command exits with code 48
       And the output contains "projects/"
       And the output contains "remove"

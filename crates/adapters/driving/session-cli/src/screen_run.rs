@@ -171,6 +171,7 @@ pub fn drive(
         None => None,
     };
     let mut screen = Screen::new(&scope_of(command), sort)
+        .with_ended(command.ended)
         .with_icon(display.icon())
         .with_fault_icon(display.fault_icon());
     if let Some((width, height)) = display.size() {
@@ -192,7 +193,13 @@ pub fn drive(
             let Some(key) = key_of(input, &mut screen) else {
                 continue;
             };
-            let Some(answered) = acted(screen.key(key), &mut screen, answers) else {
+            let effect = screen.key(key);
+            if matches!(effect, Some(Effect::Reopen)) {
+                feed = None;
+                looked = None;
+                continue;
+            }
+            let Some(answered) = acted(effect, &mut screen, answers) else {
                 return Ok(Done::default());
             };
             if answered {
@@ -220,9 +227,11 @@ pub fn drive(
                     looked = Some(Instant::now());
                     // One watch carries every session's log, so the person
                     // moves between sessions without it being opened again.
+                    let ended = screen.shows_ended();
                     let make = |scope: &str, here: &str| {
                         let mut request = command.request(scope, here)?;
                         request.all_logs = true;
+                        request.ended = ended;
                         Ok(request)
                     };
                     match source.open(command.every(), &make)? {
@@ -361,7 +370,7 @@ fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) 
             said(screen, answers.stop(&session));
             true
         }
-        None => false,
+        Some(Effect::Reopen) | None => false,
     })
 }
 

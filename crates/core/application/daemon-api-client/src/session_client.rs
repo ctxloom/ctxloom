@@ -59,12 +59,13 @@ pub type RequestIds = Box<dyn Fn() -> String + Send + Sync>;
 pub trait SessionReads {
     /// `session list`: this project's sessions (`all`: every project's), in
     /// `state` (unspecified: any); the internal one-shots' sessions too when
-    /// `oneshots`.
+    /// `oneshots`, the ended sessions too when `ended`.
     async fn list_sessions(
         &self,
         all: bool,
         state: v1::session::State,
         oneshots: bool,
+        ended: bool,
     ) -> Result<v1::ListSessionsResponse, CallError>;
 
     /// `session transcript list`: this project's sessions (`all`: every
@@ -72,13 +73,14 @@ pub trait SessionReads {
     async fn list_transcripts(&self, all: bool) -> Result<v1::ListSessionsResponse, CallError>;
 
     /// `session search`: the sessions whose words match; the internal
-    /// one-shots' too when `oneshots`.
+    /// one-shots' too when `oneshots`, the ended too when `ended`.
     async fn search_sessions(
         &self,
         words: Vec<String>,
         all: bool,
         state: v1::session::State,
         oneshots: bool,
+        ended: bool,
     ) -> Result<v1::ListSessionsResponse, CallError>;
 
     /// `session show`: this project's session `harp`.
@@ -393,6 +395,9 @@ impl<D: Daemons> SessionReads for Client<D> {
             let request = v1::ListSessionsRequest {
                 parent: self.parent(api, all).await?,
                 transcripts: true,
+                // The transcript inventory names every session that has
+                // one, the ended included: most are.
+                ended: true,
                 ..v1::ListSessionsRequest::default()
             };
             api.list_sessions(request).await
@@ -405,6 +410,7 @@ impl<D: Daemons> SessionReads for Client<D> {
         all: bool,
         state: v1::session::State,
         oneshots: bool,
+        ended: bool,
     ) -> Result<v1::ListSessionsResponse, CallError> {
         if self.nothing_recorded(all) {
             return Ok(v1::ListSessionsResponse::default());
@@ -414,6 +420,7 @@ impl<D: Daemons> SessionReads for Client<D> {
                 parent: self.parent(api, all).await?,
                 state: state as i32,
                 oneshots,
+                ended,
                 ..v1::ListSessionsRequest::default()
             };
             api.list_sessions(request).await
@@ -427,6 +434,7 @@ impl<D: Daemons> SessionReads for Client<D> {
         all: bool,
         state: v1::session::State,
         oneshots: bool,
+        ended: bool,
     ) -> Result<v1::ListSessionsResponse, CallError> {
         if self.nothing_recorded(all) {
             return Ok(v1::ListSessionsResponse::default());
@@ -437,6 +445,7 @@ impl<D: Daemons> SessionReads for Client<D> {
                 words: words.clone(),
                 state: state as i32,
                 oneshots,
+                ended,
                 ..v1::SearchSessionsRequest::default()
             };
             api.search_sessions(request).await

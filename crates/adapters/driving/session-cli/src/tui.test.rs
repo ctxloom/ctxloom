@@ -403,6 +403,7 @@ fn test_the_bottom_line_names_the_tables_keys() {
         "f filter",
         "s sort",
         "r reverse",
+        "e ended",
         "q quit",
     ] {
         assert!(line.contains(key), "{key} in {line:?}");

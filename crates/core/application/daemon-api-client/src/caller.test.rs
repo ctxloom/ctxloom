@@ -176,7 +176,7 @@ impl DaemonApi for Fake {
         &self,
         r: v1::ListSessionsRequest,
     ) -> Result<v1::ListSessionsResponse, Called> {
-        self.ask(&format!("list {}", r.parent));
+        self.ask(&format!("list {} {}", r.parent, r.ended));
         Ok(v1::ListSessionsResponse::default())
     }
 
@@ -733,8 +733,8 @@ fn an_urgency_is_one_of_three_words() {
 async fn the_reads_ask_in_the_callers_own_project() {
     let world = World::new();
     let caller = world.caller(false);
-    caller.list_sessions(false).await.unwrap();
-    caller.list_sessions(true).await.unwrap();
+    caller.list_sessions(false, false).await.unwrap();
+    caller.list_sessions(true, true).await.unwrap();
     let shown = caller.get_session("brisk-copper-moth").await.unwrap();
     assert_eq!(shown.name, CHILD);
     let transcript = caller.get_transcript("brisk-copper-moth").await.unwrap();
@@ -745,8 +745,8 @@ async fn the_reads_ask_in_the_callers_own_project() {
         .unwrap();
     assert_eq!(assembled.context, "CTX");
     let expected = [
-        "1:list projects/calm-quiet-heron".to_string(),
-        "2:list projects/-".to_string(),
+        "1:list projects/calm-quiet-heron false".to_string(),
+        "2:list projects/- true".to_string(),
         format!("3:session {CHILD}"),
         format!("4:transcript {CHILD}/transcript"),
         "5:assemble projects/calm-quiet-heron demo#fragments/go t".to_string(),

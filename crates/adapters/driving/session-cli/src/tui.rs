@@ -530,7 +530,7 @@ fn help_of(frame: &Frame) -> &'static str {
         (_, true) => " pgup/pgdn page  home oldest  end newest  wheel scroll  tab table  q quit",
         (true, false) => " up/down ask  1-9 answer  tab log  q quit",
         (false, false) => {
-            " up/down select  tab asks  1-9 answer  f filter  s sort  r reverse  q quit"
+            " up/down select tab asks 1-9 answer f filter s sort r reverse e ended q quit"
         }
     }
 }

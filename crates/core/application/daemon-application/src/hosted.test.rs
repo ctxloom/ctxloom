@@ -185,6 +185,7 @@ impl ChildEngine for Scripted {
         &self,
         spec: &ChildSpec,
         launch: &run_ports::Launch,
+        _: &dyn run_ports::RunnerLauncher,
     ) -> Result<StartedChild, ChildError> {
         self.started.lock().unwrap().push(spec.clone());
         self.launches.lock().unwrap().push(launch.clone());

@@ -63,7 +63,12 @@ impl ChildEngine for Named {
         run_ports::Stdio::StreamJson
     }
 
-    fn start(&self, _: &ChildSpec, _: &run_ports::Launch) -> Result<StartedChild, ChildError> {
+    fn start(
+        &self,
+        _: &ChildSpec,
+        _: &run_ports::Launch,
+        _: &dyn run_ports::RunnerLauncher,
+    ) -> Result<StartedChild, ChildError> {
         unreachable!("no child is started in these tests")
     }
 }

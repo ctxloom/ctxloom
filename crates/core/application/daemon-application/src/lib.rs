@@ -46,6 +46,7 @@ mod rehost;
 mod reports;
 mod tail;
 mod terminal;
+mod unlaunched;
 mod watches;
 
 pub use daemon::{Daemon, Folds, Place, Ports, Taken, HAND_OVER_PERIOD};

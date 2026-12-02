@@ -12,11 +12,13 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use crate::spawning::Spawning;
 use agent_client_protocol::v1::schema::{
     RequestPermissionOutcome, RequestPermissionRequest, SelectedPermissionOutcome,
     SessionNotification, StopReason,
 };
 use file_system::{Fs, Rooted};
+use run_ports::{scripted_process, Handing};
 use run_ports::{
     ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions, ChildSpec,
     EngineSettings, Exit, FailureClass, Launch, LaunchKind, Queued, StartedChild, Stdio,
@@ -121,7 +123,7 @@ fn spec(program: &str) -> ChildSpec {
 fn launched(spec: &ChildSpec) -> Result<StartedChild, ChildError> {
     let command = Opencode::new().command(spec)?;
     let launch = Launch::new(LaunchKind::Child, "opencode", Stdio::Acp, command);
-    Opencode::new().start(spec, &launch)
+    Opencode::new().start(spec, &launch, &Spawning)
 }
 
 fn run_with(body: &str, adjust: impl FnOnce(&mut ChildSpec)) -> Running {
@@ -747,4 +749,48 @@ fn the_pid_is_the_engines_own() {
     assert_eq!(written, pid.to_string());
     let shown = format!("{:?}", running.child);
     assert!(shown.contains(&format!("pid: {pid}")), "{shown}");
+}
+
+// The engine ends its input through the stdin its launcher handed it: an end
+// closes that pipe, so the far end hears every line written and then the end
+// of input. The far end answers the opening, and every step waits on what
+// the other side did, never on a clock.
+#[test]
+fn an_opencode_child_ends_its_input_through_the_handed_stdin() {
+    let (process, mut peer) = scripted_process();
+    let asked = spec("opencode");
+    let command = Opencode::new().command(&asked).unwrap();
+    let launch = Launch::new(LaunchKind::Child, "opencode", Stdio::Acp, command);
+    let mut child = Opencode::new()
+        .start(&asked, &launch, &Handing::the(process))
+        .expect("the handed process starts the child");
+
+    let id = |line: &str| -> String {
+        let value: serde_json::Value = serde_json::from_str(line).unwrap();
+        value["id"].to_string()
+    };
+    let initialize = peer.heard().expect("the opening starts with initialize");
+    assert!(initialize.contains("\"initialize\""), "{initialize}");
+    peer.say(&format!(
+        r#"{{"jsonrpc":"2.0","id":{},"result":{{"protocolVersion":1}}}}"#,
+        id(&initialize)
+    ));
+    let new = peer.heard().expect("then session/new");
+    assert!(new.contains("session/new"), "{new}");
+    peer.say(&format!(
+        r#"{{"jsonrpc":"2.0","id":{},"result":{{"sessionId":"S1"}}}}"#,
+        id(&new)
+    ));
+    assert_eq!(
+        child.observations.next(),
+        Some(ChildObservation::Started {
+            native_id: "S1".to_string()
+        })
+    );
+
+    // A zero grace goes straight to the handle's `terminate`; the input is
+    // closed by the end regardless, and the far end sees that as its EOF.
+    let ended = child.control.end(Duration::ZERO).unwrap();
+    assert_eq!(ended.exit.signal, Some(15));
+    while peer.heard().is_some() {}
 }

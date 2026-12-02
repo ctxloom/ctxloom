@@ -650,3 +650,89 @@ fn a_launch_is_started_as_its_kind_is() {
         "nothing spawned"
     );
 }
+
+// ---------------------------------------------------------------- piped
+
+use std::io::{BufRead, BufReader, Write};
+
+use run_ports::{Launch, LaunchKind, Stdio};
+
+// A child's pipes: the caller writes to the process's stdin, reads its
+// stdout, and the handle says how it ended.
+#[test]
+fn a_piped_process_is_conversed_with_and_waited_on() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_dir, command) =
+        program("#!/bin/sh\nread -r line\necho \"echo: $line\"\necho oops >&2\nexit 3\n");
+    let mut process = HostLauncher::default().launch_piped(&command).unwrap();
+    assert!(process.process.pid() > 0);
+    writeln!(process.stdin, "hi").unwrap();
+    let mut said = String::new();
+    BufReader::new(&mut process.stdout)
+        .read_line(&mut said)
+        .unwrap();
+    assert_eq!(said, "echo: hi\n");
+    let waited = process.process.wait().unwrap();
+    assert_eq!(
+        waited.exit,
+        Exit {
+            code: Some(3),
+            signal: None
+        }
+    );
+    // The same answer ever after, and a look agrees.
+    assert_eq!(process.process.try_wait().unwrap(), Some(waited));
+}
+
+// The handle ends the process's tree, a kill at once and a terminate after
+// its grace; both are reported as the signal that ended it.
+#[test]
+fn a_piped_process_is_ended_by_its_handle() {
+    if !runs_scripts() {
+        return;
+    }
+    for terminate in [false, true] {
+        let (_dir, command) = program("#!/bin/sh\nwhile :; do read -r line || sleep 1000; done\n");
+        let process = HostLauncher::default().launch_piped(&command).unwrap();
+        assert_eq!(process.process.try_wait().unwrap(), None);
+        if terminate {
+            process.process.terminate(Duration::from_secs(10)).unwrap();
+        } else {
+            process.process.kill().unwrap();
+        }
+        let waited = process.process.wait().unwrap();
+        assert_eq!(waited.exit.code, None, "terminate={terminate}");
+        assert!(waited.exit.signal.is_some(), "terminate={terminate}");
+    }
+}
+
+#[test]
+fn a_missing_program_starts_no_piped_process() {
+    let Err(failure) = HostLauncher::default().launch_piped(&TurnCommand::new("/nowhere/at/all"))
+    else {
+        panic!("a missing program started");
+    };
+    assert!(failure.deterministic);
+}
+
+// `start_child` is the one door for a child: it starts the launch as it is
+// and refuses every other kind.
+#[test]
+fn start_child_starts_a_child_launch_and_no_other() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_dir, command) = program("#!/bin/sh\nexit 0\n");
+    let child = Launch::new(
+        LaunchKind::Child,
+        "claude-code",
+        Stdio::StreamJson,
+        command.clone(),
+    );
+    let process = HostLauncher::default().start_child(&child).unwrap();
+    assert_eq!(process.process.wait().unwrap().exit.code, Some(0));
+    let turn = Launch::new(LaunchKind::OneShot, "claude-code", Stdio::Piped, command);
+    assert!(HostLauncher::default().start_child(&turn).is_err());
+}

@@ -58,40 +58,13 @@ fn build() -> Command {
              configured default backend when omitted). The backend is validated before any \
              daemon is touched.",
         )
-        .after_help("Examples:\n  ctxloom container build\n  ctxloom container build --runtime podman")
+        .after_help(
+            "Examples:\n  ctxloom container build\n  ctxloom container build --runtime podman",
+        )
         .arg(backend())
-        .arg(
-            Arg::new("overlay-image")
-                .long("overlay-image")
-                .value_name("IMAGE")
-                .help("overlay ctxloom onto this base image instead of the default build sources"),
-        )
-        .arg(
-            Arg::new("base")
-                .long("base")
-                .value_name("BASE")
-                .help("the base the engine's agent stage layers onto: ctxloom | devcontainer | <image ref>"),
-        )
-        .arg(
-            Arg::new("devcontainer-service")
-                .long("devcontainer-service")
-                .value_name("SERVICE")
-                .help("docker-compose service to use as the base when the project devcontainer.json declares dockerComposeFile"),
-        )
-        .arg(
-            Arg::new("engines")
-                .long("engines")
-                .value_name("ENGINES")
-                .value_delimiter(',')
-                .help("engines to build an agent image for, one image each"),
-        )
-        .arg(runtime("container runtime to build with (docker|podman); auto-detected when empty"))
-        .arg(
-            Arg::new("keep-cache")
-                .long("keep-cache")
-                .action(ArgAction::SetTrue)
-                .help("reuse cached layers instead of --pull --no-cache"),
-        )
+        .arg(runtime(
+            "container runtime to build with (docker|podman); auto-detected when empty",
+        ))
 }
 
 fn prune() -> Command {

@@ -157,7 +157,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(IsolationError::UnknownRuntime {
             runtime: "rkt".to_string(),
-            known: "docker|podman".to_string(),
+            known: "alpha|beta".to_string(),
         }),
         Box::new(IsolationError::NoPruneRuntime),
         Box::new(IsolationError::NoBuildRuntime),

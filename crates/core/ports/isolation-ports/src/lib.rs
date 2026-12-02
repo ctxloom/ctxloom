@@ -171,17 +171,17 @@ pub trait Workspaces {
 /// A container runtime installed on this machine.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct RuntimeFacts {
-    /// `docker` or `podman`.
+    /// The runtime's name, one of [`ContainerRuntimes::known`].
     pub name: String,
     /// Whether its daemon answered.
     pub reachable: bool,
 }
 
-/// The names ctxloom knows container runtimes by.
-pub const RUNTIMES: [&str; 2] = ["docker", "podman"];
-
 /// The runtime axis's facts about this machine.
 pub trait ContainerRuntimes {
+    /// The names the machine's runtimes are known by, in preference order.
+    fn known(&self) -> Vec<String>;
+
     /// Why this process looks to be inside a container (the markers that
     /// matched); empty when it is not.
     fn in_container(&self) -> Vec<String>;

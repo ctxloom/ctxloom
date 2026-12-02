@@ -782,8 +782,7 @@ fn settings_lines(
 fn change_words(change: &str) -> &'static str {
     match change {
         "weakens" => "weakens isolation",
-        "strengthens" => "strengthens isolation",
-        _ => "ownership differs, not interchangeable",
+        _ => "strengthens isolation",
     }
 }
 

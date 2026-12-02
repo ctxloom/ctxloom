@@ -27,6 +27,9 @@ pub enum Runtime {
 }
 
 impl Workspace {
+    /// Every word that names a workspace.
+    pub const WORDS: [&'static str; 2] = ["none", "worktree"];
+
     /// The workspace a word names.
     pub fn of(word: &str) -> Result<Workspace, Unknown> {
         match word {
@@ -48,6 +51,19 @@ impl Workspace {
 }
 
 impl Runtime {
+    /// The word of the host runtime.
+    pub const HOST_WORD: &'static str = "host";
+
+    /// The words of the container runtimes.
+    pub const CONTAINER_WORDS: [&'static str; 2] = ["container-rootless", "container-rootful"];
+
+    /// Every word that names a runtime.
+    pub const WORDS: [&'static str; 3] = [
+        Self::HOST_WORD,
+        Self::CONTAINER_WORDS[0],
+        Self::CONTAINER_WORDS[1],
+    ];
+
     /// The runtime a word names.
     pub fn of(word: &str) -> Result<Runtime, Unknown> {
         match word {

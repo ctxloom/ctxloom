@@ -111,3 +111,26 @@ fn workspace_does_not_rank() {
     assert!(ordered_type.ordered(), "the probe sees an ordered type");
     assert!(!workspace.ordered(), "Workspace must stay unordered");
 }
+
+#[test]
+fn every_axis_word_comes_from_isolation_axes() {
+    assert_eq!(Runtime::WORDS.len(), RUNTIMES.len());
+    for runtime in RUNTIMES {
+        assert!(Runtime::WORDS.contains(&runtime.word()), "{runtime:?}");
+    }
+    for word in Runtime::WORDS {
+        assert_eq!(Runtime::of(word).map(Runtime::word), Ok(word));
+    }
+    assert_eq!(Runtime::HOST_WORD, Runtime::Host.word());
+    for word in Runtime::CONTAINER_WORDS {
+        assert!(
+            matches!(Runtime::of(word), Ok(Runtime::Container(_))),
+            "{word}"
+        );
+    }
+    assert_eq!(Runtime::CONTAINER_WORDS.len() + 1, Runtime::WORDS.len());
+    assert_eq!(Workspace::WORDS.len(), 2);
+    for word in Workspace::WORDS {
+        assert_eq!(Workspace::of(word).map(Workspace::word), Ok(word));
+    }
+}

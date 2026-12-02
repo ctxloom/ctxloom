@@ -16,14 +16,9 @@ delegation:
 shell_timeout:
   default: 30s
   max: 1h
-isolation_images:
-  claude-code: example.com/img:1
 isolation_base: ctxloom
-isolation_memory_limit: 4g
-isolation_pids_limit: 512
 output:
   dir: /var/out
-isolation_engines: [claude-code]
 companions: [acme, beta]
 ui:
   prefix_key: ctrl-b

@@ -702,10 +702,7 @@ fn test_a_runtime_that_replaces_the_engine_s_is_said_when_written() {
         "{weaker}"
     );
     let swapped = said("container-rootful", "swapped");
-    assert!(
-        swapped.contains("notice-runtime-ownership-swap"),
-        "{swapped}"
-    );
+    assert!(swapped.contains("notice-runtime-weakens"), "{swapped}");
     assert_eq!(said("container-rootless", "same"), "");
 }
 

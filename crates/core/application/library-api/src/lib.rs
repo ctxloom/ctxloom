@@ -27,6 +27,12 @@ pub mod resources;
 pub mod served_writes;
 pub mod writes;
 
+/// The words that name a runtime on the runtime axis, for a frontend's help
+/// text: isolation-axes' own, which a frontend may not depend on.
+pub fn runtime_words() -> &'static [&'static str] {
+    &isolation_axes::Runtime::WORDS
+}
+
 pub use name_refused::NameRefused;
 #[cfg(any(test, feature = "test-support"))]
 pub use notice::diagnostic_samples;

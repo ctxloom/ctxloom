@@ -130,8 +130,8 @@ fn each_argument_error_reports_its_args() {
 
 // Every tool offered has a description, the owner's approved text
 // (2026-11-14; child_retitle and child_launch's title sentence 2026-12-01;
-// child_launch's sentence on a child's denied tools 2026-12-02 a DRAFT) byte for byte: embedded from `tools/<tool>.md`, without the
-// file's closing newline. Written out here, so an edit to a file is seen.
+// child_launch's sentence on a child's denied tools 2026-12-02) byte for
+// byte: embedded from `tools/<tool>.md`, without the file's closing newline. Written out here, so an edit to a file is seen.
 #[test]
 fn every_tool_offered_is_described_in_the_approved_words() {
     let approved = [

@@ -76,8 +76,7 @@ const TRANSCRIPT_SHOW: &str = include_str!("../tools/transcript_show.md");
 const CONTEXT_ASSEMBLE: &str = include_str!("../tools/context_assemble.md");
 // The owner's approved text (slice 4 U3), with step 8's sentence on
 // `project` (texts.md §7, D14), accepted verbatim (owner, 2026-11-16; reviewed before release).
-// Its sentence on a child's denied tools (2026-12-02) a DRAFT, for the owner's
-// approval.
+// Its sentence on a child's denied tools approved by the owner (2026-12-02).
 const CHILD_LAUNCH: &str = include_str!("../tools/child_launch.md");
 const MESSAGE_SEND: &str = include_str!("../tools/message_send.md");
 const CHILD_CLOSE: &str = include_str!("../tools/child_close.md");

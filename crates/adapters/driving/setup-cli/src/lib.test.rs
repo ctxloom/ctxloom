@@ -181,7 +181,7 @@ impl super::Initializing for InitIn<'_> {
             let asked = if existed {
                 Vec::new()
             } else {
-                needs::needs(&self.shipped)
+                needs::needs(&self.shipped, !request.bare && request.runtime.is_empty())
                     .into_iter()
                     .map(|need| v1::Need {
                         id: need.id,
@@ -257,6 +257,51 @@ impl super::Initializing for InitIn<'_> {
     }
 }
 
+/// The default setup the daemon makes of a first init, as it answers it.
+fn made_setup(
+    request: &daemon_proto::v1::InitProjectRequest,
+    done: &mut daemon_proto::v1::InitProjectResponse,
+) {
+    use daemon_proto::v1;
+    if !done.existed && !request.bare {
+        let runtime = if request.runtime.is_empty() {
+            let given: Vec<(String, init_application::needs::Given)> = request
+                .answers
+                .iter()
+                .filter_map(|a| match a.answer.clone()? {
+                    v1::answer::Answer::Chosen(word) => Some((
+                        a.need_id.clone(),
+                        init_application::needs::Given::Chosen(word),
+                    )),
+                    _ => None,
+                })
+                .collect();
+            init_application::needs::chosen(&given)
+                .runtime
+                .unwrap_or_default()
+        } else {
+            request.runtime.clone()
+        };
+        let plan = init_application::setup_plan(&[init_application::Language::Rust]);
+        let said = |kind: &str, name: &str| v1::InitSetupResult {
+            kind: kind.to_string(),
+            name: name.to_string(),
+            outcome: "created".to_string(),
+            ..v1::InitSetupResult::default()
+        };
+        done.setup
+            .extend(plan.profiles.iter().map(|p| said("profile", &p.name)));
+        if runtime.is_empty() {
+            done.setup_note = init_application::NO_AGENTS_WITHOUT_RUNTIME.to_string();
+        } else {
+            done.setup
+                .extend(plan.agents.iter().map(|a| said("agent", &a.name)));
+            done.setup.push(said("default-agent", plan.default_agent));
+            done.setup_runtime = runtime;
+        }
+    }
+}
+
 impl InitIn<'_> {
     /// What the apply registers beside the project, as the daemon answers
     /// it: the companions her answers accepted (a project made now only),
@@ -311,6 +356,7 @@ impl InitIn<'_> {
                 });
             }
         }
+        made_setup(request, &mut done);
         for remote in &request.remotes {
             let outcome = self.deps.remote_create(&deps_application::CreateRequest {
                 name: remote.remote_id.clone(),
@@ -1008,7 +1054,11 @@ fn init_of_a_new_project_says_what_it_made_and_registers_the_default_remote() {
     assert_eq!(
         r.out,
         format!(
-            "Created ctxloom directory: /work/.ctxloom\nAdded remote \"ctxloom-default\": {DEFAULT_URL}\n{}\n",
+            "Created ctxloom directory: /work/.ctxloom\nAdded remote \"ctxloom-default\": {DEFAULT_URL}\n\
+             Created profile \"orchestrator\"\nCreated profile \"working\"\nCreated profile \"reader\"\n\
+             Created profile \"triage\"\nCreated profile \"distiller\"\nCreated profile \"reviewer-rust\"\n\
+             {}\n{}\n",
+            init_application::NO_AGENTS_WITHOUT_RUNTIME,
             init_application::NO_ADDITIONAL_REMOTES_ASKED
         )
     );
@@ -1070,6 +1120,7 @@ fn a_first_init_at_a_terminal_asks_for_the_output_directory_and_says_where_outpu
             init_application::OUTPUT_DIR_QUESTION.to_string(),
             init_application::PREMISED_QUESTION.to_string(),
             init_application::COMPANIONS_BY_NAME.to_string(),
+            init_application::RUNTIME_QUESTION.to_string(),
             init_application::DEFAULT_REMOTE_QUESTION.to_string(),
             init_application::MORE_REMOTES_QUESTION.to_string(),
         ]
@@ -1280,6 +1331,7 @@ fn init_at_a_terminal_adds_the_default_remote_and_each_repository_typed_until_a_
             "",
             "",
             "",
+            "",
             "https://example.com/a/b.git",
             "https://example.com/c/d.git",
             "",
@@ -1333,7 +1385,7 @@ fn init_at_a_terminal_that_declines_the_default_remote_adds_only_the_repositorie
     let person = Person {
         terminal: true,
         yes: false,
-        lines: &["", "", "", "", "https://example.com/a/b.git", ""],
+        lines: &["", "", "", "", "", "https://example.com/a/b.git", ""],
         ..Person::default()
     };
     let r = go_with(
@@ -1377,7 +1429,7 @@ fn init_at_a_terminal_that_declines_the_default_does_not_register_it() {
     let person = Person {
         terminal: true,
         yes: false,
-        lines: &["", "", "", "", "https://example.com/a/b.git", ""],
+        lines: &["", "", "", "", "", "https://example.com/a/b.git", ""],
         ..Person::default()
     };
     let out = said_at_a_terminal(&["init"], &person, fresh_with_origins);
@@ -1469,7 +1521,7 @@ fn init_in_json_at_a_terminal_has_no_not_asked_note() {
     let person = Person {
         terminal: true,
         yes: true,
-        lines: &["", "", "", "", ""],
+        lines: &["", "", "", "", "", ""],
         ..Person::default()
     };
     let mut out = Vec::new();
@@ -1498,6 +1550,126 @@ fn a_re_run_of_init_registers_no_default_remote_again() {
     });
     assert!(!out.contains("Added remote"), "{out}");
     assert!(out.contains("already exists"), "{out}");
+}
+
+/// At a terminal the runtime is asked once, after the other needs, and
+/// every default agent is made with the answer.
+#[test]
+fn init_at_a_terminal_asks_where_agents_run_once_and_says_where_they_run() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "container-rootless", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init"], &person, fresh_with_origins);
+    let asked = person.asked.lock().unwrap();
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|q| *q == init_application::RUNTIME_QUESTION)
+            .count(),
+        1,
+        "{asked:?}"
+    );
+    assert!(out.contains("Created profile \"orchestrator\""), "{out}");
+    assert!(out.contains("Created agent \"developer\""), "{out}");
+    assert!(out.contains("Agents run in: container-rootless"), "{out}");
+    assert!(out.contains("Default agent: orchestrator"), "{out}");
+    assert!(
+        !out.contains(init_application::NO_AGENTS_WITHOUT_RUNTIME),
+        "{out}"
+    );
+}
+
+/// `--runtime` answers it: no question, and the agents are made.
+#[test]
+fn init_with_runtime_asks_no_runtime_question_and_makes_the_agents() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init", "--runtime", "host"], &person, fresh_with_origins);
+    let asked = person.asked.lock().unwrap();
+    assert!(
+        !asked
+            .iter()
+            .any(|q| q == init_application::RUNTIME_QUESTION),
+        "{asked:?}"
+    );
+    assert!(out.contains("Agents run in: host"), "{out}");
+}
+
+#[test]
+fn init_off_a_terminal_with_runtime_makes_the_agents_and_asks_nothing() {
+    let person = Person::default();
+    let out = said_at_a_terminal(&["init", "--runtime", "host"], &person, fresh_with_origins);
+    assert!(out.contains("Created agent \"finder\""), "{out}");
+    assert!(out.contains("Agents run in: host"), "{out}");
+    assert!(person.asked.lock().unwrap().is_empty());
+}
+
+/// Off a terminal without `--runtime`: profiles, no agents, and it says so.
+#[test]
+fn init_off_a_terminal_without_runtime_makes_profiles_and_no_agents_and_says_so() {
+    let out = said_at_a_terminal(&["init"], &Person::default(), fresh_with_origins);
+    assert!(out.contains("Created profile \"working\""), "{out}");
+    assert!(!out.contains("Created agent"), "{out}");
+    assert!(
+        out.contains(init_application::NO_AGENTS_WITHOUT_RUNTIME),
+        "{out}"
+    );
+}
+
+/// `--bare` is a scaffold alone: no remote, no profiles, no agents, no
+/// runtime question.
+#[test]
+fn init_bare_makes_no_default_remote_profile_or_agent_and_asks_no_runtime() {
+    let person = Person {
+        terminal: true,
+        yes: true,
+        lines: &["", "", "", "", ""],
+        ..Person::default()
+    };
+    let out = said_at_a_terminal(&["init", "--bare"], &person, fresh_with_origins);
+    assert!(!out.contains("Created profile"), "{out}");
+    assert!(!out.contains("Created agent"), "{out}");
+    assert!(!out.contains("ctxloom-default"), "{out}");
+    let asked = person.asked.lock().unwrap();
+    assert!(
+        !asked
+            .iter()
+            .any(|q| q == init_application::RUNTIME_QUESTION),
+        "{asked:?}"
+    );
+}
+
+/// A re-run makes no profile or agent, and asks no runtime.
+#[test]
+fn a_re_run_of_init_makes_no_profile_or_agent() {
+    let out = said_at_a_terminal(&["init", "--runtime", "host"], &Person::default(), none);
+    assert!(!out.contains("Created"), "{out}");
+}
+
+/// In json the setup is in the one message.
+#[test]
+fn init_in_json_carries_the_setup_results_and_the_runtime() {
+    let r = go(
+        &["init", "--runtime", "host"],
+        Format::Json,
+        fresh_with_origins,
+    );
+    let said: serde_json::Value = serde_json::from_str(&r.out).unwrap();
+    let setup = said["setup"].as_array().expect("setup");
+    assert!(
+        setup
+            .iter()
+            .any(|s| s["kind"] == "agent" && s["name"] == "orchestrator"),
+        "{said}"
+    );
+    assert_eq!(said["setup_runtime"], "host", "{said}");
 }
 
 // Owner ruling 2026-11-19 (ruling 146): init answers ONE json message, the

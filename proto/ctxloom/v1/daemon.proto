@@ -966,6 +966,13 @@ message InitProjectRequest {
   // accepted ride `answers` already (`companion:<name>` confirmed, and the
   // by-name question's text) and are answered in `companions`.
   repeated InitRemote remotes = 3 [(google.api.field_behavior) = OPTIONAL];
+  // `--bare` (additive): the apply makes only the scaffold, with no default
+  // profiles or agents (the client sends no default remote either).
+  bool bare = 4 [(google.api.field_behavior) = OPTIONAL];
+  // `--runtime` (additive): where the default agents run, one of `host`,
+  // `container-rootless`, `container-rootful`; written into every agent. The
+  // `runtime` need's answer says the same; with neither, no agents are made.
+  string runtime = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // One `--remote` of `init`, as `CreateRemote` takes it (additive, 2026-11-20).
@@ -1050,6 +1057,26 @@ message InitProjectResponse {
   // repositories, and says so here; empty when it was asked, or on a re-run.
   // Set by the client, which knows whether it asked.
   string additional_remotes_note = 10;
+  // Additive: what came of each default profile and agent a first init made,
+  // in order; empty for `--bare` and a re-run.
+  repeated InitSetupResult setup = 11;
+  // Additive: why a first init made no agents (no runtime was chosen), else
+  // empty.
+  string setup_note = 12;
+  // Additive: the runtime written into every agent a first init made, else
+  // empty.
+  string setup_runtime = 13;
+}
+
+// What came of one default profile, agent, or the default agent's binding.
+message InitSetupResult {
+  // `profile`, `agent` or `default-agent`.
+  string kind = 1;
+  string name = 2;
+  // `created`, `already` or `failed`.
+  string outcome = 3;
+  // For `failed`, why.
+  Notice error = 4;
 }
 
 // `context assemble`: the context a run would get.

@@ -466,6 +466,42 @@ fn say_registered(
     Ok(())
 }
 
+/// What the apply answered of the default setup, said in text: each profile
+/// and agent made, where the agents run, the default agent, each write that
+/// failed (a warning), and why no agents were made when none were.
+fn say_setup(
+    done: &v1::InitProjectResponse,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    catalog: &Catalog,
+) -> Result<(), Failure> {
+    for made in &done.setup {
+        match (made.kind.as_str(), made.outcome.as_str()) {
+            ("profile", "created") => writeln!(out, "Created profile \"{}\"", made.name),
+            ("agent", "created") => writeln!(out, "Created agent \"{}\"", made.name),
+            ("default-agent", "created") => writeln!(out, "Default agent: {}", made.name),
+            _ => {
+                let why = Notice::text(format!(
+                    "failed to create {} \"{}\": {}",
+                    made.kind,
+                    made.name,
+                    made.error.as_ref().map_or("", |e| e.text.as_str())
+                ));
+                say_warning(&why, PROG, Format::Text, catalog, err);
+                Ok(())
+            }
+        }
+        .map_err(output)?;
+    }
+    if !done.setup_runtime.is_empty() {
+        writeln!(out, "Agents run in: {}", done.setup_runtime).map_err(output)?;
+    }
+    if !done.setup_note.is_empty() {
+        writeln!(out, "{}", done.setup_note).map_err(output)?;
+    }
+    Ok(())
+}
+
 fn init(
     uses: &UseCases<'_>,
     sub: &ArgMatches,
@@ -490,8 +526,15 @@ fn init(
     // answers, off one nobody does and each question keeps its suggestion
     // unwritten; then the apply creates the project whole.
     let at_terminal = uses.terminal.is_terminal();
+    let bare = sub.get_flag("bare");
+    let runtime = sub
+        .get_one::<String>("runtime")
+        .cloned()
+        .unwrap_or_default();
     let preview = uses.initializing.init_project(v1::InitProjectRequest {
         validate_only: true,
+        bare,
+        runtime: runtime.clone(),
         caller: v1::Caller::of(
             Some(uses.globals.clone()),
             Some(v1::Presentable {
@@ -521,6 +564,8 @@ fn init(
         etag: preview.etag.clone(),
         answers,
         remotes: remotes.list,
+        bare,
+        runtime,
         caller: v1::Caller::of(Some(uses.globals.clone()), None),
         ..v1::InitProjectRequest::default()
     })?;
@@ -541,6 +586,7 @@ fn init(
     } else {
         say_created(&done, out)?;
         say_registered(&done, catalog, out, err)?;
+        say_setup(&done, out, err, catalog)?;
         if !done.additional_remotes_note.is_empty() {
             writeln!(out, "{}", done.additional_remotes_note).map_err(output)?;
         }

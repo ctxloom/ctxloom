@@ -18,6 +18,15 @@ pub const RUNTIME_ID: &str = "runtime";
 /// into every agent init creates: never an inherited default.
 pub const RUNTIME_CHOICES: [&str; 3] = ["host", "container-rootless", "container-rootful"];
 
+/// What a first init says when it made profiles and no agents: no runtime
+/// was chosen, and an agent's runtime is never left to a default.
+pub const NO_AGENTS_WITHOUT_RUNTIME: &str =
+    "No agents were created: no runtime was chosen. Run `ctxloom init --runtime <host|container-rootless|container-rootful>`, or create them with `ctxloom agent create`.";
+
+/// What a first init says when it could not make its default setup at all.
+pub const SETUP_NOT_MADE: &str =
+    "The default profiles and agents were not created: the project could not be read.";
+
 /// A language a project's root files show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {

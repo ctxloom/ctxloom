@@ -11,6 +11,8 @@ publish.workspace = true
 exit-code.workspace = true
 coded-diagnostic.workspace = true
 ctxloom-ports.workspace = true
+# The runtime words the setup question offers: the axes' one home.
+isolation-axes.workspace = true
 
 [dev-dependencies]
 presentation = { workspace = true, features = ["test-support"] }

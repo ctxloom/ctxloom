@@ -3169,6 +3169,7 @@ dependencies = [
  "ctxloom-ports",
  "deps-application",
  "exit-code",
+ "isolation-axes",
  "mutants",
  "presentation",
 ]

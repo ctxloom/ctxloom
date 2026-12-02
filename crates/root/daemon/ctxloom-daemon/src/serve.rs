@@ -1050,6 +1050,15 @@ fn served(
                 home: home.to_path_buf(),
                 edge: Arc::clone(edge),
             }))
+            // A project's seal key moved to and from a file by the daemon
+            // (ONE WRITER): the keys are the daemon's alone.
+            .keying(Arc::new(super::key_files::KeyFiles {
+                fs: Arc::clone(fs),
+                home: home.to_path_buf(),
+                facts: Arc::new(super::project_secrets::Registered {
+                    index: kept.index.clone().unwrap_or_default(),
+                }),
+            }))
             // A project with a store of its own from before the one store is
             // refused at its resolution (T17).
             .refusing_legacy_stores(Arc::new(crate::LegacyStores {

@@ -24,6 +24,7 @@ mod approvals;
 mod caller;
 mod caller_wake;
 mod client;
+mod keys;
 mod session_client;
 mod trust;
 mod waker;
@@ -41,6 +42,7 @@ pub use daemon_api_contract::{
     deps_error, launch, library_refusal, rejection_of, setup_error, ApiError, ApiRefusal,
     ApiRejection, LibraryWriteRequest, Rejection, RemovalRejection, TRUST_INDEX,
 };
+pub use keys::KeyWrites;
 pub use library_api::premise::{render_premise_index, Shown};
 pub use run_ports::{wake_line, wake_nonce, WakePost};
 pub use session_client::{

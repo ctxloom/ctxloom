@@ -182,6 +182,31 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("ImportSessions")) })
     }
+    /// `ExportSealKey` (ONE WRITER): an edge that serves none fails it.
+    fn export_seal_key(
+        &self,
+        request: v1::ExportSealKeyRequest,
+    ) -> Answer<'_, v1::ExportSealKeyResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("ExportSealKey")) })
+    }
+    /// `ImportSealKey` (ONE WRITER): as `ExportSealKey`.
+    fn import_seal_key(
+        &self,
+        request: v1::ImportSealKeyRequest,
+    ) -> Answer<'_, v1::ImportSealKeyResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("ImportSealKey")) })
+    }
+    /// `ReplaceSealKey`: an edge serves it only in a `purge` build.
+    #[cfg(feature = "purge")]
+    fn replace_seal_key(
+        &self,
+        request: v1::ReplaceSealKeyRequest,
+    ) -> Answer<'_, v1::ReplaceSealKeyResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("ReplaceSealKey")) })
+    }
     /// `GetTranscript` (slice 3 step 5); an edge that serves none fails it.
     fn get_transcript(&self, request: v1::GetTranscriptRequest) -> Answer<'_, v1::Transcript> {
         let _ = request;
@@ -521,6 +546,37 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             self.open()?;
             Api::import_sessions(self, request).await
+        })
+    }
+
+    fn export_seal_key(
+        &self,
+        request: v1::ExportSealKeyRequest,
+    ) -> Answer<'_, v1::ExportSealKeyResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::export_seal_key(self, request).await
+        })
+    }
+
+    fn import_seal_key(
+        &self,
+        request: v1::ImportSealKeyRequest,
+    ) -> Answer<'_, v1::ImportSealKeyResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::import_seal_key(self, request).await
+        })
+    }
+
+    #[cfg(feature = "purge")]
+    fn replace_seal_key(
+        &self,
+        request: v1::ReplaceSealKeyRequest,
+    ) -> Answer<'_, v1::ReplaceSealKeyResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::replace_seal_key(self, request).await
         })
     }
 
@@ -1066,6 +1122,9 @@ pub struct Api<E> {
     pub(crate) sealing: Option<Arc<dyn run_ports::Sealing>>,
     /// What imports Go's sessions (ONE WRITER); none, `ImportSessions` fails.
     pub(crate) imports: Option<Arc<dyn crate::Imports>>,
+    /// What moves a project's seal key to and from a file (ONE WRITER); none,
+    /// the key RPCs fail.
+    pub(crate) keys: Option<Arc<dyn crate::Keys>>,
     /// What refuses a project with a store of its own from before the one
     /// store; none, no project is refused.
     pub(crate) legacy_stores: Option<Arc<dyn crate::LegacyStores>>,
@@ -1129,6 +1188,7 @@ impl<E: Edge + 'static> Api<E> {
             launch_plans: None,
             sealing: None,
             imports: None,
+            keys: None,
             legacy_stores: None,
             terminals: None,
             trusting: None,

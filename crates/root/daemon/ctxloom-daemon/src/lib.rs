@@ -15,6 +15,7 @@ mod heartbeat;
 mod hosted_oneshots;
 mod hosted_terminals;
 mod imports;
+mod key_files;
 mod launch_plans;
 mod project_secrets;
 mod run_record;

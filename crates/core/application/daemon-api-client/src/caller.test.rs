@@ -11,6 +11,7 @@ use prost::Message;
 use sessions_proto::v1 as wire;
 
 use super::{reason_of, urgency_of, Caller};
+use crate::KeyWrites as _;
 use crate::{ApiRejection, CallError, Rejection};
 
 const ME: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
@@ -322,6 +323,33 @@ impl DaemonApi for Fake {
         Ok(v1::ImportSessionsResponse {
             already: vec![r.request_id],
             ..v1::ImportSessionsResponse::default()
+        })
+    }
+
+    async fn export_seal_key(
+        &self,
+        r: v1::ExportSealKeyRequest,
+    ) -> Result<v1::ExportSealKeyResponse, Called> {
+        self.ask(&format!(
+            "export-key {} {} {}",
+            r.project, r.path, r.request_id
+        ));
+        Ok(v1::ExportSealKeyResponse {
+            key_id: "k-1".to_string(),
+        })
+    }
+
+    async fn import_seal_key(
+        &self,
+        r: v1::ImportSealKeyRequest,
+    ) -> Result<v1::ImportSealKeyResponse, Called> {
+        self.ask(&format!(
+            "import-key {} {} {}",
+            r.project, r.path, r.request_id
+        ));
+        Ok(v1::ImportSealKeyResponse {
+            key_id: "k-1".to_string(),
+            installed: true,
         })
     }
 
@@ -2020,4 +2048,39 @@ async fn an_import_is_asked_of_the_daemon_under_the_calls_id() {
     let imported = world.user(false).import().await.unwrap();
     assert_eq!(imported.already, ["id-1"]);
     assert_eq!(world.asked(), ["1:import id-1"]);
+}
+
+// A key export is the daemon's: it is asked the project named, else the
+// caller's own, the absolute path and an id minted for the call; the answer
+// holds the key's id.
+#[tokio::test]
+async fn a_key_export_is_asked_of_the_daemon_for_the_named_project_under_the_calls_id() {
+    let world = World::new();
+    let caller = world.user(false);
+    let named = caller
+        .export_key(Some("other-project"), "/out/k")
+        .await
+        .unwrap();
+    assert_eq!(named.key_id, "k-1");
+    let own = caller.export_key(None, "/out/k").await.unwrap();
+    assert_eq!(own.key_id, "k-1");
+    let asked = world.asked();
+    assert_eq!(asked[0], "1:export-key other-project /out/k id-1");
+    assert!(
+        asked[1].contains(":export-key calm-quiet-heron /out/k id-2"),
+        "{asked:?}"
+    );
+    assert!(!asked[1].contains("other-project"), "{asked:?}");
+}
+
+#[tokio::test]
+async fn a_key_import_is_asked_of_the_daemon_under_the_calls_id() {
+    let world = World::new();
+    let done = world
+        .user(false)
+        .import_key(Some("demo"), "/in/k")
+        .await
+        .unwrap();
+    assert!(done.installed);
+    assert_eq!(world.asked(), ["1:import-key demo /in/k id-1"]);
 }

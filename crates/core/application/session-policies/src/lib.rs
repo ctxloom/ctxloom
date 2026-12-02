@@ -291,6 +291,7 @@ pub fn notice(
             ),
             requester: None,
             in_reply_to: None,
+            record_unwakeable: true,
         },
     })
 }
@@ -326,6 +327,7 @@ pub fn drain_guidance(
             text: DRAIN_GUIDANCE.to_string(),
             requester: None,
             in_reply_to: None,
+            record_unwakeable: false,
         },
     })
 }

@@ -125,6 +125,7 @@ impl<E: Edge + 'static> Api<E> {
             text: request.text,
             requester: self.requester_of(&request.requester).await?,
             in_reply_to: Some(request.in_reply_to).filter(|id| !id.is_empty()),
+            record_unwakeable: false,
         };
         let applied = self.command_session(&target, &command, &message_id).await?;
         Ok(v1::SendMessageResponse {

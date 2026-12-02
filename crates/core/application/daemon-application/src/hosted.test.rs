@@ -1418,6 +1418,7 @@ async fn a_queued_turn_is_fed_its_first_message_then_the_rest_joined() {
         text: format!("text of {id}"),
         requester: None,
         in_reply_to: None,
+        record_unwakeable: false,
     };
     world.handle(CHILD, send("m-wake", Delivery::Wake)).await;
     world.handle(CHILD, send("m-steer", Delivery::Steer)).await;
@@ -2411,6 +2412,7 @@ async fn a_hosted_childs_turn_is_in_flight_until_it_ends() {
                 text: "go".to_string(),
                 requester: None,
                 in_reply_to: None,
+                record_unwakeable: false,
             },
         )
         .await;
@@ -2466,6 +2468,7 @@ fn wake(id: &str) -> sessions::SendMessage {
         text: format!("text of {id}"),
         requester: None,
         in_reply_to: None,
+        record_unwakeable: false,
     }
 }
 
@@ -3395,6 +3398,7 @@ async fn a_parked_child_takes_a_steer_and_holds_a_wake_for_the_resumed_session()
                 text: "fyi".to_string(),
                 requester: None,
                 in_reply_to: None,
+                record_unwakeable: false,
             },
         )
         .await;
@@ -3412,6 +3416,7 @@ async fn a_parked_child_takes_a_steer_and_holds_a_wake_for_the_resumed_session()
                 text: "stop".to_string(),
                 requester: None,
                 in_reply_to: None,
+                record_unwakeable: false,
             },
         )
         .await;

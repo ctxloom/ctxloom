@@ -475,6 +475,17 @@ fn a_notice_redelivered_is_one_message() {
     assert_eq!(sent(&mut owner, sent_notice.book()), None);
 }
 
+// A notice to the owner is the daemon's own and is recorded even when the
+// owner has no watch open; the drain's guidance to a child is not.
+#[test]
+fn only_the_owners_notice_is_recorded_for_an_owner_nobody_watches() {
+    let every = [Delivery::Wake, Delivery::Steer, Delivery::Interrupt];
+    let told = notice(&at(OTHER), "kid", &at(OWNER), &ended(true), &every).unwrap();
+    assert!(told.command.record_unwakeable);
+    let guided = drain_guidance(&at(CHILD), 2, &every).unwrap();
+    assert!(!guided.command.record_unwakeable);
+}
+
 // ------------------------------------------------- who a message is from
 
 // A message the daemon minted (a notice, the drain's guidance) is told

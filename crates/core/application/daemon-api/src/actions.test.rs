@@ -152,8 +152,9 @@ async fn a_word_that_is_no_delivery_is_refused_as_a_name_invalid_for_it() {
     assert_eq!(bad.name, "nonsense");
 }
 
-// The terminal wake: a primary no MCP server watches takes an inform alone,
-// said as its own typed refusal; nothing is written.
+// The terminal wake: a primary no MCP server watches takes no send an agent
+// or the user makes, said as its own typed refusal; nothing is written. The
+// request has no way to ask for the daemon-only record-without-wake.
 #[tokio::test]
 async fn a_wake_to_a_primary_nobody_watches_is_refused_and_writes_nothing() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);

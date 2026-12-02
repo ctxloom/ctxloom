@@ -40,6 +40,7 @@ async fn send(f: &Fixture, id: &str, text: &str) {
         text: text.to_string(),
         requester: None,
         in_reply_to: None,
+        record_unwakeable: false,
     };
     let book = sessions::keyed_book(cover, &send, &format!("send:{id}"));
     f.world.handle(book).await.unwrap();

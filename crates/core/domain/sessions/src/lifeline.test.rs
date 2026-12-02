@@ -444,6 +444,7 @@ fn a_reopened_session_takes_messages_again() {
         text: "after the reopen".to_string(),
         requester: None,
         in_reply_to: None,
+        record_unwakeable: false,
     });
     assert!(sent.is_ok(), "{sent:?}");
 }

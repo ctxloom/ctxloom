@@ -117,8 +117,14 @@ pub(crate) fn message_sent(
         owner_may(held, send.requester.as_ref())?;
     }
     // No watch of a primary is open: nothing starts a turn on it, so no
-    // delivery reaches it.
-    if held.owner.is_none() && !wakeable(held) {
+    // delivery reaches it. A daemon's notice is recorded all the same, as
+    // pending with no wake and no run owed: the primary's prompt hook
+    // delivers it at its next turn.
+    let unwatched_primary = held.owner.is_none() && !wakeable(held);
+    if unwatched_primary && send.record_unwakeable && send.delivery == Delivery::Wake {
+        return Ok((sent(send), None));
+    }
+    if unwatched_primary {
         return Err(SessionRejection::NotWakeable {
             harp: held.harp.clone(),
         });
@@ -140,16 +146,18 @@ pub(crate) fn message_sent(
         reason: "wake".to_string(),
         runtime: held.runtime.clone(),
     });
-    Ok((
-        MessageSent {
-            message_id: send.message_id.clone(),
-            delivery: send.delivery,
-            text: send.text.clone(),
-            sender: send.requester.clone(),
-            in_reply_to: send.in_reply_to.clone(),
-        },
-        owed,
-    ))
+    Ok((sent(send), owed))
+}
+
+/// The message `send` records.
+fn sent(send: &SendMessage) -> MessageSent {
+    MessageSent {
+        message_id: send.message_id.clone(),
+        delivery: send.delivery,
+        text: send.text.clone(),
+        sender: send.requester.clone(),
+        in_reply_to: send.in_reply_to.clone(),
+    }
 }
 
 /// What a clear records: refused on a closed session and from a session that

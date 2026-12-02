@@ -312,6 +312,7 @@ fn prompt(child: &SessionRef, text: &str) -> Option<Sent> {
                 text: text.to_string(),
                 requester: None,
                 in_reply_to: None,
+                record_unwakeable: false,
             },
         }
         .into(),
@@ -410,6 +411,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                             ),
                             requester: None,
                             in_reply_to: None,
+                            record_unwakeable: true,
                         },
                     }
                     .into(),
@@ -434,6 +436,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                         ),
                         requester: None,
                         in_reply_to: None,
+                        record_unwakeable: true,
                     },
                 }
                 .into(),

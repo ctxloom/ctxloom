@@ -163,6 +163,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 text: budget_notice(harp, recent),
                 requester: None,
                 in_reply_to: None,
+                record_unwakeable: true,
             },
         });
         match self.send(&told).await {

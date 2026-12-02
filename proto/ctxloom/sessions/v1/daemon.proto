@@ -109,6 +109,12 @@ message SendMessage {
   // The id of the message this one answers, when it is an answer: a question
   // is a send, its answer a send back naming it (additive).
   optional string in_reply_to = 6;
+  // Set by the daemon's own notices alone (no request carries it): a wake to
+  // a primary no watch of which is open is still recorded, as pending with
+  // no wake issued and no run owed, for the session's prompt hook to deliver
+  // at its next turn. Every other send to such a primary is refused
+  // `SessionNotWakeable`.
+  bool record_unwakeable = 7;
 }
 
 // Ask the session to clear its conversation between tasks (D16, D17, M1):

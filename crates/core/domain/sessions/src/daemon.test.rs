@@ -60,6 +60,7 @@ fn send(id: &str, delivery: Delivery, requester: Option<&str>) -> SendMessage {
         text: format!("text of {id}"),
         requester: requester.map(at),
         in_reply_to: None,
+        record_unwakeable: false,
     }
 }
 
@@ -357,6 +358,40 @@ fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
     let (code, args) = watched.run(send("m2", Delivery::Steer, None)).unwrap_err();
     assert_eq!(code, "sessions-delivery-unsupported");
     assert_eq!(args["takes"], "wake");
+}
+
+// A daemon's notice (`record_unwakeable`) to a primary no watch of which is
+// open is recorded as pending with no wake and no run owed: the primary's
+// prompt hook delivers it at its next turn.
+#[test]
+fn a_daemon_notice_to_an_unwatched_primary_is_recorded_without_a_wake() {
+    let mut unwatched = Session::minted();
+    let notice = SendMessage {
+        record_unwakeable: true,
+        ..send("notice:1", Delivery::Wake, None)
+    };
+    let events = unwatched.run(notice).unwrap();
+    assert_eq!(events.len(), 1, "no incarnation owed: {events:?}");
+    assert!(matches!(&events[0], SessionEvent::MessageSent(m) if m.message_id == "notice:1"));
+}
+
+// The no-wake path is the daemon's notices' alone, and a wake's only: the
+// flag on any other delivery, or its absence, leaves the refusal.
+#[test]
+fn record_unwakeable_reaches_only_a_wake_and_only_when_set() {
+    let mut unwatched = Session::minted();
+    for delivery in [Delivery::Steer, Delivery::Urgent, Delivery::Interrupt] {
+        let flagged = SendMessage {
+            record_unwakeable: true,
+            ..send("m1", delivery, None)
+        };
+        let (code, _) = unwatched.run(flagged).unwrap_err();
+        assert_eq!(code, "sessions-not-wakeable", "{delivery:?}");
+    }
+    let (code, _) = unwatched
+        .run(send("m2", Delivery::Wake, Some(OWNER)))
+        .unwrap_err();
+    assert_eq!(code, "sessions-not-wakeable", "an agent's wake, unflagged");
 }
 
 // M2: a wake to an open session with no open incarnation owes the next one

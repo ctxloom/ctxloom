@@ -4,7 +4,7 @@ use std::sync::Arc;
 use file_system::{Fs, Perms, Rooted};
 use run_ports::{KeySet, ProjectEvidence, ProjectSecrets, Sealer, SealingError};
 
-use super::{values_of, AngzarrSealer, DotenvSecrets};
+use super::{stored_key_path, AngzarrSealer, StoredSecrets};
 
 const KEY: &str = "0101010101010101010101010101010101010101010101010101010101010101";
 const OTHER: &str = "0303030303030303030303030303030303030303030303030303030303030303";
@@ -16,8 +16,15 @@ fn host() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os, Path::new(top)).unwrap())
 }
 
-/// A project root holding the `.env` `text`, if any.
-fn project(text: Option<&str>) -> (Rooted, ProjectEvidence) {
+fn evidence() -> ProjectEvidence {
+    ProjectEvidence {
+        project_id: "p-1".to_string(),
+    }
+}
+
+/// A project root holding the `.env` `text`, if any: a file no key is read
+/// from.
+fn project(text: Option<&str>) -> Rooted {
     let root = Rooted::temp().unwrap();
     if let Some(text) = text {
         host()
@@ -28,12 +35,7 @@ fn project(text: Option<&str>) -> (Rooted, ProjectEvidence) {
             )
             .unwrap();
     }
-    let evidence = ProjectEvidence {
-        project_id: "p-1".to_string(),
-        root: root.root().display().to_string(),
-        trusted: true,
-    };
-    (root, evidence)
+    root
 }
 
 /// ctxloom's home, a directory of its own.
@@ -41,19 +43,34 @@ fn home() -> Rooted {
     Rooted::temp().unwrap()
 }
 
-/// The secrets of a trusted project whose `.env` holds `text`, ctxloom's home
-/// a fresh one.
-fn keys(text: &str) -> KeySet {
-    let (_root, evidence) = project(Some(text));
+/// Writes `text` as the stored key of project `p-1` under `home`.
+fn store_key(home: &Path, text: &str) {
+    let path = stored_key_path(home, "p-1");
+    host()
+        .create_dir_all(path.parent().unwrap(), os::Mode::from_bits(0o700))
+        .unwrap();
+    host()
+        .write_atomic(
+            &path,
+            text.as_bytes(),
+            Perms::Exact(os::Mode::from_bits(0o600)),
+        )
+        .unwrap();
+}
+
+/// The key set of a project whose stored key is `key`, ctxloom's home a
+/// fresh one.
+fn keys(key: &str) -> KeySet {
     let home = home();
-    DotenvSecrets::new(host(), home.root())
-        .key_set("demo", &evidence)
+    store_key(home.root(), key);
+    StoredSecrets::new(host(), home.root())
+        .key_set("demo", &evidence())
         .unwrap()
 }
 
 #[test]
 fn a_secret_sealed_opens_with_the_same_set_and_is_not_the_secret() {
-    let set = keys(&format!("CTXLOOM_SEAL_KEY={KEY}\n"));
+    let set = keys(KEY);
     let sealed = AngzarrSealer
         .seal(&set, "ANTHROPIC_API_KEY", b"sk-ant-secret")
         .unwrap();
@@ -68,7 +85,7 @@ fn a_secret_sealed_opens_with_the_same_set_and_is_not_the_secret() {
 
 #[test]
 fn a_sealed_value_opens_for_its_own_field_alone() {
-    let set = keys(&format!("CTXLOOM_SEAL_KEY={KEY}\n"));
+    let set = keys(KEY);
     let sealed = AngzarrSealer.seal(&set, "A", b"v").unwrap();
     assert!(matches!(
         AngzarrSealer.open(&set, "B", &sealed),
@@ -78,7 +95,7 @@ fn a_sealed_value_opens_for_its_own_field_alone() {
 
 #[test]
 fn sealing_twice_gives_two_values() {
-    let set = keys(&format!("CTXLOOM_SEAL_KEY={KEY}\n"));
+    let set = keys(KEY);
     assert_ne!(
         AngzarrSealer.seal(&set, "A", b"v").unwrap(),
         AngzarrSealer.seal(&set, "A", b"v").unwrap()
@@ -87,9 +104,9 @@ fn sealing_twice_gives_two_values() {
 
 #[test]
 fn a_value_sealed_to_a_key_the_set_lost_is_an_unknown_key_naming_its_id() {
-    let old = keys(&format!("CTXLOOM_SEAL_KEY={OLD}\n"));
+    let old = keys(OLD);
     let sealed = AngzarrSealer.seal(&old, "A", b"v").unwrap();
-    let now = keys(&format!("CTXLOOM_SEAL_KEY={KEY}\n"));
+    let now = keys(KEY);
     let Err(SealingError::UnknownKey { key_id, .. }) = AngzarrSealer.open(&now, "A", &sealed)
     else {
         panic!("an unknown key");
@@ -98,23 +115,8 @@ fn a_value_sealed_to_a_key_the_set_lost_is_an_unknown_key_naming_its_id() {
 }
 
 #[test]
-fn a_rotated_key_still_opens_what_its_predecessor_sealed() {
-    let old = keys(&format!("CTXLOOM_SEAL_KEY={OLD}\n"));
-    let sealed = AngzarrSealer.seal(&old, "A", b"v").unwrap();
-    let rotated = keys(&format!(
-        "CTXLOOM_SEAL_KEY={KEY}\nCTXLOOM_SEAL_KEY_PREVIOUS={OLD}, {OTHER}\n"
-    ));
-    assert_eq!(
-        rotated.current().id,
-        keys(&format!("CTXLOOM_SEAL_KEY={KEY}")).current().id
-    );
-    assert_eq!(rotated.earlier().len(), 2);
-    assert_eq!(AngzarrSealer.open(&rotated, "A", &sealed).unwrap(), b"v");
-}
-
-#[test]
 fn a_key_set_names_its_keys_by_id_and_fingerprint_and_debug_shows_no_key() {
-    let set = keys(&format!("CTXLOOM_SEAL_KEY={KEY}\n"));
+    let set = keys(KEY);
     assert!(set.current().id.starts_with("k-"));
     assert_eq!(set.current().fingerprint.len(), 32);
     assert!(!format!("{set:?}").contains(KEY));
@@ -123,13 +125,13 @@ fn a_key_set_names_its_keys_by_id_and_fingerprint_and_debug_shows_no_key() {
 }
 
 // Owner ruling 2026-11-27: ctxloom generates a project's key at its first
-// sealing and keeps it itself, whatever the project's `.env` says or lacks.
+// sealing and keeps it itself.
 #[test]
-fn a_project_with_no_env_a_keyless_one_or_an_untrusted_one_gets_the_key_ctxloom_generated() {
+fn a_project_with_no_stored_key_gets_one_generated_and_kept() {
     let home = home();
-    let secrets = DotenvSecrets::new(host(), home.root());
-    let (_none, evidence) = project(None);
-    let generated = secrets.key_set("demo", &evidence).unwrap();
+    let secrets = StoredSecrets::new(host(), home.root());
+    let root = project(None);
+    let generated = secrets.key_set("demo", &evidence()).unwrap();
     let key_file = home.root().join("projects/p-1/seal.key");
     assert!(
         host().exists(&key_file).unwrap(),
@@ -138,30 +140,17 @@ fn a_project_with_no_env_a_keyless_one_or_an_untrusted_one_gets_the_key_ctxloom_
     assert_eq!(host().read_to_string(&key_file).unwrap().trim().len(), 64);
     // the same key every time, and the repository holds none of it
     assert_eq!(
-        secrets.key_set("demo", &evidence).unwrap().current().id,
+        secrets.key_set("demo", &evidence()).unwrap().current().id,
         generated.current().id
     );
-    assert_eq!(host().read_dir(Path::new(&evidence.root)).unwrap().len(), 0);
-    let (_keyless, evidence) = project(Some("OTHER=1\n"));
-    assert_eq!(
-        secrets.key_set("demo", &evidence).unwrap().current().id,
-        generated.current().id,
-        "a keyless .env judges nothing"
-    );
-    // an untrusted project's `.env` is held back: its key is not used
-    let (_untrusted, mut evidence) = project(Some(&format!("CTXLOOM_SEAL_KEY={KEY}")));
-    evidence.trusted = false;
-    let held = secrets.key_set("demo", &evidence).unwrap();
-    assert_eq!(held.current().id, generated.current().id);
-    assert!(held.earlier().is_empty());
+    assert_eq!(host().read_dir(root.root()).unwrap().len(), 0);
 }
 
 #[test]
 fn the_generated_key_is_private_to_its_owner() {
     let home = home();
-    let (_root, evidence) = project(None);
-    DotenvSecrets::new(host(), home.root())
-        .key_set("demo", &evidence)
+    StoredSecrets::new(host(), home.root())
+        .key_set("demo", &evidence())
         .unwrap();
     // where the host keeps modes (none on Windows)
     if let Some(mode) = host()
@@ -173,23 +162,32 @@ fn the_generated_key_is_private_to_its_owner() {
     }
 }
 
-// A trusted project's own key overrides the generated one, which still opens
-// what it sealed (an override set after the first launches loses nothing).
+// The `.env` is not a key source: a project's `.env` naming seal keys, with
+// no env template anywhere, changes nothing about the key, and no key of it
+// rides beside the stored one.
 #[test]
-fn a_trusted_envs_key_overrides_the_generated_one_which_still_opens_what_it_sealed() {
+fn the_canary_test_template_free() {
     let home = home();
-    let secrets = DotenvSecrets::new(host(), home.root());
-    let (_none, evidence) = project(None);
-    let generated = secrets.key_set("demo", &evidence).unwrap();
-    let sealed = AngzarrSealer.seal(&generated, "A", b"v").unwrap();
-    let (_own, evidence) = project(Some(&format!("CTXLOOM_SEAL_KEY={KEY}\n")));
-    let own = secrets.key_set("demo", &evidence).unwrap();
+    store_key(home.root(), KEY);
+    let root = project(Some(&format!(
+        "CTXLOOM_SEAL_KEY={OTHER}\nCTXLOOM_SEAL_KEY_PREVIOUS={OLD}\nexport CTXLOOM_SEAL_KEY={OTHER}\n"
+    )));
+    let set = StoredSecrets::new(host(), home.root())
+        .key_set("demo", &evidence())
+        .unwrap();
+    assert!(host().exists(&root.root().join(".env")).unwrap());
     assert_eq!(
-        own.current().id,
-        keys(&format!("CTXLOOM_SEAL_KEY={KEY}")).current().id
+        set.current().id,
+        keys(KEY).current().id,
+        "the stored key stands"
     );
-    assert_ne!(own.current().id, generated.current().id);
-    assert_eq!(AngzarrSealer.open(&own, "A", &sealed).unwrap(), b"v");
+    assert_ne!(set.current().id, keys(OTHER).current().id);
+    assert!(
+        set.earlier().is_empty(),
+        "no key of the .env rides beside it"
+    );
+    let sealed = AngzarrSealer.seal(&set, "A", b"v").unwrap();
+    assert_eq!(AngzarrSealer.open(&set, "A", &sealed).unwrap(), b"v");
 }
 
 // Two first launches of one project race to ONE key: the file is moved in
@@ -198,12 +196,12 @@ fn a_trusted_envs_key_overrides_the_generated_one_which_still_opens_what_it_seal
 fn concurrent_first_sealings_make_one_key() {
     let home = Arc::new(home());
     let barrier = Arc::new(std::sync::Barrier::new(8));
-    let (_root, evidence) = project(None);
+    let evidence = evidence();
     let handles: Vec<_> = (0..8)
         .map(|_| {
             let (home, barrier, evidence) = (home.clone(), barrier.clone(), evidence.clone());
             std::thread::spawn(move || {
-                let secrets = DotenvSecrets::new(host(), home.root());
+                let secrets = StoredSecrets::new(host(), home.root());
                 barrier.wait();
                 secrets
                     .key_set("demo", &evidence)
@@ -228,8 +226,8 @@ fn concurrent_first_sealings_make_one_key() {
 #[test]
 fn a_project_name_that_is_a_path_has_no_key_directory() {
     let home = home();
-    let secrets = DotenvSecrets::new(host(), home.root());
-    let (_root, mut evidence) = project(None);
+    let secrets = StoredSecrets::new(host(), home.root());
+    let mut evidence = evidence();
     evidence.project_id = "../escape".to_string();
     assert!(matches!(
         secrets.key_set("demo", &evidence),
@@ -238,26 +236,22 @@ fn a_project_name_that_is_a_path_has_no_key_directory() {
     assert!(!host().exists(&home.root().join("escape")).unwrap());
 }
 
+// A stored key that is no key is refused naming the project and the stored
+// key's path, never the value and never `.env`.
 #[test]
-fn a_key_that_is_no_key_is_refused_naming_the_project_not_the_value() {
+fn a_key_that_is_no_key_is_refused_naming_the_stored_path_not_the_value() {
     for bad in ["not hex", "0101", &"zz".repeat(32)] {
-        let (_root, evidence) = project(Some(&format!("CTXLOOM_SEAL_KEY={bad}\n")));
         let home = home();
-        let error = DotenvSecrets::new(host(), home.root())
-            .key_set("demo", &evidence)
+        store_key(home.root(), bad);
+        let error = StoredSecrets::new(host(), home.root())
+            .key_set("demo", &evidence())
             .unwrap_err();
-        assert!(matches!(&error, SealingError::BadKey { project, .. } if project == "demo"));
+        let stored = stored_key_path(home.root(), "p-1").display().to_string();
+        assert!(
+            matches!(&error, SealingError::BadKey { project, file } if project == "demo" && *file == stored),
+            "{error:?}"
+        );
         assert!(!error.to_string().contains(bad));
+        assert!(!error.to_string().contains(".env"));
     }
-}
-
-#[test]
-fn the_names_asked_are_read_from_plain_quoted_and_exported_lines() {
-    let found = values_of(
-        "# a comment\nOTHER=1\nCTXLOOM_SEAL_KEY=abc\nexport CTXLOOM_SEAL_KEY_PREVIOUS=\"d, e\"\n#CTXLOOM_X=1\nCTXLOOM_Y\n",
-        &["CTXLOOM_SEAL_KEY", "CTXLOOM_SEAL_KEY_PREVIOUS", "CTXLOOM_X", "CTXLOOM_Y"],
-    );
-    assert_eq!(found["CTXLOOM_SEAL_KEY"], "abc");
-    assert_eq!(found["CTXLOOM_SEAL_KEY_PREVIOUS"], "d, e");
-    assert_eq!(found.len(), 2, "no commented line or bare name is read");
 }

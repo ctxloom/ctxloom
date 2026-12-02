@@ -985,7 +985,7 @@ fn trusting(kept: &Projectors, (home, temp): (&Path, &Path)) -> daemon_api::Trus
 }
 
 /// The daemon's sealing: each project's key set, the key ctxloom generated for
-/// it or the one its trusted `.env` names, cached by the file's stat, the ids
+/// it, cached by the key file's stat, the ids
 /// of its keys told to the project's stream through the core's own edge.
 fn project_sealing(
     fs: &Arc<dyn Fs>,
@@ -993,15 +993,15 @@ fn project_sealing(
     home: &Path,
 ) -> Arc<dyn run_ports::Sealing> {
     let index = kept.index.clone().unwrap_or_default();
-    let secrets = ctxloom_sealing::DotenvSecrets::new(Arc::clone(fs), home);
+    let secrets = ctxloom_sealing::StoredSecrets::new(Arc::clone(fs), home);
     Arc::new(sealing_application::ProjectSealing::new(
         Arc::new(super::project_secrets::Registered {
             index: index.clone(),
-            trusts: kept.trusts.clone().unwrap_or_default(),
         }),
         Arc::new(super::project_secrets::Cached::new(
             Arc::clone(fs),
             Arc::new(secrets),
+            home,
         )),
         Arc::new(ctxloom_sealing::AngzarrSealer),
         Arc::new(super::project_secrets::Announcing {

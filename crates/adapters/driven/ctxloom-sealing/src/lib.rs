@@ -1,20 +1,16 @@
-//! The driven adapters of per-project seal keys (owner ruling 2026-11-27):
-//! [`DotenvSecrets`], which gives a project the key ctxloom generated and
-//! keeps for it (`<home>/projects/<id>/seal.key`, made at its first sealing)
-//! unless its TRUSTED `.env` (the live project root, read only,
-//! `CTXLOOM_SEAL_KEY` and `CTXLOOM_SEAL_KEY_PREVIOUS`) names its own, as an
-//! opaque [`run_ports::KeySet`], and
+//! The driven adapters of per-project seal keys: [`StoredSecrets`], which
+//! gives a project the key ctxloom generated and keeps for it
+//! (`<home>/projects/<id>/seal.key`, made at its first sealing) as an opaque
+//! one-key [`run_ports::KeySet`]. No file of the project (its `.env`
+//! included) is a key source, and this crate opens none. And
 //! [`AngzarrSealer`], which seals and opens with one over angzarr-sealed
 //! (RFC 9180 HPKE to the key's own public half, the OS random source). All
 //! key material and crypto are here and nowhere else.
 //!
-//! A key is 64 hexadecimal digits, an X25519 private key. Earlier keys kept
-//! for opening what they sealed ride beside the current one: sealing always
-//! uses the current (rotation is a KeySet's, `angzarr_sealed::KeySet`). A
-//! key's id is derived from its public half, so the id on a sealed value
-//! names the key that opens it.
+//! A key is 64 hexadecimal digits, an X25519 private key. A key's id is
+//! derived from its public half, so the id on a sealed value names the key
+//! that opens it.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -23,15 +19,6 @@ use file_system::Fs;
 use prost::Message;
 use run_ports::{KeyInfo, ProjectEvidence, ProjectSecrets, Sealer, SealingError};
 use sha2::{Digest, Sha256};
-
-/// The name a project's `.env` gives its current seal key.
-pub const SEAL_KEY_VARIABLE: &str = "CTXLOOM_SEAL_KEY";
-
-/// The name a project's `.env` gives its earlier seal keys, comma separated.
-pub const PREVIOUS_KEYS_VARIABLE: &str = "CTXLOOM_SEAL_KEY_PREVIOUS";
-
-/// The file a project's keys are in, said in a refusal.
-pub const KEY_FILE: &str = ".env";
 
 /// A key's id: the first eight hex digits of the SHA-256 of its public half.
 fn id_of(key: &RecipientPrivateKey) -> KeyId {
@@ -45,10 +32,10 @@ fn fingerprint_of(key: &RecipientPrivateKey) -> String {
     hex::encode(&Sha256::digest(key.public_key().as_bytes())[..16])
 }
 
-fn key_of(project: &str, text: &str) -> Result<RecipientPrivateKey, SealingError> {
+fn key_of(project: &str, file: &Path, text: &str) -> Result<RecipientPrivateKey, SealingError> {
     let bad = || SealingError::BadKey {
         project: project.to_string(),
-        file: KEY_FILE.to_string(),
+        file: file.display().to_string(),
     };
     let bytes = hex::decode(text.trim()).map_err(|_| bad())?;
     let bytes: [u8; 32] = bytes.try_into().map_err(|_| bad())?;
@@ -62,52 +49,31 @@ fn info_of(key: &RecipientPrivateKey) -> KeyInfo {
     }
 }
 
-/// The values of the names asked of `.env`'s text: `NAME=value` lines, with
-/// an optional `export `, `#` comments and one pair of quotes around a value.
-pub fn values_of(text: &str, names: &[&str]) -> BTreeMap<String, String> {
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            let line = line.strip_prefix("export ").unwrap_or(line).trim_start();
-            if line.starts_with('#') {
-                return None;
-            }
-            let (name, value) = line.split_once('=')?;
-            let name = name.trim();
-            names.contains(&name).then(|| {
-                let value = value.trim();
-                let unquoted = ['"', '\'']
-                    .iter()
-                    .find_map(|quote| {
-                        value
-                            .strip_prefix(*quote)
-                            .and_then(|rest| rest.strip_suffix(*quote))
-                    })
-                    .unwrap_or(value);
-                (name.to_string(), unquoted.to_string())
-            })
-        })
-        .collect()
-}
-
 /// The file ctxloom keeps a project's generated key in, under the project's
 /// own directory of ctxloom's home.
 pub const GENERATED_KEY_FILE: &str = "seal.key";
 
-/// A project's seal keys: the key ctxloom GENERATES for it at its first
+/// Where the key of the project `project_id` is kept under ctxloom's `home`:
+/// the one place a key is read from or made at, for whoever must notice it
+/// change.
+pub fn stored_key_path(home: &Path, project_id: &str) -> std::path::PathBuf {
+    home.join("projects")
+        .join(project_id)
+        .join(GENERATED_KEY_FILE)
+}
+
+/// A project's seal key: the key ctxloom GENERATES for it at its first
 /// sealing and keeps itself (`<home>/projects/<id>/seal.key`, a random 256-bit
-/// key, mode 0600, never in the repository), which a TRUSTED project's `.env`
-/// `CTXLOOM_SEAL_KEY` (and `_PREVIOUS`) OVERRIDES when it names one. The
-/// generated key still opens what it sealed once an override is set.
-pub struct DotenvSecrets {
+/// key, mode 0600, never in the repository). It is the project's only key.
+pub struct StoredSecrets {
     fs: Arc<dyn Fs>,
     /// ctxloom's home: the directory `projects/<id>/` is under.
     home: std::path::PathBuf,
 }
 
-impl DotenvSecrets {
-    pub fn new(fs: Arc<dyn Fs>, home: &Path) -> DotenvSecrets {
-        DotenvSecrets {
+impl StoredSecrets {
+    pub fn new(fs: Arc<dyn Fs>, home: &Path) -> StoredSecrets {
+        StoredSecrets {
             fs,
             home: home.to_path_buf(),
         }
@@ -130,7 +96,7 @@ impl DotenvSecrets {
                 ext_err_txt: "the project has no name a directory can take".to_string(),
             });
         }
-        Ok(self.home.join("projects").join(id).join(GENERATED_KEY_FILE))
+        Ok(stored_key_path(&self.home, id))
     }
 
     /// The text of the generated key at `path`, none where there is none.
@@ -184,54 +150,22 @@ impl DotenvSecrets {
     }
 }
 
-fn set_of(
-    project: &str,
-    current: &str,
-    previous: &[String],
-) -> Result<run_ports::KeySet, SealingError> {
-    let current = key_of(project, current)?;
-    let current_info = info_of(&current);
-    let mut earlier = Vec::new();
-    let mut set = KeySet::new(id_of(&current), current);
-    for text in previous.iter().filter(|t| !t.trim().is_empty()) {
-        let key = key_of(project, text)?;
-        let info = info_of(&key);
-        // The same key twice is the same id: refused by the set, and
-        // harmless to leave out.
-        if set.insert(id_of(&key), key).is_ok() {
-            earlier.push(info);
-        }
-    }
-    Ok(run_ports::KeySet::new(current_info, earlier, Arc::new(set)))
+fn set_of(project: &str, file: &Path, text: &str) -> Result<run_ports::KeySet, SealingError> {
+    let key = key_of(project, file, text)?;
+    let info = info_of(&key);
+    let set = KeySet::new(id_of(&key), key);
+    Ok(run_ports::KeySet::new(info, Vec::new(), Arc::new(set)))
 }
 
-impl ProjectSecrets for DotenvSecrets {
+impl ProjectSecrets for StoredSecrets {
     fn key_set(
         &self,
         project: &str,
         evidence: &ProjectEvidence,
     ) -> Result<run_ports::KeySet, SealingError> {
         let path = self.key_path(project, evidence)?;
-        // A trusted project's own key, over the generated one.
-        if evidence.trusted {
-            if let Ok(bytes) = self.fs.read(&Path::new(&evidence.root).join(KEY_FILE)) {
-                let found = values_of(
-                    &String::from_utf8_lossy(&bytes),
-                    &[SEAL_KEY_VARIABLE, PREVIOUS_KEYS_VARIABLE],
-                );
-                if let Some(current) = found.get(SEAL_KEY_VARIABLE).filter(|k| !k.is_empty()) {
-                    let mut previous: Vec<String> = found
-                        .get(PREVIOUS_KEYS_VARIABLE)
-                        .map(|keys| keys.split(',').map(|k| k.trim().to_string()).collect())
-                        .unwrap_or_default();
-                    // What the generated key sealed still opens.
-                    previous.extend(self.generated(&path));
-                    return set_of(project, current, &previous);
-                }
-            }
-        }
-        let generated = self.generate(project, &path)?;
-        set_of(project, &generated, &[])
+        let stored = self.generate(project, &path)?;
+        set_of(project, &path, &stored)
     }
 }
 

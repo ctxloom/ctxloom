@@ -27,29 +27,33 @@ impl ProjectSecrets for Reading {
     }
 }
 
-fn write(root: &Path, text: &str) {
-    fixtures::fs()
-        .write_atomic(
-            &root.join(".env"),
-            text.as_bytes(),
-            Perms::Exact(os::Mode::from_bits(0o600)),
-        )
+fn write_key(home: &Path, text: &str) {
+    let path = ctxloom_sealing::stored_key_path(home, "p-1");
+    let fs = fixtures::fs();
+    fs.create_dir_all(path.parent().unwrap(), os::Mode::from_bits(0o700))
         .unwrap();
+    fs.write_atomic(
+        &path,
+        text.as_bytes(),
+        Perms::Exact(os::Mode::from_bits(0o600)),
+    )
+    .unwrap();
 }
 
+// The memo's stamp is the stored key file's: a key replaced by hand while the
+// daemon runs is read again; a project's `.env` plays no part.
 #[test]
-fn a_projects_key_set_is_read_once_until_its_env_or_its_trust_moves() {
-    let root = fixtures::root();
-    write(root.root(), "CTXLOOM_SEAL_KEY=a\n");
+fn the_key_memo_rereads_a_key_replaced_by_hand() {
+    let home = fixtures::root();
+    write_key(home.root(), "a");
     let inner = Arc::new(Reading(AtomicUsize::new(0)));
     let cached = Cached::new(
         fixtures::fs(),
         Arc::clone(&inner) as Arc<dyn ProjectSecrets>,
+        home.root(),
     );
     let evidence = ProjectEvidence {
         project_id: "p-1".to_string(),
-        root: root.root().display().to_string(),
-        trusted: true,
     };
     let first = cached.key_set("demo", &evidence).unwrap();
     assert_eq!(
@@ -58,22 +62,12 @@ fn a_projects_key_set_is_read_once_until_its_env_or_its_trust_moves() {
         "the same set, read once"
     );
     assert_eq!(inner.0.load(Ordering::SeqCst), 1);
-    let revoked = ProjectEvidence {
-        trusted: false,
-        ..evidence.clone()
-    };
-    cached.key_set("demo", &revoked).unwrap();
+    write_key(home.root(), "a-longer-value");
+    cached.key_set("demo", &evidence).unwrap();
     assert_eq!(
         inner.0.load(Ordering::SeqCst),
         2,
-        "a moved trust reads again"
-    );
-    write(root.root(), "CTXLOOM_SEAL_KEY=a-longer-value\n");
-    cached.key_set("demo", &revoked).unwrap();
-    assert_eq!(
-        inner.0.load(Ordering::SeqCst),
-        3,
-        "a changed file reads again"
+        "a changed key file reads again"
     );
 }
 
@@ -81,7 +75,6 @@ fn a_projects_key_set_is_read_once_until_its_env_or_its_trust_moves() {
 fn a_project_the_daemon_has_not_registered_has_no_evidence() {
     let registered = Registered {
         index: session_index::SessionIndexes::default(),
-        trusts: trust_index::TrustIndexes::default(),
     };
     assert_eq!(registered.evidence("calm-otter"), None);
 }

@@ -104,8 +104,8 @@ fn a_unix_daemon_is_given_what_it_needs_and_no_credential() {
     assert_eq!(names(&given), expected);
 }
 
-// A project's seal key is its `.env`'s (owner ruling 2026-11-27): no
-// daemon-wide key crosses to the detached daemon, whatever the spawner's
+// A project's seal key is ctxloom's own, per project (owner ruling
+// 2026-11-27): no daemon-wide key crosses to the detached daemon, whatever the spawner's
 // environment holds.
 #[test]
 fn a_daemon_is_given_no_seal_key_of_the_spawners() {

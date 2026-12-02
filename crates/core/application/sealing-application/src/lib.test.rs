@@ -15,34 +15,23 @@ fn info(id: &str) -> KeyInfo {
     }
 }
 
-/// One registered project, `demo`, trusted or not.
-struct Facts {
-    trusted: bool,
-}
+/// One registered project, `demo`.
+struct Facts;
 
 impl ProjectFacts for Facts {
     fn evidence(&self, project: &str) -> Option<ProjectEvidence> {
         (project == "demo").then(|| ProjectEvidence {
             project_id: "p-demo".to_string(),
-            root: "/work/demo".to_string(),
-            trusted: self.trusted,
         })
     }
 }
 
-/// The same key set every time it is asked, as the root's cache gives it;
-/// its judgement is the evidence's.
+/// The same key set every time it is asked, as the root's cache gives it.
 struct Secrets(KeySet);
 
 impl ProjectSecrets for Secrets {
-    fn key_set(&self, project: &str, evidence: &ProjectEvidence) -> Result<KeySet, SealingError> {
-        match evidence.trusted {
-            true => Ok(self.0.clone()),
-            false => Err(SealingError::NoKey {
-                project: project.to_string(),
-                file: format!("{}/.env", evidence.root),
-            }),
-        }
+    fn key_set(&self, _: &str, _: &ProjectEvidence) -> Result<KeySet, SealingError> {
+        Ok(self.0.clone())
     }
 }
 
@@ -100,11 +89,11 @@ fn set(id: &str, earlier: &[&str]) -> KeySet {
     )
 }
 
-fn sealing(trusted: bool, keys: KeySet) -> (ProjectSealing, Arc<Told>) {
+fn sealing(keys: KeySet) -> (ProjectSealing, Arc<Told>) {
     let told = Arc::new(Told::default());
     (
         ProjectSealing::new(
-            Arc::new(Facts { trusted }),
+            Arc::new(Facts),
             Arc::new(Secrets(keys)),
             Arc::new(Tagging),
             Arc::clone(&told) as Arc<dyn KeysSeen>,
@@ -115,7 +104,7 @@ fn sealing(trusted: bool, keys: KeySet) -> (ProjectSealing, Arc<Told>) {
 
 #[test]
 fn a_projects_secret_is_sealed_and_opened_with_its_keys() {
-    let (sealing, _) = sealing(true, set("k-1", &[]));
+    let (sealing, _) = sealing(set("k-1", &[]));
     let sealed = sealing.seal("demo", "TOKEN", b"sk-secret").unwrap();
     assert_eq!(
         sealing.open("demo", "TOKEN", &sealed).unwrap(),
@@ -125,7 +114,7 @@ fn a_projects_secret_is_sealed_and_opened_with_its_keys() {
 
 #[test]
 fn the_keys_ids_are_told_once_however_many_values_are_sealed() {
-    let (sealing, told) = sealing(true, set("k-1", &[]));
+    let (sealing, told) = sealing(set("k-1", &[]));
     for field in ["A", "B", "C"] {
         sealing.seal("demo", field, b"v").unwrap();
     }
@@ -136,13 +125,8 @@ fn the_keys_ids_are_told_once_however_many_values_are_sealed() {
 }
 
 #[test]
-fn a_project_the_daemon_does_not_know_or_does_not_trust_has_no_key() {
-    let (sealing, told) = sealing(false, set("k-1", &[]));
-    assert!(matches!(
-        sealing.seal("demo", "A", b"v"),
-        Err(SealingError::NoKey { ref file, .. }) if file == "/work/demo/.env"
-    ));
-    let (sealing, _) = self::sealing(true, set("k-1", &[]));
+fn a_project_the_daemon_does_not_know_has_no_key() {
+    let (sealing, told) = sealing(set("k-1", &[]));
     assert!(matches!(
         sealing.seal("stranger", "A", b"v"),
         Err(SealingError::NoKey { ref project, .. }) if project == "stranger"
@@ -152,9 +136,9 @@ fn a_project_the_daemon_does_not_know_or_does_not_trust_has_no_key() {
 
 #[test]
 fn a_value_sealed_to_a_lost_key_names_the_key_and_the_project() {
-    let (old, _) = sealing(true, set("k-old", &[]));
+    let (old, _) = sealing(set("k-old", &[]));
     let sealed = old.seal("demo", "A", b"v").unwrap();
-    let (now, _) = sealing(true, set("k-new", &[]));
+    let (now, _) = sealing(set("k-new", &[]));
     assert_eq!(
         now.open("demo", "A", &sealed).unwrap_err(),
         SealingError::UnknownKey {
@@ -162,6 +146,6 @@ fn a_value_sealed_to_a_lost_key_names_the_key_and_the_project() {
             key_id: "k-old".to_string()
         }
     );
-    let (rotated, _) = sealing(true, set("k-new", &["k-old"]));
+    let (rotated, _) = sealing(set("k-new", &["k-old"]));
     assert_eq!(rotated.open("demo", "A", &sealed).unwrap(), b"v");
 }

@@ -493,6 +493,13 @@ macro_rules! common_steps {
                 w.common_mut().set_env("CTXLOOM_ROOT", String::new());
             }
 
+            /// A file at the project's root, as the project's own language
+            /// leaves it (init reads these to choose reviewers).
+            #[given(expr = "the project holds a file {string}")]
+            fn project_holds_a_file(w: &mut World, rel: String) {
+                w.common_mut().project.write(&rel, "[package]\n");
+            }
+
             /// Git resolves github.com to a path that does not exist, so a
             /// clone of any github repository fails at once and nothing
             /// reaches the network (a first init's default remote is one).

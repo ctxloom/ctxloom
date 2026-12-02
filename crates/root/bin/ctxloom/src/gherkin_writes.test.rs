@@ -148,10 +148,12 @@ fn takes_or_edits(line: &str) -> bool {
 /// `mcp server set`): the record's `verb`.
 pub(super) fn verb_of(line: &str) -> String {
     let words = words(line);
-    let take = if words.first().map(String::as_str) == Some("mcp") {
-        3
-    } else {
-        2
+    // `init` is one word: what follows it is a flag, or `prompt`, which
+    // writes nothing.
+    let take = match words.first().map(String::as_str) {
+        Some("mcp") => 3,
+        Some("init") => 1,
+        _ => 2,
     };
     words
         .iter()
@@ -1004,4 +1006,11 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
     assert!(!is_library_write(
         "ctxloom session remove amber-swift-owl --yes"
     ));
+}
+
+#[test]
+fn an_init_with_flags_is_the_verb_init() {
+    assert_eq!(verb_of("ctxloom init --bare --format json"), "init");
+    assert_eq!(verb_of("ctxloom init"), "init");
+    assert_eq!(verb_of("ctxloom bundle create x"), "bundle create");
 }

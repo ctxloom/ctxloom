@@ -200,17 +200,17 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And git cannot reach github
-      And the file "Cargo.toml" contains "[package]"
+      And the project holds a file "Cargo.toml"
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --runtime container-rootless --format text
         """
       Then the command succeeds
-      And the output contains "Created profile \"orchestrator\""
-      And the output contains "Created profile \"reviewer-rust\""
-      And the output contains "Created agent \"developer\""
-      And the output contains "Created agent \"reviewer-rust\""
+      And the output contains 'Created profile "orchestrator"'
+      And the output contains 'Created profile "reviewer-rust"'
+      And the output contains 'Created agent "developer"'
+      And the output contains 'Created agent "reviewer-rust"'
       And the output contains "Agents run in: container-rootless"
       And the output contains "Default agent: orchestrator"
       When I run "ctxloom agent show developer --format text"
@@ -227,7 +227,7 @@ Feature: init — the setup interview, and what it does to a project that alread
         ctxloom init --format text
         """
       Then the command succeeds
-      And the output contains "Created profile \"working\""
+      And the output contains 'Created profile "working"'
       And the output contains "No agents were created: no runtime was chosen"
       And the output does not contain "Created agent"
 
@@ -257,7 +257,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the file ".ctxloom/remotes.yaml" does not contain "ctxloom-default"
       And the output contains "No additional repositories were asked for"
 
-    Scenario: A first init includes ctxloom-default's general bundles in the default profile, even when its clone failed
+    Scenario: A first init includes the general bundles of ctxloom-default in the default profile, even when its clone failed
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And git cannot reach github
@@ -267,7 +267,7 @@ Feature: init — the setup interview, and what it does to a project that alread
         ctxloom init --runtime host --format text
         """
       Then the command succeeds
-      And the output contains "Profile \"default\" includes ctxloom-default's general bundles"
+      And the output contains 'Profile "default" includes the general bundles of ctxloom-default'
       And the output contains "ctxloom deps pull"
       And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "ctxloom-default/conduct"
       And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "ctxloom-default/code-quality"
@@ -533,10 +533,10 @@ Feature: init — the setup interview, and what it does to a project that alread
         ctxloom init prompt
         """
       Then the command succeeds
-      And the output contains "Phase 1 — Open, orient, scan"
-      And the output contains "Phase 2 — Companions"
-      And the output contains "Phase 4 — Agents"
-      And the output contains "Phase 5 — Close"
+      And the output contains "Step 1 — Open, orient, scan"
+      And the output contains "Step 2 — Companions"
+      And the output contains "Step 4 — Models"
+      And the output contains "Step 5 — Content, then close"
 
     # Owner ruling 128: init reads the interview THROUGH the catalog. A
     # project bundle named `ctxloom` overrides the built-in one whole, once
@@ -563,7 +563,7 @@ Feature: init — the setup interview, and what it does to a project that alread
         """
       Then the command succeeds
       And the output contains "OUR-OWN-SETUP-INTERVIEW"
-      And the output does not contain "Phase 1 — Open, orient, scan"
+      And the output does not contain "Step 1 — Open, orient, scan"
 
     Scenario: A project bundle named ctxloom without the interview is refused, naming it
       # new: owner ruling 128, on a project the user trusts (step 8, D4).
@@ -585,7 +585,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Then the command exits with code 48
       And the output contains "overrides ctxloom's built-in one whole, and has no prompt \"setup-interview\""
       And the output contains "add prompts/setup-interview.md to it, or rename that bundle to use ctxloom's own"
-      And the output does not contain "Phase 1 — Open, orient, scan"
+      And the output does not contain "Step 1 — Open, orient, scan"
 
     # One body: the built-in bundle's prompt is what `init prompt` prints.
     Scenario: The setup interview is the built-in bundle's prompt
@@ -596,8 +596,8 @@ Feature: init — the setup interview, and what it does to a project that alread
         ctxloom command show ctxloom#prompts/setup-interview
         """
       Then the command succeeds
-      And the output contains "Phase 1 — Open, orient, scan"
-      And the output contains "Phase 5 — Close"
+      And the output contains "Step 1 — Open, orient, scan"
+      And the output contains "Step 5 — Content, then close"
       # Distill is not built yet; its prompt resolves all the same.
       When I run "ctxloom command show ctxloom#prompts/distill"
       Then the command succeeds

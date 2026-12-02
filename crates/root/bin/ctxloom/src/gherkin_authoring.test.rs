@@ -73,13 +73,13 @@ const DISTILLED: &str = "J000700-DISTILLED-HOUSE-STYLE: name by purpose; short f
 const CONTEXT_FILE: &str = "ctxloom-context.md";
 
 /// The setup interview's opening carries this heading (its last phase).
-const INTERVIEW_MARK: &str = "Phase 5 \u{2014} Close";
+const INTERVIEW_MARK: &str = "Step 5 \u{2014} Content, then close";
 
 /// The assistant stub. `$here/distilled-answer` is what it answers a request
 /// to compress text with.
 const STUB: &str = r#"here="$(dirname "$0")"
 case "$*" in
-  *"Phase 5 "*" Close"*)
+  *"Step 5 "*" Content, then close"*)
     rec="$here/claude-interview"
     for a in "$@"; do printf '%s\n' "$a" >> "$rec"; done
     [ -f "$here/carol-says" ] && cat "$here/carol-says" >> "$rec"

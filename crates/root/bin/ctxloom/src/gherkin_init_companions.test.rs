@@ -267,7 +267,7 @@ fn includes_own(w: &mut World) {
         })
         .unwrap_or_default();
     assert!(
-        interview.contains("Phase 5 \u{2014} Close"),
+        interview.contains("Step 5 \u{2014} Content, then close"),
         "the interview lacks ctxloom's own ({context}): {interview}"
     );
 }

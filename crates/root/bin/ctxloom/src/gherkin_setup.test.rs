@@ -159,7 +159,7 @@ fn receives_company(w: &mut World) {
 
 /// The marker the interview's opening prompt carries, and so the stub knows
 /// it is the interview: a heading from the end of the setup interview body.
-const INTERVIEW_MARK: &str = "Phase 5 \u{2014} Close";
+const INTERVIEW_MARK: &str = "Step 5 \u{2014} Content, then close";
 
 /// What scenario 2 keeps between steps.
 #[derive(Default)]

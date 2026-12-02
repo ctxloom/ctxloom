@@ -139,7 +139,7 @@ Feature: trust — the user's verdict on a project's own settings
         """
       When I run "ctxloom init prompt"
       Then the command succeeds
-      And the output contains "Phase 1 — Open, orient, scan"
+      And the output contains "Step 1 — Open, orient, scan"
       And the output does not contain "OUR-OWN-SETUP-INTERVIEW"
       And the output contains "library-application-notice-prompt-untrusted"
       And the output contains "ctxloom trust"

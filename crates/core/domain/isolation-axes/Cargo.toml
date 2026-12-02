@@ -1,7 +1,7 @@
 [package]
-name = "isolation"
+name = "isolation-axes"
 version = "0.1.0"
-description = "The isolation decision table (S11): the workspace and runtime axes, six combinations, as a pure read model. A container is never substituted or dropped to the host; an ownership mismatch is fatal in both modes"
+description = "The isolation axes: the runtime and workspace vocabulary, the ranking of runtimes, and the pure decision of what a run is granted. A container is never substituted or dropped to the host; an ownership mismatch is fatal"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

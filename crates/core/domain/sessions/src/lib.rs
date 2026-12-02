@@ -82,6 +82,22 @@ pub use state::{
 };
 pub use wake::wakeable;
 
+/// Fold a mint: every value the session holds from then on.
+fn minted_applied(state: &mut SessionState, minted: &SessionMinted, recorded_at: Timestamp) {
+    state.harp = minted.harp.clone();
+    state.project_id = minted.project_id.clone();
+    state.project_dir = minted.project_dir.clone();
+    state.output_dir = minted.output_dir.clone();
+    state.engine = minted.engine.clone();
+    state.origin = Some(minted.origin);
+    state.started_at = minted.started_at.unwrap_or(recorded_at);
+    state.depth = minted.depth;
+    state.owner = minted.owner.clone();
+    state.workspace = minted.workspace.clone();
+    state.runtime = minted.runtime.clone();
+    launch_titled(state, minted.title.as_deref());
+}
+
 /// Fold `event`, recorded at `recorded_at` (its page's
 /// `EventMeta.recorded_at`), into `state`: what the aggregate's appliers do,
 /// one place (public, so a reader of the stream folds as the aggregate does). A mint's start and a rotation's are
@@ -90,19 +106,7 @@ pub use wake::wakeable;
 /// give the same result.
 pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timestamp) {
     match event {
-        SessionEvent::SessionMinted(minted) => {
-            state.harp = minted.harp.clone();
-            state.project_id = minted.project_id.clone();
-            state.project_dir = minted.project_dir.clone();
-            state.output_dir = minted.output_dir.clone();
-            state.engine = minted.engine.clone();
-            state.origin = Some(minted.origin);
-            state.started_at = minted.started_at.unwrap_or(recorded_at);
-            state.depth = minted.depth;
-            state.owner = minted.owner.clone();
-            state.workspace = minted.workspace.clone();
-            launch_titled(state, minted.title.as_deref());
-        }
+        SessionEvent::SessionMinted(minted) => minted_applied(state, minted, recorded_at),
         SessionEvent::EngineSessionBound(bound) => session_bound(state, bound, recorded_at),
         SessionEvent::KeptChanged(changed) => state.kept = changed.kept,
         SessionEvent::TitleSet(_) | SessionEvent::TitleFailed(_) => {
@@ -236,8 +240,11 @@ fn session_minted(
         started_at: mint.started_at,
         depth: mint.depth,
         owner: mint.owner.clone(),
-        workspace: mint.workspace.clone(),
+        // An unnamed workspace reads as none recorded, as it did when the
+        // field was optional.
+        workspace: Some(mint.workspace.clone()).filter(|axis| !axis.is_empty()),
         title: mint.title.clone(),
+        runtime: mint.runtime.clone(),
     })
 }
 
@@ -370,6 +377,7 @@ fn title_set(
     set: &SetSessionTitle,
 ) -> Result<Option<TitleSet>, SessionRejection> {
     let held = live(held)?;
+    daemon::owner_may(held, set.requester.as_ref())?;
     // A generated title the person sets again as their own becomes explicit.
     Ok(
         (held.title != set.title || held.title_generated).then(|| TitleSet {
@@ -400,6 +408,7 @@ fn retitle_requested(
     request: &RequestRetitle,
 ) -> Result<Option<RetitleRequested>, SessionRejection> {
     let held = live(held)?;
+    daemon::owner_may(held, request.requester.as_ref())?;
     Ok((held.retitle != request.id).then(|| RetitleRequested {
         id: request.id.clone(),
     }))
@@ -645,6 +654,10 @@ pub fn bind_book(
         }),
     }
 }
+
+#[cfg(test)]
+#[path = "isolation.test.rs"]
+mod isolation_tests;
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

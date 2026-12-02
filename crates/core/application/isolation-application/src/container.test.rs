@@ -15,6 +15,8 @@ use isolation_ports::{
     Backends, Companions, ContainerRuntimes, Failure as IsolationFailure, RuntimeFacts, Tooling,
 };
 
+use isolation_axes::Runtime;
+
 use super::container::{BASE, DEVCONTAINER_JSON};
 use super::{Containers, IsolationError, TOOLING_INSTRUCTIONS};
 
@@ -25,6 +27,10 @@ struct Machine {
 }
 
 impl ContainerRuntimes for Machine {
+    fn known(&self) -> Vec<String> {
+        vec!["alpha".to_string(), "beta".to_string()]
+    }
+
     fn in_container(&self) -> Vec<String> {
         self.markers.clone()
     }
@@ -204,17 +210,17 @@ fn check_reports_the_runtime_the_markers_and_the_image() {
     let machine = Machine {
         markers: vec!["/.dockerenv".to_string()],
         runtimes: vec![RuntimeFacts {
-            name: "podman".to_string(),
+            name: "beta".to_string(),
             reachable: true,
         }],
-        images: vec![("podman".to_string(), "ctxloom-agent-mock".to_string())],
+        images: vec![("beta".to_string(), "ctxloom-agent-mock".to_string())],
     };
     let report = containers(machine, engines(), &files)
         .check(Some("mock"))
         .unwrap();
     assert!(report.in_container);
     assert_eq!(report.markers, vec!["/.dockerenv".to_string()]);
-    assert_eq!(report.runtime, "podman");
+    assert_eq!(report.runtime, "beta");
     assert!(report.reachable);
     assert_eq!(report.image, "ctxloom-agent-mock");
     assert!(report.image_present);
@@ -240,7 +246,7 @@ fn prune_of_an_unknown_runtime_is_refused_naming_the_known_ones() {
     assert!(matches!(
         &error,
         IsolationError::UnknownRuntime { runtime, known }
-            if runtime == "rkt" && known == "docker|podman"
+            if runtime == "rkt" && known == "alpha|beta"
     ));
     assert_eq!(error.exit(), Exit::REFUSED);
 }
@@ -333,11 +339,28 @@ fn tooling_with_nothing_declared_has_no_declarations() {
     assert!(!report.instructions.is_empty());
 }
 
-fn podman() -> Machine {
+// The standing guidance: a demanded container is refused with the finding's
+// exit (49), whatever --degraded says, and never runs on the host.
+#[test]
+fn the_standing_guidance_says_exit_49_and_never_the_host() {
+    let files = Files::default();
+    let report = containers(no_machine(), engines(), &files)
+        .check(None)
+        .unwrap();
+    let said = report.guidance.join(" ");
+    assert!(said.contains("exit 49"), "{said}");
+    assert!(said.contains("never run on the host"), "{said}");
+    assert!(!said.contains("exit 21"), "{said}");
+    for word in Runtime::CONTAINER_WORDS {
+        assert!(said.contains(word), "{said}");
+    }
+}
+
+fn beta() -> Machine {
     Machine {
         markers: Vec::new(),
         runtimes: vec![RuntimeFacts {
-            name: "podman".to_string(),
+            name: "beta".to_string(),
             reachable: true,
         }],
         images: Vec::new(),
@@ -360,11 +383,11 @@ fn build_with_no_runtime_is_refused() {
 #[test]
 fn build_and_prune_with_a_runtime_refuse_as_not_ported() {
     let files = Files::default();
-    let built = containers(podman(), engines(), &files)
+    let built = containers(beta(), engines(), &files)
         .build(Some("mock"), None)
         .unwrap_err();
     assert!(matches!(built, IsolationError::NotPorted { .. }));
-    let pruned = containers(podman(), engines(), &files).prune(None, true);
+    let pruned = containers(beta(), engines(), &files).prune(None, true);
     assert!(matches!(pruned, IsolationError::NotPorted { .. }));
     assert_eq!(pruned.exit(), Exit::REFUSED);
 }
@@ -392,15 +415,15 @@ fn build_considers_only_reachable_runtimes_narrowed_by_name() {
             .build(Some("mock"), only)
             .unwrap_err()
     };
-    let down = [("docker", false)];
+    let down = [("alpha", false)];
     assert!(matches!(build(&down, None), IsolationError::NoBuildRuntime));
-    let mixed = [("docker", false), ("podman", true)];
+    let mixed = [("alpha", false), ("beta", true)];
     assert!(matches!(
-        build(&mixed, Some("docker")),
+        build(&mixed, Some("alpha")),
         IsolationError::NoBuildRuntime
     ));
     assert!(matches!(
-        build(&mixed, Some("podman")),
+        build(&mixed, Some("beta")),
         IsolationError::NotPorted { .. }
     ));
     assert!(matches!(
@@ -413,14 +436,14 @@ fn build_considers_only_reachable_runtimes_narrowed_by_name() {
 #[test]
 fn check_of_a_runtime_whose_daemon_is_down_says_so_and_probes_no_image() {
     let files = Files::default();
-    let report = containers(machine_of(&[("docker", false)]), engines(), &files)
+    let report = containers(machine_of(&[("alpha", false)]), engines(), &files)
         .check(Some("mock"))
         .unwrap();
-    assert_eq!(report.runtime, "docker");
+    assert_eq!(report.runtime, "alpha");
     assert!(!report.reachable);
     assert_eq!(
         report.shared_fs,
-        "unprobed: the docker daemon did not answer"
+        "unprobed: the alpha daemon did not answer"
     );
     assert!(report.image.is_empty());
     assert!(!report.image_present);
@@ -432,7 +455,7 @@ fn check_of_a_runtime_whose_daemon_is_down_says_so_and_probes_no_image() {
 fn the_container_use_trait_delegates() {
     use super::ContainerUse;
     let files = Files::default();
-    let c = containers(podman(), engines(), &files);
+    let c = containers(beta(), engines(), &files);
     assert!(matches!(
         ContainerUse::build(&c, Some("mock"), None),
         Err(IsolationError::NotPorted { .. })
@@ -443,7 +466,7 @@ fn the_container_use_trait_delegates() {
 #[test]
 fn check_of_a_reachable_runtime_without_the_image_says_how_to_get_it() {
     let files = Files::default();
-    let report = containers(podman(), engines(), &files)
+    let report = containers(beta(), engines(), &files)
         .check(Some("mock"))
         .unwrap();
     assert!(!report.image_present);

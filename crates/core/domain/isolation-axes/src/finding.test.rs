@@ -38,11 +38,15 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     }
 }
 
-// Every finding is fatal: exit 49, whatever the mode.
+// Every finding is fatal: exit 49. Every code begins with the crate's name.
 #[test]
 fn every_finding_exits_fatal_findings() {
     for sample in diagnostic_samples() {
-        assert!(sample.code().starts_with("isolation-"), "{}", sample.code());
+        assert!(
+            sample.code().starts_with("isolation-axes-"),
+            "{}",
+            sample.code()
+        );
     }
     for finding in [
         super::Finding::NoRuntime {
@@ -86,4 +90,22 @@ fn the_args_name_the_runtimes_in_their_own_words() {
             .contains("container-rootful, container-rootless"),
         "{mismatch:?}"
     );
+}
+
+// An unknown axis word is a diagnostic of its own, carrying the word it was given.
+#[test]
+fn an_unknown_word_says_which_axis_and_the_value() {
+    use super::Unknown;
+    use coded_diagnostic::Diagnostic;
+    let runtime = Unknown::Runtime {
+        value: "rkt".to_string(),
+    };
+    assert_eq!(runtime.code(), "isolation-axes-runtime-unknown");
+    assert!(format!("{:?}", runtime.args()[0].1).contains("rkt"));
+    let workspace = Unknown::Workspace {
+        value: "clone".to_string(),
+    };
+    assert_eq!(workspace.code(), "isolation-axes-workspace-unknown");
+    assert_eq!(runtime.args()[0].0, "value");
+    assert_eq!(workspace.args()[0].0, "value");
 }

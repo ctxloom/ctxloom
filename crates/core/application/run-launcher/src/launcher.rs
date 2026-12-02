@@ -466,9 +466,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             // The terminal session's opening prompt, like every prompt of it,
             // is its hooks' to record (the engine submits it and its prompt
             // hook fires): the launcher records the run's own facts only.
-            return self
-                .terminal(&who, &order, cwd.as_deref(), &made, done)
-                .await;
+            return self.terminal(&who, cwd.as_deref(), &made, done).await;
         }
         // A child's turn is heard through its hooks alone (owner rulings 26
         // and 51): its prompt and its words are theirs to record, and the
@@ -477,7 +475,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             Ok(running) => running,
             Err(failure) => return self.never_started(&who, failure, deferred, done).await,
         };
-        self.record(&who, runner_started(&order, cwd.as_deref(), running.pid()))
+        self.record(&who, runner_started(cwd.as_deref(), running.pid()))
             .await?;
         self.record(&who, turn_started()).await?;
         let output = match self.park(running).await {
@@ -564,7 +562,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
     async fn terminal(
         &self,
         who: &Identity,
-        order: &Order,
         cwd: Option<&str>,
         made: &Launch,
         done: impl Fn(Outcome) -> Launched,
@@ -573,8 +570,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             Ok(running) => running,
             Err(failure) => return self.never_started(who, failure, false, done).await,
         };
-        self.record(who, runner_started(order, cwd, running.pid()))
-            .await?;
+        self.record(who, runner_started(cwd, running.pid())).await?;
         let output = match self.park(running).await {
             Ok(output) => output,
             Err(failure) => return self.never_started(who, failure, false, done).await,
@@ -780,11 +776,15 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
     }
 }
 
-/// The launcher's word that the runner is spawned: the engine it runs under,
+/// The runtime every start of this launcher is on: its launcher spawns on the
+/// host, and says so in `RunnerStarted`.
+const RUNTIME: &str = "host";
+
+/// The launcher's word that the runner is spawned: the runtime it runs on,
 /// where (`cwd`, its placed workspace), and the pid the spawn gave.
-fn runner_started(order: &Order, cwd: Option<&str>, pid: u32) -> RunnerFact {
+fn runner_started(cwd: Option<&str>, pid: u32) -> RunnerFact {
     RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
-        runtime: order.engine.clone(),
+        runtime: RUNTIME.to_string(),
         workspace: cwd.unwrap_or_default().to_string(),
         pid,
     })

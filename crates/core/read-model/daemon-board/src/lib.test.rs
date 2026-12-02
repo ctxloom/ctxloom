@@ -77,11 +77,13 @@ pub(crate) fn minted(owner: Option<&str>) -> Vec<Any> {
             }),
             workspace: None,
             title: None,
+            runtime: String::new(),
         })
         .to_any(),
         SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 1,
             reason: "first".to_string(),
+            runtime: String::new(),
         })
         .to_any(),
     ]
@@ -489,6 +491,7 @@ fn a_session_keeps_its_last_incarnations_end() {
                 SessionEvent::IncarnationOwed(IncarnationOwed {
                     incarnation: 2,
                     reason: "rehost".to_string(),
+                    runtime: String::new(),
                 })
                 .to_any(),
                 ended(2, "runner-exit"),

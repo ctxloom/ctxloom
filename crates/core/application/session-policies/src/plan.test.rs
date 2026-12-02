@@ -80,10 +80,12 @@ fn minted(harp: &str, owner: Option<&str>) -> Vec<SessionEvent> {
             owner: owner.map(at),
             workspace: None,
             title: None,
+            runtime: String::new(),
         }),
         SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 1,
             reason: "first".to_string(),
+            runtime: String::new(),
         }),
     ]
 }
@@ -101,6 +103,8 @@ fn launched(prompt: &str) -> SessionEvent {
         settings_places: Vec::new(),
         env: Vec::new(),
         title: None,
+        runtime: String::new(),
+        workspace: String::new(),
     })
 }
 
@@ -319,6 +323,8 @@ fn a_child_in_another_project_is_minted_there_by_its_owners_plan() {
         settings_places: Vec::new(),
         env: Vec::new(),
         title: None,
+        runtime: String::new(),
+        workspace: String::new(),
     });
     let steps = world.plan();
     assert_eq!(keys(&steps), [format!("mint:{OWNER}:{CHILD}")]);
@@ -889,6 +895,7 @@ fn a_rehosted_opencode_owner_is_woken_by_its_childs_notice() {
         SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: sessions::REHOSTED.to_string(),
+            runtime: String::new(),
         }),
     ]);
     let key = format!("notice:{CHILD}:1:1");
@@ -1071,6 +1078,7 @@ fn a_child_that_exited_closed_or_owes_its_next_is_not_rehosted() {
         .push(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "rehost".to_string(),
+            runtime: String::new(),
         }));
     assert!(!rehosted(owed), "its next is owed already");
     let mut primary = World {
@@ -1117,6 +1125,7 @@ fn a_later_incarnation_is_started_resuming_its_native_session() {
         .push(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "rehost".to_string(),
+            runtime: String::new(),
         }));
     owed.run.clear();
     let steps = owed.plan();
@@ -1288,6 +1297,7 @@ fn a_restart_closed_by_the_next_incarnation_is_not_rehosted_again() {
         .push(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "restart".to_string(),
+            runtime: String::new(),
         }));
     world.run.clear();
     let steps = world.plan();
@@ -1345,6 +1355,7 @@ fn an_end_of_an_earlier_incarnation_does_not_rehost_the_child() {
         .push(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "rehost".to_string(),
+            runtime: String::new(),
         }));
     // The older incarnation's end is told after the later one was owed.
     world.child.push(incarnation_ended(1, "orphaned"));
@@ -1386,6 +1397,7 @@ fn a_drain_of_an_earlier_incarnation_does_not_rehost_the_child() {
         .push(SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "rehost".to_string(),
+            runtime: String::new(),
         }));
     world.child.push(incarnation_ended(1, crate::ENDED_DRAINED));
     assert!(

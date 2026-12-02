@@ -361,7 +361,6 @@ fn change(word: &str) -> Option<&'static str> {
     match word {
         "weakens" => Some("weakens"),
         "strengthens" => Some("strengthens"),
-        "ownership-swap" => Some("ownership-swap"),
         _ => None,
     }
 }

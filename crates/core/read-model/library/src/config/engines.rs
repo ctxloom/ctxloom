@@ -14,10 +14,12 @@
 //! (a source, never a value). [`approval_timeout_of`] is how long an ask of
 //! the engine's child waits (OD-41, D16).
 //!
+use std::cmp::Ordering;
 use std::time::Duration;
 
 use angzarr_yaml::Value;
 use env_template::{Entry, Template};
+use isolation_axes::Runtime;
 
 /// How long an ask waits for an answer when its engine's block says no
 /// `approval_timeout` (OD-41): 300 seconds.
@@ -67,25 +69,20 @@ pub enum Change {
     Weakens,
     /// The host replaced by a container.
     Strengthens,
-    /// `container-rootless` and `container-rootful` swapped: the two are not
-    /// interchangeable (who owns the daemon), so this is neither stronger nor
-    /// weaker, and is never a fallback.
-    OwnershipSwap,
 }
 
 /// The isolation guard: what moving from runtime `from` to runtime `to` is,
-/// `None` when they are the same. Pure; names are
-/// `host | container-rootless | container-rootful`.
+/// `None` when they are the same. Pure; the order is `isolation-axes`':
+/// host < container-rootful < container-rootless. A word the axes do not know
+/// is none the guard can rank: the schema refuses it where the config is read.
 pub fn runtime_change(from: &str, to: &str) -> Option<Change> {
-    match (from == HOST, to == HOST) {
-        _ if from == to => None,
-        (false, true) => Some(Change::Weakens),
-        (true, false) => Some(Change::Strengthens),
-        _ => Some(Change::OwnershipSwap),
+    let (from, to) = (Runtime::of(from).ok()?, Runtime::of(to).ok()?);
+    match from.rank().cmp(&to.rank()) {
+        Ordering::Equal => None,
+        Ordering::Greater => Some(Change::Weakens),
+        Ordering::Less => Some(Change::Strengthens),
     }
 }
-
-const HOST: &str = "host";
 
 /// Whether `name` is an environment variable name:
 /// `[A-Za-z_][A-Za-z0-9_]*`.
@@ -672,7 +669,7 @@ fn runtime_of(
             value,
             source: Source::Project,
         },
-        (None, None) => default(HOST.to_string()),
+        (None, None) => default(Runtime::HOST_WORD.to_string()),
     };
     let Some(value) = text_of(binding, "runtime") else {
         return (below, Override::Inherited);

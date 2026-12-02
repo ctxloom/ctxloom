@@ -624,6 +624,7 @@ where
             harp: resume.harp.clone(),
             engine: engine.to_string(),
             workspace: workspace.to_string(),
+            runtime: String::new(),
         }
         .into();
         self.core
@@ -1504,7 +1505,8 @@ where
             depth: 0,
             owner: None,
             // The axis is a session trait: a resume works in the same place.
-            workspace: Some(axis.word().to_string()),
+            workspace: axis.word().to_string(),
+            runtime: String::new(),
             title: minting.title.map(str::to_string),
         }
         .into();

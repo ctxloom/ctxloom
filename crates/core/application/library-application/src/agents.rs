@@ -20,9 +20,6 @@ use crate::Flags;
 /// The engines this build knows by name.
 pub const ENGINES: &[&str] = library::config::schema::ENGINES;
 
-/// The runtimes an engine can be given.
-pub(crate) const RUNTIMES: [&str; 3] = ["host", "container-rootless", "container-rootful"];
-
 /// Commands the container image stages itself (and so are not required of
 /// the host).
 const STAGED: [&str; 4] = ["ctxloom", "ltk", "taskloom", "reprise"];

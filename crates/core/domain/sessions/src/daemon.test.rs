@@ -85,6 +85,8 @@ fn launch(child: &str, requester: Option<&str>) -> LaunchChild {
         settings_places: Vec::new(),
         env: Vec::new(),
         title: None,
+        runtime: String::new(),
+        workspace: String::new(),
     }
 }
 
@@ -295,6 +297,7 @@ fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
         SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "wake".to_string(),
+            runtime: String::new(),
         })
     );
     let state = session.state();

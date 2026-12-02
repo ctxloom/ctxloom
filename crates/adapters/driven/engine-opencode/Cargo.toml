@@ -24,6 +24,7 @@ fixture-program.workspace = true
 file-system = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 os = { workspace = true, features = ["test-support"] }
+run-ports = { workspace = true, features = ["test-support"] }
 run-within = { workspace = true, features = ["test-support"] }
 # The spike's lines, read into the ACP schema's types.
 serde_json.workspace = true

@@ -373,8 +373,9 @@ impl Harness<'_> {
                 started_at: Some(started),
                 depth: 0,
                 owner: None,
-                workspace: None,
+                workspace: String::new(),
                 title: None,
+                runtime: String::new(),
             }
             .into(),
         )

@@ -297,6 +297,7 @@ impl<E: run_ports::Edge + 'static> Api<E> {
             grant: None,
             untrusted_settings: planned.untrusted_settings,
             spec: None,
+            session_runtime: String::new(),
         };
         if let Some((refusal, status)) = runs::pre_launch_refusal(&checks) {
             return Err(ApiRefusal::typed(&refusal, status).into());

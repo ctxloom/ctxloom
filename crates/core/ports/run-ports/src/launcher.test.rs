@@ -1,4 +1,5 @@
 use super::*;
+use crate::Stdio;
 
 fn over(code: Option<i32>, signal: Option<i32>, timed_out: bool) -> TurnLaunch {
     TurnLaunch::Over(TurnOutput {
@@ -123,4 +124,80 @@ impl RunnerLauncher for Searchless {
 fn a_launcher_that_searches_nothing_spawns_the_program_as_it_is_named() {
     let command = TurnCommand::new("claude");
     assert_eq!(Searchless.find_program(&command), Ok("claude".to_string()));
+}
+
+/// A launcher that hands over a process that never started, and says what
+/// `launch_piped` was asked.
+struct Piping {
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl RunnerLauncher for Piping {
+    fn launch(&self, _: &TurnCommand, _: &Limits) -> Result<Box<dyn Running>, LaunchFailure> {
+        unreachable!("never launched")
+    }
+
+    fn launch_terminal(&self, _: &TurnCommand) -> Result<Box<dyn Running>, LaunchFailure> {
+        unreachable!("never launched")
+    }
+
+    fn launch_piped(&self, command: &TurnCommand) -> Result<crate::PipedProcess, LaunchFailure> {
+        self.asked.lock().unwrap().push(command.program.clone());
+        Ok(crate::PipedProcess::never_started("scripted"))
+    }
+}
+
+fn launch_of_kind(kind: LaunchKind) -> Launch {
+    Launch::new(
+        kind,
+        "claude-code",
+        Stdio::StreamJson,
+        TurnCommand::new("claude"),
+    )
+}
+
+// A child is started through the launcher's `start_child`; the three other
+// kinds are refused there, and a child is refused by `start`. Each refusal
+// started nothing and is deterministic.
+#[test]
+fn start_child_refuses_a_one_shot_and_start_refuses_a_child() {
+    let launcher = Piping {
+        asked: std::sync::Mutex::new(Vec::new()),
+    };
+    assert!(launcher
+        .start_child(&launch_of_kind(LaunchKind::Child))
+        .is_ok());
+    assert_eq!(*launcher.asked.lock().unwrap(), ["claude"]);
+    for kind in [
+        LaunchKind::OneShot,
+        LaunchKind::Terminal,
+        LaunchKind::Editor,
+    ] {
+        let Err(refused) = launcher.start_child(&launch_of_kind(kind)) else {
+            panic!("{kind:?} was started as a child");
+        };
+        assert!(refused.deterministic, "{kind:?}");
+    }
+    assert_eq!(
+        launcher.asked.lock().unwrap().len(),
+        1,
+        "no refusal spawned"
+    );
+    let Err(refused) = launcher.start(
+        &launch_of_kind(LaunchKind::Child),
+        &Limits::new(Duration::from_secs(1)),
+    ) else {
+        panic!("a child was started as a turn");
+    };
+    assert!(refused.deterministic);
+}
+
+// The port's default is a launcher that hosts no piped process (a terminal's
+// launcher): the child is refused, never half-started.
+#[test]
+fn a_launcher_that_hosts_no_piped_process_refuses_a_child() {
+    let Err(refused) = Searchless.start_child(&launch_of_kind(LaunchKind::Child)) else {
+        panic!("a child was started");
+    };
+    assert!(refused.deterministic);
 }

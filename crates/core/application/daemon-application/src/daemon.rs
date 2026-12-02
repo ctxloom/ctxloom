@@ -9,6 +9,8 @@ use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use pending_messages::PendingMessages;
 use run_ports::{ChildControl, ChildMessage, Edge, HeldLock, RunnerLauncher};
+
+use crate::unlaunched::Unlaunched;
 use runs::{RunMode, TurnUrgency};
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Facts, Identity, RunnerFact};
 use session_index::SessionIndexes;
@@ -610,8 +612,9 @@ impl<E: Edge + 'static> Daemon<E> {
         self
     }
 
-    /// The daemon, finding each child's program through `finder` (the one
-    /// launch's step 4, T10) before it is started.
+    /// The daemon, finding each child's program (the one launch's step 4,
+    /// T10) and starting it on the pipes `finder` hands over
+    /// (`RunnerLauncher::start_child`). Without one no child starts.
     pub fn finding(mut self, finder: Arc<dyn RunnerLauncher>) -> Daemon<E> {
         self.finder = Some(finder);
         self
@@ -1273,9 +1276,11 @@ impl<E: Edge + 'static> Daemon<E> {
             } => {
                 // The axis it works on, recorded at its mint (s4-Q11): its
                 // agent's `workspace`, as its plan settles it.
-                if mint.mint.command.workspace.is_none() {
+                if mint.mint.command.workspace.is_empty() {
                     let session = mint.claim.command.session.clone();
-                    mint.mint.command.workspace = self.axis_of(&session, &mint.mint.command);
+                    mint.mint.command.workspace = self
+                        .axis_of(&session, &mint.mint.command)
+                        .unwrap_or_default();
                 }
                 // Its output folder, which its plan leaves to its project:
                 // that project's `output.dir`, as its config says, and its
@@ -2037,8 +2042,9 @@ impl<E: Edge + 'static> Daemon<E> {
         let spec = made
             .child
             .ok_or_else(|| format!("{harp}: no child was planned"))?;
+        let launcher: &dyn RunnerLauncher = self.finder.as_deref().unwrap_or(&Unlaunched);
         let started = starts
-            .start(&spec, &made.launch)
+            .start(&spec, &made.launch, launcher)
             .map_err(|e| e.to_string())?;
         Ok((started, (engine.transcripts)(&spec), made.placed))
     }

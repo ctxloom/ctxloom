@@ -63,6 +63,7 @@ fn minted() -> SessionEvent {
         owner: None,
         workspace: None,
         title: None,
+        runtime: String::new(),
     })
 }
 
@@ -78,6 +79,7 @@ fn owed(reason: &str) -> SessionEvent {
     SessionEvent::IncarnationOwed(IncarnationOwed {
         incarnation: 2,
         reason: reason.to_string(),
+        runtime: String::new(),
     })
 }
 

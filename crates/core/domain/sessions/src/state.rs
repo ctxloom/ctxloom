@@ -80,6 +80,8 @@ pub struct SessionState {
     /// The workspace axis it was minted on; none recorded (a session from
     /// before it was): `none`.
     pub workspace: Option<String>,
+    /// The runtime axis it was minted on; empty when none was recorded.
+    pub runtime: String,
     /// The terminal wake outstanding, by its nonce; empty when none is.
     pub wake_outstanding: String,
     /// The last wake, disarmed unanswered with nothing issued or redeemed
@@ -142,6 +144,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             title_failure_kind: value.title_failure_kind,
             title_failure_inputs: value.title_failure_inputs,
             workspace: value.workspace,
+            runtime: value.runtime,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
             pending_messages: value.pending_messages,
@@ -211,6 +214,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             title_failure_kind: value.title_failure_kind,
             title_failure_inputs: value.title_failure_inputs,
             workspace: value.workspace,
+            runtime: value.runtime,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
             pending_messages: value.pending_messages,

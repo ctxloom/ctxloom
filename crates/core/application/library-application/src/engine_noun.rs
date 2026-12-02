@@ -43,7 +43,7 @@ pub struct SourcedValue<T> {
 /// The runtime an agent runs in, and what its own replaced. An override is
 /// never silent: `overrides` is the value that would have stood, whose layer
 /// said it (`overrides_source`), and `change` how they differ (`weakens`,
-/// `strengthens`, `ownership-swap`).
+/// `strengthens`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RuntimeSetting {
     pub value: String,
@@ -337,7 +337,6 @@ pub(crate) fn change_word(change: Change) -> &'static str {
     match change {
         Change::Weakens => "weakens",
         Change::Strengthens => "strengthens",
-        Change::OwnershipSwap => "ownership-swap",
     }
 }
 

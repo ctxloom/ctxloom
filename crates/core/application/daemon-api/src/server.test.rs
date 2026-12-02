@@ -473,8 +473,9 @@ impl Fixture {
             started_at: None,
             depth: 0,
             owner: None,
-            workspace: None,
+            workspace: String::new(),
             title: None,
+            runtime: String::new(),
         };
         let book = sessions::keyed_book(cover, &mint, &format!("mint:{harp}"));
         self.world.handle(book).await.unwrap();

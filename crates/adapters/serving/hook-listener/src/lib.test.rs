@@ -236,8 +236,9 @@ impl World {
                 started_at: None,
                 depth: 0,
                 owner: None,
-                workspace: None,
+                workspace: String::new(),
                 title: None,
+                runtime: String::new(),
             };
             edge.handle(CommandBook::command_of(
                 cover(sessions::SESSION_DOMAIN, &uuid(session)),

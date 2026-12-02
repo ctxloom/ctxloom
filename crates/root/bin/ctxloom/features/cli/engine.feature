@@ -242,13 +242,13 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       And the output reports "agents[agent=loose].runtime.source" as "agent"
       And the output reports "agents[agent=loose].runtime.overrides" as "container-rootless"
       And the output reports "agents[agent=loose].runtime.change" as "weakens"
-      And the output reports "agents[agent=other].runtime.change" as "ownership-swap"
+      And the output reports "agents[agent=other].runtime.change" as "weakens"
       And the output reports "agents[agent=kept].runtime.value" as "container-rootless"
       And the output reports "agents[agent=kept].runtime.source" as "engine"
       When I run "ctxloom engine show claude-code --format text"
       Then the command succeeds
       And the output contains "runtime: host (agent; replaces engine container-rootless: weakens isolation)"
-      And the output contains "runtime: container-rootful (agent; replaces engine container-rootless: ownership differs, not interchangeable)"
+      And the output contains "runtime: container-rootful (agent; replaces engine container-rootless: weakens isolation)"
 
     Scenario: Showing an engine ctxloom does not drive is refused, naming the engines it does
       # new: a typo is answered with the set

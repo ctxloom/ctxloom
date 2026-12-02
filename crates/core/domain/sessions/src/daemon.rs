@@ -61,7 +61,10 @@ pub fn urgency_word(urgency: Urgency) -> &'static str {
 
 /// `requester`'s authority over `held` (S-f): the user's (none named), or
 /// the session that is `held`'s owner. Any other session is NotOwner.
-fn owner_may(held: &SessionState, requester: Option<&SessionRef>) -> Result<(), SessionRejection> {
+pub(crate) fn owner_may(
+    held: &SessionState,
+    requester: Option<&SessionRef>,
+) -> Result<(), SessionRejection> {
     match requester {
         None => Ok(()),
         Some(requester) if held.owner.as_ref() == Some(requester) => Ok(()),
@@ -116,6 +119,7 @@ pub(crate) fn message_sent(
         IncarnationOwed {
             incarnation: held.incarnation + 1,
             reason: "wake".to_string(),
+            runtime: held.runtime.clone(),
         }
     });
     Ok((
@@ -197,6 +201,8 @@ pub(crate) fn child_launched(
         settings_places: launch.settings_places.clone(),
         env: launch.env.clone(),
         title: launch.title.clone(),
+        runtime: launch.runtime.clone(),
+        workspace: launch.workspace.clone(),
     })
 }
 

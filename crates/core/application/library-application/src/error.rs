@@ -620,9 +620,6 @@ impl Diagnostic for Notice {
                 library::config::engines::Change::Strengthens => {
                     code!("notice-runtime-strengthens")
                 }
-                library::config::engines::Change::OwnershipSwap => {
-                    code!("notice-runtime-ownership-swap")
-                }
             },
         }
     }
@@ -1016,9 +1013,6 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(runtime_override(library::config::engines::Change::Weakens)),
         Box::new(runtime_override(
             library::config::engines::Change::Strengthens,
-        )),
-        Box::new(runtime_override(
-            library::config::engines::Change::OwnershipSwap,
         )),
         Box::new(Notice::LoadoutProbeFailed {
             name: s("reprise"),

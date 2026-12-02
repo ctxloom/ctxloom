@@ -328,6 +328,7 @@ where
                     sessions::SessionCommand::from(sessions::RehostSession {
                         recent_rehosts: 0,
                         cause: String::new(),
+                        runtime: String::new(),
                     })
                     .to_any(),
                 ),

@@ -88,6 +88,7 @@ fn owed_at(n: u8, incarnation: u32, sequence: u64) -> EventBook {
     let event = SessionEvent::IncarnationOwed(IncarnationOwed {
         incarnation,
         reason: "new".to_string(),
+        runtime: String::new(),
     });
     book(SESSION_DOMAIN, root, vec![page(sequence, event.to_any())])
 }

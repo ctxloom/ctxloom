@@ -97,7 +97,6 @@ library-application-loadout-unknown-key-fix = update ctxloom if the companion is
 library-application-notice-config-keyless = config file { $path } defines no keys
 library-application-notice-runtime-weakens = runtime { $runtime } replaces { $key } { $replaced }: weakens isolation
 library-application-notice-runtime-strengthens = runtime { $runtime } replaces { $key } { $replaced }: strengthens isolation
-library-application-notice-runtime-ownership-swap = runtime { $runtime } replaces { $key } { $replaced }: ownership differs, not interchangeable
 library-application-notice-default-engine-block = agent { $agent } names no engine: its settings were written to agents.{ $agent }.{ $block }, the default engine's block
 library-application-notice-default-engine-block-fix = to write another engine's block, name it with --engine
 library-application-notice-user-settings-left-out = { $path } is not a JSON object, so the { $engine } session started without these settings of yours

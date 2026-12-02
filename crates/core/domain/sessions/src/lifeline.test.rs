@@ -32,7 +32,8 @@ fn a_mint_records_the_session_and_owes_its_first_incarnation() {
         events[1],
         SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 1,
-            reason: "first".to_string()
+            reason: "first".to_string(),
+            runtime: String::new(),
         })
     );
     assert_eq!(events.len(), 2);
@@ -135,7 +136,7 @@ fn bound_and_ended_in(workspace: Option<&str>) -> Session {
     let mut session = Session::new();
     session
         .run(MintSession {
-            workspace: workspace.map(str::to_string),
+            workspace: workspace.unwrap_or_default().to_string(),
             ..mint(crate::aggregate::tests::HARP)
         })
         .unwrap();
@@ -155,6 +156,7 @@ fn resume(engine: &str) -> crate::ResumeSession {
         harp: crate::aggregate::tests::HARP.to_string(),
         engine: engine.to_string(),
         workspace: String::new(),
+        runtime: String::new(),
     }
 }
 
@@ -169,6 +171,7 @@ fn a_resume_owes_the_next_incarnation_on_the_same_stream() {
         vec![SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "resume".to_string(),
+            runtime: String::new(),
         })]
     );
     assert_eq!(
@@ -233,7 +236,7 @@ fn a_mint_records_the_sessions_workspace() {
     let mut session = Session::new();
     let events = session
         .run(MintSession {
-            workspace: Some("worktree".to_string()),
+            workspace: "worktree".to_string(),
             ..mint(crate::aggregate::tests::HARP)
         })
         .unwrap();
@@ -285,6 +288,7 @@ fn rehost(recent: u32, cause: &str) -> crate::RehostSession {
     crate::RehostSession {
         recent_rehosts: recent,
         cause: cause.to_string(),
+        runtime: String::new(),
     }
 }
 
@@ -315,6 +319,7 @@ fn a_rehost_owes_the_lost_childs_next_incarnation() {
         vec![SessionEvent::IncarnationOwed(IncarnationOwed {
             incarnation: 2,
             reason: "rehost".to_string(),
+            runtime: String::new(),
         })]
     );
     assert_eq!(session.state().open_incarnation, Some(2));
@@ -413,6 +418,7 @@ fn a_resume_of_a_closed_session_reopens_it_then_owes_the_next_incarnation() {
             SessionEvent::IncarnationOwed(IncarnationOwed {
                 incarnation: 2,
                 reason: "resume".to_string(),
+                runtime: String::new(),
             }),
         ]
     );

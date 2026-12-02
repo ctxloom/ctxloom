@@ -697,8 +697,9 @@ async fn mint_elsewhere(f: &Fixture, project_harp: &str, project_id: &str, harp:
         started_at: None,
         depth: 0,
         owner: None,
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     };
     f.world
         .handle(sessions::keyed_book(cover, &mint, &format!("mint:{harp}")))
@@ -996,8 +997,9 @@ async fn mint_owned(f: &Fixture, harp: &str, owner: &str) {
             project_id: crate::server::tests::PROJECT.to_string(),
             session: sessions::SessionName::parse(owner).unwrap().uid(),
         }),
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     };
     f.world
         .handle(sessions::keyed_book(cover, &mint, &format!("mint:{harp}")))

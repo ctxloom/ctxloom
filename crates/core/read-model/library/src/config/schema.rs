@@ -85,8 +85,6 @@ enum Pat {
     Span,
     ListWindow,
     PrefixKey,
-    MemoryLimit,
-    PidsLimit,
 }
 
 impl Pat {
@@ -98,8 +96,6 @@ impl Pat {
             Pat::Span => "now, or a span such as 5m, 1h30m or 1.5h",
             Pat::ListWindow => "^(all|0|[0-9]+(d|w|h|m|s))$",
             Pat::PrefixKey => "^ctrl[-+].$",
-            Pat::MemoryLimit => "^\\s*([0-9]+(\\.[0-9]+)?\\s*([kKmMgGtT]([iI]?[bB])?|[bB])?|[uU][nN][lL][iI][mM][iI][tT][eE][dD])\\s*$",
-            Pat::PidsLimit => "^\\s*([0-9]+|[uU][nN][lL][iI][mM][iI][tT][eE][dD])\\s*$",
         }
     }
 
@@ -115,12 +111,6 @@ impl Pat {
                     && matches!(s.chars().nth(4), Some('-' | '+'))
                     && s.chars().count() == 6
                     && chars.nth(5).is_some_and(|c| c != '\n')
-            }
-            Pat::MemoryLimit => memory_limit(s.trim_matches(char::is_whitespace)),
-            Pat::PidsLimit => {
-                let t = s.trim_matches(char::is_whitespace);
-                t.eq_ignore_ascii_case("unlimited")
-                    || (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
             }
         }
     }
@@ -155,36 +145,6 @@ fn durations(s: &str, units: &[&str]) -> bool {
     })
 }
 
-/// `[0-9]+(\.[0-9]+)?\s*([kKmMgGtT]([iI]?[bB])?|[bB])?` or `unlimited`.
-fn memory_limit(s: &str) -> bool {
-    if s.eq_ignore_ascii_case("unlimited") {
-        return true;
-    }
-    let digits = s.chars().take_while(char::is_ascii_digit).count();
-    if digits == 0 {
-        return false;
-    }
-    let mut rest = &s[digits..];
-    if let Some(after_dot) = rest.strip_prefix('.') {
-        let fraction = after_dot.chars().take_while(char::is_ascii_digit).count();
-        if fraction == 0 {
-            return false;
-        }
-        rest = &after_dot[fraction..];
-    }
-    let rest = rest.trim_start();
-    let mut chars = rest.chars();
-    match chars.next() {
-        None => true,
-        Some('b' | 'B') => chars.next().is_none(),
-        Some('k' | 'K' | 'm' | 'M' | 'g' | 'G' | 't' | 'T') => {
-            let tail: String = chars.collect();
-            matches!(tail.to_lowercase().as_str(), "" | "b" | "ib")
-        }
-        Some(_) => false,
-    }
-}
-
 /// How a mapping treats keys its properties do not list.
 #[derive(Clone, Debug)]
 enum Extra {
@@ -212,8 +172,6 @@ enum Node {
         props: Vec<(&'static str, Node)>,
         extra: Extra,
     },
-    /// Any one of the shapes (the limits: a size text or a number).
-    AnyOf(Vec<Node>),
     /// An `engines.<engine>.auth`: a word, or a source of variable names
     /// and/or a file (read by [`AuthSource::parse`], the one reading).
     Auth,
@@ -282,7 +240,7 @@ fn map_of(each: Node) -> Node {
     }
 }
 
-const RUNTIMES: &[&str] = &["host", "container-rootless", "container-rootful"];
+const RUNTIMES: &[&str] = &isolation_axes::Runtime::WORDS;
 
 /// The engines ctxloom drives: the keys `engines` may name, and what an
 /// agent's `engine` may be, in name order. A build without `test-support`
@@ -328,7 +286,6 @@ pub const INFRASTRUCTURE: [&str; 2] = ["titling", "distilling"];
 
 /// The schema of a config (`resources/schema/input/config-schema.json`).
 fn root() -> Node {
-    let limit = |p: Pat| Node::AnyOf(vec![pattern(p), int(Some(0))]);
     Node::Object {
         props: vec![
             ("schema_version", int(None)),
@@ -372,7 +329,7 @@ fn root() -> Node {
                 "daemon",
                 object(vec![("drain_timeout", pattern(Pat::Span))]),
             ),
-            ("workspace", choice(&["none", "worktree"])),
+            ("workspace", choice(&isolation_axes::Workspace::WORDS)),
             ("runtime", choice(RUNTIMES)),
             // Owner ruling 134: no engine-neutral `permissions` (approver,
             // approval_timeout, sandbox, network) at the project level; an
@@ -392,15 +349,10 @@ fn root() -> Node {
                     ("max", pattern(Pat::Duration)),
                 ]),
             ),
-            ("isolation_images", map_of(non_empty())),
             ("isolation_base", non_empty()),
-            ("isolation_devcontainer_service", non_empty()),
-            ("isolation_memory_limit", limit(Pat::MemoryLimit)),
-            ("isolation_pids_limit", limit(Pat::PidsLimit)),
             // Ruling 106: where a session's outputs go, relative to the
             // project root unless absolute.
             ("output", object(vec![("dir", non_empty())])),
-            ("isolation_engines", list(non_empty())),
             // A registration is the name alone (OD-10); its state a word
             // (OD-9: `enabled`, the default, or `disabled`).
             (
@@ -636,16 +588,6 @@ fn check(node: &Node, value: &Value, path: &mut Vec<String>, out: &mut Vec<Viola
         },
         Node::Array { items, unique } => check_array(items, *unique, value, path, out),
         Node::Object { props, extra } => check_object(node, props, extra, value, path, out),
-        Node::AnyOf(alts) => {
-            let ok = alts.iter().any(|alt| {
-                let mut found = Vec::new();
-                check(alt, value, &mut path.clone(), &mut found);
-                found.is_empty()
-            });
-            if !ok {
-                out.push(none_of_the_shapes(path));
-            }
-        }
     }
 }
 
@@ -654,13 +596,6 @@ fn holds(path: &[String], value: &Value, expected: &str) -> Violation {
         path: dotted(path),
         holds: type_of(value).to_string(),
         expected: expected.to_string(),
-    }
-}
-
-fn none_of_the_shapes(path: &[String]) -> Violation {
-    Violation::Breaks {
-        path: dotted(path),
-        detail: "matches none of the shapes the schema allows here".to_string(),
     }
 }
 
@@ -925,7 +860,7 @@ pub(crate) fn field_order(path: &[String]) -> Vec<String> {
 
 /// The top-level keys, in the order a section is named: `config show nonsense`
 /// lists them.
-pub const SECTIONS: [&str; 25] = [
+pub const SECTIONS: [&str; 20] = [
     "schema_version",
     "engines",
     "editor",
@@ -938,12 +873,7 @@ pub const SECTIONS: [&str; 25] = [
     "runtime",
     "delegation",
     "shell_timeout",
-    "isolation_images",
     "isolation_base",
-    "isolation_devcontainer_service",
-    "isolation_engines",
-    "isolation_memory_limit",
-    "isolation_pids_limit",
     "companions",
     "output",
     "ui",

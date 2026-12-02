@@ -54,3 +54,4 @@ run-ports-sealing-unknown-key = a value of the project { $project } was sealed t
 run-ports-sealing-unknown-key-fix = put the key { $key_id } back in the project's `.env`, in CTXLOOM_SEAL_KEY_PREVIOUS if it is no longer the current one
 run-ports-sealing-seal = could not seal { $field }: { $ext_err_txt }
 run-ports-sealing-open = could not open the sealed { $field }: { $ext_err_txt }
+run-ports-process-io = could not ask about or end the process: { $error }

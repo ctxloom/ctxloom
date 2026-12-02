@@ -127,8 +127,9 @@ async fn minted(edge: &TestEdge, covered: Option<u64>) {
         started_at: None,
         depth: 0,
         owner: None,
-        workspace: None,
+        workspace: String::new(),
         title: None,
+        runtime: String::new(),
     });
     let book = angzarr_embedded::v1::CommandBook {
         cover: Some(session_cover(SESSION)),

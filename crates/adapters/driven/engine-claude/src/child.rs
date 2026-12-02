@@ -1,6 +1,6 @@
 //! A long-lived claude child (D15): one `claude -p --input-format stream-json
 //! --output-format stream-json --verbose --replay-user-messages` process,
-//! many turns, on pipes run-within hands over (`run_piped`).
+//! many turns, on the pipes the launcher hands over (`start_child`).
 //!
 //! The command is a turn's ([`crate::drive`]: the context file, the session
 //! home's `--settings` and its hooks, the model and effort, a child's
@@ -19,7 +19,6 @@
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{ChildStdin, ExitStatus};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -27,9 +26,9 @@ use std::time::{Duration, Instant};
 
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildMessage, ChildSpec, Ended, EngineError, Exit,
-    Launch, Queued, StartedChild, Stdio, TurnCommand, TurnRequest, Urgency,
+    Launch, PipedProcess, ProcessControl, ProcessError, Queued, RunnerLauncher, StartedChild,
+    Stdio, TurnCommand, TurnRequest, Urgency, Waited,
 };
-use run_within::{run_piped, Piped, RunError, Spec};
 
 use crate::conversation::Conversation;
 use crate::{drive, stream, Claude};
@@ -53,8 +52,16 @@ impl ChildEngine for Claude {
         Stdio::StreamJson
     }
 
-    fn start(&self, _: &ChildSpec, launch: &Launch) -> Result<StartedChild, ChildError> {
-        start(&launch.command())
+    fn start(
+        &self,
+        _: &ChildSpec,
+        launch: &Launch,
+        launcher: &dyn RunnerLauncher,
+    ) -> Result<StartedChild, ChildError> {
+        let process = launcher
+            .start_child(launch)
+            .map_err(|failure| ChildError::unstarted(&launch.command().program, failure))?;
+        Ok(start(process))
     }
 }
 
@@ -162,7 +169,7 @@ pub fn launcher_environment(
 struct Shared {
     conversation: Conversation,
     /// The engine's input; `None` once it is closed.
-    stdin: Option<ChildStdin>,
+    stdin: Option<Box<dyn Write + Send>>,
 }
 
 impl Shared {
@@ -192,27 +199,25 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 /// The child's control.
 struct Control {
     shared: Arc<Mutex<Shared>>,
-    piped: Piped,
+    process: Arc<dyn ProcessControl>,
 }
 
-/// Start `command` as a child.
-fn start(command: &TurnCommand) -> Result<StartedChild, ChildError> {
-    let mut spec = Spec::new(&command.program)
-        .args(&command.args)
-        .envs(&command.env);
-    if let Some(cwd) = &command.cwd {
-        spec = spec.current_dir(cwd);
-    }
-    let (piped, pipes) = run_piped(&spec, |_| {}).map_err(|error| not_started(command, &error))?;
+/// Converse with the child that runs on `process`'s pipes.
+fn start(process: PipedProcess) -> StartedChild {
+    let PipedProcess {
+        stdin,
+        stdout,
+        stderr,
+        process,
+    } = process;
     let shared = Arc::new(Mutex::new(Shared {
         conversation: Conversation::default(),
-        stdin: Some(pipes.stdin),
+        stdin: Some(stdin),
     }));
     let (observed, observations) = mpsc::channel();
-    let stderr = keep_stderr(pipes.stderr);
-    let (exited, status) = watch(piped.clone());
+    let stderr = keep_stderr(stderr);
+    let (exited, status) = watch(Arc::clone(&process));
     let reader_shared = Arc::clone(&shared);
-    let stdout = pipes.stdout;
     thread::spawn(move || {
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
@@ -229,8 +234,8 @@ fn start(command: &TurnCommand) -> Result<StartedChild, ChildError> {
         }
         let _ = exited.send(());
         let (exit, failure) = match status.recv() {
-            Ok(Ok(status)) => (exit_of(status), String::new()),
-            Ok(Err(error)) => (no_exit(), error.to_string()),
+            Ok(Ok(waited)) => (waited.exit, waited.detail),
+            Ok(Err(error)) => (no_exit(), run_error_text(&error)),
             Err(_) => (no_exit(), String::new()),
         };
         let detail = detail_of(failure, stderr.recv_timeout(DRAIN_GRACE).ok());
@@ -243,27 +248,27 @@ fn start(command: &TurnCommand) -> Result<StartedChild, ChildError> {
             let _ = observed.send(observation);
         }
     });
-    Ok(StartedChild {
-        control: Box::new(Control { shared, piped }),
+    StartedChild {
+        control: Box::new(Control { shared, process }),
         observations: Box::new(observations.into_iter()),
-    })
+    }
 }
 
 /// Wait for the engine's exit on a thread: its status, once stdout has
 /// ended; a stdout a descendant still holds DRAIN_GRACE after the exit is
 /// ended by killing the tree.
 fn watch(
-    piped: Piped,
+    process: Arc<dyn ProcessControl>,
 ) -> (
     mpsc::Sender<()>,
-    mpsc::Receiver<Result<ExitStatus, RunError>>,
+    mpsc::Receiver<Result<Waited, ProcessError>>,
 ) {
     let (exited, read_out) = mpsc::channel::<()>();
     let (told, status) = mpsc::channel();
     thread::spawn(move || {
-        let waited = piped.wait();
+        let waited = process.wait();
         if let Err(RecvTimeoutError::Timeout) = read_out.recv_timeout(DRAIN_GRACE) {
-            let _ = piped.kill_tree();
+            let _ = process.kill();
         }
         let _ = told.send(waited);
     });
@@ -301,15 +306,6 @@ fn detail_of(failure: String, stderr: Option<String>) -> String {
     }
 }
 
-fn not_started(command: &TurnCommand, error: &RunError) -> ChildError {
-    ChildError::NotStarted {
-        program: command.program.clone(),
-        // A program that is not there is not there next time either.
-        deterministic: error.io().kind() == std::io::ErrorKind::NotFound,
-        ext_err_txt: error.io().to_string(),
-    }
-}
-
 fn no_exit() -> Exit {
     Exit {
         code: None,
@@ -317,30 +313,9 @@ fn no_exit() -> Exit {
     }
 }
 
-fn exit_of(status: ExitStatus) -> Exit {
-    Exit {
-        code: status.code(),
-        signal: signal_of(&status),
-    }
-}
-
-/// The signal that ended a process, when one did: std spells it in the
-/// status's text ("signal: 9 (SIGKILL)"), and the os crate has no accessor
-/// for it, so that text is read rather than naming the platform here (as
-/// host-launcher does).
-fn signal_of(status: &ExitStatus) -> Option<i32> {
-    status
-        .to_string()
-        .strip_prefix("signal: ")?
-        .split(|c: char| !c.is_ascii_digit())
-        .next()?
-        .parse()
-        .ok()
-}
-
 impl ChildControl for Control {
     fn pid(&self) -> u32 {
-        self.piped.id()
+        self.process.pid()
     }
 
     fn send(&self, message: ChildMessage, urgency: Urgency) -> Result<Queued, ChildError> {
@@ -374,18 +349,18 @@ impl ChildControl for Control {
             undelivered
         };
         let deadline = Instant::now() + grace;
-        let status = loop {
-            if let Some(status) = self.piped.try_wait().map_err(run_error)? {
-                break status;
+        let waited = loop {
+            if let Some(waited) = self.process.try_wait().map_err(run_error)? {
+                break waited;
             }
             if Instant::now() >= deadline {
-                self.piped.terminate_tree(grace).map_err(run_error)?;
-                break self.piped.wait().map_err(run_error)?;
+                self.process.terminate(grace).map_err(run_error)?;
+                break self.process.wait().map_err(run_error)?;
             }
             thread::sleep(POLL);
         };
         Ok(Ended {
-            exit: exit_of(status),
+            exit: waited.exit,
             undelivered,
         })
     }
@@ -398,9 +373,15 @@ impl Drop for Control {
     }
 }
 
-fn run_error(error: RunError) -> ChildError {
+fn run_error_text(error: &ProcessError) -> String {
+    match error {
+        ProcessError::Io { error } => error.clone(),
+    }
+}
+
+fn run_error(error: ProcessError) -> ChildError {
     ChildError::Io {
-        ext_err_txt: error.to_string(),
+        ext_err_txt: run_error_text(&error),
     }
 }
 

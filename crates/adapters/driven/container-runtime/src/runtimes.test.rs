@@ -137,6 +137,13 @@ fn docker_comes_before_podman() {
     assert_eq!(names, vec!["docker", "podman"]);
 }
 
+// The names the port says are the names it probes, in the order it prefers.
+#[test]
+fn the_known_names_are_the_probed_ones_in_preference_order() {
+    let (fs, bin) = machine();
+    assert_eq!(runtimes(&fs, &[&bin]).known(), vec!["docker", "podman"]);
+}
+
 // A runtime is found by the file name the host runs a command by (`docker`;
 // `docker.exe` on Windows, where an extensionless `docker` is no program),
 // whether or not it answers.

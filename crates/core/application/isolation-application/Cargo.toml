@@ -11,19 +11,19 @@ publish.workspace = true
 exit-code.workspace = true
 coded-diagnostic.workspace = true
 ctxloom-ports.workspace = true
-isolation.workspace = true
+isolation-axes.workspace = true
 isolation-ports.workspace = true
 serde.workspace = true
 session-ports.workspace = true
 
 [dev-dependencies]
-isolation = { workspace = true, features = ["test-support"] }
+isolation-axes = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 serde_json.workspace = true
 
 [features]
 # `diagnostic_samples`, for other crates' catalog tests.
-test-support = ["isolation/test-support"]
+test-support = ["isolation-axes/test-support"]
 
 [lints]
 workspace = true

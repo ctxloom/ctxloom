@@ -185,6 +185,7 @@ setup-cli = { path = "crates/adapters/driving/setup-cli" }
 isolation-ports = { path = "crates/core/ports/isolation-ports" }
 isolation-axes = { path = "crates/core/domain/isolation-axes" }
 isolation-application = { path = "crates/core/application/isolation-application" }
+container-application = { path = "crates/core/application/container-application" }
 worktree-git = { path = "crates/adapters/driven/worktree-git" }
 tasks-ports = { path = "crates/core/ports/tasks-ports" }
 taskloom-cli-client = { path = "crates/adapters/driven/taskloom-cli-client" }

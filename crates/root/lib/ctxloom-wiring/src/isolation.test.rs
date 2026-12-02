@@ -159,12 +159,13 @@ fn the_configured_default_is_the_one_a_bare_command_means_when_it_is_an_engine()
     );
 }
 
-// The command's exit is the refusal's own: a machine with no runtime to prune
-// with declines (48), and the report of a check is carried across whole.
+// The use cases on this machine, over a PATH that holds no container runtime:
+// a prune declines (48) under the use case's own code, and a check still
+// answers, naming no runtime.
 #[test]
-fn the_admin_ends_a_refused_command_with_its_own_exit_and_carries_a_report() {
-    use cli_support::Exit;
-    use container_cli::ContainerUse;
+fn on_a_host_with_no_runtime_prune_declines_and_check_reports_none() {
+    use cli_support::{Exit, ExitClass};
+    use coded_diagnostic::Diagnostic;
 
     let (_temp, engines) = engines_of(&["claude", "mock"], None);
     let (_temp2, companions) = registered(&[], &[]);
@@ -177,17 +178,17 @@ fn the_admin_ends_a_refused_command_with_its_own_exit_and_carries_a_report() {
         base.temp_dir().to_path_buf(),
         vec![("PATH".into(), "/nonexistent-for-the-test".into())],
     ));
-    let admin = super::Admin(ctxloom_compose::container_admin::Containers::on_host(
+    let containers = ctxloom_compose::containers::on_host(
         fs(),
         env,
         engines,
         companions,
         content_fs::UserFilesFs::new(fs()),
-    ));
-    let refused = admin.prune(None, false);
-    assert_eq!(refused.exit, Exit::REFUSED);
-    assert_eq!(refused.cause.code(), "ctxloom-compose-no-prune-runtime");
-    let report = admin.check(Some("mock")).unwrap();
+    );
+    let refused = containers.prune(None, false);
+    assert_eq!(refused.exit(), Exit::REFUSED);
+    assert_eq!(refused.code(), "container-application-no-prune-runtime");
+    let report = containers.check(Some("mock")).unwrap();
     assert_eq!(report.backend, "mock");
     assert_eq!(report.runtime, "none");
     assert!(!report.reachable);

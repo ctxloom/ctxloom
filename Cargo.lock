@@ -834,15 +834,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
+name = "container-application"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "ctxloom-ports",
+ "exit-code",
+ "isolation-axes",
+ "isolation-ports",
+ "serde",
+]
+
+[[package]]
 name = "container-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
  "cli-support",
  "coded-diagnostic",
+ "container-application",
  "mutants",
  "presentation",
- "serde",
  "serde_json",
 ]
 
@@ -1035,6 +1047,7 @@ dependencies = [
  "cache-files",
  "coded-diagnostic",
  "config-files",
+ "container-application",
  "container-cli",
  "container-runtime",
  "content-fs",
@@ -1122,6 +1135,7 @@ dependencies = [
  "coded-diagnostic",
  "companion-probe",
  "config-files",
+ "container-application",
  "container-runtime",
  "content-fs",
  "credentials",
@@ -1157,7 +1171,6 @@ dependencies = [
  "host-launcher",
  "init-application",
  "isolation-application",
- "isolation-axes",
  "isolation-ports",
  "library",
  "library-api",
@@ -1379,7 +1392,6 @@ dependencies = [
  "hook-tls",
  "host-launcher",
  "init-application",
- "isolation-application",
  "isolation-ports",
  "library",
  "library-api",

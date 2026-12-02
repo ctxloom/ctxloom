@@ -4,8 +4,7 @@
 //!   session left behind, classified against their session's lock; a purge
 //!   removes only what is provably safe, and reports first.
 //!
-//! The `container` use cases are the composition's (`ctxloom-compose`'s
-//! `container_admin`): the only code allowed to name the container engines.
+//! The `container` use cases are `container-application`'s.
 
 mod error;
 mod worktrees;

@@ -11,7 +11,7 @@
 pub mod capture;
 pub mod checkout;
 pub mod compose;
-pub mod container_admin;
+pub mod containers;
 pub mod daemon;
 pub mod error;
 pub mod frontend;
@@ -158,6 +158,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
     ];
     sources.extend(sessions_application::CATALOGS);
     sources.extend(isolation_application::CATALOGS);
+    sources.push(container_application::EN_US);
     sources.push(worktree_git::EN_US);
     sources.extend([library_tree::EN_US, library_api::EN_US]);
     sources.push(tasks_ports::EN_US);

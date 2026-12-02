@@ -12,7 +12,7 @@ coded-diagnostic.workspace = true
 presentation.workspace = true
 cli-support.workspace = true
 clap.workspace = true
-serde.workspace = true
+container-application.workspace = true
 
 [dev-dependencies]
 presentation = { workspace = true, features = ["test-support"] }

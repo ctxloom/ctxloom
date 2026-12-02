@@ -1,8 +1,10 @@
 //! `container check|build|prune|scaffold|tooling`: the images isolated
-//! agents run in, and the questions that can be asked without a runtime. This
-//! module and the `container` command group are the only places that may name
-//! the container engines (podman, docker); the frontend sees them through the
-//! reports and refusals here, adapted by the wiring.
+//! agents run in, and the questions that can be asked without a runtime. The
+//! use cases are generic over the isolation ports; the composition
+//! (`ctxloom-compose`'s `containers::on_host`) puts them over this machine's
+//! runtimes. This crate, `container-runtime` and the `container` command
+//! group are the only places that may name the container engines (podman,
+//! docker); the frontend calls [`ContainerUse`] and renders its reports.
 //!
 //! Go: `cli/container_cmd.go`, `operations/tooling.go` and
 //! `isolation/diagnose.go` (release/0.7). `build` and `prune` act on a live
@@ -11,16 +13,19 @@
 //! machine with none (exit 48).
 
 use std::fmt;
-use std::sync::Arc;
 
-use cli_support::{Exit, ExitClass};
 use coded_diagnostic::{code, Arg, Diagnostic};
-use container_runtime::HostRuntimes;
 use ctxloom_ports::UserFiles;
+use exit_code::{Exit, ExitClass};
 use isolation_axes::Runtime;
 use isolation_ports::{Backends, Companions, ContainerRuntimes, Failure, RuntimeFacts};
-use process_env::EnvSnapshot;
 use serde::Serialize;
+
+/// This crate's en-US messages.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
 
 /// The instructions `container tooling list` emits above the declarations:
 /// Go's `resources/prompts/tooling.md`, byte for byte (the owner's words,
@@ -99,19 +104,6 @@ pub struct Containers<R, B, C, U> {
     backends: B,
     companions: C,
     files: U,
-}
-
-impl<B: Backends, C: Companions, U: UserFiles> Containers<HostRuntimes, B, C, U> {
-    /// The use cases over this machine's runtimes, found on `env`'s `PATH`.
-    pub fn on_host(
-        fs: Arc<dyn file_system::Fs>,
-        env: Arc<EnvSnapshot>,
-        backends: B,
-        companions: C,
-        files: U,
-    ) -> Containers<HostRuntimes, B, C, U> {
-        Containers::new(HostRuntimes::from_env(fs, env), backends, companions, files)
-    }
 }
 
 impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<R, B, C, U> {
@@ -299,6 +291,39 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
     }
 }
 
+/// What the `container` commands call.
+pub trait ContainerUse {
+    fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError>;
+    fn build(&self, backend: Option<&str>, runtime: Option<&str>) -> Result<(), ContainerError>;
+    fn prune(&self, runtime: Option<&str>, yes: bool) -> ContainerError;
+    fn scaffold(&self) -> Result<ScaffoldReport, ContainerError>;
+    fn tooling(&self) -> Result<ToolingReport, ContainerError>;
+}
+
+impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> ContainerUse
+    for Containers<R, B, C, U>
+{
+    fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError> {
+        Containers::check(self, backend)
+    }
+
+    fn build(&self, backend: Option<&str>, runtime: Option<&str>) -> Result<(), ContainerError> {
+        Containers::build(self, backend, runtime)
+    }
+
+    fn prune(&self, runtime: Option<&str>, yes: bool) -> ContainerError {
+        Containers::prune(self, runtime, yes)
+    }
+
+    fn scaffold(&self) -> Result<ScaffoldReport, ContainerError> {
+        Containers::scaffold(self)
+    }
+
+    fn tooling(&self) -> Result<ToolingReport, ContainerError> {
+        Containers::tooling(self)
+    }
+}
+
 /// Why a `container` command did not complete.
 #[derive(Debug)]
 pub enum ContainerError {
@@ -375,7 +400,7 @@ impl Diagnostic for ContainerError {
 
 impl std::error::Error for ContainerError {}
 
-/// One value of every error this module defines (not the wrapper, whose code
+/// One value of every error this crate defines (not the wrapper, whose code
 /// is its cause's), for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
@@ -400,5 +425,5 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
 }
 
 #[cfg(test)]
-#[path = "container_admin.test.rs"]
+#[path = "lib.test.rs"]
 mod tests;

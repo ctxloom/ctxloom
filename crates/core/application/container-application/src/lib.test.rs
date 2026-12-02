@@ -6,7 +6,7 @@
 //! content address: the image build is the live lane's, plan 5.6), and prune
 //! and build with a runtime present refuse as not ported rather than act.
 
-use cli_support::{Exit, ExitClass};
+use exit_code::{Exit, ExitClass};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -17,7 +17,10 @@ use isolation_ports::{
 
 use isolation_axes::Runtime;
 
-use super::{ContainerError, Containers, BASE, DEVCONTAINER_JSON, TOOLING_INSTRUCTIONS};
+use super::{
+    diagnostic_samples, ContainerError, ContainerUse, Containers, BASE, DEVCONTAINER_JSON, EN_US,
+    TOOLING_INSTRUCTIONS,
+};
 
 struct Machine {
     markers: Vec<String>,
@@ -465,4 +468,55 @@ fn check_of_a_reachable_runtime_without_the_image_says_how_to_get_it() {
         "{:?}",
         report.guidance
     );
+}
+
+// The use-case trait the `container` frontend calls delegates to the real
+// operations.
+#[test]
+fn the_container_use_trait_delegates() {
+    let files = Files::default();
+    let c = containers(beta(), engines(), &files);
+    assert!(matches!(
+        ContainerUse::build(&c, Some("mock"), None),
+        Err(ContainerError::NotPorted { .. })
+    ));
+}
+
+// Every sample says its code under this crate's prefix (Display is the code
+// then the args, never English), and its catalog message uses exactly its
+// args.
+#[test]
+fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
+    let samples = diagnostic_samples();
+    assert!(!samples.is_empty());
+    for sample in samples {
+        assert!(
+            sample.code().starts_with("container-application-"),
+            "{}",
+            sample.code()
+        );
+        let shown = format!("{sample}");
+        assert!(shown.starts_with(sample.code()), "{shown}");
+        let names: Vec<&str> = sample.args().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(shown.contains('='), !names.is_empty(), "{shown}");
+        let line = EN_US
+            .1
+            .lines()
+            .find(|l| l.starts_with(&format!("{} =", sample.code())))
+            .unwrap_or_else(|| panic!("{} has no message", sample.code()));
+        let mut used: Vec<&str> = line
+            .split('$')
+            .skip(1)
+            .map(|r| {
+                r.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                    .next()
+                    .unwrap()
+            })
+            .collect();
+        used.sort_unstable();
+        used.dedup();
+        let mut names = names;
+        names.sort_unstable();
+        assert_eq!(names, used, "{}", sample.code());
+    }
 }

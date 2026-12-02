@@ -12,6 +12,7 @@ coded-diagnostic.workspace = true
 presentation.workspace = true
 angzarr-yaml.workspace = true
 cache-files.workspace = true
+container-application.workspace = true
 container-cli.workspace = true
 isolation-application.workspace = true
 held-projection.workspace = true
@@ -90,6 +91,7 @@ test-support = [
     "session-files/test-support",
     "sessions/test-support",
     "sessions-application/test-support",
+    "container-application/test-support",
     "container-cli/test-support",
     "isolation-application/test-support",
     "held-projection/test-support",

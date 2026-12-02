@@ -55,7 +55,6 @@ engine-mock = { workspace = true, optional = true }
 file-lock.workspace = true
 file-system.workspace = true
 liveness.workspace = true
-isolation-application.workspace = true
 container-cli.workspace = true
 worktree-git.workspace = true
 tasks-ports.workspace = true

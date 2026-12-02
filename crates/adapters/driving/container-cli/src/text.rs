@@ -2,7 +2,7 @@
 
 use std::io::{self, Write};
 
-use crate::{CheckReport, ToolingReport};
+use container_application::{CheckReport, ToolingReport};
 
 /// Go's `renderContainerCheck`.
 pub(crate) fn check(report: &CheckReport, out: &mut dyn Write) -> io::Result<()> {

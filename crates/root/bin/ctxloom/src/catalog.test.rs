@@ -199,6 +199,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "angzarr-ports",
         "cache-files",
         "config-files",
+        "container-application",
         "container-cli",
         "container-runtime",
         "content-fs",

@@ -232,6 +232,26 @@ fn the_listing_after_an_import_is_the_listing_go_gives() {
     );
 }
 
+// A session whose import is its mint alone (Go recorded no binding, rotation,
+// keep or end) is held by a former import all the same: its mint was a duplicate.
+#[test]
+fn a_session_imported_by_its_mint_alone_is_already_held_on_a_rerun() {
+    let bare = SCHEMA1
+        .replace("session_id: 9a1c0d1e-1111-4111-8111-000000000001\n", "")
+        .replace(
+            "transcript_path: /home/u/.claude/projects/proj/9a1c0d1e.jsonl\n",
+            "",
+        )
+        .replace("ended_at: 2026-04-10T01:00:00Z\n", "");
+    let mut imp = importer(vec![go(OWL, &bare, false)]);
+    let first = ready(imp.import(request())).unwrap();
+    assert_eq!(first.imported.len(), 1, "{first:?}");
+    assert!(first.already.is_empty());
+    let again = ready(imp.import(request())).unwrap();
+    assert!(again.imported.is_empty(), "{again:?}");
+    assert_eq!(again.already, [OWL]);
+}
+
 // plan S4: "a re-import adds nothing".
 #[test]
 fn a_rerun_adds_nothing() {

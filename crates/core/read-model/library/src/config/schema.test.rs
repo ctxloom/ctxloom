@@ -135,6 +135,11 @@ fn test_durations_ages_and_limits_take_the_shapes_the_schema_gives_them() {
     assert_eq!(texts("non_tty_format: pdf\n").len(), 1);
 }
 
+#[test]
+fn test_an_integer_equal_to_its_minimum_is_legal() {
+    assert!(texts("schema_version: 8\ndelegation:\n  concurrency: 1\n  depth: 1\n").is_empty());
+}
+
 // plan supersedes Go: D28 (json and text only); Go's schema also allows yaml, toml and markdown
 #[test]
 fn test_a_dropped_output_format_is_not_a_non_tty_format() {

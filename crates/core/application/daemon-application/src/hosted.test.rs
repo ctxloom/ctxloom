@@ -2732,6 +2732,16 @@ async fn a_period_changed_during_the_drain_is_the_drains() {
     );
 }
 
+// A drain with nothing hosted has nothing to steer: its first round is not
+// busy (it reports busy only for what it did).
+#[tokio::test]
+async fn a_draining_daemon_hosting_nothing_is_not_busy() {
+    let mut world = World::new(Box::new(Plans));
+    world.daemon.hand_over();
+    assert!(!world.tick().await, "first round of the hand-over");
+    assert!(!world.tick().await, "and after it");
+}
+
 // OD-54 (2): the drain warns at once, in the daemon's log: each busy
 // child steered, and when it is handed over at the latest.
 #[tokio::test]
@@ -3078,6 +3088,74 @@ async fn recorded_agent(world: &World) -> String {
             _ => None,
         })
         .expect("a recorded loadout")
+}
+
+/// The trees a hosted child's loadout was recorded covering.
+async fn covered_trees(world: &World) -> Vec<String> {
+    world
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            SessionEvent::LoadoutRecorded(recorded) => {
+                Some(recorded.covered.into_iter().map(|p| p.tree).collect())
+            }
+            _ => None,
+        })
+        .expect("a recorded loadout")
+}
+
+/// A first observation of `tree`, a library tree, recorded on the world's edge.
+async fn observed(world: &World, tree: &library_tree::TreeName) {
+    let fact = library_tree::RecordTreeObserved {
+        name: tree.to_string(),
+        kind: library_tree::kind_of(&tree.to_string()),
+        base_cause: String::new(),
+        head_before: "h".to_string(),
+        head_after: "h".to_string(),
+        tree_after: "t".to_string(),
+        changes: Vec::new(),
+        dirty_after: Vec::new(),
+        baseline: true,
+    };
+    world
+        .edge
+        .handle(library_tree::observation_book(tree, &fact))
+        .await
+        .unwrap();
+}
+
+// A hosted child's loadout covers the library trees it draws on as they stood
+// when it was planned: the home's and its own project's checkouts', never
+// another project's.
+#[tokio::test]
+async fn a_hosted_childs_loadout_covers_the_home_and_its_projects_trees_only() {
+    let mut world = World::new(Box::new(Plans));
+    world.name_project().await;
+    let checkout = |project: &str| {
+        library_tree::TreeName::parse_checkout(&format!(
+            "projects/{project}/checkouts/brisk-copper-moth/library"
+        ))
+        .expect("a checkout's tree")
+    };
+    observed(
+        &world,
+        &library_tree::TreeName::home("brisk-copper-moth").unwrap(),
+    )
+    .await;
+    observed(&world, &checkout("calm-quiet-heron")).await;
+    observed(&world, &checkout("other-quiet-heron")).await;
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.tick().await;
+    assert_eq!(world.daemon.hosting(), 1, "hosted");
+    assert_eq!(
+        covered_trees(&world).await,
+        [
+            "projects/calm-quiet-heron/checkouts/brisk-copper-moth/library",
+            library_tree::HOME_TREE,
+        ]
+    );
 }
 
 /// A plan of the child that settles the agent `dev`.
@@ -3857,6 +3935,40 @@ impl crate::OneShotHost for Hosted {
         self.0.lock().unwrap().push(request);
         None
     }
+}
+
+/// A host whose one-shot runs on a thread held until the test releases it.
+struct Held(Arc<std::sync::atomic::AtomicBool>);
+
+impl crate::OneShotHost for Held {
+    fn host(&self, _: crate::HostRequest, _: crate::Told) -> Option<std::thread::JoinHandle<()>> {
+        let release = Arc::clone(&self.0);
+        std::thread::Builder::new()
+            .spawn(move || {
+                while !release.load(std::sync::atomic::Ordering::SeqCst) {
+                    std::thread::yield_now();
+                }
+            })
+            .ok()
+    }
+}
+
+// What a daemon hosts is its children and its one-shots together: one of
+// each is two, and a one-shot let go leaves the child.
+#[tokio::test]
+async fn a_daemon_hosts_its_children_and_its_one_shots_together() {
+    let mut world = World::hosting().await;
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let one_shots = Arc::new(crate::OneShots::new(Box::new(Held(Arc::clone(&release)))));
+    world.daemon = world.daemon.hosting_one_shots(Arc::clone(&one_shots));
+    assert_eq!(world.daemon.hosting(), 1, "the child alone");
+    one_shots.start(crate::HostRequest::default());
+    assert_eq!(world.daemon.hosting(), 2, "the child and the one-shot");
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    for thread in one_shots.take_threads() {
+        thread.join().unwrap();
+    }
+    assert_eq!(world.daemon.hosting(), 1, "the one-shot let go");
 }
 
 struct Titles {

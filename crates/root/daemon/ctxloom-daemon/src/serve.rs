@@ -1426,6 +1426,19 @@ fn stays_for(live: &[u32], within: bool, plain: bool) -> bool {
     !plain && within && !live.is_empty()
 }
 
+/// Whether the round counts as the daemon's activity, which holds off its
+/// idle exit: it did work (`busy`), hosts children, or hosts a session it
+/// prepared for a frontend.
+fn keeps_running(busy: bool, children: usize, terminals: usize) -> bool {
+    busy || children > 0 || terminals > 0
+}
+
+/// Whether the loop is to begin handing over now: it was asked to drain
+/// (`asked`), is not already handing over, and is not deaf to drains.
+fn drain_begins(handing_over: bool, deaf: bool, asked: bool) -> bool {
+    !handing_over && !deaf && asked
+}
+
 /// Tick until the daemon is asked to stop, its single-instance lock file
 /// is no longer the one it holds (`held`: removed or replaced, so it
 /// excludes nobody), its home's ctxloom directory is gone, another daemon's discovery replaced its own (`own`, in
@@ -1490,7 +1503,11 @@ async fn run<E: run_ports::Edge + 'static>(
         // Asked to drain (`daemon stop --drain`, `ctxloom shutdown`, a
         // SIGTERM; OD-54): it hands what it hosts over to the next daemon,
         // and exits once it hosts nothing.
-        if !handing_over && !deaf && daemon_api::Hosting::draining(shared.as_ref()) {
+        if drain_begins(
+            handing_over,
+            deaf,
+            daemon_api::Hosting::draining(shared.as_ref()),
+        ) {
             said(say, "asked to drain: handing what it hosts over");
             launcher.hand_over();
             handing_over = true;
@@ -1550,7 +1567,7 @@ async fn run<E: run_ports::Edge + 'static>(
         // A session it prepares (asked for, or its frontend's TUI running)
         // keeps it: its frontend is a client it serves (U5).
         let idle = idle_limit(files, pace);
-        if busy || launcher.hosting() > 0 || terminals.hosting() > 0 {
+        if keeps_running(busy, launcher.hosting(), terminals.hosting()) {
             quiet_since = Instant::now();
             said_idle_passed(files, say, "what it hosts");
         } else if quiet_since.elapsed() >= idle {

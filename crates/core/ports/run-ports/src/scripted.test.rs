@@ -53,3 +53,13 @@ fn a_kill_ends_it_by_signal_and_the_first_ending_stands() {
     });
     assert_eq!(process.process.wait().unwrap().exit.signal, Some(9));
 }
+
+#[test]
+fn a_last_line_without_its_newline_is_heard_once_input_ends() {
+    let (mut process, mut peer) = scripted_process();
+    process.stdin.write_all(b"one\nunfinished").unwrap();
+    drop(process.stdin);
+    assert_eq!(peer.heard().as_deref(), Some("one"));
+    assert_eq!(peer.heard().as_deref(), Some("unfinished"));
+    assert_eq!(peer.heard(), None);
+}

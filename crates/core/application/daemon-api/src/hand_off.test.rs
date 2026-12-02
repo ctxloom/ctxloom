@@ -221,6 +221,36 @@ async fn a_hand_off_whose_child_has_no_credential_is_refused() {
     );
 }
 
+// A plan's fatal findings are carried to the launch's refusal, text and
+// remedy as the library said them: nothing else says them.
+#[tokio::test]
+async fn a_hand_off_whose_plan_has_fatal_findings_is_refused_saying_them() {
+    let kept = Arc::new(Kept {
+        credential_set: true,
+        fatal: vec![crate::FatalFinding {
+            text: "no model is set".to_string(),
+            remedy: "set one".to_string(),
+        }],
+        ..Kept::default()
+    });
+    let (_f, api) = with_owner(&kept).await;
+    let refused = api.create_hand_off(create("amber-quiet-heron")).await;
+    let Err(crate::ApiError::Refused(refusal)) = refused else {
+        panic!("refused: {refused:?}");
+    };
+    assert_eq!(
+        crate::rejection_of(&refusal.refusal),
+        Some(crate::Rejection::Runs(runs::RunRejection::LaunchRefused {
+            refusals: Vec::new(),
+            fatal_findings: 1,
+            findings: vec![runs::LaunchFinding {
+                text: "no model is set".to_string(),
+                remedy: "set one".to_string(),
+            }],
+        }))
+    );
+}
+
 // A child that cannot be planned is refused, and nothing is written.
 #[tokio::test]
 async fn a_hand_off_that_cannot_be_planned_is_refused() {

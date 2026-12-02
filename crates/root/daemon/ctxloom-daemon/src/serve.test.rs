@@ -9,8 +9,8 @@ use daemon_application::{ChildHomes, Ears};
 use run_ports::{ChildObservation, Exit};
 
 use super::{
-    advertised, said, stays_for, step_of, why_it_exits, Advertised, Homes, Lifeline, Pumps, Say,
-    Workspaces,
+    advertised, drain_begins, keeps_running, said, stays_for, step_of, why_it_exits, Advertised,
+    Homes, Lifeline, Pumps, Say, Workspaces,
 };
 use crate::files::DaemonFiles;
 use crate::fixtures;
@@ -446,6 +446,104 @@ fn a_drains_period_is_the_requests_else_the_configs_else_the_default() {
         "the first ask's"
     );
     assert!(asked.draining());
+}
+
+// The drain begins once: when asked, not yet handing over, and not deaf to
+// it; never unasked, never twice, never while deaf.
+#[test]
+fn a_drain_begins_only_when_asked_and_not_yet_begun_and_not_deaf() {
+    assert!(drain_begins(false, false, true));
+    assert!(!drain_begins(false, false, false), "nobody asked");
+    assert!(!drain_begins(true, false, true), "already handing over");
+    assert!(!drain_begins(false, true, true), "deaf to it");
+    assert!(!drain_begins(true, true, true));
+    assert!(!drain_begins(true, false, false));
+    assert!(!drain_begins(false, true, false));
+}
+
+// Only a round with nothing done and nothing hosted lets the idle clock run.
+#[test]
+fn a_round_that_did_work_or_hosts_anything_keeps_the_daemon_from_idling() {
+    assert!(!keeps_running(false, 0, 0));
+    assert!(keeps_running(true, 0, 0), "it did work");
+    assert!(keeps_running(false, 1, 0), "it hosts a child");
+    assert!(keeps_running(false, 0, 1), "it hosts a prepared session");
+    assert!(keeps_running(true, 1, 1));
+}
+
+/// A log that keeps its lines.
+fn kept_say() -> (Arc<Mutex<Vec<String>>>, Say) {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&lines);
+    let say: Say = Arc::new(Mutex::new(Box::new(move |line: &str| {
+        kept.lock().unwrap().push(line.to_string());
+    })));
+    (lines, say)
+}
+
+// A store that closed and left nothing behind says nothing.
+#[tokio::test]
+async fn a_store_closed_at_rest_says_nothing() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    fixtures::mkdirs(&home);
+    let (lines, say) = kept_say();
+    super::store_closed(Ok(()), (&fixtures::fs(), &home), &say).await;
+    assert_eq!(*lines.lock().unwrap(), Vec::<String>::new());
+}
+
+// A store that did not close says so, and why.
+#[tokio::test]
+async fn a_store_that_did_not_close_says_why() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    fixtures::mkdirs(&home);
+    let (lines, say) = kept_say();
+    let unclosed = crate::Unclosed::StillHeld { holders: 2 };
+    let why = unclosed.to_string();
+    super::store_closed(Err(unclosed), (&fixtures::fs(), &home), &say).await;
+    assert_eq!(
+        *lines.lock().unwrap(),
+        [format!("the store did not close: {why}")]
+    );
+}
+
+// A store that closed with its log still beside it, past the wait for the
+// last connection, says the log was left behind, and what it found.
+#[tokio::test]
+async fn a_store_closed_with_its_log_left_says_so_and_why() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    fixtures::mkdirs(&home);
+    let fs = fixtures::fs();
+    let wal = ctxloom_store_sqlite::Stores::new(Arc::clone(&fs), &home)
+        .path()
+        .with_extension("db-wal");
+    fixtures::mkdirs(wal.parent().unwrap());
+    fixtures::put_mode(&wal, "log", 0o600);
+    let (lines, say) = kept_say();
+    super::store_closed(Ok(()), (&fs, &home), &say).await;
+    let said = lines.lock().unwrap().clone();
+    assert_eq!(said[0], "the store's write-ahead log was left behind");
+    assert_eq!(
+        said[1],
+        "the store's write-ahead log: the close itself reported no error"
+    );
+    assert_eq!(said[2], "the store's write-ahead log: the log is 3 bytes");
+}
+
+// Where the platform can listen for SIGTERM, the daemon does, for its life.
+#[tokio::test]
+async fn a_daemon_listens_for_sigterm_where_the_platform_can() {
+    let shared = Arc::new(super::Shared::new(
+        session_index::SessionIndexes::default(),
+        daemon_board::Boards::default(),
+        unsaid(),
+    ));
+    let (_, say) = kept_say();
+    let heard = super::hear_terminate(&fixtures::fs(), &shared, &say);
+    let heard = heard.expect("a task listening for SIGTERM");
+    heard.abort();
 }
 
 // Owner ruling 2026-11-16 (PREVENT the early drain exit): a draining

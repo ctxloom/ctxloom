@@ -41,6 +41,12 @@ const DEVCONTAINER: &str = ".devcontainer";
 /// from: Go's `container/base/Containerfile`, byte for byte.
 pub const BASE: &str = include_str!("../assets/base.Containerfile");
 
+/// The layer that installs claude-code on a base.
+pub const CLAUDE_CODE_LAYER: &str = include_str!("../assets/claude-code.Containerfile");
+
+/// The layer that installs opencode on a base.
+pub const OPENCODE_LAYER: &str = include_str!("../assets/opencode.Containerfile");
+
 /// The `.devcontainer/devcontainer.json` a scaffold writes: build the
 /// Dockerfile beside it, nothing else.
 pub(crate) const DEVCONTAINER_JSON: &str =

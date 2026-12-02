@@ -11,8 +11,7 @@ use isolation_ports::{Backends, Companions};
 use process_env::EnvSnapshot;
 
 /// The use cases over this machine's runtimes, found on `env`'s `PATH`, with
-/// the project's image `settings`. The engines' layer Containerfiles join
-/// `ImageLayers` as each engine's pins are approved; `mock` runs on the base.
+/// the project's image `settings`. `mock` runs on the base alone.
 pub fn on_host<B: Backends, C: Companions, U: UserFiles>(
     fs: Arc<dyn file_system::Fs>,
     env: Arc<EnvSnapshot>,
@@ -25,7 +24,14 @@ pub fn on_host<B: Backends, C: Companions, U: UserFiles>(
     let images = HostImages::new(
         HostRuntimes::from_env(Arc::clone(&fs), Arc::clone(&env)),
         Arc::clone(&fs),
-        ImageLayers::new(container_application::BASE, [("mock", "")]),
+        ImageLayers::new(
+            container_application::BASE,
+            [
+                ("claude-code", container_application::CLAUDE_CODE_LAYER),
+                ("opencode", container_application::OPENCODE_LAYER),
+                ("mock", ""),
+            ],
+        ),
         scratch,
     );
     Containers::new(

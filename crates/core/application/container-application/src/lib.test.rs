@@ -20,7 +20,7 @@ use isolation_axes::Runtime;
 
 use super::{
     diagnostic_samples, ContainerError, ContainerUse, Containers, ImageSettings, BASE,
-    DEVCONTAINER_JSON, EN_US, TOOLING_INSTRUCTIONS,
+    CLAUDE_CODE_LAYER, DEVCONTAINER_JSON, EN_US, OPENCODE_LAYER, TOOLING_INSTRUCTIONS,
 };
 
 struct Machine {
@@ -714,4 +714,41 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
         names.sort_unstable();
         assert_eq!(names, used, "{}", sample.code());
     }
+}
+
+// The shipped Containerfiles carry exactly the approved pins, and the base
+// asks no Node of a user base.
+#[test]
+fn the_base_is_debian_trixie_pinned_by_index_digest_without_node() {
+    assert!(BASE.contains(
+        "FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0\n"
+    ));
+    let words = BASE.to_lowercase();
+    assert!(
+        !words.contains("node:") && !words.contains("node/npm") && !words.contains("npm install")
+    );
+    assert!(words.contains("debian-family with apt and glibc"));
+}
+
+#[test]
+fn the_claude_layer_pins_the_native_binary_by_checksum_and_stops_updates() {
+    assert!(CLAUDE_CODE_LAYER.contains("ARG CLAUDE_VERSION=2.1.334\n"));
+    assert!(CLAUDE_CODE_LAYER.contains(
+        "ARG CLAUDE_SHA256=38f89b5acce0c658cd0145adb53b27bcd26fa046f068d858f2df98c9f0467b05\n"
+    ));
+    assert!(CLAUDE_CODE_LAYER.contains("sha256sum -c -"));
+    assert!(CLAUDE_CODE_LAYER.contains("ENV DISABLE_UPDATES=1\n"));
+    assert!(CLAUDE_CODE_LAYER.contains("FROM ${BASE_IMAGE}\n"));
+}
+
+#[test]
+fn the_opencode_layer_pins_the_glibc_tarball_by_checksum() {
+    assert!(OPENCODE_LAYER.contains("ARG OPENCODE_VERSION=1.19.6\n"));
+    assert!(OPENCODE_LAYER.contains(
+        "ARG OPENCODE_SHA256=47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057\n"
+    ));
+    assert!(OPENCODE_LAYER.contains("opencode-linux-x64.tar.gz"));
+    assert!(!OPENCODE_LAYER.contains("musl") && !OPENCODE_LAYER.contains("baseline"));
+    assert!(OPENCODE_LAYER.contains("sha256sum -c -"));
+    assert!(OPENCODE_LAYER.contains("FROM ${BASE_IMAGE}\n"));
 }

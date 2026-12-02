@@ -35,15 +35,19 @@ RUN apt-get update \
 
 # --- ctxloom project tooling -------------------------------------------
 # Native build deps for the workspace (rust-development): a C toolchain for
-# build scripts, and protoc for angzarr-build's codegen from proto/.
+# build scripts, protoc with the well-known types it imports (Debian ships
+# google/protobuf/*.proto in libprotobuf-dev, not protobuf-compiler) for
+# angzarr-build's codegen from proto/, and musl-gcc
+# (musl-tools) for the C dependencies of the static guest binary (`just
+# build-static`, target x86_64-unknown-linux-musl).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential pkg-config protobuf-compiler xz-utils \
+        build-essential pkg-config protobuf-compiler libprotobuf-dev xz-utils musl-tools \
     && rm -rf /var/lib/apt/lists/*
 
-# Rust, pinned to rust-toolchain.toml's channel, with clippy/rustfmt (just lint,
-# just fmt-check) and rust-analyzer (the LSP serena drives). Installed system-wide
-# so whatever uid the agent runs as can use it.
+# Rust, pinned to rust-toolchain.toml's channel and targets, with clippy/rustfmt
+# (just lint, just fmt-check) and rust-analyzer (the LSP serena drives).
+# Installed system-wide so whatever uid the agent runs as can use it.
 ARG RUST_TOOLCHAIN=1.96.1
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
@@ -51,6 +55,7 @@ ENV RUSTUP_HOME=/usr/local/rustup \
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal \
         --default-toolchain ${RUST_TOOLCHAIN} \
         --component clippy,rustfmt,rust-analyzer \
+        --target x86_64-unknown-linux-musl \
     && chmod -R a+rwX ${RUSTUP_HOME} ${CARGO_HOME}
 
 # Cargo-installed tools: just (task runner),
@@ -63,6 +68,17 @@ RUN cargo install --locked just@1.58.0 cargo-deny@0.20.2 ast-grep@0.45.3 \
 ARG RTK_VERSION=0.51.0
 RUN cargo install --locked --git https://github.com/rtk-ai/rtk --tag v${RTK_VERSION} rtk \
     && rm -rf ${CARGO_HOME}/registry ${CARGO_HOME}/git
+
+# versionator: crates/root/bin/ctxloom's build script stamps the version with
+# it, so no ctxloom binary builds without it. The release ctxloom/ci's
+# setup-versionator pins, by the same sha256.
+ARG VERSIONATOR_VERSION=0.3.0
+ARG VERSIONATOR_SHA256=0769878350b0a3f552c71b116f50fcdbcf6056cbce43b77f7c99aaa9bf1ef61b
+RUN curl -fsSL -o /tmp/versionator.tar.gz \
+        https://github.com/benjaminabbitt/versionator/releases/download/v${VERSIONATOR_VERSION}/versionator_${VERSIONATOR_VERSION}_linux_amd64.tar.gz \
+    && echo "${VERSIONATOR_SHA256}  /tmp/versionator.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/versionator.tar.gz -C /usr/local/bin versionator \
+    && rm /tmp/versionator.tar.gz
 
 # lefthook + gitleaks: the pre-commit secrets scan. Without them a commit made
 # inside the container would skip the scan.

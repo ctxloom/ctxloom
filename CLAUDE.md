@@ -6087,7 +6087,14 @@ installs it as `%LOCALAPPDATA%\Programs\ctxloom\ctxloom.exe`, sets the user
 variable `CTXLOOM_HOME` to `%USERPROFILE%\.ctxloom` with `setx` (only when
 the registry's value differs), and says how to add the directory to the user
 `Path` when it is not on PATH (no registry edit for it); unverified on
-Windows. The checks are `just build` (purge flavour; CI adds `just
+Windows. `just build-static [profile] [flavour]` builds the static Linux guest
+binary (x86_64 musl, no dynamic interpreter, held by
+`scripts/static-binary-check.sh`, which `just lint` also runs on any such
+binary it finds); its C dependencies need musl-gcc, which the dev container
+image (`.devcontainer/Containerfile`) carries and the host need not, so run it
+as `just devcontainer build-static`: `just devcontainer <recipe> [args]` builds
+the image as `ctxloom-dev:local` and runs the recipe in it (podman, or
+`CONTAINER_ENGINE=docker`), output under `target/devcontainer`. The checks are `just build` (purge flavour; CI adds `just
 build-plain`),
 `just test` (cargo-nextest, the one test runner, mutation included, owner
 ruling 144; required: a missing nextest fails the gate),

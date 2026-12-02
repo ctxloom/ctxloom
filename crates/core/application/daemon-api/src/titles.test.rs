@@ -4,17 +4,18 @@
 use std::sync::Arc;
 
 use daemon_board::TitleOwed;
+use daemon_proto::v1;
 use library_application::fakes::Setup;
 use library_application::Library;
 
 use crate::server::tests::World;
-use crate::server::tests::{fixture, resolve, COMMIT, PROJECT, ROOT};
+use crate::server::tests::{fixture, resolve, Fixture, COMMIT, PROJECT, ROOT};
 use crate::titles::TITLING_OFF;
 use crate::{Api, ApiError, Libraries};
 use daemon_application::{ChildInputs, TitleHost};
 
 /// The library of a project whose config says `layer`.
-struct Declaring(&'static str);
+pub(crate) struct Declaring(pub(crate) &'static str);
 
 impl Libraries for Declaring {
     fn root(&self, dir: &str, _: &[(String, String)]) -> Option<String> {
@@ -48,8 +49,8 @@ impl Libraries for Declaring {
     }
 }
 
-const WITH_TITLER: &str = "schema_version: 10\nagents:\n  distiller:\n    engine: claude-code\n  small:\n    engine: opencode\n  dev:\n    engine: claude-code\ndefault_agent: dev\ninfrastructure:\n  titling: small\n";
-const WITHOUT_TITLER: &str =
+pub(crate) const WITH_TITLER: &str = "schema_version: 10\nagents:\n  distiller:\n    engine: claude-code\n  small:\n    engine: opencode\n  dev:\n    engine: claude-code\ndefault_agent: dev\ninfrastructure:\n  titling: small\n";
+pub(crate) const WITHOUT_TITLER: &str =
     "schema_version: 10\nagents:\n  distiller:\n    engine: claude-code\n  dev:\n    engine: claude-code\ndefault_agent: dev\n";
 
 fn owed() -> TitleOwed {
@@ -111,26 +112,74 @@ async fn the_agent_infrastructure_names_for_titling_hosts_a_no_context_one_shot(
 }
 
 #[tokio::test]
-async fn a_project_whose_config_names_no_titling_agent_declines_it_as_off() {
+async fn a_project_whose_config_names_no_titling_agent_hosts_none_and_records_nothing() {
     let api = api(WITHOUT_TITLER).await;
-    let TitleHost::Declined(failure) = api.title_request(&owed(), &ChildInputs::default()) else {
-        panic!("off is said, not skipped");
-    };
-    assert_eq!(failure.reason, TITLING_OFF);
-    assert_eq!(failure.kind, sessions::TitleFailureKind::NeedsChange);
-    // Naming one changes what it depends on.
-    let named = api_inputs(WITH_TITLER).await;
-    assert_ne!(failure.inputs, named);
+    assert!(
+        matches!(
+            api.title_request(&owed(), &ChildInputs::default()),
+            TitleHost::Skip
+        ),
+        "off is no failure: nothing is hosted and nothing is said on the stream"
+    );
 }
 
-async fn api_inputs(layer: &'static str) -> String {
-    match api(layer)
+/// A project's prompted session, and an API reading `layer` as its config.
+async fn prompted_session(layer: &'static str) -> (Fixture, Api<World>) {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.prompt("amber-swift-owl").await;
+    f.catch_up().await;
+    let api = f.reading(Arc::new(Declaring(layer)));
+    (f, api)
+}
+
+const NAME: &str = "projects/calm-quiet-heron/sessions/amber-swift-owl";
+
+async fn shown_failure(api: &Api<World>) -> String {
+    api.get_session(v1::GetSessionRequest {
+        name: NAME.to_string(),
+    })
+    .await
+    .unwrap()
+    .title_failure
+}
+
+async fn listed_failure(api: &Api<World>) -> String {
+    let listed = api
+        .list_sessions(v1::ListSessionsRequest {
+            parent: "projects/calm-quiet-heron".to_string(),
+            ..v1::ListSessionsRequest::default()
+        })
         .await
-        .title_request(&owed(), &ChildInputs::default())
-    {
-        TitleHost::Host { inputs, .. } => inputs,
-        _ => panic!("a titler"),
-    }
+        .unwrap();
+    assert_eq!(listed.sessions.len(), 1);
+    listed.sessions[0].title_failure.clone()
+}
+
+#[tokio::test]
+async fn show_and_list_say_titling_is_off_for_a_session_awaiting_a_titler_where_no_agent_is_named()
+{
+    let (_f, api) = prompted_session(WITHOUT_TITLER).await;
+    assert_eq!(shown_failure(&api).await, TITLING_OFF);
+    assert_eq!(listed_failure(&api).await, TITLING_OFF);
+}
+
+#[tokio::test]
+async fn show_and_list_say_nothing_of_titling_where_an_agent_is_named() {
+    let (_f, api) = prompted_session(WITH_TITLER).await;
+    assert_eq!(shown_failure(&api).await, "");
+    assert_eq!(listed_failure(&api).await, "");
+}
+
+#[tokio::test]
+async fn a_session_with_no_prompt_is_not_said_to_await_a_titler() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.catch_up().await;
+    let api = f.reading(Arc::new(Declaring(WITHOUT_TITLER)));
+    assert_eq!(shown_failure(&api).await, "");
 }
 
 #[tokio::test]

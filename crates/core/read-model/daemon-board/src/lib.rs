@@ -456,10 +456,7 @@ impl Board {
             .iter()
             .filter_map(|(id, fold)| {
                 let state = fold.aggregate.state();
-                let titlable = matches!(state.origin, Some(Origin::Session | Origin::Agent));
-                let live = !state.closed && state.open_incarnation.is_some();
-                let wanted = !state.titled || !state.retitle.is_empty();
-                if !titlable || !live || !wanted {
+                if !wants_title(state) {
                     return None;
                 }
                 let failures = sessions::failures_for(state, &state.retitle);
@@ -478,6 +475,24 @@ impl Board {
                     needs_change_since,
                 })
             })
+            .collect()
+    }
+
+    /// The ids of the sessions a generated title is wanted for and no titler
+    /// has yet failed for: live, a person's or a delegated agent's, untitled,
+    /// with a first prompt. Whether the project's config names a titler is
+    /// not the board's to say; a reader that shows "titling off" asks it of
+    /// these.
+    pub fn awaiting_titler(&self) -> BTreeSet<String> {
+        self.sessions
+            .iter()
+            .filter(|(_, fold)| {
+                let state = fold.aggregate.state();
+                wants_title(state)
+                    && fold.first_prompt.is_some()
+                    && sessions::failures_for(state, &state.retitle) == 0
+            })
+            .map(|(id, _)| id.clone())
             .collect()
     }
 
@@ -656,6 +671,16 @@ fn lost(run: &runs::RunState) -> bool {
                     | EndCause::LaunchOrphaned
             )
         )
+}
+
+/// Whether a generated title is wanted for the session: live, of a person's
+/// or a delegated agent's (a one-shot is never titled), and untitled or
+/// asked to be retitled.
+fn wants_title(state: &sessions::SessionState) -> bool {
+    let titlable = matches!(state.origin, Some(Origin::Session | Origin::Agent));
+    let live = !state.closed && state.open_incarnation.is_some();
+    let wanted = !state.titled || !state.retitle.is_empty();
+    titlable && live && wanted
 }
 
 /// Whether the session, after `failures` failures of its titler for its

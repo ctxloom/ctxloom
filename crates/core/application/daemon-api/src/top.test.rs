@@ -4,6 +4,8 @@
 use daemon_proto::v1;
 
 use crate::server::tests::{fixture, refused, resolve, Fixture, COMMIT};
+use crate::titles::tests::{Declaring, WITHOUT_TITLER, WITH_TITLER};
+use crate::titles::TITLING_OFF;
 use session_index::State;
 
 const PROJECT: &str = "projects/calm-quiet-heron";
@@ -964,4 +966,25 @@ async fn mint_owned(f: &Fixture, harp: &str, owner: &str) {
         .handle(sessions::keyed_book(cover, &mint, &format!("mint:{harp}")))
         .await
         .unwrap();
+}
+
+// A session awaiting a titler, in a project whose config names none, is said
+// to have titling off as the top view reads it; the config is read, nothing is
+// recorded on the session.
+#[tokio::test]
+async fn the_top_view_says_titling_is_off_where_the_config_names_no_titling_agent() {
+    let failure_in = |layer: &'static str| async move {
+        let f = fixture(vec!["calm-quiet-heron"]);
+        f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+        f.mint("amber-swift-owl").await;
+        f.prompt("amber-swift-owl").await;
+        f.catch_up().await;
+        let api = f.reading(std::sync::Arc::new(Declaring(layer)));
+        let mut stream = api.watch_top(request()).await.unwrap();
+        let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
+        assert_eq!(snapshot.sessions.len(), 1);
+        snapshot.sessions[0].title_failure.clone()
+    };
+    assert_eq!(failure_in(WITHOUT_TITLER).await, TITLING_OFF);
+    assert_eq!(failure_in(WITH_TITLER).await, "");
 }

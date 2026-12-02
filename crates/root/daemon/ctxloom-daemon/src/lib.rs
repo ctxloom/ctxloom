@@ -49,10 +49,15 @@ use os::Mode;
 // What the CLI's wiring exposes of the daemon (its client half, the shared
 // files) and of itself: the server half builds on them as its own.
 use ctxloom_compose::daemon::{
-    account_home, caller_env, caller_wiring, clock_offset, daemon_home, drain, failed, files,
-    files_of, flush, instance_lock, library_parent_if_named, own_stamp, runtime, DaemonEntry, Pace,
-    StoreTests, DAEMON_STACK,
+    account_home, caller_wiring, clock_offset, daemon_home, drain, failed, files, files_of, flush,
+    instance_lock, own_stamp, runtime, DaemonEntry, Pace, StoreTests, DAEMON_STACK,
 };
+// Each is used only under the feature that builds its caller: the purge
+// build's project places, and the test-support build's library events.
+#[cfg(feature = "purge")]
+use ctxloom_compose::daemon::caller_env;
+#[cfg(feature = "test-support")]
+use ctxloom_compose::daemon::library_parent_if_named;
 #[cfg(feature = "test-support")]
 use ctxloom_compose::daemon::{LIFELINE_VARIABLE, START_VARIABLE};
 #[cfg(test)]

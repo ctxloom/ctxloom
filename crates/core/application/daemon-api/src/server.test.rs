@@ -414,6 +414,41 @@ impl Fixture {
         )
     }
 
+    /// An API over this fixture's own models, its library reads answered
+    /// through `libraries`.
+    pub(crate) fn reading(&self, libraries: Arc<dyn crate::Libraries>) -> Api<World> {
+        Api::new(Parts {
+            edge: Arc::clone(&self.world),
+            index: self.index.clone(),
+            pending: self.pending.clone(),
+            board: self.board.clone(),
+            hosting: Arc::clone(&self.hosting) as Arc<dyn Hosting>,
+            states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
+            harps: Arc::new(Offered(Vec::new())),
+            about: About::default(),
+        })
+        .timelining(self.timelines.clone())
+        .reading(libraries)
+    }
+
+    /// The session `harp` is told its first prompt, as its hooks tell it.
+    pub(crate) async fn prompt(&self, harp: &str) {
+        let name = format!("projects/calm-quiet-heron/sessions/{harp}");
+        let root = sessions::SessionName::parse(&name).unwrap().root();
+        let cover = Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(root),
+            edition: None,
+        };
+        let prompt = sessions::RecordPromptSubmitted {
+            prompt_id: "p1".to_string(),
+            prompt: "fix the build".to_string(),
+            ..Default::default()
+        };
+        let book = sessions::fact_book(cover, &prompt, &format!("prompt:{harp}"));
+        self.world.handle(book).await.unwrap();
+    }
+
     /// Mint the session `harp` of the project.
     pub(crate) async fn mint(&self, harp: &str) {
         self.mint_as(harp, Origin::Session).await;

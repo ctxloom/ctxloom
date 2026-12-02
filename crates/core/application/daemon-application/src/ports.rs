@@ -301,11 +301,14 @@ pub enum TitleHost {
         request: Box<crate::HostRequest>,
         inputs: String,
     },
-    /// Its launch is refused for a reason the session records, typed: the
-    /// config names no titling agent, or its credential cannot be had.
+    /// Its launch is refused for a reason the session records, typed (a
+    /// hand-off the daemon cannot open). A project whose config names no
+    /// titling agent is [`TitleHost::Skip`], not this: titling off is no
+    /// failure and is never recorded.
     Declined(session_policies::TitleFailure),
-    /// None is to be generated: this daemon reads no library, or the session's
-    /// project is unknown.
+    /// None is to be generated: this daemon reads no library, the session's
+    /// project is unknown, or its config names no titling agent (the session
+    /// stays owed).
     Skip,
 }
 

@@ -1735,6 +1735,9 @@ impl<E: Edge + 'static> Api<E> {
         // When the session's stream last changed as the index folded it (the
         // index's lock let go first: it is the fold's own).
         session.state_change_time = self.parts.index.last_recorded(&record.id).map(Into::into);
+        if let Some(titling) = self.titling_off() {
+            titling.mark([&mut session]);
+        }
         let owed = self.parts.pending.pending().pending(&record.id);
         {
             let index = self.parts.index.index();
@@ -1820,6 +1823,9 @@ impl<E: Edge + 'static> Api<E> {
         for (session, _) in &mut found {
             session.state_change_time =
                 self.parts.index.last_recorded(&session.uid).map(Into::into);
+        }
+        if let Some(titling) = self.titling_off() {
+            titling.mark(found.iter_mut().map(|(session, _)| session));
         }
         Ok(found)
     }

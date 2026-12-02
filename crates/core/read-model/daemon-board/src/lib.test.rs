@@ -1081,6 +1081,39 @@ fn a_retitle_owes_a_titled_session_a_title_until_its_titler_run_is_enqueued() {
 }
 
 #[test]
+fn a_prompted_untitled_live_session_awaits_a_titler_and_one_without_a_prompt_does_not() {
+    let board = prompted(Origin::Session, None, &["fix the build"]);
+    assert_eq!(board.awaiting_titler().len(), 1);
+    let board = prompted(Origin::Session, None, &[]);
+    assert!(board.awaiting_titler().is_empty(), "no prompt to title");
+}
+
+#[test]
+fn a_session_titled_at_its_launch_or_a_one_shot_awaits_no_titler() {
+    let launched = prompted(Origin::Session, Some("a launch title"), &["x"]);
+    assert!(launched.awaiting_titler().is_empty());
+    let oneshot = prompted(Origin::Oneshot, None, &["x"]);
+    assert!(oneshot.awaiting_titler().is_empty());
+}
+
+#[test]
+fn a_session_whose_titler_failed_awaits_none_for_its_failure_says_why() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    more(
+        &mut board,
+        3,
+        vec![SessionEvent::TitleFailed(sessions::TitleFailed {
+            retitle: String::new(),
+            reason: "no credential".to_string(),
+            attempt: 1,
+            kind: sessions::TitleFailureKind::NeedsChange,
+            inputs: "agent=a".to_string(),
+        })],
+    );
+    assert!(board.awaiting_titler().is_empty());
+}
+
+#[test]
 fn a_session_whose_titler_failed_is_not_owed_that_attempt_again_but_a_retitle_is_new() {
     let mut board = prompted(Origin::Session, None, &["x"]);
     assert_eq!(board.titles_owed(NOW).len(), 1);

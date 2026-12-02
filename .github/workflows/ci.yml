@@ -16,7 +16,8 @@
 #
 # Every action is pinned to a commit, its release in the comment; every tool
 # to a version: the repository's own pins where it has one (rust-toolchain.toml,
-# .config/nextest.toml's recommended nextest, the justfile's arch-lint rev),
+# .config/nextest.toml's recommended nextest, the justfile's arch-lint rev,
+# cargo_sweep_version and cargo_machete_version),
 # else the version the gates are run with locally (just 1.40.0, cargo-deny
 # 0.20.2, protoc 3.21.12, node 22, ltk at f36e8df of go-final, versionator
 # v0.3.0). versionator (build.rs's version stamp: no versionator, no build)
@@ -75,7 +76,7 @@ jobs:
       # outside the checkout, which rust-toolchain.toml does not reach.
       - uses: ctxloom/ci/.github/actions/setup-rust@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
         with:
-          tools: just@1.40.0,cargo-nextest@0.9.146,cargo-deny@0.20.2,cargo-sweep@0.8.0
+          tools: just@1.40.0,cargo-nextest@0.9.146,cargo-deny@0.20.2,cargo-sweep@0.8.0,cargo-machete@0.9.1
           targets: x86_64-pc-windows-gnu
       - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
       - uses: ctxloom/ci/.github/actions/setup-versionator@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
@@ -86,7 +87,7 @@ jobs:
           node-version: "22"
       - name: Tool versions
         run: |
-          just --version; cargo nextest --version; cargo deny --version
+          just --version; cargo nextest --version; cargo deny --version; cargo-machete --version
           protoc --version; node --version; jq --version; ltk --version
           command -v versionator
       # The arch-lint binary `just lint-arch` installs at the justfile's

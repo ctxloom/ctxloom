@@ -58,9 +58,10 @@ RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile min
         --target x86_64-unknown-linux-musl \
     && chmod -R a+rwX ${RUSTUP_HOME} ${CARGO_HOME}
 
-# Cargo-installed tools: just (task runner),
-# cargo-deny (just lint-deps), ast-grep (finder's structural search).
-RUN cargo install --locked just@1.58.0 cargo-deny@0.20.2 ast-grep@0.45.3 \
+# Cargo-installed tools: just (task runner), cargo-deny (just lint-deps),
+# cargo-machete (just lint-unused-deps, the justfile's cargo_machete_version),
+# ast-grep (finder's structural search).
+RUN cargo install --locked just@1.58.0 cargo-deny@0.20.2 cargo-machete@0.9.1 ast-grep@0.45.3 \
     && rm -rf ${CARGO_HOME}/registry ${CARGO_HOME}/git \
     && chmod -R a+rwX ${CARGO_HOME}
 

@@ -271,6 +271,9 @@ pub struct Daemon<E: Edge> {
     /// The runs whose stop was asked (S19's `session stop`) and whose
     /// engine this daemon ended for it: their exit ends them `stopped`.
     stopping: BTreeSet<String>,
+    /// The runs whose session was closed and whose engine this daemon ended
+    /// for it: their exit ends them `closed`.
+    closing: BTreeSet<String>,
     /// The runs whose engine this daemon ended to restart it (step 10e
     /// Stage 2a): their exit ends them `restarted`. In memory only: a daemon
     /// that dies between the end and the exit finds the restart still owed
@@ -419,6 +422,7 @@ impl<E: Edge + 'static> Daemon<E> {
             handing_over: false,
             drained: BTreeSet::new(),
             stopping: BTreeSet::new(),
+            closing: BTreeSet::new(),
             restarting: BTreeSet::new(),
             clock: None,
             dated: None,
@@ -1369,6 +1373,7 @@ impl<E: Edge + 'static> Daemon<E> {
             },
             Step::End { at, .. } => {
                 if let Some(hosted) = self.hosted.get(&at.run()) {
+                    self.closing.insert(at.run());
                     let _ = hosted.control.end(END_GRACE);
                 }
                 Taken::Done
@@ -1841,14 +1846,21 @@ impl<E: Edge + 'static> Daemon<E> {
             .cloned()
             .unwrap_or_default();
         let loadout = crate::reactions::loadout_of_plan(&agent, &plan.profiles, &plan.fragments);
+        let mut hosted = run_application::hosted_child(
+            &previewed,
+            engine.name(),
+            &self.engines(),
+            engine.engine.credentials(),
+            env,
+        );
+        // The document a child runs on is its engine's for a child (owner
+        // ruling 2026-12-02): what it journals as its grant and its home is
+        // prepared with.
+        hosted.permissions = engine
+            .child
+            .permissions_document(hosted.permissions.as_deref());
         Ok(Planned {
-            hosted: run_application::hosted_child(
-                &previewed,
-                engine.name(),
-                &self.engines(),
-                engine.engine.credentials(),
-                env,
-            ),
+            hosted,
             axis: plan.axes.0.clone(),
             agent,
             loadout,
@@ -2150,16 +2162,22 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// Why the incarnation of the run `run`, whose engine exited, ends: the
-    /// reason this daemon ended its engine (handed over, stopped, restarted),
-    /// else its own exit. Each reason is let go of.
+    /// reason this daemon ended its engine (handed over, closed, stopped,
+    /// restarted), else its own exit. Each reason is let go of.
     fn end_cause(&mut self, run: &str) -> &'static str {
+        let closed = self.closing.remove(run);
         let stopped = self.stopping.remove(run);
         let restarted = self.restarting.remove(run);
-        match (self.drained.remove(run), stopped, restarted) {
-            (true, _, _) => session_policies::ENDED_DRAINED,
-            (false, true, _) => STOPPED,
-            (false, false, true) => session_policies::ENDED_RESTARTED,
-            (false, false, false) => "runner-exit",
+        if self.drained.remove(run) {
+            return session_policies::ENDED_DRAINED;
+        }
+        if closed {
+            return session_policies::ENDED_CLOSED;
+        }
+        match (stopped, restarted) {
+            (true, _) => STOPPED,
+            (false, true) => session_policies::ENDED_RESTARTED,
+            (false, false) => "runner-exit",
         }
     }
 

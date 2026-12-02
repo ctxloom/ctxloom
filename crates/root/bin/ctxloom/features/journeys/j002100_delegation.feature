@@ -19,7 +19,9 @@ Feature: Orchestrator delegates isolated work
   agent of her project's config, with a profile of its own, an MCP server of
   its own and claude permissions of its own (the agent's
   `engines.claude-code.permissions`, which ctxloom passes to claude as they
-  are written). She trusts the arrangement only if each child gets what she
+  are written, plus a `deny` of claude's own SendMessage and Agent tools: a
+  child delegates and reports through ctxloom's children and `message_send`,
+  never through claude's own). She trusts the arrangement only if each child gets what she
   gave it and nothing more: the fixer must not reach the reviewer's tools,
   and neither may reach the ones she kept for her own session.
 
@@ -70,7 +72,8 @@ Feature: Orchestrator delegates isolated work
   # Alice's orchestrator hands out both pieces of work. Each child's session
   # home carries ctxloom's own MCP server and its own agent's, never its
   # sibling's and never the one Alice kept for her session, and its claude is
-  # given its own agent's permissions, exactly as written.
+  # given its own agent's permissions as written, plus the one deny every
+  # hosted child gets; nothing of its sibling's or of Alice's own.
   Scenario: Each child is given only its own MCP servers and permissions, never a sibling's or the orchestrator's
     # substitution: delegation is `child_launch` (slice 3); what a child was granted is what its session home carries
     When Alice's orchestrator launches "brisk-copper-moth" on "reviewer" to "review the change", and "quiet-silver-fern" on "fixer" to "fix what the review finds"
@@ -78,8 +81,8 @@ Feature: Orchestrator delegates isolated work
     And "quiet-silver-fern" is listed as a child of "amber-quiet-heron", run by her daemon
     And "brisk-copper-moth"'s session home registers the MCP servers "ctxloom" and "review-tools", and neither "fix-tools" nor "lead-tools"
     And "quiet-silver-fern"'s session home registers the MCP servers "ctxloom" and "fix-tools", and neither "review-tools" nor "lead-tools"
-    And "brisk-copper-moth"'s claude was given the permissions {"defaultMode":"plan"}
-    And "quiet-silver-fern"'s claude was given the permissions {"defaultMode":"acceptEdits","allow":["Bash(cargo test)"]}
+    And "brisk-copper-moth"'s claude was given the permissions {"defaultMode":"plan","deny":["SendMessage","Agent"]}
+    And "quiet-silver-fern"'s claude was given the permissions {"defaultMode":"acceptEdits","allow":["Bash(cargo test)"],"deny":["SendMessage","Agent"]}
     When Alice looks at her session:
       """
       ctxloom session show amber-quiet-heron --format json

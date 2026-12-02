@@ -72,6 +72,9 @@ message SessionState {
   optional SessionRef owner = 22;
   bool closed = 23;
   string closed_cause = 24;
+  // Who asked for the close (`SessionClosed.requester`); absent: the user, or
+  // not closed.
+  optional SessionRef closed_by = 44;
   repeated Child children = 25;
   // The free-text title `session rename` sets (S55); empty when none is.
   string title = 26;

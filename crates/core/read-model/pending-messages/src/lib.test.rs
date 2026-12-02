@@ -210,6 +210,7 @@ fn a_closed_session_has_nothing_pending() {
                 sent(&m1),
                 SessionEvent::SessionClosed(SessionClosed {
                     cause: "done".to_string(),
+                    requester: None,
                 }),
             ],
         ))

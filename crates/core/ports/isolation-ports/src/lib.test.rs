@@ -18,3 +18,14 @@ fn a_sessions_checkouts_are_under_the_ctxloom_home_by_project_and_harp() {
         Path::new("/h/.ctxloom/worktrees/calm-otter/amber-swift-owl")
     );
 }
+
+// The state directory (`~/.ctxloom` on a default install) is `home`: the
+// doc comments name `<home>/worktrees`, never `<home>/.ctxloom/worktrees`.
+#[test]
+fn the_scratch_root_and_launch_lock_doc_comments_name_the_right_directory() {
+    let source = include_str!("lib.rs");
+    assert!(
+        !source.contains("<home>/.ctxloom"),
+        "a doc comment is one level too deep"
+    );
+}

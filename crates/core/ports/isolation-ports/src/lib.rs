@@ -24,15 +24,15 @@ use coded_diagnostic::Diagnostic;
 pub type Failure = Box<dyn Diagnostic>;
 
 /// Where ctxloom keeps one project's checkouts (owner ruling 2026-11-12,
-/// Q1): under its home, `<home>/.ctxloom/worktrees/<project-id>`, outside
+/// Q1): under its home, `<home>/worktrees/<project-id>`, outside
 /// the project, so an engine in a checkout does not also read the project's
 /// own `CLAUDE.md` above it, and nothing in the project moves under it.
-/// `home` is the ctxloom home, the directory holding `.ctxloom`.
+/// `home` is the ctxloom state directory, `~/.ctxloom` on a default install.
 pub fn worktrees_root(home: &Path, project_id: &str) -> PathBuf {
     scratch_root(home).join(project_id)
 }
 
-/// Where ctxloom keeps every project's checkouts, `<home>/.ctxloom/worktrees`:
+/// Where ctxloom keeps every project's checkouts, `<home>/worktrees`:
 /// the whole tree is ctxloom's, so a worktree under it is never a person's.
 pub fn scratch_root(home: &Path) -> PathBuf {
     home.join("worktrees")
@@ -50,7 +50,7 @@ pub struct Request {
     /// The project's directory (a git repository, or not).
     pub project_dir: String,
     /// The session's checkouts directory, [`session_worktrees`]: under
-    /// ctxloom's home, `<home>/.ctxloom/worktrees/<project-id>/<harp>`,
+    /// ctxloom's home, `<home>/worktrees/<project-id>/<harp>`,
     /// never under the project. The agent's checkout is `<work_dir>/<agent>`.
     pub work_dir: String,
     /// The agent the checkout is for; it names the checkout and its branch.

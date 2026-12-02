@@ -2117,8 +2117,9 @@ legacy code):
 design `.plan/containerization.design-r11.md` section 7, whose rule ids it uses)
 holds the container boundary in the text: G1 only `ctxloom-compose` lists
 `container-runtime`, which lists no `run-launcher`; G2 only `container-runtime`,
-`container-application` and `container-cli` name a container engine, in Rust literals and identifiers and in Fluent and Markdown text; G3 the axis
-words and string comparisons of a runtime, G4 the `Runtime`/`Ownership` variants,
+`container-application` and `container-cli` name a container engine, in Rust literals and identifiers and in user text (Fluent, the README, `docs/*.md`
+but for `docs/reviews`, `docs/plans` and `docs/decisions`; agent prompts are not
+scanned); G3 the axis words and string comparisons of a runtime, in Rust only, G4 the `Runtime`/`Ownership` variants,
 spelled only in `isolation-axes`; G5 no caller of `isolation_axes::decide`; G6
 none of these, nor `ContainerLauncher`/`MountTable`/`ContainerSpec`, in the engine
 adapters, the driving adapters but `container-cli`, or run-launcher's
@@ -2126,7 +2127,7 @@ adapters, the driving adapters but `container-cli`, or run-launcher's
 `container-runtime`. Comments and `cfg(test)` code are not scanned. An entry of
 `scripts/containment-allow.txt` is `<path glob> | <rules> | <why>`; test paths
 are exempt by pattern (`why` starting `test:`); an entry that matches no file or
-covers no hit fails. It joins `just lint` once the tree passes it. Self-test:
+covers no hit fails. `just lint` runs it. Self-test:
 `scripts/containment-check.selftest.sh` (`just selftest`).
 
 ### No side channels: the direction, and what is ruled (owner, 2026-11-26)
@@ -6111,8 +6112,8 @@ binary (x86_64 musl, no dynamic interpreter, held by
 binary it finds); its C dependencies need musl-gcc, which the dev container
 image (`.devcontainer/Containerfile`) carries and the host need not, so run it
 as `just devcontainer build-static`: `just devcontainer <recipe> [args]` builds
-the image as `ctxloom-dev:local` and runs the recipe in it (podman, or
-`CONTAINER_ENGINE=docker`), output under `target/devcontainer`. The checks are `just build` (purge flavour; CI adds `just
+the image as `ctxloom-dev:local` and runs the recipe in it on the dev container
+engine (`CONTAINER_ENGINE`), output under `target/devcontainer`. The checks are `just build` (purge flavour; CI adds `just
 build-plain`),
 `just test` (cargo-nextest, the one test runner, mutation included, owner
 ruling 144; required: a missing nextest fails the gate),

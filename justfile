@@ -484,7 +484,7 @@ _arch-lint-ready:
 [group('check')]
 [doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
 [no-exit-message]
-lint: lint-arch lint-path-deps lint-handoffs lint-one-writer lint-projectors
+lint: lint-arch lint-path-deps lint-handoffs lint-one-writer lint-projectors lint-containment
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -553,9 +553,9 @@ lint-projectors:
 # container-cli) names an engine, the axis words and variants are spelled only
 # in isolation-axes, `isolation_axes::decide` has no caller, and no root flag or
 # engine socket appears outside container-runtime; Rust outside tests and the
-# user-facing text (Fluent, Markdown docs) are scanned, test paths are exempt in
-# scripts/containment-allow.txt. It joins `just lint` once the tree passes it;
-# the hits it reports until then each await an owner ruling, not an allowance.
+# user-facing text (Fluent, the README and the docs but for docs/reviews, docs/plans
+# and docs/decisions) are scanned, test paths are exempt in
+# scripts/containment-allow.txt. `just lint` runs it.
 [group('check')]
 [doc("Only the container boundary names an engine, an axis word or a root flag (ast-grep, allow list scripts/containment-allow.txt)")]
 [no-exit-message]

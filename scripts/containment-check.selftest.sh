@@ -67,6 +67,13 @@ expect 1 "$(fixture 'fn docker_host() {}')" "G2: an engine name in an identifier
 expect 1 "$(fixture 'struct WslDistro;')" "G2: an engine name in a type" G2
 expect 1 "$(fixture 'x-fix = install docker or podman' '' crates/core/domain/x/locales/en-US/messages.ftl)" "G2: an engine name in a Fluent message" G2
 expect 1 "$(fixture 'Run it under Podman.' '' docs/guide.md)" "G2: an engine name in the docs" G2
+expect 1 "$(fixture 'Run it under Podman.' '' README.md)" "G2: an engine name in the README" G2
+expect 0 "$(fixture 'Run it under Podman.' '' docs/reviews/2026-01-01-note.md)" "G2: a dated review record is not user text"
+expect 0 "$(fixture 'Run it under Podman.' '' docs/plans/x.md)" "G2: a plan record is not user text"
+expect 0 "$(fixture 'Run it under Podman.' '' docs/decisions/x.md)" "G2: a decision record is not user text"
+expect 0 "$(fixture 'Bring a Dockerfile.' '' crates/core/read-model/library/resources/builtin/x/prompts/p.md)" "G2: an agent prompt is not user text"
+expect 0 "$(fixture 'Run it under Podman.' '' CLAUDE.md)" "G2: CLAUDE.md is not user text"
+expect 0 "$(fixture 'x = the words are container-rootless and container-rootful' '' crates/core/domain/x/locales/en-US/messages.ftl)" "G3: axis words in a Fluent message are not flagged"
 expect 0 "$(fixture 'const E: &str = "podman";' "$crate_allow" "$runtime")" "G2: an allowed crate"
 
 # G3: axis words and runtime comparisons

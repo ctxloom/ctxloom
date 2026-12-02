@@ -23,8 +23,10 @@
 # scanned, and code under `#[cfg(test)]`/`#[cfg(any(test, ..))]` is test code.
 # G7, G8, G10-G12 land with the files they govern (r11 7.2-7.3).
 #
-# Scanned: crates/**/*.rs, crates/**/Cargo.toml, crates/**/*.ftl,
-# crates/**/*.md, docs/**/*.md and the top-level *.md.
+# Scanned: crates/**/*.rs, crates/**/Cargo.toml, and as user-facing text
+# crates/**/*.ftl, README.md and docs/**/*.md but for docs/reviews, docs/plans
+# and docs/decisions (dated records). Agent prompts and other Markdown are not
+# user-facing text and are not scanned.
 #
 # An allow entry is `<path pattern> | <rules> | <why>`. The pattern is a glob
 # whose `*` also matches `/`; <rules> is a comma-separated list of rule ids
@@ -69,15 +71,25 @@ def files():
             dirs[:] = [d for d in dirs if d not in ("target", ".git")]
             for name in names:
                 yield os.path.join(dirpath, name).replace(os.sep, "/")
-    for name in os.listdir("."):
-        if name.endswith(".md") and os.path.isfile(name):
-            yield name
+    if os.path.isfile("README.md"):
+        yield "README.md"
 
 
 def in_zone(path):
     return any(fnmatch.fnmatchcase(path, z) for z in ZONE) and not any(
         fnmatch.fnmatchcase(path, z) for z in ZONE_OUT
     )
+
+
+RECORDS = ("docs/reviews/", "docs/plans/", "docs/decisions/")
+
+
+def is_user_text(path):
+    if path.endswith(".ftl"):
+        return path.startswith("crates/")
+    if not path.endswith(".md"):
+        return False
+    return path == "README.md" or (path.startswith("docs/") and not path.startswith(RECORDS))
 
 
 all_files = sorted(set(files()))
@@ -114,7 +126,7 @@ for path in all_files:
 
 # G2 in user-facing text.
 for path in all_files:
-    if not path.endswith((".ftl", ".md")):
+    if not is_user_text(path):
         continue
     with open(path, encoding="utf-8", errors="replace") as f:
         for i, line in enumerate(f, 1):

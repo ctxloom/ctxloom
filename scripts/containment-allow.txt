@@ -15,4 +15,3 @@ crates/core/domain/isolation-axes/* | G3,G4 | the axis vocabulary: the one place
 
 # --- test code, fixtures and features, by path (owner ruling 2026-12-02) ---
 *.test.rs | * | test: unit test files (the `#[path = "x.test.rs"] mod tests` convention) assert on the words the production code takes from the boundary
-crates/root/bin/ctxloom/fixtures/* | * | test: the gold fixture trees replay real project content (a bundle fragment on docker-in-docker), compared byte for byte

@@ -460,6 +460,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(tools::ToolArgs::Urgency {
             given: "shout".to_string(),
         }),
+        Box::new(tools::ToolArgs::AgentRequired {
+            agents: "developer: Implements Rust changes".to_string(),
+        }),
     ];
     samples.into_iter().chain(approval::samples()).collect()
 }

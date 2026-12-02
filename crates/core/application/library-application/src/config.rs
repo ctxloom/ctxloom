@@ -421,6 +421,8 @@ pub struct Agent {
     /// `session` | `host` as the binding says it (owner ruling of
     /// 2026-11-13); empty, unsaid.
     pub session_home: String,
+    /// What the agent is for, in its own words; empty, unsaid.
+    pub description: String,
     /// The per-engine blocks (`agents.<n>.engines`, ruling 57).
     pub engines: Value,
 }
@@ -616,6 +618,7 @@ impl Agent {
             driving: text_at(body, "driving"),
             env: env_variables(body),
             session_home: text_at(body, "session_home"),
+            description: text_at(body, "description"),
         }
     }
 
@@ -645,6 +648,7 @@ impl Agent {
             driving: self.driving.clone(),
             env: self.env.clone(),
             session_home: self.session_home.clone(),
+            description: self.description.clone(),
             engines: crate::json::permissions(&self.engines),
             engine_lines,
         }

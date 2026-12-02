@@ -106,6 +106,22 @@ pub trait TopAnswers {
         Err("a title cannot be set from here".to_string())
     }
 
+    /// What each agent of `project` (its parent name, `projects/<p>`) says it
+    /// is for, as `agent list` reads it: each agent's id and description.
+    fn agent_descriptions(&self, _project: &str) -> Result<Vec<(String, String)>, String> {
+        Err("agents cannot be read from here".to_string())
+    }
+
+    /// `agent edit --description` of `agent` of `project` (its parent name).
+    fn describe_agent(
+        &self,
+        _project: &str,
+        _agent: &str,
+        _description: &str,
+    ) -> Result<String, String> {
+        Err("an agent cannot be described from here".to_string())
+    }
+
     /// `session retitle` of `session` (its full name).
     fn retitle(&self, _session: &str) -> Result<String, String> {
         Err("a session cannot be retitled from here".to_string())
@@ -202,6 +218,7 @@ pub fn drive(
             let Some(answered) = acted(effect, &mut screen, answers) else {
                 return Ok(Done::default());
             };
+            heard_agents(&mut screen, answers);
             if answered {
                 // An answer takes as long as the daemon does, and keys typed
                 // meanwhile wait here. What it said is drawn before the next
@@ -358,6 +375,20 @@ fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) 
             said(screen, answers.title(&session, &title));
             true
         }
+        Some(Effect::AgentDescription {
+            project,
+            agent,
+            description,
+        }) => {
+            let parent = parent_of(&project);
+            said(
+                screen,
+                answers.describe_agent(&parent, &agent, &description),
+            );
+            screen.agents_forget(&project);
+            heard_agents(screen, answers);
+            true
+        }
         Some(Effect::Retitle { session }) => {
             said(screen, answers.retitle(&session));
             true
@@ -372,6 +403,26 @@ fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) 
         }
         Some(Effect::Reopen) | None => false,
     })
+}
+
+/// The parent name of the project `short` (`projects/<p>`).
+fn parent_of(short: &str) -> String {
+    format!("projects/{short}")
+}
+
+/// The agents the details need, read once for the project they are of; one
+/// that cannot be read is said, and not asked for again until a write.
+fn heard_agents(screen: &mut Screen, answers: &dyn TopAnswers) {
+    let Some(project) = screen.agents_wanted() else {
+        return;
+    };
+    match answers.agent_descriptions(&parent_of(&project)) {
+        Ok(agents) => screen.agents_heard(&project, agents),
+        Err(why) => {
+            screen.say(&why);
+            screen.agents_heard(&project, Vec::new());
+        }
+    }
 }
 
 fn said(screen: &mut Screen, answered: Result<String, String>) {

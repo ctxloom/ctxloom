@@ -452,6 +452,7 @@ pub(crate) fn agent_row(agent: &v1::Agent) -> AgentRow {
         driving: agent.driving.clone(),
         env: agent.env.clone(),
         session_home: agent.session_home.clone(),
+        description: agent.description.clone(),
         engines: serde_json::Value::Object(serde_json::Map::new()),
         engine_lines,
     }

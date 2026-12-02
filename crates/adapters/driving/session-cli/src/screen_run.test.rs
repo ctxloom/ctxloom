@@ -158,6 +158,26 @@ impl TopAnswers for Answers {
         Ok("titled".to_string())
     }
 
+    fn agent_descriptions(&self, project: &str) -> Result<Vec<(String, String)>, String> {
+        self.acted.borrow_mut().push(format!("agents {project}"));
+        Ok(vec![(
+            "reviewer".to_string(),
+            "Reviews a change".to_string(),
+        )])
+    }
+
+    fn describe_agent(
+        &self,
+        project: &str,
+        agent: &str,
+        description: &str,
+    ) -> Result<String, String> {
+        self.acted
+            .borrow_mut()
+            .push(format!("describe {project} {agent} {description}"));
+        Ok("described".to_string())
+    }
+
     fn retitle(&self, session: &str) -> Result<String, String> {
         self.acted.borrow_mut().push(format!("retitle {session}"));
         Ok("retitle requested".to_string())
@@ -194,6 +214,7 @@ impl Display for Scripted {
             asks: frame.asks.clone(),
             log_title: frame.log_title.clone(),
             log: frame.log.clone(),
+            details: frame.details.clone(),
             alerts: frame.alerts.clone(),
             bell: frame.bell,
             small: frame.small.clone(),
@@ -828,6 +849,39 @@ fn test_resize_lines_are_not_mistaken_for_malformed_ones() {
     assert_eq!(resized("resize axb"), None);
     assert_eq!(resized("80x24"), None);
     assert_eq!(resized("resize 70000x24"), None);
+}
+
+// With the details open the screen reads the agent's description from the
+// daemon (`TopAnswers::agent_descriptions`), shows it, and `a` writes the
+// one typed through the call `agent edit --description` makes
+// (`TopAnswers::describe_agent`); the description is then read again.
+#[test]
+fn test_the_agent_description_is_read_shown_and_written_from_the_details() {
+    let script = vec![
+        vec![key(Key::Down), key(Key::Char('d'))],
+        vec![
+            key(Key::Char('a')),
+            Input::Line("Reviews a Rust change".to_string()),
+        ],
+        vec![quit()],
+    ];
+    let (frames, _, answers) = run(&[], script);
+    let acted = answers.acted.borrow();
+    assert!(
+        acted.contains(&"describe projects/p reviewer Reviews a Rust change".to_string()),
+        "{acted:?}"
+    );
+    let reads = acted.iter().filter(|a| a.starts_with("agents ")).count();
+    assert_eq!(
+        reads, 2,
+        "read once to show, once more after the write: {acted:?}"
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|f| f.details.join("\n").contains("Reviews a change")),
+        "the description was shown"
+    );
 }
 
 // Top's title edit and retitle go to the same client calls `session rename`

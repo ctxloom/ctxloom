@@ -46,7 +46,7 @@ fn test_an_unknown_top_level_key_is_named_with_the_keys_there_are() {
 fn test_an_unknown_nested_key_is_named_by_its_path_and_where_it_would_be_legal() {
     assert_eq!(
         texts("schema_version: 8\nagents:\n  developer:\n    profiles: [dev]\n    auth: login\n"),
-        ["unknown key `agents.developer.auth` in config.yaml: ctxloom does not know it (known keys at `agents.developer`: driving, engine, engines, env, may_delegate, profiles, roots, runtime, session_home, surfaces)"]
+        ["unknown key `agents.developer.auth` in config.yaml: ctxloom does not know it (known keys at `agents.developer`: description, driving, engine, engines, env, may_delegate, profiles, roots, runtime, session_home, surfaces)"]
     );
 }
 
@@ -379,6 +379,16 @@ fn test_an_agent_s_session_home_takes_the_engine_block_s_words() {
     }
     let said = texts("schema_version: 9\nagents:\n  dev:\n    session_home: elsewhere\n");
     assert_eq!(said.len(), 1, "{said:?}");
+}
+
+// An agent says what it is for in a free-text `description`; an empty one
+// says nothing, so it is refused as an empty model is.
+#[test]
+fn test_an_agent_may_say_what_it_is_for_in_a_non_empty_description() {
+    let said = texts("schema_version: 10\nagents:\n  dev:\n    description: Implements Rust changes test-first\n");
+    assert_eq!(said, Vec::<String>::new());
+    let empty = texts("schema_version: 10\nagents:\n  dev:\n    description: ''\n");
+    assert_eq!(empty.len(), 1, "{empty:?}");
 }
 
 // ruling 40: model, effort and permissions are the agent's, not the engine's

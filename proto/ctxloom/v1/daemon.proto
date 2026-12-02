@@ -1903,7 +1903,7 @@ message WatchTopRequest {
   string session = 2 [(google.api.field_behavior) = OPTIONAL];
   // With `session`: it and every descendant, not it alone.
   bool subtree = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Only sessions in these states; none, `LIVE` alone.
+  // Only sessions in these states; none, every state but `ENDED` (see `ended`).
   repeated Session.State states = 4 [(google.api.field_behavior) = OPTIONAL];
   repeated string agents = 5 [(google.api.field_behavior) = OPTIONAL];
   repeated string profiles = 6 [(google.api.field_behavior) = OPTIONAL];
@@ -1924,8 +1924,8 @@ message WatchTopRequest {
   // Include the internal one-shots' sessions (a titler's, a distill's),
   // which the view leaves out unless one is scoped to by name. Additive.
   bool oneshots = 13 [(google.api.field_behavior) = OPTIONAL];
-  // With no `states`, include the ended sessions as well as the live: the
-  // view leaves them out unless asked. Independent of `oneshots`. Additive.
+  // With no `states`, include the ended sessions too: the view leaves them
+  // out unless asked. Independent of `oneshots`. Additive.
   bool ended = 14 [(google.api.field_behavior) = OPTIONAL];
 }
 

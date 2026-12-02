@@ -64,7 +64,7 @@ pub struct Top {
     /// Include the ended sessions, left out by default; `e` turns them on and off (with --state, that decides)
     #[arg(long)]
     pub ended: bool,
-    /// Only sessions in this state: live, ended, unknown (default: live)
+    /// Only sessions in this state: live, ended, unknown (default: all but ended)
     #[arg(long, value_name = "STATE")]
     pub state: Vec<String>,
     /// Only sessions of this agent

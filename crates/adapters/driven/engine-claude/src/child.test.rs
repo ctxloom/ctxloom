@@ -798,19 +798,53 @@ fn a_claude_child_converses_over_handed_pipes() {
         Some(answered("m-1", "re: hello", "S1"))
     );
 
-    // Its end: the engine exits on its input's end; the handle says how.
+    // Its end: the engine exits on its input's end, so the peer exits only
+    // once it has heard the input close; an exit before `end` runs would let
+    // the reader mark the child closed first, and `end` is then `Closed`.
     peer.say_stderr("bye");
     let gone = Exit {
         code: Some(0),
         signal: None,
     };
-    peer.exit(gone);
-    let ended = child.control.end(Duration::from_secs(10)).unwrap();
+    let control = &child.control;
+    let ended = std::thread::scope(|scope| {
+        let ending = scope.spawn(|| control.end(Duration::from_secs(10)));
+        assert_eq!(peer.heard(), None, "end closes the engine's input");
+        peer.exit(gone);
+        ending.join().expect("end does not panic")
+    })
+    .unwrap();
     assert_eq!(ended.exit, gone);
     assert!(matches!(
         child.observations.next(),
         Some(ChildObservation::Exited { exit, .. }) if exit == gone
     ));
+}
+
+// An end asked after the engine's exit was seen is `Closed`, however the exit
+// came: the ordering the test above must not leave to chance.
+#[test]
+fn an_end_after_the_engines_exit_was_seen_is_closed() {
+    let (process, peer) = scripted_process();
+    let asked = spec("claude");
+    let command = Claude::new().command(&asked).unwrap();
+    let launch = Launch::new(LaunchKind::Child, "claude-code", Stdio::StreamJson, command);
+    let mut child = Claude::new()
+        .start(&asked, &launch, &Handing::the(process))
+        .expect("the handed process starts the child");
+    let gone = Exit {
+        code: Some(0),
+        signal: None,
+    };
+    peer.exit(gone);
+    assert!(matches!(
+        child.observations.next(),
+        Some(ChildObservation::Exited { exit, .. }) if exit == gone
+    ));
+    assert_eq!(
+        child.control.end(Duration::from_secs(10)).err(),
+        Some(ChildError::Closed)
+    );
 }
 
 // A launcher that cannot start the child makes the engine's start fail with

@@ -321,7 +321,7 @@ impl World {
         self.git(project, &["commit", "-q", "-m", "initial"]);
     }
 
-    /// Every file under the project's sessions directory and the project's
+    /// Every file under the project's sessions directory (in the ctxloom home) and the project's
     /// scratch checkouts, with its bytes, sorted by path.
     fn session_bytes(&self) -> Vec<(PathBuf, Vec<u8>)> {
         fn walk(dir: &Path, found: &mut Vec<(PathBuf, Vec<u8>)>) {
@@ -334,10 +334,13 @@ impl World {
             }
         }
         let mut found = Vec::new();
-        walk(
-            &files::sessions_dir(self.common.project.home(), self.common.project.dir()),
-            &mut found,
-        );
+        // A project not yet marked has no sessions to walk.
+        if files::try_project_id(self.common.project.dir()).is_some() {
+            walk(
+                &files::sessions_dir(self.common.project.home(), self.common.project.dir()),
+                &mut found,
+            );
+        }
         walk(
             &self.common.project.home().join(".ctxloom/worktrees"),
             &mut found,

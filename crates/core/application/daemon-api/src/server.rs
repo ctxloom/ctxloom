@@ -1952,7 +1952,7 @@ pub(crate) fn state_resource(
     index: &SessionIndex,
     record: &SessionRecord,
 ) -> (v1::Session, State) {
-    let state = states.state(&record.project_dir, &record.harp);
+    let state = states.state(&record.project_id, &record.harp);
     let mut session = index.resource(record);
     session.state = state_of(state) as i32;
     if state == State::Live {

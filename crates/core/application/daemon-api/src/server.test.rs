@@ -252,14 +252,19 @@ impl Hosting for Loop {
 /// Every session reads live but `ended-*` ones, unless a test set its
 /// lock's state.
 #[derive(Default)]
-pub(crate) struct Locks(pub(crate) Mutex<std::collections::BTreeMap<String, State>>);
+pub(crate) struct Locks(
+    pub(crate) Mutex<std::collections::BTreeMap<String, State>>,
+    /// The projects each state was asked of, in order.
+    pub(crate) Mutex<Vec<String>>,
+);
 
 impl SessionStates for Locks {
-    fn lock(&self, project_dir: &str, harp: &str) -> String {
-        format!("{project_dir}/.ctxloom/sessions/{harp}/session.lock")
+    fn lock(&self, project_id: &str, harp: &str) -> String {
+        format!("/home/u/.ctxloom/projects/{project_id}/locks/{harp}.lock")
     }
 
-    fn state(&self, _project_dir: &str, harp: &str) -> State {
+    fn state(&self, project_id: &str, harp: &str) -> State {
+        self.1.lock().unwrap().push(project_id.to_string());
         if let Some(state) = self.0.lock().unwrap().get(harp) {
             return *state;
         }
@@ -1386,6 +1391,27 @@ async fn list_sessions_leaves_out_the_internal_oneshots_unless_asked() {
         ]
     );
     assert_eq!(listed(true).await.len(), 3);
+}
+
+#[tokio::test]
+async fn a_sessions_state_is_asked_of_its_project_by_id() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.catch_up().await;
+    f.api
+        .list_sessions(v1::ListSessionsRequest {
+            parent: "projects/calm-quiet-heron".to_string(),
+            ..v1::ListSessionsRequest::default()
+        })
+        .await
+        .unwrap();
+    let asked = f.locks.1.lock().unwrap().clone();
+    assert!(!asked.is_empty(), "the listing asked each state");
+    assert!(
+        asked.iter().all(|project| project == PROJECT),
+        "the lock is in the ctxloom home, found by project id, not by directory: {asked:?}"
+    );
 }
 
 // A session whose lock proves it ended is left out of a listing unless the

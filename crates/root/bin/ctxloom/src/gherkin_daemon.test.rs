@@ -6885,27 +6885,29 @@ fn six_word_name(w: &mut World, path: String, shape: String) {
     );
 }
 
-/// The running session's lock is the file `path` (under `.ctxloom`),
-/// inside its directory and held; nothing is beside the directory.
-#[then(regex = r#"^its lock is "([^"]+)", inside its directory$"#)]
-fn lock_inside(w: &mut World, path: String) {
+/// The running session's lock is the file `path` (under the project's
+/// entry in the ctxloom home, `projects/<id>`), beside the sessions
+/// directory, in none of them, and held.
+#[then(regex = r#"^its lock is "([^"]+)", outside its directory$"#)]
+fn lock_outside(w: &mut World, path: String) {
     // The fixture's session is seeded by the first command.
     w.before_run();
-    let (dir, file) = path.rsplit_once('/').expect("a path in a directory");
-    assert_eq!(file, "session.lock", "the lock's name");
-    let lock = writes::in_project(w, &format!(".ctxloom/{path}"));
+    let sessions = files::sessions_dir(w.common.project.home(), w.common.project.dir());
+    let entry = sessions.parent().expect("the project's entry in the home");
+    let lock = entry.join(&path);
     assert!(
         files::exists(&lock),
         "no lock at {}: {:?}",
         lock.display(),
-        files::children(writes::in_project(w, ".ctxloom/sessions"))
+        files::children(entry.join("locks"))
     );
-    let beside = writes::in_project(w, &format!(".ctxloom/{dir}.lock"));
-    assert!(
-        !files::exists(&beside),
-        "a lock is beside the directory: {}",
-        beside.display()
-    );
+    for session in files::children(&sessions) {
+        assert!(
+            !files::exists(session.join("session.lock")),
+            "a lock is inside the session's directory: {}",
+            session.display()
+        );
+    }
     let probe = files::open_read(&lock).expect("the lock opens");
     assert!(
         probe.try_lock().is_err(),

@@ -424,6 +424,13 @@ pub(crate) fn no_sessions(user_home: &Path, project: &Path) -> bool {
     !exists(project.join(".ctxloom/project-id")) || !exists(sessions_dir(user_home, project))
 }
 
+/// The id in `project`'s marker, none while the marker is not written.
+pub(crate) fn try_project_id(project: &Path) -> Option<String> {
+    read(project.join(".ctxloom/project-id"))
+        .ok()
+        .map(|id| id.trim().to_string())
+}
+
 /// The id in `project`'s marker (`.ctxloom/project-id`).
 pub(crate) fn project_id(project: &Path) -> String {
     let marker = project.join(".ctxloom/project-id");

@@ -330,12 +330,14 @@ impl StoredSecrets {
             file: source.display().to_string(),
             ext_err_txt: why,
         };
-        // The path is the caller's, so it is not trusted to be a key file. The
-        // port has no non-blocking open: a FIFO is told by its type BEFORE the
-        // open (which would block on it), and the opened descriptor is checked
-        // again so what is read is the regular file that was opened. Only a
-        // swap of the file for a FIFO between the two, by someone who can
-        // write the directory it is in, could still block the open.
+        // Invariant: what is read is a regular file of at most MAX_KEY_FILE
+        // bytes, and a path that is not one is refused before any read. The
+        // path is the caller's. The port has no non-blocking open, so the
+        // type is told by `metadata` BEFORE the open (a FIFO's open would
+        // block) and by the descriptor's own `metadata` after it. Residual: a
+        // swap of the file for a FIFO between those two can still block the
+        // open; it needs write access to the directory the file is in, which
+        // the caller or the daemon's user already has, so it gains nothing.
         let meta = self.fs.metadata(source).map_err(|e| said(e.to_string()))?;
         if meta.kind != Kind::File {
             return Err(said(NOT_A_FILE.to_string()));

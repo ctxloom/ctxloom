@@ -2734,6 +2734,15 @@ releases it, and only a child's message to its own owner is held. A daemon's
 notice to a primary nobody watches is recorded with no wake and no run owed
 (`SendMessage.record_unwakeable`, which only the daemon sets), and the prompt
 hook delivers it at the owner's next turn.
+A `MessageSent` stored with the retired delivery inform (value 1) is read as a
+wake whose text opens with `sessions::INFORM_RECAST_NOTE`: the rule is
+`sessions::session_upcaster`, registered once on `SessionAggregate` in
+`core_link` (and by the sessions-application registry, the run-launcher fakes
+and the daemon-api test World), and angzarr applies it on every read of the
+domain: the aggregate's load, each projector, each policy. Nothing is
+rewritten in the store. A message still unread then wakes its session once; no
+other event is recast. The next retired shape is a rule added to that same
+upcaster, never a decode tolerance in a reader.
 
 THE SESSION ACTIONS ARE RPCs (owner ruling 2026-11-30, the console's
 actions; `daemon-api`'s `actions.rs`, `ctxloom.v1`'s `SendMessage`,

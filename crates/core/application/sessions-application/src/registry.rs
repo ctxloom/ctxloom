@@ -1,14 +1,16 @@
 //! What the sessions domains run under, and the daemon's retention default.
 
 use angzarr_embedded::Registry;
-use sessions::{NameClaimAggregate, ProjectAggregate, ProjectNameAggregate, SessionAggregate};
+use sessions::{
+    session_upcaster, NameClaimAggregate, ProjectAggregate, ProjectNameAggregate, SessionAggregate,
+};
 
 /// The registry the sessions domains run under: the session aggregate and the
 /// name claims'.
 pub fn registry() -> Registry {
     let mut registry = Registry::new();
     registry
-        .aggregate::<SessionAggregate>(SessionAggregate::default)
+        .aggregate_upcast::<SessionAggregate>(SessionAggregate::default, session_upcaster())
         .and_then(|registry| registry.aggregate::<NameClaimAggregate>(NameClaimAggregate::default))
         .and_then(|registry| registry.aggregate::<ProjectAggregate>(ProjectAggregate::default))
         .and_then(|registry| {

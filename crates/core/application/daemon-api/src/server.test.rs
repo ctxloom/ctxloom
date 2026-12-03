@@ -62,7 +62,10 @@ impl World {
         let (index, pending) = models;
         let mut registry = Registry::new();
         registry
-            .aggregate::<sessions::SessionAggregate>(sessions::SessionAggregate::default)
+            .aggregate_upcast::<sessions::SessionAggregate>(
+                sessions::SessionAggregate::default,
+                sessions::session_upcaster(),
+            )
             .unwrap();
         registry
             .aggregate::<sessions::ProjectAggregate>(sessions::ProjectAggregate::default)

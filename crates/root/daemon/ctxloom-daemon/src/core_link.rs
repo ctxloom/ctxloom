@@ -28,7 +28,9 @@ use embedded_edge::EmbeddedEdge;
 use library_tree::LibraryAggregate;
 use runs::RunAggregate;
 use scheduler::SchedulerAggregate;
-use sessions::{NameClaimAggregate, ProjectAggregate, ProjectNameAggregate, SessionAggregate};
+use sessions::{
+    session_upcaster, NameClaimAggregate, ProjectAggregate, ProjectNameAggregate, SessionAggregate,
+};
 use std::num::NonZeroU32;
 use trust::TrustAggregate;
 
@@ -411,8 +413,15 @@ where
         projectors(&store).register(&mut registry);
         // The registrations are fixed here, so a failure is a bug of this
         // function, found by the first start.
+        // Stored events are permanent: nothing rewrites a stream a past build
+        // recorded, so each shape the domain has left is read through an
+        // upcaster, by every reader of the stream at once (the aggregate's
+        // load, each projector, each policy: angzarr applies a domain's
+        // upcaster on all of them). The rules are `sessions::session_upcaster`'s;
+        // this registration is where the next one belongs, never a decode
+        // tolerance in a reader.
         registry
-            .aggregate::<SessionAggregate>(SessionAggregate::default)
+            .aggregate_upcast::<SessionAggregate>(SessionAggregate::default, session_upcaster())
             .expect("the sessions aggregate registers");
         registry
             .aggregate::<NameClaimAggregate>(NameClaimAggregate::default)

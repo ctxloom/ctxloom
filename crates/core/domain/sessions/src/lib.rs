@@ -36,6 +36,7 @@ mod refusal;
 mod rejection;
 mod retry;
 mod state;
+mod upcast;
 mod wake;
 
 use angzarr_embedded::Timestamp;
@@ -82,6 +83,9 @@ pub use state::{
     Child, NameClaimState, OpenRemoval, ProjectNameState, ProjectState, SessionState, NAMES_DOMAIN,
     PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN, SESSION_DOMAIN,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use upcast::recorded_inform;
+pub use upcast::{session_upcaster, INFORM_RECAST_NOTE};
 pub use wake::wakeable;
 
 /// Fold a mint: every value the session holds from then on.

@@ -361,3 +361,53 @@ async fn test_a_prompt_is_offered_no_report_of_a_child_still_working() {
     assert!(read.offered.is_empty(), "{read:?}");
     assert!(read.context.is_empty(), "{read:?}");
 }
+
+/// `page` appended to the primary's stream, after what it holds.
+async fn record(f: &Fixture, page: impl FnOnce(u64) -> angzarr_embedded::v1::EventPage) {
+    use angzarr_embedded::{EventStore, StreamRef, Write};
+    let root = sessions::SessionName::parse(&name()).unwrap().root();
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(root),
+        edition: None,
+    };
+    let stream = StreamRef::try_from(&cover).unwrap();
+    let head = f
+        .world
+        .store
+        .read(stream, 0, None)
+        .await
+        .unwrap()
+        .next_sequence;
+    f.world
+        .store
+        .write(Write::append(stream, head, &[page(head)]))
+        .await
+        .unwrap();
+}
+
+// A message recorded before the upgrade as an inform, which no longer exists,
+// is read by the pending-messages projector as a wake, and the hook that
+// offers it opens its text with the note saying so. The stream is read
+// through the domain's upcaster, whose rule the registry holds; the page is
+// as the old schema wrote it.
+#[tokio::test]
+async fn test_a_projector_reads_an_old_inform_as_a_marked_wake_the_hook_offers() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    watch(&f).await;
+    record(&f, |head| {
+        sessions::recorded_inform(head, "old", "the tests pass")
+    })
+    .await;
+    f.catch_up().await;
+    f.catch_up_pending().await;
+    let read = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(read.offered, ["old"], "{read:?}");
+    assert!(
+        read.context
+            .contains(&format!("{}\nthe tests pass", sessions::INFORM_RECAST_NOTE)),
+        "{read:?}"
+    );
+    assert!(read.context.contains("delivery=\"wake\""), "{read:?}");
+}

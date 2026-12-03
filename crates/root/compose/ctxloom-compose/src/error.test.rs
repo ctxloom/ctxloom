@@ -80,6 +80,8 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
             "ctxloom-compose-daemon-hung",
             "ctxloom-compose-checkout",
             "ctxloom-compose-scan",
+            "ctxloom-compose-devcontainer-ambiguous",
+            "ctxloom-compose-devcontainer-unreadable",
             "ctxloom-compose-held-set-aside",
         ]
     );
@@ -99,4 +101,20 @@ fn a_dry_runs_names_in_an_unnamed_project_are_a_decline_naming_its_root() {
         detail: "why".to_string(),
     };
     assert_eq!(other.exit(), Exit::FAILED);
+}
+
+// An ambiguous devcontainer is a decline (48): the project's state forbids
+// choosing, and a retry changes nothing. One that cannot be read failed (32).
+#[test]
+fn an_ambiguous_devcontainer_is_a_decline_and_an_unreadable_one_a_failure() {
+    use cli_support::{Exit, ExitClass};
+    let ambiguous = LibError::DevcontainerAmbiguous {
+        paths: "a, b".to_string(),
+    };
+    assert_eq!(ambiguous.exit(), Exit::REFUSED);
+    let unreadable = LibError::DevcontainerUnreadable {
+        path: "/p".to_string(),
+        detail: "why".to_string(),
+    };
+    assert_eq!(unreadable.exit(), Exit::FAILED);
 }

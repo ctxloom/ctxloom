@@ -53,13 +53,6 @@ impl DaemonApi for Fake {
             ..v1::Project::default()
         })
     }
-    async fn allow_tool(&self, r: v1::AllowToolRequest) -> Result<v1::AllowToolResponse, Called> {
-        self.0.lock().unwrap().asked.push(format!(
-            "allow {} {} {} {} {:?} {} {}",
-            r.parent, r.agent, r.engine, r.rule, r.etag, r.validate_only, r.request_id
-        ));
-        Ok(v1::AllowToolResponse::default())
-    }
     async fn get_session(&self, _: v1::GetSessionRequest) -> Result<v1::Session, Called> {
         unreachable!()
     }
@@ -394,12 +387,10 @@ async fn the_user_has_no_session_to_ask_as() {
 // any other error is none.
 #[test]
 fn a_settled_refusal_is_read_back_as_its_ask_and_how() {
-    let expired = v1::Approval {
-        name: "projects/p/approvals/ask-a-b".to_string(),
-        state: "expired".to_string(),
-        ..v1::Approval::default()
-    };
-    let refused = settled_refusal(&expired).expect("a settled refusal");
+    let refused = CallError::Refused(Rejection::Approvals(ApprovalsRejection::ApprovalSettled {
+        ask_id: "ask-a-b".to_string(),
+        how: "expired".to_string(),
+    }));
     assert_eq!(
         settled_of(&refused),
         Some(("ask-a-b".to_string(), "expired".to_string()))
@@ -435,27 +426,12 @@ async fn the_answers_port_reads_through_the_daemon() {
 // follows its last page; none, the next is 0.
 
 #[test]
-fn a_settled_approval_says_how_and_a_waiting_one_nothing() {
-    let approval = |state: &str| v1::Approval {
+fn an_ask_is_named_by_the_last_part_of_its_name() {
+    let approval = v1::Approval {
         name: "projects/p/approvals/ask-a-b".to_string(),
-        state: state.to_string(),
-        option: "deny".to_string(),
         ..v1::Approval::default()
     };
-    assert_eq!(
-        settled_how(&approval("answered")).as_deref(),
-        Some("answered (deny)")
-    );
-    assert_eq!(
-        settled_how(&approval("expired")).as_deref(),
-        Some("expired")
-    );
-    assert_eq!(
-        settled_how(&approval("withdrawn")).as_deref(),
-        Some("withdrawn")
-    );
-    assert_eq!(settled_how(&approval("waiting")), None);
-    assert_eq!(ask_of(&approval("waiting")), "ask-a-b");
+    assert_eq!(ask_of(&approval), "ask-a-b");
 }
 
 // ------------------------------------------------------------- the client
@@ -474,27 +450,6 @@ async fn an_ask_of_another_project_is_named_by_its_full_name_and_read_there() {
     assert!(matches!(api_refusal(bad), ApiRejection::NameInvalid { .. }));
 }
 
-#[tokio::test]
-async fn an_allow_always_is_asked_of_the_daemon_for_the_asks_own_project() {
-    let (caller, seen) = user();
-    let mut other = waiting("ask-a-b", CHILD_NAME);
-    other.name = format!("{OTHER}/approvals/ask-a-b");
-    other.agent = "dev".to_string();
-    caller.allow_tool(&other, "Bash(ls)", None).await.unwrap();
-    caller
-        .allow_tool(&other, "Bash(ls)", Some("7"))
-        .await
-        .unwrap();
-    let asked = seen.lock().unwrap().asked.clone();
-    assert_eq!(
-        asked,
-        [
-            format!("allow {OTHER} dev claude-code Bash(ls) \"\" true id-1"),
-            format!("allow {OTHER} dev claude-code Bash(ls) \"7\" false id-2"),
-        ]
-    );
-}
-
 fn anywhere() -> (Caller<Reached>, Arc<Mutex<Seen>>) {
     let seen = Arc::new(Mutex::new(Seen::default()));
     let caller = Caller::user_anywhere(Reached(Arc::clone(&seen)), v1::Caller::default(), ids());
@@ -508,15 +463,6 @@ async fn an_ask_is_named_in_full_from_a_directory_in_no_project() {
     let got = caller.approval(&name).await.unwrap();
     assert_eq!(got.name, name);
     assert_eq!(seen.lock().unwrap().asked, [format!("get {name}")]);
-    // Its rule is written in its own project, which the daemon resolves:
-    // there is none "ours".
-    caller.allow_tool(&got, "Bash(ls)", None).await.unwrap();
-    assert!(seen
-        .lock()
-        .unwrap()
-        .asked
-        .iter()
-        .any(|asked| asked.starts_with(&format!("allow {OTHER} "))));
 }
 
 #[tokio::test]
@@ -533,20 +479,4 @@ async fn a_bare_ask_name_or_a_harp_outside_a_project_is_refused_naming_the_full_
         );
     }
     assert!(seen.lock().unwrap().asked.is_empty());
-}
-
-// The answering seam's allow-always is the caller's own.
-#[tokio::test]
-async fn the_answering_seams_allow_tool_is_asked_of_the_daemon() {
-    let (caller, seen) = user();
-    let mut other = waiting("ask-a-b", CHILD_NAME);
-    other.name = format!("{OTHER}/approvals/ask-a-b");
-    other.agent = "dev".to_string();
-    crate::ApprovalAnswers::allow_tool(&caller, &other, "Bash(ls)", Some("7"))
-        .await
-        .unwrap();
-    let asked = seen.lock().unwrap().asked.clone();
-    assert_eq!(asked.len(), 1, "{asked:?}");
-    assert!(asked[0].starts_with("allow "), "{asked:?}");
-    assert!(asked[0].contains("Bash(ls)"), "{asked:?}");
 }

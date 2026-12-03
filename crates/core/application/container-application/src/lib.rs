@@ -8,9 +8,8 @@
 //!
 //! Go: `cli/container_cmd.go`, `operations/tooling.go` and
 //! `isolation/diagnose.go` (release/0.7). `build` and `prune` act on a live
-//! runtime and its images; what is hermetic is their refusals: a backend
-//! that is none of the engines, a runtime ctxloom does not know, and a
-//! machine with none (exit 48).
+//! runtime and its images through the [`Images`] port; both ship in both
+//! builds, because images are caches and never recorded history.
 
 use std::fmt;
 
@@ -18,7 +17,10 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 use ctxloom_ports::UserFiles;
 use exit_code::{Exit, ExitClass};
 use isolation_axes::Runtime;
-use isolation_ports::{Backends, Companions, ContainerRuntimes, Failure, RuntimeFacts};
+use isolation_ports::{
+    Backends, Companions, ContainerRuntimes, Devcontainer, Failure, ImageChoice, Images,
+    RuntimeFacts,
+};
 use serde::Serialize;
 
 /// This crate's en-US messages.
@@ -37,7 +39,13 @@ const DEVCONTAINER: &str = ".devcontainer";
 
 /// The embedded default base the scaffold seeds the devcontainer's Dockerfile
 /// from: Go's `container/base/Containerfile`, byte for byte.
-pub(crate) const BASE: &str = include_str!("../assets/base.Containerfile");
+pub const BASE: &str = include_str!("../assets/base.Containerfile");
+
+/// The layer that installs claude-code on a base.
+pub const CLAUDE_CODE_LAYER: &str = include_str!("../assets/claude-code.Containerfile");
+
+/// The layer that installs opencode on a base.
+pub const OPENCODE_LAYER: &str = include_str!("../assets/opencode.Containerfile");
 
 /// The `.devcontainer/devcontainer.json` a scaffold writes: build the
 /// Dockerfile beside it, nothing else.
@@ -75,6 +83,35 @@ pub struct CheckReport {
     pub guidance: Vec<String>,
 }
 
+/// What the project says about its agent image: the `isolation.base` setting
+/// and the devcontainer it has, if any. Read by the composition, never here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ImageSettings {
+    pub base: Option<String>,
+    pub devcontainer: Option<Devcontainer>,
+}
+
+/// What `container build` did.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct BuildReport {
+    pub image: String,
+    pub runtime: String,
+    /// False when the image was already there and nothing was built.
+    pub built: bool,
+}
+
+/// What `container prune` found, and removed when it was told to.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct PruneReport {
+    pub runtime: String,
+    /// Whether this was a plan only: nothing was removed.
+    pub dry_run: bool,
+    /// The superseded agent images: what a run would remove, or removed.
+    pub images: Vec<String>,
+    /// The images a removal did not take.
+    pub failed: Vec<String>,
+}
+
 /// What a scaffold wrote.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ScaffoldReport {
@@ -98,22 +135,44 @@ pub struct ToolingReport {
 }
 
 /// The container use cases over the machine's runtimes, the engines, the
-/// registered companions and the project's files.
-pub struct Containers<R, B, C, U> {
+/// registered companions, the project's files and the agent images.
+pub struct Containers<R, B, C, U, I> {
     runtimes: R,
     backends: B,
     companions: C,
     files: U,
+    images: I,
+    settings: ImageSettings,
 }
 
-impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<R, B, C, U> {
-    pub fn new(runtimes: R, backends: B, companions: C, files: U) -> Containers<R, B, C, U> {
+impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
+    Containers<R, B, C, U, I>
+{
+    pub fn new(
+        runtimes: R,
+        backends: B,
+        companions: C,
+        files: U,
+        images: I,
+        settings: ImageSettings,
+    ) -> Containers<R, B, C, U, I> {
         Containers {
             runtimes,
             backends,
             companions,
             files,
+            images,
+            settings,
         }
+    }
+
+    /// The image `engine`'s containers run, from the project's settings.
+    fn image_of(&self, engine: &str) -> Result<ImageChoice, Failure> {
+        self.images.choose(
+            engine,
+            self.settings.base.as_deref(),
+            self.settings.devcontainer.as_ref(),
+        )
     }
 
     /// The backend named, validated against the engines; or the default.
@@ -196,49 +255,98 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
             return Ok(report);
         }
         if let Some(backend) = backend {
-            report.image = format!("ctxloom-agent-{backend}");
-            report.image_present = self.runtimes.image_present(&runtime.name, &report.image);
-            if !report.image_present {
-                report.guidance.push(format!(
-                    "agent image {} is not present; a containerized run builds it on first use (or run `ctxloom container build {backend}`)",
-                    report.image
-                ));
+            match self.image_of(&backend) {
+                Ok(choice) => {
+                    report.image = choice.image.clone();
+                    report.image_present = self.images.present(&runtime.name, &choice);
+                    if !report.image_present {
+                        report.guidance.push(format!(
+                            "agent image {} is not present; run `ctxloom container build {backend}` to build it (a run never builds or pulls one)",
+                            report.image
+                        ));
+                    }
+                }
+                Err(refusal) => report.guidance.push(refusal.to_string()),
             }
         }
-        report.shared_fs =
-            "unprobed: the shared-filesystem marker probe runs in the live lane, not here"
-                .to_string();
+        report.shared_fs = if report.image.is_empty() {
+            "unprobed: no backend names an image to probe with".to_string()
+        } else if report.image_present {
+            self.runtimes.shared_fs(&runtime.name, &report.image)
+        } else {
+            "unprobed: the agent image is not present to probe with".to_string()
+        };
         Ok(report)
     }
 
-    /// `container build`: validated before any daemon is touched.
+    /// `container build`: validated before any daemon is touched, then the
+    /// agent image of `backend` built under the first reachable runtime
+    /// (narrowed by `runtime`), unless it is already there. The one command
+    /// that may pull a base image.
     pub fn build(
         &self,
         backend: Option<&str>,
         runtime: Option<&str>,
-    ) -> Result<(), ContainerError> {
-        self.backend(backend)?;
-        if self.reachable(runtime)?.is_empty() {
-            return Err(ContainerError::NoBuildRuntime);
+    ) -> Result<BuildReport, ContainerError> {
+        let backend = self.backend(backend)?.ok_or(ContainerError::NoBackend)?;
+        let reachable = self.reachable(runtime)?;
+        let runtime = reachable.first().ok_or(ContainerError::NoBuildRuntime)?;
+        let choice = self.image_of(&backend).map_err(ContainerError::Adapter)?;
+        let built = !self.images.present(&runtime.name, &choice);
+        if built {
+            self.images
+                .build(&runtime.name, &choice)
+                .map_err(ContainerError::Adapter)?;
         }
-        Err(ContainerError::NotPorted {
-            command: "container build".to_string(),
+        Ok(BuildReport {
+            image: choice.image,
+            runtime: runtime.name.clone(),
+            built,
         })
     }
 
-    /// `container prune`: a `--runtime` that is none of the runtimes ctxloom
-    /// knows is refused, and so is a machine with none (exit 48). With one,
-    /// the plan over its images is the live lane's, not ported: this always
-    /// answers the refusal.
-    pub fn prune(&self, runtime: Option<&str>, yes: bool) -> ContainerError {
-        let _ = yes;
-        match self.reachable(runtime) {
-            Err(refusal) => refusal,
-            Ok(available) if available.is_empty() => ContainerError::NoPruneRuntime,
-            Ok(_) => ContainerError::NotPorted {
-                command: "container prune".to_string(),
-            },
+    /// `container prune`: the agent images ctxloom built that no engine's
+    /// current image is, older than `min_age` when given; removed only with
+    /// `yes`. Images and containers are caches, never recorded history, and
+    /// this removes images only. A `--runtime` that is none of the runtimes
+    /// ctxloom knows is refused, and so is a machine with none (exit 48).
+    pub fn prune(
+        &self,
+        runtime: Option<&str>,
+        yes: bool,
+        min_age: Option<&str>,
+    ) -> Result<PruneReport, ContainerError> {
+        let reachable = self.reachable(runtime)?;
+        let runtime = reachable.first().ok_or(ContainerError::NoPruneRuntime)?;
+        let current: Vec<String> = self
+            .backends
+            .names()
+            .iter()
+            .filter_map(|engine| self.image_of(engine).ok())
+            .map(|choice| choice.image)
+            .collect();
+        let listed = self
+            .images
+            .agent_images(&runtime.name, min_age)
+            .map_err(ContainerError::Adapter)?;
+        let images: Vec<String> = listed
+            .into_iter()
+            .filter(|image| !current.contains(image))
+            .collect();
+        let mut failed = Vec::new();
+        if yes {
+            for image in &images {
+                if self.images.remove(&runtime.name, image).is_err() {
+                    failed.push(image.clone());
+                }
+            }
         }
+        Ok(PruneReport {
+            runtime: runtime.name.clone(),
+            dry_run: !yes,
+            images,
+            failed,
+        })
     }
 
     /// Give the project a devcontainer seeded from the embedded base, and
@@ -294,25 +402,43 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> Containers<
 /// What the `container` commands call.
 pub trait ContainerUse {
     fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError>;
-    fn build(&self, backend: Option<&str>, runtime: Option<&str>) -> Result<(), ContainerError>;
-    fn prune(&self, runtime: Option<&str>, yes: bool) -> ContainerError;
+    fn build(
+        &self,
+        backend: Option<&str>,
+        runtime: Option<&str>,
+    ) -> Result<BuildReport, ContainerError>;
+    fn prune(
+        &self,
+        runtime: Option<&str>,
+        yes: bool,
+        min_age: Option<&str>,
+    ) -> Result<PruneReport, ContainerError>;
     fn scaffold(&self) -> Result<ScaffoldReport, ContainerError>;
     fn tooling(&self) -> Result<ToolingReport, ContainerError>;
 }
 
-impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles> ContainerUse
-    for Containers<R, B, C, U>
+impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images> ContainerUse
+    for Containers<R, B, C, U, I>
 {
     fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError> {
         Containers::check(self, backend)
     }
 
-    fn build(&self, backend: Option<&str>, runtime: Option<&str>) -> Result<(), ContainerError> {
+    fn build(
+        &self,
+        backend: Option<&str>,
+        runtime: Option<&str>,
+    ) -> Result<BuildReport, ContainerError> {
         Containers::build(self, backend, runtime)
     }
 
-    fn prune(&self, runtime: Option<&str>, yes: bool) -> ContainerError {
-        Containers::prune(self, runtime, yes)
+    fn prune(
+        &self,
+        runtime: Option<&str>,
+        yes: bool,
+        min_age: Option<&str>,
+    ) -> Result<PruneReport, ContainerError> {
+        Containers::prune(self, runtime, yes, min_age)
     }
 
     fn scaffold(&self) -> Result<ScaffoldReport, ContainerError> {
@@ -338,9 +464,8 @@ pub enum ContainerError {
     NoBuildRuntime,
     /// A scaffold over a project that already has a devcontainer.
     DevcontainerExists { path: String },
-    /// A command whose work needs a live container runtime, which this port
-    /// does not do yet.
-    NotPorted { command: String },
+    /// `container build` with no engine to build an image for.
+    NoBackend,
     /// An adapter's own failure.
     Adapter(Failure),
 }
@@ -356,7 +481,7 @@ impl ExitClass for ContainerError {
             | ContainerError::NoPruneRuntime
             | ContainerError::NoBuildRuntime
             | ContainerError::DevcontainerExists { .. }
-            | ContainerError::NotPorted { .. } => Exit::REFUSED,
+            | ContainerError::NoBackend => Exit::REFUSED,
         }
     }
 }
@@ -375,7 +500,7 @@ impl Diagnostic for ContainerError {
             ContainerError::NoPruneRuntime => code!("no-prune-runtime"),
             ContainerError::NoBuildRuntime => code!("no-build-runtime"),
             ContainerError::DevcontainerExists { .. } => code!("devcontainer-exists"),
-            ContainerError::NotPorted { .. } => code!("not-ported"),
+            ContainerError::NoBackend => code!("no-backend"),
             ContainerError::Adapter(cause) => cause.code(),
         }
     }
@@ -390,9 +515,10 @@ impl Diagnostic for ContainerError {
                 ("runtime", runtime.as_str().into()),
                 ("known", known.as_str().into()),
             ],
-            ContainerError::NoPruneRuntime | ContainerError::NoBuildRuntime => Vec::new(),
+            ContainerError::NoPruneRuntime
+            | ContainerError::NoBuildRuntime
+            | ContainerError::NoBackend => Vec::new(),
             ContainerError::DevcontainerExists { path } => vec![("path", path.as_str().into())],
-            ContainerError::NotPorted { command } => vec![("command", command.as_str().into())],
             ContainerError::Adapter(cause) => cause.args(),
         }
     }
@@ -418,9 +544,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(ContainerError::DevcontainerExists {
             path: ".devcontainer".to_string(),
         }),
-        Box::new(ContainerError::NotPorted {
-            command: "container build".to_string(),
-        }),
+        Box::new(ContainerError::NoBackend),
     ]
 }
 

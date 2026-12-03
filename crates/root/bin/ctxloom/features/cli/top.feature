@@ -729,9 +729,9 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     control codes), a frame ended by a line holding only `---`, and takes its
     keys from stdin, one key name per line: `down`, `up`, `tab` (moves
     between the table and the asks), `1`..`9` (choose the nth option of the
-    ask in focus), `y` and `n` (answer a confirmation), `s` (sort by the next
+    ask in focus), `y` and `n` (answer a close or stop confirmation), `s` (sort by the next
     column), `r` (reverse the sort), `f` (opens the filter prompt: the next
-    line is `<field>=<value>`, an empty one clears), `q` (quit), `m`, `c` and `x` (message, close and stop the selected session), `d` or `enter` (open its details, `esc` closes them), `pgup`, `pgdn`, `home` and `end` (scroll the log). A frame is:
+    line is `<field>=<value>`, an empty one clears), `q` (quit), `m`, `c` and `x` (message, close and stop the selected session), `d` or `enter` (open its details, `esc` closes them; with them open, `a` types its agent's description on the prompt line and Enter writes it as `agent edit --description` does, Esc or a blank line writing nothing), `pgup`, `pgdn`, `home` and `end` (scroll the log). A frame is:
     a header line naming the scope, the filter and the sort, an inbox table (its
     header row `NAME STATE AGENT HARP` and one row
     per session, the selected one marked `>`, a row an ask waits on in the state `! ASK`, and `! ASK x2` when two wait; a live session's state is `working` while a turn is in flight (a prompt with no turn end after it), `waiting` while a tool it started has not ended, and `idle` otherwise, and each state is followed by the time since the session's last activity (any log entry), `idle 3m`, `! ASK 12s`, rounded down to the largest whole unit: `s`, `m`, `h`, `d`), a line `--- asks of <harp>`,
@@ -787,6 +787,16 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And the details section shows "claude-code"
       When I press "esc"
       Then the details section is closed
+
+    Scenario: a in the details writes the agent's description as agent edit --description does, and the details show it
+      # new: owner 2026-12-02. The prompt line, as t for a title; Esc and a blank line write nothing.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "dev"
+      When I start "ctxloom top --format text" in a terminal and read its frames
+      And I press "down" until "brisk-copper-moth" is marked
+      And I press "d"
+      And I press "a" and type "Implements Rust changes"
+      Then the details section shows "Implements Rust changes"
 
     Scenario: e turns the ended sessions on and off, which the screen leaves out by default
       # new: owner ruling 2026-12-02: only ENDED is hidden by default, as in `session list`.
@@ -982,22 +992,19 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-once"
       And the frame's row for "brisk-copper-moth" shows the state "idle"
 
-    Scenario: allow-always shows the config it would write and asks first, as the CLI does
-      # new: DRAFT; the preview and the [y/N] are `session approvals answer`'s.
+    Scenario: allow-always answers at once, with no confirmation, and the engine is told to keep the rule in claude's local settings
+      # new: DRAFT (owner ruling 2026-12-02: on asks in top, drop the confirm; claude stores
+      # the rule, so ctxloom writes none: the answer carries updatedPermissions, destination
+      # localSettings).
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       When I start "ctxloom top --format text" in a terminal and read its frames
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "3"
-      Then the frame shows ".ctxloom/config.yaml" and "Bash(rm -rf build/)" and "[y/N]"
+      Then the child's engine was told to run the tool, and to keep "Bash(rm -rf build/)" in claude's local settings
       And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
-      When I press "n"
-      Then an ask is still waiting under "amber-quiet-heron"
-      When I press "3"
-      And I press "y"
-      Then the file ".ctxloom/config.yaml" contains "Bash(rm -rf build/)"
-      And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
+      And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-always"
 
     Scenario: An ask of another project's session is answered from top, through its own project
       # new: DRAFT; the answer is `session approvals answer`'s, made in the ask's own project.
@@ -1010,19 +1017,17 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the child's engine was told to run the tool
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-once"
 
-    Scenario: allow-always of another project's ask writes its rule into that project, and nothing is said outside the frames
-      # new: DRAFT; the rule takes effect where the asking agent's project defines it.
+    Scenario: allow-always of another project's ask is answered through its own project, and nothing is said outside the frames
+      # new: DRAFT; the engine of the asking session is told the rule, and claude stores it.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
       When I start "ctxloom top --format text" in a terminal and read its frames
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "3"
-      Then the frame shows "Bash(rm -rf build/)" and "[y/N]" and "answer?"
-      When I press "y"
-      Then the file ".ctxloom/config.yaml" of the project "api" contains "Bash(rm -rf build/)"
+      Then the child's engine was told to run the tool, and to keep "Bash(rm -rf build/)" in claude's local settings
+      And the file ".ctxloom/config.yaml" of the project "api" does not contain "Bash(rm -rf build/)"
       And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
-      And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
       When I press "q"
       Then nothing was written outside the frames
 
@@ -1099,7 +1104,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the child's engine was told to run the tool
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-once"
 
-    Scenario: allow-always from a directory in no ctxloom project writes the rule into the ask's project
+    Scenario: allow-always from a directory in no ctxloom project is answered through the ask's project
       # new: DRAFT.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
@@ -1108,10 +1113,8 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "3"
-      And I press "y"
-      Then the file ".ctxloom/config.yaml" of the project "api" contains "Bash(rm -rf build/)"
-      # The rule is the daemon's write (owner ruling 2026-11-30): top's process writes no file.
-      And the daemon's log says it served "AllowTool"
+      Then the child's engine was told to run the tool, and to keep "Bash(rm -rf build/)" in claude's local settings
+      And the file ".ctxloom/config.yaml" of the project "api" does not contain "Bash(rm -rf build/)"
 
     Scenario: An answer to an ask that was settled meanwhile is said on the screen, and nothing else changes
       # new: DRAFT; the refusal is `approvals-approval-settled`'s.
@@ -1156,8 +1159,9 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And "brisk-copper-moth" is given the prompt "line 13"
       And "brisk-copper-moth" is given the prompt "line 14"
       Then a later frame's log section ends with "line 14"
+      # brisk-copper-moth has no ask, so its asks pane is hidden and one tab
+      # reaches the log.
       When I press "tab"
-      And I press "tab"
       And I press "pgup"
       Then the log section never shows "line 14"
       When "brisk-copper-moth" is given the prompt "late news"
@@ -1252,7 +1256,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And a unix host with a pseudo-terminal
       When I start "ctxloom top" on a pseudo-terminal of 100 columns and 30 rows
-      Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "asks of"
+      Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "log of"
       And the terminal is on its alternate screen
       When I type "q" on it
       Then the command exits with code 0
@@ -1266,10 +1270,10 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       And a unix host with a pseudo-terminal
       When I start "ctxloom top" on a pseudo-terminal of 100 columns and 30 rows
+      Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "ASK"
+      When I type the keys "down" on it
       Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "asks of"
-      When I type the keys "down tab 3" on it
-      Then within 10 seconds the terminal shows the row "answer?" and the line "[y/N]"
-      When I type the keys "y" on it
+      When I type the keys "tab 3" on it
       Then within 10 seconds the terminal shows the row "answered" and the line "allow-always"
       And the terminal drew nothing but by cursor addressing while the screen was up
       When I type "q" on it

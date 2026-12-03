@@ -1011,6 +1011,7 @@ fn test_with_the_details_open_the_bottom_line_names_esc() {
     };
     let own = screen_row(&open);
     assert!(own.contains("esc back to log"), "{own:?}");
+    assert!(own.contains("a agent desc"), "{own:?}");
     assert!(last_line(&open).contains("q quit"));
     let own = screen_row(&toned());
     assert!(!own.contains("esc back"), "{own:?}");

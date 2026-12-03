@@ -53,34 +53,55 @@ fn an_allow_once_runs_the_input_unchanged() {
     );
 }
 
-#[test]
-fn a_session_or_always_allow_carries_the_session_rule() {
-    let input = json!({"command": "rm -rf build/"});
-    let rule = json!([{
+fn rule_in(destination: &str) -> Value {
+    json!([{
         "type": "addRules",
         "rules": [{"toolName": "Bash", "ruleContent": "rm -rf build/"}],
         "behavior": "allow",
-        "destination": "session",
-    }]);
-    for (kind, option) in [
-        ("allow_session", "allow-session"),
-        ("allow_always", "allow-always"),
-    ] {
-        assert_eq!(
-            answer_of(&approval("answered", kind, option), &input, &said()),
-            json!({"behavior": "allow", "updatedInput": input, "updatedPermissions": rule}),
-            "{kind}"
-        );
-    }
-    // An option whose rule has no shape carries none.
+        "destination": destination,
+    }])
+}
+
+#[test]
+fn an_allow_session_carries_the_rule_for_the_session() {
+    let input = json!({"command": "rm -rf build/"});
     assert_eq!(
         answer_of(
-            &approval("answered", "allow_session", "odd"),
+            &approval("answered", "allow_session", "allow-session"),
             &input,
             &said()
         ),
-        json!({"behavior": "allow", "updatedInput": input})
+        json!({"behavior": "allow", "updatedInput": input, "updatedPermissions": rule_in("session")})
     );
+}
+
+#[test]
+fn an_allow_always_carries_the_rule_for_claudes_local_settings() {
+    let input = json!({"command": "rm -rf build/"});
+    assert_eq!(
+        answer_of(
+            &approval("answered", "allow_always", "allow-always"),
+            &input,
+            &said()
+        ),
+        json!({"behavior": "allow", "updatedInput": input, "updatedPermissions": rule_in("localSettings")})
+    );
+}
+
+#[test]
+fn an_option_whose_rule_has_no_shape_carries_no_rule_and_never_a_null_content() {
+    let input = json!({"command": "rm -rf build/"});
+    for kind in ["allow_session", "allow_always"] {
+        for rule in ["no rule", "Bash", "Bash(", "Bash()", ""] {
+            let mut ask = approval("answered", kind, "odd");
+            ask.options[2].rule = rule.to_string();
+            assert_eq!(
+                answer_of(&ask, &input, &said()),
+                json!({"behavior": "allow", "updatedInput": input}),
+                "{kind} {rule:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -143,18 +164,21 @@ fn an_expired_asks_wait_is_named_as_the_one_grammar_writes_a_span() {
 }
 
 #[test]
-fn a_session_rule_is_its_tool_and_content() {
-    assert_eq!(
-        session_rule("Edit(src/main.rs)"),
-        Some(json!({
-            "type": "addRules",
-            "rules": [{"toolName": "Edit", "ruleContent": "src/main.rs"}],
-            "behavior": "allow",
-            "destination": "session",
-        }))
-    );
-    assert_eq!(session_rule("Bash"), None);
-    assert_eq!(session_rule("Bash(x"), None);
+fn a_rule_is_its_tool_and_content_for_the_destination() {
+    for destination in ["session", "localSettings"] {
+        assert_eq!(
+            rule_for("Edit(src/main.rs)", destination),
+            Some(json!({
+                "type": "addRules",
+                "rules": [{"toolName": "Edit", "ruleContent": "src/main.rs"}],
+                "behavior": "allow",
+                "destination": destination,
+            }))
+        );
+    }
+    assert_eq!(rule_for("Bash", "session"), None);
+    assert_eq!(rule_for("Bash(x", "session"), None);
+    assert_eq!(rule_for("Bash()", "localSettings"), None);
 }
 
 #[test]

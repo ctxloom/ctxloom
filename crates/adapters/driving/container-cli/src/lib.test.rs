@@ -4,7 +4,8 @@
 
 use cli_support::Exit;
 use container_application::{
-    CheckReport, ContainerError, ContainerUse, Declaration, ScaffoldReport, ToolingReport,
+    BuildReport, CheckReport, ContainerError, ContainerUse, Declaration, PruneReport,
+    ScaffoldReport, ToolingReport,
 };
 use presentation::Format;
 
@@ -39,7 +40,7 @@ impl ContainerUse for Fake {
         }
     }
 
-    fn build(&self, backend: Option<&str>, _: Option<&str>) -> Result<(), ContainerError> {
+    fn build(&self, backend: Option<&str>, _: Option<&str>) -> Result<BuildReport, ContainerError> {
         match backend {
             Some("bogus") => Err(ContainerError::UnknownBackend {
                 backend: "bogus".to_string(),
@@ -49,13 +50,28 @@ impl ContainerUse for Fake {
         }
     }
 
-    fn prune(&self, runtime: Option<&str>, _: bool) -> ContainerError {
-        match runtime {
-            Some("rkt") => ContainerError::UnknownRuntime {
+    fn prune(
+        &self,
+        runtime: Option<&str>,
+        yes: bool,
+        min_age: Option<&str>,
+    ) -> Result<PruneReport, ContainerError> {
+        match (runtime, min_age) {
+            (Some("rkt"), _) => Err(ContainerError::UnknownRuntime {
                 runtime: "rkt".to_string(),
                 known: "docker|podman".to_string(),
-            },
-            _ => ContainerError::NoPruneRuntime,
+            }),
+            (Some("docker"), age) => Ok(PruneReport {
+                runtime: "docker".to_string(),
+                dry_run: !yes,
+                images: vec!["old-a".to_string(), format!("old-{}", age.unwrap_or("any"))],
+                failed: if yes {
+                    vec!["old-a".to_string()]
+                } else {
+                    Vec::new()
+                },
+            }),
+            _ => Err(ContainerError::NoPruneRuntime),
         }
     }
 
@@ -203,6 +219,36 @@ fn the_deleted_keys_and_flags_are_rejected_as_unknown() {
         refused.unwrap_err().kind(),
         clap::error::ErrorKind::UnknownArgument
     );
+}
+
+// prune plans before it removes, says what it removed, and exits failed when a
+// removal did not happen; `--min-age` reaches the use case.
+#[test]
+fn prune_prints_the_plan_then_the_removals_and_fails_on_a_kept_image() {
+    let (result, out) = go(
+        &fake(),
+        &[
+            "container",
+            "prune",
+            "--runtime",
+            "docker",
+            "--min-age",
+            "72h",
+        ],
+        Some(Format::Text),
+    );
+    assert_eq!(result.unwrap(), Exit::OK);
+    assert!(out.contains("Would remove old-a"), "{out}");
+    assert!(out.contains("Would remove old-72h"), "{out}");
+    assert!(out.contains("--yes"), "{out}");
+    let (result, out) = go(
+        &fake(),
+        &["container", "prune", "--runtime", "docker", "--yes"],
+        Some(Format::Text),
+    );
+    assert_eq!(result.unwrap(), Exit::FAILED);
+    assert!(out.contains("Could not remove old-a"), "{out}");
+    assert!(out.contains("Removed old-any"), "{out}");
 }
 
 // "With no container runtime on this machine, prune exits 3".

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Self-test of containment-check.sh against fixture trees (design r11 section 7,
-# rules G1-G6 and G9): one violating fixture per rule fails under its own rule
+# rules G1-G6, G9 and G10): one violating fixture per rule fails under its own rule
 # id; a clean tree (a tokio `Runtime`, `Runtime::word()`, a comment, test code)
 # passes; an allowance covers only its own paths and rules; a stale allowance,
 # one naming a path that does not exist, one with no why, and one covering a
@@ -118,6 +118,22 @@ expect 1 "$(fixture 'const V: &str = "CTXLOOM_SEAL_KEY";' "$crate_allow" "$runti
 expect 0 "$(fixture '#[cfg(test)]
 mod tests { const V: &str = "CTXLOOM_SEAL_KEY"; }')" "G7: a cfg(test) module"
 expect 0 "$(fixture 'const V: &str = "CTXLOOM_SEAL_KEY";' '*.test.rs | * | test: test files assert on the names' crates/core/application/x/src/lib.test.rs)" "G7: a test file by path"
+
+# G10: one place spawns, and no allowance moves it
+spawner=crates/adapters/driven/container-runtime/src/spawner.rs
+exec_rs=crates/adapters/driven/container-runtime/src/exec.rs
+expect 1 "$(fixture 'fn f() { let _ = Command::new("x"); }' "$crate_allow" "$runtime")" "G10: Command::new outside exec.rs" G10
+expect 1 "$(fixture 'fn f() { let _ = Spec::new(bin); }' "$crate_allow" "$spawner")" "G10: Spec::new outside exec.rs" G10
+expect 1 "$(fixture 'fn f(c: C) { let _ = c.spawn(); }' "$crate_allow" "$spawner")" "G10: .spawn( outside exec.rs" G10
+expect 1 "$(fixture 'fn f() { let _ = Command::new("x"); }
+const E: &str = "podman";' "$crate_allow
+crates/adapters/driven/container-runtime/* | G10 | wrongly allowed" "$runtime")" "G10: an allow entry naming G10 is refused"
+expect 0 "$(fixture 'fn f() { let _ = Command::new("x"); }
+const E: &str = "podman";' "$crate_allow" "$exec_rs")" "G10: exec.rs may spawn"
+expect 0 "$(fixture 'const E: &str = "podman";
+#[cfg(test)]
+mod t { fn f() { let _ = Command::new("x"); } }' "$crate_allow" "$runtime")" "G10: test code may spawn"
+expect 0 "$(fixture 'fn f() { let _ = Command::new("x"); }' '' crates/core/application/x/src/other.rs)" "G10: outside container-runtime is none of its business"
 
 # The allow file
 expect 1 "$(fixture 'struct S;' "$crate_allow" "$runtime")" every_allow_entry_matches_a_hit

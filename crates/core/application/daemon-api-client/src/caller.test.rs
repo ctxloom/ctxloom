@@ -128,6 +128,22 @@ impl DaemonApi for Fake {
         })
     }
 
+    async fn update_agent(
+        &self,
+        r: v1::UpdateAgentRequest,
+    ) -> Result<v1::UpdateAgentResponse, Called> {
+        let agent = r.agent.clone().unwrap_or_default();
+        let mask = r.update_mask.clone().unwrap_or_default().paths.join(",");
+        self.ask(&format!(
+            "update-agent {} {mask} {:?} home={} validate={}",
+            agent.name, agent.description, r.home, r.validate_only
+        ));
+        Ok(v1::UpdateAgentResponse {
+            agent: Some(agent),
+            ..v1::UpdateAgentResponse::default()
+        })
+    }
+
     async fn get_project(&self, r: v1::GetProjectRequest) -> Result<v1::Project, Called> {
         self.ask(&format!("project {}", r.name));
         Ok(v1::Project {
@@ -805,6 +821,31 @@ async fn the_reads_ask_in_the_callers_own_project() {
         "5:assemble projects/calm-quiet-heron demo#fragments/go t".to_string(),
     ];
     assert_eq!(world.asked(), expected);
+}
+
+// The user's `top` reads the agents of the project of the session it shows,
+// each with what it says it is for, and writes one's description as `agent
+// edit --description` does: the Agent named by its resource name, the mask
+// naming `description` alone, the project's config (not `--home`), applied.
+#[tokio::test]
+async fn the_agents_of_a_named_project_are_read_and_a_description_written() {
+    let world = World::new();
+    world.seen.lock().unwrap().agents = vec!["dev".to_string()];
+    let caller = world.user(false);
+    let agents = caller.agents_of("projects/bold-api-pine").await.unwrap();
+    assert_eq!(agents, [("dev".to_string(), String::new())]);
+    caller
+        .describe_agent("projects/bold-api-pine", "dev", "Implements Rust changes")
+        .await
+        .unwrap();
+    assert_eq!(
+        world.asked(),
+        [
+            "1:agents projects/bold-api-pine".to_string(),
+            "2:update-agent projects/bold-api-pine/agents/dev description \"Implements Rust changes\" home=false validate=false"
+                .to_string(),
+        ]
+    );
 }
 
 // A send names the target by its resource name and the sender by its own;

@@ -121,6 +121,7 @@ pub fn agent(parent: &str, row: &AgentRow, default: &str) -> v1::Agent {
         driving: row.driving.clone(),
         env: row.env.clone(),
         session_home: row.session_home.clone(),
+        description: row.description.clone(),
         engines: blocks(&row.engines),
         default: Some(row.name == default),
         ..Default::default()

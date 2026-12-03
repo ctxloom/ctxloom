@@ -544,6 +544,10 @@ fn agent_write(name: &'static str, about: &'static str) -> Command {
                 .help("Comma-separated profile name(s)/ref(s) to compose"),
         )
         .arg(named(
+            "description",
+            "What the agent is for, in a few words of free text; a launcher chooses an agent by it (empty clears it)",
+        ))
+        .arg(named(
             "runtime",
             format!(
                 "Runtime axis: {} (empty = project default)",

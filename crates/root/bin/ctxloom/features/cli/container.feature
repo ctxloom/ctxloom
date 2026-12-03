@@ -252,7 +252,15 @@ Feature: container — the images isolated agents run in, and the questions you 
     `container scaffold` writes .devcontainer/ — a devcontainer.json building
     the Dockerfile beside it, seeded from ctxloom's embedded default base — so
     the agent image's base becomes a file you edit. It writes no config: an
-    unset isolation_base already adopts a project devcontainer.
+    unset isolation.base already adopts a project devcontainer.
+
+    A project's devcontainer is found where the devcontainer spec puts it:
+    .devcontainer/devcontainer.json, else .devcontainer.json, else
+    .devcontainer/<folder>/devcontainer.json. With neither of the first two
+    and more than one folder, which is the project's is ambiguous, and the
+    `container` commands refuse (exit 48) rather than guess. A devcontainer
+    that names an image and no Dockerfile cannot be a base to build from;
+    that is refused only where it would be the base.
 
     A project that already has a devcontainer is refused outright: that is the
     environment the human develops in, and the agent image already builds on
@@ -268,7 +276,7 @@ Feature: container — the images isolated agents run in, and the questions you 
       Then the command succeeds
       And the file ".devcontainer/Dockerfile" contains "FROM"
       And the file ".devcontainer/devcontainer.json" contains "Dockerfile"
-      And the file ".ctxloom/config.yaml" does not contain "isolation_base"
+      And the file ".ctxloom/config.yaml" does not contain "isolation:"
 
     # THE DESTROYER: the refusal must leave the human's bytes exactly where
     # they were — asserted by the marker SURVIVING and by the embedded
@@ -392,7 +400,10 @@ Feature: container — the images isolated agents run in, and the questions you 
   Rule: Prune plans before it removes, and says so when there is nothing to prune with
 
     `container prune` sweeps the superseded agent images ctxloom built — a dry
-    run unless `--yes`. What is specifiable without a container runtime is
+    run unless `--yes`, and `--min-age` keeps recent ones. Images are caches
+    that `container build` makes again, and prune never touches recorded
+    history, so it is available in both builds (the default `ctxloom` and
+    `ctxloom-purge`). What is specifiable without a container runtime is
     its two refusals: a `--runtime` that names no runtime ctxloom knows, and a
     machine with no runtime at all. The second is its own documented exit
     status (20, a decline: the machine's state forbids it), distinct from "a

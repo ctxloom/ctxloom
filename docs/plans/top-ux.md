@@ -74,25 +74,18 @@ seam changes.
 
 BEFORE: nothing says what the keys are.
 
-AFTER (the last lines of the screen, dim; shown at 80 columns, asks waiting adds `1-9 answer`):
+AFTER (last line of the screen, dim):
 
 ```
- enter details  m msg  t set title  g auto-title  c close  x stop  f filter  s sort
- r reverse  e ended
- tab next pane  q quit
+ up/down select  tab asks  1-9 answer  f filter  s sort  r reverse  q quit
 ```
 
-The upper row is the screen's own keys and follows the focus (table, asks, log,
-or the open details); the lower row is the general keys, the same everywhere.
-Both are read from one table (`bindings::BINDINGS`), each hint carrying its
-scope and the keys it names; a screen test presses those keys, so a hint for a
-key the screen ignores fails. A scope's own hints that do not fit
-the width wrap onto more rows, cut only between hints, so no hint is hidden;
-the general row is always last. `t` types a title (`session rename`), `g` has
-the titler generate one again (`session retitle`); self-evident keys
-(up/down select) are not hinted.
+The line follows the focus: with the asks focused it reads `up/down ask  1-9
+answer  tab table  q quit`. The key names are the screen's own (`Key`), so the
+words can be derived from it in `tui.rs`; the model need not change.
 
-- Cost: two or more terminal rows (the bar grows as the screen's own hints wrap); a test that every hint of every scope is painted at 80 columns.
+- Cost: one terminal row; a few lines in `paint`; a test on the painted row.
+  On a terminal narrower than the line, the line is cut from the right.
 - Seam: unchanged (the seam names its keys already, `the_seam_names_its_keys`).
 - Gain: high. It is the one thing every tool above has and `top` lacks.
 
@@ -224,10 +217,11 @@ AFTER:
   (nothing logged yet)
 ```
 
-and an empty asks pane is not drawn at all (owner 2026-12-02): the display
-leaves it out when the frame's asks list is empty, the log takes the room, Tab
-skips the asks, and the answer hint is not said. The seam still holds the
-(empty) asks section, which scenarios read ("an empty asks section").
+and for an empty asks pane `  (no asks)`, dim. The display can add the line
+when the frame's list is empty, without a model change; the cost is that the
+seam would then differ from the terminal in what it shows, which scenarios
+read ("an empty asks section"). If the seam must match, it is a model change
+and `asks_section_empty` (a step) needs to read the placeholder.
 
 - Cost: tiny. Seam: unchanged if display alone.
 - Gain: low to medium; it removes a "is it broken?" moment.

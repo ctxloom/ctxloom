@@ -157,6 +157,7 @@ fn apply_command(name: &str, request: &AgentRequest) -> String {
         ("--effort", &request.effort),
         ("--runtime", &request.runtime),
         ("--session-home", &request.session_home),
+        ("--description", &request.description),
     ];
     for (name, value) in single {
         if let Some(value) = value {
@@ -579,6 +580,9 @@ impl Project {
         }
         if let Some(home) = &request.session_home {
             put(&mut entry, "session_home", some_text(home));
+        }
+        if let Some(description) = &request.description {
+            put(&mut entry, "description", some_text(description));
         }
         if let Some(surfaces) = &request.surfaces {
             put(&mut entry, "surfaces", pairs_map(surfaces));

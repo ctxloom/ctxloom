@@ -624,10 +624,6 @@ service Ctxloom {
   // `config edit`: the config through the editor, one file written whole.
   // Additive proto extension, owner ruling 2026-11-18.
   rpc EditConfig(EditConfigRequest) returns (EditConfigResponse);
-  // An ask's `allow-always`: its rule written into the asking agent's
-  // permissions in the config where it takes effect, one file, as a library
-  // write. Additive proto extension, owner ruling 2026-11-30.
-  rpc AllowTool(AllowToolRequest) returns (AllowToolResponse);
   // `config create` (AIP-156 forbids Create on a singleton).
   rpc ScaffoldConfig(ScaffoldConfigRequest) returns (ScaffoldConfigResponse);
   // `clean`: `projects/{project}:clean` (AIP-136; step 10b protos.md §3,
@@ -2788,8 +2784,7 @@ message Approval {
   // How long it waits, in seconds (its engine's `approval_timeout`; 0 is
   // `now`).
   uint32 timeout_seconds = 16;
-  // The agent the asking session was planned for (what `allow-always`
-  // writes into, `agents.<agent>.engines.<engine>.permissions`).
+  // The agent the asking session was planned for.
   string agent = 17;
 }
 

@@ -72,7 +72,8 @@ fn prune() -> Command {
         .about("Remove superseded ctxloom agent images (a dry run unless --yes)")
         .long_about(
             "Find the agent images ctxloom built that nothing uses any more, and - with --yes - \
-             remove them. Without --yes this only prints the plan.\n\n\
+             remove them. Without --yes this only prints the plan. Available in both builds of \
+             ctxloom: images are caches, never recorded history, and prune touches nothing else.\n\n\
              Exit status: 0 when the plan printed or everything planned was removed; 32 when any \
              removal failed; 48 when no container runtime is available.",
         )
@@ -90,10 +91,10 @@ fn prune() -> Command {
             Arg::new("min-age")
                 .long("min-age")
                 .value_name("DURATION")
-                .help("keep any image younger than this"),
+                .help("keep any image younger than this (a duration such as 72h)"),
         )
         .arg(runtime(
-            "sweep only this container runtime (docker|podman); every available one when empty",
+            "sweep this container runtime (docker|podman); the first available one when empty",
         ))
 }
 

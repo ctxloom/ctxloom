@@ -5,7 +5,6 @@ use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
 use super::{Effect, Group, Key, Mark, Screen, Tone, FAULT_UTF8, ICON_ASCII, ICON_UTF8, WAITING};
-use crate::approvals::AlwaysPlan;
 use crate::top::Sort;
 
 fn session(harp: &str, owner: &str, agent: &str, started: i64) -> v1::Session {
@@ -201,7 +200,7 @@ fn a_digit_in_the_asks_chooses_that_option_of_the_ask() {
     assert_eq!(
         effect,
         Some(Effect::Choose {
-            ask: ask("ask-a", "brisk-copper-moth"),
+            ask: Box::new(ask("ask-a", "brisk-copper-moth")),
             option: "deny".to_string()
         })
     );
@@ -235,59 +234,24 @@ fn a_digit_past_the_options_chooses_nothing() {
 }
 
 #[test]
-fn a_confirmation_shows_the_rule_and_its_file_and_n_leaves_the_ask_alone() {
+fn allow_always_is_chosen_like_any_option_and_asks_nothing_first() {
     let mut screen = tree();
-    screen.confirm(
-        ask("ask-a", "brisk-copper-moth"),
-        "allow-always",
-        AlwaysPlan {
-            path: ".ctxloom/config.yaml".to_string(),
-            key: "agents.default.engines.claude-code.permissions".to_string(),
-            rule: "Bash(rm -rf build/)".to_string(),
-            document: "{}".to_string(),
-            ..AlwaysPlan::default()
-        },
+    screen.key(Key::Down);
+    screen.key(Key::Tab);
+    assert_eq!(
+        screen.key(Key::Digit(3)),
+        Some(Effect::Choose {
+            ask: Box::new(ask("ask-a", "brisk-copper-moth")),
+            option: "allow-always".to_string()
+        })
     );
-    let text = screen.frame().text();
-    for shown in [".ctxloom/config.yaml", "Bash(rm -rf build/)", "[y/N]"] {
-        assert!(text.contains(shown), "{shown} in {text}");
-    }
-    assert_eq!(screen.key(Key::Char('n')), None);
     assert!(!screen.frame().text().contains("[y/N]"));
 }
 
 #[test]
-fn a_confirmation_is_dropped_when_its_ask_settles_elsewhere() {
+fn y_with_no_confirmation_open_answers_nothing() {
     let mut screen = tree();
-    screen.confirm(
-        ask("ask-a", "brisk-copper-moth"),
-        "allow-always",
-        AlwaysPlan::default(),
-    );
-    screen.apply(v1::TopEvent {
-        event: Some(v1::top_event::Event::ApprovalSettled(
-            v1::TopApprovalSettled {
-                approval: Some(v1::Approval {
-                    state: "answered".to_string(),
-                    ..ask("ask-a", "brisk-copper-moth")
-                }),
-            },
-        )),
-    });
-    let text = screen.frame().text();
-    assert!(!text.contains("[y/N]"), "{text}");
-    assert!(text.contains("settled meanwhile"), "{text}");
     assert_eq!(screen.key(Key::Char('y')), None);
-}
-
-#[test]
-fn y_confirms_the_pending_answer() {
-    let mut screen = tree();
-    screen.confirm(ask("ask-a", "x"), "allow-always", AlwaysPlan::default());
-    assert!(matches!(
-        screen.key(Key::Char('y')),
-        Some(Effect::Confirmed { .. })
-    ));
 }
 
 #[test]
@@ -873,14 +837,6 @@ fn what_an_answer_says_never_leaves_its_line_or_moves_the_cursor() {
         "{status:?}"
     );
     assert!(status.iter().any(|l| l.contains("fix: do")), "{status:?}");
-    screen.confirm(
-        ask("ask-a", "brisk-copper-moth"),
-        "allow-always",
-        AlwaysPlan {
-            document: "{\n  \"allow\": [\n    \"Bash\"\n  ]\n}".to_string(),
-            ..AlwaysPlan::default()
-        },
-    );
     let status = screen.frame().status;
     assert!(status.iter().all(|l| !l.contains('\n')), "{status:?}");
 }
@@ -984,19 +940,10 @@ fn test_a_settled_ask_is_quiet_all_through() {
 }
 
 #[test]
-fn test_the_confirmation_prompt_is_strong() {
+fn test_a_close_confirmation_prompt_is_strong() {
     let mut screen = tree();
-    screen.confirm(
-        ask("ask-a", "brisk-copper-moth"),
-        "allow-always",
-        AlwaysPlan {
-            path: ".ctxloom/config.yaml".to_string(),
-            key: "agents.x".to_string(),
-            rule: "Bash(rm -rf build/)".to_string(),
-            document: "{}".to_string(),
-            ..AlwaysPlan::default()
-        },
-    );
+    screen.key(Key::Down);
+    screen.key(Key::Char('c'));
     let frame = screen.frame();
     let strong: Vec<String> = frame
         .status
@@ -1004,7 +951,12 @@ fn test_the_confirmation_prompt_is_strong() {
         .zip(&frame.status_marks)
         .flat_map(|(line, marks)| painted_with(line, marks, Tone::Strong))
         .collect();
-    assert_eq!(strong, ["answer? [y/N]"], "{:?}", frame.status);
+    assert_eq!(
+        strong,
+        ["close brisk-copper-moth? [y/N]"],
+        "{:?}",
+        frame.status
+    );
 }
 
 fn logged(entry: v1::log_entry::Entry, extra: &[(&str, &str)]) -> v1::TopEvent {
@@ -1755,6 +1707,83 @@ fn test_esc_cancels_the_title_editor_and_writes_nothing() {
     assert!(!screen.prompting());
 }
 
+// The details of a session name its agent's description once the loop has
+// read it (`agents_wanted` says which project's agents it needs).
+#[test]
+fn test_the_details_show_the_agents_description_once_it_is_heard() {
+    let mut screen = selected_moth();
+    assert_eq!(
+        screen.agents_wanted(),
+        None,
+        "details closed: nothing wanted"
+    );
+    screen.key(Key::Char('d'));
+    assert_eq!(screen.agents_wanted(), Some("p".to_string()));
+    screen.agents_heard(
+        "p",
+        vec![("reviewer".to_string(), "Reviews a Rust change".to_string())],
+    );
+    assert_eq!(screen.agents_wanted(), None);
+    let details = screen.frame().details.join("\n");
+    assert!(
+        details.contains("agent description") && details.contains("Reviews a Rust change"),
+        "{details}"
+    );
+    screen.agents_forget("p");
+    assert_eq!(screen.agents_wanted(), Some("p".to_string()), "read again");
+}
+
+// With the details open, `a` asks for the agent's description on the prompt
+// line, and Enter writes it as `agent edit --description` does.
+#[test]
+fn test_a_in_the_details_asks_for_the_agents_description_and_enter_writes_it() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('d'));
+    assert_eq!(screen.key(Key::Char('a')), None);
+    assert!(screen.prompting());
+    assert!(
+        status(&screen).contains("description of agent reviewer"),
+        "{}",
+        status(&screen)
+    );
+    assert_eq!(
+        screen.key(Key::Text("Reviews a Rust change".to_string())),
+        Some(Effect::AgentDescription {
+            project: "p".to_string(),
+            agent: "reviewer".to_string(),
+            description: "Reviews a Rust change".to_string(),
+        })
+    );
+    assert!(!screen.prompting());
+}
+
+// Esc writes nothing, and neither does a blank line, as the title's does.
+#[test]
+fn test_esc_and_a_blank_line_write_no_agent_description() {
+    let mut screen = selected_moth();
+    screen.key(Key::Char('d'));
+    screen.key(Key::Char('a'));
+    screen.key(Key::Char('x'));
+    assert_eq!(screen.key(Key::Esc), None);
+    assert!(!screen.prompting());
+    screen.key(Key::Char('a'));
+    assert_eq!(screen.key(Key::Text("  ".to_string())), None);
+    assert!(!screen.prompting());
+}
+
+// `a` is the details' key alone, and a session of no agent has none to edit.
+#[test]
+fn test_a_asks_nothing_without_the_details_open_or_an_agent() {
+    let mut closed = selected_moth();
+    assert_eq!(closed.key(Key::Char('a')), None);
+    assert!(!closed.prompting());
+    let mut agentless = tree();
+    agentless.key(Key::Char('d'));
+    assert_eq!(agentless.agents_wanted(), None);
+    agentless.key(Key::Char('a'));
+    assert!(!agentless.prompting());
+}
+
 #[test]
 fn test_g_retitles_the_selected_session() {
     let mut screen = selected_moth();
@@ -2408,7 +2437,7 @@ fn in_scope(scope: crate::bindings::Scope) -> Screen {
     let mut screen = waiting_with("rm -rf build/", "Bash");
     screen.apply(snapshot(
         vec![
-            session("brisk-copper-moth", "", "", 10),
+            session("brisk-copper-moth", "", "reviewer", 10),
             session("quiet-amber-owl", "", "", 20),
         ],
         vec![

@@ -30,14 +30,15 @@ syntax = "proto3";
 //       `file_path` or `notebook_path`): `<Tool>(<path>)`;
 //     - both offer `allow-once`, `allow-session`, `allow-always`, `deny`;
 //     - any other tool has no rule, and offers `allow-once` and `deny` alone.
-//     `allow-session` and `allow-always` answer with the session rule
-//     (`updatedPermissions`, destination `session`); `allow-always` also
-//     writes the rule into the agent's config first (Q3).
+//     `allow-session` answers with the rule for the session
+//     (`updatedPermissions`, destination `session`); `allow-always` answers
+//     with it for claude's `localSettings`, which claude itself writes into
+//     the repo's `.claude/settings.local.json`. ctxloom writes no rule.
 //   opencode, a hosted child or one-shot (`opencode acp`; a one-shot runs one
 //     turn over ACP, then closes): ACP's `session/request_permission`,
 //     received by the daemon's ACP client. Its options are the request's
 //     own `options[]`, relayed back by the option's own id; an
-//     `allow-always` is relayed only, never written (Q4). ACP's answer has
+//     `allow-always` is relayed only (Q4). ACP's answer has
 //     no text, so an answer with a message is refused (Q6). When ctxloom
 //     itself cancels the turn (a steer), it answers each pending request
 //     `cancelled` and records the withdrawal (Q10).
@@ -173,8 +174,7 @@ message RecordApprovalAsked {
   string name = 13;
   string child_name = 14;
   string root_name = 15;
-  // The agent the asking session was planned for: whose
-  // `agents.<agent>.engines.<engine>.permissions` an `allow-always` writes.
+  // The agent the asking session was planned for.
   string agent = 16;
 }
 
@@ -243,8 +243,7 @@ message ApprovalAsked {
   string name = 13;
   string child_name = 14;
   string root_name = 15;
-  // The agent the asking session was planned for: whose
-  // `agents.<agent>.engines.<engine>.permissions` an `allow-always` writes.
+  // The agent the asking session was planned for.
   string agent = 16;
 }
 

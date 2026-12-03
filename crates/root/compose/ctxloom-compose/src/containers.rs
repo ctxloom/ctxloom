@@ -4,18 +4,41 @@
 use std::sync::Arc;
 
 use container_application::Containers;
-use container_runtime::HostRuntimes;
+pub use container_application::ImageSettings;
+use container_runtime::{HostImages, HostRuntimes, ImageLayers, ProbeSite};
 use ctxloom_ports::UserFiles;
 use isolation_ports::{Backends, Companions};
 use process_env::EnvSnapshot;
 
-/// The use cases over this machine's runtimes, found on `env`'s `PATH`.
+/// The use cases over this machine's runtimes, found on `env`'s `PATH`, with
+/// the project's image `settings`, probing the shared filesystem under the
+/// ctxloom `home`. `mock` runs on the base alone.
 pub fn on_host<B: Backends, C: Companions, U: UserFiles>(
     fs: Arc<dyn file_system::Fs>,
     env: Arc<EnvSnapshot>,
     backends: B,
     companions: C,
     files: U,
-) -> Containers<HostRuntimes, B, C, U> {
-    Containers::new(HostRuntimes::from_env(fs, env), backends, companions, files)
+    settings: ImageSettings,
+    home: &std::path::Path,
+) -> Containers<HostRuntimes, B, C, U, HostImages> {
+    let scratch = env.temp_dir().to_path_buf();
+    let images = HostImages::new(
+        HostRuntimes::from_env(Arc::clone(&fs), Arc::clone(&env)),
+        Arc::clone(&fs),
+        ImageLayers::new(
+            container_application::BASE,
+            [
+                ("claude-code", container_application::CLAUDE_CODE_LAYER),
+                ("opencode", container_application::OPENCODE_LAYER),
+                ("mock", ""),
+            ],
+        ),
+        scratch,
+    );
+    let mut runtimes = HostRuntimes::from_env(Arc::clone(&fs), env);
+    if let Some(site) = ProbeSite::detect(&*fs, home.to_path_buf()) {
+        runtimes = runtimes.probing(site);
+    }
+    Containers::new(runtimes, backends, companions, files, images, settings)
 }

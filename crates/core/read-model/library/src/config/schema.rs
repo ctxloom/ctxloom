@@ -349,7 +349,10 @@ fn root() -> Node {
                     ("max", pattern(Pat::Duration)),
                 ]),
             ),
-            ("isolation_base", non_empty()),
+            // Which image a container runs: `ctxloom`, `devcontainer` or a
+            // local image ref (project or home layer; it changes which
+            // image runs, never a mount).
+            ("isolation", object(vec![("base", non_empty())])),
             // Ruling 106: where a session's outputs go, relative to the
             // project root unless absolute.
             ("output", object(vec![("dir", non_empty())])),
@@ -422,6 +425,9 @@ fn binding() -> Node {
                 object(ENGINES.iter().map(|e| (*e, agent_engine_block())).collect()),
             ),
             ("profiles", list(non_empty())),
+            // What the agent is for, in a few words: free text a launcher
+            // chooses an agent by. Optional, so no generation changes.
+            ("description", non_empty()),
             ("runtime", choice(RUNTIMES)),
             // Owner ruling of 2026-11-13 (superseding 44(b) for this key):
             // the agent's own, the engine block's its default.
@@ -873,7 +879,7 @@ pub const SECTIONS: [&str; 20] = [
     "runtime",
     "delegation",
     "shell_timeout",
-    "isolation_base",
+    "isolation",
     "companions",
     "output",
     "ui",

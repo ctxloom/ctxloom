@@ -11,6 +11,7 @@ publish.workspace = true
 coded-diagnostic.workspace = true
 file-system.workspace = true
 isolation-ports.workspace = true
+os.workspace = true
 process-env.workspace = true
 run-ports.workspace = true
 run-within.workspace = true

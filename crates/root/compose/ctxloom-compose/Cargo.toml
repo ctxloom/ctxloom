@@ -124,6 +124,7 @@ test-support = [
     "dep:engine-mock",
     "library-application/test-support",
     "container-runtime/test-support",
+    "isolation-ports/test-support",
     "engine-claude/test-support",
     "engine-opencode/test-support",
 ]

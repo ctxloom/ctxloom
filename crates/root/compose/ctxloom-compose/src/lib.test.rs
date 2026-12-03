@@ -696,8 +696,11 @@ fn test_the_container_runtimes_diagnostic_samples_are_taken_through_this_crate()
         .iter()
         .map(|d| d.code().to_string())
         .collect();
-    assert!(!through.is_empty());
-    assert_eq!(through, own);
+    assert!(!own.is_empty());
+    assert_eq!(through[..own.len()], own[..]);
+    assert!(through
+        .iter()
+        .any(|code| code.starts_with("isolation-ports-")));
 }
 
 // Owner ruling 2026-11-14 (revising 2026-11-13's "only run and init mint"):

@@ -319,6 +319,39 @@ mod write {
         assert!(bad.contains("session-home"), "{bad}");
     }
 
+    // An agent's `--description` says what it is for, in free text, into its
+    // binding; empty clears it.
+    #[test]
+    fn test_description_is_written_to_the_agent() {
+        let (library, mem) = world();
+        assert_eq!(
+            text(
+                &library,
+                &[
+                    "agent",
+                    "create",
+                    "dev",
+                    "--engine",
+                    "claude-code",
+                    "--description",
+                    "Implements Rust changes test-first"
+                ]
+            ),
+            "Created agent \"dev\" (engine: claude-code, description: Implements Rust changes test-first)\n"
+        );
+        assert!(mem
+            .config(Scope::Project)
+            .unwrap()
+            .contains("description: Implements Rust changes test-first"));
+        let doc = json(
+            &library,
+            &["agent", "edit", "dev", "--description", "Reviews"],
+        );
+        assert_eq!(doc["agent"]["description"], "Reviews");
+        json(&library, &["agent", "edit", "dev", "--description", ""]);
+        assert!(!mem.config(Scope::Project).unwrap().contains("description"));
+    }
+
     // j002000: a swap to an engine that cannot carry a profile's hook is shown
     // in text as what it gives up and the command that applies it, and writes
     // nothing.
@@ -420,6 +453,7 @@ mod mapping {
             driving: "tasks".to_string(),
             env: vec!["HTTPS_PROXY".to_string()],
             session_home: String::new(),
+            description: String::new(),
             engines: serde_json::Value::Null,
             engine_lines: Vec::new(),
         }

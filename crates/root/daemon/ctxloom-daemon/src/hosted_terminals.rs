@@ -149,6 +149,7 @@ async fn host_terminal(
         reports: Arc::new(StoreReports {
             edge: core.edge(),
             runtime: tokio::runtime::Handle::current(),
+            followed: std::sync::Mutex::default(),
         }),
         launches: Arc::new(StoreLaunches {
             edge: core.edge(),
@@ -298,6 +299,21 @@ impl<E: Edge + 'static> StoreLaunches<E> {
 struct StoreReports<E> {
     edge: Arc<E>,
     runtime: tokio::runtime::Handle,
+    followed: std::sync::Mutex<Followed>,
+}
+
+/// How far this frontend's reports have been read: the next page of each
+/// stream to ask for, and what the pages before them came to.
+#[derive(Default)]
+struct Followed {
+    run_from: u64,
+    session_from: u64,
+    seen: Seen,
+}
+
+/// The position after the last of `pages`, or `from` when there are none.
+fn after(pages: &[angzarr_embedded::v1::EventPage], from: u64) -> u64 {
+    pages.last().map_or(from, |page| page.sequence + 1)
 }
 
 /// The stream of `domain` whose root is `id` (UUID text).
@@ -317,27 +333,38 @@ impl<E: Edge + 'static> FrontendReports for StoreReports<E> {
             cover(runs::RUN_DOMAIN, &at.run),
             cover(sessions::SESSION_DOMAIN, &at.session),
         );
+        let mut followed = self
+            .followed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (run_from, session_from) = (followed.run_from, followed.session_from);
         let (tell, heard) = std::sync::mpsc::channel();
         self.runtime.spawn(async move {
-            let run = edge.events(&run, 0).await.unwrap_or_default();
-            let session = edge.events(&session, 0).await.unwrap_or_default();
+            let run = edge.events(&run, run_from).await.unwrap_or_default();
+            let session = edge
+                .events(&session, session_from)
+                .await
+                .unwrap_or_default();
             let _ = tell.send((run, session));
         });
         let Ok((run, session)) = heard.recv() else {
-            return Seen::default();
+            return followed.seen.clone();
         };
-        seen_in(&run, &session)
+        followed.run_from = after(&run, run_from);
+        followed.session_from = after(&session, session_from);
+        followed.seen = seen_in(std::mem::take(&mut followed.seen), &run, &session);
+        followed.seen.clone()
     }
 }
 
 /// What the frontend's reports came to, as the run's and the session's
-/// pages hold them: the start's pid, the run's end (its exit, or, before
+/// pages gained hold them, on top of what `seen` already came to: the start's pid, the run's end (its exit, or, before
 /// any start, why it never started), and whether the session was closed.
 fn seen_in(
+    mut seen: Seen,
     run: &[angzarr_embedded::v1::EventPage],
     session: &[angzarr_embedded::v1::EventPage],
 ) -> Seen {
-    let mut seen = Seen::default();
     for any in bodies(run) {
         match runs::RunEvent::from_any(any) {
             Ok(runs::RunEvent::RunnerStartedRecorded(started)) => seen.started = Some(started.pid),
@@ -358,7 +385,7 @@ fn seen_in(
             _ => {}
         }
     }
-    seen.closed = bodies(session).any(|any| any.type_url.ends_with(".SessionClosed"));
+    seen.closed |= bodies(session).any(|any| any.type_url.ends_with(".SessionClosed"));
     seen
 }
 

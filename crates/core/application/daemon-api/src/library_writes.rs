@@ -65,19 +65,6 @@ pub(crate) struct Landing<'a> {
     pub(crate) observed: &'a Observed,
 }
 
-/// The environment of a call with the variables that name a project root
-/// taken out, so a process in it finds the project from its directory.
-fn unrooted(env: Option<&v1::EnvVars>) -> Option<v1::EnvVars> {
-    env.map(|env| v1::EnvVars {
-        vars: env
-            .vars
-            .iter()
-            .filter(|var| !matches!(var.name.as_str(), "CTXLOOM_ROOT" | "CTXLOOM_ROOT_PINNED"))
-            .cloned()
-            .collect(),
-    })
-}
-
 /// The request id as the command id's bytes: the client's UUID, or (a
 /// client that named none) one minted for this call alone.
 fn request_bytes(request_id: &str) -> [u8; 16] {
@@ -313,18 +300,11 @@ impl<E: Edge + 'static> Api<E> {
         &self,
         request: &Q,
     ) -> Result<(crate::library_reads::ReadSite<'_>, library_api::Trees), ApiError> {
-        // A write of another project's config stands at that project's
-        // registered root: not the caller's directory, and not a project root
-        // the caller's own environment names.
-        let (cwd, env) = match request.at_registered_root() {
-            true => ("", unrooted(request.caller_env())),
-            false => (request.caller_cwd(), request.caller_env().cloned()),
-        };
         let (site, project) = self
             .resolve(
                 request.target(),
-                cwd,
-                env.as_ref(),
+                request.caller_cwd(),
+                request.caller_env(),
                 request.caller_globals(),
             )
             .await?;

@@ -1,0 +1,334 @@
+//! The agent images over fake engines: scripts that log their command line
+//! and answer as a runtime would, so no real runtime is run and no image is
+//! pulled or built.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use file_system::{Fs, Perms, Rooted};
+use isolation_ports::{Devcontainer, ImageChoice, Images, Source};
+use os::Mode;
+use process_env::EnvSnapshot;
+
+use super::{HostImages, ImageLayers};
+use crate::runtimes::HostRuntimes;
+use crate::runtimes_tests::runs_scripts;
+
+const BASE: &str = "FROM debian\n";
+const CLAUDE: &str = "ARG BASE_IMAGE\nFROM ${BASE_IMAGE}\nRUN echo claude\n";
+
+struct Lab {
+    fs: Arc<Rooted>,
+    bin: PathBuf,
+    log: PathBuf,
+}
+
+fn lab() -> Lab {
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let bin = os::fixture("/bin");
+    fs.create_dir_all(&bin, Mode::DIR).unwrap();
+    let log = os::fixture("/engine.log");
+    fs.write_atomic(&log, b"", Perms::Exact(Mode::from_bits(0o644)))
+        .unwrap();
+    Lab { fs, bin, log }
+}
+
+impl Lab {
+    /// A runtime `name` that appends its command line to the log, then runs `body`
+    /// (`$1` is the subcommand).
+    fn engine(&self, name: &str, body: &str) {
+        let log = self.fs.real_path(&self.log).unwrap();
+        let text = format!("#!/bin/sh\necho \"$*\" >> '{}'\n{body}\n", log.display());
+        fixture_program::install_program(&*self.fs, &self.bin.join(name), &text).unwrap();
+    }
+
+    fn images(&self, layers: ImageLayers) -> HostImages {
+        let runtimes = HostRuntimes::new(
+            self.fs.clone(),
+            Arc::new(EnvSnapshot::of(Vec::<(&str, &str)>::new())),
+            vec![self.bin.clone()],
+            Duration::from_secs(5),
+        );
+        HostImages::new(runtimes, self.fs.clone(), layers, os::fixture("/scratch"))
+    }
+
+    fn logged(&self) -> Vec<String> {
+        String::from_utf8(self.fs.read(&self.log).unwrap())
+            .unwrap()
+            .lines()
+            .map(ToString::to_string)
+            .collect()
+    }
+}
+
+fn layers() -> ImageLayers {
+    ImageLayers::new(BASE, [("claude-code", CLAUDE), ("mock", "")])
+}
+
+fn choice(images: &HostImages, engine: &str) -> ImageChoice {
+    images.choose(engine, None, None).expect("a choice")
+}
+
+#[test]
+fn the_fallback_image_is_named_by_its_engine_and_what_went_into_it() {
+    let lab = lab();
+    let images = lab.images(layers());
+    let claude = choice(&images, "claude-code");
+    assert_eq!(claude.source, Source::Fallback);
+    assert_eq!(
+        claude.image,
+        isolation_ports::tag(
+            "claude-code",
+            &isolation_ports::identity(&[BASE.as_bytes(), CLAUDE.as_bytes()])
+        )
+    );
+    let other = lab.images(ImageLayers::new(
+        "FROM debian:12\n",
+        [("claude-code", CLAUDE)],
+    ));
+    assert_ne!(choice(&other, "claude-code").image, claude.image);
+    assert_ne!(choice(&images, "mock").image, claude.image);
+}
+
+#[test]
+fn an_engine_with_no_layer_has_no_image() {
+    let lab = lab();
+    let failure = lab
+        .images(layers())
+        .choose("nonesuch", None, None)
+        .expect_err("refused");
+    assert_eq!(failure.code(), "container-runtime-image-no-engine");
+}
+
+#[test]
+fn a_local_base_names_the_ref_in_the_identity_and_builds_no_base() {
+    let lab = lab();
+    let images = lab.images(layers());
+    let local = images
+        .choose("claude-code", Some("my-base:1"), None)
+        .unwrap();
+    assert_eq!(local.source, Source::Local("my-base:1".to_string()));
+    assert_ne!(local.image, choice(&images, "claude-code").image);
+}
+
+#[test]
+fn a_devcontainer_base_is_identified_by_its_dockerfile() {
+    let lab = lab();
+    let dir = os::fixture("/proj/.devcontainer");
+    lab.fs.create_dir_all(&dir, Mode::DIR).unwrap();
+    let dockerfile = dir.join("Dockerfile");
+    lab.fs
+        .write_atomic(
+            &dockerfile,
+            b"FROM ubuntu\n",
+            Perms::Exact(Mode::from_bits(0o644)),
+        )
+        .unwrap();
+    let dc = Devcontainer {
+        path: dir.join("devcontainer.json").display().to_string(),
+        compose: false,
+        containerfile: dockerfile.display().to_string(),
+        context: dir.display().to_string(),
+    };
+    let images = lab.images(layers());
+    let chosen = images.choose("claude-code", None, Some(&dc)).unwrap();
+    assert_eq!(chosen.source, Source::Devcontainer(dc.clone()));
+    lab.fs
+        .write_atomic(
+            &dockerfile,
+            b"FROM ubuntu:24.04\n",
+            Perms::Exact(Mode::from_bits(0o644)),
+        )
+        .unwrap();
+    assert_ne!(
+        images.choose("claude-code", None, Some(&dc)).unwrap().image,
+        chosen.image
+    );
+}
+
+#[test]
+fn present_asks_the_runtime_about_the_exact_image() {
+    if !runs_scripts() {
+        return;
+    }
+    let lab = lab();
+    lab.engine(
+        "docker",
+        "[ \"$1 $2\" = \"image inspect\" ] && [ \"$3\" = known:1 ] && exit 0; exit 1",
+    );
+    let images = lab.images(layers());
+    let known = ImageChoice {
+        engine: "x".to_string(),
+        source: Source::Fallback,
+        image: "known:1".to_string(),
+    };
+    let unknown = ImageChoice {
+        image: "other:1".to_string(),
+        ..known.clone()
+    };
+    assert!(images.present("docker", &known));
+    assert!(!images.present("docker", &unknown));
+    assert!(!images.present("podman", &known));
+}
+
+#[test]
+fn building_the_fallback_builds_the_base_then_the_engine_layer_on_it() {
+    if !runs_scripts() {
+        return;
+    }
+    let lab = lab();
+    lab.engine("docker", "exit 0");
+    let images = lab.images(layers());
+    let claude = choice(&images, "claude-code");
+    images.build("docker", &claude).unwrap();
+    let base = format!(
+        "ctxloom-agent-base:{}",
+        isolation_ports::identity(&[BASE.as_bytes()])
+    );
+    let log = lab.logged();
+    assert_eq!(log.len(), 2, "{log:?}");
+    assert!(
+        log[0].starts_with(&format!("build -t {base} -f ")),
+        "{}",
+        log[0]
+    );
+    assert!(
+        log[1].starts_with(&format!(
+            "build -t {} --build-arg BASE_IMAGE={base} -f ",
+            claude.image
+        )),
+        "{}",
+        log[1]
+    );
+    assert!(log.iter().all(|line| !line.contains("--pull=never")));
+}
+
+#[test]
+fn an_engine_with_no_install_layer_is_its_base_under_its_own_name() {
+    if !runs_scripts() {
+        return;
+    }
+    let lab = lab();
+    lab.engine("docker", "exit 0");
+    let images = lab.images(layers());
+    let mock = choice(&images, "mock");
+    images.build("docker", &mock).unwrap();
+    let log = lab.logged();
+    let base = format!(
+        "ctxloom-agent-base:{}",
+        isolation_ports::identity(&[BASE.as_bytes()])
+    );
+    assert_eq!(log.len(), 2, "{log:?}");
+    assert!(log[0].starts_with(&format!("build -t {base} ")));
+    assert_eq!(log[1], format!("tag {base} {}", mock.image));
+}
+
+#[test]
+fn a_local_base_that_is_not_on_the_machine_is_refused_and_nothing_is_built() {
+    if !runs_scripts() {
+        return;
+    }
+    let lab = lab();
+    lab.engine("docker", "[ \"$1\" = image ] && exit 1; exit 0");
+    let images = lab.images(layers());
+    let local = images
+        .choose("claude-code", Some("my-base:1"), None)
+        .unwrap();
+    let failure = images.build("docker", &local).expect_err("refused");
+    assert_eq!(failure.code(), "container-runtime-image-base-missing");
+    assert!(lab.logged().iter().all(|line| !line.starts_with("build")));
+}
+
+#[test]
+fn a_failing_build_is_reported_with_the_runtime_and_the_image() {
+    if !runs_scripts() {
+        return;
+    }
+    let lab = lab();
+    lab.engine("docker", "[ \"$1\" = build ] && exit 3; exit 0");
+    let images = lab.images(layers());
+    let claude = choice(&images, "claude-code");
+    let failure = images.build("docker", &claude).expect_err("failed");
+    assert_eq!(failure.code(), "container-runtime-image-build-failed");
+}
+
+#[test]
+fn building_under_a_runtime_that_is_not_installed_is_refused() {
+    let lab = lab();
+    let images = lab.images(layers());
+    let claude = choice(&images, "claude-code");
+    let failure = images.build("podman", &claude).expect_err("refused");
+    assert_eq!(failure.code(), "container-runtime-image-no-runtime");
+}
+
+#[test]
+fn the_agent_images_are_listed_by_reference_and_may_be_narrowed_by_age() {
+    if !runs_scripts() {
+        return;
+    }
+    let lab = lab();
+    lab.engine(
+        "docker",
+        "[ \"$1\" = images ] && printf 'ctxloom-agent-claude-code:aaa\\nctxloom-agent-base:bbb\\n'; exit 0",
+    );
+    let images = lab.images(layers());
+    assert_eq!(
+        images.agent_images("docker", None).unwrap(),
+        ["ctxloom-agent-claude-code:aaa", "ctxloom-agent-base:bbb"]
+    );
+    images.agent_images("docker", Some("72h")).unwrap();
+    let log = lab.logged();
+    assert!(
+        log[0].contains("--filter reference=ctxloom-agent-*"),
+        "{}",
+        log[0]
+    );
+    assert!(!log[0].contains("until="));
+    assert!(log[1].contains("--filter until=72h"), "{}", log[1]);
+}
+
+#[test]
+fn removing_an_image_removes_exactly_that_one() {
+    if !runs_scripts() {
+        return;
+    }
+    let lab = lab();
+    lab.engine("docker", "exit 0");
+    lab.images(layers())
+        .remove("docker", "ctxloom-agent-claude-code:aaa")
+        .unwrap();
+    assert_eq!(lab.logged(), ["image rm ctxloom-agent-claude-code:aaa"]);
+}
+
+#[test]
+fn the_engine_command_forms_are_the_only_ones_that_run() {
+    // an image name that starts like a flag is refused before any command runs
+    let lab = lab();
+    let failure = lab
+        .images(layers())
+        .remove("docker", "--force")
+        .expect_err("refused");
+    assert_eq!(failure.code(), "container-runtime-image-name-invalid");
+}
+
+#[test]
+fn a_devcontainer_that_names_an_image_has_no_base_to_build_from() {
+    let lab = lab();
+    let images = lab.images(layers());
+    let image_only = Devcontainer {
+        path: "/p/.devcontainer.json".to_string(),
+        compose: false,
+        containerfile: String::new(),
+        context: String::new(),
+    };
+    let failure = images
+        .choose("claude-code", None, Some(&image_only))
+        .expect_err("refused");
+    assert_eq!(
+        failure.code(),
+        "container-runtime-image-devcontainer-no-dockerfile"
+    );
+    let explicit = images.choose("claude-code", Some("ctxloom"), Some(&image_only));
+    assert!(explicit.is_ok(), "an explicit base does not adopt it");
+}

@@ -144,9 +144,6 @@ pub(super) struct State {
     /// The turns a hosted child had taken when its Given was done (step 8
     /// U2b): a later step's turns are those after them.
     turns_before: Option<usize>,
-    /// The project's config defines no agent: the home's is the one a
-    /// launch uses (session_approvals.feature's allow-always).
-    no_project_agents: bool,
     /// The asks the scenario's scripted claude made (step 8 U4): each
     /// through `ctxloom mcp serve`, as claude calls its approval prompt.
     asks: Vec<Ask>,
@@ -357,9 +354,6 @@ fn write_project_config(w: &mut World) {
         "default_agent: default".to_string(),
     ];
     entries.extend(w.daemon_spec.project_says.iter().cloned());
-    if w.daemon_spec.no_project_agents {
-        entries.retain(|entry| !entry.starts_with("agents."));
-    }
     // A Given that set what the project says ([`project_says`]) is its
     // config; otherwise the stub's agent over what the config already says.
     let config = match w.daemon_spec.project_says.is_empty() {
@@ -703,8 +697,7 @@ pub(super) fn child_on_agent(
 /// and the drain timeout a step said (shutdown.feature).
 fn write_home_config(w: &World) {
     let mut config = "schema_version: 9\neditor:\n  command: \"true\"\n".to_string();
-    // The agents a Given wrote into the home config are kept (step 8 U4:
-    // the layer an allow-always writes into).
+    // The agents a Given wrote into the home config are kept.
     config.push_str(&agents_block(
         &w.common
             .project
@@ -4728,7 +4721,7 @@ fn orchestrator_launches(w: &mut World, child: String) {
         w,
         "amber-quiet-heron",
         "child_launch",
-        json!({"name": child, "task": "a task"}),
+        json!({"name": child, "agent": "dev", "task": "a task"}),
     );
     let launched = tool_session(w);
     assert!(
@@ -5689,16 +5682,17 @@ fn run_at_terminal_changed(w: &mut World, line: String, setting: String, answer:
 // ------------------------------------- step 8: approvals and trust, red
 
 #[given(
-    expr = "the engine of {string} calls {string} for {string} with project {string} and task {string}"
+    expr = "the engine of {string} calls {string} for {string} with agent {string}, project {string} and task {string}"
 )]
 #[when(
-    expr = "the engine of {string} calls {string} for {string} with project {string} and task {string}"
+    expr = "the engine of {string} calls {string} for {string} with agent {string}, project {string} and task {string}"
 )]
 fn tool_call_with_project(
     w: &mut World,
     owner: String,
     tool: String,
     child: String,
+    agent: String,
     project: String,
     task: String,
 ) {
@@ -5712,8 +5706,21 @@ fn tool_call_with_project(
         w,
         &owner,
         &tool,
-        json!({"name": child, "project": project, "task": task}),
+        json!({"name": child, "agent": agent, "project": project, "task": task}),
     );
+}
+
+#[when(expr = "the engine of {string} calls {string} for {string} with task {string}")]
+fn tool_call_naming_no_agent(
+    w: &mut World,
+    owner: String,
+    tool: String,
+    child: String,
+    task: String,
+) {
+    hosting_daemon(w);
+    w.before_run();
+    engine_calls(w, &owner, &tool, json!({"name": child, "task": task}));
 }
 
 #[then(expr = "the tool failed with {string}, naming {string}")]
@@ -7591,7 +7598,7 @@ fn ask_of_session(w: &mut World, me: &str, beside: Option<&str>, tool: &str, tex
 /// harness's own pair is hosted as every daemon scenario hosts it; any
 /// other is a child of its own owner, seeded, beside it.
 fn child_asking(w: &mut World, child: &str, owner: &str, tool: &str, text: &str) {
-    // The project's default agent, as the spec's allow-always names it.
+    // The project's default agent.
     if w.daemon_spec.project_says.is_empty() {
         w.daemon_spec
             .project_says
@@ -7651,11 +7658,6 @@ pub(super) fn ask_holding_alarms(w: &mut World, child: &str, tool: &str, text: &
 /// no alarm armed since comes due.
 fn alarms_hold(w: &World) -> PathBuf {
     daemon_dir(w).join("test-hold-alarms")
-}
-
-#[given("the project's config defines no agent of its own")]
-fn no_project_agents(w: &mut World) {
-    w.daemon_spec.no_project_agents = true;
 }
 
 #[given(
@@ -7719,16 +7721,18 @@ fn the_ask<'a>(w: &'a mut World, command: Option<&str>) -> &'a mut Ask {
     &mut asks[at]
 }
 
-/// `answer` is claude's allow of `ask`'s input unchanged, with the session
-/// rule `rule` (`Tool(content)`) when one is named, else with none.
-fn allowed(answer: &Value, ask: &Ask, rule: Option<(&str, &str)>) {
+/// `answer` is claude's allow of `ask`'s input unchanged, with the rule
+/// `rule` (`Tool(content)`) kept at its destination (`session`, or
+/// `localSettings`, which claude writes into the repo's
+/// `.claude/settings.local.json`) when one is named, else with none.
+fn allowed(answer: &Value, ask: &Ask, rule: Option<(&str, &str, &str)>) {
     assert_eq!(answer["behavior"], "allow", "{answer}");
     assert_eq!(answer["updatedInput"], ask.input, "{answer}");
     match rule {
         None => assert!(answer.get("updatedPermissions").is_none(), "{answer}"),
-        Some((tool, content)) => {
+        Some((tool, content, destination)) => {
             let given = &answer["updatedPermissions"][0];
-            assert_eq!(given["destination"], "session", "{answer}");
+            assert_eq!(given["destination"], destination, "{answer}");
             assert_eq!(given["behavior"], "allow", "{answer}");
             assert_eq!(given["rules"][0]["toolName"], tool, "{answer}");
             assert_eq!(given["rules"][0]["ruleContent"], content, "{answer}");
@@ -7772,7 +7776,14 @@ fn engine_told(w: &mut World, what: String) {
         let rule = quoted(rest).expect("a rule");
         let ask = the_ask(w, None);
         let answer = prompt_answer(ask);
-        allowed(&answer, ask, Some(rule_parts(&rule)));
+        let (tool, content) = rule_parts(&rule);
+        allowed(&answer, ask, Some((tool, content, "session")));
+    } else if let Some(rest) = what.strip_prefix("to run the tool, and to keep ") {
+        let rule = quoted(rest).expect("a rule");
+        let ask = the_ask(w, None);
+        let answer = prompt_answer(ask);
+        let (tool, content) = rule_parts(&rule);
+        allowed(&answer, ask, Some((tool, content, "localSettings")));
     } else if let Some(rest) = what.strip_prefix("to run ") {
         let command = quoted(rest).expect("a command");
         let ask = the_ask(w, Some(&command));
@@ -7924,15 +7935,27 @@ fn tool_answered_engine(w: &mut World, answer: String) {
     let ask = the_ask(w, None);
     let said = prompt_answer(ask);
     if let Some(rest) = answer.strip_prefix(r#"{"behavior":"allow"} with the input unchanged"#) {
-        let rule = rest.strip_prefix(", and a session rule for ").map(|r| {
-            r.split('"')
-                .filter(|p| !p.trim().is_empty())
-                .collect::<Vec<_>>()
+        let rule = [
+            (", and a session rule for ", "session"),
+            (", and a local settings rule for ", "localSettings"),
+        ]
+        .into_iter()
+        .find_map(|(prefix, destination)| {
+            rest.strip_prefix(prefix).map(|r| {
+                (
+                    destination,
+                    r.split('"')
+                        .filter(|p| !p.trim().is_empty())
+                        .collect::<Vec<_>>(),
+                )
+            })
         });
-        match rule.as_deref() {
+        match rule.as_ref().map(|(d, parts)| (*d, parts.as_slice())) {
             None => allowed(&said, ask, None),
-            Some([tool, content]) => allowed(&said, ask, Some((tool, content))),
-            Some(other) => panic!("no such rule: {other:?}"),
+            Some((destination, [tool, content])) => {
+                allowed(&said, ask, Some((tool, content, destination)))
+            }
+            Some((_, other)) => panic!("no such rule: {other:?}"),
         }
     } else if let Some(rest) = answer.strip_prefix(r#"{"behavior":"deny"} with the message "#) {
         let message = rest.trim_matches('"');

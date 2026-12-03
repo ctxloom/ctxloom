@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use file_system::{Fs, Kind, Perms};
 use isolation_ports::{
-    Checkout, Failure, PlacedFile, Prepared, Removal, Request, Safety, Scratch, Standing,
-    Workspaces,
+    Checkout, Failure, PlacedFile, Removal, Request, Safety, Scratch, Standing, Workspaces,
 };
 use os::Mode;
 use process_env::EnvSnapshot;
@@ -390,15 +389,22 @@ fn nested_under(fs: &dyn Fs, listed: &[Listed], target: &Path) -> Vec<PathBuf> {
     nested
 }
 
+fn unavailable(request: &Request, why: String) -> Failure {
+    Box::new(isolation_ports::WorktreeUnavailable {
+        project: request.project_dir.clone(),
+        why,
+    })
+}
+
 impl Workspaces for GitWorkspaces {
-    fn prepare(&self, request: &Request) -> Result<Prepared, Failure> {
+    fn prepare(&self, request: &Request) -> Result<Checkout, Failure> {
         let git = &self.git;
         let project = Path::new(&request.project_dir);
         if !is_repo(git, project).map_err(|e| Box::new(e) as Failure)? {
-            return Ok(Prepared::Unavailable(format!(
-                "worktree isolation: {} is not a git repository",
-                request.project_dir
-            )));
+            return Err(unavailable(
+                request,
+                "it is not a git repository".to_string(),
+            ));
         }
         let path = Path::new(&request.work_dir).join(checkout_name(&request.agent));
         let branch = branch_of(&path.display().to_string());
@@ -410,7 +416,7 @@ impl Workspaces for GitWorkspaces {
                 if let Some(timed_out) = why.diagnostic() {
                     return Err(Box::new(timed_out));
                 }
-                return Ok(Prepared::Unavailable(format!("worktree add: {why}")));
+                return Err(unavailable(request, format!("worktree add: {why}")));
             }
         }
         exclude_config(&*self.fs, git, project, &request.artifact_patterns);
@@ -421,12 +427,12 @@ impl Workspaces for GitWorkspaces {
             .fs
             .canonicalize(path)
             .unwrap_or_else(|_| path.to_path_buf());
-        Ok(Prepared::Checkout(Checkout {
+        Ok(Checkout {
             path: path.display().to_string(),
             branch,
             repo_dir: request.project_dir.clone(),
             reused,
-        }))
+        })
     }
 
     fn place_files(&self, checkout: &str, files: &[PlacedFile]) -> Result<(), Failure> {

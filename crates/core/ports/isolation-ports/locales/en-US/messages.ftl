@@ -14,3 +14,5 @@ isolation-ports-mount-exposes-engine-socket-fix = mount a directory that does no
 isolation-ports-protected-path-symlink = { $component } on the path { $path } is a link or not a directory, so ctxloom cannot tell what a container would reach through it
 isolation-ports-protected-path-symlink-fix = remove or replace { $path } by hand so it is a real directory, then start the run again
 isolation-ports-host-tree-unreadable = could not read { $path } while planning the container's mounts: { $error }
+isolation-ports-worktree-unavailable = a worktree was asked for in { $project }, and none can be had: { $why }
+isolation-ports-worktree-unavailable-fix = run in a git repository, or ask for the workspace none, which works in the project itself

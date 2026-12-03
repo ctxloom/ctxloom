@@ -31,7 +31,7 @@ impl isolation_ports::Workspaces for Checkouts {
     fn prepare(
         &self,
         _: &isolation_ports::Request,
-    ) -> Result<isolation_ports::Prepared, isolation_ports::Failure> {
+    ) -> Result<isolation_ports::Checkout, isolation_ports::Failure> {
         unreachable!("an adopted run is placed by its first daemon")
     }
 

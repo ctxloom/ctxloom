@@ -1712,7 +1712,6 @@ async fn a_worktree_run_is_prepared_driven_and_recorded_in_its_checkout() {
     );
     assert_eq!(started_in(&rig.edge).await, path);
     assert_eq!(launched[0].checkout.as_ref().unwrap().path, path);
-    assert_eq!(launched[0].workspace_warning, None);
     let asked = workspaces.asked.lock().unwrap();
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].project_dir, "/work/proj");
@@ -1720,25 +1719,25 @@ async fn a_worktree_run_is_prepared_driven_and_recorded_in_its_checkout() {
     assert_eq!(asked[0].agent, "reviewer");
 }
 
-// "Asking for a worktree outside git runs in the live project directory
-// instead of refusing", and says why.
+// A worktree is never replaced by the live project: outside git the launch
+// fails with the coded refusal and nothing starts.
 #[tokio::test]
-async fn a_worktree_that_cannot_be_had_runs_in_the_project_with_a_warning() {
+async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_project() {
     use crate::fakes::{worktree_order, worktree_unavailable, ScriptedWorkspaces};
     let workspaces = Arc::new(ScriptedWorkspaces::new(worktree_unavailable));
     let mut rig = rig_placing(worktree_order("fake", "reviewer"), workspaces);
     enqueued(&rig.edge, SESSION, HARP).await;
     let launched = rig.step().await;
-    assert_eq!(
-        rig.runner.seen.lock().unwrap()[0].cwd.as_deref(),
-        Some("/work/proj")
+    assert!(
+        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains("isolation-ports-worktree-unavailable")),
+        "{:?}",
+        launched[0].outcome
     );
-    assert_eq!(started_in(&rig.edge).await, "/work/proj");
     assert_eq!(launched[0].checkout, None);
-    assert!(launched[0]
-        .workspace_warning
-        .as_deref()
-        .is_some_and(|w| w.contains("not a git repository")));
+    assert!(
+        rig.runner.seen.lock().unwrap().is_empty(),
+        "nothing spawned"
+    );
 }
 
 // A worktree the port refuses (an occupant it will not adopt, a git that
@@ -1764,10 +1763,10 @@ async fn a_refused_worktree_ends_the_run_as_a_failed_launch() {
         RunEvent::RunEnded(ended) if ended.cause == EndCause::LaunchFailed)));
 }
 
-// A launcher with no workspaces port places a worktree run in the project,
-// and says so.
+// A launcher with no workspaces port refuses a worktree run; it is never
+// placed in the project.
 #[tokio::test]
-async fn a_worktree_run_with_no_workspaces_port_runs_in_the_project_with_a_warning() {
+async fn a_worktree_run_with_no_workspaces_port_is_refused() {
     let mut rig = rig(
         ScriptedEngine::answering("A", None),
         ScriptedRunner::exits(0),
@@ -1775,11 +1774,12 @@ async fn a_worktree_run_with_no_workspaces_port_runs_in_the_project_with_a_warni
     );
     enqueued(&rig.edge, SESSION, HARP).await;
     let launched = rig.step().await;
-    assert_eq!(
-        rig.runner.seen.lock().unwrap()[0].cwd.as_deref(),
-        Some("/work/proj")
+    assert!(
+        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains("isolation-ports-worktree-unavailable")),
+        "{:?}",
+        launched[0].outcome
     );
-    assert!(launched[0].workspace_warning.is_some());
+    assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
 // The live project asks the port nothing.

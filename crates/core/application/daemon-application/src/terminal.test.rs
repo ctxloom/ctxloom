@@ -425,8 +425,10 @@ fn test_what_a_session_says_after_its_exit_is_recorded_on_its_run() {
                 branch: "ctxloom/h/a".to_string(),
                 reason: "it holds work".to_string(),
             },
-            Notice::WorkspaceUnavailable {
-                reason: "not a repository".to_string(),
+            Notice::CheckoutLeft {
+                path: "/work/wt2".to_string(),
+                branch: "ctxloom/h/b".to_string(),
+                reason: "it holds work".to_string(),
             },
         ],
     });

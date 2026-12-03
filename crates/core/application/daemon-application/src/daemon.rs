@@ -1626,9 +1626,6 @@ impl<E: Edge + 'static> Daemon<E> {
         let cwd = placed
             .as_ref()
             .map_or_else(|| project_dir.to_string(), |p| p.cwd.clone());
-        if let Some(warning) = placed.as_ref().and_then(|p| p.warning.as_ref()) {
-            (self.say)(&format!("{harp}: works in the project: {warning}"));
-        }
         let checkout = placed.and_then(|placed| {
             Some(Placed {
                 checkout: placed.checkout?,

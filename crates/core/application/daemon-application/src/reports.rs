@@ -27,12 +27,7 @@ pub trait RunRecord: Send + Sync {
 pub(crate) fn after_exit(notices: &[Notice]) -> Vec<&Notice> {
     notices
         .iter()
-        .filter(|notice| {
-            matches!(
-                notice,
-                Notice::CheckoutLeft { .. } | Notice::WorkspaceUnavailable { .. }
-            )
-        })
+        .filter(|notice| matches!(notice, Notice::CheckoutLeft { .. }))
         .collect()
 }
 

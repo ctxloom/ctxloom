@@ -145,19 +145,9 @@ pub fn launch_notices(
 
 /// What the launcher said of the environment it made, by names (owner rulings
 /// 78b, 2026-11-27), the user's own settings files the session home was not
-/// started from, by path (owner ruling 169), and a worktree asked for that
-/// could not be had.
+/// started from, by path (owner ruling 169).
 fn said_permits(launched: &Launched, notices: &mut Vec<Notice>) {
     notices.extend(launch_notices(&launched.ignored, &launched.left_out));
-    // A worktree asked for and not had: the engine worked in the project.
-    notices.extend(
-        launched
-            .workspace_warning
-            .iter()
-            .map(|reason| Notice::WorkspaceUnavailable {
-                reason: reason.clone(),
-            }),
-    );
 }
 
 /// The error of a session whose launch a step did not make.

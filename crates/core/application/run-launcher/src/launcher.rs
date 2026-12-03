@@ -138,9 +138,6 @@ pub struct Launched {
     /// What the launch placed in the checkout (relative to it): taken out
     /// at its release, before the checkout is removed.
     pub checkout_files: crate::workspace::CheckoutFiles,
-    /// Why a worktree asked for could not be had: the engine worked in the
-    /// project, and the run says so.
-    pub workspace_warning: Option<String>,
     /// The run's end, owed by its host: none unless the launcher defers ends
     /// and the run is not the human's session. Until it is recorded the run
     /// is live, and the locks its host holds say so to a sweep.
@@ -434,7 +431,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         };
         let prepared = self.prepare(at, &order, &mut ignored, &mut left_out, &mut placed);
         let checkout = placed.as_ref().and_then(|p: &Placement| p.checkout.clone());
-        let workspace_warning = placed.as_ref().and_then(|p| p.warning.clone());
         let checkout_files = placed.as_ref().map(|p| p.files.clone()).unwrap_or_default();
         let cwd = placed.map(|p| p.cwd).or_else(|| order.cwd.clone());
         let done = |outcome| Launched {
@@ -447,7 +443,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             left_out: left_out.clone(),
             checkout: checkout.clone(),
             checkout_files: checkout_files.clone(),
-            workspace_warning: workspace_warning.clone(),
             end: None,
         };
         let deferred = self.defers_ends && !order.interactive;

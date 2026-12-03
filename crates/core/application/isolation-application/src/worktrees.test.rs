@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use isolation_ports::{Failure, Prepared, Removal, Request, Safety, Scratch, Standing, Workspaces};
+use isolation_ports::{Failure, Removal, Request, Safety, Scratch, Standing, Workspaces};
 use session_ports::{Liveness, LockState};
 
 use super::{classify, Owner, Verdict, WorktreeUse, Worktrees};
@@ -121,7 +121,7 @@ impl Fake {
 }
 
 impl Workspaces for &Fake {
-    fn prepare(&self, _: &Request) -> Result<Prepared, Failure> {
+    fn prepare(&self, _: &Request) -> Result<isolation_ports::Checkout, Failure> {
         unreachable!("the worktree commands prepare nothing")
     }
 

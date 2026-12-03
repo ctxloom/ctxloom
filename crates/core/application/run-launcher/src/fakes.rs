@@ -1025,7 +1025,7 @@ pub fn orders_with(order: Order) -> Placed {
 pub struct ScriptedWorkspaces {
     pub answer: fn(
         &isolation_ports::Request,
-    ) -> Result<isolation_ports::Prepared, isolation_ports::Failure>,
+    ) -> Result<isolation_ports::Checkout, isolation_ports::Failure>,
     pub removal: isolation_ports::Removal,
     pub asked: Mutex<Vec<isolation_ports::Request>>,
     /// Each removal asked: the repository and the checkout.
@@ -1047,7 +1047,7 @@ impl ScriptedWorkspaces {
     pub fn new(
         answer: fn(
             &isolation_ports::Request,
-        ) -> Result<isolation_ports::Prepared, isolation_ports::Failure>,
+        ) -> Result<isolation_ports::Checkout, isolation_ports::Failure>,
     ) -> ScriptedWorkspaces {
         ScriptedWorkspaces {
             answer,
@@ -1075,7 +1075,7 @@ impl isolation_ports::Workspaces for ScriptedWorkspaces {
     fn prepare(
         &self,
         request: &isolation_ports::Request,
-    ) -> Result<isolation_ports::Prepared, isolation_ports::Failure> {
+    ) -> Result<isolation_ports::Checkout, isolation_ports::Failure> {
         self.asked.lock().unwrap().push(request.clone());
         (self.answer)(request)
     }
@@ -1127,31 +1127,29 @@ impl isolation_ports::Workspaces for ScriptedWorkspaces {
 /// A checkout at `<work_dir>/<agent>`, on the session's branch for it.
 pub fn worktree_checkout(
     request: &isolation_ports::Request,
-) -> Result<isolation_ports::Prepared, isolation_ports::Failure> {
-    Ok(isolation_ports::Prepared::Checkout(
-        isolation_ports::Checkout {
-            path: format!("{}/{}", request.work_dir, request.agent),
-            branch: format!("ctxloom/{HARP}/{}", request.agent),
-            repo_dir: request.project_dir.clone(),
-            reused: false,
-        },
-    ))
+) -> Result<isolation_ports::Checkout, isolation_ports::Failure> {
+    Ok(isolation_ports::Checkout {
+        path: format!("{}/{}", request.work_dir, request.agent),
+        branch: format!("ctxloom/{HARP}/{}", request.agent),
+        repo_dir: request.project_dir.clone(),
+        reused: false,
+    })
 }
 
 /// No worktree: the project is not a git repository.
 pub fn worktree_unavailable(
     request: &isolation_ports::Request,
-) -> Result<isolation_ports::Prepared, isolation_ports::Failure> {
-    Ok(isolation_ports::Prepared::Unavailable(format!(
-        "worktree isolation: {} is not a git repository",
-        request.project_dir
-    )))
+) -> Result<isolation_ports::Checkout, isolation_ports::Failure> {
+    Err(Box::new(isolation_ports::WorktreeUnavailable {
+        project: request.project_dir.clone(),
+        why: "it is not a git repository".to_string(),
+    }))
 }
 
 /// A worktree refused: something at its path it will not adopt.
 pub fn worktree_refused(
     _: &isolation_ports::Request,
-) -> Result<isolation_ports::Prepared, isolation_ports::Failure> {
+) -> Result<isolation_ports::Checkout, isolation_ports::Failure> {
     Err(Box::new(RecordsError::BadPath {
         rel: "reviewer".to_string(),
     }))

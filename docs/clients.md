@@ -290,14 +290,9 @@ exchange was not run for this document**.
    says whether this call answered it. A settled ask, or an option it does not
    offer, is refused by the approvals domain (section 4).
 
-`allow-always` also writes a permissions rule into the asking agent's config,
-which is a **separate** call, made first: `AllowTool{parent: "projects/<the
-ask's project>", agent: Approval.agent, engine: Approval.engine, rule:
-<the option's rule>, validate_only, etag, request_id, caller}` (a library
-write: send it with `validate_only: true` to preview what it would change and
-get an `etag`, then again with that `etag` and `validate_only: false` to apply,
-or with no `etag` to plan and apply in one call). Then send the answer. A rule
-written for an ask that was settled meanwhile stays.
+`allow-always` is one call like any other option: ctxloom writes no rule. The
+engine is told to keep it (claude stores it in the repo's
+`.claude/settings.local.json`), so there is no separate rule-writing call.
 
 ### Send a message to a session
 

@@ -200,11 +200,7 @@ fn the_snapshot_is_ordered_by_the_sort_and_defaults_to_the_latest_started() {
 struct NoAnswers;
 
 impl crate::TopAnswers for NoAnswers {
-    fn preview(&self, _: &v1::Approval, _: &str) -> Result<Option<crate::AlwaysPlan>, String> {
-        Ok(None)
-    }
-
-    fn answer(&self, _: &v1::Approval, _: &str, _: bool) -> Result<String, String> {
+    fn answer(&self, _: &v1::Approval, _: &str) -> Result<String, String> {
         Ok(String::new())
     }
 }

@@ -7,5 +7,5 @@ container-application-no-prune-runtime = container prune: no container runtime i
 container-application-no-prune-runtime-fix = install and start docker or podman
 container-application-no-build-runtime = container build: no container runtime is available to build with
 container-application-no-build-runtime-fix = install and start docker or podman
-container-application-devcontainer-exists = this project already has a devcontainer ({ $path }); edit it rather than scaffolding a new one - the agent image builds from it unless isolation_base says otherwise
-container-application-not-ported = { $command } needs a live container runtime, and that part is not ported yet
+container-application-devcontainer-exists = this project already has a devcontainer ({ $path }); edit it rather than scaffolding a new one - the agent image builds from it unless isolation.base says otherwise
+container-application-no-backend = container build: no engine is available to build an agent image for

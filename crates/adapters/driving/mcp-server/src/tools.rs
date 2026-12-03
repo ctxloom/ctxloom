@@ -76,7 +76,8 @@ const TRANSCRIPT_SHOW: &str = include_str!("../tools/transcript_show.md");
 const CONTEXT_ASSEMBLE: &str = include_str!("../tools/context_assemble.md");
 // The owner's approved text (slice 4 U3), with step 8's sentence on
 // `project` (texts.md §7, D14), accepted verbatim (owner, 2026-11-16; reviewed before release).
-// Its sentence on a child's denied tools approved by the owner (2026-12-02).
+// Its sentence on a child's denied tools approved by the owner (2026-12-02); its closing
+// sentence on `agent` is a DRAFT, for the owner's approval.
 const CHILD_LAUNCH: &str = include_str!("../tools/child_launch.md");
 const MESSAGE_SEND: &str = include_str!("../tools/message_send.md");
 const CHILD_CLOSE: &str = include_str!("../tools/child_close.md");
@@ -141,12 +142,12 @@ pub fn tools() -> Vec<Tool> {
             schema(
                 json!({
                     "name": {"type": "string", "description": "The child's name, a harp (default: one minted)"},
-                    "agent": {"type": "string", "description": "The agent it is planned for (default: the project's)"},
+                    "agent": {"type": "string", "description": "The agent it runs as, chosen by its purpose from the project's agent list"},
                     "task": {"type": "string", "description": "Its first task (default: none; it waits for its first message)"},
                     "project": {"type": "string", "description": "The directory of the ctxloom project the child works in, relative to your project's root; omit it for your own project."},
                     "title": {"type": "string", "description": "The child's title, a few words (default: generated from its first prompt)"}
                 }),
-                &[],
+                &["agent"],
             ),
         ),
         Tool::new(
@@ -223,6 +224,18 @@ pub enum ToolArgs {
     Unknown { tool: String },
     /// A delivery that is none of the four words.
     Delivery { given: String },
+    /// `child_launch` named no agent: a session chooses its child's agent by
+    /// purpose, and the project's default is the user's. `agents` lists each
+    /// agent, one per line, with what it is for.
+    AgentRequired { agents: String },
+    /// An argument the tool's schema does not declare.
+    UnknownArgument { tool: String, argument: String },
+    /// An argument not of the type the tool's schema declares.
+    ArgumentType {
+        tool: String,
+        argument: String,
+        expected: String,
+    },
 }
 
 impl fmt::Display for ToolArgs {
@@ -239,6 +252,9 @@ impl Diagnostic for ToolArgs {
             ToolArgs::Missing { .. } => code!("argument-missing"),
             ToolArgs::Unknown { .. } => code!("unknown-tool"),
             ToolArgs::Delivery { .. } => code!("delivery-invalid"),
+            ToolArgs::AgentRequired { .. } => code!("agent-required"),
+            ToolArgs::UnknownArgument { .. } => code!("unknown-argument"),
+            ToolArgs::ArgumentType { .. } => code!("argument-type"),
         }
     }
 
@@ -250,8 +266,79 @@ impl Diagnostic for ToolArgs {
             ],
             ToolArgs::Unknown { tool } => vec![("tool", tool.as_str().into())],
             ToolArgs::Delivery { given } => vec![("given", given.as_str().into())],
+            ToolArgs::AgentRequired { agents } => vec![("agents", agents.as_str().into())],
+            ToolArgs::UnknownArgument { tool, argument } => vec![
+                ("tool", tool.as_str().into()),
+                ("argument", argument.as_str().into()),
+            ],
+            ToolArgs::ArgumentType {
+                tool,
+                argument,
+                expected,
+            } => vec![
+                ("tool", tool.as_str().into()),
+                ("argument", argument.as_str().into()),
+                ("expected", expected.as_str().into()),
+            ],
         }
     }
+}
+
+/// Whether `value` is of the JSON Schema `type` word `expected`.
+fn is_of_type(value: &Value, expected: &str) -> bool {
+    match expected {
+        "string" => value.is_string(),
+        "boolean" => value.is_boolean(),
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "integer" => value.is_i64() || value.is_u64(),
+        "number" => value.is_number(),
+        "null" => value.is_null(),
+        _ => true,
+    }
+}
+
+/// `args` held to `tool`'s own declared input schema: every key is one of
+/// its `properties`, and each is of the `type` declared there (an array's
+/// items of their `items.type`). The schema offered by `tools()` is the one
+/// read, so what a tool declares and what it takes cannot drift apart. A
+/// tool that is not offered (the test build's) declares nothing to check.
+/// The check holds only the schema keywords the tools use: `properties`,
+/// `type` and `items.type`.
+pub(crate) fn check_arguments(tool: &str, args: &JsonObject) -> Result<(), ToolArgs> {
+    let Some(offered) = tools().into_iter().find(|t| t.name == tool) else {
+        return Ok(());
+    };
+    let declared = offered
+        .input_schema
+        .get("properties")
+        .and_then(Value::as_object);
+    for (name, value) in args {
+        let Some(property) = declared.and_then(|d| d.get(name)) else {
+            return Err(ToolArgs::UnknownArgument {
+                tool: tool.to_string(),
+                argument: name.clone(),
+            });
+        };
+        let wrong = |expected: &str| ToolArgs::ArgumentType {
+            tool: tool.to_string(),
+            argument: name.clone(),
+            expected: expected.to_string(),
+        };
+        let Some(expected) = property.get("type").and_then(Value::as_str) else {
+            continue;
+        };
+        if !is_of_type(value, expected) {
+            return Err(wrong(expected));
+        }
+        let item_type = property.pointer("/items/type").and_then(Value::as_str);
+        if let (Some(item_type), Value::Array(items)) = (item_type, value) {
+            if !items.iter().all(|item| is_of_type(item, item_type)) {
+                return Err(wrong(expected));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Why a call came to nothing, as its tool says it.
@@ -355,6 +442,7 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
 ) -> Result<Vec<String>, Refused> {
     let refused = |e: ToolArgs| -> Refused { Box::new(e) };
     let failed = |e: CallError| -> Refused { Box::new(e) };
+    check_arguments(tool, args).map_err(refused)?;
     match tool {
         "session_list" => {
             let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
@@ -449,11 +537,20 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
 /// `child_launch`: a child launched, answered with it as the daemon has it.
 async fn launch<D: Daemons>(caller: &Caller<D>, args: &JsonObject) -> Result<Vec<String>, Refused> {
     let optional = |name: &str| args.get(name).and_then(Value::as_str);
+    let Some(agent) = optional("agent").filter(|agent| !agent.is_empty()) else {
+        let agents = caller
+            .agents()
+            .await
+            .map_err(|e: CallError| -> Refused { Box::new(e) })?;
+        return Err(Box::new(ToolArgs::AgentRequired {
+            agents: agents_listed(&agents),
+        }));
+    };
     let launch = Launch {
         owner: None,
         harp: optional("name").map(str::to_string),
         engine: String::new(),
-        agent: optional("agent").unwrap_or_default().to_string(),
+        agent: agent.to_string(),
         task: optional("task").unwrap_or_default().to_string(),
         project: optional("project").map(str::to_string),
         title: optional("title").map(str::to_string),
@@ -463,6 +560,19 @@ async fn launch<D: Daemons>(caller: &Caller<D>, args: &JsonObject) -> Result<Vec
         .await
         .map_err(|e: CallError| -> Refused { Box::new(e) })?;
     Ok(vec![json_text(&written.session)])
+}
+
+/// The agents a refusal names, one per line: `id: what it is for`, or the id
+/// alone for an agent that says nothing of itself.
+fn agents_listed(agents: &[(String, String)]) -> String {
+    agents
+        .iter()
+        .map(|(id, description)| match description.is_empty() {
+            true => id.clone(),
+            false => format!("{id}: {description}"),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `child_retitle`: the shared client's retitle of the child, answered with

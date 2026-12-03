@@ -240,3 +240,14 @@ fn a_session_lock_another_holds_is_held_and_one_that_cannot_be_made_failed() {
         Err(session_ports::LockError::Failed(_))
     ));
 }
+
+// The state directory (`~/.ctxloom` on a default install) is `home`: the
+// launch lock is `<home>/runs/<name>.lock`.
+#[test]
+fn the_scratch_root_and_launch_lock_doc_comments_name_the_right_directory() {
+    let source = include_str!("lib.rs");
+    assert!(
+        !source.contains("<home>/.ctxloom"),
+        "a doc comment is one level too deep"
+    );
+}

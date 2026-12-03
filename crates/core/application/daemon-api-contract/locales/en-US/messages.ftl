@@ -49,5 +49,3 @@ daemon-api-contract-approval-none-waiting = { $harp } has no ask waiting, so not
 daemon-api-contract-approval-none-waiting-fix = List what waits with `ctxloom session approvals`, and name the ask (`ask-...`) to answer one that is settled or another session's.
 daemon-api-contract-approval-needs-project = { $word } names an ask or a session of the project the command is in, and it is in none.
 daemon-api-contract-approval-needs-project-fix = Name the ask in full, projects/<project>/approvals/<ask> (`ctxloom session approvals` lists them, or run `ctxloom top`), or run the command from inside the project.
-daemon-api-contract-approval-rule-kept = { $rule } was written into { $path }, but { $ask_id } was already { $how }, so the ask was not answered; the rule stays, and every later launch carries it.
-daemon-api-contract-approval-rule-kept-fix = Take the rule out of { $path } if you did not mean to keep it.

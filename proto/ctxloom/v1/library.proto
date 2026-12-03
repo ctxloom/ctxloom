@@ -2583,6 +2583,10 @@ message Agent {
   // binding's; empty, under the mask, cleared. Not yet answered by a read.
   // Additive proto extension, owner ruling 2026-11-18.
   map<string, string> roots = 13 [(google.api.field_behavior) = INPUT_ONLY];
+  // What the agent is for, in a few words of free text, as the binding says
+  // it; empty, unsaid. A launcher chooses an agent by it. Under a write's
+  // mask, empty clears it.
+  string description = 14 [(google.api.field_behavior) = OPTIONAL];
   // OUTPUT_ONLY, FULL.
   ResolvedAgent resolved = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
   // FULL: why the agent did not resolve; empty when it did.
@@ -4694,55 +4698,6 @@ message EditConfigResponse {
   // On a preview, the needs a person must answer before the apply: the Edit
   // of the config's text.
   repeated Need needs = 90;
-  // On a preview, the etag of what it was planned against, for the apply to
-  // send back (AIP-154).
-  string etag = 91;
-  // What is said beside the result, each notice its code, args and text.
-  repeated Notice notices = 92;
-}
-
-// `allow-always` of a permission ask: `rule` written into the permissions
-// document of `agent` for `engine`, WHERE IT TAKES EFFECT (the project's
-// definition of the agent when it defines it, else the home's), as one
-// config file replaced. The daemon resolves the project's root itself, so
-// the caller's directory plays no part. Additive proto extension, owner
-// ruling 2026-11-30.
-message AllowToolRequest {
-  // The project the asking agent is of, `projects/{project}`.
-  string parent = 1 [(google.api.field_behavior) = REQUIRED];
-  // The asking agent's name.
-  string agent = 2 [(google.api.field_behavior) = REQUIRED];
-  // The engine the ask was made on (`claude-code`).
-  string engine = 3 [(google.api.field_behavior) = REQUIRED];
-  // The rule to allow (`Bash(rm -rf build/)`), as the ask's option says it.
-  string rule = 4 [(google.api.field_behavior) = REQUIRED];
-  // The client's id for this write (AIP-155), sent again unchanged on the one
-  // retry (API Q13).
-  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
-  // The etag of the preview this apply was planned against (AIP-154): a stale
-  // one is refused `PlanStale`. Empty: the write is planned and applied in
-  // one call.
-  string etag = 91 [(google.api.field_behavior) = OPTIONAL];
-  // The preview (AIP-163): what the write would do, applying nothing.
-  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
-  // The client's working context (needs.proto), as every request made on a
-  // user's behalf carries it (owner, 2026-11-18).
-  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// What `allow-always` did.
-message AllowToolResponse {
-  // The config file written (or that would be).
-  string path = 1;
-  // `agents.<agent>.engines.<engine>.permissions`.
-  string key = 2;
-  // The rule allowed.
-  string rule = 3;
-  // The permissions document as written, JSON text in its own order.
-  string document = 4;
-  // Whether the write was applied: false on a preview, and when the rule
-  // was there already.
-  optional bool applied = 5;
   // On a preview, the etag of what it was planned against, for the apply to
   // send back (AIP-154).
   string etag = 91;

@@ -12,6 +12,7 @@ crates/adapters/driven/container-runtime/* | * | the engine adapter: it drives t
 crates/core/application/container-application/* | G2 | the `ctxloom container` command group's use cases, which report on the engines by name (r11 7.4)
 crates/adapters/driving/container-cli/* | G2 | the `ctxloom container` command group, which names the engines it checks and prunes (r11 7.4)
 crates/core/domain/isolation-axes/* | G3,G4 | the axis vocabulary: the one place the runtime words and variants are spelled, which every other crate takes them from (r11 7.3, G3)
+crates/root/compose/ctxloom-compose/src/devcontainer.rs | G2 | reads devcontainer.json by the devcontainer spec's own key names (`dockerfile`, `dockerFile`, `dockerComposeFile`); it holds no engine logic and names no runtime
 
 # --- test code, fixtures and features, by path (owner ruling 2026-12-02) ---
 *.test.rs | * | test: unit test files (the `#[path = "x.test.rs"] mod tests` convention) assert on the words the production code takes from the boundary

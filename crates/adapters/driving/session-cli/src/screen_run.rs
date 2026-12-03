@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 
 use daemon_proto::v1;
 
-use crate::approvals::AlwaysPlan;
 use crate::error::CliFault;
 use crate::run::{fault, wrote, Done, Failure};
 use crate::screen::{Effect, Frame, Key, Screen};
@@ -87,13 +86,10 @@ pub trait Display {
 /// Answering an ask, as the person at the screen: the `session approvals
 /// answer` of it (the root composes it).
 pub trait TopAnswers {
-    /// What choosing `option` of `ask` would write, when it writes anything
-    /// (an `allow-always`'s rule): to be confirmed first.
-    fn preview(&self, ask: &v1::Approval, option: &str) -> Result<Option<AlwaysPlan>, String>;
-
-    /// `ask` answered with `option`, its rule written first when
-    /// `write_rule`; what to say of it, or why not.
-    fn answer(&self, ask: &v1::Approval, option: &str, write_rule: bool) -> Result<String, String>;
+    /// `ask` answered with `option` at once, its rule written first when
+    /// the option is an `allow-always`'s; what to say of it (the rule and
+    /// the file written, then), or why not.
+    fn answer(&self, ask: &v1::Approval, option: &str) -> Result<String, String>;
 
     /// `text` sent to `session` (its full name) at `delivery`, as `session
     /// send` sends it: what to say of it, or why not.
@@ -104,6 +100,22 @@ pub trait TopAnswers {
     /// `title` set on `session` (its full name), as `session rename` sets it.
     fn title(&self, _session: &str, _title: &str) -> Result<String, String> {
         Err("a title cannot be set from here".to_string())
+    }
+
+    /// What each agent of `project` (its parent name, `projects/<p>`) says it
+    /// is for, as `agent list` reads it: each agent's id and description.
+    fn agent_descriptions(&self, _project: &str) -> Result<Vec<(String, String)>, String> {
+        Err("agents cannot be read from here".to_string())
+    }
+
+    /// `agent edit --description` of `agent` of `project` (its parent name).
+    fn describe_agent(
+        &self,
+        _project: &str,
+        _agent: &str,
+        _description: &str,
+    ) -> Result<String, String> {
+        Err("an agent cannot be described from here".to_string())
     }
 
     /// `session retitle` of `session` (its full name).
@@ -202,6 +214,7 @@ pub fn drive(
             let Some(answered) = acted(effect, &mut screen, answers) else {
                 return Ok(Done::default());
             };
+            heard_agents(&mut screen, answers);
             if answered {
                 // An answer takes as long as the daemon does, and keys typed
                 // meanwhile wait here. What it said is drawn before the next
@@ -335,15 +348,7 @@ fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) 
     Some(match effect {
         Some(Effect::Quit) => return None,
         Some(Effect::Choose { ask, option }) => {
-            match answers.preview(&ask, &option) {
-                Ok(Some(plan)) => screen.confirm(ask, &option, plan),
-                Ok(None) => said(screen, answers.answer(&ask, &option, false)),
-                Err(why) => screen.say(&why),
-            }
-            true
-        }
-        Some(Effect::Confirmed { ask, option }) => {
-            said(screen, answers.answer(&ask, &option, true));
+            said(screen, answers.answer(&ask, &option));
             true
         }
         Some(Effect::Send {
@@ -356,6 +361,20 @@ fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) 
         }
         Some(Effect::Title { session, title }) => {
             said(screen, answers.title(&session, &title));
+            true
+        }
+        Some(Effect::AgentDescription {
+            project,
+            agent,
+            description,
+        }) => {
+            let parent = parent_of(&project);
+            said(
+                screen,
+                answers.describe_agent(&parent, &agent, &description),
+            );
+            screen.agents_forget(&project);
+            heard_agents(screen, answers);
             true
         }
         Some(Effect::Retitle { session }) => {
@@ -372,6 +391,26 @@ fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) 
         }
         Some(Effect::Reopen) | None => false,
     })
+}
+
+/// The parent name of the project `short` (`projects/<p>`).
+fn parent_of(short: &str) -> String {
+    format!("projects/{short}")
+}
+
+/// The agents the details need, read once for the project they are of; one
+/// that cannot be read is said, and not asked for again until a write.
+fn heard_agents(screen: &mut Screen, answers: &dyn TopAnswers) {
+    let Some(project) = screen.agents_wanted() else {
+        return;
+    };
+    match answers.agent_descriptions(&parent_of(&project)) {
+        Ok(agents) => screen.agents_heard(&project, agents),
+        Err(why) => {
+            screen.say(&why);
+            screen.agents_heard(&project, Vec::new());
+        }
+    }
 }
 
 fn said(screen: &mut Screen, answered: Result<String, String>) {

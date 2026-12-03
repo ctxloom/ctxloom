@@ -14,21 +14,37 @@
 
 use std::path::{Path, PathBuf};
 
+mod chosen;
+mod images;
+
+pub use chosen::{Chosen, LayerMounts, Mask, MaskShape, ProjectMaps, Protected};
+#[cfg(any(test, feature = "test-support"))]
+pub use images::diagnostic_samples;
+pub use images::{
+    identity, is_image_ref, source_of, tag, Devcontainer, ImageChoice, ImageError, Images, Source,
+};
+
 use coded_diagnostic::Diagnostic;
+
+/// This crate's en-US messages, its name first.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
 
 /// Why an adapter could not do what it was asked: its own diagnostic.
 pub type Failure = Box<dyn Diagnostic>;
 
 /// Where ctxloom keeps one project's checkouts (owner ruling 2026-11-12,
-/// Q1): under its home, `<home>/.ctxloom/worktrees/<project-id>`, outside
+/// Q1): under its home, `<home>/worktrees/<project-id>`, outside
 /// the project, so an engine in a checkout does not also read the project's
 /// own `CLAUDE.md` above it, and nothing in the project moves under it.
-/// `home` is the ctxloom home, the directory holding `.ctxloom`.
+/// `home` is the ctxloom state directory, `~/.ctxloom` on a default install.
 pub fn worktrees_root(home: &Path, project_id: &str) -> PathBuf {
     scratch_root(home).join(project_id)
 }
 
-/// Where ctxloom keeps every project's checkouts, `<home>/.ctxloom/worktrees`:
+/// Where ctxloom keeps every project's checkouts, `<home>/worktrees`:
 /// the whole tree is ctxloom's, so a worktree under it is never a person's.
 pub fn scratch_root(home: &Path) -> PathBuf {
     home.join("worktrees")
@@ -46,7 +62,7 @@ pub struct Request {
     /// The project's directory (a git repository, or not).
     pub project_dir: String,
     /// The session's checkouts directory, [`session_worktrees`]: under
-    /// ctxloom's home, `<home>/.ctxloom/worktrees/<project-id>/<harp>`,
+    /// ctxloom's home, `<home>/worktrees/<project-id>/<harp>`,
     /// never under the project. The agent's checkout is `<work_dir>/<agent>`.
     pub work_dir: String,
     /// The agent the checkout is for; it names the checkout and its branch.
@@ -189,8 +205,9 @@ pub trait ContainerRuntimes {
     /// The runtimes installed, in preference order, each probed.
     fn installed(&self) -> Vec<RuntimeFacts>;
 
-    /// Whether `image` exists locally under `runtime`.
-    fn image_present(&self, runtime: &str, image: &str) -> bool;
+    /// Whether a container of `image` under `runtime` shares a directory with
+    /// the host: `ok`, `mismatch: ...` or `unprobed: ...`.
+    fn shared_fs(&self, runtime: &str, image: &str) -> String;
 }
 
 /// The engines a `container` command may be asked about.

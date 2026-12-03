@@ -3216,6 +3216,7 @@ name = "isolation-ports"
 version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
+ "sha2 0.10.9",
 ]
 
 [[package]]

@@ -7,8 +7,10 @@
 //! and its answer is claude's verified shape, as text:
 //!
 //! - an allow: `{"behavior":"allow","updatedInput":<input>}`, the input
-//!   unchanged, and for `allow-session` and `allow-always` the session rule
-//!   too (`updatedPermissions`, destination `session`, verified honoured);
+//!   unchanged, and for `allow-session` the rule for the session
+//!   (`updatedPermissions`, destination `session`), for `allow-always` the
+//!   rule for claude's own `localSettings` (claude writes the repo's
+//!   `.claude/settings.local.json`; verified on 2.1.334);
 //! - a deny: `{"behavior":"deny","message":<text>}`, the user's message, or
 //!   ctxloom's words when she gave none or no answer came in time.
 //!
@@ -143,16 +145,22 @@ impl Diagnostic for Denied {
     }
 }
 
-/// The session rule claude keeps for `rule` (`Bash(rm -rf build/)`): its
-/// tool and its content, destination `session` (P0 Q9); none for a rule
-/// not of that shape.
-pub(crate) fn session_rule(rule: &str) -> Option<Value> {
+/// The rule claude is to keep for `rule` (`Bash(rm -rf build/)`): its tool
+/// and its content, kept at `destination` (`session`, or `localSettings`:
+/// claude writes the repo's `.claude/settings.local.json` itself). None for
+/// a rule not of that shape, and for one with no content: claude stores a
+/// null content as nothing, and an omitted one as the bare tool name, which
+/// allows every call of the tool.
+pub(crate) fn rule_for(rule: &str, destination: &str) -> Option<Value> {
     let (tool, content) = rule.strip_suffix(')')?.split_once('(')?;
+    if tool.is_empty() || content.is_empty() {
+        return None;
+    }
     Some(json!({
         "type": "addRules",
         "rules": [{"toolName": tool, "ruleContent": content}],
         "behavior": "allow",
-        "destination": "session",
+        "destination": destination,
     }))
 }
 
@@ -162,12 +170,17 @@ pub(crate) fn answer_of(approval: &v1::Approval, input: &Value, say: &Say) -> Va
     let deny = |denied: Denied| json!({"behavior": "deny", "message": say(&denied)});
     match (approval.state.as_str(), approval.option_kind.as_str()) {
         ("answered", "allow_once") => json!({"behavior": "allow", "updatedInput": input}),
-        ("answered", "allow_session" | "allow_always") => {
+        ("answered", kind @ ("allow_session" | "allow_always")) => {
+            let destination = if kind == "allow_always" {
+                "localSettings"
+            } else {
+                "session"
+            };
             let rule = approval
                 .options
                 .iter()
                 .find(|option| option.id == approval.option)
-                .and_then(|option| session_rule(&option.rule));
+                .and_then(|option| rule_for(&option.rule, destination));
             let mut allowed = json!({"behavior": "allow", "updatedInput": input});
             if let Some(rule) = rule {
                 allowed["updatedPermissions"] = json!([rule]);

@@ -49,6 +49,13 @@ pub enum LibError {
     /// A library tree could not be walked or a file of it read (step 10c
     /// U13 rework, the scanner).
     Scan { path: String, detail: String },
+    /// More than one `.devcontainer/<folder>/devcontainer.json`, and no
+    /// `.devcontainer/devcontainer.json` or `.devcontainer.json` to say which
+    /// one is the project's: refused, never guessed. `paths` is every one found.
+    DevcontainerAmbiguous { paths: String },
+    /// A `devcontainer.json` that could not be read or is not JSON (comments
+    /// aside).
+    DevcontainerUnreadable { path: String, detail: String },
 }
 
 impl cli_support::ExitClass for LibError {
@@ -60,7 +67,8 @@ impl cli_support::ExitClass for LibError {
             LibError::ProjectUnnamed { .. }
             | LibError::ProjectRootNeeded { .. }
             | LibError::DaemonInstanceHeld { .. }
-            | LibError::DaemonHung { .. } => cli_support::Exit::REFUSED,
+            | LibError::DaemonHung { .. }
+            | LibError::DevcontainerAmbiguous { .. } => cli_support::Exit::REFUSED,
             _ => cli_support::Exit::FAILED,
         }
     }
@@ -87,6 +95,8 @@ impl Diagnostic for LibError {
             LibError::ProjectRootNeeded { .. } => code!("project-root-needed"),
             LibError::Checkout { .. } => code!("checkout"),
             LibError::Scan { .. } => code!("scan"),
+            LibError::DevcontainerAmbiguous { .. } => code!("devcontainer-ambiguous"),
+            LibError::DevcontainerUnreadable { .. } => code!("devcontainer-unreadable"),
             LibError::DaemonInstanceHeld { .. } => code!("daemon-instance-held"),
             LibError::DaemonHung { .. } => code!("daemon-hung"),
         }
@@ -108,7 +118,10 @@ impl Diagnostic for LibError {
             ],
             LibError::ProjectUnnamed { root } => vec![("root", root.as_str().into())],
             LibError::ProjectRootNeeded { cwd } => vec![("cwd", cwd.as_str().into())],
-            LibError::Checkout { path, detail } | LibError::Scan { path, detail } => vec![
+            LibError::DevcontainerAmbiguous { paths } => vec![("paths", paths.as_str().into())],
+            LibError::Checkout { path, detail }
+            | LibError::Scan { path, detail }
+            | LibError::DevcontainerUnreadable { path, detail } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", detail.as_str().into()),
             ],
@@ -162,6 +175,14 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(LibError::Scan {
             path: "/work/app/.ctxloom".to_string(),
             detail: "permission denied".to_string(),
+        }),
+        Box::new(LibError::DevcontainerAmbiguous {
+            paths: "/work/app/.devcontainer/a/devcontainer.json, /work/app/.devcontainer/b/devcontainer.json"
+                .to_string(),
+        }),
+        Box::new(LibError::DevcontainerUnreadable {
+            path: "/work/app/.devcontainer/devcontainer.json".to_string(),
+            detail: "expected value at line 1".to_string(),
         }),
         Box::new(crate::daemon::flush::HeldSetAside {
             session: "brisk-copper-moth".to_string(),

@@ -16,28 +16,6 @@ use daemon_proto::v1;
 use crate::caller::{on_daemon, Caller};
 use crate::client::CallError;
 
-/// An approval's state word, as a settled one is said
-/// (`approvals-approval-settled`'s `how`): `answered (<option>)`,
-/// `expired` or `withdrawn`; none while it waits.
-pub fn settled_how(approval: &v1::Approval) -> Option<String> {
-    match approval.state.as_str() {
-        "answered" => Some(format!("answered ({})", approval.option)),
-        "expired" | "withdrawn" => Some(approval.state.clone()),
-        _ => None,
-    }
-}
-
-/// The refusal of an answer to `approval`, settled already (as the
-/// approvals domain says it), when it is settled.
-pub fn settled_refusal(approval: &v1::Approval) -> Option<CallError> {
-    settled_how(approval).map(|how| {
-        CallError::Refused(Rejection::Approvals(ApprovalsRejection::ApprovalSettled {
-            ask_id: ask_of(approval).to_string(),
-            how,
-        }))
-    })
-}
-
 /// The ask and how it was settled, when `error` is an answer refused for
 /// a settled ask.
 pub fn settled_of(error: &CallError) -> Option<(String, String)> {
@@ -85,17 +63,6 @@ pub trait ApprovalAnswers {
         option: &str,
         message: &str,
     ) -> Result<Answered, CallError>;
-
-    /// `rule`, an `allow-always` of `approval`, written into its asking
-    /// agent's permissions where the daemon says it takes effect: its
-    /// preview when `etag` is none, else the apply against that etag (empty:
-    /// planned and applied in one call).
-    async fn allow_tool(
-        &self,
-        approval: &v1::Approval,
-        rule: &str,
-        etag: Option<&str>,
-    ) -> Result<v1::AllowToolResponse, CallError>;
 }
 
 impl<D: Daemons> Caller<D> {
@@ -117,31 +84,6 @@ impl<D: Daemons> Caller<D> {
             name: name.to_string(),
         })
         .await
-    }
-
-    /// `rule`, an `allow-always` of `approval`, as `AllowTool` writes it, in
-    /// the project the ask is of: previewed when `etag` is none, else
-    /// applied against it. One request id a call, so a retry on a new daemon
-    /// is the same write.
-    pub async fn allow_tool(
-        &self,
-        approval: &v1::Approval,
-        rule: &str,
-        etag: Option<&str>,
-    ) -> Result<v1::AllowToolResponse, CallError> {
-        let project = ApprovalName::parse(&approval.name)
-            .map_or_else(|| self.project.harp().to_string(), |name| name.project);
-        let request = v1::AllowToolRequest {
-            parent: format!("projects/{project}"),
-            agent: approval.agent.clone(),
-            engine: approval.engine.clone(),
-            rule: rule.to_string(),
-            request_id: (self.ids)(),
-            etag: etag.unwrap_or_default().to_string(),
-            validate_only: etag.is_none(),
-            caller: Some(self.context.clone()),
-        };
-        on_daemon!(self, |api| api.allow_tool(request.clone()).await)
     }
 
     /// `session approvals [<harp>]`: this project's waiting asks, under the
@@ -320,15 +262,6 @@ impl<D: Daemons> ApprovalAnswers for Caller<D> {
         message: &str,
     ) -> Result<Answered, CallError> {
         Caller::answer_approval(self, approval, option, message).await
-    }
-
-    async fn allow_tool(
-        &self,
-        approval: &v1::Approval,
-        rule: &str,
-        etag: Option<&str>,
-    ) -> Result<v1::AllowToolResponse, CallError> {
-        Caller::allow_tool(self, approval, rule, etag).await
     }
 }
 

@@ -215,6 +215,7 @@ where
         let refused = |e: tools::ToolArgs| -> tools::Refused { Box::new(e) };
         let failed = |e: daemon_api_client::CallError| -> tools::Refused { Box::new(e) };
         let tool = tools::APPROVAL_PROMPT;
+        tools::check_arguments(tool, args).map_err(refused)?;
         let tool_name = tools::text(tool, args, "tool_name").map_err(refused)?;
         let request_id = tools::text(tool, args, "tool_use_id").map_err(refused)?;
         let input = args.get("input").cloned().ok_or_else(|| {
@@ -459,6 +460,18 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(tools::ToolArgs::Delivery {
             given: "shout".to_string(),
+        }),
+        Box::new(tools::ToolArgs::AgentRequired {
+            agents: "developer: Implements Rust changes".to_string(),
+        }),
+        Box::new(tools::ToolArgs::UnknownArgument {
+            tool: "child_launch".to_string(),
+            argument: "prompt".to_string(),
+        }),
+        Box::new(tools::ToolArgs::ArgumentType {
+            tool: "child_launch".to_string(),
+            argument: "task".to_string(),
+            expected: "string".to_string(),
         }),
     ];
     samples.into_iter().chain(approval::samples()).collect()

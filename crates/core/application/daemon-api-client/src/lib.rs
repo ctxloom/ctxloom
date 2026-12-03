@@ -29,10 +29,10 @@ mod trust;
 mod waker;
 
 pub use ::runs::{LaunchFinding, RunRejection};
-pub use approvals::{ask_of, settled_how, settled_of, settled_refusal, Answered, ApprovalAnswers};
+pub use approvals::{ask_of, settled_of, Answered, ApprovalAnswers};
 pub use caller::{
-    delivery_of, launch_lock_name, Caller, ChildWrites, Launch, ProjectResolver, Written,
-    DELEGATION_LIMIT,
+    delivery_of, launch_lock_name, AgentDescriptions, Caller, ChildWrites, Launch, ProjectResolver,
+    Written, DELEGATION_LIMIT,
 };
 pub use client::{
     newer, reconcile, reconcile_session, resolve, stop, CallError, Reconciled, SkewError,

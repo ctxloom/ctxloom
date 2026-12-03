@@ -3,7 +3,7 @@
 # container/production/ layer the agent specifics — engine CLI install, the
 # ctxloom binary, the build gates — onto this via ARG BASE_IMAGE, so the base is
 # the ONE place the common environment lives (DRY), and the one thing a user
-# replaces to bring their own: set isolation_base to devcontainer (`ctxloom
+# replaces to bring their own: set isolation.base to devcontainer (`ctxloom
 # container scaffold` seeds one from this file) or to an image ref, and the
 # same agent layers build on top of it instead.
 #

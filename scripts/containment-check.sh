@@ -21,7 +21,9 @@
 #      `--userns`, `docker.sock`, `podman.sock` as literals.
 # The Rust rules are ast-grep's (scripts/containment-rules/); comments are not
 # scanned, and code under `#[cfg(test)]`/`#[cfg(any(test, ..))]` is test code.
-# G7, G8, G10-G12 land with the files they govern (r11 7.2-7.3).
+#   G10 one place spawns: inside container-runtime, `Command::new`,
+#      `Spec::new` and `.spawn(` only in exec.rs; no allowance.
+# G7, G8, G11, G12 land with the files they govern (r11 7.2-7.3).
 #
 # Scanned: crates/**/*.rs, crates/**/Cargo.toml, and as user-facing text
 # crates/**/*.ftl, README.md and docs/**/*.md but for docs/reviews, docs/plans
@@ -52,11 +54,13 @@ import fnmatch, json, os, re, subprocess, sys, tomllib
 
 config = sys.argv[1]
 ALLOW = "scripts/containment-allow.txt"
-RULES = {"G1", "G2", "G3", "G4", "G5", "G6", "G9"}
+RULES = {"G1", "G2", "G3", "G4", "G5", "G6", "G9", "G10"}
 ENGINE = re.compile(r"(?i)\b(podman|docker|wsl)")
 ZONE = ("crates/adapters/driven/engine-*", "crates/adapters/driving/*", "crates/*/run-launcher/src/launch.rs")
 ZONE_OUT = ("crates/adapters/driving/container-cli/*",)
 ZONED = {"G2", "G3", "G4", "G5", "G6"}
+SPAWN_CRATE = "crates/adapters/driven/container-runtime/"
+SPAWN_OK = ("exec.rs", ".test.rs")
 
 
 def fail(msg):
@@ -139,6 +143,8 @@ for rule, rid, path, line, text in hits:
     zone = in_zone(path)
     if rule == "G6" and not zone:
         continue
+    if rule == "G10" and not (path.startswith(SPAWN_CRATE) and not path.endswith(SPAWN_OK)):
+        continue
     if zone and rule in ZONED:
         rule, rid = "G6", rid if rid.startswith("G6") else f"G6 ({rid})"
     judged.append((rule, rid, path, line, text))
@@ -159,6 +165,8 @@ if os.path.isfile(ALLOW):
             fail(f"{ALLOW}: unknown rule in '{rules}' (known: {', '.join(sorted(RULES))} or *): {entry}")
         if "G6" in ids:
             fail(f"{ALLOW}: G6, the strict zone, takes no allowance: {entry}")
+        if "G10" in ids:
+            fail(f"{ALLOW}: G10, the one place that spawns, takes no allowance: {entry}")
         if not any(fnmatch.fnmatchcase(p, pattern) for p in all_files):
             fail(f"{ALLOW}: the pattern names no existing file or crate: {entry}")
         entries.append({"pattern": pattern, "ids": ids, "test": why.startswith("test:"), "used": 0, "text": entry})
@@ -167,6 +175,8 @@ found, zone_allowed = [], []
 for rule, rid, path, line, text in judged:
     allowed = False
     for e in entries:
+        if rule == "G10":
+            break
         if not fnmatch.fnmatchcase(path, e["pattern"]):
             continue
         if rule == "G6":

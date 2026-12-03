@@ -16,7 +16,8 @@ delegation:
 shell_timeout:
   default: 30s
   max: 1h
-isolation_base: ctxloom
+isolation:
+  base: ctxloom
 output:
   dir: /var/out
 companions: [acme, beta]

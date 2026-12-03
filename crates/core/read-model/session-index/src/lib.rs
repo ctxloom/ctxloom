@@ -29,6 +29,8 @@ pub mod conversation;
 pub mod log;
 mod retention;
 pub mod stamp;
+#[cfg(test)]
+mod tally;
 mod title;
 mod view;
 
@@ -216,6 +218,10 @@ pub struct SessionIndex {
     /// Every session stream projected, by root: the session as its events
     /// leave it.
     streams: BTreeMap<Vec<u8>, SessionAggregate>,
+    /// The root of each session's stream, by the stable id the root is
+    /// rendered as: what finds a session by its id without rendering every
+    /// root.
+    roots: BTreeMap<String, Vec<u8>>,
     /// Each session's transcript (owner ruling 87a), by root: its folding
     /// and the text so far.
     transcripts: BTreeMap<Vec<u8>, Folded>,
@@ -327,6 +333,9 @@ impl SessionIndex {
         if book.pages.is_empty() {
             return Ok(());
         }
+        if !self.streams.contains_key(&root) && !self.transcripts.contains_key(&root) {
+            self.roots.insert(uuid_text(&root), root.clone());
+        }
         let mut session = self.streams.remove(&root).unwrap_or_default();
         let mut closed = false;
         for page in &book.pages {
@@ -358,7 +367,9 @@ impl SessionIndex {
             self.handed(&root, &event, recorded);
             self.transcribe(&root, page.sequence, recorded, &event);
         }
-        if !closed {
+        if closed {
+            self.roots.remove(&uuid_text(&root));
+        } else {
             self.streams.insert(root, session);
         }
         Ok(())
@@ -497,19 +508,28 @@ impl SessionIndex {
     /// session has no capture event (or no such session).
     ///
     pub fn transcript(&self, id: &str) -> Option<Vec<daemon_proto::v1::LogEntry>> {
+        self.entries_of(id).map(|entries| {
+            #[cfg(test)]
+            tally::cloned(entries.len());
+            entries.to_vec()
+        })
+    }
+
+    /// The transcript of the session with the stable id `id`, as it is held:
+    /// none when it holds no line.
+    fn entries_of(&self, id: &str) -> Option<&[daemon_proto::v1::LogEntry]> {
+        let root = self.roots.get(id)?;
         self.transcripts
-            .iter()
-            .find(|(root, _)| uuid_text(root) == id)
-            .map(|(_, folded)| folded.entries.clone())
+            .get(root)
+            .map(|folded| folded.entries.as_slice())
             .filter(|entries| !entries.is_empty())
     }
 
     /// The session with the stable id `id`.
     pub fn find_by_id(&self, id: &str) -> Option<SessionRecord> {
-        self.streams
-            .iter()
-            .map(|(root, session)| self.record_of(root, session))
-            .find(|r| r.id == id)
+        let root = self.roots.get(id)?;
+        let session = self.streams.get(root)?;
+        Some(self.record_of(root, session))
     }
 }
 
@@ -522,8 +542,13 @@ impl SessionIndex {
     /// `projects/{project}/sessions/{session}`; empty while its project has
     /// no harp.
     pub fn name_of(&self, record: &SessionRecord) -> String {
-        self.project_harp(&record.project_id)
-            .and_then(|project| sessions::SessionName::new(project, &record.harp).ok())
+        self.name_in(&record.project_id, &record.harp)
+    }
+
+    /// The resource name of the session `harp` of the project `project_id`.
+    fn name_in(&self, project_id: &str, harp: &str) -> String {
+        self.project_harp(project_id)
+            .and_then(|project| sessions::SessionName::new(project, harp).ok())
             .map(|name| name.to_string())
             .unwrap_or_default()
     }
@@ -531,8 +556,13 @@ impl SessionIndex {
     /// The resource name of the session `session` refers to, where the index
     /// holds it.
     pub fn name_of_ref(&self, session: &SessionRef) -> String {
-        self.find_by_id(&session.session)
-            .map(|record| self.name_of(&record))
+        self.roots
+            .get(&session.session)
+            .and_then(|root| self.streams.get(root))
+            .map(|held| {
+                let state = held.state();
+                self.name_in(&state.project_id, &state.harp)
+            })
             .unwrap_or_default()
     }
 
@@ -542,8 +572,7 @@ impl SessionIndex {
     /// `session rename` set (S55) beside the first-prompt summary.
     pub fn resource(&self, record: &SessionRecord) -> daemon_proto::v1::Session {
         let summary = self
-            .transcript(&record.id)
-            .as_deref()
+            .entries_of(&record.id)
             .and_then(title_of)
             .unwrap_or_default();
         daemon_proto::v1::Session {
@@ -691,6 +720,8 @@ impl ProjectorHandler for SessionIndexes {
 
 /// The record of the session folded from the stream rooted at `root`.
 fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
+    #[cfg(test)]
+    tally::record();
     let state = session.state();
     SessionRecord {
         id: uuid_text(root),
@@ -723,6 +754,8 @@ fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
 /// A stream root as a UUID's hyphenated text; its hex where it is not 16
 /// bytes.
 fn uuid_text(root: &[u8]) -> String {
+    #[cfg(test)]
+    tally::id();
     let hex: String = root.iter().map(|b| format!("{b:02x}")).collect();
     if hex.len() != 32 {
         return hex;

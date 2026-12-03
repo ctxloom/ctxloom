@@ -10,7 +10,6 @@ use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
 use super::{drive, Display, Input, TopAnswers, BATCH};
-use crate::approvals::AlwaysPlan;
 use crate::screen::{Frame, Key};
 use crate::top::{Top, TopFeed, TopSource, Within};
 use crate::Failure;
@@ -121,26 +120,14 @@ impl TopSource for Source {
 
 #[derive(Default)]
 struct Answers {
-    answered: RefCell<Vec<(String, bool)>>,
+    answered: RefCell<Vec<String>>,
     /// `send`, `close` and `stop` as they were asked.
     acted: RefCell<Vec<String>>,
 }
 
 impl TopAnswers for Answers {
-    fn preview(&self, _: &v1::Approval, option: &str) -> Result<Option<AlwaysPlan>, String> {
-        Ok((option == "allow-always").then(|| AlwaysPlan {
-            path: ".ctxloom/config.yaml".to_string(),
-            key: "agents.default.engines.claude-code.permissions".to_string(),
-            rule: "Bash(rm -rf build/)".to_string(),
-            document: "{}".to_string(),
-            ..AlwaysPlan::default()
-        }))
-    }
-
-    fn answer(&self, _: &v1::Approval, option: &str, write_rule: bool) -> Result<String, String> {
-        self.answered
-            .borrow_mut()
-            .push((option.to_string(), write_rule));
+    fn answer(&self, _: &v1::Approval, option: &str) -> Result<String, String> {
+        self.answered.borrow_mut().push(option.to_string());
         Ok(format!("answered {option}"))
     }
 
@@ -156,6 +143,26 @@ impl TopAnswers for Answers {
             .borrow_mut()
             .push(format!("title {session} {title}"));
         Ok("titled".to_string())
+    }
+
+    fn agent_descriptions(&self, project: &str) -> Result<Vec<(String, String)>, String> {
+        self.acted.borrow_mut().push(format!("agents {project}"));
+        Ok(vec![(
+            "reviewer".to_string(),
+            "Reviews a change".to_string(),
+        )])
+    }
+
+    fn describe_agent(
+        &self,
+        project: &str,
+        agent: &str,
+        description: &str,
+    ) -> Result<String, String> {
+        self.acted
+            .borrow_mut()
+            .push(format!("describe {project} {agent} {description}"));
+        Ok("described".to_string())
     }
 
     fn retitle(&self, session: &str) -> Result<String, String> {
@@ -194,6 +201,7 @@ impl Display for Scripted {
             asks: frame.asks.clone(),
             log_title: frame.log_title.clone(),
             log: frame.log.clone(),
+            details: frame.details.clone(),
             alerts: frame.alerts.clone(),
             bell: frame.bell,
             small: frame.small.clone(),
@@ -292,10 +300,7 @@ fn a_digit_in_the_asks_answers_as_the_user_and_the_screen_says_so() {
         vec![quit()],
     ];
     let (frames, _, answers) = run(&[], script);
-    assert_eq!(
-        *answers.answered.borrow(),
-        [("allow-once".to_string(), false)]
-    );
+    assert_eq!(*answers.answered.borrow(), ["allow-once".to_string()]);
     let last = frames.last().unwrap();
     assert!(
         last.status.iter().any(|l| l == "answered allow-once"),
@@ -305,22 +310,13 @@ fn a_digit_in_the_asks_answers_as_the_user_and_the_screen_says_so() {
 }
 
 #[test]
-fn an_allow_always_is_shown_first_and_written_only_on_a_yes() {
-    let script = vec![
-        vec![key(Key::Down), key(Key::Digit(2))],
-        vec![key(Key::Char('n'))],
-        vec![key(Key::Digit(2))],
-        vec![key(Key::Char('y'))],
-        vec![quit()],
-    ];
+fn an_allow_always_is_answered_at_once_and_never_asked_first() {
+    let script = vec![vec![key(Key::Down), key(Key::Digit(2))], vec![quit()]];
     let (frames, _, answers) = run(&[], script);
     assert!(frames
         .iter()
-        .any(|f| f.status.iter().any(|l| l.contains("[y/N]"))));
-    assert_eq!(
-        *answers.answered.borrow(),
-        [("allow-always".to_string(), true)]
-    );
+        .all(|f| f.status.iter().all(|l| !l.contains("[y/N]"))));
+    assert_eq!(*answers.answered.borrow(), ["allow-always".to_string()]);
 }
 
 #[test]
@@ -678,11 +674,7 @@ fn the_text_seam_says_in_every_frame_how_many_input_lines_were_consumed() {
 struct Refusing;
 
 impl TopAnswers for Refusing {
-    fn preview(&self, _: &v1::Approval, _: &str) -> Result<Option<AlwaysPlan>, String> {
-        Ok(None)
-    }
-
-    fn answer(&self, _: &v1::Approval, _: &str, _: bool) -> Result<String, String> {
+    fn answer(&self, _: &v1::Approval, _: &str) -> Result<String, String> {
         Err("ask-a is not answerable here".to_string())
     }
 }
@@ -830,6 +822,39 @@ fn test_resize_lines_are_not_mistaken_for_malformed_ones() {
     assert_eq!(resized("resize 70000x24"), None);
 }
 
+// With the details open the screen reads the agent's description from the
+// daemon (`TopAnswers::agent_descriptions`), shows it, and `a` writes the
+// one typed through the call `agent edit --description` makes
+// (`TopAnswers::describe_agent`); the description is then read again.
+#[test]
+fn test_the_agent_description_is_read_shown_and_written_from_the_details() {
+    let script = vec![
+        vec![key(Key::Down), key(Key::Char('d'))],
+        vec![
+            key(Key::Char('a')),
+            Input::Line("Reviews a Rust change".to_string()),
+        ],
+        vec![quit()],
+    ];
+    let (frames, _, answers) = run(&[], script);
+    let acted = answers.acted.borrow();
+    assert!(
+        acted.contains(&"describe projects/p reviewer Reviews a Rust change".to_string()),
+        "{acted:?}"
+    );
+    let reads = acted.iter().filter(|a| a.starts_with("agents ")).count();
+    assert_eq!(
+        reads, 2,
+        "read once to show, once more after the write: {acted:?}"
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|f| f.details.join("\n").contains("Reviews a change")),
+        "the description was shown"
+    );
+}
+
 // Top's title edit and retitle go to the same client calls `session rename`
 // and `session retitle` make (`TopAnswers::title`, `retitle`); Esc writes none.
 #[test]
@@ -955,10 +980,7 @@ fn test_the_default_clock_is_the_systems_and_the_seams_runs_ahead_by_its_offset(
 fn test_the_default_answers_refuse_a_message_a_close_and_a_stop() {
     struct Bare;
     impl TopAnswers for Bare {
-        fn preview(&self, _: &v1::Approval, _: &str) -> Result<Option<AlwaysPlan>, String> {
-            Ok(None)
-        }
-        fn answer(&self, _: &v1::Approval, _: &str, _: bool) -> Result<String, String> {
+        fn answer(&self, _: &v1::Approval, _: &str) -> Result<String, String> {
             Ok(String::new())
         }
     }

@@ -384,6 +384,63 @@ impl<D: Daemons> Caller<D> {
         on_daemon!(self, |api| api.list_sessions(request.clone()).await)
     }
 
+    /// This caller's project's agents, each its id and what it says it is
+    /// for (empty, nothing), in the daemon's order: what a launch that named
+    /// no agent is refused with.
+    pub async fn agents(&self) -> Result<Vec<(String, String)>, CallError> {
+        self.agents_of(&self.project.to_string()).await
+    }
+
+    /// The agents of `project` (its parent name, `projects/<p>`), as
+    /// [`Caller::agents`] reads them.
+    pub async fn agents_of(&self, project: &str) -> Result<Vec<(String, String)>, CallError> {
+        let request = v1::ListAgentsRequest {
+            parent: project.to_string(),
+            caller: Some(self.context.clone()),
+            ..v1::ListAgentsRequest::default()
+        };
+        let listed = on_daemon!(self, |api| api.list_agents(request.clone()).await)?;
+        Ok(listed
+            .answer
+            .agents
+            .into_iter()
+            .map(|agent| {
+                let id = agent
+                    .name
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                (id, agent.description)
+            })
+            .collect())
+    }
+
+    /// `agent edit --description`: `agent` of `project` (its parent name)
+    /// given `description` in the project's own config, the Agent named by
+    /// its resource name and the mask naming the one field.
+    pub async fn describe_agent(
+        &self,
+        project: &str,
+        agent: &str,
+        description: &str,
+    ) -> Result<(), CallError> {
+        let request = v1::UpdateAgentRequest {
+            agent: Some(v1::Agent {
+                name: format!("{project}/agents/{agent}"),
+                description: description.to_string(),
+                ..<v1::Agent as Default>::default()
+            }),
+            update_mask: Some(daemon_proto::google::protobuf::FieldMask {
+                paths: vec!["description".to_string()],
+            }),
+            request_id: (self.ids)(),
+            caller: Some(self.context.clone()),
+            ..v1::UpdateAgentRequest::default()
+        };
+        on_daemon!(self, |api| api.update_agent(request.clone()).await).map(drop)
+    }
+
     /// `session_show`: the session `target` names.
     pub async fn get_session(&self, target: &str) -> Result<v1::Session, CallError> {
         let name = self.target(target)?;
@@ -1157,6 +1214,37 @@ struct LaunchInto<'a> {
     target: Option<&'a v1::Project>,
     /// The title the child is launched with.
     title: Option<&'a str>,
+}
+
+/// What `top` asks of the daemon about the agents of the sessions it shows.
+#[allow(async_fn_in_trait)]
+pub trait AgentDescriptions {
+    /// The agents of `project` (`projects/<p>`), each its id and what it says
+    /// it is for.
+    async fn agent_descriptions(&self, project: &str) -> Result<Vec<(String, String)>, CallError>;
+
+    /// `agent edit --description` of `agent` of `project`.
+    async fn describe(
+        &self,
+        project: &str,
+        agent: &str,
+        description: &str,
+    ) -> Result<(), CallError>;
+}
+
+impl<D: Daemons> AgentDescriptions for Caller<D> {
+    async fn agent_descriptions(&self, project: &str) -> Result<Vec<(String, String)>, CallError> {
+        self.agents_of(project).await
+    }
+
+    async fn describe(
+        &self,
+        project: &str,
+        agent: &str,
+        description: &str,
+    ) -> Result<(), CallError> {
+        self.describe_agent(project, agent, description).await
+    }
 }
 
 /// The child verbs a command sends as the user (`session launch|send|clear|

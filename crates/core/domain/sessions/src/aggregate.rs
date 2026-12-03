@@ -33,9 +33,9 @@ use crate::{
 };
 use crate::{
     daemon, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
-    ClearRequested, CloseSession, DelegationLimit, EndChild, ForgetChild, LaunchChild, MessageSent,
-    NoOpenIncarnation, NotOwner, OwnerIsClosed, RecordChildLaunchFailed, SendMessage,
-    SessionClosed, SessionIsClosed, UntrustedTarget, UrgencyUnsupported,
+    ClearRequested, CloseSession, DelegationLimit, DeliveryUnsupported, EndChild, ForgetChild,
+    LaunchChild, MessageSent, NoOpenIncarnation, NotOwner, OwnerIsClosed, RecordChildLaunchFailed,
+    SendMessage, SessionClosed, SessionIsClosed, SessionNotWakeable, UntrustedTarget,
 };
 use crate::{title_retry_due, TitleRetryDue};
 use crate::{
@@ -302,7 +302,13 @@ impl SessionAggregate {
     /// open owes the next incarnation in the same decision (M2).
     #[handles_cmd(
         SendMessage,
-        refuses(NoSession, SessionIsClosed, NotOwner, UrgencyUnsupported)
+        refuses(
+            NoSession,
+            SessionIsClosed,
+            NotOwner,
+            DeliveryUnsupported,
+            SessionNotWakeable
+        )
     )]
     fn send_message(
         &self,
@@ -315,7 +321,7 @@ impl SessionAggregate {
                 SessionRejection,
                 rejection,
                 Refuses<Self, SendMessage>,
-                [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, NotOwner{requester} => NotOwner, UrgencyUnsupported{urgency} => UrgencyUnsupported]
+                [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, NotOwner{requester} => NotOwner, DeliveryUnsupported{delivery, engine, takes} => DeliveryUnsupported, NotWakeable{harp} => SessionNotWakeable]
             )
         })?;
         let emit = Emit::of(sent);

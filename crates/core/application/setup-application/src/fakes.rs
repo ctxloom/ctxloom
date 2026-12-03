@@ -412,7 +412,7 @@ pub(crate) fn world_of(
 /// Each acknowledgement a fake inbox recorded: its ids and its wake.
 pub(crate) type Deliveries = std::sync::Arc<std::sync::Mutex<Vec<(Vec<String>, String)>>>;
 
-/// Each call a hook made: its hook, urgencies and budget.
+/// Each call a hook made: its hook, deliveries and budget.
 pub(crate) type Asked = Arc<std::sync::Mutex<Vec<(String, Vec<String>, usize)>>>;
 
 /// A daemon as a hook's one call reaches it (`DeliverHookContext`): the
@@ -428,7 +428,7 @@ pub(crate) struct Inbox {
     pub(crate) refusing: bool,
     /// What the session is owed (U13).
     pub(crate) owed: String,
-    /// Each call's hook, urgencies and budget, in order.
+    /// Each call's hook, deliveries and budget, in order.
     pub(crate) asked: Asked,
 }
 
@@ -436,17 +436,17 @@ impl crate::HookContexts for Inbox {
     fn hook_context(
         &self,
         hook: &str,
-        urgencies: &[&str],
+        deliveries: &[&str],
         _wake: &str,
         budget: usize,
     ) -> Option<crate::HookCarried> {
         self.asked.lock().unwrap().push((
             hook.to_string(),
-            urgencies.iter().map(ToString::to_string).collect(),
+            deliveries.iter().map(ToString::to_string).collect(),
             budget,
         ));
         let pending = self.pending.lock().unwrap().clone()?;
-        let offered = crate::messages_context(&pending, urgencies, "amber-quiet-heron", budget);
+        let offered = crate::messages_context(&pending, deliveries, "amber-quiet-heron", budget);
         Some(crate::HookCarried {
             context: crate::compose_context(&[&offered.context, &self.owed]),
             offered: offered.ids,

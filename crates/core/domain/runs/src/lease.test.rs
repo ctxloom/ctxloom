@@ -420,7 +420,8 @@ fn a_lapsed_lease_fails_each_open_turn_before_it_ends_the_run() {
         prompt_ref: "prompt:1".to_string(),
         resume: false,
         message_ids: vec!["m-1".to_string()],
-        urgency: crate::TurnUrgency::Wake,
+        delivery: crate::TurnDelivery::Wake,
+        requester: None,
     })
     .unwrap();
     let alarm = reached(&run);

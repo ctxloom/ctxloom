@@ -432,13 +432,19 @@ fn a_resume_of_a_closed_session_reopens_it_then_owes_the_next_incarnation() {
 fn a_reopened_session_takes_messages_again() {
     let mut session = bound_ended_and_closed();
     session.run(resume("")).unwrap();
+    session.fact(
+        crate::RecordWatchOpened {
+            watcher: "mcp:1".to_string(),
+        },
+        "watch:s:mcp:1:open",
+    );
     let sent = session.run(crate::SendMessage {
         message_id: "m1".to_string(),
-        urgency: crate::Urgency::Inform,
+        delivery: crate::Delivery::Wake,
         text: "after the reopen".to_string(),
         requester: None,
-        supported: vec![crate::Urgency::Inform],
         in_reply_to: None,
+        record_unwakeable: false,
     });
     assert!(sent.is_ok(), "{sent:?}");
 }

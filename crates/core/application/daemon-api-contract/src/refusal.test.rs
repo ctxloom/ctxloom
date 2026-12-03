@@ -408,29 +408,6 @@ fn a_deps_decline_rides_as_its_cause_and_a_failure_keeps_its_words() {
     assert!(matches!(failed, ApiError::Diagnosed { .. }), "{failed:?}");
 }
 
-// An etag that is not a number is told in the daemon's own words, exit 48
-// (a decline), never a failure.
-#[test]
-fn an_etag_that_is_not_a_number_is_the_daemons_refusal() {
-    let invalid = Any::from_msg(&v1::EtagInvalid {
-        etag: "abc".to_string(),
-    })
-    .unwrap();
-    let rejection = rejection_of(&invalid);
-    assert_eq!(
-        rejection,
-        Some(Rejection::Api(ApiRejection::EtagInvalid {
-            etag: "abc".to_string()
-        }))
-    );
-    assert_eq!(
-        exit_code::ExitClass::exit(&ApiRejection::EtagInvalid {
-            etag: "abc".to_string()
-        }),
-        exit_code::Exit::REFUSED
-    );
-}
-
 // Step 10c U10: a setup use case's error is the call's, never in band: a
 // decline its typed refusal `SetupDeclined`, fatal findings
 // `SetupFatalFindings`, each its cause's own code and args; a failure said
@@ -468,10 +445,6 @@ fn a_setup_error_is_the_calls_typed_refusal_or_failure_at_its_own_exit() {
 fn the_session_actions_refusals_read_back_as_the_apis() {
     let harp = "brisk-copper-moth".to_string();
     let cases = [
-        (
-            Any::from_msg(&v1::SessionIsInformOnly { harp: harp.clone() }).unwrap(),
-            ApiRejection::WakeInformOnly { harp: harp.clone() },
-        ),
         (
             Any::from_msg(&v1::PrimaryIsNotHosted { harp: harp.clone() }).unwrap(),
             ApiRejection::PrimaryNotHosted { harp: harp.clone() },

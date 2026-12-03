@@ -131,6 +131,10 @@ pub fn session(session: &v1::Session) -> Value {
         )
         .message("grant", session.grant.as_ref().map(grant))
         .message("last_failure", session.last_failure.as_ref().map(failure))
+        .message(
+            "last_interruption",
+            session.last_interruption.as_ref().map(interruption),
+        )
         .flag("wakeable", session.wakeable)
         .text("wake", &session.wake)
         .text("agent", &session.agent)
@@ -191,6 +195,14 @@ fn failure(failure: &v1::SessionFailure) -> Value {
         .done()
 }
 
+fn interruption(cut: &v1::SessionInterruption) -> Value {
+    Fields::default()
+        .text("by", &cut.by)
+        .text("cause", &cut.cause)
+        .text("output", &cut.output)
+        .done()
+}
+
 fn rotation(rotation: &v1::SessionRotation) -> Value {
     Fields::default()
         .text("native_id", &rotation.native_id)
@@ -202,7 +214,7 @@ fn rotation(rotation: &v1::SessionRotation) -> Value {
 fn pending(message: &v1::PendingMessage) -> Value {
     Fields::default()
         .text("message_id", &message.message_id)
-        .text("urgency", &message.urgency)
+        .text("delivery", &message.delivery)
         .text("text", &message.text)
         .text("sender", &message.sender)
         .done()

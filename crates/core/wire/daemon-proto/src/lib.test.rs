@@ -142,3 +142,20 @@ fn test_a_callers_debug_names_its_variables_and_shows_no_value() {
     }
     assert!(format!("{caller:?}").contains("/work/demo"));
 }
+
+// The approval's `agent` (field 17) is dropped: an approval stored or served
+// with it still decodes, the rest intact, and the field is no longer carried.
+#[test]
+fn an_approval_with_the_dropped_agent_field_still_decodes_without_it() {
+    use prost::Message;
+    let current = v1::Approval {
+        name: "projects/p/approvals/a".to_string(),
+        timeout_seconds: 30,
+        ..v1::Approval::default()
+    };
+    let mut old = current.encode_to_vec();
+    prost::encoding::string::encode(17, &"reviewer".to_string(), &mut old);
+    let read = v1::Approval::decode(old.as_slice()).expect("an old approval decodes");
+    assert_eq!(read, current);
+    assert_eq!(read.encode_to_vec(), current.encode_to_vec());
+}

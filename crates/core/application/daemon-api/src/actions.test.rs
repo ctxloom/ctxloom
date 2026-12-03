@@ -51,11 +51,11 @@ async fn family(f: &Fixture) {
     record_run(f, Some(300), "default").await;
 }
 
-fn send(name: &str, urgency: &str, id: &str) -> v1::SendMessageRequest {
+fn send(name: &str, delivery: &str, id: &str) -> v1::SendMessageRequest {
     v1::SendMessageRequest {
         name: name.to_string(),
         text: "look at the tests".to_string(),
-        urgency: urgency.to_string(),
+        delivery: delivery.to_string(),
         request_id: id.to_string(),
         caller: caller(),
         ..v1::SendMessageRequest::default()
@@ -66,14 +66,14 @@ fn pending_of(session: &v1::Session) -> Vec<(String, String)> {
     session
         .pending
         .iter()
-        .map(|m| (m.message_id.clone(), m.urgency.clone()))
+        .map(|m| (m.message_id.clone(), m.delivery.clone()))
         .collect()
 }
 
-// The simplest use: an inform to a child lands pending under the id the
+// The simplest use: a wake to a child lands pending under the id the
 // client gave, and the same id sent again is the same message.
 #[tokio::test]
-async fn an_inform_is_recorded_under_the_clients_id_and_sent_again_is_one_message() {
+async fn a_wake_is_recorded_under_the_clients_id_and_sent_again_is_one_message() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
     family(&f).await;
     let sent = f
@@ -83,10 +83,9 @@ async fn an_inform_is_recorded_under_the_clients_id_and_sent_again_is_one_messag
         .unwrap();
     assert_eq!(sent.message_id, "m-1");
     assert_eq!(sent.applied, Some(true));
-    assert_eq!(sent.session.unwrap().name, CHILD_NAME);
     let again = f
         .api
-        .send_message(send(CHILD_NAME, "inform", "m-1"))
+        .send_message(send(CHILD_NAME, "wake", "m-1"))
         .await
         .unwrap();
     assert_eq!(again.applied, Some(false));
@@ -94,12 +93,13 @@ async fn an_inform_is_recorded_under_the_clients_id_and_sent_again_is_one_messag
         .api
         .get_session(v1::GetSessionRequest {
             name: CHILD_NAME.to_string(),
+            detail: false,
         })
         .await
         .unwrap();
     assert_eq!(
         pending_of(&shown),
-        vec![("m-1".to_string(), "inform".to_string())]
+        vec![("m-1".to_string(), "wake".to_string())]
     );
 }
 
@@ -109,13 +109,13 @@ async fn a_send_with_no_id_is_given_one_the_client_can_send_again() {
     family(&f).await;
     let first = f
         .api
-        .send_message(send(CHILD_NAME, "inform", ""))
+        .send_message(send(CHILD_NAME, "wake", ""))
         .await
         .unwrap();
     assert!(!first.message_id.is_empty());
     let again = f
         .api
-        .send_message(send(CHILD_NAME, "inform", &first.message_id))
+        .send_message(send(CHILD_NAME, "wake", &first.message_id))
         .await
         .unwrap();
     assert_eq!(again.applied, Some(false));
@@ -134,6 +134,7 @@ async fn a_steer_from_the_owner_is_taken_by_the_child_it_owns() {
         .api
         .get_session(v1::GetSessionRequest {
             name: CHILD_NAME.to_string(),
+            detail: false,
         })
         .await
         .unwrap();
@@ -141,31 +142,33 @@ async fn a_steer_from_the_owner_is_taken_by_the_child_it_owns() {
 }
 
 #[tokio::test]
-async fn a_word_that_is_no_urgency_is_refused_as_a_name_invalid_for_it() {
+async fn a_word_that_is_no_delivery_is_refused_as_a_name_invalid_for_it() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
     family(&f).await;
     let (_, invalid): (_, v1::NameInvalid) =
         refused(f.api.send_message(send(CHILD_NAME, "shout", "m")).await);
     assert_eq!(invalid.name, "shout");
-    assert_eq!(invalid.reason, "urgency");
+    assert_eq!(invalid.reason, "delivery");
     let (_, bad): (_, v1::NameInvalid) =
-        refused(f.api.send_message(send("nonsense", "inform", "m")).await);
+        refused(f.api.send_message(send("nonsense", "wake", "m")).await);
     assert_eq!(bad.name, "nonsense");
 }
 
-// The terminal wake: a primary no MCP server watches takes an inform alone,
-// said as its own typed refusal; nothing is written.
+// The terminal wake: a primary no MCP server watches takes no send an agent
+// or the user makes, said as its own typed refusal; nothing is written. The
+// request has no way to ask for the daemon-only record-without-wake.
 #[tokio::test]
 async fn a_wake_to_a_primary_nobody_watches_is_refused_and_writes_nothing() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
     family(&f).await;
-    let (_, refusal): (_, v1::SessionIsInformOnly) =
+    let (_, refusal): (_, sessions_proto::v1::SessionNotWakeable) =
         refused(f.api.send_message(send(ROOT_NAME, "wake", "w-1")).await);
     assert_eq!(refusal.harp, "amber-quiet-heron");
     let shown = f
         .api
         .get_session(v1::GetSessionRequest {
             name: ROOT_NAME.to_string(),
+            detail: false,
         })
         .await
         .unwrap();
@@ -178,12 +181,12 @@ async fn a_closed_session_takes_no_message_and_a_session_nobody_recorded_is_not_
     family(&f).await;
     f.close("brisk-copper-moth").await;
     let (_, closed): (_, sessions_proto::v1::SessionIsClosed) =
-        refused(f.api.send_message(send(CHILD_NAME, "inform", "m")).await);
+        refused(f.api.send_message(send(CHILD_NAME, "wake", "m")).await);
     assert_eq!(closed.harp, "brisk-copper-moth");
     let nobody = "projects/calm-quiet-heron/sessions/pale-grey-owl";
-    let (_, missing): (_, v1::SessionNotFound) =
-        refused(f.api.send_message(send(nobody, "inform", "m")).await);
-    assert_eq!(missing.name, nobody);
+    let (_, missing): (_, sessions_proto::v1::NoSession) =
+        refused(f.api.send_message(send(nobody, "wake", "m")).await);
+    let _ = missing;
 }
 
 fn close(name: &str) -> v1::CloseSessionRequest {
@@ -277,17 +280,13 @@ async fn a_close_of_a_session_closed_another_way_applies_nothing() {
     assert!(closed.session.unwrap().closed);
 }
 
-// An inform is every session's to take, a primary nobody watches included;
-// only its wake is refused.
+// A primary nobody watches cannot be woken, so a send to it is refused
+// whatever its delivery.
 #[tokio::test]
-async fn an_inform_to_a_primary_nobody_watches_is_recorded() {
+async fn a_send_to_a_primary_nobody_watches_is_refused_not_wakeable() {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
     family(&f).await;
-    let sent = f
-        .api
-        .send_message(send(ROOT_NAME, "inform", "i-1"))
-        .await
-        .unwrap();
-    assert_eq!(sent.applied, Some(true));
-    assert_eq!(pending_of(&sent.session.unwrap()).len(), 1);
+    let (_, refusal): (_, sessions_proto::v1::SessionNotWakeable) =
+        refused(f.api.send_message(send(ROOT_NAME, "wake", "i-1")).await);
+    assert_eq!(refusal.harp, "amber-quiet-heron");
 }

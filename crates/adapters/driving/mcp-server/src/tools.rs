@@ -157,7 +157,7 @@ pub fn tools() -> Vec<Tool> {
                 json!({
                     "to": {"type": "string", "description": "Who gets it: a session's harp in this project, its full name projects/<project>/sessions/<session>, or `parent` for your owner"},
                     "text": {"type": "string", "description": "The message"},
-                    "urgency": {"type": "string", "enum": ["inform", "wake", "steer"], "description": "Default inform"},
+                    "delivery": {"type": "string", "enum": ["wake", "steer", "urgent", "interrupt"], "description": "Default wake"},
                     "in_reply_to": {"type": "string", "description": "The id of the message you answer"}
                 }),
                 &["to", "text"],
@@ -222,8 +222,8 @@ pub enum ToolArgs {
     Missing { tool: String, argument: String },
     /// No tool of that name is offered.
     Unknown { tool: String },
-    /// An urgency that is none of the three words.
-    Urgency { given: String },
+    /// A delivery that is none of the four words.
+    Delivery { given: String },
     /// `child_launch` named no agent: a session chooses its child's agent by
     /// purpose, and the project's default is the user's. `agents` lists each
     /// agent, one per line, with what it is for.
@@ -251,7 +251,7 @@ impl Diagnostic for ToolArgs {
         match self {
             ToolArgs::Missing { .. } => code!("argument-missing"),
             ToolArgs::Unknown { .. } => code!("unknown-tool"),
-            ToolArgs::Urgency { .. } => code!("urgency-invalid"),
+            ToolArgs::Delivery { .. } => code!("delivery-invalid"),
             ToolArgs::AgentRequired { .. } => code!("agent-required"),
             ToolArgs::UnknownArgument { .. } => code!("unknown-argument"),
             ToolArgs::ArgumentType { .. } => code!("argument-type"),
@@ -265,7 +265,7 @@ impl Diagnostic for ToolArgs {
                 ("argument", argument.as_str().into()),
             ],
             ToolArgs::Unknown { tool } => vec![("tool", tool.as_str().into())],
-            ToolArgs::Urgency { given } => vec![("given", given.as_str().into())],
+            ToolArgs::Delivery { given } => vec![("given", given.as_str().into())],
             ToolArgs::AgentRequired { agents } => vec![("agents", agents.as_str().into())],
             ToolArgs::UnknownArgument { tool, argument } => vec![
                 ("tool", tool.as_str().into()),
@@ -476,14 +476,14 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
         "message_send" => {
             let to = text(tool, args, "to").map_err(refused)?;
             let body = text(tool, args, "text").map_err(refused)?;
-            let urgency = match args.get("urgency").and_then(Value::as_str) {
-                None => daemon_api_client::urgency_of("inform"),
-                Some(word) => daemon_api_client::urgency_of(word),
+            let delivery = match args.get("delivery").and_then(Value::as_str) {
+                None => daemon_api_client::delivery_of("wake"),
+                Some(word) => daemon_api_client::delivery_of(word),
             }
             .ok_or_else(|| {
-                refused(ToolArgs::Urgency {
+                refused(ToolArgs::Delivery {
                     given: args
-                        .get("urgency")
+                        .get("delivery")
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_string(),
@@ -495,7 +495,7 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
                 other => other.to_string(),
             };
             let written = caller
-                .message(&target, urgency, body, None, reply)
+                .message(&target, delivery, body, None, reply)
                 .await
                 .map_err(failed)?;
             Ok(vec![

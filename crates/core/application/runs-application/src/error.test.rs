@@ -89,7 +89,8 @@ mod domains {
             prompt_ref: "p".to_string(),
             resume: false,
             message_ids: Vec::new(),
-            urgency: runs::TurnUrgency::Wake,
+            delivery: runs::TurnDelivery::Wake,
+            requester: None,
         });
         assert_eq!(
             refused(to("runs", queue)).await,

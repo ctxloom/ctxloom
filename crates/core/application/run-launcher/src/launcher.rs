@@ -540,6 +540,24 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 .await?;
                 Outcome::Failed { class, detail }
             }
+            // A one-shot is never cut by a message: only a child is.
+            TurnOutcome::Cut { .. } => {
+                let detail = "the turn was cut".to_string();
+                self.record(
+                    who,
+                    RunnerFact::TurnFailed(runs::RecordTurnFailed {
+                        turn: TURN,
+                        class: failure_class(FailureClass::Interrupted),
+                        detail: detail.clone(),
+                        message_ids: Vec::new(),
+                    }),
+                )
+                .await?;
+                Outcome::Failed {
+                    class: FailureClass::Interrupted,
+                    detail,
+                }
+            }
         };
         let signal = output.exit.signal.unwrap_or(0);
         if deferred {

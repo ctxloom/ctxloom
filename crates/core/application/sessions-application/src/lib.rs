@@ -15,7 +15,6 @@ mod projects;
 mod purge;
 mod registry;
 mod types;
-mod urgency;
 
 use coded_diagnostic::Report;
 
@@ -43,12 +42,11 @@ pub use registry::{registry, DEFAULT_RETENTION_DAYS};
 pub use session_index::{
     stamp, Captured, PendingMessage, SessionRecord, State, View, NO_SUMMARY, STATES,
 };
-/// A pending message's urgency, and its word (D12), for a renderer.
-pub use sessions::{urgency_word, Urgency};
+/// A pending message's delivery, and its word (D12), for a renderer.
+pub use sessions::{delivery_word, Delivery};
 /// A record's owner link and the children it holds (D26), for a renderer.
 pub use sessions::{Child, SessionRef};
 pub use types::{Class, FilePlan, PlanItem, Removal, RemoveRequest, TranscriptRow, REMOVE_VERB};
-pub use urgency::urgencies_of;
 
 /// A store's failure, as the use cases fail with it.
 pub(crate) fn failed(error: angzarr_embedded::StoreError) -> AppError {

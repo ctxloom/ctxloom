@@ -4,7 +4,7 @@
 use angzarr_embedded::{Any, Payload};
 use runs::{
     run_root, EndCause, RunEnded, RunEnqueued, RunEvent, RunMode, RunnerStartedRecorded,
-    TurnCompletedRecorded, TurnQueued, TurnUrgency, RUN_DOMAIN,
+    TurnCompletedRecorded, TurnDelivery, TurnQueued, RUN_DOMAIN,
 };
 use sessions::{
     IncarnationEnded, IncarnationOwed, RestartOwed, RestartReason, SessionClosed, SessionEvent,
@@ -45,7 +45,7 @@ pub(super) fn turn_queued() -> Any {
         prompt_ref: String::new(),
         resume: true,
         message_ids: vec!["m1".to_string()],
-        urgency: TurnUrgency::Wake,
+        delivery: TurnDelivery::Wake,
     }))
 }
 

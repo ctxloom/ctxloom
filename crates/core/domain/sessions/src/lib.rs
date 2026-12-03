@@ -26,6 +26,7 @@ mod generated {
 mod aggregate;
 mod context;
 mod daemon;
+mod deliveries;
 mod harp;
 mod lifeline;
 mod name;
@@ -35,6 +36,7 @@ mod refusal;
 mod rejection;
 mod retry;
 mod state;
+mod upcast;
 mod wake;
 
 use angzarr_embedded::Timestamp;
@@ -59,7 +61,8 @@ pub type ProjectNameEvent = ProjectNameStateEvent;
 
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, owes, touched, CONFIG_CHANGED};
-pub use daemon::{command_id, keyed_book, urgency_word};
+pub use daemon::{command_id, delivery_word, keyed_book};
+pub use deliveries::{engine_deliveries, takes, told_by_the_daemon};
 pub use generated::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
@@ -80,6 +83,9 @@ pub use state::{
     Child, NameClaimState, OpenRemoval, ProjectNameState, ProjectState, SessionState, NAMES_DOMAIN,
     PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN, SESSION_DOMAIN,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use upcast::recorded_inform;
+pub use upcast::{session_upcaster, INFORM_RECAST_NOTE};
 pub use wake::wakeable;
 
 /// Fold a mint: every value the session holds from then on.

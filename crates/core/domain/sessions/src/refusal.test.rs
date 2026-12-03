@@ -92,11 +92,15 @@ fn table() -> Vec<(TypedRefusal, SessionRejection)> {
             },
         ),
         (
-            TypedRefusal::of(&UrgencyUnsupported {
-                urgency: "steer".to_string(),
+            TypedRefusal::of(&DeliveryUnsupported {
+                delivery: "urgent".to_string(),
+                engine: "opencode".to_string(),
+                takes: "wake, steer".to_string(),
             }),
-            SessionRejection::UrgencyUnsupported {
-                urgency: "steer".to_string(),
+            SessionRejection::DeliveryUnsupported {
+                delivery: "urgent".to_string(),
+                engine: "opencode".to_string(),
+                takes: "wake, steer".to_string(),
             },
         ),
         (

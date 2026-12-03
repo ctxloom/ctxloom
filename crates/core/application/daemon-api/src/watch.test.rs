@@ -54,6 +54,7 @@ async fn shown(f: &Fixture) -> v1::Session {
     f.api
         .get_session(v1::GetSessionRequest {
             name: NAME.to_string(),
+            detail: false,
         })
         .await
         .unwrap()
@@ -242,4 +243,21 @@ async fn test_a_book_the_kernel_folded_is_visible_to_the_very_next_read() {
         "the committed session is in the index, no catch-up and no round between"
     );
     assert!(position > 0, "and the fold moved the index's position");
+}
+
+// A child's wake to its owner is held while the child's turn is in flight,
+// so the owner's watch does not signal it.
+#[tokio::test]
+async fn a_watch_does_not_signal_the_report_of_a_child_still_working() {
+    let (f, _watches) = watched().await;
+    let mut stream = f.api.watch_session(watch_of(NAME)).await.unwrap();
+    stream.next_change().await;
+    f.catch_up().await;
+    assert!(shown(&f).await.wakeable, "its watch is recorded open");
+    f.report_while_working("amber-swift-owl", "kind-quiet-owl", "r1", "all done")
+        .await;
+    f.catch_up().await;
+    f.catch_up_pending().await;
+    let signal = stream.current();
+    assert!(signal.wakes.is_empty(), "{signal:?}");
 }

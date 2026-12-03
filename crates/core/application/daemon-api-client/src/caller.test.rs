@@ -10,7 +10,7 @@ use daemon_proto::Carries as _;
 use prost::Message;
 use sessions_proto::v1 as wire;
 
-use super::{reason_of, urgency_of, Caller};
+use super::{delivery_of, reason_of, Caller};
 use crate::KeyWrites as _;
 use crate::{ApiRejection, CallError, Rejection};
 
@@ -388,7 +388,7 @@ impl DaemonApi for Fake {
             caller.cwd,
             caller.client.map(|c| c.program).unwrap_or_default(),
             r.budget,
-            r.urgencies.join(","),
+            r.deliveries.join(","),
             r.wake_nonce
         ));
         Ok(v1::HookContext {
@@ -426,7 +426,7 @@ impl DaemonApi for Fake {
         );
         self.ask(&format!(
             "send {} {} [{}] {} [{}] {}",
-            r.name, r.urgency, r.requester, r.request_id, r.in_reply_to, r.text
+            r.name, r.delivery, r.requester, r.request_id, r.in_reply_to, r.text
         ));
         let harp = r.name.rsplit('/').next().unwrap_or_default().to_string();
         let typed = |refusal: prost_types::Any| Called::Refused { code: 9, refusal };
@@ -435,12 +435,12 @@ impl DaemonApi for Fake {
                 prost_types::Any::from_msg(&wire::SessionIsClosed { harp }).unwrap(),
             ));
         }
-        if r.urgency == "wake"
+        if r.delivery == "wake"
             && r.name.contains("/sessions/lone-")
             && !r.name.contains("/sessions/lone-awake-")
         {
             return Err(typed(
-                prost_types::Any::from_msg(&v1::SessionIsInformOnly { harp }).unwrap(),
+                prost_types::Any::from_msg(&wire::SessionNotWakeable { harp }).unwrap(),
             ));
         }
         if r.text == "not mine" {
@@ -458,11 +458,6 @@ impl DaemonApi for Fake {
             });
         }
         Ok(v1::SendMessageResponse {
-            session: Some(v1::Session {
-                name: r.name,
-                summary: "sent".to_string(),
-                ..v1::Session::default()
-            }),
             message_id: r.request_id,
             applied: Some(!self.seen.lock().unwrap().duplicate_send),
         })
@@ -790,11 +785,16 @@ fn a_target_is_a_harp_of_the_callers_project_or_a_full_name() {
 }
 
 #[test]
-fn an_urgency_is_one_of_three_words() {
-    assert_eq!(urgency_of("inform"), Some(sessions::Urgency::Inform));
-    assert_eq!(urgency_of("wake"), Some(sessions::Urgency::Wake));
-    assert_eq!(urgency_of("steer"), Some(sessions::Urgency::Steer));
-    assert_eq!(urgency_of("shout"), None);
+fn a_delivery_is_one_of_four_words() {
+    assert_eq!(delivery_of("wake"), Some(sessions::Delivery::Wake));
+    assert_eq!(delivery_of("steer"), Some(sessions::Delivery::Steer));
+    assert_eq!(delivery_of("urgent"), Some(sessions::Delivery::Urgent));
+    assert_eq!(
+        delivery_of("interrupt"),
+        Some(sessions::Delivery::Interrupt)
+    );
+    assert_eq!(delivery_of("inform"), None);
+    assert_eq!(delivery_of("shout"), None);
 }
 
 // OD-2: the reads are under the project the caller's name names.
@@ -859,14 +859,14 @@ async fn a_send_names_its_target_and_sender_and_keeps_the_id_it_minted() {
     let written = caller
         .send(
             "brisk-copper-moth",
-            sessions::Urgency::Wake,
+            sessions::Delivery::Wake,
             "check the tests",
         )
         .await
         .unwrap();
     assert_eq!(written.id, "id-1");
     assert!(written.applied);
-    assert_eq!(written.session.summary, "sent");
+    assert_eq!(written.session.name, CHILD);
     assert_eq!(
         world.asked(),
         [format!(
@@ -966,7 +966,7 @@ async fn a_repurpose_clears_then_titles_then_wakes_each_keyed_from_one_id() {
         .await
         .unwrap();
     assert_eq!(written.id, "id-1");
-    assert_eq!(written.session.summary, "sent");
+    assert!(!written.session.name.is_empty());
     let child = sessions::SessionName::parse(CHILD).unwrap();
     let names: Vec<String> = written_in_order(&world).into_iter().map(|w| w.0).collect();
     assert_eq!(names, ["ClearChild", "SetSessionTitle"]);
@@ -1187,7 +1187,7 @@ async fn the_users_writes_name_no_requester_and_keep_the_id_she_gave() {
     let written = caller
         .send_as(
             "brisk-copper-moth",
-            sessions::Urgency::Wake,
+            sessions::Delivery::Wake,
             "check the tests",
             Some("m1"),
         )
@@ -1469,7 +1469,7 @@ async fn a_closed_session_takes_no_message_or_clear_and_its_close_says_so() {
     *world.closed.lock().unwrap() = true;
     let caller = world.user(false);
     let refused = caller
-        .send_as("brisk-copper-moth", sessions::Urgency::Wake, "x", None)
+        .send_as("brisk-copper-moth", sessions::Delivery::Wake, "x", None)
         .await;
     assert_eq!(
         refused,
@@ -1818,11 +1818,11 @@ async fn a_wake_to_a_primary_nobody_watches_is_refused_in_the_senders_words() {
     let world = World::new();
     let refused = world
         .caller(true)
-        .send("lone-asleep-heron", sessions::Urgency::Wake, "wake up")
+        .send("lone-asleep-heron", sessions::Delivery::Wake, "wake up")
         .await
         .unwrap_err();
-    let CallError::Refused(daemon_api_contract::Rejection::Api(
-        daemon_api_contract::ApiRejection::WakeInformOnly { harp },
+    let CallError::Refused(daemon_api_contract::Rejection::Sessions(
+        sessions::SessionRejection::NotWakeable { harp },
     )) = &refused
     else {
         panic!("{refused:?}");
@@ -1832,7 +1832,7 @@ async fn a_wake_to_a_primary_nobody_watches_is_refused_in_the_senders_words() {
     let awake = World::new();
     awake
         .caller(true)
-        .send("lone-awake-heron", sessions::Urgency::Wake, "wake up")
+        .send("lone-awake-heron", sessions::Delivery::Wake, "wake up")
         .await
         .unwrap();
     assert_eq!(awake.asked().len(), 1, "an awake primary takes the wake");
@@ -1910,7 +1910,7 @@ async fn a_not_owner_refusal_of_a_send_names_its_requester() {
     let world = World::new();
     let caller = world.caller(true);
     let refused = caller
-        .send("brisk-copper-moth", sessions::Urgency::Wake, "not mine")
+        .send("brisk-copper-moth", sessions::Delivery::Wake, "not mine")
         .await;
     let me = sessions::SessionName::parse(ME).unwrap();
     let Err(CallError::Refused(crate::Rejection::Sessions(rejection))) = refused else {

@@ -24,8 +24,8 @@ engine and model its agent is bound to, so workers can run on a cheaper model
   `ctxloom agent show <name>` say what each is bound to. There is no
   per-launch engine or runtime override: never ask for one an agent is not
   bound to; pick another agent, or tell the user it is missing.
-- Talk to a child with `message_send` (`urgency`: `inform`, `wake`, or `steer`
-  to interrupt a turn in flight). Its replies reach you as messages at the
+- Talk to a child with `message_send` (`delivery`: `wake`, `steer`, `urgent`,
+  or `interrupt`, the last three reaching a turn in flight). Its replies reach you as messages at the
   start of your turn.
 - Read a child with `session_show` (state, children, pending messages) and
   `transcript_show` (what it did). `session_list` lists the sessions.

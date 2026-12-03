@@ -3,16 +3,16 @@
 //! `AnswerApproval`. Each is the domain command the client used to send
 //! through the coordinator, now sent by the daemon through its own core: the
 //! client names resources, and the daemon owns the command's key, its
-//! stream's root, which urgencies the target takes and the closed and
-//! not-hosted checks. No domain logic is added: a refusal is the domain's,
-//! typed, as the kernel coded it, and a check made here is the one a client
-//! made before (`sessions_application::urgencies_of`).
+//! stream's root and the closed and not-hosted checks of a close and a stop.
+//! No domain logic is added: a refusal is the domain's, typed, as the kernel
+//! coded it, and a check made here is the one a client made before. Which
+//! deliveries a target takes is its aggregate's decision, never made here.
 
 use angzarr_embedded::v1::{CommandBook, Cover, DeliveryOutcome, Uuid};
 use approvals::{AnswerApproval, ApprovalName, APPROVALS_DOMAIN};
 use daemon_proto::v1;
 use run_ports::Edge;
-use sessions::{CloseSession, SendMessage, SessionName, SessionRef, Urgency};
+use sessions::{CloseSession, Delivery, SendMessage, SessionName, SessionRef};
 
 use crate::server::{invalid, Api};
 use daemon_api_contract::{ApiError, ApiRefusal};
@@ -26,12 +26,13 @@ const USER_CLOSE: &str = "closed by the user";
 /// Why a run is stopped by `session stop` (S19).
 const STOP_REASON: &str = "stopped by the user";
 
-/// The urgency `word` names; none (`inform`) is the gentlest.
-fn urgency_of(word: &str) -> Option<Urgency> {
+/// The delivery `word` names; none (`wake`) is the gentlest.
+fn delivery_of(word: &str) -> Option<Delivery> {
     match word {
-        "" | "inform" => Some(Urgency::Inform),
-        "wake" => Some(Urgency::Wake),
-        "steer" => Some(Urgency::Steer),
+        "" | "wake" => Some(Delivery::Wake),
+        "steer" => Some(Delivery::Steer),
+        "urgent" => Some(Delivery::Urgent),
+        "interrupt" => Some(Delivery::Interrupt),
         _ => None,
     }
 }
@@ -101,57 +102,33 @@ impl<E: Edge + 'static> Api<E> {
         }
     }
 
-    /// `SendMessage`: the domain's `SendMessage` to `request.name`, its
-    /// evidence the target's as the daemon has it, keyed by the message's id
-    /// (the client's, else minted), so the same id sent again is one
-    /// message.
+    /// `SendMessage`: the domain's `SendMessage` to `request.name`, keyed by
+    /// the message's id (the client's, else minted), so the same id sent again
+    /// is one message. The target's own aggregate decides on its recorded
+    /// owner, engine and watches: nothing of the target is read first, and the
+    /// answer is the event the command records.
     pub async fn send_message(
         &self,
         request: v1::SendMessageRequest,
     ) -> Result<v1::SendMessageResponse, ApiError> {
         let target = Self::session_name(&request.name)?;
-        let urgency = urgency_of(&request.urgency).ok_or_else(|| {
+        let delivery = delivery_of(&request.delivery).ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::NameInvalid {
-                name: request.urgency.clone(),
-                reason: "urgency".to_string(),
+                name: request.delivery.clone(),
+                reason: "delivery".to_string(),
             }))
         })?;
-        let held = self
-            .get_session(v1::GetSessionRequest {
-                name: request.name.clone(),
-            })
-            .await?;
-        if held.closed {
-            return Err(sessions_refusal(&sessions::SessionIsClosed {
-                harp: target.harp().to_string(),
-            }));
-        }
-        // The terminal wake: a primary nobody watches takes an inform alone.
-        if urgency == Urgency::Wake && held.owner.is_empty() && !held.wakeable {
-            return Err(ApiRefusal::of(&v1::SessionIsInformOnly {
-                harp: target.harp().to_string(),
-            })
-            .into());
-        }
         let message_id = id_or_minted(&request.request_id);
         let command = SendMessage {
             message_id: message_id.clone(),
-            urgency,
+            delivery,
             text: request.text,
             requester: self.requester_of(&request.requester).await?,
-            supported: sessions_application::urgencies_of(
-                !held.owner.is_empty(),
-                &held.engine,
-                held.wakeable,
-            ),
             in_reply_to: Some(request.in_reply_to).filter(|id| !id.is_empty()),
+            record_unwakeable: false,
         };
         let applied = self.command_session(&target, &command, &message_id).await?;
         Ok(v1::SendMessageResponse {
-            session: Some(
-                self.get_session(v1::GetSessionRequest { name: request.name })
-                    .await?,
-            ),
             message_id,
             applied: Some(applied),
         })
@@ -168,6 +145,7 @@ impl<E: Edge + 'static> Api<E> {
         let held = self
             .get_session(v1::GetSessionRequest {
                 name: request.name.clone(),
+                detail: false,
             })
             .await?;
         let cause = match request.requester.is_empty() {
@@ -183,8 +161,11 @@ impl<E: Edge + 'static> Api<E> {
             .await?;
         Ok(v1::CloseSessionResponse {
             session: Some(
-                self.get_session(v1::GetSessionRequest { name: request.name })
-                    .await?,
+                self.get_session(v1::GetSessionRequest {
+                    name: request.name,
+                    detail: false,
+                })
+                .await?,
             ),
             applied: Some(applied && !held.closed),
         })
@@ -202,6 +183,7 @@ impl<E: Edge + 'static> Api<E> {
         let held = self
             .get_session(v1::GetSessionRequest {
                 name: request.name.clone(),
+                detail: false,
             })
             .await?;
         if held.owner.is_empty() {
@@ -219,6 +201,8 @@ impl<E: Edge + 'static> Api<E> {
         };
         let command = runs::RequestStop {
             reason: STOP_REASON.to_string(),
+            requester: None,
+            cause: "stopped".to_string(),
         };
         let key = format!("stop:{}:{}", target.uid(), held.incarnation);
         let applied = self
@@ -226,8 +210,11 @@ impl<E: Edge + 'static> Api<E> {
             .await?;
         Ok(v1::StopSessionResponse {
             session: Some(
-                self.get_session(v1::GetSessionRequest { name: request.name })
-                    .await?,
+                self.get_session(v1::GetSessionRequest {
+                    name: request.name,
+                    detail: false,
+                })
+                .await?,
             ),
             applied: Some(applied),
         })
@@ -275,19 +262,6 @@ impl<E: Edge + 'static> Api<E> {
             applied: Some(applied),
         })
     }
-}
-
-/// The sessions domain's refusal `refusal`, made here before any command is
-/// sent, under the status its message declares.
-fn sessions_refusal<T>(refusal: &T) -> ApiError
-where
-    T: sessions::Refusal + angzarr_embedded::markup::DomainMessage,
-{
-    ApiRefusal::typed(
-        &angzarr_embedded::markup::TypedRefusal::of(refusal),
-        <T as sessions::Refusal>::REFUSAL_STATUS,
-    )
-    .into()
 }
 
 #[cfg(test)]

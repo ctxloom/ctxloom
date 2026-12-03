@@ -22,7 +22,7 @@ syntax = "proto3";
 // 2026-11-30, the console's actions): `SendMessage`, `CloseSession`,
 // `StopSession` and `AnswerApproval` are RPCs below, so a client that is not
 // ours names resources and the daemon owns the command ids, the roots, which
-// urgencies a session takes and the closed and not-hosted checks; each is
+// deliveries a session takes and the closed and not-hosted checks; each is
 // thin over the domain command in the table, sent through the daemon's own
 // core.
 //
@@ -42,7 +42,7 @@ syntax = "proto3";
 //                                         (new with the rework: harps are
 //                                         permanent, S42; RenameSession goes)
 //   session keep <harp> [--undo]          sessions.SetKept          session-index
-//   session send <harp> <urgency> <text>  SendMessage (RPC, below)  sessions.SendMessage, served
+//   session send <harp> <delivery> <text>  SendMessage (RPC, below)  sessions.SendMessage, served
 //   session clear <harp>                  sessions.ClearChild       session-index
 //   session close <harp>                  CloseSession (RPC, below) sessions.CloseSession, served
 //   session stop <harp>                   StopSession (RPC, below)  runs.RequestStop, served
@@ -234,8 +234,9 @@ service Ctxloom {
   // old key sealed no longer opens. Served only in a `purge` build.
   rpc ReplaceSealKey(ReplaceSealKeyRequest) returns (ReplaceSealKeyResponse);
   // `session send`, `message_send`, `top`'s `m`: a message to a session, its
-  // urgency judged on what the target takes (an inform always; a wake or a
-  // steer only where its engine and owner allow), refused to a closed one.
+  // delivery judged on what the target takes (the engine's modes; a steer,
+  // urgent or interrupt only from its owner or the user), refused to a closed
+  // one.
   // Additive proto extension, owner ruling 2026-11-30.
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse) {
     option (google.api.method_signature) = "name,text";
@@ -699,7 +700,7 @@ service Ctxloom {
   // 10c, the lean hook RPC, owner budget 2026-11-18: under 20 ms added per
   // hook at p95): a live session's hook asks ONCE for everything it
   // carries, answered from the projections with no round awaited: a
-  // primary's pending messages of the urgencies asked (each recorded
+  // primary's pending messages of the deliveries asked (each recorded
   // delivered by `DeliverMessages`, which records an id once, so two hooks
   // within one round never deliver a message twice), then what the session
   // is owed (as `RedeliverContext`), within what the messages left, joined
@@ -1172,8 +1173,8 @@ message AssembledContext {
 message PendingMessage {
   // The message's id.
   string message_id = 1;
-  // `inform`, `wake` or `steer`, as `session send` said it.
-  string urgency = 2;
+  // `wake`, `steer`, `urgent` or `interrupt`, as `session send` said it.
+  string delivery = 2;
   // The message's text.
   string text = 3;
   // A sender session's resource name; absent, the user.
@@ -1264,6 +1265,9 @@ message Session {
   // failed to start (step 9, owner ruling 2026-11-17); unset when neither
   // did. Nothing tries such a turn again: `session send <harp> wake` does.
   SessionFailure last_failure = 21;
+  // `GetSession` only: how its latest run's last turn was cut on purpose,
+  // when that is how it ended: one line, who and why. Unset otherwise.
+  SessionInterruption last_interruption = 34;
   // `GetSession` only: its ctxloom MCP server watches it (`WatchSession`),
   // so a wake reaches it (the terminal wake); a primary session takes a
   // wake only while it does.
@@ -1328,6 +1332,18 @@ message SessionFailure {
   Notice notice = 3;
 }
 
+// A turn cut on purpose (a recorded `TurnInterrupted`), as the one line an
+// agent reads: who cut it and why. `output`, the engine's words while it was
+// cut, is filled only when the request asked for detail, which an agent
+// surface never does.
+message SessionInterruption {
+  // The session's name that interrupted it, or `the user`.
+  string by = 1;
+  // `interrupted`, `closed`, `stopped` or `drained`.
+  string cause = 2;
+  string output = 3;
+}
+
 // A native session a session was bound to before (its binding rotated).
 message SessionRotation {
   // The engine's session id it was bound to.
@@ -1345,6 +1361,9 @@ message GetSessionRequest {
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94;
   reserved "env";
+  // Also fill what the session's last cut turn's engine said, in full
+  // (`last_interruption.output`). A person's request: an agent's never is.
+  bool detail = 3;
 }
 
 // `session list [--all] [--state]`, and `session transcript list`
@@ -1512,9 +1531,9 @@ message SendMessageRequest {
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Session"];
   // The message's text.
   string text = 2 [(google.api.field_behavior) = REQUIRED];
-  // `inform`, `wake` or `steer`; empty is `inform`. Another word is refused
-  // `NameInvalid`, its reason `urgency`.
-  string urgency = 3 [(google.api.field_behavior) = OPTIONAL];
+  // `wake`, `steer`, `urgent` or `interrupt`; empty is `wake`. Another word is
+  // refused `NameInvalid`, its reason `delivery`.
+  string delivery = 3 [(google.api.field_behavior) = OPTIONAL];
   // The message this one answers (a question is a send, its answer a send
   // back), by its id.
   string in_reply_to = 4 [(google.api.field_behavior) = OPTIONAL];
@@ -1532,8 +1551,9 @@ message SendMessageRequest {
 
 // What a send did.
 message SendMessageResponse {
-  // The target as the daemon has it after the send.
-  Session session = 1;
+  // The send is the target's decision, learned from the event it records;
+  // no projection of the target is read back.
+  reserved 1;
   // The message's id.
   string message_id = 2;
   // Whether this call recorded it: false for an id sent before.
@@ -1573,15 +1593,6 @@ message StopSessionResponse {
   Session session = 1;
   // Whether this call asked the stop: false when it was asked before.
   optional bool applied = 2;
-}
-
-// A wake to a session nobody can wake: no ctxloom MCP server watches it
-// (as with `--no-context`), so it takes an inform alone.
-message SessionIsInformOnly {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  // The session's harp.
-  string harp = 1;
 }
 
 // A stop or restart of a terminal session: its own `ctxloom run` process
@@ -1840,9 +1851,9 @@ message DeliverHookContextRequest {
   // The engine's native hook the context rides (`UserPromptSubmit`,
   // `PostToolUse`), as `RedeliverContextRequest.carried_by`.
   string carried_by = 2 [(google.api.field_behavior) = REQUIRED];
-  // The urgencies of the pending messages this hook delivers (`inform`,
-  // `wake`); none, it delivers no message (a tool call's).
-  repeated string urgencies = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The deliveries of the pending messages this hook delivers (`wake`);
+  // none, it delivers no message (a tool call's).
+  repeated string deliveries = 3 [(google.api.field_behavior) = OPTIONAL];
   // The wake the hook's prompt is (`run_ports::wake_nonce`); empty: none.
   string wake_nonce = 4 [(google.api.field_behavior) = OPTIONAL];
   // The characters of the hook's one answer this context may take, what
@@ -1982,7 +1993,7 @@ message WatchSessionRequest {
 
 // What would wake a session now (the terminal wake).
 message SessionSignal {
-  // The ids of its pending messages of urgency `wake`, in the order sent.
+  // The ids of its pending messages of delivery `wake`, in the order sent.
   repeated string wakes = 1;
   // Its outstanding wake's nonce; empty when none is.
   string outstanding_wake = 2;
@@ -2784,8 +2795,10 @@ message Approval {
   // How long it waits, in seconds (its engine's `approval_timeout`; 0 is
   // `now`).
   uint32 timeout_seconds = 16;
-  // The agent the asking session was planned for.
-  string agent = 17;
+  // 17 was the asking session's agent: see `reserved` in the approvals
+  // domain's events.
+  reserved 17;
+  reserved "agent";
 }
 
 // `session approvals answer`.
@@ -2944,15 +2957,6 @@ message PlanStale {
   string seen = 1;
   // The etag of what stands now.
   string now = 2;
-}
-
-// An apply whose etag is not one a preview answered (protos.md §1.1).
-// `daemon-api-contract-etag-invalid`.
-message EtagInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
-
-  // The etag as the apply sent it.
-  string etag = 1;
 }
 
 // An apply that does not answer every need of its preview.

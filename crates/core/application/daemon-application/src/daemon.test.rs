@@ -55,6 +55,14 @@ impl Engine for Named {
 }
 
 impl ChildEngine for Named {
+    fn deliveries(&self) -> &'static [run_ports::MessageDelivery] {
+        &[
+            run_ports::MessageDelivery::Wake,
+            run_ports::MessageDelivery::Steer,
+            run_ports::MessageDelivery::Urgent,
+            run_ports::MessageDelivery::Interrupt,
+        ]
+    }
     fn command(&self, _: &ChildSpec) -> Result<TurnCommand, ChildError> {
         unreachable!("no child is started in these tests")
     }
@@ -763,26 +771,17 @@ async fn a_refused_step_is_not_retried_while_the_store_is_unchanged() {
 }
 
 // A step refused is sent again once the store changed: a new event on a
-// session the board folds (an inform to the child) clears the refusals.
+// session the board folds (a watch of the child opened) clears the refusals.
 #[tokio::test]
 async fn a_refused_step_is_retried_once_the_store_changed() {
     let edge = Arc::new(TestEdge::new());
     let (mut daemon, said) = a_refused_first_task(&edge).await;
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert_eq!(refusals(&said), 1);
-    command(
-        &edge,
-        CHILD,
-        sessions::SessionCommand::from(sessions::SendMessage {
-            message_id: "m1".to_string(),
-            urgency: sessions::Urgency::Inform,
-            text: "an inform".to_string(),
-            requester: None,
-            supported: vec![sessions::Urgency::Inform],
-            in_reply_to: None,
-        }),
-    )
-    .await;
+    // A new event on a session the board folds: a watch of it opened.
+    edge.handle(sessions::watch_opened_book(CHILD, "mcp:1"))
+        .await
+        .unwrap();
     assert!(daemon.tick(&edge.store, edge.catalog(), false).await);
     assert_eq!(refusals(&said), 2, "retried");
 }
@@ -979,16 +978,19 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
     edge.serve(prompt, run_ports::Arrival::Loopback)
         .await
         .unwrap();
+    edge.handle(sessions::watch_opened_book(CHILD, "mcp:1"))
+        .await
+        .unwrap();
     command(
         &edge,
         CHILD,
         sessions::SessionCommand::from(sessions::SendMessage {
             message_id: "m1".to_string(),
-            urgency: sessions::Urgency::Inform,
-            text: "an inform".to_string(),
+            delivery: sessions::Delivery::Wake,
+            text: "a wake".to_string(),
             requester: None,
-            supported: vec![sessions::Urgency::Inform],
             in_reply_to: None,
+            record_unwakeable: false,
         }),
     )
     .await;

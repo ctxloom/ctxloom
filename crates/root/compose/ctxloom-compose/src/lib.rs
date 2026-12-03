@@ -24,6 +24,7 @@ pub mod library_build;
 pub mod oneshot;
 pub mod process_env;
 pub mod program;
+pub mod project_maps;
 pub mod rebind;
 pub mod root_flag;
 pub mod setup;

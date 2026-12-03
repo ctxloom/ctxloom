@@ -2,26 +2,9 @@
 //! the layers' choices ([`Chosen`]) and what must stay out of reach
 //! ([`Protected`]). Value types only; nothing here does I/O.
 //!
-//! The lists are empty until the directory maps and the layer-declared mounts
-//! exist, so a spec that carries a mount of either kind is refused until then.
+//! The layer list is empty until the layer-declared mounts exist.
 
-/// The directory maps the user chose for one project.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ProjectMaps {
-    maps: Vec<()>,
-}
-
-impl ProjectMaps {
-    /// No maps: the project alone.
-    pub fn empty() -> ProjectMaps {
-        ProjectMaps::default()
-    }
-
-    /// Whether no map was chosen.
-    pub fn is_empty(&self) -> bool {
-        self.maps.is_empty()
-    }
-}
+use crate::ProjectMaps;
 
 /// The mounts the layers (the VCS module first) declared for one run.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

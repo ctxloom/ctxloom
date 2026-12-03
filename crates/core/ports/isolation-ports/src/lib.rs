@@ -17,11 +17,16 @@ use std::path::{Path, PathBuf};
 mod chosen;
 mod host_tree;
 mod images;
+mod project_maps;
 mod sources;
 
-pub use chosen::{Chosen, LayerMounts, Mask, MaskShape, ProjectMaps, Protected};
+pub use chosen::{Chosen, LayerMounts, Mask, MaskShape, Protected};
 pub use images::{
     identity, is_image_ref, source_of, tag, Devcontainer, ImageChoice, ImageError, Images, Source,
+};
+pub use project_maps::{
+    bind, Access, HomeView, MapsFor, MapsIgnored, ProjectMapSource, ProjectMaps, RegisteredIds,
+    UserMap,
 };
 
 pub use host_tree::{walk, HostTree, TreeError, TreeKind, WalkRefusal, Walked};

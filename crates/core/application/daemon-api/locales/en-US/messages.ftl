@@ -14,3 +14,4 @@ daemon-api-turn-interrupted = its last turn was interrupted
 daemon-api-turn-runner-lost = its host was lost while its last turn was in flight
 daemon-api-run-launch-failed-child = could not start the child's engine: { $detail }
 daemon-api-run-launch-failed = could not start the session's engine: { $detail }
+daemon-api-outside-run-scope = a session's run may not call { $rpc } of the daemon

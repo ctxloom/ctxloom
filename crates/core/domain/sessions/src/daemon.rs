@@ -165,6 +165,17 @@ pub(crate) fn child_launched(
             });
         }
     }
+    for (field, value) in [
+        ("child_project_id", &launch.child_project_id),
+        ("child_root", &launch.child_root),
+        ("child_session", &launch.child_session),
+    ] {
+        if value.is_empty() {
+            return Err(SessionRejection::ChildTargetMissing {
+                field: field.to_string(),
+            });
+        }
+    }
     if held.closed {
         return Err(SessionRejection::OwnerClosed {
             harp: held.harp.clone(),

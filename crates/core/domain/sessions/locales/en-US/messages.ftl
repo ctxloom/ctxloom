@@ -25,6 +25,8 @@ sessions-delegation-limit = this session holds { $open } open children, and its 
 sessions-delegation-limit-fix = close a child first, or raise the limit
 sessions-untrusted-target = { $root } is another repository that has not passed the trust check
 sessions-untrusted-target-fix = review and trust that repository's configuration first
+sessions-child-target-missing = the launch names no target: { $field } is empty
+sessions-child-target-missing-fix = launch into a project this daemon has registered, and plan the child with `CreateHandOff` first
 sessions-urgency-unsupported = the session's engine cannot take a message of urgency { $urgency }
 # DRAFT (the terminal wake, 2026-11-18).
 sessions-wake-outstanding = a wake ({ $nonce }) is already outstanding: one at a time

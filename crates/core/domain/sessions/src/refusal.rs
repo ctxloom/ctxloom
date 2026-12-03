@@ -13,11 +13,11 @@
 use angzarr_embedded::markup::TypedRefusal;
 
 use crate::{
-    DelegationLimit, EngineMismatch, HarpInvalid, NamesTaken, NoClaim, NoNativeSession,
-    NoOpenIncarnation, NoRunToRestart, NoSession, NotHolder, NotOwner, OwnerIsClosed,
-    RehostBudgetSpent, SessionExists, SessionIsClosed, SessionIsDestroyed, SessionRejection,
-    SessionRunning, SessionUnknown, UntrustedTarget, UrgencyUnsupported, WakeOutstanding,
-    WorkspaceMismatch,
+    ChildTargetMissing, DelegationLimit, EngineMismatch, HarpInvalid, NamesTaken, NoClaim,
+    NoNativeSession, NoOpenIncarnation, NoRunToRestart, NoSession, NotHolder, NotOwner,
+    OwnerIsClosed, RehostBudgetSpent, SessionExists, SessionIsClosed, SessionIsDestroyed,
+    SessionRejection, SessionRunning, SessionUnknown, UntrustedTarget, UrgencyUnsupported,
+    WakeOutstanding, WorkspaceMismatch,
 };
 
 /// What a command handler fails with for `rejection`: the typed refusal
@@ -187,6 +187,9 @@ fn daemon_rejection(refusal: &TypedRefusal) -> Option<SessionRejection> {
     }
     if let Some(UntrustedTarget { root }) = refusal.object() {
         return Some(SessionRejection::UntrustedTarget { root });
+    }
+    if let Some(ChildTargetMissing { field }) = refusal.object() {
+        return Some(SessionRejection::ChildTargetMissing { field });
     }
     if let Some(UrgencyUnsupported { urgency }) = refusal.object() {
         return Some(SessionRejection::UrgencyUnsupported { urgency });

@@ -51,6 +51,8 @@ pub enum SessionRejection {
     DelegationLimit { limit: u64, open: u64 },
     /// A child in another repository that has not passed the trust check.
     UntrustedTarget { root: String },
+    /// A launch whose target is not named: `field` of it is empty.
+    ChildTargetMissing { field: String },
     /// An urgency the recipient's engine cannot honour (S-c).
     UrgencyUnsupported { urgency: String },
     /// A wake while another is outstanding (the terminal wake).
@@ -111,6 +113,25 @@ impl fmt::Display for SessionRejection {
     }
 }
 
+impl SessionRejection {
+    /// The args of the refusals of a launch and of the owner rule.
+    fn launch_args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            SessionRejection::NotOwner { requester } => {
+                vec![("requester", requester.as_str().into())]
+            }
+            SessionRejection::DelegationLimit { limit, open } => {
+                vec![("limit", (*limit).into()), ("open", (*open).into())]
+            }
+            SessionRejection::UntrustedTarget { root } => vec![("root", root.as_str().into())],
+            SessionRejection::ChildTargetMissing { field } => {
+                vec![("field", field.as_str().into())]
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
 impl Diagnostic for SessionRejection {
     fn code(&self) -> &str {
         match self {
@@ -131,6 +152,7 @@ impl Diagnostic for SessionRejection {
             SessionRejection::NoOpenIncarnation { .. } => code!("no-open-incarnation"),
             SessionRejection::DelegationLimit { .. } => code!("delegation-limit"),
             SessionRejection::UntrustedTarget { .. } => code!("untrusted-target"),
+            SessionRejection::ChildTargetMissing { .. } => code!("child-target-missing"),
             SessionRejection::UrgencyUnsupported { .. } => code!("urgency-unsupported"),
             SessionRejection::WakeOutstanding { .. } => code!("wake-outstanding"),
             SessionRejection::SessionUnknown { .. } => code!("session-unknown"),
@@ -186,13 +208,10 @@ impl Diagnostic for SessionRejection {
                 ("spared", (*spared).into()),
                 ("skipped", (*skipped).into()),
             ],
-            SessionRejection::NotOwner { requester } => {
-                vec![("requester", requester.as_str().into())]
-            }
-            SessionRejection::DelegationLimit { limit, open } => {
-                vec![("limit", (*limit).into()), ("open", (*open).into())]
-            }
-            SessionRejection::UntrustedTarget { root } => vec![("root", root.as_str().into())],
+            SessionRejection::NotOwner { .. }
+            | SessionRejection::DelegationLimit { .. }
+            | SessionRejection::UntrustedTarget { .. }
+            | SessionRejection::ChildTargetMissing { .. } => self.launch_args(),
             SessionRejection::UrgencyUnsupported { urgency } => {
                 vec![("urgency", urgency.as_str().into())]
             }
@@ -299,6 +318,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(SessionRejection::DelegationLimit { limit: 2, open: 2 }),
         Box::new(SessionRejection::UntrustedTarget {
             root: "/work/other".to_string(),
+        }),
+        Box::new(SessionRejection::ChildTargetMissing {
+            field: "child_root".to_string(),
         }),
         Box::new(SessionRejection::UrgencyUnsupported {
             urgency: "steer".to_string(),

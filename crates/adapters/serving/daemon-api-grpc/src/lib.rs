@@ -36,7 +36,7 @@ use daemon_api::{ApiError, Calls, Infrastructure};
 use daemon_proto::service::ctxloom_server::{Ctxloom, CtxloomServer};
 use daemon_proto::v1;
 use prost::Message;
-use runs_application::UserGate;
+use runs_application::{RunGate, UserGate};
 use tonic::body::Body;
 use tonic::codegen::tokio_stream::wrappers::ReceiverStream;
 use tonic::codegen::{http, BoxFuture, BoxStream, Bytes, Service};
@@ -234,6 +234,142 @@ async fn admitted(gate: &UserGate, metadata: &MetadataMap) -> bool {
     gate.identify(Arrival::Loopback, Some(&credential))
         .await
         .is_ok()
+}
+
+/// Who a run's listener speaks for: the run's own session, by resource name.
+/// Set on every request the run's listener admits, so a handler that takes a
+/// requester or an owner from the request takes the credential's instead
+/// (design 8.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunScope {
+    session: String,
+}
+
+impl RunScope {
+    /// The scope of the run whose session is `session` (`projects/{p}/
+    /// sessions/{s}`).
+    pub fn of(session: &str) -> RunScope {
+        RunScope {
+            session: session.to_string(),
+        }
+    }
+
+    /// The scope the listener put on `request`; none on the user's.
+    fn of_request<T>(request: &Request<T>) -> Option<RunScope> {
+        request.extensions().get::<RunScope>().cloned()
+    }
+}
+
+/// The `Ctxloom` service of ONE container run: `calls` behind the run's own
+/// bearer, and only the RPCs of `daemon-api`'s run table.
+pub fn run_service(
+    calls: Arc<dyn Calls>,
+    gate: RunGate,
+    scope: RunScope,
+) -> RunGated<Warned<CtxloomServer<Served>>> {
+    RunGated {
+        inner: Warned {
+            inner: CtxloomServer::new(Served {
+                calls: Arc::clone(&calls),
+            }),
+            calls,
+        },
+        gate: Arc::new(gate),
+        scope,
+    }
+}
+
+/// A gRPC service `inner` behind a run's own bearer ([`RunGate`]): a request
+/// is handed on only when the gate admits its bearer AND its RPC is on the
+/// run table; the first failure is the bare UNAUTHENTICATED of [`Gated`],
+/// the second PERMISSION_DENIED `daemon-api-outside-run-scope`.
+#[derive(Clone)]
+pub struct RunGated<S> {
+    inner: S,
+    gate: Arc<RunGate>,
+    scope: RunScope,
+}
+
+impl<S: NamedService> NamedService for RunGated<S> {
+    const NAME: &'static str = S::NAME;
+}
+
+impl<S> Service<http::Request<Body>> for RunGated<S>
+where
+    S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
+        + Clone
+        + Send
+        + 'static,
+    S::Future: Send + 'static,
+{
+    type Response = http::Response<Body>;
+    type Error = Infallible;
+    type Future = BoxFuture<Self::Response, Self::Error>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, mut request: http::Request<Body>) -> Self::Future {
+        let gate = Arc::clone(&self.gate);
+        let scope = self.scope.clone();
+        let fresh = self.inner.clone();
+        let mut inner = std::mem::replace(&mut self.inner, fresh);
+        Box::pin(async move {
+            let metadata = MetadataMap::from_headers(request.headers().clone());
+            if !admitted_run(&gate, &metadata).await {
+                return Ok(status_of(&Unauthenticated.coded()).into_http());
+            }
+            let rpc = request.uri().path().to_string();
+            if !daemon_api::run_scoped(&rpc) {
+                return Ok(outside_run_scope(&rpc).into_http());
+            }
+            request.extensions_mut().insert(scope);
+            inner.call(request).await
+        })
+    }
+}
+
+/// Whether `metadata` presents the run's own bearer.
+async fn admitted_run(gate: &RunGate, metadata: &MetadataMap) -> bool {
+    let Ok(Some(presented)) = bearer(metadata) else {
+        return false;
+    };
+    let credential = Credential::bearer(presented.secret().as_bytes());
+    gate.identify(Arrival::Loopback, Some(&credential))
+        .await
+        .is_ok()
+}
+
+/// PERMISSION_DENIED for the RPC `rpc` a run's bearer may not call.
+fn outside_run_scope(rpc: &str) -> Status {
+    let denied = daemon_api::OutsideRunScope {
+        rpc: rpc.rsplit('/').next().unwrap_or(rpc).to_string(),
+    };
+    let notice = denied.notice();
+    let code = notice.code;
+    let info = ErrorInfo {
+        reason: code.clone(),
+        domain: DIAGNOSED_DOMAIN.to_string(),
+        metadata: notice
+            .args
+            .into_iter()
+            .map(|arg| (arg.name, arg.value))
+            .collect(),
+    };
+    let details = RpcStatus {
+        code: Code::PermissionDenied as i32,
+        message: code.clone(),
+        details: vec![prost_types::Any {
+            type_url: "type.googleapis.com/google.rpc.ErrorInfo".to_string(),
+            value: info.encode_to_vec(),
+        }],
+    };
+    Status::with_details(
+        Code::PermissionDenied,
+        code,
+        Bytes::from(details.encode_to_vec()),
+    )
 }
 
 /// `google.rpc.Status`, as googleapis defines it: what a status's details
@@ -488,7 +624,11 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::SendMessageRequest>,
     ) -> Result<Response<v1::SendMessageResponse>, Status> {
-        self.answer(request, |calls, message| async move {
+        let scope = RunScope::of_request(&request);
+        self.answer(request, move |calls, mut message| async move {
+            if let Some(scope) = scope {
+                message.requester = scope.session;
+            }
             calls.send_message(message).await
         })
         .await
@@ -498,7 +638,11 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::CloseSessionRequest>,
     ) -> Result<Response<v1::CloseSessionResponse>, Status> {
-        self.answer(request, |calls, message| async move {
+        let scope = RunScope::of_request(&request);
+        self.answer(request, move |calls, mut message| async move {
+            if let Some(scope) = scope {
+                message.requester = scope.session;
+            }
             calls.close_session(message).await
         })
         .await
@@ -583,7 +727,11 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::CreateHandOffRequest>,
     ) -> Result<Response<v1::HandOff>, Status> {
-        self.answer(request, |calls, message| async move {
+        let scope = RunScope::of_request(&request);
+        self.answer(request, move |calls, mut message| async move {
+            if let Some(scope) = scope {
+                message.owner = scope.session;
+            }
             calls.create_hand_off(message).await
         })
         .await

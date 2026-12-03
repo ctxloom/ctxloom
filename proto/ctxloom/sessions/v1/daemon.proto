@@ -135,6 +135,7 @@ message LaunchChild {
     refuses: "ctxloom.sessions.v1.DelegationLimit"
     refuses: "ctxloom.sessions.v1.UntrustedTarget"
     refuses: "ctxloom.sessions.v1.NotOwner"
+    refuses: "ctxloom.sessions.v1.ChildTargetMissing"
   };
 
   string child_project_id = 1;
@@ -503,6 +504,15 @@ message UntrustedTarget {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string root = 1;
+}
+
+// A launch that names no target: the run's stamp derived none (a project
+// nothing registers, a plan that failed), so the command carries an empty
+// `field` of the target (`child_project_id`, `child_root`, `child_session`).
+message ChildTargetMissing {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string field = 1;
 }
 
 // An urgency the recipient's engine cannot honour (S-c); `urgency` is its

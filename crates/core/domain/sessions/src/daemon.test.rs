@@ -490,6 +490,31 @@ fn a_launch_past_the_delegation_limit_is_refused() {
     assert_eq!(code, "sessions-delegation-limit");
 }
 
+// Design 8.2: a launch that names no target, because the run's stamp could
+// derive none (an unregistered project, a failed plan), is refused naming
+// the field, and nothing is recorded.
+#[test]
+fn a_launch_with_no_target_is_refused_naming_the_field() {
+    type Blank = fn(&mut LaunchChild);
+    let blanked: [(&str, Blank); 3] = [
+        ("child_project_id", |l| l.child_project_id.clear()),
+        ("child_root", |l| l.child_root.clear()),
+        ("child_session", |l| l.child_session.clear()),
+    ];
+    for (field, blank) in blanked {
+        let mut owner = Session::minted();
+        let mut asked = launch(CHILD, None);
+        blank(&mut asked);
+        let (code, args) = owner.run(asked).unwrap_err();
+        assert_eq!(code, "sessions-child-target-missing", "{field}");
+        assert_eq!(args["field"], field);
+        assert!(
+            owner.state().children.is_empty(),
+            "{field}: nothing recorded"
+        );
+    }
+}
+
 // D26, S8: a child in another repository needs that repository trusted.
 #[test]
 fn a_launch_into_an_untrusted_repository_is_refused() {

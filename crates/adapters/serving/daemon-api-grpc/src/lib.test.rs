@@ -34,6 +34,9 @@ struct Scripted {
     /// behind; each read's projections the edge named, in order.
     as_of: Option<v1::Notice>,
     read_of: Mutex<Vec<Vec<String>>>,
+    /// The requester each `SendMessage` and `CloseSession` reached the use
+    /// case with, and the owner each `CreateHandOff` did.
+    requesters: Mutex<Vec<String>>,
 }
 
 impl Calls for Scripted {
@@ -199,6 +202,7 @@ impl Calls for Scripted {
     }
 
     fn create_hand_off(&self, request: v1::CreateHandOffRequest) -> Answer<'_, v1::HandOff> {
+        self.requesters.lock().unwrap().push(request.owner.clone());
         Box::pin(async move {
             Ok(v1::HandOff {
                 name: format!("{}/handOffs/{}", request.parent, request.hand_off_id),
@@ -288,6 +292,10 @@ impl Calls for Scripted {
     }
 
     fn send_message(&self, request: v1::SendMessageRequest) -> Answer<'_, v1::SendMessageResponse> {
+        self.requesters
+            .lock()
+            .unwrap()
+            .push(request.requester.clone());
         Box::pin(async move {
             Ok(v1::SendMessageResponse {
                 message_id: format!("sent/{}", request.name),
@@ -300,6 +308,10 @@ impl Calls for Scripted {
         &self,
         request: v1::CloseSessionRequest,
     ) -> Answer<'_, v1::CloseSessionResponse> {
+        self.requesters
+            .lock()
+            .unwrap()
+            .push(request.requester.clone());
         Box::pin(async move {
             Ok(v1::CloseSessionResponse {
                 session: Some(v1::Session {
@@ -1374,4 +1386,179 @@ async fn a_read_of_a_projection_behind_carries_its_as_of_notice() {
         .iter()
         .next()
         .is_none());
+}
+
+// ---- a container run's listener (design 8.1, 8.2) -----------------------
+
+const RUN: &str = "5f0c7a52-1111-5111-8111-000000000001";
+const ME: &str = "projects/calm-otter/sessions/amber-swift-owl";
+
+struct NoPlans;
+
+impl runs_application::ChildPlans for NoPlans {
+    fn plan(
+        &self,
+        _: &runs_application::RunFacts,
+        _: &sessions::LaunchChild,
+    ) -> Option<runs_application::ChildEvidence> {
+        None
+    }
+}
+
+fn run_bearer() -> String {
+    run_ports::Bearer::compose(RUN, &run_token())
+        .expose()
+        .to_string()
+}
+
+/// `calls` on a run's own listener: the run `RUN`, whose session is `ME`.
+async fn serve_run(calls: Arc<Scripted>) -> Channel {
+    let identity = runs_application::Identity {
+        run: angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
+        session: angzarr_embedded::v1::Uuid::from_bytes([2; 16]),
+        incarnation: 1,
+        harp: "amber-swift-owl".to_string(),
+        depth: 0,
+    };
+    let facts = runs_application::RunFacts {
+        identity,
+        project_id: "calm-otter".to_string(),
+        client_program: sessions::ChildProgram::default(),
+    };
+    let gate = runs_application::RunGate::new(&facts, RUN, &run_token(), 3, Arc::new(NoPlans));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let service = crate::run_service(calls, gate, crate::RunScope::of(ME));
+    tokio::spawn(
+        Server::builder()
+            .add_service(service)
+            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener)),
+    );
+    Channel::from_shared(format!("http://{addr}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runs_own_bearer_is_answered_on_a_listed_rpc() {
+    let mut client = CtxloomClient::new(serve_run(Arc::default()).await);
+    let daemon = client
+        .get_daemon(with_bearer(v1::GetDaemonRequest::default(), &run_bearer()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(daemon.pid, 7);
+}
+
+// The user bearer opens the user's listener, not a run's: on a run's it is
+// the same bare UNAUTHENTICATED as any other credential.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_user_bearer_and_no_bearer_are_unauthenticated_on_a_runs_listener() {
+    let mut client = CtxloomClient::new(serve_run(Arc::default()).await);
+    for request in [
+        with_bearer(v1::GetDaemonRequest::default(), BEARER),
+        Request::new(v1::GetDaemonRequest::default()),
+    ] {
+        let status = client.get_daemon(request).await.unwrap_err();
+        assert_eq!(status.code(), Code::Unauthenticated);
+    }
+}
+
+// An RPC off the table is PERMISSION_DENIED naming it, and its use case
+// never runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runs_bearer_is_denied_an_rpc_off_the_table() {
+    let calls = Arc::new(Scripted::default());
+    let mut client = CtxloomClient::new(serve_run(Arc::clone(&calls)).await);
+    let status = client
+        .stop_daemon(with_bearer(v1::StopDaemonRequest::default(), &run_bearer()))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), Code::PermissionDenied);
+    assert_eq!(status.message(), "daemon-api-outside-run-scope");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_seal_key_rpcs_are_denied_to_a_runs_bearer() {
+    let mut client = CtxloomClient::new(serve_run(Arc::default()).await);
+    let bearer = run_bearer();
+    let statuses = [
+        client
+            .export_seal_key(with_bearer(v1::ExportSealKeyRequest::default(), &bearer))
+            .await
+            .unwrap_err(),
+        client
+            .import_seal_key(with_bearer(v1::ImportSealKeyRequest::default(), &bearer))
+            .await
+            .unwrap_err(),
+        client
+            .replace_seal_key(with_bearer(v1::ReplaceSealKeyRequest::default(), &bearer))
+            .await
+            .unwrap_err(),
+    ];
+    for status in statuses {
+        assert_eq!(status.code(), Code::PermissionDenied);
+        assert_eq!(status.message(), "daemon-api-outside-run-scope");
+    }
+}
+
+// Design 8.2: whatever requester or owner the request names, the use case
+// receives the run's own session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runs_requester_and_owner_are_the_credentials_not_the_requests() {
+    let calls = Arc::new(Scripted::default());
+    let mut client = CtxloomClient::new(serve_run(Arc::clone(&calls)).await);
+    let bearer = run_bearer();
+    let forged = "projects/calm-otter/sessions/someone-else".to_string();
+    client
+        .send_message(with_bearer(
+            v1::SendMessageRequest {
+                requester: forged.clone(),
+                ..v1::SendMessageRequest::default()
+            },
+            &bearer,
+        ))
+        .await
+        .unwrap();
+    client
+        .close_session(with_bearer(
+            v1::CloseSessionRequest {
+                requester: String::new(),
+                ..v1::CloseSessionRequest::default()
+            },
+            &bearer,
+        ))
+        .await
+        .unwrap();
+    client
+        .create_hand_off(with_bearer(
+            v1::CreateHandOffRequest {
+                owner: forged,
+                ..v1::CreateHandOffRequest::default()
+            },
+            &bearer,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(*calls.requesters.lock().unwrap(), [ME, ME, ME]);
+}
+
+// The user's own listener forces nothing: its requester is as it was sent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_users_listener_leaves_the_requester_as_sent() {
+    let calls = Arc::new(Scripted::default());
+    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    client
+        .send_message(with_bearer(
+            v1::SendMessageRequest {
+                requester: "named".to_string(),
+                ..v1::SendMessageRequest::default()
+            },
+            BEARER,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(*calls.requesters.lock().unwrap(), ["named"]);
 }

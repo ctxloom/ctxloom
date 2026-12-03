@@ -144,6 +144,12 @@ pub struct Launch {
     /// The title it is launched with, so none is generated for it; none, it
     /// is untitled until one is.
     pub title: Option<String>,
+    /// The runtime axis the child is hosted on (`host`, `container-rootless`,
+    /// `container-rootful`); the daemon refuses any other word.
+    pub runtime: String,
+    /// The workspace axis (`none`, `worktree`); the daemon refuses any other
+    /// word.
+    pub workspace: String,
 }
 
 /// `name`, refused as no session's name.
@@ -1016,6 +1022,8 @@ impl<D: Daemons> Caller<D> {
             child: &child,
             target: target.as_ref(),
             title: launch.title.as_deref(),
+            runtime: &launch.runtime,
+            workspace: &launch.workspace,
         };
         let (session, applied) = on_daemon!(self, |api| self
             .launched(api, &into, &launch.engine, launch, &request_id)
@@ -1157,10 +1165,8 @@ impl<D: Daemons> Caller<D> {
             settings_places: entries(inputs.places),
             env: entries(inputs.env),
             title: into.title.map(str::to_string),
-            // Neither axis is named by a client yet; an unnamed one is
-            // accepted and the child runs on the host as it always did.
-            runtime: String::new(),
-            workspace: String::new(),
+            runtime: into.runtime.to_string(),
+            workspace: into.workspace.to_string(),
         };
         let key = format!("launch:{}:{}", owner.uid(), child.uid());
         Ok(self.write(api, owner, &command, &key).await?.1)
@@ -1207,6 +1213,9 @@ struct LaunchInto<'a> {
     target: Option<&'a v1::Project>,
     /// The title the child is launched with.
     title: Option<&'a str>,
+    /// The axes the child is launched on, as the client named them.
+    runtime: &'a str,
+    workspace: &'a str,
 }
 
 /// What `top` asks of the daemon about the agents of the sessions it shows.

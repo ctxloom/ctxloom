@@ -85,8 +85,8 @@ fn launch(child: &str, requester: Option<&str>) -> LaunchChild {
         settings_places: Vec::new(),
         env: Vec::new(),
         title: None,
-        runtime: String::new(),
-        workspace: String::new(),
+        runtime: "host".to_string(),
+        workspace: "none".to_string(),
     }
 }
 
@@ -425,6 +425,8 @@ fn a_launch_records_the_child_on_the_owner() {
             depth: 1,
             prompt: "port the parser".to_string(),
             client_program: Some(crate::ChildProgram::default()),
+            runtime: "host".to_string(),
+            workspace: "none".to_string(),
             ..Default::default()
         })]
     );

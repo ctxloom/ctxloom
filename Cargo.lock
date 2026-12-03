@@ -5327,6 +5327,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-macros",
  "coded-diagnostic",
+ "isolation-axes",
  "mutants",
  "prost",
  "scheduler",

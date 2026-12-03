@@ -174,21 +174,9 @@ fn incarnation_owed_records_the_runtime_it_is_given() {
     assert_eq!(owed_of(&events).runtime, "host");
 }
 
-// The negative test of this slice: nothing was required early. A launch and a
-// mint that name no axis are accepted, record empty axes, and the session
-// still resumes.
+// A mint that names no axis is still accepted here and records empty axes.
 #[test]
 fn the_old_behaviour_is_unchanged() {
-    let mut owner = Session::minted();
-    let events = owner.run(launch("", "")).unwrap();
-    let [SessionEvent::ChildLaunched(launched)] = &events[..] else {
-        panic!("one ChildLaunched, got {events:?}");
-    };
-    assert_eq!(
-        (launched.runtime.as_str(), launched.workspace.as_str()),
-        ("", "")
-    );
-
     let mut session = Session::new();
     let events = session.run(mint(HARP)).unwrap();
     let SessionEvent::SessionMinted(minted) = &events[0] else {
@@ -275,4 +263,79 @@ fn the_proto_key_comment_matches_launch_owner_uid_child_uid() {
     let proto = include_str!("../../../../../proto/ctxloom/sessions/v1/daemon.proto");
     assert!(proto.contains("`launch:<owner uid>:<child uid>`"));
     assert!(!proto.contains("launch:<owner>:<child_root>"));
+}
+
+// Design 5.1: both axes are required on every launch, each a word of the
+// axes' vocabulary.
+#[test]
+fn a_launch_without_runtime_is_refused() {
+    let mut owner = Session::minted();
+    let (code, args) = owner.run(launch("", "none")).unwrap_err();
+    assert_eq!(code, "sessions-isolation-axis-invalid");
+    assert_eq!(
+        (args["axis"].as_str(), args["value"].as_str()),
+        ("runtime", "")
+    );
+}
+
+#[test]
+fn a_launch_without_workspace_is_refused() {
+    let mut owner = Session::minted();
+    let (code, args) = owner.run(launch("host", "")).unwrap_err();
+    assert_eq!(code, "sessions-isolation-axis-invalid");
+    assert_eq!(
+        (args["axis"].as_str(), args["value"].as_str()),
+        ("workspace", "")
+    );
+}
+
+#[test]
+fn an_unknown_runtime_or_workspace_is_refused() {
+    let mut owner = Session::minted();
+    let (code, args) = owner.run(launch("kubernetes", "none")).unwrap_err();
+    assert_eq!(code, "sessions-isolation-axis-invalid");
+    assert_eq!(args["value"], "kubernetes");
+    let (code, args) = owner.run(launch("host", "tmpdir")).unwrap_err();
+    assert_eq!(code, "sessions-isolation-axis-invalid");
+    assert_eq!(
+        (args["axis"].as_str(), args["value"].as_str()),
+        ("workspace", "tmpdir")
+    );
+}
+
+// Design 5.3 link 1 and rank D5: host < container-rootful < container-rootless.
+#[test]
+fn a_less_contained_child_is_refused() {
+    for (owner_runtime, child, allowed) in [
+        ("container-rootless", "host", false),
+        ("container-rootless", "container-rootful", false),
+        ("container-rootful", "host", false),
+        ("container-rootless", "container-rootless", true),
+        ("container-rootful", "container-rootless", true),
+        ("host", "container-rootful", true),
+        ("host", "host", true),
+        // An owner with no recorded runtime is host-equivalent.
+        ("", "host", true),
+    ] {
+        let mut owner = Session::new();
+        owner.run(minted_on(owner_runtime, "")).unwrap();
+        let outcome = owner.run(launch(child, "none"));
+        match (outcome, allowed) {
+            (Ok(_), true) => {}
+            (Err((code, args)), false) => {
+                assert_eq!(code, "sessions-less-contained-child");
+                assert_eq!(args["owner"], owner_runtime);
+                assert_eq!(args["child"], child);
+            }
+            (other, _) => panic!("{owner_runtime} -> {child}: {other:?}"),
+        }
+    }
+}
+
+// The workspace axis does not rank (N16): a worktree owner may launch none.
+#[test]
+fn the_workspace_axis_does_not_rank_a_child() {
+    let mut owner = Session::new();
+    owner.run(minted_on("host", "worktree")).unwrap();
+    assert!(owner.run(launch("host", "none")).is_ok());
 }

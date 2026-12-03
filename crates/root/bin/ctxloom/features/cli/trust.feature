@@ -85,7 +85,7 @@ Feature: trust — the user's verdict on a project's own settings
         | command                                                                               |
         | ctxloom run                                                                           |
         | ctxloom run --dry-run                                                                 |
-        | ctxloom session launch amber-quiet-heron --name brisk-copper-moth "review the change" |
+        | ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth "review the change" |
 
     Scenario: A read holds an untrusted project's own setting back and says so, and shows it once the project is trusted
       # new: step 10 U7 (D7), trust gates every daemon read; ruling 46's strip-and-notice is gone.
@@ -215,7 +215,7 @@ Feature: trust — the user's verdict on a project's own settings
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
       And a second project "api" beside this one, initialized with ctxloom
-      When I run 'ctxloom session launch amber-quiet-heron --name brisk-copper-moth --project ../api "review the change"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --project ../api "review the change"'
       Then the command exits with code 48
       And the refusal is "sessions-untrusted-target"
       And the output contains "api"
@@ -237,7 +237,7 @@ Feature: trust — the user's verdict on a project's own settings
       And a session "amber-quiet-heron" that is still running
       And a second project "api" beside this one, initialized with ctxloom
       And I run "ctxloom trust --yes" in the project "api"
-      When I run 'ctxloom session launch amber-quiet-heron --name brisk-copper-moth --project ../api "review the change"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --project ../api "review the change"'
       Then the command succeeds
       When I run "ctxloom session show brisk-copper-moth --format json" in the project "api"
       Then the command succeeds

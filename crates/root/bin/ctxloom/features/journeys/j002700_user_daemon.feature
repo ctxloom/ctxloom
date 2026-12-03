@@ -100,7 +100,7 @@ Feature: One daemon of her own does ctxloom's work, wherever Alice types
     Given Alice's session "amber-quiet-heron" is running
     When Alice hands a review to a child of her session:
       """
-      ctxloom session launch amber-quiet-heron --name brisk-copper-moth "review the change"
+      ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth "review the change"
       """
     Then the command succeeds
     And "brisk-copper-moth" is listed as a child of "amber-quiet-heron", run by her daemon

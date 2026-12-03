@@ -1278,14 +1278,6 @@ impl<E: Edge + 'static> Daemon<E> {
             Step::Launch {
                 mut mint, failed, ..
             } => {
-                // The axis it works on, recorded at its mint (s4-Q11): its
-                // agent's `workspace`, as its plan settles it.
-                if mint.mint.command.workspace.is_empty() {
-                    let session = mint.claim.command.session.clone();
-                    mint.mint.command.workspace = self
-                        .axis_of(&session, &mint.mint.command)
-                        .unwrap_or_default();
-                }
                 // Its output folder, which its plan leaves to its project:
                 // that project's `output.dir`, as its config says, and its
                 // OWN harp, whether its owner's project or another (step 8
@@ -1661,30 +1653,6 @@ impl<E: Edge + 'static> Daemon<E> {
             },
         );
         Taken::Done
-    }
-
-    /// The workspace axis the child minted by `mint` works on, as its plan
-    /// settles it (its agent's `workspace`), on its engine and in its
-    /// launcher's environment (its hand-off); none where it cannot be
-    /// planned (its start says why).
-    fn axis_of(&mut self, session: &str, mint: &sessions::MintSession) -> Option<String> {
-        let handed = self.child_inputs(session, owner_of(mint)).ok()?;
-        let trusted = self.trusts.projector().index().trusts(&mint.project_id);
-        let previewed = self
-            .plans
-            .preview(
-                &mint.engine,
-                &handed.agent,
-                &mint.project_dir,
-                &handed.env,
-                trusted,
-            )
-            .ok()?;
-        Some(
-            run_launcher::Axis::of(&previewed.plan.axes.0)
-                .word()
-                .to_string(),
-        )
     }
 
     /// The output folder of the child `session` that `mint` makes: its

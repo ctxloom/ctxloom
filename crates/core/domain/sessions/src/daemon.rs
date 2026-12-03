@@ -9,6 +9,7 @@
 
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
+use isolation_axes::{no_less_contained, Runtime, Workspace};
 
 use crate::{
     live, Child, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
@@ -176,6 +177,12 @@ pub(crate) fn child_launched(
             });
         }
     }
+    let child_runtime = axis(Runtime::of(&launch.runtime), "runtime", &launch.runtime)?;
+    axis(
+        Workspace::of(&launch.workspace),
+        "workspace",
+        &launch.workspace,
+    )?;
     if held.closed {
         return Err(SessionRejection::OwnerClosed {
             harp: held.harp.clone(),
@@ -184,6 +191,15 @@ pub(crate) fn child_launched(
     if held.open_incarnation.is_none() {
         return Err(SessionRejection::NoOpenIncarnation {
             harp: held.harp.clone(),
+        });
+    }
+    // An owner with no recorded runtime constrains no child: any child is as
+    // contained as it.
+    let owner_runtime = Runtime::of(&held.runtime).unwrap_or(child_runtime);
+    if !no_less_contained(child_runtime, owner_runtime) {
+        return Err(SessionRejection::LessContainedChild {
+            owner: owner_runtime.word().to_string(),
+            child: child_runtime.word().to_string(),
         });
     }
     let open = held.children.len() as u64;
@@ -215,6 +231,18 @@ pub(crate) fn child_launched(
         title: launch.title.clone(),
         runtime: launch.runtime.clone(),
         workspace: launch.workspace.clone(),
+    })
+}
+
+/// `parsed`, an axis word read, or the refusal naming the axis and the word.
+fn axis<T>(
+    parsed: Result<T, isolation_axes::Unknown>,
+    axis: &str,
+    value: &str,
+) -> Result<T, SessionRejection> {
+    parsed.map_err(|_| SessionRejection::IsolationAxisInvalid {
+        axis: axis.to_string(),
+        value: value.to_string(),
     })
 }
 

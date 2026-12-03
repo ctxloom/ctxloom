@@ -336,7 +336,7 @@ Feature: session approvals — a child's permission ask, answered by the user
       Given an initialized ctxloom project
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
-      When I run 'ctxloom session launch amber-quiet-heron --name brisk-copper-moth "review the change"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth "review the change"'
       Then the child's claude was launched with "--permission-prompt-tool" "mcp__ctxloom__approval_prompt"
       And the child's claude was not given "MCP_TOOL_TIMEOUT"
       And the child's session home names ctxloom's MCP server
@@ -347,7 +347,7 @@ Feature: session approvals — a child's permission ask, answered by the user
       Given an initialized ctxloom project whose project config says "engines.claude-code.approval_timeout: 1h"
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
-      When I run 'ctxloom session launch amber-quiet-heron --name brisk-copper-moth "review the change"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth "review the change"'
       Then the child's claude was given "MCP_TOOL_TIMEOUT" above "3600000"
 
     Scenario: A claude one-shot is launched with ctxloom's approval tool as its permission prompt

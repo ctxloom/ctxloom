@@ -2669,6 +2669,10 @@ fn a_launch_names_its_owner_child_agent_engine_and_task() {
             "../api",
             "--title",
             "review",
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
             "review the change",
         ],
     );
@@ -2690,6 +2694,8 @@ fn a_launch_names_its_owner_child_agent_engine_and_task() {
                 task: "review the change".to_string(),
                 project: Some("../api".to_string()),
                 title: Some("review".to_string()),
+                runtime: "host".to_string(),
+                workspace: "none".to_string(),
             }
         )]
     );
@@ -2701,7 +2707,16 @@ fn a_launch_in_json_is_the_childs_session() {
     let ran = child_go(
         &writes,
         Format::Json,
-        &["launch", "amber-quiet-heron", "--name", "brisk-copper-moth"],
+        &[
+            "launch",
+            "amber-quiet-heron",
+            "--name",
+            "brisk-copper-moth",
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
+        ],
     );
     assert!(ran.result.is_ok());
     assert_eq!(

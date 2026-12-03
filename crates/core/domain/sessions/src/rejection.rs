@@ -53,6 +53,10 @@ pub enum SessionRejection {
     UntrustedTarget { root: String },
     /// A launch whose target is not named: `field` of it is empty.
     ChildTargetMissing { field: String },
+    /// A launch naming an isolation axis empty or outside its vocabulary.
+    IsolationAxisInvalid { axis: String, value: String },
+    /// A child launched less contained than its owner.
+    LessContainedChild { owner: String, child: String },
     /// An urgency the recipient's engine cannot honour (S-c).
     UrgencyUnsupported { urgency: String },
     /// A wake while another is outstanding (the terminal wake).
@@ -127,6 +131,18 @@ impl SessionRejection {
             SessionRejection::ChildTargetMissing { field } => {
                 vec![("field", field.as_str().into())]
             }
+            SessionRejection::IsolationAxisInvalid { axis, value } => {
+                vec![
+                    ("axis", axis.as_str().into()),
+                    ("value", value.as_str().into()),
+                ]
+            }
+            SessionRejection::LessContainedChild { owner, child } => {
+                vec![
+                    ("owner", owner.as_str().into()),
+                    ("child", child.as_str().into()),
+                ]
+            }
             _ => Vec::new(),
         }
     }
@@ -153,6 +169,8 @@ impl Diagnostic for SessionRejection {
             SessionRejection::DelegationLimit { .. } => code!("delegation-limit"),
             SessionRejection::UntrustedTarget { .. } => code!("untrusted-target"),
             SessionRejection::ChildTargetMissing { .. } => code!("child-target-missing"),
+            SessionRejection::IsolationAxisInvalid { .. } => code!("isolation-axis-invalid"),
+            SessionRejection::LessContainedChild { .. } => code!("less-contained-child"),
             SessionRejection::UrgencyUnsupported { .. } => code!("urgency-unsupported"),
             SessionRejection::WakeOutstanding { .. } => code!("wake-outstanding"),
             SessionRejection::SessionUnknown { .. } => code!("session-unknown"),
@@ -211,7 +229,9 @@ impl Diagnostic for SessionRejection {
             SessionRejection::NotOwner { .. }
             | SessionRejection::DelegationLimit { .. }
             | SessionRejection::UntrustedTarget { .. }
-            | SessionRejection::ChildTargetMissing { .. } => self.launch_args(),
+            | SessionRejection::ChildTargetMissing { .. }
+            | SessionRejection::IsolationAxisInvalid { .. }
+            | SessionRejection::LessContainedChild { .. } => self.launch_args(),
             SessionRejection::UrgencyUnsupported { urgency } => {
                 vec![("urgency", urgency.as_str().into())]
             }
@@ -321,6 +341,14 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(SessionRejection::ChildTargetMissing {
             field: "child_root".to_string(),
+        }),
+        Box::new(SessionRejection::IsolationAxisInvalid {
+            axis: "runtime".to_string(),
+            value: "kubernetes".to_string(),
+        }),
+        Box::new(SessionRejection::LessContainedChild {
+            owner: "container-rootless".to_string(),
+            child: "host".to_string(),
         }),
         Box::new(SessionRejection::UrgencyUnsupported {
             urgency: "steer".to_string(),

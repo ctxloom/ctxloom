@@ -33,9 +33,10 @@ use crate::{
 };
 use crate::{
     daemon, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ChildTargetMissing,
-    ClearChild, ClearRequested, CloseSession, DelegationLimit, EndChild, ForgetChild, LaunchChild,
-    MessageSent, NoOpenIncarnation, NotOwner, OwnerIsClosed, RecordChildLaunchFailed, SendMessage,
-    SessionClosed, SessionIsClosed, UntrustedTarget, UrgencyUnsupported,
+    ClearChild, ClearRequested, CloseSession, DelegationLimit, EndChild, ForgetChild,
+    IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent, NoOpenIncarnation,
+    NotOwner, OwnerIsClosed, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionIsClosed,
+    UntrustedTarget, UrgencyUnsupported,
 };
 use crate::{title_retry_due, TitleRetryDue};
 use crate::{
@@ -413,7 +414,9 @@ impl SessionAggregate {
             DelegationLimit,
             UntrustedTarget,
             NotOwner,
-            ChildTargetMissing
+            ChildTargetMissing,
+            IsolationAxisInvalid,
+            LessContainedChild
         )
     )]
     fn launch_child(
@@ -431,7 +434,7 @@ impl SessionAggregate {
                 SessionRejection,
                 rejection,
                 Refuses<Self, LaunchChild>,
-                [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NoOpenIncarnation{harp} => NoOpenIncarnation, DelegationLimit{limit, open} => DelegationLimit, UntrustedTarget{root} => UntrustedTarget, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing]
+                [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NoOpenIncarnation{harp} => NoOpenIncarnation, DelegationLimit{limit, open} => DelegationLimit, UntrustedTarget{root} => UntrustedTarget, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing, IsolationAxisInvalid{axis, value} => IsolationAxisInvalid, LessContainedChild{owner, child} => LessContainedChild]
             )
         })
     }

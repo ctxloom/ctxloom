@@ -4721,7 +4721,7 @@ fn orchestrator_launches(w: &mut World, child: String) {
         w,
         "amber-quiet-heron",
         "child_launch",
-        json!({"name": child, "agent": "dev", "task": "a task"}),
+        json!({"name": child, "agent": "dev", "task": "a task", "runtime": "host", "workspace": "none"}),
     );
     let launched = tool_session(w);
     assert!(
@@ -5706,7 +5706,7 @@ fn tool_call_with_project(
         w,
         &owner,
         &tool,
-        json!({"name": child, "agent": agent, "project": project, "task": task}),
+        json!({"name": child, "agent": agent, "project": project, "task": task, "runtime": "host", "workspace": "none"}),
     );
 }
 
@@ -8660,7 +8660,7 @@ fn launched_by_orchestrator(w: &mut World, child: &str, agent: &str, task: &str)
         w,
         &owner,
         "child_launch",
-        json!({"name": child, "agent": agent, "task": task}),
+        json!({"name": child, "agent": agent, "task": task, "runtime": "host", "workspace": "none"}),
     );
     w.daemon_spec.tool_child = Some(child.to_string());
     let answered = w.daemon_spec.tool.clone().expect("a tool was called");
@@ -8996,7 +8996,7 @@ fn engine_launches(w: &mut World, owner: String, child: String, agent: String, t
         w,
         &owner,
         "child_launch",
-        json!({"name": child, "agent": agent, "task": task}),
+        json!({"name": child, "agent": agent, "task": task, "runtime": "host", "workspace": "none"}),
     );
     let answered = w.daemon_spec.tool.clone().expect("a tool was called");
     assert_ne!(answered["isError"], true, "{answered}");

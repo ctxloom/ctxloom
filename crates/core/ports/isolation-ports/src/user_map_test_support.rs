@@ -13,4 +13,14 @@ impl UserMap {
             ctxloom_home: HomeView::Masked,
         }
     }
+
+    /// A map of `host` with the given access and view of the ctxloom home.
+    pub fn for_test_with(host: &str, access: Access, ctxloom_home: HomeView) -> UserMap {
+        UserMap {
+            host: host.to_string(),
+            to: None,
+            access,
+            ctxloom_home,
+        }
+    }
 }

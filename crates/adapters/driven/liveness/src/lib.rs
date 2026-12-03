@@ -109,6 +109,30 @@ impl SessionLock for LockFiles {
     }
 }
 
+/// The session lock at a path a launch names (`Launch::session_lock`, chosen
+/// by the daemon that knows the project's id), held by a process that does
+/// not: whichever session it is asked for, it takes that one file.
+pub struct LockAt {
+    fs: Arc<dyn Fs>,
+    path: PathBuf,
+}
+
+impl LockAt {
+    /// The lock at `path`, taken through `fs`.
+    pub fn new(fs: Arc<dyn Fs>, path: impl Into<PathBuf>) -> LockAt {
+        LockAt {
+            fs,
+            path: path.into(),
+        }
+    }
+}
+
+impl SessionLock for LockAt {
+    fn hold(&mut self, _harp: &str) -> Result<Held, LockError> {
+        take(&*self.fs, &self.path).map(Held::new)
+    }
+}
+
 /// Named locks under ctxloom's home (`<home>/runs/<name>.lock`, `home` being `~/.ctxloom` on a default install;
 /// machine-local, so a refused launch leaves nothing in the project): what a
 /// child's launch holds while it is made, so a second launch of one child is

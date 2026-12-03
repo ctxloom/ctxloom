@@ -279,8 +279,9 @@ async fn terminal(
     };
     let tty = Tty(HostLauncher::stopped_by(stop.clone()));
     let lease_seconds = crate::daemon::lease_seconds(wiring.env());
-    let mut locks =
-        liveness::LockFiles::new(wiring.fs(), wiring.home(), &prepared.launch.at.project_id);
+    // The lock the daemon named in the launch: its project's id is the
+    // daemon's to know, and `at.project_id` is not always it.
+    let mut locks = liveness::LockAt::new(wiring.fs(), &prepared.launch.session_lock);
     let over = Over::default();
     let followed = Mutex::new(Followed::default());
     let session = async {

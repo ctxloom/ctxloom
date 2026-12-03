@@ -9,7 +9,7 @@ use file_system::{Fs, Open, Rooted};
 use os::{LockKind, Mode};
 use session_ports::{Liveness, LockState, SessionLock};
 
-use super::LockFiles;
+use super::{LockAt, LockFiles};
 
 /// The ctxloom home, absolute on every host (`C:\home\u\.ctxloom` on
 /// Windows): a lock's path is handed to the platform's lock as it is, which
@@ -139,6 +139,20 @@ fn a_held_session_lock_reads_live_and_let_go_reads_ended() {
     let mut runner = LockFiles::new(fs.clone(), home(), PROJECT_ID);
     assert_eq!(probe.lock_state(HARP), LockState::Unproven, "no lock yet");
     let held = runner.hold(HARP).expect("the run takes its lock");
+    assert_eq!(probe.lock_state(HARP), LockState::Held);
+    drop(held);
+    assert_eq!(probe.lock_state(HARP), LockState::Free);
+}
+
+// A launch names its session's lock by path (the daemon, which knows the
+// project's id, chose it); the run takes THAT file, so the probe of the
+// project's locks reads it live.
+#[test]
+fn a_lock_taken_by_the_path_a_launch_names_is_the_one_the_probe_reads() {
+    let (fs, mut probe) = locks();
+    let named = probe.path(HARP);
+    let mut runner = LockAt::new(fs.clone(), named);
+    let held = runner.hold(HARP).expect("the run takes the named lock");
     assert_eq!(probe.lock_state(HARP), LockState::Held);
     drop(held);
     assert_eq!(probe.lock_state(HARP), LockState::Free);

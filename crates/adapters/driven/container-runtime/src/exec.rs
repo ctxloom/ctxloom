@@ -53,6 +53,14 @@ pub(crate) enum EngineCommand<'a> {
     Start(&'a str),
     /// Remove the container `0`, running or not.
     ContainerRemove(&'a str),
+    /// The ids of the containers of `run` under ctxloom home `home`, running
+    /// or not, found by the labels the spec puts on them.
+    ContainersOf {
+        run: &'a str,
+        home: &'a str,
+    },
+    /// Remove the containers `0`, running or not.
+    ContainersRemove(&'a [&'a str]),
 }
 
 impl EngineCommand<'_> {
@@ -92,6 +100,20 @@ impl EngineCommand<'_> {
             EngineCommand::Create(argv) => argv.as_slice().to_vec(),
             EngineCommand::Start(name) => words(&["start", "-a", name]),
             EngineCommand::ContainerRemove(name) => words(&["rm", "-f", name]),
+            EngineCommand::ContainersOf { run, home } => words(&[
+                "ps",
+                "-a",
+                "-q",
+                "--filter",
+                &format!("label=ctxloom.run={run}"),
+                "--filter",
+                &format!("label=ctxloom.home={home}"),
+            ]),
+            EngineCommand::ContainersRemove(ids) => {
+                let mut args = words(&["rm", "-f"]);
+                args.extend(ids.iter().map(ToString::to_string));
+                args
+            }
         }
     }
 }

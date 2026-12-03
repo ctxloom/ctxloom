@@ -83,6 +83,19 @@ impl ContainerHosts for ProbedHosts {
     }
 }
 
+/// What removes the containers a lost run left under ctxloom home `home`:
+/// the ones labelled with it and the run, on the engine this machine has.
+pub fn container_releases(
+    home: &std::path::Path,
+    fs: &Arc<dyn Fs>,
+    env: &Arc<EnvSnapshot>,
+) -> Arc<dyn isolation_ports::ContainerReleases> {
+    Arc::new(container_runtime::HostContainerReleases::new(
+        HostRuntimes::from_env(Arc::clone(fs), Arc::clone(env)),
+        &home.display().to_string(),
+    ))
+}
+
 #[cfg(test)]
 #[path = "container_hosts.test.rs"]
 mod tests;

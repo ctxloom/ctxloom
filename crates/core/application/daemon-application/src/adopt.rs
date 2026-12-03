@@ -229,6 +229,7 @@ impl<E: Edge + 'static> Daemon<E> {
             project_dir: adopted.project_dir.clone(),
             workspace,
             released: Released::Nothing,
+            container: isolation_ports::ContainerReleased::Nothing,
         };
         match releases.release(&swept) {
             Released::Nothing => {}

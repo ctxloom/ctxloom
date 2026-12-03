@@ -31,7 +31,7 @@ pub(crate) fn runs_scripts() -> bool {
 }
 
 /// A filesystem of the test's own, and a `bin` directory in it.
-fn machine() -> (Arc<Rooted>, PathBuf) {
+pub(crate) fn machine() -> (Arc<Rooted>, PathBuf) {
     let fs = Arc::new(Rooted::temp().unwrap());
     let bin = os::fixture("/bin");
     fs.create_dir_all(&bin, Mode::DIR).unwrap();
@@ -39,7 +39,7 @@ fn machine() -> (Arc<Rooted>, PathBuf) {
 }
 
 /// A runtime that runs `body`.
-fn script(fs: &Rooted, dir: &Path, name: &str, body: &str) {
+pub(crate) fn script(fs: &Rooted, dir: &Path, name: &str, body: &str) {
     let text = format!("#!/bin/sh\n{body}\n");
     fixture_program::install_program(fs, &dir.join(name), &text).unwrap();
 }
@@ -49,7 +49,7 @@ fn env() -> Arc<EnvSnapshot> {
     Arc::new(EnvSnapshot::of(Vec::<(&str, &str)>::new()))
 }
 
-fn runtimes(fs: &Arc<Rooted>, dirs: &[&Path]) -> HostRuntimes {
+pub(crate) fn runtimes(fs: &Arc<Rooted>, dirs: &[&Path]) -> HostRuntimes {
     HostRuntimes::new(
         fs.clone(),
         env(),

@@ -10,13 +10,15 @@
 //! name from the engine process's own environment.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use container_runtime::{AgentSpec, Cli, ContainerSpec, Flavour, Ids, Ownership, LITERAL_ENV};
 use isolation_ports::{ProjectMaps, RunShape};
 use run_ports::{
-    Launch, LaunchFailure, LaunchKind, Limits, PipedProcess, RunnerLauncher, Running, TurnCommand,
+    Launch, LaunchFailure, LaunchKind, Limits, PipedProcess, ProcessControl, ProcessError,
+    RunnerLauncher, Running, TurnCommand, Waited,
 };
 
 use crate::mount_selection::MountSelection;
@@ -265,13 +267,100 @@ impl RunnerLauncher for ContainerLauncher {
         let start: Vec<String> = ["start", "--attach", "--interactive", &name]
             .map(String::from)
             .into();
-        self.inner.launch_piped(&TurnCommand {
+        let started = self.inner.launch_piped(&TurnCommand {
             program: host.program.clone(),
             args: start,
             env: host.env.clone(),
             stdin: Vec::new(),
             cwd: None,
-        })
+        });
+        let removal = Removal {
+            inner: Arc::clone(&self.inner),
+            command: TurnCommand {
+                program: host.program.clone(),
+                args: ["rm", "-f", &name].map(String::from).into(),
+                env: host.env.clone(),
+                stdin: Vec::new(),
+                cwd: None,
+            },
+            done: AtomicBool::new(false),
+        };
+        match started {
+            Ok(piped) => Ok(PipedProcess {
+                process: Arc::new(Contained {
+                    process: piped.process,
+                    removal,
+                }),
+                ..piped
+            }),
+            Err(failure) => {
+                removal.remove();
+                Err(failure)
+            }
+        }
+    }
+}
+
+/// The removal of a child's container, once: `rm -f` by name, which is
+/// idempotent at the engine. Only the container ctxloom created is removed.
+struct Removal {
+    inner: Arc<dyn RunnerLauncher>,
+    command: TurnCommand,
+    done: AtomicBool,
+}
+
+impl Removal {
+    fn remove(&self) {
+        if self.done.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // A removal that fails leaves the container for the sweep, which
+        // finds it by its labels.
+        let _ = self
+            .inner
+            .launch(&self.command, &Limits::new(CREATE_DEADLINE))
+            .and_then(Running::finish);
+    }
+}
+
+/// A child's process that takes its container with it: the container is
+/// removed when the child is found ended, and when the handle is let go.
+struct Contained {
+    process: Arc<dyn ProcessControl>,
+    removal: Removal,
+}
+
+impl ProcessControl for Contained {
+    fn pid(&self) -> u32 {
+        self.process.pid()
+    }
+
+    fn try_wait(&self) -> Result<Option<Waited>, ProcessError> {
+        let waited = self.process.try_wait()?;
+        if waited.is_some() {
+            self.removal.remove();
+        }
+        Ok(waited)
+    }
+
+    fn wait(&self) -> Result<Waited, ProcessError> {
+        let waited = self.process.wait();
+        self.removal.remove();
+        waited
+    }
+
+    fn terminate(&self, grace: Duration) -> Result<(), ProcessError> {
+        self.process.terminate(grace)
+    }
+
+    fn kill(&self) -> Result<(), ProcessError> {
+        self.process.kill()
+    }
+}
+
+impl Drop for Contained {
+    fn drop(&mut self) {
+        self.removal.remove();
     }
 }
 

@@ -45,6 +45,16 @@ pub fn container_launcher(
     ))
 }
 
+/// What the sweep removes a lost run's containers with: those labelled with
+/// this home and the run, by the engine this machine has.
+pub fn container_releases(
+    home: &Path,
+    fs: &Arc<dyn Fs>,
+    env: &Arc<EnvSnapshot>,
+) -> Arc<dyn isolation_ports::ContainerReleases> {
+    ctxloom_compose::container_hosts::container_releases(home, fs, env)
+}
+
 #[cfg(test)]
 #[path = "containers.test.rs"]
 mod tests;

@@ -110,11 +110,34 @@ impl<E: Edge + 'static> Daemon<E> {
         }
     }
 
+    /// The text of each of `lost` whose session was minted on a container
+    /// runtime, as the board has it: the only runs that can have left a
+    /// container.
+    fn container_runs_of(&self, lost: &[LostRun]) -> std::collections::BTreeSet<String> {
+        let board = self.board.projector();
+        let board = board.board();
+        lost.iter()
+            .filter(|run| {
+                board.session(&run.session).is_some_and(|held| {
+                    isolation_axes::Runtime::CONTAINER_WORDS.contains(&held.runtime.as_str())
+                })
+            })
+            .filter_map(|run| uuid::Uuid::from_slice(&run.run.value).ok())
+            .map(|run| run.hyphenated().to_string())
+            .collect()
+    }
+
     /// Follow up `lost`, ending the ones whose end is owed, and say each.
     pub(crate) async fn reaped(&mut self, lost: &[LostRun]) -> Result<Vec<Swept>, String> {
         let mut reaper = Reaper::new(Arc::clone(&self.edge));
         if let Some(releases) = self.releases() {
             reaper = reaper.releasing(releases);
+        }
+        if let Some(containers) = &self.container_releases {
+            reaper = reaper.removing(Arc::new(OfContainerRuns {
+                inner: Arc::clone(containers),
+                runs: self.container_runs_of(lost),
+            }));
         }
         let reaped = reaper
             .reap(lost)
@@ -138,6 +161,15 @@ impl<E: Edge + 'static> Daemon<E> {
                         false => "launch-orphaned",
                     }
                 ));
+            }
+            match &run.container {
+                isolation_ports::ContainerReleased::Nothing => {}
+                isolation_ports::ContainerReleased::Removed => {
+                    (self.say)(&format!("{}: its container removed", run.session));
+                }
+                isolation_ports::ContainerReleased::Left(why) => {
+                    (self.say)(&format!("{}: its container left: {why}", run.session));
+                }
             }
             match &run.released {
                 Released::Nothing => {}
@@ -213,5 +245,22 @@ impl<E: Edge + 'static> Daemon<E> {
             }
         }
         live.into_iter().map(|(pid, _)| pid).collect()
+    }
+}
+
+/// The container leg, asked only of the runs that ran in a container: a host
+/// run's sweep never reaches the machine's container engine, so it is neither
+/// delayed by it nor able to touch it.
+struct OfContainerRuns {
+    inner: Arc<dyn isolation_ports::ContainerReleases>,
+    runs: std::collections::BTreeSet<String>,
+}
+
+impl isolation_ports::ContainerReleases for OfContainerRuns {
+    fn release(&self, run: &str) -> isolation_ports::ContainerReleased {
+        match self.runs.contains(run) {
+            true => self.inner.release(run),
+            false => isolation_ports::ContainerReleased::Nothing,
+        }
     }
 }

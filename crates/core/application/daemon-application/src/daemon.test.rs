@@ -254,6 +254,18 @@ pub(crate) async fn mint(
     engine: &str,
     owner: Option<&str>,
 ) {
+    mint_on(edge, session, harp, engine, owner, "").await;
+}
+
+/// The same, on the runtime `runtime` (empty: the host).
+pub(crate) async fn mint_on(
+    edge: &TestEdge,
+    session: &str,
+    harp: &str,
+    engine: &str,
+    owner: Option<&str>,
+    runtime: &str,
+) {
     let book = CommandBook::command_of(
         session_cover(session),
         &sessions::SessionCommand::from(sessions::MintSession {
@@ -271,7 +283,7 @@ pub(crate) async fn mint(
             }),
             workspace: String::new(),
             title: None,
-            runtime: String::new(),
+            runtime: runtime.to_string(),
         }),
     );
     edge.handle(book).await.unwrap();
@@ -305,6 +317,86 @@ pub(crate) fn ended(events: &[SessionEvent]) -> Vec<(u32, String)> {
             _ => None,
         })
         .collect()
+}
+
+/// A container leg that records each run it is asked of and says it removed
+/// what it found.
+#[derive(Default)]
+struct AskedOf(std::sync::Mutex<Vec<String>>);
+
+impl isolation_ports::ContainerReleases for AskedOf {
+    fn release(&self, run: &str) -> isolation_ports::ContainerReleased {
+        self.0.lock().unwrap().push(run.to_string());
+        isolation_ports::ContainerReleased::Removed
+    }
+}
+
+/// A child of session CHILD, minted on `runtime`, started by a killed daemon
+/// and lost: the daemon `leg` removes containers for sweeps it at start-up.
+async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept> {
+    let edge = Arc::new(TestEdge::new());
+    mint_on(&edge, CHILD, "kid", "claude-code", None, runtime).await;
+    runs_application::Enqueuer::new(Arc::clone(&edge))
+        .enqueue(runs_application::EnqueueRequest {
+            session: CHILD.to_string(),
+            incarnation: 1,
+            mode: runs::RunMode::Structured,
+            evidence: runs_application::Evidence::passing("claude-code"),
+            grant: None,
+            spec: None,
+        })
+        .await
+        .unwrap();
+    take_lease(&edge, CHILD, KILLED).await;
+    let who = runs_application::Identity {
+        run: runs::run_root(CHILD, 1),
+        session: uuid(CHILD),
+        incarnation: 1,
+        harp: "kid".to_string(),
+        depth: 0,
+    };
+    runs_application::Facts::new(Arc::clone(&edge))
+        .record(
+            &who,
+            runs_application::RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
+                runtime: "host".to_string(),
+                workspace: "/work".to_string(),
+                pid: 7,
+            }),
+        )
+        .await
+        .unwrap();
+    let mut daemon = daemon(&edge, vec![hosted("claude-code")], Plans::default()).removing(leg);
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap()
+}
+
+// A sweep of a run that never ran in a container asks no container engine:
+// a host run's end is not delayed by (or made to touch) the machine's engine.
+#[tokio::test]
+async fn the_sweep_of_a_host_childs_run_never_asks_the_container_leg() {
+    let leg = Arc::new(AskedOf::default());
+    let swept = sweep_of_a_lost_child_on("", Arc::clone(&leg)).await;
+    assert_eq!(swept.len(), 1);
+    assert_eq!(
+        swept[0].container,
+        isolation_ports::ContainerReleased::Nothing
+    );
+    assert!(leg.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_sweep_of_a_container_childs_run_asks_the_container_leg_by_its_run() {
+    let leg = Arc::new(AskedOf::default());
+    let swept = sweep_of_a_lost_child_on("container-rootless", Arc::clone(&leg)).await;
+    assert_eq!(
+        swept[0].container,
+        isolation_ports::ContainerReleased::Removed
+    );
+    let run = uuid::Uuid::from_slice(&runs::run_root(CHILD, 1).value)
+        .unwrap()
+        .hyphenated()
+        .to_string();
+    assert_eq!(*leg.0.lock().unwrap(), [run]);
 }
 
 // T18: the daemon's FIRST step is the sweep. A child a killed daemon hosted
@@ -358,6 +450,7 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
             project_dir: "/work".to_string(),
             workspace: "/work".to_string(),
             released: run_launcher::Released::Nothing,
+            container: isolation_ports::ContainerReleased::Nothing,
         }]
     );
     let run = Cover {

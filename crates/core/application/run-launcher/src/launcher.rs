@@ -845,6 +845,7 @@ pub struct Reaper<E: Edge> {
     edge: Arc<E>,
     facts: Facts<E>,
     releases: Option<Arc<dyn Releases>>,
+    containers: Option<Arc<dyn isolation_ports::ContainerReleases>>,
 }
 
 /// A run found lost: where it is, whether it ever started, and whether its
@@ -906,6 +907,8 @@ pub struct Swept {
     pub workspace: String,
     /// What became of what it held, once it was ended.
     pub released: Released,
+    /// What became of the containers it left.
+    pub container: isolation_ports::ContainerReleased,
 }
 
 /// What a sweep let go of for a lost run (OD-19): its checkout, released
@@ -935,6 +938,7 @@ impl<E: Edge> Reaper<E> {
             facts: Facts::new(Arc::clone(&edge)),
             edge,
             releases: None,
+            containers: None,
         }
     }
 
@@ -942,6 +946,16 @@ impl<E: Edge> Reaper<E> {
     /// up held (OD-19).
     pub fn releasing(mut self, releases: Arc<dyn Releases>) -> Reaper<E> {
         self.releases = Some(releases);
+        self
+    }
+
+    /// The reaper, removing through `containers` the containers each run it
+    /// follows up left.
+    pub fn removing(
+        mut self,
+        containers: Arc<dyn isolation_ports::ContainerReleases>,
+    ) -> Reaper<E> {
+        self.containers = Some(containers);
         self
     }
 
@@ -967,6 +981,7 @@ impl<E: Edge> Reaper<E> {
                     project_dir: run.project_dir.clone(),
                     workspace,
                     released: Released::Nothing,
+                    container: isolation_ports::ContainerReleased::Nothing,
                 }));
             }
         }
@@ -977,6 +992,13 @@ impl<E: Edge> Reaper<E> {
     fn released(&self, mut swept: Swept) -> Swept {
         if let Some(releases) = &self.releases {
             swept.released = releases.release(&swept);
+        }
+        if let Some(containers) = &self.containers {
+            // The text the container's `ctxloom.run` label carries: the run's
+            // root, hyphenated.
+            if let Ok(run) = uuid::Uuid::from_slice(&swept.run.value) {
+                swept.container = containers.release(&run.hyphenated().to_string());
+            }
         }
         swept
     }

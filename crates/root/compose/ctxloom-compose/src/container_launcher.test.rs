@@ -65,7 +65,66 @@ impl RunnerLauncher for Recording {
     }
 }
 
+/// A recording launcher whose piped start succeeds, with a child that has
+/// already ended.
+#[derive(Default)]
+struct Hosting(Recording);
+
+impl RunnerLauncher for Hosting {
+    fn launch(
+        &self,
+        command: &TurnCommand,
+        limits: &Limits,
+    ) -> Result<Box<dyn Running>, LaunchFailure> {
+        self.0.launch(command, limits)
+    }
+
+    fn launch_terminal(&self, command: &TurnCommand) -> Result<Box<dyn Running>, LaunchFailure> {
+        self.0.launch_terminal(command)
+    }
+
+    fn launch_piped(&self, command: &TurnCommand) -> Result<PipedProcess, LaunchFailure> {
+        self.0 .0.lock().unwrap().push(command.clone());
+        Ok(PipedProcess::never_started("ended"))
+    }
+}
+
+#[test]
+fn a_childs_container_is_removed_by_name_when_its_handle_is_let_go() {
+    let inner = Arc::new(Hosting::default());
+    let launcher = launcher_over(inner.clone());
+    let started = launcher.start_child(&child(Some("/w/p"))).expect("a child");
+    let before = inner.0 .0.lock().unwrap().len();
+    drop(started);
+    let commands = inner.0 .0.lock().unwrap().clone();
+    assert_eq!(commands.len(), before + 1, "{commands:?}");
+    assert_eq!(commands[before].args, ["rm", "-f", "ctxloom-kid-r1"]);
+}
+
+#[test]
+fn a_childs_container_is_removed_once_when_it_is_waited_for_and_then_let_go() {
+    let inner = Arc::new(Hosting::default());
+    let started = launcher_over(inner.clone())
+        .start_child(&child(Some("/w/p")))
+        .expect("a child");
+    started.process.wait().expect("waited");
+    drop(started);
+    let removals = inner
+        .0
+         .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.args.first().map(String::as_str) == Some("rm"))
+        .count();
+    assert_eq!(removals, 1);
+}
+
 fn launcher(inner: &Arc<Recording>) -> ContainerLauncher {
+    launcher_over(inner.clone())
+}
+
+fn launcher_over(inner: Arc<dyn RunnerLauncher>) -> ContainerLauncher {
     let mut tree = FakeTree::new().dir("/w/p/.git/hooks").dir("/w/p/.ctxloom");
     for pattern in PRIVATE_STATE_PATTERNS {
         tree = match pattern.strip_prefix('/') {
@@ -75,7 +134,7 @@ fn launcher(inner: &Arc<Recording>) -> ContainerLauncher {
         };
     }
     ContainerLauncher::new(
-        inner.clone(),
+        inner,
         MountSelection::new(
             Path::new(HOME),
             SensitiveNames {
@@ -127,7 +186,9 @@ fn a_child_is_created_from_its_validated_spec_then_started_attached() {
     let started = launcher(&inner).start_child(&child(Some("/w/p")));
     assert_eq!(started.unwrap_err().detail, "recorded");
     let commands = inner.0.lock().unwrap().clone();
-    assert_eq!(commands.len(), 2);
+    // A start that fails takes the container it created with it.
+    assert_eq!(commands.len(), 3);
+    assert_eq!(commands[2].args, ["rm", "-f", "ctxloom-kid-r1"]);
     let create = &commands[0];
     assert_eq!(create.program, "/usr/bin/podman");
     assert_eq!(create.args[0], "create");

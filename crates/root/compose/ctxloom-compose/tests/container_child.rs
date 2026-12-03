@@ -187,7 +187,14 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
             Ok(n) => said.push_str(&String::from_utf8_lossy(&chunk[..n])),
         }
     }
-    let _ = Command::new("podman").args(["rm", "-f", &name]).output();
+    // The child's handle let go removes its container: none is left to the
+    // sweep.
+    drop(piped.process);
+    let left = Command::new("podman")
+        .args(["container", "exists", &name])
+        .status()
+        .expect("podman");
+    assert!(!left.success(), "{name} was left behind");
     eprintln!("opencode said: {said}");
     let err = String::new();
     assert!(said.to_lowercase().contains("pong"), "{said}\n{err}");

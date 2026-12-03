@@ -114,7 +114,7 @@ fn test_a_one_shot_of_a_renamed_binary_registers_hooks_that_call_it_and_they_res
     assert!(!err.contains("not recorded"), "the hook recorded: {err}");
     // What the hook delivered is the session's transcript: the copy was the
     // hook, found on the engine's PATH.
-    let sessions = project.dir().join(".ctxloom/sessions");
+    let sessions = files::sessions_dir(project.home(), project.dir());
     let harps: Vec<String> = files::children(&sessions)
         .iter()
         .filter(|p| files::is_dir(p))

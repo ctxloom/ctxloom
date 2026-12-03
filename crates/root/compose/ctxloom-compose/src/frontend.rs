@@ -32,7 +32,7 @@
 //! Nothing here opens the store in the command's process (T1).
 
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
@@ -279,7 +279,9 @@ async fn terminal(
     };
     let tty = Tty(HostLauncher::stopped_by(stop.clone()));
     let lease_seconds = crate::daemon::lease_seconds(wiring.env());
-    let mut locks = liveness::LockFiles::new(wiring.fs(), project_of(&prepared.launch, wiring));
+    // The lock the daemon named in the launch: its project's id is the
+    // daemon's to know, and `at.project_id` is not always it.
+    let mut locks = liveness::LockAt::new(wiring.fs(), &prepared.launch.session_lock);
     let over = Over::default();
     let followed = Mutex::new(Followed::default());
     let session = async {
@@ -319,13 +321,6 @@ async fn terminal(
         }
     }
     done
-}
-
-/// The project whose session the launch's lock is of
-/// ([`session_ports::lock_project`]), else this command's.
-fn project_of(launch: &Launch, wiring: &Wiring) -> PathBuf {
-    session_ports::lock_project(Path::new(&launch.session_lock))
-        .map_or_else(|| wiring.project_dir(), Path::to_path_buf)
 }
 
 /// The TUI on this terminal: `run_terminal`, its wait on a blocking thread.

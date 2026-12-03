@@ -1578,7 +1578,7 @@ fn a_hosted_childs_home_is_set_up_as_a_cli_runs_is() {
     world.until("the first notice", |w| {
         (!w.notices().is_empty()).then_some(())
     });
-    let home = dir.join(format!(".ctxloom/sessions/{CHILD}/home"));
+    let home = files::session_dir(world.project.home(), &dir, CHILD).join("home");
     let read = |rel: &str| files::read(home.join(rel)).unwrap_or_default();
     let git = read(".gitconfig");
     assert!(
@@ -1648,10 +1648,8 @@ fn a_hosted_childs_settings_are_read_at_its_launch_from_its_launchers_place() {
         (!w.notices().is_empty()).then_some(())
     });
     let settings = files::read(
-        world
-            .project
-            .dir()
-            .join(format!(".ctxloom/sessions/{CHILD}/home/settings.json")),
+        files::session_dir(world.project.home(), world.project.dir(), CHILD)
+            .join("home/settings.json"),
     )
     .unwrap_or_default();
     assert!(settings.contains("hers-at-launch"), "{settings}");

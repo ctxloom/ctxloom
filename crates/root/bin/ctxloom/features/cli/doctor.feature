@@ -265,7 +265,6 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       And the project already has the file ".gitignore":
         """
         .ctxloom/cache/
-        .ctxloom/sessions/
         .ctxloom/project-id
         .ctxloom/state/
         .ctxloom/*.lock
@@ -288,18 +287,18 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-GITIGNORE-f6" and whose "status" is "warn"
 
-    # The other half of the posture: ctxloom's private state (session homes
-    # holding an engine's login state, the cache, the project id) must be
+    # The other half of the posture: ctxloom's private state (the cache, the
+    # runtime state, the project id, lock files) must be
     # out of git. The rules live in the nested `.ctxloom/.gitignore` init
     # writes; a project without them, and without the same rules in its root
-    # `.gitignore`, shows its sessions to `git status`.
+    # `.gitignore`, shows that state to `git status`.
     Scenario: Private state git can see is reported as a warning
-      # new: hand-test 2026-11-10 (doctor said ok while `git status` listed .ctxloom/sessions/).
+      # new: hand-test 2026-11-10 (doctor said ok while `git status` listed .ctxloom/cache/).
       Given an initialized ctxloom project
       When I run "ctxloom --format json doctor"
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-GITIGNORE-f6" and whose "status" is "warn"
-      And the output contains "/sessions"
+      And the output contains "/cache"
       And the output contains "ctxloom manage gitignore install"
       When I run "ctxloom manage gitignore install"
       Then the command succeeds

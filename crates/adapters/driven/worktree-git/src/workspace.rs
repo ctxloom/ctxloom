@@ -70,24 +70,27 @@ pub fn branch_of(checkout: &str) -> String {
 /// Workspaces of one project's sessions.
 pub struct GitWorkspaces {
     fs: Arc<dyn Fs>,
-    sessions: PathBuf,
+    home: PathBuf,
+    project_id: String,
     worktrees: Option<PathBuf>,
     git: Git,
 }
 
 impl GitWorkspaces {
-    /// The sessions of the project directory `project` (`<project>/.ctxloom/sessions`),
-    /// their checkouts under `worktrees` (`isolation_ports::worktrees_root`;
+    /// The sessions of project `project_id` in the ctxloom home `home`
+    /// ([`session_ports::session_dir`]), their checkouts under `worktrees` (`isolation_ports::worktrees_root`;
     /// none where there is no project, and then there are none), over the
     /// git run in `env`'s environment.
     pub fn new(
         fs: Arc<dyn Fs>,
-        project: impl Into<PathBuf>,
+        home: impl Into<PathBuf>,
+        project_id: impl Into<String>,
         worktrees: Option<PathBuf>,
         env: Arc<EnvSnapshot>,
     ) -> GitWorkspaces {
         GitWorkspaces {
-            sessions: project.into().join(".ctxloom").join("sessions"),
+            home: home.into(),
+            project_id: project_id.into(),
             worktrees,
             git: Git::on(Arc::clone(&fs), env),
             fs,
@@ -494,11 +497,13 @@ impl Workspaces for GitWorkspaces {
         }
         let is =
             |path: &Path, kind: Kind| self.fs.metadata(path).is_ok_and(|meta| meta.kind == kind);
-        Ok(is(&self.sessions.join(harp), Kind::Dir)
-            || self
-                .worktrees
-                .as_ref()
-                .is_some_and(|root| is(&root.join(harp), Kind::Dir)))
+        Ok(is(
+            &session_ports::session_dir(&self.home, &self.project_id, harp),
+            Kind::Dir,
+        ) || self
+            .worktrees
+            .as_ref()
+            .is_some_and(|root| is(&root.join(harp), Kind::Dir)))
     }
 
     fn scratch(&self, harp: Option<&str>) -> Result<Vec<Scratch>, Failure> {

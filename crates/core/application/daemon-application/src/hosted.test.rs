@@ -439,7 +439,7 @@ struct ProjectHomes(Homes, String);
 
 impl run_ports::SessionRecords for ProjectHomes {
     fn dir(&self, harp: &str) -> String {
-        format!("{}/.ctxloom/sessions/{harp}", self.1)
+        format!("/home/u/.ctxloom/projects/{}/sessions/{harp}", self.1)
     }
 
     fn write(
@@ -498,17 +498,17 @@ impl run_ports::SessionRecords for ProjectHomes {
 }
 
 impl ChildHomes for Homes {
-    fn records(&self, project_dir: &str) -> Box<dyn run_ports::SessionRecords> {
-        Box::new(ProjectHomes(self.clone(), project_dir.to_string()))
+    fn records(&self, project_id: &str) -> Box<dyn run_ports::SessionRecords> {
+        Box::new(ProjectHomes(self.clone(), project_id.to_string()))
     }
 
-    fn hold_session(&self, project_dir: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
-        let key = format!("{project_dir}/{harp}");
+    fn hold_session(&self, project_id: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
+        let key = format!("{project_id}/{harp}");
         if !self.1.lock().unwrap().insert(key.clone()) {
             return Err(format!("{key} is held"));
         }
         Ok(run_ports::HeldLock::new(
-            format!("{project_dir}/.ctxloom/sessions/{harp}/session.lock"),
+            format!("/home/u/.ctxloom/projects/{project_id}/locks/{harp}.lock"),
             HeldSession(Arc::clone(&self.1), key),
         ))
     }
@@ -834,7 +834,10 @@ async fn a_child_is_started_with_its_launchers_environment_and_the_runs_hooks() 
     let [spec] = started.as_slice() else {
         panic!("one start: {started:?}");
     };
-    assert_eq!(spec.home, "/work/.ctxloom/sessions/kid/home");
+    assert_eq!(
+        spec.home,
+        "/home/u/.ctxloom/projects/calm-otter/sessions/kid/home"
+    );
     assert_eq!(spec.model, "opus");
     assert_eq!(spec.env.get("SECRET").map(String::as_str), Some("v"));
     assert_eq!(
@@ -863,7 +866,7 @@ async fn a_child_is_started_with_its_launchers_environment_and_the_runs_hooks() 
     assert_eq!(
         world
             .homes
-            .text("/work", "kid", "home/settings.json")
+            .text("calm-otter", "kid", "home/settings.json")
             .as_deref(),
         Some("THE-CONTEXT")
     );
@@ -1027,7 +1030,10 @@ async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() 
         Some("/opt/ctx:/usr/bin")
     );
     assert!(launch.env.keys().all(|n| !n.starts_with("CTXLOOM_PERMIT_")));
-    assert_eq!(launch.session_home, "/work/.ctxloom/sessions/kid/home");
+    assert_eq!(
+        launch.session_home,
+        "/home/u/.ctxloom/projects/calm-otter/sessions/kid/home"
+    );
     assert_eq!(launch.at.harp, "kid");
 }
 
@@ -1085,12 +1091,16 @@ async fn a_hosted_childs_home_is_prepared_with_its_agents_permissions_as_a_child
     world.tick().await;
     assert_eq!(world.daemon.hosting(), 1, "hosted");
     assert_eq!(
-        world.homes.text("/work", "kid", "home/permissions.json"),
+        world
+            .homes
+            .text("calm-otter", "kid", "home/permissions.json"),
         Some(child_document(Some(DOCUMENT)))
     );
     let plain = World::hosting().await;
     assert_eq!(
-        plain.homes.text("/work", "kid", "home/permissions.json"),
+        plain
+            .homes
+            .text("calm-otter", "kid", "home/permissions.json"),
         Some(child_document(None)),
         "no document of the agent's: the engine's for a child alone"
     );
@@ -1172,7 +1182,7 @@ async fn a_hosted_child_is_set_up_with_its_surfaces_and_told_the_project() {
     assert_eq!(
         world
             .homes
-            .text("/work", "kid", "home/denied.txt")
+            .text("calm-otter", "kid", "home/denied.txt")
             .as_deref(),
         Some("Bash")
     );
@@ -1477,13 +1487,17 @@ fn a_messages_delivery_is_the_childs_one_to_one() {
 #[tokio::test]
 async fn a_hosted_childs_home_is_set_up_as_every_sessions_is() {
     let mut world = World::new(Box::new(Plans));
-    world.homes.put("/work", "kid", "home/state.json", b"old");
-    world.homes.put("/work", "kid", "home/kept.json", b"hers");
+    world
+        .homes
+        .put("calm-otter", "kid", "home/state.json", b"old");
+    world
+        .homes
+        .put("calm-otter", "kid", "home/kept.json", b"hers");
     world.mint(OWNER, "boss", None).await;
     world.mint(CHILD, "kid", Some(OWNER)).await;
     world.tick().await;
     assert_eq!(world.daemon.hosting(), 1, "hosted");
-    let text = |rel: &str| world.homes.text("/work", "kid", rel);
+    let text = |rel: &str| world.homes.text("calm-otter", "kid", rel);
     assert_eq!(text("home/state.json").as_deref(), Some("old+merged"));
     assert_eq!(text("home/model.json").as_deref(), Some("seeded"));
     assert_eq!(
@@ -1823,7 +1837,7 @@ async fn a_childs_session_lock_is_let_go_at_its_exit_and_one_held_elsewhere_star
         .1
         .lock()
         .unwrap()
-        .insert("/work/kid".to_string());
+        .insert("calm-otter/kid".to_string());
     world.mint(OWNER, "boss", None).await;
     world.mint(CHILD, "kid", Some(OWNER)).await;
     world.tick().await;

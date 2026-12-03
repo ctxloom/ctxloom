@@ -269,7 +269,7 @@ async fn host_one_shot(
         &wiring,
         library,
         &output_dir,
-        Driven::here(&wiring, stop, sealing),
+        Driven::here(&wiring, &project.0.id, stop, sealing),
         core,
         project,
         &program,

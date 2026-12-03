@@ -364,7 +364,7 @@ pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
             N,
             Status::Warn,
             &format!(
-                "git can see ctxloom's private state under .ctxloom ({}): neither .ctxloom/.gitignore nor .gitignore ignores it, so `git status` lists session homes, which hold an engine's login state",
+                "git can see ctxloom's private state under .ctxloom ({}): neither .ctxloom/.gitignore nor .gitignore ignores it, so `git status` lists the cache, the runtime state, the project id and the lock files, which belong to this machine and not to the project",
                 unignored.join(", ")
             ),
             "ctxloom manage gitignore install",

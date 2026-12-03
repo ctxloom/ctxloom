@@ -1,4 +1,4 @@
-//! The session records port: the writer of `.ctxloom/sessions/<harp>/`.
+//! The session records port: the writer of a session's directory, `<ctxloom home>/projects/<project id>/sessions/<harp>/`.
 //!
 //! File-level and format-free: it puts bytes at a relative path under a
 //! session's directory and reads them back. What the files hold (the

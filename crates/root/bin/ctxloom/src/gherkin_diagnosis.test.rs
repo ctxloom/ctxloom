@@ -543,7 +543,7 @@ fn handed_not_exported(w: &mut World) {
         .position(|a| *a == "--append-system-prompt-file")
         .and_then(|at| args.get(at + 1))
         .unwrap_or_else(|| panic!("her session was handed no context file: {record}"));
-    let sessions = w.common.project.dir().join(".ctxloom/sessions");
+    let sessions = files::sessions_dir(w.common.project.home(), w.common.project.dir());
     assert!(
         Path::new(context).starts_with(&sessions),
         "her session's context is not in its own session home: {context}"

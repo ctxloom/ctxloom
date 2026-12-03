@@ -140,8 +140,7 @@ async fn host_terminal(
         program,
     } = hosted;
     let fs = wiring.fs();
-    let project_dir = wiring.project_dir();
-    let locks = liveness::LockFiles::new(Arc::clone(&fs), project_dir.clone());
+    let locks = liveness::LockFiles::new(Arc::clone(&fs), wiring.home(), project.0.id.clone());
     let said = told.clone();
     let runner = Frontended {
         told,

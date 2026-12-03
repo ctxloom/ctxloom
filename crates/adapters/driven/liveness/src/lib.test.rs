@@ -9,14 +9,16 @@ use file_system::{Fs, Open, Rooted};
 use os::{LockKind, Mode};
 use session_ports::{Liveness, LockState, SessionLock};
 
-use super::LockFiles;
+use super::{LockAt, LockFiles};
 
-/// The project, absolute on every host (`C:\work\proj` on Windows): a lock's
-/// path is handed to the platform's lock as it is, which takes an absolute
-/// one only.
-fn project() -> String {
-    at("/work/proj")
+/// The ctxloom home, absolute on every host (`C:\home\u\.ctxloom` on
+/// Windows): a lock's path is handed to the platform's lock as it is, which
+/// takes an absolute one only.
+fn home() -> String {
+    at("/home/u/.ctxloom")
 }
+
+const PROJECT_ID: &str = "p-1";
 
 /// `path`, absolute and spelled the unix way, as this host spells it.
 fn at(path: &str) -> String {
@@ -26,7 +28,7 @@ const HARP: &str = "amber-swift-owl";
 
 fn locks() -> (Arc<Rooted>, LockFiles) {
     let fs = Arc::new(Rooted::temp().unwrap());
-    (fs.clone(), LockFiles::new(fs, project()))
+    (fs.clone(), LockFiles::new(fs, home(), PROJECT_ID))
 }
 
 /// The lock file of `harp`, made (as a session that ran once made it).
@@ -39,16 +41,16 @@ fn made(fs: &Rooted, locks: &LockFiles, harp: &str) -> std::path::PathBuf {
     path
 }
 
-// Step 10 U9 (T28): the lock is inside the session directory, so the
-// directory and its lock move as one (on Windows a held one refuses the
-// rename, D18).
+// Landlock design 8A: the lock is beside the sessions directory, in the
+// ctxloom home, so a child that writes its own session directory cannot
+// reach it (and a held lock never blocks the directory's rename).
 #[test]
-fn the_lock_sits_inside_the_session_directory() {
+fn the_lock_sits_beside_the_sessions_directory() {
     let (_, locks) = locks();
     assert_eq!(
         locks.path(HARP),
         Path::new(&at(
-            "/work/proj/.ctxloom/sessions/amber-swift-owl/session.lock"
+            "/home/u/.ctxloom/projects/p-1/locks/amber-swift-owl.lock"
         ))
     );
 }
@@ -134,9 +136,23 @@ fn each_harp_has_its_own_lock() {
 #[test]
 fn a_held_session_lock_reads_live_and_let_go_reads_ended() {
     let (fs, mut probe) = locks();
-    let mut runner = LockFiles::new(fs.clone(), project());
+    let mut runner = LockFiles::new(fs.clone(), home(), PROJECT_ID);
     assert_eq!(probe.lock_state(HARP), LockState::Unproven, "no lock yet");
     let held = runner.hold(HARP).expect("the run takes its lock");
+    assert_eq!(probe.lock_state(HARP), LockState::Held);
+    drop(held);
+    assert_eq!(probe.lock_state(HARP), LockState::Free);
+}
+
+// A launch names its session's lock by path (the daemon, which knows the
+// project's id, chose it); the run takes THAT file, so the probe of the
+// project's locks reads it live.
+#[test]
+fn a_lock_taken_by_the_path_a_launch_names_is_the_one_the_probe_reads() {
+    let (fs, mut probe) = locks();
+    let named = probe.path(HARP);
+    let mut runner = LockAt::new(fs.clone(), named);
+    let held = runner.hold(HARP).expect("the run takes the named lock");
     assert_eq!(probe.lock_state(HARP), LockState::Held);
     drop(held);
     assert_eq!(probe.lock_state(HARP), LockState::Free);
@@ -147,7 +163,7 @@ fn a_held_session_lock_reads_live_and_let_go_reads_ended() {
 #[test]
 fn a_session_lock_another_holds_is_refused_at_once() {
     let (fs, mut first) = locks();
-    let mut second = LockFiles::new(fs.clone(), project());
+    let mut second = LockFiles::new(fs.clone(), home(), PROJECT_ID);
     let _held = first.hold(HARP).expect("the first run takes it");
     let started = std::time::Instant::now();
     assert!(second.hold(HARP).is_err(), "a second holder is refused");
@@ -164,10 +180,6 @@ use run_ports::NamedLocks;
 
 use super::LaunchLocks;
 
-/// ctxloom's home, absolute on every host.
-fn home() -> String {
-    at("/home/u/.ctxloom")
-}
 const LAUNCH: &str = "launch-0a1b2c3d-0000-4000-8000-000000000001";
 
 fn launch_locks() -> (Arc<Rooted>, LaunchLocks) {
@@ -225,7 +237,7 @@ fn a_launch_lock_another_holds_is_refused_and_one_that_cannot_be_made_failed() {
 fn a_session_lock_another_holds_is_held_and_one_that_cannot_be_made_failed() {
     let (fs, mut first) = locks();
     let _held = first.hold(HARP).unwrap();
-    let mut second = LockFiles::new(fs.clone(), project());
+    let mut second = LockFiles::new(fs.clone(), home(), PROJECT_ID);
     assert!(matches!(
         second.hold(HARP),
         Err(session_ports::LockError::Held(_))

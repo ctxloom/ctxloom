@@ -102,13 +102,14 @@ pub struct Observing {
     pub sealing: Option<Arc<dyn run_ports::Sealing>>,
 }
 
-/// A session's state now, from its liveness lock in its project.
+/// A session's state now, from its liveness lock in its project (by its
+/// id: the lock is in the ctxloom home, not the project's directory).
 pub trait SessionStates: Send + Sync {
-    fn state(&self, project_dir: &str, harp: &str) -> State;
+    fn state(&self, project_id: &str, harp: &str) -> State;
 
     /// Where the session's lock is, as its adapter forms it
     /// (`session_ports::lock_path`): what a refusal names.
-    fn lock(&self, project_dir: &str, harp: &str) -> String;
+    fn lock(&self, project_id: &str, harp: &str) -> String;
 }
 
 /// Fresh project harps to try, in order (minted outside the core).
@@ -1951,7 +1952,7 @@ pub(crate) fn state_resource(
     index: &SessionIndex,
     record: &SessionRecord,
 ) -> (v1::Session, State) {
-    let state = states.state(&record.project_dir, &record.harp);
+    let state = states.state(&record.project_id, &record.harp);
     let mut session = index.resource(record);
     session.state = state_of(state) as i32;
     if state == State::Live {

@@ -652,9 +652,10 @@ Feature: run — assembling a project's context and handing it to an engine
 
   Rule: A run holds its session's lock for as long as it runs, so its session reads live
 
-    The lock is `.ctxloom/sessions/<harp>/session.lock`, inside the
-    session's directory (step 10, T28: the directory and its lock move as
-    one rename): an exclusive file lock taken once its session is minted, by
+    The lock is `<ctxloom home>/projects/<project id>/locks/<harp>.lock`,
+    beside the sessions directory and in no session's own (the session's
+    directory is the engine's writable home, so a lock inside it would be a
+    read-only file under a writable grant): an exclusive file lock taken once its session is minted, by
     the process that starts its engine (the command on the user's terminal
     for an interactive session, the user's daemon for a one-shot or a
     child), and let go after its engine exits. So a session outlives its
@@ -947,7 +948,7 @@ Feature: run — assembling a project's context and handing it to an engine
       And the refusals are "runs-no-prompt, runs-no-credential"
       And each refusal carries its own message and fix
       And no assistant was launched
-      And the file ".ctxloom/sessions" does not exist
+      And no session directory was made
       When Alice asks again in text:
         """
         ctxloom run --one-shot --format text
@@ -991,7 +992,7 @@ Feature: run — assembling a project's context and handing it to an engine
       And the refusals are "runs-no-credential"
       And the output contains "does-not-exist"
       And no assistant was launched
-      And the file ".ctxloom/sessions" does not exist
+      And no session directory was made
 
   # Owner rulings 89 and 106: a session's outputs (its plans, its reports)
   # belong to the project, not to a folder in her home. `output.dir` names

@@ -253,7 +253,7 @@ Feature: config — the project's one configuration document, read and scaffolde
     its content, because a scaffold that exits 0 having written empty files is
     indistinguishable from a working one by exit code alone.
 
-    # The scaffold keeps ctxloom's private state (sessions, cache, the
+    # The scaffold keeps ctxloom's private state (cache, the
     # project id) out of git from the start: the nested `.ctxloom/.gitignore`
     # `manage gitignore install` writes (hand-test 2026-11-10).
     Scenario: Create scaffolds the config, the remotes registry and the seeded profile
@@ -273,7 +273,7 @@ Feature: config — the project's one configuration document, read and scaffolde
       # Owner rulings 111, 117: the scaffold seeds no remote, and its default profile is bare.
       And the file ".ctxloom/remotes.yaml" does not contain "ctxloom-default"
       And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" exists
-      And the file ".ctxloom/.gitignore" contains "/sessions"
+      And the file ".ctxloom/.gitignore" contains "/state"
       And the file ".ctxloom/.gitignore" contains "/cache"
       And the file ".ctxloom/.gitignore" contains "/project-id"
       When I run "ctxloom config show"

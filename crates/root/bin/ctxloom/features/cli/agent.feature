@@ -359,7 +359,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     reads its hooks, MCP registrations, prompts and skills from, and writes its
     session state back into. `session`, and leaving it unsaid, gives this
     binding's runs a disposable PER-SESSION home under
-    `.ctxloom/sessions/<harp>/home`, so a ctxloom agent is not handed the
+    `<ctxloom home>/projects/<project id>/sessions/<harp>/home`, so a ctxloom agent is not handed the
     human's memory, plugins and personal registrations by default. `host` keeps
     the human's own, and only from her home config: a project cannot hand her
     home to an agent.

@@ -36,9 +36,6 @@ fn project(tree: FakeTree, root: &str) -> FakeTree {
 fn the_private_state_list_reaches_the_mount_table_from_compose() {
     let mut tree = project(FakeTree::new(), "/w/p");
     for pattern in PRIVATE_STATE_PATTERNS {
-        if pattern == "/sessions" {
-            continue;
-        }
         tree = match pattern.strip_prefix('/') {
             Some("project-id") => tree.file("/w/p/.ctxloom/project-id", "calm-otter"),
             Some(name) => tree.dir(&format!("/w/p/.ctxloom/{name}")),
@@ -50,9 +47,6 @@ fn the_private_state_list_reaches_the_mount_table_from_compose() {
         .check(RunShape::Project { project: "/w/p" }, ProjectMaps::empty())
         .expect("plan");
     for pattern in PRIVATE_STATE_PATTERNS {
-        if pattern == "/sessions" {
-            continue;
-        }
         let name = pattern.strip_prefix('/').unwrap_or("x.lock");
         let dst = format!("/w/p/.ctxloom/{name}");
         let found = planned.plan.mounts.iter().find(|m| m.dst == dst);

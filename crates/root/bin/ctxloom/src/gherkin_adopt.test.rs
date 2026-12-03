@@ -521,10 +521,7 @@ fn assistant_home_is_session_home(w: &mut World) {
         Some(files::path_key(home)),
         env.get("CLAUDE_CONFIG_DIR").map(|dir| files::path_key(dir))
     );
-    assert!(
-        files::path_key(home).contains("/.ctxloom/sessions/"),
-        "{home}"
-    );
+    assert!(files::path_key(home).contains("/sessions/"), "{home}");
 }
 
 #[then("an assistant was launched")]

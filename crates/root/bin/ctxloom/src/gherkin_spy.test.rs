@@ -83,10 +83,7 @@ pub(crate) fn session_home(common: &Common) -> PathBuf {
         .expect("the run's harp")
         .to_string();
     resolved(
-        &common
-            .project
-            .dir()
-            .join(".ctxloom/sessions")
+        &files::sessions_dir(common.project.home(), common.project.dir())
             .join(harp)
             .join("home"),
     )

@@ -42,7 +42,7 @@ Feature: Adopting ctxloom without regret — the first hour, and the exit verifi
     Then the command succeeds
     And nothing in her project outside .ctxloom was written
     And nothing in her home directory outside ~/.ctxloom was written
-    And the file ".ctxloom/.gitignore" contains "/sessions"
+    And the file ".ctxloom/.gitignore" contains "/state"
     And the file ".ctxloom/.gitignore" contains "/cache"
 
   # Owner ruling 117: the default profile init seeds is bare, so a fresh

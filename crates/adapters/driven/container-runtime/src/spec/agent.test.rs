@@ -15,7 +15,7 @@ use super::*;
 use crate::spec::{Flavour, Violation, Why};
 
 const HOME: &str = "/h/.ctxloom";
-const PATTERNS: [&str; 5] = ["/cache", "/sessions", "/project-id", "/state", "*.lock"];
+const PATTERNS: [&str; 4] = ["/cache", "/project-id", "/state", "*.lock"];
 
 fn sensitive() -> SensitiveSet {
     SensitiveSet {

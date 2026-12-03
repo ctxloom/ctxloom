@@ -24,14 +24,17 @@ fn a_childs_home_and_its_files_are_in_its_projects_session_directory() {
     let root = fixtures::root();
     let project = root.root().join("work");
     fixtures::mkdirs(&project);
-    let homes = Homes(fixtures::fs());
-    let dir = project.display().to_string();
-    let mut records = homes.records(&dir);
+    let homes = Homes {
+        fs: fixtures::fs(),
+        home: project.clone(),
+    };
+    let mut records = homes.records("p-1");
     // Joined as the platform joins (`\` on Windows), as the records join it.
     assert_eq!(
         records.dir("kid"),
         project
-            .join(".ctxloom")
+            .join("projects")
+            .join("p-1")
             .join("sessions")
             .join("kid")
             .display()
@@ -39,7 +42,7 @@ fn a_childs_home_and_its_files_are_in_its_projects_session_directory() {
     );
     records.write("kid", "home/settings.json", b"{}").unwrap();
     assert!(fixtures::exists(
-        project.join(".ctxloom/sessions/kid/home/settings.json")
+        project.join("projects/p-1/sessions/kid/home/settings.json")
     ));
 }
 
@@ -171,29 +174,31 @@ fn a_daemon_whose_discovery_file_is_gone_exits_and_makes_it_nothing_again() {
 }
 
 // U6: a hosted child's session lock is the platform's file lock at
-// `<project>/.ctxloom/sessions/<harp>/session.lock`, its directory made: held, a
+// `<home>/projects/<project id>/locks/<harp>.lock`, its directory made: held, a
 // second hold is refused; let go, it is free again.
 #[test]
 fn a_childs_session_lock_is_held_once_and_let_go_when_dropped() {
     let root = fixtures::root();
     let project = root.root().join("work");
     fixtures::mkdirs(&project);
-    let homes = Homes(fixtures::fs());
-    let dir = project.display().to_string();
-    let held = homes.hold_session(&dir, "kid").unwrap();
+    let homes = Homes {
+        fs: fixtures::fs(),
+        home: project.clone(),
+    };
+    let held = homes.hold_session("p-1", "kid").unwrap();
     assert_eq!(
         held.path(),
         project
-            .join(".ctxloom")
-            .join("sessions")
-            .join("kid")
-            .join("session.lock")
+            .join("projects")
+            .join("p-1")
+            .join("locks")
+            .join("kid.lock")
             .display()
             .to_string()
     );
-    assert!(homes.hold_session(&dir, "kid").is_err(), "held already");
+    assert!(homes.hold_session("p-1", "kid").is_err(), "held already");
     drop(held);
-    assert!(homes.hold_session(&dir, "kid").is_ok(), "free again");
+    assert!(homes.hold_session("p-1", "kid").is_ok(), "free again");
 }
 
 // U6: the kill switch's steps, by the type of the book applied.

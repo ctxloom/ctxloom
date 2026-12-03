@@ -890,7 +890,7 @@ impl MemoryRecords {
 
 impl SessionRecords for MemoryRecords {
     fn dir(&self, harp: &str) -> String {
-        format!("/work/proj/.ctxloom/sessions/{harp}")
+        format!("/home/u/.ctxloom/projects/p-1/sessions/{harp}")
     }
 
     // A test double shipped for tests only; its tests are the callers'

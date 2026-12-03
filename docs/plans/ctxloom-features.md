@@ -224,14 +224,14 @@ feature file; it belongs in git history.
   it is delivered, and that store is the record. `session list`, `search`, `show` and
   `transcript show` catch up from it on each read, so a session still running shows what its
   hooks have delivered so far; nothing projects the events into a file (no transcript file,
-  no `records/`, no `metadata.json`). Each session also has one git-ignored directory,
-  `.ctxloom/sessions/<harp>/`, holding what its engine needs (its session home, the
-  engine's own history, its worktree checkout), and its lock inside it,
-  `<harp>/session.lock` (DRAFT: the directory and its lock move as one, step 10 U9), which
+  no `records/`, no `metadata.json`). Each session also has one directory in the ctxloom home,
+  `~/.ctxloom/projects/<project id>/sessions/<harp>/`, holding what its engine needs (its
+  session home, the engine's own history), and its lock beside the sessions,
+  `~/.ctxloom/projects/<project id>/locks/<harp>.lock`, in no session's own directory, which
   its run holds for its life: held is live, free is ended. A name is unique because its
-  claim is; a mint never takes a harp whose directory exists. Deleting `.ctxloom` removes
-  the directories; leaving ctxloom entirely is deleting `~/.ctxloom` too, which holds the
-  stores and what it keeps across projects (registered companions, cloned remotes).
+  claim is; a mint never takes a harp whose directory exists. Deleting `~/.ctxloom` removes
+  the sessions, the stores and what it keeps across projects (registered companions, cloned
+  remotes); deleting a project's `.ctxloom` leaves its sessions in the home.
   taskloom's `state.db` is taskloom's.
 - **Materialize is an export, not a delivery path.** Sessions get their context in their
   session home; nothing a session reads is materialized. `ctxloom materialize` writes the

@@ -392,3 +392,59 @@ pub(crate) fn path_without_shipped_companions(first: &[PathBuf]) -> String {
 pub(crate) fn search_path(path: &std::ffi::OsStr) -> Vec<PathBuf> {
     os::host().flavor().split_search_path_os(path)
 }
+
+/// A session's directory: `<ctxloom home>/projects/<project id>/sessions/<harp>`,
+/// the ctxloom home being `<user home>/.ctxloom` and the id the one in
+/// `project`'s marker, which a seeded or run session writes. Spelled out
+/// here, not asked of the code under test.
+pub(crate) fn session_dir(user_home: &Path, project: &Path, harp: &str) -> PathBuf {
+    sessions_dir(user_home, project).join(harp)
+}
+
+/// The directory holding `project`'s sessions' directories.
+pub(crate) fn sessions_dir(user_home: &Path, project: &Path) -> PathBuf {
+    user_home
+        .join(".ctxloom/projects")
+        .join(project_id(project))
+        .join("sessions")
+}
+
+/// A session's lock: `<ctxloom home>/projects/<project id>/locks/<harp>.lock`.
+pub(crate) fn session_lock(user_home: &Path, project: &Path, harp: &str) -> PathBuf {
+    user_home
+        .join(".ctxloom/projects")
+        .join(project_id(project))
+        .join("locks")
+        .join(format!("{harp}.lock"))
+}
+
+/// The entries of `project`'s sessions directory: none while its marker is
+/// not written or nothing was made.
+pub(crate) fn session_entries(user_home: &Path, project: &Path) -> Vec<PathBuf> {
+    match try_project_id(project) {
+        Some(_) => children(sessions_dir(user_home, project)),
+        None => Vec::new(),
+    }
+}
+
+/// Whether no session directory was made for `project`: its marker is not
+/// written, or its sessions directory is absent.
+pub(crate) fn no_sessions(user_home: &Path, project: &Path) -> bool {
+    !exists(project.join(".ctxloom/project-id")) || !exists(sessions_dir(user_home, project))
+}
+
+/// The id in `project`'s marker, none while the marker is not written.
+pub(crate) fn try_project_id(project: &Path) -> Option<String> {
+    read(project.join(".ctxloom/project-id"))
+        .ok()
+        .map(|id| id.trim().to_string())
+}
+
+/// The id in `project`'s marker (`.ctxloom/project-id`).
+pub(crate) fn project_id(project: &Path) -> String {
+    let marker = project.join(".ctxloom/project-id");
+    read(&marker)
+        .unwrap_or_else(|e| panic!("{}: {e}", marker.display()))
+        .trim()
+        .to_string()
+}

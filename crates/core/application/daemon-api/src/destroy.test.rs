@@ -21,6 +21,8 @@ use crate::{Answer, ApiError, ApiRefusal};
 
 const NOW: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
+/// The ctxloom home a removal trashes within.
+const HOME: &str = "/home/u/.ctxloom";
 const HARP: &str = "ended-amber-owl";
 const NAME: &str = "projects/calm-quiet-heron/sessions/ended-amber-owl";
 
@@ -94,8 +96,9 @@ impl SessionFiles for Files {
     }
 }
 
-/// A project's tree's atomic operations: a trash of `sessions/<harp>` is
-/// that session's directory taken; a purge drops its request's slot.
+/// The ctxloom home's atomic operations: a trash of
+/// `projects/<id>/sessions/<harp>` is that session's directory taken, and of
+/// `projects/<id>/locks/<harp>.lock` its lock; a purge drops its request's slot.
 struct Operations(Arc<FakePlaces>);
 
 impl ctxloom_ports::Operations for Operations {
@@ -112,12 +115,23 @@ impl ctxloom_ports::Operations for Operations {
                 if held.fail_destroy {
                     return Err(Box::new(coded_diagnostic::Report::new("x-destroy-failed")));
                 }
-                let harp = path.strip_prefix("sessions/").unwrap_or(path).to_string();
-                if held.destroyed.contains(&harp) {
+                let harp = std::path::Path::new(path)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(path)
+                    .trim_end_matches(".lock")
+                    .to_string();
+                if held
+                    .trashed
+                    .iter()
+                    .any(|(_, request, taken)| request == request_id && taken == path)
+                {
                     // Retried after the rename: it is in its slot.
                     return Ok(ctxloom_ports::Operated::Done);
                 }
-                held.destroyed.push(harp);
+                if !held.destroyed.contains(&harp) {
+                    held.destroyed.push(harp);
+                }
                 held.trashed
                     .push((tree.to_string(), request_id.to_string(), path.clone()));
                 drop(held);
@@ -205,9 +219,13 @@ impl SweepConfig for Settings {
 /// The places a test's daemon reaches, shared with the test through an
 /// `Arc` of the fixture's.
 impl Places for Arc<FakePlaces> {
-    fn files(&self, project_dir: &str) -> Box<dyn SessionFiles + Send> {
-        self.held().files_asked.push(project_dir.to_string());
+    fn files(&self, project_id: &str) -> Box<dyn SessionFiles + Send> {
+        self.held().files_asked.push(project_id.to_string());
         Box::new(Files(Arc::clone(self)))
+    }
+
+    fn home(&self) -> std::path::PathBuf {
+        std::path::PathBuf::from(HOME)
     }
 
     fn worktrees(
@@ -398,7 +416,7 @@ async fn a_delete_validate_only_is_the_plan_and_destroys_nothing() {
     assert!(f.places.held().destroyed.is_empty());
     let (session, _) = roots(NAME);
     assert!(head(&f.world, sessions::SESSION_DOMAIN, session).await > 0);
-    assert_eq!(f.places.held().files_asked, [ROOT]);
+    assert_eq!(f.places.held().files_asked, [PROJECT]);
 }
 
 // Rulings 94, 94b, 98: --yes destroys the session in the daemon's store:
@@ -788,19 +806,22 @@ async fn a_directory_that_cannot_be_trashed_leaves_the_session_whole() {
     assert!(head(&f.world, sessions::SESSION_DOMAIN, session).await > 0);
 }
 
-// The trash is the checkout's own (QUESTIONS 8): the session's directory,
-// `sessions/<harp>` of its project's `.ctxloom`, into the request's slot,
-// which the removal's last step purges, so none is left.
+// Landlock design 8A: the session's directory and its lock are in the
+// ctxloom home, so the trash is the home's own (the rename stays on the
+// directory's filesystem tree): both go into the request's slot, which the
+// removal's last step purges, so none is left.
 #[tokio::test]
-async fn a_removal_trashes_the_directory_in_its_projects_tree_and_purges_its_slot() {
+async fn a_removal_trashes_the_directory_and_lock_in_the_home_and_purges_its_slot() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
     f.api.delete_session(delete(NAME, true)).await.unwrap();
     let held = f.places.held();
-    let [(tree, request, path)] = &held.trashed[..] else {
+    let [(dir_tree, request, dir), (lock_tree, lock_request, lock)] = &held.trashed[..] else {
         panic!("{:?}", held.trashed)
     };
-    assert_eq!(tree, &format!("{ROOT}/.ctxloom"));
-    assert_eq!(path, &format!("sessions/{HARP}"));
+    assert_eq!((dir_tree.as_str(), lock_tree.as_str()), (HOME, HOME));
+    assert_eq!(request, lock_request);
+    assert_eq!(dir, &format!("projects/{PROJECT}/sessions/{HARP}"));
+    assert_eq!(lock, &format!("projects/{PROJECT}/locks/{HARP}.lock"));
     assert_eq!(
         held.purged,
         std::slice::from_ref(request),

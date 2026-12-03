@@ -17,6 +17,7 @@ isolation-ports.workspace = true
 os.workspace = true
 process-env.workspace = true
 run-within.workspace = true
+session-ports.workspace = true
 
 [dev-dependencies]
 fixture-program.workspace = true

@@ -7104,6 +7104,7 @@ dependencies = [
  "os",
  "process-env",
  "run-within",
+ "session-ports",
 ]
 
 [[package]]

@@ -35,7 +35,7 @@ fn a_blanket_ignore_rule_warns_and_names_the_install() {
 // doctor.feature: "The current granular ignore patterns keep the check quiet".
 #[test]
 fn the_granular_patterns_and_no_gitignore_are_quiet() {
-    let granular = checks::gitignore(Some(".ctxloom/cache/\n.ctxloom/sessions/\n"), &[]);
+    let granular = checks::gitignore(Some(".ctxloom/cache/\n.ctxloom/state/\n"), &[]);
     assert_eq!(granular.status, Status::Ok);
     assert_eq!(checks::gitignore(None, &[]).status, Status::Ok);
 }
@@ -44,10 +44,10 @@ fn the_granular_patterns_and_no_gitignore_are_quiet() {
 // and the install that ignores it; a blanket rule is the finding first.
 #[test]
 fn private_state_git_can_see_warns_naming_it() {
-    let check = checks::gitignore(None, &["/cache", "/sessions"]);
+    let check = checks::gitignore(None, &["/cache", "/state"]);
     assert_eq!(check.status, Status::Warn);
     assert!(
-        check.detail.contains("(/cache, /sessions)"),
+        check.detail.contains("(/cache, /state)"),
         "{}",
         check.detail
     );

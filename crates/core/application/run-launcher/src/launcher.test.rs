@@ -186,7 +186,9 @@ async fn the_command_is_the_engines_with_the_orders_prompt_environment_and_direc
     let command = &seen[0];
     assert_eq!(
         command.args,
-        [format!("/work/proj/.ctxloom/sessions/{HARP}/home/ctx.md")],
+        [format!(
+            "/home/u/.ctxloom/projects/p-1/sessions/{HARP}/home/ctx.md"
+        )],
         "the context is in the session home"
     );
     assert_eq!(command.stdin, b"THE-PROMPT");

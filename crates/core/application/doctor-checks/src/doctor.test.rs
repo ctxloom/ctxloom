@@ -579,15 +579,18 @@ fn private_state_git_can_see_is_a_gitignore_warning() {
     );
     assert_eq!(check.status, Status::Warn, "{check:?}");
     assert!(
-        check.detail.contains("/sessions") && check.detail.contains("/cache"),
+        check.detail.contains("/state") && check.detail.contains("/cache"),
         "{}",
         check.detail
     );
     assert_eq!(check.remedy, "ctxloom manage gitignore install");
+    // No session home is under the project: the message names what is.
+    assert!(!check.detail.contains("session homes"), "{}", check.detail);
+    assert!(check.detail.contains("lock"), "{}", check.detail);
 
     mem.files.lock().unwrap().insert(
         "/work/.ctxloom/.gitignore".to_string(),
-        "# ctxloom\n/cache\n/sessions\n/project-id\n/state\n*.lock\n".to_string(),
+        "# ctxloom\n/cache\n/project-id\n/state\n*.lock\n".to_string(),
     );
     let check = row(
         &doctor(&mem, true).report(false),
@@ -601,8 +604,7 @@ fn private_state_ignored_from_the_root_gitignore_is_quiet() {
     let mem = project();
     mem.files.lock().unwrap().insert(
         "/work/.gitignore".to_string(),
-        ".ctxloom/cache/\n/.ctxloom/sessions\n.ctxloom/project-id\n.ctxloom/state/\n*.lock\n"
-            .to_string(),
+        ".ctxloom/cache/\n.ctxloom/project-id\n.ctxloom/state/\n*.lock\n".to_string(),
     );
     let check = row(
         &doctor(&mem, true).report(false),
@@ -617,14 +619,14 @@ fn a_private_state_pattern_left_out_is_named() {
     let mem = project();
     mem.files.lock().unwrap().insert(
         "/work/.ctxloom/.gitignore".to_string(),
-        "/cache\n/project-id\n/state\n*.lock\n".to_string(),
+        "/cache\n/project-id\n*.lock\n".to_string(),
     );
     let check = row(
         &doctor(&mem, true).report(false),
         "DOCTOR-CHECK-GITIGNORE-f6",
     );
     assert_eq!(check.status, Status::Warn);
-    assert!(check.detail.contains("/sessions"), "{}", check.detail);
+    assert!(check.detail.contains("/state"), "{}", check.detail);
     assert!(!check.detail.contains("/cache"), "{}", check.detail);
 }
 

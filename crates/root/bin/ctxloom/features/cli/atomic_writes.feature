@@ -33,9 +33,10 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
   already done, so the caller retries the whole sequence after a failure and
   it converges at the first step not done. It is one mechanism, used by:
 
-    session remove <harp>              the session's directory (its lock inside
-                                       it, `sessions/<harp>/session.lock`)
-                                       renamed to trash, then the purge, then
+    session remove <harp>              the session's directory
+                                       (`projects/<id>/sessions/<harp>` in the
+                                       home; its lock is beside it, in
+                                       `locks/`) renamed to trash, then the purge, then
                                        the trash removed
     bundle import --force              the old bundle renamed to trash, then the
                                        new one renamed in, then the trash removed
@@ -347,11 +348,11 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
 
   Rule: A multi-step write is a retryable atomic sequence, and a retry converges
 
-    Scenario: A session's lock is inside its directory, so the two move as one
-      # new: the lock inside the directory.
+    Scenario: A session's lock is beside the sessions directory, in none of them
+      # new: landlock design 8A, the lock leaves the session's directory (writable to the engine) for the project's `locks/`.
       Given an initialized ctxloom project
       And a session "amber-swift-owl" that is still running
-      Then its lock is "sessions/amber-swift-owl/session.lock", inside its directory
+      Then its lock is "locks/amber-swift-owl.lock", outside its directory
 
     Scenario Outline: A sequence killed between its steps converges when the command is run again
       # new: the crash-mid-sequence retry.

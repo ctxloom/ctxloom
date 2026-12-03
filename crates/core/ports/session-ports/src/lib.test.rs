@@ -1,24 +1,33 @@
 use std::path::Path;
 
-use super::{lock_path, lock_project, Held, LOCK_FILE};
+use super::{lock_path, session_dir, Held};
 
-// Step 10 U9 (T28): a session's lock is inside its directory, so the two
-// move as one rename; this is the one place its path is formed.
+// Owner ruling 2026-12-03 (landlock design 8A): a session's directory is
+// in the ctxloom home, under its project's id, so a moved repository keeps
+// its sessions and nothing agent-writable sits in the repository.
 #[test]
-fn a_sessions_lock_is_inside_its_directory() {
-    let dir = Path::new("/work/proj/.ctxloom/sessions/amber-swift-owl");
-    assert_eq!(LOCK_FILE, "session.lock");
-    assert_eq!(lock_path(dir), dir.join("session.lock"));
+fn a_sessions_directory_is_under_its_projects_home_entry() {
+    assert_eq!(
+        session_dir(Path::new("/h/.ctxloom"), "p-1", "amber-swift-owl"),
+        Path::new("/h/.ctxloom/projects/p-1/sessions/amber-swift-owl")
+    );
 }
 
-// The project a session's lock is of, read back from the path `lock_path`
-// forms; none from a path too short to be one.
+// The lock is a sibling of the sessions directory, not inside the session's
+// own: the child's home is writable, and a lock in it would be a read-only
+// file under a writable grant.
 #[test]
-fn a_locks_project_is_four_up_from_it() {
-    let lock = lock_path(Path::new("/work/proj/.ctxloom/sessions/amber-swift-owl"));
-    assert_eq!(lock_project(&lock), Some(Path::new("/work/proj")));
-    assert_eq!(lock_project(Path::new("sessions/x/session.lock")), None);
-    assert_eq!(lock_project(Path::new("")), None);
+fn a_sessions_lock_is_outside_its_directory() {
+    let lock = lock_path(Path::new("/h/.ctxloom"), "p-1", "amber-swift-owl");
+    assert_eq!(
+        lock,
+        Path::new("/h/.ctxloom/projects/p-1/locks/amber-swift-owl.lock")
+    );
+    assert!(!lock.starts_with(session_dir(
+        Path::new("/h/.ctxloom"),
+        "p-1",
+        "amber-swift-owl"
+    )));
 }
 
 // Defect 1: a held session lock renders as held, and nothing of its guard.

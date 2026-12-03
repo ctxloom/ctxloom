@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// A session removal's steps, in order (O2, step 10b U9): its worktrees
-/// reclaimed, its directory (its lock inside) renamed into the checkout's
+/// reclaimed, its directory and its lock renamed into the ctxloom home's
 /// trash, its streams purged, its trash slot removed.
 pub const REMOVAL_STEPS: [&str; 4] = ["worktrees", "trash", "purge", "purge_trash"];
 

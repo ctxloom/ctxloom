@@ -25,10 +25,8 @@ fn home() -> String {
     host_path("/home/u/.ctxloom")
 }
 
-/// A project directory: its sessions are `<project>/.ctxloom/sessions`.
-fn project() -> String {
-    host_path("/work/proj")
-}
+/// The project whose sessions are `<home>/projects/<id>/sessions`.
+const PROJECT_ID: &str = "p-1";
 
 /// `bits` where the host keeps modes (unix); none on Windows, which keeps
 /// none.
@@ -71,7 +69,7 @@ const HARP: &str = "amber-swift-owl";
 
 fn dirs() -> (Arc<Rooted>, SessionDirs) {
     let fs = Arc::new(Rooted::temp().unwrap());
-    (fs.clone(), SessionDirs::new(fs, project()))
+    (fs.clone(), SessionDirs::new(fs, home(), PROJECT_ID))
 }
 
 /// Write `body` at `rel` under `harp`'s directory.
@@ -101,32 +99,23 @@ fn at(seconds: i64) -> Option<Timestamp> {
 
 // ------------------------------------------------------------------- places
 
-// Step 10 U9 (T28): the lock is inside the session directory.
+// Landlock design 8A: the session directory is in the ctxloom home, and its
+// lock is beside the sessions, in no session's directory.
 #[test]
-fn the_lock_is_inside_the_session_directory() {
+fn the_directory_is_in_the_home_and_the_lock_beside_it() {
     let (_, dirs) = dirs();
+    assert_eq!(
+        dirs.dir(HARP),
+        Path::new(&host_path(
+            "/home/u/.ctxloom/projects/p-1/sessions/amber-swift-owl"
+        ))
+    );
     assert_eq!(
         dirs.lock_path(HARP),
         Path::new(&host_path(
-            "/work/proj/.ctxloom/sessions/amber-swift-owl/session.lock"
+            "/home/u/.ctxloom/projects/p-1/locks/amber-swift-owl.lock"
         ))
     );
-}
-
-// The lock inside the directory is the run's, never a file a person wrote:
-// the survey does not name it.
-#[test]
-fn the_survey_does_not_name_the_lock() {
-    let (fs, mut dirs) = dirs();
-    write(&fs, &dirs, "native/history.jsonl", "abc");
-    write(&fs, &dirs, "session.lock", "");
-    let rels: Vec<String> = dirs
-        .survey(HARP)
-        .unwrap()
-        .into_iter()
-        .map(|item| item.rel)
-        .collect();
-    assert_eq!(rels, vec!["native/history.jsonl".to_string()]);
 }
 
 // ----------------------------------------------------------- last activity
@@ -397,7 +386,7 @@ fn a_records_write_makes_the_directories_above_it() {
     );
     assert_eq!(
         SessionRecords::dir(&dirs, HARP),
-        host_path("/work/proj/.ctxloom/sessions/amber-swift-owl")
+        host_path("/home/u/.ctxloom/projects/p-1/sessions/amber-swift-owl")
     );
 }
 
@@ -679,20 +668,18 @@ fn a_records_harp_exists_once_its_directory_does() {
 }
 
 // Step 10b O2: what a removal frees is its directory's every file (the
-// home and the lock too), measured before it is taken into the trash; the
+// home too; the lock is beside the directory, not in it), measured before it is taken into the trash; the
 // measure removes nothing, and a session with no directory is 0.
 #[test]
 fn a_sessions_size_is_every_file_of_its_directory_and_removes_nothing() {
     let (fs, mut dirs) = dirs();
     write(&fs, &dirs, "home/settings.json", "{}");
     write(&fs, &dirs, "native/history.jsonl", "abc");
-    fs.write_atomic(
-        &dirs.lock_path(HARP),
-        b"",
-        file_system::Perms::Exact(Mode::from_bits(0o600)),
-    )
-    .unwrap();
     assert_eq!(dirs.size(HARP).unwrap(), 5);
-    assert!(fs.exists(&dirs.lock_path(HARP)).unwrap(), "nothing removed");
+    assert!(
+        fs.exists(&dirs.dir(HARP).join("home/settings.json"))
+            .unwrap(),
+        "nothing removed"
+    );
     assert_eq!(dirs.size("brisk-copper-moth").unwrap(), 0);
 }

@@ -413,3 +413,9 @@ default-filter = '''
     | package(run-application)
     | package(run-launcher)
 '''
+
+# The live container child waits on a local model's answer, which a loaded
+# machine gives in minutes; it only runs in the container lane.
+[[profile.default.overrides]]
+filter = 'binary(container_child)'
+slow-timeout = { period = "60s", terminate-after = 10, grace-period = "10s" }

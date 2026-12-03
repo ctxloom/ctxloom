@@ -21,3 +21,4 @@ crates/core/ports/isolation-ports/src/sources.rs | G2 | SYSTEM_ROOTS lists the e
 # --- test code, fixtures and features, by path (owner ruling 2026-12-02) ---
 *.test.rs | * | test: unit test files (the `#[path = "x.test.rs"] mod tests` convention) assert on the words the production code takes from the boundary
 crates/root/compose/ctxloom-compose/tests/container_lane.rs | G2,G4 | test: the container lane runs real podman by name and asks for its rootless ownership; it proves the mount plan from inside a container
+crates/root/compose/ctxloom-compose/tests/container_child.rs | G2,G4 | test: the live container child starts a child in real rootless podman by name, as the container lane does

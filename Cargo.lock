@@ -1633,6 +1633,7 @@ dependencies = [
  "daemon-board",
  "daemon-proto",
  "duration-text",
+ "isolation-axes",
  "isolation-ports",
  "library-application",
  "library-checkout",

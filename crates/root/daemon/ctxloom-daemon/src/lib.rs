@@ -4,6 +4,7 @@
 //! line ([`entry`]), whose wiring (`ctxloom-wiring`) is a client of it and
 //! opens no store.
 
+pub mod containers;
 mod core_link;
 pub use core_link::{
     AlarmConsumer, CoreStores, InProcessCore, Projectors, SharedCore, SystemClock, Unclosed,

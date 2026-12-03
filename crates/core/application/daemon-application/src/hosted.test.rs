@@ -93,6 +93,9 @@ struct Scripted {
     started: Mutex<Vec<ChildSpec>>,
     /// The launch each start was handed (T10).
     launches: Mutex<Vec<run_ports::Launch>>,
+    /// What each start was handed to start it with, as the launcher names
+    /// the program `who`.
+    launchers: Mutex<Vec<String>>,
 }
 
 impl Engine for Scripted {
@@ -191,8 +194,12 @@ impl ChildEngine for Scripted {
         &self,
         spec: &ChildSpec,
         launch: &run_ports::Launch,
-        _: &dyn run_ports::RunnerLauncher,
+        launcher: &dyn run_ports::RunnerLauncher,
     ) -> Result<StartedChild, ChildError> {
+        self.launchers
+            .lock()
+            .unwrap()
+            .push(launcher.find_program(&TurnCommand::new("who")).unwrap());
         self.started.lock().unwrap().push(spec.clone());
         self.launches.lock().unwrap().push(launch.clone());
         let queue = Arc::new(Mutex::new(VecDeque::new()));
@@ -282,6 +289,8 @@ struct Inputs {
     program: Option<crate::Program>,
     /// The workspace axis its launch names; empty, none.
     workspace: String,
+    /// The runtime axis its launch names; empty, the host.
+    runtime: String,
 }
 
 impl Inputs {
@@ -299,6 +308,7 @@ impl Inputs {
             agent: String::new(),
             program,
             workspace: String::new(),
+            runtime: String::new(),
         }
     }
 
@@ -309,6 +319,7 @@ impl Inputs {
             agent: String::new(),
             program: None,
             workspace: String::new(),
+            runtime: String::new(),
         }
     }
 
@@ -362,7 +373,10 @@ impl Inputs {
             settings_places: self.launcher.iter().map(|(n, v)| plain(n, v)).collect(),
             env: self.env.iter().map(|(n, v)| sealed(n, v)).collect(),
             title: None,
-            runtime: "host".to_string(),
+            runtime: match self.runtime.is_empty() {
+                true => "host".to_string(),
+                false => self.runtime.clone(),
+            },
             workspace: match self.workspace.is_empty() {
                 true => "none".to_string(),
                 false => self.workspace.clone(),
@@ -4379,4 +4393,108 @@ async fn a_child_the_user_closed_mid_turn_is_told_to_its_owner_once() {
         owner_notices(&world).await,
         ["child kid ended its run 1: closed"]
     );
+}
+
+/// Starts every child the container way: it names a program by where the
+/// container finds it.
+struct Contains;
+
+impl run_ports::RunnerLauncher for Contains {
+    fn launch_piped(
+        &self,
+        _: &run_ports::TurnCommand,
+    ) -> Result<run_ports::PipedProcess, run_ports::LaunchFailure> {
+        unreachable!("this fake hosts no piped process")
+    }
+
+    fn launch(
+        &self,
+        _: &TurnCommand,
+        _: &run_ports::Limits,
+    ) -> Result<Box<dyn run_ports::Running>, run_ports::LaunchFailure> {
+        unreachable!("a child is started by its engine")
+    }
+
+    fn launch_terminal(
+        &self,
+        _: &TurnCommand,
+    ) -> Result<Box<dyn run_ports::Running>, run_ports::LaunchFailure> {
+        unreachable!("a child is started by its engine")
+    }
+
+    fn find_program(&self, command: &TurnCommand) -> Result<String, run_ports::ProgramNotFound> {
+        Ok(format!("/contained/{}", command.program))
+    }
+}
+
+/// A daemon that finds programs on the host and, when `contained` is given,
+/// starts container children through it, hosting a child launched on
+/// `runtime`; the launchers its engine was handed.
+async fn hosting_in(runtime: &str, contained: Option<Arc<dyn run_ports::RunnerLauncher>>) -> World {
+    let mut world = World::new(Box::new(Plans));
+    world.inputs = Inputs {
+        runtime: runtime.to_string(),
+        ..Inputs::default()
+    };
+    let daemon = Daemon::new(Ports {
+        edge: Arc::clone(&world.edge),
+        engines: vec![HostedEngine {
+            engine: world.engine.clone(),
+            child: world.engine.clone(),
+            transcripts: Arc::new(|_| None),
+            for_launch: None,
+        }],
+        plans: Box::new(Plans),
+        sealing: Arc::new(run_ports::TestSealing),
+        homes: Box::new(Homes::default()),
+        ears: Box::new(Listening),
+        holder: HOLDER.to_string(),
+        start_id: START.to_string(),
+        lease_seconds: LEASE_SECONDS,
+        place: Place {
+            home: "/home/u".to_string(),
+            program_dir: Some("/opt/ctx".to_string()),
+            os: "linux".to_string(),
+            user_home: None,
+        },
+        folds: Folds {
+            launches: world.edge.launches(),
+            ..Folds::default()
+        },
+        say: Box::new(|_| {}),
+    })
+    .finding(Arc::new(Finds));
+    world.daemon = match contained {
+        Some(contained) => daemon.containing(contained),
+        None => daemon,
+    };
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.tick().await;
+    world
+}
+
+#[tokio::test]
+async fn a_child_on_a_container_runtime_is_started_through_the_container_launcher() {
+    let world = hosting_in("container-rootless", Some(Arc::new(Contains))).await;
+    assert_eq!(
+        *world.engine.launchers.lock().unwrap(),
+        ["/contained/who".to_string()]
+    );
+}
+
+#[tokio::test]
+async fn a_child_on_the_host_is_started_through_the_host_launcher_whatever_is_contained() {
+    let world = hosting_in("host", Some(Arc::new(Contains))).await;
+    assert_eq!(
+        *world.engine.launchers.lock().unwrap(),
+        ["/found/who".to_string()]
+    );
+}
+
+#[tokio::test]
+async fn a_child_on_a_container_runtime_is_never_started_on_the_host() {
+    let world = hosting_in("container-rootless", None).await;
+    assert!(world.engine.launchers.lock().unwrap().is_empty());
+    assert!(world.engine.started.lock().unwrap().is_empty());
 }

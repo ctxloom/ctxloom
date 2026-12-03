@@ -2815,40 +2815,61 @@ later step reads the record. A re-host is a NEW enqueue, planned then
 the first run's record stands. There is no hand-off file, no `HandOffs`
 port, no claim sweep and no program cache (`HandedPrograms`). SEAL KEYS ARE PER PROJECT
 (owner rulings 2026-11-27, task threefold-canyon, reworked): the daemon holds
-one key set per project. ctxloom GENERATES the key at the project's first
-sealing and keeps it itself, `<CTXLOOM_HOME>/projects/<project id>/seal.key`
-(a random 256-bit key as 64 hex digits, mode 0600, never in the repository;
-written beside itself and moved in NOREPLACE, so two first launches racing make
-ONE key, and each reads back the one that stands: `ctxloom-sealing`'s
-`DotenvSecrets::generate`, forced by `concurrent_first_sealings_make_one_key`);
-a TRUSTED project's root `.env` OVERRIDES it when it sets `CTXLOOM_SEAL_KEY`
-(64 hex digits; `CTXLOOM_SEAL_KEY_PREVIOUS`, comma-separated, opened but never
-sealed to, for rotation; the generated key, if there is one, is opened too, so
-an override set later loses nothing), read only and never written. An
-untrusted project's `.env` is simply held back, so a launch proceeds on the
-generated key, and a missing or keyless `.env` is no refusal. The layering (owner 2026-11-27): the
+ONE key per project. ctxloom GENERATES it when it is first needed and keeps
+it itself, `<CTXLOOM_HOME>/keys/<project id>/seal.key` (a random 256-bit key as
+64 hex digits; `keys/` holds only keys, its directories 0700 and the file 0600,
+never in the repository; written beside itself and moved in NOREPLACE, so two
+first needs racing make ONE key, and each reads back the one that stands:
+`ctxloom-sealing`'s `StoredSecrets::generate`, forced by
+`concurrent_first_sealings_make_one_key`). A key at the old
+`projects/<id>/seal.key` is moved once, and that place is read by no one after.
+A link or a non-file in the key's place is refused, never followed; a key file
+others could read is made private. NO project file is a key source (the `.env`
+included), there is no previous-key list, and no message mentions the `.env`:
+a value sealed under another key fails with the coded unknown-key error. The
+names of the old override variables appear nowhere outside tests (containment
+gate G7). The layering (owner 2026-11-27): the
 `projects` aggregate records `RecordSealKeySeen{key_id, fingerprint, current}`
 (the ids of a project's keys, never key material; `ProjectRow` folds them);
 `run_ports::ProjectSecrets` gives a project's opaque `KeySet` (its `Debug`
 withholds the keys) from the evidence the application gathers first
-(`ProjectFacts`: the project's id, its registered root and the trust), and `run_ports::Sealer`
+(`ProjectFacts`: the project's id, which names its key), and `run_ports::Sealer`
 seals and opens with it; `ctxloom-sealing` holds the driven adapters,
-`DotenvSecrets` (the generated key's file and the smallest `.env` reader) and `AngzarrSealer` (the OS
+`StoredSecrets` (the key's file; it opens no project file) and `AngzarrSealer` (the OS
 random source); `sealing-application`'s `ProjectSealing` is the `Sealing` the
 use cases call, and tells a key set's ids once (`KeysSeen`, sent through the
 core's edge by `ctxloom-daemon`'s `project_secrets.rs`, which also holds the
-per-project key-set cache keyed by the `.env`'s stat: edge state, like the
+per-project key-set cache keyed by the project id and the digest of the key file's bytes: edge state, like the
 scanner's memo). A value sealed to a key the project's set no longer holds is
 `run-ports-sealing-unknown-key`, naming the key and the project. so a launch from a git worktree reads the LIVE project's file. Every seal and
 open names the project its value belongs to (`run_ports::Sealing`: the run's,
 the child's target project, a library tree's checkout; the user's settings
 stream is sealed with the launching project's; a project is told by its harp
 or its id alike); a key that cannot be had or made
-refuses to seal or open (`run-ports-sealing-seal`, a project with no
-registered root `run-ports-sealing-no-key`), a trusted `.env`'s key that is no
-key is `run-ports-sealing-bad-key`, naming the project and its file, and nothing is ever
+refuses to seal or open (`run-ports-sealing-seal`; a project that is not
+registered, or has no id, `run-ports-sealing-unregistered`, whose fix is
+`ctxloom init`; a keys directory that cannot be used `run-ports-sealing-no-key`,
+naming the path), a key file that is no key is `run-ports-sealing-bad-key`,
+naming the project and its file, and nothing is ever
 written in the clear instead (a library tree's MCP file is then recorded by
-its content id alone, the home's library, which has no project, always). No
+its content id alone, the home's library, which has no project, always). `ctxloom key
+export [--project P] <file>` and `key import [--project P] <file>` move a
+project's key to and from a file, and the DAEMON does the file I/O
+(`ExportSealKey`, `ImportSealKey`; `ctxloom-daemon`'s `key_files.rs`): the
+CLI sends the project's name and an ABSOLUTE path (`key-cli` resolves it
+against the caller's directory, the daemon refuses any other), and the key is
+in no request, answer, log or argument vector, the answer naming it by its
+public id. Export writes a NEW 0600 file (an existing file is
+`run-ports-sealing-key-file-exists`, never overwritten), and its directory is synced so the backup survives a power loss; export refuses a project
+with no key (`-no-key`) without making one; import installs when the project
+has none (the file read must be a regular file of at most 256 bytes: a FIFO, a device or a larger file is `run-ports-sealing-key-file`, naming the path and never the content), is a no-op for the same key and refuses a different one
+(`run-ports-sealing-key-conflict`). `key import --replace`
+(`ReplaceSealKey`, its own RPC) installs over the project's key and so
+makes what the old key sealed unreadable: it is the `purge` build's alone, so
+the plain CLI knows no such flag and the plain daemon answers UNIMPLEMENTED
+(`scripts/plain-destroy-check.sh`, `scripts/purge-present-check.sh`). Not
+available in the default `ctxloom` build; this exists only in `ctxloom-purge`.
+No
 seal key crosses to the detached daemon's environment (`daemon_env` passes
 none). Only the daemon seals and opens (`ctxloom-sealing`'s
 `ProjectSealing`, over angzarr-sealed: HPKE, each value bound to its

@@ -16,7 +16,8 @@
 # service's DeleteSession and SweepSessions UNIMPLEMENTED (grpc-status 12)
 # to the user bearer, while the service itself is mounted and gated first
 # (owner, after step 5: GetDaemon and DeleteSession without the bearer are
-# both UNAUTHENTICATED, 16). The probe is curl over HTTP/2 to the endpoint
+# both UNAUTHENTICATED, 16). ReplaceSealKey, which replaces a project's key,
+# is held to the same: UNIMPLEMENTED to the bearer, UNAUTHENTICATED without. The probe is curl over HTTP/2 to the endpoint
 # the daemon logs (`-k`: nothing is trusted here, only a status read back),
 # presenting the bearer read from the daemon's discovery file (its field 5,
 # a 64-hex string: the bytes `*@` then the hex; given to curl from a 0600
@@ -59,6 +60,23 @@ for verb in remove purge sweep; do
         exit 1
     fi
 done
+
+# `key import --replace` installs a key over a project's own, so what the old
+# key sealed no longer opens: it is compiled only under `purge`. The plain
+# binary knows no such flag, and its help names none.
+rc=0
+said=$(ctxloom key import --replace /nonexistent/key --format text 2>&1) || rc=$?
+if [ "$rc" -ne 48 ] || ! grep -qi "unexpected argument" <<< "$said"; then
+    echo "plain build: key import --replace is not an unknown flag (exit $rc)"
+    echo "$said"
+    exit 1
+fi
+help=$(ctxloom key import --help 2>&1) || true
+if grep -q -- "--replace" <<< "$help"; then
+    echo "plain build: key import --help names --replace"
+    echo "$help"
+    exit 1
+fi
 
 # The API probe (M5).
 if ! curl --version 2>/dev/null | grep -qi 'http2'; then
@@ -120,14 +138,14 @@ status() {
         --data-binary "@$frame" "$endpoint/ctxloom.v1.Ctxloom/$1" 2>&1 |
         tr -d '\r' | sed -n 's/^grpc-status: *//Ip' | head -1 || true
 }
-for method in GetDaemon DeleteSession; do
+for method in GetDaemon DeleteSession ReplaceSealKey; do
     got=$(status "$method")
     if [ "$got" != 16 ]; then
         echo "plain build: its daemon's $method without a bearer is grpc-status '$got', not 16 (UNAUTHENTICATED)"
         exit 1
     fi
 done
-for method in DeleteSession SweepSessions; do
+for method in DeleteSession SweepSessions ReplaceSealKey; do
     got=$(status "$method" "$headers")
     if [ "$got" != 12 ]; then
         echo "plain build: its daemon answers $method to the user bearer with grpc-status '$got', not 12 (UNIMPLEMENTED)"

@@ -335,7 +335,7 @@ impl<D: Daemons> Caller<D> {
 
     /// `own`, a request's own caller (a tool's presentable), with what this
     /// caller says that it does not.
-    fn filled(&self, own: Option<&v1::Caller>) -> v1::Caller {
+    pub(crate) fn filled(&self, own: Option<&v1::Caller>) -> v1::Caller {
         let mut filled = own.cloned().unwrap_or_default();
         filled.fill_from(&self.context);
         filled

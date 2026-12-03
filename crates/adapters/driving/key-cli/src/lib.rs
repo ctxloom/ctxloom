@@ -1,0 +1,178 @@
+//! The `key` commands as a driving adapter: arguments in, answers out, no
+//! logic, and no key in either.
+//!
+//! ```text
+//! ctxloom key export [--project P] <file>
+//! ctxloom key import [--project P] <file>
+//! ctxloom key import [--project P] --replace <file>   (`ctxloom-purge` only)
+//! ```
+//!
+//! Each is a client of the user's daemon ([`daemon_api_client::KeyWrites`]),
+//! which holds the keys and reads or writes the file itself (ONE WRITER): the
+//! key is in no request, no answer, no log and no argument vector, and the
+//! answer names it by its public id. The file is resolved to an ABSOLUTE
+//! path here, against the directory the command was run in, because the
+//! daemon's own directory is not the caller's.
+//!
+//! `--replace` installs a key over the project's own and so makes what the
+//! old key sealed unreadable: it exists only in the destructive build. Not
+//! available in the default `ctxloom` build; this exists only in
+//! `ctxloom-purge`.
+
+mod commands;
+mod fault;
+mod text;
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use cli_support::{Exit, ExitClass};
+use coded_diagnostic::Diagnostic;
+use daemon_api_client::{CallError, KeyWrites};
+use presentation::{write_json, Format};
+
+pub use commands::nouns;
+#[cfg(any(test, feature = "test-support"))]
+pub use fault::diagnostic_samples;
+pub use fault::{CliFault, EN_US};
+
+pub use cli_support::{Call, Failure};
+
+fn failure(cause: impl Diagnostic + 'static, exit: Exit) -> Failure {
+    Failure::new(cause, exit)
+}
+
+fn output(error: std::io::Error) -> Failure {
+    failure(
+        CliFault::Output {
+            ext_err_txt: error.to_string(),
+        },
+        Exit::FAILED,
+    )
+}
+
+/// A call to the daemon that came to nothing: its diagnostic and its exit.
+fn called(error: CallError) -> Failure {
+    let exit = error.exit();
+    let refusals = error.refusals();
+    Failure::new(error, exit).with_refusals(refusals)
+}
+
+/// `file` as the absolute path the daemon is given: itself when it is
+/// absolute, else under `cwd`.
+fn absolute(file: &str, cwd: &Path) -> PathBuf {
+    cwd.join(file)
+}
+
+/// Run `key` (given the matches of the whole line) on `writes`, files named
+/// relative to `cwd` (none: the directory is not known and a relative file is
+/// refused).
+pub fn run<W: KeyWrites, G>(
+    writes: &W,
+    call: &Call<'_, G>,
+    cwd: Result<&Path, &std::io::Error>,
+    out: &mut dyn Write,
+) -> Result<Exit, Failure> {
+    let format = call.explicit_format.unwrap_or(call.default_format);
+    let no_such = |noun: &str| {
+        failure(
+            CliFault::NoSuchCommand {
+                noun: noun.to_string(),
+            },
+            Exit::REFUSED,
+        )
+    };
+    let sub = call
+        .matches
+        .subcommand_matches("key")
+        .ok_or_else(|| no_such("key"))?;
+    let (verb, m) = sub.subcommand().ok_or_else(|| no_such("key"))?;
+    let project = m.get_one::<String>("project").map(String::as_str);
+    let given = m
+        .get_one::<String>("file")
+        .map(String::as_str)
+        .ok_or_else(|| no_such(verb))?;
+    let file = match cwd {
+        Ok(cwd) => absolute(given, cwd),
+        Err(_) if Path::new(given).is_absolute() => PathBuf::from(given),
+        Err(error) => {
+            return Err(failure(
+                CliFault::NoDirectory {
+                    file: given.to_string(),
+                    ext_err_txt: error.to_string(),
+                },
+                Exit::FAILED,
+            ))
+        }
+    };
+    let file = file.display().to_string();
+    let shown = project.unwrap_or("this project");
+    // Time and I/O: the daemon is called over the network.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| {
+            failure(
+                CliFault::Runtime {
+                    ext_err_txt: e.to_string(),
+                },
+                Exit::FAILED,
+            )
+        })?;
+    match (verb, replacing(m)) {
+        ("export", _) => {
+            let answer = runtime
+                .block_on(writes.export_key(project, &file))
+                .map_err(called)?;
+            match format {
+                Format::Text => text::exported(shown, &file, &answer, out),
+                _ => write_json(out, &answer),
+            }
+            .map_err(output)?;
+        }
+        ("import", false) => {
+            let answer = runtime
+                .block_on(writes.import_key(project, &file))
+                .map_err(called)?;
+            match format {
+                Format::Text => text::imported(shown, &answer, out),
+                _ => write_json(out, &answer),
+            }
+            .map_err(output)?;
+        }
+        #[cfg(feature = "purge")]
+        ("import", true) => {
+            let answer = runtime
+                .block_on(writes.replace_key(project, &file))
+                .map_err(called)?;
+            match format {
+                Format::Text => text::replaced(shown, &answer, out),
+                _ => write_json(out, &answer),
+            }
+            .map_err(output)?;
+        }
+        (other, _) => return Err(no_such(other)),
+    }
+    Ok(Exit::OK)
+}
+
+/// Whether `import` was given `--replace`: a `purge` build's flag.
+#[cfg(feature = "purge")]
+fn replacing(m: &clap::ArgMatches) -> bool {
+    // `export` defines no such flag: asked of it, it is not given.
+    matches!(m.try_get_one::<bool>("replace"), Ok(Some(true)))
+}
+
+/// A plain build has no flag to give.
+#[cfg(not(feature = "purge"))]
+fn replacing(_: &clap::ArgMatches) -> bool {
+    false
+}
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "fault.test.rs"]
+mod fault_tests;

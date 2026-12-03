@@ -27,29 +27,34 @@ impl ProjectSecrets for Reading {
     }
 }
 
-fn write(root: &Path, text: &str) {
-    fixtures::fs()
-        .write_atomic(
-            &root.join(".env"),
-            text.as_bytes(),
-            Perms::Exact(os::Mode::from_bits(0o600)),
-        )
+fn write_key(home: &Path, id: &str, text: &str) {
+    let path = ctxloom_sealing::stored_key_path(home, id);
+    let fs = fixtures::fs();
+    fs.create_dir_all(path.parent().unwrap(), os::Mode::from_bits(0o700))
         .unwrap();
+    fs.write_atomic(
+        &path,
+        text.as_bytes(),
+        Perms::Exact(os::Mode::from_bits(0o600)),
+    )
+    .unwrap();
 }
 
+// The memo's stamp is the digest of the stored key file's bytes: a key replaced
+// by hand while the daemon runs is read again, though the new key is as long
+// as the old and the file's time may not move; a project's `.env` plays no part.
 #[test]
-fn a_projects_key_set_is_read_once_until_its_env_or_its_trust_moves() {
-    let root = fixtures::root();
-    write(root.root(), "CTXLOOM_SEAL_KEY=a\n");
+fn the_key_memo_rereads_a_key_replaced_by_hand() {
+    let home = fixtures::root();
+    write_key(home.root(), "p-1", "aaaa");
     let inner = Arc::new(Reading(AtomicUsize::new(0)));
     let cached = Cached::new(
         fixtures::fs(),
         Arc::clone(&inner) as Arc<dyn ProjectSecrets>,
+        home.root(),
     );
     let evidence = ProjectEvidence {
         project_id: "p-1".to_string(),
-        root: root.root().display().to_string(),
-        trusted: true,
     };
     let first = cached.key_set("demo", &evidence).unwrap();
     assert_eq!(
@@ -58,30 +63,48 @@ fn a_projects_key_set_is_read_once_until_its_env_or_its_trust_moves() {
         "the same set, read once"
     );
     assert_eq!(inner.0.load(Ordering::SeqCst), 1);
-    let revoked = ProjectEvidence {
-        trusted: false,
-        ..evidence.clone()
-    };
-    cached.key_set("demo", &revoked).unwrap();
+    write_key(home.root(), "p-1", "bbbb");
+    cached.key_set("demo", &evidence).unwrap();
     assert_eq!(
         inner.0.load(Ordering::SeqCst),
         2,
-        "a moved trust reads again"
+        "a replacement of the same length reads again"
     );
-    write(root.root(), "CTXLOOM_SEAL_KEY=a-longer-value\n");
-    cached.key_set("demo", &revoked).unwrap();
+}
+
+// One identity for the memo and the key path: two projects, one memo, two sets.
+#[test]
+fn two_projects_share_a_memo_and_never_a_key_set() {
+    let home = fixtures::root();
+    write_key(home.root(), "p-1", "aaaa");
+    write_key(home.root(), "p-2", "aaaa");
+    let inner = Arc::new(Reading(AtomicUsize::new(0)));
+    let cached = Cached::new(
+        fixtures::fs(),
+        Arc::clone(&inner) as Arc<dyn ProjectSecrets>,
+        home.root(),
+    );
+    let of = |id: &str| ProjectEvidence {
+        project_id: id.to_string(),
+    };
+    let one = cached.key_set("one", &of("p-1")).unwrap();
+    let two = cached.key_set("two", &of("p-2")).unwrap();
+    assert_ne!(one.current(), two.current());
     assert_eq!(
-        inner.0.load(Ordering::SeqCst),
-        3,
-        "a changed file reads again"
+        cached.key_set("one", &of("p-1")).unwrap().current(),
+        one.current()
     );
+    assert_eq!(
+        cached.key_set("two", &of("p-2")).unwrap().current(),
+        two.current()
+    );
+    assert_eq!(inner.0.load(Ordering::SeqCst), 2, "one read each");
 }
 
 #[test]
 fn a_project_the_daemon_has_not_registered_has_no_evidence() {
     let registered = Registered {
         index: session_index::SessionIndexes::default(),
-        trusts: trust_index::TrustIndexes::default(),
     };
     assert_eq!(registered.evidence("calm-otter"), None);
 }

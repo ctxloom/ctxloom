@@ -201,6 +201,14 @@ to = "session-cli"
 kind = "dev"
 reason = "test-only: the crate's own tests compile the purge feature (ruling 99) through a self dev-dependency, so no feature rule is needed and the plain binary stays without the destroy"
 
+# key-cli depends on itself, as a dev-dependency, with `purge`, for the same
+# reason: `key import --replace` compiles only under it.
+[[exception]]
+from = "key-cli"
+to = "key-cli"
+kind = "dev"
+reason = "test-only: the crate's own tests compile `key import --replace` through a self dev-dependency, so no feature rule is needed and the plain binary stays without it"
+
 # daemon-api-grpc depends on itself, as a dev-dependency, with
 # `purge` (M5, owner 2026-11-12), for the same reason: the served
 # DeleteSession and SweepSessions compile only under it.

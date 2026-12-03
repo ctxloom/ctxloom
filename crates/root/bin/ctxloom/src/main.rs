@@ -111,6 +111,7 @@ fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all.extend(library_tree::diagnostic_samples());
     all.extend(tasks_ports::diagnostic_samples());
     all.extend(container_cli::diagnostic_samples());
+    all.extend(key_cli::diagnostic_samples());
     all.extend(scheduler::diagnostic_samples());
     all.extend(scheduler_loop::diagnostic_samples());
     all.extend(run_application::diagnostic_samples());

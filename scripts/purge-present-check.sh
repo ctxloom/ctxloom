@@ -4,8 +4,8 @@
 # beside the plain one). This runs the binary a `--features purge` build made,
 # in a temporary home, and refuses one where `session remove` or `session
 # sweep` is an unknown subcommand, or whose `session --help` does not name
-# them. `session purge` exists in no build (owner ruling 98) and is held
-# unknown here too.
+# them, or whose `key import --help` does not name `--replace`. `session
+# purge` exists in no build (owner ruling 98) and is held unknown here too.
 #
 # Usage: purge-present-check.sh <ctxloom binary>
 # Silent on a pass; on a failure the first line is the summary, then what the
@@ -40,6 +40,13 @@ for verb in remove sweep; do
         exit 1
     fi
 done
+# `key import --replace` is the purge build's: its help names the flag.
+help=$(ctxloom key import --help 2>&1) || true
+if ! grep -q -- "--replace" <<< "$help"; then
+    echo "purge build: key import --help does not name --replace"
+    echo "$help"
+    exit 1
+fi
 rc=0
 said=$(ctxloom session purge amber-swift-owl --yes --format text 2>&1) || rc=$?
 if [ "$rc" -ne 48 ] || ! grep -qi "unrecognized subcommand\|unknown verb\|did you mean\|unexpected argument" <<< "$said"; then

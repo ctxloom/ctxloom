@@ -19,10 +19,11 @@
 //!   `CreateRun`, `GetRun` and `WatchRun` (U4): a watch's events pumped from
 //!   a blocking thread into its stream; `GetTrust` and `ListTrusts` (step 8
 //!   U1).
-//! - `DeleteSession` and `SweepSessions` are served only in a
-//!   `purge` build (M5, the feature of the same name); every other
+//! - `DeleteSession`, `SweepSessions` and `ReplaceSealKey` are served only in
+//!   a `purge` build (M5, the feature of the same name); every other
 //!   RPC is the generated default, UNIMPLEMENTED, to the user bearer alone
-//!   (a plain build's `DeleteSession` and `SweepSessions` among them).
+//!   (a plain build's `DeleteSession`, `SweepSessions` and `ReplaceSealKey`
+//!   among them).
 
 use std::convert::Infallible;
 use std::future::Future;
@@ -766,6 +767,37 @@ impl Ctxloom for Served {
     ) -> Result<Response<v1::ImportSessionsResponse>, Status> {
         self.answer(request, |calls, message| async move {
             calls.import_sessions(message).await
+        })
+        .await
+    }
+
+    async fn export_seal_key(
+        &self,
+        request: Request<v1::ExportSealKeyRequest>,
+    ) -> Result<Response<v1::ExportSealKeyResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.export_seal_key(message).await
+        })
+        .await
+    }
+
+    async fn import_seal_key(
+        &self,
+        request: Request<v1::ImportSealKeyRequest>,
+    ) -> Result<Response<v1::ImportSealKeyResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.import_seal_key(message).await
+        })
+        .await
+    }
+
+    #[cfg(feature = "purge")]
+    async fn replace_seal_key(
+        &self,
+        request: Request<v1::ReplaceSealKeyRequest>,
+    ) -> Result<Response<v1::ReplaceSealKeyResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.replace_seal_key(message).await
         })
         .await
     }

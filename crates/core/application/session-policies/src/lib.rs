@@ -151,6 +151,48 @@ fn requester_of(sender: &Option<SessionRef>) -> Option<Requester> {
     })
 }
 
+/// The messages of `pending`, an owner's, in the order sent, that are not held
+/// back. A child's wake to its owner is recorded at send but held while the
+/// child's turn is in flight, so the owner reads it in one bundle with the
+/// turn's outcome (the notice its end tells) instead of a message and then a
+/// notice. Only a wake from a child to its own owner is held: an urgent, a
+/// steer and an interrupt bypass the hold; a message from the user, the
+/// daemon or any other session is delivered at once; and a child with no
+/// turn in flight, or closed, holds nothing.
+/// Deterministic: it reads no clock.
+pub fn unheld(
+    board: &daemon_board::Board,
+    owner: &str,
+    pending: &[PendingMessage],
+) -> Vec<PendingMessage> {
+    let busy = |child: &str| {
+        let Some(session) = board.session(child) else {
+            return false;
+        };
+        let held_by_owner = session
+            .owner
+            .as_ref()
+            .is_some_and(|its_owner| its_owner.session == owner);
+        let in_flight = session
+            .open_incarnation
+            .and_then(|incarnation| board.run(child, incarnation))
+            .is_some_and(|run| run.live() && !run.state.turns.is_empty());
+        held_by_owner && in_flight && !session.closed
+    };
+    pending
+        .iter()
+        .filter(|message| {
+            let held = message.delivery == Delivery::Wake
+                && message
+                    .sender
+                    .as_ref()
+                    .is_some_and(|sender| busy(&sender.session));
+            !held
+        })
+        .cloned()
+        .collect()
+}
+
 /// What a delivery's key starts with: `send:<message_id>`.
 pub(crate) const DELIVERY_KEY: &str = "send:";
 

@@ -209,8 +209,8 @@ impl World {
         self
     }
 
-    /// The plan of `project`, over the one board.
-    fn plan_for(&self, project: &str) -> Vec<Step> {
+    /// The board and the pending messages folded from the world's streams.
+    fn projections(&self) -> (Board, Pending) {
         let mut board = Board::new();
         let mut pending = Pending::new();
         let streams = [(OWNER, &self.owner), (CHILD, &self.child)];
@@ -235,6 +235,12 @@ impl World {
             board.project(&b).unwrap();
             pending.project(&b).unwrap();
         }
+        (board, pending)
+    }
+
+    /// The plan of `project`, over the one board.
+    fn plan_for(&self, project: &str) -> Vec<Step> {
+        let (board, pending) = self.projections();
         let hosted: BTreeSet<String> = match self.hosted {
             true => [run_text(CHILD, 1)].into(),
             false => BTreeSet::new(),
@@ -1491,4 +1497,117 @@ fn a_session_with_no_prompt_plans_no_title_step() {
         ..World::default()
     };
     assert!(world.plan().is_empty());
+}
+
+// ------------------------------------------------------- report coalescing
+
+/// A message the child sent its owner, `delivery`, id `id`.
+fn report(id: &str, delivery: Delivery, sender: Option<&str>) -> SessionEvent {
+    SessionEvent::MessageSent(MessageSent {
+        message_id: id.to_string(),
+        delivery,
+        text: format!("text of {id}"),
+        sender: sender.map(at),
+        in_reply_to: None,
+    })
+}
+
+/// The ids of the owner's pending messages `world` leaves it, after the hold.
+fn delivered_to_owner(world: &World) -> Vec<String> {
+    let (board, pending) = world.projections();
+    let owed = pending.pending(OWNER);
+    crate::unheld(&board, OWNER, &owed)
+        .into_iter()
+        .map(|message| message.message_id)
+        .collect()
+}
+
+fn ids_of(of: &[&str]) -> Vec<String> {
+    of.iter().map(ToString::to_string).collect()
+}
+
+fn child_working(events: Vec<SessionEvent>) -> World {
+    let mut world =
+        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)]);
+    world.owner.extend(events);
+    world
+}
+
+// A child's wake to its owner is recorded at send, but held back while the
+// child's turn is in flight, so the owner reads it with the turn's outcome.
+#[test]
+fn a_childs_wake_to_its_owner_is_held_while_its_turn_is_in_flight() {
+    let world = child_working(vec![report("r1", Delivery::Wake, Some(CHILD))]);
+    assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
+}
+
+// The turn's end releases what was held, in the order sent.
+#[test]
+fn the_turns_end_releases_the_held_reports_in_the_order_sent() {
+    let mut world = World::with_child().hosting(vec![
+        enqueued(),
+        queued(&["m1"], TurnDelivery::Wake),
+        RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+            turn: 1,
+            message_ids: ids_of(&["m1"]),
+            ..Default::default()
+        }),
+    ]);
+    world.owner.extend([
+        report("r1", Delivery::Wake, Some(CHILD)),
+        report("r2", Delivery::Wake, Some(CHILD)),
+    ]);
+    assert_eq!(delivered_to_owner(&world), ids_of(&["r1", "r2"]));
+}
+
+// A turn that ends abnormally delivers its held reports with that end: a
+// failed turn, and a run that ended, hold nothing back.
+#[test]
+fn an_abnormal_end_still_delivers_the_held_reports() {
+    let failed = RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+        turn: 1,
+        class: TurnFailureClass::EngineError,
+        detail: "boom".to_string(),
+        message_ids: ids_of(&["m1"]),
+    });
+    let mut world = World::with_child().hosting(vec![
+        enqueued(),
+        queued(&["m1"], TurnDelivery::Wake),
+        failed,
+    ]);
+    world.owner.push(report("r1", Delivery::Wake, Some(CHILD)));
+    assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
+    // The run was lost with its turn open.
+    let mut lost = child_working(vec![report("r1", Delivery::Wake, Some(CHILD))]);
+    lost.child.push(closed());
+    assert_eq!(delivered_to_owner(&lost), ids_of(&["r1"]), "a closed child");
+}
+
+// An urgent, steer or interrupt from the child is the escape: delivered at
+// once, even mid-turn.
+#[test]
+fn an_urgent_steer_or_interrupt_from_the_child_bypasses_the_hold() {
+    let world = child_working(vec![
+        report("u", Delivery::Urgent, Some(CHILD)),
+        report("s", Delivery::Steer, Some(CHILD)),
+        report("i", Delivery::Interrupt, Some(CHILD)),
+        report("w", Delivery::Wake, Some(CHILD)),
+    ]);
+    assert_eq!(delivered_to_owner(&world), ids_of(&["u", "s", "i"]));
+}
+
+// Only a child's messages to its owner are held: the user's, a notice's (the
+// daemon's) and another session's reach the owner at once.
+#[test]
+fn only_a_childs_wake_to_its_own_owner_is_held() {
+    let world = child_working(vec![
+        report("user", Delivery::Wake, None),
+        report(
+            "sibling",
+            Delivery::Wake,
+            Some("0d0d0d0d-0d0d-0d0d-0d0d-0d0d0d0d0d0d"),
+        ),
+        report("held", Delivery::Wake, Some(CHILD)),
+    ]);
+    assert_eq!(delivered_to_owner(&world), ids_of(&["user", "sibling"]));
 }

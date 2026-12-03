@@ -608,9 +608,12 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         // would start a turn waits for the resumed session (a steer still
         // reaches the turn in flight, step 10e Stage 2a).
         let parked = session.restart_owed.is_some() && !gate.in_flight;
-        if let Some(keyed) =
-            deliver(&gate, scene.pending.get(id).map_or(&[][..], Vec::as_slice)).filter(|_| !parked)
-        {
+        let owed = crate::unheld(
+            scene.board,
+            id,
+            scene.pending.get(id).map_or(&[][..], Vec::as_slice),
+        );
+        if let Some(keyed) = deliver(&gate, &owed).filter(|_| !parked) {
             steps.push(Step::Send(keyed.into()));
         }
         feeds(scene, id, &at, &run.state.turns, steps);

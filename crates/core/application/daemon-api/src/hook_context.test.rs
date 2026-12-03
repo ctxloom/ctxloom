@@ -344,3 +344,20 @@ fn a_real_requester_is_kept_and_only_no_requester_is_the_user_or_the_daemon() {
     );
     assert_eq!(hook_sender(None, "m1"), "", "the user");
 }
+
+// A child's wake to its owner, a primary, is held while the child's turn is
+// in flight: the owner's prompt is offered nothing, though the message is
+// recorded pending.
+#[tokio::test]
+async fn test_a_prompt_is_offered_no_report_of_a_child_still_working() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    watch(&f).await;
+    f.report_while_working(HARP, "kind-quiet-owl", "r1", "all done")
+        .await;
+    f.catch_up().await;
+    f.catch_up_pending().await;
+    let read = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert!(read.offered.is_empty(), "{read:?}");
+    assert!(read.context.is_empty(), "{read:?}");
+}

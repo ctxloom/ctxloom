@@ -53,6 +53,9 @@ struct Derived {
     masks: Vec<Mask>,
     ensure: Vec<Ensure>,
     anchors: Vec<PlannedMount>,
+    overlaid: Vec<String>,
+    absent: Vec<String>,
+    sensitive: Vec<String>,
 }
 
 /// Plan the mounts of one container run.
@@ -77,6 +80,9 @@ pub fn plan(input: &PlanInput, tree: &dyn HostTree) -> Result<MountPlan, PlanRef
         masks,
         ensure: derived.ensure,
         dropped,
+        overlaid: derived.overlaid,
+        absent: derived.absent,
+        sensitive: derived.sensitive,
     })
 }
 
@@ -394,6 +400,7 @@ fn overlays(mounts: &[PlannedMount], prot: &[Protected], out: &mut Derived) {
                 .iter()
                 .any(|i| nearest(mounts, i).is_some_and(|m| m.access == Access::Rw));
             if !writable {
+                out.absent.push(p.host.display().to_string());
                 continue;
             }
             out.ensure.push(Ensure::Leaf {
@@ -401,6 +408,7 @@ fn overlays(mounts: &[PlannedMount], prot: &[Protected], out: &mut Derived) {
                 name: name.clone(),
             });
         }
+        out.overlaid.push(p.host.display().to_string());
         for dst in images {
             out.overlays.push(PlannedMount {
                 kind: p.kind,
@@ -431,12 +439,16 @@ fn masks(
             let (Some(at), Ok(rel)) = (image(m, entry), entry.strip_prefix(&m.src)) else {
                 continue;
             };
-            if shows_as_is(input, nearest(mounts, &at)) {
-                continue;
-            }
             let Walked::Found(_, kind) = walk(tree, Path::new(&m.src), rel)? else {
                 continue;
             };
+            let host = entry.display().to_string();
+            if !out.sensitive.contains(&host) {
+                out.sensitive.push(host);
+            }
+            if shows_as_is(input, nearest(mounts, &at)) {
+                continue;
+            }
             let dst = at.display().to_string();
             if out.masks.iter().any(|mask| mask.dst == dst) {
                 continue;

@@ -1,5 +1,5 @@
-//! A fake host tree for the planner's and the layers' tests, compiled only in
-//! tests via `#[path]`. Every path not listed is absent; writing panics, so a
+//! A fake host tree for the planner's, the layers' and the spec's tests,
+//! compiled only in tests and under `test-support` via `#[path]`. Every path not listed is absent; writing panics, so a
 //! test that reaches `ensure_dir` or `ensure_marker` through the planner fails
 //! (the planner writes nothing).
 
@@ -10,18 +10,18 @@ use std::path::{Path, PathBuf};
 use crate::{HostTree, TreeError, TreeKind};
 
 #[derive(Default)]
-pub(crate) struct FakeTree {
+pub struct FakeTree {
     kinds: BTreeMap<PathBuf, TreeKind>,
     files: BTreeMap<PathBuf, Vec<u8>>,
 }
 
 impl FakeTree {
-    pub(crate) fn new() -> FakeTree {
+    pub fn new() -> FakeTree {
         FakeTree::default()
     }
 
     /// A directory, and every ancestor of it that is not listed yet.
-    pub(crate) fn dir(mut self, path: &str) -> FakeTree {
+    pub fn dir(mut self, path: &str) -> FakeTree {
         let mut at = PathBuf::new();
         for component in Path::new(path).components() {
             at.push(component);
@@ -31,7 +31,7 @@ impl FakeTree {
     }
 
     /// A regular file with `text`, its parents made directories.
-    pub(crate) fn file(mut self, path: &str, text: &str) -> FakeTree {
+    pub fn file(mut self, path: &str, text: &str) -> FakeTree {
         let parent = Path::new(path).parent().expect("a file has a parent");
         self = self.dir(&parent.display().to_string());
         self.kinds.insert(PathBuf::from(path), TreeKind::File);
@@ -41,7 +41,7 @@ impl FakeTree {
     }
 
     /// A link, its parents made directories.
-    pub(crate) fn link(mut self, path: &str) -> FakeTree {
+    pub fn link(mut self, path: &str) -> FakeTree {
         let parent = Path::new(path).parent().expect("a link has a parent");
         self = self.dir(&parent.display().to_string());
         self.kinds.insert(PathBuf::from(path), TreeKind::Link);

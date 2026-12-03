@@ -96,6 +96,13 @@ pub struct MountPlan {
     pub masks: Vec<Mask>,
     pub ensure: Vec<Ensure>,
     pub dropped: Vec<DroppedMap>,
+    /// The host paths overlaid read-only (an ensured leaf included).
+    pub overlaid: Vec<String>,
+    /// The host paths dropped from protection: absent, under read-only
+    /// mounts only.
+    pub absent: Vec<String>,
+    /// The sensitive entries of the ctxloom home that exist.
+    pub sensitive: Vec<String>,
 }
 
 /// Why a plan was refused.

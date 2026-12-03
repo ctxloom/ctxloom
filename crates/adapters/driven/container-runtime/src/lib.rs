@@ -23,8 +23,8 @@ pub use markers::{markers_from, Machine, Real};
 pub use probe::ProbeSite;
 pub use runtimes::HostRuntimes;
 pub use spec::{
-    CheckProbe, Cli, ContainerSpec, Flavour, Ids, Mount, MountKind, Ownership, ProbeDir,
-    RenderedArgv, SpecKind, Violation, Why, PROBE_DST, PROBE_MARKER,
+    AgentSpec, CheckProbe, Cli, ContainerSpec, Flavour, Ids, Mount, MountKind, Ownership, ProbeDir,
+    RenderedArgv, SpecKind, SpecRefusal, Violation, Why, PROBE_DST, PROBE_MARKER,
 };
 
 /// This crate's en-US messages, its name first.
@@ -38,6 +38,7 @@ pub const EN_US: (&str, &str) = (
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut samples = bind::diagnostic_samples();
     samples.extend(spec::diagnostic_samples());
+    samples.extend(spec::agent_diagnostic_samples());
     samples.extend(images::diagnostic_samples());
     samples
 }

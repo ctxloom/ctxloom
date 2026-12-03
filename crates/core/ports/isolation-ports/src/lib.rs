@@ -22,9 +22,11 @@ mod maps;
 mod plan_types;
 mod project_maps;
 mod sources;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[path = "tree_fake_test_support.rs"]
 mod tree_fake_test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub use tree_fake_test_support::FakeTree;
 mod worktree;
 
 pub use chosen::{Chosen, Mask, MaskShape, Protected};

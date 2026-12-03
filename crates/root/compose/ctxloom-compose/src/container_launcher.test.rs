@@ -14,7 +14,7 @@ use run_ports::{
     Running, Stdio, TurnCommand, TurnOutput,
 };
 
-use super::{errmsg, ContainerHost, ContainerLauncher};
+use super::{errmsg, ContainerHost, ContainerHosts, ContainerLauncher};
 use crate::mount_selection::{MountSelection, SensitiveNames};
 
 const HOME: &str = "/h/.ctxloom";
@@ -166,6 +166,36 @@ fn flags_a_test_adds_come_after_the_verb_and_after_validation() {
     assert_eq!(create[..2], ["create", "--network=host"]);
 }
 
+struct NoEngine;
+
+impl ContainerHosts for NoEngine {
+    fn host_for(&self, _engine: &str) -> Result<ContainerHost, String> {
+        Err(errmsg::NO_ENGINE.to_string())
+    }
+}
+
+#[test]
+fn a_child_whose_engine_cannot_be_found_starts_nothing_on_the_host() {
+    let inner = Arc::new(Recording::default());
+    let launcher = ContainerLauncher::new(
+        inner.clone(),
+        MountSelection::new(
+            Path::new(HOME),
+            SensitiveNames {
+                store_file: "ctxloom.db",
+                keys_dir: "keys",
+            },
+            Arc::new(FakeTree::new()),
+        ),
+        NoEngine,
+        Path::new(HOME),
+    );
+    let refused = launcher.start_child(&child(Some("/w/p"))).unwrap_err();
+    assert_eq!(refused.detail, errmsg::NO_ENGINE);
+    assert!(refused.deterministic);
+    assert!(inner.0.lock().unwrap().is_empty());
+}
+
 #[test]
 fn a_child_with_no_directory_starts_nothing() {
     let inner = Arc::new(Recording::default());
@@ -194,6 +224,22 @@ fn a_child_naming_a_variable_of_the_engines_own_starts_nothing() {
     let refused = launcher(&inner).start_child(&launch).unwrap_err();
     assert_eq!(refused.detail, errmsg::ENV_COLLIDES);
     assert!(inner.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_childs_path_variables_are_literals_in_the_create_and_not_the_engines_environment() {
+    let inner = Arc::new(Recording::default());
+    let mut launch = child(Some("/w/p"));
+    launch.env.insert("HOME".to_string(), "/w/p/.h".to_string());
+    launcher(&inner).start_child(&launch).ok();
+    let commands = inner.0.lock().unwrap().clone();
+    let create = &commands[0].args;
+    let at = create
+        .iter()
+        .position(|a| a == "HOME=/w/p/.h")
+        .expect("a literal");
+    assert_eq!(create[at - 1], "-e");
+    assert!(!commands[0].env.contains_key("HOME"));
 }
 
 #[test]

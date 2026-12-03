@@ -177,6 +177,7 @@ fn run_script(
         program: "/bin/sh".to_string(),
         args: vec!["-c".to_string(), script.to_string()],
         env: vec![],
+        literal_env: vec![],
         plan: planned.plan.clone(),
         cover: None,
         interactive: false,

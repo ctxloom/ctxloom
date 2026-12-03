@@ -43,22 +43,21 @@ fn host_fs() -> Arc<dyn Fs> {
 }
 
 /// What a test adds to the container after the spec is judged: the host's
-/// network, and the child's HOME and XDG bases as literals (paths, no
-/// secret): the spec builder names environment by name from the engine CLI's
-/// own environment, which a HOME of the child's would move the engine's
-/// storage by.
-fn container_flags(lane_home: &str) -> Vec<String> {
-    let mut flags = vec!["--network=host".to_string()];
-    for (name, value) in [
-        ("HOME", lane_home.to_string()),
-        ("XDG_DATA_HOME", format!("{lane_home}/data")),
-        ("XDG_CONFIG_HOME", format!("{lane_home}/config")),
-        ("XDG_STATE_HOME", format!("{lane_home}/state")),
-        ("XDG_CACHE_HOME", format!("{lane_home}/cache")),
-    ] {
-        flags.extend(["-e".to_string(), format!("{name}={value}")]);
-    }
-    flags
+/// network, for the model server on this machine.
+fn container_flags() -> Vec<String> {
+    vec!["--network=host".to_string()]
+}
+
+/// The child's HOME and XDG bases: paths, which reach the container as
+/// literals and never the engine CLI's own environment.
+fn path_variables(lane_home: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        ("HOME".to_string(), lane_home.to_string()),
+        ("XDG_DATA_HOME".to_string(), format!("{lane_home}/data")),
+        ("XDG_CONFIG_HOME".to_string(), format!("{lane_home}/config")),
+        ("XDG_STATE_HOME".to_string(), format!("{lane_home}/state")),
+        ("XDG_CACHE_HOME".to_string(), format!("{lane_home}/cache")),
+    ])
 }
 
 fn provider_config() -> String {
@@ -68,12 +67,7 @@ fn provider_config() -> String {
 }
 
 /// The launcher on this machine's rootless podman, over `home`.
-fn launcher_on(
-    process: &EnvSnapshot,
-    home: &Path,
-    image: String,
-    lane_home: &str,
-) -> ContainerLauncher {
+fn launcher_on(process: &EnvSnapshot, home: &Path, image: String) -> ContainerLauncher {
     ContainerLauncher::new(
         Arc::new(HostLauncher::stopped_by(Stop::new())),
         MountSelection::new(
@@ -114,7 +108,7 @@ fn launcher_on(
         },
         home,
     )
-    .with_unvalidated_flags(container_flags(lane_home))
+    .with_unvalidated_flags(container_flags())
 }
 
 #[test]
@@ -152,7 +146,7 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
     .expect("marker");
     let work = project.display().to_string();
     let lane_home = format!("{work}/.lane-home");
-    let launcher = launcher_on(&process, &home, image, &lane_home);
+    let launcher = launcher_on(&process, &home, image);
     let mut launch = Launch::new(
         LaunchKind::Child,
         "opencode",
@@ -165,7 +159,11 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
                 MODEL.to_string(),
                 "Reply with the single word: pong".to_string(),
             ],
-            env: BTreeMap::from([("OPENCODE_CONFIG_CONTENT".to_string(), provider_config())]),
+            env: {
+                let mut env = path_variables(&lane_home);
+                env.insert("OPENCODE_CONFIG_CONTENT".to_string(), provider_config());
+                env
+            },
             stdin: Vec::new(),
             cwd: Some(work),
         },

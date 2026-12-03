@@ -22,10 +22,19 @@ pub fn on_host<B: Backends, C: Companions, U: UserFiles>(
     settings: ImageSettings,
     home: &std::path::Path,
 ) -> Containers<HostRuntimes, B, C, U, HostImages> {
-    let scratch = env.temp_dir().to_path_buf();
-    let images = HostImages::new(
-        HostRuntimes::from_env(Arc::clone(&fs), Arc::clone(&env)),
-        Arc::clone(&fs),
+    let images = host_images(&fs, &env);
+    let mut runtimes = HostRuntimes::from_env(Arc::clone(&fs), env);
+    if let Some(site) = ProbeSite::detect(&*fs, home.to_path_buf()) {
+        runtimes = runtimes.probing(site);
+    }
+    Containers::new(runtimes, backends, companions, files, images, settings)
+}
+
+/// The agent images of this machine's runtimes, found on `env`'s `PATH`.
+pub fn host_images(fs: &Arc<dyn file_system::Fs>, env: &Arc<EnvSnapshot>) -> HostImages {
+    HostImages::new(
+        HostRuntimes::from_env(Arc::clone(fs), Arc::clone(env)),
+        Arc::clone(fs),
         ImageLayers::new(
             container_application::BASE,
             [
@@ -34,11 +43,6 @@ pub fn on_host<B: Backends, C: Companions, U: UserFiles>(
                 ("mock", ""),
             ],
         ),
-        scratch,
-    );
-    let mut runtimes = HostRuntimes::from_env(Arc::clone(&fs), env);
-    if let Some(site) = ProbeSite::detect(&*fs, home.to_path_buf()) {
-        runtimes = runtimes.probing(site);
-    }
-    Containers::new(runtimes, backends, companions, files, images, settings)
+        env.temp_dir().to_path_buf(),
+    )
 }

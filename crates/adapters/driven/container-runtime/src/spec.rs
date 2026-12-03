@@ -188,6 +188,8 @@ pub struct ContainerSpec {
     /// The plan's masks: podman's `mask=` list, docker's tmpfs for a directory.
     masks: Vec<Mask>,
     env: Vec<String>,
+    /// Path variables given as literals; each name is in [`LITERAL_ENV`].
+    literal_env: Vec<(String, String)>,
     interactive: bool,
     tty: bool,
     workdir: String,
@@ -224,6 +226,7 @@ impl ContainerSpec {
             mounts: vec![Mount::Probe(probe.probe)],
             masks: Vec::new(),
             env: Vec::new(),
+            literal_env: Vec::new(),
             interactive: false,
             tty: false,
             workdir: PROBE_DST.to_string(),
@@ -305,6 +308,9 @@ impl ContainerSpec {
         }
         for name in &self.env {
             argv.extend(["-e".to_string(), name.clone()]);
+        }
+        for (name, value) in &self.literal_env {
+            argv.extend(["-e".to_string(), format!("{name}={value}")]);
         }
         argv.push(self.image.clone());
         argv.push(self.program.clone());
@@ -680,9 +686,22 @@ fn label(value: &str) -> Result<(), Violation> {
     }
 }
 
+/// The path variables a container may be given as `NAME=value`: a path is no
+/// secret, and rootless podman's storage moves with the CLI's own `HOME`
+/// and `XDG_*`, so the child's cannot be given by name from the CLI's
+/// environment. Every other variable, a credential above all, is by name.
+pub const LITERAL_ENV: [&str; 5] = [
+    "HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+];
+
 /// The name only: a value never enters a violation.
 fn env_name(entry: &str) -> Result<(), Violation> {
     match entry.split_once('=') {
+        Some((name, value)) if LITERAL_ENV.contains(&name) && !value.is_empty() => Ok(()),
         Some((name, _)) => Err(Violation::new(name, Why::EnvCarriesValue)),
         None if entry.is_empty()
             || !entry.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>

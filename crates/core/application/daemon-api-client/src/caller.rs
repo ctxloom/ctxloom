@@ -13,9 +13,8 @@
 //! through the coordinator's `HandleSync` (S1 amended): its cover the
 //! target's stream (the UUIDv5 of its name, B3), its `requester` the caller
 //! session (an address, taken as sent: the session tree's owner rule
-//! decides; none for the user), its evidence computed here from the target
-//! as the daemon has it (s3-Q4: `sessions_application::urgencies_of`), and
-//! its command id keyed by an id minted ONCE per call, so its one retry on a
+//! decides; none for the user), no evidence about the target (its aggregate
+//! decides from its own record), and its command id keyed by an id minted ONCE per call, so its one retry on a
 //! new daemon (S8) is a DUPLICATE. The answer is the target's session as the
 //! session index projected it after the write, or, where the projection did
 //! not come back (a duplicate), as `GetSession` reads it.

@@ -1001,6 +1001,23 @@ fn ended_child(cause: &str) -> World {
     world
 }
 
+// The daemon's own notice of an ended run is recorded on its owner whether or
+// not a watch of the owner is open at that instant (the watcher of a
+// restarted daemon reopens a moment after its start-up recovery): recorded
+// without a wake, delivered by the owner's next prompt.
+#[test]
+fn an_ended_run_is_told_to_an_owner_nobody_watches() {
+    let mut world = ended_child("closed");
+    world
+        .owner
+        .retain(|event| !matches!(event, SessionEvent::WatchOpened(_)));
+    let told = format!("notice:{CHILD}:1");
+    let steps = world.plan();
+    let notice: SendMessage = command(steps.iter().find(|s| s.key() == told).unwrap());
+    assert_eq!(notice.delivery, Delivery::Wake);
+    assert!(notice.record_unwakeable, "recorded without a wake");
+}
+
 // T19: a child whose last incarnation was lost (`orphaned`) is re-hosted as
 // its next, keyed by it; its owner is named for a refusal's notice.
 #[test]

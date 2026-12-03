@@ -61,7 +61,7 @@ pub type ProjectNameEvent = ProjectNameStateEvent;
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, owes, touched, CONFIG_CHANGED};
 pub use daemon::{command_id, delivery_word, keyed_book};
-pub use deliveries::{engine_deliveries, takes};
+pub use deliveries::{engine_deliveries, takes, told_by_the_daemon};
 pub use generated::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};

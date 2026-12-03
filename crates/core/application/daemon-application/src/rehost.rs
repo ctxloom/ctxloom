@@ -141,7 +141,7 @@ impl<E: Edge + 'static> Daemon<E> {
         let Some(owner_state) = board.session(&owner.session).filter(|o| !o.closed) else {
             return Taken::Done;
         };
-        if !sessions::takes(owner_state).contains(&Delivery::Wake) {
+        if !sessions::told_by_the_daemon(owner_state).contains(&Delivery::Wake) {
             return Taken::Done;
         }
         drop(board);

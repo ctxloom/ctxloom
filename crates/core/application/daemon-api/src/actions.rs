@@ -3,10 +3,10 @@
 //! `AnswerApproval`. Each is the domain command the client used to send
 //! through the coordinator, now sent by the daemon through its own core: the
 //! client names resources, and the daemon owns the command's key, its
-//! stream's root, which urgencies the target takes and the closed and
-//! not-hosted checks. No domain logic is added: a refusal is the domain's,
-//! typed, as the kernel coded it, and a check made here is the one a client
-//! made before (`sessions_application::urgencies_of`).
+//! stream's root and the closed and not-hosted checks of a close and a stop.
+//! No domain logic is added: a refusal is the domain's, typed, as the kernel
+//! coded it, and a check made here is the one a client made before. Which
+//! deliveries a target takes is its aggregate's decision, never made here.
 
 use angzarr_embedded::v1::{CommandBook, Cover, DeliveryOutcome, Uuid};
 use approvals::{AnswerApproval, ApprovalName, APPROVALS_DOMAIN};

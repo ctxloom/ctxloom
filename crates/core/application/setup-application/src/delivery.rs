@@ -21,7 +21,7 @@ pub const HOOK_CONTEXT_BUDGET: usize = 10_000;
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct HookMessage {
     pub id: String,
-    /// Its delivery's word: `inform`, `wake` or `steer`.
+    /// Its delivery's word: `wake`, `steer`, `urgent` or `interrupt`.
     pub delivery: String,
     pub text: String,
     /// The sender's resource name; empty: the user.

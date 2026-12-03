@@ -1,5 +1,5 @@
 //! The daemon's model on the session (owner D28, the corrected CQRS/ES model):
-//! the terminal close (K1), the one message type with its urgency (D12), the
+//! the terminal close (K1), the one message type with its delivery (D12), the
 //! clear (M1) and the owner link (K2, D26).
 //!
 //! "Only its own children" is a domain rule (S-f): the listener stamps the

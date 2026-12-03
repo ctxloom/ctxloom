@@ -148,7 +148,7 @@ impl fmt::Debug for ChildSpec {
 pub enum Queued {
     /// Handed to the engine: its turn starts now.
     Written,
-    /// Held by the adapter: it goes with a later turn (an inform), or when
+    /// Held by the adapter: it goes with a later turn, or when
     /// the turn in flight ends (a wake, or anything behind a clear).
     Held,
     /// The turn in flight was asked to stop; this message is the next turn.

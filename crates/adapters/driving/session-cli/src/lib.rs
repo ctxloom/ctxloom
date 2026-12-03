@@ -19,7 +19,7 @@
 //! ctxloom session worktrees list [<harp>]
 //! ctxloom session worktrees purge <harp> [--yes]
 //! ctxloom session launch <owner> [--name <harp>] [--agent <a>] [--engine <e>] ["<task>"]
-//! ctxloom session send <harp> {inform|wake|steer} "<text>" [--id <id>]
+//! ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>" [--id <id>]
 //! ctxloom session clear <harp>
 //! ctxloom session close <harp>
 //! ctxloom trust [--yes] | trust --undo [--yes] | trust list   (the second noun, step 8 U1)
@@ -149,9 +149,9 @@ pub enum SessionVerb {
         after_help = "Examples:\n  ctxloom session launch amber-quiet-heron \"review the change\"\n  ctxloom session launch amber-quiet-heron --name brisk-copper-moth --agent reviewer"
     )]
     Launch(LaunchArgs),
-    /// Send a session a message: inform (read at its next turn), wake (start a turn) or steer (interrupt its turn)
+    /// Send a session a message: wake (start a turn, or after the one running), steer (join the turn in flight), urgent (end the turn in flight at its next point) or interrupt (cut it now)
     #[command(
-        after_help = "Examples:\n  ctxloom session send brisk-copper-moth wake \"now check the tests too\"\n  ctxloom session send brisk-copper-moth inform \"main moved\" --id m1"
+        after_help = "Examples:\n  ctxloom session send brisk-copper-moth wake \"now check the tests too\"\n  ctxloom session send brisk-copper-moth steer \"main moved\" --id m1"
     )]
     Send(SendArgs),
     /// Start a child's conversation again, in the same session

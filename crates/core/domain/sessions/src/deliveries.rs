@@ -23,6 +23,17 @@ pub fn engine_deliveries(engine: &str) -> &'static [Delivery] {
     }
 }
 
+/// The deliveries the daemon's own notices may be sent `held`
+/// (`SendMessage.record_unwakeable`): a primary's, whether or not a watch of
+/// it is open, because a notice to an unwatched primary is recorded without
+/// a wake and its next prompt delivers it; a child's, what its engine takes.
+pub fn told_by_the_daemon(held: &SessionState) -> Vec<Delivery> {
+    match held.owner.is_some() {
+        true => takes(held),
+        false => vec![Delivery::Wake],
+    }
+}
+
 /// The deliveries `held` takes: a child the daemon hosts takes what its
 /// engine does; a primary takes a wake only while a watch of it is open
 /// (the terminal wake), never the rest; any other session none.

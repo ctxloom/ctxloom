@@ -343,6 +343,29 @@ fn the_deliveries_a_session_takes() {
     assert_eq!(takes(&primary), [Delivery::Wake], "watched");
 }
 
+// The daemon's own notice (`SendMessage.record_unwakeable`) reaches a primary
+// whether or not a watch of it is open (recorded, read at its next prompt),
+// and a child only as its engine takes a wake.
+#[test]
+fn a_daemons_notice_is_told_to_every_primary_and_to_a_child_that_takes_a_wake() {
+    use crate::{told_by_the_daemon, SessionState};
+    let mut primary = SessionState {
+        engine: "claude-code".to_string(),
+        ..SessionState::default()
+    };
+    assert_eq!(told_by_the_daemon(&primary), [Delivery::Wake], "unwatched");
+    primary.watchers.push("mcp:1".to_string());
+    assert_eq!(told_by_the_daemon(&primary), [Delivery::Wake], "watched");
+    let mut child = SessionState {
+        engine: "claude-code".to_string(),
+        owner: Some(at(OWNER)),
+        ..SessionState::default()
+    };
+    assert_eq!(told_by_the_daemon(&child), crate::takes(&child));
+    child.engine = "mock".to_string();
+    assert!(told_by_the_daemon(&child).is_empty(), "no child adapter");
+}
+
 // A primary takes a wake only while a watch of it is open, and then nothing
 // but a wake.
 #[test]

@@ -393,7 +393,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         let Some(cover) = session_cover(&owner_ref.session) else {
             continue;
         };
-        let owner_takes = sessions::takes(owner);
+        let owner_takes = sessions::told_by_the_daemon(owner);
         // Each incarnation its run ended, but one a re-host continues.
         let me = here(scene.project_id, id);
         for ended in scene.board.ends(id) {

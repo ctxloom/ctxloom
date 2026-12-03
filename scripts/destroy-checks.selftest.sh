@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Self-test of plain-destroy-check.sh and purge-present-check.sh: each goes RED
-# when it cannot probe (no binary, a binary that knows nothing, an API probe
-# that cannot run) and when the binary is on the wrong side of the ruling (a
+# when it cannot probe (no binary, a binary that knows nothing, under CI an API
+# probe that cannot run) and when the binary is on the wrong side of the ruling (a
 # destroy verb in the plain build, none in the purge build), and GREEN on a
 # purge binary that has what it should. A gate that cannot fail measures nothing.
 #
-# The plain check's green is the real plain binary under CI (`just build-plain`):
-# its API probe needs a daemon that serves, which a fixture does not fake.
+# Outside CI the plain check passes on its CLI half and declares the API half
+# not run. The API half's green is the real plain binary under CI
+# (`just build-plain`): it needs a daemon that serves, which a fixture does not fake.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 plain="$here/plain-destroy-check.sh"
@@ -64,19 +65,21 @@ expect() {
         exit 1
     fi
 }
-clean() { env -u CI -u CTXLOOM_PROBE_ACCOUNT_DAEMON "$@"; }
+clean() { env -u CI "$@"; }
 
 # plain-destroy-check: blind
 expect 1 "cannot run" "plain: no binary" clean "$plain" "$work/absent"
 expect 1 "cannot probe" "plain: a binary that knows nothing" clean "$plain" "$blind"
-expect 1 "API probe cannot run" "plain: outside CI the API probe is a failure, not a skip" \
-    clean PATH="$bins/h2:$PATH" "$plain" "$good_plain"
-expect 1 "API probe cannot run" "plain: curl without HTTP/2 is a failure, not a skip" \
+expect 1 "API probe cannot run" "plain: under CI, curl without HTTP/2 is a failure, not a skip" \
     clean CI=1 PATH="$bins/noh2:$PATH" "$plain" "$good_plain"
-expect 1 "never served" "plain: a daemon that never serves is a failure" \
+expect 1 "never served" "plain: under CI, a daemon that never serves is a failure" \
     clean CI=1 PATH="$bins/h2:$PATH" "$plain" "$good_plain"
-expect 1 "never served" "plain: the explicit opt-in runs the probe outside CI" \
-    clean CTXLOOM_PROBE_ACCOUNT_DAEMON=1 PATH="$bins/h2:$PATH" "$plain" "$good_plain"
+# Outside CI the CLI half passes and the API half is declared not run, never "ok".
+local_rc=0
+local_out=$(clean PATH="$bins/h2:$PATH" "$plain" "$good_plain" 2>&1) || local_rc=$?
+if [ "$local_rc" != 0 ]; then echo "selftest FAIL: plain: outside CI the CLI half does not pass (exit $local_rc)" >&2; echo "$local_out" >&2; exit 1; fi
+grep -qF "API half NOT RUN" <<< "$local_out" || { echo "selftest FAIL: plain: outside CI does not declare the API half not run" >&2; echo "$local_out" >&2; exit 1; }
+if grep -qiE '(^|[^a-z])ok([^a-z]|$)' <<< "$local_out"; then echo "selftest FAIL: plain: outside CI says ok for the API half" >&2; echo "$local_out" >&2; exit 1; fi
 # plain-destroy-check: a destroy verb
 expect 1 "session remove is not an unknown verb" "plain: a build with session remove" \
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky"

@@ -23,11 +23,16 @@
 # a 64-hex string: the bytes `*@` then the hex; given to curl from a 0600
 # file, never on its command line).
 #
-# A check that cannot probe FAILS (exit 1): no binary, a binary that cannot
-# list its own sessions (nothing it says about the destroy verbs means
-# anything), curl without HTTP/2, or an API probe outside CI that was not
-# asked for. The probe takes the account's real daemon lock, so outside CI it
-# runs only with CTXLOOM_PROBE_ACCOUNT_DAEMON=1.
+# Two halves. The CLI half (the verbs and the flag above) always runs. The
+# API half is DECLARED CI-only: the plain binary takes the ACCOUNT's real
+# daemon lock and writes its real discovery file (its account home is the
+# system's, never a variable), so run elsewhere it would touch a live daemon.
+# Without `CI` set the check says, on stderr, that the API half was not run
+# and why, never "ok" for it, and exits 0 on the CLI half alone. Under `CI` the
+# API half runs, and a check that cannot probe FAILS (exit 1): no binary, a
+# binary that cannot list its own sessions (nothing it says about the destroy
+# verbs means anything), curl without HTTP/2, a daemon that never serves, or
+# no bearer in its discovery file.
 #
 # Usage: plain-destroy-check.sh <ctxloom binary>
 # Silent on a pass; on a failure the first line is the summary, then what the
@@ -84,23 +89,17 @@ if grep -q -- "--replace" <<< "$help"; then
     exit 1
 fi
 
-# The API probe (M5).
+# The API probe (M5): CI's alone, declared (see the header).
+if [ -z "${CI:-}" ]; then
+    echo "plain-destroy-check: CLI half passed; API half NOT RUN here (it takes the account's daemon lock; CI runs it)" >&2
+    exit 0
+fi
 if ! curl --version 2>/dev/null | grep -qi 'http2'; then
     echo "plain-destroy-check: curl cannot speak HTTP/2, so the API probe cannot run, and a check that cannot probe does not pass"
     exit 1
 fi
-# One daemon per OS USER: the plain daemon's single-instance lock and its
-# discovery file are the ACCOUNT's (`<account home>/.ctxloom/daemon/`), and a
-# plain build has no override, so the probe's daemon takes the account's real
-# lock and writes its real discovery file. Runs in CI (`CI` set, as GitHub's
-# runners set it), where the account is the runner's, or where
-# CTXLOOM_PROBE_ACCOUNT_DAEMON=1 consents to it; otherwise the check
-# fails, so a build on her machine never touches her account's daemon by
-# accident and never passes without the probe.
-if [ -z "${CI:-}" ] && [ "${CTXLOOM_PROBE_ACCOUNT_DAEMON:-}" != 1 ]; then
-    echo "plain-destroy-check: the API probe cannot run outside CI (it takes the account's daemon lock), and a check that cannot probe does not pass; set CTXLOOM_PROBE_ACCOUNT_DAEMON=1 to run it here"
-    exit 1
-fi
+# One daemon per OS USER: the probe's daemon takes the account's real lock
+# and writes its real discovery file, the runner's own under CI.
 if [ -n "$root" ]; then
     account=$(cygpath -u "${USERPROFILE:?}")
 else

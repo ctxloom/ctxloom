@@ -220,6 +220,34 @@ fn an_ask_is_answered_once_with_the_kind_of_its_option() {
     );
 }
 
+/// Events journaled before an excerpt was cut to a path (a `Write`'s raw
+/// first 4 KiB, body and all) are still in the store: the shape is the same,
+/// so each decodes, folds and is answered as before.
+#[test]
+fn an_ask_journaled_with_a_raw_excerpt_of_a_written_body_still_decodes_and_folds() {
+    let body = format!(
+        r#"{{"file_path":"/work/.env","content":"{}"}}"#,
+        "K".repeat(4000)
+    );
+    let old = RecordApprovalAsked {
+        tool_name: "Write".to_string(),
+        input_excerpt: body.clone(),
+        input_bytes: body.len() as u64,
+        ..asked_with(300, bash())
+    };
+    let mut harness = ask();
+    let recorded = fact(&mut harness, old.clone(), "approval:r-1:toolu_1");
+    assert_eq!(recorded, vec![asked_event(old)]);
+    assert_eq!(
+        answer(&mut harness, "deny", ""),
+        Ok(vec![ApprovalEvent::ApprovalAnswered(ApprovalAnswered {
+            option: "deny".to_string(),
+            kind: OptionKind::RejectOnce,
+            message: String::new(),
+        })])
+    );
+}
+
 #[test]
 fn an_answer_to_no_ask_is_refused_unknown() {
     let mut harness = ask();

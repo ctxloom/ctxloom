@@ -152,10 +152,12 @@ message RecordApprovalAsked {
   string run = 3;
   string engine = 4;
   SessionRef root = 5;
-  // What the engine asks to do: the tool's name, and its input as the engine
-  // gave it, bounded (the first 4 KiB, as text), with its size and SHA-256,
-  // so a person can judge it. Journaled: a tool's input is the session's own
-  // work, never ctxloom's secret.
+  // What the engine asks to do: the tool's name, an excerpt of its input, and
+  // the size and SHA-256 of the whole input. The excerpt is what a person
+  // must read to judge: a Bash call's command (masked of token-shaped text,
+  // cut to 4 KiB), the path alone of a Write, Edit, MultiEdit or NotebookEdit
+  // (never the body), any other tool's input masked and cut. The journal
+  // keeps it for good, so no body or token is put in it.
   string tool_name = 6;
   string input_excerpt = 7;
   uint64 input_bytes = 8;

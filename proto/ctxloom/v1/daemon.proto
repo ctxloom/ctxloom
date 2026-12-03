@@ -2946,8 +2946,7 @@ message PlanStale {
   string now = 2;
 }
 
-// An apply whose etag is not a number, so no preview answered it (step 10b
-// U3, protos.md §1.1: the etag is a resource's last sequence, a decimal).
+// An apply whose etag is not one a preview answered (protos.md §1.1).
 // `daemon-api-contract-etag-invalid`.
 message EtagInvalid {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;

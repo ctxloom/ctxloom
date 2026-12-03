@@ -679,14 +679,8 @@ impl<E: Edge + 'static> Api<E> {
         let (start, steps) = match pending {
             Some(pending) => pending,
             None => {
-                let intended = writes::intent_of(
-                    &tree.to_string(),
-                    verb,
-                    shape,
-                    (0, &|_: &str| 0),
-                    evidence,
-                    &request_id,
-                );
+                let intended =
+                    writes::intent_of(&tree.to_string(), verb, shape, evidence, &request_id);
                 observations
                     .send(writes::command_book(tree, &intended, id.into_bytes()))
                     .await

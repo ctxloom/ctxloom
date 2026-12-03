@@ -1,6 +1,6 @@
 //! The checkouts: each tree folded from its stream with the domain's own
-//! fold, each path's token its last event's sequence, answered as the
-//! domain's state message.
+//! fold, each path's etag the content id the record holds there, answered as
+//! the domain's state message.
 
 use angzarr_embedded::angzarr_proto::v1::{
     event_meta::Causation, EventMeta, FactCause, FactOrigin,
@@ -113,13 +113,17 @@ fn a_tree_is_folded_from_its_stream_each_path_at_its_last_events_sequence() {
     assert_eq!(tree.kind, Some(TreeKind::Checkout));
     assert_eq!(tree.head, "h-1");
     assert_eq!(tree.last_cause, "obs:1");
-    assert_eq!(model.token(&root, FILE), Some(1));
-    assert_eq!(model.token(&root, "config.yaml"), Some(0));
-    assert_eq!(model.token(&tree_root("users/me/library"), FILE), None);
+    assert_eq!(model.etag(&root, FILE).as_deref(), Some("f1"));
+    assert_eq!(
+        model.etag(&root, "config.yaml"),
+        Some(library_tree::etag_of(&[])),
+        "a path the record holds nothing at"
+    );
+    assert_eq!(model.etag(&tree_root("users/me/library"), FILE), None);
 }
 
 #[test]
-fn a_step_applied_moves_its_paths_tokens_as_the_aggregates_fold_does() {
+fn a_step_applied_moves_its_paths_etags_as_the_aggregates_fold_does() {
     let mut model = LibraryCheckout::new();
     model
         .project(&on(
@@ -138,7 +142,7 @@ fn a_step_applied_moves_its_paths_tokens_as_the_aggregates_fold_does() {
             ],
         ))
         .unwrap();
-    assert_eq!(model.token(&tree_root(TREE), FILE), Some(1));
+    assert_eq!(model.etag(&tree_root(TREE), FILE).as_deref(), Some("n"));
 }
 
 #[test]
@@ -218,7 +222,7 @@ fn intended(request: &str, steps: usize) -> LibraryEvent {
             name: TREE.to_string(),
             verb: "fragment edit".to_string(),
             path: FILE.to_string(),
-            seen_sequence: 0,
+            base_oid: String::new(),
             new_oid: "n".to_string(),
             evidence: library_tree::Evidence {
                 tree_reads: true,

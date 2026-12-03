@@ -120,7 +120,7 @@ fn an_intent_and_its_steps_print_their_request() {
                     from: "content/bundles/v2/a".to_string(),
                     to: "content/bundles/v2/b".to_string(),
                     to_tree: String::new(),
-                    seen_sequence: 0,
+                    bases: Vec::new(),
                     evidence: library_tree::Evidence {
                         tree_reads: true,
                         plan_rejection: None,

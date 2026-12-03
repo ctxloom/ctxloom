@@ -29,6 +29,15 @@ pub struct Recorded {
     pub registry: Option<String>,
     /// `lock.yaml` as it was last written.
     pub lock: Option<String>,
+    /// `remotes.yaml` as the use case first read it from the file (none:
+    /// the file was not there): what a write of it is based on. None
+    /// outside a read or a write of it.
+    pub registry_read: Option<Option<String>>,
+    /// `lock.yaml` as the use case first read it from the file.
+    pub lock_read: Option<Option<String>>,
+    /// The files of each tree taken away, as they were when it was
+    /// recorded taken away, each with its bytes.
+    pub removed_files: BTreeMap<String, Vec<(String, Vec<u8>)>>,
     /// Each tree installed, in order (one per identity and commit).
     pub installs: Vec<Install>,
     /// Each installed tree taken away (one another commit's tree replaced,
@@ -75,9 +84,11 @@ impl RecordingDepsFiles {
             })
     }
 
-    /// `path` recorded removed, once.
-    fn remove(recorded: &mut Recorded, path: String) {
+    /// `path` recorded removed, once, with the files it holds now.
+    fn remove(&self, recorded: &mut Recorded, path: String) {
         if !recorded.removed.contains(&path) {
+            let files = self.inner.files_below(&path).unwrap_or_default();
+            recorded.removed_files.insert(path.clone(), files);
             recorded.removed.push(path);
         }
     }
@@ -92,10 +103,19 @@ impl DepsFiles for RecordingDepsFiles {
         if let Some(text) = self.held().registry.clone() {
             return Ok(Some(text));
         }
-        self.inner.read_registry()
+        let read = self.inner.read_registry()?;
+        self.held()
+            .registry_read
+            .get_or_insert_with(|| read.clone());
+        Ok(read)
     }
 
+    /// Written over what is there now when the use case never read it.
     fn write_registry(&self, text: &str) -> Result<(), Why> {
+        if self.held().registry_read.is_none() {
+            let now = self.inner.read_registry()?;
+            self.held().registry_read = Some(now);
+        }
         self.held().registry = Some(text.to_string());
         Ok(())
     }
@@ -108,10 +128,17 @@ impl DepsFiles for RecordingDepsFiles {
         if let Some(text) = self.held().lock.clone() {
             return Ok(Some(text));
         }
-        self.inner.read_lock()
+        let read = self.inner.read_lock()?;
+        self.held().lock_read.get_or_insert_with(|| read.clone());
+        Ok(read)
     }
 
+    /// Written over what is there now when the use case never read it.
     fn write_lock(&self, text: &str) -> Result<(), Why> {
+        if self.held().lock_read.is_none() {
+            let now = self.inner.read_lock()?;
+            self.held().lock_read = Some(now);
+        }
         self.held().lock = Some(text.to_string());
         Ok(())
     }
@@ -151,7 +178,7 @@ impl DepsFiles for RecordingDepsFiles {
             files,
         });
         for gone in replaced {
-            Self::remove(&mut recorded, gone);
+            self.remove(&mut recorded, gone);
         }
         Ok(())
     }
@@ -172,7 +199,7 @@ impl DepsFiles for RecordingDepsFiles {
         let (dirs, gone) = self.inner.prunable(keep)?;
         let mut recorded = self.held();
         for dir in dirs {
-            Self::remove(&mut recorded, dir);
+            self.remove(&mut recorded, dir);
         }
         Ok(gone)
     }

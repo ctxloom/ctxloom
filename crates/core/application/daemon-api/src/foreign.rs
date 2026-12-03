@@ -172,7 +172,7 @@ fn sequence_of(
                     name: tree.to_string(),
                     verb: verb.to_string(),
                     path: path.clone(),
-                    seen_sequence: 0,
+                    base_oid: String::new(),
                     new_oid: oid.clone(),
                     evidence: evidence.clone(),
                 }),

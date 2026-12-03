@@ -37,6 +37,35 @@ pub fn content_id(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
+/// Whether `path` (below its tree's `.ctxloom`) is in the library's
+/// pathspec (L13): the bundles, `config.yaml`, `remotes.yaml`, `lock.yaml`.
+/// Never `cache/`, `sessions/` or `state/`, which the record never follows.
+pub fn in_library(path: &str) -> bool {
+    path.starts_with("content/") || matches!(path, "config.yaml" | "remotes.yaml" | "lock.yaml")
+}
+
+/// The etag of what a write was planned on, `files` (each path with the id
+/// read there, empty for none): the one file's own id when it is the set
+/// and was there, else the digest of each path, NUL, its id and a newline
+/// in path order. Never empty, so an empty etag still means none given.
+pub fn etag_of(files: &[DirtyPath]) -> String {
+    let mut sorted: Vec<&DirtyPath> = files.iter().collect();
+    sorted.sort_by(|a, b| a.path.cmp(&b.path));
+    match sorted.as_slice() {
+        [one] if !one.oid.is_empty() => one.oid.clone(),
+        _ => {
+            let mut lines = Sha256::new();
+            for file in sorted {
+                lines.update(file.path.as_bytes());
+                lines.update(b"\0");
+                lines.update(file.oid.as_bytes());
+                lines.update(b"\n");
+            }
+            hex::encode(lines.finalize())
+        }
+    }
+}
+
 /// The external id of a listing of `tree` (its name) made against the
 /// state whose last cause is `last_cause` (step 10c U13 rework):
 /// `listed:{tree}:{H(last_cause)}:{H(sorted files)}`, so two scans that

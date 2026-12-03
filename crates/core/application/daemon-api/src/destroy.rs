@@ -540,6 +540,7 @@ impl<E: Edge + 'static> Api<E> {
                 }
                 "trash" => operate(ctxloom_ports::Operation::Trash {
                     path: format!("sessions/{}", removed.harp),
+                    bases: None,
                 })?,
                 "purge" => {
                     if let Some(record) = record {

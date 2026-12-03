@@ -136,7 +136,7 @@ message LibraryState {
   // G4 superseded: per path, the last event that named it. Folded by
   // `apply` from each event's page sequence; never sent in a fact.
   map<string, Resource> resources = 9;
-  // The sequence of the tree's last baseline: the token of every path no
+  // The sequence of the tree's last baseline: the sequence of every path no
   // event has named since.
   uint64 baseline_sequence = 10;
   // Was `bool home_repository_made = 11` (G3, gone with the git-free
@@ -357,11 +357,11 @@ message PurgeSlot {
   string request_id = 1;
 }
 
-// Replace one file whole (or create it). `seen_sequence` is the etag the
-// caller read (G4 superseded: the path's last sequence, else the
-// baseline's), the command's one sequence, its staleness evidence;
-// `decide` compares it with the state's token for `path` and refuses
-// `PlanStale` when the path's sequence has moved.
+// Replace one file whole (or create it). `base_oid` is the content id of the
+// exact bytes the plan was evaluated on, empty where the file was not there;
+// `decide` compares it with the id the state last observed at `path` and
+// refuses `PlanStale` when they differ, and the writer compares it with the
+// file's own at the rename.
 message ReplaceFile {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.library.v1.LibraryState"
@@ -376,15 +376,18 @@ message ReplaceFile {
   // The CLI's verb (`fragment edit`, `config set` ...), for the record.
   string verb = 2;
   string path = 3;
-  // Was `string etag = 4` (a blob id, G4); the decimal etag the API shows.
-  uint64 seen_sequence = 4;
+  // Were `etag` (a blob id) and then `seen_sequence` (the path's last
+  // sequence); staleness is judged on content ids.
+  reserved 4;
+  reserved "etag", "seen_sequence";
   string new_oid = 5;
   Evidence evidence = 6;
   // 10c (U10, L15): another tool's file. `path` is then project-relative
-  // and outside the tree, and `seen_sequence` is unset and not judged;
+  // and outside the tree, and `base_oid` is unset and not judged;
   // `decide` refuses one that is not a step of a foreign writer's
   // `RunSequence` (`PlanRejected`, a bug). Additive.
   bool foreign = 7;
+  string base_oid = 8;
 }
 
 // A new directory, staged under `state/` then renamed in, never over
@@ -418,13 +421,18 @@ message TrashPath {
   string name = 1;
   string verb = 2;
   string path = 3;
-  // The path's token as the caller read it (a bundle's, for a bundle).
-  uint64 seen_sequence = 4;
+  // Was `seen_sequence`, the path's token.
+  reserved 4;
+  reserved "seen_sequence";
   Evidence evidence = 5;
   // 10b (G12): kept 7 days, then purged (`bundle remove`, `skill remove`,
   // `clean`, every lone removal); false for a sequence's own trash, which
   // its last step removes.
   bool keep = 6;
+  // Each file taken, with the content id the plan read there (the file's
+  // own, or every file below a directory): `decide` compares them with the
+  // state's listing, and the writer with the files themselves.
+  repeated DirtyPath bases = 7;
 }
 
 // Purge one kept trash slot (G12, L12): sent by the daemon for each slot
@@ -459,8 +467,9 @@ message MovePath {
   string verb = 2;
   string from = 3;
   string to = 4;
-  // `from`'s token as the caller read it.
-  uint64 seen_sequence = 5;
+  // Was `seen_sequence`, `from`'s token.
+  reserved 5;
+  reserved "seen_sequence";
   Evidence evidence = 6;
   // 10b (QUESTIONS 1(a), owner-approved): the tree the move lands in when
   // it is not this one, by its directory (another project's `.ctxloom`);
@@ -469,6 +478,9 @@ message MovePath {
   // record is not this tree's, so `to` is judged by the operation's
   // NOREPLACE alone. Empty: a move within this tree. Additive.
   string to_tree = 7;
+  // Each file moved, with the content id the plan read there, as
+  // `TrashPath.bases`.
+  repeated DirtyPath bases = 8;
 }
 
 // A retryable atomic sequence (T28): its steps are in the intent, so a
@@ -630,16 +642,21 @@ message TreeInstalled {
 
 // region refusals
 
-// What the caller read has changed: the path's sequence moved since the
-// token it sent (G4 superseded); preview again. `library-tree-plan-stale`.
+// What the caller read has changed: the file's content is not the one the
+// plan was evaluated on; preview again. `library-tree-plan-stale`.
 // ABORTED (OQ-10, owner 2026-11-13; AIP-154), angzarr core's since
 // b1445adf.
 message PlanStale {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
   string path = 1;
-  // Were git ids (G4); now the token sent and the path's token now.
-  uint64 seen = 2;
-  uint64 now = 3;
+  // Were the sequence token sent and the path's now.
+  reserved 2, 3;
+  reserved "seen", "now";
+  // The content id the plan was evaluated on (empty: no file) and the id
+  // found at the path (empty: no file), or for a directory the digest of its
+  // files' ids.
+  string expected = 4;
+  string found = 5;
 }
 
 // `library-tree-resource-exists`.

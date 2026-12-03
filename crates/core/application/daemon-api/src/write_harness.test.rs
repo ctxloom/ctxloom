@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use ctxloom_ports::{Failure, LibraryScanner, Operated, Operation, Operations, Point};
+use ctxloom_ports::{Base, Failure, LibraryScanner, Operated, Operation, Operations, Point};
 use library_application::fakes::{Setup, CONFIG, ENVELOPE};
 use library_application::Library;
 
@@ -17,11 +17,63 @@ use crate::{Api, ApiError, Libraries, Observing};
 /// The files of the tree (its `.ctxloom`): path to bytes.
 pub(crate) type Files = Arc<Mutex<BTreeMap<String, Vec<u8>>>>;
 
+/// What runs once, at the moment a write has been intended.
+type OnIntended = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
+
 /// What the operations were asked, each as `<tree>|<request id>|<operation>`.
 pub(crate) type Log = Arc<Mutex<Vec<String>>>;
 
-/// Operations applied to an in-memory tree; with `exists` set, each is
-/// answered `Operated::Exists` (nothing changed).
+/// The content id of `bytes`, as the library keeps it.
+fn oid(bytes: &[u8]) -> String {
+    library_tree::content_id(bytes)
+}
+
+/// The files at or below `path` in `files`, each at its id, in path order.
+fn listing(files: &BTreeMap<String, Vec<u8>>, path: &str) -> Vec<Base> {
+    let under = format!("{}/", path.trim_end_matches('/'));
+    files
+        .iter()
+        .filter(|(key, _)| key.as_str() == path || key.starts_with(&under))
+        .map(|(key, bytes)| Base {
+            path: key.clone(),
+            oid: oid(bytes),
+        })
+        .collect()
+}
+
+/// The etag of a set of files, as the writer names it in a stale refusal.
+fn etag(files: &[Base]) -> String {
+    let dirty: Vec<library_tree::DirtyPath> = files
+        .iter()
+        .map(|file| library_tree::DirtyPath {
+            path: file.path.clone(),
+            oid: file.oid.clone(),
+        })
+        .collect();
+    library_tree::etag_of(&dirty)
+}
+
+/// The refusal of a removal whose files are not those its plan read, else
+/// none: what the real writer answers (`TreeOperations`).
+fn changed_since(
+    files: &BTreeMap<String, Vec<u8>>,
+    path: &str,
+    bases: &[Base],
+) -> Option<Operated> {
+    let found = listing(files, path);
+    let mut expected = bases.to_vec();
+    expected.sort_by(|a, b| a.path.cmp(&b.path));
+    (found != expected).then(|| Operated::Stale {
+        path: path.to_string(),
+        expected: etag(&expected),
+        found: etag(&found),
+    })
+}
+
+/// Operations applied to an in-memory tree, each a compare-and-swap as the
+/// writer's is: a file replaced or a path taken away is refused `Stale`
+/// (nothing changed) when what is there is not what the plan read. With
+/// `exists` set, each is answered `Operated::Exists` (nothing changed).
 #[derive(Default)]
 pub(crate) struct Recording {
     pub(crate) files: Files,
@@ -49,7 +101,26 @@ impl Operations for Recording {
         at(Point::Staged);
         let mut files = self.files.lock().unwrap();
         match operation {
-            Operation::Replace(put) => {
+            Operation::Replace {
+                put,
+                base_oid,
+                new_oid,
+            } => {
+                assert_eq!(&oid(&put.bytes), new_oid, "the bytes are the intent's");
+                let found = files.get(&put.path).map(|bytes| oid(bytes));
+                if found.as_deref().unwrap_or("") != base_oid {
+                    return Ok(Operated::Stale {
+                        path: put.path.clone(),
+                        expected: etag(&[Base {
+                            path: put.path.clone(),
+                            oid: base_oid.clone(),
+                        }]),
+                        found: etag(&[Base {
+                            path: put.path.clone(),
+                            oid: found.unwrap_or_default(),
+                        }]),
+                    });
+                }
                 files.insert(put.path.clone(), put.bytes.clone());
             }
             Operation::CreateDir { path, files: puts } => {
@@ -57,8 +128,15 @@ impl Operations for Recording {
                     files.insert(format!("{path}/{}", put.path), put.bytes.clone());
                 }
             }
-            Operation::Trash { path } => {
-                files.remove(path);
+            Operation::Trash { path, bases } => {
+                if let Some(stale) = bases
+                    .as_deref()
+                    .and_then(|bases| changed_since(&files, path, bases))
+                {
+                    return Ok(stale);
+                }
+                let under = format!("{path}/");
+                files.retain(|key, _| key != path && !key.starts_with(&under));
                 at(Point::Trashed);
             }
             _ => {}
@@ -164,6 +242,9 @@ pub(crate) struct Writing {
     pub(crate) points: Arc<Mutex<Vec<String>>>,
     /// Whether the kill point still kills.
     killing: Arc<Mutex<Option<String>>>,
+    /// What runs when a write reaches its `intended` point: the file
+    /// changing on disk between the plan's read and the write.
+    after_intent: OnIntended,
     /// The files outside the trees the library's user files hold.
     mems: Arc<Mutex<Vec<Arc<library_application::fakes::Mem>>>>,
 }
@@ -179,6 +260,17 @@ impl Writing {
             .collect()
     }
 
+    /// `bytes` become the file `path` on disk the moment a write has been
+    /// intended: a hand edit landing after the plan read the file and
+    /// before the writer makes the change.
+    pub(crate) fn edit_after_intent(&self, path: &str, bytes: &[u8]) {
+        let files = Arc::clone(&self.operations.files);
+        let (path, bytes) = (path.to_string(), bytes.to_vec());
+        *self.after_intent.lock().unwrap() = Some(Box::new(move || {
+            files.lock().unwrap().insert(path, bytes);
+        }));
+    }
+
     /// The kill point stops killing: the retry on the daemon that follows.
     pub(crate) fn revive(&self) {
         *self.killing.lock().unwrap() = None;
@@ -192,22 +284,74 @@ pub(crate) async fn writing() -> Writing {
 /// As [`writing`], the point `at` panicking (a daemon killed there) until
 /// [`Writing::revive`].
 pub(crate) async fn writing_killed_at(at: &str) -> Writing {
+    built(at, |_| Arc::new(NoCaches)).await
+}
+
+/// As [`writing`], its project cache the files of the in-memory tree below
+/// `cache/`: what a clean measures, reads and takes.
+pub(crate) async fn writing_with_a_cache() -> Writing {
+    built("", |files| Arc::new(DiskCaches(Arc::clone(files)))).await
+}
+
+/// The project cache of the in-memory tree.
+struct DiskCaches(Files);
+
+impl crate::Caches for DiskCaches {
+    fn cache(&self, _: &str) -> Arc<dyn ctxloom_ports::ProjectCache> {
+        Arc::new(DiskCache(Arc::clone(&self.0)))
+    }
+}
+
+struct DiskCache(Files);
+
+impl ctxloom_ports::ProjectCache for DiskCache {
+    fn app_dir(&self) -> String {
+        "/p/.ctxloom".to_string()
+    }
+
+    fn measure(&self, rel: &str) -> Result<Option<u64>, Failure> {
+        let found = listing(&self.0.lock().unwrap(), rel);
+        Ok((!found.is_empty()).then_some(found.len() as u64))
+    }
+
+    fn identify(&self, rel: &str) -> Result<Vec<Base>, Failure> {
+        Ok(listing(&self.0.lock().unwrap(), rel))
+    }
+
+    fn remove(&self, _: &str) -> Result<(), Failure> {
+        Ok(())
+    }
+}
+
+async fn built(at: &str, caches: impl FnOnce(&Files) -> Arc<dyn crate::Caches>) -> Writing {
     let f = fixture_folding(vec!["calm-quiet-heron"]);
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let mems = Arc::new(Mutex::new(Vec::new()));
     let operations = Arc::new(Recording::default());
+    // The disk holds what the library the plans are made over holds: the
+    // layer and the demo bundle's manifest.
+    {
+        let mut files = operations.files.lock().unwrap();
+        files.insert("config.yaml".to_string(), CONFIG.as_bytes().to_vec());
+        files.insert(
+            format!("content/bundles/v2/demo/{}", ENVELOPE.0),
+            ENVELOPE.1.as_bytes().to_vec(),
+        );
+    }
     let points = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&points);
     let killing = Arc::new(Mutex::new((!at.is_empty()).then(|| at.to_string())));
     let kill = Arc::clone(&killing);
+    let after_intent: OnIntended = Arc::default();
+    let edit = Arc::clone(&after_intent);
     let observing = Observing {
         checkouts: f.world.checkouts.clone(),
         harps: Arc::new(OneHarp),
         observers: Arc::new(Seeing(Arc::clone(&operations.files))),
         operations: Arc::clone(&operations) as Arc<dyn Operations>,
         clock: Arc::new(|| 0),
-        caches: Arc::new(NoCaches),
+        caches: caches(&operations.files),
         sealing: None,
     };
     let api = f
@@ -217,6 +361,11 @@ pub(crate) async fn writing_killed_at(at: &str) -> Writing {
         .observing(observing)
         .dying_at_writes(Arc::new(move |point: &str| {
             sink.lock().unwrap().push(point.to_string());
+            if point == "intended" {
+                if let Some(edit) = edit.lock().unwrap().take() {
+                    edit();
+                }
+            }
             if kill.lock().unwrap().as_deref() == Some(point) {
                 panic!("killed at {point}");
             }
@@ -227,6 +376,7 @@ pub(crate) async fn writing_killed_at(at: &str) -> Writing {
         operations,
         points,
         killing,
+        after_intent,
         mems,
     }
 }

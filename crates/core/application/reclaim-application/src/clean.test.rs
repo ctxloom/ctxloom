@@ -22,6 +22,20 @@ impl ProjectCache for Mem {
         Ok(self.trees.lock().unwrap().get(rel).copied())
     }
 
+    fn identify(&self, rel: &str) -> Result<Vec<ctxloom_ports::Base>, Failure> {
+        Ok(self
+            .trees
+            .lock()
+            .unwrap()
+            .get(rel)
+            .map(|_| ctxloom_ports::Base {
+                path: rel.to_string(),
+                oid: "id".to_string(),
+            })
+            .into_iter()
+            .collect())
+    }
+
     fn remove(&self, rel: &str) -> Result<(), Failure> {
         self.trees.lock().unwrap().remove(rel);
         Ok(())

@@ -8,8 +8,9 @@
 //! An observation is a FACT (`RecordTreeObserved`, L5), keyed by
 //! [`observation_key`] (L4), and carries no sequence; the `TreeObserved` it
 //! records ties each changed path's git id to the event's own sequence,
-//! and [`Library`] folds `{last sequence, oid}` per path, the path's token
-//! (G4 superseded). Commands (ReplaceFile, CreateDirectory, TrashPath,
+//! and [`Library`] folds `{last sequence, oid}` per path. A write's command
+//! carries the content id of the bytes it was planned on, and is refused
+//! stale when the record last saw another there. Commands (ReplaceFile, CreateDirectory, TrashPath,
 //! MovePath, RunSequence, L17) are decided on evidence (L14) and record an
 //! intent; nothing sends them before 10b (U3). Nothing here holds a
 //! file's text, a config value or a key.
@@ -26,7 +27,6 @@ mod key;
 mod name;
 mod refusal;
 mod rejection;
-mod staleness;
 mod state;
 
 /// The library aggregate's commands, one variant per command type.
@@ -36,13 +36,14 @@ pub type LibraryEvent = LibraryStateEvent;
 
 pub use aggregate::{LibraryAggregate, FOREIGN_OUTSIDE_WRITER, FOREIGN_WRITERS, TREE_UNREADABLE};
 pub use generated::*;
-pub use key::{content_id, listing_book, listing_key, observation_book, observation_key};
+pub use key::{
+    content_id, etag_of, in_library, listing_book, listing_key, observation_book, observation_key,
+};
 pub use name::{kind_of, tree_root, TreeName, CHECKOUT_FILE, HOME_TREE};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;
 pub use rejection::{LibraryTreeRejection, EN_US};
-pub use staleness::{judge, Judged};
 pub use state::{cause_of, Library, Resource, Slot, KEEP_DAYS, LIBRARY_DOMAIN};
 
 #[cfg(test)]

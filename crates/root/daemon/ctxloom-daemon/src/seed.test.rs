@@ -77,6 +77,20 @@ fn the_seed_plants_the_sessions_files_backdated_to_its_end() {
     }
 }
 
+// A session that ran has a directory, whatever else was planted: the
+// worktrees and show commands know a session by it.
+#[test]
+fn a_seeded_session_has_its_directory_with_no_files_planted() {
+    let world = World::new("seed-dir");
+    let bare = Seed {
+        other_files: Vec::new(),
+        lock_free: false,
+        ..seed()
+    };
+    Harness(&world.wiring()).seed_session(&bare).unwrap();
+    assert!(fs().metadata(&session_dir(&world)).unwrap().kind == file_system::Kind::Dir);
+}
+
 #[test]
 fn a_session_that_never_ended_keeps_its_files_as_they_were_written() {
     let world = World::new("seed-live");

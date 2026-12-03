@@ -434,6 +434,10 @@ impl Harness<'_> {
     /// untouched since.
     fn plant_files(&self, seed: &Seed, project_id: &str) -> Result<(), TestError> {
         let dir = session_ports::session_dir(self.home(), project_id, &seed.harp);
+        // A session that ran has its directory, whatever was planted in it.
+        self.fs()
+            .create_dir_all(&dir, Mode::from_bits(0o755))
+            .map_err(seed_error)?;
         let mut written = Vec::new();
         let mut write = |path: &Path, body: &str| -> Result<(), TestError> {
             if let Some(parent) = path.parent() {

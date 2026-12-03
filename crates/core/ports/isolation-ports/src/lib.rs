@@ -17,13 +17,21 @@ use std::path::{Path, PathBuf};
 mod chosen;
 mod host_tree;
 mod images;
+mod layers;
 mod project_maps;
 mod sources;
+#[cfg(test)]
+#[path = "tree_fake_test_support.rs"]
+mod tree_fake_test_support;
 mod worktree;
 
-pub use chosen::{Chosen, LayerMounts, Mask, MaskShape, Protected};
+pub use chosen::{Chosen, Mask, MaskShape, Protected};
 pub use images::{
     identity, is_image_ref, source_of, tag, Devcontainer, ImageChoice, ImageError, Images, Source,
+};
+pub use layers::{
+    git_dirs, GitDirs, GitLayer, ImplicitMount, LayerAt, LayerMount, LayerMounts, LayerName,
+    LayerRefusal, MountLayer,
 };
 pub use project_maps::{
     bind, Access, HomeView, MapsFor, MapsIgnored, ProjectMapSource, ProjectMaps, RegisteredIds,
@@ -42,6 +50,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let mut all = images::diagnostic_samples();
     all.extend(sources::diagnostic_samples());
     all.extend(host_tree::diagnostic_samples());
+    all.extend(layers::diagnostic_samples());
     all.extend(worktree::diagnostic_samples());
     all
 }

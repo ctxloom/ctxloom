@@ -16,3 +16,5 @@ isolation-ports-protected-path-symlink-fix = remove or replace { $path } by hand
 isolation-ports-host-tree-unreadable = could not read { $path } while planning the container's mounts: { $error }
 isolation-ports-worktree-unavailable = a worktree was asked for in { $project }, and none can be had: { $why }
 isolation-ports-worktree-unavailable-fix = run in a git repository, or ask for the workspace none, which works in the project itself
+isolation-ports-git-dir-unresolved = the git directory of { $project } does not resolve: { $path } is missing or is not a directory, so git cannot work in a container there
+isolation-ports-git-dir-unresolved-fix = repair the repository (its .git file and the directory it names), or run with runtime host

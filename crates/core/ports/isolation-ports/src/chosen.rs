@@ -1,28 +1,8 @@
 //! What a container spec's `validate` is given beside the spec: the user's and
 //! the layers' choices ([`Chosen`]) and what must stay out of reach
 //! ([`Protected`]). Value types only; nothing here does I/O.
-//!
-//! The layer list is empty until the layer-declared mounts exist.
 
-use crate::ProjectMaps;
-
-/// The mounts the layers (the VCS module first) declared for one run.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LayerMounts {
-    mounts: Vec<()>,
-}
-
-impl LayerMounts {
-    /// No layer declared a mount.
-    pub fn empty() -> LayerMounts {
-        LayerMounts::default()
-    }
-
-    /// Whether no layer declared a mount.
-    pub fn is_empty(&self) -> bool {
-        self.mounts.is_empty()
-    }
-}
+use crate::{LayerMounts, ProjectMaps};
 
 /// The user's and the layers' choices a spec may mount beyond its own kind's.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

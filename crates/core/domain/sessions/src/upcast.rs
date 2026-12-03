@@ -2,9 +2,20 @@
 //! an event written in an old shape the current one, at read time, for every
 //! reader (the aggregate's load, each projector, each policy). The store is
 //! never rewritten.
+//!
+//! Each stored event type that ever changed shape is a tidemark registry over
+//! protobuf bytes: one frozen type per old version, one forward step to the
+//! next, and a detector that tells a payload's version from its bytes (a
+//! message carries none). angzarr's [`Upcaster`] is only where each registry
+//! is hooked in, through the one adapter, [`Versions`].
+
+use std::any::Any as StdAny;
 
 use angzarr_embedded::{Any, PayloadError, UpcastError, Upcaster};
+use coded_diagnostic::Report;
 use prost::Message;
+use tidemark::Registry;
+use tidemark_prost::Decoders;
 
 use crate::SESSION_DOMAIN;
 
@@ -18,34 +29,175 @@ pub const INFORM_RECAST_NOTE: &str =
 /// at the next turn.
 const INFORM: i32 = 1;
 
+/// The attempt a `TitleFailed` recorded before attempts were numbered is: the
+/// one failure per retitle id that its key allowed.
+pub const RECAST_TITLE_ATTEMPT: u32 = 1;
+
+/// The version of every stored session payload: no stamp is carried yet, so
+/// every payload is version 0.
+const FROM: u32 = tidemark::UNSTAMPED;
+/// The version this build writes.
+const CURRENT: u32 = 1;
+
+const MESSAGE_SENT: &str = "ctxloom.sessions.v1.MessageSent";
+const TITLE_FAILED: &str = "ctxloom.sessions.v1.TitleFailed";
+
+/// A stored event type's registry, with what loads a payload through it: the
+/// one adapter between an angzarr rule (a payload in, a payload out) and
+/// tidemark (a version's bytes in, the current object out).
+struct Versions<C> {
+    registry: Registry<C>,
+    decoders: Decoders,
+    /// The type name the rule is registered for, named in the error of a
+    /// payload no step carries up.
+    rule: &'static str,
+}
+
+impl<C: StdAny + Message + Default + PartialEq> Versions<C> {
+    /// `stored` as the current version. A payload the step altered nothing of
+    /// is returned as stored, byte for byte (unknown fields kept). The step
+    /// always runs for a payload of version 0, so "nothing altered" is the
+    /// carried object equal to the payload read as the current type, which
+    /// holds any value of an enum.
+    fn recast(&self, stored: &Any) -> Result<Any, UpcastError> {
+        let migrated = tidemark_prost::load(&self.registry, &self.decoders, &stored.value, FROM)
+            .map_err(|error| UpcastError::Rule {
+                source: self.rule.to_string(),
+                error: Report::of(&error),
+            })?;
+        let as_read = C::decode(&stored.value[..]).map_err(|error| {
+            UpcastError::Payload(PayloadError::Decode {
+                type_url: stored.type_url.clone(),
+                error,
+            })
+        })?;
+        if as_read == migrated.object {
+            return Ok(stored.clone());
+        }
+        Ok(Any {
+            type_url: stored.type_url.clone(),
+            value: tidemark_prost::encode(&migrated.object),
+        })
+    }
+}
+
 /// The sessions domain's upcaster, with every rule the domain has. The one
 /// constructor every registry of the domain uses, so no reader of a stored
 /// session stream sees an old shape.
 pub fn session_upcaster() -> Upcaster {
+    let sent = message_sent();
+    let failed = title_failed();
     Upcaster::new("sessions-upcaster", SESSION_DOMAIN)
-        .on_event("ctxloom.sessions.v1.MessageSent", recast_inform)
+        .on_event(MESSAGE_SENT, move |stored| sent.recast(stored))
+        .on_event(TITLE_FAILED, move |stored| failed.recast(stored))
 }
 
-/// A `MessageSent` recorded with the retired delivery inform becomes a wake
-/// whose text opens with [`INFORM_RECAST_NOTE`]; any other leaves as stored.
-/// Read on the wire type, which holds the delivery as the number it was
-/// stored as, since the domain's own type has no such value.
-fn recast_inform(stored: &Any) -> Result<Any, UpcastError> {
-    let mut sent = sessions_proto::v1::MessageSent::decode(&stored.value[..]).map_err(|error| {
-        UpcastError::Payload(PayloadError::Decode {
-            type_url: stored.type_url.clone(),
-            error,
-        })
-    })?;
-    if sent.delivery != INFORM {
-        return Ok(stored.clone());
+/// `MessageSent` version 0: everything written before payloads were stamped,
+/// its delivery a number that may be the retired inform, which the current
+/// type, holding the enum, has no value for. A frozen version never changes.
+#[derive(Clone, PartialEq, prost::Message)]
+struct MessageSentV0 {
+    #[prost(string, tag = "1")]
+    message_id: String,
+    #[prost(int32, tag = "2")]
+    delivery: i32,
+    #[prost(string, tag = "3")]
+    text: String,
+    #[prost(message, optional, tag = "4")]
+    sender: Option<sessions_proto::v1::SessionRef>,
+    #[prost(string, optional, tag = "5")]
+    in_reply_to: Option<String>,
+}
+
+/// 0 to 1: an inform becomes a wake whose text opens with
+/// [`INFORM_RECAST_NOTE`]; any other delivery is carried as it is.
+impl From<MessageSentV0> for sessions_proto::v1::MessageSent {
+    fn from(old: MessageSentV0) -> Self {
+        let inform = old.delivery == INFORM;
+        Self {
+            message_id: old.message_id,
+            delivery: if inform {
+                sessions_proto::v1::Delivery::Wake.into()
+            } else {
+                old.delivery
+            },
+            text: if inform {
+                format!("{INFORM_RECAST_NOTE}\n{}", old.text)
+            } else {
+                old.text
+            },
+            sender: old.sender,
+            in_reply_to: old.in_reply_to,
+        }
     }
-    sent.delivery = sessions_proto::v1::Delivery::Wake.into();
-    sent.text = format!("{INFORM_RECAST_NOTE}\n{}", sent.text);
-    Ok(Any {
-        type_url: stored.type_url.clone(),
-        value: sent.encode_to_vec(),
-    })
+}
+
+fn message_sent() -> Versions<sessions_proto::v1::MessageSent> {
+    Versions {
+        registry: Registry::builder(FROM, CURRENT)
+            .forward::<MessageSentV0, sessions_proto::v1::MessageSent>(FROM)
+            .build()
+            .unwrap_or_else(|e| panic!("the MessageSent versions do not chain: {e}")),
+        decoders: Decoders::new()
+            .at::<MessageSentV0>(FROM)
+            .at::<sessions_proto::v1::MessageSent>(CURRENT),
+        rule: MESSAGE_SENT,
+    }
+}
+
+/// `TitleFailed` version 0: everything written before payloads were stamped,
+/// the failures of the first shape (a retitle and a reason) and of the typed
+/// one alike. A frozen version never changes.
+#[derive(Clone, PartialEq, prost::Message)]
+struct TitleFailedV0 {
+    #[prost(string, tag = "1")]
+    retitle: String,
+    #[prost(string, tag = "2")]
+    reason: String,
+    #[prost(uint32, tag = "3")]
+    attempt: u32,
+    #[prost(int32, tag = "4")]
+    kind: i32,
+    #[prost(string, tag = "5")]
+    inputs: String,
+}
+
+/// 0 to 1: a failure with no kind was terminal ("not owed again"), so it
+/// needs a change rather than a retry; with no attempt, the one failure per
+/// retitle its key allowed makes it attempt one; the inputs, never recorded,
+/// stay empty. A typed, numbered failure is carried as it is.
+impl From<TitleFailedV0> for sessions_proto::v1::TitleFailed {
+    fn from(old: TitleFailedV0) -> Self {
+        let untyped = old.kind == i32::from(sessions_proto::v1::TitleFailureKind::Unspecified);
+        Self {
+            retitle: old.retitle,
+            reason: old.reason,
+            attempt: if old.attempt == 0 {
+                RECAST_TITLE_ATTEMPT
+            } else {
+                old.attempt
+            },
+            kind: if untyped {
+                sessions_proto::v1::TitleFailureKind::NeedsChange.into()
+            } else {
+                old.kind
+            },
+            inputs: old.inputs,
+        }
+    }
+}
+
+fn title_failed() -> Versions<sessions_proto::v1::TitleFailed> {
+    Versions {
+        registry: Registry::builder(FROM, CURRENT)
+            .forward::<TitleFailedV0, sessions_proto::v1::TitleFailed>(FROM)
+            .build()
+            .unwrap_or_else(|e| panic!("the TitleFailed versions do not chain: {e}")),
+        decoders: Decoders::new()
+            .at::<TitleFailedV0>(FROM)
+            .at::<sessions_proto::v1::TitleFailed>(CURRENT),
+        rule: TITLE_FAILED,
+    }
 }
 
 /// The page the pre-upgrade daemon recorded for a message sent as an inform
@@ -55,7 +207,7 @@ fn recast_inform(stored: &Any) -> Result<Any, UpcastError> {
 pub fn recorded_inform(sequence: u64, id: &str, text: &str) -> angzarr_embedded::v1::EventPage {
     use angzarr_embedded::v1::event_meta::Causation;
     use angzarr_embedded::v1::{event_page, CommandCause, EventMeta, EventPage, Uuid};
-    let stored = sessions_proto::v1::MessageSent {
+    let stored = MessageSentV0 {
         message_id: id.to_string(),
         delivery: INFORM,
         text: text.to_string(),

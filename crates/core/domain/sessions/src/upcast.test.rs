@@ -6,8 +6,13 @@ use angzarr_embedded::testing::{Harness, Samples};
 use angzarr_embedded::v1::{event_page, Cover, EventPage, Uuid};
 use angzarr_embedded::{Any, Registry, Stream};
 
-use super::{session_upcaster, INFORM_RECAST_NOTE};
-use crate::{Delivery, MessageSent, SendMessage, SessionAggregate, SessionEvent, SESSION_DOMAIN};
+use prost::Message;
+
+use super::{session_upcaster, INFORM_RECAST_NOTE, RECAST_TITLE_ATTEMPT};
+use crate::{
+    failures_for, Delivery, MessageSent, SendMessage, SessionAggregate, SessionEvent, TitleFailed,
+    TitleFailureKind, SESSION_DOMAIN,
+};
 
 fn cover() -> Cover {
     Cover {
@@ -138,6 +143,92 @@ fn a_wake_and_other_events_are_read_as_stored() {
     assert_eq!(sent_in(&stream), [wake]);
 }
 
+const RETITLE: &str = "r1";
+const REASON: &str = "titler ended without an answer";
+
+/// The page 5c38e635a recorded: a `TitleFailed` of the two fields it had, so
+/// the wire kind and attempt are the zero of a field never written.
+fn recorded_old_title_failed(sequence: u64) -> EventPage {
+    page(
+        sequence,
+        &sessions_proto::v1::TitleFailed {
+            retitle: RETITLE.to_string(),
+            reason: REASON.to_string(),
+            attempt: 0,
+            kind: 0,
+            inputs: String::new(),
+        },
+    )
+}
+
+fn title_failures_in(stream: &Stream<SessionAggregate>) -> Vec<TitleFailed> {
+    stream
+        .events()
+        .iter()
+        .filter_map(|envelope| match envelope.event() {
+            SessionEvent::TitleFailed(failed) => Some(failed.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// The stream the user holds: refused without the rule (the reported
+// `UnknownEnum` on kind), read with it as a terminal failure of attempt one.
+#[test]
+fn an_old_title_failed_is_refused_without_the_rule() {
+    let pages = [recorded_old_title_failed(0)];
+    let refused = Stream::<SessionAggregate>::replay(cover(), &pages, &registry_without_the_rule());
+    assert!(refused.is_err(), "kind 0 is no kind of this domain");
+}
+
+#[test]
+fn an_old_title_failed_replays_as_a_first_attempt_needing_a_change() {
+    let pages = [recorded_old_title_failed(0)];
+    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    assert_eq!(
+        title_failures_in(&stream),
+        [TitleFailed {
+            retitle: RETITLE.to_string(),
+            reason: REASON.to_string(),
+            attempt: RECAST_TITLE_ATTEMPT,
+            kind: TitleFailureKind::NeedsChange,
+            inputs: String::new(),
+        }]
+    );
+}
+
+// The fold agrees: one failure held, terminal, so the next attempt for the
+// same retitle is the second.
+#[test]
+fn an_old_title_failed_folds_as_one_failure_needing_a_change() {
+    let pages = [recorded_old_title_failed(0)];
+    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let state = stream.state().state();
+    assert_eq!(failures_for(state, RETITLE), RECAST_TITLE_ATTEMPT);
+    assert_eq!(
+        state.title_failure_kind,
+        i32::from(sessions_proto::v1::TitleFailureKind::NeedsChange)
+    );
+}
+
+// A failure recorded with a kind is current: read as stored.
+#[test]
+fn a_current_title_failed_is_read_as_stored() {
+    let current = TitleFailed {
+        retitle: RETITLE.to_string(),
+        reason: REASON.to_string(),
+        attempt: 2,
+        kind: TitleFailureKind::Retryable,
+        inputs: "names".to_string(),
+    };
+    let pages = [page(
+        0,
+        &sessions_proto::v1::TitleFailed::from(current.clone()),
+    )];
+    let stream = Stream::<SessionAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    assert_eq!(title_failures_in(&stream), [current]);
+}
+
 fn plant(harness: &Harness<SessionAggregate>, head: u64, page: EventPage) {
     use angzarr_embedded::{EventStore, StreamRef, Write};
     let stream = StreamRef::try_from(harness.cover()).unwrap();
@@ -147,4 +238,57 @@ fn plant(harness: &Harness<SessionAggregate>, head: u64, page: EventPage) {
         &[page],
     )))
     .unwrap();
+}
+
+fn any_of<N: prost::Name + prost::Message>(event: &N) -> Any {
+    Any {
+        type_url: N::type_url(),
+        value: event.encode_to_vec(),
+    }
+}
+
+// What is current is not re-encoded: the bytes come back as stored, here with
+// an unknown field a decode and encode would drop.
+#[test]
+fn current_versions_come_back_byte_identical() {
+    let mut failed = any_of(&sessions_proto::v1::TitleFailed {
+        retitle: RETITLE.to_string(),
+        reason: REASON.to_string(),
+        attempt: 3,
+        kind: sessions_proto::v1::TitleFailureKind::Retryable.into(),
+        inputs: String::new(),
+    });
+    failed.value.extend_from_slice(&[0x78, 0x01]);
+    assert_eq!(super::title_failed().recast(&failed).unwrap(), failed);
+
+    let mut sent = any_of(&sessions_proto::v1::MessageSent {
+        message_id: "m".to_string(),
+        delivery: sessions_proto::v1::Delivery::Wake.into(),
+        text: "now".to_string(),
+        sender: None,
+        in_reply_to: None,
+    });
+    sent.value.extend_from_slice(&[0x78, 0x01]);
+    assert_eq!(super::message_sent().recast(&sent).unwrap(), sent);
+}
+
+// A stamp-less payload of the typed shape keeps what it holds: read as version
+// 0, a retryable second attempt is still a retryable second attempt.
+#[test]
+fn a_typed_title_failed_read_as_version_zero_keeps_its_kind_and_attempt() {
+    let typed = any_of(&sessions_proto::v1::TitleFailed {
+        retitle: RETITLE.to_string(),
+        reason: REASON.to_string(),
+        attempt: 2,
+        kind: sessions_proto::v1::TitleFailureKind::Retryable.into(),
+        inputs: "names".to_string(),
+    });
+    let read = super::title_failed().recast(&typed).unwrap();
+    let read = sessions_proto::v1::TitleFailed::decode(&read.value[..]).unwrap();
+    assert_eq!(read.attempt, 2);
+    assert_eq!(
+        read.kind,
+        i32::from(sessions_proto::v1::TitleFailureKind::Retryable)
+    );
+    assert_eq!(read.inputs, "names");
 }

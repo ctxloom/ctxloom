@@ -12,6 +12,7 @@
 
 pub mod engines;
 mod generations;
+pub mod isolation;
 pub mod layer;
 pub mod overrides;
 pub mod schema;

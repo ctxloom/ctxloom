@@ -953,3 +953,14 @@ fn test_a_project_layer_loses_the_isolation_home_only_keys_and_keeps_base() {
     );
     assert_eq!(layer, parse("isolation:\n  base: ctxloom\n"));
 }
+
+// YAML reads a bare `~` as null, so `host: ~` is no string: the schema
+// refuses it, and the way to name the user's home alone is `host: '~'`.
+#[test]
+fn test_a_bare_tilde_host_is_null_and_refused_while_a_quoted_one_stands() {
+    let doc = |host: &str| {
+        format!("isolation:\n  projects:\n    p:\n      maps:\n        - host: {host}\n")
+    };
+    assert_eq!(texts(&doc("'~'")), Vec::<String>::new());
+    assert!(!texts(&doc("~")).is_empty());
+}

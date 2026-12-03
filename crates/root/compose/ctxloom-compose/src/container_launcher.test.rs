@@ -14,7 +14,7 @@ use run_ports::{
     Running, Stdio, TurnCommand, TurnOutput,
 };
 
-use super::{errmsg, ContainerHost, ContainerLauncher};
+use super::{errmsg, ContainerHost, ContainerHosts, ContainerLauncher};
 use crate::mount_selection::{MountSelection, SensitiveNames};
 
 const HOME: &str = "/h/.ctxloom";
@@ -164,6 +164,36 @@ fn flags_a_test_adds_come_after_the_verb_and_after_validation() {
         .start_child(&child(Some("/w/p")));
     let create = inner.0.lock().unwrap()[0].args.clone();
     assert_eq!(create[..2], ["create", "--network=host"]);
+}
+
+struct NoEngine;
+
+impl ContainerHosts for NoEngine {
+    fn host_for(&self, _engine: &str) -> Result<ContainerHost, String> {
+        Err(errmsg::NO_ENGINE.to_string())
+    }
+}
+
+#[test]
+fn a_child_whose_engine_cannot_be_found_starts_nothing_on_the_host() {
+    let inner = Arc::new(Recording::default());
+    let launcher = ContainerLauncher::new(
+        inner.clone(),
+        MountSelection::new(
+            Path::new(HOME),
+            SensitiveNames {
+                store_file: "ctxloom.db",
+                keys_dir: "keys",
+            },
+            Arc::new(FakeTree::new()),
+        ),
+        NoEngine,
+        Path::new(HOME),
+    );
+    let refused = launcher.start_child(&child(Some("/w/p"))).unwrap_err();
+    assert_eq!(refused.detail, errmsg::NO_ENGINE);
+    assert!(refused.deterministic);
+    assert!(inner.0.lock().unwrap().is_empty());
 }
 
 #[test]

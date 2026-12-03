@@ -76,7 +76,7 @@ impl HostRuntimes {
     /// The executable `name` on the searched directories, by the file names
     /// the host looks a command up by (`docker`; on Windows `docker.exe` and
     /// the rest of `PATHEXT`'s).
-    pub(crate) fn find(&self, name: &str) -> Option<PathBuf> {
+    pub fn find(&self, name: &str) -> Option<PathBuf> {
         let names = self
             .fs
             .os()
@@ -99,6 +99,55 @@ impl HostRuntimes {
     /// exited 0 in time.
     fn answers(&self, bin: &Path, args: &[&str]) -> bool {
         crate::exec::answers(bin, args, &self.env, self.answer_within, self.drain_grace)
+    }
+}
+
+/// The container engine a contained child starts under.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Engine {
+    /// The runtime's name, as [`Images::present`] takes it.
+    pub runtime: String,
+    pub cli: crate::Cli,
+    pub ownership: crate::Ownership,
+    /// The CLI's absolute path.
+    pub program: PathBuf,
+}
+
+/// Why no engine can run a contained child.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unavailable {
+    NoneInstalled,
+    NoneAnswers,
+    /// The first engine that answers is not rootless; rootful is never
+    /// swapped in for rootless.
+    NotRootless,
+}
+
+/// The variables the engine CLI is given of the host's environment: where a
+/// rootless engine finds its socket and its own state.
+pub const ENGINE_ENV: [&str; 4] = ["PATH", "HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST"];
+
+impl HostRuntimes {
+    /// The first installed runtime that answers, when it is rootless.
+    pub fn rootless_engine(&self) -> Result<Engine, Unavailable> {
+        let installed = self.installed();
+        if installed.is_empty() {
+            return Err(Unavailable::NoneInstalled);
+        }
+        let found = installed
+            .into_iter()
+            .find(|facts| facts.reachable)
+            .ok_or(Unavailable::NoneAnswers)?;
+        if found.name != "podman" {
+            return Err(Unavailable::NotRootless);
+        }
+        let program = self.find(&found.name).ok_or(Unavailable::NoneInstalled)?;
+        Ok(Engine {
+            runtime: found.name,
+            cli: crate::Cli::Podman,
+            ownership: crate::Ownership::Rootless,
+            program,
+        })
     }
 }
 

@@ -1432,6 +1432,9 @@ fn launcher(
         home: home.to_path_buf(),
         env: Arc::clone(env),
     }))
+    // A container session's child starts in a container, or is refused: the
+    // daemon never starts it on the host.
+    .containing(super::containers::container_launcher(home, fs, env))
 }
 
 /// How long past its drain's time a draining daemon that hosts nothing

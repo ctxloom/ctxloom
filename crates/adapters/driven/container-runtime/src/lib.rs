@@ -21,7 +21,7 @@ pub use bind::{
 pub use images::{HostImages, ImageFailure, ImageLayers};
 pub use markers::{markers_from, Machine, Real};
 pub use probe::ProbeSite;
-pub use runtimes::HostRuntimes;
+pub use runtimes::{Engine, HostRuntimes, Unavailable, ENGINE_ENV};
 pub use spec::{
     AgentSpec, CheckProbe, Cli, ContainerSpec, Flavour, Ids, Mount, MountKind, Ownership, ProbeDir,
     RenderedArgv, SpecKind, SpecRefusal, Violation, Why, LITERAL_ENV, PROBE_DST, PROBE_MARKER,

@@ -30,3 +30,29 @@ fn the_stores_file_and_the_seal_keys_directory_are_masked_by_their_owners_names(
         "{masked:?}"
     );
 }
+
+#[test]
+fn a_container_child_on_a_machine_with_no_engine_is_refused_and_started_nowhere() {
+    use ctxloom_compose::container_launcher::errmsg;
+    use run_ports::{Launch, LaunchKind, RunnerLauncher, Stdio, TurnCommand};
+
+    let rooted = file_system::Rooted::temp().expect("a root");
+    let empty = rooted.root().display().to_string();
+    let fs: Arc<dyn file_system::Fs> = Arc::new(rooted);
+    let env = Arc::new(process_env::EnvSnapshot::of([("PATH", empty.as_str())]));
+    let launcher = super::container_launcher(Path::new(HOME), &fs, &env);
+    let launch = Launch::new(
+        LaunchKind::Child,
+        "opencode",
+        Stdio::Acp,
+        TurnCommand {
+            program: "/bin/true".to_string(),
+            args: vec![],
+            env: Default::default(),
+            stdin: Vec::new(),
+            cwd: Some("/w/p".to_string()),
+        },
+    );
+    let refused = launcher.start_child(&launch).unwrap_err();
+    assert_eq!(refused.detail, errmsg::NO_ENGINE);
+}

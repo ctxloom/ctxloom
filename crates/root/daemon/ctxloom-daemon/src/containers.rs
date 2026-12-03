@@ -7,8 +7,13 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use ctxloom_compose::container_hosts::ProbedHosts;
+use ctxloom_compose::container_launcher::ContainerLauncher;
+use ctxloom_compose::host_tree::FsHostTree;
 use ctxloom_compose::mount_selection::{MountSelection, SensitiveNames};
+use file_system::Fs;
 use isolation_ports::HostTree;
+use process_env::EnvSnapshot;
 
 /// The mount selection of the runs under `home`: the sensitive set of the
 /// ctxloom home is the store's file, the seal keys' directory, the config
@@ -22,6 +27,22 @@ pub fn mount_selection(home: &Path, tree: Arc<dyn HostTree>) -> MountSelection {
         },
         tree,
     )
+}
+
+/// What starts the children of container sessions: the engine and its image
+/// are probed at each start, and a machine without them refuses the start
+/// with its typed finding. A contained child never falls back to the host.
+pub fn container_launcher(
+    home: &Path,
+    fs: &Arc<dyn Fs>,
+    env: &Arc<EnvSnapshot>,
+) -> Arc<ContainerLauncher> {
+    Arc::new(ContainerLauncher::new(
+        Arc::new(host_launcher::HostLauncher::default()),
+        mount_selection(home, Arc::new(FsHostTree::over(Arc::clone(fs)))),
+        ProbedHosts::over(Arc::clone(fs), Arc::clone(env)),
+        home,
+    ))
 }
 
 #[cfg(test)]

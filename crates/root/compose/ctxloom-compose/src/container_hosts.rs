@@ -1,0 +1,88 @@
+//! The container engine of a child's start, probed on this machine: the
+//! first runtime installed and answering, and the agent image its engine
+//! runs. Nothing is cached, so an engine that went away is a refusal of the
+//! next start, never a start on the host.
+
+use std::collections::BTreeMap;
+use std::process::Command;
+use std::sync::Arc;
+
+use container_runtime::{HostRuntimes, Ids, Unavailable, ENGINE_ENV};
+use file_system::Fs;
+use isolation_ports::Images;
+use process_env::EnvSnapshot;
+
+use crate::container_launcher::{errmsg, ContainerHost, ContainerHosts};
+use crate::containers::host_images;
+
+/// Where the kernel says whether SELinux enforces.
+const SELINUX_ENFORCE: &str = "/sys/fs/selinux/enforce";
+
+/// The probing source of [`ContainerHost`]s.
+pub struct ProbedHosts {
+    fs: Arc<dyn Fs>,
+    env: Arc<EnvSnapshot>,
+}
+
+impl ProbedHosts {
+    pub fn over(fs: Arc<dyn Fs>, env: Arc<EnvSnapshot>) -> ProbedHosts {
+        ProbedHosts { fs, env }
+    }
+
+    fn enforcing(&self) -> bool {
+        self.fs
+            .read_to_string(std::path::Path::new(SELINUX_ENFORCE))
+            .is_ok_and(|text| text.trim() == "1")
+    }
+}
+
+/// This process's user or group id, as `id` prints it.
+fn id_of(flag: &str) -> Option<u32> {
+    let out = Command::new("id").arg(flag).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+impl ContainerHosts for ProbedHosts {
+    fn host_for(&self, engine: &str) -> Result<ContainerHost, String> {
+        let runtimes = HostRuntimes::from_env(Arc::clone(&self.fs), Arc::clone(&self.env));
+        let found = runtimes.rootless_engine().map_err(|why| {
+            match why {
+                Unavailable::NoneInstalled => errmsg::NO_ENGINE,
+                Unavailable::NoneAnswers => errmsg::ENGINE_UNREACHABLE,
+                Unavailable::NotRootless => errmsg::NOT_ROOTLESS,
+            }
+            .to_string()
+        })?;
+        let choice = host_images(&self.fs, &self.env)
+            .choose(engine, None, None)
+            .map_err(|_| errmsg::NO_IMAGE.to_string())?;
+        let images = host_images(&self.fs, &self.env);
+        if !images.present(&found.runtime, &choice) {
+            return Err(errmsg::NO_IMAGE.to_string());
+        }
+        let env: BTreeMap<String, String> = ENGINE_ENV
+            .iter()
+            .filter_map(|name| {
+                self.env
+                    .utf8(name)
+                    .map(|value| ((*name).to_string(), value.to_string()))
+            })
+            .collect();
+        Ok(ContainerHost {
+            cli: found.cli,
+            ownership: found.ownership,
+            user: Ids {
+                uid: id_of("-u").ok_or_else(|| errmsg::NO_ENGINE.to_string())?,
+                gid: id_of("-g").ok_or_else(|| errmsg::NO_ENGINE.to_string())?,
+            },
+            selinux_enforcing: self.enforcing(),
+            program: found.program.display().to_string(),
+            env,
+            image: choice.image,
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "container_hosts.test.rs"]
+mod tests;

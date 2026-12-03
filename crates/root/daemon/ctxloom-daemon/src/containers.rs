@@ -7,8 +7,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use ctxloom_compose::container_hosts::ProbedHosts;
+use ctxloom_compose::container_hosts::{ProbedHosts, ProjectImages};
 use ctxloom_compose::container_launcher::ContainerLauncher;
+use ctxloom_compose::containers::ImageSettings;
 use ctxloom_compose::host_tree::FsHostTree;
 use ctxloom_compose::mount_selection::{MountSelection, SensitiveNames};
 use file_system::Fs;
@@ -33,16 +34,51 @@ pub fn mount_selection(home: &Path, tree: Arc<dyn HostTree>) -> MountSelection {
 /// are probed at each start, and a machine without them refuses the start
 /// with its typed finding. A contained child never falls back to the host.
 pub fn container_launcher(
-    home: &Path,
+    (home, temp): (&Path, &Path),
     fs: &Arc<dyn Fs>,
     env: &Arc<EnvSnapshot>,
 ) -> Arc<ContainerLauncher> {
     Arc::new(ContainerLauncher::new(
         Arc::new(host_launcher::HostLauncher::default()),
         mount_selection(home, Arc::new(FsHostTree::over(Arc::clone(fs)))),
-        ProbedHosts::over(Arc::clone(fs), Arc::clone(env)),
+        ProbedHosts::over(
+            Arc::clone(fs),
+            Arc::clone(env),
+            Arc::new(ChildProjectImages {
+                fs: Arc::clone(fs),
+                home: home.to_path_buf(),
+                temp: temp.to_path_buf(),
+            }),
+        ),
         home,
     ))
+}
+
+/// The image settings of the project a child works in, read as a ctxloom
+/// process in that project reads its configuration (`child_library`) and
+/// resolved as `ctxloom container build` resolves them.
+struct ChildProjectImages {
+    fs: Arc<dyn Fs>,
+    home: std::path::PathBuf,
+    temp: std::path::PathBuf,
+}
+
+impl ProjectImages for ChildProjectImages {
+    fn settings(&self, project: &Path) -> Result<ImageSettings, String> {
+        let library = crate::child_library(
+            &self.home,
+            &self.temp,
+            &project.display().to_string(),
+            &std::collections::BTreeMap::new(),
+        )?;
+        ctxloom_compose::containers::image_settings(
+            &*self.fs,
+            &library,
+            &library_application::Flags::default(),
+            Some(project),
+        )
+        .map_err(|e| e.to_string())
+    }
 }
 
 /// What the sweep removes a lost run's containers with: those labelled with

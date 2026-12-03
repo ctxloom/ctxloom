@@ -13,20 +13,32 @@ use isolation_ports::Images;
 use process_env::EnvSnapshot;
 
 use crate::container_launcher::{errmsg, ContainerHost, ContainerHosts};
-use crate::containers::host_images;
+use crate::containers::{host_images, ImageSettings};
 
 /// Where the kernel says whether SELinux enforces.
 const SELINUX_ENFORCE: &str = "/sys/fs/selinux/enforce";
+
+/// What a project says about its agent image, as the daemon reads it for
+/// the project a child works in. It resolves exactly as `container build`
+/// does ([`crate::containers::image_settings`]); the error is why it cannot.
+pub trait ProjectImages: Send + Sync {
+    fn settings(&self, project: &std::path::Path) -> Result<ImageSettings, String>;
+}
 
 /// The probing source of [`ContainerHost`]s.
 pub struct ProbedHosts {
     fs: Arc<dyn Fs>,
     env: Arc<EnvSnapshot>,
+    projects: Arc<dyn ProjectImages>,
 }
 
 impl ProbedHosts {
-    pub fn over(fs: Arc<dyn Fs>, env: Arc<EnvSnapshot>) -> ProbedHosts {
-        ProbedHosts { fs, env }
+    pub fn over(
+        fs: Arc<dyn Fs>,
+        env: Arc<EnvSnapshot>,
+        projects: Arc<dyn ProjectImages>,
+    ) -> ProbedHosts {
+        ProbedHosts { fs, env, projects }
     }
 
     fn enforcing(&self) -> bool {
@@ -43,7 +55,7 @@ fn id_of(flag: &str) -> Option<u32> {
 }
 
 impl ContainerHosts for ProbedHosts {
-    fn host_for(&self, engine: &str) -> Result<ContainerHost, String> {
+    fn host_for(&self, engine: &str, project: &str) -> Result<ContainerHost, String> {
         let runtimes = HostRuntimes::from_env(Arc::clone(&self.fs), Arc::clone(&self.env));
         let found = runtimes.rootless_engine().map_err(|why| {
             match why {
@@ -53,8 +65,13 @@ impl ContainerHosts for ProbedHosts {
             }
             .to_string()
         })?;
+        let settings = self.projects.settings(std::path::Path::new(project))?;
         let choice = host_images(&self.fs, &self.env)
-            .choose(engine, None, None)
+            .choose(
+                engine,
+                settings.base.as_deref(),
+                settings.devcontainer.as_ref(),
+            )
             .map_err(|_| errmsg::NO_IMAGE.to_string())?;
         let images = host_images(&self.fs, &self.env);
         if !images.present(&found.runtime, &choice) {

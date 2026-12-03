@@ -12,7 +12,7 @@ use config_files::CONFIG_FILE_NAME;
 use isolation_ports::{
     ensure_and_replan, plan, Chosen, Failure, GitLayer, HostTree, ImplicitMount, LayerAt,
     LayerMounts, MountLayer, MountPlan, PlanInput, PlanRefusal, ProjectMaps, Protected, RunShape,
-    SensitiveSet,
+    SensitiveSet, SessionHomeLayer,
 };
 use library::write::scaffold::PRIVATE_STATE_PATTERNS;
 use run_ports::DAEMON_DIR;
@@ -69,9 +69,19 @@ impl MountSelection {
         }
     }
 
-    fn plan_once(&self, run: RunShape, maps: ProjectMaps) -> Result<Planned, PlanRefusal> {
+    fn plan_once(
+        &self,
+        run: RunShape,
+        maps: ProjectMaps,
+        session_home: Option<&SessionHomeLayer>,
+    ) -> Result<Planned, PlanRefusal> {
         let implicit = implicit_of(run);
-        let layers: Vec<&dyn MountLayer> = self.layers.iter().map(Box::as_ref).collect();
+        let layers: Vec<&dyn MountLayer> = self
+            .layers
+            .iter()
+            .map(Box::as_ref)
+            .chain(session_home.map(|layer| layer as &dyn MountLayer))
+            .collect();
         let layers = LayerMounts::ask(
             &layers,
             &LayerAt {
@@ -100,19 +110,35 @@ impl MountSelection {
     }
 
     /// The plan for `run`, reading and writing nothing: a dry run, `container
-    /// check` and the plan-time refusal all call this.
-    pub fn check(&self, run: RunShape, maps: ProjectMaps) -> Result<Planned, Failure> {
-        self.plan_once(run, maps).map_err(boxed)
+    /// check` and the plan-time refusal all call this. `session_home` is the
+    /// one directory of the ctxloom home a contained child's engine runs in,
+    /// when it has one.
+    pub fn check(
+        &self,
+        run: RunShape,
+        maps: ProjectMaps,
+        session_home: Option<&Path>,
+    ) -> Result<Planned, Failure> {
+        let layer = session_home.map(|dir| SessionHomeLayer::of(&dir.display().to_string()));
+        self.plan_once(run, maps, layer.as_ref()).map_err(boxed)
     }
 
     /// What the launcher validates and mounts: the plan, the leaves it lists
     /// made, and the plan made again from a fresh read with nothing left to
     /// make.
-    pub fn prepare(&self, run: RunShape, maps: ProjectMaps) -> Result<Planned, Failure> {
-        let first = self.plan_once(run, maps.clone()).map_err(boxed)?;
+    pub fn prepare(
+        &self,
+        run: RunShape,
+        maps: ProjectMaps,
+        session_home: Option<&Path>,
+    ) -> Result<Planned, Failure> {
+        let layer = session_home.map(|dir| SessionHomeLayer::of(&dir.display().to_string()));
+        let first = self
+            .plan_once(run, maps.clone(), layer.as_ref())
+            .map_err(boxed)?;
         let mut again: Option<Planned> = None;
         ensure_and_replan(&*self.tree, &first.plan, &mut || {
-            let planned = self.plan_once(run, maps.clone())?;
+            let planned = self.plan_once(run, maps.clone(), layer.as_ref())?;
             let plan = planned.plan.clone();
             again = Some(planned);
             Ok(plan)

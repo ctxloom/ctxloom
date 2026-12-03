@@ -125,7 +125,10 @@ fn launcher(inner: &Arc<Recording>) -> ContainerLauncher {
 }
 
 fn launcher_over(inner: Arc<dyn RunnerLauncher>) -> ContainerLauncher {
-    let mut tree = FakeTree::new().dir("/w/p/.git/hooks").dir("/w/p/.ctxloom");
+    let mut tree = FakeTree::new()
+        .dir("/w/p/.git/hooks")
+        .dir("/w/p/.ctxloom")
+        .dir(SESSION_HOME);
     for pattern in PRIVATE_STATE_PATTERNS {
         tree = match pattern.strip_prefix('/') {
             Some("project-id") => tree.file("/w/p/.ctxloom/project-id", "calm-otter"),
@@ -152,7 +155,11 @@ fn launcher_over(inner: Arc<dyn RunnerLauncher>) -> ContainerLauncher {
             },
             selinux_enforcing: false,
             program: "/usr/bin/podman".to_string(),
-            env: BTreeMap::from([("XDG_RUNTIME_DIR".to_string(), "/run/user/1000".to_string())]),
+            // As the probe records them: the engine CLI's own `PATH` too.
+            env: BTreeMap::from([
+                ("PATH".to_string(), "/engine/bin".to_string()),
+                ("XDG_RUNTIME_DIR".to_string(), "/run/user/1000".to_string()),
+            ]),
             image: "localhost/engine:1".to_string(),
         },
         Path::new(HOME),
@@ -230,7 +237,7 @@ fn flags_a_test_adds_come_after_the_verb_and_after_validation() {
 struct NoEngine;
 
 impl ContainerHosts for NoEngine {
-    fn host_for(&self, _engine: &str) -> Result<ContainerHost, String> {
+    fn host_for(&self, _engine: &str, _project: &str) -> Result<ContainerHost, String> {
         Err(errmsg::NO_ENGINE.to_string())
     }
 }
@@ -303,6 +310,29 @@ fn a_childs_path_variables_are_literals_in_the_create_and_not_the_engines_enviro
     assert!(!commands[0].env.contains_key("HOME"));
 }
 
+// The daemon always gives a child a `PATH` (led by its program's directory),
+// and the engine CLI has its own: the two never meet. The child's names
+// directories of the host, the image has its own, and the program is found
+// on that; the engine CLI keeps the one it was probed with.
+#[test]
+fn a_childs_path_is_neither_a_collision_nor_given_to_its_container() {
+    let inner = Arc::new(Recording::default());
+    let mut launch = child(Some("/w/p"));
+    launch
+        .env
+        .insert("PATH".to_string(), "/host/dir:/usr/bin".to_string());
+    launcher(&inner).start_child(&launch).ok();
+    let commands = inner.0.lock().unwrap().clone();
+    assert!(!commands.is_empty(), "the create was refused");
+    let create = &commands[0];
+    assert_eq!(create.env["PATH"], "/engine/bin");
+    assert!(
+        create.args.iter().all(|arg| !arg.starts_with("PATH")),
+        "{:?}",
+        create.args
+    );
+}
+
 #[test]
 fn the_start_carries_the_engines_environment_and_none_of_the_childs_values() {
     let inner = Arc::new(Recording::default());
@@ -310,4 +340,93 @@ fn the_start_carries_the_engines_environment_and_none_of_the_childs_values() {
     let start = inner.0.lock().unwrap()[1].clone();
     assert!(!start.env.contains_key("SECRET"));
     assert_eq!(start.env["XDG_RUNTIME_DIR"], "/run/user/1000");
+}
+
+/// Hosts that say what they were asked for, and refuse.
+#[derive(Default)]
+struct Asked(std::sync::Mutex<Vec<(String, String)>>);
+
+impl ContainerHosts for Arc<Asked> {
+    fn host_for(&self, engine: &str, project: &str) -> Result<ContainerHost, String> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((engine.to_string(), project.to_string()));
+        Err(errmsg::NO_ENGINE.to_string())
+    }
+}
+
+// The engine and the directory the child works in are what its host is
+// chosen for: the project's own image follows from the second.
+#[test]
+fn a_childs_host_is_asked_for_its_engine_and_its_project() {
+    let asked = Arc::new(Asked::default());
+    let launcher = ContainerLauncher::new(
+        Arc::new(Recording::default()),
+        MountSelection::new(
+            Path::new(HOME),
+            SensitiveNames {
+                store_file: "ctxloom.db",
+                keys_dir: "keys",
+            },
+            Arc::new(FakeTree::new()),
+        ),
+        Arc::clone(&asked),
+        Path::new(HOME),
+    );
+    let _ = launcher.start_child(&child(Some("/w/p")));
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [("opencode".to_string(), "/w/p".to_string())]
+    );
+}
+
+const SESSION_HOME: &str = "/h/.ctxloom/projects/calm-otter/sessions/kid/home";
+
+fn with_session_home(home: &str) -> Launch {
+    let mut launch = child(Some("/w/p"));
+    launch.session_home = home.to_string();
+    launch
+}
+
+// The engine of a contained child runs in the home ctxloom prepared for it,
+// so the container is given that directory, rw, where the host has it.
+#[test]
+fn a_childs_prepared_home_is_mounted_in_its_container() {
+    let inner = Arc::new(Recording::default());
+    launcher(&inner)
+        .start_child(&with_session_home(SESSION_HOME))
+        .ok();
+    let create = inner.0.lock().unwrap()[0].args.clone();
+    let at = create
+        .iter()
+        .position(|arg| {
+            arg.contains(&format!("src={SESSION_HOME}"))
+                || arg.starts_with(&format!("{SESSION_HOME}:"))
+        })
+        .unwrap_or_else(|| panic!("the home is not mounted: {create:?}"));
+    assert!(create[at].contains(SESSION_HOME), "{}", create[at]);
+}
+
+// What is not under the ctxloom home is not ctxloom's own session home (the
+// user's real home, under `session_home: host`) and is never mounted.
+#[test]
+fn a_home_outside_the_ctxloom_home_is_refused_and_starts_nothing() {
+    let inner = Arc::new(Recording::default());
+    let refused = launcher(&inner)
+        .start_child(&with_session_home("/home/user"))
+        .unwrap_err();
+    assert_eq!(refused.detail, errmsg::SESSION_HOME_OUTSIDE_HOME);
+    assert!(inner.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_child_with_no_prepared_home_mounts_none() {
+    let inner = Arc::new(Recording::default());
+    launcher(&inner).start_child(&child(Some("/w/p"))).ok();
+    let create = inner.0.lock().unwrap()[0].args.clone();
+    assert!(
+        create.iter().all(|arg| !arg.contains("/projects/")),
+        "{create:?}"
+    );
 }

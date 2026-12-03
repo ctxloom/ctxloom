@@ -472,3 +472,80 @@ fn a_helper_that_outlives_the_runtime_does_not_hold_the_caller() {
         "the helper {pid} outlived the test"
     );
 }
+
+const ANSWERS: &str = "[ \"$1\" = info ] && exit 0; exit 1";
+const SILENT: &str = "exit 1";
+
+/// A machine with `docker` and `podman` scripts of the given bodies.
+fn with_engines(docker: &str, podman: &str) -> (Arc<Rooted>, PathBuf) {
+    let (fs, bin) = machine();
+    script(&fs, &bin, "docker", docker);
+    script(&fs, &bin, "podman", podman);
+    (fs, bin)
+}
+
+// A machine whose docker answers and whose podman answers too: the rootless
+// engine is podman, never docker standing first in the list.
+#[test]
+fn podman_is_the_rootless_engine_when_docker_answers_as_well() {
+    if !runs_scripts() {
+        return;
+    }
+    let (fs, bin) = with_engines(ANSWERS, ANSWERS);
+    let engine = runtimes(&fs, &[&bin]).rootless_engine().expect("an engine");
+    assert_eq!(engine.runtime, "podman");
+    assert_eq!(engine.cli, crate::Cli::Podman);
+    assert_eq!(
+        engine.program.file_name(),
+        Some(std::ffi::OsStr::new("podman"))
+    );
+}
+
+// Docker alone answering is no rootless engine, and is never taken for one.
+#[test]
+fn an_answering_docker_alone_is_not_a_rootless_engine() {
+    if !runs_scripts() {
+        return;
+    }
+    let (fs, bin) = with_engines(ANSWERS, SILENT);
+    assert_eq!(
+        runtimes(&fs, &[&bin]).rootless_engine().unwrap_err(),
+        super::Unavailable::NotRootless
+    );
+}
+
+#[test]
+fn engines_that_do_not_answer_are_none_answering() {
+    if !runs_scripts() {
+        return;
+    }
+    let (fs, bin) = with_engines(SILENT, SILENT);
+    assert_eq!(
+        runtimes(&fs, &[&bin]).rootless_engine().unwrap_err(),
+        super::Unavailable::NoneAnswers
+    );
+}
+
+#[test]
+fn no_engine_on_the_path_is_none_installed_for_a_rootless_engine() {
+    let (fs, empty) = machine();
+    assert_eq!(
+        runtimes(&fs, &[&empty]).rootless_engine().unwrap_err(),
+        super::Unavailable::NoneInstalled
+    );
+}
+
+// The trait's answer is the one selection: podman though docker answers too.
+#[test]
+fn the_rootless_runtime_is_podman_when_docker_answers_as_well() {
+    if !runs_scripts() {
+        return;
+    }
+    let (fs, bin) = with_engines(ANSWERS, ANSWERS);
+    assert_eq!(
+        runtimes(&fs, &[&bin]).rootless_runtime().as_deref(),
+        Some("podman")
+    );
+    let (fs, bin) = with_engines(ANSWERS, SILENT);
+    assert_eq!(runtimes(&fs, &[&bin]).rootless_runtime(), None);
+}

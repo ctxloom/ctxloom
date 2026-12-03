@@ -30,10 +30,11 @@ const CREATE_DEADLINE: Duration = Duration::from_secs(60);
 pub mod errmsg {
     pub const NOT_A_CHILD: &str = "a container hosts a child alone";
     pub const NO_PROJECT: &str = "a contained child has no directory to work in";
+    /// The home a contained child's engine runs in is ctxloom's own, under
+    /// the ctxloom home; any other directory is never mounted for it.
+    pub const SESSION_HOME_OUTSIDE_HOME: &str =
+        "a contained child's home is not under the ctxloom home";
     pub const CREATE_FAILED: &str = "the container engine could not create the container";
-    /// A by-name variable of the child's environment is one of the engine
-    /// CLI's own: the child would get the engine's value. Path variables
-    /// (`HOME`, `XDG_*`) never collide: they are rendered as literals.
     /// No container engine is installed: a contained child is never started
     /// on the host in its place.
     pub const NO_ENGINE: &str = "no container engine is installed";
@@ -45,6 +46,10 @@ pub mod errmsg {
     /// Rootful engines are not supported yet; rootless is never swapped for
     /// rootful.
     pub const NOT_ROOTLESS: &str = "only a rootless container engine is supported";
+    /// A by-name variable of the child's environment is one of the engine
+    /// CLI's own: the child would get the engine's value. Path variables
+    /// (`HOME`, `XDG_*`) never collide: they are rendered as literals; the
+    /// host's `PATH` is not given to the container at all.
     pub const ENV_COLLIDES: &str =
         "the child's environment names a variable of the container engine's own";
 }
@@ -68,14 +73,15 @@ pub struct ContainerHost {
 /// Where the container engine of a child's start comes from: probed when the
 /// child starts, so an engine that went away is a refusal of that start.
 pub trait ContainerHosts: Send + Sync {
-    /// The engine that runs a child of `engine`, with the image it runs, or
-    /// the [`errmsg`] constant that says why there is none.
-    fn host_for(&self, engine: &str) -> Result<ContainerHost, String>;
+    /// The engine that runs a child of `engine` working in `project`, with
+    /// the image it runs (the project's own, as `container build` builds
+    /// it), or the [`errmsg`] constant that says why there is none.
+    fn host_for(&self, engine: &str, project: &str) -> Result<ContainerHost, String>;
 }
 
 /// An engine found once and fixed.
 impl ContainerHosts for ContainerHost {
-    fn host_for(&self, _engine: &str) -> Result<ContainerHost, String> {
+    fn host_for(&self, _engine: &str, _project: &str) -> Result<ContainerHost, String> {
         Ok(self.clone())
     }
 }
@@ -127,15 +133,17 @@ impl ContainerLauncher {
         &self,
         host: &ContainerHost,
         launch: &Launch,
+        project: &str,
         name: &str,
     ) -> Result<ContainerSpec, LaunchFailure> {
-        let project = launch
-            .cwd
-            .as_deref()
-            .ok_or_else(|| refused(errmsg::NO_PROJECT.to_string()))?;
+        let session_home = self.session_home_of(launch)?;
         let planned = self
             .selection
-            .prepare(RunShape::Project { project }, ProjectMaps::of(Vec::new()))
+            .prepare(
+                RunShape::Project { project },
+                ProjectMaps::of(Vec::new()),
+                session_home,
+            )
             .map_err(|e| refused(e.to_string()))?;
         let spec = ContainerSpec::agent(AgentSpec {
             cli: host.cli,
@@ -163,6 +171,20 @@ impl ContainerLauncher {
         spec.validate(&planned.chosen, &planned.protected)
             .map_err(|violation| refused(violation.to_string()))?;
         Ok(spec)
+    }
+
+    /// The home ctxloom prepared for the child's engine, which its `HOME` and
+    /// `XDG_*` name: a directory under the ctxloom home, mounted alone. None
+    /// when the launch has no home of its own; a home elsewhere is refused.
+    fn session_home_of<'a>(&self, launch: &'a Launch) -> Result<Option<&'a Path>, LaunchFailure> {
+        if launch.session_home.is_empty() {
+            return Ok(None);
+        }
+        let home = Path::new(&launch.session_home);
+        match home.starts_with(&self.home) && home != Path::new(&self.home) {
+            true => Ok(Some(home)),
+            false => Err(refused(errmsg::SESSION_HOME_OUTSIDE_HOME.to_string())),
+        }
     }
 
     /// The engine CLI's command: its own environment, and the child's
@@ -197,13 +219,18 @@ fn literal(launch: &Launch) -> impl Iterator<Item = (&String, &String)> {
         .filter(|(name, _)| LITERAL_ENV.contains(&name.as_str()))
 }
 
+/// The child's variables that name places on the HOST and mean nothing in the
+/// image: the image has its own `PATH`, which the program is found on
+/// ([`in_image`]), and the engine CLI keeps the one it was probed with. They
+/// reach neither the container nor the collision check.
+const HOST_ONLY_ENV: [&str; 1] = ["PATH"];
+
 /// The rest of the child's environment, which travels by name in the engine
 /// CLI's environment and never in an argument.
 fn by_name(launch: &Launch) -> impl Iterator<Item = (&String, &String)> {
-    launch
-        .env
-        .iter()
-        .filter(|(name, _)| !LITERAL_ENV.contains(&name.as_str()))
+    launch.env.iter().filter(|(name, _)| {
+        !LITERAL_ENV.contains(&name.as_str()) && !HOST_ONLY_ENV.contains(&name.as_str())
+    })
 }
 
 /// The program as the image names it: its file name, found on the image's
@@ -242,9 +269,16 @@ impl RunnerLauncher for ContainerLauncher {
         if launch.kind != LaunchKind::Child {
             return Err(refused(errmsg::NOT_A_CHILD.to_string()));
         }
-        let host = self.hosts.host_for(&launch.engine).map_err(refused)?;
+        let project = launch
+            .cwd
+            .as_deref()
+            .ok_or_else(|| refused(errmsg::NO_PROJECT.to_string()))?;
+        let host = self
+            .hosts
+            .host_for(&launch.engine, project)
+            .map_err(refused)?;
         let name = Self::name_of(launch);
-        let spec = self.spec_of(&host, launch, &name)?;
+        let spec = self.spec_of(&host, launch, project, &name)?;
         let mut create = spec.argv(Flavour::Linux).as_slice().to_vec();
         create.splice(1..1, self.extra.iter().cloned());
         let created = self

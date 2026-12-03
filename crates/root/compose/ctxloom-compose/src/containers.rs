@@ -30,6 +30,25 @@ pub fn on_host<B: Backends, C: Companions, U: UserFiles>(
     Containers::new(runtimes, backends, companions, files, images, settings)
 }
 
+/// What a project says about its agent image: its configured `isolation.base`
+/// and the devcontainer under `project`. The ONE resolution: `ctxloom
+/// container build` and the daemon's start of a container child both choose
+/// their image from it, so what one builds the other finds. With no `project`
+/// no devcontainer is looked for.
+pub fn image_settings(
+    fs: &dyn file_system::Fs,
+    library: &library_application::Library,
+    flags: &library_application::Flags,
+    project: Option<&std::path::Path>,
+) -> Result<ImageSettings, crate::LibError> {
+    let base = library.image_base(flags).result.ok().flatten();
+    let devcontainer = match project {
+        Some(project) => crate::devcontainer::detect(fs, project)?,
+        None => None,
+    };
+    Ok(ImageSettings { base, devcontainer })
+}
+
 /// The agent images of this machine's runtimes, found on `env`'s `PATH`.
 pub fn host_images(fs: &Arc<dyn file_system::Fs>, env: &Arc<EnvSnapshot>) -> HostImages {
     HostImages::new(

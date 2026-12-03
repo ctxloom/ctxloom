@@ -16,8 +16,10 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 use crate::{Access, HostTree, WalkRefusal};
 
 pub(crate) mod git;
+pub(crate) mod session;
 
 pub use git::{git_dirs, GitDirs, GitLayer};
+pub use session::SessionHomeLayer;
 
 /// A layer's name, as a notice and `container check` print it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,6 +143,8 @@ pub enum LayerRefusal {
     /// A gitfile whose git directory or `commondir` does not resolve to an
     /// existing directory.
     GitDirUnresolved { project: String, path: String },
+    /// The session home of a contained child is not a plain directory.
+    SessionHomeUnavailable { path: String },
 }
 
 impl From<WalkRefusal> for LayerRefusal {
@@ -162,6 +166,7 @@ impl Diagnostic for LayerRefusal {
         match self {
             LayerRefusal::Walk(w) => w.code(),
             LayerRefusal::GitDirUnresolved { .. } => code!("git-dir-unresolved"),
+            LayerRefusal::SessionHomeUnavailable { .. } => code!("session-home-unavailable"),
         }
     }
 
@@ -172,6 +177,7 @@ impl Diagnostic for LayerRefusal {
                 ("project", project.as_str().into()),
                 ("path", path.as_str().into()),
             ],
+            LayerRefusal::SessionHomeUnavailable { path } => vec![("path", path.as_str().into())],
         }
     }
 }
@@ -179,8 +185,13 @@ impl Diagnostic for LayerRefusal {
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![Box::new(LayerRefusal::GitDirUnresolved {
-        project: "/w/proj".to_string(),
-        path: "/r/.git/worktrees/proj".to_string(),
-    })]
+    vec![
+        Box::new(LayerRefusal::GitDirUnresolved {
+            project: "/w/proj".to_string(),
+            path: "/r/.git/worktrees/proj".to_string(),
+        }),
+        Box::new(LayerRefusal::SessionHomeUnavailable {
+            path: "/h/.ctxloom/projects/p/sessions/kid/home".to_string(),
+        }),
+    ]
 }

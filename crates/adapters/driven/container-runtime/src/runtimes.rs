@@ -128,28 +128,34 @@ pub enum Unavailable {
 pub const ENGINE_ENV: [&str; 4] = ["PATH", "HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST"];
 
 impl HostRuntimes {
-    /// The first installed runtime that answers, when it is rootless.
+    /// The rootless engine: podman, when it is installed and answers,
+    /// whatever answers before it in the list of runtimes. An answering
+    /// docker alone is no rootless engine and is never taken for one.
     pub fn rootless_engine(&self) -> Result<Engine, Unavailable> {
         let installed = self.installed();
         if installed.is_empty() {
             return Err(Unavailable::NoneInstalled);
         }
-        let found = installed
-            .into_iter()
-            .find(|facts| facts.reachable)
-            .ok_or(Unavailable::NoneAnswers)?;
-        if found.name != "podman" {
-            return Err(Unavailable::NotRootless);
+        let answering: Vec<_> = installed.iter().filter(|facts| facts.reachable).collect();
+        if answering.is_empty() {
+            return Err(Unavailable::NoneAnswers);
         }
-        let program = self.find(&found.name).ok_or(Unavailable::NoneInstalled)?;
+        let podman = answering
+            .iter()
+            .find(|facts| facts.name == PODMAN)
+            .ok_or(Unavailable::NotRootless)?;
+        let program = self.find(&podman.name).ok_or(Unavailable::NoneInstalled)?;
         Ok(Engine {
-            runtime: found.name,
+            runtime: podman.name.clone(),
             cli: crate::Cli::Podman,
             ownership: crate::Ownership::Rootless,
             program,
         })
     }
 }
+
+/// The one runtime that is rootless.
+const PODMAN: &str = "podman";
 
 /// The names ctxloom knows container runtimes by, in preference order.
 pub(crate) const RUNTIMES: [&str; 2] = ["docker", "podman"];
@@ -167,6 +173,10 @@ impl ContainerRuntimes for HostRuntimes {
             Arc::clone(&self.fs),
             Arc::clone(&self.env),
         ))
+    }
+
+    fn rootless_runtime(&self) -> Option<String> {
+        self.rootless_engine().ok().map(|engine| engine.runtime)
     }
 
     fn shared_fs(&self, runtime: &str, image: &str) -> String {

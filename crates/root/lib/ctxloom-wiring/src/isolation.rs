@@ -86,13 +86,8 @@ fn host_inputs(
 ) -> Result<HostInputs, LibError> {
     let wiring = Wiring::new(Arc::clone(env))?;
     let library = Rc::new(crate::library::build(&wiring)?);
-    let base = library.image_base(flags).result.ok().flatten();
-    let devcontainer = match wiring.ctxloom_project() {
-        Some(project) if with_devcontainer => {
-            ctxloom_compose::devcontainer::detect(&*wiring.fs(), &project)?
-        }
-        _ => None,
-    };
+    let project = wiring.ctxloom_project().filter(|_| with_devcontainer);
+    let settings = containers::image_settings(&*wiring.fs(), &library, flags, project.as_deref())?;
     Ok(HostInputs {
         fs: wiring.fs(),
         engines: Engines {
@@ -105,7 +100,7 @@ fn host_inputs(
             flags: flags.clone(),
         },
         files: UserFilesFs::new(wiring.fs()),
-        settings: ImageSettings { base, devcontainer },
+        settings,
         home: wiring.home().to_path_buf(),
     })
 }

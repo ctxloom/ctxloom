@@ -160,15 +160,14 @@ impl Rig {
         serde_json::from_str(&files::read(&path).expect("a launch")).expect("json")
     }
 
-    /// The session's harp, as its launch's lock names it: the directory
-    /// the lock is inside (`sessions/<harp>/session.lock`).
+    /// The session's harp, as its launch's lock names it: the lock's file
+    /// stem (`locks/<harp>.lock`).
     fn harp(&self) -> String {
         let launch = self.launch();
         let lock = launch["session_lock"].as_str().expect("its lock");
         Path::new(lock)
-            .parent()
-            .and_then(Path::file_name)
-            .expect("a lock in its session's directory")
+            .file_stem()
+            .expect("a lock named for its session")
             .to_string_lossy()
             .into_owned()
     }

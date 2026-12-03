@@ -347,11 +347,11 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
 
   Rule: A multi-step write is a retryable atomic sequence, and a retry converges
 
-    Scenario: A session's lock is inside its directory, so the two move as one
-      # new: the lock inside the directory.
+    Scenario: A session's lock is beside the sessions directory, in none of them
+      # substitution: landlock design 8A, the lock leaves the session's directory (writable to the engine) for the project's `locks/`.
       Given an initialized ctxloom project
       And a session "amber-swift-owl" that is still running
-      Then its lock is "sessions/amber-swift-owl/session.lock", inside its directory
+      Then its lock is "locks/amber-swift-owl.lock", outside its directory
 
     Scenario Outline: A sequence killed between its steps converges when the command is run again
       # new: the crash-mid-sequence retry.

@@ -20,10 +20,14 @@ use crate::tests::files;
 
 const DAY: u64 = 86_400;
 
-/// A session's lock file under `sessions`: inside its directory,
-/// `<harp>/session.lock` (step 10 U9, T28).
+/// A session's lock file, given the project's `sessions` directory: beside
+/// it, `../locks/<harp>.lock`, in no session's directory.
 pub(crate) fn session_lock(sessions: &Path, harp: &str) -> PathBuf {
-    sessions.join(harp).join("session.lock")
+    sessions
+        .parent()
+        .unwrap_or(sessions)
+        .join("locks")
+        .join(format!("{harp}.lock"))
 }
 
 /// The uncommitted work a reaper must never destroy (Go: `j001300WIPMarker`).
@@ -185,13 +189,10 @@ impl World {
         }
     }
 
-    /// The session's directory: in the project, where the seed writes it.
+    /// The session's directory: in the ctxloom home, under the project's id, where
+    /// the seed writes it.
     fn session_dir(&self, harp: &str) -> PathBuf {
-        self.common
-            .project
-            .dir()
-            .join(".ctxloom/sessions")
-            .join(harp)
+        files::sessions_dir(self.common.project.home(), self.common.project.dir()).join(harp)
     }
 
     /// `<project>/ctxloom/<harp>`: `output.dir`'s default (rulings 89, 106).
@@ -249,7 +250,7 @@ impl World {
             }
             if session.kind == "running" {
                 let lock = files::open_read(session_lock(
-                    &self.common.project.dir().join(".ctxloom/sessions"),
+                    &files::sessions_dir(self.common.project.home(), self.common.project.dir()),
                     &session.harp,
                 ))
                 .expect("a lock file");
@@ -334,7 +335,7 @@ impl World {
         }
         let mut found = Vec::new();
         walk(
-            &self.common.project.dir().join(".ctxloom/sessions"),
+            &files::sessions_dir(self.common.project.home(), self.common.project.dir()),
             &mut found,
         );
         walk(
@@ -778,6 +779,41 @@ fn home_holds(w: &mut World, rel: String, text: String) {
 fn home_lacks(w: &mut World, rel: String, text: String) {
     let held = w.common.project.read_home(&rel).expect("a home file");
     assert!(!held.contains(&text), "{rel}: {held}");
+}
+
+#[then(expr = "the file {string} of session {string} exists")]
+fn session_file_exists(w: &mut World, file: String, harp: String) {
+    let path = w.session_dir(&harp).join(&file);
+    assert!(files::exists(&path), "{} should exist", path.display());
+}
+
+#[then(expr = "the file {string} of session {string} does not exist")]
+fn session_file_absent(w: &mut World, file: String, harp: String) {
+    let path = w.session_dir(&harp).join(&file);
+    assert!(!files::exists(&path), "{} should not exist", path.display());
+}
+
+#[then("no session directory was made")]
+fn no_session_directory(w: &mut World) {
+    assert!(
+        files::no_sessions(w.common.project.home(), w.common.project.dir()),
+        "no session directory was made"
+    );
+}
+
+#[then(expr = "the directory of session {string} does not exist")]
+fn session_dir_absent(w: &mut World, harp: String) {
+    let path = w.session_dir(&harp);
+    assert!(!files::exists(&path), "{} should not exist", path.display());
+}
+
+#[then(expr = "the lock of session {string} does not exist")]
+fn session_lock_absent(w: &mut World, harp: String) {
+    let path = session_lock(
+        &files::sessions_dir(w.common.project.home(), w.common.project.dir()),
+        &harp,
+    );
+    assert!(!files::exists(&path), "{} should not exist", path.display());
 }
 
 #[then(expr = "the output file {string} of session {string} exists")]

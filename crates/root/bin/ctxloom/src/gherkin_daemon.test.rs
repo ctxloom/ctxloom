@@ -435,7 +435,7 @@ pub(super) fn second_project_running(w: &mut World, name: &str, harp: &str) {
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, Some(&beside(w, name)), harp);
     let dir = w.common.project.home().join(format!("lock-{harp}"));
-    let lock = beside(w, name).join(format!(".ctxloom/sessions/{harp}/session.lock"));
+    let lock = files::session_lock(w.common.project.home(), &beside(w, name), harp);
     let holder = dir.join("holds-lock");
     let holder = files::put_program(&holder, &holds_lock());
     let release = dir.join("release");
@@ -478,7 +478,7 @@ pub(super) fn set_up_and_running(w: &mut World, dir: &Path, harp: &str) {
     // before that round folds the session, which a lock taken after the
     // fold is never an event to. A step that waited would put the fold first.
     let held = w.common.project.home().join(format!("lock-{harp}"));
-    let lock = dir.join(format!(".ctxloom/sessions/{harp}/session.lock"));
+    let lock = files::session_lock(w.common.project.home(), dir, harp);
     let holder = held.join("holds-lock");
     let holder = files::put_program(&holder, &holds_lock());
     let assistant = std::process::Command::new(&holder)
@@ -577,11 +577,7 @@ pub(super) fn serve_again(w: &mut World) {
 /// scenario ends, as her assistant on her terminal does. Done once; nothing
 /// when no such session was made.
 pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
-    let session_dir = w
-        .common
-        .project
-        .dir()
-        .join(format!(".ctxloom/sessions/{owner}"));
+    let session_dir = files::session_dir(w.common.project.home(), w.common.project.dir(), owner);
     // Only where a daemon the scenario started serves: asking another one
     // would start it (and a draining or killed one answers nothing).
     if w.daemon_spec.run.is_some() || w.daemon_spec.daemon.is_none() || w.daemon_spec.killed {
@@ -593,7 +589,7 @@ pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
     }
     files::mkdirs(&session_dir);
     let dir = w.common.project.home().join("owner-lock");
-    let lock = session_dir.join("session.lock");
+    let lock = files::session_lock(w.common.project.home(), w.common.project.dir(), owner);
     let release = dir.join("release");
     let holder = dir.join("holds-lock");
     let holder = files::put_program(&holder, &holds_lock());
@@ -1351,7 +1347,7 @@ fn records_itself() -> String {
         r#"here="$(dirname "$0")"
 echo "$PPID" > "$here/ppid"
 echo "${{CTXLOOM_SESSION##*/}}" > "$here/watched-harp"
-lock="${{CTXLOOM_ROOT}}/.ctxloom/sessions/${{CTXLOOM_SESSION##*/}}/session.lock"
+lock="$HOME/../../../locks/${{CTXLOOM_SESSION##*/}}.lock"
 if {free}; then echo free > "$here/lock-probe"; else echo held > "$here/lock-probe"; fi
 "#
     )
@@ -1880,11 +1876,7 @@ fn alices_session_with_child(w: &mut World, owner: String, child: String) {
     let seeded = run_now(w, &["test", "seed-session", &owner, "--lock", "free"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, None, &owner);
-    let lock = w
-        .common
-        .project
-        .dir()
-        .join(format!(".ctxloom/sessions/{owner}/session.lock"));
+    let lock = files::session_lock(w.common.project.home(), w.common.project.dir(), &owner);
     let release = dir.join("release");
     let holder = dir.join("holds-lock");
     let holder = files::put_program(&holder, &holds_lock());
@@ -3114,7 +3106,7 @@ fn records_in_one_store(w: &mut World) {
     for dir in [&first, &second] {
         let harp = tui_record(w, dir, "tui-harp").trim().to_string();
         assert!(
-            files::is_dir(dir.join(".ctxloom/sessions").join(&harp)),
+            files::is_dir(files::session_dir(w.common.project.home(), dir, &harp)),
             "{harp}'s directory is its own project's"
         );
     }
@@ -3482,7 +3474,10 @@ fn store_evidence(w: &World) -> StoreEvidence {
             )
         })
         .collect();
-    let mut sessions = files::children(w.common.project.dir().join(".ctxloom/sessions"));
+    let mut sessions = files::children(files::sessions_dir(
+        w.common.project.home(),
+        w.common.project.dir(),
+    ));
     sessions.sort();
     StoreEvidence { stores, sessions }
 }
@@ -4211,7 +4206,7 @@ fn frontend_lock(w: &mut World) {
     let launch = frontend_launch(w);
     let lock = launch["session_lock"].as_str().expect("its lock");
     assert!(
-        lock.ends_with(&format!("/{}/session.lock", w.harp())),
+        lock.ends_with(&format!("/locks/{}.lock", w.harp())),
         "the launch names the session's lock: {lock}"
     );
     assert!(
@@ -4231,7 +4226,7 @@ fn start_and_exit(w: &mut World) {
 #[then("no session was minted")]
 fn no_mint(w: &mut World) {
     assert!(
-        !files::exists(w.common.project.dir().join(".ctxloom/sessions")),
+        files::no_sessions(w.common.project.home(), w.common.project.dir()),
         "no session directory was made"
     );
     // The store as the Given left it (step 10c U6: an init before is the
@@ -6270,10 +6265,7 @@ fn owner_told(w: &mut World, owner: String) {
 /// The child's session's claude settings: its session home is its
 /// `CLAUDE_CONFIG_DIR`, whose user-scope `settings.json` they are.
 fn child_settings(w: &World) -> PathBuf {
-    w.common
-        .project
-        .dir()
-        .join(".ctxloom/sessions")
+    files::sessions_dir(w.common.project.home(), w.common.project.dir())
         .join(CHILD)
         .join("home/settings.json")
 }
@@ -6849,16 +6841,14 @@ fn not_moved(w: &mut World) {
     let harps = w.lock_free_dead.clone();
     assert!(!harps.is_empty(), "a session was planted");
     let project = w.common.project.dir().to_path_buf();
+    let sessions = files::sessions_dir(w.common.project.home(), &project);
     for harp in &harps {
         assert!(
-            crate::tests::files::exists(super::session_lock(
-                &project.join(".ctxloom/sessions"),
-                harp
-            )),
+            crate::tests::files::exists(super::session_lock(&sessions, harp)),
             "{harp}'s lock is where it was"
         );
     }
-    for root in [project.join(".ctxloom/sessions"), project.join("ctxloom")] {
+    for root in [sessions, project.join("ctxloom")] {
         for entry in crate::tests::files::children(&root) {
             let name = entry.file_name().unwrap().to_string_lossy().to_string();
             assert!(

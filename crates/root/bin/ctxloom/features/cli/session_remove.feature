@@ -17,7 +17,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
 
   `ctxloom session remove <harp>` destroys one session: its events and its
   runs' in the store, and its directory with its lock inside it
-  (`sessions/<harp>/session.lock`). The removal is a command of the
+  (`locks/<harp>.lock`). The removal is a command of the
   project's own stream, so a removal whose daemon died under it is answered,
   on its retry, as the removal it was. Afterwards it is not in
   `session list`, and its name is never given to another session. The
@@ -45,12 +45,12 @@ Feature: session remove — the one destroyer, and a removed session is gone
 
     Scenario: --yes destroys the session and leaves its output dir
       # new: the destroy (owner rulings 94b, 98): its lock goes with it, the output dir is the human's.
-      # substitution: step 10 U9 (T28), the lock is inside the session's directory, so the two go as one.
+      # substitution: landlock design 8A, the session's directory and its lock are in the ctxloom home, and a removal takes both.
       Given a finished session "amber-swift-owl" with a transcript and a summary an older ctxloom left
       When I run "ctxloom session remove amber-swift-owl --yes"
       Then the command succeeds
-      And the file ".ctxloom/sessions/amber-swift-owl/session.lock" does not exist
-      And the file ".ctxloom/sessions/amber-swift-owl" does not exist
+      And the lock of session "amber-swift-owl" does not exist
+      And the directory of session "amber-swift-owl" does not exist
       And nothing is left under ".ctxloom/state/trash"
       And the output file "essence.md" of session "amber-swift-owl" exists
       When I run "ctxloom session list --ended --all"
@@ -144,7 +144,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
       Then the command succeeds
       And the output contains "a person wrote"
       And the output contains "design-notes.md"
-      And the file ".ctxloom/sessions/amber-quiet-heron/design-notes.md" does not exist
+      And the file "design-notes.md" of session "amber-quiet-heron" does not exist
 
     Scenario: The report warns of them too, and destroys nothing
       # new: owner ruling 104, report-only.
@@ -153,7 +153,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
       When I run "ctxloom session remove amber-quiet-heron"
       Then the command succeeds
       And the output contains "a person wrote"
-      And the file ".ctxloom/sessions/amber-quiet-heron/design-notes.md" exists
+      And the file "design-notes.md" of session "amber-quiet-heron" exists
 
     Scenario: --even-if-live warns the same before it destroys them
       # new: owner ruling 104: the override does not silence the warning.
@@ -163,4 +163,4 @@ Feature: session remove — the one destroyer, and a removed session is gone
       Then the command succeeds
       And the output contains "a person wrote"
       And the output contains "design-notes.md"
-      And the file ".ctxloom/sessions/amber-quiet-heron/design-notes.md" does not exist
+      And the file "design-notes.md" of session "amber-quiet-heron" does not exist

@@ -91,7 +91,7 @@ impl World {
     }
 
     fn opencode_harp(&self) -> String {
-        let sessions = self.common.project.dir().join(".ctxloom/sessions");
+        let sessions = files::sessions_dir(self.common.project.home(), self.common.project.dir());
         let names: Vec<String> = files::children(&sessions)
             .iter()
             .filter(|p| files::is_dir(p))
@@ -102,10 +102,7 @@ impl World {
     }
 
     fn opencode_session_dir(&self) -> PathBuf {
-        self.common
-            .project
-            .dir()
-            .join(".ctxloom/sessions")
+        files::sessions_dir(self.common.project.home(), self.common.project.dir())
             .join(self.opencode_harp())
     }
 }

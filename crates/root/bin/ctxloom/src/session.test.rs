@@ -96,7 +96,11 @@ impl Home {
     }
 
     fn session_dir(&self, harp: &str) -> PathBuf {
-        self.project.join(".ctxloom/sessions").join(harp)
+        files::session_dir(self.env.home(), &self.project, harp)
+    }
+
+    fn lock_file(&self, harp: &str) -> PathBuf {
+        files::session_lock(self.env.home(), &self.project, harp)
     }
 
     /// Where Go left the session `harp`: the account's own sessions directory.
@@ -128,7 +132,7 @@ impl Home {
 
     /// Hold `harp`'s lock as a running session does, until dropped.
     fn running(&self, harp: &str) -> File {
-        let path = self.session_dir(harp).join("session.lock");
+        let path = self.lock_file(harp);
         let file = files::open_read(path).expect("a lock file: seed with --lock free");
         file.lock().expect("the lock is free to take");
         file
@@ -538,14 +542,7 @@ fn test_remove_yes_destroys_the_whole_session_its_directory_lock_and_events() {
         !files::exists(home.session_dir(HARP)),
         "the whole directory goes"
     );
-    assert!(
-        !files::exists(
-            home.env
-                .home()
-                .join(".ctxloom/sessions/amber-swift-owl/session.lock")
-        ),
-        "its lock goes"
-    );
+    assert!(!files::exists(home.lock_file(HARP)), "its lock goes");
     let shown = home.run(&["session", "show", HARP]);
     assert_ne!(shown.code, 0, "its events are gone: {}", shown.said());
     let listed = home.run(&["session", "list", "--ended", "--all"]);

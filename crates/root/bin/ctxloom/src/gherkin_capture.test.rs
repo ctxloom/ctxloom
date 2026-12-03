@@ -185,7 +185,7 @@ impl World {
     }
 
     pub(super) fn harp(&self) -> String {
-        let sessions = self.common.project.dir().join(".ctxloom/sessions");
+        let sessions = files::sessions_dir(self.common.project.home(), self.common.project.dir());
         let names: Vec<String> = files::children(&sessions)
             .iter()
             .filter(|p| files::is_dir(p))
@@ -322,12 +322,7 @@ pub(super) fn holds_only_its_home(dir: &std::path::Path) {
 
 #[then("the session's directory holds its session home and nothing projected from its events")]
 fn directory_holds_home(w: &mut World) {
-    let dir = w
-        .common
-        .project
-        .dir()
-        .join(".ctxloom/sessions")
-        .join(w.harp());
+    let dir = files::sessions_dir(w.common.project.home(), w.common.project.dir()).join(w.harp());
     holds_only_its_home(&dir);
 }
 
@@ -1023,10 +1018,7 @@ fn rename_titled_live(w: &mut World) {
     assert!(said.contains("titled while live"), "{said}");
     assert!(
         files::is_dir(
-            w.common
-                .project
-                .dir()
-                .join(".ctxloom/sessions")
+            files::sessions_dir(w.common.project.home(), w.common.project.dir())
                 .join(w.watched_harp())
         ),
         "its directory stayed under its harp"
@@ -1058,7 +1050,7 @@ fn listed_ended(w: &mut World) {
 #[then("after it ended, its session's directory and lock are still under its harp")]
 fn still_under_its_harp(w: &mut World) {
     let harp = w.watched_harp();
-    let sessions = w.common.project.dir().join(".ctxloom/sessions");
+    let sessions = files::sessions_dir(w.common.project.home(), w.common.project.dir());
     assert!(
         files::is_dir(sessions.join(&harp).join("home")),
         "the directory is under its harp"

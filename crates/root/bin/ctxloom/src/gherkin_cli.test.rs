@@ -109,13 +109,18 @@ fn profile_denying(w: &mut World, name: String, bundle: String, tool: String) {
 }
 
 /// run.feature: a session cannot be recorded where its run would mint it:
-/// the project's sessions directory, `.ctxloom/sessions`, is a file. (The
-/// one store itself unopenable is no daemon at all, a fault of its own.)
+/// the project's sessions directory, `<ctxloom home>/projects/<id>/sessions`,
+/// is a file. (The one store itself unopenable is no daemon at all, a fault
+/// of its own.)
 #[given("the session store cannot be opened")]
 fn store_unopenable(w: &mut World) {
-    w.common
-        .project
-        .write(".ctxloom/sessions", "not a directory\n");
+    let marker = w.common.project.dir().join(".ctxloom/project-id");
+    if !crate::tests::files::exists(&marker) {
+        crate::tests::files::put(&marker, "calm-otter\n");
+    }
+    let sessions =
+        crate::tests::files::sessions_dir(w.common.project.home(), w.common.project.dir());
+    crate::tests::files::put(&sessions, "not a directory\n");
 }
 
 /// run.feature: the run's session, as `session show` gives it, names no

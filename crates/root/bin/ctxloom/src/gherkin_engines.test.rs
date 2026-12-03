@@ -151,7 +151,7 @@ impl World {
 
     /// The harps of the sessions the project has a directory for.
     fn harps(&self) -> Vec<String> {
-        let sessions = self.common.project.dir().join(".ctxloom/sessions");
+        let sessions = files::sessions_dir(self.common.project.home(), self.common.project.dir());
         files::children(&sessions)
             .iter()
             .filter(|p| files::is_dir(p))

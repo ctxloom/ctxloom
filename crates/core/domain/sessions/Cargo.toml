@@ -17,6 +17,9 @@ angzarr-embedded-macros.workspace = true
 prost.workspace = true
 scheduler.workspace = true
 sessions-proto.workspace = true
+# The stored session events' versions, carried up in memory (upcast.rs).
+tidemark.workspace = true
+tidemark-prost.workspace = true
 uuid.workspace = true
 
 [build-dependencies]

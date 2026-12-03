@@ -9,18 +9,20 @@
 //! the `session/cancel` notification, which makes every pending prompt reply
 //! `cancelled`.
 //!
-//! The urgencies (D20; the same outcome as claude's where the port says so):
+//! The deliveries (D20; the same outcome as claude's where the port says so):
 //! - wake: a prompt when idle; mid-turn it is HELD until every prompt in
 //!   flight has replied (opencode would join it to the turn, so it cannot be
 //!   written early), then written in order;
-//! - inform: held, and rides on the next prompt written (its text first, the
-//!   prompt names its id);
 //! - steer: idle, a wake; mid-turn the NATIVE JOIN: written at once, opencode
 //!   takes it at the turn's next step boundary, and each prompt's reply ends
 //!   its own messages' turn (both answered as the joined turn ended). After
-//!   an interrupt was asked (the hard stop, `session/cancel`), a steer is held
-//!   FIRST (after any earlier steer) and written once the cancelled prompts
-//!   have replied;
+//!   a cancel was asked, a steer is held FIRST (after any earlier steer or
+//!   interrupt) and written once the cancelled prompts have replied;
+//! - interrupt: idle, a wake; mid-turn `session/cancel` (the running tool is
+//!   killed, the prompts reply `cancelled`), and the message is held FIRST
+//!   and written once they have replied: it gets its own turn;
+//! - urgent: opencode has no way to end a turn without killing its work, so
+//!   it is refused ([`ChildError::DeliveryUnsupported`]), never weakened;
 //! - clear: `session/new` on the same process (opencode has no `/clear`),
 //!   when idle, else held in order; its new session id is the rotation.
 //!
@@ -32,11 +34,8 @@
 use std::collections::VecDeque;
 
 use run_ports::{
-    ChildError, ChildMessage, ChildObservation, FailureClass, Queued, TurnOutcome, Urgency,
+    ChildError, ChildMessage, ChildObservation, FailureClass, MessageDelivery, Queued, TurnOutcome,
 };
-
-/// The text between messages that ride on one prompt.
-const JOIN: &str = "\n\n";
 
 /// How a child is opened: where it works, the model it is set to, and the
 /// opencode session it continues (none starts a new one).
@@ -123,8 +122,9 @@ pub(crate) enum Heard {
 #[derive(Debug)]
 enum Item {
     Turn {
-        messages: Vec<ChildMessage>,
-        steer: bool,
+        message: ChildMessage,
+        /// A steer or an interrupt: it goes before any wake that waited.
+        first: bool,
     },
     Clear,
 }
@@ -154,7 +154,6 @@ enum Busy {
 pub(crate) struct Conversation {
     opening: Opening,
     held: VecDeque<Item>,
-    informs: Vec<ChildMessage>,
     busy: Option<Busy>,
     session: Option<String>,
     prompts: u64,
@@ -172,7 +171,6 @@ impl Conversation {
         let conversation = Conversation {
             opening,
             held: VecDeque::new(),
-            informs: Vec::new(),
             busy: Some(Busy::Setup { clear: false }),
             session: None,
             prompts: 0,
@@ -184,38 +182,44 @@ impl Conversation {
         (conversation, vec![Act::Initialize])
     }
 
-    /// Send `message` with `urgency`.
+    /// Send `message` with `delivery`.
     pub(crate) fn send(
         &mut self,
         message: ChildMessage,
-        urgency: Urgency,
+        delivery: MessageDelivery,
     ) -> Result<(Queued, Vec<Act>), ChildError> {
         self.open()?;
-        let item = Item::Turn {
-            messages: vec![message],
-            steer: urgency == Urgency::Steer,
-        };
-        match urgency {
-            Urgency::Inform => {
-                if let Item::Turn { messages, .. } = item {
-                    self.informs.extend(messages);
-                }
-                Ok((Queued::Held, Vec::new()))
-            }
-            Urgency::Wake => Ok(self.queue(item)),
-            Urgency::Steer => match &self.busy {
+        let first = delivery != MessageDelivery::Wake;
+        let item = Item::Turn { message, first };
+        match delivery {
+            MessageDelivery::Urgent => Err(ChildError::DeliveryUnsupported {
+                delivery: delivery.name(),
+            }),
+            MessageDelivery::Wake => Ok(self.queue(item)),
+            MessageDelivery::Steer => match &self.busy {
                 None => Ok(self.queue(item)),
                 Some(Busy::Setup { .. }) => {
-                    self.hold_steer(item);
+                    self.hold_first(item);
                     Ok((Queued::Held, Vec::new()))
                 }
                 Some(Busy::Turn {
                     cancelling: true, ..
                 }) => {
-                    self.hold_steer(item);
+                    self.hold_first(item);
                     Ok((Queued::Interrupting, Vec::new()))
                 }
                 Some(Busy::Turn { .. }) => Ok((Queued::Written, vec![self.ask(item)])),
+            },
+            MessageDelivery::Interrupt => match &self.busy {
+                None => Ok(self.queue(item)),
+                Some(Busy::Setup { .. }) => {
+                    self.hold_first(item);
+                    Ok((Queued::Held, Vec::new()))
+                }
+                Some(Busy::Turn { .. }) => {
+                    self.hold_first(item);
+                    Ok((Queued::Interrupting, self.cancel()))
+                }
             },
         }
     }
@@ -245,10 +249,10 @@ impl Conversation {
 
     /// The ids held and never asked: still owed.
     fn undelivered(&mut self) -> Vec<String> {
-        let mut undelivered: Vec<String> = self.informs.drain(..).map(|m| m.id).collect();
+        let mut undelivered = Vec::new();
         for item in self.held.drain(..) {
-            if let Item::Turn { messages, .. } = item {
-                undelivered.extend(messages.into_iter().map(|m| m.id));
+            if let Item::Turn { message, .. } = item {
+                undelivered.push(message.id);
             }
         }
         undelivered
@@ -312,10 +316,10 @@ impl Conversation {
             for prompt in prompts {
                 observations.push(ChildObservation::TurnEnded {
                     message_ids: prompt.ids,
-                    outcome: TurnOutcome::Failed {
-                        class: FailureClass::EngineError,
-                        detail: format!("the engine exited mid-turn: {detail}"),
+                    outcome: TurnOutcome::Cut {
                         native_id: self.session.clone(),
+                        output: format!("the engine exited mid-turn: {detail}"),
+                        exited: true,
                     },
                 });
             }
@@ -410,10 +414,10 @@ impl Conversation {
                 answer: self.reply.clone(),
                 native_id,
             },
-            Ok(Stop::Cancelled) => TurnOutcome::Failed {
-                class: FailureClass::Interrupted,
-                detail: "the turn was cancelled".to_string(),
+            Ok(Stop::Cancelled) => TurnOutcome::Cut {
                 native_id,
+                output: self.reply.clone(),
+                exited: false,
             },
             Ok(stop) => TurnOutcome::Failed {
                 class: FailureClass::EngineError,
@@ -450,12 +454,12 @@ impl Conversation {
         }
     }
 
-    /// Hold a steer before everything but the steers ahead of it.
-    fn hold_steer(&mut self, item: Item) {
+    /// Hold a steer or an interrupt before everything but the ones ahead of it.
+    fn hold_first(&mut self, item: Item) {
         let at = self
             .held
             .iter()
-            .take_while(|held| matches!(held, Item::Turn { steer: true, .. }))
+            .take_while(|held| matches!(held, Item::Turn { first: true, .. }))
             .count();
         self.held.insert(at, item);
     }
@@ -485,11 +489,10 @@ impl Conversation {
                     cwd: self.opening.cwd.clone(),
                 }
             }
-            Item::Turn { messages, .. } => {
-                let messages: Vec<ChildMessage> = self.informs.drain(..).chain(messages).collect();
+            Item::Turn { message, .. } => {
                 self.prompts += 1;
                 let key = self.prompts;
-                let ids: Vec<String> = messages.iter().map(|m| m.id.clone()).collect();
+                let ids = vec![message.id.clone()];
                 let prompting = Prompting {
                     key,
                     ids: ids.clone(),
@@ -508,11 +511,7 @@ impl Conversation {
                     key,
                     session: self.session.clone().unwrap_or_default(),
                     ids,
-                    text: messages
-                        .into_iter()
-                        .map(|m| m.text)
-                        .collect::<Vec<_>>()
-                        .join(JOIN),
+                    text: message.text,
                 }
             }
         }

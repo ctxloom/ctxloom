@@ -30,7 +30,6 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-contract-needs-unanswered",
             "daemon-api-contract-config-unreadable",
             "daemon-api-contract-launch-in-progress",
-            "daemon-api-contract-wake-inform-only",
             "daemon-api-contract-primary-not-hosted",
             "daemon-api-contract-run-ended",
             "daemon-api-contract-session-not-hosted",

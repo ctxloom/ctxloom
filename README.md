@@ -59,20 +59,32 @@ showing it by hand needs two builds.)
 
 ### Messaging a session: `session send`
 
-`ctxloom session send <session> <urgency> <text>` takes one of three
-urgencies:
+`ctxloom session send <session> <delivery> <text>` takes one of four
+deliveries:
 
-- `inform`: read at the session's next turn; it never starts one.
-- `wake`: start a turn when the session is idle (waits while one is running).
-- `steer`: interrupt the turn in flight and run next.
+- `wake`: start a turn when the session is idle; when one is running, wait for
+  it to end and then start one.
+- `steer`: join the turn in flight without cutting it; read once its running
+  tools finish.
+- `urgent`: end the turn in flight at its next point, without an error, then
+  start a turn on the message. Not every engine has it.
+- `interrupt`: cut the turn in flight now, killing its running tools, then
+  start a turn on the message. What the cut turn had said is recorded in full;
+  agents are told only "interrupted by <sender>".
 
-A hosted child takes all three. A primary session (the one running in your
-terminal) takes `inform` and `wake`, never `steer`. A wake reaches a primary
-only while its ctxloom MCP server is connected (a session started with
-`--no-context` has none): otherwise it is refused, `daemon-api-contract-wake-inform-only`,
-and `inform` is the fix. A wake is a nudge: the messages are delivered when the
-session's next prompt starts, as added context. Any other session takes an
-`inform` alone.
+`steer`, `urgent` and `interrupt` act on a running turn, so they are for your
+own children and from the user. A hosted child takes the deliveries its engine
+does (`claude-code`: all four; `opencode`: no `urgent`); a delivery the engine
+cannot take is refused, `sessions-delivery-unsupported`, never weakened. A
+primary session (the one running in your terminal) takes `wake` alone, and only
+while its ctxloom MCP server is connected (a session started with
+`--no-context` has none): otherwise it is refused, `sessions-not-wakeable`. A
+wake is a nudge: the messages are delivered when the session's next prompt
+starts, as added context. Any other session takes none.
+
+A child's `wake` to its owner is held until the child's turn ends and arrives
+in one message with how the turn ended; `urgent`, `steer` and `interrupt` are
+delivered at once.
 
 ### Doctor and credentials
 

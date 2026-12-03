@@ -48,7 +48,7 @@ pub use argv::{check_command_line, CommandTooLong, Measure, MAX_ARG_STRLEN, WIND
 pub use bind::BindPlan;
 pub use child::{
     ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions,
-    ChildSpec, Ended, Queued, StartedChild, Urgency,
+    ChildSpec, Ended, MessageDelivery, Queued, StartedChild,
 };
 pub use closed::{is_closed, since_closed};
 pub use discovery::{

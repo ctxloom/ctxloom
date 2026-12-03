@@ -18,8 +18,8 @@ Feature: session restart — the daemon restarts a child's engine and resumes it
   session recorded.
 
   AT THE END OF THE TURN. The daemon never cuts a turn for a restart. While
-  a turn is in flight the child is parked: a steer still reaches the turn, an
-  inform or a wake waits (it is delivered into the resumed conversation). At
+  a turn is in flight the child is parked: a steer still reaches the turn, a
+  wake waits (it is delivered into the resumed conversation). At
   the turn's end, or when the engine exits on its own, the daemon ends the
   engine, ends its incarnation `restarted`, and the session's next
   incarnation, cause `restart`, is hosted again resuming the engine's own

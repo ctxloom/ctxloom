@@ -1,0 +1,46 @@
+//! What a session takes: the deliveries its own record says it can be sent.
+//! A message command carries no capability evidence; the target's aggregate
+//! decides from the engine and owner its launch recorded and the watches
+//! recorded open.
+
+use crate::wake::wakeable;
+use crate::{Delivery, SessionState};
+
+/// The deliveries a child the daemon hosts takes on `engine`: what the
+/// engine's adapter declares (`run_ports::ChildEngine::deliveries`); the
+/// composition root's test holds this table to the adapters. An engine with
+/// no child adapter takes none.
+pub fn engine_deliveries(engine: &str) -> &'static [Delivery] {
+    match engine {
+        "claude-code" => &[
+            Delivery::Wake,
+            Delivery::Steer,
+            Delivery::Urgent,
+            Delivery::Interrupt,
+        ],
+        "opencode" => &[Delivery::Wake, Delivery::Steer, Delivery::Interrupt],
+        _ => &[],
+    }
+}
+
+/// The deliveries the daemon's own notices may be sent `held`
+/// (`SendMessage.record_unwakeable`): a primary's, whether or not a watch of
+/// it is open, because a notice to an unwatched primary is recorded without
+/// a wake and its next prompt delivers it; a child's, what its engine takes.
+pub fn told_by_the_daemon(held: &SessionState) -> Vec<Delivery> {
+    match held.owner.is_some() {
+        true => takes(held),
+        false => vec![Delivery::Wake],
+    }
+}
+
+/// The deliveries `held` takes: a child the daemon hosts takes what its
+/// engine does; a primary takes a wake only while a watch of it is open
+/// (the terminal wake), never the rest; any other session none.
+pub fn takes(held: &SessionState) -> Vec<Delivery> {
+    match held.owner.is_some() {
+        true => engine_deliveries(&held.engine).to_vec(),
+        false if wakeable(held) => vec![Delivery::Wake],
+        false => Vec::new(),
+    }
+}

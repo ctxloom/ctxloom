@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use daemon_proto::v1::SessionSignal;
 use pending_messages::PendingMessage;
-use sessions::{SessionState, Urgency};
+use sessions::{Delivery, SessionState};
 
 use crate::watches::{signal_of, WatchPace};
 
@@ -24,10 +24,10 @@ fn test_keepalive_is_the_one_the_pace_was_given() {
     assert_eq!(WatchPace::new(LONG).keepalive(), LONG);
 }
 
-fn pending(id: &str, urgency: Urgency) -> PendingMessage {
+fn pending(id: &str, delivery: Delivery) -> PendingMessage {
     PendingMessage {
         message_id: id.to_string(),
-        urgency,
+        delivery,
         text: String::new(),
         sender: None,
         in_reply_to: None,
@@ -41,10 +41,10 @@ fn the_signal_is_the_pending_wakes_in_order_and_the_outstanding_wake() {
         ..SessionState::default()
     };
     let messages = [
-        pending("m1", Urgency::Wake),
-        pending("m2", Urgency::Inform),
-        pending("m3", Urgency::Steer),
-        pending("m4", Urgency::Wake),
+        pending("m1", Delivery::Wake),
+        pending("m2", Delivery::Steer),
+        pending("m3", Delivery::Steer),
+        pending("m4", Delivery::Wake),
     ];
     assert_eq!(
         signal_of(&messages, Some(&state)),

@@ -35,9 +35,6 @@ daemon-api-contract-needs-unanswered-fix = run the command without --yes, and an
 daemon-api-contract-config-unreadable = the configuration of the project at { $root } does not read: { $ext_err_txt }
 daemon-api-contract-launch-in-progress = another launch of { $harp } is being made now
 daemon-api-contract-launch-in-progress-fix = wait for it to finish, then look at the child: ctxloom session show { $harp }
-# The terminal wake: DRAFT wording (2026-11-18), the owner's to approve.
-daemon-api-contract-wake-inform-only = { $harp } cannot be woken: no ctxloom MCP server is connected to its engine (a session run with --no-context has none), so it takes an inform alone, delivered at its next prompt
-daemon-api-contract-wake-inform-only-fix = send it as an inform: ctxloom session send { $harp } inform <text>
 # Step 8 U4 (texts.md §5, D14): accepted verbatim (owner, 2026-11-16; reviewed before release).
 # DRAFT (step 10e Stage 2a, `session restart`).
 daemon-api-contract-primary-not-hosted = { $harp } is a terminal session run by its own ctxloom process: the daemon does not host its engine, so it can neither restart nor stop it

@@ -148,6 +148,8 @@ fn every_refusal_reads_back_as_its_rejection_by_its_type() {
 fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
     let other = TypedRefusal::of(&RequestStop {
         reason: String::new(),
+        requester: None,
+        cause: String::new(),
     });
     assert_eq!(RunRejection::try_from(&other), Err(NotOurs));
 }

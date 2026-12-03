@@ -7,7 +7,8 @@
 //! time.
 
 use run_ports::{
-    ChildError, ChildMessage, ChildObservation, Exit, FailureClass, Queued, TurnOutcome, Urgency,
+    ChildError, ChildMessage, ChildObservation, Exit, FailureClass, MessageDelivery, Queued,
+    TurnOutcome,
 };
 use surface_ports::Json;
 
@@ -58,13 +59,44 @@ fn feed(conversation: &mut Conversation, lines: &[&str]) -> (Vec<ChildObservatio
     (observations, writes)
 }
 
-/// The user message line claude is given for `text`.
-fn user_line(text: &str) -> String {
+/// The user message line claude is given for message `id`'s `text`: the id is
+/// the `uuid` a turn's result names it by.
+fn user_line(id: &str, text: &str) -> String {
+    Json::object([
+        ("type", Json::text("user")),
+        ("uuid", Json::text(id)),
+        (
+            "message",
+            Json::object([("role", Json::text("user")), ("content", Json::text(text))]),
+        ),
+    ])
+    .compact()
+}
+
+/// The same with a `priority`, as a message written into a turn in flight.
+fn priority_line(id: &str, priority: &str, text: &str) -> String {
+    Json::object([
+        ("type", Json::text("user")),
+        ("uuid", Json::text(id)),
+        ("priority", Json::text(priority)),
+        (
+            "message",
+            Json::object([("role", Json::text("user")), ("content", Json::text(text))]),
+        ),
+    ])
+    .compact()
+}
+
+/// The `/clear` line: a user message with no id.
+fn clear_line() -> String {
     Json::object([
         ("type", Json::text("user")),
         (
             "message",
-            Json::object([("role", Json::text("user")), ("content", Json::text(text))]),
+            Json::object([
+                ("role", Json::text("user")),
+                ("content", Json::text("/clear")),
+            ]),
         ),
     ])
     .compact()
@@ -101,14 +133,17 @@ fn a_wake_to_an_idle_child_is_written_as_one_user_message_line() {
     let (queued, writes) = conversation
         .send(
             message("m-1", "Reply only with the word ONE."),
-            Urgency::Wake,
+            MessageDelivery::Wake,
         )
         .unwrap();
     assert_eq!(queued, Queued::Written);
-    assert_eq!(writes, vec![user_line("Reply only with the word ONE.")]);
+    assert_eq!(
+        writes,
+        vec![user_line("m-1", "Reply only with the word ONE.")]
+    );
     assert_eq!(
         writes[0],
-        r#"{"type":"user","message":{"role":"user","content":"Reply only with the word ONE."}}"#
+        r#"{"type":"user","uuid":"m-1","message":{"role":"user","content":"Reply only with the word ONE."}}"#
     );
 }
 
@@ -120,7 +155,7 @@ fn the_first_init_names_the_child_and_the_echo_starts_the_turn() {
     conversation
         .send(
             message("m-1", "Reply only with the word ONE."),
-            Urgency::Wake,
+            MessageDelivery::Wake,
         )
         .unwrap();
     let (before, rest) = split(TWO_TURNS, r#""type":"result""#);
@@ -154,7 +189,7 @@ fn a_wake_sent_mid_turn_is_held_and_written_when_the_turn_ends() {
     conversation
         .send(
             message("m-1", "Reply only with the word ONE."),
-            Urgency::Wake,
+            MessageDelivery::Wake,
         )
         .unwrap();
     let (before, rest) = split(TWO_TURNS, r#""type":"result""#);
@@ -162,12 +197,12 @@ fn a_wake_sent_mid_turn_is_held_and_written_when_the_turn_ends() {
     // Mid-turn: the turn's echo is read, its result is not.
     let second = "What word did you reply with last time? Reply with it and the word TWO.";
     let (queued, writes) = conversation
-        .send(message("m-2", second), Urgency::Wake)
+        .send(message("m-2", second), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(queued, Queued::Held);
     assert!(writes.is_empty(), "nothing is written mid-turn: {writes:?}");
     let (observations, writes) = feed(&mut conversation, &rest);
-    assert_eq!(writes, vec![user_line(second)]);
+    assert_eq!(writes, vec![user_line("m-2", second)]);
     assert_eq!(
         observations,
         vec![
@@ -187,11 +222,14 @@ fn a_wake_sent_mid_turn_is_held_and_written_when_the_turn_ends() {
 }
 
 #[test]
-fn a_steer_mid_turn_interrupts_it_and_is_the_next_turn_before_a_held_wake() {
+fn an_interrupt_mid_turn_cuts_it_and_is_the_next_turn_before_a_held_wake() {
     let session = session_of(INTERRUPT);
     let mut conversation = Conversation::default();
     conversation
-        .send(message("m-1", "Write the numbers..."), Urgency::Wake)
+        .send(
+            message("m-1", "Write the numbers..."),
+            MessageDelivery::Wake,
+        )
         .unwrap();
     // Mid-delta: the text block has started streaming, nothing has answered.
     let (before, rest) = split(INTERRUPT, r#""type":"control_response""#);
@@ -200,13 +238,13 @@ fn a_steer_mid_turn_interrupts_it_and_is_the_next_turn_before_a_held_wake() {
         message_ids: vec!["m-1".to_string()]
     }));
     let (queued, writes) = conversation
-        .send(message("m-2", "a held wake"), Urgency::Wake)
+        .send(message("m-2", "a held wake"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!((queued, writes.len()), (Queued::Held, 0));
     let (queued, writes) = conversation
         .send(
             message("m-3", "Reply only with the word BANANA."),
-            Urgency::Steer,
+            MessageDelivery::Interrupt,
         )
         .unwrap();
     assert_eq!(queued, Queued::Interrupting);
@@ -216,7 +254,7 @@ fn a_steer_mid_turn_interrupts_it_and_is_the_next_turn_before_a_held_wake() {
             r#"{"type":"control_request","request_id":"ctxloom-interrupt-1","request":{"subtype":"interrupt"}}"#
         ]
     );
-    // The aborted turn's result writes the steer, never the held wake.
+    // The cut turn's result writes the interrupt's message, never the held wake.
     let (head, result, after) = around(&rest, r#""subtype":"error_during_execution""#);
     let (observations, writes) = feed(&mut conversation, &head);
     assert_eq!(
@@ -225,22 +263,25 @@ fn a_steer_mid_turn_interrupts_it_and_is_the_next_turn_before_a_held_wake() {
     );
     assert!(writes.is_empty(), "{writes:?}");
     let (observations, writes) = feed(&mut conversation, &[result]);
-    assert_eq!(writes, vec![user_line("Reply only with the word BANANA.")]);
+    assert_eq!(
+        writes,
+        vec![user_line("m-3", "Reply only with the word BANANA.")]
+    );
     assert_eq!(
         observations,
         vec![ChildObservation::TurnEnded {
             message_ids: vec!["m-1".to_string()],
-            outcome: TurnOutcome::Failed {
-                class: FailureClass::Interrupted,
-                detail: "the turn was interrupted (aborted_streaming)".to_string(),
+            outcome: TurnOutcome::Cut {
                 native_id: Some(session.clone()),
+                output: String::new(),
+                exited: false,
             },
         }]
     );
     // The probe's queued BANANA turn is the steer's: echo, then its answer;
     // and its end writes the held wake.
     let (observations, writes) = feed(&mut conversation, &after);
-    assert_eq!(writes, vec![user_line("a held wake")]);
+    assert_eq!(writes, vec![user_line("m-2", "a held wake")]);
     assert_eq!(
         observations,
         vec![
@@ -256,19 +297,19 @@ fn a_steer_mid_turn_interrupts_it_and_is_the_next_turn_before_a_held_wake() {
 }
 
 #[test]
-fn a_second_steer_goes_after_the_first_and_asks_no_second_interrupt() {
+fn a_second_interrupt_goes_after_the_first_and_asks_no_second_interrupt() {
     let mut conversation = Conversation::default();
     conversation
-        .send(message("m-1", "long"), Urgency::Wake)
+        .send(message("m-1", "long"), MessageDelivery::Wake)
         .unwrap();
     conversation
-        .send(message("w", "wake"), Urgency::Wake)
+        .send(message("w", "wake"), MessageDelivery::Wake)
         .unwrap();
     let (_, first) = conversation
-        .send(message("s-1", "first"), Urgency::Steer)
+        .send(message("s-1", "first"), MessageDelivery::Interrupt)
         .unwrap();
     let (queued, second) = conversation
-        .send(message("s-2", "second"), Urgency::Steer)
+        .send(message("s-2", "second"), MessageDelivery::Interrupt)
         .unwrap();
     assert_eq!(first.len(), 1);
     assert_eq!(queued, Queued::Interrupting);
@@ -279,20 +320,24 @@ fn a_second_steer_goes_after_the_first_and_asks_no_second_interrupt() {
         c.read(r#"{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"n"}"#)
             .writes
     };
-    assert_eq!(ends(&mut conversation), vec![user_line("first")]);
-    assert_eq!(ends(&mut conversation), vec![user_line("second")]);
-    assert_eq!(ends(&mut conversation), vec![user_line("wake")]);
+    assert_eq!(ends(&mut conversation), vec![user_line("s-1", "first")]);
+    assert_eq!(ends(&mut conversation), vec![user_line("s-2", "second")]);
+    assert_eq!(ends(&mut conversation), vec![user_line("w", "wake")]);
     assert_eq!(ends(&mut conversation), Vec::<String>::new());
 }
 
 #[test]
-fn a_steer_to_an_idle_child_is_a_wake() {
-    let mut conversation = Conversation::default();
-    let (queued, writes) = conversation
-        .send(message("m-1", "go"), Urgency::Steer)
-        .unwrap();
-    assert_eq!(queued, Queued::Written);
-    assert_eq!(writes, vec![user_line("go")]);
+fn a_steer_an_urgent_or_an_interrupt_to_an_idle_child_is_a_wake() {
+    for delivery in [
+        MessageDelivery::Steer,
+        MessageDelivery::Urgent,
+        MessageDelivery::Interrupt,
+    ] {
+        let mut conversation = Conversation::default();
+        let (queued, writes) = conversation.send(message("m-1", "go"), delivery).unwrap();
+        assert_eq!(queued, Queued::Written, "{delivery:?}");
+        assert_eq!(writes, vec![user_line("m-1", "go")], "{delivery:?}");
+    }
 }
 
 #[test]
@@ -300,7 +345,7 @@ fn an_interrupt_asks_only_a_turn_in_flight() {
     let mut conversation = Conversation::default();
     assert_eq!(conversation.interrupt().unwrap(), (false, Vec::new()));
     conversation
-        .send(message("m-1", "go"), Urgency::Wake)
+        .send(message("m-1", "go"), MessageDelivery::Wake)
         .unwrap();
     let (asked, writes) = conversation.interrupt().unwrap();
     assert!(asked);
@@ -310,57 +355,10 @@ fn an_interrupt_asks_only_a_turn_in_flight() {
     conversation.read(ECHO);
     conversation.read(r#"{"type":"result","subtype":"success","result":"","session_id":"n"}"#);
     conversation
-        .send(message("m-2", "go"), Urgency::Wake)
+        .send(message("m-2", "go"), MessageDelivery::Wake)
         .unwrap();
     let (_, writes) = conversation.interrupt().unwrap();
     assert!(writes[0].contains("ctxloom-interrupt-2"), "{writes:?}");
-}
-
-#[test]
-fn an_inform_rides_on_the_next_turn_and_starts_none() {
-    let mut conversation = Conversation::default();
-    let (queued, writes) = conversation
-        .send(message("i-1", "the build is red"), Urgency::Inform)
-        .unwrap();
-    assert_eq!((queued, writes.len()), (Queued::Held, 0));
-    conversation
-        .send(message("i-2", "main moved"), Urgency::Inform)
-        .unwrap();
-    let (queued, writes) = conversation
-        .send(message("m-1", "carry on"), Urgency::Wake)
-        .unwrap();
-    assert_eq!(queued, Queued::Written);
-    assert_eq!(
-        writes,
-        vec![user_line("the build is red\n\nmain moved\n\ncarry on")]
-    );
-    let observations = conversation
-        .read(r#"{"type":"user","message":{"role":"user","content":"x"},"session_id":"n","isReplay":true}"#)
-        .observations;
-    assert_eq!(
-        observations,
-        vec![ChildObservation::TurnStarted {
-            message_ids: vec!["i-1".to_string(), "i-2".to_string(), "m-1".to_string()]
-        }]
-    );
-}
-
-#[test]
-fn an_inform_sent_mid_turn_rides_on_the_held_wake_when_it_is_written() {
-    let mut conversation = Conversation::default();
-    conversation
-        .send(message("m-1", "one"), Urgency::Wake)
-        .unwrap();
-    conversation
-        .send(message("m-2", "two"), Urgency::Wake)
-        .unwrap();
-    conversation
-        .send(message("i-1", "late news"), Urgency::Inform)
-        .unwrap();
-    conversation.read(ECHO);
-    let step =
-        conversation.read(r#"{"type":"result","subtype":"success","result":"","session_id":"n"}"#);
-    assert_eq!(step.writes, vec![user_line("late news\n\ntwo")]);
 }
 
 #[test]
@@ -370,7 +368,7 @@ fn a_clear_rotates_the_native_id_and_the_next_turn_runs_under_it() {
     conversation
         .send(
             message("m-1", "Remember the word PELICAN. Reply only OK."),
-            Urgency::Wake,
+            MessageDelivery::Wake,
         )
         .unwrap();
     let (turn, rest) = split(CLEAR, r#""type":"conversation_reset""#);
@@ -384,7 +382,7 @@ fn a_clear_rotates_the_native_id_and_the_next_turn_runs_under_it() {
     );
     let (queued, writes) = conversation.clear().unwrap();
     assert_eq!(queued, Queued::Written);
-    assert_eq!(writes, vec![user_line("/clear")]);
+    assert_eq!(writes, vec![clear_line()]);
     let (head, cleared, after) = around(&rest, r#""num_turns":0"#);
     let (observations, _) = feed(&mut conversation, &head);
     assert!(observations.is_empty(), "{observations:?}");
@@ -398,7 +396,7 @@ fn a_clear_rotates_the_native_id_and_the_next_turn_runs_under_it() {
         }]
     );
     conversation
-        .send(message("m-2", "what word?"), Urgency::Wake)
+        .send(message("m-2", "what word?"), MessageDelivery::Wake)
         .unwrap();
     let (observations, _) = feed(&mut conversation, &after);
     assert_eq!(
@@ -419,18 +417,18 @@ fn a_clear_rotates_the_native_id_and_the_next_turn_runs_under_it() {
 fn a_clear_mid_turn_waits_for_the_turn_and_goes_before_a_later_wake() {
     let mut conversation = Conversation::default();
     conversation
-        .send(message("m-1", "one"), Urgency::Wake)
+        .send(message("m-1", "one"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(conversation.clear().unwrap(), (Queued::Held, Vec::new()));
     conversation
-        .send(message("m-2", "two"), Urgency::Wake)
+        .send(message("m-2", "two"), MessageDelivery::Wake)
         .unwrap();
     let end = r#"{"type":"result","subtype":"success","result":"","session_id":"n"}"#;
     conversation.read(ECHO);
-    assert_eq!(conversation.read(end).writes, vec![user_line("/clear")]);
+    assert_eq!(conversation.read(end).writes, vec![clear_line()]);
     // A steer during a clear waits for it: a clear is not interrupted.
     let (queued, writes) = conversation
-        .send(message("s-1", "steer"), Urgency::Steer)
+        .send(message("s-1", "steer"), MessageDelivery::Steer)
         .unwrap();
     assert_eq!((queued, writes.len()), (Queued::Held, 0));
     let step = conversation.read(end);
@@ -438,9 +436,9 @@ fn a_clear_mid_turn_waits_for_the_turn_and_goes_before_a_later_wake() {
         step.observations,
         vec![ChildObservation::Cleared { native_id: None }]
     );
-    assert_eq!(step.writes, vec![user_line("steer")]);
+    assert_eq!(step.writes, vec![user_line("s-1", "steer")]);
     conversation.read(ECHO);
-    assert_eq!(conversation.read(end).writes, vec![user_line("two")]);
+    assert_eq!(conversation.read(end).writes, vec![user_line("m-2", "two")]);
 }
 
 #[test]
@@ -459,10 +457,10 @@ fn a_result_with_no_turn_submitted_ends_no_turn() {
 fn a_result_for_a_blocked_prompt_ends_no_turn_and_the_real_turns_own_result_does() {
     let mut conversation = Conversation::default();
     conversation
-        .send(message("m-1", "real"), Urgency::Wake)
+        .send(message("m-1", "real"), MessageDelivery::Wake)
         .unwrap();
     conversation
-        .send(message("m-2", "next"), Urgency::Wake)
+        .send(message("m-2", "next"), MessageDelivery::Wake)
         .unwrap();
     // The blocked wake line's result: no turn of ours was submitted.
     let blocked = conversation.read(RESULT);
@@ -488,14 +486,14 @@ fn a_result_for_a_blocked_prompt_ends_no_turn_and_the_real_turns_own_result_does
             outcome: answered("hi", "n"),
         }]
     );
-    assert_eq!(ended.writes, vec![user_line("next")]);
+    assert_eq!(ended.writes, vec![user_line("m-2", "next")]);
 }
 
 #[test]
 fn an_error_result_is_classed_by_its_status() {
     let mut conversation = Conversation::default();
     conversation
-        .send(message("m-1", "go"), Urgency::Wake)
+        .send(message("m-1", "go"), MessageDelivery::Wake)
         .unwrap();
     let step = conversation.read(
         r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"API Error: 429","session_id":"n"}"#,
@@ -517,11 +515,11 @@ fn an_error_result_is_classed_by_its_status() {
 fn in_flight(interrupted: bool) -> Conversation {
     let mut conversation = Conversation::default();
     conversation
-        .send(message("m-1", "go"), Urgency::Wake)
+        .send(message("m-1", "go"), MessageDelivery::Wake)
         .unwrap();
     if interrupted {
         conversation
-            .send(message("m-2", "stop"), Urgency::Steer)
+            .send(message("m-2", "stop"), MessageDelivery::Interrupt)
             .unwrap();
     }
     conversation
@@ -539,24 +537,28 @@ fn failure_class(conversation: &mut Conversation, result: &str) -> FailureClass 
     *class
 }
 
+fn is_cut(conversation: &mut Conversation, result: &str) -> bool {
+    let step = conversation.read(result.trim());
+    matches!(
+        step.observations.as_slice(),
+        [ChildObservation::TurnEnded {
+            outcome: TurnOutcome::Cut { .. },
+            ..
+        }]
+    )
+}
+
 #[test]
-fn a_steer_is_interrupted_whatever_the_turn_was_doing_when_claude_stopped_it() {
+fn an_aborted_turn_is_cut_whatever_it_was_doing_when_claude_stopped_it() {
     for result in [INTERRUPT_WHILE_STREAMING, INTERRUPT_DURING_TOOL] {
-        assert_eq!(
-            failure_class(&mut in_flight(true), result),
-            FailureClass::Interrupted,
-            "{result}"
-        );
+        assert!(is_cut(&mut in_flight(true), result), "{result}");
     }
 }
 
 #[test]
-fn an_error_result_after_our_interrupt_is_interrupted_even_for_an_unknown_reason() {
+fn an_error_result_after_our_interrupt_is_cut_even_for_an_unknown_reason() {
     let result = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"api_error_status":null,"terminal_reason":"some_future_reason","session_id":"n"}"#;
-    assert_eq!(
-        failure_class(&mut in_flight(true), result),
-        FailureClass::Interrupted
-    );
+    assert!(is_cut(&mut in_flight(true), result));
     // Not asked to stop: the same line is an engine error.
     assert_eq!(
         failure_class(&mut in_flight(false), result),
@@ -599,22 +601,19 @@ fn a_refused_interrupt_is_heard_as_refused() {
 fn ending_interrupts_the_turn_in_flight_and_answers_what_was_never_written() {
     let mut conversation = Conversation::default();
     conversation
-        .send(message("m-1", "one"), Urgency::Wake)
+        .send(message("m-1", "one"), MessageDelivery::Wake)
         .unwrap();
     conversation
-        .send(message("m-2", "two"), Urgency::Wake)
-        .unwrap();
-    conversation
-        .send(message("i-1", "news"), Urgency::Inform)
+        .send(message("m-2", "two"), MessageDelivery::Wake)
         .unwrap();
     let (undelivered, writes) = conversation.end().unwrap();
-    assert_eq!(undelivered, vec!["i-1".to_string(), "m-2".to_string()]);
+    assert_eq!(undelivered, vec!["m-2".to_string()]);
     assert_eq!(writes.len(), 1);
     assert!(writes[0].contains("interrupt"), "{writes:?}");
     conversation.read(ECHO);
     // Ended: nothing more is taken, and the end writes nothing more.
     assert_eq!(
-        conversation.send(message("m-3", "three"), Urgency::Wake),
+        conversation.send(message("m-3", "three"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
     assert_eq!(conversation.clear(), Err(ChildError::Closed));
@@ -636,7 +635,7 @@ fn an_idle_end_asks_no_interrupt() {
 fn an_exit_mid_turn_ends_the_turn_failed_then_the_child() {
     let mut conversation = Conversation::default();
     conversation
-        .send(message("m-1", "one"), Urgency::Wake)
+        .send(message("m-1", "one"), MessageDelivery::Wake)
         .unwrap();
     let exit = Exit {
         code: Some(3),
@@ -648,10 +647,10 @@ fn an_exit_mid_turn_ends_the_turn_failed_then_the_child() {
         vec![
             ChildObservation::TurnEnded {
                 message_ids: vec!["m-1".to_string()],
-                outcome: TurnOutcome::Failed {
-                    class: FailureClass::EngineError,
-                    detail: "the engine exited mid-turn: boom".to_string(),
+                outcome: TurnOutcome::Cut {
                     native_id: None,
+                    output: "the engine exited mid-turn: boom".to_string(),
+                    exited: true
                 },
             },
             ChildObservation::Exited {
@@ -661,7 +660,7 @@ fn an_exit_mid_turn_ends_the_turn_failed_then_the_child() {
         ]
     );
     assert_eq!(
-        conversation.send(message("m-2", "two"), Urgency::Wake),
+        conversation.send(message("m-2", "two"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
 }
@@ -678,6 +677,133 @@ fn an_idle_exit_is_the_exit_alone() {
         vec![ChildObservation::Exited {
             exit,
             detail: String::new()
+        }]
+    );
+}
+
+// A steer to a turn in flight is written at once with priority next and its
+// id: the turn reads it after the running tool calls, so it holds nothing.
+#[test]
+fn a_steer_to_a_busy_turn_is_written_at_once_with_priority_next() {
+    let mut conversation = Conversation::default();
+    conversation
+        .send(message("m-1", "long"), MessageDelivery::Wake)
+        .unwrap();
+    conversation.read(ECHO);
+    let (queued, writes) = conversation
+        .send(message("s-1", "look at B"), MessageDelivery::Steer)
+        .unwrap();
+    assert_eq!(queued, Queued::Written);
+    assert_eq!(writes, vec![priority_line("s-1", "next", "look at B")]);
+    // No interrupt was asked.
+    assert!(conversation.interrupt().unwrap().0);
+}
+
+// The echo of a joined message is a join: it starts no turn, and the turn's
+// result naming both ends the turn with both.
+#[test]
+fn a_joined_messages_echo_starts_nothing_and_the_result_ends_the_turn_with_both() {
+    let mut conversation = Conversation::default();
+    conversation
+        .send(message("m-1", "long"), MessageDelivery::Wake)
+        .unwrap();
+    let started = conversation.read(ECHO);
+    assert_eq!(started.observations.len(), 1);
+    conversation
+        .send(message("s-1", "look at B"), MessageDelivery::Steer)
+        .unwrap();
+    assert_eq!(conversation.read(ECHO).observations, Vec::new());
+    let step = conversation.read(
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"done","user_message_uuids":["m-1","s-1"],"session_id":"n"}"#,
+    );
+    assert_eq!(
+        step.observations,
+        vec![ChildObservation::TurnEnded {
+            message_ids: vec!["m-1".to_string(), "s-1".to_string()],
+            outcome: answered("done", "n"),
+        }]
+    );
+}
+
+// A turn that ends without a tool boundary does not answer a steer: its
+// result names only the first message, and claude starts the next turn on the
+// steer by itself, which the child reports as that turn's start and end.
+#[test]
+fn a_steer_the_turn_ended_before_reading_starts_the_next_turn() {
+    let mut conversation = Conversation::default();
+    conversation
+        .send(message("m-1", "write"), MessageDelivery::Wake)
+        .unwrap();
+    conversation.read(ECHO);
+    conversation
+        .send(message("s-1", "look at B"), MessageDelivery::Steer)
+        .unwrap();
+    // A wake held behind them is not written while claude carries the steer.
+    conversation
+        .send(message("w-1", "later"), MessageDelivery::Wake)
+        .unwrap();
+    let ended = conversation.read(
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"text","user_message_uuids":["m-1"],"session_id":"n"}"#,
+    );
+    assert_eq!(
+        ended.observations,
+        vec![ChildObservation::TurnEnded {
+            message_ids: vec!["m-1".to_string()],
+            outcome: answered("text", "n"),
+        }]
+    );
+    assert!(ended.writes.is_empty(), "{:?}", ended.writes);
+    let started = conversation.read(ECHO);
+    assert_eq!(
+        started.observations,
+        vec![ChildObservation::TurnStarted {
+            message_ids: vec!["s-1".to_string()]
+        }]
+    );
+    let second = conversation.read(RESULT);
+    assert_eq!(
+        second.observations,
+        vec![ChildObservation::TurnEnded {
+            message_ids: vec!["s-1".to_string()],
+            outcome: answered("hi", "n"),
+        }]
+    );
+    assert_eq!(second.writes, vec![user_line("w-1", "later")]);
+}
+
+// An urgent to a turn in flight is written at once with priority now; claude
+// ends the turn at its next point without an error, which is a cut, and
+// starts the next turn on the urgent message.
+#[test]
+fn an_urgent_to_a_busy_turn_is_written_at_once_with_priority_now_and_cuts_the_turn() {
+    let mut conversation = Conversation::default();
+    conversation
+        .send(message("m-1", "long"), MessageDelivery::Wake)
+        .unwrap();
+    conversation.read(ECHO);
+    let (queued, writes) = conversation
+        .send(message("u-1", "stop writing"), MessageDelivery::Urgent)
+        .unwrap();
+    assert_eq!(queued, Queued::Written);
+    assert_eq!(writes, vec![priority_line("u-1", "now", "stop writing")]);
+    let ended = conversation.read(
+        r#"{"type":"result","subtype":"success","is_error":false,"terminal_reason":"aborted_tools","user_message_uuids":["m-1"],"session_id":"n"}"#,
+    );
+    assert_eq!(
+        ended.observations,
+        vec![ChildObservation::TurnEnded {
+            message_ids: vec!["m-1".to_string()],
+            outcome: TurnOutcome::Cut {
+                native_id: Some("n".to_string()),
+                output: String::new(),
+                exited: false,
+            },
+        }]
+    );
+    assert_eq!(
+        conversation.read(ECHO).observations,
+        vec![ChildObservation::TurnStarted {
+            message_ids: vec!["u-1".to_string()]
         }]
     );
 }

@@ -220,12 +220,6 @@ pub enum ApiRejection {
     LaunchInProgress {
         harp: String,
     },
-    /// A wake to a primary nobody can wake: no ctxloom MCP server watches
-    /// it (as with `--no-context`), so it takes an inform alone (the
-    /// terminal wake; `ctxloom.v1.SessionIsInformOnly`).
-    WakeInformOnly {
-        harp: String,
-    },
     /// A restart of a terminal session (a primary): its own `ctxloom run`
     /// process holds its engine, not the daemon (step 10e Stage 2a,
     /// `ctxloom.v1.PrimaryIsNotHosted`).
@@ -280,7 +274,6 @@ impl Diagnostic for ApiRejection {
             ApiRejection::NeedsUnanswered { .. } => code!("needs-unanswered"),
             ApiRejection::ConfigUnreadable { .. } => code!("config-unreadable"),
             ApiRejection::LaunchInProgress { .. } => code!("launch-in-progress"),
-            ApiRejection::WakeInformOnly { .. } => code!("wake-inform-only"),
             ApiRejection::PrimaryNotHosted { .. } => code!("primary-not-hosted"),
             ApiRejection::RunEnded { .. } => code!("run-ended"),
             ApiRejection::SessionNotHosted { .. } => code!("session-not-hosted"),
@@ -313,7 +306,6 @@ impl Diagnostic for ApiRejection {
             ApiRejection::ProjectUnknown { cwd } => vec![("cwd", cwd.as_str().into())],
             ApiRejection::PerProjectStore { path } => vec![("path", path.as_str().into())],
             ApiRejection::LaunchInProgress { harp }
-            | ApiRejection::WakeInformOnly { harp }
             | ApiRejection::PrimaryNotHosted { harp }
             | ApiRejection::RunEnded { harp } => {
                 vec![("harp", harp.as_str().into())]
@@ -526,8 +518,6 @@ fn project_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
 /// The rejections that are about the run a session hosts, or does not.
 fn action_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
     match name {
-        "ctxloom.v1.SessionIsInformOnly" => decode::<v1::SessionIsInformOnly>(refusal)
-            .map(|r| ApiRejection::WakeInformOnly { harp: r.harp }),
         "ctxloom.v1.PrimaryIsNotHosted" => decode::<v1::PrimaryIsNotHosted>(refusal)
             .map(|r| ApiRejection::PrimaryNotHosted { harp: r.harp }),
         "ctxloom.v1.SessionRunIsEnded" => decode::<v1::SessionRunIsEnded>(refusal)
@@ -607,8 +597,7 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         "ctxloom.v1.ProjectNotFound"
         | "ctxloom.v1.PerProjectStore"
         | "ctxloom.v1.ProjectUnknown" => project_rejection(name, refusal).map(Rejection::Api),
-        "ctxloom.v1.SessionIsInformOnly"
-        | "ctxloom.v1.PrimaryIsNotHosted"
+        "ctxloom.v1.PrimaryIsNotHosted"
         | "ctxloom.v1.SessionRunIsEnded"
         | "ctxloom.v1.SessionNotHosted"
         | "ctxloom.v1.RunNotFound" => action_rejection(name, refusal).map(Rejection::Api),
@@ -723,7 +712,8 @@ fn domain_rejection(refusal: &Any) -> Option<Rejection> {
             sessions::NoOpenIncarnation,
             sessions::DelegationLimit,
             sessions::UntrustedTarget,
-            sessions::UrgencyUnsupported,
+            sessions::DeliveryUnsupported,
+            sessions::SessionNotWakeable,
         ]
     );
     if let Some(typed) = sessions {
@@ -932,9 +922,6 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ApiRejection::LaunchInProgress {
             harp: "brisk-copper-moth".to_string(),
-        }),
-        Box::new(ApiRejection::WakeInformOnly {
-            harp: "amber-quiet-heron".to_string(),
         }),
         Box::new(ApiRejection::PrimaryNotHosted {
             harp: "amber-quiet-heron".to_string(),

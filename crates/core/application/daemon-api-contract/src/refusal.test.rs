@@ -469,10 +469,6 @@ fn the_session_actions_refusals_read_back_as_the_apis() {
     let harp = "brisk-copper-moth".to_string();
     let cases = [
         (
-            Any::from_msg(&v1::SessionIsInformOnly { harp: harp.clone() }).unwrap(),
-            ApiRejection::WakeInformOnly { harp: harp.clone() },
-        ),
-        (
             Any::from_msg(&v1::PrimaryIsNotHosted { harp: harp.clone() }).unwrap(),
             ApiRejection::PrimaryNotHosted { harp: harp.clone() },
         ),

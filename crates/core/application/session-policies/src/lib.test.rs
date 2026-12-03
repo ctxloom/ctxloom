@@ -5,10 +5,10 @@
 use angzarr_embedded::testing::{Harness, Samples};
 use angzarr_embedded::{Handled, Payload, Registry};
 use pending_messages::PendingMessage;
-use runs::{QueueTurn, TurnUrgency};
+use runs::{QueueTurn, TurnDelivery};
 use sessions::{
-    Child, ChildLaunched, CloseSession, IncarnationEnded, MintSession, Origin, SessionAggregate,
-    SessionClosed, SessionCommand, SessionEvent, SessionRef, Urgency,
+    Child, ChildLaunched, CloseSession, Delivery, IncarnationEnded, MintSession, Origin,
+    SessionAggregate, SessionClosed, SessionCommand, SessionEvent, SessionRef,
 };
 
 use crate::{
@@ -27,10 +27,10 @@ fn at(session: &str) -> SessionRef {
     }
 }
 
-fn message(id: &str, urgency: Urgency) -> PendingMessage {
+fn message(id: &str, delivery: Delivery) -> PendingMessage {
     PendingMessage {
         message_id: id.to_string(),
-        urgency,
+        delivery,
         text: String::new(),
         sender: None,
         in_reply_to: None,
@@ -64,54 +64,75 @@ fn children(of: &[&str]) -> Vec<Child> {
 // S-a: an idle run takes every pending message in one turn, keyed by the
 // message that starts it.
 #[test]
-fn an_idle_run_is_given_every_pending_message_keyed_by_the_first_wake() {
+fn an_idle_run_is_given_every_pending_message_keyed_by_the_first() {
     let pending = [
-        message("i1", Urgency::Inform),
-        message("w1", Urgency::Wake),
-        message("w2", Urgency::Wake),
+        message("w1", Delivery::Wake),
+        message("s1", Delivery::Steer),
+        message("w2", Delivery::Wake),
     ];
     let turn = deliver(&gate(true, false), &pending).unwrap();
     assert_eq!(turn.key, "send:w1");
     assert_eq!(turn.cover, run_cover(CHILD, 2));
     assert_eq!(turn.project_id, "calm-otter");
-    assert_eq!(carried(&turn.command), ["i1", "w1", "w2"]);
-    assert_eq!(turn.command.urgency, TurnUrgency::Wake);
+    assert_eq!(carried(&turn.command), ["w1", "s1", "w2"]);
+    assert_eq!(turn.command.delivery, TurnDelivery::Wake);
     assert_eq!(turn.command_id(), sessions::command_id("send:w1"));
 }
 
-// D30: informs alone start no turn; they wait for the next one.
+// Nothing pending, nothing delivered.
 #[test]
-fn informs_alone_start_no_turn() {
-    let pending = [
-        message("i1", Urgency::Inform),
-        message("i2", Urgency::Inform),
-    ];
-    assert_eq!(deliver(&gate(true, false), &pending), None);
-    assert_eq!(deliver(&gate(true, true), &pending), None);
+fn nothing_pending_delivers_nothing() {
+    assert_eq!(deliver(&gate(true, false), &[]), None);
+    assert_eq!(deliver(&gate(true, true), &[]), None);
 }
 
-// S-b: a turn in flight takes a steer (with the informs before it) and no
-// wake; the steer is the turn's urgency.
+// A turn in flight is acted on by the first steer, urgent or interrupt
+// pending, ALONE: the run's gate judges each message by its own mode, and a
+// wake waits for the turn's end.
 #[test]
-fn a_turn_in_flight_is_given_the_steers_and_the_informs_not_the_wakes() {
+fn a_turn_in_flight_is_given_the_first_message_that_acts_on_it_alone() {
     let pending = [
-        message("w1", Urgency::Wake),
-        message("i1", Urgency::Inform),
-        message("s1", Urgency::Steer),
+        message("w1", Delivery::Wake),
+        message("s1", Delivery::Steer),
+        message("i1", Delivery::Interrupt),
     ];
     let turn = deliver(&gate(true, true), &pending).unwrap();
     assert_eq!(turn.key, "send:s1");
-    assert_eq!(carried(&turn.command), ["i1", "s1"]);
-    assert_eq!(turn.command.urgency, TurnUrgency::Steer);
-    let waiting = [message("w1", Urgency::Wake)];
+    assert_eq!(carried(&turn.command), ["s1"]);
+    assert_eq!(turn.command.delivery, TurnDelivery::Steer);
+    let waiting = [message("w1", Delivery::Wake)];
     assert_eq!(deliver(&gate(true, true), &waiting), None);
+}
+
+// Each acting delivery is told to the run as itself, with its sender.
+#[test]
+fn a_message_that_acts_on_the_turn_in_flight_carries_its_delivery_and_sender() {
+    for (delivery, turn_delivery) in [
+        (Delivery::Steer, TurnDelivery::Steer),
+        (Delivery::Urgent, TurnDelivery::Urgent),
+        (Delivery::Interrupt, TurnDelivery::Interrupt),
+    ] {
+        let sent = PendingMessage {
+            sender: Some(at(OWNER)),
+            ..message("a1", delivery)
+        };
+        let turn = deliver(&gate(true, true), &[sent]).unwrap();
+        assert_eq!(turn.command.delivery, turn_delivery);
+        assert_eq!(
+            turn.command.requester,
+            Some(runs::Requester {
+                project_id: "calm-otter".to_string(),
+                session: OWNER.to_string()
+            })
+        );
+    }
 }
 
 // S-a: no live run, no turn (the wake owed an incarnation; its start runs the
 // policy again).
 #[test]
 fn no_turn_is_queued_without_a_live_run() {
-    let pending = [message("w1", Urgency::Wake)];
+    let pending = [message("w1", Delivery::Wake)];
     assert_eq!(deliver(&gate(false, false), &pending), None);
 }
 
@@ -119,7 +140,10 @@ fn no_turn_is_queued_without_a_live_run() {
 // the run answers it DUPLICATE.
 #[test]
 fn the_same_state_gives_the_same_keyed_turn() {
-    let pending = [message("w1", Urgency::Wake), message("s1", Urgency::Steer)];
+    let pending = [
+        message("w1", Delivery::Wake),
+        message("s1", Delivery::Steer),
+    ];
     assert_eq!(
         deliver(&gate(true, false), &pending),
         deliver(&gate(true, false), &pending)
@@ -128,8 +152,8 @@ fn the_same_state_gives_the_same_keyed_turn() {
         deliver(&gate(true, false), &pending)
             .unwrap()
             .command
-            .urgency,
-        TurnUrgency::Steer
+            .delivery,
+        TurnDelivery::Wake
     );
 }
 
@@ -188,23 +212,25 @@ fn ended(notice_parent: bool) -> IncarnationEnded {
 // its message id its key.
 #[test]
 fn a_childs_end_wakes_its_owner_keyed_by_the_child_and_incarnation() {
-    let every = [Urgency::Inform, Urgency::Wake, Urgency::Steer];
+    let every = [Delivery::Wake, Delivery::Steer, Delivery::Interrupt];
     let sent = notice(&at(CHILD), "kid", &at(OWNER), &ended(true), &every).unwrap();
     assert_eq!(sent.key, format!("notice:{CHILD}:3"));
     assert_eq!(sent.command.message_id, sent.key);
-    assert_eq!(sent.command.urgency, Urgency::Wake);
+    assert_eq!(sent.command.delivery, Delivery::Wake);
     assert_eq!(sent.command.requester, None);
     assert_eq!(sent.cover, session_cover(OWNER).unwrap());
     assert!(sent.command.text.contains("kid"));
-    let inform_only = notice(
-        &at(CHILD),
-        "kid",
-        &at(OWNER),
-        &ended(true),
-        &[Urgency::Inform],
-    )
-    .unwrap();
-    assert_eq!(inform_only.command.urgency, Urgency::Inform);
+    assert_eq!(
+        notice(
+            &at(CHILD),
+            "kid",
+            &at(OWNER),
+            &ended(true),
+            &[Delivery::Steer]
+        ),
+        None,
+        "an owner that takes no wake is told nothing"
+    );
     assert_eq!(
         notice(&at(CHILD), "kid", &at(OWNER), &ended(true), &[]),
         None
@@ -222,11 +248,11 @@ fn a_childs_end_wakes_its_owner_keyed_by_the_child_and_incarnation() {
 // its run, so a redelivery records it once.
 #[test]
 fn the_drains_guidance_is_a_steer_to_the_child_keyed_by_its_run() {
-    let every = [Urgency::Inform, Urgency::Wake, Urgency::Steer];
+    let every = [Delivery::Wake, Delivery::Steer, Delivery::Interrupt];
     let sent = drain_guidance(&at(CHILD), 2, &every).unwrap();
     assert_eq!(sent.key, format!("drain:{CHILD}:2"));
     assert_eq!(sent.command.message_id, sent.key);
-    assert_eq!(sent.command.urgency, Urgency::Steer);
+    assert_eq!(sent.command.delivery, Delivery::Steer);
     assert_eq!(sent.command.text, DRAIN_GUIDANCE);
     assert_eq!(
         DRAIN_GUIDANCE,
@@ -234,11 +260,10 @@ fn the_drains_guidance_is_a_steer_to_the_child_keyed_by_its_run() {
          you will be resumed in this conversation."
     );
     assert_eq!(sent.command.requester, None);
-    assert_eq!(sent.command.supported, every.to_vec());
     assert_eq!(sent.cover, session_cover(CHILD).unwrap());
     assert_eq!(sent.project_id, "calm-otter");
     assert_eq!(
-        drain_guidance(&at(CHILD), 2, &[Urgency::Inform, Urgency::Wake]),
+        drain_guidance(&at(CHILD), 2, &[Delivery::Wake, Delivery::Interrupt]),
         None,
         "an engine that takes no steer is given none"
     );
@@ -438,7 +463,7 @@ fn a_cascade_racing_a_destroy_and_its_redelivery_close_the_child_once() {
 #[test]
 fn a_notice_redelivered_is_one_message() {
     let mut owner = child_stream();
-    let every = [Urgency::Inform, Urgency::Wake, Urgency::Steer];
+    let every = [Delivery::Wake, Delivery::Steer, Delivery::Interrupt];
     // The notice goes to the harness's stream (the child's own here: the
     // stream does not matter to the key; its sender is the user).
     let mut sent_notice = notice(&at(OTHER), "kid", &at(OWNER), &ended(true), &every).unwrap();
@@ -450,6 +475,17 @@ fn a_notice_redelivered_is_one_message() {
     assert_eq!(sent(&mut owner, sent_notice.book()), None);
 }
 
+// A notice to the owner is the daemon's own and is recorded even when the
+// owner has no watch open; the drain's guidance to a child is not.
+#[test]
+fn only_the_owners_notice_is_recorded_for_an_owner_nobody_watches() {
+    let every = [Delivery::Wake, Delivery::Steer, Delivery::Interrupt];
+    let told = notice(&at(OTHER), "kid", &at(OWNER), &ended(true), &every).unwrap();
+    assert!(told.command.record_unwakeable);
+    let guided = drain_guidance(&at(CHILD), 2, &every).unwrap();
+    assert!(!guided.command.record_unwakeable);
+}
+
 // ------------------------------------------------- who a message is from
 
 // A message the daemon minted (a notice, the drain's guidance) is told
@@ -457,7 +493,7 @@ fn a_notice_redelivered_is_one_message() {
 // always told, and no other id is.
 #[test]
 fn a_message_the_daemon_minted_is_told_by_its_id() {
-    let every = [Urgency::Inform, Urgency::Wake, Urgency::Steer];
+    let every = [Delivery::Wake, Delivery::Steer, Delivery::Interrupt];
     let ended_run = ended(true);
     let notice_id = notice(&at(CHILD), "kid", &at(OWNER), &ended_run, &every)
         .unwrap()

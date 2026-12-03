@@ -1,7 +1,7 @@
 //! The pending messages (D28 K3): a read model a projector folds from the
 //! session and run streams. A message is pending from its `MessageSent` on
 //! the recipient session until a `TurnQueued` on one of the session's runs
-//! carries its id; a session's close drops what it still has pending (no turn
+//! (or a `MessagesJoined`) carries its id; a session's close drops what it still has pending (no turn
 //! will carry it: the record of it stays in the stream).
 //!
 //! The streams are caught up one at a time, in no order across them (there is
@@ -30,13 +30,13 @@ use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler};
 use held_projection::{Fill, Held, Lock, Model};
 use runs::{RunEvent, RUN_DOMAIN};
-use sessions::{SessionEvent, SessionRef, Urgency, SESSION_DOMAIN};
+use sessions::{Delivery, SessionEvent, SessionRef, SESSION_DOMAIN};
 
 /// A message sent a session that no turn has carried yet.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PendingMessage {
     pub message_id: String,
-    pub urgency: Urgency,
+    pub delivery: Delivery,
     pub text: String,
     /// The session that sent it; `None`: the user.
     pub sender: Option<SessionRef>,
@@ -134,6 +134,14 @@ impl Pending {
                     .ids
                     .extend(queued.message_ids);
             }
+            // A steer taken into the turn in flight is carried by it.
+            RunEvent::MessagesJoined(joined) => {
+                self.runs
+                    .entry(root.to_vec())
+                    .or_default()
+                    .ids
+                    .extend(joined.message_ids);
+            }
             _ => {}
         }
     }
@@ -147,7 +155,7 @@ impl Pending {
                     .sent
                     .push(PendingMessage {
                         message_id: sent.message_id,
-                        urgency: sent.urgency,
+                        delivery: sent.delivery,
                         text: sent.text,
                         sender: sent.sender,
                         in_reply_to: sent.in_reply_to,
@@ -244,7 +252,7 @@ fn view_of(pending: &Pending, cover: &Cover) -> Option<Any> {
             .into_iter()
             .map(|message| daemon_proto::v1::PendingMessage {
                 message_id: message.message_id,
-                urgency: sessions::urgency_word(message.urgency).to_string(),
+                delivery: sessions::delivery_word(message.delivery).to_string(),
                 text: message.text,
                 sender: String::new(),
                 in_reply_to: message.in_reply_to,

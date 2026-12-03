@@ -222,7 +222,8 @@ fn queue_turn() -> QueueTurn {
         prompt_ref: "prompt:1".to_string(),
         resume: false,
         message_ids: Vec::new(),
-        urgency: crate::TurnUrgency::Wake,
+        delivery: crate::TurnDelivery::Wake,
+        requester: None,
     }
 }
 
@@ -594,6 +595,8 @@ fn a_stop_request_is_recorded_once_and_does_not_end_the_run() {
     let mut run = Run::enqueued();
     let stop = RequestStop {
         reason: "user".to_string(),
+        requester: None,
+        cause: String::new(),
     };
     assert_eq!(run.command(stop.clone()).unwrap().len(), 1);
     assert!(run.command(stop).unwrap().is_empty());
@@ -789,6 +792,8 @@ fn every_fact_applies_in_every_state() {
             let mut run = Run::enqueued();
             run.command(RequestStop {
                 reason: "x".to_string(),
+                requester: None,
+                cause: String::new(),
             })
             .unwrap();
             run
@@ -884,6 +889,8 @@ fn commands_to_a_stream_with_no_run_are_refused() {
     assert_eq!(code, "runs-no-run");
     let stop = RequestStop {
         reason: "x".to_string(),
+        requester: None,
+        cause: String::new(),
     };
     let (code, _) = run.command(stop).unwrap_err();
     assert_eq!(code, "runs-no-run");

@@ -3,7 +3,7 @@
 //! added per hook at p95). A hook asks the daemon ONCE
 //! ([`HookContexts::hook_context`], `DeliverHookContext`), which answers
 //! from its projections with no round awaited: the session's pending
-//! messages of the urgencies the hook delivers, each OFFERED (marked delivered by the
+//! messages of the deliveries the hook delivers, each OFFERED (marked delivered by the
 //! hook's ack after it printed them), then what the session is owed (step 10c U13), joined within the
 //! one budget (`crate::delivery`).
 //!
@@ -21,8 +21,8 @@ use crate::Setup;
 pub(crate) const STALE_WAKE: &str =
     "ctxloom: a wake with no message waiting for it; nothing was sent to the model";
 
-/// The urgencies a prompt delivers.
-pub(crate) const AT_A_PROMPT: &[&str] = &["inform", "wake"];
+/// The deliveries a prompt delivers.
+pub(crate) const AT_A_PROMPT: &[&str] = &["wake"];
 
 /// What one hook carries, as the daemon answered it.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -60,7 +60,7 @@ impl Offered {
 /// hook's bound, as the library reads are.
 pub trait HookContexts {
     /// ONE call for the hook `hook` (the engine's native name): the
-    /// pending messages of `urgencies` (none: no message), offered (nothing
+    /// pending messages of `deliveries` (none: no message), offered (nothing
     /// marked delivered), then what the session is owed, within `budget`
     /// characters. `wake` is the wake the prompt is (empty: none). None
     /// when no session is named or no daemon answered in time (nothing
@@ -68,7 +68,7 @@ pub trait HookContexts {
     fn hook_context(
         &self,
         hook: &str,
-        urgencies: &[&str],
+        deliveries: &[&str],
         wake: &str,
         budget: usize,
     ) -> Option<HookCarried>;
@@ -93,19 +93,19 @@ impl Setup {
         self
     }
 
-    /// What the hook `native` carries: the messages of `urgencies` (with
+    /// What the hook `native` carries: the messages of `deliveries` (with
     /// the wake `wake`) and the owed context, within `budget`; nothing
     /// with no daemon in time.
     pub(crate) fn carried(
         &self,
         native: &str,
-        urgencies: &[&str],
+        deliveries: &[&str],
         wake: &str,
         budget: usize,
     ) -> HookCarried {
         self.hook_contexts
             .as_deref()
-            .and_then(|contexts| contexts.hook_context(native, urgencies, wake, budget))
+            .and_then(|contexts| contexts.hook_context(native, deliveries, wake, budget))
             .unwrap_or_default()
     }
 

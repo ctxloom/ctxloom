@@ -109,6 +109,8 @@ fact-spool.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# The recorded inform the core's upcast test reads.
+sessions = { workspace = true, features = ["test-support"] }
 # `purge`: the destroy's places and purges are tested here, as session-cli's are.
 ctxloom-daemon = { path = ".", features = ["test-support", "purge"] }
 # A domain that consumes the scheduler, so the daemon's scheduler is proven

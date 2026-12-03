@@ -42,7 +42,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
     ctxloom session rename <harp> <title>
     ctxloom session keep <harp> [--undo]
     ctxloom session pause|resume|stop <harp>
-    ctxloom session send <harp> {inform|wake|steer} "<text>"
+    ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>"
     ctxloom session search <word>... [--state live|ended|unknown] [--ended] [--oneshots]
     ctxloom session transcript              (bare: lists)
     ctxloom session transcript list [<harp>]
@@ -105,18 +105,19 @@ Feature: session — the record of what your assistant did, and the tools to pru
       When I run "ctxloom session list --ended --format json"
       Then the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].summary" as "Seeded prompt for amber-swift-owl."
 
-    # D30: a message sent a session waits until a turn carries it (an inform
-    # to an idle session stays there, visibly), and `show` lists what waits,
-    # each with its urgency and the first line of its text; none, no line.
+    # D30: a message sent a session waits until a turn carries it (a wake to a
+    # primary stays there until its next prompt, visibly), and `show` lists
+    # what waits, each with its delivery and the first line of its text; none,
+    # no line.
     Scenario: Showing a session lists the messages no turn has carried yet
       # new: the daemon's one message type (D12, D28) and its pending list (D30); Go had an inbox instead
       Given an initialized ctxloom project
       And a recorded session "amber-swift-owl"
-      And the session "amber-swift-owl" was sent an inform "m1" saying "when you are next on"
+      And the session "amber-swift-owl" was sent a wake "m1" saying "when you are next on"
       When I run "ctxloom session show amber-swift-owl --format text"
       Then the command succeeds
       And the output contains "pending:  1 message no turn has carried yet"
-      And the output contains "m1 (inform): when you are next on"
+      And the output contains "m1 (wake): when you are next on"
 
     # The index says ended; the lock says running. The lock wins in the
     # listing too: ended_at is when the LAST run ended and a resume keeps it,
@@ -368,7 +369,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
   @pending
   Rule: Pending (not built): the answer to a send
 
-    The daemon's `session send` is built and covered, with every urgency, by
+    The daemon's `session send` is built and covered, with every delivery, by
     cli/session_children.feature. What is not built is the answer coming
     back as a message that quotes the question: a child's reply is in its
     transcript (what its hooks heard) and its owner is told only that its

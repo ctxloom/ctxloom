@@ -11,7 +11,6 @@ use crate::error::AppError;
 use crate::identity::Identity;
 
 /// The type URL of a domain message's wire form.
-#[cfg(test)]
 pub(crate) fn url<M: angzarr_embedded::markup::DomainMessage>() -> String {
     <M::Wire as prost::Name>::type_url()
 }

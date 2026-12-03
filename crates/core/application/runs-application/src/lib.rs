@@ -30,6 +30,7 @@ mod gate;
 mod hold;
 mod hook_commands;
 mod identity;
+mod run_gate;
 mod stamp;
 mod user_gate;
 
@@ -52,6 +53,7 @@ pub use hold::{
 };
 pub use hook_commands::{EdgeCommands, EdgeFailure};
 pub use identity::{Identity, Role};
+pub use run_gate::{run_allowlist, ChildEvidence, ChildPlans, RunFacts, RunGate};
 /// The edge port the listener serves the kernel through, for the driving adapter
 /// that holds one without depending on the ports.
 pub use run_ports::Edge;

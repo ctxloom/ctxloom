@@ -24,6 +24,8 @@ use angzarr_embedded::{Domain, Payload};
 
 use run_ports::{Token, TokenHash};
 
+use crate::gate::url;
+
 /// Who the daemon's gate admits: the user, the one principal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct User;
@@ -42,11 +44,6 @@ impl UserGate {
             digest: bearer.hash(),
         }
     }
-}
-
-/// The type URL of a domain message's wire form.
-fn url<M: angzarr_embedded::markup::DomainMessage>() -> String {
-    <M::Wire as prost::Name>::type_url()
 }
 
 /// What the user may send: every command and fact of the session domain,

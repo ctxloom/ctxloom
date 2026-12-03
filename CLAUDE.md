@@ -2860,7 +2860,7 @@ CLI sends the project's name and an ABSOLUTE path (`key-cli` resolves it
 against the caller's directory, the daemon refuses any other), and the key is
 in no request, answer, log or argument vector, the answer naming it by its
 public id. Export writes a NEW 0600 file (an existing file is
-`run-ports-sealing-key-file-exists`, never overwritten), and its directory is synced so the backup survives a power loss and refuses a project
+`run-ports-sealing-key-file-exists`, never overwritten), and its directory is synced so the backup survives a power loss; export refuses a project
 with no key (`-no-key`) without making one; import installs when the project
 has none (the file read must be a regular file of at most 256 bytes: a FIFO, a device or a larger file is `run-ports-sealing-key-file`, naming the path and never the content), is a no-op for the same key and refuses a different one
 (`run-ports-sealing-key-conflict`). `key import --replace`

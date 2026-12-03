@@ -26,6 +26,8 @@ use super::{
 struct Machine {
     markers: Vec<String>,
     runtimes: Vec<RuntimeFacts>,
+    /// What the machine's one rootless selection answers.
+    rootless: Option<String>,
 }
 
 impl ContainerRuntimes for Machine {
@@ -39,6 +41,10 @@ impl ContainerRuntimes for Machine {
 
     fn installed(&self) -> Vec<RuntimeFacts> {
         self.runtimes.clone()
+    }
+
+    fn rootless_runtime(&self) -> Option<String> {
+        self.rootless.clone()
     }
 
     fn shared_fs(&self, runtime: &str, image: &str) -> String {
@@ -187,6 +193,7 @@ fn no_machine() -> Machine {
     Machine {
         markers: Vec::new(),
         runtimes: Vec::new(),
+        rootless: None,
     }
 }
 
@@ -294,6 +301,7 @@ fn check_reports_the_runtime_the_markers_and_the_image() {
             name: "beta".to_string(),
             reachable: true,
         }],
+        rootless: Some("beta".to_string()),
     };
     let images = FakeImages {
         present: vec![("beta".to_string(), "img-mock".to_string())],
@@ -468,6 +476,7 @@ fn beta() -> Machine {
             name: "beta".to_string(),
             reachable: true,
         }],
+        rootless: Some("beta".to_string()),
     }
 }
 
@@ -603,8 +612,17 @@ fn build_with_no_default_engine_is_refused() {
 }
 
 fn machine_of(runtimes: &[(&str, bool)]) -> Machine {
+    machine_rooted(
+        runtimes,
+        runtimes.iter().find(|(_, up)| *up).map(|(n, _)| *n),
+    )
+}
+
+/// A machine whose one rootless selection answers `rootless`.
+fn machine_rooted(runtimes: &[(&str, bool)], rootless: Option<&str>) -> Machine {
     Machine {
         markers: Vec::new(),
+        rootless: rootless.map(str::to_string),
         runtimes: runtimes
             .iter()
             .map(|(name, reachable)| RuntimeFacts {
@@ -776,4 +794,25 @@ fn check_with_no_backend_names_no_image_and_probes_nothing() {
         report.shared_fs,
         "unprobed: no backend names an image to probe with"
     );
+}
+
+// `container build` with no `--runtime` builds under the machine's rootless
+// runtime, the one the daemon starts a rootless child under, though another
+// runtime answers first. `--runtime` still overrides. A machine whose
+// answering runtimes are none rootless builds nothing.
+#[test]
+fn build_with_no_runtime_builds_under_the_rootless_selection_not_the_first_to_answer() {
+    let files = Files::default();
+    let both = [("alpha", true), ("beta", true)];
+    let build = |rootless: Option<&str>, only: Option<&str>| {
+        containers(machine_rooted(&both, rootless), engines(), &files)
+            .build(Some("mock"), only)
+            .map(|report| report.runtime)
+    };
+    assert_eq!(build(Some("beta"), None).unwrap(), "beta");
+    assert_eq!(build(Some("beta"), Some("alpha")).unwrap(), "alpha");
+    assert!(matches!(
+        build(None, None),
+        Err(ContainerError::NoBuildRuntime)
+    ));
 }

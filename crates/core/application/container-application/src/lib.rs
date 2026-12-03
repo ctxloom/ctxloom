@@ -280,8 +280,9 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
     }
 
     /// `container build`: validated before any daemon is touched, then the
-    /// agent image of `backend` built under the first reachable runtime
-    /// (narrowed by `runtime`), unless it is already there. The one command
+    /// agent image of `backend` built under `runtime`, else under the
+    /// machine's rootless runtime (the one a contained child is started
+    /// under), unless it is already there. The one command
     /// that may pull a base image.
     pub fn build(
         &self,
@@ -289,7 +290,15 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
         runtime: Option<&str>,
     ) -> Result<BuildReport, ContainerError> {
         let backend = self.backend(backend)?.ok_or(ContainerError::NoBackend)?;
-        let reachable = self.reachable(runtime)?;
+        let rootless = match runtime {
+            Some(_) => None,
+            None => Some(
+                self.runtimes
+                    .rootless_runtime()
+                    .ok_or(ContainerError::NoBuildRuntime)?,
+            ),
+        };
+        let reachable = self.reachable(runtime.or(rootless.as_deref()))?;
         let runtime = reachable.first().ok_or(ContainerError::NoBuildRuntime)?;
         let choice = self.image_of(&backend).map_err(ContainerError::Adapter)?;
         let built = !self.images.present(&runtime.name, &choice);

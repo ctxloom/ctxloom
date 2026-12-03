@@ -240,6 +240,11 @@ pub trait ContainerRuntimes {
     /// The runtimes installed, in preference order, each probed.
     fn installed(&self) -> Vec<RuntimeFacts>;
 
+    /// The runtime a rootless container runs under: the one selection of it,
+    /// the daemon's start of a contained child and `container build` alike.
+    /// None when no installed runtime that answers is rootless.
+    fn rootless_runtime(&self) -> Option<String>;
+
     /// Whether a container of `image` under `runtime` shares a directory with
     /// the host: `ok`, `mismatch: ...` or `unprobed: ...`.
     fn shared_fs(&self, runtime: &str, image: &str) -> String;

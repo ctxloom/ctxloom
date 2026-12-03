@@ -175,6 +175,10 @@ impl ContainerRuntimes for HostRuntimes {
         ))
     }
 
+    fn rootless_runtime(&self) -> Option<String> {
+        self.rootless_engine().ok().map(|engine| engine.runtime)
+    }
+
     fn shared_fs(&self, runtime: &str, image: &str) -> String {
         self.probe_shared_fs(runtime, image)
     }

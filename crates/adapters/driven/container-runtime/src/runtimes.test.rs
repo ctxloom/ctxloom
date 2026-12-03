@@ -534,3 +534,18 @@ fn no_engine_on_the_path_is_none_installed_for_a_rootless_engine() {
         super::Unavailable::NoneInstalled
     );
 }
+
+// The trait's answer is the one selection: podman though docker answers too.
+#[test]
+fn the_rootless_runtime_is_podman_when_docker_answers_as_well() {
+    if !runs_scripts() {
+        return;
+    }
+    let (fs, bin) = with_engines(ANSWERS, ANSWERS);
+    assert_eq!(
+        runtimes(&fs, &[&bin]).rootless_runtime().as_deref(),
+        Some("podman")
+    );
+    let (fs, bin) = with_engines(ANSWERS, SILENT);
+    assert_eq!(runtimes(&fs, &[&bin]).rootless_runtime(), None);
+}

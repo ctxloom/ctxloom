@@ -647,6 +647,7 @@ dependencies = [
  "file-system",
  "mutants",
  "os",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -877,8 +878,11 @@ version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
  "ctxloom-ports",
+ "file-lock",
  "file-system",
+ "hex",
  "os",
+ "sha2 0.10.9",
 ]
 
 [[package]]

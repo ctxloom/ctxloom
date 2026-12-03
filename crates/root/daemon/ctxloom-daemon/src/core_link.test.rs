@@ -770,8 +770,9 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
             .as_ref()
             .unwrap()
             .checkouts()
-            .token(&tree.root(), path),
-        Some(0)
+            .etag(&tree.root(), path)
+            .as_deref(),
+        Some("y1")
     );
     let cover = book.cover.clone().unwrap();
     let again = core

@@ -95,14 +95,12 @@ fn a_recorded_install_is_written_with_gits_tree_id_and_an_unchanged_file_not_at_
         .expect("recorded");
     store.write_lock("pinned\n").expect("recorded");
     store.write_registry("remotes: {}\n").expect("recorded");
-    let planned: DepsPlanned = super::planned(
-        answer(),
-        (&store.take(), files.as_ref()),
-        &TreeOf,
-        Vec::new(),
-    )
-    .expect("planned");
+    let planned: DepsPlanned =
+        super::planned(answer(), &store.take(), &TreeOf, Vec::new()).expect("planned");
     assert_eq!(planned.lock, None, "an unchanged lock is not written");
+    // Written over a registry that was not there: based on no content.
+    assert_eq!(planned.registry_base, "");
+    assert_eq!(planned.lock_base, library_tree::content_id(b"pinned\n"));
     assert_eq!(planned.registry.as_deref(), Some(&b"remotes: {}\n"[..]));
     assert_eq!(planned.installs.len(), 1);
     let install = &planned.installs[0];
@@ -122,13 +120,12 @@ fn a_recorded_install_is_written_with_gits_tree_id_and_an_unchanged_file_not_at_
     );
     let changed = RecordingDepsFiles::over(Arc::clone(&files));
     changed.write_lock("moved\n").expect("recorded");
-    let planned = super::planned(
-        answer(),
-        (&changed.take(), files.as_ref()),
-        &TreeOf,
-        Vec::new(),
-    )
-    .expect("planned");
+    let planned = super::planned(answer(), &changed.take(), &TreeOf, Vec::new()).expect("planned");
     assert_eq!(planned.lock.as_deref(), Some(&b"moved\n"[..]));
+    assert_eq!(
+        planned.lock_base,
+        library_tree::content_id(b"pinned\n"),
+        "based on the lock as the use case read it from the file"
+    );
     assert_eq!(planned.registry, None);
 }

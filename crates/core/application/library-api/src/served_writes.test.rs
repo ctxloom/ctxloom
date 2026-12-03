@@ -359,7 +359,17 @@ fn test_a_bundle_removal_plans_its_bundle_gone_and_its_preview_nothing() {
     assert_eq!(
         recorder.take(),
         [Planned::BundleGone {
-            bundle: "demo".to_string()
+            bundle: "demo".to_string(),
+            bases: vec![
+                ctxloom_ports::Base {
+                    path: "bundle.yaml".to_string(),
+                    oid: library_tree::content_id(ENVELOPE.1.as_bytes()),
+                },
+                ctxloom_ports::Base {
+                    path: "fragments/example.md".to_string(),
+                    oid: library_tree::content_id(b"EXAMPLE\n"),
+                },
+            ],
         }]
     );
     let answered = delete_bundle::respond(&request, wrote(None));
@@ -637,9 +647,8 @@ fn test_a_bundle_edit_of_the_manifest_alone_is_one_step_and_beside_an_item_is_re
         super::update_bundle::plan(&recording, &plain(), request, true)
             .result
             .unwrap();
-        crate::writes::shape(recorder.take(), |bundle, dir| {
-            library.bundle_files(bundle, dir)
-        })
+        let _ = &library;
+        crate::writes::shape(recorder.take())
     };
     let manifest = bundle_edit(&["description", "version", "tags"], |r| {
         r.bundle.as_mut().unwrap().description = "updated-desc".to_string();
@@ -893,7 +902,7 @@ fn one_layer(
     let layers: Vec<_> = planned
         .iter()
         .filter_map(|p| match p {
-            Planned::Layer { scope, text } => Some((*scope, text.clone())),
+            Planned::Layer { scope, text, .. } => Some((*scope, text.clone())),
             _ => None,
         })
         .collect();
@@ -1332,8 +1341,9 @@ fn test_a_profile_create_under_a_bundle_writes_into_that_bundle() {
         .result
         .unwrap();
     let planned = recorder.take();
-    let [library_application::write::recording::Planned::Changed { bundle, changes }] =
-        &planned[..]
+    let [library_application::write::recording::Planned::Changed {
+        bundle, changes, ..
+    }] = &planned[..]
     else {
         panic!("{planned:?}")
     };
@@ -1604,8 +1614,9 @@ fn test_a_bundle_move_plans_its_one_move_and_answers_where_it_landed_as_typed() 
         .result
         .unwrap();
     let planned = recorder.take();
-    let [library_application::write::recording::Planned::MovedInto { bundle, app_dir }] =
-        &planned[..]
+    let [library_application::write::recording::Planned::MovedInto {
+        bundle, app_dir, ..
+    }] = &planned[..]
     else {
         panic!("{planned:?}")
     };

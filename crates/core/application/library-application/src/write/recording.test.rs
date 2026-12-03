@@ -1,7 +1,7 @@
 //! A use case over the recording library plans its write and writes
 //! nothing; what it planned is the write the use case would have made.
 
-use ctxloom_ports::{Change, Scope};
+use ctxloom_ports::{Base, Change, ConfigFiles, ContentRepo, Scope};
 
 use super::Planned;
 use crate::fakes::{plain, Setup, CONFIG, ENVELOPE};
@@ -42,10 +42,23 @@ fn test_an_edit_of_one_file_is_planned_as_that_change() {
         .unwrap();
     assert_eq!(mem.text("demo", "fragments/rules.md"), None);
     let planned = recorder.take();
-    let [Planned::Changed { bundle, changes }] = &planned[..] else {
+    let [Planned::Changed {
+        bundle,
+        changes,
+        bases,
+    }] = &planned[..]
+    else {
         panic!("{planned:?}")
     };
     assert_eq!(bundle, "demo");
+    // Based on every file of the bundle as it was read.
+    assert_eq!(
+        bases,
+        &[
+            base("bundle.yaml", ENVELOPE.1.as_bytes()),
+            base("fragments/example.md", b"EXAMPLE")
+        ]
+    );
     let [Change::Write(put)] = &changes[..] else {
         panic!("{changes:?}")
     };
@@ -56,14 +69,15 @@ fn test_an_edit_of_one_file_is_planned_as_that_change() {
 fn test_a_claim_given_back_is_no_write() {
     let recorder = super::Recorder::default();
     recorder.claim("notes");
-    recorder.apply("notes", &[]);
-    recorder.remove_bundle("notes");
+    recorder.apply("notes", &[], &[]);
+    recorder.remove_bundle("notes", &[]);
     assert!(recorder.take().is_empty());
-    recorder.remove_bundle("demo");
+    recorder.remove_bundle("demo", &[]);
     assert_eq!(
         recorder.take(),
         [Planned::BundleGone {
-            bundle: "demo".to_string()
+            bundle: "demo".to_string(),
+            bases: Vec::new(),
         }]
     );
 }
@@ -71,23 +85,22 @@ fn test_a_claim_given_back_is_no_write() {
 #[test]
 fn test_a_layer_written_twice_is_its_last_text_and_reads_back_planned() {
     let recorder = super::Recorder::default();
-    recorder.layer(Scope::Home, "a: 1\n");
-    recorder.layer(Scope::Home, "a: 2\n");
+    recorder.layer(Scope::Home, "a: 1\n", "read");
+    recorder.layer(Scope::Home, "a: 2\n", "later");
     assert_eq!(recorder.layer_text(Scope::Home).as_deref(), Some("a: 2\n"));
     assert_eq!(recorder.layer_text(Scope::Project), None);
-    assert_eq!(recorder.take().len(), 1);
+    // The base stays what the first write was based on.
+    let [Planned::Layer { base_oid, .. }] = &recorder.take()[..] else {
+        panic!("one layer")
+    };
+    assert_eq!(base_oid, "read");
 }
 
-#[test]
-fn test_a_bundles_files_are_listed_below_a_directory_of_it() {
-    let (library, _) = world();
-    assert_eq!(
-        library.bundle_files("demo", ""),
-        ["bundle.yaml", "fragments/example.md"]
-    );
-    assert_eq!(library.bundle_files("demo", "fragments/"), ["example.md"]);
-    assert!(library.bundle_files("demo", "skills").is_empty());
-    assert!(library.bundle_files("nobody", "").is_empty());
+fn base(path: &str, bytes: &[u8]) -> Base {
+    Base {
+        path: path.to_string(),
+        oid: library::sha256::hex(bytes),
+    }
 }
 
 // Step 10b U9 (T28): a forced import over a bundle is planned as the old
@@ -104,10 +117,14 @@ fn test_a_forced_import_over_a_bundle_is_planned_as_it_gone_then_a_new_one() {
     assert!(imported.result.is_ok(), "{:?}", imported.result.err());
     assert_eq!(mem.writes(), 0, "{:?}", mem.log());
     let planned = recorder.take();
-    let [Planned::BundleGone { bundle: gone }, Planned::NewBundle { bundle, files }] = &planned[..]
+    let [Planned::BundleGone {
+        bundle: gone,
+        bases,
+    }, Planned::NewBundle { bundle, files }] = &planned[..]
     else {
         panic!("{planned:?}")
     };
+    assert_eq!(bases.len(), 2, "the old bundle's files as read: {bases:?}");
     assert_eq!((gone.as_str(), bundle.as_str()), ("demo", "demo"));
     let mut paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
     paths.sort_unstable();
@@ -194,6 +211,10 @@ fn test_a_bundle_move_into_another_project_is_planned_as_one_move() {
         [Planned::MovedInto {
             bundle: "demo".to_string(),
             app_dir: "/work/other/.ctxloom".to_string(),
+            bases: vec![
+                base("bundle.yaml", ENVELOPE.1.as_bytes()),
+                base("fragments/example.md", b"EXAMPLE"),
+            ],
         }]
     );
 }
@@ -263,9 +284,17 @@ fn test_the_nested_gitignore_is_planned_as_one_file_of_the_tree_when_it_differs(
     assert!(recording.gitignore_install().result.unwrap().written);
     assert_eq!(mem.scaffold_text(".gitignore"), None);
     let planned = recorder.take();
-    let [Planned::TreeFiles { files }] = &planned[..] else {
+    let [Planned::TreeFiles { files, bases }] = &planned[..] else {
         panic!("{planned:?}")
     };
+    // The file was not there when it was planned.
+    assert_eq!(
+        bases,
+        &[Base {
+            path: ".gitignore".to_string(),
+            oid: String::new()
+        }]
+    );
     let [put] = &files[..] else {
         panic!("{files:?}")
     };
@@ -370,4 +399,82 @@ fn a_new_tree_s_engine_is_the_one_asked_and_an_unknown_one_is_refused() {
     let refused = recording.project_init("totally-bogus", &Answered::default());
     assert!(refused.result.is_err());
     assert!(recorder.take().is_empty());
+}
+
+// The base of a write is the id of the bytes the use case READ, not of
+// what the file holds when the write is recorded: the file changing between
+// the two is what the writer then refuses.
+fn scope_with_a_layer(mem: &crate::fakes::Mem) -> Scope {
+    [Scope::Project, Scope::Home]
+        .into_iter()
+        .find(|scope| mem.layer(*scope).unwrap().is_some())
+        .expect("the fixture has a layer")
+}
+
+#[test]
+fn test_a_layer_written_is_based_on_the_text_read_even_if_the_file_changed_since() {
+    let (_, mem) = world();
+    let scope = scope_with_a_layer(&mem);
+    let recorder = super::Recorder::default();
+    let config = super::RecordingConfig {
+        inner: mem.clone(),
+        recorder: recorder.clone(),
+    };
+    let read = config.layer(scope).unwrap().expect("a layer").text;
+    mem.write_layer(scope, "schema_version: 9\nhand: edit\n")
+        .unwrap();
+    config
+        .write_layer(scope, "schema_version: 9\nmine: 1\n")
+        .unwrap();
+    let [Planned::Layer { base_oid, .. }] = &recorder.take()[..] else {
+        panic!("one layer")
+    };
+    assert_eq!(base_oid, &library::sha256::hex(read.as_bytes()));
+}
+
+#[test]
+fn test_a_layer_written_without_being_read_is_based_on_what_is_there_then() {
+    let (_, mem) = world();
+    let scope = scope_with_a_layer(&mem);
+    let recorder = super::Recorder::default();
+    let config = super::RecordingConfig {
+        inner: mem.clone(),
+        recorder: recorder.clone(),
+    };
+    config
+        .write_layer(scope, "schema_version: 9\nmine: 1\n")
+        .unwrap();
+    let [Planned::Layer { base_oid, .. }] = &recorder.take()[..] else {
+        panic!("one layer")
+    };
+    assert_eq!(base_oid, &library::sha256::hex(CONFIG.as_bytes()));
+}
+
+#[test]
+fn test_a_bundle_changed_is_based_on_the_tree_read_even_if_a_file_changed_since() {
+    let (_, mem) = world();
+    let recorder = super::Recorder::default();
+    let content = super::RecordingContent {
+        inner: mem.clone(),
+        recorder: recorder.clone(),
+    };
+    content.read_tree("demo").unwrap();
+    mem.put("demo", "fragments/example.md", "HAND EDIT");
+    content
+        .apply(
+            "demo",
+            &[Change::Write(ctxloom_ports::Put {
+                path: "fragments/example.md".to_string(),
+                bytes: b"MINE".to_vec(),
+                executable: false,
+            })],
+        )
+        .unwrap();
+    let [Planned::Changed { bases, .. }] = &recorder.take()[..] else {
+        panic!("one change")
+    };
+    assert!(
+        bases.contains(&base("fragments/example.md", b"EXAMPLE")),
+        "{bases:?}"
+    );
 }

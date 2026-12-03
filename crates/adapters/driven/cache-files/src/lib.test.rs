@@ -219,3 +219,37 @@ fn an_entry_reaped_between_the_listing_and_the_look_counts_for_no_bytes() {
     );
     assert_eq!(ghosting.measure("cache/context").unwrap(), Some(5));
 }
+
+// What removing a tree takes: each file at or below it, its path below the
+// app dir and the content id of its bytes, in path order; nothing there is
+// no file; one file is itself.
+#[test]
+fn a_tree_is_identified_by_each_of_its_files_and_their_content_ids() {
+    use sha2::{Digest, Sha256};
+    let id = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let (fs, cache) = cache();
+    write(&fs, "cache/context/b.md", "bee");
+    write(&fs, "cache/context/deep/a.md", "ay");
+    let found = cache.identify("cache/context").unwrap();
+    let listed: Vec<(&str, &str)> = found
+        .iter()
+        .map(|base| (base.path.as_str(), base.oid.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("cache/context/b.md", id(b"bee").as_str()),
+            ("cache/context/deep/a.md", id(b"ay").as_str()),
+        ]
+    );
+    let one = cache.identify("cache/context/b.md").unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].oid, id(b"bee"));
+    assert!(cache.identify("cache/nothing").unwrap().is_empty());
+    assert!(cache.identify("../outside").is_err());
+}

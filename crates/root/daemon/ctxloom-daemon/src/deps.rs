@@ -14,7 +14,7 @@ use daemon_api::{ApiError, DepsAnswer, DepsAsk, DepsPlanned, DepsTree};
 use daemon_proto::v1;
 use deps_application::{CreateRequest, Edit, Outcome};
 use deps_files::{ProjectFiles, Recorded, RecordingDepsFiles};
-use deps_ports::{DepsFiles, Remotes, Repository};
+use deps_ports::{Remotes, Repository};
 use surface_files::SurfaceFiles;
 
 /// The deps use cases' writes, each planned as a process at the caller's
@@ -148,7 +148,7 @@ impl daemon_api::DepsPlans for DepsWriters {
             }
         };
         let remotes = ctxloom_compose::compose::git_remotes(&wiring, Arc::clone(&files));
-        planned(answer, (&store.take(), files.as_ref()), &remotes, foreign)
+        planned(answer, &store.take(), &remotes, foreign)
     }
 }
 
@@ -196,20 +196,28 @@ fn pull(
 }
 
 /// What `recorded` would write, as the daemon writes it: the registry and
-/// the lock where they differ from the files (`on_disk`) as they are, each
-/// tree installed with git's id of it (asked of `remotes`).
+/// the lock where they differ from the files as the use case read them,
+/// each with the content id of what it read (the write's base), each tree
+/// installed with git's id of it (asked of `remotes`), each tree taken away
+/// with the files it held.
 pub(crate) fn planned(
     answer: DepsAnswer,
-    (recorded, on_disk): (&Recorded, &dyn DepsFiles),
+    recorded: &Recorded,
     remotes: &dyn Remotes,
     foreign: Vec<daemon_api::ForeignPut>,
 ) -> Result<DepsPlanned, ApiError> {
-    let changed = |written: &Option<String>, now: Result<Option<String>, String>| {
-        let now = now.ok().flatten();
+    let changed = |written: &Option<String>, read: &Option<Option<String>>| {
+        let read = read.clone().flatten();
         written
             .as_ref()
-            .filter(|text| now.as_ref() != Some(*text))
+            .filter(|text| read.as_ref() != Some(*text))
             .map(|text| text.as_bytes().to_vec())
+    };
+    let base = |read: &Option<Option<String>>| {
+        read.clone()
+            .flatten()
+            .map(|text| library_tree::content_id(text.as_bytes()))
+            .unwrap_or_default()
     };
     let installs = recorded
         .installs
@@ -245,10 +253,29 @@ pub(crate) fn planned(
         .collect::<Result<Vec<_>, ApiError>>()?;
     Ok(DepsPlanned {
         answer,
-        registry: changed(&recorded.registry, on_disk.read_registry()),
-        lock: changed(&recorded.lock, on_disk.read_lock()),
+        registry: changed(&recorded.registry, &recorded.registry_read),
+        registry_base: base(&recorded.registry_read),
+        lock: changed(&recorded.lock, &recorded.lock_read),
+        lock_base: base(&recorded.lock_read),
         installs,
-        removed: recorded.removed.clone(),
+        removed: recorded
+            .removed
+            .iter()
+            .map(|path| {
+                let files = recorded
+                    .removed_files
+                    .get(path)
+                    .map_or(&[][..], Vec::as_slice);
+                let bases = files
+                    .iter()
+                    .map(|(file, bytes)| ctxloom_ports::Base {
+                        path: file.clone(),
+                        oid: library_tree::content_id(bytes),
+                    })
+                    .collect();
+                (path.clone(), bases)
+            })
+            .collect(),
         foreign,
     })
 }

@@ -10,8 +10,11 @@ publish.workspace = true
 [dependencies]
 coded-diagnostic.workspace = true
 ctxloom-ports.workspace = true
+file-lock.workspace = true
 file-system.workspace = true
+hex.workspace = true
 os.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 file-system = { workspace = true, features = ["test-support"] }

@@ -16,13 +16,13 @@ fn table() -> Vec<(TypedRefusal, LibraryTreeRejection)> {
         (
             TypedRefusal::of(&PlanStale {
                 path: path(),
-                seen: 3,
-                now: 5,
+                expected: "a1".to_string(),
+                found: "b2".to_string(),
             }),
             LibraryTreeRejection::PlanStale {
                 path: path(),
-                seen: 3,
-                now: 5,
+                expected: "a1".to_string(),
+                found: "b2".to_string(),
             },
         ),
         (

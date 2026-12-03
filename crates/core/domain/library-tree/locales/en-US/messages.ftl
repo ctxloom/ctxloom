@@ -8,7 +8,7 @@
 
 # Step 10b (its texts.md §1): accepted verbatim with 10b's red spec (owner,
 # 2026-11-16, night); raised once 10b sends the commands.
-library-tree-plan-stale = { $path } changed after this change was planned (it was at change { $seen } of this library's record, it is now at change { $now }), so nothing was written
+library-tree-plan-stale = { $path } is not what this change was planned on (it held { $expected }, it holds { $found }), so nothing was written and what is there was kept
 library-tree-plan-stale-fix = look again at what is there now, then run the command again
 library-tree-resource-exists = { $path } already exists, so nothing was created over it
 library-tree-resource-exists-fix = choose another name, or remove the one there first

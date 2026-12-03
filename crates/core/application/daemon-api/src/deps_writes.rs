@@ -27,7 +27,8 @@ use daemon_proto::v1;
 use library_api::writes::{command_book, step_book, Intended, Lands, Shape, Shaped};
 use library_checkout::End;
 use library_tree::{
-    CreateDirectory, Evidence, ForeignFile, RecordTreeInstalled, ReplaceFile, RunSequence, Step,
+    CreateDirectory, DirtyPath, Evidence, ForeignFile, RecordTreeInstalled, ReplaceFile,
+    RunSequence, Step,
 };
 use run_ports::Edge;
 
@@ -102,12 +103,17 @@ pub struct DepsPlanned {
     pub answer: DepsAnswer,
     /// `remotes.yaml` as it would be left; none where it is unchanged.
     pub registry: Option<Vec<u8>>,
+    /// The content id of `remotes.yaml` as the plan read it (empty: no file).
+    pub registry_base: String,
     /// `lock.yaml` as it would be left; none where it is unchanged.
     pub lock: Option<Vec<u8>>,
+    /// The content id of `lock.yaml` as the plan read it (empty: no file).
+    pub lock_base: String,
     /// Each tree installed, in order.
     pub installs: Vec<DepsTree>,
-    /// Each installed tree taken away, below the tree's `.ctxloom`.
-    pub removed: Vec<String>,
+    /// Each installed tree taken away, below the tree's `.ctxloom`, with
+    /// every file it held when the plan recorded it taken away.
+    pub removed: Vec<(String, Vec<ctxloom_ports::Base>)>,
     /// The engine files a consented refresh writes (`deps pull --yes`).
     pub foreign: Vec<ForeignPut>,
 }
@@ -141,14 +147,19 @@ pub(crate) fn tree_points(at: usize, creates: usize) -> Vec<&'static str> {
     points
 }
 
-/// A pull's library steps: its trees, its lock's new id and the token it
-/// was planned against, and each tree it takes away with its token.
-pub(crate) type PullParts<'a> = (&'a [DepsTree], Option<(String, u64)>, &'a [(String, u64)]);
+/// A pull's library steps: its trees, its lock's new id and the id of the
+/// lock it was planned on, and each tree it takes away with the files it
+/// was planned on.
+pub(crate) type PullParts<'a> = (
+    &'a [DepsTree],
+    Option<(String, String)>,
+    &'a [(String, Vec<DirtyPath>)],
+);
 
 /// A pull's or an upgrade's sequence on `tree` under `verb`: a create
 /// step per tree installed (no entries: the cache is presence and
-/// identity, never content), then `lock` (`lock.yaml`'s new id, the token
-/// it was planned against), then each removed tree into the trash and the
+/// identity, never content), then `lock` (`lock.yaml`'s new id, the id it
+/// was planned on), then each removed tree into the trash and the
 /// purge of the sequence's own slot, then each foreign file (its step
 /// path and its new id, listed in the intent).
 pub(crate) fn pull_sequence(
@@ -179,27 +190,27 @@ pub(crate) fn pull_sequence(
             ..step()
         })
         .collect();
-    if let Some((new_oid, seen)) = lock {
+    if let Some((new_oid, base_oid)) = lock {
         steps.push(Step {
             replace: Some(ReplaceFile {
                 foreign: false,
                 name: name.clone(),
                 verb: verb.to_string(),
                 path: LOCK.to_string(),
-                seen_sequence: seen,
+                base_oid,
                 new_oid,
                 evidence: evidence.clone(),
             }),
             ..step()
         });
     }
-    for (path, seen) in removed {
+    for (path, bases) in removed {
         steps.push(Step {
             trash: Some(library_tree::TrashPath {
                 name: name.clone(),
                 verb: verb.to_string(),
                 path: path.clone(),
-                seen_sequence: *seen,
+                bases: bases.clone(),
                 evidence: evidence.clone(),
                 keep: false,
             }),
@@ -221,7 +232,7 @@ pub(crate) fn pull_sequence(
                 name: name.clone(),
                 verb: verb.to_string(),
                 path: path.clone(),
-                seen_sequence: 0,
+                base_oid: String::new(),
                 new_oid: new_oid.clone(),
                 evidence: evidence.clone(),
             }),
@@ -320,19 +331,20 @@ impl<E: Edge + 'static> Api<E> {
             // A remote's write: `remotes.yaml`, one library write.
             let held = observations.held(&landing.observed.tree);
             let Some(bytes) = planned.registry.clone() else {
-                return Ok((answer, held.token(REGISTRY).to_string()));
+                return Ok((answer, held.etag_at(REGISTRY)));
             };
-            if request.validate_only() {
-                return Ok((answer, held.token(REGISTRY).to_string()));
-            }
             let shaped = Shaped {
                 lands: Lands::Content,
                 shape: Shape::Replace {
                     path: REGISTRY.to_string(),
                     bytes,
                     executable: false,
+                    base_oid: planned.registry_base.clone(),
                 },
             };
+            if request.validate_only() {
+                return Ok((answer, shaped.shape.etag()));
+            }
             let (etag, _) = self
                 .carry_out(
                     &landing,
@@ -405,10 +417,11 @@ impl<E: Edge + 'static> Api<E> {
                     path: LOCK.to_string(),
                     bytes: bytes.clone(),
                     executable: false,
+                    base_oid: planned.lock_base.clone(),
                 })
-                .chain(planned.removed.iter().map(|path| Shape::Trash {
+                .chain(planned.removed.iter().map(|(path, bases)| Shape::Trash {
                     path: path.clone(),
-                    files: Vec::new(),
+                    bases: bases.clone(),
                 }))
                 .collect(),
         );
@@ -464,16 +477,24 @@ impl<E: Edge + 'static> Api<E> {
         let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
             detail: "this daemon observes no library".to_string(),
         })?;
-        let held = observations.held(tree);
         let request_id = id.to_string();
         let lock = planned
             .lock
             .as_ref()
-            .map(|bytes| (library_tree::content_id(bytes), held.token(LOCK)));
-        let removed: Vec<(String, u64)> = planned
+            .map(|bytes| (library_tree::content_id(bytes), planned.lock_base.clone()));
+        let removed: Vec<(String, Vec<DirtyPath>)> = planned
             .removed
             .iter()
-            .map(|path| (path.clone(), held.token(path)))
+            .map(|(path, bases)| {
+                let bases = bases
+                    .iter()
+                    .map(|base| DirtyPath {
+                        path: base.path.clone(),
+                        oid: base.oid.clone(),
+                    })
+                    .collect();
+                (path.clone(), bases)
+            })
             .collect();
         let listed: Vec<(String, String)> = foreign
             .iter()

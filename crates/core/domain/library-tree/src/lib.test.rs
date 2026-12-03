@@ -56,10 +56,10 @@ fn each_rejection_names_its_args() {
     assert_eq!(
         names(LibraryTreeRejection::PlanStale {
             path: path(),
-            seen: 1,
-            now: 2
+            expected: "a".to_string(),
+            found: "b".to_string()
         }),
-        ["path", "seen", "now"]
+        ["path", "expected", "found"]
     );
     assert_eq!(
         names(LibraryTreeRejection::ResourceExists { path: path() }),

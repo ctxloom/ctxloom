@@ -33,8 +33,8 @@ fn test_a_write_not_made_ends_the_run_in_its_own_words() {
     let stale = ApiError::Refused(crate::library_refusal(
         &library_tree::LibraryTreeRejection::PlanStale {
             path: "bundles/lore/fragments/rules.distilled.md".to_string(),
-            seen: 3,
-            now: 4,
+            expected: "a".to_string(),
+            found: "b".to_string(),
         },
     ));
     let ended = unwritten(&stale);

@@ -68,6 +68,7 @@ async fn the_key_calls_are_answered_by_the_keys_the_daemon_is_wired_with() {
             project: project.clone(),
             path: path.clone(),
             request_id: "r".to_string(),
+            caller: None,
         })
         .await
         .unwrap();
@@ -77,6 +78,7 @@ async fn the_key_calls_are_answered_by_the_keys_the_daemon_is_wired_with() {
             project,
             path,
             request_id: "r".to_string(),
+            caller: None,
         })
         .await
         .unwrap();
@@ -116,6 +118,7 @@ async fn a_replace_is_answered_by_the_keys_in_a_purge_build() {
             project: "demo".to_string(),
             path: "/in/k".to_string(),
             request_id: "r".to_string(),
+            caller: None,
         })
         .await
         .unwrap();

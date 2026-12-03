@@ -9,6 +9,7 @@ pub mod commands;
 pub mod daemon;
 pub mod interview;
 pub mod isolation;
+pub mod keys;
 pub mod library;
 pub mod mcp;
 pub mod sessions;
@@ -60,6 +61,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         EN_US,
         mcp_server::EN_US,
         container_cli::EN_US,
+        key_cli::EN_US,
         run_cli::EN_US,
     ]);
     sources

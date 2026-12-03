@@ -62,6 +62,7 @@ fn export_of(project: &str, path: &Path) -> v1::ExportSealKeyRequest {
         project: project.to_string(),
         path: path.display().to_string(),
         request_id: "r".to_string(),
+        caller: None,
     }
 }
 
@@ -70,6 +71,7 @@ fn import_of(project: &str, path: &str) -> v1::ImportSealKeyRequest {
         project: project.to_string(),
         path: path.to_string(),
         request_id: "r".to_string(),
+        caller: None,
     }
 }
 
@@ -172,6 +174,7 @@ async fn a_relative_path_is_refused_so_it_is_never_the_daemons_directory() {
             project: "demo".to_string(),
             path: "k".to_string(),
             request_id: "r".to_string(),
+            caller: None,
         })
         .await
         .unwrap_err();
@@ -252,6 +255,7 @@ async fn replace_installs_the_named_key_over_the_one_held() {
             project: "demo".to_string(),
             path: file.display().to_string(),
             request_id: "r".to_string(),
+            caller: None,
         })
         .await
         .unwrap();

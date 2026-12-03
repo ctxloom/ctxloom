@@ -330,6 +330,10 @@ impl DaemonApi for Fake {
         &self,
         r: v1::ExportSealKeyRequest,
     ) -> Result<v1::ExportSealKeyResponse, Called> {
+        assert!(
+            r.caller.is_some(),
+            "a request made for the user carries the caller"
+        );
         self.ask(&format!(
             "export-key {} {} {}",
             r.project, r.path, r.request_id
@@ -343,6 +347,10 @@ impl DaemonApi for Fake {
         &self,
         r: v1::ImportSealKeyRequest,
     ) -> Result<v1::ImportSealKeyResponse, Called> {
+        assert!(
+            r.caller.is_some(),
+            "a request made for the user carries the caller"
+        );
         self.ask(&format!(
             "import-key {} {} {}",
             r.project, r.path, r.request_id

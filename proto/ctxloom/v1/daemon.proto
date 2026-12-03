@@ -1426,6 +1426,8 @@ message ExportSealKeyRequest {
   string path = 2 [(google.api.field_behavior) = REQUIRED];
   // The client's id for this write (AIP-155).
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
 // What an export wrote.
@@ -1443,6 +1445,8 @@ message ImportSealKeyRequest {
   string path = 2 [(google.api.field_behavior) = REQUIRED];
   // The client's id for this write (AIP-155).
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
 // What an import did.
@@ -1461,6 +1465,8 @@ message ReplaceSealKeyRequest {
   string path = 2 [(google.api.field_behavior) = REQUIRED];
   // The client's id for this write (AIP-155).
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
 // What a replacement did.

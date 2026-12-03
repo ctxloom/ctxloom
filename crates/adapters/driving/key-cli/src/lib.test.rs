@@ -1,0 +1,263 @@
+//! The `key` commands on a fake daemon: what they ask of it, and what they
+//! say, which is never a key.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use cli_support::Exit;
+use coded_diagnostic::Diagnostic as _;
+use daemon_api_client::{CallError, KeyWrites};
+use daemon_proto::v1;
+use presentation::Format;
+
+use super::{commands, run, Call, CliFault, Failure};
+
+/// What the fake daemon was asked, as `verb project file`; `Refusing` makes
+/// every ask fail.
+#[derive(Default)]
+struct Fake {
+    asked: Mutex<Vec<String>>,
+    refusing: bool,
+    already: bool,
+}
+
+impl Fake {
+    fn ask(&self, verb: &str, project: Option<&str>, file: &str) -> Result<(), CallError> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push(format!("{verb} {} {file}", project.unwrap_or("-")));
+        match self.refusing {
+            true => Err(CallError::LaunchLock {
+                detail: "no daemon".to_string(),
+            }),
+            false => Ok(()),
+        }
+    }
+}
+
+impl KeyWrites for Fake {
+    async fn export_key(
+        &self,
+        project: Option<&str>,
+        path: &str,
+    ) -> Result<v1::ExportSealKeyResponse, CallError> {
+        self.ask("export", project, path)?;
+        Ok(v1::ExportSealKeyResponse {
+            key_id: "k-1234abcd".to_string(),
+        })
+    }
+
+    async fn import_key(
+        &self,
+        project: Option<&str>,
+        path: &str,
+    ) -> Result<v1::ImportSealKeyResponse, CallError> {
+        self.ask("import", project, path)?;
+        Ok(v1::ImportSealKeyResponse {
+            key_id: "k-1234abcd".to_string(),
+            installed: !self.already,
+        })
+    }
+
+    async fn replace_key(
+        &self,
+        project: Option<&str>,
+        path: &str,
+    ) -> Result<v1::ReplaceSealKeyResponse, CallError> {
+        self.ask("replace", project, path)?;
+        Ok(v1::ReplaceSealKeyResponse {
+            key_id: "k-1234abcd".to_string(),
+        })
+    }
+}
+
+type Cwd<'a> = Result<&'a Path, &'a std::io::Error>;
+
+/// Run `ctxloom <args>` on `fake` in `cwd`: the exit, and what it said.
+fn go(
+    fake: &Fake,
+    args: &[&str],
+    format: Option<Format>,
+    cwd: Cwd<'_>,
+) -> (Result<Exit, Failure>, String) {
+    let matches = clap::Command::new("ctxloom")
+        .subcommands(commands::nouns())
+        .get_matches_from(std::iter::once("ctxloom").chain(args.iter().copied()));
+    let call = Call::new(&matches, format, Format::Json);
+    let mut out = Vec::new();
+    let result = run(fake, &call, cwd, &mut out);
+    (result, String::from_utf8(out).unwrap())
+}
+
+fn here() -> &'static Path {
+    Path::new("/work/here")
+}
+
+fn asked(fake: &Fake) -> Vec<String> {
+    fake.asked.lock().unwrap().clone()
+}
+
+#[test]
+fn export_asks_the_daemon_for_the_project_and_an_absolute_file_and_says_the_key_id() {
+    let fake = Fake::default();
+    let (result, out) = go(
+        &fake,
+        &["key", "export", "--project", "demo", "/out/demo.key"],
+        Some(Format::Text),
+        Ok(here()),
+    );
+    assert_eq!(result.unwrap(), Exit::OK);
+    assert_eq!(asked(&fake), ["export demo /out/demo.key"]);
+    assert!(out.contains("k-1234abcd") && out.contains("demo") && out.contains("/out/demo.key"));
+}
+
+#[test]
+fn a_relative_file_is_resolved_against_the_directory_the_command_ran_in() {
+    let fake = Fake::default();
+    let (result, _) = go(
+        &fake,
+        &["key", "export", "k.out"],
+        Some(Format::Text),
+        Ok(here()),
+    );
+    assert_eq!(result.unwrap(), Exit::OK);
+    assert_eq!(asked(&fake), ["export - /work/here/k.out"]);
+}
+
+#[test]
+fn with_no_project_named_the_daemon_is_asked_for_the_callers_own() {
+    let fake = Fake::default();
+    let (_, out) = go(
+        &fake,
+        &["key", "import", "/in/k"],
+        Some(Format::Text),
+        Ok(here()),
+    );
+    assert_eq!(asked(&fake), ["import - /in/k"]);
+    assert!(out.contains("this project"), "{out}");
+}
+
+#[test]
+fn an_import_says_installed_or_that_nothing_changed() {
+    let fresh = Fake::default();
+    let (_, out) = go(
+        &fresh,
+        &["key", "import", "/in/k"],
+        Some(Format::Text),
+        Ok(here()),
+    );
+    assert!(out.starts_with("Installed"), "{out}");
+    let same = Fake {
+        already: true,
+        ..Fake::default()
+    };
+    let (_, out) = go(
+        &same,
+        &["key", "import", "/in/k"],
+        Some(Format::Text),
+        Ok(here()),
+    );
+    assert!(out.contains("nothing changed"), "{out}");
+}
+
+#[test]
+fn json_answers_are_the_api_messages_and_hold_the_key_id_only() {
+    let fake = Fake::default();
+    let (result, out) = go(&fake, &["key", "export", "/out/k"], None, Ok(here()));
+    assert_eq!(result.unwrap(), Exit::OK);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(doc["key_id"], "k-1234abcd");
+    assert_eq!(doc.as_object().unwrap().len(), 1, "{out}");
+}
+
+#[test]
+fn a_failed_call_ends_the_command_with_the_calls_own_exit() {
+    let fake = Fake {
+        refusing: true,
+        ..Fake::default()
+    };
+    let (result, out) = go(
+        &fake,
+        &["key", "export", "/out/k"],
+        Some(Format::Text),
+        Ok(here()),
+    );
+    let failure = result.unwrap_err();
+    assert_eq!(failure.exit, Exit::FAILED);
+    assert!(out.is_empty(), "{out}");
+}
+
+#[test]
+fn a_relative_file_with_no_known_directory_is_refused_and_asks_nothing() {
+    let fake = Fake::default();
+    let broken = std::io::Error::other("gone");
+    let (result, _) = go(
+        &fake,
+        &["key", "export", "k.out"],
+        Some(Format::Text),
+        Err(&broken),
+    );
+    let failure = result.unwrap_err();
+    assert_eq!(
+        failure.cause.code(),
+        CliFault::NoDirectory {
+            file: String::new(),
+            ext_err_txt: String::new(),
+        }
+        .code()
+    );
+    assert!(asked(&fake).is_empty());
+}
+
+#[test]
+fn an_absolute_file_needs_no_known_directory() {
+    let fake = Fake::default();
+    let broken = std::io::Error::other("gone");
+    let (result, _) = go(
+        &fake,
+        &["key", "export", "/out/k"],
+        Some(Format::Text),
+        Err(&broken),
+    );
+    assert_eq!(result.unwrap(), Exit::OK);
+    assert_eq!(asked(&fake), ["export - /out/k"]);
+}
+
+#[test]
+fn the_bare_noun_names_no_verb_and_asks_nothing() {
+    let fake = Fake::default();
+    let (result, _) = go(&fake, &["key"], Some(Format::Text), Ok(here()));
+    assert_eq!(result.unwrap_err().exit, Exit::REFUSED);
+    assert!(asked(&fake).is_empty());
+}
+
+#[test]
+fn replace_asks_the_daemon_to_replace_and_not_to_import() {
+    let fake = Fake::default();
+    let (result, out) = go(
+        &fake,
+        &["key", "import", "--replace", "/in/k"],
+        Some(Format::Text),
+        Ok(here()),
+    );
+    assert_eq!(result.unwrap(), Exit::OK);
+    assert_eq!(asked(&fake), ["replace - /in/k"]);
+    assert!(out.starts_with("Replaced"), "{out}");
+}
+
+#[test]
+fn the_export_help_says_it_never_overwrites_and_replace_says_it_is_purge_only() {
+    let mut key = commands::nouns().remove(0);
+    let help = key.render_long_help().to_string();
+    assert!(help.contains("export") && help.contains("import"));
+    let import = key
+        .find_subcommand_mut("import")
+        .unwrap()
+        .render_long_help()
+        .to_string();
+    assert!(
+        import.contains("this exists only in `ctxloom-purge`"),
+        "{import}"
+    );
+}

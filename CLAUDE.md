@@ -2846,11 +2846,30 @@ open names the project its value belongs to (`run_ports::Sealing`: the run's,
 the child's target project, a library tree's checkout; the user's settings
 stream is sealed with the launching project's; a project is told by its harp
 or its id alike); a key that cannot be had or made
-refuses to seal or open (`run-ports-sealing-seal`, a project with no
-registered root `run-ports-sealing-no-key`), a trusted `.env`'s key that is no
-key is `run-ports-sealing-bad-key`, naming the project and its file, and nothing is ever
+refuses to seal or open (`run-ports-sealing-seal`; a project that is not
+registered, or has no id, `run-ports-sealing-unregistered`, whose fix is
+`ctxloom init`; a keys directory that cannot be used `run-ports-sealing-no-key`,
+naming the path), a key file that is no key is `run-ports-sealing-bad-key`,
+naming the project and its file, and nothing is ever
 written in the clear instead (a library tree's MCP file is then recorded by
-its content id alone, the home's library, which has no project, always). No
+its content id alone, the home's library, which has no project, always). `ctxloom key
+export [--project P] <file>` and `key import [--project P] <file>` move a
+project's key to and from a file, and the DAEMON does the file I/O
+(`ExportSealKey`, `ImportSealKey`; `ctxloom-daemon`'s `key_files.rs`): the
+CLI sends the project's name and an ABSOLUTE path (`key-cli` resolves it
+against the caller's directory, the daemon refuses any other), and the key is
+in no request, answer, log or argument vector, the answer naming it by its
+public id. Export writes a NEW 0600 file (an existing file is
+`run-ports-sealing-key-file-exists`, never overwritten) and refuses a project
+with no key (`-no-key`) without making one; import installs when the project
+has none, is a no-op for the same key and refuses a different one
+(`run-ports-sealing-key-conflict`). `key import --replace`
+(`ReplaceSealKey`, its own RPC) installs over the project's key and so
+makes what the old key sealed unreadable: it is the `purge` build's alone, so
+the plain CLI knows no such flag and the plain daemon answers UNIMPLEMENTED
+(`scripts/plain-destroy-check.sh`, `scripts/purge-present-check.sh`). Not
+available in the default `ctxloom` build; this exists only in `ctxloom-purge`.
+No
 seal key crosses to the detached daemon's environment (`daemon_env` passes
 none). Only the daemon seals and opens (`ctxloom-sealing`'s
 `ProjectSealing`, over angzarr-sealed: HPKE, each value bound to its

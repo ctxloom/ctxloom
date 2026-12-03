@@ -14,6 +14,7 @@ angzarr-yaml.workspace = true
 cache-files.workspace = true
 container-application.workspace = true
 container-cli.workspace = true
+key-cli.workspace = true
 isolation-application.workspace = true
 held-projection.workspace = true
 worktree-git.workspace = true
@@ -92,6 +93,7 @@ test-support = [
     "sessions-application/test-support",
     "container-application/test-support",
     "container-cli/test-support",
+    "key-cli/test-support",
     "isolation-application/test-support",
     "held-projection/test-support",
     "worktree-git/test-support",

@@ -55,6 +55,7 @@ impl<D: Daemons> KeyWrites for Caller<D> {
             project: self.key_project(project),
             path: path.to_string(),
             request_id: (self.ids)(),
+            caller: Some(self.filled(None)),
         };
         on_daemon!(self, |api| api.export_seal_key(request.clone()).await)
     }
@@ -68,6 +69,7 @@ impl<D: Daemons> KeyWrites for Caller<D> {
             project: self.key_project(project),
             path: path.to_string(),
             request_id: (self.ids)(),
+            caller: Some(self.filled(None)),
         };
         on_daemon!(self, |api| api.import_seal_key(request.clone()).await)
     }
@@ -81,6 +83,7 @@ impl<D: Daemons> KeyWrites for Caller<D> {
             project: self.key_project(project),
             path: path.to_string(),
             request_id: (self.ids)(),
+            caller: Some(self.filled(None)),
         };
         on_daemon!(self, |api| api.replace_seal_key(request.clone()).await)
     }

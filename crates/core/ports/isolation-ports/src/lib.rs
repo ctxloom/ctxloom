@@ -18,6 +18,8 @@ mod chosen;
 mod host_tree;
 mod images;
 mod layers;
+mod maps;
+mod plan_types;
 mod project_maps;
 mod sources;
 #[cfg(test)]
@@ -32,6 +34,11 @@ pub use images::{
 pub use layers::{
     git_dirs, GitDirs, GitLayer, ImplicitMount, LayerAt, LayerMount, LayerMounts, LayerName,
     LayerRefusal, MountLayer,
+};
+pub use maps::plan;
+pub use plan_types::{
+    DroppedMap, Ensure, MountKind, MountPlan, Origin, PlanInput, PlanRefusal, PlannedMount,
+    RunShape, SensitiveSet,
 };
 pub use project_maps::{
     bind, Access, HomeView, MapsFor, MapsIgnored, ProjectMapSource, ProjectMaps, RegisteredIds,
@@ -51,6 +58,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     all.extend(sources::diagnostic_samples());
     all.extend(host_tree::diagnostic_samples());
     all.extend(layers::diagnostic_samples());
+    all.extend(plan_types::diagnostic_samples());
     all.extend(worktree::diagnostic_samples());
     all
 }

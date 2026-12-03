@@ -18,9 +18,9 @@ pub mod test_commands;
 pub mod top;
 
 pub use ctxloom_compose::{
-    capture, checkout, compose, error, frontend, frontend_asks, hook_asks, hook_library,
-    hook_messages, library_build, oneshot, process_env, program, rebind, root_flag, setup, signals,
-    sweep_config,
+    capture, checkout, compose, error, frontend, frontend_asks, hook_asks, hook_input,
+    hook_library, hook_messages, library_build, oneshot, process_env, program, rebind, root_flag,
+    setup, signals, sweep_config,
 };
 pub use ctxloom_compose::{
     checkout_file, checkout_harp, checkout_tree, daemon_sink, engines, fresh_project_harps,

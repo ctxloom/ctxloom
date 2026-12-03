@@ -1464,15 +1464,23 @@ explicit, rcgen's default starts in 1975), and the client's `domain_name` is
 the URL's host. The private key lives in memory in
 `run_ports::HookCertificate` (whose `Debug` withholds it) and goes to
 `hook-listener`'s `TlsIdentity` and nowhere else: never journaled, logged, in
-an environment or in an error. The listener's limits are angzarr's generic
-`Listener` defaults (angzarr `4daccac`; `hook-listener` sets none): a TLS
-handshake within 10 s, an HTTP/2 keepalive ping every 60 s answered within
-20 s, a connection closed after 1 h plus a 30 s grace (never zero: a zero
-grace is `ListenError::ZeroConnectionAgeGrace` at bind, which
-`hook-listener` carries as its bind error's cause), at most 200 streams per
-connection, and no request timeout of the server's own. There is still no
-limit on the number of connections; a request is capped at `hook-listener`'s
-`MAX_REQUEST_BYTES`.
+an environment or in an error. The listener's limits are `hook-listener`'s `Limits`
+(each a named constant with its reason): a request cut at `REQUEST_TIMEOUT`
+(40 min, above the longest client deadline, a destroy's half hour), at most
+`MAX_CONCURRENT_STREAMS` (32) streams per connection and a TLS handshake
+within `TLS_HANDSHAKE_TIMEOUT` (5 s); the rest are angzarr's generic `Listener`
+defaults (angzarr `4daccac`): an HTTP/2 keepalive ping every 60 s answered
+within 20 s, a connection closed after 1 h plus a 30 s grace (never zero: a
+zero grace is `ListenError::ZeroConnectionAgeGrace` at bind, which
+`hook-listener` carries as its bind error's cause). There is still no limit on
+the number of connections or on the calls in flight per connection (angzarr's
+`Listener` has neither; a gap to close there). A request to the coordinator
+is capped at `hook-listener`'s `MAX_REQUEST_BYTES` and one to the `Ctxloom`
+service at `daemon-api-grpc`'s `MAX_REQUEST_BYTES` (4 MiB), both refused
+undecoded; a caller holds at most `MAX_WATCHES_PER_PRINCIPAL` (64) watch
+streams open (`RESOURCE_EXHAUSTED` past it); a hook reads at most
+`MAX_HOOK_INPUT_BYTES` (16 MiB) of its payload from stdin, and a longer one
+is refused `ctxloom-compose-hook-input-too-large` (exit 48).
 Revisit trigger: agents run in containers (a per-container bearer and real
 scopes return there; angzarr's `Gate`/`Allowlist`/`Principal` seam and
 `container_runtime::bind_for` are kept for it). A one-shot child's model can read the same
@@ -3796,6 +3804,16 @@ its full name (`projects/<its project>/sessions/<harp>`, the launch's
 answer); a bare harp is the caller's project's. Its asks are the root's
 project's (Q-A, U4).
 
+### What a project's data may point at (owner ruling, accepted risk)
+
+A project's `devcontainer.json` `dockerfile` and `context` may resolve
+OUTSIDE the project, and `ctxloom container build` sends that context to the
+engine; a project config's `ctxloom+file:///<abs>` bundle reference reads
+another local repository into the model's context. Both are allowed as
+project data by the owner's choice ("if the user wants to use an ex-repo
+containerfile/dockerfile or mapping, they can"), in both builds. The page is
+`docs/config/project-data.md`.
+
 ## Approvals (step 8 U4, ruling 142; plan `approvals-trust-step8.plan.md` §0)
 
 Step 8 U4 adds three crates: `core/wire/approvals-proto` (from
@@ -3840,6 +3858,20 @@ the resume's cost, which grows faster than the sources' history (the
 daemon's start over 1000 settled asks takes over a second; angzarr-
 embedded's quadratic resume is being fixed upstream), is the daemon's
 alone: a CLI command's core start is under a millisecond at any history.
+
+An ask journals what a person must read to judge it, never more
+(`approvals::bounded(tool, input)`): a Bash call's `command`, masked of
+token-shaped text (`secret-mask`, the one mask every recorded tool text goes
+through) and cut to 4 KiB; the PATH alone of Write, Edit, MultiEdit and
+NotebookEdit (their bodies are never kept); any other tool's input with each
+string in it masked, cut to 4 KiB. `input_bytes` and `input_sha256` are those
+of the whole raw input. Events journaled before this kept the raw first 4 KiB
+and still decode (the shape is unchanged). Known gap: the options' `rule`
+(`Bash(<command>)`) carries the command unmasked, because `allow-always`
+writes it as the permission rule; and `secret-mask` is entropy-based, so a
+low-entropy secret (`password=hunter2`) is not seen. `ctxloom-purge` can
+remove a session and with it its journal; the store keeps prompts and is not
+for sharing.
 
 The daemon serves `CreateApproval` (D10: the session's run, engine, agent
 and `approval_timeout` are the child it hosts, daemon-application's `Asker`,

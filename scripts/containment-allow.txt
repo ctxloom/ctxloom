@@ -17,3 +17,4 @@ crates/root/compose/ctxloom-compose/src/devcontainer.rs | G2 | reads devcontaine
 
 # --- test code, fixtures and features, by path (owner ruling 2026-12-02) ---
 *.test.rs | * | test: unit test files (the `#[path = "x.test.rs"] mod tests` convention) assert on the words the production code takes from the boundary
+docs/config/project-data.md | G2 | the page documents what a project's devcontainer.json dockerfile and context may point at, which is named by those words

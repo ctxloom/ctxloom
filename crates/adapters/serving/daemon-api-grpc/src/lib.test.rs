@@ -970,6 +970,76 @@ async fn a_watch_without_the_user_bearer_is_unauthenticated() {
     assert_eq!(status.code(), Code::Unauthenticated);
 }
 
+/// `serve`, with at most `watches` watch streams open at once.
+async fn serve_limited(calls: Arc<Scripted>, watches: usize) -> Channel {
+    let token = run_token();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let service = crate::service_limited(calls, UserGate::new(&token), watches);
+    tokio::spawn(
+        Server::builder()
+            .add_service(service)
+            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener)),
+    );
+    Channel::from_shared(format!("http://{addr}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap()
+}
+
+fn session_watch() -> Request<v1::WatchSessionRequest> {
+    with_bearer(
+        v1::WatchSessionRequest {
+            name: "projects/calm-otter/sessions/amber-swift-owl".to_string(),
+        },
+        BEARER,
+    )
+}
+
+// A caller holds a bounded number of watch streams open: past the cap the
+// next is RESOURCE_EXHAUSTED, whichever watch it is, and a stream that ends
+// gives its place back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn watches_past_the_cap_are_refused_and_an_ended_one_gives_its_place_back() {
+    let mut client = CtxloomClient::new(serve_limited(Arc::default(), 2).await);
+    let first = client.watch_session(session_watch()).await.unwrap();
+    let _second = client.watch_session(session_watch()).await.unwrap();
+    let refused = client.watch_session(session_watch()).await.unwrap_err();
+    assert_eq!(refused.code(), Code::ResourceExhausted);
+    let other_watch = client
+        .watch_run(with_bearer(v1::WatchRunRequest::default(), BEARER))
+        .await
+        .unwrap_err();
+    assert_eq!(other_watch.code(), Code::ResourceExhausted);
+    drop(first);
+    let mut admitted = None;
+    for _ in 0..100 {
+        match client.watch_session(session_watch()).await {
+            Ok(stream) => {
+                admitted = Some(stream);
+                break;
+            }
+            Err(status) => {
+                assert_eq!(status.code(), Code::ResourceExhausted);
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        }
+    }
+    assert!(admitted.is_some(), "the ended watch's place is given back");
+}
+
+// Calls that are not watches are never counted against the cap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_call_that_is_no_watch_is_answered_while_the_watches_are_full() {
+    let mut client = CtxloomClient::new(serve_limited(Arc::default(), 1).await);
+    let _held = client.watch_session(session_watch()).await.unwrap();
+    client
+        .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
+        .await
+        .unwrap();
+}
+
 /// A session's signals as the scripted `WatchSession` streams them.
 // The terminal wake: WatchSession streams its tail's signals (the opening
 // one, then each keepalive again) behind the user bearer as every call is, on

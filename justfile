@@ -895,6 +895,7 @@ selftest:
     @{{TOP}}/scripts/one-writer-check.selftest.sh
     @{{TOP}}/scripts/projector-check.selftest.sh
     @{{TOP}}/scripts/containment-check.selftest.sh
+    @{{TOP}}/scripts/destroy-checks.selftest.sh
     @if [ -e {{TOP}}/.dev ]; then just dev::selftest; fi
     @{{TOP}}/scripts/path-deps-check.selftest.sh
     @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' {{TOP}}/scripts/unused-deps-check.selftest.sh

@@ -2674,8 +2674,9 @@ temporary home: no test reaches the real account), and
 can share one); a client passes both to the daemon it spawns. Cost, for the
 plain-build probe: a plain build has no override, so
 `scripts/plain-destroy-check.sh`'s API probe takes the account's real lock
-and writes its real discovery file, and so runs in CI alone (`CI` set) and is
-skipped, and said, elsewhere. The daemon advertises itself in
+and writes its real discovery file, and so runs in CI (`CI` set), or elsewhere only with
+`CTXLOOM_PROBE_ACCOUNT_DAEMON=1`; without either the check FAILS (a check that cannot probe
+never passes; `scripts/destroy-checks.selftest.sh` holds both destroy checks to that). The daemon advertises itself in
 the discovery file beside the lock, `daemon.discovery`: one
 `ctxloom.v1.Discovery` in protobuf's binary encoding (S5;
 `daemon-proto`, `run_ports::Discovery`'s codec, format 1; the old

@@ -21,17 +21,21 @@
 # the daemon logs (`-k`: nothing is trusted here, only a status read back),
 # presenting the bearer read from the daemon's discovery file (its field 5,
 # a 64-hex string: the bytes `*@` then the hex; given to curl from a 0600
-# file, never on its command line); skipped, and said, where curl cannot
-# speak HTTP/2.
+# file, never on its command line).
+#
+# A check that cannot probe FAILS (exit 1): no binary, a binary that cannot
+# list its own sessions (nothing it says about the destroy verbs means
+# anything), curl without HTTP/2, or an API probe outside CI that was not
+# asked for. The probe takes the account's real daemon lock, so outside CI it
+# runs only with CTXLOOM_PROBE_ACCOUNT_DAEMON=1.
 #
 # Usage: plain-destroy-check.sh <ctxloom binary>
 # Silent on a pass; on a failure the first line is the summary, then what the
 # binary said; exit 1.
 set -euo pipefail
-bin=${1:?usage: plain-destroy-check.sh <ctxloom binary>}
-# Windows names the binary <name>.exe (cargo's target/debug/ctxloom.exe).
-[ -f "$bin.exe" ] && bin=$bin.exe
-bin=$(realpath "$bin")
+# shellcheck source=destroy-check-lib.sh
+. "$(dirname "$0")/destroy-check-lib.sh"
+resolve_binary plain-destroy-check "${1:?usage: plain-destroy-check.sh <ctxloom binary>}"
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
 # On Windows (SYSTEMROOT set; never on unix, where nothing is added) the
@@ -45,7 +49,9 @@ if [ -n "$root" ]; then
 fi
 ctxloom() { (cd "$home" && env -i PATH="$PATH" HOME="$home" TMPDIR="$home" ${windows[@]+"${windows[@]}"} "$bin" "$@"); }
 
-help=$(ctxloom session --help 2>&1) || true
+rc=0
+help=$(ctxloom session --help 2>&1) || rc=$?
+require_askable plain-destroy-check "$help" "$rc"
 for verb in remove purge sweep; do
     rc=0
     said=$(ctxloom session "$verb" amber-swift-owl --yes --format text 2>&1) || rc=$?
@@ -80,18 +86,20 @@ fi
 
 # The API probe (M5).
 if ! curl --version 2>/dev/null | grep -qi 'http2'; then
-    echo "plain-destroy-check: curl cannot speak HTTP/2; the API probe is skipped" >&2
-    exit 0
+    echo "plain-destroy-check: curl cannot speak HTTP/2, so the API probe cannot run, and a check that cannot probe does not pass"
+    exit 1
 fi
 # One daemon per OS USER: the plain daemon's single-instance lock and its
 # discovery file are the ACCOUNT's (`<account home>/.ctxloom/daemon/`), and a
 # plain build has no override, so the probe's daemon takes the account's real
-# lock and writes its real discovery file. Only in CI (`CI` set, as GitHub's
-# runners set it), where the account is the runner's; elsewhere skipped, and
-# said, so a build on her machine never touches her account's daemon.
-if [ -z "${CI:-}" ]; then
-    echo "plain-destroy-check: the API probe runs in CI alone (it takes the account's daemon lock); skipped" >&2
-    exit 0
+# lock and writes its real discovery file. Runs in CI (`CI` set, as GitHub's
+# runners set it), where the account is the runner's, or where
+# CTXLOOM_PROBE_ACCOUNT_DAEMON=1 consents to it; otherwise the check
+# fails, so a build on her machine never touches her account's daemon by
+# accident and never passes without the probe.
+if [ -z "${CI:-}" ] && [ "${CTXLOOM_PROBE_ACCOUNT_DAEMON:-}" != 1 ]; then
+    echo "plain-destroy-check: the API probe cannot run outside CI (it takes the account's daemon lock), and a check that cannot probe does not pass; set CTXLOOM_PROBE_ACCOUNT_DAEMON=1 to run it here"
+    exit 1
 fi
 if [ -n "$root" ]; then
     account=$(cygpath -u "${USERPROFILE:?}")
@@ -107,8 +115,8 @@ log="$home/.ctxloom/daemon/daemon.log"
 endpoint=""
 for _ in $(seq 1 200); do
     endpoint=$( { sed -n 's/.*serving at \(https:[^ ]*\).*/\1/p' "$log" 2>/dev/null || true; } | tail -1)
-
     [ -n "$endpoint" ] && break
+    kill -0 "$daemon" 2>/dev/null || break
     sleep 0.05
 done
 if [ -z "$endpoint" ]; then

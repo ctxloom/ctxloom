@@ -1,7 +1,7 @@
 //! A session's files, through the file-system seam: its directory,
-//! `<project>/.ctxloom/sessions/<harp>/` (the session home and the engine's
-//! native history; no transcript file, owner ruling 87a), its lock inside
-//! it (`session.lock`, step 10 U9).
+//! `<ctxloom home>/projects/<project id>/sessions/<harp>/` (the session home
+//! and the engine's native history; no transcript file, owner ruling 87a);
+//! its lock is beside the sessions, not inside one ([`session_ports::lock_path`]).
 //!
 //! - the native history's last activity is its newest file mtime: not a
 //!   directory's own, not a symlink's (Go: `TranscriptActivity`);
@@ -9,8 +9,8 @@
 //!   ephemeral ones (the engine homes, the locks, the worktrees, the
 //!   scratch): a purge runs no git, so a worktree is untouched by
 //!   construction, not by a filter applied after;
-//! - a removal takes the session's directory whole, its lock inside it
-//!   (owner ruling 94b), into the checkout's trash (step 10b O2, the
+//! - a removal takes the session's directory whole, and its lock beside it
+//!   (owner ruling 94b), into the ctxloom home's trash (step 10b O2, the
 //!   daemon's atomic operation); here it is only measured, never following
 //!   a link out of it.
 
@@ -46,28 +46,35 @@ const CONVERSATION: [&str; 1] = ["native"];
 /// The sessions' files under one project.
 pub struct SessionDirs {
     fs: Arc<dyn Fs>,
-    project: PathBuf,
+    home: PathBuf,
+    project_id: String,
 }
 
 impl SessionDirs {
-    /// The session directories of the project directory `project`, read
-    /// through `fs`.
-    pub fn new(fs: Arc<dyn Fs>, project: impl Into<PathBuf>) -> SessionDirs {
+    /// The session directories of project `project_id` under the ctxloom
+    /// home `home`, read through `fs`.
+    pub fn new(
+        fs: Arc<dyn Fs>,
+        home: impl Into<PathBuf>,
+        project_id: impl Into<String>,
+    ) -> SessionDirs {
         SessionDirs {
             fs,
-            project: project.into(),
+            home: home.into(),
+            project_id: project_id.into(),
         }
     }
 
-    /// `<project>/.ctxloom/sessions/<harp>`.
+    /// `<home>/projects/<project id>/sessions/<harp>`
+    /// ([`session_ports::session_dir`]).
     pub fn dir(&self, harp: &str) -> PathBuf {
-        self.project.join(".ctxloom").join("sessions").join(harp)
+        session_ports::session_dir(&self.home, &self.project_id, harp)
     }
 
-    /// `<project>/.ctxloom/sessions/<harp>/session.lock`, inside the
-    /// directory ([`session_ports::lock_path`]).
+    /// `<home>/projects/<project id>/locks/<harp>.lock`
+    /// ([`session_ports::lock_path`]).
     pub fn lock_path(&self, harp: &str) -> PathBuf {
-        session_ports::lock_path(&self.dir(harp))
+        session_ports::lock_path(&self.home, &self.project_id, harp)
     }
 }
 
@@ -119,7 +126,7 @@ impl SessionDirs {
             match entry.kind {
                 Kind::Dir if top_level && EPHEMERAL.contains(&rel.as_str()) => {}
                 Kind::Dir => self.files_under(&path, root, found)?,
-                Kind::File if top_level && (rel == SIDECAR || rel == session_ports::LOCK_FILE) => {}
+                Kind::File if top_level && rel == SIDECAR => {}
                 Kind::File => {
                     let bytes = self
                         .fs

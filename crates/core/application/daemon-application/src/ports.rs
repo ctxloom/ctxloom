@@ -189,16 +189,17 @@ pub trait ChildPlans: Send + Sync {
 /// (`run_ports::SessionRecords`), so a hosted child's home is set up by the
 /// same code.
 pub trait ChildHomes: Send + Sync {
-    /// The session directories of the project at `project_dir`.
-    fn records(&self, project_dir: &str) -> Box<dyn SessionRecords>;
+    /// The session directories of the project `project_id`
+    /// (`<ctxloom home>/projects/<id>/sessions`).
+    fn records(&self, project_id: &str) -> Box<dyn SessionRecords>;
 
-    /// Take the lock of session `harp` in the project at `project_dir`
-    /// (`<project>/.ctxloom/sessions/<harp>/session.lock`, the platform's file lock,
+    /// Take the lock of session `harp` in the project `project_id`
+    /// (`<ctxloom home>/projects/<id>/locks/<harp>.lock`, the platform's file lock,
     /// at once or not at all), held for the hosted child's life, so its
     /// session reads live and no sweep (a one-shot's launcher's included)
     /// takes it for lost while its host holds it. Why not, when it cannot
     /// be had (another holds it: the session runs elsewhere).
-    fn hold_session(&self, project_dir: &str, harp: &str) -> Result<HeldLock, String>;
+    fn hold_session(&self, project_id: &str, harp: &str) -> Result<HeldLock, String>;
 }
 
 /// Where a hosted child works (owner s4-Q11): its agent's `workspace`, the

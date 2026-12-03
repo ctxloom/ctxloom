@@ -95,7 +95,8 @@ impl Fixture {
     fn adapter(&self) -> GitWorkspaces {
         GitWorkspaces::new(
             fs(),
-            &self.project,
+            &self.home,
+            PROJECT_ID,
             Some(worktrees_root(&self.home, PROJECT_ID)),
             crate::fixtures::env(),
         )
@@ -106,10 +107,10 @@ impl Fixture {
         session_worktrees(&self.home, PROJECT_ID, harp)
     }
 
-    /// The project's own sessions directory, where a session's directory
-    /// and its lock are.
+    /// The project's sessions directory in the home, where a session's
+    /// directory is.
     fn sessions(&self) -> PathBuf {
-        self.project.join(".ctxloom").join("sessions")
+        self.home.join("projects").join(PROJECT_ID).join("sessions")
     }
 
     fn request(&self, harp: &str, agent: &str) -> Request {
@@ -354,36 +355,12 @@ fn a_session_is_known_by_its_directory() {
     assert!(!ws.session_known("../escape").unwrap());
 }
 
-// A session whose directory holds nothing but its lock (one that wrote
-// nothing else in it, as the test seed's) is known by it.
-#[test]
-fn a_session_is_known_by_its_lock_alone() {
-    let f = Fixture::new();
-    mkdirs(f.sessions().join("amber-swift-owl"));
-    put(
-        f.sessions().join("amber-swift-owl").join("session.lock"),
-        "",
-    );
-    let ws = f.adapter();
-    assert!(ws.session_known("amber-swift-owl").unwrap());
-    assert!(!ws.session_known("nobody").unwrap());
-}
-
-// A session whose checkouts outlive its directory in the project is still
-// known by them.
-#[test]
-fn a_session_is_known_by_its_checkouts_alone() {
-    let f = Fixture::new();
-    f.prepared("amber-swift-owl", "reviewer");
-    assert!(f.adapter().session_known("amber-swift-owl").unwrap());
-}
-
 // A wiring with no project has no checkouts directory: nothing is listed.
 #[test]
 fn workspaces_with_no_checkouts_directory_list_none() {
     let f = Fixture::new();
     f.prepared("amber-swift-owl", "reviewer");
-    let ws = GitWorkspaces::new(fs(), &f.project, None, crate::fixtures::env());
+    let ws = GitWorkspaces::new(fs(), &f.home, PROJECT_ID, None, crate::fixtures::env());
     assert!(ws.scratch(None).unwrap().is_empty());
     assert!(ws.scratch(Some("amber-swift-owl")).unwrap().is_empty());
 }

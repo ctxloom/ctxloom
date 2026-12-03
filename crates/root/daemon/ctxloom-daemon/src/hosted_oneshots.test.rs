@@ -59,7 +59,7 @@ fn every_runs_launcher_parks_its_turns() {
     let bare = run_launcher::Launcher::new(
         core.edge(),
         host_launcher::HostLauncher::default(),
-        session_files::SessionDirs::new(Arc::clone(&fs), dir.root().to_path_buf()),
+        session_files::SessionDirs::new(Arc::clone(&fs), dir.root().join("home"), "calm-otter"),
         Vec::new(),
         "daemon:1".to_string(),
         Arc::new(run_ports::TestSealing),
@@ -68,7 +68,8 @@ fn every_runs_launcher_parks_its_turns() {
     assert!(!bare.parks_turns(), "a new launcher parks nothing");
     let workspaces = Arc::new(worktree_git::GitWorkspaces::new(
         Arc::clone(&fs),
-        dir.root().to_path_buf(),
+        dir.root().join("home"),
+        "calm-otter",
         None,
         Arc::new(::process_env::EnvSnapshot::of(Vec::<(&str, &str)>::new())),
     ));

@@ -128,9 +128,9 @@ impl ChildHomes for NoHomes {
         Box::new(run_launcher::fakes::MemoryRecords::default())
     }
 
-    fn hold_session(&self, project_dir: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
+    fn hold_session(&self, project_id: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
         Ok(run_ports::HeldLock::new(
-            format!("{project_dir}/.ctxloom/sessions/{harp}/session.lock"),
+            format!("/home/u/.ctxloom/projects/{project_id}/locks/{harp}.lock"),
             (),
         ))
     }

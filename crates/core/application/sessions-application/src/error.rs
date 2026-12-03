@@ -325,7 +325,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(Refusal::LockHeld {
             harp: harp(),
-            lock: "C:/work/.ctxloom/sessions/amber-swift-owl/session.lock".to_string(),
+            lock: "C:/home/u/.ctxloom/projects/p-1/locks/amber-swift-owl.lock".to_string(),
         }),
         Box::new(RemovedNothing {
             command: "ctxloom session remove amber-swift-owl --yes".to_string(),

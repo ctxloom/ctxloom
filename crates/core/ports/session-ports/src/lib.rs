@@ -51,24 +51,28 @@ pub trait ProjectStores {
     ) -> impl Future<Output = Result<Option<&Self::Store>, StoreError>> + Send;
 }
 
-/// The file name of a session's lock, inside its directory (step 10 U9,
-/// T28): the directory and its lock are renamed as one.
-pub const LOCK_FILE: &str = "session.lock";
-
-/// Where a session's lock is: `<session dir>/session.lock`, the one place
-/// its path is formed (every adapter that takes, probes or names it asks
-/// here).
-pub fn lock_path(session_dir: &std::path::Path) -> std::path::PathBuf {
-    session_dir.join(LOCK_FILE)
+/// A project's entry in the ctxloom home: `<home>/projects/<project id>`.
+fn project_entry(home: &std::path::Path, project_id: &str) -> std::path::PathBuf {
+    home.join("projects").join(project_id)
 }
 
-/// The project a session's lock (as [`lock_path`] forms it under
-/// `<project>/.ctxloom/sessions/<harp>/`) is of; none for a path too short
-/// to be one.
-pub fn lock_project(lock: &std::path::Path) -> Option<&std::path::Path> {
-    lock.ancestors()
-        .nth(4)
-        .filter(|dir| !dir.as_os_str().is_empty())
+/// Where a session's directory is: `<home>/projects/<project id>/sessions/<harp>`,
+/// in the ctxloom home and keyed by the project-id marker's id, so a moved
+/// repository keeps its sessions and nothing a child writes is in the
+/// repository. The one place the path is formed.
+pub fn session_dir(home: &std::path::Path, project_id: &str, harp: &str) -> std::path::PathBuf {
+    project_entry(home, project_id).join("sessions").join(harp)
+}
+
+/// Where a session's lock is: `<home>/projects/<project id>/locks/<harp>.lock`,
+/// beside the sessions directory and in no session's own, because the child's
+/// home is writable and a lock inside it would be a read-only file under a
+/// writable grant. The one place its path is formed (every adapter that
+/// takes, probes or names it asks here).
+pub fn lock_path(home: &std::path::Path, project_id: &str, harp: &str) -> std::path::PathBuf {
+    project_entry(home, project_id)
+        .join("locks")
+        .join(format!("{harp}.lock"))
 }
 
 /// What a session's liveness lock says: the lock and nothing else, never the
@@ -149,8 +153,9 @@ pub struct FileItem {
     pub bytes: u64,
 }
 
-/// A session's files: its directory, `<project>/.ctxloom/sessions/<harp>/`,
-/// and the lock beside it. No transcript file is among them (owner ruling
+/// A session's files: its directory,
+/// `<home>/projects/<project id>/sessions/<harp>/` ([`session_dir`]), and
+/// the lock beside it ([`lock_path`]). No transcript file is among them (owner ruling
 /// 87a).
 ///
 /// Synchronous: file I/O through the file-system seam.
@@ -168,8 +173,8 @@ pub trait SessionFiles {
     fn survey(&mut self, harp: &str) -> Result<Vec<FileItem>, Report>;
 
     /// The bytes of every regular file under `harp`'s session directory
-    /// (its lock inside it too), never following a link: what its removal
-    /// frees (step 10b O2: the directory is taken into the checkout's trash,
+    /// never following a link: what its removal frees (step 10b O2: the
+    /// directory is taken into the ctxloom home's trash,
     /// then purged, never removed here). None there is 0.
     fn size(&mut self, harp: &str) -> Result<u64, Report>;
 }

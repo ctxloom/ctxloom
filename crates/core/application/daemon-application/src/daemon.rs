@@ -131,6 +131,7 @@ pub(crate) struct Child<'a> {
 
 /// What a child's spawn is told beside its plan.
 struct Spawn<'a> {
+    project_id: &'a str,
     at: &'a RunAt,
     harp: &'a str,
     name: &'a str,
@@ -1479,7 +1480,7 @@ impl<E: Edge + 'static> Daemon<E> {
         };
         // Its session's lock, held for its life (U6): one another holds is
         // a session running elsewhere, tried again later.
-        let session_lock = match self.homes.hold_session(project_dir, harp) {
+        let session_lock = match self.homes.hold_session(project_id, harp) {
             Ok(held) => held,
             Err(why) => {
                 if self.complained.insert(format!("session-lock:{run}")) {
@@ -1628,6 +1629,7 @@ impl<E: Edge + 'static> Daemon<E> {
         let started = self.spawn_child(
             &hosted_engine,
             Spawn {
+                project_id,
                 at: &at,
                 harp,
                 name: &name,
@@ -1972,6 +1974,7 @@ impl<E: Edge + 'static> Daemon<E> {
         String,
     > {
         let Spawn {
+            project_id,
             at,
             harp,
             name,
@@ -1987,7 +1990,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // child's home gets what every session's does (the engine's merge,
         // its seeds, her git identity, and what the engine was composed
         // with: her own settings, the program its callbacks run).
-        let mut records = self.homes.records(project_dir);
+        let mut records = self.homes.records(project_id);
         // The one launch (T10): set up, the child's command, the permits,
         // its program found, the batch and length checks, as every launch's.
         let request = run_launcher::LaunchRequest {

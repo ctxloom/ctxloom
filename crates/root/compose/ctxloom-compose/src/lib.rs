@@ -327,8 +327,8 @@ impl Wiring {
     }
 
     /// The project directory: the one holding the app dir found (the home
-    /// where there is no project). A session's directory is
-    /// `<project>/.ctxloom/sessions/<harp>`.
+    /// where there is no project). A session's directory is not in it:
+    /// it is `<home>/projects/<project id>/sessions/<harp>`.
     pub fn project_dir(&self) -> PathBuf {
         let app = self.locate().1;
         app.path
@@ -365,24 +365,29 @@ impl Wiring {
     pub fn sessions(&self) -> Sessions {
         let environment = self.environment();
         let registry = || registry(Arc::clone(&self.fs), environment.clone(), HarpNames);
-        let project = self.project_dir();
-        // The project's checkouts are under ctxloom's home, by its id (owner
-        // ruling 2026-11-12, Q1); a directory that is no project, or whose id
-        // cannot be read, has none.
-        let worktrees = registry()
+        // The project's checkouts and sessions are under ctxloom's home, by
+        // its id (owner ruling 2026-11-12, Q1; 2026-12-03); a directory that
+        // is no project, or whose id cannot be read, has no checkouts, so
+        // no session of it is looked up and its id is left empty.
+        let id = registry()
             .for_read(None)
             .ok()
             .flatten()
-            .map(|known| isolation_ports::worktrees_root(&self.home, &known.id));
+            .map(|known| known.id);
+        let worktrees = id
+            .as_deref()
+            .map(|id| isolation_ports::worktrees_root(&self.home, id));
+        let id = id.unwrap_or_default();
         Sessions {
             worktrees: Worktrees::new(
                 GitWorkspaces::new(
                     Arc::clone(&self.fs),
-                    project.clone(),
+                    &self.home,
+                    id.clone(),
                     worktrees,
                     Arc::clone(&self.env),
                 ),
-                LockFiles::new(Arc::clone(&self.fs), project.clone()),
+                LockFiles::new(Arc::clone(&self.fs), &self.home, id),
             ),
         }
     }

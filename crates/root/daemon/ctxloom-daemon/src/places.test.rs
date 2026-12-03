@@ -31,15 +31,16 @@ fn the_purge_age_is_read_from_the_registered_root() {
     assert_eq!(settings.purge_age().unwrap(), Some("45d".to_string()));
 }
 
-// A session's files are its project's session directory.
+// A session's files are in the ctxloom home, under its project's id
+// (landlock design 8A), not in the project.
 #[test]
-fn a_sessions_files_are_its_projects() {
+fn a_sessions_files_are_its_projects_in_the_home() {
     let root = fixtures::root();
-    let project = root.root().join("work/calm");
-    let dir = project.join(".ctxloom/sessions/amber-swift-owl");
+    let home = root.root().join("home");
+    let dir = session_ports::session_dir(&home, "calm-otter", "amber-swift-owl");
     fixtures::mkdirs(dir.join("native"));
     fixtures::put_mode(dir.join("design-notes.md"), "notes", 0o644);
-    let mut files = places(&root).files(&project.display().to_string());
+    let mut files = places(&root).files("calm-otter");
     let rels: Vec<String> = files
         .survey("amber-swift-owl")
         .unwrap()
@@ -97,12 +98,15 @@ fn a_sessions_checkout_under_the_account_home_is_found_and_spared() {
     let root = fixtures::root();
     let home = root.root().join("home");
     let project = root.root().join("work/calm");
-    fixtures::mkdirs(project.join(".ctxloom/sessions/amber-swift-owl"));
-    fixtures::put_mode(
-        project.join(".ctxloom/sessions/amber-swift-owl/session.lock"),
-        "",
-        0o644,
-    );
+    fixtures::mkdirs(&project);
+    fixtures::mkdirs(session_ports::session_dir(
+        &home,
+        "calm-otter",
+        "amber-swift-owl",
+    ));
+    let lock = session_ports::lock_path(&home, "calm-otter", "amber-swift-owl");
+    fixtures::mkdirs(lock.parent().unwrap());
+    fixtures::put_mode(lock, "", 0o644);
     fixtures::put_mode(project.join("README.md"), "calm", 0o644);
     git(&project, &["init", "-q"]);
     git(&project, &["add", "README.md"]);

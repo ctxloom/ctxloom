@@ -411,7 +411,7 @@ impl Harness<'_> {
         if let Some(loadout) = &seed.loadout {
             run_book(now, loadout_book(&session_cover, id, loadout)).await?;
         }
-        self.plant_files(seed)?;
+        self.plant_files(seed, &project.id)?;
         Ok(uuid::Uuid::from_bytes(id).to_string())
     }
 
@@ -432,9 +432,8 @@ impl Harness<'_> {
     /// files; each backdated to the session's end, as
     /// Go's `backdateSessionDir` does, so a session that ENDED then looks
     /// untouched since.
-    fn plant_files(&self, seed: &Seed) -> Result<(), TestError> {
-        let sessions_dir = self.project_dir().join(".ctxloom/sessions");
-        let dir = sessions_dir.join(&seed.harp);
+    fn plant_files(&self, seed: &Seed, project_id: &str) -> Result<(), TestError> {
+        let dir = session_ports::session_dir(self.home(), project_id, &seed.harp);
         let mut written = Vec::new();
         let mut write = |path: &Path, body: &str| -> Result<(), TestError> {
             if let Some(parent) = path.parent() {
@@ -452,7 +451,7 @@ impl Harness<'_> {
             write(&dir.join(rel), "authored\n")?;
         }
         if seed.lock_free {
-            let lock = session_ports::lock_path(&sessions_dir.join(&seed.harp));
+            let lock = session_ports::lock_path(self.home(), project_id, &seed.harp);
             if let Some(parent) = lock.parent() {
                 self.fs()
                     .create_dir_all(parent, Mode::from_bits(0o755))

@@ -785,7 +785,7 @@ async fn start(
         pending: kept.pending.clone().unwrap_or_default(),
         board: kept.board.clone().unwrap_or_default(),
         hosting: Arc::clone(shared) as Arc<dyn daemon_api::Hosting>,
-        states: Arc::new(Locks(Arc::clone(fs))),
+        states: Arc::new(Locks::new(fs, home)),
         harps: Arc::new(FreshHarps),
         about: about(&stamp, seconds_now(), pace),
     })
@@ -1392,7 +1392,7 @@ fn launcher(
             user_home,
         }),
         sealing: Arc::clone(sealing),
-        homes: Box::new(Homes(Arc::clone(fs))),
+        homes: Box::new(Homes::new(fs, home)),
         ears: Box::new(Pumps::new(
             tokio::runtime::Handle::current(),
             wake,
@@ -2039,20 +2039,33 @@ fn daemon_certificate() -> Result<run_ports::HookCertificate, String> {
     .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
 }
 
-/// A session's state, from its liveness lock in its project.
-struct Locks(Arc<dyn Fs>);
+/// A session's state, from its liveness lock in its project, in the ctxloom
+/// home.
+struct Locks {
+    fs: Arc<dyn Fs>,
+    home: PathBuf,
+}
+
+impl Locks {
+    fn new(fs: &Arc<dyn Fs>, home: &Path) -> Locks {
+        Locks {
+            fs: Arc::clone(fs),
+            home: home.to_path_buf(),
+        }
+    }
+}
 
 impl daemon_api::SessionStates for Locks {
-    fn lock(&self, project_dir: &str, harp: &str) -> String {
-        liveness::LockFiles::new(Arc::clone(&self.0), project_dir)
+    fn lock(&self, project_id: &str, harp: &str) -> String {
+        liveness::LockFiles::new(Arc::clone(&self.fs), &self.home, project_id)
             .path(harp)
             .display()
             .to_string()
     }
 
-    fn state(&self, project_dir: &str, harp: &str) -> session_index::State {
+    fn state(&self, project_id: &str, harp: &str) -> session_index::State {
         use session_ports::{Liveness, LockState};
-        let mut locks = liveness::LockFiles::new(Arc::clone(&self.0), project_dir);
+        let mut locks = liveness::LockFiles::new(Arc::clone(&self.fs), &self.home, project_id);
         match locks.lock_state(harp) {
             LockState::Held => session_index::State::Live,
             LockState::Free => session_index::State::Ended,
@@ -2226,25 +2239,39 @@ impl daemon_application::WallClock for SystemClock {
     }
 }
 
-/// A child's session directory in its project: `session-files`'.
-struct Homes(Arc<dyn Fs>);
+/// A child's session directory in its project, in the ctxloom home:
+/// `session-files`'.
+struct Homes {
+    fs: Arc<dyn Fs>,
+    home: PathBuf,
+}
+
+impl Homes {
+    fn new(fs: &Arc<dyn Fs>, home: &Path) -> Homes {
+        Homes {
+            fs: Arc::clone(fs),
+            home: home.to_path_buf(),
+        }
+    }
+}
 
 impl ChildHomes for Homes {
-    fn records(&self, project_dir: &str) -> Box<dyn SessionRecords> {
+    fn records(&self, project_id: &str) -> Box<dyn SessionRecords> {
         Box::new(SessionDirs::new(
-            Arc::clone(&self.0),
-            PathBuf::from(project_dir),
+            Arc::clone(&self.fs),
+            self.home.clone(),
+            project_id,
         ))
     }
 
     /// Its session's lock, `liveness`' (the platform's file lock), the
     /// sessions directory made first.
-    fn hold_session(&self, project_dir: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
+    fn hold_session(&self, project_id: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
         use session_ports::SessionLock;
-        let mut locks = liveness::LockFiles::new(Arc::clone(&self.0), project_dir);
+        let mut locks = liveness::LockFiles::new(Arc::clone(&self.fs), &self.home, project_id);
         let path = locks.path(harp);
         if let Some(dir) = path.parent() {
-            self.0
+            self.fs
                 .create_dir_all(dir, os::Mode::from_bits(0o755))
                 .map_err(|e| e.to_string())?;
         }
@@ -2283,7 +2310,8 @@ impl daemon_application::ChildWorkspaces for Workspaces {
         };
         Arc::new(worktree_git::GitWorkspaces::new(
             Arc::clone(&self.fs),
-            PathBuf::from(project_dir),
+            &self.home,
+            project_id,
             Some(isolation_ports::worktrees_root(&self.home, project_id)),
             env,
         ))

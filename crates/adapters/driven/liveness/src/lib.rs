@@ -2,7 +2,7 @@
 //! (release/0.7).
 //!
 //! The signal is an EXCLUSIVE FILE LOCK that the session-owning process holds
-//! on `<project>/.ctxloom/sessions/<harp>/session.lock` for as long as it runs,
+//! on `<home>/projects/<project id>/locks/<harp>.lock` for as long as it runs,
 //! INSIDE the session directory (`session_ports::lock_path`, step 10 U9: the
 //! two move as one). A probe tries the lock:
 //!
@@ -29,26 +29,33 @@ use file_system::{Fs, Kind, Open};
 use os::LockKind;
 use session_ports::{Held, Liveness, LockError, LockState, SessionLock};
 
-/// Liveness over the lock files under one project.
+/// Liveness over the lock files of one project's sessions.
 pub struct LockFiles {
     fs: Arc<dyn Fs>,
-    project: PathBuf,
+    home: PathBuf,
+    project_id: String,
 }
 
 impl LockFiles {
-    /// The locks under the project directory `project`, read through `fs`.
-    pub fn new(fs: Arc<dyn Fs>, project: impl Into<PathBuf>) -> LockFiles {
+    /// The locks of project `project_id` under the ctxloom home `home`,
+    /// read through `fs`.
+    pub fn new(
+        fs: Arc<dyn Fs>,
+        home: impl Into<PathBuf>,
+        project_id: impl Into<String>,
+    ) -> LockFiles {
         LockFiles {
             fs,
-            project: project.into(),
+            home: home.into(),
+            project_id: project_id.into(),
         }
     }
 
-    /// Where `harp`'s lock is: inside its directory,
-    /// `<project>/.ctxloom/sessions/<harp>/session.lock`
+    /// Where `harp`'s lock is, beside the sessions and in none of them:
+    /// `<home>/projects/<project id>/locks/<harp>.lock`
     /// ([`session_ports::lock_path`]).
     pub fn path(&self, harp: &str) -> PathBuf {
-        session_ports::lock_path(&self.project.join(".ctxloom").join("sessions").join(harp))
+        session_ports::lock_path(&self.home, &self.project_id, harp)
     }
 }
 

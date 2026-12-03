@@ -10,8 +10,8 @@
 //! a preview shares) and recorded as `SessionRemovalIntended` with its
 //! steps ([`sessions::REMOVAL_STEPS`]); then each step carried out and
 //! recorded done (`RecordRemovalStepDone`): the worktrees (reclaim's, made
-//! just before the intent, so recorded done at once), the directory (its
-//! lock inside) renamed into its checkout's `state/trash/<request id>/`
+//! just before the intent, so recorded done at once), the directory and
+//! its lock beside it renamed into the ctxloom home's `state/trash/<request id>/`
 //! ([`Places::operations`]), the streams purged, the trash slot removed. A
 //! retry of a removal still open resumes it at the first step not done,
 //! never judged again; one done is answered applied from the store's facts
@@ -28,6 +28,7 @@
 //! which carries its plan, so the client says what was not done.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use angzarr_embedded::v1::{Cover, DeliveryOutcome, Uuid};
@@ -55,8 +56,12 @@ use daemon_api_contract::{ApiError, ApiRefusal};
 /// A project's places a removal reaches, by its directory (the root's):
 /// its sessions' files and locks, its scratch worktrees, its configuration.
 pub trait Places: Send + Sync {
-    /// The session directories of the project at `project_dir`.
-    fn files(&self, project_dir: &str) -> Box<dyn SessionFiles + Send>;
+    /// The session directories of the project `project_id`, in the ctxloom
+    /// home.
+    fn files(&self, project_id: &str) -> Box<dyn SessionFiles + Send>;
+    /// The ctxloom home: the tree a session's directory is trashed within,
+    /// so the rename stays on the directory's own filesystem tree.
+    fn home(&self) -> std::path::PathBuf;
     /// The scratch worktrees of the project `project_id` at `project_dir`
     /// (its checkouts are under ctxloom's home, by the id), git run in the
     /// caller's environment `env` (S7).
@@ -71,9 +76,24 @@ pub trait Places: Send + Sync {
     fn settings(&self, root: &str, env: &[(String, String)]) -> Box<dyn SweepConfig + Send>;
     /// Now: the retention's and the purge age's instant.
     fn now(&self) -> Timestamp;
-    /// The atomic operations on a project's tree (its `.ctxloom`): a
+    /// The atomic operations on a tree (the ctxloom home): a
     /// removal's trash, and the purge of its slot (O2).
     fn operations(&self) -> std::sync::Arc<dyn ctxloom_ports::Operations>;
+}
+
+/// A session's directory, relative to the ctxloom home
+/// (`session_ports::session_dir` under it).
+fn session_dir_rel(project_id: &str, harp: &str) -> String {
+    rel_of(&session_ports::session_dir(Path::new(""), project_id, harp))
+}
+
+/// A session's lock, relative to the ctxloom home.
+fn lock_rel(project_id: &str, harp: &str) -> String {
+    rel_of(&session_ports::lock_path(Path::new(""), project_id, harp))
+}
+
+fn rel_of(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// The daemon's one store, as a destroy purges a stream of it whole.
@@ -286,14 +306,14 @@ impl<E: Edge + 'static> Removing<'_, E> {
 impl<E: Edge + 'static> Removals for Removing<'_, E> {
     async fn remove(&mut self, request: RemoveRequest) -> Result<Removal, AppError> {
         let record = self.find(request.project.as_deref(), &request.harp)?;
-        let mut files = self.api.places().files(&record.project_dir);
+        let mut files = self.api.places().files(&record.project_id);
         let plan = plan(files.survey(&record.harp).map_err(AppError::Files)?);
         let last_active = files.last_active(&record.harp).map_err(AppError::Files)?;
         let lock = self
             .api
             .parts
             .states
-            .state(&record.project_dir, &record.harp);
+            .state(&record.project_id, &record.harp);
         let now = self.api.places().now();
         let evidence = evidence(
             &record,
@@ -506,7 +526,7 @@ impl<E: Edge + 'static> Api<E> {
         start: u32,
         removing: &Removing<'_, E>,
     ) -> Result<u64, AppError> {
-        let tree = format!("{}/.ctxloom", removed.project_dir.trim_end_matches('/'));
+        let tree = self.places().home().display().to_string();
         let operations = self.places().operations();
         let operate = |operation: ctxloom_ports::Operation| {
             operations
@@ -538,10 +558,14 @@ impl<E: Edge + 'static> Api<E> {
                             .worktrees(Some(&removed.harp), true);
                     }
                 }
-                "trash" => operate(ctxloom_ports::Operation::Trash {
-                    path: format!("sessions/{}", removed.harp),
-                    bases: None,
-                })?,
+                "trash" => {
+                    for path in [
+                        session_dir_rel(&removed.project_id, &removed.harp),
+                        lock_rel(&removed.project_id, &removed.harp),
+                    ] {
+                        operate(ctxloom_ports::Operation::Trash { path, bases: None })?;
+                    }
+                }
                 "purge" => {
                     if let Some(record) = record {
                         destroyed += removing.purge_streams(record).await?;

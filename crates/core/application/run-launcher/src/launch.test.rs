@@ -59,7 +59,7 @@ fn request(kind: LaunchKind) -> LaunchRequest {
         effort: String::new(),
         settings: Default::default(),
         child_permissions: Default::default(),
-        session_lock: "/work/proj/.ctxloom/sessions/amber-swift-owl/session.lock".to_string(),
+        session_lock: "/home/u/.ctxloom/projects/p-1/locks/amber-swift-owl.lock".to_string(),
     }
 }
 
@@ -231,7 +231,7 @@ fn each_kind_is_driven_by_its_own_command() {
     let spec = child.child.expect("a child's spec");
     assert_eq!(
         spec.home,
-        "/work/proj/.ctxloom/sessions/amber-swift-owl/home"
+        "/home/u/.ctxloom/projects/p-1/sessions/amber-swift-owl/home"
     );
     assert_eq!(child.launch.args, vec![spec.context_path.clone()]);
     assert!(matches!(
@@ -605,7 +605,7 @@ fn a_launch_names_its_run_home_lock_and_checkout() {
     assert_eq!(launch.engine, "fake");
     assert_eq!(
         launch.session_home,
-        "/work/proj/.ctxloom/sessions/amber-swift-owl/home"
+        "/home/u/.ctxloom/projects/p-1/sessions/amber-swift-owl/home"
     );
     assert_eq!(launch.session_lock, asked.session_lock);
     let placed = made.placed.expect("placed");

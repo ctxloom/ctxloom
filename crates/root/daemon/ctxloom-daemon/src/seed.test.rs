@@ -24,6 +24,24 @@ fn seed() -> Seed {
     }
 }
 
+/// The id of the project the seed planted into.
+fn project_id(world: &World) -> String {
+    use ports::ProjectIdentity;
+    let wiring = world.wiring();
+    ctxloom_compose::registry(wiring.fs(), wiring.environment(), harp_names::HarpNames)
+        .for_read(None)
+        .ok()
+        .flatten()
+        .map(|known| known.id)
+        .expect("the seed registered its project")
+}
+
+/// The seeded session's directory: in the ctxloom home, under its project.
+fn session_dir(world: &World) -> std::path::PathBuf {
+    let wiring = world.wiring();
+    session_ports::session_dir(wiring.home(), &project_id(world), HARP)
+}
+
 fn ago(secs: u64) -> SystemTime {
     SystemTime::now() - Duration::from_secs(secs)
 }
@@ -43,16 +61,17 @@ fn near(at: SystemTime, expected: SystemTime) {
 fn the_seed_plants_the_sessions_files_backdated_to_its_end() {
     let world = World::new("seed-files");
     Harness(&world.wiring()).seed_session(&seed()).unwrap();
-    // The seed marks the project in the work directory's `.ctxloom`, which
-    // is then the project's directory.
-    let sessions = world.work().join(".ctxloom/sessions");
-    let dir = sessions.join(HARP);
+    let dir = session_dir(&world);
     assert!(!fs().exists(&dir.join("transcripts")).unwrap());
     assert_eq!(
         fs().read_to_string(&dir.join("notes/plan.md")).unwrap(),
         "authored\n"
     );
-    let lock = dir.join("session.lock");
+    // The lock is beside the sessions, in the ctxloom home, not in the
+    // session's directory (landlock design 8A).
+    let wiring = world.wiring();
+    let lock = session_ports::lock_path(wiring.home(), &project_id(&world), HARP);
+    assert!(fs().exists(&lock).unwrap());
     for path in [dir.join("notes/plan.md"), lock] {
         near(fs().metadata(&path).unwrap().modified, ago(3600));
     }
@@ -66,11 +85,7 @@ fn a_session_that_never_ended_keeps_its_files_as_they_were_written() {
         ..seed()
     };
     Harness(&world.wiring()).seed_session(&live).unwrap();
-    let authored = world
-        .work()
-        .join(".ctxloom/sessions")
-        .join(HARP)
-        .join("notes/plan.md");
+    let authored = session_dir(&world).join("notes/plan.md");
     near(
         fs().metadata(&authored).unwrap().modified,
         SystemTime::now(),

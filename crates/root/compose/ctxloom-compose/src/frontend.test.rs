@@ -8,7 +8,7 @@ use prost::Message;
 use run_application::frontend::Report;
 use run_ports::{Delivery, Launch, LaunchKind, Stdio, TurnCommand};
 
-use super::{external_id_of, project_of, report_book, reported_of, StopCause};
+use super::{external_id_of, report_book, reported_of, StopCause};
 
 const RUN: &str = "0195f0a4-7b1e-7000-8000-000000000001";
 const SESSION: &str = "0195f0a4-7b1e-7000-8000-000000000002";
@@ -21,7 +21,7 @@ fn launch() -> Launch {
     launch.at.session = SESSION.to_string();
     launch.at.harp = "amber-quiet-heron".to_string();
     launch.at.incarnation = 1;
-    launch.session_lock = "/work/.ctxloom/sessions/amber-quiet-heron.lock".to_string();
+    launch.session_lock = "/home/u/.ctxloom/projects/p-1/locks/amber-quiet-heron.lock".to_string();
     launch
 }
 
@@ -80,21 +80,6 @@ fn each_report_is_its_run_s_fact_keyed_as_the_launcher_keys_its_own() {
     for book in [started, exited, failed] {
         assert_eq!(book.cover.expect("a cover").domain, runs::RUN_DOMAIN);
     }
-}
-
-#[test]
-fn the_lock_s_project_is_three_up_from_it() {
-    let wiring = crate::Wiring::new(std::sync::Arc::new(process_env::EnvSnapshot::from_parts(
-        os::host().flavor(),
-        Ok(std::path::PathBuf::from("/elsewhere")),
-        std::path::PathBuf::from("/tmp"),
-        Vec::new(),
-    )));
-    let Ok(wiring) = wiring else { return };
-    assert_eq!(
-        project_of(&launch(), &wiring),
-        std::path::PathBuf::from("/work")
-    );
 }
 
 // Slice 4: what a report's one attempt came to, as the frontend is told it.

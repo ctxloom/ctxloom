@@ -109,15 +109,20 @@ pub struct Driven<L> {
 impl Driven<HostLauncher> {
     /// The engine started on this host, stopped by `stop`, each program
     /// found on its own PATH by the host's rules (PATHEXT on Windows); the
-    /// session's lock taken here.
+    /// session's lock, of the project `project_id`, taken here.
     pub fn here(
         wiring: &Wiring,
+        project_id: &str,
         stop: host_launcher::Stop,
         sealing: Arc<dyn run_ports::Sealing>,
     ) -> Driven<HostLauncher> {
         Driven {
             runner: HostLauncher::stopped_by(stop).searching(wiring.fs()),
-            locks: Box::new(liveness::LockFiles::new(wiring.fs(), wiring.project_dir())),
+            locks: Box::new(liveness::LockFiles::new(
+                wiring.fs(),
+                wiring.home(),
+                project_id,
+            )),
             sealing,
             holder: None,
         }
@@ -147,6 +152,7 @@ where
         holder,
     } = driven;
     let project_dir = wiring.project_dir();
+    let project_id = project.id.clone();
     // The engines' callbacks run the client's binary, by its file name, and
     // its directory leads their PATH (owner rulings 163, 2026-11-18).
     let LaunchEngines { claude, opencode } = launch_engines(wiring, &program.name);
@@ -155,14 +161,15 @@ where
     let worktrees = isolation_ports::worktrees_root(wiring.home(), &project.id);
     let workspaces = Arc::new(worktree_git::GitWorkspaces::new(
         wiring.fs(),
-        project_dir.clone(),
+        wiring.home(),
+        project_id.clone(),
         Some(worktrees.clone()),
         Arc::clone(wiring.env()),
     ));
     let launcher = Launcher::new(
         core.edge(),
         runner,
-        SessionDirs::new(wiring.fs(), project_dir.clone()),
+        SessionDirs::new(wiring.fs(), wiring.home(), project_id.clone()),
         vec![claude as Arc<dyn Engine>, opencode as Arc<dyn Engine>],
         holder.unwrap_or_else(|| holder_of(wiring)),
         Arc::clone(&sealing),
@@ -181,7 +188,11 @@ where
         names: Box::new(HarpNames),
         enqueuer,
         launcher,
-        dirs: Box::new(SessionDirs::new(wiring.fs(), project_dir.clone())),
+        dirs: Box::new(SessionDirs::new(
+            wiring.fs(),
+            wiring.home(),
+            project_id.clone(),
+        )),
         sealing,
         place: Place {
             project_dir: path_text(&project_dir),
@@ -192,7 +203,11 @@ where
             worktrees: path_text(&worktrees),
         },
         env: run_env(wiring.env(), wiring.home()),
-        links: Box::new(SessionDirs::new(wiring.fs(), project_dir.clone())),
+        links: Box::new(SessionDirs::new(
+            wiring.fs(),
+            wiring.home(),
+            project_id.clone(),
+        )),
         os: wiring.os_name().to_string(),
         locks,
         git_user: git_user(wiring, &project_dir),

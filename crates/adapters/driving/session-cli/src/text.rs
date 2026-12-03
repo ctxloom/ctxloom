@@ -25,12 +25,9 @@ pub enum Text {
     LabelAllowOnce,
     /// A claude ask's `allow-session`, for `rule`.
     LabelAllowSession { rule: String },
-    /// A claude ask's `allow-always`, written into the agent's permissions.
-    LabelAllowAlways {
-        rule: String,
-        agent: String,
-        engine: String,
-    },
+    /// A claude ask's `allow-always`, kept by claude in the repo's
+    /// `.claude/settings.local.json`.
+    LabelAllowAlways { rule: String },
     /// A claude ask's `deny`.
     LabelDeny,
     /// `session approvals` with nothing waiting.
@@ -51,25 +48,8 @@ pub enum Text {
     },
     /// How an ask is answered.
     AnswerWith { ask: String },
-    /// An `allow-always`'s preview, its first line.
-    AlwaysWould {
-        ask: String,
-        rule: String,
-        path: String,
-    },
-    /// An `allow-always`'s preview, how to apply it.
-    AlwaysApply { apply: String },
-    /// An `allow-always`'s question at a terminal.
-    AlwaysQuestion { rule: String, path: String },
     /// An answer sent.
     Answered { ask: String, option: String },
-    /// An `allow-always` answer sent, its rule written.
-    AnsweredWritten {
-        ask: String,
-        option: String,
-        rule: String,
-        path: String,
-    },
     /// A project trusted now.
     Trusted { name: String },
     /// A project not trusted.
@@ -136,11 +116,7 @@ impl Diagnostic for Text {
             Text::AskUnder { .. } => code!("approvals-ask-under"),
             Text::AskUnderUntil { .. } => code!("approvals-ask-under-until"),
             Text::AnswerWith { .. } => code!("approvals-answer-with"),
-            Text::AlwaysWould { .. } => code!("approvals-always-would"),
-            Text::AlwaysApply { .. } => code!("approvals-always-apply"),
-            Text::AlwaysQuestion { .. } => code!("approvals-always-question"),
             Text::Answered { .. } => code!("approvals-answered"),
-            Text::AnsweredWritten { .. } => code!("approvals-answered-written"),
             Text::Trusted { .. } => code!("trust-trusted"),
             Text::NotTrusted { .. } => code!("trust-not-trusted"),
             Text::AlreadyTrusted { .. } => code!("trust-already-trusted"),
@@ -171,15 +147,7 @@ impl Diagnostic for Text {
             | Text::TrustUndoQuestion
             | Text::NoneTrusted => Vec::new(),
             Text::LabelAllowSession { rule } => vec![("rule", s(rule))],
-            Text::LabelAllowAlways {
-                rule,
-                agent,
-                engine,
-            } => vec![
-                ("rule", s(rule)),
-                ("agent", s(agent)),
-                ("engine", s(engine)),
-            ],
+            Text::LabelAllowAlways { rule } => vec![("rule", s(rule))],
             Text::Asks { child, tool, input } => {
                 vec![("child", s(child)), ("tool", s(tool)), ("input", s(input))]
             }
@@ -190,23 +158,7 @@ impl Diagnostic for Text {
                 ("when", when(*seconds).into()),
             ],
             Text::AnswerWith { ask } => vec![("ask", s(ask))],
-            Text::AlwaysWould { ask, rule, path } => {
-                vec![("ask", s(ask)), ("rule", s(rule)), ("path", s(path))]
-            }
-            Text::AlwaysApply { apply } => vec![("apply", s(apply))],
-            Text::AlwaysQuestion { rule, path } => vec![("rule", s(rule)), ("path", s(path))],
             Text::Answered { ask, option } => vec![("ask", s(ask)), ("option", s(option))],
-            Text::AnsweredWritten {
-                ask,
-                option,
-                rule,
-                path,
-            } => vec![
-                ("ask", s(ask)),
-                ("option", s(option)),
-                ("rule", s(rule)),
-                ("path", s(path)),
-            ],
             Text::Trusted { name }
             | Text::NotTrusted { name }
             | Text::AlreadyTrusted { name }
@@ -245,8 +197,6 @@ pub(crate) fn texts() -> Vec<Text> {
         },
         Text::LabelAllowAlways {
             rule: t("Bash(touch hi.txt)"),
-            agent: t("default"),
-            engine: t("claude-code"),
         },
         Text::LabelDeny,
         Text::NoneWaiting,
@@ -267,27 +217,9 @@ pub(crate) fn texts() -> Vec<Text> {
         Text::AnswerWith {
             ask: t("ask-tidy-wren"),
         },
-        Text::AlwaysWould {
-            ask: t("ask-tidy-wren"),
-            rule: t("Bash(touch hi.txt)"),
-            path: t(".ctxloom/config.yaml"),
-        },
-        Text::AlwaysApply {
-            apply: t("ctxloom session approvals answer ask-tidy-wren allow-always --yes"),
-        },
-        Text::AlwaysQuestion {
-            rule: t("Bash(touch hi.txt)"),
-            path: t(".ctxloom/config.yaml"),
-        },
         Text::Answered {
             ask: t("ask-tidy-wren"),
             option: t("allow-once"),
-        },
-        Text::AnsweredWritten {
-            ask: t("ask-tidy-wren"),
-            option: t("allow-always"),
-            rule: t("Bash(touch hi.txt)"),
-            path: t(".ctxloom/config.yaml"),
         },
         Text::Trusted {
             name: t("projects/x/trust"),

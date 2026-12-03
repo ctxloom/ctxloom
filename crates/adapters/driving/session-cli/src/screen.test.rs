@@ -5,7 +5,6 @@ use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
 use super::{Effect, Group, Key, Mark, Screen, Tone, FAULT_UTF8, ICON_ASCII, ICON_UTF8, WAITING};
-use crate::approvals::AlwaysPlan;
 use crate::top::Sort;
 
 fn session(harp: &str, owner: &str, agent: &str, started: i64) -> v1::Session {
@@ -201,7 +200,7 @@ fn a_digit_in_the_asks_chooses_that_option_of_the_ask() {
     assert_eq!(
         effect,
         Some(Effect::Choose {
-            ask: ask("ask-a", "brisk-copper-moth"),
+            ask: Box::new(ask("ask-a", "brisk-copper-moth")),
             option: "deny".to_string()
         })
     );
@@ -235,59 +234,24 @@ fn a_digit_past_the_options_chooses_nothing() {
 }
 
 #[test]
-fn a_confirmation_shows_the_rule_and_its_file_and_n_leaves_the_ask_alone() {
+fn allow_always_is_chosen_like_any_option_and_asks_nothing_first() {
     let mut screen = tree();
-    screen.confirm(
-        ask("ask-a", "brisk-copper-moth"),
-        "allow-always",
-        AlwaysPlan {
-            path: ".ctxloom/config.yaml".to_string(),
-            key: "agents.default.engines.claude-code.permissions".to_string(),
-            rule: "Bash(rm -rf build/)".to_string(),
-            document: "{}".to_string(),
-            ..AlwaysPlan::default()
-        },
+    screen.key(Key::Down);
+    screen.key(Key::Tab);
+    assert_eq!(
+        screen.key(Key::Digit(3)),
+        Some(Effect::Choose {
+            ask: Box::new(ask("ask-a", "brisk-copper-moth")),
+            option: "allow-always".to_string()
+        })
     );
-    let text = screen.frame().text();
-    for shown in [".ctxloom/config.yaml", "Bash(rm -rf build/)", "[y/N]"] {
-        assert!(text.contains(shown), "{shown} in {text}");
-    }
-    assert_eq!(screen.key(Key::Char('n')), None);
     assert!(!screen.frame().text().contains("[y/N]"));
 }
 
 #[test]
-fn a_confirmation_is_dropped_when_its_ask_settles_elsewhere() {
+fn y_with_no_confirmation_open_answers_nothing() {
     let mut screen = tree();
-    screen.confirm(
-        ask("ask-a", "brisk-copper-moth"),
-        "allow-always",
-        AlwaysPlan::default(),
-    );
-    screen.apply(v1::TopEvent {
-        event: Some(v1::top_event::Event::ApprovalSettled(
-            v1::TopApprovalSettled {
-                approval: Some(v1::Approval {
-                    state: "answered".to_string(),
-                    ..ask("ask-a", "brisk-copper-moth")
-                }),
-            },
-        )),
-    });
-    let text = screen.frame().text();
-    assert!(!text.contains("[y/N]"), "{text}");
-    assert!(text.contains("settled meanwhile"), "{text}");
     assert_eq!(screen.key(Key::Char('y')), None);
-}
-
-#[test]
-fn y_confirms_the_pending_answer() {
-    let mut screen = tree();
-    screen.confirm(ask("ask-a", "x"), "allow-always", AlwaysPlan::default());
-    assert!(matches!(
-        screen.key(Key::Char('y')),
-        Some(Effect::Confirmed { .. })
-    ));
 }
 
 #[test]
@@ -873,14 +837,6 @@ fn what_an_answer_says_never_leaves_its_line_or_moves_the_cursor() {
         "{status:?}"
     );
     assert!(status.iter().any(|l| l.contains("fix: do")), "{status:?}");
-    screen.confirm(
-        ask("ask-a", "brisk-copper-moth"),
-        "allow-always",
-        AlwaysPlan {
-            document: "{\n  \"allow\": [\n    \"Bash\"\n  ]\n}".to_string(),
-            ..AlwaysPlan::default()
-        },
-    );
     let status = screen.frame().status;
     assert!(status.iter().all(|l| !l.contains('\n')), "{status:?}");
 }
@@ -984,19 +940,10 @@ fn test_a_settled_ask_is_quiet_all_through() {
 }
 
 #[test]
-fn test_the_confirmation_prompt_is_strong() {
+fn test_a_close_confirmation_prompt_is_strong() {
     let mut screen = tree();
-    screen.confirm(
-        ask("ask-a", "brisk-copper-moth"),
-        "allow-always",
-        AlwaysPlan {
-            path: ".ctxloom/config.yaml".to_string(),
-            key: "agents.x".to_string(),
-            rule: "Bash(rm -rf build/)".to_string(),
-            document: "{}".to_string(),
-            ..AlwaysPlan::default()
-        },
-    );
+    screen.key(Key::Down);
+    screen.key(Key::Char('c'));
     let frame = screen.frame();
     let strong: Vec<String> = frame
         .status
@@ -1004,7 +951,12 @@ fn test_the_confirmation_prompt_is_strong() {
         .zip(&frame.status_marks)
         .flat_map(|(line, marks)| painted_with(line, marks, Tone::Strong))
         .collect();
-    assert_eq!(strong, ["answer? [y/N]"], "{:?}", frame.status);
+    assert_eq!(
+        strong,
+        ["close brisk-copper-moth? [y/N]"],
+        "{:?}",
+        frame.status
+    );
 }
 
 fn logged(entry: v1::log_entry::Entry, extra: &[(&str, &str)]) -> v1::TopEvent {

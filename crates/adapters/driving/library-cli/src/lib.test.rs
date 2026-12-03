@@ -384,7 +384,6 @@ targeted! {
     UpdateCommandRequest => |r, t| r.command.get_or_insert_with(Default::default).name = t;
     UpdateConfigRequest => |r, t| r.name = t;
     EditConfigRequest => |r, t| r.name = t;
-    AllowToolRequest => |r, t| r.parent = t;
     DeleteBundleRequest => |r, t| r.name = t;
     DeleteFragmentRequest => |r, t| r.name = t;
     DeleteCommandRequest => |r, t| r.name = t;

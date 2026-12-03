@@ -23,7 +23,7 @@
 //! ctxloom session clear <harp>
 //! ctxloom session close <harp>
 //! ctxloom trust [--yes] | trust --undo [--yes] | trust list   (the second noun, step 8 U1)
-//! ctxloom session approvals [<harp>] | approvals answer <ask|harp> <option> [msg] [--yes]   (step 8 U4)
+//! ctxloom session approvals [<harp>] | approvals answer <ask|harp> <option> [msg]   (step 8 U4)
 //! ```
 //!
 //! The child verbs (slice 4 U3, S2, S19) are the user's: each is the session
@@ -69,7 +69,7 @@ mod tui;
 
 use clap::{Args, Command, Subcommand};
 
-pub use approvals::{approvals, is_approvals, AlwaysPlan};
+pub use approvals::{approvals, is_approvals};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CliFault, EN_US};
@@ -189,7 +189,7 @@ pub struct Approvals {
 pub enum ApprovalsVerb {
     /// Answer an ask with one of the options it offers
     #[command(
-        after_help = "Examples:\n  ctxloom session approvals answer ask-tidy-wren allow-once\n  ctxloom session approvals answer brisk-copper-moth allow-always --yes\n  ctxloom session approvals answer brisk-copper-moth deny \"not yet\""
+        after_help = "Examples:\n  ctxloom session approvals answer ask-tidy-wren allow-once\n  ctxloom session approvals answer brisk-copper-moth allow-always\n  ctxloom session approvals answer brisk-copper-moth deny \"not yet\""
     )]
     Answer(AnswerArgs),
 }
@@ -205,9 +205,6 @@ pub struct AnswerArgs {
     /// Said to the engine with a deny (claude's asks only)
     #[arg(value_name = "MESSAGE")]
     pub message: Option<String>,
-    /// Apply what this invocation shows (allow-always's config write), without asking
-    #[arg(short = 'y', long)]
-    pub yes: bool,
 }
 
 #[derive(Args, Debug)]

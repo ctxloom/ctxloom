@@ -1768,69 +1768,6 @@ fn test_an_agent_default_set_writes_one_layer_and_says_whether_it_is_defined() {
     assert_eq!(answered.applied, Some(true));
 }
 
-fn allow_request(validate_only: bool) -> v1::AllowToolRequest {
-    v1::AllowToolRequest {
-        parent: "projects/amber-quiet-heron".to_string(),
-        agent: "dev".to_string(),
-        engine: "claude-code".to_string(),
-        rule: "Bash(rm -rf build/)".to_string(),
-        validate_only,
-        ..v1::AllowToolRequest::default()
-    }
-}
-
-// `allow-always`: the rule goes into the config layer the agent is defined
-// in, planned the same for a preview and an apply (a preview answers the
-// layer's etag, so the plan is recorded either way and nothing is written).
-#[test]
-fn test_an_allow_tool_plans_its_rule_into_one_layer_for_a_preview_and_an_apply() {
-    for validate_only in [true, false] {
-        let (library, recorder) = agents().recording();
-        let allowed = super::allow_tool::plan(
-            &library,
-            &plain(),
-            &allow_request(validate_only),
-            !validate_only,
-        )
-        .result
-        .unwrap();
-        assert_eq!(allowed.key, "agents.dev.engines.claude-code.permissions");
-        let (_, text) = one_layer(&recorder.take());
-        assert!(text.contains("Bash(rm -rf build/)"), "{text}");
-    }
-}
-
-#[test]
-fn test_an_allow_tool_answers_where_it_wrote_its_document_and_whether_it_applied() {
-    let (library, _) = agents().recording();
-    let request = allow_request(false);
-    let allowed = super::allow_tool::plan(&library, &plain(), &request, true)
-        .result
-        .unwrap();
-    let done = super::allow_tool::respond(
-        &request,
-        Wrote {
-            applied: true,
-            etag: "9".to_string(),
-            ..wrote(Some(allowed.clone()))
-        },
-    );
-    assert_eq!(done.applied, Some(true));
-    assert_eq!(done.etag, "9");
-    assert_eq!(done.rule, "Bash(rm -rf build/)");
-    assert_eq!(done.key, allowed.key);
-    assert_eq!(done.path, allowed.path);
-    assert_eq!(done.document, allowed.document);
-    let previewed = super::allow_tool::respond(
-        &request,
-        Wrote {
-            applied: false,
-            ..wrote(Some(allowed))
-        },
-    );
-    assert_eq!(previewed.applied, Some(false));
-}
-
 fn a_notice() -> Vec<v1::Notice> {
     vec![v1::Notice {
         code: "a-notice".to_string(),

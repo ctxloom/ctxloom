@@ -19,7 +19,7 @@
 //! ctxloom session worktrees list [<harp>]
 //! ctxloom session worktrees purge <harp> [--yes]
 //! ctxloom session launch <owner> [--name <harp>] [--agent <a>] [--engine <e>] ["<task>"]
-//! ctxloom session send <harp> {inform|wake|steer} "<text>" [--id <id>]
+//! ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>" [--id <id>]
 //! ctxloom session clear <harp>
 //! ctxloom session close <harp>
 //! ctxloom trust [--yes] | trust --undo [--yes] | trust list   (the second noun, step 8 U1)
@@ -109,8 +109,10 @@ pub enum SessionVerb {
     )]
     Search(SearchArgs),
     /// Show a named session: its title, state, engine and times
-    #[command(after_help = "Examples:\n  ctxloom session show amber-swift-owl")]
-    Show(HarpArgs),
+    #[command(
+        after_help = "Examples:\n  ctxloom session show amber-swift-owl\n  ctxloom session show amber-swift-owl --verbose"
+    )]
+    Show(ShowArgs),
     /// Set a recorded session's title; its name never changes
     #[command(
         after_help = "Examples:\n  ctxloom session rename amber-swift-owl \"the auth refactor\""
@@ -148,9 +150,9 @@ pub enum SessionVerb {
         after_help = "Examples:\n  ctxloom session launch amber-quiet-heron \"review the change\"\n  ctxloom session launch amber-quiet-heron --name brisk-copper-moth --agent reviewer"
     )]
     Launch(LaunchArgs),
-    /// Send a session a message: inform (read at its next turn), wake (start a turn) or steer (interrupt its turn)
+    /// Send a session a message: wake (start a turn, or after the one running), steer (join the turn in flight), urgent (end the turn in flight at its next point) or interrupt (cut it now)
     #[command(
-        after_help = "Examples:\n  ctxloom session send brisk-copper-moth wake \"now check the tests too\"\n  ctxloom session send brisk-copper-moth inform \"main moved\" --id m1"
+        after_help = "Examples:\n  ctxloom session send brisk-copper-moth wake \"now check the tests too\"\n  ctxloom session send brisk-copper-moth steer \"main moved\" --id m1"
     )]
     Send(SendArgs),
     /// Start a child's conversation again, in the same session
@@ -238,15 +240,17 @@ pub struct LaunchArgs {
     pub workspace: String,
 }
 
-/// How a message is acted on.
+/// How a message reaches its session.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UrgencyWord {
-    /// Read at the session's next turn, whoever starts it
-    Inform,
-    /// Start a turn when the session is idle
+pub enum DeliveryWord {
+    /// Start a turn when the session is idle; wait for the turn in flight to end
     Wake,
-    /// Interrupt the turn in flight, and run next
+    /// Join the turn in flight without cutting it
     Steer,
+    /// End the turn in flight at its next point without an error, then start a turn (not every engine)
+    Urgent,
+    /// Cut the turn in flight now, killing its running tools, then start a turn
+    Interrupt,
 }
 
 #[derive(Args, Debug)]
@@ -254,9 +258,9 @@ pub struct SendArgs {
     /// The session's name
     #[arg(value_name = "SESSION-NAME")]
     pub harp: String,
-    /// How it is acted on: inform, wake or steer
-    #[arg(value_name = "URGENCY", value_enum)]
-    pub urgency: UrgencyWord,
+    /// How it reaches the session: wake, steer, urgent or interrupt
+    #[arg(value_name = "DELIVERY", value_enum)]
+    pub delivery: DeliveryWord,
     /// The message
     #[arg(value_name = "TEXT")]
     pub text: String,
@@ -305,6 +309,16 @@ pub struct HarpArgs {
     /// The session's name
     #[arg(value_name = "SESSION-NAME")]
     pub harp: String,
+}
+
+#[derive(Args, Debug)]
+pub struct ShowArgs {
+    /// The session's name
+    #[arg(value_name = "SESSION-NAME")]
+    pub harp: String,
+    /// Also print what its engine said while its last turn was cut
+    #[arg(long)]
+    pub verbose: bool,
 }
 
 #[derive(Args, Debug)]

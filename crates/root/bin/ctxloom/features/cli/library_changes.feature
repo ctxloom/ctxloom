@@ -28,12 +28,14 @@ Feature: library changes — the daemon records what changed in a library, once,
   lets ctxloom react to a change (a running session is told; see
   cli/daemon.feature), never restore one.
 
-  EACH PATH HAS A SEQUENCE. Every event in a tree's record has a sequence,
+  EACH PATH HAS A CONTENT ID. Every event in a tree's record has a sequence,
   its place in that record, and an event that names a path ties the path's
-  content id to that sequence. A path's last sequence is its tag (the etag a
-  preview carries; a bundle's is the latest of its files'), so a write
-  planned against a path is refused as stale once anything newer has been
-  recorded of it, even a change undone since. An observation, the fact a
+  content id to that sequence. The content id the record holds at a path is
+  its etag (the one a preview carries; a bundle's is the digest of its
+  files' ids), and a write is based on the content ids its plan read: it is
+  refused as stale when the record, or at the moment of writing the file
+  itself, holds other content there. A change undone since leaves the
+  content as it was read, so it is not stale. An observation, the fact a
   read records, carries no sequence of its own: the record gives one to
   the event it makes.
 

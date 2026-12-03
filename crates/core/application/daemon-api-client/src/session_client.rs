@@ -83,8 +83,9 @@ pub trait SessionReads {
         ended: bool,
     ) -> Result<v1::ListSessionsResponse, CallError>;
 
-    /// `session show`: this project's session `harp`.
-    async fn get_session(&self, harp: &str) -> Result<v1::Session, CallError>;
+    /// `session show`: this project's session `harp`; with `detail`, also
+    /// what its engine said while its last turn was cut (a person's request).
+    async fn get_session(&self, harp: &str, detail: bool) -> Result<v1::Session, CallError>;
 
     /// `session transcript show`: this project's session `harp`'s
     /// transcript, its D27 lines as delivered so far (owner, H3 follow-up:
@@ -453,10 +454,11 @@ impl<D: Daemons> SessionReads for Client<D> {
         .await
     }
 
-    async fn get_session(&self, harp: &str) -> Result<v1::Session, CallError> {
+    async fn get_session(&self, harp: &str, detail: bool) -> Result<v1::Session, CallError> {
         self.on_daemon(async |api: &D::Api| {
             let request = v1::GetSessionRequest {
                 name: crate::client::session_named(&self.project(api).await?, harp)?,
+                detail,
             };
             api.get_session(request).await
         })

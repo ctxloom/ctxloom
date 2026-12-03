@@ -473,12 +473,13 @@ fn test_session_list_and_show_answer_the_daemons_sessions() {
 }
 
 // Peer tools: `session_list` with `all` lists every project's sessions, each
-// with its full name, and `message_send` informs one of another project by
-// that name, from the calling session. The recipient holds the message
-// pending as an inform, attributed to its sender by full name. A wake to a
-// session that is no child is refused, and a reply carries the id it answers.
+// with its full name, and `message_send` wakes one of another project by that
+// name, from the calling session, once a frontend watches it. The recipient
+// holds the message pending as a wake, attributed to its sender by full name.
+// A steer to a session that is no child is refused, and a reply carries the id
+// it answers.
 #[test]
-fn test_a_session_lists_and_informs_a_session_of_another_project() {
+fn test_a_session_lists_and_wakes_a_session_of_another_project() {
     let world = World::new();
     world.seed("amber-quiet-heron", &[]);
     let (_, peer) = world.other_project("brisk-copper-moth");
@@ -495,14 +496,37 @@ fn test_a_session_lists_and_informs_a_session_of_another_project() {
         .collect();
     assert!(names.contains(&peer.as_str()), "{all}");
     assert!(names.contains(&me.as_str()), "{all}");
-    // A wake to a session that is no child of this one is refused (the
-    // domain's `sessions-not-owner` where the session could be woken at
-    // all), and nothing is sent.
-    let woken = mcp.call(
-        "message_send",
-        json!({"to": peer, "text": "wake up", "urgency": "wake"}),
+    // A session nobody watches takes no message.
+    let unwatched = mcp.call("message_send", json!({"to": peer, "text": "hello"}));
+    assert_eq!(unwatched["isError"], true, "{unwatched}");
+    assert!(
+        unwatched.to_string().contains("sessions-not-wakeable"),
+        "{unwatched}"
     );
-    assert_eq!(woken["isError"], true, "{woken}");
+    let socket = world.project.home().join("messaging.sock");
+    let socket = socket.display().to_string();
+    let watcher = Mcp::for_session(
+        &world.project,
+        &peer,
+        &[
+            ("CLAUDE_CODE_MESSAGING_SOCKET", socket.as_str()),
+            ("CLAUDE_CODE_MESSAGING_TOKEN", "a-token"), // gitleaks:allow
+        ],
+    );
+    for _ in 0..200 {
+        let shown = answered_json(&mcp.call("session_show", json!({"session": peer})));
+        if shown["wakeable"] == true {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    // A steer to a session that is no child of this one is refused (the
+    // domain's `sessions-not-owner`), and nothing is sent.
+    let steered = mcp.call(
+        "message_send",
+        json!({"to": peer, "text": "stop", "delivery": "steer"}),
+    );
+    assert_eq!(steered["isError"], true, "{steered}");
     let sent = mcp.call(
         "message_send",
         json!({"to": peer, "text": "the parser is yours", "in_reply_to": "q-17"}),
@@ -517,10 +541,12 @@ fn test_a_session_lists_and_informs_a_session_of_another_project() {
         panic!("one message pending: {shown}");
     };
     assert_eq!(message["text"], "the parser is yours", "{shown}");
-    assert_eq!(message["urgency"], "inform", "{shown}");
+    assert_eq!(message["delivery"], "wake", "{shown}");
     assert_eq!(message["sender"], me, "{shown}");
     assert_eq!(message["in_reply_to"], "q-17", "{shown}");
     let (code, err) = mcp.finish();
+    assert_eq!(code, 0, "{err}");
+    let (code, err) = watcher.finish();
     assert_eq!(code, 0, "{err}");
 }
 
@@ -536,7 +562,7 @@ fn test_message_send_to_an_unknown_full_name_is_refused_as_not_found() {
     let refused = mcp.call("message_send", json!({"to": missing, "text": "hello"}));
     assert_eq!(refused["isError"], true, "{refused}");
     assert!(
-        refused.to_string().contains("session-not-found"),
+        refused.to_string().contains("sessions-no-session"),
         "{refused}"
     );
     let (code, err) = mcp.finish();

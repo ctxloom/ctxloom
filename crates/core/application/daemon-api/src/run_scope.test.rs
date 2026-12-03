@@ -8,7 +8,7 @@ use daemon_api_client::Caller;
 use daemon_ports::{Called, DaemonApi, Daemons, Synced, Unreached};
 use daemon_proto::v1;
 use runs_application::run_allowlist;
-use sessions::Urgency;
+use sessions::Delivery;
 
 use crate::run_scope::{run_scoped, OutsideRunScope, RUN_SCOPED};
 
@@ -357,8 +357,12 @@ fn writers() -> Vec<Writer> {
 
 async fn drive(method: &str, caller: &Caller<Reached>) {
     match method {
-        "send" => drop(caller.send(CHILD, Urgency::Inform, "hi").await),
-        "message" => drop(caller.message(CHILD, Urgency::Wake, "hi", None, None).await),
+        "send" => drop(caller.send(CHILD, Delivery::Wake, "hi").await),
+        "message" => drop(
+            caller
+                .message(CHILD, Delivery::Wake, "hi", None, None)
+                .await,
+        ),
         "close" => drop(caller.close(CHILD).await),
         "clear" => drop(caller.clear(CHILD).await),
         "title" => drop(caller.title(CHILD, "t").await),

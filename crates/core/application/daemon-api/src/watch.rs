@@ -55,10 +55,10 @@ impl SessionTail {
 
     /// The session's signal as the projections stand now.
     pub fn current(&self) -> v1::SessionSignal {
-        let pending = self.pending.pending().pending(&self.session);
-        let signal =
-            daemon_application::signal_of(&pending, self.board.board().session(&self.session));
-        signal
+        let owed = self.pending.pending().pending(&self.session);
+        let board = self.board.board();
+        let pending = session_policies::unheld(&board, &self.session, &owed);
+        daemon_application::signal_of(&pending, board.session(&self.session))
     }
 
     /// The next signal: the first at once, then the next that differs from

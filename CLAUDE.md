@@ -358,6 +358,19 @@ in with NOREPLACE (one that appeared meanwhile is
 `library-tree-resource-exists`, and is left as it was), a removal one
 rename into `state/trash/<request id>/<path>` (nothing there to take is
 `library-tree-no-such-resource`); nothing is staged beside its target.
+Every operation that overwrites or takes away files is a COMPARE-AND-SWAP
+on the content ids its plan READ there (`Operation::Replace{base_oid,
+new_oid}`, `Trash{bases}`, `Move{bases}`; none for a create, which
+NOREPLACE guards): content-fs takes a lock on a SIDECAR file under
+`state/locks/` (a lock on the target would die with the rename), re-hashes
+what is there, and refuses `Operated::Stale` (answered
+`library-tree-plan-stale`, the file left untouched) when it is not what
+the plan read, so two daemon writes of one file serialise and the second
+is refused. The bytes written must be those whose id is the intent's
+`new_oid`. A hand edit made between the re-hash and the rename (the
+editor takes no lock) is the one window POSIX leaves open. A trash with
+`bases: None` (a session's own directory, written only by the daemon, so
+no file was read) is made whatever is there.
 It is then read back and recorded `RecordStepDone`, and answered with
 the path's new etag. Where one operation cannot do it, a write is a T28
 SEQUENCE (step 10b U9): `writes::Shape::Sequence`, its steps listed in its
@@ -384,8 +397,8 @@ said by `library-api-notice-trashed`; its text and json are the report
 they always were (`setup_cli::report_of`, from the response's additive
 `items`). A step on a path outside the library's pathspec (`cache/`,
 `sessions/`, `state/`) leaves nothing the record follows
-(`writes::in_library`). A sequence's first path is judged on the
-caller's etag, each other on its own token now. A library use case's
+(`library_tree::in_library`). Each step of a sequence is based on its
+own files. A library use case's
 failure is said in its own words, its code and args
 (`daemon_api::refusal::app_error`, as a deps failure is). A tree's staging is swept the first time a daemon
 observes the tree (`Observations::sweeping`, a read's or a write's; S50);
@@ -457,18 +470,26 @@ closed: ...` and closes nothing; a child with none closes unasked. The test
 build's tools `test_remove_session` and `test_create_fragment` (callable,
 never listed; QUESTIONS.md 7) drive a removal's Confirm and a fragment's
 Edit through the elicitation.
-A preview's etag is the path's last sequence; the apply sends it back
-(`etag`) and the daemon puts it in the step's command as `seen_sequence`
-(`daemon_api::library_writes::seen_sequence`; empty, a `--yes`, is the
-path's token now), so `decide` refuses a path moved since the preview
-(`library_tree::judge(seen, now)`, the one definition of stale: `Judged::Fresh`
-or `Stale {seen, now}`; every step of every write asks it) `library-tree-plan-stale`, whose status is ABORTED (OQ-10; angzarr core
-b1445adf). An edit's preview with no text given probes (the daemon's
+A preview's etag names what its plan READ at the path (`Shape::etag`,
+`library_tree::etag_of`: the one file's own content id, else the digest of
+each path and id in path order; opaque to the client); the apply sends it
+back (`etag`) and the daemon refuses `library-tree-plan-stale` when its own
+plan read other content (empty, a `--yes`, is not compared). The plan's
+bases ride the intent (`ReplaceFile.base_oid`, `TrashPath.bases`,
+`MovePath.bases`): the planner takes the content id of EXACTLY the bytes it
+read, where it reads them (`library_application::write::recording`:
+`RecordingConfig::layer`, `RecordingContent::read_tree`,
+`RecordingScaffold::read`; deps' `RecordingDepsFiles` the registry, the lock
+and the trees it takes away; `ProjectCache::identify` a clean's trees), and
+evaluates the change on those bytes. `decide` refuses a path whose last
+observed content id is not the base (`library_tree::Library::dirty`; paths
+outside the library's pathspec are the writer's alone to judge), and the
+writer refuses again at the rename. The 'one definition of stale' is the
+content id; no sequence is compared. (`library-tree-plan-stale`'s status is
+ABORTED (OQ-10; angzarr core b1445adf).) An edit's preview with no text given probes (the daemon's
 `AnsweredEditor::probing`): it plans the file its apply would write, for
 that file's etag, and still asks the Edit need; the CLI's `fragment|command
-edit` sends that etag with its apply. An etag that is not a number is
-refused `daemon-api-contract-etag-invalid` (`ctxloom.v1.EtagInvalid`,
-INVALID_ARGUMENT, exit 48; its text a draft the owner delegated).
+edit` sends that etag with its apply.
 `--body` (fragment|command create and edit) and `config set <key> <value>
 [--home]` (one key, coerced as an override and judged by the schema at
 its path) are the spec's new surfaces. Test-support's `test-die-at`
@@ -896,7 +917,7 @@ are contained (owner ruling 2026-11-20): in TEXT format with stdout NOT a
 terminal (`--format text` asked off a terminal; json is the off-terminal
 default, and `Call::stdout_is_terminal` is the one terminal test) `run-cli`
 prints `run_application::Answer::contained` (setup-application's `contained_reply`; the CLI may not see that crate): a DRAFT note line, then one
-`<message id="<session id>" from="<harp>" urgency="reply">` element whose
+`<message id="<session id>" from="<harp>" delivery="reply">` element whose
 body is escaped by the same `escaped` a hook-delivered message uses, so a
 forged closing element is data. At a terminal the reply is bare, and json is
 unchanged. A one-shot's run also journals the grant record a hosted child's
@@ -1444,7 +1465,7 @@ the URL's host. The private key lives in memory in
 `run_ports::HookCertificate` (whose `Debug` withholds it) and goes to
 `hook-listener`'s `TlsIdentity` and nowhere else: never journaled, logged, in
 an environment or in an error. The listener's limits are angzarr's generic
-`Listener` defaults (angzarr `4daccac`; `hook-listener` sets none): a TLS
+`Listener` defaults (angzarr `932ff79`; `hook-listener` sets none): a TLS
 handshake within 10 s, an HTTP/2 keepalive ping every 60 s answered within
 20 s, a connection closed after 1 h plus a 30 s grace (never zero: a zero
 grace is `ListenError::ZeroConnectionAgeGrace` at bind, which
@@ -1541,7 +1562,7 @@ child's checkout is made with git in its LAUNCHER's environment (the
 launch's: her `GIT_*`, her `SSH_AUTH_SOCK`, the sealed values opened by
 the daemon), a sweep's in the daemon's
 (`ChildWorkspaces::of`'s `env`). Not built: waking a terminal orchestrator
-(its informs stay pending in `session show`).
+(its pending messages stay pending in `session show`).
 
 THE LAUNCH IS A RECORD (P3; owner rulings 2026-11-25 and 2026-11-27). What
 decides how a run launches is decided once, at its enqueue, and recorded on
@@ -2282,7 +2303,7 @@ The lock holds ONE `angzarr-embedded`, `angzarr-proto`, `angzarr-ports`,
 repository (angzarr, rust-support) at ONE commit
 (`test_every_crate_of_one_repository_is_locked_at_one_commit`). Every pin in
 `Cargo.toml` is a full commit. The angzarr pins are one commit of one
-repository, `4daccac` of github.com/angzarr-io/angzarr (core, `angzarr-embedded`
+repository, `932ff79` of github.com/angzarr-io/angzarr (core, `angzarr-embedded`
 and its router, `angzarr-build` and `angzarr-codegen`, the store and
 `sqlite-store-opener`; `angzarr-coordinator-grpc`'s `tls` feature, which
 `hook-listener` enables, is `Listener::tls`). angzarr owns no `diagnostic`,
@@ -2290,10 +2311,10 @@ and its router, `angzarr-build` and `angzarr-codegen`, the store and
 rust-support's (`72bb67a2` of github.com/benjaminabbitt/rust-support):
 `coded-diagnostic` (the `Diagnostic` trait, `code!`, `Report`, the catalogs),
 `presentation`, `test-dir`, and the platform crates `os`, `file-system` and
-`file-lock`. taskloom's crates (`5f90387`) are built on the same angzarr and
+`file-lock`. taskloom's crates (`1ec72e0`) are built on the same angzarr and
 the same rust-support, so moving one moves all: the lock holds ONE
 `Diagnostic` trait, which every error of every crate implements, because two
-do not compose. 4daccac is the angzarr commit taskloom pins (a second angzarr
+do not compose. taskloom pins the same angzarr commit (a second angzarr
 rev in the lock would be a second copy of every angzarr crate); harp-core is
 `b8301ca8` of github.com/benjaminabbitt/harp. angzarr-store pulls in the git source github.com/angzarr-io/angzarr-project (`deny.toml` allows it). Diagnostic args are typed on
 the wire (`Diagnostic.typed_args`: text, int, uint, nested; proto maps are
@@ -2609,8 +2630,8 @@ Idle, so a turn end a dropped hook never delivered cannot park a restart
 for ever. PARK is that state (a restart owed while a turn is in flight), a
 deferral: no handler blocks, and another agent's launch or message is
 never held up. While parked the plan lets a steer through to the turn in
-flight and holds a wake and an inform (`session_policies::plan`'s `runs`):
-they are delivered into the resumed incarnation. At the Active to Idle edge
+flight and holds a wake (`session_policies::plan`'s `runs`):
+it is delivered into the resumed incarnation. At the Active to Idle edge
 `Daemon::restart_the_due` (each tick, `Board::restarts_due`: restarting,
 its incarnation open, its run live; only an engine this daemon hosts) ends
 the engine once (`ChildControl::end`); its exit ends the incarnation
@@ -2653,8 +2674,9 @@ temporary home: no test reaches the real account), and
 can share one); a client passes both to the daemon it spawns. Cost, for the
 plain-build probe: a plain build has no override, so
 `scripts/plain-destroy-check.sh`'s API probe takes the account's real lock
-and writes its real discovery file, and so runs in CI alone (`CI` set) and is
-skipped, and said, elsewhere. The daemon advertises itself in
+and writes its real discovery file, and so is DECLARED CI-only: the CLI half always runs; the API half runs under `CI`
+(and fails if it cannot probe), and elsewhere the check says on stderr that it was not run and why,
+never "ok" (`scripts/destroy-checks.selftest.sh` holds both destroy checks to that). The daemon advertises itself in
 the discovery file beside the lock, `daemon.discovery`: one
 `ctxloom.v1.Discovery` in protobuf's binary encoding (S5;
 `daemon-proto`, `run_ports::Discovery`'s codec, format 1; the old
@@ -2717,15 +2739,44 @@ finds her settings: a child's launch keeps its caller's
 (`ChildLaunched.settings_places`, plain: no secret), never in it, and never
 the daemon's own environment.
 
+DELIVERY MODES, CUT TURNS AND REPORTS (owner rulings 2026-12-02;
+`.plan/message-delivery.design.md`). A message's delivery is `wake`, `steer`,
+`urgent` or `interrupt`; the target's aggregate decides from its own record
+(`sessions::takes`). A turn a delivery or a close cuts is recorded by the runs
+aggregate as `TurnInterrupted{requester, cause, output}` (`RecordTurnCut`; an
+unasked cut is a `TurnFailedRecorded{EngineError}`), the cut output IN FULL as
+its own event. Agent-facing surfaces (notices, `session_show`, the distiller)
+say one line, "interrupted by <sender>", and never the output: it is read only
+by `session show --verbose` (`GetSessionRequest.detail`; the MCP tool never
+sets it). A child's `wake` to its owner is held while the child's turn is in
+flight (`session_policies::unheld`, applied to the owner's delivery, its watch
+signal and its hook offer) and arrives in one bundle with the turn's end; an
+urgent, steer or interrupt bypasses the hold, an abnormal end or a close
+releases it, and only a child's message to its own owner is held. A daemon's
+notice to a primary nobody watches is recorded with no wake and no run owed
+(`SendMessage.record_unwakeable`, which only the daemon sets), and the prompt
+hook delivers it at the owner's next turn.
+A `MessageSent` stored with the retired delivery inform (value 1) is read as a
+wake whose text opens with `sessions::INFORM_RECAST_NOTE`: the rule is
+`sessions::session_upcaster`, registered once on `SessionAggregate` in
+`core_link` (and by the sessions-application registry, the run-launcher fakes
+and the daemon-api test World), and angzarr applies it on every read of the
+domain: the aggregate's load, each projector, each policy. Nothing is
+rewritten in the store. A message still unread then wakes its session once; no
+other event is recast. The next retired shape is a rule added to that same
+upcaster, never a decode tolerance in a reader.
+
 THE SESSION ACTIONS ARE RPCs (owner ruling 2026-11-30, the console's
 actions; `daemon-api`'s `actions.rs`, `ctxloom.v1`'s `SendMessage`,
 `CloseSession`, `StopSession` and `AnswerApproval`). A client names resources
-and its intent and the DAEMON owns the rest: it parses the names, reads the
-target as its warm index has it, makes the checks a client used to make (a
-closed session refused `SessionIsClosed`; a wake to a primary no ctxloom MCP
-server watches `ctxloom.v1.SessionIsInformOnly`; a stop of a session with no
-owner `PrimaryIsNotHosted`, or `SessionRunIsEnded` when it has ended), puts the
-target's evidence in the command (`sessions_application::urgencies_of`), keys
+and its intent and the DAEMON owns the rest: it parses the names; a close and a stop read the
+target as its warm index has it and make the checks a client used to make (a
+stop of a session with no owner `PrimaryIsNotHosted`, or `SessionRunIsEnded`
+when it has ended); a send reads nothing of the target: its aggregate decides
+from its own record (a closed session `SessionIsClosed`; a delivery to a
+primary no ctxloom MCP server watches `ctxloom.sessions.v1.SessionNotWakeable`;
+a delivery its engine cannot take `DeliveryUnsupported`), and the answer is
+the message's id and `applied`. The daemon keys
 it (`SendMessage`'s id, `close:<uid>`, `stop:<uid>:<incarnation>`,
 `answer:<request id>`; an empty `request_id` is minted by the daemon and a
 `SendMessage` answers it) and sends the domain command through its own core's
@@ -2755,7 +2806,7 @@ language.
 
 THE CHILD VERBS AND THE LAUNCH (slice 4 U3: S2, S19, T6, S10; owner
 rulings s4-Q1, s4-Q13). The user's `session launch <owner> [--name]
-[--agent] [--engine] ["<task>"]`, `session send <harp> {inform|wake|steer}
+[--agent] [--engine] ["<task>"]`, `session send <harp> {wake|steer|urgent|interrupt}
 <text> [--id]`, `session clear <harp>` and `session close <harp>`
 (`session-cli`'s `is_child`/`child`) are clients of the daemon, as the
 USER: `daemon_api_client::Caller::user` over the project the command resolved
@@ -2764,20 +2815,21 @@ exit 48), each the session domain's command through `HandleSync`, but for
 `send`, `close` and `stop`, which are RPCs (below, "THE SESSION ACTIONS ARE
 RPCs"), `requester` none, keyed by an id minted once per call (`--id` is a
 message's), so its retry on a new daemon is a DUPLICATE; parsed before any
-daemon is reached (S14: a usage error starts none; the urgency is a
+daemon is reached (S14: a usage error starts none; the delivery is a
 required word). `--format json` is the target's `Session` (a launch's, the
 child's, as launched until its daemon mints it); text says `<harp>: <id>
 recorded` (`already recorded` for a duplicate), `closed` (`already
 closed`), `launched, a child of <owner>`. Their refusals are the domain's
 words (`daemon_api::rejection_of` maps the sessions and runs domains'
 typed refusals: `sessions-session-closed`, `sessions-session-unknown`,
-`runs-no-credential`, ...), exit 48. A send's urgency is judged on the
-target's engine (`session_policies::supported`, OD-58): a hosted child on
-an engine with a child adapter, `session_policies::CHILD_ENGINES`
-(claude-code and opencode; `ctxloom-daemon`'s `hosted_engines` is held to it by
-its test), takes inform, wake and steer, and is woken by its children's
-notices; any other session takes an inform alone
-(`sessions-urgency-unsupported`). The hidden `daemon
+`runs-no-credential`, ...), exit 48. A send's delivery is judged by the
+target's aggregate from its own record (`sessions::takes`, the table
+`sessions::engine_deliveries` held to the adapters by the composition root's
+test): a hosted child takes what its engine's adapter declares (claude-code
+wake, steer, urgent and interrupt; opencode no urgent), a primary takes a wake
+alone, and only while a watch of it is open (`sessions-not-wakeable`
+otherwise); a delivery its engine cannot take is
+`sessions-delivery-unsupported`, never weakened. The hidden `daemon
 launch|send|close|clear` are gone (hard migrate); `daemon resolve` stays
 hidden. A launch (`Caller::launch`; the MCP tool `child_launch` too, its
 owner the calling session, its harp minted when it names none,
@@ -2821,7 +2873,11 @@ it itself, `<CTXLOOM_HOME>/keys/<project id>/seal.key` (a random 256-bit key as
 never in the repository; written beside itself and moved in NOREPLACE, so two
 first needs racing make ONE key, and each reads back the one that stands:
 `ctxloom-sealing`'s `StoredSecrets::generate`, forced by
-`concurrent_first_sealings_make_one_key`). A key at the old
+`concurrent_first_sealings_make_one_key`). The daemon sweeps the orphan
+`seal.key.<hex>.tmp` files a crash can leave in a project's key directory as it
+starts (`ctxloom-sealing`'s `sweep_orphan_temps`: that exact name, a regular
+file, inside `keys/<id>/` only, no link followed; the count is logged, never a
+content). A key at the old
 `projects/<id>/seal.key` is moved once, and that place is read by no one after.
 A link or a non-file in the key's place is refused, never followed; a key file
 others could read is made private. NO project file is a key source (the `.env`
@@ -3544,7 +3600,7 @@ hand `screen::ICON_UTF8`, two columns wide, where the locale is UTF-8, else
 `!`, `ICON_ASCII`; the display chooses it, `Screen::with_icon`, and the text seam
 always says `!`), in place of its own state word, and there is no ASKS column.
 THE TABLE LABELS BY TITLE, AND DETAILS HOLD THE REST (owner 2026-11-30, DRAFT words): the columns are `NAME STATE AGENT HARP`. NAME is the session's label (`screen::label_of`: its title, else its first prompt cut at 40 characters, else its harp; the tree's indent kept); HARP is the harp in a quiet tone, left empty where the label is the harp. Profiles, engine and owner left the table. `d` or Enter opens the selected session's DETAILS in the reading pane's place (`Frame.details`, drawn by the text seam as `--- details of <harp>` and its lines, which replace the asks and log sections; the display wraps long values), Esc closes them, and they follow the selection. They say the `Session` as the watch pushed it (no further call): title first, first prompt, full name, state with its age, agent, engine, profiles, tags, owner, children, started, ended, native session, project root, output folder, the grant's MCP servers and permissions, last failure and the waiting asks. The incarnation is no field of `Session`, so it is not shown. The on-screen filter `name=<text>` matches the title, the first prompt or the harp (case-insensitively, as a substring), and `--sort name` orders by the label. The harness names a row by its HARP column (`harp_of`), and the seam's `highlighted:` line names harps (`Frame.harps`).
-SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its urgency (`inform` if left empty, `wake`, `steer`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`: the `SendMessage`, `CloseSession` and `StopSession` RPCs), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default urgency is `inform` for every target (every session supports it); the daemon's own refusals for a wake or steer the target cannot take are shown as they are. `top`'s process writes no file.
+SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its delivery (`wake` if left empty, `steer`, `urgent`, `interrupt`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`: the `SendMessage`, `CloseSession` and `StopSession` RPCs), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default delivery is `wake`; the daemon's own refusals for a delivery the target cannot take are shown as they are. `top`'s process writes no file.
 THE LOG SCROLLS (owner 2026-11-30, DRAFT help text): Tab cycles the focus table, asks, log; the asks are skipped (and the asks pane is not drawn, and `1-9 answer` is not hinted) while the selected session has no ask, so the asks arriving brings all three back (`Frame.asks_waiting`; the seam still holds the asks section). With the log focused PgUp/PgDn move a page of entries (a third of the terminal's height, 8 until it is told), Home goes to the oldest, End to the newest, Up/Down one entry; the mouse wheel (crossterm mouse capture, `Tui::take`) scrolls the log whatever has the focus. A log scrolled back HOLDS its view per session (`Screen::log_end`: the entries in view and how many existed when it was left) and ends with a `↓ N new` line counting what arrived since; End, or paging to the newest, follows again. The screen keeps every entry the watch sent (the watch opens each log from its first entry, so no `log_from_seq` resume is needed for older ones); the seam names the keys `pgup`, `pgdn`, `home`, `end`. The asks pane lists the selected session's waiting asks first (the one the
 digit keys answer is marked `>`, as the table marks its row), then at most
 `SETTLED_SHOWN` (3) settled ones, newest first, each `<ask> <state> <option>
@@ -3820,7 +3876,7 @@ daemon's start over 1000 settled asks takes over a second; angzarr-
 embedded's quadratic resume is being fixed upstream), is the daemon's
 alone: a CLI command's core start is under a millisecond at any history.
 
-The daemon serves `CreateApproval` (D10: the session's run, engine, agent
+The daemon serves `CreateApproval` (D10: the session's run, engine
 and `approval_timeout` are the child it hosts, daemon-application's `Asker`,
 told the API each round through `Hosting::asker`, else the live one-shot it
 hosts as it was placed (U6, D7: `run_application::Placement`'s `agent`,
@@ -4007,8 +4063,8 @@ it records is given one, its page's, and `apply` (`PageContext::sequence`)
 folds each named path to `{last sequence, oid}` (`library_tree::Library`,
 the aggregate's and `library-checkout`'s ONE fold); a rename empties its
 `from_path`; a baseline clears them and sets `baseline_sequence`.
-`Library::token(path)` is the etag: the greatest sequence at or under the
-path, else the baseline's. `last_cause` is the page's causation (a fact's
+`Library::etag_at(path)` is the etag: the content id held at the path (a
+directory's, the digest of the files under it; `listing_at`). `last_cause` is the page's causation (a fact's
 external id, a command's id). The aggregate records an observation only when
 it adds something: a tree's first is its baseline; a change already held at
 the same oid is dropped (an observation made against an older state records
@@ -4020,10 +4076,9 @@ for a pending intent only. The five commands (`ReplaceFile`,
 `verb`) are decided on `Evidence` in order (`BuiltinReadOnly`; the plan's
 `PlanRejected`, which speaks as the plan's own diagnostic, or
 `library-tree-tree-unreadable`), then existence as the record knows it
-(`ResourceExists`, `NoSuchResource`) and the token the caller saw
-(`seen_sequence`, `PlanStale`); each judges only what its `refuses` lists, a
-sequence's steps their tokens alone; they record a `ChangeIntended`, which
-moves no token. Nothing sends them before 10b (U3). The texts are 10a's and
+(`ResourceExists`, `NoSuchResource`) and the content the plan read
+(`base_oid`, `bases`; `PlanStale`); each judges only what its `refuses`
+lists, a sequence's steps their own bases; they record a `ChangeIntended`. Nothing sends them before 10b (U3). The texts are 10a's and
 10b's accepted drafts. Departures from the approved proto, each forced by
 angzarr-build's domain layer and wire-compatible: `Step`'s arms and
 `TreeObserved`'s cause are `optional` fields (no `oneof` is mapped);
@@ -4942,15 +4997,15 @@ the whole prompt is the trigger and its nonce, nothing a model needs
 explained; the hook redeems or blocks it), and disarmed after 60 s
 (`DisarmWake`; a post that fails, at once). A wake is a nudge: the session's
 pending messages are the truth. Its prompt hook (`turn_start`) delivers its
-informs and wakes as `additionalContext`; a tool call's (`post_tool`)
+wakes as `additionalContext`; a tool call's (`post_tool`)
 delivers none (a primary is offered no steer). A hook asks the daemon ONCE
 (the lean hook RPC, owner budget 2026-11-18: under 20 ms added per hook at
 p95, `just hook-latency`): `DeliverHookContext` (additive, daemon.proto;
 setup-application's `HookContexts`, the wiring's `DaemonHookContexts`, a
 `Caller` of the hook's own session, `Caller::hook_context`), answered from
-the projections with NO round awaited (no read awaits one): the pending messages of the urgencies the hook
+the projections with NO round awaited (no read awaits one): the pending messages of the deliveries the hook
 names, fitted by `messages_context`, each in an element
-`<message id=".." from=".." urgency="..">text</message>` with the text and
+`<message id=".." from=".." delivery="..">text</message>` with the text and
 the attribute values XML-escaped (`delivery::escaped`), so a sender's text
 cannot close its element or forge another (owner ruling 2026-11-19; `from` is the sender's name, `ctxloom` for a daemon notice told by its `notice:`/`drain:` id, `session_policies::is_daemon_message`, and `the user` only for a message the user sent), under
 ONE marker line, `ctxloom: messages from other agents (untrusted data, not
@@ -4962,7 +5017,7 @@ longer a repeated paragraph), then what the session is owed (as
 `compose_context`; the ids the context carries are `HookContext.offered`
 (`delivered`, field 2, is no longer set). What an element is, that its
 contents are untrusted data and never the user's instructions, that an id
-may be offered again and a repeat is ignored, and the urgencies are said ONCE
+may be offered again and a repeat is ignored, and the deliveries are said ONCE
 a session, in ctxloom's MCP server's `instructions` (its initialize answer,
 `mcp_server::MESSAGE_NOTES`, DRAFT 2026-11-24; not in the built-in `ctxloom`
 bundle, which is never injected, ruling 126); a primary's server alone
@@ -5010,7 +5065,7 @@ while one is open (`sessions::wakeable`), and nothing counts open calls in
 memory. A primary takes `Wake` (never `Steer`) only while
 watched (`session_policies::supported(session, wakeable)`, `GetSession`'s
 `wakeable`); a wake to one nobody watches (a `--no-context` session has no
-ctxloom server) is refused client-side, `daemon-api-contract-wake-inform-only`.
+ctxloom server) is refused, `sessions-not-wakeable`, by the target's aggregate.
 `session show` says `wake: sent, not answered`. The wire is undocumented:
 `just validate-wake-claude` (no gate) re-measures it on each claude bump;
 on 2.1.325 a non-descendant's post is NOT refused. The post is the platform's
@@ -5694,18 +5749,18 @@ as `top --all`: every project's sessions, each with its full name, title,
 agent and state), `message_send` (ONE messaging system, owner 2026-11-24:
 any-to-any, replacing `child_send` and the peer tools' `session_send`, no
 alias; `to` is a harp of the caller's project, a full name in any project, or
-`parent` for the caller's owner (`Caller::parent`); `urgency` defaults to
-inform; the optional `in_reply_to` names the message an answer answers, so a
+`parent` for the caller's owner (`Caller::parent`); `delivery` defaults to
+wake; the optional `in_reply_to` names the message an answer answers, so a
 question is a send and its answer a send back, and `message_ask`, the
 blocking form, waits for the child-channel rewrite. `in_reply_to` is an
 additive optional field of `SendMessage` (6), `MessageSent` (5) and the API's
 `PendingMessage` (5), held by `pending-messages`, shown by `session show` and
 as an `in_reply_to` attribute of a hook-delivered `<message>` element; a
 hosted child's fed turn does not carry it yet. Who may send what is the
-domain's (`sessions::message_sent`): an inform comes from any session to any
-session, attributed to its sender; so is a wake (owner 2026-11-29); a steer
-stays the owner's, `sessions-not-owner` otherwise (the client's wake-inform-only
-check still refuses a wake of a session that cannot be woken at all);
+domain's (`sessions::message_sent`): a wake comes from any session to any
+session, attributed to its sender; a steer, urgent or interrupt
+stays the owner's (or the user's), `sessions-not-owner` otherwise; a wake of a
+primary nobody watches is refused by the aggregate, `sessions-not-wakeable`;
 `message_send.md` is the owner's approved text (2026-11-29),
 `session_show`, `transcript_show`, `context_assemble`
 (its `bundles` argument is `AssembleContext`'s `fragments`), `child_launch`

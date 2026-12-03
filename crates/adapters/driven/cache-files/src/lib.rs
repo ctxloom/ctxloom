@@ -9,8 +9,9 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use ctxloom_ports::{Failure, ProjectCache};
+use ctxloom_ports::{Base, Failure, ProjectCache};
 use file_system::{Fs, Kind};
+use sha2::{Digest, Sha256};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
@@ -66,6 +67,47 @@ impl CacheFiles {
     }
 }
 
+impl CacheFiles {
+    /// The files at or below `path`, each as `rel` and its way below it, with
+    /// the content id of its bytes; links are not followed.
+    fn identified(&self, rel: &str, path: &Path, into: &mut Vec<Base>) -> Result<(), Failure> {
+        let meta = match self.fs.symlink_metadata(path) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(io_failure("identify", path, &e)),
+        };
+        match meta.kind {
+            Kind::Dir => {
+                let entries = self
+                    .fs
+                    .read_dir(path)
+                    .map_err(|e| io_failure("list", path, &e))?;
+                for entry in entries {
+                    let name = entry.name.to_string_lossy().into_owned();
+                    self.identified(&format!("{rel}/{name}"), &path.join(&entry.name), into)?;
+                }
+            }
+            Kind::File => {
+                let bytes = match self.fs.read(path) {
+                    Ok(bytes) => bytes,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+                    Err(e) => return Err(io_failure("identify", path, &e)),
+                };
+                into.push(Base {
+                    path: rel.to_string(),
+                    oid: hex(&Sha256::digest(bytes)),
+                });
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+fn hex(digest: &[u8]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn io_failure(op: &str, path: &Path, error: &io::Error) -> Failure {
     Box::new(CacheError::Io {
         op: op.to_string(),
@@ -86,6 +128,14 @@ impl ProjectCache for CacheFiles {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(io_failure("measure", &path, &e)),
         }
+    }
+
+    fn identify(&self, rel: &str) -> Result<Vec<Base>, Failure> {
+        let path = self.resolve(rel)?;
+        let mut files = Vec::new();
+        self.identified(rel, &path, &mut files)?;
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
     }
 
     fn remove(&self, rel: &str) -> Result<(), Failure> {

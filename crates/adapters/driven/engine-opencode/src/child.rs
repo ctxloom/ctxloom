@@ -54,8 +54,9 @@ use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::{FutureExt, StreamExt};
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions,
-    ChildSpec, Ended, EngineError, Exit, Launch, PipedProcess, ProcessControl, ProcessError,
-    Queued, RunnerLauncher, StartedChild, Stdio, Token, TurnCommand, TurnRequest, Urgency, Waited,
+    ChildSpec, Ended, EngineError, Exit, Launch, MessageDelivery, PipedProcess, ProcessControl,
+    ProcessError, Queued, RunnerLauncher, StartedChild, Stdio, Token, TurnCommand, TurnRequest,
+    Waited,
 };
 use serde::{Deserialize, Serialize};
 use surface_ports::Json;
@@ -87,6 +88,16 @@ const STDERR_KEPT: usize = 4096;
 const CHILD_DENIED: &str = "task";
 
 impl ChildEngine for Opencode {
+    /// No urgent: opencode offers a join (a step boundary) or a cancel, and
+    /// nothing between that ends a turn without killing its work.
+    fn deliveries(&self) -> &'static [MessageDelivery] {
+        &[
+            MessageDelivery::Wake,
+            MessageDelivery::Steer,
+            MessageDelivery::Interrupt,
+        ]
+    }
+
     fn command(&self, spec: &ChildSpec) -> Result<TurnCommand, ChildError> {
         Ok(child_command(spec, &password()?)?)
     }
@@ -613,9 +624,9 @@ impl ChildControl for Control {
         self.process.pid()
     }
 
-    fn send(&self, message: ChildMessage, urgency: Urgency) -> Result<Queued, ChildError> {
+    fn send(&self, message: ChildMessage, delivery: MessageDelivery) -> Result<Queued, ChildError> {
         let mut shared = lock(&self.shared);
-        let (queued, acts) = shared.conversation.send(message, urgency)?;
+        let (queued, acts) = shared.conversation.send(message, delivery)?;
         shared.post(acts);
         Ok(queued)
     }

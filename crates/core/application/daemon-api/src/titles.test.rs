@@ -139,6 +139,7 @@ const NAME: &str = "projects/calm-quiet-heron/sessions/amber-swift-owl";
 async fn shown_failure(api: &Api<World>) -> String {
     api.get_session(v1::GetSessionRequest {
         name: NAME.to_string(),
+        detail: false,
     })
     .await
     .unwrap()

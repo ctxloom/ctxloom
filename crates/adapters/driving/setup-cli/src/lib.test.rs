@@ -417,6 +417,19 @@ impl ProjectCache for World {
     fn measure(&self, rel: &str) -> Result<Option<u64>, PortFailure> {
         Ok(self.trees.lock().unwrap().get(rel).copied())
     }
+    fn identify(&self, rel: &str) -> Result<Vec<reclaim_application::Base>, PortFailure> {
+        Ok(self
+            .trees
+            .lock()
+            .unwrap()
+            .get(rel)
+            .map(|_| reclaim_application::Base {
+                path: rel.to_string(),
+                oid: "id".to_string(),
+            })
+            .into_iter()
+            .collect())
+    }
     fn remove(&self, rel: &str) -> Result<(), PortFailure> {
         self.trees.lock().unwrap().remove(rel);
         Ok(())

@@ -1,5 +1,4 @@
-//! The fold: each event's paths tied to its own sequence, and the tokens a
-//! path and a bundle are answered.
+//! The fold: each event's paths tied to its own sequence.
 
 use angzarr_embedded::v1::event_meta::Causation;
 use angzarr_embedded::v1::{CommandCause, EventMeta, FactCause, FactOrigin, Uuid};
@@ -50,7 +49,7 @@ fn intent(request: &str, steps: usize) -> LibraryEvent {
             name: TREE.to_string(),
             verb: "fragment edit".to_string(),
             path: FILE.to_string(),
-            seen_sequence: 0,
+            base_oid: String::new(),
             new_oid: "n".to_string(),
             evidence: crate::Evidence {
                 tree_reads: true,
@@ -133,18 +132,12 @@ fn a_later_observation_moves_only_the_paths_it_names() {
         "o".to_string(),
     );
     assert_eq!(library.baseline_sequence, 0);
-    assert_eq!(library.token(FILE), 3);
-    assert_eq!(
-        library.token(YAML),
-        0,
-        "a path no event named is the baseline's"
-    );
-    assert_eq!(library.token("content/bundles/v2/demo"), 3);
-    assert_eq!(library.token("content/bundles/v2/other"), 0);
+    assert_eq!(library.resources.get(FILE), Some(&resource(3, "f2")));
+    assert!(!library.resources.contains_key(YAML));
 }
 
 #[test]
-fn a_rebaseline_forgets_every_path_and_moves_every_token() {
+fn a_rebaseline_forgets_every_path() {
     let mut library = Library::default();
     library.apply(&observed(true, vec![], &[]), 0, "b".to_string());
     library.apply(
@@ -154,8 +147,6 @@ fn a_rebaseline_forgets_every_path_and_moves_every_token() {
     );
     library.apply(&observed(true, vec![], &[]), 7, "b2".to_string());
     assert!(library.resources.is_empty());
-    assert_eq!(library.token(FILE), 7);
-    assert_eq!(library.token(YAML), 7);
 }
 
 #[test]
@@ -239,7 +230,10 @@ fn an_intent_is_pending_until_its_last_step_and_its_steps_tie_their_paths() {
     let mut library = Library::default();
     library.apply(&intent("r-1", 2), 1, "r-1".to_string());
     assert!(library.pending.contains_key("r-1"));
-    assert_eq!(library.token(FILE), 0, "an intent moves no token");
+    assert!(
+        !library.resources.contains_key(FILE),
+        "an intent names no resource"
+    );
     library.apply(&applied("r-1", 0, &[(FILE, "n")]), 2, "s0".to_string());
     assert_eq!(library.pending.get("r-1").map(|i| i.done), Some(1));
     assert_eq!(library.resources.get(FILE), Some(&resource(2, "n")));
@@ -289,27 +283,6 @@ fn a_failed_or_superseded_intent_is_no_longer_pending() {
     );
     assert!(library.pending.is_empty());
     assert_eq!(library.last_cause, "sup");
-}
-
-#[test]
-fn a_bundles_token_is_its_latest_files_and_a_sibling_prefix_is_not_under_it() {
-    let mut library = Library {
-        baseline_sequence: 2,
-        ..Library::default()
-    };
-    library.resources.insert(YAML.to_string(), resource(5, "y"));
-    library.resources.insert(
-        "content/bundles/v2/demo/fragments/a.md".to_string(),
-        resource(9, "a"),
-    );
-    library.resources.insert(
-        "content/bundles/v2/demox/bundle.yaml".to_string(),
-        resource(11, "x"),
-    );
-    assert_eq!(library.token("content/bundles/v2/demo"), 9);
-    assert_eq!(library.token("content/bundles/v2/demo/"), 9);
-    assert_eq!(library.token(YAML), 5);
-    assert_eq!(library.token("config.yaml"), 2);
 }
 
 #[test]

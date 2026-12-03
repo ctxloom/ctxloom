@@ -57,8 +57,15 @@ pub enum SessionRejection {
     IsolationAxisInvalid { axis: String, value: String },
     /// A child launched less contained than its owner.
     LessContainedChild { owner: String, child: String },
-    /// An urgency the recipient's engine cannot honour (S-c).
-    UrgencyUnsupported { urgency: String },
+    /// A delivery the recipient's engine cannot honour (S-c): its word, the
+    /// engine, and the words the engine does take (comma-separated).
+    DeliveryUnsupported {
+        delivery: String,
+        engine: String,
+        takes: String,
+    },
+    /// A message to a session nobody can wake: no watch of it is open.
+    NotWakeable { harp: String },
     /// A wake while another is outstanding (the terminal wake).
     WakeOutstanding { nonce: String },
     /// A resume of a name no session holds (owner ruling 115).
@@ -171,7 +178,8 @@ impl Diagnostic for SessionRejection {
             SessionRejection::ChildTargetMissing { .. } => code!("child-target-missing"),
             SessionRejection::IsolationAxisInvalid { .. } => code!("isolation-axis-invalid"),
             SessionRejection::LessContainedChild { .. } => code!("less-contained-child"),
-            SessionRejection::UrgencyUnsupported { .. } => code!("urgency-unsupported"),
+            SessionRejection::DeliveryUnsupported { .. } => code!("delivery-unsupported"),
+            SessionRejection::NotWakeable { .. } => code!("not-wakeable"),
             SessionRejection::WakeOutstanding { .. } => code!("wake-outstanding"),
             SessionRejection::SessionUnknown { .. } => code!("session-unknown"),
             SessionRejection::SessionDestroyed { .. } => code!("session-destroyed"),
@@ -203,6 +211,7 @@ impl Diagnostic for SessionRejection {
             | SessionRejection::SessionRunning { harp }
             | SessionRejection::SessionKept { harp }
             | SessionRejection::NoRunToRestart { harp }
+            | SessionRejection::NotWakeable { harp }
             | SessionRejection::NoNativeSession { harp } => vec![("harp", harp.as_str().into())],
             SessionRejection::SessionLive { harp, reason }
             | SessionRejection::HarpInvalid { harp, reason } => vec![
@@ -232,27 +241,33 @@ impl Diagnostic for SessionRejection {
             | SessionRejection::ChildTargetMissing { .. }
             | SessionRejection::IsolationAxisInvalid { .. }
             | SessionRejection::LessContainedChild { .. } => self.launch_args(),
-            SessionRejection::UrgencyUnsupported { urgency } => {
-                vec![("urgency", urgency.as_str().into())]
-            }
+            SessionRejection::DeliveryUnsupported {
+                delivery,
+                engine,
+                takes,
+            } => vec![
+                text("delivery", delivery),
+                text("engine", engine),
+                text("takes", takes),
+            ],
             SessionRejection::WakeOutstanding { nonce } => vec![("nonce", nonce.as_str().into())],
             SessionRejection::EngineMismatch {
                 harp,
                 engine,
                 asked,
             } => vec![
-                ("harp", harp.as_str().into()),
-                ("engine", engine.as_str().into()),
-                ("asked", asked.as_str().into()),
+                text("harp", harp),
+                text("engine", engine),
+                text("asked", asked),
             ],
             SessionRejection::WorkspaceMismatch {
                 harp,
                 workspace,
                 asked,
             } => vec![
-                ("harp", harp.as_str().into()),
-                ("workspace", workspace.as_str().into()),
-                ("asked", asked.as_str().into()),
+                text("harp", harp),
+                text("workspace", workspace),
+                text("asked", asked),
             ],
             SessionRejection::RehostBudgetSpent {
                 harp,
@@ -263,6 +278,19 @@ impl Diagnostic for SessionRejection {
                 ("limit", u64::from(*limit).into()),
                 ("recent", u64::from(*recent).into()),
             ],
+            SessionRejection::NoSession | SessionRejection::NoClaim => Vec::new(),
+            SessionRejection::NameMalformed { .. }
+            | SessionRejection::ProjectNotNamed { .. }
+            | SessionRejection::ProjectIdentityChanged { .. }
+            | SessionRejection::ProjectHarpMismatch { .. } => self.project_args(),
+        }
+    }
+}
+
+impl SessionRejection {
+    /// The arguments of the rejections about a name or a project's identity.
+    fn project_args(&self) -> Vec<(&str, Arg)> {
+        match self {
             SessionRejection::NameMalformed { name, reason } => vec![
                 ("name", name.as_str().into()),
                 ("reason", reason.as_str().into()),
@@ -276,18 +304,23 @@ impl Diagnostic for SessionRejection {
                 registered_commit,
                 found_commit,
             } => vec![
-                ("project", project.as_str().into()),
-                ("root", root.as_str().into()),
-                ("registered_commit", registered_commit.as_str().into()),
-                ("found_commit", found_commit.as_str().into()),
+                text("project", project),
+                text("root", root),
+                text("registered_commit", registered_commit),
+                text("found_commit", found_commit),
             ],
             SessionRejection::ProjectHarpMismatch { project, expected } => vec![
                 ("project", project.as_str().into()),
                 ("expected", expected.as_str().into()),
             ],
-            SessionRejection::NoSession | SessionRejection::NoClaim => Vec::new(),
+            _ => Vec::new(),
         }
     }
+}
+
+/// A text argument named `name`.
+fn text<'a>(name: &'a str, value: &str) -> (&'a str, Arg) {
+    (name, value.into())
 }
 
 /// This crate's en-US messages, its name first: what an edge's catalog
@@ -350,9 +383,12 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             owner: "container-rootless".to_string(),
             child: "host".to_string(),
         }),
-        Box::new(SessionRejection::UrgencyUnsupported {
-            urgency: "steer".to_string(),
+        Box::new(SessionRejection::DeliveryUnsupported {
+            delivery: "urgent".to_string(),
+            engine: "opencode".to_string(),
+            takes: "wake, steer, interrupt".to_string(),
         }),
+        Box::new(SessionRejection::NotWakeable { harp: harp() }),
         Box::new(SessionRejection::WakeOutstanding {
             nonce: "0123456789abcdef".to_string(),
         }),

@@ -62,7 +62,10 @@ impl World {
         let (index, pending) = models;
         let mut registry = Registry::new();
         registry
-            .aggregate::<sessions::SessionAggregate>(sessions::SessionAggregate::default)
+            .aggregate_upcast::<sessions::SessionAggregate>(
+                sessions::SessionAggregate::default,
+                sessions::session_upcaster(),
+            )
             .unwrap();
         registry
             .aggregate::<sessions::ProjectAggregate>(sessions::ProjectAggregate::default)
@@ -498,6 +501,93 @@ impl Fixture {
         self.world.handle(book).await.unwrap();
     }
 
+    /// The session `child` minted under the session `owner`, with a turn in
+    /// flight on its run, and `text` sent by it to `owner` as the wake `id`.
+    pub(crate) async fn report_while_working(
+        &self,
+        owner: &str,
+        child: &str,
+        id: &str,
+        text: &str,
+    ) {
+        use angzarr_embedded::CommandBookExt as _;
+        let name = |harp: &str| format!("projects/calm-quiet-heron/sessions/{harp}");
+        let child_uid = sessions::SessionName::parse(&name(child)).unwrap().uid();
+        let cover = |harp: &str| Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(sessions::SessionName::parse(&name(harp)).unwrap().root()),
+            edition: None,
+        };
+        let mint = MintSession {
+            harp: child.to_string(),
+            project_id: PROJECT.to_string(),
+            project_dir: ROOT.to_string(),
+            output_dir: format!("{ROOT}/ctxloom/{child}"),
+            engine: "claude-code".to_string(),
+            origin: Origin::Session,
+            started_at: None,
+            depth: 1,
+            owner: Some(sessions::SessionRef {
+                project_id: PROJECT.to_string(),
+                session: sessions::SessionName::parse(&name(owner)).unwrap().uid(),
+            }),
+            workspace: String::new(),
+            title: None,
+            runtime: String::new(),
+        };
+        let book = sessions::keyed_book(cover(child), &mint, &format!("mint:{child}"));
+        self.world.handle(book).await.unwrap();
+        let run_cover = Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(runs::run_root(&child_uid, 1)),
+            edition: None,
+        };
+        let enqueue = runs::EnqueueRun {
+            session: child_uid.clone(),
+            incarnation: 1,
+            mode: runs::RunMode::Structured,
+            prompt_given: true,
+            engine: "claude-code".to_string(),
+            drivable_engines: vec!["claude-code".to_string()],
+            credential: runs::CredentialEvidence::default(),
+            fatal_findings: 0,
+            fatal: Vec::new(),
+            untrusted_settings: Vec::new(),
+            grant: None,
+            spec: None,
+            session_runtime: String::new(),
+        };
+        let queue = runs::QueueTurn {
+            prompt_ref: String::new(),
+            resume: false,
+            message_ids: Vec::new(),
+            delivery: runs::TurnDelivery::Wake,
+            requester: None,
+        };
+        for command in [
+            runs::RunCommand::from(enqueue),
+            runs::RunCommand::from(queue),
+        ] {
+            self.world
+                .handle(CommandBook::command_of(run_cover.clone(), &command))
+                .await
+                .unwrap();
+        }
+        let send = sessions::SendMessage {
+            message_id: id.to_string(),
+            delivery: sessions::Delivery::Wake,
+            text: text.to_string(),
+            requester: Some(sessions::SessionRef {
+                project_id: PROJECT.to_string(),
+                session: child_uid,
+            }),
+            in_reply_to: None,
+            record_unwakeable: false,
+        };
+        let book = sessions::keyed_book(cover(owner), &send, &format!("send:{id}"));
+        self.world.handle(book).await.unwrap();
+    }
+
     /// The session `harp`'s last run ended: its record's end stamp.
     pub(crate) async fn end(&self, harp: &str) {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");
@@ -657,6 +747,7 @@ async fn a_sessions_reads_say_when_its_stream_last_changed_as_folded() {
         .api
         .get_session(v1::GetSessionRequest {
             name: name.to_string(),
+            detail: false,
         })
         .await
         .unwrap();
@@ -1145,6 +1236,7 @@ async fn get_session_answers_the_session_by_its_name() {
         .api
         .get_session(v1::GetSessionRequest {
             name: name.to_string(),
+            detail: false,
         })
         .await
         .unwrap();
@@ -1155,6 +1247,7 @@ async fn get_session_answers_the_session_by_its_name() {
         f.api
             .get_session(v1::GetSessionRequest {
                 name: "projects/calm-quiet-heron/sessions/far-heron".to_string(),
+                detail: false,
             })
             .await,
     );
@@ -1163,6 +1256,7 @@ async fn get_session_answers_the_session_by_its_name() {
         f.api
             .get_session(v1::GetSessionRequest {
                 name: "amber-swift-owl".to_string(),
+                detail: false,
             })
             .await,
     );
@@ -1206,6 +1300,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
     let get = || {
         f.api.get_session(v1::GetSessionRequest {
             name: name.to_string(),
+            detail: false,
         })
     };
     let before = get().await.unwrap();
@@ -1230,7 +1325,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 prompt_ref: String::new(),
                 resume: true,
                 message_ids: vec!["m1".to_string()],
-                urgency: runs::TurnUrgency::Wake,
+                delivery: runs::TurnDelivery::Wake,
             }),
             runs::RunEvent::TurnFailedRecorded(runs::TurnFailedRecorded {
                 turn: 1,
@@ -1514,6 +1609,7 @@ async fn get_session_answers_its_record_and_reads_fresh() {
         .api
         .get_session(v1::GetSessionRequest {
             name: "projects/calm-quiet-heron/sessions/amber-swift-owl".to_string(),
+            detail: false,
         })
         .await
         .unwrap();
@@ -1569,6 +1665,7 @@ async fn a_name_whose_segment_is_no_harp_says_why() {
         f.api
             .get_session(v1::GetSessionRequest {
                 name: name.to_string(),
+                detail: false,
             })
             .await,
     );
@@ -1772,6 +1869,10 @@ impl ctxloom_ports::ProjectCache for NoCache {
 
     fn measure(&self, _: &str) -> Result<Option<u64>, ctxloom_ports::Failure> {
         Ok(None)
+    }
+
+    fn identify(&self, _: &str) -> Result<Vec<ctxloom_ports::Base>, ctxloom_ports::Failure> {
+        Ok(Vec::new())
     }
 
     fn remove(&self, _: &str) -> Result<(), ctxloom_ports::Failure> {

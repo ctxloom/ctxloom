@@ -162,3 +162,83 @@ fn test_a_prune_is_recorded_and_removes_nothing() {
     assert!(fs.exists(&old.join("bundle.yaml")).expect("asks"));
     assert!(recording.remove_local_bundle("demo").is_err());
 }
+
+// A write is based on the file the use case READ, taken when it read it;
+// the file changing afterwards does not move the base. A file written
+// without being read is based on what is there when it is written.
+#[test]
+fn test_a_registry_and_a_lock_are_based_on_what_the_use_case_first_read() {
+    let (store, _, fs) = recording();
+    put(&fs, &app_dir().join("remotes.yaml"), "read\n");
+    assert_eq!(
+        store.read_registry().expect("reads").as_deref(),
+        Some("read\n")
+    );
+    put(&fs, &app_dir().join("remotes.yaml"), "hand edit\n");
+    store.read_registry().expect("reads again");
+    store.write_registry("planned\n").expect("recorded");
+    let recorded = store.take();
+    assert_eq!(recorded.registry_read, Some(Some("read\n".to_string())));
+    assert_eq!(
+        recorded.lock_read, None,
+        "the lock was neither read nor written"
+    );
+
+    let (store, _, _) = recording_with_a_lock(&fs);
+    store.write_lock("planned\n").expect("recorded");
+    assert_eq!(
+        store.take().lock_read,
+        Some(Some("on disk\n".to_string())),
+        "written unread: based on what was there"
+    );
+    let (store, _, _) = recording();
+    store.write_lock("planned\n").expect("recorded");
+    assert_eq!(store.take().lock_read, Some(None), "no file was there");
+}
+
+fn recording_with_a_lock(fs: &Arc<Rooted>) -> (RecordingDepsFiles, Arc<ProjectFiles>, Arc<Rooted>) {
+    put(fs, &app_dir().join("lock.yaml"), "on disk\n");
+    let inner = Arc::new(ProjectFiles::new(fs.clone(), app_dir()));
+    (RecordingDepsFiles::over(inner.clone()), inner, fs.clone())
+}
+
+// A tree taken away is recorded with the files it holds then, the identity
+// marker among them: what the removal is refused over if anything else is
+// there when it is made.
+#[test]
+fn test_a_removed_tree_is_recorded_with_the_files_it_held() {
+    let (recording, inner, fs) = recording();
+    let old_tree: RepoTree = demo();
+    let executable = BTreeSet::new();
+    // The OLD tree is on disk; installing the NEW one replaces it.
+    inner
+        .install(&slot(), OLD, &old_tree, &executable)
+        .expect("installed");
+    let old_dir = inner.install_path(&slot(), OLD);
+    put(
+        &fs,
+        &app_dir().join(&old_dir).join("extra.md"),
+        "hand made\n",
+    );
+    recording
+        .install(&slot(), NEW, &old_tree, &executable)
+        .expect("recorded");
+    let recorded = recording.take();
+    assert_eq!(recorded.removed, std::slice::from_ref(&old_dir));
+    let held: Vec<&str> = recorded.removed_files[&old_dir]
+        .iter()
+        .map(|(path, _)| path.as_str())
+        .collect();
+    assert!(
+        held.contains(&format!("{old_dir}/extra.md").as_str()),
+        "{held:?}"
+    );
+    assert!(
+        held.contains(&format!("{old_dir}/bundle.yaml").as_str()),
+        "{held:?}"
+    );
+    assert!(
+        held.contains(&format!("{old_dir}/{IDENTITY_MARKER}").as_str()),
+        "{held:?}"
+    );
+}

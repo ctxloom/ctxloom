@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
+use angzarr_embedded::angzarr_ports::Cause;
 use angzarr_embedded::coded_diagnostic::Report;
 use angzarr_embedded::v1::{CommandBook, Cover, EventBook, EventPage};
 use angzarr_embedded::{Answered, Failure, Handled, KernelError, Rejected, Sampled, StoreError};
@@ -306,13 +307,31 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
     }
 
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
-        let pages = self.app.events(cover).await?;
+        let pages = self.app.events(cover).await.map_err(store_error)?;
         Ok(pages
             .into_iter()
             .filter(|page| page.sequence >= from)
             .collect())
     }
 }
+
+/// Why `App::events` could not answer, as the edge's own error: the store's
+/// failure as it was, and a stream whose upcast rule failed as unreadable.
+fn store_error(error: KernelError) -> StoreError {
+    match error {
+        KernelError::Store(store) => store,
+        KernelError::Upcast { stream, .. } => StoreError::Unreadable {
+            stream: Box::new(stream),
+            sequence: 0,
+            reason: Cause::new(UPCAST_FAILED, []),
+        },
+        _ => StoreError::Unavailable(Cause::new(READ_FAILED, [])),
+    }
+}
+
+/// The codes of the causes `store_error` gives a read the kernel refused.
+const UPCAST_FAILED: &str = "embedded-edge-upcast-failed";
+const READ_FAILED: &str = "embedded-edge-read-failed";
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

@@ -51,6 +51,8 @@ impl<E: Edge + 'static> RunRecord for EdgeRunRecord<E> {
     fn stop(&self, run: &str, reason: &str) {
         let command = runs::RequestStop {
             reason: reason.to_string(),
+            requester: None,
+            cause: String::new(),
         };
         self.send(sessions::keyed_book(
             cover(run),

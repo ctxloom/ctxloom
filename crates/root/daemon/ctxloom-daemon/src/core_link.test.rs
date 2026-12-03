@@ -338,6 +338,94 @@ async fn the_pending_launches_catch_up_over_the_cores_store_and_catalog() {
     assert!(pending.projector().pending().launches().is_empty());
 }
 
+// The core's registry is the one registration of the sessions domain's
+// upcaster: a session stream a past build recorded with a message sent as an
+// inform, which no longer exists, is read by a projector over the core's own
+// store and catalog as a wake whose text says what it was.
+#[tokio::test]
+async fn the_core_reads_an_old_inform_as_a_marked_wake() {
+    use angzarr_embedded::{EventStore, Write};
+    let world = World::new().await;
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(Uuid::from_bytes(
+            *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
+        )),
+        edition: None,
+    };
+    let stream = StreamRef::try_from(&cover).unwrap();
+    let head = world
+        .store
+        .read(stream, 0, None)
+        .await
+        .unwrap()
+        .next_sequence;
+    world
+        .store
+        .write(Write::append(
+            stream,
+            head,
+            &[sessions::recorded_inform(head, "old", "the tests pass")],
+        ))
+        .await
+        .unwrap();
+    let mut pending = pending_messages::caught_up(pending_messages::PendingMessages::default());
+    let caught = pending
+        .step(world.core.store(), world.core.catalog())
+        .await
+        .unwrap();
+    assert!(caught.failures().is_empty(), "{:?}", caught.failures());
+    let owed = pending.projector().pending().pending(SESSION);
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert_eq!(owed[0].delivery, sessions::Delivery::Wake);
+    assert_eq!(
+        owed[0].text,
+        format!("{}\nthe tests pass", sessions::INFORM_RECAST_NOTE)
+    );
+}
+
+// The core's edge reads a stream through the same upcaster: what the
+// daemon's own reads of a session stream (an approval's agent, a one-shot's
+// session state) decode is a wake, not the retired inform they would refuse.
+#[tokio::test]
+async fn the_cores_edge_reads_an_old_inform_as_a_wake() {
+    use angzarr_embedded::{EventStore, Payload, Write};
+    let world = World::new().await;
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(Uuid::from_bytes(
+            *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
+        )),
+        edition: None,
+    };
+    let stream = StreamRef::try_from(&cover).unwrap();
+    let head = world
+        .store
+        .read(stream, 0, None)
+        .await
+        .unwrap()
+        .next_sequence;
+    world
+        .store
+        .write(Write::append(
+            stream,
+            head,
+            &[sessions::recorded_inform(head, "old", "the tests pass")],
+        ))
+        .await
+        .unwrap();
+    let read = world.edge().events(&cover, head).await.unwrap();
+    let Some(angzarr_embedded::v1::event_page::Body::Event(event)) = &read[0].body else {
+        panic!("{read:?}");
+    };
+    let sessions::SessionEvent::MessageSent(sent) =
+        sessions::SessionEvent::from_any(event).unwrap()
+    else {
+        panic!("{event:?}");
+    };
+    assert_eq!(sent.delivery, sessions::Delivery::Wake);
+}
+
 // The pending launches are a held projection the daemon's kernel folds inline
 // (S32), like the board: a run enqueued through the real App is owed a runner
 // in the handle at once, with no catch-up walk of the store, and is not once
@@ -770,8 +858,9 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
             .as_ref()
             .unwrap()
             .checkouts()
-            .token(&tree.root(), path),
-        Some(0)
+            .etag(&tree.root(), path)
+            .as_deref(),
+        Some("y1")
     );
     let cover = book.cover.clone().unwrap();
     let again = core
@@ -814,7 +903,6 @@ fn an_ask() -> approvals::RecordApprovalAsked {
         name: "projects/calm-quiet-heron/approvals/ask-tidy-wren".to_string(),
         child_name: "projects/calm-quiet-heron/sessions/c".to_string(),
         root_name: "projects/calm-quiet-heron/sessions/o".to_string(),
-        agent: "default".to_string(),
     }
 }
 

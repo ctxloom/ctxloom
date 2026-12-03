@@ -22,9 +22,11 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
   intent pending, or the change made with its completion owed; the
   command's one retry (cli/daemon.feature) is a duplicate of the intent and
   finishes it, and the change is recorded as ctxloom's, never as an outside
-  one. A write planned against a path whose record has moved on since (its
-  etag: the sequence of the last event that named the path) is refused as
-  stale and writes nothing.
+  one. A write planned against a file's content (its etag: the content id of
+  the bytes the plan read) is refused as stale, and writes nothing, when the
+  file holds other content at the moment it is made: the writer compares the
+  content ids under a lock, so a change made between the read and the write is
+  never overwritten.
 
   Where one operation cannot do it, a write is a RETRYABLE ATOMIC SEQUENCE:
   ordered atomic steps, listed in its intent, each of which sees when it is
@@ -168,8 +170,8 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
   Rule: A write is applied only to what it was planned against
 
     Scenario: An edit whose file was changed by hand while her editor was open is refused as stale, and the hand edit survives
-      # new: step 10 U3, and G4 as superseded (owner, 2026-11-16, night): the etag is the file's last
-      # sequence in the tree's record; the editor is the preview's Edit need.
+      # new: step 10 U3; owner 2026-12-02, served file writes are a compare-and-swap: the etag is the
+      # content id of the bytes the plan read; the editor is the preview's Edit need.
       Given a ctxloom project with a marker editor
       And a bundle "demo" exists
       And the project's changes are committed
@@ -186,7 +188,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       And the file ".ctxloom/content/bundles/v2/demo/fragments/example.md" does not contain "EDITED-BY-TEST"
 
     Scenario: An edit with nothing changed under it is applied
-      # new: the paired negative; the file's sequence has not moved, so the same edit applies.
+      # new: the paired negative; the file holds what the plan read, so the same edit applies.
       Given a ctxloom project with a marker editor
       And a bundle "demo" exists
       And the project's changes are committed
@@ -194,10 +196,9 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/fragments/example.md" contains "EDITED-BY-TEST"
 
-    Scenario: An edit whose file was changed by hand, read, and changed back while her editor was open is refused as stale too
-      # new: G4 superseded (owner, 2026-11-16, night): the etag is the sequence, not git's id, so a change
-      # recorded and then undone still moves it; the file's id at the apply equals the preview's, and the
-      # apply is refused all the same.
+    Scenario: An edit whose file was changed by hand, read, and changed back while her editor was open is applied
+      # new: owner 2026-12-02: staleness is the content id, so a change undone leaves the file as the
+      # plan read it; nothing was lost, and the apply is made.
       Given a ctxloom project with a marker editor
       And a bundle "demo" exists
       And the project's changes are committed
@@ -206,11 +207,8 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
         changed by hand meanwhile
         """
       When I run "ctxloom fragment edit demo#fragments/example"
-      Then the command exits with code 48
-      And the refusal is "library-tree-plan-stale"
-      And the output contains "fragments/example.md"
-      And the file ".ctxloom/content/bundles/v2/demo/fragments/example.md" does not contain "EDITED-BY-TEST"
-      And the file ".ctxloom/content/bundles/v2/demo/fragments/example.md" does not contain "changed by hand meanwhile"
+      Then the command succeeds
+      And the file ".ctxloom/content/bundles/v2/demo/fragments/example.md" contains "EDITED-BY-TEST"
 
   Rule: An edit inside an existing directory changes one file
 

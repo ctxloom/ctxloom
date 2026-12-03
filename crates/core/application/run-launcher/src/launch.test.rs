@@ -104,6 +104,14 @@ impl Finder {
 struct Child;
 
 impl ChildEngine for Child {
+    fn deliveries(&self) -> &'static [run_ports::MessageDelivery] {
+        &[
+            run_ports::MessageDelivery::Wake,
+            run_ports::MessageDelivery::Steer,
+            run_ports::MessageDelivery::Urgent,
+            run_ports::MessageDelivery::Interrupt,
+        ]
+    }
     fn command(&self, spec: &ChildSpec) -> Result<TurnCommand, ChildError> {
         let mut command = TurnCommand::new("fake-child");
         command.args = vec![spec.context_path.clone()];

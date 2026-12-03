@@ -7,14 +7,13 @@
 //! thread (daemon-api's `SessionTail`). A session is watched while its
 //! record holds a watch open: what `supported` offers a wake to a primary on.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use daemon_proto::v1::SessionSignal;
 use pending_messages::PendingMessage;
 use run_ports::Edge;
-use sessions::{SessionState, Urgency};
+use sessions::{Delivery, SessionState};
 
 use crate::Daemon;
 
@@ -28,7 +27,7 @@ pub fn signal_of(pending: &[PendingMessage], state: Option<&SessionState>) -> Se
     SessionSignal {
         wakes: pending
             .iter()
-            .filter(|message| message.urgency == Urgency::Wake)
+            .filter(|message| message.delivery == Delivery::Wake)
             .map(|message| message.message_id.clone())
             .collect(),
         outstanding_wake: state
@@ -57,18 +56,6 @@ impl WatchPace {
 }
 
 impl<E: Edge + 'static> Daemon<E> {
-    /// The sessions a watch is recorded open of, as the board folds them
-    /// (stable ids).
-    pub(crate) fn wakeable(&self) -> BTreeSet<String> {
-        self.board
-            .projector()
-            .board()
-            .sessions()
-            .filter(|(_, state)| sessions::wakeable(state))
-            .map(|(id, _)| id.to_string())
-            .collect()
-    }
-
     /// Close each watch the board holds open: a watch is an open stream of
     /// the daemon that served it, and this daemon holds `daemon.lock`, so no
     /// earlier daemon's stream is open (`daemon-start`). Whether it closed

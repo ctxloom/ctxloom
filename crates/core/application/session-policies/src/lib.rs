@@ -33,19 +33,19 @@ pub use title::{
 };
 
 pub use plan::{
-    plan, supported, Fed, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES, ENDED_CLOSED,
-    ENDED_DRAINED, ENDED_RESTARTED,
+    plan, Fed, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES, ENDED_CLOSED, ENDED_DRAINED,
+    ENDED_RESTARTED,
 };
 
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid};
 use angzarr_embedded::Any;
 use pending_messages::PendingMessage;
-use runs::{QueueTurn, TurnUrgency, RUN_DOMAIN};
+use runs::{QueueTurn, Requester, TurnDelivery, RUN_DOMAIN};
 use sessions::{
-    Child, ChildLaunched, ClaimName, CloseSession, EndChild, ForgetChild, IncarnationEnded,
-    MintSession, Origin, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionRef, Urgency,
-    NAMES_DOMAIN, SESSION_DOMAIN,
+    Child, ChildLaunched, ClaimName, CloseSession, Delivery, EndChild, ForgetChild,
+    IncarnationEnded, MintSession, Origin, RecordChildLaunchFailed, SendMessage, SessionClosed,
+    SessionRef, NAMES_DOMAIN, SESSION_DOMAIN,
 };
 
 /// A command a policy sends: the project whose store holds its stream (owner
@@ -133,13 +133,64 @@ pub struct RunGate {
     pub in_flight: bool,
 }
 
-/// The turn urgency of a message's.
-pub fn turn_urgency(urgency: Urgency) -> TurnUrgency {
-    match urgency {
-        Urgency::Inform => TurnUrgency::Inform,
-        Urgency::Wake => TurnUrgency::Wake,
-        Urgency::Steer => TurnUrgency::Steer,
+/// The turn delivery of a message's.
+pub fn turn_delivery(delivery: Delivery) -> TurnDelivery {
+    match delivery {
+        Delivery::Wake => TurnDelivery::Wake,
+        Delivery::Steer => TurnDelivery::Steer,
+        Delivery::Urgent => TurnDelivery::Urgent,
+        Delivery::Interrupt => TurnDelivery::Interrupt,
     }
+}
+
+/// A message's sender as the runs address them.
+fn requester_of(sender: &Option<SessionRef>) -> Option<Requester> {
+    sender.as_ref().map(|sender| Requester {
+        project_id: sender.project_id.clone(),
+        session: sender.session.clone(),
+    })
+}
+
+/// The messages of `pending`, an owner's, in the order sent, that are not held
+/// back. A child's wake to its owner is recorded at send but held while the
+/// child's turn is in flight, so the owner reads it in one bundle with the
+/// turn's outcome (the notice its end tells) instead of a message and then a
+/// notice. Only a wake from a child to its own owner is held: an urgent, a
+/// steer and an interrupt bypass the hold; a message from the user, the
+/// daemon or any other session is delivered at once; and a child with no
+/// turn in flight, or closed, holds nothing.
+/// Deterministic: it reads no clock.
+pub fn unheld(
+    board: &daemon_board::Board,
+    owner: &str,
+    pending: &[PendingMessage],
+) -> Vec<PendingMessage> {
+    let busy = |child: &str| {
+        let Some(session) = board.session(child) else {
+            return false;
+        };
+        let held_by_owner = session
+            .owner
+            .as_ref()
+            .is_some_and(|its_owner| its_owner.session == owner);
+        let in_flight = session
+            .open_incarnation
+            .and_then(|incarnation| board.run(child, incarnation))
+            .is_some_and(|run| run.live() && !run.state.turns.is_empty());
+        held_by_owner && in_flight && !session.closed
+    };
+    pending
+        .iter()
+        .filter(|message| {
+            let held = message.delivery == Delivery::Wake
+                && message
+                    .sender
+                    .as_ref()
+                    .is_some_and(|sender| busy(&sender.session));
+            !held
+        })
+        .cloned()
+        .collect()
 }
 
 /// What a delivery's key starts with: `send:<message_id>`.
@@ -148,30 +199,28 @@ pub(crate) const DELIVERY_KEY: &str = "send:";
 /// The delivery policy (S-a), run on a `MessageSent` and on a turn's end or
 /// a run's start: what the next turn carries, if one is to start now.
 ///
-/// - No live run: nothing (a wake owed the incarnation; its run's start runs
-///   this again).
-/// - Idle: every pending message, in the order sent, if one of them is a
-///   wake or a steer; informs alone wait (D30).
-/// - A turn in flight: the pending steers, with the informs before them
-///   (the steer's turn is the next turn, D30); wakes wait.
+/// - No live run: nothing (a message owed the incarnation; its run's start
+///   runs this again).
+/// - Idle: every pending message, in the order sent: each starts a turn when
+///   the session is idle, so they ride one turn.
+/// - A turn in flight: the first pending message that acts on it (a steer, an
+///   urgent or an interrupt), alone, so the run's turn gate judges each by its
+///   own mode (a steer joins, an urgent or an interrupt cuts); wakes wait for
+///   the turn's end and are offered again then.
 ///
-/// Keyed `send:<message_id>` of the first wake or steer it carries: the
-/// message that starts the turn.
+/// Keyed `send:<message_id>` of the message that starts the turn or acts on
+/// the one in flight.
 pub fn deliver(gate: &RunGate, pending: &[PendingMessage]) -> Option<Keyed<QueueTurn>> {
     if !gate.live {
         return None;
     }
-    let carried: Vec<&PendingMessage> = pending
-        .iter()
-        .filter(|message| !gate.in_flight || message.urgency != Urgency::Wake)
-        .collect();
-    let trigger = carried
-        .iter()
-        .find(|message| message.urgency != Urgency::Inform)?;
-    let urgency = if carried.iter().any(|m| m.urgency == Urgency::Steer) {
-        Urgency::Steer
+    let (trigger, carried): (&PendingMessage, Vec<&PendingMessage>) = if gate.in_flight {
+        let acting = pending
+            .iter()
+            .find(|message| message.delivery != Delivery::Wake)?;
+        (acting, vec![acting])
     } else {
-        Urgency::Wake
+        (pending.first()?, pending.iter().collect())
     };
     Some(Keyed {
         project_id: gate.session.project_id.clone(),
@@ -181,7 +230,8 @@ pub fn deliver(gate: &RunGate, pending: &[PendingMessage]) -> Option<Keyed<Queue
             prompt_ref: String::new(),
             resume: true,
             message_ids: carried.iter().map(|m| m.message_id.clone()).collect(),
-            urgency: turn_urgency(urgency),
+            delivery: turn_delivery(trigger.delivery),
+            requester: requester_of(&trigger.sender),
         },
     })
 }
@@ -257,22 +307,18 @@ pub fn is_daemon_message(id: &str) -> bool {
 }
 
 /// The notice: a child's run ended with `notice_parent`, so its owner is
-/// sent a message saying so, a wake when the owner's engine can take one,
-/// else an inform, else none. Its message id is its key,
-/// `notice:<child>:<incarnation>`.
+/// sent a wake saying so, none when the owner takes no wake. Its message id
+/// is its key, `notice:<child>:<incarnation>`.
 pub fn notice(
     child: &SessionRef,
     harp: &str,
     owner: &SessionRef,
     ended: &IncarnationEnded,
-    supported: &[Urgency],
+    supported: &[Delivery],
 ) -> Option<Keyed<SendMessage>> {
-    if !ended.notice_parent {
+    if !ended.notice_parent || !supported.contains(&Delivery::Wake) {
         return None;
     }
-    let urgency = [Urgency::Wake, Urgency::Inform]
-        .into_iter()
-        .find(|urgency| supported.contains(urgency))?;
     let key = format!("{NOTICE_PREFIX}{}:{}", child.session, ended.incarnation);
     Some(Keyed {
         project_id: owner.project_id.clone(),
@@ -280,14 +326,14 @@ pub fn notice(
         key: key.clone(),
         command: SendMessage {
             message_id: key,
-            urgency,
+            delivery: Delivery::Wake,
             text: format!(
                 "child {harp} ended its run {}: {}",
                 ended.incarnation, ended.cause
             ),
             requester: None,
-            supported: supported.to_vec(),
             in_reply_to: None,
+            record_unwakeable: true,
         },
     })
 }
@@ -295,8 +341,8 @@ pub fn notice(
 // ------------------------------------------------------------ the drain
 
 /// The guidance a draining daemon steers a busy child with (owner ruling
-/// OD-54, the text approved): it interrupts the turn in flight, and is the
-/// child's next turn.
+/// OD-54, the text approved): it joins the turn in flight, read at its next
+/// tool boundary.
 pub const DRAIN_GUIDANCE: &str = "ctxloom is being upgraded: finish the step you are on and end your turn; you will be resumed in this conversation.";
 
 /// The drain's guidance to `child`'s run `incarnation` (OD-54): the
@@ -307,9 +353,9 @@ pub const DRAIN_GUIDANCE: &str = "ctxloom is being upgraded: finish the step you
 pub fn drain_guidance(
     child: &SessionRef,
     incarnation: u32,
-    supported: &[Urgency],
+    supported: &[Delivery],
 ) -> Option<Keyed<SendMessage>> {
-    if !supported.contains(&Urgency::Steer) {
+    if !supported.contains(&Delivery::Steer) {
         return None;
     }
     let key = format!("{DRAIN_PREFIX}{}:{incarnation}", child.session);
@@ -319,11 +365,11 @@ pub fn drain_guidance(
         key: key.clone(),
         command: SendMessage {
             message_id: key,
-            urgency: Urgency::Steer,
+            delivery: Delivery::Steer,
             text: DRAIN_GUIDANCE.to_string(),
             requester: None,
-            supported: supported.to_vec(),
             in_reply_to: None,
+            record_unwakeable: false,
         },
     })
 }

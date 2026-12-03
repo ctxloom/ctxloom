@@ -50,7 +50,10 @@ impl TestEdge {
     pub fn new() -> TestEdge {
         let mut registry = Registry::new();
         registry
-            .aggregate::<sessions::SessionAggregate>(sessions::SessionAggregate::default)
+            .aggregate_upcast::<sessions::SessionAggregate>(
+                sessions::SessionAggregate::default,
+                sessions::session_upcaster(),
+            )
             .unwrap();
         registry
             .aggregate::<sessions::NameClaimAggregate>(sessions::NameClaimAggregate::default)

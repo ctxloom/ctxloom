@@ -34,10 +34,38 @@ fn report(present: &[bool; 3]) -> CleanReport {
     }
 }
 
+/// The cache the clean reads its files from: every path holds one file.
+struct Caches;
+
+impl ctxloom_ports::ProjectCache for Caches {
+    fn app_dir(&self) -> String {
+        "/work/.ctxloom".to_string()
+    }
+
+    fn measure(&self, _: &str) -> Result<Option<u64>, ctxloom_ports::Failure> {
+        Ok(Some(1))
+    }
+
+    fn identify(&self, rel: &str) -> Result<Vec<ctxloom_ports::Base>, ctxloom_ports::Failure> {
+        Ok(vec![ctxloom_ports::Base {
+            path: format!("{rel}/file"),
+            oid: format!("id-of-{rel}"),
+        }])
+    }
+
+    fn remove(&self, _: &str) -> Result<(), ctxloom_ports::Failure> {
+        Ok(())
+    }
+}
+
+/// The trash of `path` as the clean plans it: on the files read there.
 fn trash(path: &str) -> Shape {
     Shape::Trash {
         path: path.to_string(),
-        files: Vec::new(),
+        bases: vec![ctxloom_ports::Base {
+            path: format!("{path}/file"),
+            oid: format!("id-of-{path}"),
+        }],
     }
 }
 
@@ -45,13 +73,11 @@ fn trash(path: &str) -> Shape {
 // tree; one alone is a lone trash, several one sequence, none nothing.
 #[test]
 fn test_a_clean_takes_each_cache_tree_present() {
-    assert_eq!(shape_of(&report(&[false, false, false])), None);
+    let of = |present: &[bool; 3]| shape_of(&report(present), &Caches).unwrap();
+    assert_eq!(of(&[false, false, false]), None);
+    assert_eq!(of(&[false, false, true]), Some(trash("cache/context")));
     assert_eq!(
-        shape_of(&report(&[false, false, true])),
-        Some(trash("cache/context"))
-    );
-    assert_eq!(
-        shape_of(&report(&[true, false, true])),
+        of(&[true, false, true]),
         Some(Shape::Sequence(vec![
             trash("cache/bundles"),
             trash("cache/context")

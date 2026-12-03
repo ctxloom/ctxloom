@@ -116,6 +116,8 @@ struct Reads {
     refuse: Option<daemon_api_client::CallError>,
     /// The transcript's entries `get_transcript` answers.
     transcript: Vec<v1::LogEntry>,
+    /// The `detail` each `get_session` was asked with.
+    details: std::cell::RefCell<Vec<bool>>,
 }
 
 impl daemon_api_client::SessionReads for Reads {
@@ -172,8 +174,13 @@ impl daemon_api_client::SessionReads for Reads {
         })
     }
 
-    async fn get_session(&self, harp: &str) -> Result<v1::Session, daemon_api_client::CallError> {
+    async fn get_session(
+        &self,
+        harp: &str,
+        detail: bool,
+    ) -> Result<v1::Session, daemon_api_client::CallError> {
         self.asked.borrow_mut().push(format!("get {harp}"));
+        self.details.borrow_mut().push(detail);
         if let Some(refused) = &self.refuse {
             return Err(refused.clone());
         }
@@ -569,14 +576,14 @@ fn show_in_text_names_the_owner_the_close_the_children_and_the_pending() {
     s.pending = vec![
         v1::PendingMessage {
             message_id: "m1".to_string(),
-            urgency: "inform".to_string(),
+            delivery: "wake".to_string(),
             text: "when you are next on\nmore".to_string(),
             sender: String::new(),
             in_reply_to: None,
         },
         v1::PendingMessage {
             message_id: "m2".to_string(),
-            urgency: "wake".to_string(),
+            delivery: "wake".to_string(),
             text: "now".to_string(),
             sender: String::new(),
             in_reply_to: None,
@@ -593,7 +600,7 @@ fn show_in_text_names_the_owner_the_close_the_children_and_the_pending() {
         "children: 1 held",
         "  projects/calm-otter/sessions/calm-dusty-wren",
         "pending:  2 messages no turn has carried yet",
-        "  m1 (inform): when you are next on",
+        "  m1 (wake): when you are next on",
         "  m2 (wake): now",
     ] {
         assert!(ran.out.contains(line), "{line:?} in {}", ran.out);
@@ -641,6 +648,43 @@ fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     let ran = read_go(&plain, Format::Text, &["show", "calm-dusty-wren"]);
     assert!(!ran.out.contains("granted:"), "{}", ran.out);
     assert!(!ran.out.contains("failed:"), "{}", ran.out);
+}
+
+// A cut turn is one line in `show`; its engine's words only on `--verbose`,
+// which asks the daemon for the detail.
+#[test]
+fn show_says_a_cut_turn_in_one_line_and_its_words_only_on_verbose() {
+    let mut s = session("brisk-copper-moth", v1::session::State::Live);
+    s.last_interruption = Some(v1::SessionInterruption {
+        by: "the user".to_string(),
+        cause: "interrupted".to_string(),
+        output: String::new(),
+    });
+    let plain = Reads {
+        sessions: vec![s.clone()],
+        ..Reads::default()
+    };
+    let ran = read_go(&plain, Format::Text, &["show", "brisk-copper-moth"]);
+    assert!(
+        ran.out
+            .contains("cut:      its last turn was interrupted: by the user"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(*plain.details.borrow(), [false], "no detail asked");
+    // With `--verbose` the daemon is asked for the detail, and says it.
+    s.last_interruption.as_mut().unwrap().output = "STOP what you are doing".to_string();
+    let verbose = Reads {
+        sessions: vec![s],
+        ..Reads::default()
+    };
+    let ran = read_go(
+        &verbose,
+        Format::Text,
+        &["show", "brisk-copper-moth", "--verbose"],
+    );
+    assert_eq!(*verbose.details.borrow(), [true]);
+    assert!(ran.out.contains("STOP what you are doing"), "{}", ran.out);
 }
 
 // A session whose titler could not be hosted says why, once, in `show`.
@@ -2554,14 +2598,14 @@ impl daemon_api_client::ChildWrites for Writes {
     async fn send_as(
         &self,
         target: &str,
-        urgency: sessions_application::Urgency,
+        delivery: sessions_application::Delivery,
         text: &str,
         id: Option<&str>,
     ) -> Result<daemon_api_client::Written, daemon_api_client::CallError> {
         self.asked
             .lock()
             .unwrap()
-            .push(format!("send {target} {urgency:?} {text} {id:?}"));
+            .push(format!("send {target} {delivery:?} {text} {id:?}"));
         Ok(self.written(target, id.unwrap_or("minted")))
     }
 
@@ -2759,13 +2803,16 @@ fn a_send_carries_its_urgency_text_and_id_and_says_a_duplicate() {
 }
 
 #[test]
-fn a_send_with_no_urgency_is_a_usage_error_naming_the_three() {
+fn a_send_with_no_delivery_is_a_usage_error_naming_the_four() {
     let command = Session::augment_args(Command::new("session")).no_binary_name(true);
     let refused = command
         .try_get_matches_from(["send", "brisk-copper-moth", "check the tests"])
         .unwrap_err()
         .to_string();
-    assert!(refused.contains("inform, wake, steer"), "{refused}");
+    assert!(
+        refused.contains("wake, steer, urgent, interrupt"),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -2809,7 +2856,7 @@ fn a_refused_child_verb_fails_as_its_refusal_says() {
         async fn send_as(
             &self,
             _: &str,
-            _: sessions_application::Urgency,
+            _: sessions_application::Delivery,
             _: &str,
             _: Option<&str>,
         ) -> Result<daemon_api_client::Written, daemon_api_client::CallError> {
@@ -3005,7 +3052,7 @@ fn a_launch_refused_for_fatal_findings_lists_them() {
 fn a_successful_send_close_and_stop_in_json_print_the_session() {
     let writes = Writes::default();
     for words in [
-        &["send", "brisk-copper-moth", "inform", "x"][..],
+        &["send", "brisk-copper-moth", "wake", "x"][..],
         &["close", "brisk-copper-moth"],
         &["stop", "brisk-copper-moth"],
     ] {

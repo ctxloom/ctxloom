@@ -21,8 +21,8 @@ use file_system::{Fs, Rooted};
 use run_ports::{scripted_process, Handing};
 use run_ports::{
     ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions, ChildSpec,
-    EngineSettings, Exit, FailureClass, Launch, LaunchKind, Queued, StartedChild, Stdio,
-    TurnOutcome, Urgency,
+    EngineSettings, Exit, Launch, LaunchKind, MessageDelivery, Queued, StartedChild, Stdio,
+    TurnOutcome,
 };
 
 use crate::child::{
@@ -183,10 +183,10 @@ impl Running {
             .collect()
     }
 
-    fn send(&self, id: &str, text: &str, urgency: Urgency) -> Queued {
+    fn send(&self, id: &str, text: &str, delivery: MessageDelivery) -> Queued {
         self.child
             .control
-            .send(message(id, text), urgency)
+            .send(message(id, text), delivery)
             .expect("the child takes it")
     }
 }
@@ -390,12 +390,15 @@ fn a_child_carries_many_turns_in_one_process() {
     }
     let mut running = run_with(STUB, |spec| spec.model = "opencode/big-pickle".to_string());
     assert_eq!(running.next(), opened("S1"));
-    assert_eq!(running.send("m-1", "first", Urgency::Wake), Queued::Written);
+    assert_eq!(
+        running.send("m-1", "first", MessageDelivery::Wake),
+        Queued::Written
+    );
     assert_eq!(
         running.until(ended(&["m-1"])),
         vec![started(&["m-1"]), answered(&["m-1"], "re: first", "S1")]
     );
-    running.send("m-2", "second", Urgency::Wake);
+    running.send("m-2", "second", MessageDelivery::Wake);
     assert_eq!(
         running.until(ended(&["m-2"])),
         vec![started(&["m-2"]), answered(&["m-2"], "re: second", "S1")]
@@ -434,7 +437,7 @@ fn a_child_carries_many_turns_in_one_process() {
         running
             .child
             .control
-            .send(message("m-3", "third"), Urgency::Wake),
+            .send(message("m-3", "third"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
 }
@@ -446,11 +449,14 @@ fn a_steer_mid_turn_joins_it_and_a_held_wake_follows() {
     }
     let mut running = run(STUB);
     running.next();
-    running.send("m-1", "LONG count", Urgency::Wake);
+    running.send("m-1", "LONG count", MessageDelivery::Wake);
     assert_eq!(running.next(), started(&["m-1"]));
-    assert_eq!(running.send("m-2", "held", Urgency::Wake), Queued::Held);
     assert_eq!(
-        running.send("m-3", "steered", Urgency::Steer),
+        running.send("m-2", "held", MessageDelivery::Wake),
+        Queued::Held
+    );
+    assert_eq!(
+        running.send("m-3", "steered", MessageDelivery::Steer),
         Queued::Written
     );
     assert_eq!(
@@ -472,32 +478,31 @@ fn a_steer_mid_turn_joins_it_and_a_held_wake_follows() {
 }
 
 #[test]
-fn an_interrupt_cancels_the_turn_and_a_steer_after_it_is_the_next_turn() {
+fn an_interrupt_cancels_the_turn_and_is_the_next_turn() {
     if !runs_scripts() {
         return;
     }
     let mut running = run(STUB);
     running.next();
     assert!(!running.child.control.interrupt().unwrap());
-    running.send("m-1", "LONG work", Urgency::Wake);
+    running.send("m-1", "LONG work", MessageDelivery::Wake);
     assert_eq!(running.next(), started(&["m-1"]));
-    running.send("m-2", "held", Urgency::Wake);
-    assert!(running.child.control.interrupt().unwrap());
-    assert!(!running.child.control.interrupt().unwrap());
+    running.send("m-2", "held", MessageDelivery::Wake);
     assert_eq!(
-        running.send("m-3", "instead", Urgency::Steer),
+        running.send("m-3", "instead", MessageDelivery::Interrupt),
         Queued::Interrupting
     );
+    assert!(!running.child.control.interrupt().unwrap());
     assert_eq!(
         running.until(ended(&["m-2"])),
         vec![
             ChildObservation::InterruptAnswered { accepted: true },
             ChildObservation::TurnEnded {
                 message_ids: vec!["m-1".to_string()],
-                outcome: TurnOutcome::Failed {
-                    class: FailureClass::Interrupted,
-                    detail: "the turn was cancelled".to_string(),
+                outcome: TurnOutcome::Cut {
                     native_id: Some("S1".to_string()),
+                    output: "working".to_string(),
+                    exited: false,
                 },
             },
             started(&["m-3"]),
@@ -522,11 +527,14 @@ fn a_clear_makes_a_new_session_on_the_same_process() {
     }
     let mut running = run(STUB);
     running.next();
-    running.send("m-1", "remember", Urgency::Wake);
+    running.send("m-1", "remember", MessageDelivery::Wake);
     running.until(ended(&["m-1"]));
     let pid = running.child.control.pid();
     assert_eq!(running.child.control.clear().unwrap(), Queued::Written);
-    assert_eq!(running.send("m-2", "recall", Urgency::Wake), Queued::Held);
+    assert_eq!(
+        running.send("m-2", "recall", MessageDelivery::Wake),
+        Queued::Held
+    );
     assert_eq!(
         running.until(ended(&["m-2"])),
         vec![
@@ -549,7 +557,7 @@ fn a_resumed_child_loads_its_session() {
     }
     let mut running = run_with(STUB, |spec| spec.resume = Some("OLD".to_string()));
     assert_eq!(running.next(), opened("OLD"));
-    running.send("m-1", "again", Urgency::Wake);
+    running.send("m-1", "again", MessageDelivery::Wake);
     assert_eq!(
         running.until(ended(&["m-1"])),
         vec![started(&["m-1"]), answered(&["m-1"], "re: again", "OLD")]
@@ -572,7 +580,7 @@ fn a_permission_request_is_answered_from_the_posture() {
     ] {
         let mut running = run_with(STUB, |spec| spec.permissions = posture);
         running.next();
-        running.send("m-1", "PERMIT a tool", Urgency::Wake);
+        running.send("m-1", "PERMIT a tool", MessageDelivery::Wake);
         assert_eq!(
             running.until(ended(&["m-1"])),
             vec![started(&["m-1"]), answered(&["m-1"], chosen, "S1")]
@@ -594,9 +602,9 @@ fn an_end_mid_turn_cancels_it_and_answers_what_was_held() {
     }
     let mut running = run(STUB);
     running.next();
-    running.send("m-1", "LONG work", Urgency::Wake);
+    running.send("m-1", "LONG work", MessageDelivery::Wake);
     assert_eq!(running.next(), started(&["m-1"]));
-    running.send("m-2", "later", Urgency::Wake);
+    running.send("m-2", "later", MessageDelivery::Wake);
     let ended = running.child.control.end(Duration::from_secs(10)).unwrap();
     assert_eq!(ended.undelivered, vec!["m-2".to_string()]);
     assert_eq!(ended.exit.code, Some(0));
@@ -605,10 +613,7 @@ fn an_end_mid_turn_cancels_it_and_answers_what_was_held() {
         rest.iter().any(|o| matches!(
             o,
             ChildObservation::TurnEnded {
-                outcome: TurnOutcome::Failed {
-                    class: FailureClass::Interrupted,
-                    ..
-                },
+                outcome: TurnOutcome::Cut { .. },
                 ..
             }
         )),
@@ -636,17 +641,17 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     }
     let mut running = run(STUB);
     running.next();
-    running.send("m-1", "EXIT now", Urgency::Wake);
+    running.send("m-1", "EXIT now", MessageDelivery::Wake);
     assert_eq!(running.next(), started(&["m-1"]));
     assert_eq!(
         running.until(|o| matches!(o, ChildObservation::Exited { .. })),
         vec![
             ChildObservation::TurnEnded {
                 message_ids: vec!["m-1".to_string()],
-                outcome: TurnOutcome::Failed {
-                    class: FailureClass::EngineError,
-                    detail: "the engine exited mid-turn: the engine fell over".to_string(),
+                outcome: TurnOutcome::Cut {
                     native_id: Some("S1".to_string()),
+                    output: "the engine exited mid-turn: the engine fell over".to_string(),
+                    exited: true
                 },
             },
             ChildObservation::Exited {
@@ -663,7 +668,7 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
         running
             .child
             .control
-            .send(message("m-2", "again"), Urgency::Wake),
+            .send(message("m-2", "again"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
 }

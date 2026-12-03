@@ -276,13 +276,13 @@ Feature: session approvals — a child's permission ask, answered by the user
       Then the child's engine was told not to run it, because every ask is denied at once
       And no ask is waiting under "amber-quiet-heron"
 
-    Scenario: A claude ask whose turn is steered is withdrawn at once, and an answer to it is refused
+    Scenario: A claude ask whose turn is interrupted is withdrawn at once, and an answer to it is refused
       # new: a cancelled ask is withdrawn (claude's `notifications/cancelled`).
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       And I run "ctxloom session approvals amber-quiet-heron --format json"
       And I note the ask named by "approvals[0].name" as "the ask"
-      When I run 'ctxloom session send brisk-copper-moth steer "stop and look at main.rs"'
+      When I run 'ctxloom session send brisk-copper-moth interrupt "stop and look at main.rs"'
       Then the command succeeds
       And the child's engine cancelled its approval prompt call
       And no ask is waiting under "amber-quiet-heron"

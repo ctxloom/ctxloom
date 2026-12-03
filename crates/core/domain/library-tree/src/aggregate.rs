@@ -2,7 +2,7 @@
 //!
 //! Commands are operation-shaped (L17) and decided on evidence (L14): the
 //! application looks, `decide` judges what it found against the state and
-//! the token the caller saw (G4 superseded), and records an INTENT. Facts
+//! the content the plan read (a write's `base_oid`), and records an INTENT. Facts
 //! are what already happened (an observation, a step done or failed) and
 //! are never refused: one the tree cannot use records nothing.
 
@@ -17,7 +17,6 @@ use angzarr_embedded::markup::{
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
 use crate::refusal::refuse;
-use crate::staleness::{judge as judge_token, Judged};
 use crate::{
     BuiltinReadOnly, NoSuchResource, NoSuchSlot, OneChangePerCall, PlanRejected, PlanStale,
     ResourceExists, SlotNotDue,
@@ -117,16 +116,43 @@ fn judge(evidence: &Evidence, path: &str, checks: Checks) -> Result<(), LibraryT
 }
 
 impl LibraryAggregate {
-    /// `path`'s token now, refused stale when the caller saw another.
-    fn fresh(&self, path: &str, seen: u64) -> Result<(), LibraryTreeRejection> {
-        match judge_token(seen, self.library.token(path)) {
-            Judged::Fresh => Ok(()),
-            Judged::Stale { seen, now } => Err(LibraryTreeRejection::PlanStale {
-                path: path.to_string(),
-                seen,
-                now,
-            }),
+    /// The file `path` as the plan read it (`base_oid`, empty: not there),
+    /// refused stale when the record last saw another content there. A path
+    /// outside the library is not in the record, so it is the writer's to
+    /// judge alone.
+    fn fresh(&self, path: &str, base_oid: &str) -> Result<(), LibraryTreeRejection> {
+        if !crate::in_library(path) {
+            return Ok(());
         }
+        let found = self.library.dirty.get(path).map_or("", String::as_str);
+        if found == base_oid {
+            return Ok(());
+        }
+        Err(LibraryTreeRejection::PlanStale {
+            path: path.to_string(),
+            expected: base_oid.to_string(),
+            found: found.to_string(),
+        })
+    }
+
+    /// The files at or under `path` as the plan read them (`bases`),
+    /// refused stale when the record's listing holds other files or other
+    /// content there.
+    fn fresh_under(&self, path: &str, bases: &[DirtyPath]) -> Result<(), LibraryTreeRejection> {
+        if !crate::in_library(path) {
+            return Ok(());
+        }
+        let held = self.library.listing_at(path);
+        let mut expected = bases.to_vec();
+        expected.sort_by(|a, b| a.path.cmp(&b.path));
+        if held == expected {
+            return Ok(());
+        }
+        Err(LibraryTreeRejection::PlanStale {
+            path: path.to_string(),
+            expected: crate::etag_of(&expected),
+            found: crate::etag_of(&held),
+        })
     }
 
     /// `path` as ONE file (T29): refused when the record knows several
@@ -164,20 +190,20 @@ impl LibraryAggregate {
         Ok(())
     }
 
-    /// One step of a sequence judged on the token its caller saw. Not on
+    /// One step of a sequence judged on the content its plan read. Not on
     /// existence: a sequence refuses only what its `refuses` lists, and a
     /// retry resumes steps whose paths an earlier try already made or took
     /// away (T28), so the operation's own NOREPLACE is the word on that
     /// (10b, U8).
     fn step(&self, step: &Step) -> Result<(), LibraryTreeRejection> {
         if let Some(replace) = step.replace.as_ref().filter(|replace| !replace.foreign) {
-            return self.fresh(&replace.path, replace.seen_sequence);
+            return self.fresh(&replace.path, &replace.base_oid);
         }
         if let Some(trash) = &step.trash {
-            return self.fresh(&trash.path, trash.seen_sequence);
+            return self.fresh_under(&trash.path, &trash.bases);
         }
         if let Some(moved) = &step.r#move {
-            return self.fresh(&moved.from, moved.seen_sequence);
+            return self.fresh_under(&moved.from, &moved.bases);
         }
         Ok(())
     }
@@ -534,7 +560,7 @@ impl Snapshots for LibraryAggregate {
 #[aggregate(domain = "library", command = LibraryCommand, event = LibraryEvent)]
 impl LibraryAggregate {
     /// Replace (or create) one file: judged on the built-in bundle and the
-    /// plan, then on the path's token.
+    /// plan, then on the content the plan read there.
     #[handles_cmd(
         ReplaceFile,
         refuses(PlanStale, BuiltinReadOnly, PlanRejected, OneChangePerCall)
@@ -556,7 +582,7 @@ impl LibraryAggregate {
                 Ok(())
             })
             .and_then(|()| self.one_file(&cmd.path))
-            .and_then(|()| self.fresh(&cmd.path, cmd.seen_sequence))
+            .and_then(|()| self.fresh(&cmd.path, &cmd.base_oid))
             .map_err(|rejection| {
                 refuse!(
                     LibraryTreeRejection,
@@ -564,7 +590,7 @@ impl LibraryAggregate {
                     Refuses<Self, ReplaceFile>,
                     [
                         OneChangePerCall { paths } => OneChangePerCall,
-                        PlanStale { path, seen, now } => PlanStale,
+                        PlanStale { path, expected, found } => PlanStale,
                         BuiltinReadOnly { bundle } => BuiltinReadOnly,
                         PlanRejected { code, args } => PlanRejected,
                     ]
@@ -620,7 +646,7 @@ impl LibraryAggregate {
         Ok(Some(self.intent(verb, vec![step], ctx)))
     }
 
-    /// A path into the trash: it must not be known gone, and its token
+    /// A path into the trash: it must not be known gone, and its files
     /// must be the one the caller saw.
     #[handles_cmd(TrashPath, refuses(NoSuchResource, PlanStale, BuiltinReadOnly))]
     fn trash(
@@ -634,7 +660,7 @@ impl LibraryAggregate {
         };
         judge(&cmd.evidence, &cmd.path, checks)
             .and_then(|()| self.present(&cmd.path))
-            .and_then(|()| self.fresh(&cmd.path, cmd.seen_sequence))
+            .and_then(|()| self.fresh_under(&cmd.path, &cmd.bases))
             .map_err(|rejection| {
                 refuse!(
                     LibraryTreeRejection,
@@ -642,7 +668,7 @@ impl LibraryAggregate {
                     Refuses<Self, TrashPath>,
                     [
                         NoSuchResource { path } => NoSuchResource,
-                        PlanStale { path, seen, now } => PlanStale,
+                        PlanStale { path, expected, found } => PlanStale,
                         BuiltinReadOnly { bundle } => BuiltinReadOnly,
                     ]
                 )
@@ -659,7 +685,7 @@ impl LibraryAggregate {
     }
 
     /// ctxloom's own move: from a path not known gone, to one not known
-    /// there, `from`'s token the one the caller saw.
+    /// there, `from`'s files the ones the plan read.
     #[handles_cmd(MovePath, refuses(NoSuchResource, ResourceExists, PlanStale))]
     fn move_path(
         &self,
@@ -672,7 +698,7 @@ impl LibraryAggregate {
         judge(&cmd.evidence, &cmd.from, Checks::default())
             .and_then(|()| self.present(&cmd.from))
             .and_then(|()| if here { self.absent(&cmd.to) } else { Ok(()) })
-            .and_then(|()| self.fresh(&cmd.from, cmd.seen_sequence))
+            .and_then(|()| self.fresh_under(&cmd.from, &cmd.bases))
             .map_err(|rejection| {
                 refuse!(
                     LibraryTreeRejection,
@@ -681,7 +707,7 @@ impl LibraryAggregate {
                     [
                         NoSuchResource { path } => NoSuchResource,
                         ResourceExists { path } => ResourceExists,
-                        PlanStale { path, seen, now } => PlanStale,
+                        PlanStale { path, expected, found } => PlanStale,
                     ]
                 )
             })?;
@@ -697,7 +723,7 @@ impl LibraryAggregate {
     }
 
     /// A retryable sequence (T28): its evidence judged once, each step's
-    /// token judged as its own command's; the steps kept in the intent.
+    /// content judged as its own command's; the steps kept in the intent.
     #[handles_cmd(RunSequence, refuses(PlanStale, PlanRejected))]
     fn sequence(
         &self,
@@ -727,7 +753,7 @@ impl LibraryAggregate {
                     rejection,
                     Refuses<Self, RunSequence>,
                     [
-                        PlanStale { path, seen, now } => PlanStale,
+                        PlanStale { path, expected, found } => PlanStale,
                         PlanRejected { code, args } => PlanRejected,
                     ]
                 )

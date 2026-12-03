@@ -24,7 +24,6 @@ fn waiting(option: (&str, &str, &str)) -> v1::Approval {
         child: "projects/calm-otter/sessions/brisk-copper-moth".to_string(),
         root: "projects/calm-otter/sessions/amber-quiet-heron".to_string(),
         engine: "claude-code".to_string(),
-        agent: "default".to_string(),
         tool_name: "Bash".to_string(),
         input_excerpt: "{\"command\":\"rm -rf build/\"}".to_string(),
         state: "waiting".to_string(),

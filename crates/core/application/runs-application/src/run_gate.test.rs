@@ -9,9 +9,9 @@ use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cove
 use angzarr_embedded::{Domain, Payload};
 use run_ports::{Bearer, Token};
 use sessions::{
-    ChildEnvEntry, ChildProgram, ClearChild, CloseSession, DeliverMessages, DisarmWake, IssueWake,
-    LaunchChild, RequestRetitle, SendMessage, SessionCommand, SessionRef, SetKept, SetSessionTitle,
-    TargetTrust, Urgency,
+    ChildEnvEntry, ChildProgram, ClearChild, CloseSession, DeliverMessages, Delivery, DisarmWake,
+    IssueWake, LaunchChild, RequestRetitle, SendMessage, SessionCommand, SessionRef, SetKept,
+    SetSessionTitle, TargetTrust,
 };
 
 use crate::gate::url;
@@ -327,11 +327,11 @@ fn stamp_forces_the_requester() {
         .into(),
         SendMessage {
             message_id: "m".to_string(),
-            urgency: Urgency::Inform,
+            delivery: Delivery::Wake,
             text: String::new(),
             requester: forged(),
-            supported: Vec::new(),
             in_reply_to: None,
+            record_unwakeable: false,
         }
         .into(),
         SetSessionTitle {

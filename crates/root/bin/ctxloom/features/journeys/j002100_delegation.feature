@@ -7,7 +7,7 @@
 #   (the daemon has no pause, and `session send` replaces the ask, S19); the
 #   reserved-kind refusal and agent_stop's idempotence, which are
 #   cli/coordination_contract.feature's (rewritten for S46, 2026-11-18: no
-#   kind is reserved, there being no kinds; an urgency outside message_send's
+#   kind is reserved, there being no kinds; a delivery outside message_send's
 #   vocabulary is refused, and child_close is idempotent). Every scenario is
 #   told again in the daemon's vocabulary (OD-44, amended 2026-11-17).
 
@@ -28,7 +28,7 @@ Feature: Orchestrator delegates isolated work
   Her session delegates through ctxloom's MCP server, which every session's
   engine is given: `child_launch` starts a child, a session of its own that
   her daemon runs and keeps open between tasks; `message_send` gives it more
-  work, with an urgency; `child_clear` starts its conversation again;
+  work, with a delivery; `child_clear` starts its conversation again;
   `child_close` ends it for good. Alice can do each herself from any
   terminal, as `session launch`, `session send`, `session clear` and
   `session close`. Each turn a child ends is told to the session that owns
@@ -94,10 +94,10 @@ Feature: Orchestrator delegates isolated work
   # The fixer's answer is its next turn; when that turn ends, the
   # orchestrator is told, and reads the answer from the fixer's transcript.
   Scenario: A message to a child returns at once, and the child's answer reaches the orchestrator when its turn ends
-    # substitution: `session ask` is `message_send` with an urgency (S19); the answer is the child's turn, its end told to the owner, and read through `transcript_show`
+    # substitution: `session ask` is `message_send` with a delivery (S19); the answer is the child's turn, its end told to the owner, and read through `transcript_show`
     Given Alice's orchestrator has launched "quiet-silver-fern" on "fixer", which is idle and will answer its next message "the reversible one"
     When the engine of "amber-quiet-heron" calls "message_send" for "quiet-silver-fern" with wake "which migration path?"
-    Then the tool answered with the child's session as the daemon's read model has it after the message
+    Then the tool answered naming the child
     And "quiet-silver-fern"'s next turn was "which migration path?"
     And "amber-quiet-heron" lists "child quiet-silver-fern finished its turn" as waiting for a turn
     When the engine of "amber-quiet-heron" calls "transcript_show" for "quiet-silver-fern"

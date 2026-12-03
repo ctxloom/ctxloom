@@ -6,34 +6,56 @@
 //! made by an atomic operation (step 10b U8, `ctxloom_ports::Operations`),
 //! never through these ports.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ctxloom_ports::{
-    Change, ConfigFiles, ContentRepo, Failure, LayerText, Put, Scope, Source, TreeFiles, UserFiles,
+    Base, Change, ConfigFiles, ContentRepo, Failure, LayerText, Put, Scope, Source, TreeFiles,
+    UserFiles,
 };
 
 use crate::project::Library;
 
 /// One write a use case asked for, in the order it asked.
+///
+/// A write that overwrites or takes away what is there carries the content
+/// ids of what the use case READ there (`bases`, `base_oid`: the ids of the
+/// very bytes it evaluated its change on, taken when it read them), so the
+/// writer can refuse to write over anything else. A file the use case never
+/// read is based on what was there when it asked to write it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Planned {
     /// A new bundle's directory, with the files written into it.
     NewBundle { bundle: String, files: Vec<Put> },
-    /// Changes to an existing bundle's tree, in order.
+    /// Changes to an existing bundle's tree, in order. `bases` is every
+    /// file of the bundle as read, each path below the bundle.
     Changed {
         bundle: String,
         changes: Vec<Change>,
+        bases: Vec<Base>,
     },
-    /// A bundle's whole tree taken away.
-    BundleGone { bundle: String },
-    /// A config layer written whole.
-    Layer { scope: Scope, text: String },
+    /// A bundle's whole tree taken away. `bases` is every file of it as
+    /// read, each path below the bundle.
+    BundleGone { bundle: String, bases: Vec<Base> },
+    /// A config layer written whole over the text whose content id is
+    /// `base_oid` (empty: no such layer file was there).
+    Layer {
+        scope: Scope,
+        text: String,
+        base_oid: String,
+    },
     /// A bundle moved whole into ANOTHER tree (a local `bundle move`; step
-    /// 10b QUESTIONS 1(a)), whose `.ctxloom` is `app_dir`.
-    MovedInto { bundle: String, app_dir: String },
+    /// 10b QUESTIONS 1(a)), whose `.ctxloom` is `app_dir`. `bases` is every
+    /// file of it as read, each path below the bundle.
+    MovedInto {
+        bundle: String,
+        app_dir: String,
+        bases: Vec<Base>,
+    },
     /// Files written below the tree's `.ctxloom` by its scaffold (step 10c
-    /// U5: `manage gitignore install`'s `.gitignore`), each relative to it.
-    TreeFiles { files: Vec<Put> },
+    /// U5: `manage gitignore install`'s `.gitignore`), each relative to it;
+    /// `bases` the ids of what was there, each path as written.
+    TreeFiles { files: Vec<Put>, bases: Vec<Base> },
     /// A tree's `.ctxloom` written whole where it was not (step 10c U6: a
     /// first init's scaffold), each file relative to it.
     NewTree { files: Vec<Put> },
@@ -43,15 +65,109 @@ pub enum Planned {
     Outside { dir: String, files: Vec<Put> },
 }
 
+/// The recorded writes under the recorder's lock.
+struct PlannedGuard<'a>(MutexGuard<'a, Recorded>);
+
+impl std::ops::Deref for PlannedGuard<'_> {
+    type Target = Vec<Planned>;
+
+    fn deref(&self) -> &Vec<Planned> {
+        &self.0.planned
+    }
+}
+
+impl std::ops::DerefMut for PlannedGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Vec<Planned> {
+        &mut self.0.planned
+    }
+}
+
 /// What a library opened by [`Library::recording`] was asked to write.
 #[derive(Clone, Default)]
-pub struct Recorder(Arc<Mutex<Vec<Planned>>>);
+pub struct Recorder(Arc<Mutex<Recorded>>);
+
+/// What one plan asked to write, and the content ids of what it read, as
+/// it read them: the files its writes are based on.
+#[derive(Default)]
+struct Recorded {
+    planned: Vec<Planned>,
+    reads: Reads,
+}
+
+#[derive(Default)]
+struct Reads {
+    /// Each bundle read whole: its files, each below the bundle.
+    bundles: BTreeMap<String, Vec<Base>>,
+    /// Each layer read: the id of its text (empty: no layer file).
+    layers: Vec<(Scope, String)>,
+    /// Each scaffold file read: its id (empty: none there).
+    scaffold: BTreeMap<String, String>,
+}
+
+/// The content id of `bytes`: the id the library's record keeps.
+fn oid(bytes: &[u8]) -> String {
+    library::sha256::hex(bytes)
+}
 
 impl Recorder {
-    fn lock(&self) -> MutexGuard<'_, Vec<Planned>> {
+    fn held(&self) -> MutexGuard<'_, Recorded> {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The writes recorded, in order, as a guard that derefs to them.
+    fn lock(&self) -> PlannedGuard<'_> {
+        PlannedGuard(self.held())
+    }
+
+    /// The bundle `name` was read whole: `files` are what it held.
+    fn read_bundle(&self, name: &str, files: &TreeFiles) -> Vec<Base> {
+        let bases: Vec<Base> = files
+            .iter()
+            .map(|(path, bytes)| Base {
+                path: path.clone(),
+                oid: oid(bytes),
+            })
+            .collect();
+        self.held()
+            .reads
+            .bundles
+            .insert(name.to_string(), bases.clone());
+        bases
+    }
+
+    /// The files of the bundle `name` as the use case read them, if it did.
+    fn bundle_bases(&self, name: &str) -> Option<Vec<Base>> {
+        self.held().reads.bundles.get(name).cloned()
+    }
+
+    /// The layer `scope` was read: its text, if any.
+    fn read_layer(&self, scope: Scope, text: Option<&str>) {
+        let id = text.map(|t| oid(t.as_bytes())).unwrap_or_default();
+        let mut recorded = self.held();
+        let reads = &mut recorded.reads;
+        reads.layers.retain(|(s, _)| *s != scope);
+        reads.layers.push((scope, id));
+    }
+
+    fn layer_base(&self, scope: Scope) -> Option<String> {
+        self.held()
+            .reads
+            .layers
+            .iter()
+            .find(|(s, _)| *s == scope)
+            .map(|(_, id)| id.clone())
+    }
+
+    /// The scaffold file `rel` was read: its bytes, if any.
+    fn read_scaffold(&self, rel: &str, bytes: Option<&[u8]>) {
+        let id = bytes.map(oid).unwrap_or_default();
+        self.held().reads.scaffold.insert(rel.to_string(), id);
+    }
+
+    fn scaffold_base(&self, rel: &str) -> Option<String> {
+        self.held().reads.scaffold.get(rel).cloned()
     }
 
     /// Everything recorded, in order, taken.
@@ -66,7 +182,7 @@ impl Recorder {
         });
     }
 
-    fn apply(&self, bundle: &str, changes: &[Change]) {
+    fn apply(&self, bundle: &str, changes: &[Change], bases: &[Base]) {
         let mut planned = self.lock();
         let new = planned.iter_mut().rev().find_map(|p| match p {
             Planned::NewBundle { bundle: b, files } if b == bundle => Some(files),
@@ -92,17 +208,19 @@ impl Recorder {
             Some(Planned::Changed {
                 bundle: b,
                 changes: was,
+                ..
             }) if b == bundle => {
                 was.extend(changes.iter().cloned());
             }
             _ => planned.push(Planned::Changed {
                 bundle: bundle.to_string(),
                 changes: changes.to_vec(),
+                bases: bases.to_vec(),
             }),
         }
     }
 
-    fn remove_bundle(&self, bundle: &str) {
+    fn remove_bundle(&self, bundle: &str, bases: &[Base]) {
         let mut planned = self.lock();
         let claimed = planned
             .iter()
@@ -117,6 +235,7 @@ impl Recorder {
         if !claimed {
             planned.push(Planned::BundleGone {
                 bundle: bundle.to_string(),
+                bases: bases.to_vec(),
             });
         }
     }
@@ -125,21 +244,32 @@ impl Recorder {
     fn gone(&self, bundle: &str) -> bool {
         self.lock()
             .iter()
-            .any(|p| matches!(p, Planned::BundleGone { bundle: b } if b == bundle))
+            .any(|p| matches!(p, Planned::BundleGone { bundle: b, .. } if b == bundle))
     }
 
-    fn layer(&self, scope: Scope, text: &str) {
+    /// The layer `scope` written whole as `text`, over what it was when
+    /// the use case read it (`base_oid`); a layer written twice keeps the
+    /// first base, the file the use case's first read found.
+    fn layer(&self, scope: Scope, text: &str, base_oid: &str) {
         let mut planned = self.lock();
+        let first = planned.iter().find_map(|p| match p {
+            Planned::Layer {
+                scope: s, base_oid, ..
+            } if *s == scope => Some(base_oid.clone()),
+            _ => None,
+        });
         planned.retain(|p| !matches!(p, Planned::Layer { scope: s, .. } if *s == scope));
         planned.push(Planned::Layer {
             scope,
             text: text.to_string(),
+            base_oid: first.unwrap_or_else(|| base_oid.to_string()),
         });
     }
 
-    fn tree_files(&self, files: &[Put]) {
+    fn tree_files(&self, files: &[Put], bases: Vec<Base>) {
         self.lock().push(Planned::TreeFiles {
             files: files.to_vec(),
+            bases,
         });
     }
 
@@ -159,7 +289,7 @@ impl Recorder {
     /// The text a layer was planned to be given, if any.
     fn layer_text(&self, scope: Scope) -> Option<String> {
         self.lock().iter().find_map(|p| match p {
-            Planned::Layer { scope: s, text } if *s == scope => Some(text.clone()),
+            Planned::Layer { scope: s, text, .. } if *s == scope => Some(text.clone()),
             _ => None,
         })
     }
@@ -169,6 +299,21 @@ impl Recorder {
 struct RecordingContent {
     inner: Arc<dyn ContentRepo>,
     recorder: Recorder,
+}
+
+impl RecordingContent {
+    /// The files of the bundle `name` as the use case read them; a bundle
+    /// it changes without having read is read now (the write's base is then
+    /// what it asks to change). None there: no files.
+    fn bases(&self, name: &str) -> Vec<Base> {
+        if let Some(read) = self.recorder.bundle_bases(name) {
+            return read;
+        }
+        self.inner
+            .read_tree(name)
+            .map(|files| self.recorder.read_bundle(name, &files))
+            .unwrap_or_default()
+    }
 }
 
 impl ContentRepo for RecordingContent {
@@ -181,7 +326,9 @@ impl ContentRepo for RecordingContent {
     }
 
     fn read_tree(&self, name: &str) -> Result<TreeFiles, Failure> {
-        self.inner.read_tree(name)
+        let files = self.inner.read_tree(name)?;
+        self.recorder.read_bundle(name, &files);
+        Ok(files)
     }
 
     fn manifest_path(&self, name: &str) -> String {
@@ -189,7 +336,8 @@ impl ContentRepo for RecordingContent {
     }
 
     fn apply(&self, name: &str, changes: &[Change]) -> Result<(), Failure> {
-        self.recorder.apply(name, changes);
+        let bases = self.bases(name);
+        self.recorder.apply(name, changes, &bases);
         Ok(())
     }
 
@@ -207,7 +355,8 @@ impl ContentRepo for RecordingContent {
     }
 
     fn remove_bundle(&self, name: &str) -> Result<(), Failure> {
-        self.recorder.remove_bundle(name);
+        let bases = self.bases(name);
+        self.recorder.remove_bundle(name, &bases);
         Ok(())
     }
 
@@ -221,9 +370,11 @@ impl ContentRepo for RecordingContent {
 
     /// Answered moved: the operation's NOREPLACE rename judges a race.
     fn move_into(&self, name: &str, app_dir: &str) -> Result<bool, Failure> {
+        let bases = self.bases(name);
         self.recorder.lock().push(Planned::MovedInto {
             bundle: name.to_string(),
             app_dir: app_dir.to_string(),
+            bases,
         });
         Ok(true)
     }
@@ -246,7 +397,14 @@ impl ConfigFiles for RecordingConfig {
     }
 
     fn layers(&self) -> Result<Vec<LayerText>, Failure> {
-        self.inner.layers()
+        let layers = self.inner.layers()?;
+        for scope in [Scope::Project, Scope::Home] {
+            let path = self.inner.layer_path(scope);
+            let text = layers.iter().find(|l| l.path == path);
+            self.recorder
+                .read_layer(scope, text.map(|l| l.text.as_str()));
+        }
+        Ok(layers)
     }
 
     fn layer(&self, scope: Scope) -> Result<Option<LayerText>, Failure> {
@@ -255,7 +413,12 @@ impl ConfigFiles for RecordingConfig {
                 path: self.inner.layer_path(scope),
                 text,
             })),
-            None => self.inner.layer(scope),
+            None => {
+                let read = self.inner.layer(scope)?;
+                self.recorder
+                    .read_layer(scope, read.as_ref().map(|l| l.text.as_str()));
+                Ok(read)
+            }
         }
     }
 
@@ -264,7 +427,16 @@ impl ConfigFiles for RecordingConfig {
     }
 
     fn write_layer(&self, scope: Scope, text: &str) -> Result<(), Failure> {
-        self.recorder.layer(scope, text);
+        let base = match self.recorder.layer_base(scope) {
+            Some(read) => read,
+            // Written without being read: based on what is there now.
+            None => self
+                .inner
+                .layer(scope)?
+                .map(|l| oid(l.text.as_bytes()))
+                .unwrap_or_default(),
+        };
+        self.recorder.layer(scope, text, &base);
         Ok(())
     }
 
@@ -294,7 +466,9 @@ impl ctxloom_ports::Scaffold for RecordingScaffold {
     }
 
     fn read(&self, rel: &str) -> Result<Option<Vec<u8>>, Failure> {
-        self.inner.read(rel)
+        let read = self.inner.read(rel)?;
+        self.recorder.read_scaffold(rel, read.as_deref());
+        Ok(read)
     }
 
     fn is_new(&self) -> Result<bool, Failure> {
@@ -306,9 +480,24 @@ impl ctxloom_ports::Scaffold for RecordingScaffold {
     fn write(&self, files: &[Put]) -> Result<(), Failure> {
         if self.inner.is_new()? {
             self.recorder.new_tree(files);
-        } else {
-            self.recorder.tree_files(files);
+            return Ok(());
         }
+        let mut bases = Vec::new();
+        for put in files {
+            let id = match self.recorder.scaffold_base(&put.path) {
+                Some(read) => read,
+                None => self
+                    .inner
+                    .read(&put.path)?
+                    .map(|bytes| oid(&bytes))
+                    .unwrap_or_default(),
+            };
+            bases.push(Base {
+                path: put.path.clone(),
+                oid: id,
+            });
+        }
+        self.recorder.tree_files(files, bases);
         Ok(())
     }
 }
@@ -414,22 +603,6 @@ impl Library {
             .editor
             .edit(&command, file_name, text)
             .map_err(crate::AppError::Cause)
-    }
-
-    /// The files below `dir` of the bundle `bundle` (`""`: the bundle's
-    /// whole tree), each below it, sorted; none where there are none.
-    pub fn bundle_files(&self, bundle: &str, dir: &str) -> Vec<String> {
-        let Ok(tree) = self.content.read_tree(bundle) else {
-            return Vec::new();
-        };
-        let under = match dir.trim_end_matches('/') {
-            "" => String::new(),
-            dir => format!("{dir}/"),
-        };
-        tree.keys()
-            .filter_map(|path| path.strip_prefix(under.as_str()))
-            .map(str::to_string)
-            .collect()
     }
 }
 

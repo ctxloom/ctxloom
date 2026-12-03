@@ -17,9 +17,9 @@ use presentation::{write_json, Format};
 use reclaim_application::{destroys_held, ReclaimError, SessionHolds};
 #[cfg(feature = "purge")]
 use sessions_application::Timestamp;
+use sessions_application::{Delivery, RemovedNothing, State, TranscriptRow, STATES};
 #[cfg(feature = "purge")]
 use sessions_application::{DestroysAuthored, DestroysHeld, REMOVE_VERB};
-use sessions_application::{RemovedNothing, State, TranscriptRow, Urgency, STATES};
 
 use crate::render::{
     conversation_text, import_text, listing_text, session_text, transcripts_text, worktrees_text,
@@ -31,7 +31,7 @@ use crate::{
     RemoveArgs,
 };
 use crate::{
-    CliFault, ListArgs, Session, SessionVerb, Transcript, TranscriptVerb, UrgencyWord, Worktrees,
+    CliFault, DeliveryWord, ListArgs, Session, SessionVerb, Transcript, TranscriptVerb, Worktrees,
     WorktreesVerb,
 };
 
@@ -227,7 +227,7 @@ pub fn child<W: ChildWrites>(
                 let written = writes
                     .send_as(
                         &args.harp,
-                        urgency(args.urgency),
+                        delivery(args.delivery),
                         &args.text,
                         args.id.as_deref(),
                     )
@@ -379,12 +379,13 @@ fn harp_of(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 
-/// An urgency word, as the domain's.
-fn urgency(word: UrgencyWord) -> Urgency {
+/// A delivery word, as the domain's.
+fn delivery(word: DeliveryWord) -> Delivery {
     match word {
-        UrgencyWord::Inform => Urgency::Inform,
-        UrgencyWord::Wake => Urgency::Wake,
-        UrgencyWord::Steer => Urgency::Steer,
+        DeliveryWord::Wake => Delivery::Wake,
+        DeliveryWord::Steer => Delivery::Steer,
+        DeliveryWord::Urgent => Delivery::Urgent,
+        DeliveryWord::Interrupt => Delivery::Interrupt,
     }
 }
 
@@ -423,7 +424,10 @@ pub fn read<R: SessionReads>(
                 listing(&found, format, out)
             }
             Some(SessionVerb::Show(args)) => {
-                let shown = reads.get_session(&args.harp).await.map_err(call_failure)?;
+                let shown = reads
+                    .get_session(&args.harp, args.verbose)
+                    .await
+                    .map_err(call_failure)?;
                 wrote(match format {
                     Format::Text => session_text(&shown, out),
                     _ => write_json(out, &shown),

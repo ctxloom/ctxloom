@@ -81,6 +81,8 @@ deps-application = { workspace = true, features = ["test-support"] }
 # build has the Purge API.
 angzarr-embedded = { workspace = true, features = ["test-support", "purge"] }
 sessions-application = { workspace = true, features = ["purge"] }
+# The recorded inform the upcast tests read.
+sessions = { workspace = true, features = ["test-support"] }
 # The destroy's own tests compile it.
 daemon-api = { path = ".", features = ["purge"] }
 daemon-api-client.workspace = true

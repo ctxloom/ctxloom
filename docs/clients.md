@@ -187,7 +187,7 @@ changed anything, and is served while the daemon drains.
 
 | RPC | Request (besides `caller`) | Answer |
 | --- | --- | --- |
-| `SendMessage` | `name` (the target session), `text`, `urgency` (`inform`, `wake` or `steer`; empty is `inform`), `in_reply_to`, `requester` (the sending session's full name; empty is the user), `request_id` | `SendMessageResponse{session, message_id, applied}` |
+| `SendMessage` | `name` (the target session), `text`, `delivery` (`wake`, `steer`, `urgent` or `interrupt`; empty is `wake`), `in_reply_to`, `requester` (the sending session's full name; empty is the user), `request_id` | `SendMessageResponse{message_id, applied}` |
 | `CloseSession` | `name`, `requester` | `CloseSessionResponse{session, applied}` |
 | `StopSession` | `name` | `StopSessionResponse{session, applied}` |
 | `AnswerApproval` | `name` (the ask's full name), `option`, `message` (a deny's text), `request_id` | `AnswerApprovalResponse{approval, applied}` |
@@ -198,15 +198,17 @@ changed anything, and is served while the daemon drains.
   (and `SendMessage` answers it as `message_id`); to retry safely, send the id
   you minted. A close is keyed by its session and a stop by the run it stops,
   so repeating either applies nothing (`applied: false`); no id is needed.
-- **What the daemon owns.** Which urgencies the target takes (an inform
-  always; a wake or a steer only where its engine and owner allow; a steer is
-  its owner's alone), and the refusals of a closed session, of a session it
-  hosts no run of, and of a wake to a terminal session nobody can wake.
+- **What the daemon owns.** Which deliveries the target takes, decided by
+  the target's own record and not by a read back (a hosted child takes what its
+  engine does; a primary takes a wake alone, and only while a watch of it is
+  open; a steer, urgent or interrupt is its owner's or the user's alone), and
+  the refusals of a closed session and of a session it hosts no run of.
 - **Refusals** are typed (section 3): `ctxloom.v1.NameInvalid` (a name of no
-  shape; an urgency that is no word is `reason: "urgency"`),
+  shape; a delivery that is no word is `reason: "delivery"`),
   `SessionNotFound`, `ctxloom.sessions.v1.SessionIsClosed` and `NotOwner`,
-  `ctxloom.v1.SessionIsInformOnly` (a wake to a terminal session no ctxloom
-  MCP server watches), `PrimaryIsNotHosted` (a stop of a terminal session: its
+  `ctxloom.sessions.v1.SessionNotWakeable` (a delivery to a terminal session no
+  ctxloom MCP server watches), `DeliveryUnsupported` (a delivery the target's
+  engine cannot take; never weakened to another), `PrimaryIsNotHosted` (a stop of a terminal session: its
   own `ctxloom run` holds its engine) and `SessionRunIsEnded` (a stop of a
   session whose run has ended), and for an answer
   `ctxloom.approvals.v1.ApprovalUnknown`, `ApprovalIsSettled`,
@@ -294,12 +296,13 @@ engine is told to keep it (claude stores it in the repo's
 
 ### Send a message to a session
 
-`SendMessage{name: "projects/<p>/sessions/<s>", text, urgency: "inform", caller,
-request_id: <a fresh id>}`. The daemon refuses a closed target, a wake to a
-terminal session nobody watches (`SessionIsInformOnly`) and a steer from a
-session that does not own the target (`NotOwner`; the user, with no
-`requester`, may steer any session). The answer carries `message_id` (your
-`request_id`), the target as the daemon now has it and `applied`.
+`SendMessage{name: "projects/<p>/sessions/<s>", text, delivery: "wake", caller,
+request_id: <a fresh id>}`. The daemon refuses a closed target, a delivery to a
+terminal session nobody watches (`SessionNotWakeable`), a delivery the target's
+engine cannot take (`DeliveryUnsupported`) and a steer, urgent or interrupt
+from a session that does not own the target (`NotOwner`; the user, with no
+`requester`, may send them to any session). The answer carries `message_id`
+(your `request_id`) and `applied`.
 
 `CloseSession` and `StopSession` are the same shape: the session's full name
 and the `caller`.

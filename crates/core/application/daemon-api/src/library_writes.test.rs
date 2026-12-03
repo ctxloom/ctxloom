@@ -5,6 +5,8 @@ use library_api::{Observed, Site};
 use library_tree::TreeName;
 use sessions::ProjectName;
 
+use library_application::fakes::CONFIG;
+
 use super::{answered_before, export_source, landing_of, request_bytes, step_path};
 
 fn observed(tree: TreeName) -> Observed {
@@ -73,7 +75,7 @@ fn test_a_steps_path_is_its_kinds_own() {
             name: String::new(),
             verb: String::new(),
             path: "content/bundles/v2/demo".to_string(),
-            seen_sequence: 0,
+            bases: Vec::new(),
             evidence: library_tree::Evidence {
                 tree_reads: true,
                 plan_rejection: None,
@@ -106,19 +108,6 @@ fn test_a_writes_directory_is_its_requests_own() {
     request.set_caller_cwd("/work/demo".to_string());
     assert_eq!(request.caller_cwd(), "/work/demo");
     assert_eq!(request.caller.as_ref().unwrap().cwd, "/work/demo");
-}
-
-// Step 10b U3 (G4 superseded): a write is planned against the etag its
-// caller's preview answered, the path's sequence then, so `decide` judges
-// it stale when the path has moved since; one call that plans and applies
-// (`--yes`) is planned against the path as it is now.
-#[test]
-fn test_a_writes_seen_sequence_is_its_callers_etag_else_the_paths_now() {
-    use super::seen_sequence;
-    assert_eq!(seen_sequence("", 9).unwrap(), 9);
-    assert_eq!(seen_sequence("4", 9).unwrap(), 4);
-    assert_eq!(seen_sequence("0", 9).unwrap(), 0);
-    assert!(seen_sequence("abc", 9).is_err());
 }
 
 // Every write that names an existing resource carries the etag its
@@ -186,23 +175,27 @@ fn test_an_operation_that_made_nothing_is_the_domain_s_refusal() {
     );
 }
 
-// An etag that is not a number (none a preview answered) is the request's
-// own bad argument (protos.md §1.1): the typed `EtagInvalid`, naming the
-// etag as sent, never a failure (exit 32).
+// An operation the writer refused stale (the file was not what its plan
+// read) is the domain's `PlanStale`, naming what was planned on and what
+// was found, so the request answers stale and the file is left as it is.
 #[test]
-fn test_an_etag_that_is_not_a_number_is_refused_as_an_invalid_argument() {
-    use super::seen_sequence;
-    use daemon_proto::Refusal as _;
-    let Err(daemon_api_contract::ApiError::Refused(refusal)) = seen_sequence("abc", 9) else {
+fn test_an_operation_refused_stale_is_the_domains_plan_stale() {
+    use ctxloom_ports::Operated;
+    let Some(daemon_api_contract::ApiError::Refused(refusal)) = super::not_made(Operated::Stale {
+        path: "config.yaml".to_string(),
+        expected: "read".to_string(),
+        found: "edited".to_string(),
+    }) else {
         panic!("not refused")
     };
-    assert_eq!(refusal.code, daemon_proto::v1::EtagInvalid::REFUSAL_STATUS);
-    let invalid: daemon_proto::v1::EtagInvalid = refusal.refusal.to_msg().unwrap();
-    assert_eq!(invalid.etag, "abc");
-    assert!(matches!(
-        seen_sequence("-1", 9),
-        Err(daemon_api_contract::ApiError::Refused(_))
-    ));
+    assert_eq!(
+        refusal,
+        crate::library_refusal(&library_tree::LibraryTreeRejection::PlanStale {
+            path: "config.yaml".to_string(),
+            expected: "read".to_string(),
+            found: "edited".to_string(),
+        })
+    );
 }
 
 // Step 10b texts.md §3 (G12): a write that took a path into the trash says
@@ -212,7 +205,7 @@ fn test_an_etag_that_is_not_a_number_is_refused_as_an_invalid_argument() {
 fn test_a_trash_step_says_where_its_path_is_kept() {
     let trash = library_api::writes::Shape::Trash {
         path: "content/bundles/v2/demo".to_string(),
-        files: Vec::new(),
+        bases: Vec::new(),
     };
     let [said] = &super::trashed_notice("/work/demo/.ctxloom", &trash, "r-1")[..] else {
         panic!("one notice")
@@ -228,6 +221,7 @@ fn test_a_trash_step_says_where_its_path_is_kept() {
         path: "config.yaml".to_string(),
         bytes: Vec::new(),
         executable: false,
+        base_oid: String::new(),
     };
     assert!(super::trashed_notice("/work/demo/.ctxloom", &replace, "r-1").is_empty());
     let windows = super::trashed_notice(r"C:\work\.ctxloom", &trash, "r-2")
@@ -248,7 +242,7 @@ fn test_a_sequence_says_where_each_kept_path_is_and_a_purging_one_nothing() {
     use library_api::writes::Shape;
     let trash = |path: &str| Shape::Trash {
         path: path.to_string(),
-        files: Vec::new(),
+        bases: Vec::new(),
     };
     let clean = Shape::Sequence(vec![trash("cache/repos"), trash("cache/context")]);
     let said = super::trashed_notice("/work/demo/.ctxloom", &clean, "r-1");
@@ -280,6 +274,7 @@ fn test_a_tree_outside_is_taken_aside_alone_and_refused_beside_a_change() {
     let layer = Planned::Layer {
         scope: ctxloom_ports::Scope::Project,
         text: "a: b\n".to_string(),
+        base_oid: String::new(),
     };
     let (rest, taken) = super::outside_of(vec![layer.clone()]);
     assert_eq!(rest, std::slice::from_ref(&layer));
@@ -316,7 +311,7 @@ fn replaced(path: &str) -> library_tree::Step {
             name: String::new(),
             verb: String::new(),
             path: path.to_string(),
-            seen_sequence: 0,
+            base_oid: String::new(),
             new_oid: String::new(),
             evidence: evidence(),
         }),
@@ -386,8 +381,8 @@ async fn test_an_export_made_before_is_answered_from_its_record() {
 
 // Step 10c U13 (protos.md §1.3): a retry of a write whose intent an outside
 // change superseded is refused stale (`PlanStale`, ABORTED, exit 48),
-// naming its first step's path, the token the intent was decided on and
-// the path's token now; a write still pending is planned again.
+// naming its first step's path, the content the intent was planned on and
+// what the tree holds there now; a write still pending is planned again.
 #[tokio::test]
 async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
     use std::sync::Arc;
@@ -406,7 +401,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
     let path = "content/bundles/v2/demo/fragments/example.md";
     let mut step = replaced(path);
     if let Some(replace) = step.replace.as_mut() {
-        replace.seen_sequence = 3;
+        replace.base_oid = "was".to_string();
     }
     let known = |end| library_checkout::Known {
         root: root.clone(),
@@ -420,7 +415,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
         },
         end,
     };
-    // The path's token now is the edit's sequence, 1 (the baseline's 0).
+    // What the tree holds at the path now is the hand edit's id.
     let tree = trees.seen[0].1.tree.clone();
     let sight = |baseline: bool, base_cause: &str, changes: Vec<library_tree::Change>| {
         library_tree::RecordTreeObserved {
@@ -475,8 +470,8 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
     .expect("answered");
     let expected = crate::library_refusal(&library_tree::LibraryTreeRejection::PlanStale {
         path: path.to_string(),
-        seen: 3,
-        now: 1,
+        expected: "was".to_string(),
+        found: "by-hand".to_string(),
     });
     match refused {
         Err(crate::ApiError::Refused(refusal)) => assert_eq!(refusal, expected),
@@ -530,7 +525,7 @@ fn test_an_export_s_recorded_source_is_spelled_as_its_answer_spells_it() {
 // A retry of a write done answers the token and the place of the path it
 // changed, in the tree its record names (not another observed beside it).
 #[test]
-fn test_a_write_done_before_answers_its_trees_token_and_place() {
+fn test_a_write_done_before_answers_its_trees_etag_and_place() {
     use std::sync::Arc;
     let f = crate::server::tests::fixture(vec![]);
     let gits = Arc::new(crate::server::tests::Gits::default());
@@ -555,7 +550,7 @@ fn test_a_write_done_before_answers_its_trees_token_and_place() {
     assert_eq!(
         super::done_before(&seen, &known, observations),
         (
-            "0".to_string(),
+            library_tree::etag_of(&[]),
             "/home/alice/.ctxloom/config.yaml".to_string()
         )
     );
@@ -655,7 +650,8 @@ fn config_set(
 }
 
 // A write is intended, made by its operation, recorded done, and answered
-// with the path's new token; the wiring's kill points are reached in order.
+// with the path's new etag (the id of the file it left); the wiring's kill
+// points are reached in order.
 #[tokio::test]
 async fn test_a_config_write_is_intended_made_recorded_and_answered() {
     use crate::Calls;
@@ -667,7 +663,24 @@ async fn test_a_config_write_is_intended_made_recorded_and_answered() {
         .await
         .unwrap();
     assert_eq!(answered.applied, Some(true));
-    assert_eq!(answered.etag, "2", "{answered:?}");
+    let left = w
+        .operations
+        .files
+        .lock()
+        .unwrap()
+        .get("config.yaml")
+        .cloned()
+        .expect("the config is left");
+    assert_eq!(
+        answered.etag,
+        library_tree::content_id(&left),
+        "{answered:?}"
+    );
+    assert_ne!(
+        answered.etag,
+        library_tree::content_id(CONFIG.as_bytes()),
+        "the write changed it"
+    );
     let log = w.operations.log.lock().unwrap().clone();
     assert_eq!(log.len(), 1, "{log:?}");
     assert!(
@@ -693,19 +706,151 @@ async fn test_a_config_write_is_intended_made_recorded_and_answered() {
     );
 }
 
-// A preview intends and makes nothing and answers the path's token as it is.
+// A preview intends and makes nothing and answers the etag of what its plan
+// read at the path.
 #[tokio::test]
-async fn test_a_config_preview_makes_nothing_and_answers_the_current_token() {
+async fn test_a_config_preview_makes_nothing_and_answers_the_etag_of_what_it_read() {
     use crate::Calls;
     let w = super::harness::writing().await;
     let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789ac";
     let previewed = w.api.update_config(config_set(id, true, "")).await.unwrap();
     assert_eq!(previewed.applied, Some(false));
-    assert_eq!(previewed.etag, "0");
+    assert_eq!(previewed.etag, library_tree::content_id(CONFIG.as_bytes()));
     assert!(w.operations.log.lock().unwrap().is_empty());
     assert!(w.points.lock().unwrap().is_empty());
     let (observations, _) = w.api.observing.as_ref().unwrap();
     assert!(observations.known(id).is_none(), "nothing intended");
+}
+
+/// The refusal a write of `config.yaml` is answered when it was planned on
+/// `read` and the file held `found`.
+fn stale_config(read: &[u8], found: &[u8]) -> crate::ApiRefusal {
+    crate::library_refusal(&library_tree::LibraryTreeRejection::PlanStale {
+        path: "config.yaml".to_string(),
+        expected: library_tree::content_id(read),
+        found: library_tree::content_id(found),
+    })
+}
+
+// THE REPRODUCTION, at the aggregate. The file was changed by hand before
+// the write was planned on the record's older sight of it: the aggregate
+// refuses the intent `PlanStale`, nothing is made, the edit is on disk.
+#[tokio::test]
+async fn test_a_config_write_over_a_file_the_record_saw_changed_is_refused_and_the_edit_kept() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    let edited = b"schema_version: 9\nhand_edit: true\n".to_vec();
+    w.operations
+        .files
+        .lock()
+        .unwrap()
+        .insert("config.yaml".to_string(), edited.clone());
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789b0";
+    let refused = w
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .expect_err("a stale write is refused");
+    let crate::ApiError::Refused(refusal) = refused else {
+        panic!("not refused: {refused:?}")
+    };
+    assert_eq!(refusal, stale_config(CONFIG.as_bytes(), &edited));
+    assert!(w.operations.log.lock().unwrap().is_empty(), "nothing made");
+    assert_eq!(
+        w.operations.files.lock().unwrap().get("config.yaml"),
+        Some(&edited),
+        "the hand edit is kept"
+    );
+}
+
+// THE REPRODUCTION, at the writer. The file changes AFTER the write was
+// intended (the record agreed with the plan) and before the writer makes
+// it: the writer refuses, the request answers `PlanStale`, the hand edit is
+// on disk untouched, and the intent ends failed (nothing is owed).
+#[tokio::test]
+async fn test_a_config_write_over_a_file_changed_after_it_was_intended_is_refused_by_the_writer() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    let edited = b"schema_version: 9\nhand_edit: true\n".to_vec();
+    w.edit_after_intent("config.yaml", &edited);
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789b5";
+    let refused = w
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .expect_err("a stale write is refused");
+    let crate::ApiError::Refused(refusal) = refused else {
+        panic!("not refused: {refused:?}")
+    };
+    assert_eq!(refusal, stale_config(CONFIG.as_bytes(), &edited));
+    assert_eq!(
+        w.operations.files.lock().unwrap().get("config.yaml"),
+        Some(&edited),
+        "the hand edit is kept"
+    );
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    let known = observations.known(id).expect("the intent is recorded");
+    assert!(
+        matches!(known.end, library_checkout::End::Failed),
+        "{:?}",
+        known.end
+    );
+}
+
+// Two writes of the one file planned on the same read, each on its own
+// task: whichever the writer takes first is made, the other is refused
+// stale, and the file holds exactly the first's, never a blend.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_two_concurrent_writes_of_one_file_are_serialised_and_the_second_is_refused() {
+    use crate::Calls;
+    let w = std::sync::Arc::new(super::harness::writing().await);
+    let call = |id: &'static str| {
+        let w = std::sync::Arc::clone(&w);
+        tokio::spawn(async move { w.api.update_config(config_set(id, false, "")).await })
+    };
+    // Both are started before either is awaited: the two run at once.
+    let first = call("7a1f3c52-0d4e-4b6a-9f10-0123456789b1");
+    let second = call("7a1f3c52-0d4e-4b6a-9f10-0123456789b2");
+    let (a, b) = (first.await.unwrap(), second.await.unwrap());
+    let applied = [&a, &b].iter().filter(|r| r.is_ok()).count();
+    let stale = [&a, &b]
+        .iter()
+        .filter(|r| matches!(r, Err(crate::ApiError::Refused(_))))
+        .count();
+    assert_eq!((applied, stale), (1, 1), "{a:?} / {b:?}");
+}
+
+// A preview's etag names what its plan read: an apply that sends it back is
+// refused `PlanStale` before anything is intended when its own plan read
+// other content, and made when the content is what the preview read.
+#[tokio::test]
+async fn test_an_apply_naming_a_previews_etag_is_refused_when_the_file_is_not_what_it_read() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    let previewed = w
+        .api
+        .update_config(config_set("7a1f3c52-0d4e-4b6a-9f10-0123456789b3", true, ""))
+        .await
+        .unwrap();
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789b4";
+    let refused = w
+        .api
+        .update_config(config_set(id, false, "not-what-it-read"))
+        .await
+        .expect_err("another etag is stale");
+    assert!(
+        matches!(refused, crate::ApiError::Refused(_)),
+        "{refused:?}"
+    );
+    assert!(w.operations.log.lock().unwrap().is_empty());
+    let (observations, _) = w.api.observing.as_ref().unwrap();
+    assert!(observations.known(id).is_none(), "nothing was intended");
+    let made = w
+        .api
+        .update_config(config_set(id, false, &previewed.etag))
+        .await
+        .unwrap();
+    assert_eq!(made.applied, Some(true));
 }
 
 // The same request sent again is answered from its record: applied, and

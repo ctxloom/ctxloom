@@ -13,11 +13,12 @@
 use angzarr_embedded::markup::TypedRefusal;
 
 use crate::{
-    ChildTargetMissing, DelegationLimit, EngineMismatch, HarpInvalid, IsolationAxisInvalid,
-    LessContainedChild, NamesTaken, NoClaim, NoNativeSession, NoOpenIncarnation, NoRunToRestart,
-    NoSession, NotHolder, NotOwner, OwnerIsClosed, RehostBudgetSpent, SessionExists,
-    SessionIsClosed, SessionIsDestroyed, SessionRejection, SessionRunning, SessionUnknown,
-    UntrustedTarget, UrgencyUnsupported, WakeOutstanding, WorkspaceMismatch,
+    ChildTargetMissing, DelegationLimit, DeliveryUnsupported, EngineMismatch, HarpInvalid,
+    IsolationAxisInvalid, LessContainedChild, NamesTaken, NoClaim, NoNativeSession,
+    NoOpenIncarnation, NoRunToRestart, NoSession, NotHolder, NotOwner, OwnerIsClosed,
+    RehostBudgetSpent, SessionExists, SessionIsClosed, SessionIsDestroyed, SessionNotWakeable,
+    SessionRejection, SessionRunning, SessionUnknown, UntrustedTarget, WakeOutstanding,
+    WorkspaceMismatch,
 };
 
 /// What a command handler fails with for `rejection`: the typed refusal
@@ -197,8 +198,20 @@ fn daemon_rejection(refusal: &TypedRefusal) -> Option<SessionRejection> {
     if let Some(LessContainedChild { owner, child }) = refusal.object() {
         return Some(SessionRejection::LessContainedChild { owner, child });
     }
-    if let Some(UrgencyUnsupported { urgency }) = refusal.object() {
-        return Some(SessionRejection::UrgencyUnsupported { urgency });
+    if let Some(DeliveryUnsupported {
+        delivery,
+        engine,
+        takes,
+    }) = refusal.object()
+    {
+        return Some(SessionRejection::DeliveryUnsupported {
+            delivery,
+            engine,
+            takes,
+        });
+    }
+    if let Some(SessionNotWakeable { harp }) = refusal.object() {
+        return Some(SessionRejection::NotWakeable { harp });
     }
     if let Some(WakeOutstanding { nonce }) = refusal.object() {
         return Some(SessionRejection::WakeOutstanding { nonce });

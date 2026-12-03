@@ -433,7 +433,10 @@ async fn an_unnamed_projects_own_listing_and_search_are_empty_and_ask_no_daemon(
         .unwrap();
     assert_eq!(daemons.asked(), ["1:list 0 false"]);
     assert_eq!(daemons.names(), ["projects/-"]);
-    let refused = client.get_session("amber-swift-owl").await.unwrap_err();
+    let refused = client
+        .get_session("amber-swift-owl", false)
+        .await
+        .unwrap_err();
     assert_eq!(
         coded_diagnostic::Diagnostic::code(&refused),
         "daemon-api-contract-project-unknown"
@@ -457,7 +460,7 @@ async fn a_named_project_is_listed_by_its_daemon_even_marked_unnamed() {
 async fn show_and_search_address_the_resolved_project() {
     let daemons = Fakes::new();
     let client = in_project(&daemons);
-    let shown = client.get_session("amber-swift-owl").await.unwrap();
+    let shown = client.get_session("amber-swift-owl", false).await.unwrap();
     assert_eq!(shown.name, "projects/calm-otter/sessions/amber-swift-owl");
     client
         .search_sessions(
@@ -523,7 +526,7 @@ async fn an_unreached_daemon_is_a_failure_or_a_decline() {
         log: "~/.ctxloom/daemon/daemon.log".to_string(),
     });
     let failed = in_project(&daemons)
-        .get_session("amber-swift-owl")
+        .get_session("amber-swift-owl", false)
         .await
         .unwrap_err();
     assert_eq!(
@@ -537,7 +540,7 @@ async fn an_unreached_daemon_is_a_failure_or_a_decline() {
         });
     daemons.unreached = Some(Unreached::Declined(declined));
     let refused = in_project(&daemons)
-        .get_session("amber-swift-owl")
+        .get_session("amber-swift-owl", false)
         .await
         .unwrap_err();
     assert_eq!(refused.exit(), Exit::REFUSED);
@@ -1005,8 +1008,11 @@ async fn a_full_session_name_is_the_session_its_harp_names() {
     let daemons = Fakes::new();
     let client = in_project(&daemons);
     let full = "projects/calm-otter/sessions/amber-swift-owl";
-    let short = client.get_session("amber-swift-owl").await.unwrap();
-    assert_eq!(client.get_session(full).await.unwrap().name, short.name);
+    let short = client.get_session("amber-swift-owl", false).await.unwrap();
+    assert_eq!(
+        client.get_session(full, false).await.unwrap().name,
+        short.name
+    );
     assert_eq!(
         client.get_transcript(full).await.unwrap().name,
         client.get_transcript("amber-swift-owl").await.unwrap().name
@@ -1038,13 +1044,16 @@ async fn a_foreign_session_is_read_but_not_removed_and_no_shape_is_refused() {
         "library-api-name-foreign-project"
     );
     // Reads go to the session's own project (owner ruling 2026-12-01).
-    assert_eq!(client.get_session(foreign).await.unwrap().name, foreign);
+    assert_eq!(
+        client.get_session(foreign, false).await.unwrap().name,
+        foreign
+    );
     assert_eq!(
         client.get_transcript(foreign).await.unwrap().name,
         format!("{foreign}/transcript")
     );
     let malformed = client
-        .get_session("projects/calm-otter/agents/dev")
+        .get_session("projects/calm-otter/agents/dev", false)
         .await
         .unwrap_err();
     assert_eq!(

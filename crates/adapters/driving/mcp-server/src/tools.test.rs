@@ -38,14 +38,14 @@ fn the_tools_offered_are_the_built_ones_each_with_an_object_schema() {
         launch.input_schema["required"],
         json!(["agent", "runtime", "workspace"])
     );
-    // One messaging system: the urgency defaults to inform, so only the
+    // One messaging system: the delivery defaults to wake, so only the
     // addressee and the text are required; a reply names the message it
     // answers.
     let send = offered.iter().find(|t| t.name == "message_send").unwrap();
     assert_eq!(send.input_schema["required"], json!(["to", "text"]));
     assert_eq!(
-        send.input_schema["properties"]["urgency"]["enum"],
-        json!(["inform", "wake", "steer"])
+        send.input_schema["properties"]["delivery"]["enum"],
+        json!(["wake", "steer", "urgent", "interrupt"])
     );
     assert!(send.input_schema["properties"].get("in_reply_to").is_some());
     assert!(!names.contains(&"child_send") && !names.contains(&"session_send"));
@@ -124,11 +124,11 @@ fn each_argument_error_reports_its_args() {
         1
     );
     assert_eq!(
-        ToolArgs::Urgency {
+        ToolArgs::Delivery {
             given: "shout".to_string()
         }
         .to_string(),
-        "mcp-server-urgency-invalid given=shout"
+        "mcp-server-delivery-invalid given=shout"
     );
 }
 
@@ -144,7 +144,7 @@ fn every_tool_offered_is_described_in_the_approved_words() {
         ("transcript_show", "Show a session's transcript, its lines as its hooks have delivered them so far."),
         ("context_assemble", "Load the fragments you chose from this project's premise index, by the names it lists."),
         ("child_launch", "Launch a child of yours: a session of its own, run by the user's daemon, that takes its task as its first turn and stays open between tasks until you close it. Give it its task when you launch it, or send it one after: a child with no task sits idle. To have it work in another ctxloom project, give that project's directory as `project` (relative to your own project's root); it runs there on that project's own config, and only once the user has trusted that project. Prefer children launched this way to your engine's own subagents; each is a recorded, resumable session of its own that the user can see and steer. A child has neither its engine's own subagents nor its engine's own message tool: it delegates by launching children of its own, and reaches you, as you reach it, with message_send. Give it a `title` saying in a few words what it is for; without one, the titler names it from its task. Give it an `agent`, chosen by its purpose from the project's agent list; a launch that names none is refused, and the refusal names the agents."),
-        ("message_send", "Send a message to a session: one of your children, your owner (`to` is `parent`), or any session in any project by its full name (as session_list gives it). Urgency is inform (read at its next turn), wake (start a turn) or steer (interrupt its turn), inform by default; steer is for your own children, and any other session refuses it. To answer a message, send back with its id as `in_reply_to`."),
+        ("message_send", "Send a message to a session: one of your children, your owner (`to` is `parent`), or any session in any project by its full name (as session_list gives it). `delivery` says how it reaches the session: wake (the default: start a turn if it is idle, else wait for its turn to end, then start one), steer (join the turn in flight without cutting it, read once its running tools finish), urgent (end the turn in flight at its next point, without an error, then start a turn on it; not every engine has it) or interrupt (cut the turn in flight now, killing its running tools, then start a turn on it). steer, urgent and interrupt are for your own children and from the user; any other sender is refused. A child's wake to its owner is held until the child's turn ends and arrives in one message with how the turn ended; send urgent when the owner must read it at once. A delivery the session's engine cannot take is refused, never weakened. To answer a message, send back with its id as `in_reply_to`."),
         ("child_close", "Close one of your children: its engine is ended, and it takes no more messages."),
         ("child_clear", "Clear one of your children's conversation, as its engine's own /clear does."),
         ("child_repurpose", "Turn one of your children to a new task in one call: its conversation is cleared, as child_clear does, its title is set to say what it now does, and the task is sent to it as a wake. The child keeps its name and its agent and stays open; use this to reuse a child that has finished instead of launching another."),
@@ -280,7 +280,21 @@ impl daemon_api_client::DaemonApi for Launching {
         };
         // `brisk-copper-moth` is a hosted child of the caller: it takes a wake.
         let hosted = r.name.ends_with("/sessions/brisk-copper-moth");
+        // `cut-child`'s last turn was cut by the user: the engine's words
+        // ride only a request that asks for the detail, as the daemon does.
+        let last_interruption = r.name.ends_with("/sessions/cut-child").then(|| {
+            daemon_proto::v1::SessionInterruption {
+                by: "the user".to_string(),
+                cause: "interrupted".to_string(),
+                output: if r.detail {
+                    "STOP what you are doing".to_string()
+                } else {
+                    String::new()
+                },
+            }
+        });
         Ok(daemon_proto::v1::Session {
+            last_interruption,
             owner: if hosted {
                 "projects/calm-quiet-heron/sessions/amber-quiet-heron".to_string()
             } else {
@@ -399,7 +413,6 @@ impl daemon_api_client::DaemonApi for Launching {
         Ok(daemon_proto::v1::SendMessageResponse {
             message_id: r.request_id,
             applied: Some(true),
-            ..daemon_proto::v1::SendMessageResponse::default()
         })
     }
     async fn close_session(
@@ -1080,4 +1093,31 @@ async fn child_launch_without_its_axes_is_refused_as_a_missing_argument() {
         assert!(format!("{:?}", refused.args()).contains(missing));
         assert!(daemons.0.lock().unwrap().is_empty());
     }
+}
+
+// A cut turn is one line to an agent reading `session_show`: who and why. The
+// engine's own words are a person's to ask for, which the tool never does.
+#[tokio::test]
+async fn session_show_gives_an_agent_the_interruption_as_one_line_and_never_the_engines_words() {
+    let daemons = Launching::default();
+    let shown = super::dispatch(
+        &session_caller(&daemons),
+        &Engine::default(),
+        "session_show",
+        &args(json!({"session": "cut-child"})),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("shown"));
+    let text = format!("{shown:?}");
+    assert!(text.contains("interrupted"), "{text}");
+    assert!(text.contains("the user"), "{text}");
+    assert!(!text.contains("STOP what you are doing"), "{text}");
+}
+
+// The tool offers no way to ask for the detail.
+#[test]
+fn session_show_offers_no_detail_argument() {
+    let listed = super::tools();
+    let tool = listed.iter().find(|t| t.name == "session_show").unwrap();
+    assert!(tool.input_schema["properties"].get("detail").is_none());
 }

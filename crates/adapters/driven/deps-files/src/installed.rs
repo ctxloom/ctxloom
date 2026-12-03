@@ -146,15 +146,44 @@ pub(crate) fn read(
         return Ok(None);
     }
     let mut tree = RepoTree::new();
-    collect(files, &dir, &dir, &mut tree)?;
+    collect(files, &dir, &dir, &mut tree, false)?;
     Ok(Some(tree))
 }
 
-fn collect(files: &ProjectFiles, top: &Path, dir: &Path, tree: &mut RepoTree) -> Result<(), Why> {
+/// Every file at or below `rel` (below the app directory), with its bytes,
+/// each path as `rel/..`: what taking the tree away takes, the identity
+/// marker too. Links are not followed.
+pub(crate) fn files_below(files: &ProjectFiles, rel: &str) -> Result<Vec<(String, Vec<u8>)>, Why> {
+    let top = files.app_dir.join(rel);
+    let mut tree = RepoTree::new();
+    if files.kind_of(&top) == Some(file_system::Kind::Dir) {
+        collect(files, &top, &top, &mut tree, true)?;
+    } else if files.kind_of(&top) == Some(file_system::Kind::File) {
+        tree.insert(
+            String::new(),
+            files.fs.read(&top).map_err(|e| e.to_string())?,
+        );
+    }
+    Ok(tree
+        .into_iter()
+        .map(|(sub, bytes)| match sub.as_str() {
+            "" => (rel.to_string(), bytes),
+            _ => (format!("{rel}/{sub}"), bytes),
+        })
+        .collect())
+}
+
+fn collect(
+    files: &ProjectFiles,
+    top: &Path,
+    dir: &Path,
+    tree: &mut RepoTree,
+    with_marker: bool,
+) -> Result<(), Why> {
     for entry in files.fs.read_dir(dir).map_err(|e| e.to_string())? {
         let path = dir.join(&entry.name);
         match files.kind_of(&path) {
-            Some(file_system::Kind::Dir) => collect(files, top, &path, tree)?,
+            Some(file_system::Kind::Dir) => collect(files, top, &path, tree, with_marker)?,
             Some(file_system::Kind::File) => {
                 let relative = path
                     .strip_prefix(top)
@@ -163,7 +192,7 @@ fn collect(files: &ProjectFiles, top: &Path, dir: &Path, tree: &mut RepoTree) ->
                     .map(|c| c.as_os_str().to_string_lossy().into_owned())
                     .collect::<Vec<_>>()
                     .join("/");
-                if relative == IDENTITY_MARKER {
+                if relative == IDENTITY_MARKER && !with_marker {
                     continue;
                 }
                 // No mode is read back (owner ruling 2026-11-12).

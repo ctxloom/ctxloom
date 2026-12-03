@@ -1805,7 +1805,7 @@ impl<E: Edge + 'static> Api<E> {
                 .into_iter()
                 .map(|message| v1::PendingMessage {
                     message_id: message.message_id,
-                    urgency: sessions::urgency_word(message.urgency).to_string(),
+                    delivery: sessions::delivery_word(message.delivery).to_string(),
                     text: message.text,
                     sender: message
                         .sender
@@ -1825,6 +1825,10 @@ impl<E: Edge + 'static> Api<E> {
                 session.grant = crate::shown::grant_of(run);
                 session.last_failure =
                     crate::shown::failure_of(&record.harp, record.owner.is_some(), run);
+                session.last_interruption =
+                    crate::shown::interruption_of(run, request.detail, |id| {
+                        board.session(id).map(|held| held.harp.clone())
+                    });
             }
             // The terminal wake: whether its MCP server watches it (a watch
             // recorded open on its session), and its wake.

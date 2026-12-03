@@ -1,7 +1,7 @@
 //! A library tree through the kernel (`Harness`, over an in-memory store):
 //! observations recorded once and only when they add something, each event
 //! tying its paths to its own sequence; commands decided on their evidence
-//! and on the token the caller saw (G4 superseded).
+//! and on the content the plan read.
 
 use std::collections::BTreeMap;
 
@@ -178,13 +178,13 @@ fn evidence() -> Evidence {
     }
 }
 
-fn replace(path: &str, seen: u64) -> ReplaceFile {
+fn replace(path: &str, base_oid: &str) -> ReplaceFile {
     ReplaceFile {
         foreign: false,
         name: TREE.to_string(),
         verb: "fragment edit".to_string(),
         path: path.to_string(),
-        seen_sequence: seen,
+        base_oid: base_oid.to_string(),
         new_oid: "new".to_string(),
         evidence: evidence(),
     }
@@ -200,26 +200,26 @@ fn create(path: &str) -> CreateDirectory {
     }
 }
 
-fn trash(path: &str, seen: u64) -> TrashPath {
+fn trash(path: &str, bases: &[(&str, &str)]) -> TrashPath {
     TrashPath {
         name: TREE.to_string(),
         verb: "bundle remove".to_string(),
         path: path.to_string(),
-        seen_sequence: seen,
         evidence: evidence(),
         keep: true,
+        bases: dirty(bases),
     }
 }
 
-fn moved(from: &str, to: &str, seen: u64) -> MovePath {
+fn moved(from: &str, to: &str, bases: &[(&str, &str)]) -> MovePath {
     MovePath {
         name: TREE.to_string(),
         verb: "bundle move".to_string(),
         from: from.to_string(),
         to: to.to_string(),
-        seen_sequence: seen,
         evidence: evidence(),
         to_tree: String::new(),
+        bases: dirty(bases),
     }
 }
 
@@ -247,11 +247,11 @@ fn sequence(steps: Vec<Step>) -> RunSequence {
     }
 }
 
-fn stale(path: &str, seen: u64, now: u64) -> LibraryTreeRejection {
+fn stale(path: &str, expected: &str, found: &str) -> LibraryTreeRejection {
     LibraryTreeRejection::PlanStale {
         path: path.to_string(),
-        seen,
-        now,
+        expected: expected.to_string(),
+        found: found.to_string(),
     }
 }
 
@@ -284,7 +284,7 @@ fn listed(tree: &mut Tree, fact: crate::RecordTreeListed) -> Vec<LibraryEvent> {
 // Step 10c U13 rework (the scanner, owner 2026-11-18): a listing of every
 // file with its content id is compared with the listing the state holds:
 // the first is a baseline of every file; then each path added, changed or
-// gone is one change of one event, each path's token its sequence; a
+// gone is one change of one event, each path tied to its sequence; a
 // listing that matches records nothing; A to B to A is three, never a
 // duplicate. No git is asked: no head, no tree id.
 #[test]
@@ -470,9 +470,6 @@ fn a_hand_edit_is_recorded_once_its_path_tied_to_the_events_sequence() {
     assert_eq!(tree.observe(edit(FILE, "f1")).len(), 1);
     let library = tree.library();
     assert_eq!(library.resources.get(FILE), Some(&resource(1, "f1")));
-    assert_eq!(library.token(FILE), 1);
-    assert_eq!(library.token(YAML), 0);
-    assert_eq!(library.token(BUNDLE), 1);
     assert!(
         tree.observe(edit(FILE, "f1")).is_empty(),
         "seen again: nothing"
@@ -635,7 +632,6 @@ fn a_baseline_made_against_the_state_rebaselines_the_tree() {
     assert_eq!(events.len(), 1, "a gc'd HEAD re-baselines");
     let library = tree.library();
     assert_eq!(library.baseline_sequence, 2);
-    assert_eq!(library.token(FILE), 2);
 }
 
 #[test]
@@ -651,10 +647,10 @@ fn another_trees_observation_records_nothing() {
 // region commands
 
 #[test]
-fn a_replace_on_the_token_it_saw_records_its_intent_and_moves_no_token() {
+fn a_replace_on_the_content_it_read_records_its_intent() {
     let mut tree = Tree::baselined();
     tree.observe(edit(FILE, "f1"));
-    let events = tree.command(replace(FILE, 1)).unwrap();
+    let events = tree.command(replace(FILE, "f1")).unwrap();
     let [LibraryEvent::ChangeIntended(intended)] = &events[..] else {
         panic!("{events:?}")
     };
@@ -675,33 +671,73 @@ fn a_replace_on_the_token_it_saw_records_its_intent_and_moves_no_token() {
     assert_ne!(intent.base_cause, "");
     assert_ne!(intent.base_cause, before);
     let library = tree.library();
-    assert_eq!(library.token(FILE), 1);
     assert!(library.pending.contains_key(&intent.request_id));
     assert_eq!(library.last_cause, intent.request_id);
 }
 
 #[test]
-fn a_replace_against_a_moved_token_is_refused_stale() {
+fn a_replace_planned_on_other_content_than_the_record_last_saw_is_refused_stale() {
     let mut tree = Tree::baselined();
     tree.observe(edit(FILE, "f1"));
     tree.observe(edit(FILE, "f2"));
-    assert_eq!(tree.command(replace(FILE, 1)), Err(stale(FILE, 1, 2)));
-    assert_eq!(tree.command(replace(YAML, 1)), Err(stale(YAML, 1, 0)));
+    assert_eq!(
+        tree.command(replace(FILE, "f1")),
+        Err(stale(FILE, "f1", "f2"))
+    );
+    assert_eq!(
+        tree.command(replace(YAML, "y9")),
+        Err(stale(YAML, "y9", ""))
+    );
     assert_eq!(tree.event_count(), 3, "a refusal records nothing");
 }
 
 #[test]
-fn a_change_undone_since_still_moves_the_token() {
+fn a_plan_that_read_no_file_is_stale_where_the_record_holds_one() {
     let mut tree = Tree::baselined();
     tree.observe(edit(FILE, "f1"));
     tree.observe(edit(FILE, "base"));
-    assert_eq!(tree.command(replace(FILE, 0)), Err(stale(FILE, 0, 2)));
+    assert_eq!(
+        tree.command(replace(FILE, "")),
+        Err(stale(FILE, "", "base"))
+    );
+}
+
+#[test]
+fn a_trash_of_a_directory_is_stale_when_a_file_was_added_since_it_was_read() {
+    let mut tree = Tree::baselined();
+    tree.observe(observation(
+        "h-0",
+        "h-0",
+        vec![
+            change(YAML, ChangeStatus::Modified, "y0", "y1"),
+            change(FRAGMENT, ChangeStatus::Added, "", "f1"),
+        ],
+        &[(YAML, "y1"), (FRAGMENT, "f1")],
+        false,
+    ));
+    let read = [(YAML, "y1")];
+    assert_eq!(
+        tree.command(trash(BUNDLE, &read)),
+        Err(stale(
+            BUNDLE,
+            &crate::etag_of(&dirty(&read)),
+            &crate::etag_of(&dirty(&[(YAML, "y1"), (FRAGMENT, "f1")]))
+        ))
+    );
+    let all = [(YAML, "y1"), (FRAGMENT, "f1")];
+    assert!(tree.command(trash(BUNDLE, &all)).is_ok());
+}
+
+#[test]
+fn a_path_outside_the_library_is_not_judged_on_the_record() {
+    let mut tree = Tree::baselined();
+    assert!(tree.command(replace(".gitignore", "g1")).is_ok());
 }
 
 #[test]
 fn the_built_in_bundle_is_refused_naming_it() {
     let mut tree = Tree::baselined();
-    let mut cmd = replace("content/bundles/v2/ctxloom/prompts/setup-interview.md", 0);
+    let mut cmd = replace("content/bundles/v2/ctxloom/prompts/setup-interview.md", "");
     cmd.evidence.builtin = true;
     assert_eq!(
         tree.command(cmd),
@@ -709,7 +745,7 @@ fn the_built_in_bundle_is_refused_naming_it() {
             bundle: "ctxloom".to_string()
         })
     );
-    let mut cmd = trash("config.yaml", 0);
+    let mut cmd = trash("config.yaml", &[]);
     cmd.evidence.builtin = true;
     assert_eq!(
         tree.command(cmd),
@@ -748,7 +784,7 @@ fn a_plans_rejection_is_refused_as_the_plan_said_it() {
 #[test]
 fn a_tree_that_would_not_read_is_a_plans_rejection_of_its_own() {
     let mut tree = Tree::baselined();
-    let mut cmd = replace(FILE, 0);
+    let mut cmd = replace(FILE, "");
     cmd.evidence.tree_reads = false;
     assert_eq!(
         tree.command(cmd),
@@ -762,7 +798,7 @@ fn a_tree_that_would_not_read_is_a_plans_rejection_of_its_own() {
 #[test]
 fn the_built_in_bundle_is_judged_before_the_plan() {
     let mut tree = Tree::baselined();
-    let mut cmd = replace(FILE, 0);
+    let mut cmd = replace(FILE, "");
     cmd.evidence.builtin = true;
     cmd.evidence.tree_reads = false;
     assert!(matches!(
@@ -799,26 +835,29 @@ fn a_path_the_record_knows_is_gone_is_not_trashed() {
         false,
     ));
     assert_eq!(
-        tree.command(trash(FILE, 1)),
+        tree.command(trash(FILE, &[])),
         Err(LibraryTreeRejection::NoSuchResource {
             path: FILE.to_string()
         })
     );
-    let events = tree.command(trash(YAML, 0)).unwrap();
+    let events = tree.command(trash(YAML, &[])).unwrap();
     assert_eq!(events.len(), 1, "a path no event named is not known gone");
 }
 
 #[test]
-fn a_trash_judges_neither_the_plan_nor_a_stale_token_before_existence() {
+fn a_trash_judges_neither_the_plan_nor_stale_content_before_existence() {
     let mut tree = Tree::baselined();
-    let mut cmd = trash(YAML, 0);
+    let mut cmd = trash(YAML, &[]);
     cmd.evidence.tree_reads = false;
     assert_eq!(tree.command(cmd).map(|e| e.len()), Ok(1));
-    assert_eq!(tree.command(trash(YAML, 4)), Err(stale(YAML, 4, 0)));
+    assert_eq!(
+        tree.command(trash(YAML, &[(YAML, "y9")])),
+        Err(stale(YAML, "y9", &crate::etag_of(&[])))
+    );
 }
 
 #[test]
-fn a_move_judges_where_it_comes_from_where_it_goes_and_the_token_it_saw() {
+fn a_move_judges_where_it_comes_from_where_it_goes_and_the_content_it_read() {
     let mut tree = Tree::baselined();
     tree.observe(observation(
         "h-0",
@@ -831,22 +870,22 @@ fn a_move_judges_where_it_comes_from_where_it_goes_and_the_token_it_saw() {
         false,
     ));
     assert_eq!(
-        tree.command(moved(FILE, "content/bundles/v2/other", 1)),
+        tree.command(moved(FILE, "content/bundles/v2/other", &[])),
         Err(LibraryTreeRejection::NoSuchResource {
             path: FILE.to_string()
         })
     );
     assert_eq!(
-        tree.command(moved("content/bundles/v2/other", BUNDLE, 0)),
+        tree.command(moved("content/bundles/v2/other", BUNDLE, &[])),
         Err(LibraryTreeRejection::ResourceExists {
             path: BUNDLE.to_string()
         })
     );
     assert_eq!(
-        tree.command(moved(BUNDLE, "content/bundles/v2/renamed", 0)),
-        Err(stale(BUNDLE, 0, 1))
+        tree.command(moved(BUNDLE, "content/bundles/v2/renamed", &[(YAML, "y0")])),
+        Err(stale(BUNDLE, "y0", "y1"))
     );
-    let mut ours = moved(BUNDLE, "content/bundles/v2/renamed", 1);
+    let mut ours = moved(BUNDLE, "content/bundles/v2/renamed", &[(YAML, "y1")]);
     ours.evidence.builtin = true;
     ours.evidence.tree_reads = false;
     let events = tree.command(ours).unwrap();
@@ -867,10 +906,10 @@ fn a_sequence_judges_each_step_as_its_own_command_and_keeps_them_all() {
     let mut tree = Tree::baselined();
     tree.observe(edit(YAML, "y1"));
     let steps = vec![
-        step_of(Some(replace("lock.yaml", 0)), None, None),
-        step_of(Some(replace(YAML, 0)), None, None),
+        step_of(Some(replace("lock.yaml", "")), None, None),
+        step_of(Some(replace(YAML, "y0")), None, None),
     ];
-    assert_eq!(tree.command(sequence(steps)), Err(stale(YAML, 0, 1)));
+    assert_eq!(tree.command(sequence(steps)), Err(stale(YAML, "y0", "y1")));
     let steps = vec![
         Step {
             replace: None,
@@ -879,9 +918,13 @@ fn a_sequence_judges_each_step_as_its_own_command_and_keeps_them_all() {
             r#move: None,
             purge: None,
         },
-        step_of(None, Some(trash(YAML, 1)), None),
-        step_of(None, None, Some(moved(BUNDLE, "content/bundles/v2/z", 1))),
-        step_of(Some(replace("lock.yaml", 0)), None, None),
+        step_of(None, Some(trash(YAML, &[(YAML, "y1")])), None),
+        step_of(
+            None,
+            None,
+            Some(moved(BUNDLE, "content/bundles/v2/z", &[(YAML, "y1")])),
+        ),
+        step_of(Some(replace("lock.yaml", "")), None, None),
     ];
     let mut cmd = sequence(steps);
     cmd.evidence.builtin = true;
@@ -907,8 +950,8 @@ fn a_sequences_steps_are_not_judged_on_existence_so_a_retry_can_resume() {
         false,
     ));
     let steps = vec![
-        step_of(None, Some(trash(FILE, 1)), None),
-        step_of(None, None, Some(moved(FILE, BUNDLE, 1))),
+        step_of(None, Some(trash(FILE, &[])), None),
+        step_of(None, None, Some(moved(FILE, BUNDLE, &[]))),
         Step {
             replace: None,
             create: Some(create(BUNDLE)),
@@ -918,16 +961,27 @@ fn a_sequences_steps_are_not_judged_on_existence_so_a_retry_can_resume() {
         },
     ];
     assert_eq!(tree.command(sequence(steps)).map(|e| e.len()), Ok(1));
-    let stale_trash = sequence(vec![step_of(None, Some(trash(FILE, 0)), None)]);
-    assert_eq!(tree.command(stale_trash), Err(stale(FILE, 0, 1)));
-    let stale_move = sequence(vec![step_of(None, None, Some(moved(YAML, "x", 0)))]);
-    assert_eq!(tree.command(stale_move), Err(stale(YAML, 0, 1)));
+    let stale_trash = sequence(vec![step_of(
+        None,
+        Some(trash(FILE, &[(FILE, "f0")])),
+        None,
+    )]);
+    assert_eq!(
+        tree.command(stale_trash),
+        Err(stale(FILE, "f0", &crate::etag_of(&[])))
+    );
+    let stale_move = sequence(vec![step_of(
+        None,
+        None,
+        Some(moved(YAML, "x", &[(YAML, "y0")])),
+    )]);
+    assert_eq!(tree.command(stale_move), Err(stale(YAML, "y0", "y1")));
 }
 
 #[test]
 fn a_sequences_evidence_is_judged_once_for_all_its_steps() {
     let mut tree = Tree::baselined();
-    let mut cmd = sequence(vec![step_of(Some(replace(FILE, 0)), None, None)]);
+    let mut cmd = sequence(vec![step_of(Some(replace(FILE, "")), None, None)]);
     cmd.evidence.plan_rejection = Some(PlanRejected {
         code: "deps-application-x".to_string(),
         args: BTreeMap::new(),
@@ -945,7 +999,7 @@ fn a_sequences_evidence_is_judged_once_for_all_its_steps() {
 /// A tree with one intent of `steps` replaces pending: its request id.
 fn with_intent(tree: &mut Tree, steps: usize) -> String {
     let all = (0..steps)
-        .map(|_| step_of(Some(replace(FILE, 0)), None, None))
+        .map(|_| step_of(Some(replace(FILE, "")), None, None))
         .collect();
     let events = tree.command(sequence(all)).unwrap();
     let [LibraryEvent::ChangeIntended(intended)] = &events[..] else {
@@ -976,11 +1030,6 @@ fn a_step_done_ties_what_it_left_to_its_events_sequence() {
     assert_eq!(applied.step, 0);
     let library = tree.library();
     assert_eq!(library.resources.get(FILE), Some(&resource(2, "new")));
-    assert_eq!(
-        library.token(FILE),
-        2,
-        "the new etag is the step's sequence"
-    );
     assert_eq!(library.pending.get(&request).map(|i| i.done), Some(1));
     tree.fact(
         done(&request, 1, &[(FILE, "newer")]),
@@ -1048,7 +1097,7 @@ fn creating(path: &str, entries: &[(&str, &str)]) -> Step {
 #[test]
 fn a_step_done_makes_what_it_left_the_records_dirty_set() {
     let mut tree = Tree::baselined();
-    let request = intending(&mut tree, step_of(Some(replace(FILE, 0)), None, None));
+    let request = intending(&mut tree, step_of(Some(replace(FILE, "")), None, None));
     tree.fact(done(&request, 0, &[(FILE, "new")]), "done:0");
     assert_eq!(
         tree.library().dirty,
@@ -1083,7 +1132,7 @@ fn an_observation_of_exactly_a_pending_steps_ids_is_that_step_done() {
 #[test]
 fn an_observation_of_a_steps_ids_and_more_is_recorded_as_the_intents() {
     let mut tree = Tree::baselined();
-    let request = intending(&mut tree, step_of(Some(replace(FILE, 0)), None, None));
+    let request = intending(&mut tree, step_of(Some(replace(FILE, "")), None, None));
     let events = tree.observe(observation(
         "h-0",
         "h-0",
@@ -1110,7 +1159,7 @@ fn an_observation_of_a_steps_ids_and_more_is_recorded_as_the_intents() {
 #[test]
 fn an_observation_of_other_ids_at_a_pending_path_supersedes_the_intent() {
     let mut tree = Tree::baselined();
-    let request = intending(&mut tree, step_of(Some(replace(FILE, 0)), None, None));
+    let request = intending(&mut tree, step_of(Some(replace(FILE, "")), None, None));
     let last = tree.library().last_cause;
     let key = observation_key(TREE, &last, "h-0", &dirty(&[(FILE, "by-hand")]));
     let events = tree.observe(edit(FILE, "by-hand"));
@@ -1128,7 +1177,7 @@ fn an_observation_of_other_ids_at_a_pending_path_supersedes_the_intent() {
 #[test]
 fn an_outside_change_of_another_path_leaves_a_pending_intent_pending() {
     let mut tree = Tree::baselined();
-    let request = intending(&mut tree, step_of(Some(replace(FILE, 0)), None, None));
+    let request = intending(&mut tree, step_of(Some(replace(FILE, "")), None, None));
     let events = tree.observe(edit(YAML, "by-hand"));
     let [LibraryEvent::TreeObserved(_)] = &events[..] else {
         panic!("{events:?}")
@@ -1139,7 +1188,7 @@ fn an_outside_change_of_another_path_leaves_a_pending_intent_pending() {
 #[test]
 fn an_outside_edit_under_a_path_a_pending_trash_takes_supersedes_it() {
     let mut tree = Tree::baselined();
-    let request = intending(&mut tree, step_of(None, Some(trash(BUNDLE, 0)), None));
+    let request = intending(&mut tree, step_of(None, Some(trash(BUNDLE, &[])), None));
     let events = tree.observe(edit(FILE, "by-hand"));
     let [LibraryEvent::TreeObserved(_), LibraryEvent::IntentSuperseded(superseded)] = &events[..]
     else {
@@ -1171,7 +1220,7 @@ fn a_file_made_by_hand_where_a_pending_creation_creates_supersedes_it() {
 #[test]
 fn a_trash_step_is_seen_done_when_everything_under_its_path_is_gone() {
     let mut tree = Tree::baselined();
-    let request = intending(&mut tree, step_of(None, Some(trash(BUNDLE, 0)), None));
+    let request = intending(&mut tree, step_of(None, Some(trash(BUNDLE, &[])), None));
     let events = tree.observe(observation(
         "h-0",
         "h-0",
@@ -1194,7 +1243,7 @@ fn a_trash_step_is_seen_done_when_everything_under_its_path_is_gone() {
 #[test]
 fn a_pending_steps_ids_seen_past_a_moved_head_are_the_outsides() {
     let mut tree = Tree::baselined();
-    let request = intending(&mut tree, step_of(Some(replace(FILE, 0)), None, None));
+    let request = intending(&mut tree, step_of(Some(replace(FILE, "")), None, None));
     let events = tree.observe(observation(
         "h-0",
         "h-1",
@@ -1223,7 +1272,7 @@ fn a_replace_of_a_path_holding_several_files_is_one_change_per_call() {
         false,
     ));
     assert_eq!(
-        tree.command(replace(BUNDLE, 1)),
+        tree.command(replace(BUNDLE, "")),
         Err(LibraryTreeRejection::OneChangePerCall {
             paths: vec![
                 "bundle.yaml".to_string(),
@@ -1231,7 +1280,7 @@ fn a_replace_of_a_path_holding_several_files_is_one_change_per_call() {
             ]
         })
     );
-    assert!(tree.command(replace(FILE, 1)).is_ok());
+    assert!(tree.command(replace(FILE, "f1")).is_ok());
 }
 
 // region the trash (step 10b U8, G12)
@@ -1242,7 +1291,7 @@ fn trashed(tree: &mut Tree, path: &str, keep: bool) -> (String, i64) {
     let events = tree
         .command(TrashPath {
             keep,
-            ..trash(path, 0)
+            ..trash(path, &[])
         })
         .unwrap();
     let [LibraryEvent::ChangeIntended(intended)] = &events[..] else {
@@ -1340,7 +1389,7 @@ fn a_slot_not_due_or_not_there_is_refused() {
 #[test]
 fn a_failed_trash_leaves_no_slot() {
     let mut tree = Tree::baselined();
-    let events = tree.command(trash(BUNDLE, 0)).unwrap();
+    let events = tree.command(trash(BUNDLE, &[])).unwrap();
     let [LibraryEvent::ChangeIntended(intended)] = &events[..] else {
         panic!("{events:?}")
     };
@@ -1360,13 +1409,13 @@ fn a_failed_trash_leaves_no_slot() {
 // endregion
 
 // 10b (QUESTIONS 1(a)): a move into ANOTHER tree is judged here on where
-// it comes from and the token it saw; where it goes is the other tree's,
+// it comes from and the content it read; where it goes is the other tree's,
 // never this record's (its NOREPLACE rename judges it).
 #[test]
 fn a_move_into_another_tree_does_not_judge_its_target_on_this_record() {
     let mut tree = Tree::baselined();
     tree.observe(edit(YAML, "y1"));
-    let mut out = moved(BUNDLE, BUNDLE, 1);
+    let mut out = moved(BUNDLE, BUNDLE, &[(YAML, "y1")]);
     out.to_tree = "/work/other/.ctxloom".to_string();
     let events = tree.command(out).unwrap();
     let [LibraryEvent::ChangeIntended(intended)] = &events[..] else {
@@ -1376,7 +1425,7 @@ fn a_move_into_another_tree_does_not_judge_its_target_on_this_record() {
     assert_eq!(step.to_tree, "/work/other/.ctxloom");
     // Within this tree the same target is there, and refused.
     assert_eq!(
-        tree.command(moved(BUNDLE, BUNDLE, 1)),
+        tree.command(moved(BUNDLE, BUNDLE, &[(YAML, "y1")])),
         Err(LibraryTreeRejection::ResourceExists {
             path: BUNDLE.to_string()
         })
@@ -1412,11 +1461,11 @@ fn test_a_bundle_exported_is_recorded_as_made_and_changes_no_resource() {
 // region foreign writers (step 10c U10, L15, T26)
 
 /// A foreign `ReplaceFile`: another tool's file, project-relative.
-fn foreign(path: &str, seen: u64) -> ReplaceFile {
+fn foreign(path: &str, base_oid: &str) -> ReplaceFile {
     ReplaceFile {
         foreign: true,
         verb: "materialize".to_string(),
-        ..replace(path, seen)
+        ..replace(path, base_oid)
     }
 }
 
@@ -1428,18 +1477,18 @@ fn foreign_file(path: &str, oid: &str) -> crate::ForeignFile {
 }
 
 #[test]
-fn a_foreign_writers_sequence_lists_its_files_in_its_intent_and_judges_no_token_of_theirs() {
+fn a_foreign_writers_sequence_lists_its_files_in_its_intent_and_judges_no_content_of_theirs() {
     let mut tree = Tree::baselined();
     // A library path of the same name moved on: a foreign step is never
-    // judged on a library token (no client is given one).
+    // judged on library content (no client is given one).
     tree.observe(edit("CLAUDE.md", "c1"));
     let mut cmd = sequence(vec![
         step_of(
-            Some(foreign("/home/a/.ctxloom/records/x.claims.yaml", 0)),
+            Some(foreign("/home/a/.ctxloom/records/x.claims.yaml", "")),
             None,
             None,
         ),
-        step_of(Some(foreign("CLAUDE.md", 0)), None, None),
+        step_of(Some(foreign("CLAUDE.md", "")), None, None),
     ]);
     cmd.verb = "materialize".to_string();
     cmd.foreign = vec![
@@ -1466,16 +1515,16 @@ fn a_foreign_file_outside_a_foreign_writers_sequence_is_a_plan_rejection() {
     };
     // Alone, as a command of its own.
     assert_eq!(
-        tree.command(foreign("CLAUDE.md", 0)),
+        tree.command(foreign("CLAUDE.md", "")),
         rejected(crate::FOREIGN_OUTSIDE_WRITER)
     );
     // In the sequence of a verb that writes no other tool's files.
-    let mut cmd = sequence(vec![step_of(Some(foreign("CLAUDE.md", 0)), None, None)]);
+    let mut cmd = sequence(vec![step_of(Some(foreign("CLAUDE.md", "")), None, None)]);
     cmd.verb = "bundle import".to_string();
     assert_eq!(tree.command(cmd), rejected(crate::FOREIGN_OUTSIDE_WRITER));
     // Each foreign writer's verb takes one.
     for verb in crate::FOREIGN_WRITERS {
-        let mut cmd = sequence(vec![step_of(Some(foreign("CLAUDE.md", 0)), None, None)]);
+        let mut cmd = sequence(vec![step_of(Some(foreign("CLAUDE.md", "")), None, None)]);
         cmd.verb = (*verb).to_string();
         assert_eq!(tree.command(cmd).map(|e| e.len()), Ok(1), "{verb}");
     }
@@ -1483,11 +1532,11 @@ fn a_foreign_file_outside_a_foreign_writers_sequence_is_a_plan_rejection() {
 }
 
 #[test]
-fn a_foreign_steps_done_is_folded_apart_from_the_library_and_moves_no_token() {
+fn a_foreign_steps_done_is_folded_apart_from_the_library() {
     let mut tree = Tree::baselined();
     let mut cmd = sequence(vec![
-        step_of(Some(foreign("CLAUDE.md", 0)), None, None),
-        step_of(Some(replace("lock.yaml", 0)), None, None),
+        step_of(Some(foreign("CLAUDE.md", "")), None, None),
+        step_of(Some(replace("lock.yaml", "")), None, None),
     ]);
     cmd.verb = "materialize".to_string();
     cmd.foreign = vec![foreign_file("CLAUDE.md", "c2")];
@@ -1501,7 +1550,6 @@ fn a_foreign_steps_done_is_folded_apart_from_the_library_and_moves_no_token() {
     assert_eq!(library.foreign.get("CLAUDE.md"), Some(&resource(2, "c2")));
     assert_eq!(library.resources.get("CLAUDE.md"), None);
     assert_eq!(library.dirty.get("CLAUDE.md"), None);
-    assert_eq!(library.token("CLAUDE.md"), 0);
     // The library step after it is the library's as ever.
     tree.fact(done(&request, 1, &[("lock.yaml", "l1")]), "done:1");
     let library = tree.library();
@@ -1542,7 +1590,7 @@ fn pulled(tree: &mut Tree) -> String {
             r#move: None,
             purge: None,
         },
-        step_of(Some(replace("lock.yaml", 0)), None, None),
+        step_of(Some(replace("lock.yaml", "")), None, None),
     ];
     let [LibraryEvent::ChangeIntended(intended)] = &tree.command(sequence(steps)).unwrap()[..]
     else {

@@ -13,7 +13,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
   Surfaces covered here:
 
     ctxloom session launch <owner> --runtime <runtime> --workspace <workspace> [--name <harp>] [--project <dir>] [--agent <agent>] [--engine <engine>] ["<task>"]
-    ctxloom session send <harp> {inform|wake|steer} "<text>" [--id <id>]
+    ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>" [--id <id>]
     ctxloom session clear <harp>
     ctxloom session close <harp>
 
@@ -37,10 +37,12 @@ Feature: session launch, send, clear and close — a child of a session, run by 
   A CHILD'S NAME is any harp but one beginning `ask-`, which names an
   approval ask (cli/session_approvals.feature).
 
-  URGENCY, always said, as the word after the harp: `inform` waits for the
-  child's next turn, whoever starts it; `wake` starts a turn when the child
-  is idle; `steer` interrupts the turn in flight and runs next. A message
-  waiting for a turn is listed by `session show`.
+  DELIVERY, always said, as the word after the harp: `wake` starts a turn
+  when the child is idle, else waits for its turn to end; `steer` joins the
+  turn in flight, read once its running tools finish; `urgent` ends the turn
+  in flight at its next point and starts a turn on the message (not every
+  engine has it); `interrupt` cuts the turn in flight now and starts a turn
+  on the message. A message waiting for a turn is listed by `session show`.
 
   HOW THEY ARE SENT. A send, a clear, a close and a launch are the session's
   own commands, sent through the daemon's command coordinator under an id
@@ -166,36 +168,37 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       Then the command succeeds
       And the child "brisk-copper-moth" of the project "api" is listed as closed, its engine has exited and its hand-off file is gone
 
-  Rule: A message reaches the child by its urgency, once
+  Rule: A message reaches the child by its delivery, once
 
-    Scenario: A send with no urgency is a usage error, and starts no daemon
-      # new: the urgency is a required word.
+    Scenario: A send with no delivery is a usage error, and starts no daemon
+      # new: the delivery is a required word.
       Given an initialized ctxloom project
       And no ctxloom daemon is serving for this home
       When I run 'ctxloom session send brisk-copper-moth "check the tests"'
       Then the command exits with code 48
-      And the output contains "inform, wake, steer"
+      And the output contains "wake, steer, urgent, interrupt"
       And no ctxloom daemon was started
 
 
-    Scenario Outline: A message to an idle child is acted on as its urgency says
+    Scenario Outline: A message to an idle child runs a turn whatever its delivery
       # new: session send.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is open and idle
-      When I run 'ctxloom session send brisk-copper-moth <urgency> "check the tests"'
+      When I run 'ctxloom session send brisk-copper-moth <delivery> "check the tests"'
       Then the command succeeds
       And the child <outcome>
 
       Examples:
-        | urgency | outcome                                                      |
-        | wake    | ran a turn on "check the tests"                              |
-        | inform  | ran no turn, and lists "check the tests" as waiting for one  |
+        | delivery  | outcome                         |
+        | wake      | ran a turn on "check the tests" |
+        | steer     | ran a turn on "check the tests" |
+        | interrupt | ran a turn on "check the tests" |
 
-    Scenario: A steer interrupts the child's turn in flight and runs next
-      # new: session send steer.
+    Scenario: An interrupt cuts the child's turn in flight and runs next
+      # new: session send interrupt.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is in the middle of a turn
-      When I run 'ctxloom session send brisk-copper-moth steer "stop and look at main.rs"'
+      When I run 'ctxloom session send brisk-copper-moth interrupt "stop and look at main.rs"'
       Then the command succeeds
       And the child's turn in flight was interrupted, and its next turn was "stop and look at main.rs"
 

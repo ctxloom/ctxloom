@@ -452,6 +452,8 @@ async fn stopped(f: &crate::server::tests::Fixture, name: &str) {
             cover,
             &runs::RunCommand::from(runs::RequestStop {
                 reason: "SIGTERM".to_string(),
+                requester: None,
+                cause: String::new(),
             }),
         ))
         .await

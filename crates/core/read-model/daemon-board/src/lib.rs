@@ -38,19 +38,28 @@ use sessions::{
 
 pub use hosting::{Agent, RestartDue};
 
-/// A turn a run ended: its number, the messages it carried, and whether it
-/// failed.
+/// A turn a run ended: its number, the messages it carried, and how it
+/// ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EndedTurn {
     pub turn: u64,
     pub message_ids: Vec<String>,
+    /// It failed (a cut nobody asked for is a failure; an interruption is
+    /// not).
     pub failed: bool,
-    /// It failed as interrupted after a steer's `InterruptRequested` named
-    /// it: the steer cut it on purpose, so it is no failure to report.
-    pub steered: bool,
-    /// It failed as interrupted, whoever asked: a steer (`steered`), or the
-    /// close or stop that ended its engine.
-    pub interrupted: bool,
+    /// It was cut on purpose: who asked, why, and what the engine said.
+    pub interruption: Option<Interruption>,
+}
+
+/// A turn deliberately cut (`TurnInterrupted`): by whom (a project id and a
+/// session id; absent, the user), for what `cause` (`interrupted`, `closed`,
+/// `stopped`, `drained`), and the engine's output while it was cut, in full.
+/// The output is for people on request; no agent-facing surface shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Interruption {
+    pub by: Option<(String, String)>,
+    pub cause: String,
+    pub output: String,
 }
 
 /// How a turn failed: its class and the engine's own words.
@@ -71,9 +80,6 @@ pub struct RunFold {
     /// The words its end was recorded with (a launch that failed); empty
     /// before it ended.
     pub end_detail: String,
-    /// The turns a steer asked to interrupt (`InterruptRequested`): the
-    /// turn's number and its messages.
-    pub interrupted: Vec<(u64, Vec<String>)>,
 }
 
 impl RunFold {
@@ -293,8 +299,7 @@ impl Board {
                                 turn: done.turn,
                                 message_ids: done.message_ids.clone(),
                                 failed: false,
-                                steered: false,
-                                interrupted: false,
+                                interruption: None,
                             });
                         }
                         RunEvent::TurnFailedRecorded(failed) => {
@@ -302,22 +307,27 @@ impl Board {
                                 class: failed.class,
                                 detail: failed.detail.clone(),
                             });
-                            let cut = failed.class == TurnFailureClass::Interrupted
-                                && run.interrupted.iter().any(|(turn, ids)| {
-                                    *turn == failed.turn
-                                        || (!ids.is_empty() && *ids == failed.message_ids)
-                                });
                             run.ended_turns.push(EndedTurn {
                                 turn: failed.turn,
                                 message_ids: failed.message_ids.clone(),
                                 failed: true,
-                                steered: cut,
-                                interrupted: failed.class == TurnFailureClass::Interrupted,
+                                interruption: None,
                             });
                         }
-                        RunEvent::InterruptRequested(asked) => {
-                            run.interrupted
-                                .push((asked.turn, asked.message_ids.clone()));
+                        RunEvent::TurnInterrupted(cut) => {
+                            run.ended_turns.push(EndedTurn {
+                                turn: cut.turn,
+                                message_ids: cut.message_ids.clone(),
+                                failed: false,
+                                interruption: Some(Interruption {
+                                    by: cut
+                                        .requester
+                                        .as_ref()
+                                        .map(|by| (by.project_id.clone(), by.session.clone())),
+                                    cause: cut.cause.clone(),
+                                    output: cut.output.clone(),
+                                }),
+                            });
                         }
                         RunEvent::RunEnded(ended) => run.end_detail = ended.detail.clone(),
                         _ => {}

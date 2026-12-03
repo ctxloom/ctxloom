@@ -375,6 +375,8 @@ async fn every_agent_fact_applies_in_every_state() {
             "stop requested" => {
                 let stop = runs::RequestStop {
                     reason: "x".to_string(),
+                    requester: None,
+                    cause: String::new(),
                 };
                 world
                     .edge

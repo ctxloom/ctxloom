@@ -69,6 +69,8 @@ fn cancelled(ids: &[&str], native: &str) -> ChildObservation {
         message_ids: ids.iter().map(|i| i.to_string()).collect(),
         outcome: TurnOutcome::Cut {
             native_id: Some(native.to_string()),
+            output: String::new(),
+            exited: false,
         },
     }
 }
@@ -617,10 +619,10 @@ fn an_exit_mid_turn_fails_every_prompt_in_flight() {
     };
     let failed = |id: &str| ChildObservation::TurnEnded {
         message_ids: vec![id.to_string()],
-        outcome: TurnOutcome::Failed {
-            class: FailureClass::EngineError,
-            detail: "the engine exited mid-turn: fell over".to_string(),
+        outcome: TurnOutcome::Cut {
             native_id: Some("S1".to_string()),
+            output: "the engine exited mid-turn: fell over".to_string(),
+            exited: true,
         },
     };
     assert_eq!(

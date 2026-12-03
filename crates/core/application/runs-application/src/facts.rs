@@ -39,6 +39,8 @@ pub enum RunnerFact {
     TurnStarted(runs::RecordTurnStarted),
     TurnCompleted(runs::RecordTurnCompleted),
     TurnFailed(runs::RecordTurnFailed),
+    /// The engine cut the turn: the run decides whether anyone asked.
+    TurnCut(runs::RecordTurnCut),
     RunExited(runs::RecordRunExited),
     /// The SessionStart hook's bind, a fact since the owner ruling of
     /// 2026-11-04 (S5 review item 8): `bind:<session>:<native_id>`. The hook
@@ -176,6 +178,7 @@ impl RunnerFact {
             RunnerFact::TurnStarted(m) => any_of(m),
             RunnerFact::TurnCompleted(m) => any_of(m),
             RunnerFact::TurnFailed(m) => any_of(m),
+            RunnerFact::TurnCut(m) => any_of(m),
             RunnerFact::RunExited(m) => any_of(m),
             RunnerFact::EngineSessionBound(m) => any_of(m),
         }
@@ -202,6 +205,9 @@ impl RunnerFact {
             RunnerFact::TurnFailed(m) => {
                 format!("turn:{run}:{}:failed", turn_key(m.turn, &m.message_ids))
             }
+            RunnerFact::TurnCut(m) => {
+                format!("turn:{run}:{}:cut", turn_key(m.turn, &m.message_ids))
+            }
             RunnerFact::RunExited(_) => format!("exit:{run}"),
             RunnerFact::EngineSessionBound(m) => format!("bind:{session}:{}", m.native_id),
         }
@@ -216,6 +222,7 @@ impl RunnerFact {
                 | RunnerFact::TurnStarted(_)
                 | RunnerFact::TurnCompleted(_)
                 | RunnerFact::TurnFailed(_)
+                | RunnerFact::TurnCut(_)
                 | RunnerFact::RunExited(_) => Stream::Run,
                 RunnerFact::EngineSessionBound(_) => Stream::Session,
             },
@@ -259,6 +266,12 @@ impl RunnerFact {
                 class: runs::TurnFailureClass::EngineError,
                 detail: String::new(),
                 message_ids: Vec::new(),
+            }),
+            RunnerFact::TurnCut(runs::RecordTurnCut {
+                turn: 1,
+                message_ids: Vec::new(),
+                output: String::new(),
+                engine_exited: false,
             }),
             RunnerFact::RunExited(runs::RecordRunExited {
                 code: 0,

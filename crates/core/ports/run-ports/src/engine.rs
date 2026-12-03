@@ -286,7 +286,14 @@ pub enum TurnOutcome {
     /// The turn ended because it was asked to stop (a child's interrupt or
     /// urgent): claude's `aborted_*`, opencode's `cancelled`. Not a failure
     /// of the engine; whether anyone asked is the run's record to judge.
-    Cut { native_id: Option<String> },
+    /// `output` is what the engine said while the turn was cut, in full.
+    /// With `exited`, the engine's process ended before it answered the stop:
+    /// `output` is then its exit's words.
+    Cut {
+        native_id: Option<String>,
+        output: String,
+        exited: bool,
+    },
 }
 
 /// How an engine is handed a credential (owner ruling 2026-11-08, item 8).

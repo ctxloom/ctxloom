@@ -4,8 +4,9 @@
 
 use crate::aggregate::tests::Run;
 use crate::{
-    InterruptRequested, MessagesJoined, QueueTurn, RecordTurnCompleted, RecordTurnFailed,
-    RecordTurnStarted, Requester, RunEvent, TurnDelivery, TurnFailureClass, TurnQueued,
+    InterruptRequested, MessagesJoined, QueueTurn, RecordTurnCompleted, RecordTurnCut,
+    RecordTurnFailed, RecordTurnStarted, RequestStop, Requester, RunEvent, TurnDelivery,
+    TurnFailureClass, TurnInterrupted, TurnQueued,
 };
 
 fn queue(ids: &[&str], delivery: TurnDelivery) -> QueueTurn {
@@ -325,4 +326,169 @@ fn a_turn_failed_resolves_its_number_the_same_way() {
         panic!("one TurnFailedRecorded: {events:?}");
     };
     assert_eq!(failed.turn, 1);
+}
+
+fn cut(turn: u64, of: &[&str], output: &str) -> RecordTurnCut {
+    RecordTurnCut {
+        turn,
+        message_ids: ids(of),
+        output: output.to_string(),
+        engine_exited: false,
+    }
+}
+
+fn owner() -> Option<Requester> {
+    Some(Requester {
+        project_id: "p".to_string(),
+        session: "owner".to_string(),
+    })
+}
+
+// A cut the run's own record explains (an interrupt asked it) is recorded as
+// interrupted, naming who asked and keeping the engine's output in full; it
+// is no failure, and it frees the gate for the interrupt queued behind it.
+#[test]
+fn a_cut_after_an_interrupt_is_recorded_interrupted_by_its_sender_with_the_output() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap(); // seq 1
+    run.command(QueueTurn {
+        requester: owner(),
+        ..queue(&["m2"], TurnDelivery::Interrupt)
+    })
+    .unwrap(); // seq 2, 3
+    let events = run.fact(cut(1, &["m1"], "[Request interrupted by user]"), "cut:m1");
+    assert_eq!(
+        events,
+        vec![RunEvent::TurnInterrupted(TurnInterrupted {
+            turn: 1,
+            message_ids: ids(&["m1"]),
+            requester: owner(),
+            cause: "interrupted".to_string(),
+            output: "[Request interrupted by user]".to_string(),
+        })]
+    );
+    assert_eq!(run.state().turn_in_flight, Some(3));
+}
+
+// A cut after the run was asked to stop is the stop's: its cause and
+// requester are the request's.
+#[test]
+fn a_cut_after_a_stop_is_recorded_with_the_stops_cause_and_requester() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.command(RequestStop {
+        reason: "close".to_string(),
+        requester: owner(),
+        cause: "closed".to_string(),
+    })
+    .unwrap();
+    let events = run.fact(cut(1, &["m1"], ""), "cut:m1");
+    assert_eq!(
+        events,
+        vec![RunEvent::TurnInterrupted(TurnInterrupted {
+            turn: 1,
+            message_ids: ids(&["m1"]),
+            requester: owner(),
+            cause: "closed".to_string(),
+            output: String::new(),
+        })]
+    );
+    assert_eq!(run.state().turn_in_flight, None);
+}
+
+// A stop that names no cause is the stop verb's: `stopped`, by the user.
+#[test]
+fn a_stop_without_a_cause_cuts_as_stopped() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.command(RequestStop {
+        reason: "SIGTERM".to_string(),
+        requester: None,
+        cause: String::new(),
+    })
+    .unwrap();
+    let events = run.fact(cut(1, &["m1"], ""), "cut:m1");
+    assert!(
+        matches!(&events[..], [RunEvent::TurnInterrupted(t)] if t.cause == "stopped" && t.requester.is_none()),
+        "{events:?}"
+    );
+}
+
+// A cut nobody asked for is a real failure: told, never hidden as an
+// interruption.
+#[test]
+fn a_cut_nobody_asked_for_is_an_engine_failure() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    let events = run.fact(cut(1, &["m1"], "partial"), "cut:m1");
+    assert!(
+        matches!(&events[..], [RunEvent::TurnFailedRecorded(f)]
+            if f.class == TurnFailureClass::EngineError && f.turn == 1),
+        "{events:?}"
+    );
+    assert_eq!(run.state().turn_in_flight, None);
+}
+
+// A cut naming the turn by its messages alone (the driver knows no sequence)
+// is matched to the turn they queued.
+#[test]
+fn a_cut_names_its_turn_by_its_messages() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.command(QueueTurn {
+        requester: owner(),
+        ..queue(&["m2"], TurnDelivery::Interrupt)
+    })
+    .unwrap();
+    let events = run.fact(cut(0, &["m1"], ""), "cut:m1");
+    assert!(
+        matches!(&events[..], [RunEvent::TurnInterrupted(t)] if t.turn == 1),
+        "{events:?}"
+    );
+}
+
+// The engine's process ending before it answered the stop it was asked for
+// is the close, stop or interrupt it was: recorded interrupted, never failed.
+#[test]
+fn an_engine_that_exits_before_answering_a_stop_is_interrupted_not_failed() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.command(RequestStop {
+        reason: "close".to_string(),
+        requester: owner(),
+        cause: "closed".to_string(),
+    })
+    .unwrap();
+    let events = run.fact(
+        RecordTurnCut {
+            engine_exited: true,
+            ..cut(1, &["m1"], "the engine exited mid-turn: ")
+        },
+        "cut:m1",
+    );
+    assert!(
+        matches!(&events[..], [RunEvent::TurnInterrupted(t)] if t.cause == "closed"),
+        "{events:?}"
+    );
+}
+
+// An engine that exits with nobody having asked it to stop is a failure,
+// told with the engine's own words about its exit.
+#[test]
+fn an_engine_that_exits_unasked_fails_the_turn_with_its_exit_words() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    let events = run.fact(
+        RecordTurnCut {
+            engine_exited: true,
+            ..cut(1, &["m1"], "the engine exited mid-turn: killed")
+        },
+        "cut:m1",
+    );
+    assert!(
+        matches!(&events[..], [RunEvent::TurnFailedRecorded(f)]
+            if f.class == TurnFailureClass::EngineError
+                && f.detail == "the engine exited mid-turn: killed"),
+        "{events:?}"
+    );
 }

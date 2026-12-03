@@ -316,10 +316,10 @@ impl Conversation {
             for prompt in prompts {
                 observations.push(ChildObservation::TurnEnded {
                     message_ids: prompt.ids,
-                    outcome: TurnOutcome::Failed {
-                        class: FailureClass::EngineError,
-                        detail: format!("the engine exited mid-turn: {detail}"),
+                    outcome: TurnOutcome::Cut {
                         native_id: self.session.clone(),
+                        output: format!("the engine exited mid-turn: {detail}"),
+                        exited: true,
                     },
                 });
             }
@@ -414,7 +414,11 @@ impl Conversation {
                 answer: self.reply.clone(),
                 native_id,
             },
-            Ok(Stop::Cancelled) => TurnOutcome::Cut { native_id },
+            Ok(Stop::Cancelled) => TurnOutcome::Cut {
+                native_id,
+                output: self.reply.clone(),
+                exited: false,
+            },
             Ok(stop) => TurnOutcome::Failed {
                 class: FailureClass::EngineError,
                 detail: format!("the turn stopped: {}", stop.name()),

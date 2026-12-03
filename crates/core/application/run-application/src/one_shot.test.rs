@@ -3743,6 +3743,8 @@ async fn a_stop_recorded_on_the_run_is_how_its_end_says_it_ended() {
             },
             &runs::RunCommand::from(runs::RequestStop {
                 reason: "SIGTERM".to_string(),
+                requester: None,
+                cause: String::new(),
             }),
         );
         Edge::handle(&*edge, book).await.unwrap();

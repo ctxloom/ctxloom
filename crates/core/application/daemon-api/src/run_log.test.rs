@@ -108,6 +108,8 @@ fn test_a_stop_asked_is_told_where_the_stream_recorded_it() {
         3,
         runs::StopRequested {
             reason: "SIGTERM".to_string(),
+            requester: None,
+            cause: String::new(),
         },
     )];
     let told = derive(&pages);

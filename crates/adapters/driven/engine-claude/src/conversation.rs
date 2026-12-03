@@ -260,10 +260,10 @@ impl Conversation {
         if let Some(InFlight::Turn { ids, .. }) = self.in_flight.take() {
             observations.push(ChildObservation::TurnEnded {
                 message_ids: ids,
-                outcome: TurnOutcome::Failed {
-                    class: FailureClass::EngineError,
-                    detail: format!("the engine exited mid-turn: {detail}"),
+                outcome: TurnOutcome::Cut {
                     native_id: self.native_id.clone(),
+                    output: format!("the engine exited mid-turn: {detail}"),
+                    exited: true,
                 },
             });
         }
@@ -387,14 +387,18 @@ impl Conversation {
             && matches!(result.get("is_error"), Some(Json::Bool(true)))
             && result.get("subtype").and_then(Json::as_str) == Some("error_during_execution")
             && crate::stream::class_of(result) == FailureClass::EngineError;
-        if aborted || failed_while_asked_to_stop {
-            return TurnOutcome::Cut { native_id };
-        }
         let said = result
             .get("result")
             .and_then(Json::as_str)
             .unwrap_or_default()
             .to_string();
+        if aborted || failed_while_asked_to_stop {
+            return TurnOutcome::Cut {
+                native_id,
+                output: said,
+                exited: false,
+            };
+        }
         if matches!(result.get("is_error"), Some(Json::Bool(true))) {
             return TurnOutcome::Failed {
                 class: crate::stream::class_of(result),

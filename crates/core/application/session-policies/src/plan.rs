@@ -160,8 +160,13 @@ pub enum Step {
     },
     /// Hand a clear to the hosted child.
     Clear { key: String, at: RunAt },
-    /// End the hosted child.
-    End { key: String, at: RunAt },
+    /// End the hosted child, its session closed (by `closed_by`: absent, the
+    /// user).
+    End {
+        key: String,
+        at: RunAt,
+        closed_by: Option<SessionRef>,
+    },
     /// Stop the hosted child's run, which its stream asked (S19's `session
     /// stop`, OD-57): its engine ends, the child stays open.
     Stop { key: String, at: RunAt },
@@ -349,6 +354,28 @@ fn closes(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     }
 }
 
+/// The one line an owner is told of a turn cut on purpose, or none: its own
+/// interrupt is no news, and a close, stop or drain is told as the run's end.
+/// The engine's output is never in it.
+fn interrupted_line(
+    scene: &Scene<'_>,
+    cut: &daemon_board::Interruption,
+    owner: &SessionRef,
+    child: &str,
+) -> Option<String> {
+    let own = cut.by.as_ref().is_some_and(|(_, by)| by == &owner.session);
+    if cut.cause != INTERRUPTED || own {
+        return None;
+    }
+    let who = cut.by.as_ref().map_or("the user".to_string(), |(_, by)| {
+        scene
+            .board
+            .session(by)
+            .map_or_else(|| by.clone(), |session| session.harp.clone())
+    });
+    Some(format!("child {child}'s turn was interrupted by {who}"))
+}
+
 /// Each turn a child's run ended, told to its open owner, in this project
 /// or another (step 8 U2b): the child's project's plan tells it.
 fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
@@ -385,17 +412,22 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             let Some(run) = scene.board.run(id, incarnation) else {
                 continue;
             };
-            // A close or a stop ends the engine, which interrupts the turn in
-            // flight on purpose, as a steer does.
-            let ending = child.closed || run.state.stop_requested;
             for ended in &run.ended_turns {
-                // A turn a steer, close or stop cut was interrupted on
-                // purpose: no failure.
-                if ended.steered || (ended.interrupted && ending) {
-                    continue;
-                }
                 let key = format!("{}{id}:{incarnation}:{}", crate::NOTICE_PREFIX, ended.turn);
-                let how = if ended.failed { "failed" } else { "finished" };
+                // A turn cut on purpose is no failure: told only when
+                // someone else cut it, as one line.
+                let text = match &ended.interruption {
+                    Some(cut) => interrupted_line(scene, cut, owner_ref, &child.harp),
+                    None => {
+                        let how = if ended.failed { "failed" } else { "finished" };
+                        Some(format!(
+                            "child {} {how} its turn for {}",
+                            child.harp,
+                            ended.message_ids.join(", ")
+                        ))
+                    }
+                };
+                let Some(text) = text else { continue };
                 steps.push(Step::Send(
                     Keyed {
                         project_id: owner_ref.project_id.clone(),
@@ -404,11 +436,7 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                         command: SendMessage {
                             message_id: key,
                             delivery: Delivery::Wake,
-                            text: format!(
-                                "child {} {how} its turn for {}",
-                                child.harp,
-                                ended.message_ids.join(", ")
-                            ),
+                            text,
                             requester: None,
                             in_reply_to: None,
                             record_unwakeable: true,
@@ -455,6 +483,10 @@ pub const ENDED_DRAINED: &str = "drained";
 /// Why a hosted child's incarnation ends when its session was closed and the
 /// daemon ended its engine for it.
 pub const ENDED_CLOSED: &str = "closed";
+
+/// The cause a `TurnInterrupted` records for an interrupt message (the
+/// others are the run's stop: `closed`, `stopped`, `drained`).
+pub const INTERRUPTED: &str = "interrupted";
 
 /// Why a hosted child's incarnation ends when the daemon ended its engine to
 /// restart it with resume (step 10e Stage 2a): the session owes the next
@@ -544,6 +576,7 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             steps.push(Step::End {
                 key: format!("end:{}", at.run()),
                 at,
+                closed_by: session.closed_by.clone(),
             });
             continue;
         }

@@ -23,12 +23,16 @@ use crate::{
     QueueTurn, RecordDistillWritten, RecordFinalReported, RecordLaunchFailed, RecordLaunchOrphaned,
     RecordLaunchPrepared, RecordRunExited, RecordRunNoticed, RecordRunnerAttached,
     RecordRunnerLost, RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten,
-    RecordTurnCompleted, RecordTurnFailed, RecordTurnStarted, RequestStop, RunCommand,
-    RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection, RunState,
+    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnStarted, RequestStop,
+    RunCommand, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection, RunState,
     RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested, SummaryReportedRecorded,
-    TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnQueued, TurnStartedRecorded,
+    TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnInterrupted, TurnQueued,
+    TurnStartedRecorded,
 };
 use crate::{lease_alarm, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
+
+/// What a cut nobody asked for is told as: a failure of the engine.
+const UNASKED_CUT: &str = "the engine cut a turn nobody asked it to";
 use crate::{AlreadyEnqueued, NoRun, NotItsStream, RunIsEnded, TurnInFlight};
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
@@ -143,7 +147,11 @@ impl RunAggregate {
             return Err(RunRejection::NoRun);
         }
         let stoppable = self.run.ended.is_none() && !self.run.stop_requested;
-        Ok(stoppable.then_some(StopRequested { reason: cmd.reason }))
+        Ok(stoppable.then_some(StopRequested {
+            reason: cmd.reason,
+            requester: cmd.requester,
+            cause: cmd.cause,
+        }))
     }
 
     /// The end of the run, once: `None` when it is not live.
@@ -635,6 +643,47 @@ impl RunAggregate {
         }))
     }
 
+    /// The engine cut a turn: interrupted when the run's own record says
+    /// someone asked (an interrupt naming the turn, else the run's stop), a
+    /// real failure when nobody did.
+    #[handles_fact(RecordTurnCut)]
+    fn turn_cut(&self, fact: RecordTurnCut, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        if !self.live() {
+            return recorded::<TurnFailedRecorded>(None);
+        }
+        let turn = self.resolved_turn(fact.turn, &fact.message_ids);
+        let open = self.run.turns.iter().find(|t| t.turn == turn);
+        let asked = match open {
+            Some(open) if open.interrupt_requested => {
+                Some(("interrupted".to_string(), open.interrupted_by.clone()))
+            }
+            _ if self.run.stop_requested => {
+                Some((self.run.stop_cause.clone(), self.run.stop_requester.clone()))
+            }
+            _ => None,
+        };
+        match asked {
+            Some((cause, requester)) => recorded(Some(TurnInterrupted {
+                turn,
+                message_ids: fact.message_ids,
+                requester,
+                cause,
+                output: fact.output,
+            })),
+            None => recorded(Some(TurnFailedRecorded {
+                turn,
+                class: crate::TurnFailureClass::EngineError,
+                detail: if fact.engine_exited {
+                    fact.output
+                } else {
+                    UNASKED_CUT.to_string()
+                },
+                message_ids: fact.message_ids,
+            })),
+        }
+    }
+
     #[handles_fact(RecordRunExited)]
     fn run_exited(&self, fact: RecordRunExited, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
@@ -920,6 +969,16 @@ impl RunAggregate {
 
     #[applies(TurnFailedRecorded)]
     fn turn_failed_recorded(&mut self, event: TurnFailedRecorded, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(TurnInterrupted)]
+    fn turn_interrupted(&mut self, event: TurnInterrupted, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

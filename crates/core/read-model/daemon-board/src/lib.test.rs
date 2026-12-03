@@ -15,7 +15,7 @@ use sessions::{
     SessionEvent, SessionMinted, SessionRef, SESSION_DOMAIN,
 };
 
-use crate::{catch_up, run_text, Board, Boards, EndedTurn, Message, TurnFailure};
+use crate::{catch_up, run_text, Board, Boards, EndedTurn, Interruption, Message, TurnFailure};
 
 pub(crate) const ID: &str = "0b0b0b0b-0b0b-0b0b-0b0b-0b0b0b0b0b0b";
 
@@ -122,11 +122,12 @@ fn run_events() -> Vec<Any> {
             delivery: TurnDelivery::Wake,
         })
         .to_any(),
-        RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+        RunEvent::TurnInterrupted(runs::TurnInterrupted {
             turn: 3,
-            class: TurnFailureClass::Interrupted,
-            detail: "cut".to_string(),
             message_ids: vec!["m2".to_string()],
+            requester: None,
+            cause: "stopped".to_string(),
+            output: "cut".to_string(),
         })
         .to_any(),
     ]
@@ -195,15 +196,17 @@ fn a_run_keeps_its_state_and_the_turns_it_ended() {
                 turn: 1,
                 message_ids: vec!["m1".to_string()],
                 failed: false,
-                steered: false,
-                interrupted: false
+                interruption: None,
             },
             EndedTurn {
                 turn: 3,
                 message_ids: vec!["m2".to_string()],
-                failed: true,
-                steered: false,
-                interrupted: true
+                failed: false,
+                interruption: Some(Interruption {
+                    by: None,
+                    cause: "stopped".to_string(),
+                    output: "cut".to_string(),
+                }),
             },
         ]
     );
@@ -216,51 +219,49 @@ fn a_run_keeps_its_state_and_the_turns_it_ended() {
     );
 }
 
-// A failure of class interrupted that follows a steer's InterruptRequested
-// for it is told apart on the record; one without, or of another class, is not.
+// A turn deliberately cut is folded with who asked, why, and the engine's
+// output in full; it is no failure and sets no last failure.
 #[test]
-fn a_turn_a_steer_cut_is_marked_steered() {
-    use runs::InterruptRequested;
-    let failed = |class| {
-        RunEvent::TurnFailedRecorded(TurnFailedRecorded {
-            turn: 1,
-            class,
-            detail: String::new(),
-            message_ids: vec!["m1".to_string()],
-        })
-        .to_any()
-    };
-    let cut = RunEvent::InterruptRequested(InterruptRequested {
+fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
+    let cut = RunEvent::TurnInterrupted(runs::TurnInterrupted {
         turn: 1,
         message_ids: vec!["m1".to_string()],
-        requester: None,
+        requester: Some(runs::Requester {
+            project_id: "p".to_string(),
+            session: "owner".to_string(),
+        }),
+        cause: "interrupted".to_string(),
+        output: "STOP what you are doing".to_string(),
     })
     .to_any();
-    let steered_of = |events: Vec<Any>| {
-        let mut board = Board::new();
-        let mut all = run_events()[..1].to_vec();
-        all.extend(events);
-        board
-            .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, all))
-            .unwrap();
-        board.run(ID, 1).unwrap().ended_turns[0].steered
-    };
-    assert!(steered_of(vec![
-        cut.clone(),
-        failed(TurnFailureClass::Interrupted)
-    ]));
-    assert!(!steered_of(vec![failed(TurnFailureClass::Interrupted)]));
-    assert!(!steered_of(vec![
-        cut,
-        failed(TurnFailureClass::EngineError)
-    ]));
+    let mut board = Board::new();
+    let mut all = run_events()[..2].to_vec();
+    all.push(cut);
+    board
+        .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, all))
+        .unwrap();
+    let fold = board.run(ID, 1).unwrap();
+    assert_eq!(
+        fold.ended_turns[0],
+        EndedTurn {
+            turn: 1,
+            message_ids: vec!["m1".to_string()],
+            failed: false,
+            interruption: Some(Interruption {
+                by: Some(("p".to_string(), "owner".to_string())),
+                cause: "interrupted".to_string(),
+                output: "STOP what you are doing".to_string(),
+            }),
+        }
+    );
+    assert_eq!(fold.last_failure, None, "an interruption is no failure");
 }
 
-// A turn that failed as interrupted is told apart from any other failure,
-// whoever interrupted it: a close or a stop cuts a turn with no steer.
+// A failure is no interruption, whatever its class: only the recorded
+// `TurnInterrupted` is one.
 #[test]
-fn a_turn_that_failed_interrupted_is_marked_interrupted() {
-    let interrupted_of = |class| {
+fn a_failed_turn_is_no_interruption_whatever_its_class() {
+    let interruption_of = |class| {
         let failed = RunEvent::TurnFailedRecorded(TurnFailedRecorded {
             turn: 1,
             class,
@@ -269,19 +270,16 @@ fn a_turn_that_failed_interrupted_is_marked_interrupted() {
         })
         .to_any();
         let mut board = Board::new();
-        let mut all = run_events()[..1].to_vec();
+        let mut all = run_events()[..2].to_vec();
         all.push(failed);
         board
             .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, all))
             .unwrap();
         let turn = board.run(ID, 1).unwrap().ended_turns[0].clone();
-        (turn.interrupted, turn.steered)
+        (turn.failed, turn.interruption)
     };
-    assert_eq!(interrupted_of(TurnFailureClass::Interrupted), (true, false));
-    assert_eq!(
-        interrupted_of(TurnFailureClass::EngineError),
-        (false, false)
-    );
+    assert_eq!(interruption_of(TurnFailureClass::Interrupted), (true, None));
+    assert_eq!(interruption_of(TurnFailureClass::EngineError), (true, None));
 }
 
 #[test]
@@ -541,14 +539,24 @@ fn a_session_keeps_its_last_incarnations_end() {
 fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words() {
     let mut board = Board::new();
     let run = run_root(ID, 1);
+    let mut events = run_events()[..4].to_vec();
+    events.push(
+        RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+            turn: 3,
+            class: TurnFailureClass::EngineError,
+            detail: "boom".to_string(),
+            message_ids: vec!["m2".to_string()],
+        })
+        .to_any(),
+    );
     board
-        .project(&book(RUN_DOMAIN, run.clone(), 0, run_events()))
+        .project(&book(RUN_DOMAIN, run.clone(), 0, events))
         .unwrap();
     assert_eq!(
         board.run(ID, 1).unwrap().last_failure,
         Some(TurnFailure {
-            class: TurnFailureClass::Interrupted,
-            detail: "cut".to_string(),
+            class: TurnFailureClass::EngineError,
+            detail: "boom".to_string(),
         })
     );
     let later = vec![
@@ -758,42 +766,6 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
         vec![(ID.to_string(), one)]
     );
     assert_eq!(board.board().live_runs(RunMode::Interactive).len(), 1);
-}
-
-// A steer's interrupt is matched to the failure it cut by its turn, or by
-// its message ids when both name some; neither alone is a different turn.
-#[test]
-fn a_cut_is_matched_by_turn_or_by_message_ids() {
-    use runs::InterruptRequested;
-    let steered = |cut_turn: u64, cut_ids: &[&str]| {
-        let mut board = Board::new();
-        let mut events = run_events()[..1].to_vec();
-        events.push(
-            RunEvent::InterruptRequested(InterruptRequested {
-                turn: cut_turn,
-                message_ids: cut_ids.iter().map(ToString::to_string).collect(),
-                requester: None,
-            })
-            .to_any(),
-        );
-        events.push(
-            RunEvent::TurnFailedRecorded(TurnFailedRecorded {
-                turn: 1,
-                class: TurnFailureClass::Interrupted,
-                detail: String::new(),
-                message_ids: vec!["m1".to_string()],
-            })
-            .to_any(),
-        );
-        board
-            .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, events))
-            .unwrap();
-        board.run(ID, 1).unwrap().ended_turns[0].steered
-    };
-    assert!(steered(1, &["other"]), "the same turn, other ids");
-    assert!(steered(9, &["m1"]), "another turn, the same ids");
-    assert!(!steered(9, &["other"]), "neither");
-    assert!(!steered(9, &[]), "no ids never match by ids");
 }
 
 fn lapse(cause: runs::EndCause, detail: &str) -> Vec<Any> {

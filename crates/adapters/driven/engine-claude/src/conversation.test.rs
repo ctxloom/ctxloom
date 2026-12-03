@@ -273,6 +273,8 @@ fn an_interrupt_mid_turn_cuts_it_and_is_the_next_turn_before_a_held_wake() {
             message_ids: vec!["m-1".to_string()],
             outcome: TurnOutcome::Cut {
                 native_id: Some(session.clone()),
+                output: String::new(),
+                exited: false,
             },
         }]
     );
@@ -645,10 +647,10 @@ fn an_exit_mid_turn_ends_the_turn_failed_then_the_child() {
         vec![
             ChildObservation::TurnEnded {
                 message_ids: vec!["m-1".to_string()],
-                outcome: TurnOutcome::Failed {
-                    class: FailureClass::EngineError,
-                    detail: "the engine exited mid-turn: boom".to_string(),
+                outcome: TurnOutcome::Cut {
                     native_id: None,
+                    output: "the engine exited mid-turn: boom".to_string(),
+                    exited: true
                 },
             },
             ChildObservation::Exited {
@@ -792,7 +794,9 @@ fn an_urgent_to_a_busy_turn_is_written_at_once_with_priority_now_and_cuts_the_tu
         vec![ChildObservation::TurnEnded {
             message_ids: vec!["m-1".to_string()],
             outcome: TurnOutcome::Cut {
-                native_id: Some("n".to_string())
+                native_id: Some("n".to_string()),
+                output: String::new(),
+                exited: false,
             },
         }]
     );

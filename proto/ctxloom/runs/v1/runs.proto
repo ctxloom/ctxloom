@@ -446,6 +446,11 @@ message RequestStop {
   };
 
   string reason = 1;
+  // Who asked, and why the run ends: `closed` (its session was closed),
+  // `stopped` (the stop verb) or `drained` (a drain's hard stop). Absent and
+  // empty (a hosted one-shot's signal): the user, `stopped`.
+  optional Requester requester = 2;
+  string cause = 3;
 }
 
 // Tell the run's holder something for its human (P5, owner 2026-11-27): a
@@ -538,6 +543,26 @@ message RecordTurnFailed {
   TurnFailureClass class = 2;
   string detail = 3;
   repeated string message_ids = 4;
+}
+
+// The engine ended the turn because it was asked to stop, and says what it
+// output while it was cut (`output`, in full). The run decides from its own
+// record whether anyone asked: an interrupt or urgent naming the turn, or a
+// stop request on the run, records `TurnInterrupted`; a cut nobody asked for
+// is `TurnFailedRecorded`, an engine error.
+message RecordTurnCut {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.TurnInterrupted", "ctxloom.runs.v1.TurnFailedRecorded"]
+  };
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+  string output = 3;
+  // The engine's process ended before it answered the stop it was asked for
+  // (or with nobody having asked): `output` then holds its exit's words, which
+  // an unasked exit is failed with.
+  bool engine_exited = 4;
 }
 
 // The runner (or the launcher, on process exit) ended. The FIRST terminal
@@ -904,6 +929,22 @@ message StopRequested {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 
   string reason = 1;
+  optional Requester requester = 2;
+  string cause = 3;
+}
+
+// A turn ended because it was deliberately cut: an interrupt or urgent
+// message (`interrupted`, `requester` its sender), or the run's stop
+// (`stopped`, `closed`, `drained`). `output` is what the engine said while
+// the turn was cut, in full; agent-facing surfaces show one line.
+message TurnInterrupted {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+  optional Requester requester = 3;
+  string cause = 4;
+  string output = 5;
 }
 
 message SummaryReportedRecorded {

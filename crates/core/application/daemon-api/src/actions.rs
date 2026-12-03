@@ -196,6 +196,8 @@ impl<E: Edge + 'static> Api<E> {
         };
         let command = runs::RequestStop {
             reason: STOP_REASON.to_string(),
+            requester: None,
+            cause: "stopped".to_string(),
         };
         let key = format!("stop:{}:{}", target.uid(), held.incarnation);
         let applied = self

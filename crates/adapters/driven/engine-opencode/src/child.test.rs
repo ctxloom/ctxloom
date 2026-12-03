@@ -21,8 +21,8 @@ use file_system::{Fs, Rooted};
 use run_ports::{scripted_process, Handing};
 use run_ports::{
     ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions, ChildSpec,
-    EngineSettings, Exit, FailureClass, Launch, LaunchKind, MessageDelivery, Queued, StartedChild,
-    Stdio, TurnOutcome,
+    EngineSettings, Exit, Launch, LaunchKind, MessageDelivery, Queued, StartedChild, Stdio,
+    TurnOutcome,
 };
 
 use crate::child::{
@@ -501,6 +501,8 @@ fn an_interrupt_cancels_the_turn_and_is_the_next_turn() {
                 message_ids: vec!["m-1".to_string()],
                 outcome: TurnOutcome::Cut {
                     native_id: Some("S1".to_string()),
+                    output: "working".to_string(),
+                    exited: false,
                 },
             },
             started(&["m-3"]),
@@ -646,10 +648,10 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
         vec![
             ChildObservation::TurnEnded {
                 message_ids: vec!["m-1".to_string()],
-                outcome: TurnOutcome::Failed {
-                    class: FailureClass::EngineError,
-                    detail: "the engine exited mid-turn: the engine fell over".to_string(),
+                outcome: TurnOutcome::Cut {
                     native_id: Some("S1".to_string()),
+                    output: "the engine exited mid-turn: the engine fell over".to_string(),
+                    exited: true
                 },
             },
             ChildObservation::Exited {

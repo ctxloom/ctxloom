@@ -25,6 +25,10 @@ pub struct RunState {
     /// flight, then the cuts queued behind it.
     pub turns: Vec<OpenTurn>,
     pub stop_requested: bool,
+    /// Why the stop was asked (`closed`, `stopped`, `drained`) and by whom
+    /// (absent, the user); empty until it was.
+    pub stop_cause: String,
+    pub stop_requester: Option<crate::Requester>,
     /// How many summary claims the model has recorded: advisory evidence, no
     /// transition (owner ruling 2026-11-04, item 16).
     pub summaries: u32,
@@ -69,6 +73,8 @@ pub struct OpenTurn {
     pub delivery: TurnDelivery,
     /// Whether an interrupt or an urgent asked it to be cut.
     pub interrupt_requested: bool,
+    /// Whose message asked it (absent, the user).
+    pub interrupted_by: Option<crate::Requester>,
 }
 
 /// Fold `event`, the page at `sequence` of the run's stream, into `state`:
@@ -109,10 +115,12 @@ fn fold(
             joined: Vec::new(),
             delivery: queued.delivery,
             interrupt_requested: false,
+            interrupted_by: None,
         }),
         RunEvent::InterruptRequested(interrupt) => {
             if let Some(open) = state.turns.iter_mut().find(|t| t.turn == interrupt.turn) {
                 open.interrupt_requested = true;
+                open.interrupted_by = interrupt.requester.clone();
             }
         }
         // A joined message rides the turn it joined: the turn's end names it.
@@ -131,7 +139,16 @@ fn fold(
         RunEvent::TurnFailedRecorded(failed) => {
             free_the_gate(state, failed.turn, &failed.message_ids);
         }
-        RunEvent::StopRequested(_) => state.stop_requested = true,
+        RunEvent::StopRequested(stop) => {
+            state.stop_requested = true;
+            state.stop_cause = if stop.cause.is_empty() {
+                "stopped".to_string()
+            } else {
+                stop.cause.clone()
+            };
+            state.stop_requester = stop.requester.clone();
+        }
+        RunEvent::TurnInterrupted(cut) => free_the_gate(state, cut.turn, &cut.message_ids),
         RunEvent::SummaryReportedRecorded(_) => state.summaries += 1,
         RunEvent::FinalReportedRecorded(reported) => state.final_reported = Some(reported.turn),
         RunEvent::RunEnded(ended) => state.ended = Some(ended.cause),

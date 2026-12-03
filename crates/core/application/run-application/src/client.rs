@@ -452,6 +452,8 @@ fn run_cover(run: &str) -> Cover {
 async fn request_stop<A: DaemonApi>(api: &A, run: &str, signal: &str) -> Option<Notice> {
     let command = runs::RequestStop {
         reason: signal.to_string(),
+        requester: None,
+        cause: String::new(),
     };
     let book = sessions::keyed_book(run_cover(run), &command, &format!("stop:{run}"));
     match api.handle(book).await {

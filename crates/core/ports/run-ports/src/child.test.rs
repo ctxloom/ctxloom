@@ -76,6 +76,7 @@ fn the_child_errors_have_codes_of_their_own() {
         vec![
             "run-ports-child-not-started",
             "run-ports-child-closed",
+            "run-ports-child-delivery-unsupported",
             "run-ports-child-io"
         ]
     );

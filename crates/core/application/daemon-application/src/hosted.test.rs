@@ -1666,6 +1666,8 @@ async fn a_hosted_childs_run_asked_to_stop_is_ended_and_the_child_stays_open() {
             },
             &runs::RunCommand::from(runs::RequestStop {
                 reason: "stop".to_string(),
+                requester: None,
+                cause: String::new(),
             }),
         ))
         .await
@@ -4363,14 +4365,14 @@ async fn close_mid_turn(world: &mut World, requester: Option<SessionRef>) -> Vec
         world.tick().await;
     }
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1, "ended once");
-    // The close's end interrupts the turn in flight: it ends failed, then
-    // the engine exits.
+    // The close's end cuts the turn in flight, as the engine reports it,
+    // then the engine exits.
     world.say(ChildObservation::TurnEnded {
         message_ids: vec!["m-1".to_string()],
-        outcome: TurnOutcome::Failed {
-            class: run_ports::FailureClass::Interrupted,
-            detail: "aborted_streaming".to_string(),
+        outcome: TurnOutcome::Cut {
             native_id: Some("n1".to_string()),
+            output: "[Request interrupted by user]".to_string(),
+            exited: false,
         },
     });
     world.say(exited());

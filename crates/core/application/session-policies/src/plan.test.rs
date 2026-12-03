@@ -8,8 +8,8 @@ use angzarr_embedded::{Any, Payload, Timestamp};
 use daemon_board::{run_text, Board};
 use pending_messages::Pending;
 use runs::{
-    run_root, InterruptRequested, QueueTurn, RunEnqueued, RunEvent, RunMode, TurnCompletedRecorded,
-    TurnDelivery, TurnFailedRecorded, TurnFailureClass, TurnQueued, RUN_DOMAIN,
+    run_root, QueueTurn, RunEnqueued, RunEvent, RunMode, TurnCompletedRecorded, TurnDelivery,
+    TurnFailedRecorded, TurnFailureClass, TurnQueued, RUN_DOMAIN,
 };
 use sessions::{
     ChildLaunched, ClearRequested, CloseSession, Delivery, EndChild, IncarnationOwed, MessageSent,
@@ -608,6 +608,8 @@ fn a_hosted_childs_run_asked_to_stop_is_stopped() {
         enqueued(),
         RunEvent::StopRequested(runs::StopRequested {
             reason: "stop".to_string(),
+            requester: None,
+            cause: String::new(),
         }),
     ]);
     let steps = world.plan();
@@ -709,23 +711,31 @@ fn each_turn_a_child_ended_is_told_to_its_owner() {
     );
 }
 
-/// A run whose first turn failed after a second, a steer, queued; `interrupt`
-/// says whether the steer's `InterruptRequested` is on the stream.
-fn steered_run(failure_class: TurnFailureClass, interrupt: bool) -> Vec<RunEvent> {
+/// A run whose first turn ended after a second (a steer) queued: failed with
+/// `class`, or cut (`TurnInterrupted`) for `cause` by `requester`.
+fn failed_run(class: TurnFailureClass) -> Vec<RunEvent> {
     let mut run = vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)];
     run.push(queued(&["m2"], TurnDelivery::Steer));
-    if interrupt {
-        run.push(RunEvent::InterruptRequested(InterruptRequested {
-            turn: 1,
-            message_ids: vec!["m1".to_string()],
-            requester: None,
-        }));
-    }
     run.push(RunEvent::TurnFailedRecorded(TurnFailedRecorded {
         turn: 1,
-        class: failure_class,
-        detail: "aborted_streaming".to_string(),
+        class,
+        detail: "boom".to_string(),
         message_ids: vec!["m1".to_string()],
+    }));
+    run
+}
+
+fn cut_run(cause: &str, requester: Option<&str>) -> Vec<RunEvent> {
+    let mut run = vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)];
+    run.push(RunEvent::TurnInterrupted(runs::TurnInterrupted {
+        turn: 1,
+        message_ids: vec!["m1".to_string()],
+        requester: requester.map(|session| runs::Requester {
+            project_id: "calm-otter".to_string(),
+            session: session.to_string(),
+        }),
+        cause: cause.to_string(),
+        output: "[Request interrupted by user]".to_string(),
     }));
     run
 }
@@ -774,62 +784,49 @@ fn a_childs_failed_titler_is_told_to_its_owner_once() {
         .any(|k| k.contains(":title:")));
 }
 
-// Owner ruling 2026-11-30: a steer interrupts the turn in flight on purpose,
-// so the turn it cut is no failure to tell the owner.
+// An owner's own interrupt cut its child's turn on purpose: no news to the
+// owner, and no failure.
 #[test]
-fn a_turn_a_steer_cut_is_not_told_to_its_owner_as_failed() {
-    let told = notice_texts(steered_run(TurnFailureClass::Interrupted, true));
+fn a_turn_its_owner_interrupted_is_not_told_to_its_owner() {
+    let told = notice_texts(cut_run("interrupted", Some(OWNER)));
+    assert!(told.is_empty(), "told: {told:?}");
+}
+
+// A turn cut by anyone else (the user, from the CLI or top) is told once, as
+// the one line an agent sees: who interrupted it. The engine's output is not
+// in it.
+#[test]
+fn a_turn_the_user_interrupted_is_told_once_as_one_line() {
+    let told = notice_texts(cut_run("interrupted", None));
+    assert_eq!(
+        told,
+        vec!["child kid's turn was interrupted by the user".to_string()]
+    );
+}
+
+// The close, stop or drain that cut a turn is told as the run's end, not a
+// second time as the turn.
+#[test]
+fn a_turn_a_close_a_stop_or_a_drain_cut_is_not_told_as_a_turn() {
+    for cause in ["closed", "stopped", "drained"] {
+        let told = notice_texts(cut_run(cause, None));
+        assert!(told.is_empty(), "{cause}: {told:?}");
+    }
+}
+
+// A turn that failed is told as failed, whatever the child's state.
+#[test]
+fn a_turn_that_failed_is_told_as_failed() {
+    let told = notice_texts(failed_run(TurnFailureClass::EngineError));
     assert!(
-        !told.iter().any(|t| t.contains("failed its turn")),
+        told.iter().any(|t| t == "child kid failed its turn for m1"),
         "told: {told:?}"
     );
 }
 
-// An interruption no steer, close or stop asked for is still a failure, and
-// so is a steered turn that failed some other way.
-#[test]
-fn an_interruption_no_steer_asked_for_is_still_told_as_failed() {
-    for run in [
-        steered_run(TurnFailureClass::Interrupted, false),
-        steered_run(TurnFailureClass::EngineError, true),
-    ] {
-        let told = notice_texts(run);
-        assert!(
-            told.iter().any(|t| t == "child kid failed its turn for m1"),
-            "told: {told:?}"
-        );
-    }
-}
-
-// Owner 2026-12-02: a close or a stop ends the engine, which interrupts the
-// turn in flight on purpose, as a steer does: the turn it cut is no failure to
-// tell the owner.
-#[test]
-fn a_turn_a_close_or_a_stop_cut_is_not_told_to_its_owner_as_failed() {
-    let cut = steered_run(TurnFailureClass::Interrupted, false);
-    let mut closed_child = World::with_child().hosting(cut.clone());
-    closed_child.child.push(closed());
-    let mut stopped = cut;
-    stopped.push(RunEvent::StopRequested(runs::StopRequested {
-        reason: "stop".to_string(),
-    }));
-    for (what, world) in [
-        ("closed", closed_child),
-        ("stopped", World::with_child().hosting(stopped)),
-    ] {
-        let told = texts_of(&world);
-        assert!(
-            !told.iter().any(|t| t.contains("failed its turn")),
-            "{what}: {told:?}"
-        );
-    }
-}
-
-// What a close or a stop cuts is the interruption alone: a turn that failed
-// some other way is still a failure to tell.
 #[test]
 fn a_turn_that_failed_for_another_reason_is_told_though_its_child_was_closed() {
-    let mut world = World::with_child().hosting(steered_run(TurnFailureClass::RateLimited, false));
+    let mut world = World::with_child().hosting(failed_run(TurnFailureClass::RateLimited));
     world.child.push(closed());
     let told = texts_of(&world);
     assert!(
@@ -1130,6 +1127,8 @@ fn a_child_whose_run_was_asked_to_stop_is_not_rehosted_when_its_host_is_lost() {
         1,
         RunEvent::StopRequested(runs::StopRequested {
             reason: "stop".to_string(),
+            requester: None,
+            cause: String::new(),
         }),
     );
     let steps = stopped.plan();

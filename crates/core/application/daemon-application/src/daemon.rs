@@ -1113,6 +1113,19 @@ impl<E: Edge + 'static> Daemon<E> {
     /// `RequestStop` on `run`'s stream, for `reason`, keyed by the run so a
     /// second is a duplicate.
     pub(crate) async fn ask_stop(&mut self, run: &str, reason: &str) {
+        self.request_stop(run, reason, None, "").await;
+    }
+
+    /// `RequestStop` on `run`'s stream with its `cause` (`closed`,
+    /// `stopped`, `drained`; empty is `stopped`) and who asked, keyed by the
+    /// run: the run's record of why its turn in flight will be cut.
+    async fn request_stop(
+        &mut self,
+        run: &str,
+        reason: &str,
+        requester: Option<runs::Requester>,
+        cause: &str,
+    ) {
         let cover = angzarr_embedded::v1::Cover {
             domain: runs::RUN_DOMAIN.to_string(),
             root: Some(root_of(run)),
@@ -1120,6 +1133,8 @@ impl<E: Edge + 'static> Daemon<E> {
         };
         let command = runs::RequestStop {
             reason: reason.to_string(),
+            requester,
+            cause: cause.to_string(),
         };
         let book = sessions::keyed_book(cover, &command, &format!("stop:{run}"));
         if let Err(error) = self.edge.handle(book).await {
@@ -1364,14 +1379,27 @@ impl<E: Edge + 'static> Daemon<E> {
                 }
                 None => Taken::Again,
             },
-            Step::End { at, .. } => {
-                if let Some(hosted) = self.hosted.get(&at.run()) {
-                    self.closing.insert(at.run());
-                    let _ = hosted.control.end(END_GRACE);
-                }
-                Taken::Done
+            Step::End { at, closed_by, .. } => self.end_closed(&at, closed_by).await,
+        }
+    }
+
+    /// Its session was closed: the run records why its turn in flight is cut
+    /// (a stop request `closed`, by whoever closed it), then its engine is
+    /// ended.
+    async fn end_closed(&mut self, at: &RunAt, closed_by: Option<sessions::SessionRef>) -> Taken {
+        if self.hosted.contains_key(&at.run()) {
+            let requester = closed_by.map(|by| runs::Requester {
+                project_id: by.project_id,
+                session: by.session,
+            });
+            self.request_stop(&at.run(), "closed", requester, "closed")
+                .await;
+            self.closing.insert(at.run());
+            if let Some(hosted) = self.hosted.get(&at.run()) {
+                let _ = hosted.control.end(END_GRACE);
             }
         }
+        Taken::Done
     }
 
     /// Hand a turn to its hosted child: the first message with its own

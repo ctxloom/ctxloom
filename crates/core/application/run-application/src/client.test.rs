@@ -519,6 +519,8 @@ async fn test_a_signal_during_the_turn_asks_the_daemon_to_stop_the_run_once() {
         run_cover(RUN),
         &runs::RequestStop {
             reason: "SIGINT".to_string(),
+            requester: None,
+            cause: String::new(),
         },
         &format!("stop:{RUN}"),
     );

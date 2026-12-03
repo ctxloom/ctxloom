@@ -2872,7 +2872,11 @@ it itself, `<CTXLOOM_HOME>/keys/<project id>/seal.key` (a random 256-bit key as
 never in the repository; written beside itself and moved in NOREPLACE, so two
 first needs racing make ONE key, and each reads back the one that stands:
 `ctxloom-sealing`'s `StoredSecrets::generate`, forced by
-`concurrent_first_sealings_make_one_key`). A key at the old
+`concurrent_first_sealings_make_one_key`). The daemon sweeps the orphan
+`seal.key.<hex>.tmp` files a crash can leave in a project's key directory as it
+starts (`ctxloom-sealing`'s `sweep_orphan_temps`: that exact name, a regular
+file, inside `keys/<id>/` only, no link followed; the count is logged, never a
+content). A key at the old
 `projects/<id>/seal.key` is moved once, and that place is read by no one after.
 A link or a non-file in the key's place is refused, never followed; a key file
 others could read is made private. NO project file is a key source (the `.env`
@@ -3871,7 +3875,7 @@ daemon's start over 1000 settled asks takes over a second; angzarr-
 embedded's quadratic resume is being fixed upstream), is the daemon's
 alone: a CLI command's core start is under a millisecond at any history.
 
-The daemon serves `CreateApproval` (D10: the session's run, engine, agent
+The daemon serves `CreateApproval` (D10: the session's run, engine
 and `approval_timeout` are the child it hosts, daemon-application's `Asker`,
 told the API each round through `Hosting::asker`, else the live one-shot it
 hosts as it was placed (U6, D7: `run_application::Placement`'s `agent`,

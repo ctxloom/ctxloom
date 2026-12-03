@@ -515,7 +515,6 @@ mod approvals {
             name: format!("projects/amber/approvals/ask-tidy-wren{n}"),
             child_name: "projects/amber/sessions/brisk".to_string(),
             root_name: "projects/amber/sessions/root".to_string(),
-            agent: "default".to_string(),
         }
     }
 

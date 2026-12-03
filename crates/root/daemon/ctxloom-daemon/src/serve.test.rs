@@ -9,8 +9,8 @@ use daemon_application::{ChildHomes, Ears};
 use run_ports::{ChildObservation, Exit};
 
 use super::{
-    advertised, drain_begins, keeps_running, said, stays_for, step_of, why_it_exits, Advertised,
-    Homes, Lifeline, Pumps, Say, Workspaces,
+    advertised, drain_begins, keeps_running, said, stays_for, step_of, sweeps_seal_key_temps,
+    why_it_exits, Advertised, Homes, Lifeline, Pumps, Say, Workspaces,
 };
 use crate::files::DaemonFiles;
 use crate::fixtures;
@@ -1163,5 +1163,46 @@ fn the_idle_seconds_are_the_time_since_the_loop_was_last_busy() {
         (90..95).contains(&shared.idle_seconds()),
         "{}",
         shared.idle_seconds()
+    );
+}
+
+// A crash can leave `seal.key.<hex>.tmp` beside a key: the daemon removes it as
+// it starts and says how many, never what they held.
+#[test]
+fn start_up_removes_orphan_seal_key_temps_and_says_how_many() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    let dir = ctxloom_sealing::stored_key_path(&home, "p-1")
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    fixtures::mkdirs(&dir);
+    let fs = fixtures::fs();
+    let write = |name: &str, text: &str| {
+        fs.write_atomic(
+            &dir.join(name),
+            text.as_bytes(),
+            file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+        )
+        .unwrap();
+    };
+    write("seal.key", "THE-KEY-TEXT");
+    write("seal.key.0a1b2c3d4e5f6071.tmp", "THE-TEMP-TEXT");
+    write("notes.txt", "kept");
+    let (lines, say) = kept_say();
+    sweeps_seal_key_temps(&fs, &home, &say);
+    assert!(!fs
+        .exists(&dir.join("seal.key.0a1b2c3d4e5f6071.tmp"))
+        .unwrap());
+    assert!(fs.exists(&dir.join("seal.key")).unwrap());
+    assert!(fs.exists(&dir.join("notes.txt")).unwrap());
+    let said = lines.lock().unwrap().join("\n");
+    assert!(said.contains('1'), "{said}");
+    assert!(!said.contains("TEXT"), "{said}");
+    let (quiet, say) = kept_say();
+    sweeps_seal_key_temps(&fs, &home, &say);
+    assert!(
+        quiet.lock().unwrap().is_empty(),
+        "nothing to sweep, nothing said"
     );
 }

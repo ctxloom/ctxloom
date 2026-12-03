@@ -5,7 +5,8 @@ use file_system::{Fs, Perms, Rooted};
 use run_ports::{KeySet, ProjectEvidence, ProjectSecrets, Sealer, SealingError};
 
 use super::{
-    legacy_key_path, stored_key_digest, stored_key_path, AngzarrSealer, Imported, StoredSecrets,
+    legacy_key_path, stored_key_digest, stored_key_path, sweep_orphan_temps, AngzarrSealer,
+    Imported, StoredSecrets,
 };
 
 const KEY: &str = "0101010101010101010101010101010101010101010101010101010101010101";
@@ -697,4 +698,122 @@ fn replace_installs_a_different_key_over_the_stored_one() {
     if let Some(mode) = mode_of(&stored_key_path(home.root(), "p-1")) {
         assert_eq!(mode, os::Mode::from_bits(0o600));
     }
+}
+
+// ---- the orphan temp sweep ----
+
+fn exists(path: &Path) -> bool {
+    host().symlink_metadata(path).is_ok()
+}
+
+// A crash between the temp's write and its move leaves `seal.key.<hex>.tmp`
+// beside the key: the sweep removes exactly that, and says how many.
+#[test]
+fn the_sweep_removes_an_orphan_temp_and_leaves_the_key_and_every_other_file() {
+    let home = home();
+    store_key(home.root(), KEY);
+    let dir = stored_key_path(home.root(), "p-1")
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let orphan = dir.join("seal.key.0123456789abcdef.tmp");
+    put_at(&orphan, "half");
+    let others = [
+        "seal.key.tmp",
+        "seal.key..tmp",
+        "seal.key.zz.tmp",
+        "seal.key.0123456789abcdef.tmp.bak",
+        "other.key.0123456789abcdef.tmp",
+        "notes.tmp",
+    ];
+    for name in others {
+        put_at(&dir.join(name), "kept");
+    }
+    assert_eq!(sweep_orphan_temps(&*host(), home.root()), 1);
+    assert!(!exists(&orphan));
+    assert_eq!(read_text(&stored_key_path(home.root(), "p-1")).trim(), KEY);
+    for name in others {
+        assert!(exists(&dir.join(name)), "{name} was removed");
+    }
+    assert_eq!(sweep_orphan_temps(&*host(), home.root()), 0);
+}
+
+#[test]
+fn the_sweep_counts_each_orphan_in_every_project_directory() {
+    let home = home();
+    for id in ["p-1", "p-2"] {
+        put_at(&stored_key_path(home.root(), id), KEY);
+        let dir = stored_key_path(home.root(), id)
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        put_at(&dir.join("seal.key.aa.tmp"), "x");
+        put_at(&dir.join("seal.key.bb.tmp"), "x");
+    }
+    assert_eq!(sweep_orphan_temps(&*host(), home.root()), 4);
+}
+
+#[test]
+fn the_sweep_touches_nothing_outside_keys() {
+    let home = home();
+    let legacy = legacy_key_path(home.root(), "p-1");
+    let beside_legacy = legacy.parent().unwrap().join("seal.key.aa.tmp");
+    put_at(&beside_legacy, "x");
+    let at_home = home.root().join("seal.key.aa.tmp");
+    put_at(&at_home, "x");
+    let too_deep = home.root().join("keys/p-1/sub/seal.key.aa.tmp");
+    put_at(&too_deep, "x");
+    let loose = home.root().join("keys/seal.key.aa.tmp");
+    put_at(&loose, "x");
+    assert_eq!(sweep_orphan_temps(&*host(), home.root()), 0);
+    for path in [&beside_legacy, &at_home, &too_deep, &loose] {
+        assert!(exists(path), "{} was removed", path.display());
+    }
+}
+
+// A link is never followed: not a keys directory that is one, and not a temp
+// that is one.
+#[test]
+fn the_sweep_follows_no_link() {
+    let home = home();
+    let elsewhere = Rooted::temp().unwrap();
+    let outside = elsewhere.root().join("seal.key.aa.tmp");
+    put_at(&outside, "x");
+    let target = elsewhere.root().join("target");
+    put_at(&target, "x");
+    host()
+        .create_dir_all(&home.root().join("keys"), os::Mode::from_bits(0o700))
+        .unwrap();
+    host()
+        .symlink_dir(elsewhere.root(), &home.root().join("keys/p-1"))
+        .unwrap();
+    let dir = home.root().join("keys/p-2");
+    host()
+        .create_dir_all(&dir, os::Mode::from_bits(0o700))
+        .unwrap();
+    let link = dir.join("seal.key.bb.tmp");
+    host().symlink_dir(&target, &link).unwrap();
+    assert_eq!(sweep_orphan_temps(&*host(), home.root()), 0);
+    assert!(exists(&outside), "a linked directory was entered");
+    assert!(exists(&link), "a linked temp was removed");
+    assert!(exists(&target));
+}
+
+#[test]
+fn the_sweep_through_a_linked_keys_directory_removes_nothing() {
+    let home = home();
+    let elsewhere = Rooted::temp().unwrap();
+    let outside = elsewhere.root().join("p-1/seal.key.aa.tmp");
+    put_at(&outside, "x");
+    host()
+        .symlink_dir(elsewhere.root(), &home.root().join("keys"))
+        .unwrap();
+    assert_eq!(sweep_orphan_temps(&*host(), home.root()), 0);
+    assert!(exists(&outside));
+}
+
+#[test]
+fn the_sweep_with_no_keys_directory_is_zero() {
+    let home = home();
+    assert_eq!(sweep_orphan_temps(&*host(), home.root()), 0);
 }

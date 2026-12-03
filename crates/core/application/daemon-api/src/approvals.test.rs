@@ -185,7 +185,6 @@ async fn an_ask_is_recorded_with_what_the_daemon_knows_and_named_under_its_root_
     assert_eq!(made.child, CHILD_NAME);
     assert_eq!(made.root, ROOT_NAME);
     assert_eq!(made.engine, "claude-code");
-    assert_eq!(made.agent, "default");
     assert_eq!(made.tool_name, "Bash");
     assert!(made.input_excerpt.contains("rm -rf build/"));
     assert_eq!(made.state, "waiting");
@@ -308,17 +307,16 @@ async fn an_ask_nobody_asked_is_refused_unknown_by_the_approvals_domain() {
     }
 }
 
-// An ask takes its run, engine, agent and approval timeout from the streams:
-// the run's recorded spec, the loadout's agent and the mint's engine. The
-// loop remembers nothing of the child.
+// An ask takes its run, engine and approval timeout from the streams: the
+// run's recorded spec and the mint's engine. The loop remembers nothing of
+// the child.
 #[tokio::test]
-async fn an_ask_takes_its_run_engine_agent_and_timeout_from_the_record_not_the_loops_memory() {
+async fn an_ask_takes_its_run_engine_and_timeout_from_the_record_not_the_loops_memory() {
     let f = fixture(vec!["calm-quiet-heron"]);
     let (api, _) = asking_with(&f, None, vec!["tidy-wren"]).await;
     record_run(&f, Some(120), "reviewer").await;
     let made = api.create_approval(create("toolu_9")).await.unwrap();
     assert_eq!(made.timeout_seconds, 120, "the recorded spec's");
-    assert_eq!(made.agent, "reviewer", "the recorded loadout's");
     assert_eq!(made.engine, "claude-code", "the recorded mint's");
 }
 

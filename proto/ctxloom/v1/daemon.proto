@@ -2795,8 +2795,10 @@ message Approval {
   // How long it waits, in seconds (its engine's `approval_timeout`; 0 is
   // `now`).
   uint32 timeout_seconds = 16;
-  // The agent the asking session was planned for.
-  string agent = 17;
+  // 17 was the asking session's agent: see `reserved` in the approvals
+  // domain's events.
+  reserved 17;
+  reserved "agent";
 }
 
 // `session approvals answer`.
@@ -2955,15 +2957,6 @@ message PlanStale {
   string seen = 1;
   // The etag of what stands now.
   string now = 2;
-}
-
-// An apply whose etag is not one a preview answered (protos.md §1.1).
-// `daemon-api-contract-etag-invalid`.
-message EtagInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
-
-  // The etag as the apply sent it.
-  string etag = 1;
 }
 
 // An apply that does not answer every need of its preview.

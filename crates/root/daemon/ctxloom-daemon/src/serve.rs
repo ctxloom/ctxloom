@@ -153,6 +153,7 @@ pub(crate) fn serve(
         // A project's seal key is its own (owner ruling 2026-11-27): the one
         // ctxloom generated for it, or its trusted `.env`'s; the daemon holds
         // one key set per project.
+        sweeps_seal_key_temps(&fs, home, &say);
         let sealing = project_sealing(&fs, (&kept, &core.edge()), home);
         let one_shots = one_shots_over(&core, &kept, (home, &temp), &sealing);
         let shared = shared_over(&kept, (&fs, home), pace);
@@ -1010,6 +1011,19 @@ fn project_sealing(
             runtime: tokio::runtime::Handle::current(),
         }),
     ))
+}
+
+/// A crash between a key's temp file and its move leaves
+/// `seal.key.<hex>.tmp` in the project's key directory: swept as the daemon
+/// starts (it alone holds keys), the count said and never a content.
+fn sweeps_seal_key_temps(fs: &Arc<dyn Fs>, home: &Path, say: &Say) {
+    let swept = ctxloom_sealing::sweep_orphan_temps(&**fs, home);
+    if swept > 0 {
+        said(
+            say,
+            &format!("swept {swept} orphan seal key temp file(s) a crash left"),
+        );
+    }
 }
 
 /// The API the daemon serves: `api`, a project's context assembled from its

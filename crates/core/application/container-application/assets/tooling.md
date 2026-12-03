@@ -11,9 +11,9 @@ show the exact diff before writing anything.**
    no devcontainer, run `ctxloom container scaffold` — it writes one seeded
    from the embedded default base (the same one the default auto-build was
    already using), so nothing changes until you edit. Then read the file. If
-   config sets `isolation_base` to `ctxloom` or an image ref, agent images do
+   config sets `isolation.base` to `ctxloom` or an image ref, agent images do
    not build on the devcontainer: the user either unsets it, or builds their
-   own Containerfile into an image and sets `isolation_base: <image ref>` —
+   own Containerfile into an image and sets `isolation.base: <image ref>` —
    config does not take a Containerfile path.
 2. **Propose the edits.** For each bundle declaration below, translate its
    required tools into concrete Containerfile additions (install layers,
@@ -26,7 +26,7 @@ show the exact diff before writing anything.**
    it — its content still works, just without in-image tools.
 4. **Apply approved edits, then rebuild:** `ctxloom container build`. The
    default auto-build also picks the file up on the next containerized run
-   when `isolation_base` is unset or `devcontainer`.
+   when `isolation.base` is unset or `devcontainer`.
 
 ## Never
 

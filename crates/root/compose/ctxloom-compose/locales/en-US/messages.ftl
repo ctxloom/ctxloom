@@ -31,3 +31,6 @@ ctxloom-compose-test-findings = { $count } fatal findings
 # s4-Q14 (H3): DRAFT wording, the owner's to approve. A command's flush of
 # the home's holds could never deliver these (said once a session).
 ctxloom-compose-held-set-aside = set aside { $count } held facts of { $session }, which will never be recorded: { $why }; they are kept beside the session's hold under ~/.ctxloom/held, and not delivered again
+ctxloom-compose-devcontainer-ambiguous = more than one devcontainer is found, and none is the project's own: { $paths }
+ctxloom-compose-devcontainer-ambiguous-fix = keep one, or put the project's at .devcontainer/devcontainer.json or .devcontainer.json
+ctxloom-compose-devcontainer-unreadable = the devcontainer at { $path } could not be read: { $ext_err_txt }

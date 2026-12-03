@@ -184,12 +184,62 @@ fn on_a_host_with_no_runtime_prune_declines_and_check_reports_none() {
         engines,
         companions,
         content_fs::UserFilesFs::new(fs()),
+        ctxloom_compose::containers::ImageSettings::default(),
+        temp.root(),
     );
-    let refused = containers.prune(None, false);
+    let refused = containers.prune(None, false, None).unwrap_err();
     assert_eq!(refused.exit(), Exit::REFUSED);
     assert_eq!(refused.code(), "container-application-no-prune-runtime");
     let report = containers.check(Some("mock")).unwrap();
     assert_eq!(report.backend, "mock");
     assert_eq!(report.runtime, "none");
     assert!(!report.reachable);
+}
+
+/// An environment over a ctxloom project holding `files`, in a home of its own.
+fn project_env(files: &[(&str, &str)]) -> (file_system::Rooted, Arc<EnvSnapshot>) {
+    let temp = root();
+    let dir: PathBuf = temp.root().to_path_buf();
+    let (home, work) = (dir.join("home"), dir.join("work"));
+    mkdirs(&home);
+    mkdirs(work.join(".ctxloom"));
+    for (rel, text) in files {
+        mkdirs(work.join(rel).parent().unwrap());
+        put_mode(work.join(rel), text, 0o644);
+    }
+    let base = crate::fixtures::host_snapshot();
+    let env = Arc::new(EnvSnapshot::from_parts(
+        base.flavor(),
+        Ok(work),
+        base.temp_dir().to_path_buf(),
+        vec![(crate::fixtures::home_var().into(), home.into_os_string())],
+    ));
+    (temp, env)
+}
+
+#[test]
+fn a_projects_devcontainer_is_carried_to_the_image_choice() {
+    let (_temp, env) = project_env(&[(
+        ".devcontainer/devcontainer.json",
+        r#"{"build": {"dockerfile": "Dockerfile"}}"#,
+    )]);
+    let host = super::host_inputs(&env, &Flags::default(), true).unwrap();
+    let found = host.settings.devcontainer.expect("detected");
+    assert!(found.containerfile.ends_with(".devcontainer/Dockerfile"));
+    let skipped = super::host_inputs(&env, &Flags::default(), false).unwrap();
+    assert_eq!(skipped.settings.devcontainer, None);
+}
+
+#[test]
+fn an_ambiguous_devcontainer_refuses_the_container_commands_only() {
+    use coded_diagnostic::Diagnostic;
+    let (_temp, env) = project_env(&[
+        (".devcontainer/a/devcontainer.json", "{}"),
+        (".devcontainer/b/devcontainer.json", "{}"),
+    ]);
+    let refused = super::host_inputs(&env, &Flags::default(), true)
+        .err()
+        .expect("refused");
+    assert_eq!(refused.code(), "ctxloom-compose-devcontainer-ambiguous");
+    assert!(super::host_inputs(&env, &Flags::default(), false).is_ok());
 }

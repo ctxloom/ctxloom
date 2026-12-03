@@ -102,7 +102,7 @@ impl SessionLock for LockFiles {
     }
 }
 
-/// Named locks under ctxloom's home (`<home>/.ctxloom/runs/<name>.lock`,
+/// Named locks under ctxloom's home (`<home>/runs/<name>.lock`, `home` being `~/.ctxloom` on a default install;
 /// machine-local, so a refused launch leaves nothing in the project): what a
 /// child's launch holds while it is made, so a second launch of one child is
 /// refused. Mutual exclusion between processes, never liveness.

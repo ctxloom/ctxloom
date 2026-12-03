@@ -9,6 +9,11 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
+sha2.workspace = true
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
 
 [lints]
 workspace = true

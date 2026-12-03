@@ -7,7 +7,8 @@ use std::time::Duration;
 use file_system::{Fs, Kind};
 use isolation_ports::{ContainerRuntimes, RuntimeFacts};
 use process_env::EnvSnapshot;
-use run_within::{run_within, Spec, Within};
+
+use crate::probe::ProbeSite;
 
 /// How long, once a runtime has answered, its output is waited for: a helper
 /// it started that outlives it can hold the pipes open.
@@ -15,8 +16,9 @@ const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 /// Runtimes found on a `PATH`.
 pub struct HostRuntimes {
-    fs: Arc<dyn Fs>,
-    env: Arc<EnvSnapshot>,
+    pub(crate) fs: Arc<dyn Fs>,
+    pub(crate) site: Option<ProbeSite>,
+    pub(crate) env: Arc<EnvSnapshot>,
     pub(crate) dirs: Vec<PathBuf>,
     pub(crate) answer_within: Duration,
     pub(crate) drain_grace: Duration,
@@ -33,6 +35,7 @@ impl HostRuntimes {
     ) -> HostRuntimes {
         HostRuntimes {
             fs,
+            site: None,
             env,
             dirs,
             answer_within,
@@ -47,6 +50,13 @@ impl HostRuntimes {
         self
     }
 
+    /// Where, and as whom, the shared-filesystem probe runs. Without one the
+    /// probe is unprobed.
+    pub fn probing(mut self, site: ProbeSite) -> HostRuntimes {
+        self.site = Some(site);
+        self
+    }
+
     /// `env`'s `PATH`, with ten seconds to answer.
     pub fn from_env(fs: Arc<dyn Fs>, env: Arc<EnvSnapshot>) -> HostRuntimes {
         let dirs = env.search_path();
@@ -55,10 +65,18 @@ impl HostRuntimes {
 }
 
 impl HostRuntimes {
+    /// Whether `runtime` has `image` locally.
+    pub(crate) fn image_present_by_name(&self, runtime: &str, image: &str) -> bool {
+        RUNTIMES.contains(&runtime)
+            && self
+                .find(runtime)
+                .is_some_and(|bin| self.answers(&bin, &["image", "inspect", image]))
+    }
+
     /// The executable `name` on the searched directories, by the file names
     /// the host looks a command up by (`docker`; on Windows `docker.exe` and
     /// the rest of `PATHEXT`'s).
-    fn find(&self, name: &str) -> Option<PathBuf> {
+    pub(crate) fn find(&self, name: &str) -> Option<PathBuf> {
         let names = self
             .fs
             .os()
@@ -78,20 +96,14 @@ impl HostRuntimes {
     }
 
     /// Run `bin args` in the runtimes' environment, bounded: whether it
-    /// exited 0 in time. A runtime that never answers is killed with
-    /// everything it started, not waited on.
+    /// exited 0 in time.
     fn answers(&self, bin: &Path, args: &[&str]) -> bool {
-        let spec = Spec::new(bin).args(args).envs(self.env.vars());
-        let within = Within::new(self.answer_within).drain_grace(self.drain_grace);
-        run_within(&spec, &within)
-            .ok()
-            .and_then(|outcome| outcome.status)
-            .is_some_and(|status| status.success())
+        crate::exec::answers(bin, args, &self.env, self.answer_within, self.drain_grace)
     }
 }
 
 /// The names ctxloom knows container runtimes by, in preference order.
-const RUNTIMES: [&str; 2] = ["docker", "podman"];
+pub(crate) const RUNTIMES: [&str; 2] = ["docker", "podman"];
 
 impl ContainerRuntimes for HostRuntimes {
     fn known(&self) -> Vec<String> {
@@ -108,6 +120,10 @@ impl ContainerRuntimes for HostRuntimes {
         ))
     }
 
+    fn shared_fs(&self, runtime: &str, image: &str) -> String {
+        self.probe_shared_fs(runtime, image)
+    }
+
     fn installed(&self) -> Vec<RuntimeFacts> {
         RUNTIMES
             .iter()
@@ -119,12 +135,5 @@ impl ContainerRuntimes for HostRuntimes {
                 })
             })
             .collect()
-    }
-
-    fn image_present(&self, runtime: &str, image: &str) -> bool {
-        RUNTIMES.contains(&runtime)
-            && self
-                .find(runtime)
-                .is_some_and(|bin| self.answers(&bin, &["image", "inspect", image]))
     }
 }

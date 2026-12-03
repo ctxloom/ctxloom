@@ -69,6 +69,14 @@ impl Library {
         })
     }
 
+    /// `isolation.base`: where the agent containers' image comes from, or
+    /// none where the project does not say.
+    pub fn image_base(&self, flags: &Flags) -> Outcome<Option<String>> {
+        self.run(flags, |p| {
+            Ok(Some(p.config.text("isolation.base")).filter(|base| !base.is_empty()))
+        })
+    }
+
     /// `companion list`.
     pub fn companion_list(&self, flags: &Flags) -> Outcome<Vec<CompanionRow>> {
         self.run(flags, |p| Ok(p.companion_list()))

@@ -42,7 +42,9 @@
     ],
     "command": "vim"
   },
-  "isolation_base": "ctxloom",
+  "isolation": {
+    "base": "ctxloom"
+  },
   "llm": {
     "configs": {
       "claude-code": {

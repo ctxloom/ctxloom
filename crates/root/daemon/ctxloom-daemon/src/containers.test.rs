@@ -18,7 +18,11 @@ fn the_stores_file_and_the_seal_keys_directory_are_masked_by_their_owners_names(
         .file(&format!("{HOME}/{}", ctxloom_store_sqlite::FILE_NAME), "x")
         .dir(&format!("{HOME}/{}", ctxloom_sealing::KEYS_DIR));
     let planned = mount_selection(Path::new(HOME), Arc::new(tree))
-        .check(RunShape::Project { project: "/h" }, ProjectMaps::empty())
+        .check(
+            RunShape::Project { project: "/h" },
+            ProjectMaps::empty(),
+            None,
+        )
         .expect("plan");
     let masked: Vec<&str> = planned.plan.masks.iter().map(|m| m.dst.as_str()).collect();
     assert!(
@@ -40,7 +44,7 @@ fn a_container_child_on_a_machine_with_no_engine_is_refused_and_started_nowhere(
     let empty = rooted.root().display().to_string();
     let fs: Arc<dyn file_system::Fs> = Arc::new(rooted);
     let env = Arc::new(process_env::EnvSnapshot::of([("PATH", empty.as_str())]));
-    let launcher = super::container_launcher(Path::new(HOME), &fs, &env);
+    let launcher = super::container_launcher((Path::new(HOME), Path::new(HOME)), &fs, &env);
     let launch = Launch::new(
         LaunchKind::Child,
         "opencode",

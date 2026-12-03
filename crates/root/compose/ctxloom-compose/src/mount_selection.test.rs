@@ -44,7 +44,11 @@ fn the_private_state_list_reaches_the_mount_table_from_compose() {
     }
     let (_, selection) = selection(tree, "ctxloom.db", "keys");
     let planned = selection
-        .check(RunShape::Project { project: "/w/p" }, ProjectMaps::empty())
+        .check(
+            RunShape::Project { project: "/w/p" },
+            ProjectMaps::empty(),
+            None,
+        )
         .expect("plan");
     for pattern in PRIVATE_STATE_PATTERNS {
         let name = pattern.strip_prefix('/').unwrap_or("x.lock");
@@ -71,7 +75,11 @@ fn the_mask_set_is_built_from_the_owners_constants_in_compose() {
         .dir(&format!("{HOME}/daemon"));
     let (_, selection) = selection(tree, "renamed.db", "seals");
     let planned = selection
-        .check(RunShape::Project { project: "/h" }, ProjectMaps::empty())
+        .check(
+            RunShape::Project { project: "/h" },
+            ProjectMaps::empty(),
+            None,
+        )
         .expect("plan");
     let mut masked: Vec<&str> = planned.plan.masks.iter().map(|m| m.dst.as_str()).collect();
     masked.sort();
@@ -101,7 +109,11 @@ fn the_layer_list_is_built_here_so_a_gitfile_project_gets_its_common_git_dir() {
         .dir("/w/lp/.ctxloom");
     let (_, selection) = selection(tree, "ctxloom.db", "keys");
     let planned = selection
-        .check(RunShape::Project { project: "/w/lp" }, ProjectMaps::empty())
+        .check(
+            RunShape::Project { project: "/w/lp" },
+            ProjectMaps::empty(),
+            None,
+        )
         .expect("plan");
     let layer = planned
         .plan
@@ -128,6 +140,7 @@ fn the_maps_given_are_the_maps_chosen() {
         .check(
             RunShape::Project { project: "/w/p" },
             ProjectMaps::of(vec![map]),
+            None,
         )
         .expect("plan");
     assert_eq!(planned.chosen.maps.iter().count(), 1);
@@ -143,11 +156,13 @@ fn check_writes_nothing_and_prepare_makes_the_leaves_and_plans_again() {
     let tree = project(FakeTree::new(), "/w/p").writable(OnCreate::Make);
     let (tree, selection) = selection(tree, "ctxloom.db", "keys");
     let run = RunShape::Project { project: "/w/p" };
-    let checked = selection.check(run, ProjectMaps::empty()).expect("check");
+    let checked = selection
+        .check(run, ProjectMaps::empty(), None)
+        .expect("check");
     assert!(!checked.plan.ensure.is_empty());
     assert!(tree.made().is_empty(), "a dry run writes nothing");
     let prepared = selection
-        .prepare(run, ProjectMaps::empty())
+        .prepare(run, ProjectMaps::empty(), None)
         .expect("prepare");
     assert!(prepared.plan.ensure.is_empty());
     assert_eq!(tree.made().len(), checked.plan.ensure.len());
@@ -168,9 +183,57 @@ fn a_refusal_of_the_plan_is_returned_coded() {
         .check(
             RunShape::Project { project: "/w/p" },
             ProjectMaps::of(vec![map]),
+            None,
         )
         .expect_err("refused");
     assert_eq!(err.code(), "isolation-ports-map-source-missing");
 }
 
 use coded_diagnostic::Diagnostic as _;
+
+const SESSION_HOME: &str = "/h/.ctxloom/projects/calm-otter/sessions/kid/home";
+
+// A contained child's prepared home is mounted: that one directory, rw, at
+// its identity path. Nothing above it in the ctxloom home is, and the home's
+// sensitive entries stay out.
+#[test]
+fn a_session_home_is_mounted_alone_and_nothing_above_it() {
+    let tree = project(FakeTree::new(), "/w/p").dir(SESSION_HOME);
+    let (_, selection) = selection(tree, "ctxloom.db", "keys");
+    let planned = selection
+        .check(
+            RunShape::Project { project: "/w/p" },
+            ProjectMaps::empty(),
+            Some(Path::new(SESSION_HOME)),
+        )
+        .expect("plan");
+    let homed: Vec<_> = planned
+        .plan
+        .mounts
+        .iter()
+        .filter(|m| m.src.starts_with(HOME))
+        .collect();
+    assert_eq!(homed.len(), 1, "{homed:?}");
+    assert_eq!(
+        (
+            homed[0].src.as_str(),
+            homed[0].dst.as_str(),
+            homed[0].access
+        ),
+        (SESSION_HOME, SESSION_HOME, Access::Rw)
+    );
+}
+
+#[test]
+fn a_session_home_that_is_gone_refuses_the_plan() {
+    let tree = project(FakeTree::new(), "/w/p");
+    let (_, selection) = selection(tree, "ctxloom.db", "keys");
+    let err = selection
+        .check(
+            RunShape::Project { project: "/w/p" },
+            ProjectMaps::empty(),
+            Some(Path::new(SESSION_HOME)),
+        )
+        .expect_err("refused");
+    assert_eq!(err.code(), "isolation-ports-session-home-unavailable");
+}

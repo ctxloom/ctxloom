@@ -158,6 +158,7 @@ fn run_script(
                 project: project.to_str().expect("utf8"),
             },
             ProjectMaps::of(maps),
+            None,
         )
         .unwrap_or_else(|e| panic!("{test}: the plan was refused: {e}"));
     let spec = ContainerSpec::agent(AgentSpec {

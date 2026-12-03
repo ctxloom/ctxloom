@@ -477,7 +477,7 @@ pub(crate) fn child_output_root(
 /// The library of the project at `project_dir`, as a ctxloom process
 /// there would build it: `env` with the project as its root and the
 /// daemon's home as its home.
-fn child_library(
+pub(crate) fn child_library(
     home: &Path,
     temp: &Path,
     project_dir: &str,

@@ -527,41 +527,6 @@ fn test_an_export_s_recorded_source_is_spelled_as_its_answer_spells_it() {
     );
 }
 
-// An ask's `allow-always` writes the config of the project the ask is of,
-// at that project's registered root, wherever its caller stands; every
-// other write stands where its caller does.
-#[test]
-fn test_allow_tool_writes_at_the_registered_root_of_its_parent() {
-    use super::LibraryWriteRequest;
-    let mut allow = daemon_proto::v1::AllowToolRequest {
-        etag: "6".to_string(),
-        ..Default::default()
-    };
-    allow.set_target("projects/amber-quiet-heron".to_string());
-    assert_eq!(allow.target(), "projects/amber-quiet-heron");
-    assert_eq!(allow.parent, "projects/amber-quiet-heron");
-    assert_eq!(allow.etag(), "6");
-    assert!(allow.at_registered_root());
-    assert!(!daemon_proto::v1::UpdateConfigRequest::default().at_registered_root());
-}
-
-// The environment a write at a registered root is made in names no project
-// root of its own, so the project's directory finds the project.
-#[test]
-fn test_a_write_at_a_registered_root_drops_the_variables_naming_a_root() {
-    let var = |name: &str| daemon_proto::v1::EnvVar {
-        name: name.to_string(),
-        value: "/elsewhere".to_string(),
-    };
-    let env = daemon_proto::v1::EnvVars {
-        vars: vec![var("CTXLOOM_ROOT"), var("PATH"), var("CTXLOOM_ROOT_PINNED")],
-    };
-    let kept = super::unrooted(Some(&env)).unwrap();
-    let names: Vec<&str> = kept.vars.iter().map(|v| v.name.as_str()).collect();
-    assert_eq!(names, ["PATH"]);
-    assert!(super::unrooted(None).is_none());
-}
-
 // A retry of a write done answers the token and the place of the path it
 // changed, in the tree its record names (not another observed beside it).
 #[test]

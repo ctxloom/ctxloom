@@ -992,18 +992,18 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-once"
       And the frame's row for "brisk-copper-moth" shows the state "idle"
 
-    Scenario: allow-always applies at once, with no confirmation, and the frame says which rule was written
-      # new: DRAFT (owner ruling 2026-12-02: on asks in top, drop the confirm). The CLI's
-      # `session approvals answer` keeps its preview and its [y/N].
+    Scenario: allow-always answers at once, with no confirmation, and the engine is told to keep the rule in claude's local settings
+      # new: DRAFT (owner ruling 2026-12-02: on asks in top, drop the confirm; claude stores
+      # the rule, so ctxloom writes none: the answer carries updatedPermissions, destination
+      # localSettings).
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       When I start "ctxloom top --format text" in a terminal and read its frames
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "3"
-      Then the file ".ctxloom/config.yaml" contains "Bash(rm -rf build/)"
-      And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
-      And the frame shows ".ctxloom/config.yaml" and "Bash(rm -rf build/)" and "answered allow-always"
+      Then the child's engine was told to run the tool, and to keep "Bash(rm -rf build/)" in claude's local settings
+      And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-always"
 
     Scenario: An ask of another project's session is answered from top, through its own project
@@ -1017,17 +1017,17 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the child's engine was told to run the tool
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-once"
 
-    Scenario: allow-always of another project's ask writes its rule into that project, and nothing is said outside the frames
-      # new: DRAFT; the rule takes effect where the asking agent's project defines it.
+    Scenario: allow-always of another project's ask is answered through its own project, and nothing is said outside the frames
+      # new: DRAFT; the engine of the asking session is told the rule, and claude stores it.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
       When I start "ctxloom top --format text" in a terminal and read its frames
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "3"
-      Then the file ".ctxloom/config.yaml" of the project "api" contains "Bash(rm -rf build/)"
+      Then the child's engine was told to run the tool, and to keep "Bash(rm -rf build/)" in claude's local settings
+      And the file ".ctxloom/config.yaml" of the project "api" does not contain "Bash(rm -rf build/)"
       And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
-      And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
       When I press "q"
       Then nothing was written outside the frames
 
@@ -1104,7 +1104,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the child's engine was told to run the tool
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-once"
 
-    Scenario: allow-always from a directory in no ctxloom project writes the rule into the ask's project
+    Scenario: allow-always from a directory in no ctxloom project is answered through the ask's project
       # new: DRAFT.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
@@ -1113,9 +1113,8 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "3"
-      Then the file ".ctxloom/config.yaml" of the project "api" contains "Bash(rm -rf build/)"
-      # The rule is the daemon's write (owner ruling 2026-11-30): top's process writes no file.
-      And the daemon's log says it served "AllowTool"
+      Then the child's engine was told to run the tool, and to keep "Bash(rm -rf build/)" in claude's local settings
+      And the file ".ctxloom/config.yaml" of the project "api" does not contain "Bash(rm -rf build/)"
 
     Scenario: An answer to an ask that was settled meanwhile is said on the screen, and nothing else changes
       # new: DRAFT; the refusal is `approvals-approval-settled`'s.

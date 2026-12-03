@@ -21,38 +21,6 @@ pub trait LibraryWriteRequest: daemon_proto::CarriesMut {
     /// sequence, as a decimal), sent back with the apply; empty with
     /// `--yes` or for a write that takes none (a create).
     fn etag(&self) -> &str;
-    /// Whether the write lands in the registered root of the project its
-    /// target names, wherever the caller stands: a write whose project is
-    /// not the caller's (an ask's `allow-always` of another project).
-    fn at_registered_root(&self) -> bool {
-        false
-    }
-}
-
-/// `AllowTool` writes the config of the asking agent's project, named by
-/// `parent`; its root is the registered one, never the caller's directory.
-impl LibraryWriteRequest for v1::AllowToolRequest {
-    fn target(&self) -> &str {
-        &self.parent
-    }
-    fn set_target(&mut self, target: String) {
-        self.parent = target;
-    }
-    fn set_request_id(&mut self, id: String) {
-        self.request_id = id;
-    }
-    fn request_id(&self) -> &str {
-        &self.request_id
-    }
-    fn validate_only(&self) -> bool {
-        self.validate_only
-    }
-    fn etag(&self) -> &str {
-        &self.etag
-    }
-    fn at_registered_root(&self) -> bool {
-        true
-    }
 }
 
 /// Each write request's target, as its message names it.

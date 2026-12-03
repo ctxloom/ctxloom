@@ -3515,9 +3515,7 @@ tick so a key is never kept waiting on the watch; the events the watch already h
 painting and crossterm keys on the alternate screen); the text seam
 (`CTXLOOM_TEST_TERMINAL`, frames ended by `---`, keys named a line each on
 stdin) draws the same `Frame` as plain lines, each ended by a line `keys: <n>` (the input lines the loop has consumed, `Display::consumed`; a line read is drawn for even when it changes nothing), so a step that sent a key waits for the first frame whose count covers it, never for "the next frame", which the state timer's own redraw may be. An answer is
-`session approvals answer`'s, as the user and in its order (the ask checked
-waiting, an allow-always's rule written first, a rule kept for
-an ask settled meanwhile said); `top` asks nothing before it (owner ruling 2026-12-02: key `3` applies at once, and the status line says `<ask>: answered allow-always, wrote <rule> to <file>`; only the CLI previews and asks `[y/N]`); the caller that answers is made at the first
+`session approvals answer`'s, as the user; `top` asks nothing before it (owner ruling 2026-12-02: key `3` answers allow-always at once, and the status line says `<ask>: answered allow-always`; claude stores the rule); the caller that answers is made at the first
 answer, so `top` reaches no daemon and makes no project to draw. Waiting on an
 ask is a row's STATE (owner ruling 2026-11-24): the state cell of a live session
 with a waiting ask says `ASK` after an icon (`ASK x2` when two wait; the raised
@@ -3525,7 +3523,7 @@ hand `screen::ICON_UTF8`, two columns wide, where the locale is UTF-8, else
 `!`, `ICON_ASCII`; the display chooses it, `Screen::with_icon`, and the text seam
 always says `!`), in place of its own state word, and there is no ASKS column.
 THE TABLE LABELS BY TITLE, AND DETAILS HOLD THE REST (owner 2026-11-30, DRAFT words): the columns are `NAME STATE AGENT HARP`. NAME is the session's label (`screen::label_of`: its title, else its first prompt cut at 40 characters, else its harp; the tree's indent kept); HARP is the harp in a quiet tone, left empty where the label is the harp. Profiles, engine and owner left the table. `d` or Enter opens the selected session's DETAILS in the reading pane's place (`Frame.details`, drawn by the text seam as `--- details of <harp>` and its lines, which replace the asks and log sections; the display wraps long values), Esc closes them, and they follow the selection. They say the `Session` as the watch pushed it (no further call): title first, first prompt, full name, state with its age, agent, engine, profiles, tags, owner, children, started, ended, native session, project root, output folder, the grant's MCP servers and permissions, last failure and the waiting asks. The incarnation is no field of `Session`, so it is not shown. The on-screen filter `name=<text>` matches the title, the first prompt or the harp (case-insensitively, as a substring), and `--sort name` orders by the label. The harness names a row by its HARP column (`harp_of`), and the seam's `highlighted:` line names harps (`Frame.harps`).
-SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its urgency (`inform` if left empty, `wake`, `steer`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`: the `SendMessage`, `CloseSession` and `StopSession` RPCs), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default urgency is `inform` for every target (every session supports it); the daemon's own refusals for a wake or steer the target cannot take are shown as they are. The `allow-always` rule write of an answer is the daemon's `AllowTool` (below, Approvals): `top`'s process writes no file. `top` applies in one call (planned and applied, an empty etag).
+SESSION KEYS (owner 2026-11-30, DRAFT words): on the selected session, as the user, `m` asks the message's text then its urgency (`inform` if left empty, `wake`, `steer`), `c` asks `close <harp>? [y/N]` and `x` asks `stop <harp>? [y/N]` (the default is no; they destroy nothing, so the plain build has them too). Each is ONE `daemon_api_client::ChildWrites` call by the session's FULL name (`send_as`, `close`, `stop`: the `SendMessage`, `CloseSession` and `StopSession` RPCs), made through `TopAnswers::{send, close, stop}`, so `top` run where no project is still reaches it; the status line says what the CLI says (`<id> recorded`, `closed`, `its run asked to stop`) or the refusal's words. The default urgency is `inform` for every target (every session supports it); the daemon's own refusals for a wake or steer the target cannot take are shown as they are. `top`'s process writes no file.
 THE LOG SCROLLS (owner 2026-11-30, DRAFT help text): Tab cycles the focus table, asks, log; the asks are skipped (and the asks pane is not drawn, and `1-9 answer` is not hinted) while the selected session has no ask, so the asks arriving brings all three back (`Frame.asks_waiting`; the seam still holds the asks section). With the log focused PgUp/PgDn move a page of entries (a third of the terminal's height, 8 until it is told), Home goes to the oldest, End to the newest, Up/Down one entry; the mouse wheel (crossterm mouse capture, `Tui::take`) scrolls the log whatever has the focus. A log scrolled back HOLDS its view per session (`Screen::log_end`: the entries in view and how many existed when it was left) and ends with a `↓ N new` line counting what arrived since; End, or paging to the newest, follows again. The screen keeps every entry the watch sent (the watch opens each log from its first entry, so no `log_from_seq` resume is needed for older ones); the seam names the keys `pgup`, `pgdn`, `home`, `end`. The asks pane lists the selected session's waiting asks first (the one the
 digit keys answer is marked `>`, as the table marks its row), then at most
 `SETTLED_SHOWN` (3) settled ones, newest first, each `<ask> <state> <option>
@@ -3824,9 +3822,11 @@ coordinator reaches the approvals domain; the user allowlist adds
 `ctxloom mcp serve` offers `approval_prompt` (`TOOL_NAMES` 10;
 description `tools/approval_prompt.md`): `CreateApproval`, then
 `WaitApproval`, answered in claude's verified shape (P0):
-`{"behavior":"allow","updatedInput":<input>}`, with the session rule
-(`updatedPermissions`, destination `session`) for allow-session and
-allow-always, or `{"behavior":"deny","message"}` (the user's message, else
+`{"behavior":"allow","updatedInput":<input>}`, with the rule
+(`updatedPermissions`, `mcp_server::approval::rule_for`) for allow-session
+(destination `session`) and for allow-always (destination `localSettings`:
+claude itself writes the repo's `.claude/settings.local.json`, repo-wide and
+not per agent, and honours it on later runs; verified on claude 2.1.334), or `{"behavior":"deny","message"}` (the user's message, else
 `mcp-server-approval-denied`, `-expired`, `-denied-at-once`). A
 cancelled call is withdrawn with claude's reason and answered nothing (rmcp
 drops it). claude's `server/discover` (a string id, before `initialize`)
@@ -3836,28 +3836,21 @@ is answered `{}` by the server's own reader of its input
 `session approvals [<harp>]` lists this project's waiting asks (text form
 texts.md §6; its words, claude's option labels and `trust`'s text
 are session-cli's catalog, `session_cli::text::Text`, ruling after U4); `session approvals answer <ask|harp> <option>
-["<message>"] [--yes]` names an ask by its name, or by its asking session's
+["<message>"]` names an ask by its name, or by its asking session's
 harp while exactly one waits (`daemon-api-contract-approval-ambiguous` naming each,
 `daemon-api-contract-approval-none-waiting`: client-side), and sends the ask's
 full name to the `AnswerApproval` RPC (below, "THE SESSION ACTIONS ARE RPCs"); the
 approvals domain's refusal of a settled ask or an option not offered is typed,
 with its fields, as the daemon coded it.
-An `allow-always` of a claude ask writes its rule into the asking agent's
-`agents.<a>.engines.<e>.permissions` `allow` (`Library::allow_always`, served
-as the library write `AllowTool`: `library_api::served_writes::allow_tool`, one
-`ReplaceFile` of the config layer, previewed with `validate_only` for its etag
-and applied against it; owner ruling 2026-11-30, every interaction of the
-console UI with shared state goes through the daemon, a VS Code extension
-being an alternate UI) WHERE IT TAKES EFFECT (owner ruling after U4): a project's agent replaces
-the home's of the same name whole, so into the project's definition when
-the project defines the agent, else the home's (defined by neither, the
-project's); from that definition's own document for the engine, else the
-effective one, which is then its engine's default (so `defaultMode` is
-kept); the preview names the file. Q3's order: the ask checked
-waiting, the rule written, then the ask answered; off a terminal without
-`--yes` it previews (exit 17 under `--detailed-exitcode`), at one it asks
-`[y/N]`; a rule written for an ask settled meanwhile stays,
-`daemon-api-contract-approval-rule-kept` (exit 48).
+An `allow-always` of a claude ask is STORED BY CLAUDE, never by ctxloom (owner ruling 2026-12-02,
+after a live probe on claude 2.1.334: claude's permission prompt gets only
+`{tool_name, input, tool_use_id}`, and an answer's `updatedPermissions` with destination
+`localSettings` is written by claude into `<repo>/.claude/settings.local.json`; a `ruleContent`
+of null is silently NOT stored and an omitted one stores the bare tool name, so
+`rule_for` sends neither: an option whose rule has no tool and content carries no
+`updatedPermissions`). ctxloom has no `AllowTool` RPC, no config write for an ask, no
+preview, no `--yes` on `session approvals answer`: the ask is just answered. opencode has no
+allow-always: its asks are relayed as ACP offers them and nothing is stored.
 AN ASK IS ANSWERED IN ITS OWN PROJECT, whatever project, or none, the command or
 `ctxloom top` runs from (owner 2026-11-30: `approvals_caller` makes
 `Caller::user_anywhere` where the directory is in no project, which names an
@@ -3865,13 +3858,7 @@ ask by its full name alone and refuses a bare `ask-...` name or a harp with
 `daemon-api-contract-approval-needs-project`, whose fix names the full
 name): `session approvals answer` takes the ask's
 full name `projects/{p}/approvals/{ask}` (`Caller::approval`; the bare
-`ask-...` name and a session's harp are still this project's), and an
-`allow-always` writes its rule under the root of the ASK's project: the client
-sends `AllowTool` with `parent` the ask's project (`ApprovalAnswers::allow_tool`),
-and the daemon writes at that project's REGISTERED root, never the caller's
-directory or a `CTXLOOM_ROOT` of its environment
-(`LibraryWriteRequest::at_registered_root`), into that project's definition of
-the agent, else the home's. No process of a frontend builds a library for it. `top`'s screen
+`ask-...` name and a session's harp are still this project's). No process of a frontend builds a library for it. `top`'s screen
 answers each ask through its name the same way. A new session's chosen name may not begin `ask-`
 (`sessions::validate_session_name`, `sessions-harp-invalid` reason
 `reserved`, refused by the caller before anything is written); an existing

@@ -115,7 +115,7 @@ Each ask is listed under the root of its session tree, with its name
 offers. Answer it by its name, or by the asking session's harp while that
 session has exactly one ask waiting:
 
-    ctxloom session approvals answer <ask|harp> <option> ["<message>"] [--yes]
+    ctxloom session approvals answer <ask|harp> <option> ["<message>"]
 
 Only you answer: ctxloom gives agents no tool that answers an ask. A claude
 ask offers four options, built by ctxloom from the rule the ask implies, the
@@ -125,27 +125,22 @@ Write, Edit, MultiEdit and NotebookEdit):
 - `allow-once`: run it, this once.
 - `allow-session`: run it, and the same call again, unasked, for the rest of
   the session. claude keeps the rule; nothing is written.
-- `allow-always`: as `allow-session`, and the rule is also written into the
-  asking agent's `agents.<agent>.engines.claude-code.permissions` `allow`, so
-  every later launch carries it (see below).
+- `allow-always`: run it, and the same call again, unasked, from now on. claude
+  itself stores the rule, in the repo's `.claude/settings.local.json`
+  (repo-wide, not per agent), from the answer ctxloom gives it; ctxloom writes
+  no config and asks nothing before it answers, in `ctxloom top` (key `3`) or
+  in `session approvals answer`. opencode has no `allow-always`.
 - `deny`: do not run it. A message, when you give one, is said to the model.
 
 Any other tool's ask offers `allow-once` and `deny` alone. An answer to an
 ask already settled (answered, expired or withdrawn) is refused.
 
-**Where `allow-always` writes.** The rule goes where it takes effect. A
-project's definition of an agent replaces the home's of the same name whole,
-so the rule is written into the project's config when the project defines
-the agent, and into the home's otherwise. It starts from that definition's
-own permissions document for the engine, and one with none starts from the
-engine's default (`{defaultMode: acceptEdits}` on claude-code), so nothing
-of that is lost. It is a config write like any other: it previews first,
-naming the file (off a terminal without `--yes`; exit 17 under
-`--detailed-exitcode`), asks `[y/N]` at a terminal, and applies with
-`--yes`. In `ctxloom top`, key `3` skips all of that: it applies at once and
-the status line names the rule and the file written. The config is written before the ask is answered; if the ask was
-settled meanwhile (it expired, say), the written rule stays and the command
-says so (exit 48).
+**Where `allow-always` lives.** In claude's own file,
+`<repo>/.claude/settings.local.json` (`permissions.allow`), written by claude
+when ctxloom's answer to its permission prompt carries the rule with
+destination `localSettings`. It is not in ctxloom's config, and a rule claude
+stored applies to every agent run in that repo. To take one back, remove it from
+that file.
 
 **An ask that is withdrawn.** When the asking turn is interrupted (a steer),
 claude cancels its call and the ask is withdrawn at once: it is listed no

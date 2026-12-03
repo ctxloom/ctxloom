@@ -34,11 +34,9 @@ fn the_listing_and_the_trust_lines_are_said_as_before() {
     assert_eq!(
         Text::LabelAllowAlways {
             rule: t("Bash(rm -rf build/)"),
-            agent: t("default"),
-            engine: t("claude-code"),
         }
         .said(),
-        "Always allow Bash(rm -rf build/): writes it into agents.default.engines.claude-code.permissions (previewed first)"
+        "Always allow Bash(rm -rf build/): claude keeps it in this repo's .claude/settings.local.json"
     );
     assert_eq!(
         Text::AskUnderUntil {

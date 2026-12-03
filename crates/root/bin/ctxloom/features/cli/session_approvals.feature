@@ -17,7 +17,7 @@ Feature: session approvals — a child's permission ask, answered by the user
   Surfaces covered here:
 
     ctxloom session approvals [<harp>]                          (bare: lists this project's waiting asks)
-    ctxloom session approvals answer <ask|harp> <option> ["<message>"] [--yes]
+    ctxloom session approvals answer <ask|harp> <option> ["<message>"]
 
   AN ASK'S NAME is `ask-` and a harp of its own (`ask-tidy-wren`), minted
   when it is asked and shown in the listing; no session's name can begin
@@ -33,24 +33,19 @@ Feature: session approvals — a child's permission ask, answered by the user
     allow-once      run it, this once
     allow-session   run it, and the same call again, unasked, for the rest of
                     the session (claude keeps the rule; nothing is written)
-    allow-always    run it, the same call for the rest of the session, and
-                    write the rule into the asking agent's
-                    `agents.<a>.engines.claude-code.permissions` `allow`, so
-                    every later launch carries it: previewed first, as any
-                    config write is, and applied with `--yes`
+    allow-always    run it, and the same call again, unasked, from now on:
+                    claude itself stores the rule, in the repo's
+                    `.claude/settings.local.json` (repo-wide, not per agent),
+                    from the answer ctxloom gives it; ctxloom writes no
+                    config, and asks nothing before it answers
     deny            do not run it; the message, when given, is said to the
                     model
 
   The rule is the tool and its exact input: `Bash(<command>)` for Bash, and
   `<Tool>(<path>)` for a tool that takes a file's path (Read, Write, Edit,
   MultiEdit, NotebookEdit). Any other tool's ask offers `allow-once` and
-  `deny` alone. `allow-always` writes where it takes effect: into the
-  project's definition of the agent when the project defines it (which
-  replaces the home's of the same name whole), else into the home's; it
-  starts from that definition's own permissions document, and one with none
-  starts from its engine's default one, so nothing of that is lost; and the config is written before the ask is
-  answered, so an ask that is settled in between keeps the written rule and
-  says so.
+  `deny` alone. opencode has no `allow-always`: its asks offer only what
+  its own protocol does, relayed as it gives them, and nothing is stored.
 
   IN TIME. An ask waits for its engine's `engines.<e>.approval_timeout`, a
   span (`90s`, `5m`), 300 seconds when unset; then it is denied, and the
@@ -157,6 +152,7 @@ Feature: session approvals — a child's permission ask, answered by the user
         | answer         | told                                                                         |
         | allow-once     | to run the tool                                                              |
         | allow-session  | to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session |
+        | allow-always   | to run the tool, and to keep "Bash(rm -rf build/)" in claude's local settings |
         | deny "not yet" | not to run it, with the message "not yet"                                    |
 
     Scenario: An ask is answered by its own name
@@ -310,80 +306,27 @@ Feature: session approvals — a child's permission ask, answered by the user
       And the refusal is "approvals-approval-settled"
       And the output contains "expired"
 
-  Rule: allow-always writes its rule into the agent's permissions, previewed first
+  Rule: allow-always is stored by claude, not by ctxloom
 
-    Scenario: Off a terminal, allow-always previews the config it would write, and changes nothing
-      # new: an "always" persists into ctxloom's config, with a preview.
+    Scenario: allow-always answers at once, and the engine is told to keep the rule in claude's local settings
+      # new: owner ruling 2026-12-02, after a live probe on claude 2.1.334; the answer carries
+      # updatedPermissions with destination localSettings; claude writes
+      # <repo>/.claude/settings.local.json itself.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session approvals answer brisk-copper-moth allow-always --format json --detailed-exitcode"
-      Then the command exits with code 17
-      And the output reports "applied" as "false"
-      And the output reports "apply" containing "--yes"
-      And the output contains ".ctxloom/config.yaml"
-      And the output contains "agents.default.engines.claude-code.permissions"
-      And the output contains "Bash(rm -rf build/)"
-      And the output contains "acceptEdits"
-      And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
-      And an ask is still waiting under "amber-quiet-heron"
-
-    Scenario: allow-always with --yes writes the rule over the engine's default document, runs the tool, and every later launch carries it
-      # new: an "always" persists into ctxloom's config.
-      Given an initialized ctxloom project
-      And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session approvals answer brisk-copper-moth allow-always --yes"
+      When I run "ctxloom session approvals answer brisk-copper-moth allow-always --format text"
       Then the command succeeds
-      And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
+      And the output contains "answered allow-always"
+      And the child's engine was told to run the tool, and to keep "Bash(rm -rf build/)" in claude's local settings
       And no ask is waiting under "amber-quiet-heron"
-      And the file ".ctxloom/config.yaml" contains "Bash(rm -rf build/)"
-      And the file ".ctxloom/config.yaml" contains "defaultMode: acceptEdits"
-      # The rule is the daemon's write (owner ruling 2026-11-30): this process writes no file.
-      And the daemon's log says it served "AllowTool"
-      When I run "ctxloom agent show default --format json"
-      Then the command succeeds
-      And the output contains "Bash(rm -rf build/)"
 
-    Scenario: allow-always writes into the project's definition of the agent, which replaces the home's
-      # new: where an "always" is written (owner ruling after U4: where it takes effect).
+    Scenario: allow-always writes no ctxloom config, and previews nothing
+      # new: ctxloom's own storage of an "always" is gone.
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
-        """
-        schema_version: 9
-        agents:
-          default:
-            engines:
-              claude-code:
-                permissions:
-                  defaultMode: default
-        """
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session approvals answer brisk-copper-moth allow-always --yes"
+      When I run "ctxloom session approvals answer brisk-copper-moth allow-always --format json"
       Then the command succeeds
-      And the file ".ctxloom/config.yaml" contains "Bash(rm -rf build/)"
-      And the file ".ctxloom/config.yaml" contains "defaultMode: acceptEdits"
-      And the home file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
-      And the home file ".ctxloom/config.yaml" contains "defaultMode: default"
-
-    Scenario: allow-always writes into the home's definition of the agent when the project defines none
-      # new: where an "always" is written (owner ruling after U4: where it takes effect).
-      Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
-        """
-        schema_version: 9
-        agents:
-          default:
-            engine: claude-code
-            engines:
-              claude-code:
-                permissions:
-                  defaultMode: default
-        """
-      And the project's config defines no agent of its own
-      And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session approvals answer brisk-copper-moth allow-always --yes"
-      Then the command succeeds
-      And the home file ".ctxloom/config.yaml" contains "Bash(rm -rf build/)"
-      And the home file ".ctxloom/config.yaml" contains "defaultMode: default"
+      And the output reports "state" as "answered"
       And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
 
   Rule: Each engine is asked through its own hook point

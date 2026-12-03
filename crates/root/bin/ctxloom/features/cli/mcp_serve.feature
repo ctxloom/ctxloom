@@ -159,7 +159,7 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
         | who                                                                                 | answer                                                                                     |
         | Alice runs "ctxloom session approvals answer brisk-copper-moth allow-once"          | {"behavior":"allow"} with the input unchanged                                              |
         | Alice runs "ctxloom session approvals answer brisk-copper-moth allow-session"       | {"behavior":"allow"} with the input unchanged, and a session rule for "Bash" "rm -rf build/" |
-        | Alice runs "ctxloom session approvals answer brisk-copper-moth allow-always --yes"  | {"behavior":"allow"} with the input unchanged, and a session rule for "Bash" "rm -rf build/" |
+        | Alice runs "ctxloom session approvals answer brisk-copper-moth allow-always"        | {"behavior":"allow"} with the input unchanged, and a local settings rule for "Bash" "rm -rf build/" |
         | Alice runs 'ctxloom session approvals answer brisk-copper-moth deny "not yet"'      | {"behavior":"deny"} with the message "not yet"                                             |
         | Alice runs "ctxloom session approvals answer brisk-copper-moth deny"                | {"behavior":"deny"}, saying the user denied it                                             |
 

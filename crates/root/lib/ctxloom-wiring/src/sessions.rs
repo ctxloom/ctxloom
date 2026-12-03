@@ -67,8 +67,7 @@ impl session_cli::Asking for TrustTerminal {
 }
 
 /// The person at `ctxloom top`'s screen answering an ask: what `session
-/// approvals answer` does, an `allow-always`'s rule written first, by the
-/// daemon, and shown before it is.
+/// approvals answer` does.
 struct TopAnswering<'a, A> {
     /// The daemon's caller, made when the first answer is given: `top`
     /// starts no daemon and makes no project, so nothing reaches one before.
@@ -182,57 +181,13 @@ impl<
     fn answer(&self, ask: &daemon_proto::v1::Approval, option: &str) -> Result<String, String> {
         let ask_id = daemon_api_client::ask_of(ask).to_string();
         let answers = self.answers_of()?;
-        // The order of `session approvals answer` (Q3): the ask is checked
-        // waiting, the rule written, then the ask answered. Top asks nothing
-        // before the write: the answer's words say what was written.
-        let writes_rule = ask
-            .options
-            .iter()
-            .any(|o| o.id == option && o.kind == "allow_always" && !o.rule.is_empty());
-        let mut kept = None;
-        if writes_rule {
-            let current = self
-                .runtime
-                .block_on(answers.approval(&ask.name))
-                .map_err(|error| self.catalog.message(&error))?;
-            if let Some(settled) = daemon_api_client::settled_refusal(&current) {
-                return Err(self.catalog.message(&settled));
-            }
-            let rule = ask
-                .options
-                .iter()
-                .find(|o| o.id == option)
-                .map(|o| o.rule.clone())
-                .unwrap_or_default();
-            // The write is planned and applied in this one call.
-            kept = Some(session_cli::AlwaysPlan::of(
-                self.runtime
-                    .block_on(answers.allow_tool(ask, &rule, Some("")))
-                    .map_err(|error| self.catalog.message(&error))?,
-            ));
-        }
+        // Nothing is written first: claude keeps an `allow-always`'s rule
+        // itself, from the answer the engine is given.
         match self.runtime.block_on(answers.answer(ask, option, "")) {
-            Ok(_) => Ok(match &kept {
-                Some(plan) => format!(
-                    "{ask_id}: answered {option}, wrote {} to {}",
-                    plan.rule, plan.path
-                ),
-                None => format!("{ask_id}: answered {option}"),
-            }),
-            Err(error) => Err(match (daemon_api_client::settled_of(&error), kept) {
-                // The rule written for an ask settled meanwhile stays, and is said.
-                (Some((ask_id, how)), Some(plan)) => self.catalog.message(
-                    &daemon_api_client::CallError::Refused(daemon_api_client::Rejection::Api(
-                        daemon_api_client::ApiRejection::ApprovalRuleKept {
-                            ask_id,
-                            how,
-                            rule: plan.rule,
-                            path: plan.path,
-                        },
-                    )),
-                ),
-                (Some((ask_id, how)), None) => format!("{ask_id} was already settled, {how}"),
-                _ => self.catalog.message(&error),
+            Ok(_) => Ok(format!("{ask_id}: answered {option}")),
+            Err(error) => Err(match daemon_api_client::settled_of(&error) {
+                Some((ask_id, how)) => format!("{ask_id} was already settled, {how}"),
+                None => self.catalog.message(&error),
             }),
         }
     }
@@ -424,14 +379,10 @@ impl Commands {
             let client = crate::daemon::client(&wiring, &self.version);
             session_cli::read(&command, &client, format, out)
         } else if session_cli::is_approvals(&command) {
-            // The asks are the daemon's (step 8 U4), and so is an
-            // allow-always's rule written into the config (`AllowTool`).
+            // The asks are the daemon's (step 8 U4).
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
             let caller = crate::daemon::approvals_caller(&wiring, &self.version)?;
-            let asking = TrustTerminal {
-                stood_in: crate::interview::stood_in(&self.env),
-            };
-            session_cli::approvals(&command, &caller, &asking, format, out)
+            session_cli::approvals(&command, &caller, format, out)
         } else if session_cli::is_child(&command) {
             // The child verbs are the user's writes through the daemon's
             // coordinator (slice 4 U3): this process opens no store for them.

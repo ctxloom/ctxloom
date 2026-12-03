@@ -196,3 +196,23 @@ fn test_each_item_nouns_distill_names_its_own_kind() {
     assert!(about.starts_with("Distill a command:"), "{about}");
     assert_eq!(reference, "bundle#commands/name");
 }
+
+#[test]
+fn test_config_set_long_help_lists_every_home_only_key_with_its_advice() {
+    let mut set = nouns()
+        .into_iter()
+        .find(|n| n.get_name() == "config")
+        .and_then(|config| {
+            config
+                .get_subcommands()
+                .find(|s| s.get_name() == "set")
+                .cloned()
+        })
+        .expect("config set");
+    let help = set.render_long_help().to_string();
+    for entry in library_application::HOME_ONLY {
+        assert!(help.contains(&entry.dotted()), "{}: {help}", entry.dotted());
+        assert!(help.contains(entry.advice), "{}: {help}", entry.dotted());
+    }
+    assert!(help.contains("--home"), "{help}");
+}

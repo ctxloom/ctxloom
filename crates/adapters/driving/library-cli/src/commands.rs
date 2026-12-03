@@ -121,6 +121,24 @@ pub fn nouns() -> Vec<Command> {
     ]
 }
 
+/// What `config set --help` says of the keys only the home config may set,
+/// from the schema's table: each key with why, and what to know before
+/// setting it.
+fn home_only_help() -> String {
+    let mut help = String::from(
+        "Keys only the home config may say (set them with --home; a project's config.yaml that carries one is refused):\n",
+    );
+    for entry in library_application::HOME_ONLY {
+        help.push_str(&format!(
+            "\n  {}\n    why: {}\n    {}\n",
+            entry.dotted(),
+            entry.reason,
+            entry.advice
+        ));
+    }
+    help
+}
+
 fn config() -> Command {
     noun("config", "Show ctxloom configuration")
         .subcommand(Command::new("edit").about("Open config.yaml in $EDITOR"))
@@ -134,7 +152,8 @@ fn config() -> Command {
                         .long("home")
                         .action(ArgAction::SetTrue)
                         .help("Set it in the home's config instead of the project's"),
-                ),
+                )
+                .after_long_help(home_only_help()),
         )
         .subcommand(
             Command::new("create")

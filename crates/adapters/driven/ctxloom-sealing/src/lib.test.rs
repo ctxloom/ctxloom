@@ -446,6 +446,52 @@ fn export_of_a_project_with_no_key_is_a_no_key_refusal_and_writes_no_file() {
     );
 }
 
+// The backup survives a power loss only once its directory entry is durable:
+// the destination's parent is synced after the file is made.
+#[test]
+fn export_syncs_the_destinations_directory_after_creating_the_file() {
+    let home = home();
+    store_key(home.root(), KEY);
+    let out = Rooted::temp().unwrap();
+    let dest = out.root().join("p-1.key");
+    let recording = Arc::new(file_system::Recording::over(host()));
+    StoredSecrets::new(Arc::clone(&recording) as Arc<dyn Fs>, home.root())
+        .export_key("demo", "p-1", &dest)
+        .unwrap();
+    let calls = recording.calls();
+    let made = calls
+        .iter()
+        .position(|c| *c == file_system::Call::Create(dest.clone()))
+        .expect("the file was created");
+    let synced = calls
+        .iter()
+        .position(|c| *c == file_system::Call::SyncDir(out.root().to_path_buf()))
+        .expect("the destination's directory was synced");
+    assert!(made < synced, "{calls:?}");
+}
+
+// `O_EXCL` does not follow a link at the final component: a dangling link in
+// the destination's place is an existing path, refused, and nothing is
+// written through it.
+#[test]
+fn export_onto_a_dangling_symlink_is_refused_and_writes_through_nothing() {
+    let home = home();
+    store_key(home.root(), KEY);
+    let out = Rooted::temp().unwrap();
+    let target = out.root().join("elsewhere.key");
+    let dest = out.root().join("p-1.key");
+    host().symlink_dir(&target, &dest).unwrap();
+    let error = secrets(&home).export_key("demo", "p-1", &dest).unwrap_err();
+    assert!(
+        matches!(&error, SealingError::KeyFileExists { file } if *file == dest.display().to_string()),
+        "{error:?}"
+    );
+    assert!(
+        !host().exists(&target).unwrap(),
+        "nothing written through the link"
+    );
+}
+
 #[test]
 fn export_into_a_missing_directory_is_a_key_file_refusal() {
     let home = home();
@@ -455,6 +501,80 @@ fn export_into_a_missing_directory_is_a_key_file_refusal() {
         .export_key("demo", "p-1", &out.root().join("no/such/dir/k"))
         .unwrap_err();
     assert!(matches!(error, SealingError::KeyFile { .. }), "{error:?}");
+}
+
+// An import source is read as a key file or not at all: a FIFO with no writer
+// would block the daemon's thread forever, a device or an enormous file would
+// exhaust its memory, and none of them is a key.
+#[cfg(unix)]
+#[test]
+fn import_of_a_fifo_is_refused_without_blocking() {
+    let home = home();
+    let src = Rooted::temp().unwrap();
+    let fifo = src.root().join("pipe");
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    let (done, asked) = std::sync::mpsc::channel();
+    let secrets = secrets(&home);
+    let at = fifo.clone();
+    std::thread::spawn(move || {
+        let _ = done.send(secrets.import_key("demo", "p-1", &at));
+    });
+    let error = asked
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the import returned instead of blocking on the FIFO")
+        .unwrap_err();
+    assert!(
+        matches!(&error, SealingError::KeyFile { file, .. } if *file == fifo.display().to_string()),
+        "{error:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn import_of_a_device_is_refused_and_installs_nothing() {
+    let home = home();
+    let error = secrets(&home)
+        .import_key("demo", "p-1", Path::new("/dev/zero"))
+        .unwrap_err();
+    assert!(matches!(error, SealingError::KeyFile { .. }), "{error:?}");
+    assert!(!host().exists(&stored_key_path(home.root(), "p-1")).unwrap());
+}
+
+#[test]
+fn import_of_an_oversized_file_is_refused_naming_the_file_not_the_content() {
+    let home = home();
+    let src = Rooted::temp().unwrap();
+    let big = src.root().join("big");
+    put_at(&big, &format!("{KEY}{}", "a".repeat(1 << 20)));
+    let error = secrets(&home).import_key("demo", "p-1", &big).unwrap_err();
+    assert!(
+        matches!(&error, SealingError::KeyFile { file, .. } if *file == big.display().to_string()),
+        "{error:?}"
+    );
+    assert!(!format!("{error:?}").contains(KEY));
+    assert!(!host().exists(&stored_key_path(home.root(), "p-1")).unwrap());
+}
+
+// The cap is on the file, not the key: whitespace around a key is fine up to
+// 256 bytes and no further.
+#[test]
+fn import_reads_up_to_256_bytes_and_refuses_one_more() {
+    let src = Rooted::temp().unwrap();
+    let fits = src.root().join("fits");
+    put_at(&fits, &format!("{KEY}{}", " ".repeat(256 - KEY.len())));
+    let over = src.root().join("over");
+    put_at(&over, &format!("{KEY}{}", " ".repeat(257 - KEY.len())));
+    let home = home();
+    let error = secrets(&home).import_key("demo", "p-1", &over).unwrap_err();
+    assert!(matches!(error, SealingError::KeyFile { .. }), "{error:?}");
+    assert_eq!(
+        secrets(&home).import_key("demo", "p-1", &fits).unwrap(),
+        Imported::Installed
+    );
 }
 
 #[test]

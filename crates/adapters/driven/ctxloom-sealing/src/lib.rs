@@ -312,8 +312,11 @@ impl StoredSecrets {
             }
             Err(e) => return Err(said(e)),
         };
+        // The file's bytes, then its directory entry: a backup that reported
+        // success must survive a power loss.
         let wrote = std::io::Write::write_all(&mut file, format!("{text}\n").as_bytes())
-            .and_then(|()| file.sync_all());
+            .and_then(|()| file.sync_all())
+            .and_then(|()| dest.parent().map_or(Ok(()), |dir| self.fs.sync_dir(dir)));
         if let Err(e) = wrote {
             let _ = self.fs.remove_file(dest);
             return Err(said(e));
@@ -327,7 +330,31 @@ impl StoredSecrets {
             file: source.display().to_string(),
             ext_err_txt: why,
         };
-        let bytes = self.fs.read(source).map_err(|e| said(e.to_string()))?;
+        // The path is the caller's, so it is not trusted to be a key file. The
+        // port has no non-blocking open: a FIFO is told by its type BEFORE the
+        // open (which would block on it), and the opened descriptor is checked
+        // again so what is read is the regular file that was opened. Only a
+        // swap of the file for a FIFO between the two, by someone who can
+        // write the directory it is in, could still block the open.
+        let meta = self.fs.metadata(source).map_err(|e| said(e.to_string()))?;
+        if meta.kind != Kind::File {
+            return Err(said(NOT_A_FILE.to_string()));
+        }
+        let file = self
+            .fs
+            .open(source, file_system::Open::Read)
+            .map_err(|e| said(e.to_string()))?;
+        if !file.metadata().is_ok_and(|opened| opened.is_file()) {
+            return Err(said(NOT_A_FILE.to_string()));
+        }
+        // A key file is 64 digits and some whitespace: one byte past the cap
+        // is read to tell an oversized file from one that fills it exactly.
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(file, MAX_KEY_FILE + 1), &mut bytes)
+            .map_err(|e| said(e.to_string()))?;
+        if bytes.len() as u64 > MAX_KEY_FILE {
+            return Err(said(TOO_LARGE.to_string()));
+        }
         let text = String::from_utf8_lossy(&bytes);
         let decoded = hex::decode(text.trim())
             .ok()
@@ -402,6 +429,11 @@ pub enum Imported {
     /// The project already had this very key.
     Unchanged,
 }
+
+/// The most an import source may hold: 64 hex digits and whitespace.
+const MAX_KEY_FILE: u64 = 256;
+const NOT_A_FILE: &str = "not a regular file";
+const TOO_LARGE: &str = "larger than a key file";
 
 /// `project` has no key: its place `path` cannot be read or made.
 fn no_key(project: &str, path: &Path) -> SealingError {

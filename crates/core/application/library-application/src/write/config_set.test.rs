@@ -52,3 +52,58 @@ fn test_an_unknown_key_or_a_value_the_schema_refuses_writes_nothing() {
     assert!(empty.result.is_err());
     assert_eq!(mem.config(Scope::Project), before);
 }
+
+// S3 (design r11 4.6, F4): a home-only key is never written to the project
+// layer, and never to the home layer by a command that did not say `--home`.
+#[test]
+fn a_home_only_key_without_home_from_a_project_is_refused_with_the_coded_error() {
+    use coded_diagnostic::Diagnostic as _;
+    let (library, mem) = world();
+    let before = mem.config(Scope::Project);
+    let refused = library
+        .config_set(&plain(), "isolation.wsl_distro", "Ubuntu", false)
+        .result
+        .expect_err("refused");
+    assert_eq!(
+        refused.code(),
+        "library-config-home-only-key-in-project-layer"
+    );
+    assert_eq!(mem.config(Scope::Project), before);
+    assert_eq!(
+        mem.config(Scope::Home),
+        None,
+        "no silent write to the home layer"
+    );
+}
+
+#[test]
+fn a_home_only_key_with_home_is_written_to_the_home_layer_with_its_advice() {
+    let (library, mem) = world();
+    let outcome = library.config_set(&plain(), "isolation.wsl_distro", "Ubuntu", true);
+    assert!(
+        outcome
+            .notices
+            .iter()
+            .any(|n| n.to_string().contains("wsl_distro")),
+        "the advice is said as a notice"
+    );
+    let set = outcome.result.unwrap();
+    assert_eq!(set.scope, Scope::Home);
+    assert!(mem
+        .config(Scope::Home)
+        .unwrap()
+        .contains("wsl_distro: Ubuntu"));
+    assert!(set.advice.is_some_and(|a| !a.is_empty()));
+    let plain_key = library
+        .config_set(&plain(), "editor.command", "vim", false)
+        .result
+        .unwrap();
+    assert_eq!(plain_key.advice, None);
+}
+
+#[test]
+fn a_map_list_cannot_be_set_by_config_set() {
+    let (library, _mem) = world();
+    let refused = library.config_set(&plain(), "isolation.projects.p.maps", "x", true);
+    assert!(refused.result.is_err());
+}

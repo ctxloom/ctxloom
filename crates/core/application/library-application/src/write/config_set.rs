@@ -7,8 +7,9 @@
 use angzarr_yaml::Value;
 use ctxloom_ports::Scope;
 use library::config::{overrides, schema};
+use library::ConfigError;
 
-use crate::error::AppError;
+use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
 use crate::write::WriteError;
 use crate::Flags;
@@ -24,6 +25,8 @@ pub struct ConfigSet {
     pub value: String,
     /// Which layer: the project's, or the home's.
     pub scope: Scope,
+    /// What to know before relying on a home-only key just set: its advice.
+    pub advice: Option<String>,
 }
 
 impl Library {
@@ -36,7 +39,17 @@ impl Library {
         value: &str,
         home: bool,
     ) -> Outcome<ConfigSet> {
-        self.run(flags, |p| p.config_set(key, value, home))
+        let mut outcome = self.run(flags, |p| p.config_set(key, value, home));
+        if let Ok(ConfigSet {
+            advice: Some(advice),
+            key,
+            ..
+        }) = &outcome.result
+        {
+            let said = Notice::text(format!("{key}: {advice}"));
+            outcome.notices.push(said);
+        }
+        outcome
     }
 }
 
@@ -69,6 +82,16 @@ impl Project {
         if !schema::known_path(&path) {
             return Err(breaks("the configuration has no such key".to_string()));
         }
+        let home_only = path
+            .get(..2)
+            .and_then(|head| schema::home_only_at(&head.join(".")));
+        if let Some(entry) = home_only.filter(|_| !home && !self.no_project()) {
+            return Err(AppError::cause(ConfigError::HomeOnlyKeyInProjectLayer {
+                key: entry.dotted(),
+                path: self.files.layer_path(Scope::Project),
+                reason: entry.reason.to_string(),
+            }));
+        }
         let coerced = overrides::coerce(value);
         schema::validate_at(&path, &coerced).map_err(breaks)?;
         let scope = if home || self.no_project() {
@@ -84,6 +107,7 @@ impl Project {
             key: key.to_string(),
             value: value.to_string(),
             scope,
+            advice: home_only.map(|entry| entry.advice.to_string()),
         })
     }
 }

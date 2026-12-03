@@ -22,6 +22,7 @@ pub mod hook_library;
 pub mod hook_messages;
 pub mod host_tree;
 pub mod library_build;
+pub mod mount_selection;
 pub mod oneshot;
 pub mod process_env;
 pub mod program;

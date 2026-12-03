@@ -815,7 +815,6 @@ fn an_ask() -> approvals::RecordApprovalAsked {
         name: "projects/calm-quiet-heron/approvals/ask-tidy-wren".to_string(),
         child_name: "projects/calm-quiet-heron/sessions/c".to_string(),
         root_name: "projects/calm-quiet-heron/sessions/o".to_string(),
-        agent: "default".to_string(),
     }
 }
 

@@ -84,12 +84,11 @@ fn unknown(ask: &str) -> ApiError {
     })
 }
 
-/// What an ask is recorded with: the session's run, its engine and agent,
-/// and how long the ask waits.
+/// What an ask is recorded with: the session's run, its engine and how long
+/// the ask waits.
 struct Asking {
     run: String,
     engine: String,
-    agent: String,
     approval_timeout: std::time::Duration,
 }
 
@@ -128,7 +127,7 @@ impl<E: Edge + 'static> Api<E> {
     }
 
     /// `CreateApproval` (D10): the ask of the session `request.session`,
-    /// which the daemon hosts, recorded with its run, engine, agent and
+    /// which the daemon hosts, recorded with its run, engine and
     /// `approval_timeout`, its root and claude's options; its name minted
     /// and claimed under its root's project (Q-A). A retry of the same
     /// (session, request id) is answered the approval it made.
@@ -185,7 +184,6 @@ impl<E: Edge + 'static> Api<E> {
             name: ask.to_string(),
             child_name,
             root_name,
-            agent: asker.agent.clone(),
         };
         let cover = Cover {
             domain: APPROVALS_DOMAIN.to_string(),
@@ -208,7 +206,7 @@ impl<E: Edge + 'static> Api<E> {
 
     /// What an ask of `record`'s current run is recorded with, from what the streams record: the
     /// run's spec for how long an ask waits, the session's mint for its
-    /// engine and its loadout for its agent. None when the session has no
+    /// engine. None when the session has no
     /// run, or its run was enqueued with no recorded spec (a run from before
     /// the record, or a one-shot the daemon still hosts in memory).
     async fn recorded_ask(
@@ -249,44 +247,8 @@ impl<E: Edge + 'static> Api<E> {
                 .map(|id| id.hyphenated().to_string())
                 .unwrap_or_default(),
             engine: record.engine.clone(),
-            agent: self.recorded_agent(record).await?,
             approval_timeout: std::time::Duration::from_secs(u64::from(seconds)),
         }))
-    }
-
-    /// The agent the loadout of `record`'s current incarnation recorded, read
-    /// from the session's own stream (the warm index may not have folded it
-    /// yet); empty when none was.
-    async fn recorded_agent(
-        &self,
-        record: &session_index::SessionRecord,
-    ) -> Result<String, ApiError> {
-        let root = uuid::Uuid::parse_str(&record.id).map_err(ApiError::failed)?;
-        let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
-            root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
-            edition: None,
-        };
-        let pages = self
-            .parts
-            .edge
-            .events(&cover, 0)
-            .await
-            .map_err(ApiError::failed)?;
-        let mut agent = String::new();
-        for page in pages {
-            let Some(angzarr_embedded::v1::event_page::Body::Event(any)) = page.body else {
-                continue;
-            };
-            if let sessions::SessionEvent::LoadoutRecorded(recorded) =
-                sessions::SessionEvent::from_any(&any).map_err(ApiError::failed)?
-            {
-                if recorded.incarnation == record.incarnation {
-                    agent = recorded.loadout.agent;
-                }
-            }
-        }
-        Ok(agent)
     }
 
     /// The ask the stream `cover` names, as its own pages say it now (the

@@ -3841,7 +3841,7 @@ daemon's start over 1000 settled asks takes over a second; angzarr-
 embedded's quadratic resume is being fixed upstream), is the daemon's
 alone: a CLI command's core start is under a millisecond at any history.
 
-The daemon serves `CreateApproval` (D10: the session's run, engine, agent
+The daemon serves `CreateApproval` (D10: the session's run, engine
 and `approval_timeout` are the child it hosts, daemon-application's `Asker`,
 told the API each round through `Hosting::asker`, else the live one-shot it
 hosts as it was placed (U6, D7: `run_application::Placement`'s `agent`,

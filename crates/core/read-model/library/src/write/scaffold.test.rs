@@ -111,12 +111,12 @@ fn test_the_nested_gitignore_lists_every_private_state_pattern() {
     let text = nested_gitignore();
     assert!(text.starts_with("# ctxloom's private working state"));
     assert!(
-        text.ends_with("/cache\n/sessions\n/project-id\n/state\n*.lock\n"),
+        text.ends_with("/cache\n/project-id\n/state\n*.lock\n"),
         "{text}"
     );
     assert_eq!(
         PRIVATE_STATE_PATTERNS,
-        ["/cache", "/sessions", "/project-id", "/state", "*.lock"]
+        ["/cache", "/project-id", "/state", "*.lock"]
     );
     assert!(unignored_private_state(None, Some(&text)).is_empty());
 }
@@ -134,12 +134,20 @@ fn test_the_nested_gitignore_names_no_go_source() {
     );
 }
 
+// Landlock design 8A: a session's directory is in the ctxloom home, so the
+// project's `.ctxloom` has no sessions directory to keep out of git.
+#[test]
+fn test_the_sessions_directory_is_no_private_state_of_the_project() {
+    assert!(!PRIVATE_STATE_PATTERNS.contains(&"/sessions"));
+    assert!(!nested_gitignore().contains("sessions"));
+}
+
 // Hand-test 2026-11-10: with no ignore file every pattern is git's to see.
 #[test]
 fn test_with_no_ignore_file_all_private_state_is_unignored() {
     assert_eq!(unignored_private_state(None, None), PRIVATE_STATE_PATTERNS);
     assert_eq!(
-        unignored_private_state(Some("# /cache\ntarget/\n"), Some("\n# /sessions\n")),
+        unignored_private_state(Some("# /cache\ntarget/\n"), Some("\n# /state\n")),
         PRIVATE_STATE_PATTERNS,
         "comments and blank lines ignore nothing"
     );
@@ -148,7 +156,7 @@ fn test_with_no_ignore_file_all_private_state_is_unignored() {
 // The nested file's lines, with or without the leading `/` and a trailing `/`.
 #[test]
 fn test_the_nested_spellings_each_ignore_their_pattern() {
-    let nested = "cache/\n/sessions/\nproject-id\n /state \n";
+    let nested = "cache/\nproject-id\n /state \n";
     assert_eq!(unignored_private_state(None, Some(nested)), ["*.lock"]);
 }
 
@@ -156,16 +164,15 @@ fn test_the_nested_spellings_each_ignore_their_pattern() {
 // by itself; a bare name at the root is some other directory's.
 #[test]
 fn test_the_root_spellings_each_ignore_their_pattern() {
-    let root =
-        ".ctxloom/cache/\n/.ctxloom/sessions\n.ctxloom/project-id\n/.ctxloom/state/\n*.lock\n";
+    let root = ".ctxloom/cache/\n.ctxloom/project-id\n/.ctxloom/state/\n*.lock\n";
     assert!(unignored_private_state(Some(root), None).is_empty());
     assert_eq!(
-        unignored_private_state(Some("cache/\nsessions\n.ctxloom/*.lock\n"), None),
-        ["/cache", "/sessions", "/project-id", "/state"]
+        unignored_private_state(Some("cache/\nstate\n.ctxloom/*.lock\n"), None),
+        ["/cache", "/project-id", "/state"]
     );
     assert_eq!(
         unignored_private_state(Some("/cache\n"), Some("*.lock\n")),
-        ["/cache", "/sessions", "/project-id", "/state"],
+        ["/cache", "/project-id", "/state"],
         "an anchored pattern is ignored at the root by its .ctxloom/ spelling only"
     );
 }

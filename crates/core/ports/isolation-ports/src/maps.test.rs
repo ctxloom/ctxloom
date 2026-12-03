@@ -11,7 +11,7 @@ use crate::{
     ProjectMaps, RunShape, SensitiveSet, UserMap,
 };
 
-const PATTERNS: [&str; 5] = ["/cache", "/sessions", "/project-id", "/state", "*.lock"];
+const PATTERNS: [&str; 4] = ["/cache", "/project-id", "/state", "*.lock"];
 const HOME: &str = "/h/.ctxloom";
 
 fn sensitive() -> SensitiveSet {
@@ -54,7 +54,6 @@ fn project_tree(tree: FakeTree, root: &str) -> FakeTree {
         .dir(&format!("{root}/.ctxloom/cache"))
         .dir(&format!("{root}/.ctxloom/state"))
         .file(&format!("{root}/.ctxloom/project-id"), "calm-otter")
-        .dir(&format!("{root}/.ctxloom/sessions"))
         .file(&format!("{root}/.ctxloom/config.yaml"), "x")
 }
 
@@ -90,6 +89,15 @@ fn implicit_of(run: RunShape) -> Vec<ImplicitMount> {
 }
 
 fn plan_in(tree: &FakeTree, run: RunShape, maps: Vec<UserMap>) -> Result<MountPlan, PlanRefusal> {
+    plan_with(tree, run, maps, &PATTERNS)
+}
+
+fn plan_with(
+    tree: &FakeTree,
+    run: RunShape,
+    maps: Vec<UserMap>,
+    patterns: &[&str],
+) -> Result<MountPlan, PlanRefusal> {
     let implicit = implicit_of(run);
     let layers = LayerMounts::ask(
         &[&GitLayer as &dyn MountLayer],
@@ -107,7 +115,7 @@ fn plan_in(tree: &FakeTree, run: RunShape, maps: Vec<UserMap>) -> Result<MountPl
         &PlanInput {
             run,
             chosen: &chosen,
-            private_state: &PATTERNS,
+            private_state: patterns,
             sensitive: &set,
             home: HOME,
         },
@@ -151,6 +159,26 @@ fn every_sensitive_entry() -> Vec<String> {
 }
 
 // ---- the project and its private state -------------------------------
+
+// Landlock design 8A: a session's directory is in the ctxloom home, so the
+// planner has no session step and no pattern it skips: "/sessions", were it
+// listed, is private state like any other entry of `.ctxloom`.
+#[test]
+fn a_sessions_pattern_is_private_state_like_any_other() {
+    let tree = project_tree(FakeTree::new(), "/w/p").dir("/w/p/.ctxloom/sessions");
+    let patterns = ["/cache", "/sessions"];
+    let plan = plan_with(
+        &tree,
+        RunShape::Project { project: "/w/p" },
+        Vec::new(),
+        &patterns,
+    )
+    .expect("the plan");
+    assert_eq!(
+        at(&plan, "/w/p/.ctxloom/sessions").kind,
+        MountKind::PrivateState
+    );
+}
 
 #[test]
 fn no_maps_means_the_project_alone() {

@@ -10,7 +10,7 @@ use crate::{
     Access, Chosen, Ensure, LayerMounts, MountPlan, PlanInput, ProjectMaps, RunShape, SensitiveSet,
 };
 
-const PATTERNS: [&str; 5] = ["/cache", "/sessions", "/project-id", "/state", "*.lock"];
+const PATTERNS: [&str; 4] = ["/cache", "/project-id", "/state", "*.lock"];
 
 fn leaf(parent: &str, name: &str) -> MountPlan {
     MountPlan {

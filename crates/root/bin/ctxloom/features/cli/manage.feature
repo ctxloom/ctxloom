@@ -547,7 +547,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Then the command succeeds
       And the file ".ctxloom/.gitignore" contains "/cache"
       And the file ".ctxloom/.gitignore" contains "/state"
-      And the file ".ctxloom/.gitignore" contains "/sessions"
+      And the file ".ctxloom/.gitignore" contains "/state"
       And the file ".gitignore" does not exist
 
     # The shipped defect this replaced: the writer emitted a fresh comment header

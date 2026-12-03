@@ -29,8 +29,7 @@ const NESTED_GITIGNORE_COMMENT: &str = "# ctxloom's private working state: rebui
 
 /// Go's `gitignore.NestedPatterns()`: ctxloom's private state, relative to
 /// `.ctxloom/`.
-pub const PRIVATE_STATE_PATTERNS: [&str; 5] =
-    ["/cache", "/sessions", "/project-id", "/state", "*.lock"];
+pub const PRIVATE_STATE_PATTERNS: [&str; 4] = ["/cache", "/project-id", "/state", "*.lock"];
 
 /// `.ctxloom/.gitignore` as ctxloom writes it: the comment, then each of
 /// [`PRIVATE_STATE_PATTERNS`] on a line.

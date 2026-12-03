@@ -28,9 +28,6 @@ use crate::{
     MountPlan, Origin, PlanInput, PlanRefusal, PlannedMount, RunShape, TreeKind, Walked,
 };
 
-/// The pattern that names the sessions directory: masked by the session step,
-/// not overlaid here.
-const SESSIONS_PATTERN: &str = "/sessions";
 /// The pattern that names the project marker: a file that is restored, never
 /// made as a directory, when absent.
 const MARKER_PATTERN: &str = "/project-id";
@@ -169,9 +166,6 @@ fn private_state(
         _ => return Ok(()),
     };
     for pattern in input.private_state {
-        if *pattern == SESSIONS_PATTERN {
-            continue;
-        }
         if let Some(suffix) = pattern.strip_prefix('*') {
             let entries = tree
                 .entries(&app)

@@ -2842,7 +2842,11 @@ it itself, `<CTXLOOM_HOME>/keys/<project id>/seal.key` (a random 256-bit key as
 never in the repository; written beside itself and moved in NOREPLACE, so two
 first needs racing make ONE key, and each reads back the one that stands:
 `ctxloom-sealing`'s `StoredSecrets::generate`, forced by
-`concurrent_first_sealings_make_one_key`). A key at the old
+`concurrent_first_sealings_make_one_key`). The daemon sweeps the orphan
+`seal.key.<hex>.tmp` files a crash can leave in a project's key directory as it
+starts (`ctxloom-sealing`'s `sweep_orphan_temps`: that exact name, a regular
+file, inside `keys/<id>/` only, no link followed; the count is logged, never a
+content). A key at the old
 `projects/<id>/seal.key` is moved once, and that place is read by no one after.
 A link or a non-file in the key's place is refused, never followed; a key file
 others could read is made private. NO project file is a key source (the `.env`

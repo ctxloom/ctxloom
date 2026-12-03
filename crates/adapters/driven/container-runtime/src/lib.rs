@@ -24,7 +24,7 @@ pub use probe::ProbeSite;
 pub use runtimes::HostRuntimes;
 pub use spec::{
     AgentSpec, CheckProbe, Cli, ContainerSpec, Flavour, Ids, Mount, MountKind, Ownership, ProbeDir,
-    RenderedArgv, SpecKind, SpecRefusal, Violation, Why, PROBE_DST, PROBE_MARKER,
+    RenderedArgv, SpecKind, SpecRefusal, Violation, Why, LITERAL_ENV, PROBE_DST, PROBE_MARKER,
 };
 
 /// This crate's en-US messages, its name first.

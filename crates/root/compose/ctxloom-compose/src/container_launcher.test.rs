@@ -197,6 +197,22 @@ fn a_child_naming_a_variable_of_the_engines_own_starts_nothing() {
 }
 
 #[test]
+fn a_childs_path_variables_are_literals_in_the_create_and_not_the_engines_environment() {
+    let inner = Arc::new(Recording::default());
+    let mut launch = child(Some("/w/p"));
+    launch.env.insert("HOME".to_string(), "/w/p/.h".to_string());
+    launcher(&inner).start_child(&launch).ok();
+    let commands = inner.0.lock().unwrap().clone();
+    let create = &commands[0].args;
+    let at = create
+        .iter()
+        .position(|a| a == "HOME=/w/p/.h")
+        .expect("a literal");
+    assert_eq!(create[at - 1], "-e");
+    assert!(!commands[0].env.contains_key("HOME"));
+}
+
+#[test]
 fn the_start_carries_the_engines_environment_and_none_of_the_childs_values() {
     let inner = Arc::new(Recording::default());
     let _ = launcher(&inner).start_child(&child(Some("/w/p")));

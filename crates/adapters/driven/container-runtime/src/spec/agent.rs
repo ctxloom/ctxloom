@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use coded_diagnostic::{code, Arg, Diagnostic};
 use isolation_ports::{MaskShape, MountPlan};
 
-use super::{Cli, ContainerSpec, Ids, Mount, Ownership, SpecKind};
+use super::{Cli, ContainerSpec, Ids, Mount, Ownership, SpecKind, LITERAL_ENV};
 
 /// What an agent's container is made from: the launch's own data and the plan.
 #[derive(Clone, Debug)]
@@ -32,6 +32,9 @@ pub struct AgentSpec {
     pub args: Vec<String>,
     /// Environment variable NAMES; a value never enters the argv.
     pub env: Vec<String>,
+    /// Path variables given as `NAME=value`, each NAME one of
+    /// [`LITERAL_ENV`]: a path is no secret. Any other name is refused.
+    pub literal_env: Vec<(String, String)>,
     pub plan: MountPlan,
     /// The empty read-only file the daemon owns, bound over a masked file on
     /// docker.
@@ -47,11 +50,21 @@ pub enum SpecRefusal {
     MaskPathUnrenderable { path: String },
     /// docker masks a file with the cover file, and none was given.
     MaskCoverMissing { path: String },
+    /// A literal environment entry names a variable that is no path variable.
+    /// Only the name is told: the value may be a secret.
+    LiteralEnvNotAllowed { name: String },
 }
 
 impl ContainerSpec {
     /// The spec of an agent's container.
     pub fn agent(agent: AgentSpec) -> Result<ContainerSpec, SpecRefusal> {
+        if let Some((name, _)) = agent
+            .literal_env
+            .iter()
+            .find(|(name, _)| !LITERAL_ENV.contains(&name.as_str()))
+        {
+            return Err(SpecRefusal::LiteralEnvNotAllowed { name: name.clone() });
+        }
         let mut mounts: Vec<Mount> = agent
             .plan
             .mounts
@@ -105,6 +118,7 @@ impl ContainerSpec {
             mounts,
             masks,
             env: agent.env,
+            literal_env: agent.literal_env,
             interactive: agent.interactive,
             tty: agent.tty,
             workdir: agent.workdir,
@@ -128,6 +142,7 @@ impl Diagnostic for SpecRefusal {
         match self {
             SpecRefusal::MaskPathUnrenderable { .. } => code!("mask-path-unrenderable"),
             SpecRefusal::MaskCoverMissing { .. } => code!("mask-cover-missing"),
+            SpecRefusal::LiteralEnvNotAllowed { .. } => code!("literal-env-not-allowed"),
         }
     }
 
@@ -136,6 +151,7 @@ impl Diagnostic for SpecRefusal {
             SpecRefusal::MaskPathUnrenderable { path } | SpecRefusal::MaskCoverMissing { path } => {
                 vec![("path", path.as_str().into())]
             }
+            SpecRefusal::LiteralEnvNotAllowed { name } => vec![("name", name.as_str().into())],
         }
     }
 }
@@ -149,6 +165,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(SpecRefusal::MaskCoverMissing {
             path: "/h/.ctxloom/ctxloom.db".to_string(),
+        }),
+        Box::new(SpecRefusal::LiteralEnvNotAllowed {
+            name: "OPENAI_API_KEY".to_string(),
         }),
     ]
 }

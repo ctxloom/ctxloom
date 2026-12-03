@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use container_runtime::{AgentSpec, Cli, ContainerSpec, Flavour, Ids, Ownership};
+use container_runtime::{AgentSpec, Cli, ContainerSpec, Flavour, Ids, Ownership, LITERAL_ENV};
 use isolation_ports::{ProjectMaps, RunShape};
 use run_ports::{
     Launch, LaunchFailure, LaunchKind, Limits, PipedProcess, RunnerLauncher, Running, TurnCommand,
@@ -29,9 +29,9 @@ pub mod errmsg {
     pub const NOT_A_CHILD: &str = "a container hosts a child alone";
     pub const NO_PROJECT: &str = "a contained child has no directory to work in";
     pub const CREATE_FAILED: &str = "the container engine could not create the container";
-    /// A name of the child's environment is one of the engine CLI's own: the
-    /// engine would read the child's value for itself (`HOME` moves its
-    /// storage), or the child would get the engine's.
+    /// A by-name variable of the child's environment is one of the engine
+    /// CLI's own: the child would get the engine's value. Path variables
+    /// (`HOME`, `XDG_*`) never collide: they are rendered as literals.
     pub const ENV_COLLIDES: &str =
         "the child's environment names a variable of the container engine's own";
 }
@@ -117,7 +117,10 @@ impl ContainerLauncher {
             workdir: project.to_string(),
             program: in_image(&launch.program),
             args: launch.args.clone(),
-            env: launch.env.keys().cloned().collect(),
+            env: by_name(launch).map(|(name, _)| name.clone()).collect(),
+            literal_env: literal(launch)
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
             plan: planned.plan.clone(),
             cover: None,
             interactive: true,
@@ -132,15 +135,11 @@ impl ContainerLauncher {
     /// The engine CLI's command: its own environment, and the child's
     /// values under their names for `-e NAME` to read.
     fn engine(&self, args: Vec<String>, values: &Launch) -> Result<TurnCommand, LaunchFailure> {
-        if values
-            .env
-            .keys()
-            .any(|name| self.host.env.contains_key(name))
-        {
+        if by_name(values).any(|(name, _)| self.host.env.contains_key(name)) {
             return Err(refused(errmsg::ENV_COLLIDES.to_string()));
         }
         let mut env = self.host.env.clone();
-        env.extend(values.env.clone());
+        env.extend(by_name(values).map(|(name, value)| (name.clone(), value.clone())));
         Ok(TurnCommand {
             program: self.host.program.clone(),
             args,
@@ -149,6 +148,25 @@ impl ContainerLauncher {
             cwd: None,
         })
     }
+}
+
+/// The child's path variables: each reaches the container as a literal, and
+/// the engine CLI never sees them, since its own `HOME` and `XDG_*` find its
+/// image storage.
+fn literal(launch: &Launch) -> impl Iterator<Item = (&String, &String)> {
+    launch
+        .env
+        .iter()
+        .filter(|(name, _)| LITERAL_ENV.contains(&name.as_str()))
+}
+
+/// The rest of the child's environment, which travels by name in the engine
+/// CLI's environment and never in an argument.
+fn by_name(launch: &Launch) -> impl Iterator<Item = (&String, &String)> {
+    launch
+        .env
+        .iter()
+        .filter(|(name, _)| !LITERAL_ENV.contains(&name.as_str()))
 }
 
 /// The program as the image names it: its file name, found on the image's

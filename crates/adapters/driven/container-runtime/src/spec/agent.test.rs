@@ -109,6 +109,7 @@ fn agent_of(cli: Cli, plan: MountPlan) -> Result<ContainerSpec, SpecRefusal> {
         program: "/ctxloom".to_string(),
         args: vec![],
         env: vec!["HOME".to_string()],
+        literal_env: vec![],
         plan,
         cover: Some(PathBuf::from(format!("{HOME}/daemon/cover"))),
         interactive: true,
@@ -258,11 +259,56 @@ fn agent_fields(cli: Cli, plan: MountPlan) -> AgentSpec {
         program: "/p".to_string(),
         args: vec![],
         env: vec![],
+        literal_env: vec![],
         plan,
         cover: None,
         interactive: false,
         tty: false,
     }
+}
+
+#[test]
+fn a_path_variable_is_rendered_as_a_literal_and_judged_allowed() {
+    let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let spec = ContainerSpec::agent(AgentSpec {
+        literal_env: vec![("HOME".to_string(), "/w/p/.h".to_string())],
+        ..agent_fields(Cli::Podman, plan)
+    })
+    .expect("a path variable");
+    let argv = spec.argv(Flavour::Linux);
+    assert!(argv
+        .as_slice()
+        .windows(2)
+        .any(|w| w == ["-e", "HOME=/w/p/.h"]));
+    assert_eq!(spec.validate(&chosen, &Protected::empty()), Ok(()));
+}
+
+#[test]
+fn a_literal_for_a_name_that_is_no_path_variable_is_refused() {
+    let (plan, _) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let refused = ContainerSpec::agent(AgentSpec {
+        literal_env: vec![("OPENAI_API_KEY".to_string(), "sk-secret".to_string())],
+        ..agent_fields(Cli::Podman, plan)
+    })
+    .expect_err("a credential is never a literal");
+    assert_eq!(refused.code(), "container-runtime-literal-env-not-allowed");
+    assert!(!format!("{refused:?}{refused}").contains("sk-secret"));
+}
+
+#[test]
+fn a_credential_rendered_as_name_equals_value_is_refused_by_validate() {
+    let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let spec = ContainerSpec::agent(agent_fields(Cli::Podman, plan)).expect("spec");
+    let mut argv = spec.argv(Flavour::Linux).as_slice().to_vec();
+    argv.splice(
+        1..1,
+        ["-e".to_string(), "OPENAI_API_KEY=sk-secret".to_string()],
+    );
+    let found = spec
+        .validate_argv(&argv, &chosen, &Protected::empty())
+        .expect_err("refused");
+    assert_eq!(found.why, Why::EnvCarriesValue);
+    assert!(!found.to_string().contains("sk-secret"));
 }
 
 // ---- the proofs ---------------------------------------------------------

@@ -24,8 +24,6 @@ daemon-api-contract-home-gone = the daemon's home { $home } is gone, so it creat
 daemon-api-contract-home-gone-fix = run the command again: it starts a fresh daemon
 daemon-api-contract-age-invalid = { $key } { $value } is neither an age nor a date
 daemon-api-contract-age-invalid-fix = give an age such as 90d, 1h30m or 1.5d, or a date such as 2026-01-01
-daemon-api-contract-etag-invalid = the etag { $etag } is not one a preview answered: an etag is the number of the change the preview saw, so nothing was written
-daemon-api-contract-etag-invalid-fix = preview the change again (the command without --yes), then apply what it shows
 # step 10c U11: DRAFT wording, the owner's to approve.
 daemon-api-contract-plan-stale = what the preview showed has changed since (it was { $seen }, it is { $now } now), so nothing was applied
 daemon-api-contract-plan-stale-fix = look again: run the command without --yes, and answer what it shows now

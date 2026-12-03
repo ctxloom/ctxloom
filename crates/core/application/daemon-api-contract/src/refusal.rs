@@ -193,11 +193,6 @@ pub enum ApiRejection {
         key: String,
         value: String,
     },
-    /// An apply whose etag is not a number, so no preview answered it
-    /// (step 10b U3).
-    EtagInvalid {
-        etag: String,
-    },
     /// An apply whose preview's etag no longer matches what stands now
     /// (`v1::PlanStale`, step 10c U11): `seen` the preview's, `now` the
     /// current one.
@@ -275,7 +270,6 @@ impl Diagnostic for ApiRejection {
             ApiRejection::ClientApiRevision { .. } => code!("client-api-revision"),
             ApiRejection::HomeGone { .. } => code!("home-gone"),
             ApiRejection::AgeInvalid { .. } => code!("age-invalid"),
-            ApiRejection::EtagInvalid { .. } => code!("etag-invalid"),
             ApiRejection::PlanStale { .. } => code!("plan-stale"),
             ApiRejection::NeedsUnanswered { .. } => code!("needs-unanswered"),
             ApiRejection::ConfigUnreadable { .. } => code!("config-unreadable"),
@@ -344,7 +338,6 @@ impl Diagnostic for ApiRejection {
                     ("value", value.as_str().into()),
                 ]
             }
-            ApiRejection::EtagInvalid { etag } => vec![("etag", etag.as_str().into())],
             ApiRejection::PlanStale { seen, now } => {
                 vec![("seen", seen.as_str().into()), ("now", now.as_str().into())]
             }
@@ -568,9 +561,6 @@ fn write_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
                 value: r.value,
             })
         }
-        "ctxloom.v1.EtagInvalid" => {
-            decode::<v1::EtagInvalid>(refusal).map(|r| ApiRejection::EtagInvalid { etag: r.etag })
-        }
         "ctxloom.v1.PlanStale" => {
             decode::<v1::PlanStale>(refusal).map(|r| ApiRejection::PlanStale {
                 seen: r.seen,
@@ -618,7 +608,6 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         | "ctxloom.v1.ClientApiRevisionMismatch"
         | "ctxloom.v1.DaemonHomeGone" => daemon_rejection(name, refusal).map(Rejection::Api),
         "ctxloom.v1.AgeInvalid"
-        | "ctxloom.v1.EtagInvalid"
         | "ctxloom.v1.PlanStale"
         | "ctxloom.v1.NeedsUnanswered"
         | "ctxloom.v1.ConfigUnreadable" => write_rejection(name, refusal).map(Rejection::Api),
@@ -915,9 +904,6 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(ApiRejection::AgeInvalid {
             key: "session_purge_age".to_string(),
             value: "soon".to_string(),
-        }),
-        Box::new(ApiRejection::EtagInvalid {
-            etag: "abc".to_string(),
         }),
         Box::new(ApiRejection::PlanStale {
             seen: "5d3c".to_string(),

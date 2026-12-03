@@ -2946,15 +2946,6 @@ message PlanStale {
   string now = 2;
 }
 
-// An apply whose etag is not one a preview answered (protos.md §1.1).
-// `daemon-api-contract-etag-invalid`.
-message EtagInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
-
-  // The etag as the apply sent it.
-  string etag = 1;
-}
-
 // An apply that does not answer every need of its preview.
 message NeedsUnanswered {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;

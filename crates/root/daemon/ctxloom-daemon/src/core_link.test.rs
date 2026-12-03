@@ -384,6 +384,48 @@ async fn the_core_reads_an_old_inform_as_a_marked_wake() {
     );
 }
 
+// The core's edge reads a stream through the same upcaster: what the
+// daemon's own reads of a session stream (an approval's agent, a one-shot's
+// session state) decode is a wake, not the retired inform they would refuse.
+#[tokio::test]
+async fn the_cores_edge_reads_an_old_inform_as_a_wake() {
+    use angzarr_embedded::{EventStore, Payload, Write};
+    let world = World::new().await;
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(Uuid::from_bytes(
+            *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
+        )),
+        edition: None,
+    };
+    let stream = StreamRef::try_from(&cover).unwrap();
+    let head = world
+        .store
+        .read(stream, 0, None)
+        .await
+        .unwrap()
+        .next_sequence;
+    world
+        .store
+        .write(Write::append(
+            stream,
+            head,
+            &[sessions::recorded_inform(head, "old", "the tests pass")],
+        ))
+        .await
+        .unwrap();
+    let read = world.edge().events(&cover, head).await.unwrap();
+    let Some(angzarr_embedded::v1::event_page::Body::Event(event)) = &read[0].body else {
+        panic!("{read:?}");
+    };
+    let sessions::SessionEvent::MessageSent(sent) =
+        sessions::SessionEvent::from_any(event).unwrap()
+    else {
+        panic!("{event:?}");
+    };
+    assert_eq!(sent.delivery, sessions::Delivery::Wake);
+}
+
 // The pending launches are a held projection the daemon's kernel folds inline
 // (S32), like the board: a run enqueued through the real App is owed a runner
 // in the handle at once, with no catch-up walk of the store, and is not once

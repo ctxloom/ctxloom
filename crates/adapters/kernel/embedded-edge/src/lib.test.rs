@@ -279,6 +279,70 @@ mod through_an_app {
         assert_eq!(edge.events(&cover(), 0).await.unwrap().len(), 1);
     }
 
+    /// An edge over a lamp whose switched-on events were recorded as another
+    /// type, and whose upcaster says what they are now.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    async fn upcasting_edge(
+        rule: fn(
+            &angzarr_embedded::Any,
+        ) -> Result<angzarr_embedded::Any, angzarr_embedded::UpcastError>,
+    ) -> EmbeddedEdge<OneStore<MemoryStore>> {
+        let mut registry = Registry::new();
+        registry
+            .aggregate_upcast::<Lamp>(
+                Lamp::default,
+                angzarr_embedded::Upcaster::new("lamp-upcaster", DOMAIN)
+                    .on_event("toy.lamp.v1.SwitchedOn", rule),
+            )
+            .unwrap();
+        let app = App::builder(OneStore::new(MemoryStore::default()), registry)
+            .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
+            .start()
+            .await;
+        EmbeddedEdge::new(Arc::new(app), || Sampled {
+            now: Timestamp {
+                seconds: 1,
+                nanos: 0,
+            },
+            command_id: Uuid::from_bytes([0x71; 16]),
+        })
+    }
+
+    // events reads a stream through its domain's upcaster, as the kernel's
+    // every other reader does: the store holds the shape it was recorded in.
+    #[tokio::test]
+    async fn events_are_read_through_the_domains_upcaster() {
+        let edge = upcasting_edge(|old| {
+            Ok(angzarr_embedded::Any {
+                type_url: "/toy.lamp.v1.Lit".to_string(),
+                value: old.value.clone(),
+            })
+        })
+        .await;
+        edge.handle(on()).await.unwrap();
+        let read = edge.events(&cover(), 0).await.unwrap();
+        let types: Vec<_> = read
+            .iter()
+            .filter_map(|page| angzarr_embedded::angzarr_router::page_event(page))
+            .map(|event| event.type_url.as_str())
+            .collect();
+        assert_eq!(types, ["/toy.lamp.v1.Lit"]);
+    }
+
+    // A stream whose rule fails is unreadable, never handed as stored.
+    #[tokio::test]
+    async fn a_stream_whose_rule_fails_is_unreadable() {
+        let edge = upcasting_edge(|_| Err(angzarr_embedded::UpcastError::AnswerKeys)).await;
+        edge.handle(on()).await.unwrap();
+        assert!(matches!(
+            edge.events(&cover(), 0).await,
+            Err(angzarr_embedded::StoreError::Unreadable { .. })
+        ));
+    }
+
     // events reads a stream from a sequence: oldest first, none for an absent
     // stream.
     #[tokio::test]

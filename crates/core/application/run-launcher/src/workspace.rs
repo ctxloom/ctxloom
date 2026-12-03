@@ -10,13 +10,12 @@
 //! |---|---|---|
 //! | `none` | (not asked) | the project |
 //! | `worktree` | a checkout | the checkout |
-//! | `worktree` | unavailable (not a git repository, the add failed) | the project, and a warning |
-//! | `worktree` | an error (an occupant it will not adopt, a git that hung) | none: the launch fails |
+//! | `worktree` | a refusal (not a git repository, the add failed, an occupant it will not adopt, a git that hung) | none: the launch fails |
 //!
-//! A worktree is a convenience, not a boundary: one that cannot be had runs
-//! the engine in the project, and says so.
+//! A worktree is never replaced by the live project: one that cannot be had
+//! refuses the launch.
 
-use isolation_ports::{Checkout, Failure, Prepared, Request, Workspaces};
+use isolation_ports::{Checkout, Failure, Request, Workspaces, WorktreeUnavailable};
 
 /// The workspace axis, as a run settles on it (`DryRun.axes.0`: the flag,
 /// else the config's default, else `none`).
@@ -66,9 +65,6 @@ pub struct Placement {
     pub cwd: String,
     /// The checkout it works in; none in the live project.
     pub checkout: Option<Checkout>,
-    /// Why a worktree asked for could not be had, and the engine works in
-    /// the project instead.
-    pub warning: Option<String>,
     /// What the launch wrote into the checkout, relative to it.
     pub files: CheckoutFiles,
 }
@@ -88,17 +84,15 @@ pub fn place_workspace(
     patterns: &[String],
     workspaces: &dyn Workspaces,
 ) -> Result<Placement, Failure> {
-    let live = |warning: Option<String>| Placement {
-        cwd: project_dir.to_string(),
-        checkout: None,
-        warning,
-        files: Vec::new(),
-    };
     if axis == Axis::None {
-        return Ok(live(None));
+        return Ok(Placement {
+            cwd: project_dir.to_string(),
+            checkout: None,
+            files: Vec::new(),
+        });
     }
     if work_dir.is_empty() {
-        return Ok(live(Some(NO_WORK_DIR.to_string())));
+        return Err(unavailable(project_dir, NO_WORK_DIR));
     }
     let request = Request {
         project_dir: project_dir.to_string(),
@@ -108,24 +102,29 @@ pub fn place_workspace(
         // from git.
         artifact_patterns: patterns.to_vec(),
     };
-    Ok(match workspaces.prepare(&request)? {
-        Prepared::Checkout(checkout) => Placement {
-            cwd: checkout.path.clone(),
-            checkout: Some(checkout),
-            warning: None,
-            files: Vec::new(),
-        },
-        Prepared::Unavailable(why) => live(Some(why)),
+    let checkout = workspaces.prepare(&request)?;
+    Ok(Placement {
+        cwd: checkout.path.clone(),
+        checkout: Some(checkout),
+        files: Vec::new(),
+    })
+}
+
+/// The refusal of a worktree demanded where none can be had.
+pub(crate) fn unavailable(project: &str, why: &str) -> Failure {
+    Box::new(WorktreeUnavailable {
+        project: project.to_string(),
+        why: why.to_string(),
     })
 }
 
 /// Why a worktree asked for of a session with no checkouts directory (a run
 /// outside any project) cannot be had.
-pub(crate) const NO_WORK_DIR: &str =
-    "worktree isolation: the session has no checkouts directory (no project)";
+pub(crate) const NO_WORK_DIR: &str = "the session has no checkouts directory (no project)";
 
-/// Why a worktree asked for of a launcher that makes none cannot be had.
-pub(crate) const NO_WORKSPACES: &str = "worktree isolation: this launcher makes no worktrees";
+/// Why a worktree asked for of a launcher that makes none cannot be had; and
+/// why a checkout it made is left in place when it cannot remove it.
+pub(crate) const NO_WORKSPACES: &str = "this launcher makes no worktrees";
 
 #[cfg(test)]
 #[path = "workspace.test.rs"]

@@ -15,16 +15,58 @@
 use std::path::{Path, PathBuf};
 
 mod chosen;
+mod ensure;
+mod host_tree;
 mod images;
-
-pub use chosen::{Chosen, LayerMounts, Mask, MaskShape, ProjectMaps, Protected};
+mod layers;
+mod maps;
+mod plan_types;
+mod project_maps;
+mod sources;
 #[cfg(any(test, feature = "test-support"))]
-pub use images::diagnostic_samples;
+#[path = "tree_fake_test_support.rs"]
+mod tree_fake_test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub use tree_fake_test_support::{FakeTree, OnCreate};
+mod worktree;
+
+pub use chosen::{Chosen, Mask, MaskShape, Protected};
+pub use ensure::{ensure_and_replan, ensure_leaves, EnsureRefusal};
 pub use images::{
     identity, is_image_ref, source_of, tag, Devcontainer, ImageChoice, ImageError, Images, Source,
 };
+pub use layers::{
+    git_dirs, GitDirs, GitLayer, ImplicitMount, LayerAt, LayerMount, LayerMounts, LayerName,
+    LayerRefusal, MountLayer,
+};
+pub use maps::plan;
+pub use plan_types::{
+    DroppedMap, Ensure, MountKind, MountPlan, Origin, PlanInput, PlanRefusal, PlannedMount,
+    RunShape, SensitiveSet,
+};
+pub use project_maps::{
+    bind, Access, HomeView, MapsFor, MapsIgnored, ProjectMapSource, ProjectMaps, RegisteredIds,
+    UserMap,
+};
+
+pub use host_tree::{walk, HostTree, TreeError, TreeKind, WalkRefusal, Walked};
+pub use sources::{check_source, Platform, SourceRefusal, SourceRules, SYSTEM_ROOTS};
+pub use worktree::WorktreeUnavailable;
 
 use coded_diagnostic::Diagnostic;
+
+/// One value of every error this crate raises, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
+    let mut all = images::diagnostic_samples();
+    all.extend(sources::diagnostic_samples());
+    all.extend(host_tree::diagnostic_samples());
+    all.extend(layers::diagnostic_samples());
+    all.extend(ensure::diagnostic_samples());
+    all.extend(plan_types::diagnostic_samples());
+    all.extend(worktree::diagnostic_samples());
+    all
+}
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (
@@ -84,16 +126,6 @@ pub struct Checkout {
     pub reused: bool,
 }
 
-/// What preparing a workspace came to.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Prepared {
-    Checkout(Checkout),
-    /// No worktree could be had (the project is not a git repository, or the
-    /// add failed): the run goes ahead in the live directory, and the reason
-    /// is a warning. A worktree is a convenience, not a boundary.
-    Unavailable(String),
-}
-
 /// One scratch checkout under a session's checkouts directory.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Scratch {
@@ -151,11 +183,12 @@ impl PlacedFile {
 }
 /// The workspace axis.
 pub trait Workspaces {
-    /// A worktree for `request.agent` on its own branch in `request.work_dir`,
-    /// or the reason none is available. An earlier run's own checkout at the
+    /// A worktree for `request.agent` on its own branch in `request.work_dir`.
+    /// None that cannot be had is a [`WorktreeUnavailable`] refusal, never a
+    /// fall back to the live project. An earlier run's own checkout at the
     /// agent's path is re-entered; anything else at that path is a refusal
     /// (the `Err`), never a degrade and never adopted.
-    fn prepare(&self, request: &Request) -> Result<Prepared, Failure>;
+    fn prepare(&self, request: &Request) -> Result<Checkout, Failure>;
 
     /// Whether the project holds session `harp` at all: its directory, or
     /// the lock its state is read from.

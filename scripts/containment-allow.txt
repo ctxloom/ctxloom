@@ -13,8 +13,12 @@ crates/core/application/container-application/* | G2 | the `ctxloom container` c
 crates/adapters/driving/container-cli/* | G2 | the `ctxloom container` command group, which names the engines it checks and prunes (r11 7.4)
 crates/core/domain/isolation-axes/* | G3,G4 | the axis vocabulary: the one place the runtime words and variants are spelled, which every other crate takes them from (r11 7.3, G3)
 crates/root/compose/ctxloom-compose/src/devcontainer.rs | G2 | reads devcontainer.json by the devcontainer spec's own key names (`dockerfile`, `dockerFile`, `dockerComposeFile`); it holds no engine logic and names no runtime
+crates/core/read-model/library/src/config/schema.rs | G2 | the schema's `isolation.wsl_distro` key and its advice (a home-only machine fact; r11 4.6, and 7 G11 names this file as one of the two that spell it)
+crates/core/read-model/library/src/config/isolation.rs | G2 | the one reader of `isolation.wsl_distro`, a pure accessor over the home layer (r11 4.6; 7 G11 names this file)
+crates/core/ports/isolation-ports/src/sources.rs | G2 | SYSTEM_ROOTS lists the engines' own state directories (/var/lib/docker, /var/lib/containers) as places no mount may expose (r11 6.2)
 
 
 # --- test code, fixtures and features, by path (owner ruling 2026-12-02) ---
 *.test.rs | * | test: unit test files (the `#[path = "x.test.rs"] mod tests` convention) assert on the words the production code takes from the boundary
 docs/config/project-data.md | G2 | the page documents what a project's devcontainer.json dockerfile and context may point at, which is named by those words
+crates/root/compose/ctxloom-compose/tests/container_lane.rs | G2,G4 | test: the container lane runs real podman by name and asks for its rootless ownership; it proves the mount plan from inside a container

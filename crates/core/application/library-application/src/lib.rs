@@ -53,8 +53,9 @@ pub use error::diagnostic_samples;
 pub use error::{AppError, Notice, EN_US};
 pub use items::Kind as ItemKind;
 pub use library::companion::{program as companion_program, State as CompanionState};
-#[allow(unused_imports)]
 pub use library::config::engines::{AuthSource, Drive, Source, Sourced, APPROVAL_TIMEOUT_DEFAULT};
+#[allow(unused_imports)]
+pub use library::config::schema::{HomeOnly, HOME_ONLY};
 pub use library::distill::DistilledState;
 pub use library::write::mcp::McpPatch;
 pub use library::write::profile::ProfileEdit;

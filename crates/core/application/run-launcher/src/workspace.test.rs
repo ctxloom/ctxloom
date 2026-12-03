@@ -16,7 +16,6 @@ fn the_live_project_asks_the_port_nothing() {
     let placed = place_workspace(Axis::None, "/work/proj", WORK, "reviewer", &[], &port).unwrap();
     assert_eq!(placed.cwd, "/work/proj");
     assert_eq!(placed.checkout, None);
-    assert_eq!(placed.warning, None);
     assert!(port.asked.lock().unwrap().is_empty());
 }
 
@@ -28,7 +27,6 @@ fn a_worktree_places_the_engine_in_its_checkout() {
     let path = format!("{WORK}/reviewer");
     assert_eq!(placed.cwd, path);
     assert_eq!(placed.checkout.unwrap().path, path);
-    assert_eq!(placed.warning, None);
     let asked = port.asked.lock().unwrap();
     assert_eq!(
         *asked,
@@ -42,24 +40,19 @@ fn a_worktree_places_the_engine_in_its_checkout() {
 }
 
 #[test]
-fn a_worktree_that_cannot_be_had_runs_in_the_project_and_says_why() {
+fn a_worktree_that_cannot_be_had_is_refused_not_degraded() {
     let port = Scripted::new(unavailable);
-    let placed =
-        place_workspace(Axis::Worktree, "/work/proj", WORK, "reviewer", &[], &port).unwrap();
-    assert_eq!(placed.cwd, "/work/proj");
-    assert_eq!(placed.checkout, None);
-    assert!(placed
-        .warning
-        .unwrap()
-        .contains("/work/proj is not a git repository"));
+    let error =
+        place_workspace(Axis::Worktree, "/work/proj", WORK, "reviewer", &[], &port).unwrap_err();
+    assert_eq!(error.code(), "isolation-ports-worktree-unavailable");
 }
 
 #[test]
-fn a_session_with_no_checkouts_directory_runs_in_the_project_and_says_so() {
+fn a_session_with_no_checkouts_directory_is_refused_and_the_port_is_not_asked() {
     let port = Scripted::new(checkout);
-    let placed = place_workspace(Axis::Worktree, "/work/proj", "", "reviewer", &[], &port).unwrap();
-    assert_eq!(placed.cwd, "/work/proj");
-    assert!(placed.warning.is_some());
+    let error =
+        place_workspace(Axis::Worktree, "/work/proj", "", "reviewer", &[], &port).unwrap_err();
+    assert_eq!(error.code(), "isolation-ports-worktree-unavailable");
     assert!(port.asked.lock().unwrap().is_empty());
 }
 

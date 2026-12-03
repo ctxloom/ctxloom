@@ -85,6 +85,11 @@ enum Pat {
     Span,
     ListWindow,
     PrefixKey,
+    /// A directory on the host, in the host's own form: absolute, or the
+    /// user's home (`~`, `~/...`).
+    HostPath,
+    /// An absolute path inside a container.
+    ContainerPath,
 }
 
 impl Pat {
@@ -96,6 +101,8 @@ impl Pat {
             Pat::Span => "now, or a span such as 5m, 1h30m or 1.5h",
             Pat::ListWindow => "^(all|0|[0-9]+(d|w|h|m|s))$",
             Pat::PrefixKey => "^ctrl[-+].$",
+            Pat::HostPath => "an absolute path, or ~ or ~/...",
+            Pat::ContainerPath => "an absolute path (starting with /)",
         }
     }
 
@@ -105,6 +112,8 @@ impl Pat {
             Pat::Age => age(s),
             Pat::Span => duration_text::parse(s).is_ok(),
             Pat::ListWindow => s == "all" || s == "0" || age(s),
+            Pat::HostPath => host_path(s),
+            Pat::ContainerPath => s.starts_with('/'),
             Pat::PrefixKey => {
                 let mut chars = s.chars();
                 s.starts_with("ctrl")
@@ -114,6 +123,19 @@ impl Pat {
             }
         }
     }
+}
+
+/// A host path in any host's form: `/x`, `~`, `~/x`, `C:\\x`, `C:/x`, `\\\\server`.
+fn host_path(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    s.starts_with('/')
+        || s == "~"
+        || s.starts_with("~/")
+        || s.starts_with("\\\\")
+        || (bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'\\' | b'/'))
 }
 
 /// `[0-9]+(d|w|h|m|s)`.
@@ -181,6 +203,11 @@ enum Node {
     EnvMap,
     /// Whatever there is.
     Free,
+    /// `node`, whose mapping must hold each of `required`.
+    Needs {
+        required: &'static [&'static str],
+        node: Box<Node>,
+    },
 }
 
 fn string() -> Node {
@@ -230,6 +257,14 @@ fn object(props: Vec<(&'static str, Node)>) -> Node {
     Node::Object {
         props,
         extra: Extra::Deny,
+    }
+}
+
+/// `node` with members it cannot do without.
+fn needing(required: &'static [&'static str], node: Node) -> Node {
+    Node::Needs {
+        required,
+        node: Box::new(node),
     }
 }
 
@@ -352,7 +387,17 @@ fn root() -> Node {
             // Which image a container runs: `ctxloom`, `devcontainer` or a
             // local image ref (project or home layer; it changes which
             // image runs, never a mount).
-            ("isolation", object(vec![("base", non_empty())])),
+            (
+                "isolation",
+                object(vec![
+                    ("base", non_empty()),
+                    // A machine fact: the home config's alone (`HOME_ONLY`).
+                    ("wsl_distro", non_empty()),
+                    // Per project id, the directories a container sees beyond
+                    // the project: the home config's alone (`HOME_ONLY`).
+                    ("projects", map_of(object(vec![("maps", list(map_node()))]))),
+                ]),
+            ),
             // Ruling 106: where a session's outputs go, relative to the
             // project root unless absolute.
             ("output", object(vec![("dir", non_empty())])),
@@ -393,6 +438,21 @@ fn root() -> Node {
         ],
         extra: Extra::Deny,
     }
+}
+
+/// One directory map of `isolation.projects.<id>.maps`: the host directory,
+/// where a container sees it, whether it may write, and what it shows of a
+/// ctxloom home it covers.
+fn map_node() -> Node {
+    needing(
+        &["host"],
+        object(vec![
+            ("host", pattern(Pat::HostPath)),
+            ("to", pattern(Pat::ContainerPath)),
+            ("access", choice(&["ro", "rw"])),
+            ("ctxloom_home", choice(&["masked", "as-is"])),
+        ]),
+    )
 }
 
 /// An agent's settings for one engine (`agents.<name>.engines.<engine>`,
@@ -486,7 +546,7 @@ fn push(path: &[String], key: &str) -> Vec<String> {
 
 /// The keys any shape of `node` lists, sorted.
 fn keys_of(node: &Node) -> Vec<String> {
-    let mut keys: Vec<String> = match node {
+    let mut keys: Vec<String> = match peeled(node) {
         Node::Object { props, .. } => props.iter().map(|(k, _)| (*k).to_string()).collect(),
         _ => Vec::new(),
     };
@@ -495,10 +555,18 @@ fn keys_of(node: &Node) -> Vec<String> {
     keys
 }
 
+/// `node` without its requirements.
+fn peeled(node: &Node) -> &Node {
+    match node {
+        Node::Needs { node, .. } => peeled(node),
+        other => other,
+    }
+}
+
 /// The node under `key` of `node`, if the schema has one: a property, or the
 /// shape every label of a map takes.
 fn child<'a>(node: &'a Node, key: &str) -> Option<std::borrow::Cow<'a, Node>> {
-    match node {
+    match peeled(node) {
         Node::Object { props, extra } => props
             .iter()
             .find(|(k, _)| *k == key)
@@ -536,28 +604,77 @@ fn node_at(path: &[String]) -> Option<std::borrow::Cow<'static, Node>> {
     Some(here)
 }
 
-/// Every violation of `doc`.
+/// One key only the home config may say, and what the user is told of it.
+#[derive(Clone, Copy, Debug)]
+pub struct HomeOnly {
+    pub section: &'static str,
+    pub key: &'static str,
+    /// Why only the home config may say it.
+    pub reason: &'static str,
+    /// What the user should know before setting it.
+    pub advice: &'static str,
+}
+
+impl HomeOnly {
+    /// The key as a dotted path.
+    pub fn dotted(&self) -> String {
+        format!("{}.{}", self.section, self.key)
+    }
+}
+
 /// The keys only the home config may say: `legacy.go` (owner ruling 162),
 /// whether Go ctxloom runs on this machine, which a checked-out repository
 /// cannot know; `daemon.drain_timeout` (owner, 2026-11-15), the user's one
-/// daemon's, which no project owns.
-pub const HOME_ONLY: &[(&str, &str)] = &[("legacy", "go"), ("daemon", "drain_timeout")];
+/// daemon's, which no project owns; `isolation.projects` and
+/// `isolation.wsl_distro` (design r11 4.6): what a container may see beyond
+/// its project, and a machine fact, neither of which a repository may choose.
+pub const HOME_ONLY: &[HomeOnly] = &[
+    HomeOnly {
+        section: "legacy",
+        key: "go",
+        reason: "only the home config says whether Go ctxloom runs on this machine; a checked-out repository cannot know",
+        advice: "say `retired` only once Go ctxloom no longer runs on this machine",
+    },
+    HomeOnly {
+        section: "daemon",
+        key: "drain_timeout",
+        reason: "the user's one daemon belongs to no project",
+        advice: "a span such as 5m, or `now`: how long a drain waits for what the daemon hosts before it stops what remains",
+    },
+    HomeOnly {
+        section: "isolation",
+        key: "projects",
+        reason: "it decides what a container of a project can see beyond the project, and a checked-out repository must not widen that",
+        advice: "Maps decide what a container of that project can see beyond the project. A map that covers your home gives the agent your home as it is. Where any mount covers the ctxloom home, its store, keys, daemon directory and config.yaml are masked unless the map says `ctxloom_home: as-is`, and the masks are not a complete defence: a host rewrite of config.yaml, or a daemon restart under a live terminal, lapses a file mask until the run ends. A map with `as-is` that covers the ctxloom home is as good as a host run: not recommended. Write maps by editing the home config.yaml (`config set` cannot set a list); an omitted `access` is `ro`, and `ro` stops writes, not reads. `/tmp` shows sockets such as an ssh-agent's. A project nested under the project or a mapped directory is not protected. Write your home alone as a quoted '~': YAML reads a bare ~ as null.",
+    },
+    HomeOnly {
+        section: "isolation",
+        key: "wsl_distro",
+        reason: "it is a fact about this machine, which a checked-out repository cannot know and must not choose",
+        advice: "the WSL2 distribution containers run in. WSL2 and macOS container support is untested on real hosts.",
+    },
+];
+
+/// The [`HOME_ONLY`] entry at the dotted path `key`, if there is one.
+pub fn home_only_at(key: &str) -> Option<&'static HomeOnly> {
+    HOME_ONLY.iter().find(|entry| entry.dotted() == key)
+}
 
 /// Take each of [`HOME_ONLY`] out of a PROJECT layer and return its dotted
 /// path, so the loader can refuse it (and `--degraded` never reads it); a
 /// section left empty goes too. Nothing else is touched.
 pub fn take_home_only(layer: &mut Value) -> Vec<String> {
     let mut taken = Vec::new();
-    for (section, key) in HOME_ONLY {
-        let Some(block @ Value::Map(_)) = layer.get_mut(section) else {
+    for entry in HOME_ONLY {
+        let Some(block @ Value::Map(_)) = layer.get_mut(entry.section) else {
             continue;
         };
-        if block.get(key).is_some() {
-            block.remove(key);
-            taken.push(format!("{section}.{key}"));
+        if block.get(entry.key).is_some() {
+            block.remove(entry.key);
+            taken.push(entry.dotted());
         }
         if block.as_map().is_some_and(<[_]>::is_empty) {
-            layer.remove(section);
+            layer.remove(entry.section);
         }
     }
     taken
@@ -594,6 +711,19 @@ fn check(node: &Node, value: &Value, path: &mut Vec<String>, out: &mut Vec<Viola
         },
         Node::Array { items, unique } => check_array(items, *unique, value, path, out),
         Node::Object { props, extra } => check_object(node, props, extra, value, path, out),
+        Node::Needs { required, node } => {
+            check(node, value, path, out);
+            if let Value::Map(entries) = value {
+                for key in *required {
+                    if !entries.iter().any(|(k, _)| k == key) {
+                        out.push(Violation::Breaks {
+                            path: dotted(path),
+                            detail: format!("missing required property '{key}'"),
+                        });
+                    }
+                }
+            }
+        }
     }
 }
 

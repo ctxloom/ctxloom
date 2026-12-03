@@ -1,0 +1,15 @@
+id: G8b-user-map
+language: rust
+severity: error
+message: A user map is constructed, or a ProjectMapSource implemented, outside project_maps.rs.
+note: >
+  r11 section 7, G8b. The one constructor of a UserMap in production is
+  UserMap::chosen_in_home_layer, called only from ctxloom-compose's
+  project_maps.rs, which is also the only implementation of ProjectMapSource.
+  Test fixtures are exempt by path (*.test.rs, *_test_support.rs). The check
+  script keeps the hits outside those paths; it accepts no allowance for them.
+rule:
+  any:
+    - pattern: UserMap::chosen_in_home_layer($$$)
+    - pattern: UserMap::for_test($$$)
+    - pattern: impl ProjectMapSource for $T { $$$ }

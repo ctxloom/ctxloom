@@ -491,9 +491,6 @@ pub enum Notice {
         instead: String,
         template: bool,
     },
-    /// A worktree was asked for and none could be had, so the engine worked
-    /// in the project instead: `reason` is the workspaces port's.
-    WorkspaceUnavailable { reason: String },
     /// A launch on `session_home: host` (the agent's, else the engine
     /// block's): the engine runs on
     /// the user's own home, with no session home of its own: it reads and
@@ -602,7 +599,6 @@ impl Diagnostic for Notice {
                     code!("notice-no-editor")
                 }
             }
-            Notice::WorkspaceUnavailable { .. } => code!("notice-workspace-unavailable"),
             Notice::SessionHomeHost { .. } => code!("notice-session-home-host"),
             Notice::McpServerShadowed { .. } => code!("notice-mcp-server-shadowed"),
             Notice::PromptUntrusted { .. } => code!("notice-prompt-untrusted"),
@@ -689,7 +685,6 @@ impl Diagnostic for Notice {
                 ("verb", verb.as_str().into()),
                 ("instead", instead.as_str().into()),
             ],
-            Notice::WorkspaceUnavailable { reason } => vec![("reason", reason.as_str().into())],
             Notice::SessionHomeHost { engine, place } => vec![
                 ("engine", engine.as_str().into()),
                 ("place", place.as_str().into()),
@@ -964,9 +959,6 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             verb: s("fragment create"),
             instead: s("give the content with --body"),
             template: true,
-        }),
-        Box::new(Notice::WorkspaceUnavailable {
-            reason: s("worktree isolation: /work/proj is not a git repository"),
         }),
         Box::new(Notice::SessionHomeHost {
             engine: s("claude-code"),

@@ -486,14 +486,25 @@ mod loading {
     }
 
     // Owner ruling 162: `legacy.go` is the home config's alone; a project's
-    // config that says it is refused, naming the key and the home config.
+    // config that says it is refused with the one coded error, naming the key.
     #[test]
     fn test_a_project_config_saying_legacy_go_is_refused() {
+        use coded_diagnostic::Diagnostic as _;
         let project = "schema_version: 9\nlegacy:\n  go: retired\n";
-        let (code, violations) = refused_by(&[STAMPED, project], &Flags::default());
-        assert_eq!(code, "library-application-config-breaks-schema");
-        assert!(violations.contains("`legacy.go`"), "{violations}");
-        assert!(violations.contains("home config"), "{violations}");
+        let (_, mem) = Setup {
+            layers: &[STAMPED, project],
+            ..Setup::default()
+        }
+        .fixture();
+        let files: &dyn ConfigFiles = mem.as_ref();
+        let error = load(files, &[], &Flags::default(), &mut Vec::new()).expect_err("refused");
+        assert_eq!(
+            error.code(),
+            "library-config-home-only-key-in-project-layer"
+        );
+        let args = format!("{:?}", error.args());
+        assert!(args.contains("legacy.go"), "{args}");
+        assert!(args.contains("home config"), "{args}");
     }
 
     // The home config may say it, and its words are present and retired.
@@ -530,6 +541,63 @@ mod loading {
         let (value, said) = loaded(&[STAMPED, project], &[], &flags);
         assert_eq!(value.get("legacy").and_then(|l| l.get("go")), None);
         assert!(said.iter().any(|s| s.contains("`legacy.go`")), "{said:?}");
+    }
+
+    // S3, config: a project's layer may say `isolation.base` and no more of the
+    // section. `isolation.projects` is refused with ONE coded error naming the
+    // key and the project file, and never honoured.
+    #[test]
+    fn a_project_layer_isolation_projects_is_refused_with_the_coded_error_and_never_honoured() {
+        use coded_diagnostic::Diagnostic as _;
+        let project =
+            "schema_version: 10\nisolation:\n  projects:\n    p:\n      maps:\n        - host: /\n";
+        let (_, mem) = Setup {
+            layers: &[STAMPED, project],
+            ..Setup::default()
+        }
+        .fixture();
+        let files: &dyn ConfigFiles = mem.as_ref();
+        let error = load(files, &[], &Flags::default(), &mut Vec::new()).expect_err("refused");
+        assert_eq!(
+            error.code(),
+            "library-config-home-only-key-in-project-layer"
+        );
+        let args = format!("{:?}", error.args());
+        assert!(args.contains("isolation.projects"), "{args}");
+        assert!(args.contains("/p/.ctxloom/"), "{args}");
+        let degraded = Flags {
+            degraded: true,
+            ..Flags::default()
+        };
+        let (value, said) = loaded(&[STAMPED, project], &[], &degraded);
+        assert_eq!(value.get("isolation"), None, "never honoured");
+        assert!(
+            said.iter().any(|s| s.contains("isolation.projects")),
+            "{said:?}"
+        );
+    }
+
+    #[test]
+    fn a_project_layer_may_still_say_its_image_base() {
+        let project = "schema_version: 10\nisolation:\n  base: ctxloom\n";
+        let (value, _) = loaded(&[STAMPED, project], &[], &Flags::default());
+        assert_eq!(
+            value
+                .get("isolation")
+                .and_then(|i| i.get("base"))
+                .and_then(angzarr_yaml::Value::as_str),
+            Some("ctxloom")
+        );
+    }
+
+    #[test]
+    fn the_home_layer_may_say_isolation_projects() {
+        let home = "schema_version: 10\nisolation:\n  wsl_distro: Ubuntu\n  projects:\n    p:\n      maps:\n        - host: /srv\n";
+        let (value, _) = loaded(&[home, STAMPED], &[], &Flags::default());
+        assert!(value
+            .get("isolation")
+            .and_then(|i| i.get("projects"))
+            .is_some());
     }
 
     // `--degraded` carries on past a refused `--config-set`, as past a file.

@@ -1882,6 +1882,7 @@ fn test_a_config_set_answers_its_path_change_applied_and_notices() {
         key: "config.content_form".to_string(),
         value: "original".to_string(),
         scope: ctxloom_ports::Scope::Home,
+        advice: None,
     };
     let mut done = wrote(Some(set));
     done.notices = a_notice();

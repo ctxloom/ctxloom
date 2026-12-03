@@ -56,17 +56,16 @@ Feature: Bounding what the agent can reach, even with permissions bypassed
       | none      | the project                                                |
       | worktree  | a checkout its session owns, under ctxloom's home          |
 
-  # A checkout of its own is a convenience: outside a git repository there is
-  # nothing to check out, so the agent works in the project instead. Losing it
-  # loses no boundary Alice was promised; losing a container would.
-  Scenario: Asking for a worktree outside git runs in the live project directory instead of refusing
+  # A worktree is never replaced by the live project: outside a git repository
+  # there is nothing to check out, so the run is refused and nothing runs.
+  Scenario: Asking for a worktree outside git is refused and never runs in the live project directory
     # substitution: said as where the agent's work lands
     Given Alice's project is not a git repository
     When Alice runs the mock agent under workspace "worktree":
       """
       ctxloom run --one-shot --agent mock --workspace worktree "write a short note"
       """
-    Then what the agent wrote is in the project
+    Then the run is refused for want of a worktree and nothing ran in the project
 
   # Two agents each working in a checkout of their own never share one, and
   # neither works in the project: each is under ctxloom's home, in its own

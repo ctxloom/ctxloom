@@ -3068,7 +3068,7 @@ fn placing(
     axis: &'static str,
     answer: fn(
         &isolation_ports::Request,
-    ) -> Result<isolation_ports::Prepared, isolation_ports::Failure>,
+    ) -> Result<isolation_ports::Checkout, isolation_ports::Failure>,
 ) -> (Script, Arc<run_launcher::fakes::ScriptedWorkspaces>) {
     let workspaces = Arc::new(run_launcher::fakes::ScriptedWorkspaces::new(answer));
     let mut script = Script::answering();
@@ -3136,20 +3136,20 @@ async fn a_run_in_the_project_asks_for_no_checkout() {
     }
 }
 
-// "Asking for a worktree outside git runs in the live project directory
-// instead of refusing", and the run says why.
+// A worktree is never replaced by the live project: where none can be had the
+// launch fails and no engine starts.
 #[tokio::test]
-async fn a_worktree_that_cannot_be_had_runs_in_the_project_and_says_so() {
+async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_project() {
     let (script, _) = placing("worktree", run_launcher::fakes::worktree_unavailable);
     let mut rig = rig(script);
-    let done = rig.runs.one_shot(&Flags::default(), &ask()).await;
-    done.result.unwrap();
-    assert_eq!(
-        rig.runner.seen.lock().unwrap()[0].cwd.as_deref(),
-        Some("/work/proj")
-    );
-    assert!(done.notices.iter().any(|n| matches!(n,
-        Notice::WorkspaceUnavailable { reason } if reason.contains("not a git repository"))));
+    let error = rig
+        .runs
+        .one_shot(&Flags::default(), &ask())
+        .await
+        .result
+        .unwrap_err();
+    assert!(matches!(error, RunError::NotStarted { .. }), "{error:?}");
+    assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
 // A worktree the port refuses starts no engine: the run's launch failed.

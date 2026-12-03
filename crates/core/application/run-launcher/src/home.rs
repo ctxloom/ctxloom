@@ -160,8 +160,7 @@ impl std::fmt::Debug for LaunchSetUp {
 /// Set up a launch: THE one session-setup path (owner, 2026-11-12), the
 /// launcher's `prepare` and the daemon's hosted children alike. The engine is
 /// placed in its workspace (`place_workspace`: none for no project; the
-/// project where no worktree is asked, or `workspaces` makes none, with a
-/// warning), its home set up there ([`set_up_home`]), what it reads only from
+/// project where no worktree is asked), its home set up there ([`set_up_home`]), what it reads only from
 /// where it works written into its checkout, and the live project named to
 /// it as `CTXLOOM_ROOT`, whatever its workspace, so its hook processes and
 /// the agent's own `ctxloom` calls resolve it from a checkout (one the caller
@@ -209,8 +208,8 @@ pub fn set_up_launch(
 }
 
 /// Where the engine works (the workspace axis): none with no project; the
-/// project where no worktree is asked, or `workspaces` makes none (with a
-/// warning); else what [`place_workspace`] says. A worktree refused is why
+/// project where no worktree is asked; a worktree asked of no `workspaces`
+/// is refused; else what [`place_workspace`] says. A worktree refused is why
 /// nothing started.
 fn place(
     project: Option<&str>,
@@ -222,11 +221,14 @@ fn place(
         return Ok(None);
     };
     let Some(workspaces) = workspaces else {
+        if asked.axis == Axis::Worktree {
+            return Err(
+                crate::workspace::unavailable(project, crate::workspace::NO_WORKSPACES).to_string(),
+            );
+        }
         return Ok(Some(Placement {
             cwd: project.to_string(),
             checkout: None,
-            warning: (asked.axis == Axis::Worktree)
-                .then(|| crate::workspace::NO_WORKSPACES.to_string()),
             files: Vec::new(),
         }));
     };

@@ -126,12 +126,20 @@ pub fn load(
         }
         let mut home_only = Vec::new();
         if project_path.as_deref() == Some(layer.path.as_str()) {
-            // Ruling 162: refused, never merged (under --degraded, dropped).
-            for path in schema::take_home_only(&mut value) {
+            // Refused, never merged (under --degraded, said and dropped).
+            for key in schema::take_home_only(&mut value) {
+                let reason = schema::home_only_at(&key).map_or("", |entry| entry.reason);
+                if !flags.degraded {
+                    return Err(AppError::cause(ConfigError::HomeOnlyKeyInProjectLayer {
+                        key,
+                        path: layer.path.clone(),
+                        reason: reason.to_string(),
+                    }));
+                }
                 home_only.push(Violation::Breaks {
-                    path,
+                    path: key,
                     detail: format!(
-                        "a project's config cannot set it: only the home config ({}) says whether Go ctxloom runs on this machine",
+                        "a project's config cannot set it ({}): {reason}",
                         files.layer_path(Scope::Home)
                     ),
                 });

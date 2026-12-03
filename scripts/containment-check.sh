@@ -58,13 +58,15 @@ import fnmatch, json, os, re, subprocess, sys, tomllib
 
 config = sys.argv[1]
 ALLOW = "scripts/containment-allow.txt"
-RULES = {"G1", "G2", "G3", "G4", "G5", "G6", "G7", "G9", "G10"}
+RULES = {"G1", "G2", "G3", "G4", "G5", "G6", "G7", "G9", "G10", "G8b"}
 ENGINE = re.compile(r"(?i)\b(podman|docker|wsl)")
 ZONE = ("crates/adapters/driven/engine-*", "crates/adapters/driving/*", "crates/*/run-launcher/src/launch.rs")
 ZONE_OUT = ("crates/adapters/driving/container-cli/*",)
 ZONED = {"G2", "G3", "G4", "G5", "G6"}
 SPAWN_CRATE = "crates/adapters/driven/container-runtime/"
 SPAWN_OK = ("exec.rs", ".test.rs")
+MAPS_OK = "crates/root/compose/ctxloom-compose/src/project_maps.rs"
+MAPS_TEST = (".test.rs", "_test_support.rs")
 
 
 def fail(msg):
@@ -149,6 +151,8 @@ for rule, rid, path, line, text in hits:
     zone = in_zone(path)
     if rule == "G6" and not zone:
         continue
+    if rule == "G8b" and (path == MAPS_OK or path.endswith(MAPS_TEST)):
+        continue
     if rule == "G10" and not (path.startswith(SPAWN_CRATE) and not path.endswith(SPAWN_OK)):
         continue
     if zone and rule in ZONED:
@@ -173,6 +177,8 @@ if os.path.isfile(ALLOW):
             fail(f"{ALLOW}: G6, the strict zone, takes no allowance: {entry}")
         if "G10" in ids:
             fail(f"{ALLOW}: G10, the one place that spawns, takes no allowance: {entry}")
+        if "G8b" in ids:
+            fail(f"{ALLOW}: G8b, the one place that builds a user map, takes no allowance: {entry}")
         if not any(fnmatch.fnmatchcase(p, pattern) for p in all_files):
             fail(f"{ALLOW}: the pattern names no existing file or crate: {entry}")
         entries.append({"pattern": pattern, "ids": ids, "test": why.startswith("test:"), "used": 0, "text": entry})
@@ -181,7 +187,7 @@ found, zone_allowed = [], []
 for rule, rid, path, line, text in judged:
     allowed = False
     for e in entries:
-        if rule == "G10":
+        if rule in ("G10", "G8b"):
             break
         if not fnmatch.fnmatchcase(path, e["pattern"]):
             continue

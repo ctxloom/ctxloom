@@ -68,6 +68,13 @@ fn not_git(w: &mut World) {
     files::remove_tree(&git);
 }
 
+#[then("the run is refused for want of a worktree and nothing ran in the project")]
+fn refused_no_worktree(w: &mut World) {
+    w.ran().fails();
+    assert!(w.turn_dirs().is_empty(), "{:?}", w.turn_dirs());
+    assert!(!files::exists(w.common.project.dir().join("note.txt")));
+}
+
 #[then("what the agent wrote is in the project")]
 fn wrote_in_project(w: &mut World) {
     w.ran().succeeds().contains(spy::REPLY);

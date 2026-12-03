@@ -106,7 +106,6 @@ library-application-notice-no-editor = no editor could be opened: `ctxloom { $ve
 library-application-notice-no-editor-fix = run it in a terminal, or { $instead }
 library-application-notice-no-editor-template = no editor could be opened: `ctxloom { $verb }` is not on a terminal, so the template was stored as it is
 library-application-notice-no-editor-template-fix = run it in a terminal, or { $instead }
-library-application-notice-workspace-unavailable = no worktree could be had, so the engine works in the project itself: { $reason }
 library-application-notice-session-home-host = { $engine } runs in your own home ({ $place }.session_home: host): it reads and changes your own memory, MCP servers and history, and a session home is a relocation, not confinement
 library-application-notice-session-home-host-fix = to give each run a session home of its own, remove session_home: host from { $place } in your home config
 library-application-notice-mcp-server-shadowed = the launch carries an MCP server named { $name }, and ctxloom's own server takes that name in every session: it shadows yours

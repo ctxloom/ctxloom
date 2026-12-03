@@ -477,6 +477,14 @@ pub enum ConfigError {
     NotAMapping,
     /// An edit in place that the editor could not make.
     Unwritable { detail: String },
+    /// A key only the home config may say, found in a project's config (or
+    /// set without `--home` from a project): `key` is its dotted path, `path`
+    /// the project file, `reason` why only the home config may say it.
+    HomeOnlyKeyInProjectLayer {
+        key: String,
+        path: String,
+        reason: String,
+    },
 }
 
 impl fmt::Display for ConfigError {
@@ -493,6 +501,9 @@ impl Diagnostic for ConfigError {
             ConfigError::Syntax { .. } => code!("config-syntax"),
             ConfigError::NotAMapping => code!("config-not-a-mapping"),
             ConfigError::Unwritable { .. } => code!("config-unwritable"),
+            ConfigError::HomeOnlyKeyInProjectLayer { .. } => {
+                code!("config-home-only-key-in-project-layer")
+            }
         }
     }
 
@@ -501,6 +512,11 @@ impl Diagnostic for ConfigError {
             ConfigError::Syntax { cause } => vec![("cause", Arg::Nested(Box::new(cause.clone())))],
             ConfigError::NotAMapping => Vec::new(),
             ConfigError::Unwritable { detail } => vec![("detail", detail.as_str().into())],
+            ConfigError::HomeOnlyKeyInProjectLayer { key, path, reason } => vec![
+                ("key", key.as_str().into()),
+                ("path", path.as_str().into()),
+                ("reason", reason.as_str().into()),
+            ],
         }
     }
 }
@@ -699,6 +715,11 @@ fn config_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(ConfigError::NotAMapping),
         Box::new(ConfigError::Unwritable {
             detail: "NotFound".to_string(),
+        }),
+        Box::new(ConfigError::HomeOnlyKeyInProjectLayer {
+            key: "isolation.projects".to_string(),
+            path: "/work/app/.ctxloom/config.yaml".to_string(),
+            reason: "it decides what a container can see".to_string(),
         }),
     ]
 }

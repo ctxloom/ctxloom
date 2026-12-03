@@ -142,4 +142,15 @@ crates/adapters/driven/gone/* | * | a crate that does not exist" "$runtime")" no
 expect 1 "$(fixture 'const E: &str = "podman";' 'crates/adapters/driven/container-runtime/* | * |' "$runtime")" "an entry with no why"
 expect 1 "$(fixture 'const E: &str = "podman";' 'crates/adapters/driven/container-runtime/* | G3 | the axis words only' "$runtime")" "an entry covers only its own rules"
 expect 1 "$(fixture 'const E: &str = "podman";' 'crates/adapters/driven/container-runtime/* | G13 | no such rule' "$runtime")" "an entry naming no rule"
+
+# G8b: one place builds a user map and implements the map source
+maps_rs=crates/root/compose/ctxloom-compose/src/project_maps.rs
+expect 1 "$(fixture 'fn f() { let _ = UserMap::chosen_in_home_layer(a, b); }')" "G8b: chosen_in_home_layer outside project_maps.rs" G8b
+expect 1 "$(fixture 'impl ProjectMapSource for Mine { fn current(&self) {} }')" "G8b: another ProjectMapSource implementation" G8b
+expect 1 "$(fixture 'fn f() { let _ = UserMap::for_test(a); }')" "G8b: for_test in production code" G8b
+expect 1 "$(fixture 'fn f() { let _ = UserMap::chosen_in_home_layer(a); }' 'crates/core/application/x/* | G8b | wrongly allowed')" "G8b: an allow entry naming G8b is refused"
+expect 0 "$(fixture 'fn f() { let _ = UserMap::chosen_in_home_layer(a, b); }
+impl ProjectMapSource for Home { fn current(&self) {} }' '' "$maps_rs")" "G8b: project_maps.rs may build and implement"
+expect 0 "$(fixture 'fn f() { let _ = UserMap::for_test(a); }' '' crates/core/ports/isolation-ports/src/x.test.rs)" "G8b: a test file may build a map"
+expect 0 "$(fixture 'fn f() { let _ = UserMap::for_test(a); }' '' crates/core/ports/isolation-ports/src/user_map_test_support.rs)" "G8b: a test-support file may build a map"
 echo "ok   containment-check selftest"

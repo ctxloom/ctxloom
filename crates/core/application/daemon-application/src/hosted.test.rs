@@ -1833,19 +1833,17 @@ impl isolation_ports::Workspaces for Checkouts {
     fn prepare(
         &self,
         request: &isolation_ports::Request,
-    ) -> Result<isolation_ports::Prepared, isolation_ports::Failure> {
+    ) -> Result<isolation_ports::Checkout, isolation_ports::Failure> {
         self.asked.lock().unwrap().push(format!(
             "prepare {} {} {}",
             request.project_dir, request.work_dir, request.agent
         ));
-        Ok(isolation_ports::Prepared::Checkout(
-            isolation_ports::Checkout {
-                path: CHECKOUT.to_string(),
-                branch: "ctxloom/kid/dev".to_string(),
-                repo_dir: "/work".to_string(),
-                reused: false,
-            },
-        ))
+        Ok(isolation_ports::Checkout {
+            path: CHECKOUT.to_string(),
+            branch: "ctxloom/kid/dev".to_string(),
+            repo_dir: "/work".to_string(),
+            reused: false,
+        })
     }
 
     fn session_known(&self, _: &str) -> Result<bool, isolation_ports::Failure> {

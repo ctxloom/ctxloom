@@ -878,3 +878,89 @@ fn test_an_infrastructure_agent_name_must_not_be_empty() {
         1
     );
 }
+
+// S3 (design r11 4.6): the `isolation` section's home-only members. `projects`
+// holds, per project id, a list of directory maps; `wsl_distro` is a machine
+// fact. Both are the home config's alone.
+const MAPS_DOC: &str = "isolation:\n  base: ctxloom\n  wsl_distro: Ubuntu\n  projects:\n    swift-brook:\n      maps:\n        - host: ~/data\n          to: /data\n          access: rw\n          ctxloom_home: as-is\n        - host: /srv/shared\n";
+
+#[test]
+fn test_the_isolation_projects_maps_have_a_shape_the_schema_accepts() {
+    assert_eq!(texts(MAPS_DOC), Vec::<String>::new());
+}
+
+#[test]
+fn test_a_map_with_a_bad_shape_names_the_dotted_path() {
+    let bad = |map: &str| {
+        texts(&format!(
+            "isolation:\n  projects:\n    p:\n      maps:\n        - {map}\n"
+        ))
+    };
+    assert_eq!(bad("to: /data").len(), 1, "a map with no host");
+    assert_eq!(bad("{host: data}").len(), 1, "a relative host");
+    assert_eq!(bad("{host: /d, to: data}").len(), 1, "a relative to");
+    assert_eq!(
+        bad("{host: /d, access: write}").len(),
+        1,
+        "an access outside the two words"
+    );
+    assert_eq!(
+        bad("{host: /d, access: true}").len(),
+        1,
+        "a boolean is no access"
+    );
+    assert_eq!(bad("{host: /d, ctxloom_home: maybe}").len(), 1);
+    assert_eq!(bad("{host: /d, colour: red}").len(), 1, "an unknown member");
+    let said = bad("{host: /d, access: write}");
+    assert!(
+        said[0].contains("isolation.projects.p.maps.0.access"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn test_the_home_only_table_names_four_keys_each_with_reason_and_advice() {
+    let pairs: Vec<(&str, &str)> = HOME_ONLY.iter().map(|e| (e.section, e.key)).collect();
+    assert_eq!(
+        pairs,
+        [
+            ("legacy", "go"),
+            ("daemon", "drain_timeout"),
+            ("isolation", "projects"),
+            ("isolation", "wsl_distro"),
+        ]
+    );
+    for entry in HOME_ONLY {
+        assert!(
+            !entry.reason.is_empty() && !entry.advice.is_empty(),
+            "{}",
+            entry.key
+        );
+    }
+    let found = home_only_at("isolation.projects").expect("an entry");
+    assert!(found.advice.contains("<home>/config.yaml") || found.advice.contains("config.yaml"));
+    assert!(home_only_at("isolation.base").is_none());
+}
+
+#[test]
+fn test_a_project_layer_loses_the_isolation_home_only_keys_and_keeps_base() {
+    let mut layer = parse(
+        "isolation:\n  base: ctxloom\n  wsl_distro: Ubuntu\n  projects:\n    p:\n      maps: []\n",
+    );
+    assert_eq!(
+        take_home_only(&mut layer),
+        ["isolation.projects", "isolation.wsl_distro"]
+    );
+    assert_eq!(layer, parse("isolation:\n  base: ctxloom\n"));
+}
+
+// YAML reads a bare `~` as null, so `host: ~` is no string: the schema
+// refuses it, and the way to name the user's home alone is `host: '~'`.
+#[test]
+fn test_a_bare_tilde_host_is_null_and_refused_while_a_quoted_one_stands() {
+    let doc = |host: &str| {
+        format!("isolation:\n  projects:\n    p:\n      maps:\n        - host: {host}\n")
+    };
+    assert_eq!(texts(&doc("'~'")), Vec::<String>::new());
+    assert!(!texts(&doc("~")).is_empty());
+}

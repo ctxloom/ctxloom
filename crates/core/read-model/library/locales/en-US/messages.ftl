@@ -77,6 +77,8 @@ library-bundle-profile = invalid bundle YAML: profile { $name }: { $cause }
 library-config-syntax = yaml: { $cause }
 library-config-not-a-mapping = the config's root must be a mapping
 library-config-unwritable = the config could not be edited in place: { $detail }
+library-config-home-only-key-in-project-layer = { $key } cannot be set in a project's config ({ $path }): { $reason }
+library-config-home-only-key-in-project-layer-fix = set it in the home config: `ctxloom config set { $key } <value> --home`, or edit the home config.yaml
 library-profile-not-found-fix = `ctxloom profile list` names every profile you can use
 
 ## Skill archives (a zip is adversarial input).

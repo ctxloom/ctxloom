@@ -7,8 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use isolation_ports::{
-    session_worktrees, worktrees_root, PlacedFile, Prepared, Removal, Request, Safety, Standing,
-    Workspaces,
+    session_worktrees, worktrees_root, PlacedFile, Removal, Request, Safety, Standing, Workspaces,
 };
 
 use super::{
@@ -124,7 +123,7 @@ impl Fixture {
 
     fn prepared(&self, harp: &str, agent: &str) -> isolation_ports::Checkout {
         match self.adapter().prepare(&self.request(harp, agent)) {
-            Ok(Prepared::Checkout(checkout)) => checkout,
+            Ok(checkout) => checkout,
             other => panic!("no checkout: {other:?}"),
         }
     }
@@ -203,7 +202,7 @@ fn the_checkout_path_is_the_resolved_one() {
     request.work_dir = session_worktrees(&linked, PROJECT_ID, "amber-quiet-heron")
         .display()
         .to_string();
-    let Ok(Prepared::Checkout(checkout)) = f.adapter().prepare(&request) else {
+    let Ok(checkout) = f.adapter().prepare(&request) else {
         panic!("no checkout");
     };
     assert_eq!(
@@ -224,21 +223,23 @@ fn two_isolated_runs_share_no_workspace() {
     }
 }
 
-// j002200 "Asking for a worktree outside git runs in the live project
-// directory instead of refusing".
+// A worktree is never replaced by the live project: outside git it is refused.
 #[test]
-fn a_worktree_outside_git_is_unavailable_not_a_refusal() {
+fn a_worktree_in_a_non_git_project_is_refused_not_degraded() {
     let f = Fixture::new();
     let plain = f.home.join("plain");
     mkdirs(&plain);
     let mut request = f.request("amber-quiet-heron", "reviewer");
     request.project_dir = plain.display().to_string();
-    match f.adapter().prepare(&request) {
-        Ok(Prepared::Unavailable(why)) => {
-            assert!(why.contains("not a git repository"), "{why}");
-        }
-        other => panic!("{other:?}"),
-    }
+    let refused = f
+        .adapter()
+        .prepare(&request)
+        .expect_err("no worktree outside git");
+    assert_eq!(refused.code(), "isolation-ports-worktree-unavailable");
+    assert!(
+        refused.to_string().contains("not a git repository"),
+        "{refused}"
+    );
 }
 
 // j002200 "A worktree run leaves the project tree clean": the config the run
@@ -568,11 +569,11 @@ fn a_directory_outside_git_says_it_is_not_a_repository() {
     mkdirs(&plain);
     let mut request = f.request("amber-quiet-heron", "reviewer");
     request.project_dir = plain.display().to_string();
-    let why = match f.adapter().prepare(&request) {
-        Ok(Prepared::Unavailable(why)) => why,
-        other => panic!("{other:?}"),
-    };
-    assert!(why.starts_with("worktree isolation: "), "{why}");
+    let refused = f
+        .adapter()
+        .prepare(&request)
+        .expect_err("no worktree outside git");
+    assert_eq!(refused.code(), "isolation-ports-worktree-unavailable");
 }
 
 #[test]
@@ -873,7 +874,7 @@ fn files_placed_in_a_checkout_are_hidden_and_taken_out_before_its_removal() {
     let f = Fixture::new();
     let mut request = f.request("amber-quiet-heron", "reviewer");
     request.artifact_patterns = vec![".claude/commands/".to_string()];
-    let Ok(Prepared::Checkout(checkout)) = f.adapter().prepare(&request) else {
+    let Ok(checkout) = f.adapter().prepare(&request) else {
         panic!("no checkout");
     };
     let ws = f.adapter();

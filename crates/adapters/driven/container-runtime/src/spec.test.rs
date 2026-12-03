@@ -51,6 +51,19 @@ fn with_flag(argv: &[String], extra: &[&str]) -> Vec<String> {
     out
 }
 
+/// `argv` with `extra` inserted after the mounts, right before the image: a
+/// mask lies over a mount and is listed after it.
+fn with_late_flag(argv: &[String], extra: &[&str]) -> Vec<String> {
+    let image = argv
+        .iter()
+        .position(|w| w == "ctxloom-agent-base:latest")
+        .expect("the image");
+    let mut out = argv[..image].to_vec();
+    out.extend(extra.iter().map(ToString::to_string));
+    out.extend(argv[image..].iter().cloned());
+    out
+}
+
 fn refused(spec: &ContainerSpec, argv: &[String], protected: &Protected) -> Violation {
     spec.validate_argv(argv, &chosen(), protected)
         .expect_err("the argv is refused")
@@ -279,14 +292,14 @@ fn a_podman_tmpfs_without_notmpcopyup_is_refused() {
         }],
         ..Protected::empty()
     };
-    let bare = with_flag(
+    let bare = with_late_flag(
         &argv_of(&spec),
         &["--mount", "type=tmpfs,dst=/probe/sessions"],
     );
     let found = refused(&spec, &bare, &protected);
     assert_eq!(found.token, "type=tmpfs,dst=/probe/sessions");
     assert_eq!(found.why, Why::TmpfsCopyUp);
-    let good = with_flag(
+    let good = with_late_flag(
         &argv_of(&spec),
         &["--mount", "type=tmpfs,dst=/probe/sessions,notmpcopyup"],
     );
@@ -303,7 +316,7 @@ fn a_docker_directory_mask_tmpfs_is_read_only_and_never_a_tmpfs_beyond_the_plan(
         }],
         ..Protected::empty()
     };
-    let writable = with_flag(
+    let writable = with_late_flag(
         &argv_of(&spec),
         &["--mount", "type=tmpfs,dst=/probe/sessions"],
     );
@@ -311,12 +324,12 @@ fn a_docker_directory_mask_tmpfs_is_read_only_and_never_a_tmpfs_beyond_the_plan(
         refused(&spec, &writable, &protected).why,
         Why::TmpfsWritable
     );
-    let readonly = with_flag(
+    let readonly = with_late_flag(
         &argv_of(&spec),
         &["--mount", "type=tmpfs,dst=/probe/sessions,readonly"],
     );
     assert_eq!(spec.validate_argv(&readonly, &chosen(), &protected), Ok(()));
-    let elsewhere = with_flag(
+    let elsewhere = with_late_flag(
         &argv_of(&spec),
         &["--mount", "type=tmpfs,dst=/tmp/x,readonly"],
     );

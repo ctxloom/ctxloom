@@ -27,7 +27,15 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 use coded_diagnostic::{code, Arg, Diagnostic};
-use isolation_ports::{Chosen, MaskShape, Protected};
+use isolation_ports::{Access, Chosen, Mask, MaskShape, PlannedMount, Protected};
+
+mod agent;
+mod proofs;
+
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use agent::diagnostic_samples as agent_diagnostic_samples;
+pub use agent::{AgentSpec, SpecRefusal};
+use proofs::Mounted;
 
 /// The engine command line that renders and runs a spec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,12 +68,18 @@ pub struct Ids {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpecKind {
     CheckProbe,
+    Agent,
 }
 
 /// What a mount is, as the spec's mount table names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MountKind {
     Probe,
+    /// A mount of the plan, by the plan's own kind.
+    Planned(isolation_ports::MountKind),
+    /// The rendering of a mask on docker: the cover file bound read-only
+    /// over a masked file.
+    HomeMask,
 }
 
 /// The directory ctxloom creates under `<home>/daemon/probe/<token>` for
@@ -96,24 +110,42 @@ impl ProbeDir {
 pub enum Mount {
     /// The probe directory, read-write, at [`PROBE_DST`].
     Probe(ProbeDir),
+    /// A mount the plan made.
+    Planned(PlannedMount),
+    /// docker's mask of a file: the cover file, read-only, at `dst`.
+    HomeMask { cover: PathBuf, dst: String },
 }
 
 impl Mount {
     pub fn kind(&self) -> MountKind {
         match self {
             Mount::Probe(_) => MountKind::Probe,
+            Mount::Planned(m) => MountKind::Planned(m.kind),
+            Mount::HomeMask { .. } => MountKind::HomeMask,
         }
     }
 
     fn host(&self) -> &Path {
         match self {
             Mount::Probe(dir) => dir.host(),
+            Mount::Planned(m) => Path::new(&m.src),
+            Mount::HomeMask { cover, .. } => cover,
         }
     }
 
-    fn dst(&self) -> &'static str {
+    fn dst(&self) -> &str {
         match self {
             Mount::Probe(_) => PROBE_DST,
+            Mount::Planned(m) => &m.dst,
+            Mount::HomeMask { dst, .. } => dst,
+        }
+    }
+
+    fn read_only(&self) -> bool {
+        match self {
+            Mount::Probe(_) => false,
+            Mount::Planned(m) => m.access == Access::Ro,
+            Mount::HomeMask { .. } => true,
         }
     }
 }
@@ -153,6 +185,11 @@ pub struct ContainerSpec {
     name: String,
     labels: Vec<(&'static str, String)>,
     mounts: Vec<Mount>,
+    /// The plan's masks: podman's `mask=` list, docker's tmpfs for a directory.
+    masks: Vec<Mask>,
+    env: Vec<String>,
+    interactive: bool,
+    tty: bool,
     workdir: String,
     image: String,
     program: String,
@@ -185,6 +222,10 @@ impl ContainerSpec {
             name: probe.name,
             labels: vec![("ctxloom.home", probe.home)],
             mounts: vec![Mount::Probe(probe.probe)],
+            masks: Vec::new(),
+            env: Vec::new(),
+            interactive: false,
+            tty: false,
             workdir: PROBE_DST.to_string(),
             image: probe.image,
             program: "/bin/sh".to_string(),
@@ -217,9 +258,22 @@ impl ContainerSpec {
         for (key, value) in &self.labels {
             argv.extend(["--label".to_string(), format!("{key}={value}")]);
         }
+        if self.interactive {
+            argv.push("-i".to_string());
+        }
+        if self.tty {
+            argv.push("-t".to_string());
+        }
         argv.extend(["--cap-drop=ALL", "--security-opt", "no-new-privileges"].map(String::from));
         if self.label_disable {
             argv.extend(["--security-opt", "label=disable"].map(String::from));
+        }
+        if self.cli == Cli::Podman && !self.masks.is_empty() {
+            let dsts: Vec<&str> = self.masks.iter().map(|m| m.dst.as_str()).collect();
+            argv.extend([
+                "--security-opt".to_string(),
+                format!("mask={}", dsts.join(":")),
+            ]);
         }
         if self.keep_id {
             argv.push("--userns=keep-id".to_string());
@@ -231,14 +285,26 @@ impl ContainerSpec {
             self.workdir.clone(),
         ]);
         for mount in &self.mounts {
+            let ro = if mount.read_only() { ",ro" } else { "" };
             argv.extend([
                 "--mount".to_string(),
                 format!(
-                    "type=bind,src={},dst={}",
+                    "type=bind,src={},dst={}{ro}",
                     mount.host().display(),
                     mount.dst()
                 ),
             ]);
+        }
+        if self.cli == Cli::Docker {
+            for mask in self.masks.iter().filter(|m| m.shape == MaskShape::Dir) {
+                argv.extend([
+                    "--mount".to_string(),
+                    format!("type=tmpfs,dst={},readonly", mask.dst),
+                ]);
+            }
+        }
+        for name in &self.env {
+            argv.extend(["-e".to_string(), name.clone()]);
         }
         argv.push(self.image.clone());
         argv.push(self.program.clone());
@@ -265,10 +331,10 @@ impl ContainerSpec {
     pub fn validate_argv(
         &self,
         argv: &[String],
-        _chosen: &Chosen,
+        chosen: &Chosen,
         protected: &Protected,
     ) -> Result<(), Violation> {
-        Parse::new(self, protected).run(argv)
+        Parse::new(self, chosen, protected).run(argv)
     }
 }
 
@@ -290,6 +356,16 @@ pub enum Why {
     EnvCarriesValue,
     LabelKey,
     ImageNotTheSpecs,
+    SourceNotCanonical,
+    MountNotChosen,
+    OverlayMissing,
+    OverlayMode,
+    OverlayAtAbsent,
+    MaskMissing,
+    MaskOverMount,
+    AnchorMissing,
+    AncestorAfterDescendant,
+    SourceNotDerived,
 }
 
 impl Why {
@@ -310,6 +386,16 @@ impl Why {
             Why::EnvCarriesValue => "env-carries-value",
             Why::LabelKey => "label-key",
             Why::ImageNotTheSpecs => "image-not-the-specs",
+            Why::SourceNotCanonical => "source-not-canonical",
+            Why::MountNotChosen => "mount-not-chosen",
+            Why::OverlayMissing => "overlay-missing",
+            Why::OverlayMode => "overlay-mode",
+            Why::OverlayAtAbsent => "overlay-at-absent-path",
+            Why::MaskMissing => "mask-missing",
+            Why::MaskOverMount => "mask-over-mount",
+            Why::AnchorMissing => "anchor-missing",
+            Why::AncestorAfterDescendant => "ancestor-after-descendant",
+            Why::SourceNotDerived => "source-not-derived",
         }
     }
 }
@@ -323,7 +409,7 @@ pub struct Violation {
 }
 
 impl Violation {
-    fn new(token: impl Into<String>, why: Why) -> Violation {
+    pub(crate) fn new(token: impl Into<String>, why: Why) -> Violation {
         Violation {
             token: token.into(),
             why,
@@ -368,13 +454,19 @@ struct Parse<'a> {
     no_new_privs: bool,
     user_given: bool,
     destinations: Vec<String>,
+    mounted: Vec<Mounted>,
+    mask_list: Vec<String>,
+    chosen: &'a Chosen,
 }
 
 impl<'a> Parse<'a> {
-    fn new(spec: &'a ContainerSpec, protected: &'a Protected) -> Parse<'a> {
+    fn new(spec: &'a ContainerSpec, chosen: &'a Chosen, protected: &'a Protected) -> Parse<'a> {
         Parse {
             spec,
             protected,
+            chosen,
+            mounted: Vec::new(),
+            mask_list: Vec::new(),
             pulled_never: false,
             cap_dropped: false,
             no_new_privs: false,
@@ -419,7 +511,8 @@ impl<'a> Parse<'a> {
             Some(image) => return Err(Violation::new(image.as_str(), Why::ImageNotTheSpecs)),
             None => return Err(Violation::new("image", Why::ImageNotTheSpecs)),
         }
-        self.require_root_flags()
+        self.require_root_flags()?;
+        proofs::prove(&self.mounted, &self.mask_list, self.chosen, self.protected)
     }
 
     fn require_root_flags(&self) -> Result<(), Violation> {
@@ -474,7 +567,9 @@ impl<'a> Parse<'a> {
                 Some(_) if self.spec.cli == Cli::Docker => {
                     return Err(Violation::new(value, Why::MaskOnDocker))
                 }
-                Some(list) if list == self.planned_masks() && !list.is_empty() => {}
+                Some(list) if list == self.planned_masks() && !list.is_empty() => {
+                    self.mask_list = list.split(':').map(str::to_string).collect();
+                }
                 Some(_) => return Err(Violation::new(value, Why::MaskNotThePlans)),
                 None => return Err(Violation::new(value, Why::SecurityOptNotAllowed)),
             },
@@ -501,9 +596,20 @@ impl<'a> Parse<'a> {
                 else {
                     return refuse(Why::MountNotAllowed);
                 };
-                if !self.spec.mounts.iter().any(|m| m.host() == Path::new(src)) {
+                let ro = fields.len() == 4;
+                let Some(mount) =
+                    self.spec.mounts.iter().find(|m| {
+                        m.host() == Path::new(src) && m.dst() == dst && m.read_only() == ro
+                    })
+                else {
                     return refuse(Why::BindNotChosen);
-                }
+                };
+                self.mounted.push(Mounted {
+                    kind: mount.kind(),
+                    src: Some(src.to_string()),
+                    dst: dst.to_string(),
+                    ro,
+                });
                 self.destination(dst, value)
             }
             ["type=tmpfs", dst, options @ ..] => {
@@ -532,6 +638,12 @@ impl<'a> Parse<'a> {
         if options != [required] {
             return Err(Violation::new(value, why));
         }
+        self.mounted.push(Mounted {
+            kind: MountKind::HomeMask,
+            src: None,
+            dst: dst.to_string(),
+            ro: self.spec.cli == Cli::Docker,
+        });
         self.destination(dst, value)
     }
 

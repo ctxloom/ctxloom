@@ -44,6 +44,7 @@ use harp_names::HarpNames;
 use isolation_application::{IsolationError, Report, WorktreeUse, Worktrees};
 use library_build::PathSearch;
 use liveness::LockFiles;
+use os::Mode;
 use ports::{Names, ProjectIdentity};
 use project_registry::{Environment, ProjectRegistry};
 use worktree_git::GitWorkspaces;
@@ -199,6 +200,22 @@ pub struct Wiring {
     user_home: Option<PathBuf>,
 }
 
+/// Mode of ctxloom's home: it holds the store, the keys and every session, and
+/// is the user's alone.
+const HOME_MODE: u32 = 0o700;
+
+/// `home` made if missing and held to [`HOME_MODE`] whoever made it (a
+/// command that only wrote a file in it made it with the umask's mode, and an
+/// older install's may be wider), as the daemon holds its own directory.
+/// Best-effort: a home that cannot be made or changed fails where it is used,
+/// with its own error. Windows has no modes.
+fn hold_private(fs: &dyn Fs, home: &std::path::Path) {
+    let mode = Mode::from_bits(HOME_MODE);
+    if fs.create_dir_all(home, mode).is_ok() {
+        let _ = fs.set_permissions(home, mode);
+    }
+}
+
 /// Whether a command that names its project may mint the project's id
 /// (owner ruling 2026-11-14): at its resolved root, or never (a dry run's:
 /// "dry run should *not* mint"), so a dry run cannot reach the minting
@@ -238,6 +255,7 @@ impl Wiring {
             Ok(fs) => fs,
             Err(why) => Os::without_cwd(host, why),
         };
+        hold_private(&fs, &home);
         Wiring {
             fs: Arc::new(fs),
             home,

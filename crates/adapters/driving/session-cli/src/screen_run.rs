@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 
 use daemon_proto::v1;
 
-use crate::approvals::AlwaysPlan;
 use crate::error::CliFault;
 use crate::run::{fault, wrote, Done, Failure};
 use crate::screen::{Effect, Frame, Key, Screen};
@@ -87,13 +86,10 @@ pub trait Display {
 /// Answering an ask, as the person at the screen: the `session approvals
 /// answer` of it (the root composes it).
 pub trait TopAnswers {
-    /// What choosing `option` of `ask` would write, when it writes anything
-    /// (an `allow-always`'s rule): to be confirmed first.
-    fn preview(&self, ask: &v1::Approval, option: &str) -> Result<Option<AlwaysPlan>, String>;
-
-    /// `ask` answered with `option`, its rule written first when
-    /// `write_rule`; what to say of it, or why not.
-    fn answer(&self, ask: &v1::Approval, option: &str, write_rule: bool) -> Result<String, String>;
+    /// `ask` answered with `option` at once, its rule written first when
+    /// the option is an `allow-always`'s; what to say of it (the rule and
+    /// the file written, then), or why not.
+    fn answer(&self, ask: &v1::Approval, option: &str) -> Result<String, String>;
 
     /// `text` sent to `session` (its full name) at `urgency`, as `session
     /// send` sends it: what to say of it, or why not.
@@ -352,15 +348,7 @@ fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) 
     Some(match effect {
         Some(Effect::Quit) => return None,
         Some(Effect::Choose { ask, option }) => {
-            match answers.preview(&ask, &option) {
-                Ok(Some(plan)) => screen.confirm(ask, &option, plan),
-                Ok(None) => said(screen, answers.answer(&ask, &option, false)),
-                Err(why) => screen.say(&why),
-            }
-            true
-        }
-        Some(Effect::Confirmed { ask, option }) => {
-            said(screen, answers.answer(&ask, &option, true));
+            said(screen, answers.answer(&ask, &option));
             true
         }
         Some(Effect::Send {

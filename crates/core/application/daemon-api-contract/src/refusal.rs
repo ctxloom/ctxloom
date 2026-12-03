@@ -257,14 +257,6 @@ pub enum ApiRejection {
     ApprovalNeedsProject {
         word: String,
     },
-    /// An `allow-always` whose rule was written, and whose ask was settled
-    /// before its answer reached it (Q3): the rule stays.
-    ApprovalRuleKept {
-        ask_id: String,
-        how: String,
-        rule: String,
-        path: String,
-    },
 }
 
 impl Diagnostic for ApiRejection {
@@ -295,7 +287,6 @@ impl Diagnostic for ApiRejection {
             ApiRejection::ApprovalAmbiguous { .. } => code!("approval-ambiguous"),
             ApiRejection::ApprovalNoneWaiting { .. } => code!("approval-none-waiting"),
             ApiRejection::ApprovalNeedsProject { .. } => code!("approval-needs-project"),
-            ApiRejection::ApprovalRuleKept { .. } => code!("approval-rule-kept"),
         }
     }
 
@@ -319,17 +310,6 @@ impl Diagnostic for ApiRejection {
             ],
             ApiRejection::ApprovalNoneWaiting { harp } => vec![("harp", harp.as_str().into())],
             ApiRejection::ApprovalNeedsProject { word } => vec![("word", word.as_str().into())],
-            ApiRejection::ApprovalRuleKept {
-                ask_id,
-                how,
-                rule,
-                path,
-            } => vec![
-                ("ask_id", ask_id.as_str().into()),
-                ("how", how.as_str().into()),
-                ("rule", rule.as_str().into()),
-                ("path", path.as_str().into()),
-            ],
             ApiRejection::ProjectUnknown { cwd } => vec![("cwd", cwd.as_str().into())],
             ApiRejection::PerProjectStore { path } => vec![("path", path.as_str().into())],
             ApiRejection::LaunchInProgress { harp }
@@ -974,12 +954,6 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ApiRejection::ApprovalNeedsProject {
             word: "ask-tidy-wren".to_string(),
-        }),
-        Box::new(ApiRejection::ApprovalRuleKept {
-            ask_id: "ask-tidy-wren".to_string(),
-            how: "expired".to_string(),
-            rule: "Bash(rm -rf build/)".to_string(),
-            path: "/work/calm/.ctxloom/config.yaml".to_string(),
         }),
     ]
 }

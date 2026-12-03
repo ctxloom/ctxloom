@@ -87,7 +87,6 @@ pub use views::*;
 pub use write::config_set::ConfigSet;
 pub use write::requests::*;
 pub use write::views::*;
-pub use write::AlwaysAllowed;
 pub use write::{WriteError, WritePorts};
 
 #[cfg(test)]

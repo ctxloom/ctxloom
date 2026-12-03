@@ -605,6 +605,86 @@ async fn a_client_that_holds_a_connection_open_cannot_hold_the_stop() {
     stopped(addr, &own, "nobody listens").await;
 }
 
+/// A listener over a stalling edge with `limits`, and the client's channel.
+async fn limited_listener(limits: crate::Limits) -> (HookListener, Arc<Stalling>, HookCertificate) {
+    let world = World::new().await;
+    let own = mint(&SystemClock, LOOPBACK_ANY_PORT.ip());
+    let (arrived, _in_handler) = tokio::sync::mpsc::unbounded_channel();
+    let edge = Arc::new(Stalling {
+        inner: Arc::clone(&world.edge),
+        arrived,
+    });
+    let listener = HookListener::serve_tcp_limited(
+        Arc::clone(&edge),
+        runs_application::UserGate::new(&user()),
+        LOOPBACK_ANY_PORT,
+        identity_of(&own),
+        None::<crate::Nothing>,
+        limits,
+    )
+    .await
+    .expect("the listener starts");
+    *world.addr.lock().unwrap() = Some(listener.local_addr());
+    (listener, edge, own)
+}
+
+// A call whose handler never answers is cut at the request timeout, not held
+// until the client gives up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_held_in_its_handler_is_cut_at_the_request_timeout() {
+    let limits = crate::Limits {
+        request_timeout: std::time::Duration::from_millis(300),
+        ..crate::Limits::default()
+    };
+    let (listener, _edge, own) = limited_listener(limits).await;
+    let world = World::new().await;
+    let book = world.turn_ended("held");
+    let bearer = format!("Bearer {}", world.bearer);
+    let client = try_connect(listener.local_addr(), &own)
+        .await
+        .expect("connects");
+    let started = std::time::Instant::now();
+    let cut = CommandHandlerCoordinatorServiceClient::new(client)
+        .handle(request(book, Some(&bearer)))
+        .await
+        .expect_err("the held call is cut");
+    assert_eq!(cut.code(), Code::Cancelled, "{cut:?}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+// A peer that connects and says nothing is dropped at the handshake timeout,
+// before any credential is asked of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_that_never_starts_its_handshake_is_dropped_at_the_handshake_timeout() {
+    use tokio::io::AsyncReadExt;
+    let limits = crate::Limits {
+        tls_handshake_timeout: std::time::Duration::from_millis(300),
+        ..crate::Limits::default()
+    };
+    let (listener, _edge, _own) = limited_listener(limits).await;
+    let mut silent = tokio::net::TcpStream::connect(listener.local_addr())
+        .await
+        .unwrap();
+    let mut byte = [0u8; 1];
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(5), silent.read(&mut byte))
+        .await
+        .expect("the server ends the silent connection in time");
+    assert!(matches!(ended, Ok(0) | Err(_)), "{ended:?}");
+}
+
+// The limits the daemon serves with, each with its reason in the constant.
+#[test]
+fn the_default_limits_are_the_named_constants() {
+    let limits = crate::Limits::default();
+    assert_eq!(limits.request_timeout, crate::REQUEST_TIMEOUT);
+    assert_eq!(limits.tls_handshake_timeout, crate::TLS_HANDSHAKE_TIMEOUT);
+    assert_eq!(
+        limits.max_concurrent_streams.get(),
+        crate::MAX_CONCURRENT_STREAMS
+    );
+    assert!(crate::REQUEST_TIMEOUT > std::time::Duration::from_secs(30 * 60 + 5));
+}
+
 /// Nobody presenting `own` answers at `addr` once its listener is stopped.
 /// Judged by the certificate, never by the port staying free: in one process
 /// (cargo test, the mutation run) a freed port can be given at once to another

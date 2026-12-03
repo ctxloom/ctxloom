@@ -161,7 +161,7 @@ impl<E: Edge + 'static> Api<E> {
         let ask = self
             .claim(&approving, &project, &root.project_id, stream)
             .await?;
-        let input = bounded(&request.input_json);
+        let input = bounded(&request.tool_name, &request.input_json);
         let fact = RecordApprovalAsked {
             ask_id: ask.ask.clone(),
             child: SessionRef {

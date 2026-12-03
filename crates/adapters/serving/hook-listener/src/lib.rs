@@ -20,12 +20,13 @@
 //! socket. There is no mutual TLS and no plaintext: a client that does not
 //! speak TLS gets no answer.
 //!
-//! The listener's limits are angzarr's generic defaults (`Listener::DEFAULT_*`;
-//! none is set here): a TLS handshake within 10 s, an HTTP/2 keepalive ping
-//! every 60 s answered within 20 s, a connection closed after an hour plus a
-//! 30 s grace (a hook is one short-lived process, one connection), at most 200
-//! streams per connection, and no request timeout of the server's own. There
-//! is no limit on the number of connections.
+//! The listener's limits are [`Limits`]: a request timeout, a cap on the streams
+//! of one connection and a TLS handshake timeout, each a named constant with
+//! its reason. The rest are angzarr's generic defaults (`Listener::DEFAULT_*`):
+//! an HTTP/2 keepalive ping every 60 s answered within 20 s, and a connection
+//! closed after an hour plus a 30 s grace (a hook is one short-lived process,
+//! one connection). There is no limit on the number of connections or on the
+//! calls in flight per connection: angzarr's `Listener` offers neither.
 //!
 //! A listener spawns its tasks on the runtime that awaits
 //! [`HookListener::serve_tcp_gated`] and needs it to be a multi-thread runtime (or
@@ -54,6 +55,43 @@ pub const STOP_GRACE: Duration = Duration::from_secs(3);
 /// The most bytes a request to the hook listener may hold. Past it a request
 /// is refused before it is decoded.
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+
+/// How long a call may take before it is cut (CANCELLED). The longest call a
+/// client makes is a destroy, bounded at half an hour and five seconds by the
+/// client; a call held longer than that is held by a handler that will not
+/// answer, and keeps its connection, its task and its place in the kernel.
+/// A streaming call is timed until its headers, not over its stream.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(40 * 60);
+
+/// How many streams one connection may have open. A client (a command, a hook,
+/// the `top` screen) holds a handful at once; angzarr's default of 200 lets
+/// one connection hold far more than the daemon serves any client.
+pub const MAX_CONCURRENT_STREAMS: u32 = 32;
+
+/// How long a peer has to finish its TLS handshake. The peers are local
+/// processes: a handshake takes milliseconds, and the gate runs only after it,
+/// so a peer that stalls here is holding a connection open with no
+/// credential. angzarr's default is ten seconds.
+pub const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The limits a listener serves with. [`Limits::default`] is the daemon's.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub request_timeout: Duration,
+    pub max_concurrent_streams: std::num::NonZeroU32,
+    pub tls_handshake_timeout: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            request_timeout: REQUEST_TIMEOUT,
+            max_concurrent_streams: std::num::NonZeroU32::new(MAX_CONCURRENT_STREAMS)
+                .unwrap_or(std::num::NonZeroU32::MIN),
+            tls_handshake_timeout: TLS_HANDSHAKE_TIMEOUT,
+        }
+    }
+}
 
 /// What a listener declares of the requests it admits.
 pub use angzarr_coordinator::Arrival as Reach;
@@ -141,6 +179,33 @@ impl HookListener {
             + 'static,
         S::Future: Send + 'static,
     {
+        HookListener::serve_tcp_limited(edge, gate, addr, identity, beside, Limits::default()).await
+    }
+
+    /// [`HookListener::serve_tcp_beside`] with the listener's [`Limits`]
+    /// given (a test's small ones; the daemon's are the default).
+    pub async fn serve_tcp_limited<E, G, S>(
+        edge: Arc<E>,
+        gate: G,
+        addr: std::net::SocketAddr,
+        identity: TlsIdentity,
+        beside: Option<S>,
+        limits: Limits,
+    ) -> Result<HookListener, ListenerError>
+    where
+        E: Edge + 'static,
+        G: Gate + 'static,
+        S: tonic::codegen::Service<
+                tonic::codegen::http::Request<tonic::body::Body>,
+                Response = tonic::codegen::http::Response<tonic::body::Body>,
+                Error = std::convert::Infallible,
+            > + tonic::server::NamedService
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        S::Future: Send + 'static,
+    {
         if addr.ip().is_unspecified() {
             return Err(ListenerError::Unspecified {
                 addr: addr.to_string(),
@@ -152,7 +217,12 @@ impl HookListener {
                 .max_decoding_message_size(MAX_REQUEST_BYTES);
         let tls = ServerTlsConfig::new()
             .identity(Identity::from_pem(identity.cert_pem, identity.key_pem));
-        let listener = Listener::tcp(addr).declare(reach_of(addr.ip())).tls(tls);
+        let listener = Listener::tcp(addr)
+            .declare(reach_of(addr.ip()))
+            .tls(tls)
+            .request_timeout(limits.request_timeout)
+            .max_concurrent_streams(limits.max_concurrent_streams)
+            .tls_handshake_timeout(limits.tls_handshake_timeout);
         let mut server = Server::builder().add_service(service);
         if let Some(beside) = beside {
             server = server.add_service(beside);

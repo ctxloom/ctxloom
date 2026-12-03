@@ -279,7 +279,7 @@ fn exclude_config(fs: &dyn Fs, git: &Git, project: &Path, patterns: &[String]) {
         text.push_str(pattern);
         text.push('\n');
     }
-    if fs.create_dir_all(&info, Mode::from_bits(0o777)).is_ok() {
+    if fs.create_dir_all(&info, Mode::from_bits(0o755)).is_ok() {
         let _ = fs.write_atomic(&file, text.as_bytes(), Perms::KeepOr(Mode::FILE));
     }
 }
@@ -460,7 +460,7 @@ impl Workspaces for GitWorkspaces {
             };
             if let Some(parent) = path.parent() {
                 self.fs
-                    .create_dir_all(parent, Mode::from_bits(0o777))
+                    .create_dir_all(parent, Mode::from_bits(0o755))
                     .map_err(failed)?;
             }
             self.fs

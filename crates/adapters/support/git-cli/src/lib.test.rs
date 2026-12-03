@@ -4,7 +4,10 @@
 use std::ffi::OsString;
 use std::time::{Duration, Instant};
 
-use super::{environment, is_local, local_variables, subcommand, Failure, Invocation, Runner};
+use super::{
+    environment, is_local, local_variables, subcommand, Failure, Invocation, Runner,
+    ALLOWED_PROTOCOLS,
+};
 use crate::fixtures::{env, exists, fs, put, root, runs_scripts, slurp};
 
 const TINY: Duration = Duration::from_millis(20);
@@ -64,6 +67,20 @@ fn the_environment_keeps_the_callers_and_never_prompts() {
     assert!(has("GIT_TERMINAL_PROMPT", "0"));
     assert!(has("GIT_ASKPASS", ""));
     assert!(has("SSH_ASKPASS", ""));
+}
+
+#[test]
+fn the_environment_pins_the_transports_whatever_the_callers_says() {
+    let given =
+        process_env::EnvSnapshot::of([("PATH", "/bin"), ("GIT_ALLOW_PROTOCOL", "ext:https")]);
+    let env = environment(&given);
+    let pinned: Vec<_> = env
+        .iter()
+        .filter(|(key, _)| key == "GIT_ALLOW_PROTOCOL")
+        .collect();
+    assert_eq!(pinned.len(), 1, "{pinned:?}");
+    assert_eq!(pinned[0].1, ALLOWED_PROTOCOLS);
+    assert_eq!(ALLOWED_PROTOCOLS, "https:ssh:file");
 }
 
 #[test]

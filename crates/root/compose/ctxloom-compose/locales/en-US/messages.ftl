@@ -34,3 +34,4 @@ ctxloom-compose-held-set-aside = set aside { $count } held facts of { $session }
 ctxloom-compose-devcontainer-ambiguous = more than one devcontainer is found, and none is the project's own: { $paths }
 ctxloom-compose-devcontainer-ambiguous-fix = keep one, or put the project's at .devcontainer/devcontainer.json or .devcontainer.json
 ctxloom-compose-devcontainer-unreadable = the devcontainer at { $path } could not be read: { $ext_err_txt }
+ctxloom-compose-hook-input-too-large = a hook's input is longer than { $limit } bytes and was refused

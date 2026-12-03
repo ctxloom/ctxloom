@@ -80,9 +80,16 @@ fn a_kind_is_worded_as_the_api_says_it() {
     assert_eq!(kind_word(OptionKind::RejectAlways), "reject_always");
 }
 
+/// A token-shaped secret: random-looking, so the one mask reads it.
+const TOKEN: &str = "sk-9fQ2xZ7LmV8bT3nR1cY6wK4pD0aHjE5uG";
+
+fn excerpt_value(excerpt: &str) -> serde_json::Value {
+    serde_json::from_str(excerpt).expect("the excerpt of a tool with a path or command is JSON")
+}
+
 #[test]
 fn an_input_is_bounded_on_a_character_with_its_size_and_digest() {
-    let small = bounded("abc");
+    let small = bounded("WebFetch", "abc");
     assert_eq!(small.excerpt, "abc");
     assert_eq!(small.bytes, 3);
     assert_eq!(
@@ -90,11 +97,98 @@ fn an_input_is_bounded_on_a_character_with_its_size_and_digest() {
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
     let big = "\u{e9}".repeat(EXCERPT_BYTES);
-    let cut = bounded(&big);
+    let cut = bounded("WebFetch", &big);
     assert_eq!(cut.bytes, (EXCERPT_BYTES * 2) as u64);
     assert_eq!(cut.excerpt.len(), EXCERPT_BYTES);
     let odd = format!("a{}", "\u{e9}".repeat(EXCERPT_BYTES));
-    assert_eq!(bounded(&odd).excerpt.len(), EXCERPT_BYTES - 1);
+    assert_eq!(bounded("WebFetch", &odd).excerpt.len(), EXCERPT_BYTES - 1);
     let exact = "x".repeat(EXCERPT_BYTES + 1);
-    assert_eq!(bounded(&exact).excerpt.len(), EXCERPT_BYTES);
+    assert_eq!(bounded("WebFetch", &exact).excerpt.len(), EXCERPT_BYTES);
+}
+
+#[test]
+fn a_bash_ask_keeps_its_command_text_for_a_person_to_judge() {
+    let input = r#"{"command":"cargo test --workspace","description":"run the tests","timeout":5}"#;
+    let kept = bounded("Bash", input);
+    assert_eq!(
+        excerpt_value(&kept.excerpt),
+        serde_json::json!({"command": "cargo test --workspace"})
+    );
+    assert_eq!(kept.bytes, input.len() as u64);
+}
+
+#[test]
+fn a_bash_command_has_a_token_in_it_masked() {
+    let input = serde_json::json!({"command": format!("curl -H 'X-Key: {TOKEN}' https://x.test")});
+    let kept = bounded("Bash", &input.to_string());
+    assert!(!kept.excerpt.contains(TOKEN), "{}", kept.excerpt);
+    let command = excerpt_value(&kept.excerpt)["command"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(command.starts_with("curl -H"), "{command}");
+    assert!(command.contains("[masked:"), "{command}");
+    assert!(command.ends_with("https://x.test"), "{command}");
+}
+
+#[test]
+fn a_bash_command_is_cut_to_the_excerpt_bound_before_it_is_kept() {
+    let input = serde_json::json!({"command": "x ".repeat(EXCERPT_BYTES)});
+    let kept = bounded("Bash", &input.to_string());
+    let command = excerpt_value(&kept.excerpt)["command"]
+        .as_str()
+        .unwrap()
+        .len();
+    assert!(command <= EXCERPT_BYTES, "{command}");
+    assert_eq!(kept.bytes, input.to_string().len() as u64);
+}
+
+#[test]
+fn a_file_writing_tool_is_kept_as_its_path_and_never_its_body() {
+    for (tool, key) in [
+        ("Write", "file_path"),
+        ("Edit", "file_path"),
+        ("MultiEdit", "file_path"),
+        ("NotebookEdit", "notebook_path"),
+    ] {
+        let input = serde_json::json!({
+            key: "/work/.env",
+            "content": format!("API_KEY={TOKEN}"),
+            "old_string": TOKEN,
+            "new_string": "x",
+            "new_source": TOKEN,
+        })
+        .to_string();
+        let kept = bounded(tool, &input);
+        assert!(!kept.excerpt.contains(TOKEN), "{tool}: {}", kept.excerpt);
+        assert_eq!(
+            excerpt_value(&kept.excerpt),
+            serde_json::json!({ key: "/work/.env" }),
+            "{tool}"
+        );
+        assert_eq!(kept.bytes, input.len() as u64, "{tool}");
+        assert_eq!(kept.sha256, bounded("WebFetch", &input).sha256, "{tool}");
+    }
+}
+
+#[test]
+fn a_file_writing_tool_whose_input_is_no_json_keeps_no_text_at_all() {
+    let kept = bounded("Write", &format!("not json {TOKEN}"));
+    assert_eq!(kept.excerpt, "");
+    assert_eq!(kept.bytes, format!("not json {TOKEN}").len() as u64);
+}
+
+#[test]
+fn any_other_tool_has_a_token_in_its_excerpt_masked() {
+    let input = serde_json::json!({"url": "https://x.test", "prompt": TOKEN}).to_string();
+    let kept = bounded("WebFetch", &input);
+    assert!(!kept.excerpt.contains(TOKEN), "{}", kept.excerpt);
+    assert!(kept.excerpt.contains("https://x.test"), "{}", kept.excerpt);
+}
+
+#[test]
+fn a_bash_ask_with_no_command_is_masked_as_any_other_text() {
+    let kept = bounded("Bash", &format!("garbled {TOKEN}"));
+    assert!(!kept.excerpt.contains(TOKEN), "{}", kept.excerpt);
+    assert!(kept.excerpt.starts_with("garbled"), "{}", kept.excerpt);
 }

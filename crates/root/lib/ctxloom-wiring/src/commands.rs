@@ -385,7 +385,11 @@ impl Commands {
             }
             // Some engines report a failed hook if stdin is closed before the
             // payload is read, so it is read to the end first.
-            let input = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
+            let input = crate::hook_input::read_bounded(
+                std::io::stdin(),
+                crate::hook_input::MAX_HOOK_INPUT_BYTES,
+            )
+            .map_err(|e| Failure::new(e, Exit::REFUSED))?;
             return self.hook(&input, call, catalog, out, err);
         }
         if SETUP_NOUNS.contains(&noun) {

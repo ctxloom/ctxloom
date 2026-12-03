@@ -250,6 +250,44 @@ fn test_the_ctxloom_home_variable_wins_over_home() {
     assert_eq!(wiring.home(), env.dir.join("elsewhere"));
 }
 
+/// The permission bits of the directory at `path`; none where the platform
+/// has no modes.
+fn dir_mode(path: &std::path::Path) -> Option<u32> {
+    let meta = crate::fixtures::fs().metadata(path).unwrap();
+    meta.mode.map(|mode| mode.bits() & 0o777)
+}
+
+// The home holds the store, the keys and every session: it is the user's
+// alone, whoever made it and whatever mode it was made with.
+#[test]
+fn test_opening_a_wiring_holds_a_wider_home_to_0700() {
+    let mut world = crate::fixtures::World::new("widehome");
+    let home = world.dir().join("ctxhome");
+    crate::fixtures::mkdirs(&home);
+    crate::fixtures::fs()
+        .set_permissions(&home, os::Mode::from_bits(0o770))
+        .unwrap();
+    world.set("CTXLOOM_HOME", &home);
+    let wiring = world.wiring();
+    assert_eq!(wiring.home(), home);
+    if let Some(mode) = dir_mode(&home) {
+        assert_eq!(mode, 0o700);
+    }
+}
+
+// Opening a wiring is a read: it makes nothing, so a read-only command (the
+// HUD hook) leaves the home as it was and a process started with a HOME
+// that is not its own leaves no `.ctxloom` there.
+#[test]
+fn test_opening_a_wiring_creates_no_home() {
+    let mut world = crate::fixtures::World::new("missinghome");
+    let home = world.dir().join("fresh").join("ctxhome");
+    world.set("CTXLOOM_HOME", &home);
+    let _ = world.wiring();
+    assert!(!crate::fixtures::exists(&home));
+    assert!(!crate::fixtures::exists(home.parent().unwrap()));
+}
+
 // An empty CTXLOOM_HOME names nothing: HOME is the home.
 #[test]
 fn test_an_empty_ctxloom_home_falls_back_to_home() {

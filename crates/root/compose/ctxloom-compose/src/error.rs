@@ -56,6 +56,9 @@ pub enum LibError {
     /// A `devcontainer.json` that could not be read or is not JSON (comments
     /// aside).
     DevcontainerUnreadable { path: String, detail: String },
+    /// A hook's payload on standard input is longer than the bound
+    /// ([`crate::hook_input::MAX_HOOK_INPUT_BYTES`]); it is refused.
+    HookInputTooLarge { limit: u64 },
 }
 
 impl cli_support::ExitClass for LibError {
@@ -68,7 +71,8 @@ impl cli_support::ExitClass for LibError {
             | LibError::ProjectRootNeeded { .. }
             | LibError::DaemonInstanceHeld { .. }
             | LibError::DaemonHung { .. }
-            | LibError::DevcontainerAmbiguous { .. } => cli_support::Exit::REFUSED,
+            | LibError::DevcontainerAmbiguous { .. }
+            | LibError::HookInputTooLarge { .. } => cli_support::Exit::REFUSED,
             _ => cli_support::Exit::FAILED,
         }
     }
@@ -99,6 +103,7 @@ impl Diagnostic for LibError {
             LibError::DevcontainerUnreadable { .. } => code!("devcontainer-unreadable"),
             LibError::DaemonInstanceHeld { .. } => code!("daemon-instance-held"),
             LibError::DaemonHung { .. } => code!("daemon-hung"),
+            LibError::HookInputTooLarge { .. } => code!("hook-input-too-large"),
         }
     }
 
@@ -125,6 +130,7 @@ impl Diagnostic for LibError {
                 ("path", path.as_str().into()),
                 ("ext_err_txt", detail.as_str().into()),
             ],
+            LibError::HookInputTooLarge { limit } => vec![("limit", limit.to_string().into())],
             LibError::DaemonInstanceHeld { lock } => vec![("lock", lock.as_str().into())],
             LibError::DaemonHung { pid, lock } => vec![
                 ("pid", pid.to_string().into()),
@@ -184,6 +190,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             path: "/work/app/.devcontainer/devcontainer.json".to_string(),
             detail: "expected value at line 1".to_string(),
         }),
+        Box::new(LibError::HookInputTooLarge { limit: 16_777_216 }),
         Box::new(crate::daemon::flush::HeldSetAside {
             session: "brisk-copper-moth".to_string(),
             count: 2,

@@ -70,16 +70,24 @@ pub fn is_local(key: &str, local: &Option<Vec<String>>) -> bool {
         && (key.starts_with("GIT_CONFIG_KEY_") || key.starts_with("GIT_CONFIG_VALUE_"))
 }
 
+/// The transports git may use, whatever the user's or the project's git
+/// config says. git reads this variable over `protocol.<name>.allow`, so a
+/// transport left out (`ext::`, which runs a program the URL names) stays off
+/// even where a config turns it on; `file` stays for local clones.
+pub const ALLOWED_PROTOCOLS: &str = "https:ssh:file";
+
 /// The environment git is run in: `inherited`, less the repository-local
-/// variables, and never interactive (no terminal prompt, no askpass helper).
+/// variables, never interactive (no terminal prompt, no askpass helper) and held to
+/// [`ALLOWED_PROTOCOLS`].
 pub fn environment(inherited: &EnvSnapshot) -> Vec<(OsString, OsString)> {
     let local = local_variables();
     let mut env: Vec<(OsString, OsString)> = inherited
         .vars()
-        .filter(|(key, _)| !is_local(&key.to_string_lossy(), local))
+        .filter(|(key, _)| *key != "GIT_ALLOW_PROTOCOL" && !is_local(&key.to_string_lossy(), local))
         .map(|(key, value)| (key.to_os_string(), value.to_os_string()))
         .collect();
     env.extend([
+        ("GIT_ALLOW_PROTOCOL".into(), ALLOWED_PROTOCOLS.into()),
         ("GIT_TERMINAL_PROMPT".into(), "0".into()),
         ("GIT_ASKPASS".into(), "".into()),
         ("SSH_ASKPASS".into(), "".into()),

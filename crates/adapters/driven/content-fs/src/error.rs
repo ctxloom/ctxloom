@@ -45,6 +45,14 @@ pub enum ContentError {
     /// `state/staging`, `state/trash`, or the `<tree>.staging` beside it):
     /// a write would create and remove files wherever it points.
     StateLink { path: String },
+    /// The lock a write takes on its target could not be taken.
+    Lock { path: String, detail: String },
+    /// The bytes handed to a replace are not the ones its intent names.
+    NotPlanned {
+        path: String,
+        expected: String,
+        found: String,
+    },
 }
 
 impl ContentError {
@@ -92,6 +100,8 @@ impl Diagnostic for ContentError {
             ContentError::SyncDir { .. } => code!("sync-dir"),
             ContentError::BadRequest { .. } => code!("bad-request"),
             ContentError::StateLink { .. } => code!("state-link"),
+            ContentError::Lock { .. } => code!("lock"),
+            ContentError::NotPlanned { .. } => code!("not-planned"),
         }
     }
 
@@ -103,7 +113,8 @@ impl Diagnostic for ContentError {
             | ContentError::WriteFile { path, detail }
             | ContentError::RemovePath { path, detail }
             | ContentError::MakeDir { path, detail }
-            | ContentError::SyncDir { path, detail } => vec![
+            | ContentError::SyncDir { path, detail }
+            | ContentError::Lock { path, detail } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", detail.as_str().into()),
             ],
@@ -115,6 +126,15 @@ impl Diagnostic for ContentError {
                 ("from", from.as_str().into()),
                 ("to", to.as_str().into()),
                 ("ext_err_txt", detail.as_str().into()),
+            ],
+            ContentError::NotPlanned {
+                path,
+                expected,
+                found,
+            } => vec![
+                ("path", path.as_str().into()),
+                ("expected", expected.as_str().into()),
+                ("found", found.as_str().into()),
             ],
             ContentError::BadRequest { request_id } => {
                 vec![("request_id", request_id.as_str().into())]
@@ -172,6 +192,15 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ContentError::StateLink {
             path: "/p/.ctxloom/state".to_string(),
+        }),
+        Box::new(ContentError::Lock {
+            path: "config.yaml".to_string(),
+            detail: "timed out".to_string(),
+        }),
+        Box::new(ContentError::NotPlanned {
+            path: "config.yaml".to_string(),
+            expected: "a1".to_string(),
+            found: "b2".to_string(),
         }),
     ]
 }

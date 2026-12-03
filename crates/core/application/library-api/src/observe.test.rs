@@ -200,7 +200,7 @@ async fn a_change_is_recorded_once_by_the_read_that_sees_it() {
         .cloned()
         .unwrap();
     assert_eq!(held.dirty.get(BUNDLE).map(String::as_str), Some("b2"));
-    assert_eq!(held.token(BUNDLE), 1);
+    assert_eq!(held.etag_at(BUNDLE), "b2");
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -530,7 +530,7 @@ async fn with_a_slot(
         name: tree().to_string(),
         verb: "bundle remove".to_string(),
         path: "content/bundles/v2/demo".to_string(),
-        seen_sequence: 0,
+        bases: Vec::new(),
         evidence: library_tree::Evidence {
             tree_reads: true,
             plan_rejection: None,

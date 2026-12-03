@@ -29,8 +29,14 @@ fn a_pull_is_its_trees_then_its_lock_then_what_it_takes_away_then_other_tools_fi
         "deps pull",
         (
             &[installed("a1"), installed("b2")],
-            Some(("lock-oid".to_string(), 7)),
-            &[("cache/bundles/example.test/r/demo/old".to_string(), 3)],
+            Some(("lock-oid".to_string(), "lock-base".to_string())),
+            &[(
+                "cache/bundles/example.test/r/demo/old".to_string(),
+                vec![library_tree::DirtyPath {
+                    path: "cache/bundles/example.test/r/demo/old/bundle.yaml".to_string(),
+                    oid: "old-oid".to_string(),
+                }],
+            )],
         ),
         &[("CLAUDE.md".to_string(), "claude-oid".to_string())],
         &evidence,
@@ -68,12 +74,12 @@ fn a_pull_is_its_trees_then_its_lock_then_what_it_takes_away_then_other_tools_fi
         (
             lock.path.as_str(),
             lock.new_oid.as_str(),
-            lock.seen_sequence
+            lock.base_oid.as_str()
         ),
-        ("lock.yaml", "lock-oid", 7)
+        ("lock.yaml", "lock-oid", "lock-base")
     );
     let trash = sequence.steps[3].trash.as_ref().expect("a trash");
-    assert_eq!(trash.seen_sequence, 3);
+    assert_eq!(trash.bases.len(), 1, "the files the plan read in the tree");
     assert!(!trash.keep, "a sequence's own trash is not kept");
     let foreign = sequence.steps[5].replace.as_ref().expect("a foreign file");
     assert_eq!(foreign.path, "CLAUDE.md");
@@ -145,7 +151,9 @@ impl DepsPlans for std::sync::Arc<Asked> {
         Ok(DepsPlanned {
             answer,
             registry: None,
+            registry_base: String::new(),
             lock: None,
+            lock_base: String::new(),
             installs: Vec::new(),
             removed: Vec::new(),
             foreign: Vec::new(),
@@ -235,7 +243,11 @@ async fn a_remote_edit_asks_the_fields_its_mask_names_or_all_it_carries() {
         ..v1::UpdateRemoteRequest::default()
     };
     let answered = f.api.update_remote(unmasked).await.unwrap();
-    assert_eq!(answered.etag, "0", "the registry's token rides the answer");
+    assert_eq!(
+        answered.etag,
+        library_tree::etag_of(&[]),
+        "the registry's etag rides the answer"
+    );
     assert_eq!(
         *asked.0.lock().unwrap(),
         [
@@ -256,9 +268,9 @@ async fn a_remote_edit_asks_the_fields_its_mask_names_or_all_it_carries() {
 }
 
 // `remote default` names the remote by its id, none named clears the
-// default; the registry's token rides the answer.
+// default; the registry's etag rides the answer.
 #[tokio::test]
-async fn a_default_remote_asks_its_id_or_none_and_answers_the_registrys_token() {
+async fn a_default_remote_asks_its_id_or_none_and_answers_the_registrys_etag() {
     use crate::Calls;
     let asked = std::sync::Arc::new(Asked::default());
     let f = deps_api(&asked).await;
@@ -274,7 +286,7 @@ async fn a_default_remote_asks_its_id_or_none_and_answers_the_registrys_token() 
         .set_default_remote(set(&format!("{PARENT}/remotes/origin")))
         .await
         .unwrap();
-    assert_eq!(named.etag, "0");
+    assert_eq!(named.etag, library_tree::etag_of(&[]));
     f.api.set_default_remote(set("")).await.unwrap();
     assert_eq!(
         *asked.0.lock().unwrap(),
@@ -325,7 +337,7 @@ async fn an_upgrade_asks_its_reference_or_none_and_applies_unless_validating() {
 }
 
 // A remote removal applies unless it is a validate-only call, and answers
-// the registry's token; a pull asks its flags as given (the lock on by
+// the registry's etag; a pull asks its flags as given (the lock on by
 // default) and yes unless validating.
 #[tokio::test]
 async fn a_remote_removal_and_a_pull_ask_what_their_requests_say() {
@@ -339,7 +351,7 @@ async fn a_remote_removal_and_a_pull_ask_what_their_requests_say() {
         ..v1::DeleteRemoteRequest::default()
     };
     let previewed = f.api.delete_remote(removal(true)).await.unwrap();
-    assert_eq!(previewed.etag, "0");
+    assert_eq!(previewed.etag, library_tree::etag_of(&[]));
     f.api.delete_remote(removal(false)).await.unwrap();
     let pull = |force: bool, lock: Option<bool>, validate_only: bool| v1::PullDependenciesRequest {
         parent: PARENT.to_string(),

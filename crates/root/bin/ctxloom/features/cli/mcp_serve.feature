@@ -77,15 +77,15 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       When the engine of "amber-quiet-heron" calls "message_send" for "brisk-copper-moth" with wake "check the tests"
-      Then the tool answered with the child's session as the daemon's read model has it after the message
+      Then the tool answered naming the child
       And the message was sent once, under the id the server chose
 
-    Scenario: message_send to parent informs the session's owner, attributed to the sender
-      # new: one messaging system; `parent` is the caller's owner, and an inform may come from any session.
+    Scenario: message_send to parent wakes the session's owner, attributed to the sender
+      # new: one messaging system; `parent` is the caller's owner, and a wake may come from any session.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And a child "olive-quiet-finch" of "brisk-copper-moth" that is open and idle
-      When the engine of "olive-quiet-finch" calls "message_send" for "parent" with inform "the tests pass"
+      When the engine of "olive-quiet-finch" calls "message_send" for "parent" with wake "the tests pass"
       Then "brisk-copper-moth" holds the message "the tests pass" from "olive-quiet-finch"
 
     Scenario: child_launch with a project launches the child to work in that project

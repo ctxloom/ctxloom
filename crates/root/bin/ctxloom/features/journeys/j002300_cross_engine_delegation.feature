@@ -14,9 +14,9 @@ Feature: Delegation — each child sees only its own context, and hears from and
   the team's documents live, and a "cartographer" that knows the codebase's
   layout. Each child works from its own profile, never the orchestrator's or
   its sibling's, and the orchestrator and its children talk as the work goes
-  on: the orchestrator sends a child a message (`message_send`, with an
-  urgency: `inform` waits for the child's next turn, `wake` starts one,
-  `steer` interrupts the turn in flight), each turn a child ends is told to
+  on: the orchestrator sends a child a message (`message_send`, with a
+  delivery: `wake` starts a turn, `steer` joins the turn in flight, `urgent`
+  ends it at its next point, `interrupt` cuts it), each turn a child ends is told to
   the orchestrator without its asking, and a child that cannot start says
   so.
 
@@ -55,10 +55,10 @@ Feature: Delegation — each child sees only its own context, and hears from and
   # The orchestrator sends a child a message, and the child's next turn takes
   # it up.
   Scenario: A message the orchestrator sends via message_send reaches its child, verified in the child's own next turn
-    # substitution: `agent_send` is `message_send`, with the urgency said (S19)
+    # substitution: `agent_send` is `message_send`, with the delivery said (S19)
     Given Alice's orchestrator has launched "brisk-copper-moth" on "librarian", which is open and idle
     When the engine of "amber-quiet-heron" calls "message_send" for "brisk-copper-moth" with wake "J002300-ROUNDTRIP-ECHO-TOKEN-6d2e73"
-    Then the tool answered with the child's session as the daemon's read model has it after the message
+    Then the tool answered naming the child
     And "brisk-copper-moth"'s next turn was "J002300-ROUNDTRIP-ECHO-TOKEN-6d2e73"
 
   # The orchestrator hands out the work and ends its turn, asking nothing

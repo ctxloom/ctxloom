@@ -149,6 +149,10 @@ pub(super) struct State {
     asks: Vec<Ask>,
     /// The engine side of an MCP server a step talks to as claude does.
     engine: Option<crate::tests::mcp_serve::Mcp>,
+    /// The ctxloom MCP servers watching the scenario's primaries, by harp,
+    /// held for the scenario's life: a primary takes a wake only while one
+    /// watches it.
+    watchers: std::collections::BTreeMap<String, crate::tests::mcp_serve::Mcp>,
     /// What a step's discovery probe was answered.
     discovered: Option<Value>,
     /// The arguments a step scripted the stub claude's ask with (step 8 U6).
@@ -837,6 +841,8 @@ while IFS= read -r line; do
       printf '{"type":"result","subtype":"success","is_error":false,"result":"","session_id":"%s"}\n' "$sid"
       continue ;;
   esac
+  # Deaf, after its first turn began: nothing more reaches it.
+  [ -e "$here/deaf" ] && [ -e "$here/child-turn" ] && continue
   # The prompt submitted, echoed as claude echoes every user message it
   # submits (`--replay-user-messages`: the recorded streams in
   # engine-claude's fixtures, a first turn's too), before its turn's work.
@@ -1046,10 +1052,23 @@ fi
 /// A child the daemon hosts: launched by the user for a seeded owner
 /// (`session launch`), and seen to take its first turn.
 fn hosted_child(w: &mut World) {
+    host_child(w, true);
+}
+
+/// `hosted_child` with its owner not watched: a daemon scenario that ends
+/// the daemon must not leave a watch running, which starts another.
+fn hosted_child_unwatched(w: &mut World) {
+    host_child(w, false);
+}
+
+fn host_child(w: &mut World, watched: bool) {
     let dir = stub_claude(w, &child_stub());
     let seeded = run_now(w, &["test", "seed-session", "amber-quiet-heron"]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, None, "amber-quiet-heron");
+    if watched {
+        watch_session(w, "amber-quiet-heron");
+    }
     let mut env = env_of(w);
     env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -1075,6 +1094,34 @@ fn hosted_child(w: &mut World) {
         std::thread::sleep(Duration::from_millis(50));
     }
     conversation_bound(w);
+}
+
+/// A frontend watches `harp` (a primary the scenario sends to): its ctxloom
+/// MCP server runs for the scenario's life, once, and the daemon has the
+/// session wakeable.
+pub(super) fn watch_session(w: &mut World, harp: &str) {
+    if w.daemon_spec.watchers.contains_key(harp) {
+        return;
+    }
+    let name = session_name(w, harp);
+    // Its engine's messaging socket is exported to the server, which is what
+    // makes it watch; nothing listens, so a wake posted is disarmed.
+    let socket = w.common.project.home().join("messaging.sock");
+    let mut env = env_of(w);
+    env.push((
+        "CLAUDE_CODE_MESSAGING_SOCKET".to_string(),
+        socket.display().to_string(),
+    ));
+    env.push((
+        "CLAUDE_CODE_MESSAGING_TOKEN".to_string(),
+        "a-token".to_string(),
+    )); // gitleaks:allow
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let mcp = crate::tests::mcp_serve::Mcp::for_session(&w.common.project, &name, &env);
+    w.daemon_spec.watchers.insert(harp.to_string(), mcp);
+    until(w, &format!("{harp} watched"), DAEMON_WAIT, |w| {
+        (shown(w, harp)["wakeable"] == Value::Bool(true)).then_some(())
+    });
 }
 
 /// The hosted child's conversation is bound: its first turn's `init` was
@@ -2085,7 +2132,7 @@ fn serving_hosting(w: &mut World, child: String) {
     assert_eq!(child, "brisk-copper-moth", "the child the harness hosts");
     // Its default idle time: a daemon that hosts a child never idles out.
     start_daemon_idling(w, DEFAULT_IDLE_SECONDS);
-    hosted_child(w);
+    hosted_child_unwatched(w);
 }
 
 /// The daemon's idle time when nothing says (`daemon serve`'s default).
@@ -5291,6 +5338,7 @@ fn child_of_idle_beside(w: &mut World, child: String, owner: String, name: Strin
     let seeded = run_now(w, &["test", "seed-session", &owner]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     await_known(w, None, &owner);
+    watch_session(w, &owner);
     let mut env = env_of(w);
     env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -6438,14 +6486,14 @@ fn tool_session(w: &World) -> Value {
 }
 
 #[when(
-    regex = r#"^the engine of "([^"]+)" calls "([^"]+)" for "([^"]+)" with (inform|wake|steer) "([^"]*)"$"#
+    regex = r#"^the engine of "([^"]+)" calls "([^"]+)" for "([^"]+)" with (wake|steer|urgent|interrupt) "([^"]*)"$"#
 )]
 fn tool_send(
     w: &mut World,
     owner: String,
     tool: String,
     child: String,
-    urgency: String,
+    delivery: String,
     text: String,
 ) {
     w.daemon_spec.tool_child = Some(child.clone());
@@ -6458,11 +6506,11 @@ fn tool_send(
         w,
         &owner,
         &tool,
-        json!({"to": child, "urgency": urgency, "text": text}),
+        json!({"to": child, "delivery": delivery, "text": text}),
     );
 }
 
-#[then("the tool answered with the child's session as the daemon's read model has it after the message")]
+#[then("the tool answered naming the child")]
 fn tool_answered_view(w: &mut World) {
     let session = tool_session(w);
     let harp = w
@@ -6472,15 +6520,6 @@ fn tool_answered_view(w: &mut World) {
         .unwrap_or_else(|| "brisk-copper-moth".to_string());
     let child = session_name(w, &harp);
     assert_eq!(session["name"], child, "{session}");
-    let shown = run_now(w, &["session", "show", &harp, "--format", "json"]);
-    assert_eq!(shown.code, 0, "{}", shown.said());
-    let shown = shown.json();
-    for field in ["uid", "owner", "engine"] {
-        assert_eq!(
-            session[field], shown[field],
-            "{field}: {session} vs {shown}"
-        );
-    }
 }
 
 #[then("the message was sent once, under the id the server chose")]
@@ -6867,7 +6906,7 @@ fn serving_hosting_busy(w: &mut World, child: String) {
     start_daemon_idling(w, DEFAULT_IDLE_SECONDS);
     // Its first turn is taken and left in flight.
     files::put(stub_dir(w).join("hold"), "once");
-    hosted_child(w);
+    hosted_child_unwatched(w);
 }
 
 #[given(
@@ -6887,7 +6926,7 @@ fn serving_hosting_deaf(w: &mut World, child: String) {
     // interrupt that would end it.
     files::put(stub_dir(w).join("hold"), "once");
     files::put(stub_dir(w).join("deaf"), "");
-    hosted_child(w);
+    hosted_child_unwatched(w);
 }
 
 /// Wait, bounded, for the daemon the scenario started to exit; its code.
@@ -6933,10 +6972,6 @@ fn warns_naming(w: &mut World, code: String, harp: String) {
 fn steered_with(w: &mut World, guidance: String) {
     assert_eq!(guidance, DRAIN_GUIDANCE, "the approved guidance");
     turn_on(w, &guidance);
-    assert!(
-        files::exists(stub_dir(w).join("interrupted")),
-        "its turn in flight was interrupted"
-    );
 }
 
 #[then("once its turn ended the daemon has exited, and nothing says it serves")]
@@ -7879,7 +7914,7 @@ fn expires_after(w: &mut World, expire: String, asked: String) {
 
 #[then("the child's engine cancelled its approval prompt call")]
 fn engine_cancelled(w: &mut World) {
-    // The scripted claude: a steer's interrupt reaches the stub, and claude
+    // The scripted claude: an interrupt reaches the stub, and claude
     // cancels its pending approval prompt call (P0 Q5), as its MCP client.
     until(w, "the child's turn interrupted", DAEMON_WAIT, |w| {
         files::exists(stub_dir(w).join("interrupted")).then_some(())
@@ -8089,13 +8124,13 @@ fn description_says(w: &mut World, text: String) {
 }
 
 #[when(
-    regex = r#"^the engine of "([^"]+)" calls "message_send" for "([^"]+)" with the urgency "([^"]*)" and "([^"]*)"$"#
+    regex = r#"^the engine of "([^"]+)" calls "message_send" for "([^"]+)" with the delivery "([^"]*)" and "([^"]*)"$"#
 )]
 fn tool_send_any_urgency(
     w: &mut World,
     owner: String,
     child: String,
-    urgency: String,
+    delivery: String,
     text: String,
 ) {
     w.daemon_spec.tool_child = Some(child.clone());
@@ -8103,7 +8138,7 @@ fn tool_send_any_urgency(
         w,
         &owner,
         "message_send",
-        json!({"to": child, "urgency": urgency, "text": text}),
+        json!({"to": child, "delivery": delivery, "text": text}),
     );
 }
 
@@ -8631,6 +8666,7 @@ fn child_told(w: &World, owner: &str, child: &str, text: &str) {
 /// `agent` (none: the project's), with a first task.
 pub(super) fn user_launches(w: &mut World, owner: &str, child: &str, agent: Option<&str>) {
     hosting_daemon(w);
+    watch_session(w, owner);
     let mut args = vec!["session", "launch", owner, "--name", child];
     if let Some(agent) = agent {
         args.extend(["--agent", agent]);
@@ -8656,6 +8692,7 @@ fn orchestrator(w: &World) -> String {
 fn launched_by_orchestrator(w: &mut World, child: &str, agent: &str, task: &str) {
     hosting_daemon(w);
     let owner = orchestrator(w);
+    watch_session(w, &owner);
     engine_calls(
         w,
         &owner,
@@ -9286,10 +9323,12 @@ fn asked_to_stop_and_exited(w: &mut World, child: String) {
 }
 
 /// `cli/session.feature`: a message sent a session, as Alice sends it.
-#[given(expr = "the session {string} was sent an inform {string} saying {string}")]
-fn session_sent_an_inform(w: &mut World, harp: String, id: String, text: String) {
+#[given(expr = "the session {string} was sent a wake {string} saying {string}")]
+fn session_sent_a_wake(w: &mut World, harp: String, id: String, text: String) {
     w.seed();
-    let ran = run_now(w, &["session", "send", &harp, "inform", &text, "--id", &id]);
+    run_now(w, &["session", "show", &harp]);
+    watch_session(w, &harp);
+    let ran = run_now(w, &["session", "send", &harp, "wake", &text, "--id", &id]);
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 

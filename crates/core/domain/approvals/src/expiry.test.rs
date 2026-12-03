@@ -86,7 +86,6 @@ fn asked(timeout_seconds: u32) -> ApprovalAsked {
         name: "projects/amber/approvals/ask-tidy-wren".to_string(),
         child_name: "projects/amber/sessions/brisk".to_string(),
         root_name: "projects/amber/sessions/root".to_string(),
-        agent: "default".to_string(),
     }
 }
 

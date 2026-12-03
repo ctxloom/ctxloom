@@ -7,14 +7,16 @@
 # them, or whose `key import --help` does not name `--replace`. `session
 # purge` exists in no build (owner ruling 98) and is held unknown here too.
 #
+# A check that cannot probe FAILS: no binary, or one that cannot list its own
+# sessions, is no pass.
+#
 # Usage: purge-present-check.sh <ctxloom binary>
 # Silent on a pass; on a failure the first line is the summary, then what the
 # binary said; exit 1.
 set -euo pipefail
-bin=${1:?usage: purge-present-check.sh <ctxloom binary>}
-# Windows names the binary <name>.exe (cargo's target/debug/ctxloom.exe).
-[ -f "$bin.exe" ] && bin=$bin.exe
-bin=$(realpath "$bin")
+# shellcheck source=destroy-check-lib.sh
+. "$(dirname "$0")/destroy-check-lib.sh"
+resolve_binary purge-present-check "${1:?usage: purge-present-check.sh <ctxloom binary>}"
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
 windows=()
@@ -25,7 +27,9 @@ if [ -n "$root" ]; then
 fi
 ctxloom() { (cd "$home" && env -i PATH="$PATH" HOME="$home" TMPDIR="$home" ${windows[@]+"${windows[@]}"} "$bin" "$@"); }
 
-help=$(ctxloom session --help 2>&1) || true
+rc=0
+help=$(ctxloom session --help 2>&1) || rc=$?
+require_askable purge-present-check "$help" "$rc"
 for verb in remove sweep; do
     if ! grep -qE "^\s+$verb\b" <<< "$help"; then
         echo "purge build: session --help does not name $verb"

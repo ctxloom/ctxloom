@@ -108,7 +108,7 @@ impl ctxloom_ports::Operations for Operations {
     ) -> Result<ctxloom_ports::Operated, ctxloom_ports::Failure> {
         let mut held = self.0.held();
         match operation {
-            ctxloom_ports::Operation::Trash { path } => {
+            ctxloom_ports::Operation::Trash { path, .. } => {
                 if held.fail_destroy {
                     return Err(Box::new(coded_diagnostic::Report::new("x-destroy-failed")));
                 }
@@ -424,6 +424,7 @@ async fn a_delete_destroys_the_session_its_runs_and_its_directory() {
         .api
         .get_session(v1::GetSessionRequest {
             name: NAME.to_string(),
+            detail: false,
         })
         .await;
     let (_, missing): (_, v1::SessionNotFound) = refused(gone);

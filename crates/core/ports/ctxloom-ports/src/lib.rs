@@ -13,7 +13,9 @@ use std::collections::BTreeMap;
 
 use coded_diagnostic::Diagnostic;
 
-pub use operation::{Operated, Operation, Operations, Point, STAGING_DIR, STATE_DIR, TRASH_DIR};
+pub use operation::{
+    Base, Operated, Operation, Operations, Point, LOCK_DIR, STAGING_DIR, STATE_DIR, TRASH_DIR,
+};
 pub use scan::{LibraryScanner, LIBRARY_PATHS};
 
 /// Why an adapter could not do what it was asked: its own diagnostic.
@@ -407,6 +409,12 @@ pub trait ProjectCache {
     /// The bytes of the files below `rel` (a file's own size); none where
     /// nothing is at `rel`. A file that vanishes mid-walk counts nothing.
     fn measure(&self, rel: &str) -> Result<Option<u64>, Failure>;
+
+    /// Every file at or below `rel` (links not followed), each as its path
+    /// below the app dir and the content id of the bytes read there: what
+    /// removing `rel` takes, for the removal to be refused when it is not
+    /// what is there then. None where nothing is at `rel`.
+    fn identify(&self, rel: &str) -> Result<Vec<Base>, Failure>;
 
     /// Everything at `rel` removed; nothing there is not a failure.
     fn remove(&self, rel: &str) -> Result<(), Failure>;

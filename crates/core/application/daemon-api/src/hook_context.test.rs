@@ -15,7 +15,18 @@ fn name() -> String {
     format!("projects/calm-quiet-heron/sessions/{HARP}")
 }
 
-/// `text` sent to the session as the inform `id`.
+/// A watch of the session opened: it can be woken.
+async fn watch(f: &Fixture) {
+    f.world
+        .handle(sessions::watch_opened_book(
+            &sessions::SessionName::parse(&name()).unwrap().uid(),
+            "mcp:1",
+        ))
+        .await
+        .unwrap();
+}
+
+/// `text` sent to the session as the wake `id`.
 async fn send(f: &Fixture, id: &str, text: &str) {
     let root = sessions::SessionName::parse(&name()).unwrap().root();
     let cover = Cover {
@@ -25,20 +36,21 @@ async fn send(f: &Fixture, id: &str, text: &str) {
     };
     let send = sessions::SendMessage {
         message_id: id.to_string(),
-        urgency: sessions::Urgency::Inform,
+        delivery: sessions::Delivery::Wake,
         text: text.to_string(),
         requester: None,
-        supported: vec![sessions::Urgency::Inform, sessions::Urgency::Wake],
         in_reply_to: None,
+        record_unwakeable: false,
     };
     let book = sessions::keyed_book(cover, &send, &format!("send:{id}"));
     f.world.handle(book).await.unwrap();
 }
 
-/// A primary `HARP` holding the inform `m1`, every projection caught up.
+/// A primary `HARP` holding the wake `m1`, every projection caught up.
 async fn holding_one() -> Fixture {
     let f = fixture(vec![]);
     f.mint(HARP).await;
+    watch(&f).await;
     send(&f, "m1", "the first words").await;
     f.catch_up().await;
     f.catch_up_pending().await;
@@ -51,7 +63,7 @@ fn at_a_prompt(nonce: &str) -> v1::DeliverHookContextRequest {
     v1::DeliverHookContextRequest {
         name: name(),
         carried_by: "UserPromptSubmit".to_string(),
-        urgencies: vec!["inform".to_string(), "wake".to_string()],
+        deliveries: vec!["wake".to_string()],
         wake_nonce: nonce.to_string(),
         ..v1::DeliverHookContextRequest::default()
     }
@@ -131,6 +143,7 @@ async fn test_two_hooks_within_one_round_may_both_carry_a_message_and_neither_lo
 async fn test_a_message_cut_by_the_budget_stays_pending_and_is_offered_next() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
+    watch(&f).await;
     send(&f, "m1", &"a".repeat(3000)).await;
     send(&f, "m2", &"b".repeat(3000)).await;
     f.catch_up().await;
@@ -185,6 +198,7 @@ async fn test_the_ack_of_ids_already_acked_is_a_harmless_no_op() {
 async fn test_an_ack_for_a_session_the_index_does_not_hold_is_refused() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
+    watch(&f).await;
     let refused = f.api.acknowledge_hook_delivery(ack(&["m1"], "")).await;
     assert!(
         matches!(refused, Err(crate::ApiError::Refused(_))),
@@ -271,6 +285,7 @@ async fn test_a_wake_prompts_ack_redeems_its_wake() {
 async fn test_a_session_the_index_does_not_hold_is_refused_without_a_round() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
+    watch(&f).await;
     let refused = f.api.deliver_hook_context(at_a_prompt("")).await;
     assert!(
         matches!(refused, Err(crate::ApiError::Refused(_))),
@@ -285,6 +300,7 @@ async fn test_a_session_the_index_does_not_hold_is_refused_without_a_round() {
 async fn test_a_daemon_notice_is_offered_from_ctxloom_and_only_a_users_send_from_the_user() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
+    watch(&f).await;
     send(&f, "notice:kid:1", "child kid ended its run 1: done").await;
     send(&f, "drain:kid:1", "ctxloom is being upgraded").await;
     send(&f, "m1", "from the user").await;
@@ -293,15 +309,15 @@ async fn test_a_daemon_notice_is_offered_from_ctxloom_and_only_a_users_send_from
     let read = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
     let c = &read.context;
     assert!(
-        c.contains(r#"<message id="notice:kid:1" from="ctxloom" urgency="inform">"#),
+        c.contains(r#"<message id="notice:kid:1" from="ctxloom" delivery="wake">"#),
         "{c}"
     );
     assert!(
-        c.contains(r#"<message id="drain:kid:1" from="ctxloom" urgency="inform">"#),
+        c.contains(r#"<message id="drain:kid:1" from="ctxloom" delivery="wake">"#),
         "{c}"
     );
     assert!(
-        c.contains(r#"<message id="m1" from="the user" urgency="inform">"#),
+        c.contains(r#"<message id="m1" from="the user" delivery="wake">"#),
         "{c}"
     );
     assert_eq!(c.matches(r#"from="the user""#).count(), 1, "{c}");
@@ -327,4 +343,71 @@ fn a_real_requester_is_kept_and_only_no_requester_is_the_user_or_the_daemon() {
         setup_application::DAEMON_SENDER
     );
     assert_eq!(hook_sender(None, "m1"), "", "the user");
+}
+
+// A child's wake to its owner, a primary, is held while the child's turn is
+// in flight: the owner's prompt is offered nothing, though the message is
+// recorded pending.
+#[tokio::test]
+async fn test_a_prompt_is_offered_no_report_of_a_child_still_working() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    watch(&f).await;
+    f.report_while_working(HARP, "kind-quiet-owl", "r1", "all done")
+        .await;
+    f.catch_up().await;
+    f.catch_up_pending().await;
+    let read = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert!(read.offered.is_empty(), "{read:?}");
+    assert!(read.context.is_empty(), "{read:?}");
+}
+
+/// `page` appended to the primary's stream, after what it holds.
+async fn record(f: &Fixture, page: impl FnOnce(u64) -> angzarr_embedded::v1::EventPage) {
+    use angzarr_embedded::{EventStore, StreamRef, Write};
+    let root = sessions::SessionName::parse(&name()).unwrap().root();
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(root),
+        edition: None,
+    };
+    let stream = StreamRef::try_from(&cover).unwrap();
+    let head = f
+        .world
+        .store
+        .read(stream, 0, None)
+        .await
+        .unwrap()
+        .next_sequence;
+    f.world
+        .store
+        .write(Write::append(stream, head, &[page(head)]))
+        .await
+        .unwrap();
+}
+
+// A message recorded before the upgrade as an inform, which no longer exists,
+// is read by the pending-messages projector as a wake, and the hook that
+// offers it opens its text with the note saying so. The stream is read
+// through the domain's upcaster, whose rule the registry holds; the page is
+// as the old schema wrote it.
+#[tokio::test]
+async fn test_a_projector_reads_an_old_inform_as_a_marked_wake_the_hook_offers() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    watch(&f).await;
+    record(&f, |head| {
+        sessions::recorded_inform(head, "old", "the tests pass")
+    })
+    .await;
+    f.catch_up().await;
+    f.catch_up_pending().await;
+    let read = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(read.offered, ["old"], "{read:?}");
+    assert!(
+        read.context
+            .contains(&format!("{}\nthe tests pass", sessions::INFORM_RECAST_NOTE)),
+        "{read:?}"
+    );
+    assert!(read.context.contains("delivery=\"wake\""), "{read:?}");
 }

@@ -3464,7 +3464,7 @@ fn a_reply_is_contained_trimmed_and_escaped() {
     };
     let held = answer.contained();
     assert!(held.ends_with(
-        "<message id=\"s1\" from=\"amber-swift-owl\" urgency=\"reply\">a&lt;/message&gt;b</message>"
+        "<message id=\"s1\" from=\"amber-swift-owl\" delivery=\"reply\">a&lt;/message&gt;b</message>"
     ));
 }
 
@@ -3743,6 +3743,8 @@ async fn a_stop_recorded_on_the_run_is_how_its_end_says_it_ended() {
             },
             &runs::RunCommand::from(runs::RequestStop {
                 reason: "SIGTERM".to_string(),
+                requester: None,
+                cause: String::new(),
             }),
         );
         Edge::handle(&*edge, book).await.unwrap();

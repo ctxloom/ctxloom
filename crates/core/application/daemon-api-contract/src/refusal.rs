@@ -193,11 +193,6 @@ pub enum ApiRejection {
         key: String,
         value: String,
     },
-    /// An apply whose etag is not a number, so no preview answered it
-    /// (step 10b U3).
-    EtagInvalid {
-        etag: String,
-    },
     /// An apply whose preview's etag no longer matches what stands now
     /// (`v1::PlanStale`, step 10c U11): `seen` the preview's, `now` the
     /// current one.
@@ -218,12 +213,6 @@ pub enum ApiRejection {
     /// A launch of a child another launch of it is making now (its launch
     /// lock held, T6).
     LaunchInProgress {
-        harp: String,
-    },
-    /// A wake to a primary nobody can wake: no ctxloom MCP server watches
-    /// it (as with `--no-context`), so it takes an inform alone (the
-    /// terminal wake; `ctxloom.v1.SessionIsInformOnly`).
-    WakeInformOnly {
         harp: String,
     },
     /// A restart of a terminal session (a primary): its own `ctxloom run`
@@ -275,12 +264,10 @@ impl Diagnostic for ApiRejection {
             ApiRejection::ClientApiRevision { .. } => code!("client-api-revision"),
             ApiRejection::HomeGone { .. } => code!("home-gone"),
             ApiRejection::AgeInvalid { .. } => code!("age-invalid"),
-            ApiRejection::EtagInvalid { .. } => code!("etag-invalid"),
             ApiRejection::PlanStale { .. } => code!("plan-stale"),
             ApiRejection::NeedsUnanswered { .. } => code!("needs-unanswered"),
             ApiRejection::ConfigUnreadable { .. } => code!("config-unreadable"),
             ApiRejection::LaunchInProgress { .. } => code!("launch-in-progress"),
-            ApiRejection::WakeInformOnly { .. } => code!("wake-inform-only"),
             ApiRejection::PrimaryNotHosted { .. } => code!("primary-not-hosted"),
             ApiRejection::RunEnded { .. } => code!("run-ended"),
             ApiRejection::SessionNotHosted { .. } => code!("session-not-hosted"),
@@ -313,7 +300,6 @@ impl Diagnostic for ApiRejection {
             ApiRejection::ProjectUnknown { cwd } => vec![("cwd", cwd.as_str().into())],
             ApiRejection::PerProjectStore { path } => vec![("path", path.as_str().into())],
             ApiRejection::LaunchInProgress { harp }
-            | ApiRejection::WakeInformOnly { harp }
             | ApiRejection::PrimaryNotHosted { harp }
             | ApiRejection::RunEnded { harp } => {
                 vec![("harp", harp.as_str().into())]
@@ -344,7 +330,6 @@ impl Diagnostic for ApiRejection {
                     ("value", value.as_str().into()),
                 ]
             }
-            ApiRejection::EtagInvalid { etag } => vec![("etag", etag.as_str().into())],
             ApiRejection::PlanStale { seen, now } => {
                 vec![("seen", seen.as_str().into()), ("now", now.as_str().into())]
             }
@@ -526,8 +511,6 @@ fn project_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
 /// The rejections that are about the run a session hosts, or does not.
 fn action_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
     match name {
-        "ctxloom.v1.SessionIsInformOnly" => decode::<v1::SessionIsInformOnly>(refusal)
-            .map(|r| ApiRejection::WakeInformOnly { harp: r.harp }),
         "ctxloom.v1.PrimaryIsNotHosted" => decode::<v1::PrimaryIsNotHosted>(refusal)
             .map(|r| ApiRejection::PrimaryNotHosted { harp: r.harp }),
         "ctxloom.v1.SessionRunIsEnded" => decode::<v1::SessionRunIsEnded>(refusal)
@@ -568,9 +551,6 @@ fn write_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
                 value: r.value,
             })
         }
-        "ctxloom.v1.EtagInvalid" => {
-            decode::<v1::EtagInvalid>(refusal).map(|r| ApiRejection::EtagInvalid { etag: r.etag })
-        }
         "ctxloom.v1.PlanStale" => {
             decode::<v1::PlanStale>(refusal).map(|r| ApiRejection::PlanStale {
                 seen: r.seen,
@@ -607,8 +587,7 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         "ctxloom.v1.ProjectNotFound"
         | "ctxloom.v1.PerProjectStore"
         | "ctxloom.v1.ProjectUnknown" => project_rejection(name, refusal).map(Rejection::Api),
-        "ctxloom.v1.SessionIsInformOnly"
-        | "ctxloom.v1.PrimaryIsNotHosted"
+        "ctxloom.v1.PrimaryIsNotHosted"
         | "ctxloom.v1.SessionRunIsEnded"
         | "ctxloom.v1.SessionNotHosted"
         | "ctxloom.v1.RunNotFound" => action_rejection(name, refusal).map(Rejection::Api),
@@ -618,7 +597,6 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         | "ctxloom.v1.ClientApiRevisionMismatch"
         | "ctxloom.v1.DaemonHomeGone" => daemon_rejection(name, refusal).map(Rejection::Api),
         "ctxloom.v1.AgeInvalid"
-        | "ctxloom.v1.EtagInvalid"
         | "ctxloom.v1.PlanStale"
         | "ctxloom.v1.NeedsUnanswered"
         | "ctxloom.v1.ConfigUnreadable" => write_rejection(name, refusal).map(Rejection::Api),
@@ -723,7 +701,8 @@ fn domain_rejection(refusal: &Any) -> Option<Rejection> {
             sessions::NoOpenIncarnation,
             sessions::DelegationLimit,
             sessions::UntrustedTarget,
-            sessions::UrgencyUnsupported,
+            sessions::DeliveryUnsupported,
+            sessions::SessionNotWakeable,
         ]
     );
     if let Some(typed) = sessions {
@@ -793,7 +772,15 @@ pub fn library_refusal(rejection: &library_tree::LibraryTreeRejection) -> ApiRef
     }
     match rejection.clone() {
         Why::PlanRejected { code, args } => typed(&library_tree::PlanRejected { code, args }),
-        Why::PlanStale { path, seen, now } => typed(&library_tree::PlanStale { path, seen, now }),
+        Why::PlanStale {
+            path,
+            expected,
+            found,
+        } => typed(&library_tree::PlanStale {
+            path,
+            expected,
+            found,
+        }),
         Why::ResourceExists { path } => typed(&library_tree::ResourceExists { path }),
         Why::NoSuchResource { path } => typed(&library_tree::NoSuchResource { path }),
         Why::BuiltinReadOnly { bundle } => typed(&library_tree::BuiltinReadOnly { bundle }),
@@ -908,9 +895,6 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
             key: "session_purge_age".to_string(),
             value: "soon".to_string(),
         }),
-        Box::new(ApiRejection::EtagInvalid {
-            etag: "abc".to_string(),
-        }),
         Box::new(ApiRejection::PlanStale {
             seen: "5d3c".to_string(),
             now: "9a1e".to_string(),
@@ -924,9 +908,6 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ApiRejection::LaunchInProgress {
             harp: "brisk-copper-moth".to_string(),
-        }),
-        Box::new(ApiRejection::WakeInformOnly {
-            harp: "amber-quiet-heron".to_string(),
         }),
         Box::new(ApiRejection::PrimaryNotHosted {
             harp: "amber-quiet-heron".to_string(),

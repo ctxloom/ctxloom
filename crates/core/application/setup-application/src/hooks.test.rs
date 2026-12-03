@@ -437,11 +437,11 @@ fn test_a_prompt_or_a_tool_result_carries_the_context_its_session_is_owed() {
         fn hook_context(
             &self,
             hook: &str,
-            urgencies: &[&str],
+            deliveries: &[&str],
             wake: &str,
             budget: usize,
         ) -> Option<crate::HookCarried> {
-            self.0.hook_context(hook, urgencies, wake, budget)
+            self.0.hook_context(hook, deliveries, wake, budget)
         }
     }
     let w = crate::fakes::world(CONFIG);

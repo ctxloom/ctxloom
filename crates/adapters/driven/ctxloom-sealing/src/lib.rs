@@ -56,6 +56,52 @@ pub const GENERATED_KEY_FILE: &str = "seal.key";
 /// a mount can leave it out wholesale.
 pub const KEYS_DIR: &str = "keys";
 
+/// Whether `name` is a temp file `place_new` makes beside a key and a crash
+/// can leave: `seal.key.<hex>.tmp`, exactly.
+fn is_orphan_temp(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .and_then(|name| name.strip_prefix(GENERATED_KEY_FILE))
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+        .is_some_and(|nonce| !nonce.is_empty() && nonce.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Removes the orphan `seal.key.<hex>.tmp` files a crash left in the
+/// directories `<home>/keys/<id>/`, and returns how many it removed. Only a
+/// regular file of that exact name in a project's key directory is removed;
+/// a link (the keys directory, a project's directory or a temp) is never
+/// followed, and nothing outside `keys/` is looked at. It reads and says no
+/// content. Best effort: what cannot be listed or removed is left for the
+/// next start. The daemon calls it once as it starts (it alone holds keys).
+pub fn sweep_orphan_temps(fs: &dyn Fs, home: &Path) -> usize {
+    let keys = home.join(KEYS_DIR);
+    if !fs
+        .symlink_metadata(&keys)
+        .is_ok_and(|meta| meta.kind == Kind::Dir)
+    {
+        return 0;
+    }
+    let Ok(projects) = fs.read_dir(&keys) else {
+        return 0;
+    };
+    let mut swept = 0;
+    for project in projects.iter().filter(|entry| entry.kind == Kind::Dir) {
+        let dir = keys.join(&project.name);
+        let Ok(files) = fs.read_dir(&dir) else {
+            continue;
+        };
+        for file in files
+            .iter()
+            .filter(|entry| entry.kind == Kind::File && is_orphan_temp(&entry.name))
+        {
+            if fs.remove_file(&dir.join(&file.name)).is_ok() {
+                swept += 1;
+            }
+        }
+    }
+    swept
+}
+
 /// Where the key of the project `project_id` is kept under ctxloom's `home`:
 /// the one place a key is read from, made at or installed to.
 pub fn stored_key_path(home: &Path, project_id: &str) -> std::path::PathBuf {

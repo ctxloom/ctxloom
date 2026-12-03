@@ -7,8 +7,13 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum LibraryTreeRejection {
-    /// The path's sequence moved since the token the caller sent.
-    PlanStale { path: String, seen: u64, now: u64 },
+    /// The file's content is not the one the plan was evaluated on: the
+    /// plan's `expected` content id, the `found` one (empty: no file).
+    PlanStale {
+        path: String,
+        expected: String,
+        found: String,
+    },
     /// Something is already at the path.
     ResourceExists { path: String },
     /// Nothing is at the path.
@@ -53,10 +58,14 @@ impl Diagnostic for LibraryTreeRejection {
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            LibraryTreeRejection::PlanStale { path, seen, now } => vec![
+            LibraryTreeRejection::PlanStale {
+                path,
+                expected,
+                found,
+            } => vec![
                 ("path", path.as_str().into()),
-                ("seen", (*seen).into()),
-                ("now", (*now).into()),
+                ("expected", expected.as_str().into()),
+                ("found", found.as_str().into()),
             ],
             LibraryTreeRejection::ResourceExists { path }
             | LibraryTreeRejection::NoSuchResource { path } => vec![("path", path.as_str().into())],
@@ -99,8 +108,8 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(LibraryTreeRejection::PlanStale {
             path: path(),
-            seen: 3,
-            now: 5,
+            expected: "a1".to_string(),
+            found: "b2".to_string(),
         }),
         Box::new(LibraryTreeRejection::ResourceExists { path: path() }),
         Box::new(LibraryTreeRejection::NoSuchResource { path: path() }),

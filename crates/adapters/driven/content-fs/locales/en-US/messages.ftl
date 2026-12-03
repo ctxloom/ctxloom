@@ -12,5 +12,7 @@ content-fs-make-dir = cannot make the directory { $path }: { $ext_err_txt }
 content-fs-rename = cannot rename { $from } to { $to }: { $ext_err_txt }
 content-fs-sync-dir = cannot make the renamed entries of { $path } durable: { $ext_err_txt }
 content-fs-bad-request = "{ $request_id }" is not a write's request id: its staging and its trash are named by it, so it is one plain name
+content-fs-lock = cannot take the lock that makes a write to { $path } safe: { $ext_err_txt }
+content-fs-not-planned = the bytes to write to { $path } are not the ones the write was recorded with (it names { $expected }, they are { $found }), so nothing was written
 content-fs-state-link = { $path } is a link: ctxloom keeps its working state (staging and trash) there, and would create and remove files wherever the link points
 content-fs-state-link-fix = remove the link ({ $path }); ctxloom makes the directory itself, and a link there is not something ctxloom created

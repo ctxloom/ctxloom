@@ -15,6 +15,17 @@
 //!   its absolute path outside every tree, written whole (atomically,
 //!   beside it, as that tool's own files always were) or removed.
 //!
+//! Every operation that overwrites or takes away files is a COMPARE-AND-SWAP:
+//! it names the content ids of the files the plan was evaluated on, and the
+//! writer, holding the target's sidecar lock ([`LOCK_DIR`]), reads what is
+//! there and refuses ([`Operated::Stale`]) when it is not those, so a change
+//! made to a file between the plan's read and the write is never overwritten.
+//! The lock is a file of its own, never one on the target (which dies with
+//! the rename), so two writes to a path serialise on it; an editor takes no
+//! such lock, so a hand edit in the instant between the re-read and the
+//! rename is not seen: POSIX offers no way to close that for a writer that
+//! does not cooperate.
+//!
 //! Nothing is ever staged beside its target: staging and trash are below
 //! the tree's `state/` (gitignored, outside the library's pathspec). Every
 //! path is relative to the tree's directory (its `.ctxloom`), `/`-separated.
@@ -23,6 +34,10 @@ use crate::{Failure, Put};
 
 /// The tree's private working state, below its `.ctxloom`.
 pub const STATE_DIR: &str = "state";
+
+/// Where a write's locks are kept: one file per target path,
+/// `state/locks/<id of the path>`, taken for the compare and the rename.
+pub const LOCK_DIR: &str = "state/locks";
 
 /// Where a write's files are built before they are renamed in: one
 /// directory per request, `state/staging/<request id>/`. Swept when a
@@ -33,21 +48,46 @@ pub const STAGING_DIR: &str = "state/staging";
 /// `state/trash/<request id>/` (L12). Never swept at start.
 pub const TRASH_DIR: &str = "state/trash";
 
-/// One atomic operation on a tree.
+/// A file as the plan read it: its path below the tree and the content id
+/// of the bytes read there (empty: no file was there).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Base {
+    pub path: String,
+    pub oid: String,
+}
+
+/// One atomic operation on a tree. Each that overwrites or takes away files
+/// names the content it was planned on, and the writer refuses
+/// ([`Operated::Stale`]) when what is there is not it: a compare-and-swap.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Operation {
-    /// The file `Put::path` written whole, replacing what is there.
-    Replace(Put),
+    /// The file `put.path` written whole over the file whose content id is
+    /// `base_oid` (empty: over no file). `new_oid` is the id of what the
+    /// intent says it writes: the writer refuses bytes that are not it.
+    Replace {
+        put: Put,
+        base_oid: String,
+        new_oid: String,
+    },
     /// The new directory `path`, holding `files` (each below it).
     CreateDir { path: String, files: Vec<Put> },
-    /// The path taken into the trash slot of the request.
-    Trash { path: String },
+    /// The path taken into the trash slot of the request, its files being
+    /// exactly `bases` (the file itself, or every file below a directory).
+    /// `None`: a removal decided on the record and no file read (a
+    /// session's own directory, which only the daemon writes), made
+    /// whatever is there.
+    Trash {
+        path: String,
+        bases: Option<Vec<Base>>,
+    },
     /// `from` renamed to `to`: below this tree, or (`into`, step 10b
     /// QUESTIONS 1(a)) below ANOTHER tree, named by its directory.
     Move {
         from: String,
         to: String,
         into: Option<String>,
+        /// The files below `from`, as the plan read them.
+        bases: Vec<Base>,
     },
     /// The trash slot of the request removed whole; none there is done.
     Purge,
@@ -95,6 +135,14 @@ pub enum Operated {
     /// Nothing is at the path the operation would take or move: nothing
     /// was changed.
     Missing { path: String },
+    /// What is at `path` is not what the plan was made on: the content id
+    /// it expected and the one found (empty: no file; a directory's is the
+    /// digest of its files' ids). Nothing was changed.
+    Stale {
+        path: String,
+        expected: String,
+        found: String,
+    },
 }
 
 /// The atomic operations on ctxloom's trees, each tree named by its

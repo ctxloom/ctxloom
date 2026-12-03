@@ -9,20 +9,24 @@
 //!    write nothing (`library_application::write::recording`), and its plan
 //!    shaped into the one step it is (`library_api::writes::shape`; more
 //!    than one file is `OneChangePerCall`);
-//! 4. INTENDED: the step's command (its path, git's ids for what it
-//!    writes, the path's token, the evidence) sent under the request id, so
+//! 4. INTENDED: the step's command (its path, the content ids of what it
+//!    writes, the content ids of what the plan READ at the paths it
+//!    overwrites or takes away, the evidence) sent under the request id, so
 //!    the domain decides it and records `ChangeIntended`;
 //! 5. ONE OPERATION: the step made by its atomic operation (U8,
 //!    `ctxloom_ports::Operations`: staged under the tree's `state/`, then
-//!    renamed in; a removal renamed into its trash slot), each point it
+//!    renamed in; a removal renamed into its trash slot), a compare-and-
+//!    swap on those same ids (the file is re-hashed under a lock and
+//!    refused stale when it is not what the plan read), each point it
 //!    reaches told to the test-support kill switch (`staged`, `trashed`);
 //! 6. RE-OBSERVED: what the step left read back and recorded
 //!    (`RecordStepDone`), its `StepApplied` the paths' new etag;
 //! 7. answered, with that etag.
 //!
 //! A preview (`validate_only`) is step 1 and the use case's preview alone:
-//! nothing is intended or written, and its etag is the token of the path
-//! its apply would change.
+//! nothing is intended or written, and its etag names what the plan read at
+//! the paths its apply would change (`Shape::etag`); an apply that names it
+//! is refused `PlanStale` when its own plan read other content.
 
 use std::sync::Arc;
 
@@ -38,22 +42,6 @@ use run_ports::Edge;
 use crate::library_reads::read_error;
 use crate::server::Api;
 use daemon_api_contract::{ApiError, ApiRefusal, LibraryWriteRequest};
-
-/// The sequence a write was planned against: the caller's etag (its
-/// preview's), else the path's token now (a `--yes`, one call that plans
-/// and applies). `decide` refuses the write `PlanStale` when it is not the
-/// path's last sequence. An etag that is not a number is refused, the
-/// request's own bad argument (`EtagInvalid`, protos.md §1.1).
-pub(crate) fn seen_sequence(etag: &str, now: u64) -> Result<u64, ApiError> {
-    if etag.is_empty() {
-        return Ok(now);
-    }
-    etag.parse::<u64>().map_err(|_| {
-        ApiError::Refused(ApiRefusal::of(&v1::EtagInvalid {
-            etag: etag.to_string(),
-        }))
-    })
-}
 
 /// A test-support point of a write the daemon may be killed at (the
 /// `test-die-at` switch): the wiring's, called with the point's word.
@@ -257,13 +245,12 @@ impl<E: Edge + 'static> Api<E> {
             detail: "the tree this write lands in was not observed".to_string(),
         })?;
         let path = shaped.shape.path().to_string();
-        let held = observations.held(&landing.observed.tree);
         let at = format!("{}/{path}", landing.site.tree());
         if !apply {
             return Ok(Wrote {
                 answer: Some(answer),
                 applied: false,
-                etag: held.token(&path).to_string(),
+                etag: shaped.shape.etag(),
                 at,
                 parent: site.parent.clone(),
                 notices,
@@ -344,7 +331,6 @@ impl<E: Edge + 'static> Api<E> {
                 detail: "this daemon observes no library".to_string(),
             })?;
         let path = shaped.shape.path().to_string();
-        let held = observations.held(&landing.observed.tree);
         let scanner = observers.scanner();
         let evidence = Evidence {
             tree_reads: true,
@@ -353,13 +339,19 @@ impl<E: Edge + 'static> Api<E> {
         };
         let id = request_bytes(request_id);
         let request_id = uuid::Uuid::from_bytes(id).to_string();
+        // A retry's plan reads the tree as the earlier try left it, so only
+        // a fresh write is held to the etag its preview named.
+        if pending.is_none() && !etag.is_empty() && etag != shaped.shape.etag() {
+            return Err(refused(&library_tree::LibraryTreeRejection::PlanStale {
+                path,
+                expected: etag.to_string(),
+                found: shaped.shape.etag(),
+            }));
+        }
         let intended = writes::intent_of(
             &landing.observed.tree.to_string(),
             verb,
             &shaped.shape,
-            (seen_sequence(etag, held.token(&path))?, &|other: &str| {
-                held.token(other)
-            }),
             evidence,
             &request_id,
         );
@@ -409,7 +401,7 @@ impl<E: Edge + 'static> Api<E> {
         }
         let notices = trashed_notice(landing.site.tree(), &shaped.shape, &request_id);
         self.dies_at("done");
-        Ok((observations.held(tree).token(&path).to_string(), notices))
+        Ok((observations.held(tree).etag_at(&path), notices))
     }
 
     /// The step `step` (number `at`) of the write `made` makes: its one
@@ -494,10 +486,7 @@ impl<E: Edge + 'static> Api<E> {
             }
             let (written, outside) = outside_of(written);
             let (shaped, outside) = match outside {
-                Ok(outside) => (
-                    writes::shape(written, |bundle, dir| library.bundle_files(bundle, dir)),
-                    outside,
-                ),
+                Ok(outside) => (writes::shape(written), outside),
                 Err(rejection) => (Err(rejection), None),
             };
             planned = Some(Planned {
@@ -638,7 +627,8 @@ impl<E: Edge + 'static> Api<E> {
 
 /// Why an operation made no change, as the domain refuses it: something at
 /// the path it creates (`ResourceExists`, D4's NOREPLACE), or nothing at the
-/// path it takes (`NoSuchResource`). None when it is made.
+/// path it takes (`NoSuchResource`), or content there other than the plan
+/// read (`PlanStale`: the file was left as it is). None when it is made.
 pub(crate) fn not_made(operated: ctxloom_ports::Operated) -> Option<ApiError> {
     let rejection = match operated {
         ctxloom_ports::Operated::Done => return None,
@@ -648,6 +638,15 @@ pub(crate) fn not_made(operated: ctxloom_ports::Operated) -> Option<ApiError> {
         ctxloom_ports::Operated::Missing { path } => {
             library_tree::LibraryTreeRejection::NoSuchResource { path }
         }
+        ctxloom_ports::Operated::Stale {
+            path,
+            expected,
+            found,
+        } => library_tree::LibraryTreeRejection::PlanStale {
+            path,
+            expected,
+            found,
+        },
     };
     Some(ApiError::Refused(crate::library_refusal(&rejection)))
 }
@@ -716,8 +715,8 @@ fn answered_before<T>(
 }
 
 /// The refusal of a retry whose intent was superseded (step 10c U13,
-/// protos.md §1.3): `PlanStale` of its first step's path, `seen` the token
-/// the intent was decided on and `now` the path's token in its tree now.
+/// protos.md §1.3): `PlanStale` of its first step's path, `expected` what
+/// the intent was planned on and `found` what its tree holds there now.
 fn superseded(
     seen: &[(Site, Observed)],
     known: &library_checkout::Known,
@@ -725,29 +724,34 @@ fn superseded(
 ) -> ApiError {
     let step = known.intent.steps.first();
     let path = step.map(step_path).unwrap_or_default();
-    let decided = step.map_or(0, seen_on);
+    let decided = step.map(planned_on).unwrap_or_default();
     let now = seen
         .iter()
         .find(|(_, observed)| observed.tree.root().value.to_vec() == known.root)
-        .map_or(0, |(_, observed)| {
-            observations.held(&observed.tree).token(&path)
-        });
+        .map(|(_, observed)| observations.held(&observed.tree).etag_at(&path))
+        .unwrap_or_default();
     refused(&library_tree::LibraryTreeRejection::PlanStale {
         path,
-        seen: decided,
-        now,
+        expected: decided,
+        found: now,
     })
 }
 
-/// The token a recorded step was decided on.
-fn seen_on(step: &library_tree::Step) -> u64 {
+/// The etag of what a recorded step was planned on.
+fn planned_on(step: &library_tree::Step) -> String {
     if let Some(replace) = &step.replace {
-        return replace.seen_sequence;
+        return library_tree::etag_of(&[library_tree::DirtyPath {
+            path: replace.path.clone(),
+            oid: replace.base_oid.clone(),
+        }]);
     }
     if let Some(trash) = &step.trash {
-        return trash.seen_sequence;
+        return library_tree::etag_of(&trash.bases);
     }
-    step.r#move.as_ref().map_or(0, |moved| moved.seen_sequence)
+    step.r#move
+        .as_ref()
+        .map(|moved| library_tree::etag_of(&moved.bases))
+        .unwrap_or_default()
 }
 
 /// The token and the place of the path a write already done changed (its
@@ -767,8 +771,8 @@ fn done_before(
             .first()
             .map(step_path)
             .unwrap_or_default();
-        let token = observations.held(&observed.tree).token(&path);
-        (token.to_string(), format!("{}/{path}", site.tree()))
+        let etag = observations.held(&observed.tree).etag_at(&path);
+        (etag, format!("{}/{path}", site.tree()))
     })
 }
 
@@ -818,3 +822,7 @@ pub(crate) mod harness;
 #[cfg(test)]
 #[path = "library_writes.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "write_cas.test.rs"]
+mod cas_tests;

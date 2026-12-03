@@ -17,8 +17,8 @@ use angzarr_embedded::markup::TypedRefusal;
 use angzarr_embedded::v1::event_page;
 use angzarr_embedded::{Failure, Payload};
 use run_ports::Edge;
-use session_policies::{session_cover, supported, Keyed, RunAt, Sent};
-use sessions::{RehostSession, SendMessage, SessionEvent, SessionRef, SessionRejection, Urgency};
+use session_policies::{session_cover, Keyed, RunAt, Sent};
+use sessions::{Delivery, RehostSession, SendMessage, SessionEvent, SessionRef, SessionRejection};
 
 use crate::daemon::{Daemon, Taken};
 
@@ -141,11 +141,9 @@ impl<E: Edge + 'static> Daemon<E> {
         let Some(owner_state) = board.session(&owner.session).filter(|o| !o.closed) else {
             return Taken::Done;
         };
-        let supported = supported(owner_state, sessions::wakeable(owner_state));
-        let urgency = match supported.contains(&Urgency::Wake) {
-            true => Urgency::Wake,
-            false => Urgency::Inform,
-        };
+        if !sessions::told_by_the_daemon(owner_state).contains(&Delivery::Wake) {
+            return Taken::Done;
+        }
         drop(board);
         let Some(cover) = session_cover(&owner.session) else {
             return Taken::Done;
@@ -161,11 +159,11 @@ impl<E: Edge + 'static> Daemon<E> {
             key: key.clone(),
             command: SendMessage {
                 message_id: key,
-                urgency,
+                delivery: Delivery::Wake,
                 text: budget_notice(harp, recent),
                 requester: None,
-                supported,
                 in_reply_to: None,
+                record_unwakeable: true,
             },
         });
         match self.send(&told).await {

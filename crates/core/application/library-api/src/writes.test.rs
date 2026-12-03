@@ -1,7 +1,7 @@
 //! A planned write shaped into its one step, its command named by git's
 //! ids, and what it left read back.
 
-use ctxloom_ports::{Change, Put, Scope};
+use ctxloom_ports::{Base, Change, Put, Scope};
 use library_application::write::recording::Planned;
 use library_tree::{DirtyPath, Evidence, LibraryTreeRejection};
 
@@ -19,18 +19,22 @@ fn put(path: &str, text: &str) -> Put {
     }
 }
 
-fn none(_: &str, _: &str) -> Vec<String> {
-    Vec::new()
+fn base(path: &str, text: &str) -> Base {
+    Base {
+        path: path.to_string(),
+        oid: library_tree::content_id(text.as_bytes()),
+    }
 }
 
 #[test]
 fn test_nothing_planned_is_no_step() {
-    assert_eq!(shape(Vec::new(), none), Ok(None));
+    assert_eq!(shape(Vec::new()), Ok(None));
     let empty = Planned::Changed {
         bundle: "demo".to_string(),
         changes: Vec::new(),
+        bases: Vec::new(),
     };
-    assert_eq!(shape(vec![empty], none), Ok(None));
+    assert_eq!(shape(vec![empty]), Ok(None));
 }
 
 #[test]
@@ -39,7 +43,7 @@ fn test_a_new_bundle_is_one_new_directory_of_its_files() {
         bundle: "notes".to_string(),
         files: vec![put("bundle.yaml", "v: 1\n")],
     };
-    let shaped = shape(vec![planned], none).unwrap().unwrap();
+    let shaped = shape(vec![planned]).unwrap().unwrap();
     assert_eq!(shaped.lands, Lands::Content);
     assert_eq!(
         shaped.shape,
@@ -55,10 +59,16 @@ fn test_a_layer_is_its_config_file_replaced_in_its_tree() {
     let planned = Planned::Layer {
         scope: Scope::Home,
         text: "a: 1\n".to_string(),
+        base_oid: "read".to_string(),
     };
-    let shaped = shape(vec![planned], none).unwrap().unwrap();
+    let shaped = shape(vec![planned]).unwrap().unwrap();
     assert_eq!(shaped.lands, Lands::Layer(Scope::Home));
     assert_eq!(shaped.shape.path(), "config.yaml");
+    // Written over the text the use case read.
+    assert!(matches!(
+        &shaped.shape,
+        Shape::Replace { base_oid, .. } if base_oid == "read"
+    ));
 }
 
 // Step 10c U5: a file the scaffold writes below the tree's `.ctxloom`
@@ -68,8 +78,9 @@ fn test_a_layer_is_its_config_file_replaced_in_its_tree() {
 fn test_a_scaffold_file_is_that_file_replaced_in_the_content_tree() {
     let one = Planned::TreeFiles {
         files: vec![put(".gitignore", "/cache\n")],
+        bases: vec![base(".gitignore", "old")],
     };
-    let shaped = shape(vec![one], none).unwrap().unwrap();
+    let shaped = shape(vec![one]).unwrap().unwrap();
     assert_eq!(shaped.lands, Lands::Content);
     assert_eq!(
         shaped.shape,
@@ -77,13 +88,15 @@ fn test_a_scaffold_file_is_that_file_replaced_in_the_content_tree() {
             path: ".gitignore".to_string(),
             bytes: b"/cache\n".to_vec(),
             executable: false,
+            base_oid: library_tree::content_id(b"old"),
         }
     );
     let several = Planned::TreeFiles {
         files: vec![put(".gitignore", "a"), put("remotes.yaml", "b")],
+        bases: Vec::new(),
     };
     assert!(matches!(
-        shape(vec![several], none),
+        shape(vec![several]),
         Err(LibraryTreeRejection::OneChangePerCall { paths }) if paths == [".gitignore", "remotes.yaml"]
     ));
 }
@@ -94,12 +107,9 @@ fn test_a_scaffold_file_is_that_file_replaced_in_the_content_tree() {
 #[test]
 fn test_a_new_tree_is_one_new_directory_at_the_trees_root() {
     let files = vec![put("config.yaml", "a"), put("remotes.yaml", "b")];
-    let shaped = shape(
-        vec![Planned::NewTree {
-            files: files.clone(),
-        }],
-        none,
-    )
+    let shaped = shape(vec![Planned::NewTree {
+        files: files.clone(),
+    }])
     .unwrap()
     .unwrap();
     assert_eq!(shaped.lands, Lands::Content);
@@ -120,8 +130,7 @@ fn test_a_root_create_expects_each_file_at_its_own_path() {
         path: String::new(),
         files: vec![put("config.yaml", "a"), put("state/checkout", "c\n")],
     };
-    let Intended::Create(create) = intent_of("t", "init", &root, (0, &|_| 0), evidence(), "r")
-    else {
+    let Intended::Create(create) = intent_of("t", "init", &root, evidence(), "r") else {
         panic!()
     };
     let step = library_tree::Step {
@@ -145,13 +154,15 @@ fn test_one_file_written_or_taken_away_is_that_one_step() {
     let write = Planned::Changed {
         bundle: "demo".to_string(),
         changes: vec![Change::Write(put("fragments/rules.md", "be kind"))],
+        bases: vec![base("fragments/rules.md", "be rude")],
     };
     assert_eq!(
-        shape(vec![write], none).unwrap().unwrap().shape,
+        shape(vec![write]).unwrap().unwrap().shape,
         Shape::Replace {
             path: "content/bundles/v2/demo/fragments/rules.md".to_string(),
             bytes: b"be kind".to_vec(),
             executable: false,
+            base_oid: library_tree::content_id(b"be rude"),
         }
     );
     let gone = Planned::Changed {
@@ -159,12 +170,19 @@ fn test_one_file_written_or_taken_away_is_that_one_step() {
         changes: vec![Change::Remove {
             path: "fragments/rules.md".to_string(),
         }],
+        bases: vec![
+            base("bundle.yaml", "y"),
+            base("fragments/rules.md", "be rude"),
+        ],
     };
     assert_eq!(
-        shape(vec![gone], none).unwrap().unwrap().shape,
+        shape(vec![gone]).unwrap().unwrap().shape,
         Shape::Trash {
             path: "content/bundles/v2/demo/fragments/rules.md".to_string(),
-            files: Vec::new(),
+            bases: vec![base(
+                "content/bundles/v2/demo/fragments/rules.md",
+                "be rude"
+            )],
         }
     );
 }
@@ -173,16 +191,13 @@ fn test_one_file_written_or_taken_away_is_that_one_step() {
 fn test_a_bundle_taken_away_lists_its_files() {
     let gone = Planned::BundleGone {
         bundle: "demo".to_string(),
-    };
-    let files = |bundle: &str, dir: &str| {
-        assert_eq!((bundle, dir), ("demo", ""));
-        vec!["bundle.yaml".to_string()]
+        bases: vec![base("bundle.yaml", "y")],
     };
     assert_eq!(
-        shape(vec![gone], files).unwrap().unwrap().shape,
+        shape(vec![gone]).unwrap().unwrap().shape,
         Shape::Trash {
             path: "content/bundles/v2/demo".to_string(),
-            files: vec!["bundle.yaml".to_string()],
+            bases: vec![base("content/bundles/v2/demo/bundle.yaml", "y")],
         }
     );
 }
@@ -195,17 +210,28 @@ fn test_several_files_into_a_directory_nobody_has_are_one_new_directory() {
             Change::Write(put("skills/review/SKILL.md", "s")),
             Change::Write(put("skills/review/.meta.yaml", "m")),
         ],
+        bases: Vec::new(),
     };
     assert_eq!(
-        shape(vec![skill.clone()], none).unwrap().unwrap().shape,
+        shape(vec![skill.clone()]).unwrap().unwrap().shape,
         Shape::Create {
             path: "content/bundles/v2/demo/skills/review".to_string(),
             files: vec![put("SKILL.md", "s"), put(".meta.yaml", "m"),],
         }
     );
-    let there = |_: &str, _: &str| vec!["SKILL.md".to_string()];
+    let Planned::Changed {
+        bundle, changes, ..
+    } = skill
+    else {
+        panic!()
+    };
+    let there = Planned::Changed {
+        bundle,
+        changes,
+        bases: vec![base("skills/review/SKILL.md", "s")],
+    };
     assert_eq!(
-        shape(vec![skill], there),
+        shape(vec![there]),
         Err(LibraryTreeRejection::OneChangePerCall {
             paths: vec![
                 "skills/review/SKILL.md".to_string(),
@@ -223,9 +249,10 @@ fn test_two_files_of_an_existing_bundle_are_one_change_per_call() {
             Change::Write(put("fragments/a.md", "a")),
             Change::Write(put("bundle.yaml", "y")),
         ],
+        bases: Vec::new(),
     };
     assert_eq!(
-        shape(vec![two], none),
+        shape(vec![two]),
         Err(LibraryTreeRejection::OneChangePerCall {
             paths: vec!["fragments/a.md".to_string(), "bundle.yaml".to_string()]
         })
@@ -234,13 +261,15 @@ fn test_two_files_of_an_existing_bundle_are_one_change_per_call() {
         Planned::Layer {
             scope: Scope::Home,
             text: String::new(),
+            base_oid: String::new(),
         },
         Planned::BundleGone {
             bundle: "demo".to_string(),
+            bases: Vec::new(),
         },
     ];
     assert!(matches!(
-        shape(two_writes, none),
+        shape(two_writes),
         Err(LibraryTreeRejection::OneChangePerCall { .. })
     ));
 }
@@ -259,7 +288,7 @@ fn test_an_intent_names_the_content_ids_of_what_it_writes() {
         path: "content/bundles/v2/notes".to_string(),
         files: vec![put("bundle.yaml", "v")],
     };
-    let intended = intent_of("t", "bundle create", &create, (0, &|_| 9), evidence(), "r");
+    let intended = intent_of("t", "bundle create", &create, evidence(), "r");
     let Intended::Create(command) = &intended else {
         panic!("{intended:?}")
     };
@@ -282,13 +311,12 @@ fn test_an_intent_names_the_content_ids_of_what_it_writes() {
         path: "config.yaml".to_string(),
         bytes: b"a".to_vec(),
         executable: false,
+        base_oid: "read".to_string(),
     };
-    let Intended::Replace(command) =
-        intent_of("t", "config set", &replace, (4, &|_| 9), evidence(), "r")
-    else {
+    let Intended::Replace(command) = intent_of("t", "config set", &replace, evidence(), "r") else {
         panic!()
     };
-    assert_eq!(command.seen_sequence, 4);
+    assert_eq!(command.base_oid, "read", "based on what the plan read");
     assert_eq!(command.new_oid, library_tree::content_id(b"a"));
 }
 
@@ -297,9 +325,12 @@ fn test_a_trash_expects_each_of_its_files_gone_and_what_is_left_is_read_back() {
     let git = Tree::default().file("content/bundles/v2/demo/kept.md", "k");
     let trash = Shape::Trash {
         path: "content/bundles/v2/demo".to_string(),
-        files: vec!["bundle.yaml".to_string(), "kept.md".to_string()],
+        bases: vec![
+            base("content/bundles/v2/demo/bundle.yaml", "y"),
+            base("content/bundles/v2/demo/kept.md", "k"),
+        ],
     };
-    let intended = intent_of("t", "bundle remove", &trash, (2, &|_| 9), evidence(), "r");
+    let intended = intent_of("t", "bundle remove", &trash, evidence(), "r");
     let paths = expected(&intended, &trash);
     assert_eq!(paths.len(), 2);
     assert!(paths.iter().all(|p| p.oid.is_empty()));
@@ -316,8 +347,9 @@ fn test_a_writes_book_carries_its_request_id_as_the_command_id() {
         path: "config.yaml".to_string(),
         bytes: b"a".to_vec(),
         executable: false,
+        base_oid: String::new(),
     };
-    let intended = intent_of("t", "config set", &replace, (0, &|_| 9), evidence(), "r");
+    let intended = intent_of("t", "config set", &replace, evidence(), "r");
     let id = [7u8; 16];
     let book = super::command_book(&tree, &intended, id);
     let page = book.page.unwrap();
@@ -352,10 +384,15 @@ fn test_each_step_is_made_by_the_atomic_operation_of_its_kind() {
         path: "config.yaml".to_string(),
         bytes: b"a: 1\n".to_vec(),
         executable: false,
+        base_oid: "read".to_string(),
     };
     assert_eq!(
         operation(&replace),
-        Some(Operation::Replace(put("config.yaml", "a: 1\n")))
+        Some(Operation::Replace {
+            put: put("config.yaml", "a: 1\n"),
+            base_oid: "read".to_string(),
+            new_oid: library_tree::content_id(b"a: 1\n"),
+        })
     );
     let create = Shape::Create {
         path: "content/bundles/v2/notes".to_string(),
@@ -370,12 +407,13 @@ fn test_each_step_is_made_by_the_atomic_operation_of_its_kind() {
     );
     let trash = Shape::Trash {
         path: "content/bundles/v2/demo".to_string(),
-        files: vec!["bundle.yaml".to_string()],
+        bases: vec![base("content/bundles/v2/demo/bundle.yaml", "y")],
     };
     assert_eq!(
         operation(&trash),
         Some(Operation::Trash {
-            path: "content/bundles/v2/demo".to_string()
+            path: "content/bundles/v2/demo".to_string(),
+            bases: Some(vec![base("content/bundles/v2/demo/bundle.yaml", "y")]),
         })
     );
     assert_eq!(operation(&Shape::Purge), Some(Operation::Purge));
@@ -394,9 +432,10 @@ fn test_an_executable_file_stays_executable_in_its_operation() {
     let write = Planned::Changed {
         bundle: "demo".to_string(),
         changes: vec![Change::Write(run.clone())],
+        bases: Vec::new(),
     };
-    let shaped = shape(vec![write], none).unwrap().unwrap();
-    let Some(Operation::Replace(made)) = operation(&shaped.shape) else {
+    let shaped = shape(vec![write]).unwrap().unwrap();
+    let Some(Operation::Replace { put: made, .. }) = operation(&shaped.shape) else {
         panic!("{shaped:?}")
     };
     assert!(made.executable);
@@ -406,8 +445,9 @@ fn test_an_executable_file_stays_executable_in_its_operation() {
             Change::Write(put("skills/review/SKILL.md", "s")),
             Change::Write(run),
         ],
+        bases: Vec::new(),
     };
-    let shaped = shape(vec![new], none).unwrap().unwrap();
+    let shaped = shape(vec![new]).unwrap().unwrap();
     let Some(Operation::CreateDir { files, .. }) = operation(&shaped.shape) else {
         panic!("{shaped:?}")
     };
@@ -426,23 +466,25 @@ fn test_an_executable_file_stays_executable_in_its_operation() {
 fn test_a_lone_removal_is_kept_in_the_trash() {
     let trash = Shape::Trash {
         path: "content/bundles/v2/demo".to_string(),
-        files: vec!["bundle.yaml".to_string()],
+        bases: vec![base("content/bundles/v2/demo/bundle.yaml", "y")],
     };
-    let Intended::Trash(command) =
-        intent_of("t", "bundle remove", &trash, (3, &|_| 9), evidence(), "r")
-    else {
+    let Intended::Trash(command) = intent_of("t", "bundle remove", &trash, evidence(), "r") else {
         panic!("not a trash")
     };
     assert!(command.keep);
-    assert_eq!(command.seen_sequence, 3);
+    assert_eq!(
+        command.bases,
+        vec![DirtyPath {
+            path: "content/bundles/v2/demo/bundle.yaml".to_string(),
+            oid: library_tree::content_id(b"y"),
+        }],
+        "the files the plan read, each at its id"
+    );
 }
 
-/// The files of the bundle `demo` now, below it.
-fn demo_files(bundle: &str, dir: &str) -> Vec<String> {
-    match (bundle, dir) {
-        ("demo", "") => vec!["bundle.yaml".to_string(), "fragments/old.md".to_string()],
-        _ => Vec::new(),
-    }
+/// The files of the bundle `demo` as the plan read them, below it.
+fn demo_files() -> Vec<Base> {
+    vec![base("bundle.yaml", "y"), base("fragments/old.md", "o")]
 }
 
 /// A forced import's plan: the old bundle gone, a new one of every file.
@@ -450,6 +492,7 @@ fn forced_import() -> Vec<Planned> {
     vec![
         Planned::BundleGone {
             bundle: "demo".to_string(),
+            bases: demo_files(),
         },
         Planned::NewBundle {
             bundle: "demo".to_string(),
@@ -463,14 +506,17 @@ fn forced_import() -> Vec<Planned> {
 // one renamed in, then the trash slot removed.
 #[test]
 fn test_a_bundle_replaced_whole_is_the_sequence_trash_create_purge() {
-    let shaped = shape(forced_import(), demo_files).unwrap().unwrap();
+    let shaped = shape(forced_import()).unwrap().unwrap();
     assert_eq!(shaped.lands, Lands::Content);
     assert_eq!(
         shaped.shape,
         Shape::Sequence(vec![
             Shape::Trash {
                 path: "content/bundles/v2/demo".to_string(),
-                files: vec!["bundle.yaml".to_string(), "fragments/old.md".to_string()],
+                bases: vec![
+                    base("content/bundles/v2/demo/bundle.yaml", "y"),
+                    base("content/bundles/v2/demo/fragments/old.md", "o"),
+                ],
             },
             Shape::Create {
                 path: "content/bundles/v2/demo".to_string(),
@@ -484,6 +530,7 @@ fn test_a_bundle_replaced_whole_is_the_sequence_trash_create_purge() {
     let two = vec![
         Planned::BundleGone {
             bundle: "demo".to_string(),
+            bases: Vec::new(),
         },
         Planned::NewBundle {
             bundle: "notes".to_string(),
@@ -491,7 +538,7 @@ fn test_a_bundle_replaced_whole_is_the_sequence_trash_create_purge() {
         },
     ];
     assert!(matches!(
-        shape(two, demo_files),
+        shape(two),
         Err(LibraryTreeRejection::OneChangePerCall { .. })
     ));
 }
@@ -501,15 +548,8 @@ fn test_a_bundle_replaced_whole_is_the_sequence_trash_create_purge() {
 // slot, its first path judged on the token the caller saw.
 #[test]
 fn test_a_sequences_intent_lists_its_steps_its_trash_its_own() {
-    let shaped = shape(forced_import(), demo_files).unwrap().unwrap();
-    let intended = intent_of(
-        "t",
-        "bundle import",
-        &shaped.shape,
-        (5, &|_| 9),
-        evidence(),
-        "r-1",
-    );
+    let shaped = shape(forced_import()).unwrap().unwrap();
+    let intended = intent_of("t", "bundle import", &shaped.shape, evidence(), "r-1");
     let Intended::Sequence(command) = &intended else {
         panic!("{intended:?}")
     };
@@ -519,8 +559,8 @@ fn test_a_sequences_intent_lists_its_steps_its_trash_its_own() {
     };
     let trash = trash.trash.as_ref().expect("a trash first");
     assert_eq!(
-        (trash.path.as_str(), trash.keep, trash.seen_sequence),
-        ("content/bundles/v2/demo", false, 5)
+        (trash.path.as_str(), trash.keep, trash.bases.len()),
+        ("content/bundles/v2/demo", false, 2)
     );
     let create = create.create.as_ref().expect("a create second");
     assert_eq!(
@@ -584,15 +624,10 @@ fn test_a_sequences_intent_lists_its_steps_its_trash_its_own() {
 // same path, none when the re-plan has none there.
 #[test]
 fn test_a_resumed_step_takes_its_content_from_the_replans_step_at_its_path() {
-    let shaped = shape(forced_import(), demo_files).unwrap().unwrap();
-    let Intended::Sequence(command) = intent_of(
-        "t",
-        "bundle import",
-        &shaped.shape,
-        (5, &|_| 9),
-        evidence(),
-        "r-1",
-    ) else {
+    let shaped = shape(forced_import()).unwrap().unwrap();
+    let Intended::Sequence(command) =
+        intent_of("t", "bundle import", &shaped.shape, evidence(), "r-1")
+    else {
         panic!()
     };
     // Re-planned after the trash: the bundle is gone, so the plan is a new
@@ -624,21 +659,20 @@ fn test_a_resumed_step_takes_its_content_from_the_replans_step_at_its_path() {
 #[test]
 fn test_a_recorded_step_is_made_with_the_plans_content() {
     use ctxloom_ports::Operation;
-    let shaped = shape(forced_import(), demo_files).unwrap().unwrap();
-    let Intended::Sequence(command) = intent_of(
-        "t",
-        "bundle import",
-        &shaped.shape,
-        (5, &|_| 9),
-        evidence(),
-        "r-1",
-    ) else {
+    let shaped = shape(forced_import()).unwrap().unwrap();
+    let Intended::Sequence(command) =
+        intent_of("t", "bundle import", &shaped.shape, evidence(), "r-1")
+    else {
         panic!()
     };
     assert_eq!(
         operation_of(&command.steps[0], None),
         Some(Operation::Trash {
-            path: "content/bundles/v2/demo".to_string()
+            path: "content/bundles/v2/demo".to_string(),
+            bases: Some(vec![
+                base("content/bundles/v2/demo/bundle.yaml", "y"),
+                base("content/bundles/v2/demo/fragments/old.md", "o"),
+            ]),
         })
     );
     assert_eq!(
@@ -664,15 +698,14 @@ fn test_a_sequence_with_no_purge_keeps_its_trash() {
     let clean = Shape::Sequence(vec![
         Shape::Trash {
             path: "cache/repos".to_string(),
-            files: Vec::new(),
+            bases: Vec::new(),
         },
         Shape::Trash {
             path: "cache/context".to_string(),
-            files: Vec::new(),
+            bases: Vec::new(),
         },
     ]);
-    let Intended::Sequence(command) = intent_of("t", "clean", &clean, (0, &|_| 9), evidence(), "r")
-    else {
+    let Intended::Sequence(command) = intent_of("t", "clean", &clean, evidence(), "r") else {
         panic!()
     };
     assert!(command
@@ -687,10 +720,9 @@ fn test_a_sequence_with_no_purge_keeps_its_trash() {
 fn test_a_step_outside_the_library_expects_nothing() {
     let cache = Shape::Trash {
         path: "cache/context".to_string(),
-        files: Vec::new(),
+        bases: Vec::new(),
     };
-    let Intended::Trash(trash) = intent_of("t", "clean", &cache, (0, &|_| 9), evidence(), "r")
-    else {
+    let Intended::Trash(trash) = intent_of("t", "clean", &cache, evidence(), "r") else {
         panic!()
     };
     let step = library_tree::Step {
@@ -725,10 +757,12 @@ fn test_a_step_outside_the_library_expects_nothing() {
 // it, owner T27: its removal is one trash.)
 #[test]
 fn test_several_removals_are_the_sequence_of_their_trashes() {
-    let files = |bundle: &str, dir: &str| match (bundle, dir) {
-        ("demo", "skills/review") => vec!["SKILL.md".to_string()],
-        _ => Vec::new(),
-    };
+    let bases = vec![
+        base("fragments/rules.md", "r"),
+        base("fragments/rules.distilled.md", "d"),
+        base("skills/review/SKILL.md", "s"),
+        base("bundle.yaml", "y"),
+    ];
     let item = Planned::Changed {
         bundle: "demo".to_string(),
         changes: vec![
@@ -739,17 +773,21 @@ fn test_several_removals_are_the_sequence_of_their_trashes() {
                 path: "fragments/rules.distilled.md".to_string(),
             },
         ],
+        bases: bases.clone(),
     };
     assert_eq!(
-        shape(vec![item], files).unwrap().unwrap().shape,
+        shape(vec![item]).unwrap().unwrap().shape,
         Shape::Sequence(vec![
             Shape::Trash {
                 path: "content/bundles/v2/demo/fragments/rules.md".to_string(),
-                files: Vec::new(),
+                bases: vec![base("content/bundles/v2/demo/fragments/rules.md", "r")],
             },
             Shape::Trash {
                 path: "content/bundles/v2/demo/fragments/rules.distilled.md".to_string(),
-                files: Vec::new(),
+                bases: vec![base(
+                    "content/bundles/v2/demo/fragments/rules.distilled.md",
+                    "d"
+                )],
             },
         ])
     );
@@ -758,12 +796,13 @@ fn test_several_removals_are_the_sequence_of_their_trashes() {
         changes: vec![Change::RemoveDir {
             path: "skills/review".to_string(),
         }],
+        bases: bases.clone(),
     };
     assert_eq!(
-        shape(vec![skill], files).unwrap().unwrap().shape,
+        shape(vec![skill]).unwrap().unwrap().shape,
         Shape::Trash {
             path: "content/bundles/v2/demo/skills/review".to_string(),
-            files: vec!["SKILL.md".to_string()],
+            bases: vec![base("content/bundles/v2/demo/skills/review/SKILL.md", "s")],
         }
     );
     // A removal beside a write is still two changes, refused.
@@ -775,46 +814,48 @@ fn test_several_removals_are_the_sequence_of_their_trashes() {
             },
             Change::Write(put("fragments/other.md", "x")),
         ],
+        bases,
     };
     assert!(matches!(
-        shape(vec![mixed], files),
+        shape(vec![mixed]),
         Err(LibraryTreeRejection::OneChangePerCall { .. })
     ));
 }
 
-// A sequence's later paths are judged on their own tokens now, its first
-// on the caller's etag: an item's distilled form removed beside it is not
-// refused stale for an etag that was never its own.
+// Each step of a sequence is based on its own files: an item's distilled
+// form removed beside it carries the id of the distilled file, never the
+// first step's.
 #[test]
-fn test_a_sequences_other_paths_are_judged_on_their_own_tokens() {
+fn test_a_sequences_steps_each_carry_their_own_bases() {
     let item = Shape::Sequence(vec![
         Shape::Trash {
             path: "content/bundles/v2/demo/fragments/rules.md".to_string(),
-            files: Vec::new(),
+            bases: vec![base("content/bundles/v2/demo/fragments/rules.md", "r")],
         },
         Shape::Trash {
             path: "content/bundles/v2/demo/fragments/rules.distilled.md".to_string(),
-            files: Vec::new(),
+            bases: vec![base(
+                "content/bundles/v2/demo/fragments/rules.distilled.md",
+                "d",
+            )],
         },
     ]);
-    let token = |path: &str| {
-        if path.ends_with(".distilled.md") {
-            5
-        } else {
-            1
-        }
-    };
-    let Intended::Sequence(command) =
-        intent_of("t", "fragment remove", &item, (3, &token), evidence(), "r")
+    let Intended::Sequence(command) = intent_of("t", "fragment remove", &item, evidence(), "r")
     else {
         panic!()
     };
-    let seen: Vec<u64> = command
+    let seen: Vec<String> = command
         .steps
         .iter()
-        .map(|step| step.trash.as_ref().unwrap().seen_sequence)
+        .map(|step| step.trash.as_ref().unwrap().bases[0].oid.clone())
         .collect();
-    assert_eq!(seen, [3, 5]);
+    assert_eq!(
+        seen,
+        [
+            library_tree::content_id(b"r"),
+            library_tree::content_id(b"d")
+        ]
+    );
 }
 
 // Step 10b U9 (QUESTIONS 1(a)): a bundle moved into another project is one
@@ -826,14 +867,17 @@ fn test_a_bundle_moved_into_another_tree_is_one_move_out_of_this_one() {
     let planned = Planned::MovedInto {
         bundle: "demo".to_string(),
         app_dir: "/other/.ctxloom".to_string(),
+        bases: vec![base("bundle.yaml", "y"), base("fragments/a.md", "a")],
     };
-    let files = |bundle: &str, dir: &str| {
-        assert_eq!((bundle, dir), ("demo", ""));
-        vec!["bundle.yaml".to_string(), "fragments/a.md".to_string()]
-    };
-    let shaped = shape(vec![planned], files).unwrap().unwrap();
+    let shaped = shape(vec![planned]).unwrap().unwrap();
     assert_eq!(shaped.lands, Lands::Content);
-    let Shape::Move { from, to, into, .. } = &shaped.shape else {
+    let Shape::Move {
+        from,
+        to,
+        into,
+        bases,
+    } = &shaped.shape
+    else {
         panic!("{shaped:?}")
     };
     assert_eq!(from, "content/bundles/v2/demo");
@@ -845,21 +889,15 @@ fn test_a_bundle_moved_into_another_tree_is_one_move_out_of_this_one() {
             from: from.clone(),
             to: to.clone(),
             into: into.clone(),
+            bases: bases.clone(),
         })
     );
-    let intended = intent_of(
-        "t",
-        "bundle move",
-        &shaped.shape,
-        (3, &|_| 9),
-        evidence(),
-        "r",
-    );
+    let intended = intent_of("t", "bundle move", &shaped.shape, evidence(), "r");
     let Intended::Move(command) = &intended else {
         panic!("{intended:?}")
     };
     assert_eq!(command.to_tree, "/other/.ctxloom");
-    assert_eq!(command.seen_sequence, 3);
+    assert_eq!(command.bases.len(), 2, "its files as the plan read them");
     let paths: Vec<String> = expected(&intended, &shaped.shape)
         .into_iter()
         .map(|p| p.path)
@@ -878,6 +916,7 @@ fn test_a_bundle_moved_into_another_tree_is_one_move_out_of_this_one() {
             from: from.clone(),
             to: to.clone(),
             into: into.clone(),
+            bases: bases.clone(),
         })
     );
 }
@@ -901,10 +940,9 @@ fn test_two_items_removed_together_are_two_changes_refused() {
                 path: "prompts/example.md".to_string(),
             },
         ],
+        bases: Vec::new(),
     };
-    let Err(LibraryTreeRejection::OneChangePerCall { paths }) =
-        shape(vec![two], |_: &str, _: &str| Vec::new())
-    else {
+    let Err(LibraryTreeRejection::OneChangePerCall { paths }) = shape(vec![two]) else {
         panic!("two items' removals were let through");
     };
     assert!(

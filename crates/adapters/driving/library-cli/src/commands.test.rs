@@ -199,7 +199,7 @@ fn test_each_item_nouns_distill_names_its_own_kind() {
 
 #[test]
 fn test_config_set_long_help_lists_every_home_only_key_with_its_advice() {
-    let mut set = nouns()
+    let set = nouns()
         .into_iter()
         .find(|n| n.get_name() == "config")
         .and_then(|config| {
@@ -209,10 +209,23 @@ fn test_config_set_long_help_lists_every_home_only_key_with_its_advice() {
                 .cloned()
         })
         .expect("config set");
-    let help = set.render_long_help().to_string();
+    // Clap wraps long help at the terminal width whenever any crate in the
+    // build turns on its `wrap_help` feature (the journey runner does), so
+    // compare words, not line breaks.
+    let help = set.term_width(40).render_long_help().to_string();
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let help_words = words(&help);
     for entry in library_application::HOME_ONLY {
-        assert!(help.contains(&entry.dotted()), "{}: {help}", entry.dotted());
-        assert!(help.contains(entry.advice), "{}: {help}", entry.dotted());
+        assert!(
+            help_words.contains(&entry.dotted()),
+            "{}: {help}",
+            entry.dotted()
+        );
+        assert!(
+            help_words.contains(&words(entry.advice)),
+            "{}: {help}",
+            entry.dotted()
+        );
     }
     assert!(help.contains("--home"), "{help}");
 }

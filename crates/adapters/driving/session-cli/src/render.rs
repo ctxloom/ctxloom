@@ -145,7 +145,7 @@ pub(crate) fn session_text(session: &v1::Session, out: &mut dyn Write) -> io::Re
             writeln!(
                 out,
                 "  {} ({}): {first}",
-                message.message_id, message.urgency
+                message.message_id, message.delivery
             )?;
         }
     }
@@ -173,6 +173,16 @@ pub(crate) fn session_text(session: &v1::Session, out: &mut dyn Write) -> io::Re
         writeln!(out, "failed:   {}: {said}", failure.kind)?;
         if !failure.detail.is_empty() {
             writeln!(out, "          {}", failure.detail)?;
+        }
+    }
+    if let Some(cut) = &session.last_interruption {
+        writeln!(
+            out,
+            "cut:      its last turn was {}: by {}",
+            cut.cause, cut.by
+        )?;
+        if !cut.output.is_empty() {
+            writeln!(out, "          {}", cut.output)?;
         }
     }
     if !session.title_failure.is_empty() {

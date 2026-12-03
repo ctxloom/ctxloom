@@ -1,7 +1,7 @@
 //! A library tree's state, folded from its events: what was last observed,
 //! the intents not yet done, and each resource's `{last sequence, oid}`
-//! (G4 superseded). ONE fold, the aggregate's and `library-checkout`'s
-//! alike, so the read side answers the same token `decide` judges.
+//! ONE fold, the aggregate's and `library-checkout`'s alike, so the read
+//! side answers the same listing `decide` judges.
 
 use std::collections::BTreeMap;
 
@@ -70,7 +70,7 @@ pub struct Library {
     pub baselined: bool,
     /// Each foreign writer's file (step 10c U10, L15), project-relative,
     /// at the sequence of the step that wrote it: a record only, never
-    /// observed and never a token.
+    /// observed.
     pub foreign: BTreeMap<String, Resource>,
 }
 
@@ -94,18 +94,6 @@ pub fn cause_of(meta: Option<&EventMeta>) -> String {
 }
 
 impl Library {
-    /// The token (etag) of `path`: the greatest sequence among the entries
-    /// at `path` or under its directory, else the baseline's. A file's is
-    /// its own entry's; a bundle's the latest of its files'.
-    pub fn token(&self, path: &str) -> u64 {
-        let under = format!("{}/", path.trim_end_matches('/'));
-        self.resources
-            .iter()
-            .filter(|(key, _)| key.as_str() == path || key.starts_with(&under))
-            .map(|(_, resource)| resource.sequence)
-            .fold(self.baseline_sequence, u64::max)
-    }
-
     /// Whether the record knows `path` (or something under it) to be there
     /// now: named by an event with an oid. A path no event named since the
     /// baseline is not known either way ([`Library::known_absent`]).
@@ -170,6 +158,29 @@ impl Library {
             .filter(|(_, oid)| !oid.is_empty())
             .map(|(path, oid)| (path.clone(), oid.clone()))
             .collect()
+    }
+
+    /// The files the record holds at `path` or below it, each at its
+    /// content id, in path order; none where nothing is held.
+    pub fn listing_at(&self, path: &str) -> Vec<crate::DirtyPath> {
+        let under = format!("{}/", path.trim_end_matches('/'));
+        self.dirty
+            .iter()
+            .filter(|(key, oid)| {
+                (key.as_str() == path || key.starts_with(&under)) && !oid.is_empty()
+            })
+            .map(|(key, oid)| crate::DirtyPath {
+                path: key.clone(),
+                oid: oid.clone(),
+            })
+            .collect()
+    }
+
+    /// The etag of what the record holds at `path`
+    /// ([`crate::etag_of`] of its listing): what a plan read there names
+    /// the same way.
+    pub fn etag_at(&self, path: &str) -> String {
+        crate::etag_of(&self.listing_at(path))
     }
 
     /// The dirty set once `left` (paths and the ids a step left there,
@@ -258,7 +269,7 @@ impl Library {
             .is_some_and(|replace| replace.foreign);
         if foreign {
             // Another tool's file: recorded apart, and the library (its
-            // dirty set and its tokens) is as it was.
+            // dirty set) is as it was.
             for observed in &applied.observed {
                 self.foreign.insert(
                     observed.path.clone(),

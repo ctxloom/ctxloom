@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ctxloom_ports::{Operated, Operation, Operations, Point, Put};
+use ctxloom_ports::{Base, Operated, Operation, Operations, Point, Put};
 use file_system::{Call, Fs, Perms, Rooted};
 use os::Mode;
 
@@ -66,6 +66,59 @@ fn files(fs: &Rooted, rel: &str) -> Vec<String> {
 
 /// Run `operation`, recording the points it reached, and at each the
 /// files then under the staging.
+/// The content id of the file `rel` as it is now; empty where none is.
+fn oid_now(fs: &Rooted, rel: &str) -> String {
+    read(fs, rel)
+        .map(|bytes| super::content_id(&bytes))
+        .unwrap_or_default()
+}
+
+/// A replace planned on the file as it is now.
+fn replace_of(fs: &Rooted, rel: &str, content: &str) -> Operation {
+    Operation::Replace {
+        put: Put::file(rel, content),
+        base_oid: oid_now(fs, rel),
+        new_oid: super::content_id(content.as_bytes()),
+    }
+}
+
+/// Every file at or below `rel` as it is now, each with its id.
+fn bases_now(fs: &Rooted, rel: &str) -> Vec<Base> {
+    let mut found = Vec::new();
+    if read(fs, rel).is_some() {
+        found.push(Base {
+            path: rel.to_string(),
+            oid: oid_now(fs, rel),
+        });
+    }
+    for below in files(fs, rel) {
+        let path = format!("{rel}/{below}");
+        found.push(Base {
+            oid: oid_now(fs, &path),
+            path,
+        });
+    }
+    found
+}
+
+/// A trash planned on the files as they are now.
+fn trash_of(fs: &Rooted, rel: &str) -> Operation {
+    Operation::Trash {
+        path: rel.to_string(),
+        bases: Some(bases_now(fs, rel)),
+    }
+}
+
+/// A move planned on the files as they are now.
+fn move_of(fs: &Rooted, from: &str, to: &str, into: Option<String>) -> Operation {
+    Operation::Move {
+        from: from.to_string(),
+        to: to.to_string(),
+        into,
+        bases: bases_now(fs, from),
+    }
+}
+
 fn operate(
     fs: &Rooted,
     ops: &TreeOperations,
@@ -166,7 +219,7 @@ fn test_a_file_is_replaced_from_the_staging_never_from_beside_it() {
         .operate(
             &tree(),
             REQUEST,
-            &Operation::Replace(Put::file("content/bundles/v2/demo/fragments/a.md", "new\n")),
+            &replace_of(&fs, "content/bundles/v2/demo/fragments/a.md", "new\n"),
             &|point| {
                 assert_eq!(point, Point::Staged);
                 *beside.borrow_mut() = files(&fs, "content/bundles/v2/demo/fragments");
@@ -193,11 +246,7 @@ fn test_a_file_is_replaced_from_the_staging_never_from_beside_it() {
 #[test]
 fn test_a_file_is_replaced_into_a_directory_not_yet_there() {
     let (fs, ops) = setup();
-    let (done, _) = operate(
-        &fs,
-        &ops,
-        &Operation::Replace(Put::file("config.yaml", "x: 1\n")),
-    );
+    let (done, _) = operate(&fs, &ops, &replace_of(&fs, "config.yaml", "x: 1\n"));
     assert_eq!(done, Operated::Done);
     assert_eq!(
         read(&fs, "config.yaml").as_deref(),
@@ -212,13 +261,7 @@ fn test_a_removal_renames_the_path_into_its_request_s_trash_slot_whole() {
     let (fs, ops) = setup();
     put(&fs, "content/bundles/v2/demo/bundle.yaml", b"d\n");
     put(&fs, "content/bundles/v2/demo/fragments/a.md", b"a\n");
-    let (done, seen) = operate(
-        &fs,
-        &ops,
-        &Operation::Trash {
-            path: "content/bundles/v2/demo".to_string(),
-        },
-    );
+    let (done, seen) = operate(&fs, &ops, &trash_of(&fs, "content/bundles/v2/demo"));
     assert_eq!(done, Operated::Done);
     assert_eq!(seen, vec![(Point::Trashed, Vec::new())]);
     assert!(files(&fs, "content/bundles/v2/demo").is_empty());
@@ -237,9 +280,7 @@ fn test_a_removal_renames_the_path_into_its_request_s_trash_slot_whole() {
 fn test_a_removal_already_in_its_slot_is_done_and_one_of_nothing_is_missing() {
     let (fs, ops) = setup();
     put(&fs, "content/bundles/v2/demo/bundle.yaml", b"d\n");
-    let trash = Operation::Trash {
-        path: "content/bundles/v2/demo".to_string(),
-    };
+    let trash = trash_of(&fs, "content/bundles/v2/demo");
     assert_eq!(operate(&fs, &ops, &trash).0, Operated::Done);
     assert_eq!(operate(&fs, &ops, &trash).0, Operated::Done);
     let other = ops
@@ -265,11 +306,7 @@ fn test_a_move_is_one_rename_never_over_its_target() {
     let (fs, ops) = setup();
     put(&fs, "content/bundles/v2/a/bundle.yaml", b"a\n");
     put(&fs, "content/bundles/v2/b/bundle.yaml", b"b\n");
-    let over = Operation::Move {
-        from: "content/bundles/v2/a".to_string(),
-        to: "content/bundles/v2/b".to_string(),
-        into: None,
-    };
+    let over = move_of(&fs, "content/bundles/v2/a", "content/bundles/v2/b", None);
     assert_eq!(
         operate(&fs, &ops, &over).0,
         Operated::Exists {
@@ -280,11 +317,12 @@ fn test_a_move_is_one_rename_never_over_its_target() {
         read(&fs, "content/bundles/v2/b/bundle.yaml").as_deref(),
         Some(b"b\n".as_slice())
     );
-    let moved = Operation::Move {
-        from: "content/bundles/v2/a".to_string(),
-        to: "content/bundles/v2/team/c".to_string(),
-        into: None,
-    };
+    let moved = move_of(
+        &fs,
+        "content/bundles/v2/a",
+        "content/bundles/v2/team/c",
+        None,
+    );
     assert_eq!(operate(&fs, &ops, &moved).0, Operated::Done);
     assert_eq!(
         read(&fs, "content/bundles/v2/team/c/bundle.yaml").as_deref(),
@@ -372,19 +410,9 @@ fn test_a_path_or_request_that_climbs_is_refused_and_touches_nothing() {
     let (fs, ops) = setup();
     put(&fs, "content/x.md", b"x\n");
     for (request, operation) in [
-        (REQUEST, Operation::Replace(Put::file("../outside.md", "x"))),
-        (
-            REQUEST,
-            Operation::Trash {
-                path: "content/../../x".to_string(),
-            },
-        ),
-        (
-            "../escape",
-            Operation::Trash {
-                path: "content/x.md".to_string(),
-            },
-        ),
+        (REQUEST, replace_of(&fs, "../outside.md", "x")),
+        (REQUEST, trash_of(&fs, "content/../../x")),
+        ("../escape", trash_of(&fs, "content/x.md")),
     ] {
         let refused = ops.operate(&tree(), request, &operation, &|_| {});
         assert!(refused.is_err(), "{operation:?} under {request}");
@@ -424,7 +452,7 @@ fn test_a_path_through_a_link_is_refused() {
     let refused = ops.operate(
         &tree(),
         REQUEST,
-        &Operation::Replace(Put::file("content/link/x.md", "x")),
+        &replace_of(&fs, "content/link/x.md", "x"),
         &|_| {},
     );
     assert!(refused.is_err());
@@ -445,11 +473,12 @@ fn test_a_move_into_another_tree_is_one_rename_below_it_never_over_its_target() 
     fs.create_dir_all(Path::new(&other), Mode::from_bits(0o755))
         .unwrap();
     put(&fs, "content/bundles/v2/demo/bundle.yaml", b"d\n");
-    let moved = Operation::Move {
-        from: "content/bundles/v2/demo".to_string(),
-        to: "content/bundles/v2/demo".to_string(),
-        into: Some(other.clone()),
-    };
+    let moved = move_of(
+        &fs,
+        "content/bundles/v2/demo",
+        "content/bundles/v2/demo",
+        Some(other.clone()),
+    );
     assert_eq!(operate(&fs, &ops, &moved).0, Operated::Done);
     let landed = Path::new(&other).join("content/bundles/v2/demo/bundle.yaml");
     assert_eq!(fs.read(&landed).unwrap(), b"d\n");
@@ -457,8 +486,14 @@ fn test_a_move_into_another_tree_is_one_rename_below_it_never_over_its_target() 
     // Retried after its rename: done, the bundle where it went.
     assert_eq!(operate(&fs, &ops, &moved).0, Operated::Done);
     put(&fs, "content/bundles/v2/demo/bundle.yaml", b"again\n");
+    let again = move_of(
+        &fs,
+        "content/bundles/v2/demo",
+        "content/bundles/v2/demo",
+        Some(other.clone()),
+    );
     assert_eq!(
-        operate(&fs, &ops, &moved).0,
+        operate(&fs, &ops, &again).0,
         Operated::Exists {
             path: "content/bundles/v2/demo".to_string()
         }
@@ -516,16 +551,11 @@ fn slot(rel: &str) -> PathBuf {
 // staging's (the rename's other directory), before the staging goes.
 #[test]
 fn test_a_replace_syncs_both_directories_of_its_rename_after_it() {
-    let (_fs, recording, ops) = recorded();
+    let (fs, recording, ops) = recorded();
     let target = "content/bundles/v2/demo/fragments/a.md";
-    ops.operate(
-        &tree(),
-        REQUEST,
-        &Operation::Replace(Put::file(target, "new\n")),
-        &|_| {},
-    )
-    .map_err(|e| e.to_string())
-    .unwrap();
+    ops.operate(&tree(), REQUEST, &replace_of(&fs, target, "new\n"), &|_| {})
+        .map_err(|e| e.to_string())
+        .unwrap();
     assert_eq!(
         durability(&recording),
         vec![
@@ -581,16 +611,9 @@ fn test_a_removal_syncs_the_slot_s_directory_then_the_path_s_after_its_rename() 
     let (fs, recording, ops) = recorded();
     put(&fs, "content/bundles/v2/demo/bundle.yaml", b"d\n");
     let path = "content/bundles/v2/demo";
-    ops.operate(
-        &tree(),
-        REQUEST,
-        &Operation::Trash {
-            path: path.to_string(),
-        },
-        &|_| {},
-    )
-    .map_err(|e| e.to_string())
-    .unwrap();
+    ops.operate(&tree(), REQUEST, &trash_of(&fs, path), &|_| {})
+        .map_err(|e| e.to_string())
+        .unwrap();
     assert_eq!(
         durability(&recording),
         vec![
@@ -608,19 +631,21 @@ fn test_a_removal_syncs_the_slot_s_directory_then_the_path_s_after_its_rename() 
 fn test_a_move_syncs_both_directories_of_its_rename_and_one_shared_once() {
     let (fs, recording, ops) = recorded();
     put(&fs, "content/bundles/v2/a/bundle.yaml", b"a\n");
-    let across = Operation::Move {
-        from: "content/bundles/v2/a".to_string(),
-        to: "content/bundles/v2/team/c".to_string(),
-        into: None,
-    };
+    let across = move_of(
+        &fs,
+        "content/bundles/v2/a",
+        "content/bundles/v2/team/c",
+        None,
+    );
     ops.operate(&tree(), REQUEST, &across, &|_| {})
         .map_err(|e| e.to_string())
         .unwrap();
-    let beside = Operation::Move {
-        from: "content/bundles/v2/team/c".to_string(),
-        to: "content/bundles/v2/team/d".to_string(),
-        into: None,
-    };
+    let beside = move_of(
+        &fs,
+        "content/bundles/v2/team/c",
+        "content/bundles/v2/team/d",
+        None,
+    );
     ops.operate(&tree(), REQUEST, &beside, &|_| {})
         .map_err(|e| e.to_string())
         .unwrap();
@@ -698,11 +723,12 @@ fn test_a_directory_that_cannot_be_synced_fails_the_operation() {
     let failed = ops.operate(
         &tree(),
         REQUEST,
-        &Operation::Move {
-            from: "content/bundles/v2/a".to_string(),
-            to: "content/bundles/v2/locked/a".to_string(),
-            into: None,
-        },
+        &move_of(
+            &fs,
+            "content/bundles/v2/a",
+            "content/bundles/v2/locked/a",
+            None,
+        ),
         &|_| {},
     );
     fs.set_permissions(&locked, Mode::from_bits(0o755)).unwrap();
@@ -978,21 +1004,20 @@ fn test_a_link_at_state_is_refused_by_every_operation_that_uses_it() {
         .unwrap();
         put(&fs, "content/bundles/v2/demo/bundle.yaml", b"d\n");
         let stages = [
-            Operation::Replace(Put::file("config.yaml", "x")),
+            replace_of(&fs, "config.yaml", "x"),
             Operation::CreateDir {
                 path: "content/bundles/v2/new".to_string(),
                 files: vec![Put::file("bundle.yaml", "n")],
             },
         ];
         let trashes = [
-            Operation::Trash {
-                path: "content/bundles/v2/demo".to_string(),
-            },
-            Operation::Move {
-                from: "content/bundles/v2/demo".to_string(),
-                to: "content/bundles/v2/other".to_string(),
-                into: None,
-            },
+            trash_of(&fs, "content/bundles/v2/demo"),
+            move_of(
+                &fs,
+                "content/bundles/v2/demo",
+                "content/bundles/v2/other",
+                None,
+            ),
             Operation::Purge,
         ];
         // Each operation is refused for the links it goes through: staging
@@ -1062,3 +1087,256 @@ fn test_a_link_at_the_staging_beside_the_tree_is_refused() {
     assert_eq!(fs.read(&elsewhere.join("keep.txt")).unwrap(), b"theirs");
     assert_eq!(fs.read_dir(&elsewhere).unwrap().len(), 1);
 }
+
+// region compare-and-swap: a write is made only over what its plan read
+
+fn oid(bytes: &[u8]) -> String {
+    super::content_id(bytes)
+}
+
+fn replacing(rel: &str, bytes: &[u8], base: &[u8]) -> Operation {
+    Operation::Replace {
+        put: Put {
+            path: rel.to_string(),
+            bytes: bytes.to_vec(),
+            executable: false,
+        },
+        base_oid: if base.is_empty() {
+            String::new()
+        } else {
+            oid(base)
+        },
+        new_oid: oid(bytes),
+    }
+}
+
+fn run(ops: &TreeOperations, operation: &Operation) -> Operated {
+    ops.operate(&tree(), REQUEST, operation, &|_| {}).unwrap()
+}
+
+fn stale_of(operated: &Operated) -> (&str, &str, &str) {
+    match operated {
+        Operated::Stale {
+            path,
+            expected,
+            found,
+        } => (path, expected, found),
+        other => panic!("not stale: {other:?}"),
+    }
+}
+
+#[test]
+fn a_replace_over_the_file_its_plan_read_is_made() {
+    let (fs, ops) = setup();
+    put(&fs, "config.yaml", b"read");
+    assert_eq!(
+        run(&ops, &replacing("config.yaml", b"new", b"read")),
+        Operated::Done
+    );
+    assert_eq!(read(&fs, "config.yaml").as_deref(), Some(&b"new"[..]));
+}
+
+#[test]
+fn a_replace_over_a_file_changed_since_its_plan_read_it_is_refused_and_the_edit_kept() {
+    let (fs, ops) = setup();
+    put(&fs, "config.yaml", b"read");
+    put(&fs, "config.yaml", b"hand edit");
+    let refused = run(&ops, &replacing("config.yaml", b"new", b"read"));
+    assert_eq!(
+        stale_of(&refused),
+        (
+            "config.yaml",
+            oid(b"read").as_str(),
+            oid(b"hand edit").as_str()
+        )
+    );
+    assert_eq!(read(&fs, "config.yaml").as_deref(), Some(&b"hand edit"[..]));
+    assert!(
+        files(&fs, "state/staging").is_empty(),
+        "nothing is left staged"
+    );
+}
+
+#[test]
+fn a_replace_that_read_no_file_is_refused_where_one_has_appeared() {
+    let (fs, ops) = setup();
+    put(&fs, "config.yaml", b"hand made");
+    let refused = run(&ops, &replacing("config.yaml", b"new", b""));
+    assert_eq!(
+        stale_of(&refused),
+        ("config.yaml", "", oid(b"hand made").as_str())
+    );
+    assert_eq!(read(&fs, "config.yaml").as_deref(), Some(&b"hand made"[..]));
+}
+
+#[test]
+fn a_replace_over_no_file_where_none_is_is_made() {
+    let (fs, ops) = setup();
+    assert_eq!(
+        run(&ops, &replacing("config.yaml", b"new", b"")),
+        Operated::Done
+    );
+    assert_eq!(read(&fs, "config.yaml").as_deref(), Some(&b"new"[..]));
+}
+
+#[test]
+fn a_replace_retried_after_it_was_made_is_done_not_stale() {
+    let (fs, ops) = setup();
+    put(&fs, "config.yaml", b"read");
+    let op = replacing("config.yaml", b"new", b"read");
+    assert_eq!(run(&ops, &op), Operated::Done);
+    assert_eq!(
+        run(&ops, &op),
+        Operated::Done,
+        "the file holds what it would write"
+    );
+    assert_eq!(read(&fs, "config.yaml").as_deref(), Some(&b"new"[..]));
+}
+
+fn base(path: &str, bytes: &[u8]) -> Base {
+    Base {
+        path: path.to_string(),
+        oid: oid(bytes),
+    }
+}
+
+#[test]
+fn a_trash_of_the_files_its_plan_read_is_made() {
+    let (fs, ops) = setup();
+    put(&fs, "content/bundles/v2/demo/bundle.yaml", b"y");
+    put(&fs, "content/bundles/v2/demo/fragments/a.md", b"a");
+    let trash = Operation::Trash {
+        path: "content/bundles/v2/demo".to_string(),
+        bases: Some(vec![
+            base("content/bundles/v2/demo/bundle.yaml", b"y"),
+            base("content/bundles/v2/demo/fragments/a.md", b"a"),
+        ]),
+    };
+    assert_eq!(run(&ops, &trash), Operated::Done);
+    assert!(read(&fs, "content/bundles/v2/demo/bundle.yaml").is_none());
+}
+
+#[test]
+fn a_trash_of_a_directory_that_gained_a_file_since_its_plan_read_it_is_refused() {
+    let (fs, ops) = setup();
+    put(&fs, "content/bundles/v2/demo/bundle.yaml", b"y");
+    put(
+        &fs,
+        "content/bundles/v2/demo/fragments/new.md",
+        b"hand made",
+    );
+    let trash = Operation::Trash {
+        path: "content/bundles/v2/demo".to_string(),
+        bases: Some(vec![base("content/bundles/v2/demo/bundle.yaml", b"y")]),
+    };
+    assert!(matches!(run(&ops, &trash), Operated::Stale { .. }));
+    assert_eq!(
+        read(&fs, "content/bundles/v2/demo/fragments/new.md").as_deref(),
+        Some(&b"hand made"[..])
+    );
+}
+
+#[test]
+fn a_trash_of_a_file_changed_since_its_plan_read_it_is_refused() {
+    let (fs, ops) = setup();
+    put(&fs, "remotes.yaml", b"hand edit");
+    let trash = Operation::Trash {
+        path: "remotes.yaml".to_string(),
+        bases: Some(vec![base("remotes.yaml", b"read")]),
+    };
+    let refused = run(&ops, &trash);
+    assert_eq!(
+        stale_of(&refused),
+        (
+            "remotes.yaml",
+            oid(b"read").as_str(),
+            oid(b"hand edit").as_str()
+        )
+    );
+    assert!(read(&fs, "remotes.yaml").is_some());
+}
+
+#[test]
+fn a_move_of_files_changed_since_its_plan_read_them_is_refused() {
+    let (fs, ops) = setup();
+    put(&fs, "content/bundles/v2/demo/bundle.yaml", b"hand edit");
+    let moving = Operation::Move {
+        from: "content/bundles/v2/demo".to_string(),
+        to: "content/bundles/v2/renamed".to_string(),
+        into: None,
+        bases: vec![base("content/bundles/v2/demo/bundle.yaml", b"y")],
+    };
+    assert!(matches!(run(&ops, &moving), Operated::Stale { .. }));
+    assert!(read(&fs, "content/bundles/v2/demo/bundle.yaml").is_some());
+    assert!(read(&fs, "content/bundles/v2/renamed/bundle.yaml").is_none());
+}
+
+#[test]
+fn the_targets_sidecar_lock_is_held_from_the_compare_to_the_rename() {
+    let (fs, ops) = setup();
+    put(&fs, "config.yaml", b"read");
+    let lock = ops.lock_path(Path::new(&tree()), "config.yaml");
+    let observed = RefCell::new(None);
+    ops.operate(
+        &tree(),
+        REQUEST,
+        &replacing("config.yaml", b"new", b"read"),
+        &|point| {
+            if point == Point::Staged {
+                *observed.borrow_mut() =
+                    Some(file_lock::lock_within(&*fs, &lock, std::time::Duration::ZERO).is_err());
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        *observed.borrow(),
+        Some(true),
+        "a second taker is refused while the write is made"
+    );
+    assert!(
+        file_lock::lock_within(&*fs, &lock, std::time::Duration::ZERO).is_ok(),
+        "released once the write is made"
+    );
+}
+
+#[test]
+fn two_writes_planned_on_the_same_file_serialise_and_one_is_stale() {
+    let (fs, ops) = setup();
+    put(&fs, "config.yaml", b"read");
+    let ops = Arc::new(ops);
+    let start = Arc::new(std::sync::Barrier::new(2));
+    let outcomes: Vec<Operated> = ["one", "two"]
+        .into_iter()
+        .map(|new| {
+            let (ops, start) = (Arc::clone(&ops), Arc::clone(&start));
+            std::thread::spawn(move || {
+                start.wait();
+                let request = format!("{REQUEST}-{new}");
+                ops.operate(
+                    &tree(),
+                    &request,
+                    &replacing("config.yaml", new.as_bytes(), b"read"),
+                    &|_| {},
+                )
+                .unwrap()
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|handle| handle.join().unwrap())
+        .collect();
+    let done = outcomes.iter().filter(|o| **o == Operated::Done).count();
+    let stale = outcomes
+        .iter()
+        .filter(|o| matches!(o, Operated::Stale { .. }))
+        .count();
+    assert_eq!((done, stale), (1, 1), "{outcomes:?}");
+    let left = read(&fs, "config.yaml").unwrap();
+    assert!(
+        left == b"one" || left == b"two",
+        "a whole write, never a mix"
+    );
+}
+
+// endregion

@@ -26,10 +26,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ctxloom_ports::{
-    is_plain_relative, Failure, Operated, Operation, Operations, Point, Put, STAGING_DIR, TRASH_DIR,
+    is_plain_relative, Base, Failure, Operated, Operation, Operations, Point, Put, LOCK_DIR,
+    STAGING_DIR, TRASH_DIR,
 };
 use file_system::{Fs, Kind, Perms};
 use os::Mode;
+use sha2::{Digest, Sha256};
 
 use crate::error::ContentError;
 use crate::join_rel;
@@ -237,10 +239,30 @@ impl TreeOperations {
         &self,
         tree: &Path,
         request_id: &str,
-        put: &Put,
+        (put, base_oid, new_oid): (&Put, &str, &str),
         at: &dyn Fn(Point),
     ) -> Result<Operated, Failure> {
         let target = self.inside(tree, &put.path)?;
+        let writes = content_id(&put.bytes);
+        if writes != new_oid {
+            return Err(Box::new(ContentError::NotPlanned {
+                path: put.path.clone(),
+                expected: new_oid.to_string(),
+                found: writes,
+            }));
+        }
+        // The compare and the rename are one step under the target's
+        // sidecar lock: nothing this daemon writes to the path can land
+        // between them.
+        let _locked = self.locked(tree, &put.path)?;
+        let found = self.oid_at(&target)?;
+        if found == new_oid {
+            // Made already, by an earlier try of this request.
+            return Ok(Operated::Done);
+        }
+        if found != base_oid {
+            return Ok(stale(&put.path, base_oid, &found));
+        }
         let staging = self.staging(tree, request_id)?;
         let staged = staging.join(leaf(&put.path));
         self.write(&staged, put)?;
@@ -303,11 +325,12 @@ impl TreeOperations {
         &self,
         tree: &Path,
         request_id: &str,
-        path: &str,
+        (path, bases): (&str, Option<&[Base]>),
         at: &dyn Fn(Point),
     ) -> Result<Operated, Failure> {
         let source = self.inside(tree, path)?;
         let slot = join_rel(&self.of_request(tree, TRASH_DIR, request_id)?, path);
+        let _locked = self.locked(tree, path)?;
         if !self.exists(&source)? {
             // Retried after its rename: what it took is in its slot.
             return Ok(if self.exists(&slot)? {
@@ -317,6 +340,13 @@ impl TreeOperations {
                     path: path.to_string(),
                 }
             });
+        }
+        if let Some(stale) = bases
+            .map(|bases| self.changed_since(&source, path, bases))
+            .transpose()?
+            .flatten()
+        {
+            return Ok(stale);
         }
         if !self.rename(&source, &slot, false)? {
             return Err(Box::new(ContentError::Rename {
@@ -334,9 +364,11 @@ impl TreeOperations {
         tree: &Path,
         (from, to): (&str, &str),
         into: Option<&Path>,
+        bases: &[Base],
     ) -> Result<Operated, Failure> {
         let source = self.inside(tree, from)?;
         let target = self.inside(into.unwrap_or(tree), to)?;
+        let _locked = self.locked(tree, from)?;
         if !self.exists(&source)? {
             // Retried after its rename: it is at its target.
             return Ok(if self.exists(&target)? {
@@ -347,6 +379,9 @@ impl TreeOperations {
                 }
             });
         }
+        if let Some(stale) = self.changed_since(&source, from, bases)? {
+            return Ok(stale);
+        }
         Ok(if self.rename(&source, &target, false)? {
             Operated::Done
         } else {
@@ -354,6 +389,108 @@ impl TreeOperations {
                 path: to.to_string(),
             }
         })
+    }
+
+    /// Every file at or below `source` (whose path in its tree is `rel`),
+    /// each with its content id, in path order; a link is not followed and
+    /// not listed, as the library's own scan sees a tree.
+    fn files_at(&self, source: &Path, rel: &str) -> Result<Vec<Base>, Failure> {
+        let meta = match self.fs.symlink_metadata(source) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(failed_at(ContentError::list_dir, source, &e)),
+        };
+        match meta.kind {
+            Kind::File => Ok(vec![Base {
+                path: rel.to_string(),
+                oid: self.oid_at(source)?,
+            }]),
+            Kind::Dir => {
+                let mut entries = self
+                    .fs
+                    .read_dir(source)
+                    .map_err(|e| failed_at(ContentError::list_dir, source, &e))?;
+                entries.sort_by(|a, b| a.name.cmp(&b.name));
+                let mut found = Vec::new();
+                for entry in entries {
+                    let name = entry.name.to_string_lossy().into_owned();
+                    found.extend(self.files_at(&source.join(&name), &format!("{rel}/{name}"))?);
+                }
+                Ok(found)
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    /// The refusal where the files at `source` are not exactly `bases`.
+    fn changed_since(
+        &self,
+        source: &Path,
+        rel: &str,
+        bases: &[Base],
+    ) -> Result<Option<Operated>, Failure> {
+        let mut expected = bases.to_vec();
+        expected.sort_by(|a, b| a.path.cmp(&b.path));
+        let found = self.files_at(source, rel)?;
+        if found == expected {
+            return Ok(None);
+        }
+        Ok(Some(stale(rel, &etag_of(&expected), &etag_of(&found))))
+    }
+
+    /// The content id of the file at `path`; empty where none is.
+    fn oid_at(&self, path: &Path) -> Result<String, Failure> {
+        match self.fs.read(path) {
+            Ok(bytes) => Ok(content_id(&bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(Box::new(ContentError::ReadFile {
+                path: path.display().to_string(),
+                detail: e.to_string(),
+            })),
+        }
+    }
+
+    /// The target's sidecar lock, taken (waiting as long as a lock is
+    /// waited for) and held until the guard drops.
+    fn locked(&self, tree: &Path, rel: &str) -> Result<file_lock::Locked, Failure> {
+        self.state_clear(tree, LOCK_DIR)?;
+        file_lock::lock_within(&*self.fs, &self.lock_path(tree, rel), file_lock::LOCK_WAIT).map_err(
+            |e| {
+                Box::new(ContentError::Lock {
+                    path: rel.to_string(),
+                    detail: e.to_string(),
+                }) as Failure
+            },
+        )
+    }
+}
+
+/// The refusal that what is at `path` is not what the plan read.
+fn stale(path: &str, expected: &str, found: &str) -> Operated {
+    Operated::Stale {
+        path: path.to_string(),
+        expected: expected.to_string(),
+        found: found.to_string(),
+    }
+}
+
+/// The etag of a set of files, as the library's record names it
+/// (`library_tree::etag_of`): the one file's own id when it is the set and
+/// was there, else the digest of each path, NUL, id and newline in path
+/// order.
+fn etag_of(files: &[Base]) -> String {
+    match files {
+        [one] if !one.oid.is_empty() => one.oid.clone(),
+        _ => {
+            let mut lines = Sha256::new();
+            for file in files {
+                lines.update(file.path.as_bytes());
+                lines.update(b"\0");
+                lines.update(file.oid.as_bytes());
+                lines.update(b"\n");
+            }
+            hex::encode(lines.finalize())
+        }
     }
 }
 
@@ -417,6 +554,22 @@ fn failed_at(make: fn(String, String) -> ContentError, path: &Path, error: &io::
     Box::new(make(path.display().to_string(), error.to_string()))
 }
 
+/// The content id of `bytes`: the SHA-256 in hex, the id the library's
+/// record keys every file by (`library_tree::content_id`; the pair is held
+/// together by the daemon's tests, this adapter not depending on a domain).
+pub(crate) fn content_id(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+impl TreeOperations {
+    /// The sidecar lock of the path `rel` of `tree`: a file of its own below
+    /// the tree's `state/`, named by the path, so it outlives every rename
+    /// of the target.
+    pub(crate) fn lock_path(&self, tree: &Path, rel: &str) -> PathBuf {
+        join_rel(tree, LOCK_DIR).join(content_id(rel.as_bytes()))
+    }
+}
+
 impl Operations for TreeOperations {
     fn operate(
         &self,
@@ -427,14 +580,25 @@ impl Operations for TreeOperations {
     ) -> Result<Operated, Failure> {
         let tree = Path::new(tree);
         match operation {
-            Operation::Replace(put) => self.replace(tree, request_id, put, at),
+            Operation::Replace {
+                put,
+                base_oid,
+                new_oid,
+            } => self.replace(tree, request_id, (put, base_oid, new_oid), at),
             Operation::CreateDir { path, files } => {
                 self.create_dir(tree, request_id, (path, files), at)
             }
-            Operation::Trash { path } => self.trash(tree, request_id, path, at),
-            Operation::Move { from, to, into } => {
+            Operation::Trash { path, bases } => {
+                self.trash(tree, request_id, (path, bases.as_deref()), at)
+            }
+            Operation::Move {
+                from,
+                to,
+                into,
+                bases,
+            } => {
                 self.of_request(tree, TRASH_DIR, request_id)?;
-                self.move_path(tree, (from, to), into.as_deref().map(Path::new))
+                self.move_path(tree, (from, to), into.as_deref().map(Path::new), bases)
             }
             Operation::Purge => {
                 self.purge(&self.of_request(tree, TRASH_DIR, request_id)?)?;

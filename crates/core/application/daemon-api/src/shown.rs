@@ -90,6 +90,30 @@ pub(crate) fn failure_of(harp: &str, child: bool, run: &RunFold) -> Option<v1::S
     })
 }
 
+/// How the run's last turn ended when it was cut on purpose: who and why, in
+/// one line. The engine's output rides only when `detail` asks for it (a
+/// person's request, never an agent's). `harp_of` names a session by its id.
+pub(crate) fn interruption_of(
+    run: &RunFold,
+    detail: bool,
+    harp_of: impl Fn(&str) -> Option<String>,
+) -> Option<v1::SessionInterruption> {
+    let cut = run.ended_turns.last()?.interruption.as_ref()?;
+    let by = match &cut.by {
+        None => "the user".to_string(),
+        Some((_, session)) => harp_of(session).unwrap_or_else(|| session.clone()),
+    };
+    Some(v1::SessionInterruption {
+        by,
+        cause: cut.cause.clone(),
+        output: if detail {
+            cut.output.clone()
+        } else {
+            String::new()
+        },
+    })
+}
+
 #[cfg(test)]
 #[path = "shown.test.rs"]
 mod tests;

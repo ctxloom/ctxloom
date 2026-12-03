@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildMessage, ChildSpec, Ended, EngineError, Exit,
-    Launch, PipedProcess, ProcessControl, ProcessError, Queued, RunnerLauncher, StartedChild,
-    Stdio, TurnCommand, TurnRequest, Urgency, Waited,
+    Launch, MessageDelivery, PipedProcess, ProcessControl, ProcessError, Queued, RunnerLauncher,
+    StartedChild, Stdio, TurnCommand, TurnRequest, Waited,
 };
 
 use surface_ports::Json;
@@ -55,6 +55,15 @@ const STDERR_KEPT: usize = 4096;
 const CHILD_DENIED: [&str; 2] = ["SendMessage", "Agent"];
 
 impl ChildEngine for Claude {
+    fn deliveries(&self) -> &'static [MessageDelivery] {
+        &[
+            MessageDelivery::Wake,
+            MessageDelivery::Steer,
+            MessageDelivery::Urgent,
+            MessageDelivery::Interrupt,
+        ]
+    }
+
     fn command(&self, spec: &ChildSpec) -> Result<TurnCommand, ChildError> {
         Ok(child_command(spec)?)
     }
@@ -342,9 +351,9 @@ impl ChildControl for Control {
         self.process.pid()
     }
 
-    fn send(&self, message: ChildMessage, urgency: Urgency) -> Result<Queued, ChildError> {
+    fn send(&self, message: ChildMessage, delivery: MessageDelivery) -> Result<Queued, ChildError> {
         let mut shared = lock(&self.shared);
-        let (queued, writes) = shared.conversation.send(message, urgency)?;
+        let (queued, writes) = shared.conversation.send(message, delivery)?;
         shared.write(&writes)?;
         Ok(queued)
     }

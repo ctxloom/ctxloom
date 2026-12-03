@@ -6,8 +6,8 @@
 //!    case planned over the recording library, nothing written): what the
 //!    model is to be asked (`Library::item_distill_ask`), or that nothing
 //!    is (the form fresh and no `force`, or the item `no_distill`), which
-//!    is answered at once; and the etag of the form's file, the token of
-//!    the path the write will change.
+//!    is answered at once; and the etag of the form's file, what the plan
+//!    read at the path the write will change.
 //! 2. The run: a ONE_SHOT on no context (`run --no-context`, OD-38), hosted
 //!    as `CreateRun` hosts one, in the caller's directory and environment,
 //!    carrying the distill's purpose. The call answers with the run's name,

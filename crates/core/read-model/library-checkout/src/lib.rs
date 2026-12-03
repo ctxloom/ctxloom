@@ -6,7 +6,7 @@
 //! superseded). It is what a read reconciles against without folding the
 //! stream on every read (U2), and what answers each resource's etag. It
 //! folds with the domain's own fold ([`library_tree::Library::apply`]), so
-//! its token is the one `decide` judges. It holds no content and writes no
+//! its content ids are the ones `decide` judges a write's bases against. It holds no content and writes no
 //! file (87a).
 //!
 //! It is HELD in memory, like `trust-index`: registered in the daemon's
@@ -344,11 +344,11 @@ impl LibraryCheckout {
         self.rows.get(&root.value.to_vec())
     }
 
-    /// The token (etag) of `path` in the tree rooted at `root`: its last
-    /// sequence, a directory's the latest under it, else the baseline's;
-    /// none for a tree never observed.
-    pub fn token(&self, root: &angzarr_embedded::v1::Uuid, path: &str) -> Option<u64> {
-        self.tree(root).map(|tree| tree.token(path))
+    /// The etag of `path` in the tree rooted at `root`: the content id the
+    /// record holds there (a directory's, the digest of the files under
+    /// it); none for a tree never observed.
+    pub fn etag(&self, root: &angzarr_embedded::v1::Uuid, path: &str) -> Option<String> {
+        self.tree(root).map(|tree| tree.etag_at(path))
     }
 }
 

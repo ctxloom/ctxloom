@@ -75,6 +75,14 @@ fn refused_no_worktree(w: &mut World) {
     assert!(!files::exists(w.common.project.dir().join("note.txt")));
 }
 
+#[then("what the agent wrote is in the project")]
+fn wrote_in_project(w: &mut World) {
+    w.ran().succeeds().contains(spy::REPLY);
+    let project = resolved(w.common.project.dir());
+    assert_eq!(w.turn_dirs(), std::slice::from_ref(&project));
+    assert!(files::exists(project.join("note.txt")));
+}
+
 #[then("what the agent wrote is in a checkout its session owns, under ctxloom's home")]
 fn wrote_in_checkout(w: &mut World) {
     let ran = w.ran();

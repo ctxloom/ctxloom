@@ -66,6 +66,15 @@ impl ProjectFiles {
         installed::prunable(self, keep)
     }
 
+    /// Every file at or below `rel` (below the app directory) with its
+    /// bytes, each path below the app directory: what removing `rel` takes.
+    ///
+    /// # Errors
+    /// A directory or file that does not read.
+    pub fn files_below(&self, rel: &str) -> Result<Vec<(String, Vec<u8>)>, Why> {
+        installed::files_below(self, rel)
+    }
+
     fn read_text(&self, path: &Path) -> Result<Option<String>, Why> {
         match self.fs.read_to_string(path) {
             Ok(text) => Ok(Some(text)),

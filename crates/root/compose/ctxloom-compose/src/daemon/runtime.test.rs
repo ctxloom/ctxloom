@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use run_ports::{
-    ChildControl, ChildError, ChildMessage, Ended, Exit, LaunchFailure, Parks, Queued, Running,
-    TurnOutput, Urgency,
+    ChildControl, ChildError, ChildMessage, Ended, Exit, LaunchFailure, MessageDelivery, Parks,
+    Queued, Running, TurnOutput,
 };
 
 use super::{build, workers_for, BlockingParks, DAEMON_STACK, MIN_WORKERS};
@@ -55,15 +55,15 @@ impl Running for Held {
 
 /// A hosted child whose steers are recorded.
 #[derive(Default)]
-struct Steered(Mutex<Vec<(String, Urgency)>>);
+struct Steered(Mutex<Vec<(String, MessageDelivery)>>);
 
 impl ChildControl for Steered {
     fn pid(&self) -> u32 {
         2
     }
 
-    fn send(&self, message: ChildMessage, urgency: Urgency) -> Result<Queued, ChildError> {
-        self.0.lock().unwrap().push((message.id, urgency));
+    fn send(&self, message: ChildMessage, delivery: MessageDelivery) -> Result<Queued, ChildError> {
+        self.0.lock().unwrap().push((message.id, delivery));
         Ok(Queued::Written)
     }
 
@@ -123,7 +123,7 @@ fn an_unrelated_request_and_a_steer_complete_while_more_turns_than_workers_are_p
     runtime.spawn(async move {
         served(move || {
             to_child
-                .send(ChildMessage::new("m-1", "stop"), Urgency::Steer)
+                .send(ChildMessage::new("m-1", "stop"), MessageDelivery::Steer)
                 .unwrap()
         })
         .await;
@@ -144,7 +144,7 @@ fn an_unrelated_request_and_a_steer_complete_while_more_turns_than_workers_are_p
     assert_eq!(heard, ["request", "steer"]);
     assert_eq!(
         *hears.0.lock().unwrap(),
-        vec![("m-1".to_string(), Urgency::Steer)]
+        vec![("m-1".to_string(), MessageDelivery::Steer)]
     );
     for wait in waits {
         assert!(runtime.block_on(wait).unwrap().is_ok());

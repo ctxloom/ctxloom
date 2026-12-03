@@ -282,7 +282,7 @@ pub fn run_service(
 /// A gRPC service `inner` behind a run's own bearer ([`RunGate`]): a request
 /// is handed on only when the gate admits its bearer AND its RPC is on the
 /// run table; the first failure is the bare UNAUTHENTICATED of [`Gated`],
-/// the second PERMISSION_DENIED `daemon-api-outside-run-scope`.
+/// the second permission-denied status `daemon-api-outside-run-scope`.
 #[derive(Clone)]
 pub struct RunGated<S> {
     inner: S,
@@ -341,7 +341,7 @@ async fn admitted_run(gate: &RunGate, metadata: &MetadataMap) -> bool {
         .is_ok()
 }
 
-/// PERMISSION_DENIED for the RPC `rpc` a run's bearer may not call.
+/// permission-denied status for the RPC `rpc` a run's bearer may not call.
 fn outside_run_scope(rpc: &str) -> Status {
     let denied = daemon_api::OutsideRunScope {
         rpc: rpc.rsplit('/').next().unwrap_or(rpc).to_string(),
@@ -358,7 +358,7 @@ fn outside_run_scope(rpc: &str) -> Status {
             .collect(),
     };
     let details = RpcStatus {
-        code: Code::PermissionDenied as i32,
+        code: Infrastructure::Denied.status(),
         message: code.clone(),
         details: vec![prost_types::Any {
             type_url: "type.googleapis.com/google.rpc.ErrorInfo".to_string(),
@@ -366,7 +366,7 @@ fn outside_run_scope(rpc: &str) -> Status {
         }],
     };
     Status::with_details(
-        Code::PermissionDenied,
+        Code::from_i32(Infrastructure::Denied.status()),
         code,
         Bytes::from(details.encode_to_vec()),
     )

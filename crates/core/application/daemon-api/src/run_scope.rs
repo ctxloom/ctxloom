@@ -2,7 +2,7 @@
 //! CONST table of the RPCs of the `Ctxloom` service a run may call, deny by
 //! default. Every RPC not named here, a destroy, a stop, a seal-key verb, a
 //! list across sessions, answers `daemon-api-outside-run-scope`
-//! (PERMISSION_DENIED) to a run's bearer.
+//! (permission-denied status) to a run's bearer.
 //!
 //! The table is the source. It names an RPC, not who it addresses: the
 //! per-request judgements (a run reads its OWN session and its OWN children,

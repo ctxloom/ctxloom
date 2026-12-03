@@ -879,6 +879,7 @@ fn each_infrastructure_error_reads_back_as_its_delivery() {
             Infrastructure::Malformed
             | Infrastructure::Unimplemented
             | Infrastructure::Unauthenticated
+            | Infrastructure::Denied
             | Infrastructure::Unmet => "refused",
         };
         assert_eq!(kind, expected, "{error:?}");

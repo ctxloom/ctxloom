@@ -256,6 +256,7 @@ fn delivery_of_code(code: Code, message: &str, reason: &str) -> Delivery {
             Infrastructure::Malformed
             | Infrastructure::Unimplemented
             | Infrastructure::Unauthenticated
+            | Infrastructure::Denied
             | Infrastructure::Unmet,
         )
         | None => Delivery::Refused { detail },

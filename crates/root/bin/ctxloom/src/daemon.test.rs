@@ -318,6 +318,10 @@ fn spawn_then_launch(world: &World) -> String {
             "session",
             "launch",
             OWNER,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
             "--name",
             CHILD,
             "first task",
@@ -416,6 +420,10 @@ fn a_childs_ask_waits_on_the_users_answer_through_the_approval_prompt() {
             "session",
             "launch",
             OWNER,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
             "--name",
             CHILD,
             "ASK touch hi.txt",
@@ -592,7 +600,18 @@ fn a_child_launched_with_no_credential_is_refused_and_leaves_nothing() {
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     crate::tests::await_known_by(|a| world.run(a), OWNER);
     let refused = world.run(&[
-        "session", "launch", OWNER, "--name", CHILD, "a task", "--format", "json",
+        "session",
+        "launch",
+        OWNER,
+        "--runtime",
+        "host",
+        "--workspace",
+        "none",
+        "--name",
+        CHILD,
+        "a task",
+        "--format",
+        "json",
     ]);
     assert_eq!(refused.code, 48, "{}\n{}", refused.said(), world.log());
     assert!(
@@ -1581,7 +1600,18 @@ fn a_hosted_childs_settings_are_read_at_its_launch_from_its_launchers_place() {
             ("ANTHROPIC_API_KEY", "launchers-key"), // gitleaks:allow
             ("CLAUDE_CONFIG_DIR", place.as_str()),
         ],
-        &["session", "launch", OWNER, "--name", CHILD, "first task"],
+        &[
+            "session",
+            "launch",
+            OWNER,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
+            "--name",
+            CHILD,
+            "first task",
+        ],
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
     world.until("the first notice", |w| {
@@ -1636,7 +1666,18 @@ fn a_newer_command_meeting_a_busy_older_daemon_is_refused_and_drains_nothing() {
     });
     let launched = world.run_also(
         &[older[0], ("ANTHROPIC_API_KEY", "launchers-key")], // gitleaks:allow
-        &["session", "launch", OWNER, "--name", CHILD, "first task"],
+        &[
+            "session",
+            "launch",
+            OWNER,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
+            "--name",
+            CHILD,
+            "first task",
+        ],
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
     let shown_by_older = |harp: &str| {
@@ -1797,6 +1838,10 @@ fn a_busy_child(world: &World, period: Option<&str>) -> Killed {
             "session",
             "launch",
             OWNER,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
             "--name",
             CHILD,
             "LINGER first task",
@@ -2640,6 +2685,10 @@ fn a_child_in_another_project_tells_its_owner_and_ends_with_its_close() {
             "session",
             "launch",
             OWNER,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
             "--name",
             CHILD,
             "--project",

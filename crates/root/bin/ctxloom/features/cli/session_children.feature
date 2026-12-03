@@ -104,7 +104,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
     Scenario: A launch for an owner nobody recorded is refused
       # new: session launch.
       Given an initialized ctxloom project
-      When I run 'ctxloom session launch nobody-ever-ran --runtime host --workspace none --runtime host --workspace none "review"'
+      When I run 'ctxloom session launch nobody-ever-ran --runtime host --workspace none "review"'
       Then the command exits with code 48
       And the output contains "there is no session named nobody-ever-ran"
       And no hand-off file was left behind

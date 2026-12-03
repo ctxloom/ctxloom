@@ -2,7 +2,7 @@ use super::*;
 
 /// Each infrastructure error and the status it travels with, as the gRPC
 /// spec names it: the table this root exists to hold once.
-fn table() -> [(Infrastructure, Code, Option<&'static str>); 13] {
+fn table() -> [(Infrastructure, Code, Option<&'static str>); 14] {
     [
         (
             Infrastructure::SessionUnknown,
@@ -23,6 +23,11 @@ fn table() -> [(Infrastructure, Code, Option<&'static str>); 13] {
         (
             Infrastructure::Unmet,
             Code::FailedPrecondition,
+            Some(DIAGNOSED),
+        ),
+        (
+            Infrastructure::Denied,
+            Code::PermissionDenied,
             Some(DIAGNOSED),
         ),
     ]
@@ -100,6 +105,18 @@ fn test_the_no_such_session_key_is_read_under_any_status_but_the_deadline() {
     assert_eq!(
         Infrastructure::read(Code::DeadlineExceeded.number(), &[NO_SUCH_SESSION]),
         Some(Infrastructure::TimedOut)
+    );
+}
+
+#[test]
+fn test_a_diagnosed_key_is_denied_only_under_permission_denied() {
+    assert_eq!(
+        Infrastructure::read(Code::PermissionDenied.number(), &["", DIAGNOSED]),
+        Some(Infrastructure::Denied)
+    );
+    assert_eq!(
+        Infrastructure::read(Code::PermissionDenied.number(), &[""]),
+        None
     );
 }
 

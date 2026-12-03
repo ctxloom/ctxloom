@@ -78,11 +78,16 @@ pub enum Infrastructure {
     /// failed-precondition, keyed [`DIAGNOSED`] (not UNAVAILABLE, which a
     /// client reads as an unreachable daemon; not INTERNAL).
     Unmet,
+    /// A credential the gate knows that may not call this method: a run's
+    /// bearer on an RPC off its table, said in a diagnostic of its own:
+    /// permission-denied, keyed [`DIAGNOSED`] (a business refusal shares the
+    /// status, so the key tells them apart).
+    Denied,
 }
 
 impl Infrastructure {
     /// Every infrastructure error, in the order the enum lists them.
-    pub const ALL: [Infrastructure; 13] = [
+    pub const ALL: [Infrastructure; 14] = [
         Infrastructure::SessionUnknown,
         Infrastructure::Parked,
         Infrastructure::Conflict,
@@ -96,6 +101,7 @@ impl Infrastructure {
         Infrastructure::Unknown,
         Infrastructure::DataLoss,
         Infrastructure::Unmet,
+        Infrastructure::Denied,
     ];
 
     /// The status this error travels with: the one place it is named.
@@ -114,6 +120,7 @@ impl Infrastructure {
             Infrastructure::Unknown => Code::Unknown,
             Infrastructure::DataLoss => Code::DataLoss,
             Infrastructure::Unmet => Code::FailedPrecondition,
+            Infrastructure::Denied => Code::PermissionDenied,
         }
     }
 
@@ -129,7 +136,7 @@ impl Infrastructure {
         match self {
             Infrastructure::SessionUnknown => Some(NO_SUCH_SESSION),
             Infrastructure::Parked => Some(DEAD_LETTERED),
-            Infrastructure::Unmet => Some(DIAGNOSED),
+            Infrastructure::Unmet | Infrastructure::Denied => Some(DIAGNOSED),
             _ => None,
         }
     }
@@ -152,6 +159,9 @@ impl Infrastructure {
         }
         if code == Infrastructure::Unmet.code() && keyed(DIAGNOSED) {
             return Some(Infrastructure::Unmet);
+        }
+        if code == Infrastructure::Denied.code() && keyed(DIAGNOSED) {
+            return Some(Infrastructure::Denied);
         }
         if keyed(NO_SUCH_SESSION) {
             return Some(Infrastructure::SessionUnknown);

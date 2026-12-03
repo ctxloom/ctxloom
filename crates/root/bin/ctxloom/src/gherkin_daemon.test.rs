@@ -164,6 +164,8 @@ pub(super) struct State {
     /// the stub claude is named in the home config alone, the project's
     /// config left as the step wrote it.
     own_agents: bool,
+    /// The workspace axis the orchestrator's launches name; none, `none`.
+    launch_workspace: Option<String>,
     /// The session the scenario's orchestrator is (step 9: Alice's).
     orchestrator: Option<String>,
     /// The turns each hosted child had taken when its Given was done (step
@@ -1059,6 +1061,10 @@ fn hosted_child(w: &mut World) {
             "session",
             "launch",
             "amber-quiet-heron",
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
             "--name",
             "brisk-copper-moth",
             "a task",
@@ -1849,7 +1855,18 @@ fn alices_session_with_child(w: &mut World, owner: String, child: String) {
     files::put(stub_dir(w).join("hold"), "once");
     let launched = run_now(
         w,
-        &["session", "launch", &owner, "--name", &child, "a task"],
+        &[
+            "session",
+            "launch",
+            &owner,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
+            "--name",
+            &child,
+            "a task",
+        ],
     );
     assert_eq!(launched.code, 0, "{}", launched.said());
     until(w, "the child's first turn", DAEMON_WAIT, |_| {
@@ -2431,7 +2448,17 @@ fn grandchild_of(w: &mut World, owner: &str, child: &str, agent: Option<&str>) {
     let mut env = env_of(w);
     env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let mut args = vec!["session", "launch", owner, "--name", child];
+    let mut args = vec![
+        "session",
+        "launch",
+        owner,
+        "--runtime",
+        "host",
+        "--workspace",
+        "none",
+        "--name",
+        child,
+    ];
     if let Some(agent) = agent {
         args.extend(["--agent", agent]);
     }
@@ -5301,6 +5328,10 @@ fn child_of_idle_beside(w: &mut World, child: String, owner: String, name: Strin
             "session",
             "launch",
             &owner,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
             "--name",
             &child,
             "--project",
@@ -5357,7 +5388,18 @@ fn child_asking_beside(
     let launched = w.common.project.run_in_with(
         &beside(w, &name),
         &env,
-        &["session", "launch", &owner, "--name", &child, "a task"],
+        &[
+            "session",
+            "launch",
+            &owner,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
+            "--name",
+            &child,
+            "a task",
+        ],
     );
     assert_eq!(launched.code, 0, "{}", launched.said());
     until(w, "the child's first turn", DAEMON_WAIT, |_| {
@@ -7626,7 +7668,18 @@ fn child_asking(w: &mut World, child: &str, owner: &str, tool: &str, text: &str)
         env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
         let launched = w.common.project.run_with(
             &env_pairs(&env),
-            &["session", "launch", owner, "--name", child, "a task"],
+            &[
+                "session",
+                "launch",
+                owner,
+                "--runtime",
+                "host",
+                "--workspace",
+                "none",
+                "--name",
+                child,
+                "a task",
+            ],
         );
         assert_eq!(launched.code, 0, "{}", launched.said());
         until(w, "the second child's first turn", DAEMON_WAIT, |w| {
@@ -8631,7 +8684,17 @@ fn child_told(w: &World, owner: &str, child: &str, text: &str) {
 /// `agent` (none: the project's), with a first task.
 pub(super) fn user_launches(w: &mut World, owner: &str, child: &str, agent: Option<&str>) {
     hosting_daemon(w);
-    let mut args = vec!["session", "launch", owner, "--name", child];
+    let mut args = vec![
+        "session",
+        "launch",
+        owner,
+        "--runtime",
+        "host",
+        "--workspace",
+        "none",
+        "--name",
+        child,
+    ];
     if let Some(agent) = agent {
         args.extend(["--agent", agent]);
     }
@@ -8660,7 +8723,10 @@ fn launched_by_orchestrator(w: &mut World, child: &str, agent: &str, task: &str)
         w,
         &owner,
         "child_launch",
-        json!({"name": child, "agent": agent, "task": task, "runtime": "host", "workspace": "none"}),
+        json!({
+            "name": child, "agent": agent, "task": task, "runtime": "host",
+            "workspace": w.daemon_spec.launch_workspace.as_deref().unwrap_or("none"),
+        }),
     );
     w.daemon_spec.tool_child = Some(child.to_string());
     let answered = w.daemon_spec.tool.clone().expect("a tool was called");
@@ -8815,6 +8881,11 @@ fn guided_agents(w: &mut World, first: String, second: String) {
     }
     w.common.project.write(".ctxloom/config.yaml", &config);
     w.daemon_spec.own_agents = true;
+}
+
+#[given(expr = "Alice's orchestrator launches its children on workspace {string}")]
+fn launches_on_workspace(w: &mut World, workspace: String) {
+    w.daemon_spec.launch_workspace = Some(workspace);
 }
 
 #[when(regex = r#"^Alice's orchestrator launches "([^"]+)" on "([^"]+)" to "([^"]*)"$"#)]
@@ -9379,7 +9450,18 @@ fn session_with_a_child(w: &mut World, harp: String, child: String) {
     env.push(("ANTHROPIC_API_KEY".to_string(), "a-key".to_string())); // gitleaks:allow
     let launched = w.common.project.run_with(
         &env_pairs(&env),
-        &["session", "launch", &harp, "--name", &child, "a task"],
+        &[
+            "session",
+            "launch",
+            &harp,
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
+            "--name",
+            &child,
+            "a task",
+        ],
     );
     assert_eq!(launched.code, 0, "{}", launched.said());
     let stub = w.daemon_spec.tui_dir.clone().expect("the stub's directory");

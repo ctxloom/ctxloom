@@ -22,10 +22,21 @@ pub trait Keys: Send + Sync {
     fn import(&self, request: v1::ImportSealKeyRequest) -> Answer<'_, v1::ImportSealKeyResponse>;
 
     /// Install the key in `request.path` over the project's key: what the old
-    /// key sealed no longer opens. A `purge` build's.
+    /// key sealed no longer opens. A `purge` build's. A root that replaces
+    /// nothing answers a failure: cargo unifies this crate's `purge` into a
+    /// root built without its own whenever a test build selects both, and
+    /// the root must still compile.
     #[cfg(feature = "purge")]
-    fn replace(&self, request: v1::ReplaceSealKeyRequest)
-        -> Answer<'_, v1::ReplaceSealKeyResponse>;
+    fn replace(
+        &self,
+        _request: v1::ReplaceSealKeyRequest,
+    ) -> Answer<'_, v1::ReplaceSealKeyResponse> {
+        Box::pin(async {
+            Err(crate::ApiError::failed(
+                "this daemon serves no ReplaceSealKey",
+            ))
+        })
+    }
 }
 
 impl<E> Api<E> {

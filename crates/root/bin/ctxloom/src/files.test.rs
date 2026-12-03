@@ -418,6 +418,15 @@ pub(crate) fn session_lock(user_home: &Path, project: &Path, harp: &str) -> Path
         .join(format!("{harp}.lock"))
 }
 
+/// The entries of `project`'s sessions directory: none while its marker is
+/// not written or nothing was made.
+pub(crate) fn session_entries(user_home: &Path, project: &Path) -> Vec<PathBuf> {
+    match try_project_id(project) {
+        Some(_) => children(sessions_dir(user_home, project)),
+        None => Vec::new(),
+    }
+}
+
 /// Whether no session directory was made for `project`: its marker is not
 /// written, or its sessions directory is absent.
 pub(crate) fn no_sessions(user_home: &Path, project: &Path) -> bool {

@@ -3474,10 +3474,7 @@ fn store_evidence(w: &World) -> StoreEvidence {
             )
         })
         .collect();
-    let mut sessions = files::children(files::sessions_dir(
-        w.common.project.home(),
-        w.common.project.dir(),
-    ));
+    let mut sessions = files::session_entries(w.common.project.home(), w.common.project.dir());
     sessions.sort();
     StoreEvidence { stores, sessions }
 }

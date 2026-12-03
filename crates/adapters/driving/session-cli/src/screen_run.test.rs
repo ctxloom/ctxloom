@@ -10,7 +10,6 @@ use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
 use super::{drive, Display, Input, TopAnswers, BATCH};
-use crate::approvals::AlwaysPlan;
 use crate::screen::{Frame, Key};
 use crate::top::{Top, TopFeed, TopSource, Within};
 use crate::Failure;
@@ -121,26 +120,14 @@ impl TopSource for Source {
 
 #[derive(Default)]
 struct Answers {
-    answered: RefCell<Vec<(String, bool)>>,
+    answered: RefCell<Vec<String>>,
     /// `send`, `close` and `stop` as they were asked.
     acted: RefCell<Vec<String>>,
 }
 
 impl TopAnswers for Answers {
-    fn preview(&self, _: &v1::Approval, option: &str) -> Result<Option<AlwaysPlan>, String> {
-        Ok((option == "allow-always").then(|| AlwaysPlan {
-            path: ".ctxloom/config.yaml".to_string(),
-            key: "agents.default.engines.claude-code.permissions".to_string(),
-            rule: "Bash(rm -rf build/)".to_string(),
-            document: "{}".to_string(),
-            ..AlwaysPlan::default()
-        }))
-    }
-
-    fn answer(&self, _: &v1::Approval, option: &str, write_rule: bool) -> Result<String, String> {
-        self.answered
-            .borrow_mut()
-            .push((option.to_string(), write_rule));
+    fn answer(&self, _: &v1::Approval, option: &str) -> Result<String, String> {
+        self.answered.borrow_mut().push(option.to_string());
         Ok(format!("answered {option}"))
     }
 
@@ -313,10 +300,7 @@ fn a_digit_in_the_asks_answers_as_the_user_and_the_screen_says_so() {
         vec![quit()],
     ];
     let (frames, _, answers) = run(&[], script);
-    assert_eq!(
-        *answers.answered.borrow(),
-        [("allow-once".to_string(), false)]
-    );
+    assert_eq!(*answers.answered.borrow(), ["allow-once".to_string()]);
     let last = frames.last().unwrap();
     assert!(
         last.status.iter().any(|l| l == "answered allow-once"),
@@ -326,22 +310,13 @@ fn a_digit_in_the_asks_answers_as_the_user_and_the_screen_says_so() {
 }
 
 #[test]
-fn an_allow_always_is_shown_first_and_written_only_on_a_yes() {
-    let script = vec![
-        vec![key(Key::Down), key(Key::Digit(2))],
-        vec![key(Key::Char('n'))],
-        vec![key(Key::Digit(2))],
-        vec![key(Key::Char('y'))],
-        vec![quit()],
-    ];
+fn an_allow_always_is_answered_at_once_and_never_asked_first() {
+    let script = vec![vec![key(Key::Down), key(Key::Digit(2))], vec![quit()]];
     let (frames, _, answers) = run(&[], script);
     assert!(frames
         .iter()
-        .any(|f| f.status.iter().any(|l| l.contains("[y/N]"))));
-    assert_eq!(
-        *answers.answered.borrow(),
-        [("allow-always".to_string(), true)]
-    );
+        .all(|f| f.status.iter().all(|l| !l.contains("[y/N]"))));
+    assert_eq!(*answers.answered.borrow(), ["allow-always".to_string()]);
 }
 
 #[test]
@@ -699,11 +674,7 @@ fn the_text_seam_says_in_every_frame_how_many_input_lines_were_consumed() {
 struct Refusing;
 
 impl TopAnswers for Refusing {
-    fn preview(&self, _: &v1::Approval, _: &str) -> Result<Option<AlwaysPlan>, String> {
-        Ok(None)
-    }
-
-    fn answer(&self, _: &v1::Approval, _: &str, _: bool) -> Result<String, String> {
+    fn answer(&self, _: &v1::Approval, _: &str) -> Result<String, String> {
         Err("ask-a is not answerable here".to_string())
     }
 }
@@ -1009,10 +980,7 @@ fn test_the_default_clock_is_the_systems_and_the_seams_runs_ahead_by_its_offset(
 fn test_the_default_answers_refuse_a_message_a_close_and_a_stop() {
     struct Bare;
     impl TopAnswers for Bare {
-        fn preview(&self, _: &v1::Approval, _: &str) -> Result<Option<AlwaysPlan>, String> {
-            Ok(None)
-        }
-        fn answer(&self, _: &v1::Approval, _: &str, _: bool) -> Result<String, String> {
+        fn answer(&self, _: &v1::Approval, _: &str) -> Result<String, String> {
             Ok(String::new())
         }
     }

@@ -179,37 +179,18 @@ impl<
         })
     }
 
-    fn preview(
-        &self,
-        ask: &daemon_proto::v1::Approval,
-        option: &str,
-    ) -> Result<Option<session_cli::AlwaysPlan>, String> {
-        let Some(rule) = ask
-            .options
-            .iter()
-            .find(|o| o.id == option && o.kind == "allow_always" && !o.rule.is_empty())
-        else {
-            return Ok(None);
-        };
-        let answers = self.answers_of()?;
-        self.runtime
-            .block_on(answers.allow_tool(ask, &rule.rule, None))
-            .map(|written| Some(session_cli::AlwaysPlan::of(written)))
-            .map_err(|error| self.catalog.message(&error))
-    }
-
-    fn answer(
-        &self,
-        ask: &daemon_proto::v1::Approval,
-        option: &str,
-        write_rule: bool,
-    ) -> Result<String, String> {
+    fn answer(&self, ask: &daemon_proto::v1::Approval, option: &str) -> Result<String, String> {
         let ask_id = daemon_api_client::ask_of(ask).to_string();
         let answers = self.answers_of()?;
         // The order of `session approvals answer` (Q3): the ask is checked
-        // waiting, the rule written, then the ask answered.
+        // waiting, the rule written, then the ask answered. Top asks nothing
+        // before the write: the answer's words say what was written.
+        let writes_rule = ask
+            .options
+            .iter()
+            .any(|o| o.id == option && o.kind == "allow_always" && !o.rule.is_empty());
         let mut kept = None;
-        if write_rule {
+        if writes_rule {
             let current = self
                 .runtime
                 .block_on(answers.approval(&ask.name))
@@ -223,8 +204,7 @@ impl<
                 .find(|o| o.id == option)
                 .map(|o| o.rule.clone())
                 .unwrap_or_default();
-            // The screen's preview names the document, not an etag: the
-            // write is planned and applied in this one call.
+            // The write is planned and applied in this one call.
             kept = Some(session_cli::AlwaysPlan::of(
                 self.runtime
                     .block_on(answers.allow_tool(ask, &rule, Some("")))
@@ -232,7 +212,13 @@ impl<
             ));
         }
         match self.runtime.block_on(answers.answer(ask, option, "")) {
-            Ok(_) => Ok(format!("{ask_id}: answered {option}")),
+            Ok(_) => Ok(match &kept {
+                Some(plan) => format!(
+                    "{ask_id}: answered {option}, wrote {} to {}",
+                    plan.rule, plan.path
+                ),
+                None => format!("{ask_id}: answered {option}"),
+            }),
             Err(error) => Err(match (daemon_api_client::settled_of(&error), kept) {
                 // The rule written for an ask settled meanwhile stays, and is said.
                 (Some((ask_id, how)), Some(plan)) => self.catalog.message(

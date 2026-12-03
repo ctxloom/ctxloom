@@ -142,7 +142,8 @@ engine's default (`{defaultMode: acceptEdits}` on claude-code), so nothing
 of that is lost. It is a config write like any other: it previews first,
 naming the file (off a terminal without `--yes`; exit 17 under
 `--detailed-exitcode`), asks `[y/N]` at a terminal, and applies with
-`--yes`. The config is written before the ask is answered; if the ask was
+`--yes`. In `ctxloom top`, key `3` skips all of that: it applies at once and
+the status line names the rule and the file written. The config is written before the ask is answered; if the ask was
 settled meanwhile (it expired, say), the written rule stays and the command
 says so (exit 48).
 

@@ -729,7 +729,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     control codes), a frame ended by a line holding only `---`, and takes its
     keys from stdin, one key name per line: `down`, `up`, `tab` (moves
     between the table and the asks), `1`..`9` (choose the nth option of the
-    ask in focus), `y` and `n` (answer a confirmation), `s` (sort by the next
+    ask in focus), `y` and `n` (answer a close or stop confirmation), `s` (sort by the next
     column), `r` (reverse the sort), `f` (opens the filter prompt: the next
     line is `<field>=<value>`, an empty one clears), `q` (quit), `m`, `c` and `x` (message, close and stop the selected session), `d` or `enter` (open its details, `esc` closes them; with them open, `a` types its agent's description on the prompt line and Enter writes it as `agent edit --description` does, Esc or a blank line writing nothing), `pgup`, `pgdn`, `home` and `end` (scroll the log). A frame is:
     a header line naming the scope, the filter and the sort, an inbox table (its
@@ -992,22 +992,19 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-once"
       And the frame's row for "brisk-copper-moth" shows the state "idle"
 
-    Scenario: allow-always shows the config it would write and asks first, as the CLI does
-      # new: DRAFT; the preview and the [y/N] are `session approvals answer`'s.
+    Scenario: allow-always applies at once, with no confirmation, and the frame says which rule was written
+      # new: DRAFT (owner ruling 2026-12-02: on asks in top, drop the confirm). The CLI's
+      # `session approvals answer` keeps its preview and its [y/N].
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       When I start "ctxloom top --format text" in a terminal and read its frames
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "3"
-      Then the frame shows ".ctxloom/config.yaml" and "Bash(rm -rf build/)" and "[y/N]"
-      And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
-      When I press "n"
-      Then an ask is still waiting under "amber-quiet-heron"
-      When I press "3"
-      And I press "y"
       Then the file ".ctxloom/config.yaml" contains "Bash(rm -rf build/)"
       And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
+      And the frame shows ".ctxloom/config.yaml" and "Bash(rm -rf build/)" and "answered allow-always"
+      And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-always"
 
     Scenario: An ask of another project's session is answered from top, through its own project
       # new: DRAFT; the answer is `session approvals answer`'s, made in the ask's own project.
@@ -1028,8 +1025,6 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "3"
-      Then the frame shows "Bash(rm -rf build/)" and "[y/N]" and "answer?"
-      When I press "y"
       Then the file ".ctxloom/config.yaml" of the project "api" contains "Bash(rm -rf build/)"
       And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
       And the child's engine was told to run the tool, and to allow "Bash(rm -rf build/)" for the rest of its session
@@ -1118,7 +1113,6 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I press "down" until "brisk-copper-moth" is marked
       And I press "tab"
       And I press "3"
-      And I press "y"
       Then the file ".ctxloom/config.yaml" of the project "api" contains "Bash(rm -rf build/)"
       # The rule is the daemon's write (owner ruling 2026-11-30): top's process writes no file.
       And the daemon's log says it served "AllowTool"
@@ -1281,8 +1275,6 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When I type the keys "down" on it
       Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "asks of"
       When I type the keys "tab 3" on it
-      Then within 10 seconds the terminal shows the row "answer?" and the line "[y/N]"
-      When I type the keys "y" on it
       Then within 10 seconds the terminal shows the row "answered" and the line "allow-always"
       And the terminal drew nothing but by cursor addressing while the screen was up
       When I type "q" on it

@@ -11,7 +11,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use daemon_proto::v1;
 
-use crate::approvals::AlwaysPlan;
 use crate::log_text::{text_of, tone_of, Of};
 use crate::top::Sort;
 
@@ -124,14 +123,10 @@ impl Key {
 /// What a key asks the driver to do.
 #[derive(Debug, PartialEq)]
 pub enum Effect {
-    /// Choose `option` of `ask`: its preview, if it writes anything, first.
+    /// Choose `option` of `ask`: answered at once, an `allow-always`'s rule
+    /// written with it.
     Choose {
-        ask: v1::Approval,
-        option: String,
-    },
-    /// The preview was confirmed: answer, its rule written.
-    Confirmed {
-        ask: v1::Approval,
+        ask: Box<v1::Approval>,
         option: String,
     },
     /// `text` to `session` (its full name) at `urgency` (`inform`, `wake` or
@@ -200,13 +195,6 @@ enum Focus {
     Log,
 }
 
-/// An `allow-always` shown and waiting for a yes.
-struct Pending {
-    ask: v1::Approval,
-    option: String,
-    plan: AlwaysPlan,
-}
-
 /// The screen's state.
 pub struct Screen {
     /// Whether the watch asks for the ended sessions too.
@@ -256,7 +244,6 @@ pub struct Screen {
     asking: Asking,
     /// A close or a stop asked, until it is answered.
     confirm: Option<Confirm>,
-    pending: Option<Pending>,
     notice: Option<String>,
     /// The screen's clock, whole seconds since the epoch, as the loop last
     /// told it ([`Screen::tick`]); none until told, and no timer before.
@@ -278,7 +265,7 @@ pub enum Tone {
     Ask,
     /// Said for the record: an age, a clock time, a lifecycle line, a settled ask.
     Quiet,
-    /// A line the person's eye is to land on: the confirmation.
+    /// A line the person's eye is to land on: a close or stop confirmation.
     Strong,
     /// The user's own words in a log: a prompt.
     User,
@@ -313,7 +300,7 @@ pub struct Mark {
 #[derive(Debug, Default, PartialEq)]
 pub struct Frame {
     pub header: String,
-    /// The status line and a pending confirmation, when there are any.
+    /// The status line and a pending close or stop confirmation, when there are any.
     pub status: Vec<String>,
     pub columns: String,
     pub rows: Vec<String>,
@@ -488,7 +475,6 @@ impl Screen {
             agents: BTreeMap::new(),
             asking: Asking::Filter,
             confirm: None,
-            pending: None,
             notice: None,
             now: None,
             size: None,
@@ -542,15 +528,6 @@ impl Screen {
         self.notice = Some(text.to_string());
     }
 
-    /// An `allow-always`'s preview to confirm.
-    pub fn confirm(&mut self, ask: v1::Approval, option: &str, plan: AlwaysPlan) {
-        self.pending = Some(Pending {
-            ask,
-            option: option.to_string(),
-            plan,
-        });
-    }
-
     /// Take in what the watch said.
     pub fn apply(&mut self, event: v1::TopEvent) {
         use v1::top_event::Event;
@@ -597,18 +574,6 @@ impl Screen {
             }
             Event::ApprovalSettled(settled) => {
                 if let Some(ask) = settled.approval {
-                    if self
-                        .pending
-                        .as_ref()
-                        .is_some_and(|pending| pending.ask.name == ask.name)
-                    {
-                        self.pending = None;
-                        self.notice = Some(format!(
-                            "{} was settled meanwhile: {}",
-                            last(&ask.name),
-                            ask.state
-                        ));
-                    }
                     self.asks.remove(&ask.name);
                     self.settled.insert(ask.name.clone(), ask);
                 }
@@ -797,22 +762,6 @@ impl Screen {
         }
         if let Some(confirm) = self.confirm.take() {
             return self.confirmed(key, confirm);
-        }
-        if let Some(pending) = self.pending.take() {
-            return match key {
-                Key::Char('y') => Some(Effect::Confirmed {
-                    ask: pending.ask,
-                    option: pending.option,
-                }),
-                Key::Char('n') | Key::Esc => {
-                    self.notice = Some("not answered".to_string());
-                    None
-                }
-                _ => {
-                    self.pending = Some(pending);
-                    None
-                }
-            };
         }
         let before = self.selected_name();
         self.focus = self.focus();
@@ -1025,7 +974,10 @@ impl Screen {
             return None;
         };
         let option = ask.options.get(nth - 1)?.id.clone();
-        Some(Effect::Choose { ask, option })
+        Some(Effect::Choose {
+            ask: Box::new(ask),
+            option,
+        })
     }
 
     fn move_selection(&mut self, down: bool) {
@@ -1474,7 +1426,7 @@ impl Screen {
     }
 
     /// The status lines, each with its tones: the waiting notice, a pending
-    /// confirmation, a filter being typed, the last notice.
+    /// close or stop confirmation, a filter being typed, the last notice.
     /// The project lines: one before the first row and before each row of a
     /// project other than the row above, when the rows are in tree order and
     /// are of more than one project. Sorted flat, rows are not grouped.
@@ -1504,9 +1456,6 @@ impl Screen {
         let said = |line: String| (line, Vec::new());
         if self.waiting {
             status.push(said(WAITING.to_string()));
-        }
-        if let Some(pending) = &self.pending {
-            status.extend(self.preview(pending));
         }
         if let Some(confirm) = &self.confirm {
             let (word, session) = match confirm {
@@ -1545,37 +1494,6 @@ impl Screen {
             status.extend(notice.lines().map(|line| said(plain(line))));
         }
         status
-    }
-
-    fn preview(&self, pending: &Pending) -> Vec<(String, Vec<Mark>)> {
-        let document = pending
-            .plan
-            .document
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let prompt = "answer? [y/N]";
-        vec![
-            (
-                plain(&format!(
-                    "allow-always would write {} to {}",
-                    pending.plan.rule, pending.plan.path
-                )),
-                Vec::new(),
-            ),
-            (
-                plain(&format!("  {}: {document}", pending.plan.key)),
-                Vec::new(),
-            ),
-            (
-                prompt.to_string(),
-                vec![Mark {
-                    at: 0,
-                    len: prompt.chars().count(),
-                    tone: Tone::Strong,
-                }],
-            ),
-        ]
     }
 
     fn ask_lines(&self, session: &str) -> Vec<(String, Vec<Mark>)> {

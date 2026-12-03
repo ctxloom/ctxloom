@@ -1,15 +1,24 @@
-# Default agent-image BASE: the shared stage-1 of every locally-built agent
-# image (tagged ctxloom-agent-base:latest). The per-engine Containerfiles under
-# container/production/ layer the agent specifics — engine CLI install, the
-# ctxloom binary, the build gates — onto this via ARG BASE_IMAGE, so the base is
-# the ONE place the common environment lives (DRY), and the one thing a user
-# replaces to bring their own: set isolation.base to devcontainer (`ctxloom
-# container scaffold` seeds one from this file) or to an image ref, and the
-# same agent layers build on top of it instead.
+# ctxloom's own devcontainer, and the BASE of the agents that work on ctxloom
+# itself. With isolation.base set to `devcontainer` (or unset while a
+# .devcontainer/ exists), `ctxloom container build <engine>` builds this file
+# and layers the engine onto it: the per-engine layers under
+# crates/core/application/container-application/assets (claude-code.Containerfile,
+# opencode.Containerfile) take it as ARG BASE_IMAGE and add the engine CLI. So
+# everything an agent needs to build, lint, test and commit ctxloom lives here,
+# and nothing engine-specific does. `ctxloom container scaffold` seeds a
+# .devcontainer/ for a project that has none (from assets/base.Containerfile);
+# `ctxloom container check` shows what a run would mount.
 #
-# node:22-slim is the default: Debian (apt — the engine layers' install contract)
-# with a current node runtime, which the claude layer's npm install needs anyway.
-# A user base must keep that contract: Debian-family with apt, plus node/npm for
+# The image is multi-arch: every prebuilt binary is picked by TARGETARCH
+# (amd64, arm64), so one file builds on both.
+#
+# Go is not here and must not be: this is a Rust workspace. Mutation tooling
+# (cherenkov, cargo-mutants, gdb) runs on the host, and the companions
+# (taskloom, ltk) are not baked in.
+#
+# node:22-slim is the base: Debian (apt, the engine layers' install contract)
+# with a current node runtime, which the claude layer's npm install needs.
+# A base must keep that contract: Debian-family with apt, plus node/npm for
 # claude-backed images (the in-image build gates fail fast when it doesn't).
 #
 # The tool layer is the coding-agent baseline the engines expect at RUN time:
@@ -17,7 +26,10 @@
 # the CLI no longer vendors its own), curl + ca-certificates (fetches, the
 # opencode installer), unzip (installer archives), jq (ubiquitous in hook scripts),
 # strace (the acceptance harness's read-observation probe wraps the engine exec
-# in it; inert under the default seccomp profile, which denies ptrace).
+# in it; inert under the default seccomp profile, which denies ptrace),
+# python3 (the system one, which the pre-commit lint gates run as `python3 -I`:
+# scripts/path-deps-check.sh, containment-check.sh, one-writer-check.sh; serena's
+# own Python is a uv-managed one that is not on PATH).
 FROM node:22-slim
 
 # Default TERM so interactive agent runs get color/ANSI. The runtime starts
@@ -25,12 +37,17 @@ FROM node:22-slim
 # (git, ripgrep, the engine itself) strip color and cursor control. A sane
 # 256-color default restores it; the isolation runtime can still override TERM
 # per run when the host terminal reports something richer or poorer.
+#
+# The test gates cap memory with a systemd user scope (gates/memory-cap.sh),
+# which a container has none of: the container's own cgroup is the cap here, so
+# the documented opt-out is stated in the image.
 ENV TERM=xterm-256color \
-    COLORTERM=truecolor
+    COLORTERM=truecolor \
+    TESTS_MEMORY_MAX=none
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        git ripgrep curl ca-certificates unzip jq strace \
+        git ripgrep curl ca-certificates unzip jq strace python3 \
     && rm -rf /var/lib/apt/lists/*
 
 # --- ctxloom project tooling -------------------------------------------
@@ -73,11 +90,20 @@ RUN cargo install --locked --git https://github.com/rtk-ai/rtk --tag v${RTK_VERS
 # versionator: crates/root/bin/ctxloom's build script stamps the version with
 # it, so no ctxloom binary builds without it. The release ctxloom/ci's
 # setup-versionator pins, by the same sha256.
+# Set by the builder (docker/podman buildx): amd64 or arm64. Each prebuilt
+# download below names its asset by it, and a build on any other value fails.
+ARG TARGETARCH
 ARG VERSIONATOR_VERSION=0.3.0
-ARG VERSIONATOR_SHA256=0769878350b0a3f552c71b116f50fcdbcf6056cbce43b77f7c99aaa9bf1ef61b
-RUN curl -fsSL -o /tmp/versionator.tar.gz \
-        https://github.com/benjaminabbitt/versionator/releases/download/v${VERSIONATOR_VERSION}/versionator_${VERSIONATOR_VERSION}_linux_amd64.tar.gz \
-    && echo "${VERSIONATOR_SHA256}  /tmp/versionator.tar.gz" | sha256sum -c - \
+ARG VERSIONATOR_SHA256_AMD64=0769878350b0a3f552c71b116f50fcdbcf6056cbce43b77f7c99aaa9bf1ef61b
+ARG VERSIONATOR_SHA256_ARM64=22dc2908702864188486e4086511cb3bbd76f2602ef79c2a2daef32bb082090b
+RUN case "${TARGETARCH}" in \
+        amd64) sha=${VERSIONATOR_SHA256_AMD64} ;; \
+        arm64) sha=${VERSIONATOR_SHA256_ARM64} ;; \
+        *) echo "unsupported TARGETARCH '${TARGETARCH}'" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL -o /tmp/versionator.tar.gz \
+        https://github.com/benjaminabbitt/versionator/releases/download/v${VERSIONATOR_VERSION}/versionator_${VERSIONATOR_VERSION}_linux_${TARGETARCH}.tar.gz \
+    && echo "${sha}  /tmp/versionator.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/versionator.tar.gz -C /usr/local/bin versionator \
     && rm /tmp/versionator.tar.gz
 
@@ -85,15 +111,25 @@ RUN curl -fsSL -o /tmp/versionator.tar.gz \
 # inside the container would skip the scan.
 ARG LEFTHOOK_VERSION=2.1.14
 ARG GITLEAKS_VERSION=8.30.1
-RUN curl -fsSL https://github.com/evilmartians/lefthook/releases/download/v${LEFTHOOK_VERSION}/lefthook_${LEFTHOOK_VERSION}_Linux_x86_64.gz \
+RUN case "${TARGETARCH}" in \
+        amd64) lefthook_arch=x86_64; gitleaks_arch=x64 ;; \
+        arm64) lefthook_arch=arm64;  gitleaks_arch=arm64 ;; \
+        *) echo "unsupported TARGETARCH '${TARGETARCH}'" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL https://github.com/evilmartians/lefthook/releases/download/v${LEFTHOOK_VERSION}/lefthook_${LEFTHOOK_VERSION}_Linux_${lefthook_arch}.gz \
         | gunzip > /usr/local/bin/lefthook && chmod +x /usr/local/bin/lefthook \
-    && curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz \
+    && curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${gitleaks_arch}.tar.gz \
         | tar -xz -C /usr/local/bin gitleaks
 
 # cargo-nextest: `just test` and `just test-staged` run the tests with it, and
 # fail without it. Its prebuilt release, as compiling it takes minutes.
 ARG NEXTEST_VERSION=0.9.146
-RUN curl -fsSL https://get.nexte.st/${NEXTEST_VERSION}/linux | tar -xz -C ${CARGO_HOME}/bin
+RUN case "${TARGETARCH}" in \
+        amd64) nextest_platform=linux ;; \
+        arm64) nextest_platform=linux-arm ;; \
+        *) echo "unsupported TARGETARCH '${TARGETARCH}'" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL https://get.nexte.st/${NEXTEST_VERSION}/${nextest_platform} | tar -xz -C ${CARGO_HOME}/bin
 
 # serena (the serena bundle's MCP server), via uv, on a Python its
 # dependencies build wheels for (tiktoken's PyO3 refuses newer ones).

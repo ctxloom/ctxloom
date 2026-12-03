@@ -76,10 +76,23 @@ struct HostInputs {
     home: std::path::PathBuf,
 }
 
-fn host_inputs(env: &Arc<EnvSnapshot>, flags: &Flags) -> Result<HostInputs, LibError> {
+/// `with_devcontainer`: whether the project's devcontainer is looked for. It
+/// is a refusal where it is ambiguous or unreadable, and only a `container`
+/// command that chooses an image has any use for it.
+fn host_inputs(
+    env: &Arc<EnvSnapshot>,
+    flags: &Flags,
+    with_devcontainer: bool,
+) -> Result<HostInputs, LibError> {
     let wiring = Wiring::new(Arc::clone(env))?;
     let library = Rc::new(crate::library::build(&wiring)?);
     let base = library.image_base(flags).result.ok().flatten();
+    let devcontainer = match wiring.ctxloom_project() {
+        Some(project) if with_devcontainer => {
+            ctxloom_compose::devcontainer::detect(&*wiring.fs(), &project)?
+        }
+        _ => None,
+    };
     Ok(HostInputs {
         fs: wiring.fs(),
         engines: Engines {
@@ -92,10 +105,7 @@ fn host_inputs(env: &Arc<EnvSnapshot>, flags: &Flags) -> Result<HostInputs, LibE
             flags: flags.clone(),
         },
         files: UserFilesFs::new(wiring.fs()),
-        settings: ImageSettings {
-            base,
-            devcontainer: None,
-        },
+        settings: ImageSettings { base, devcontainer },
         home: wiring.home().to_path_buf(),
     })
 }
@@ -107,8 +117,8 @@ pub fn container(
     _catalog: &Catalog,
     out: &mut dyn std::io::Write,
 ) -> Result<Exit, Failure> {
-    let host =
-        host_inputs(env, &call.globals).map_err(|e| Failure::boxed(Box::new(e), Exit::FAILED))?;
+    let host = host_inputs(env, &call.globals, true)
+        .map_err(|e| Failure::boxed(Box::new(e), Exit::FAILED))?;
     let containers = containers::on_host(
         host.fs,
         Arc::clone(env),
@@ -130,7 +140,7 @@ pub struct ContainerCheck<'a> {
 
 impl setup_cli::ContainerReach for ContainerCheck<'_> {
     fn unavailable(&self) -> Option<String> {
-        let report = match host_inputs(self.env, self.flags)
+        let report = match host_inputs(self.env, self.flags, false)
             .map_err(|e| e.to_string())
             .and_then(|host| {
                 containers::on_host(

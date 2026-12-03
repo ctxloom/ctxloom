@@ -117,6 +117,11 @@ impl HostImages {
         match source {
             Source::Fallback => Ok(self.layers.base.clone().into_bytes()),
             Source::Local(reference) => Ok(reference.clone().into_bytes()),
+            Source::Devcontainer(found) if found.containerfile.is_empty() => {
+                Err(ImageFailure::DevcontainerNoDockerfile {
+                    path: found.path.clone(),
+                })
+            }
             Source::Devcontainer(found) => self
                 .fs
                 .read(std::path::Path::new(&found.containerfile))
@@ -327,15 +332,40 @@ fn is_duration(text: &str) -> bool {
 /// Why an image could not be chosen, built, listed or removed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImageFailure {
-    NoEngine { engine: String },
-    NoRuntime { runtime: String },
-    BaseMissing { image: String },
-    BuildFailed { runtime: String, image: String },
-    NameInvalid { image: String },
-    DockerfileUnreadable { path: String },
-    ContextUnwritable { path: String },
-    ListFailed { runtime: String },
-    RemoveFailed { runtime: String, image: String },
+    NoEngine {
+        engine: String,
+    },
+    NoRuntime {
+        runtime: String,
+    },
+    BaseMissing {
+        image: String,
+    },
+    BuildFailed {
+        runtime: String,
+        image: String,
+    },
+    NameInvalid {
+        image: String,
+    },
+    DockerfileUnreadable {
+        path: String,
+    },
+    /// A devcontainer that names an image, not a Dockerfile, so there is
+    /// nothing to build a base from.
+    DevcontainerNoDockerfile {
+        path: String,
+    },
+    ContextUnwritable {
+        path: String,
+    },
+    ListFailed {
+        runtime: String,
+    },
+    RemoveFailed {
+        runtime: String,
+        image: String,
+    },
 }
 
 impl fmt::Display for ImageFailure {
@@ -355,6 +385,9 @@ impl Diagnostic for ImageFailure {
             ImageFailure::BuildFailed { .. } => code!("image-build-failed"),
             ImageFailure::NameInvalid { .. } => code!("image-name-invalid"),
             ImageFailure::DockerfileUnreadable { .. } => code!("image-dockerfile-unreadable"),
+            ImageFailure::DevcontainerNoDockerfile { .. } => {
+                code!("image-devcontainer-no-dockerfile")
+            }
             ImageFailure::ContextUnwritable { .. } => code!("image-context-unwritable"),
             ImageFailure::ListFailed { .. } => code!("image-list-failed"),
             ImageFailure::RemoveFailed { .. } => code!("image-remove-failed"),
@@ -376,6 +409,7 @@ impl Diagnostic for ImageFailure {
                 ("image", image.as_str().into()),
             ],
             ImageFailure::DockerfileUnreadable { path }
+            | ImageFailure::DevcontainerNoDockerfile { path }
             | ImageFailure::ContextUnwritable { path } => {
                 vec![("path", path.as_str().into())]
             }
@@ -403,6 +437,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ImageFailure::DockerfileUnreadable {
             path: "/p/Dockerfile".to_string(),
+        }),
+        Box::new(ImageFailure::DevcontainerNoDockerfile {
+            path: "/p/.devcontainer.json".to_string(),
         }),
         Box::new(ImageFailure::ContextUnwritable {
             path: "/s/ctx".to_string(),

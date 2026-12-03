@@ -311,3 +311,24 @@ fn the_engine_command_forms_are_the_only_ones_that_run() {
         .expect_err("refused");
     assert_eq!(failure.code(), "container-runtime-image-name-invalid");
 }
+
+#[test]
+fn a_devcontainer_that_names_an_image_has_no_base_to_build_from() {
+    let lab = lab();
+    let images = lab.images(layers());
+    let image_only = Devcontainer {
+        path: "/p/.devcontainer.json".to_string(),
+        compose: false,
+        containerfile: String::new(),
+        context: String::new(),
+    };
+    let failure = images
+        .choose("claude-code", None, Some(&image_only))
+        .expect_err("refused");
+    assert_eq!(
+        failure.code(),
+        "container-runtime-image-devcontainer-no-dockerfile"
+    );
+    let explicit = images.choose("claude-code", Some("ctxloom"), Some(&image_only));
+    assert!(explicit.is_ok(), "an explicit base does not adopt it");
+}

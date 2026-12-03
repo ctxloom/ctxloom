@@ -13,6 +13,7 @@ pub mod checkout;
 pub mod compose;
 pub mod containers;
 pub mod daemon;
+pub mod devcontainer;
 pub mod error;
 pub mod frontend;
 pub mod frontend_asks;

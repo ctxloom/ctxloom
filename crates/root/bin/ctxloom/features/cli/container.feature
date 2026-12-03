@@ -254,6 +254,14 @@ Feature: container — the images isolated agents run in, and the questions you 
     the agent image's base becomes a file you edit. It writes no config: an
     unset isolation.base already adopts a project devcontainer.
 
+    A project's devcontainer is found where the devcontainer spec puts it:
+    .devcontainer/devcontainer.json, else .devcontainer.json, else
+    .devcontainer/<folder>/devcontainer.json. With neither of the first two
+    and more than one folder, which is the project's is ambiguous, and the
+    `container` commands refuse (exit 48) rather than guess. A devcontainer
+    that names an image and no Dockerfile cannot be a base to build from;
+    that is refused only where it would be the base.
+
     A project that already has a devcontainer is refused outright: that is the
     environment the human develops in, and the agent image already builds on
     it. There is no --force, because there is nothing a scaffold could add that

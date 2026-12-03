@@ -30,7 +30,7 @@ fn test_create_writes_the_four_files_go_writes() {
     );
     // Hand-test 2026-11-10: the private state is out of git from the start.
     let ignored = mem.scaffold_text(".gitignore").unwrap();
-    for pattern in ["/cache", "/sessions", "/project-id", "/state", "*.lock"] {
+    for pattern in ["/cache", "/project-id", "/state", "*.lock"] {
         assert!(
             ignored.lines().any(|line| line == pattern),
             "{pattern}: {ignored}"

@@ -33,9 +33,10 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
   already done, so the caller retries the whole sequence after a failure and
   it converges at the first step not done. It is one mechanism, used by:
 
-    session remove <harp>              the session's directory (its lock inside
-                                       it, `sessions/<harp>/session.lock`)
-                                       renamed to trash, then the purge, then
+    session remove <harp>              the session's directory
+                                       (`projects/<id>/sessions/<harp>` in the
+                                       home; its lock is beside it, in
+                                       `locks/`) renamed to trash, then the purge, then
                                        the trash removed
     bundle import --force              the old bundle renamed to trash, then the
                                        new one renamed in, then the trash removed

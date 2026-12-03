@@ -180,7 +180,7 @@ fn scaffold_files(
     if !scaffold.exists(&manifest).map_err(AppError::Cause)? {
         files.push(Put::file(manifest, new_envelope("1.0.0", "")));
     }
-    // ctxloom's private state (sessions, cache, the project id) out of
+    // ctxloom's private state (cache, state, the project id, locks) out of
     // git from the start; one that is there is the project's.
     if !scaffold.exists(".gitignore").map_err(AppError::Cause)? {
         files.push(Put::file(".gitignore", scaffold::nested_gitignore()));

@@ -410,8 +410,8 @@ fn test_locating_walks_up_from_the_cwd_to_the_nearest_app_dir() {
     assert_eq!(canonical(&app.path), canonical(env.work().join(".ctxloom")));
 }
 
-// A session's directory is the project's, `<project>/.ctxloom/sessions/<harp>`;
-// with no project it falls back to the home's.
+// The project directory is the one holding the app dir found; with no
+// project it falls back to the home's.
 #[test]
 fn test_the_project_dir_holds_the_app_dir_found_and_is_the_home_without_one() {
     let env = Env::new("project-dir");

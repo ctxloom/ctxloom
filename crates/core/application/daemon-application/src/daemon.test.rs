@@ -311,6 +311,15 @@ pub(crate) fn ended(events: &[SessionEvent]) -> Vec<(u32, String)> {
 // (started, its lease the dead daemon's) is ended `RecordRunnerLost` and its
 // incarnation closed, before anything is hosted; a second start ends
 // nothing again.
+/// A container leg that has removed what the run left.
+struct RemovesAll;
+
+impl isolation_ports::ContainerReleases for RemovesAll {
+    fn release(&self, _run: &str) -> isolation_ports::ContainerReleased {
+        isolation_ports::ContainerReleased::Removed
+    }
+}
+
 #[tokio::test]
 async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
     let edge = Arc::new(TestEdge::new());
@@ -346,7 +355,8 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
         )
         .await
         .unwrap();
-    let mut daemon = daemon(&edge, vec![hosted("claude-code")], Plans::default());
+    let mut daemon =
+        daemon(&edge, vec![hosted("claude-code")], Plans::default()).removing(Arc::new(RemovesAll));
     let swept = daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
     assert_eq!(
         swept,
@@ -358,6 +368,7 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
             project_dir: "/work".to_string(),
             workspace: "/work".to_string(),
             released: run_launcher::Released::Nothing,
+            container: isolation_ports::ContainerReleased::Removed,
         }]
     );
     let run = Cover {

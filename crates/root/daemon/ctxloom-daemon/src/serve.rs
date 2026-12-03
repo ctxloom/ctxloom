@@ -1435,6 +1435,9 @@ fn launcher(
     // A container session's child starts in a container, or is refused: the
     // daemon never starts it on the host.
     .containing(super::containers::container_launcher(home, fs, env))
+    // The containers of a lost run, removed by the sweep and the reaper
+    // before a re-host can meet them.
+    .removing(super::containers::container_releases(home, fs, env))
 }
 
 /// How long past its drain's time a draining daemon that hosts nothing

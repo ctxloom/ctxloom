@@ -257,6 +257,9 @@ pub struct Daemon<E: Edge> {
     /// Starts a child whose session was minted on a container runtime; none,
     /// such a child is refused and never started on the host.
     contained: Option<Arc<dyn RunnerLauncher>>,
+    /// Removes the containers a lost run left, in the start-up sweep and the
+    /// reaper, before a re-host can meet them.
+    pub(crate) container_releases: Option<Arc<dyn isolation_ports::ContainerReleases>>,
     /// The one-shots it hosts (U4), shared with its API; none, it hosts
     /// none.
     one_shots: Option<Arc<OneShots>>,
@@ -427,6 +430,7 @@ impl<E: Edge + 'static> Daemon<E> {
             complained: BTreeSet::new(),
             finder: None,
             contained: None,
+            container_releases: None,
             one_shots: None,
             asked_to_stop: BTreeSet::new(),
             unflushed: BTreeMap::new(),
@@ -641,6 +645,16 @@ impl<E: Edge + 'static> Daemon<E> {
     /// through the host's launcher. Without one such a child is refused.
     pub fn containing(mut self, contained: Arc<dyn RunnerLauncher>) -> Daemon<E> {
         self.contained = Some(contained);
+        self
+    }
+
+    /// The daemon, removing through `containers` the containers a lost run
+    /// left when it sweeps.
+    pub fn removing(
+        mut self,
+        containers: Arc<dyn isolation_ports::ContainerReleases>,
+    ) -> Daemon<E> {
+        self.container_releases = Some(containers);
         self
     }
 

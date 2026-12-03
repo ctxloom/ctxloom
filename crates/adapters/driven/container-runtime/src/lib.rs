@@ -12,6 +12,7 @@ mod exec;
 mod images;
 mod markers;
 mod probe;
+mod releases;
 mod runtimes;
 mod spec;
 
@@ -21,6 +22,7 @@ pub use bind::{
 pub use images::{HostImages, ImageFailure, ImageLayers};
 pub use markers::{markers_from, Machine, Real};
 pub use probe::ProbeSite;
+pub use releases::HostContainerReleases;
 pub use runtimes::{Engine, HostRuntimes, Unavailable, ENGINE_ENV};
 pub use spec::{
     AgentSpec, CheckProbe, Cli, ContainerSpec, Flavour, Ids, Mount, MountKind, Ownership, ProbeDir,

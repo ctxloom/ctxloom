@@ -56,3 +56,15 @@ fn a_container_child_on_a_machine_with_no_engine_is_refused_and_started_nowhere(
     let refused = launcher.start_child(&launch).unwrap_err();
     assert_eq!(refused.detail, errmsg::NO_ENGINE);
 }
+
+#[test]
+fn a_machine_with_no_engine_has_no_container_to_remove_for_a_lost_run() {
+    use isolation_ports::ContainerReleased;
+
+    let rooted = file_system::Rooted::temp().expect("a root");
+    let empty = rooted.root().display().to_string();
+    let fs: Arc<dyn file_system::Fs> = Arc::new(rooted);
+    let env = Arc::new(process_env::EnvSnapshot::of([("PATH", empty.as_str())]));
+    let released = super::container_releases(Path::new(HOME), &fs, &env).release("run1");
+    assert_eq!(released, ContainerReleased::Nothing);
+}

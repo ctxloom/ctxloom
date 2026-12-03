@@ -715,6 +715,7 @@ fn swept_at(workspace: &str, project_dir: &str) -> run_launcher::Swept {
         project_dir: project_dir.to_string(),
         workspace: workspace.to_string(),
         released: run_launcher::Released::Nothing,
+        container: isolation_ports::ContainerReleased::Nothing,
     }
 }
 

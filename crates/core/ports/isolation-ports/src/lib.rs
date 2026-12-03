@@ -15,6 +15,7 @@
 use std::path::{Path, PathBuf};
 
 mod chosen;
+mod container_releases;
 mod ensure;
 mod host_tree;
 mod images;
@@ -31,6 +32,7 @@ pub use tree_fake_test_support::{FakeTree, OnCreate};
 mod worktree;
 
 pub use chosen::{Chosen, Mask, MaskShape, Protected};
+pub use container_releases::{ContainerReleased, ContainerReleases};
 pub use ensure::{ensure_and_replan, ensure_leaves, EnsureRefusal};
 pub use images::{
     identity, is_image_ref, source_of, tag, Devcontainer, ImageChoice, ImageError, Images, Source,

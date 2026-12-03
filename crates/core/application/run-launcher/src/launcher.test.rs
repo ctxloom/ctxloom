@@ -1613,6 +1613,44 @@ async fn a_lost_runs_checkout_is_released_through_the_reapers_releases() {
     );
 }
 
+/// A container leg that says each run it was asked of, and answers `answer`.
+struct RemovesContainers(
+    std::sync::Mutex<Vec<String>>,
+    isolation_ports::ContainerReleased,
+);
+
+impl isolation_ports::ContainerReleases for RemovesContainers {
+    fn release(&self, run: &str) -> isolation_ports::ContainerReleased {
+        self.0.lock().unwrap().push(run.to_string());
+        self.1.clone()
+    }
+}
+
+#[tokio::test]
+async fn a_lost_runs_containers_are_released_through_the_container_leg_by_its_run() {
+    let edge = Arc::new(TestEdge::new());
+    started_run(&edge).await;
+    let lost = lost_runs(&edge).await;
+    let legs = Arc::new(RemovesContainers(
+        std::sync::Mutex::default(),
+        isolation_ports::ContainerReleased::Left("busy".to_string()),
+    ));
+    let swept = reaper(&edge)
+        .removing(Arc::clone(&legs) as Arc<dyn isolation_ports::ContainerReleases>)
+        .reap(&lost)
+        .await
+        .unwrap();
+    assert_eq!(
+        swept[0].container,
+        isolation_ports::ContainerReleased::Left("busy".to_string())
+    );
+    let text = uuid::Uuid::from_slice(&lost[0].run.value)
+        .unwrap()
+        .hyphenated()
+        .to_string();
+    assert_eq!(*legs.0.lock().unwrap(), [text]);
+}
+
 /// An engine that tells its command the user's home it was asked with (as
 /// `FAKE_USER_HOME`), and is otherwise `0`.
 struct TellsUserHome(ScriptedEngine);

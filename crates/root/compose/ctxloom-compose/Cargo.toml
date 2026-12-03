@@ -98,6 +98,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 isolation-ports = { workspace = true, features = ["test-support"] }
+run-ports = { workspace = true, features = ["test-support"] }
 # One of the server's own warnings, as a command hears it (heard.test.rs).
 daemon-api.workspace = true
 # A projection's view, decoded (S32).

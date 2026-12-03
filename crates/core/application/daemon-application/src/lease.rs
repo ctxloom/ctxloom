@@ -116,6 +116,9 @@ impl<E: Edge + 'static> Daemon<E> {
         if let Some(releases) = self.releases() {
             reaper = reaper.releasing(releases);
         }
+        if let Some(containers) = &self.container_releases {
+            reaper = reaper.removing(Arc::clone(containers));
+        }
         let reaped = reaper
             .reap(lost)
             .await
@@ -138,6 +141,15 @@ impl<E: Edge + 'static> Daemon<E> {
                         false => "launch-orphaned",
                     }
                 ));
+            }
+            match &run.container {
+                isolation_ports::ContainerReleased::Nothing => {}
+                isolation_ports::ContainerReleased::Removed => {
+                    (self.say)(&format!("{}: its container removed", run.session));
+                }
+                isolation_ports::ContainerReleased::Left(why) => {
+                    (self.say)(&format!("{}: its container left: {why}", run.session));
+                }
             }
             match &run.released {
                 Released::Nothing => {}

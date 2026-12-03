@@ -298,7 +298,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       When I run "ctxloom --format json doctor"
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-GITIGNORE-f6" and whose "status" is "warn"
-      And the output contains "/sessions"
+      And the output contains "/cache"
       And the output contains "ctxloom manage gitignore install"
       When I run "ctxloom manage gitignore install"
       Then the command succeeds

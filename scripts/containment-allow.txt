@@ -17,5 +17,6 @@ crates/core/read-model/library/src/config/schema.rs | G2 | the schema's `isolati
 crates/core/read-model/library/src/config/isolation.rs | G2 | the one reader of `isolation.wsl_distro`, a pure accessor over the home layer (r11 4.6; 7 G11 names this file)
 crates/core/ports/isolation-ports/src/sources.rs | G2 | SYSTEM_ROOTS lists the engines' own state directories (/var/lib/docker, /var/lib/containers) as places no mount may expose (r11 6.2)
 
+
 # --- test code, fixtures and features, by path (owner ruling 2026-12-02) ---
 *.test.rs | * | test: unit test files (the `#[path = "x.test.rs"] mod tests` convention) assert on the words the production code takes from the boundary

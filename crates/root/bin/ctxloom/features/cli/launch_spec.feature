@@ -139,56 +139,32 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       And the record's RunEnqueued event names the user settings it read
       And the record holds "SECRET-SETTINGS-VALUE" in no event, in the clear
 
-  Rule: A project's secrets are sealed with that project's own key, which ctxloom generates and its trusted .env may override
+  Rule: A project's secrets are sealed with that project's own key, which ctxloom generates and keeps; no project file is a key source
 
     Background:
       # new: owner ruling 2026-11-27 (task threefold-canyon, reworked): ctxloom GENERATES
-      # each project's key at its first sealing and keeps it itself, `$CTXLOOM_HOME/projects/<id>/seal.key`
-      # (random, 256 bits, mode 0600, never in the repository); a TRUSTED project's `.env`
-      # `CTXLOOM_SEAL_KEY` (and `_PREVIOUS`) overrides it. An untrusted project's `.env` is
-      # held back, so `run-ports-sealing-no-key` no longer arises from a missing `.env` key.
+      # each project's one key when it is first needed and keeps it itself,
+      # `$CTXLOOM_HOME/keys/<id>/seal.key` (random, 256 bits, file 0600 in a 0700 directory, never in the repository).
       Given an initialized ctxloom project
       And Alice has exported her assistant's token
       And the mock LLM responds "MOCK-REPLY"
 
     Scenario: A project with no .env is sealed with the key ctxloom generated and keeps
-      # new: owner ruling 2026-11-29 (generated seal key); replaces the scenario that refused a project whose .env held a key until it was trusted (the .env's key is held back until then; the launch proceeds on the generated one).
+      # new: owner ruling 2026-11-29 (generated seal key).
       When I run "ctxloom run --one-shot unicorn-prompt"
       Then the command succeeds
       And the record holds "sk-ant-oat01-acceptance-fixture-not-real" in no event, in the clear
       And ctxloom keeps a generated seal key for the project, private to its owner
 
-    Scenario: An untrusted project's .env key is held back, and the launch is sealed with the generated one
-      # new: owner ruling 2026-11-29 (untrusted .env held back); it was "A project whose .env holds a key is refused ... until it is trusted" (exit 48, run-ports-sealing-no-key).
+    Scenario: A project's .env is not a key source
+      # new: owner ruling 2026-12-02 (one key, nothing reads .env for keys): the launch is sealed with the generated key and says nothing of the file.
       Given the project already has the file ".env":
         """
-        CTXLOOM_SEAL_KEY=0101010101010101010101010101010101010101010101010101010101010101
-        """
-      When I run "ctxloom run --one-shot unicorn-prompt"
-      Then the command succeeds
-      And the output does not contain "run-ports-sealing-no-key"
-      And the record holds "sk-ant-oat01-acceptance-fixture-not-real" in no event, in the clear
-      And ctxloom keeps a generated seal key for the project, private to its owner
-
-    Scenario: A trusted project's launch is sealed with the key its .env holds
-      # new: the seal key is the project's own (owner 2026-11-27); a trusted .env's key overrides the generated one (owner 2026-11-29).
-      Given the project already has the file ".env":
-        """
-        CTXLOOM_SEAL_KEY=0101010101010101010101010101010101010101010101010101010101010101
+        KEY_OF_THE_PROJECT=not-a-key-at-all
         """
       And I run "ctxloom trust --yes"
       When I run "ctxloom run --one-shot unicorn-prompt"
       Then the command succeeds
-      And the record holds "sk-ant-oat01-acceptance-fixture-not-real" in no event, in the clear
-
-    Scenario: A key in the trusted .env that is no key is refused, naming the project and its file, never the value
-      # new: the seal key is the project's own (owner 2026-11-27); a trusted .env's key judges itself.
-      Given the project already has the file ".env":
-        """
-        CTXLOOM_SEAL_KEY=not-a-key-at-all
-        """
-      And I run "ctxloom trust --yes"
-      When I run "ctxloom run --one-shot unicorn-prompt"
-      Then the command exits with code 48
-      And the output contains "run-ports-sealing-bad-key"
       And the output does not contain "not-a-key-at-all"
+      And the record holds "sk-ant-oat01-acceptance-fixture-not-real" in no event, in the clear
+      And ctxloom keeps a generated seal key for the project, private to its owner

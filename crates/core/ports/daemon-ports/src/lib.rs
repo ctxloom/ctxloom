@@ -372,6 +372,36 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("ImportSessions")) }
     }
 
+    /// `ExportSealKey`: a project's seal key written by the daemon to a new
+    /// file; the key is in no message.
+    fn export_seal_key(
+        &self,
+        request: v1::ExportSealKeyRequest,
+    ) -> impl Future<Output = Result<v1::ExportSealKeyResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("ExportSealKey")) }
+    }
+
+    /// `ImportSealKey`: the key in a file, read by the daemon, installed when
+    /// the project has none.
+    fn import_seal_key(
+        &self,
+        request: v1::ImportSealKeyRequest,
+    ) -> impl Future<Output = Result<v1::ImportSealKeyResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("ImportSealKey")) }
+    }
+
+    /// `ReplaceSealKey`, a `purge` build's; as `DeleteSession`, a daemon of
+    /// another build does not serve it.
+    fn replace_seal_key(
+        &self,
+        request: v1::ReplaceSealKeyRequest,
+    ) -> impl Future<Output = Result<v1::ReplaceSealKeyResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("ReplaceSealKey")) }
+    }
+
     /// `SweepSessions`: every session by the sweep's table; as
     /// `DeleteSession`, a `purge` build's.
     fn sweep_sessions(

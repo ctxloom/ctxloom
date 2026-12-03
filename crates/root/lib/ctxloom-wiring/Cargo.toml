@@ -41,6 +41,7 @@ cli-support.workspace = true
 file-lock.workspace = true
 file-system.workspace = true
 container-cli.workspace = true
+key-cli.workspace = true
 os.workspace = true
 process-env.workspace = true
 duration-text.workspace = true
@@ -91,7 +92,7 @@ os = { workspace = true, features = ["test-support"] }
 # changes what another crate must implement.
 # `session remove` (and `sweep`), the destroy of a whole session (owner
 # rulings 94, 94b, 98).
-purge = ["session-cli/purge"]
+purge = ["session-cli/purge", "key-cli/purge"]
 test-support = [
     "ctxloom-compose/test-support",
     "ctxloom-cli/test-support",

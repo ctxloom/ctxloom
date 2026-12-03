@@ -1,27 +1,24 @@
 //! The daemon's composition of per-project seal keys (owner ruling
 //! 2026-11-27): what the application needs of a project ([`Registered`]: its
-//! registered root, where its live `.env` is, and whether the user trusts
-//! it), a cache of each project's key set keyed by its `.env`'s stat
-//! ([`Cached`]: edge state like the scanner's memo, never projector state),
+//! id), a cache of each project's key set keyed by its id and its key file's
+//! stat ([`Cached`]: edge state like the scanner's memo, never projector
+//! state),
 //! and the telling of a key set's ids to the project's stream
 //! ([`Announcing`]).
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
 
 use file_system::Fs;
 use run_ports::{
     Edge, KeySet, KeysSeen, ProjectEvidence, ProjectFacts, ProjectSecrets, SealingError,
 };
 use session_index::SessionIndexes;
-use trust_index::TrustIndexes;
 
 /// What the daemon's projections say of a project, by its harp or its id.
 pub(crate) struct Registered {
     pub(crate) index: SessionIndexes,
-    pub(crate) trusts: TrustIndexes,
 }
 
 /// The registered row of `project`, by harp else by id.
@@ -36,36 +33,40 @@ impl ProjectFacts for Registered {
     fn evidence(&self, project: &str) -> Option<ProjectEvidence> {
         let row = row_of(&self.index, project)?;
         Some(ProjectEvidence {
-            trusted: self.trusts.index().trusts(&row.project_id),
             project_id: row.project_id,
-            root: row.root,
         })
     }
 }
 
-/// What a `.env` was when its key set was read: its size and its time, and
-/// the trust it was read under (a revoked trust reads again).
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Stamp {
-    len: u64,
-    modified: Option<SystemTime>,
-    root: String,
-    trusted: bool,
+/// The SHA-256 of a project's key file when its key set was read (none: no
+/// file yet). It is a digest of the key and never shown: its `Debug` is blank.
+#[derive(Clone, PartialEq, Eq)]
+struct Stamp(Option<[u8; 32]>);
+
+impl std::fmt::Debug for Stamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Stamp")
+    }
 }
 
-/// Each project's key set, read again when its `.env`'s stat or its trust
-/// moves.
+/// Each project's key set, by its id, read again when the digest of its key
+/// file's bytes moves, so a key replaced by hand while the daemon runs is read
+/// anew, same length or not. The id is the identity the key's path has too;
+/// the caller refuses a project with none.
 pub(crate) struct Cached {
     pub(crate) fs: Arc<dyn Fs>,
     pub(crate) inner: Arc<dyn ProjectSecrets>,
+    /// ctxloom's home: the key files are under it.
+    home: PathBuf,
     sets: Mutex<BTreeMap<String, (Stamp, KeySet)>>,
 }
 
 impl Cached {
-    pub(crate) fn new(fs: Arc<dyn Fs>, inner: Arc<dyn ProjectSecrets>) -> Cached {
+    pub(crate) fn new(fs: Arc<dyn Fs>, inner: Arc<dyn ProjectSecrets>, home: &Path) -> Cached {
         Cached {
             fs,
             inner,
+            home: home.to_path_buf(),
             sets: Mutex::new(BTreeMap::new()),
         }
     }
@@ -73,15 +74,13 @@ impl Cached {
 
 impl ProjectSecrets for Cached {
     fn key_set(&self, project: &str, evidence: &ProjectEvidence) -> Result<KeySet, SealingError> {
-        let meta = self.fs.metadata(&Path::new(&evidence.root).join(".env"));
-        let stamp = Stamp {
-            len: meta.as_ref().map_or(0, |meta| meta.len),
-            modified: meta.as_ref().ok().map(|meta| meta.modified),
-            root: evidence.root.clone(),
-            trusted: evidence.trusted,
-        };
+        let stamp = Stamp(ctxloom_sealing::stored_key_digest(
+            &*self.fs,
+            &self.home,
+            &evidence.project_id,
+        ));
         let mut sets = self.sets.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((held, keys)) = sets.get(project) {
+        if let Some((held, keys)) = sets.get(&evidence.project_id) {
             if *held == stamp {
                 return Ok(keys.clone());
             }
@@ -89,10 +88,13 @@ impl ProjectSecrets for Cached {
         let keys = self.inner.key_set(project, evidence);
         match &keys {
             Ok(keys) => {
-                sets.insert(project.to_string(), (stamp, keys.clone()));
+                // The stamp was taken before the read, so a key made by this
+                // very read leaves a stale stamp: the next call reads again,
+                // once, and then stands.
+                sets.insert(evidence.project_id.clone(), (stamp, keys.clone()));
             }
             Err(_) => {
-                sets.remove(project);
+                sets.remove(&evidence.project_id);
             }
         }
         keys

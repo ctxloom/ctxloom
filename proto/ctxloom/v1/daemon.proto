@@ -222,6 +222,17 @@ service Ctxloom {
   // The one write no single domain command can say: it reads Go's files and
   // sends a sequence of commands to several aggregates.
   rpc ImportSessions(ImportSessionsRequest) returns (ImportSessionsResponse);
+  // `key export`: a project's seal key written by the DAEMON to a NEW file
+  // (created 0600, never overwriting) at an absolute path the client names.
+  // The key is in no message: the answer holds its public id alone.
+  rpc ExportSealKey(ExportSealKeyRequest) returns (ExportSealKeyResponse);
+  // `key import`: the key in a file, read by the DAEMON at an absolute path,
+  // installed as the project's key when it has none. The same key is a no-op;
+  // a different one is refused.
+  rpc ImportSealKey(ImportSealKeyRequest) returns (ImportSealKeyResponse);
+  // `key import --replace`: as `ImportSealKey`, over a different key; what the
+  // old key sealed no longer opens. Served only in a `purge` build.
+  rpc ReplaceSealKey(ReplaceSealKeyRequest) returns (ReplaceSealKeyResponse);
   // `session send`, `message_send`, `top`'s `m`: a message to a session, its
   // urgency judged on what the target takes (an inform always; a wake or a
   // steer only where its engine and owner allow), refused to a closed one.
@@ -1400,6 +1411,64 @@ message SearchSessionsRequest {
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94;
   reserved "env";
+}
+
+// `key export [--project P] <file>`.
+message ExportSealKeyRequest {
+  // The project, by its name (a harp) or its id.
+  string project = 1 [(google.api.field_behavior) = REQUIRED];
+  // Where the DAEMON writes the key: an absolute path of a file that does not
+  // exist yet. A relative path is refused.
+  string path = 2 [(google.api.field_behavior) = REQUIRED];
+  // The client's id for this write (AIP-155).
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What an export wrote.
+message ExportSealKeyResponse {
+  // The id of the exported key (derived from its public half), never the key.
+  string key_id = 1;
+}
+
+// `key import [--project P] <file>`.
+message ImportSealKeyRequest {
+  // The project, by its name (a harp) or its id.
+  string project = 1 [(google.api.field_behavior) = REQUIRED];
+  // The file the DAEMON reads the key from: an absolute path. A relative path
+  // is refused.
+  string path = 2 [(google.api.field_behavior) = REQUIRED];
+  // The client's id for this write (AIP-155).
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What an import did.
+message ImportSealKeyResponse {
+  // The id of the project's key now (derived from its public half).
+  string key_id = 1;
+  // Whether this call installed the key; false: the project already had it.
+  bool installed = 2;
+}
+
+// `key import --replace [--project P] <file>`: a `purge` build's.
+message ReplaceSealKeyRequest {
+  // The project, by its name (a harp) or its id.
+  string project = 1 [(google.api.field_behavior) = REQUIRED];
+  // The file the DAEMON reads the key from: an absolute path.
+  string path = 2 [(google.api.field_behavior) = REQUIRED];
+  // The client's id for this write (AIP-155).
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What a replacement did.
+message ReplaceSealKeyResponse {
+  // The id of the project's key now.
+  string key_id = 1;
 }
 
 // `session import`.

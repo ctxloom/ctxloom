@@ -660,6 +660,45 @@ impl DaemonApi for DaemonClient {
         )
     }
 
+    async fn export_seal_key(
+        &self,
+        request: v1::ExportSealKeyRequest,
+    ) -> Result<v1::ExportSealKeyResponse, Called> {
+        call!(
+            self,
+            export_seal_key,
+            "ExportSealKey",
+            request,
+            self.destroying
+        )
+    }
+
+    async fn import_seal_key(
+        &self,
+        request: v1::ImportSealKeyRequest,
+    ) -> Result<v1::ImportSealKeyResponse, Called> {
+        call!(
+            self,
+            import_seal_key,
+            "ImportSealKey",
+            request,
+            self.destroying
+        )
+    }
+
+    async fn replace_seal_key(
+        &self,
+        request: v1::ReplaceSealKeyRequest,
+    ) -> Result<v1::ReplaceSealKeyResponse, Called> {
+        call!(
+            self,
+            replace_seal_key,
+            "ReplaceSealKey",
+            request,
+            self.destroying
+        )
+    }
+
     async fn sweep_sessions(
         &self,
         request: v1::SweepSessionsRequest,

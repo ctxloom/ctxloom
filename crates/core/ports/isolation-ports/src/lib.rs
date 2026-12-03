@@ -15,16 +15,28 @@
 use std::path::{Path, PathBuf};
 
 mod chosen;
+mod host_tree;
 mod images;
+mod sources;
 
 pub use chosen::{Chosen, LayerMounts, Mask, MaskShape, ProjectMaps, Protected};
-#[cfg(any(test, feature = "test-support"))]
-pub use images::diagnostic_samples;
 pub use images::{
     identity, is_image_ref, source_of, tag, Devcontainer, ImageChoice, ImageError, Images, Source,
 };
 
+pub use host_tree::{walk, HostTree, TreeError, TreeKind, WalkRefusal, Walked};
+pub use sources::{check_source, Platform, SourceRefusal, SourceRules, SYSTEM_ROOTS};
+
 use coded_diagnostic::Diagnostic;
+
+/// One value of every error this crate raises, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
+    let mut all = images::diagnostic_samples();
+    all.extend(sources::diagnostic_samples());
+    all.extend(host_tree::diagnostic_samples());
+    all
+}
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (

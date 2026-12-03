@@ -193,6 +193,7 @@ tasks-ports = { path = "crates/core/ports/tasks-ports" }
 taskloom-cli-client = { path = "crates/adapters/driven/taskloom-cli-client" }
 container-runtime = { path = "crates/adapters/driven/container-runtime" }
 container-cli = { path = "crates/adapters/driving/container-cli" }
+key-cli = { path = "crates/adapters/driving/key-cli" }
 # rust-support, the shared substrate (S2): the driving edge's call, failure, notices
 # and argument shims. Pinned by full commit over https, as taskloom pins it;
 # it is on the same angzarr-free substrate as the pins above.

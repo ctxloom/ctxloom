@@ -107,6 +107,18 @@ expect 1 "$(fixture 'const F: &str = "--cap-add=ALL";')" "G9: --cap-add" G9
 expect 1 "$(fixture 'const S: &str = "/run/user/1000/podman/podman.sock";')" "G9: an engine socket" G9
 expect 0 "$(fixture 'const F: &str = "--privileged";' "$crate_allow" "$runtime")" "G9: container-runtime may name them"
 
+# G7: the seal-key variable names, nowhere in production code or user text
+expect 1 "$(fixture 'const V: &str = "CTXLOOM_SEAL_KEY";')" "G7: the seal-key name in production code" G7
+expect 1 "$(fixture 'const V: &str = "CTXLOOM_SEAL_KEY_PREVIOUS";')" "G7: the previous-keys name in production code" G7
+expect 1 "$(fixture 'fn f() { let _ = r#"export CTXLOOM_SEAL_KEY=x"#; }')" "G7: a raw string holding the name" G7
+expect 1 "$(fixture 'x = set CTXLOOM_SEAL_KEY in .env' '' crates/core/domain/x/locales/en-US/messages.ftl)" "G7: the name in a Fluent message" G7
+expect 1 "$(fixture 'Set CTXLOOM_SEAL_KEY_PREVIOUS to rotate.' '' docs/guide.md)" "G7: the name in the docs" G7
+expect 0 "$(fixture 'Set CTXLOOM_SEAL_KEY_PREVIOUS to rotate.' '' docs/plans/x.md)" "G7: a plan record is not user text"
+expect 1 "$(fixture 'const V: &str = "CTXLOOM_SEAL_KEY";' "$crate_allow" "$runtime")" "G7: a crate allowance for all rules does not cover the names" G7
+expect 0 "$(fixture '#[cfg(test)]
+mod tests { const V: &str = "CTXLOOM_SEAL_KEY"; }')" "G7: a cfg(test) module"
+expect 0 "$(fixture 'const V: &str = "CTXLOOM_SEAL_KEY";' '*.test.rs | * | test: test files assert on the names' crates/core/application/x/src/lib.test.rs)" "G7: a test file by path"
+
 # G10: one place spawns, and no allowance moves it
 spawner=crates/adapters/driven/container-runtime/src/spawner.rs
 exec_rs=crates/adapters/driven/container-runtime/src/exec.rs

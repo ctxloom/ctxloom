@@ -117,12 +117,12 @@ fn record_holds_no_secret(w: &mut World, secret: String) {
     assert!(!text.contains(&hex), "an event's bytes hold {secret:?}");
 }
 
-/// ctxloom's own key of the project, generated at its first sealing: one file
-/// `projects/<id>/seal.key` in its home (the project's id names the
+/// ctxloom's own key of the project, generated when it is first needed: one
+/// file `keys/<id>/seal.key` in its home (the project's id names the
 /// directory), private to its owner, and none in the project's repository.
 #[then("ctxloom keeps a generated seal key for the project, private to its owner")]
 fn generated_seal_key(w: &mut World) {
-    let projects = w.common.project.home().join(".ctxloom/projects");
+    let projects = w.common.project.home().join(".ctxloom/keys");
     let keys: Vec<std::path::PathBuf> = files::children(&projects)
         .into_iter()
         .map(|dir| dir.join("seal.key"))

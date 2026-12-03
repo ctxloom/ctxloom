@@ -141,6 +141,7 @@ os = { workspace = true, features = ["test-support"] }
 purge = [
     "daemon-api-grpc/purge",
     "daemon-api/purge",
+    "ctxloom-sealing/purge",
     "ctxloom-store-sqlite/purge",
     "sessions-application/purge",
     "session-ports/purge",

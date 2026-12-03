@@ -1,0 +1,40 @@
+[package]
+name = "key-cli"
+version = "0.1.0"
+description = "The `key` commands (export, import and, in the purge build, import --replace) of a project's seal key: arguments in, answers out, no key in either"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+presentation.workspace = true
+cli-support.workspace = true
+clap.workspace = true
+daemon-api-client.workspace = true
+daemon-proto.workspace = true
+# The runtime a command blocks on: the daemon is called over the network.
+tokio.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+presentation = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true
+# The crate's own tests hold `key import --replace`, which only `purge`
+# compiles: the crate depends on itself with it, for its tests alone. A plain
+# build builds no dev-dependency, so the shipped binary stays without it
+# (scripts/plain-destroy-check.sh).
+key-cli = { path = ".", features = ["purge"] }
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
+# `key import --replace`: installs a key over the one a project has, so what
+# the old key sealed no longer opens. Off in a plain build, where the flag is
+# unknown and the daemon answers the RPC UNIMPLEMENTED
+# (scripts/plain-destroy-check.sh).
+purge = []
+
+[lints]
+workspace = true

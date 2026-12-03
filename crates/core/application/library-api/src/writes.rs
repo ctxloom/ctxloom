@@ -14,8 +14,11 @@
 use std::collections::BTreeMap;
 
 pub use ctxloom_ports::Scope;
-use ctxloom_ports::{Change, Operation, Put};
+use ctxloom_ports::{Base, Change, Operation, Put};
 use library_application::write::recording::Planned;
+/// Whether a path is in the library's pathspec (L13): the one definition is
+/// the domain's, which judges stale writes on it.
+pub use library_tree::in_library;
 use library_tree::{
     CreateDirectory, DirtyPath, Evidence, LibraryTreeRejection, MovePath, PurgeSlot, ReplaceFile,
     RunSequence, Step, TrashPath,
@@ -43,18 +46,22 @@ pub enum Shape {
         path: String,
         bytes: Vec<u8>,
         executable: bool,
+        /// The content id of the file as the plan read it (empty: none
+        /// was there): what the write is a compare-and-swap on.
+        base_oid: String,
     },
     /// One new directory and the files in it, each below it.
     Create { path: String, files: Vec<Put> },
-    /// One path taken away (into the trash, U8), with every file under it
-    /// (below it; none for a file).
-    Trash { path: String, files: Vec<String> },
+    /// One path taken away (into the trash, U8), with every file at or
+    /// under it as the plan read it, each path below the tree.
+    Trash { path: String, bases: Vec<Base> },
     /// One path renamed to another (ctxloom's own move, L7), with every
-    /// file under it (below it; none for a file).
+    /// file at or under `from` as the plan read it, each path below the
+    /// tree.
     Move {
         from: String,
         to: String,
-        files: Vec<String>,
+        bases: Vec<Base>,
         /// The other tree it lands in, by its directory (a local `bundle
         /// move` into another project, QUESTIONS 1(a)); none, this one.
         into: Option<String>,
@@ -69,6 +76,32 @@ pub enum Shape {
 }
 
 impl Shape {
+    /// The etag of what the write was planned on: the first step's bases
+    /// ([`library_tree::etag_of`]), so an apply that names a preview's etag
+    /// is refused when its plan read other content. Empty for a step that
+    /// overwrites or removes nothing there.
+    pub fn etag(&self) -> String {
+        let dirty = |bases: &[Base]| -> Vec<DirtyPath> {
+            bases
+                .iter()
+                .map(|base| DirtyPath {
+                    path: base.path.clone(),
+                    oid: base.oid.clone(),
+                })
+                .collect()
+        };
+        match self.steps().first() {
+            Some(Shape::Replace { path, base_oid, .. }) => library_tree::etag_of(&[DirtyPath {
+                path: path.clone(),
+                oid: base_oid.clone(),
+            }]),
+            Some(Shape::Trash { bases, .. } | Shape::Move { bases, .. }) => {
+                library_tree::etag_of(&dirty(bases))
+            }
+            _ => String::new(),
+        }
+    }
+
     /// The path the step changes: what its etag is of (a sequence's, its
     /// first step's; a purge's, none).
     pub fn path(&self) -> &str {
@@ -107,20 +140,34 @@ pub fn operation(shape: &Shape) -> Option<Operation> {
             path,
             bytes,
             executable,
-        } => Operation::Replace(Put {
-            path: path.clone(),
-            bytes: bytes.clone(),
-            executable: *executable,
-        }),
+            base_oid,
+        } => Operation::Replace {
+            put: Put {
+                path: path.clone(),
+                bytes: bytes.clone(),
+                executable: *executable,
+            },
+            base_oid: base_oid.clone(),
+            new_oid: library_tree::content_id(bytes),
+        },
         Shape::Create { path, files } => Operation::CreateDir {
             path: path.clone(),
             files: files.clone(),
         },
-        Shape::Trash { path, .. } => Operation::Trash { path: path.clone() },
-        Shape::Move { from, to, into, .. } => Operation::Move {
+        Shape::Trash { path, bases } => Operation::Trash {
+            path: path.clone(),
+            bases: Some(bases.clone()),
+        },
+        Shape::Move {
+            from,
+            to,
+            into,
+            bases,
+        } => Operation::Move {
             from: from.clone(),
             to: to.clone(),
             into: into.clone(),
+            bases: bases.clone(),
         },
         Shape::Purge => Operation::Purge,
         Shape::Sequence(_) => return None,
@@ -135,35 +182,14 @@ pub fn bundle_path(bundle: &str) -> String {
 /// What `planned` (a use case's recorded writes, in order) is: none when it
 /// writes nothing; a bundle taken away and made anew (a forced import) the
 /// sequence trash, create, purge (T28); refused `OneChangePerCall` when it
-/// changes more than one file otherwise, each named below its bundle. `files_under` answers the files
-/// below a directory of a bundle now (`""`: the bundle's own), each below
-/// it: several files written into a directory with none are one new
-/// directory (a skill).
-pub fn shape(
-    planned: Vec<Planned>,
-    files_under: impl Fn(&str, &str) -> Vec<String>,
-) -> Result<Option<Shaped>, LibraryTreeRejection> {
+/// changes more than one file otherwise, each named below its bundle. A
+/// bundle's files as the plan read them (`bases`) say what is below a
+/// directory of it: several files written into a directory with none are
+/// one new directory (a skill).
+pub fn shape(planned: Vec<Planned>) -> Result<Option<Shaped>, LibraryTreeRejection> {
     let mut planned = planned;
-    if let [Planned::BundleGone { bundle: gone }, Planned::NewBundle { bundle, files }] =
-        &planned[..]
-    {
-        if gone == bundle {
-            let path = bundle_path(bundle);
-            return Ok(Some(Shaped {
-                lands: Lands::Content,
-                shape: Shape::Sequence(vec![
-                    Shape::Trash {
-                        path: path.clone(),
-                        files: files_under(bundle, ""),
-                    },
-                    Shape::Create {
-                        path,
-                        files: files.clone(),
-                    },
-                    Shape::Purge,
-                ]),
-            }));
-        }
+    if let Some(replaced) = replaced_whole(&planned) {
+        return Ok(Some(replaced));
     }
     let one = match planned.len() {
         0 => return Ok(None),
@@ -176,12 +202,17 @@ pub fn shape(
     };
     let shaped = |lands, shape| Ok(Some(Shaped { lands, shape }));
     match &one {
-        Planned::Layer { scope, text } => shaped(
+        Planned::Layer {
+            scope,
+            text,
+            base_oid,
+        } => shaped(
             Lands::Layer(*scope),
             Shape::Replace {
                 path: CONFIG.to_string(),
                 bytes: text.as_bytes().to_vec(),
                 executable: false,
+                base_oid: base_oid.clone(),
             },
         ),
         Planned::NewBundle { bundle, files } => shaped(
@@ -191,15 +222,19 @@ pub fn shape(
                 files: files.clone(),
             },
         ),
-        Planned::BundleGone { bundle } => shaped(
+        Planned::BundleGone { bundle, bases } => shaped(
             Lands::Content,
             Shape::Trash {
                 path: bundle_path(bundle),
-                files: files_under(bundle, ""),
+                bases: under_bundle(bundle, bases, ""),
             },
         ),
-        Planned::Changed { bundle, changes } => {
-            let shape = changed(bundle, changes, &files_under)?;
+        Planned::Changed {
+            bundle,
+            changes,
+            bases,
+        } => {
+            let shape = changed(bundle, changes, bases)?;
             match shape {
                 Some(shape) => shaped(Lands::Content, shape),
                 None => Ok(None),
@@ -207,18 +242,22 @@ pub fn shape(
         }
         // A bundle moved into another tree is one move out of this one
         // (QUESTIONS 1(a)): its every file goes.
-        Planned::MovedInto { bundle, app_dir } => shaped(
+        Planned::MovedInto {
+            bundle,
+            app_dir,
+            bases,
+        } => shaped(
             Lands::Content,
             Shape::Move {
                 from: bundle_path(bundle),
                 to: bundle_path(bundle),
-                files: files_under(bundle, ""),
+                bases: under_bundle(bundle, bases, ""),
                 into: Some(app_dir.clone()),
             },
         ),
         // A file of the tree's own, its scaffold's (step 10c U5): one file
         // replaced; several are more than one change.
-        Planned::TreeFiles { files } => match &files[..] {
+        Planned::TreeFiles { files, bases } => match &files[..] {
             [] => Ok(None),
             [put] => shaped(
                 Lands::Content,
@@ -226,6 +265,7 @@ pub fn shape(
                     path: put.path.clone(),
                     bytes: put.bytes.clone(),
                     executable: put.executable,
+                    base_oid: base_of(bases, &put.path),
                 },
             ),
             _ => Err(LibraryTreeRejection::OneChangePerCall {
@@ -247,13 +287,44 @@ pub fn shape(
     }
 }
 
+/// A bundle taken away and made anew in one plan (a forced import): the
+/// sequence trash, create, purge (T28), the trash based on the files the
+/// plan read. None for any other plan.
+fn replaced_whole(planned: &[Planned]) -> Option<Shaped> {
+    let [Planned::BundleGone {
+        bundle: gone,
+        bases,
+    }, Planned::NewBundle { bundle, files }] = planned
+    else {
+        return None;
+    };
+    if gone != bundle {
+        return None;
+    }
+    let path = bundle_path(bundle);
+    Some(Shaped {
+        lands: Lands::Content,
+        shape: Shape::Sequence(vec![
+            Shape::Trash {
+                path: path.clone(),
+                bases: under_bundle(bundle, bases, ""),
+            },
+            Shape::Create {
+                path,
+                files: files.clone(),
+            },
+            Shape::Purge,
+        ]),
+    })
+}
+
 /// The step of changes to an existing bundle: one file written or taken
 /// away, several written into one new directory, or several taken away (the
 /// sequence of their trashes).
 fn changed(
     bundle: &str,
     changes: &[Change],
-    files_under: &impl Fn(&str, &str) -> Vec<String>,
+    bases: &[Base],
 ) -> Result<Option<Shape>, LibraryTreeRejection> {
     let in_bundle = |path: &str| format!("{}/{path}", bundle_path(bundle));
     match changes {
@@ -262,14 +333,15 @@ fn changed(
             path: in_bundle(&put.path),
             bytes: put.bytes.clone(),
             executable: put.executable,
+            base_oid: base_of(bases, &put.path),
         })),
         [Change::Remove { path }] => Ok(Some(Shape::Trash {
             path: in_bundle(path),
-            files: Vec::new(),
+            bases: under_bundle(bundle, bases, path),
         })),
         [Change::RemoveDir { path }] => Ok(Some(Shape::Trash {
             path: in_bundle(path),
-            files: files_under(bundle, path),
+            bases: under_bundle(bundle, bases, path),
         })),
         several
             if several
@@ -285,13 +357,9 @@ fn changed(
                     .iter()
                     .map(|change| {
                         let path = change_path(change);
-                        let files = match change {
-                            Change::RemoveDir { .. } => files_under(bundle, &path),
-                            _ => Vec::new(),
-                        };
                         Shape::Trash {
+                            bases: under_bundle(bundle, bases, &path),
                             path: in_bundle(&path),
-                            files,
                         }
                     })
                     .collect(),
@@ -313,7 +381,7 @@ fn changed(
                     .then_some(dir)
             });
             match (writes, common) {
-                (Some(puts), Some(dir)) if files_under(bundle, &dir).is_empty() => {
+                (Some(puts), Some(dir)) if under_bundle(bundle, bases, &dir).is_empty() => {
                     Ok(Some(Shape::Create {
                         path: in_bundle(&dir),
                         files: puts
@@ -331,6 +399,31 @@ fn changed(
             }
         }
     }
+}
+
+/// The files at or under `dir` of the bundle `bundle` among `bases` (each
+/// path below the bundle), each path below the tree; `""` is all of them.
+fn under_bundle(bundle: &str, bases: &[Base], dir: &str) -> Vec<Base> {
+    let dir = dir.trim_end_matches('/');
+    let under = format!("{dir}/");
+    bases
+        .iter()
+        .filter(|base| dir.is_empty() || base.path == dir || base.path.starts_with(&under))
+        .map(|base| Base {
+            path: format!("{}/{}", bundle_path(bundle), base.path),
+            oid: base.oid.clone(),
+        })
+        .collect()
+}
+
+/// The content id the plan read at `path` among `bases`; empty when it read
+/// none there.
+fn base_of(bases: &[Base], path: &str) -> String {
+    bases
+        .iter()
+        .find(|base| base.path == path)
+        .map(|base| base.oid.clone())
+        .unwrap_or_default()
 }
 
 /// Whether `changes` are one item's paths: its file and its distilled form
@@ -360,28 +453,26 @@ fn paths_of(planned: &Planned) -> Vec<String> {
     match planned {
         Planned::Layer { .. } => vec![CONFIG.to_string()],
         Planned::NewBundle { files, .. } => files.iter().map(|put| put.path.clone()).collect(),
-        Planned::BundleGone { bundle } => vec![bundle.clone()],
+        Planned::BundleGone { bundle, .. } => vec![bundle.clone()],
         Planned::Changed { changes, .. } => changes.iter().map(change_path).collect(),
         Planned::Outside { dir, .. } => vec![dir.clone()],
-        Planned::TreeFiles { files } | Planned::NewTree { files } => {
+        Planned::TreeFiles { files, .. } | Planned::NewTree { files } => {
             files.iter().map(|put| put.path.clone()).collect()
         }
         Planned::MovedInto { bundle, .. } => vec![bundle.clone()],
     }
 }
 
-/// A write's command: the step its shape is, against the token `seen` of
-/// its path, the content ids of what it writes (`library_tree::content_id`,
-/// step 10c U13 rework), under `verb` and the evidence `evidence`; a sequence's
-/// is a `RunSequence` of its steps (T28), its trash not kept (its last
-/// step, the purge of `request_id`'s own slot, removes it), each step on
-/// its first path judged on `seen` (the caller's etag), each other on its
-/// own path's token now (`token_now`).
+/// A write's command: the step its shape is, based on the content ids the
+/// plan read (`base_oid`, `bases`) and carrying the content ids of what it
+/// writes (`library_tree::content_id`, step 10c U13 rework), under `verb`
+/// and the evidence `evidence`; a sequence's is a `RunSequence` of its
+/// steps (T28), its trash not kept (its last step, the purge of
+/// `request_id`'s own slot, removes it).
 pub fn intent_of(
     tree: &str,
     verb: &str,
     shape: &Shape,
-    (seen, token_now): (u64, &dyn Fn(&str) -> u64),
     evidence: Evidence,
     request_id: &str,
 ) -> Intended {
@@ -395,12 +486,7 @@ pub fn intent_of(
                 steps.push(purge_step(request_id.to_string()));
                 continue;
             }
-            let seen = if one.path() == shape.path() {
-                seen
-            } else {
-                token_now(one.path())
-            };
-            let intended = one_intent(tree, verb, one, seen, evidence.clone());
+            let intended = one_intent(tree, verb, one, evidence.clone());
             let mut step = intended.step(request_id);
             if let Some(trash) = step.trash.as_mut() {
                 trash.keep = keep;
@@ -415,18 +501,34 @@ pub fn intent_of(
             evidence,
         });
     }
-    one_intent(tree, verb, shape, seen, evidence)
+    one_intent(tree, verb, shape, evidence)
+}
+
+/// The plan's bases as the record's paths-at-ids.
+fn dirty_of(bases: &[Base]) -> Vec<DirtyPath> {
+    bases
+        .iter()
+        .map(|base| DirtyPath {
+            path: base.path.clone(),
+            oid: base.oid.clone(),
+        })
+        .collect()
 }
 
 /// The command of one step: its shape's kind, its content ids.
-fn one_intent(tree: &str, verb: &str, shape: &Shape, seen: u64, evidence: Evidence) -> Intended {
+fn one_intent(tree: &str, verb: &str, shape: &Shape, evidence: Evidence) -> Intended {
     match shape {
-        Shape::Replace { path, bytes, .. } => Intended::Replace(ReplaceFile {
+        Shape::Replace {
+            path,
+            bytes,
+            base_oid,
+            ..
+        } => Intended::Replace(ReplaceFile {
             foreign: false,
             name: tree.to_string(),
             verb: verb.to_string(),
             path: path.clone(),
-            seen_sequence: seen,
+            base_oid: base_oid.clone(),
             new_oid: library_tree::content_id(bytes),
             evidence,
         }),
@@ -446,22 +548,27 @@ fn one_intent(tree: &str, verb: &str, shape: &Shape, seen: u64, evidence: Eviden
                 evidence,
             })
         }
-        Shape::Trash { path, .. } => Intended::Trash(TrashPath {
+        Shape::Trash { path, bases } => Intended::Trash(TrashPath {
             name: tree.to_string(),
             verb: verb.to_string(),
             path: path.clone(),
-            seen_sequence: seen,
+            bases: dirty_of(bases),
             evidence,
             // A lone removal's trash is kept 7 days (G12): only a
             // sequence's own (U9) is removed by its last step.
             keep: true,
         }),
-        Shape::Move { from, to, into, .. } => Intended::Move(MovePath {
+        Shape::Move {
+            from,
+            to,
+            into,
+            bases,
+        } => Intended::Move(MovePath {
             name: tree.to_string(),
             verb: verb.to_string(),
             from: from.clone(),
             to: to.clone(),
-            seen_sequence: seen,
+            bases: dirty_of(bases),
             evidence,
             to_tree: into.clone().unwrap_or_default(),
         }),
@@ -561,25 +668,19 @@ pub fn expected_step(step: &Step, shape: Option<&Shape>) -> Vec<DirtyPath> {
         .collect()
 }
 
-/// Whether `path` (below its tree's `.ctxloom`) is in the library's
-/// pathspec (L13): the bundles, `config.yaml`, `remotes.yaml`,
-/// `lock.yaml`. Never `cache/`, `sessions/` or `state/`, which git never
-/// sees and the record never follows.
-pub fn in_library(path: &str) -> bool {
-    path.starts_with("content/") || matches!(path, CONFIG | "remotes.yaml" | "lock.yaml")
-}
-
 /// What `step` leaves in its tree, inside the library or not.
 fn expected_in_tree(step: &Step, shape: Option<&Shape>) -> Vec<DirtyPath> {
     let gone = |path: String| DirtyPath {
         path,
         oid: String::new(),
     };
-    let under = |dir: &str, files: &[String]| -> Vec<String> {
+    // The files a step on `dir` changes: those the plan read there, else
+    // the path itself.
+    let under = |dir: &str, files: &[Base]| -> Vec<String> {
         if files.is_empty() {
             vec![dir.to_string()]
         } else {
-            files.iter().map(|file| format!("{dir}/{file}")).collect()
+            files.iter().map(|file| file.path.clone()).collect()
         }
     };
     if let Some(replace) = &step.replace {
@@ -605,28 +706,26 @@ fn expected_in_tree(step: &Step, shape: Option<&Shape>) -> Vec<DirtyPath> {
     }
     if let Some(trash) = &step.trash {
         let files = match shape {
-            Some(Shape::Trash { files, .. }) => under(&trash.path, files),
+            Some(Shape::Trash { bases, .. }) => under(&trash.path, bases),
             _ => vec![trash.path.clone()],
         };
         return files.into_iter().map(gone).collect();
     }
     if let Some(moved) = &step.r#move {
-        let files: &[String] = match shape {
-            Some(Shape::Move { files, .. }) => files,
+        let files: &[Base] = match shape {
+            Some(Shape::Move { bases, .. }) => bases,
             _ => &[],
         };
         // Into another tree, only where it came from is this tree's.
-        let here = moved.to_tree.is_empty();
-        let to = if here {
-            under(&moved.to, files)
+        let from = under(&moved.from, files);
+        let to: Vec<String> = if moved.to_tree.is_empty() {
+            from.iter()
+                .map(|path| format!("{}{}", moved.to, &path[moved.from.len()..]))
+                .collect()
         } else {
             Vec::new()
         };
-        return under(&moved.from, files)
-            .into_iter()
-            .chain(to)
-            .map(gone)
-            .collect();
+        return from.into_iter().chain(to).map(gone).collect();
     }
     Vec::new()
 }
@@ -649,9 +748,19 @@ pub fn content_for<'a>(step: &Step, replanned: &'a Shape) -> Option<&'a Shape> {
 /// (a file's bytes, a new directory's files) the plan's step for it,
 /// `shape`: none when the step writes content and no plan has it.
 pub fn operation_of(step: &Step, shape: Option<&Shape>) -> Option<Operation> {
+    let based = |bases: &[DirtyPath]| -> Vec<Base> {
+        bases
+            .iter()
+            .map(|base| Base {
+                path: base.path.clone(),
+                oid: base.oid.clone(),
+            })
+            .collect()
+    };
     if let Some(trash) = &step.trash {
         return Some(Operation::Trash {
             path: trash.path.clone(),
+            bases: Some(based(&trash.bases)),
         });
     }
     if let Some(moved) = &step.r#move {
@@ -659,10 +768,34 @@ pub fn operation_of(step: &Step, shape: Option<&Shape>) -> Option<Operation> {
             from: moved.from.clone(),
             to: moved.to.clone(),
             into: (!moved.to_tree.is_empty()).then(|| moved.to_tree.clone()),
+            bases: based(&moved.bases),
         });
     }
     if step.purge.is_some() {
         return Some(Operation::Purge);
+    }
+    // A file written is made over what the INTENT was decided on and
+    // carries the ids the intent recorded, not a re-plan's: a retry whose
+    // file changed since is refused stale.
+    if let (
+        Some(replace),
+        Some(Shape::Replace {
+            path,
+            bytes,
+            executable,
+            ..
+        }),
+    ) = (&step.replace, shape)
+    {
+        return Some(Operation::Replace {
+            put: Put {
+                path: path.clone(),
+                bytes: bytes.clone(),
+                executable: *executable,
+            },
+            base_oid: replace.base_oid.clone(),
+            new_oid: replace.new_oid.clone(),
+        });
     }
     operation(shape?)
 }

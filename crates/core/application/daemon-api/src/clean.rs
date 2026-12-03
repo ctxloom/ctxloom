@@ -33,25 +33,29 @@ const VERB: &str = "clean";
 /// What a clean of `report`'s present targets is, each relative to its
 /// tree: none present, nothing; one, a lone trash; several, the sequence of
 /// their trashes (kept: it purges no slot of its own).
-pub(crate) fn shape_of(report: &CleanReport) -> Option<Shape> {
-    let mut trashes: Vec<Shape> = report
-        .targets
-        .iter()
-        .filter(|target| target.present)
-        .map(|target| Shape::Trash {
-            path: target
-                .rel
-                .strip_prefix(".ctxloom/")
-                .unwrap_or(&target.rel)
-                .to_string(),
-            files: Vec::new(),
-        })
-        .collect();
-    match trashes.len() {
+pub(crate) fn shape_of(
+    report: &CleanReport,
+    cache: &dyn ctxloom_ports::ProjectCache,
+) -> Result<Option<Shape>, ApiError> {
+    let mut trashes = Vec::new();
+    for target in report.targets.iter().filter(|target| target.present) {
+        let path = target
+            .rel
+            .strip_prefix(".ctxloom/")
+            .unwrap_or(&target.rel)
+            .to_string();
+        // The files it holds as they are read now: what the trash is
+        // refused over if anything else is there when it is made.
+        let bases = cache
+            .identify(&path)
+            .map_err(|failure| ApiError::diagnosed(failure.as_ref()))?;
+        trashes.push(Shape::Trash { path, bases });
+    }
+    Ok(match trashes.len() {
         0 => None,
         1 => trashes.pop(),
         _ => Some(Shape::Sequence(trashes)),
-    }
+    })
 }
 
 /// `report` as `Clean` answers it: its targets present, each target as the
@@ -108,9 +112,16 @@ impl<E: Edge + 'static> Api<E> {
         let caches = self.caches.as_ref().ok_or_else(|| ApiError::Failed {
             detail: "this daemon cleans no cache".to_string(),
         })?;
-        let report = Cleaner::new(caches.cache(landing.site.tree()))
-            .clean(false)
-            .map_err(|error| ApiError::diagnosed(&error))?;
+        // The cache port is not `Send`: held only until the report and the
+        // files it names are read, never across an await.
+        let (report, shape) = {
+            let cache = caches.cache(landing.site.tree());
+            let report = Cleaner::new(Arc::clone(&cache))
+                .clean(false)
+                .map_err(|error| ApiError::diagnosed(&error))?;
+            let shape = shape_of(&report, cache.as_ref())?;
+            (report, shape)
+        };
         let known = (!request.request_id.is_empty())
             .then(|| observations.known(&request.request_id))
             .flatten();
@@ -121,7 +132,6 @@ impl<E: Edge + 'static> Api<E> {
                 ..response(&report, true)
             });
         }
-        let shape = shape_of(&report);
         if request.validate_only || shape.is_none() {
             return Ok(v1::CleanResponse {
                 notices,

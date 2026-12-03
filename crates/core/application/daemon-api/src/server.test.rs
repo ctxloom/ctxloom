@@ -1871,6 +1871,10 @@ impl ctxloom_ports::ProjectCache for NoCache {
         Ok(None)
     }
 
+    fn identify(&self, _: &str) -> Result<Vec<ctxloom_ports::Base>, ctxloom_ports::Failure> {
+        Ok(Vec::new())
+    }
+
     fn remove(&self, _: &str) -> Result<(), ctxloom_ports::Failure> {
         Ok(())
     }

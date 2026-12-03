@@ -783,7 +783,15 @@ pub fn library_refusal(rejection: &library_tree::LibraryTreeRejection) -> ApiRef
     }
     match rejection.clone() {
         Why::PlanRejected { code, args } => typed(&library_tree::PlanRejected { code, args }),
-        Why::PlanStale { path, seen, now } => typed(&library_tree::PlanStale { path, seen, now }),
+        Why::PlanStale {
+            path,
+            expected,
+            found,
+        } => typed(&library_tree::PlanStale {
+            path,
+            expected,
+            found,
+        }),
         Why::ResourceExists { path } => typed(&library_tree::ResourceExists { path }),
         Why::NoSuchResource { path } => typed(&library_tree::NoSuchResource { path }),
         Why::BuiltinReadOnly { bundle } => typed(&library_tree::BuiltinReadOnly { bundle }),

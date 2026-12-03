@@ -11,6 +11,7 @@ publish.workspace = true
 coded-diagnostic.workspace = true
 ctxloom-ports.workspace = true
 file-system.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 file-system = { workspace = true, features = ["test-support"] }

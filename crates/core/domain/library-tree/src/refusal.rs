@@ -48,8 +48,17 @@ impl TryFrom<&TypedRefusal> for LibraryTreeRejection {
     type Error = NotOurs;
 
     fn try_from(refusal: &TypedRefusal) -> Result<Self, NotOurs> {
-        if let Some(PlanStale { path, seen, now }) = refusal.object() {
-            return Ok(LibraryTreeRejection::PlanStale { path, seen, now });
+        if let Some(PlanStale {
+            path,
+            expected,
+            found,
+        }) = refusal.object()
+        {
+            return Ok(LibraryTreeRejection::PlanStale {
+                path,
+                expected,
+                found,
+            });
         }
         if let Some(ResourceExists { path }) = refusal.object() {
             return Ok(LibraryTreeRejection::ResourceExists { path });

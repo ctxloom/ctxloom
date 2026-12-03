@@ -2,7 +2,8 @@
 //! an MCP server's header, a settings file's `env`) is sealed to the key of
 //! the PROJECT it belongs to, so no event, log or store reader sees it in the
 //! clear (owner rulings 2026-11-25 and 2026-11-27: one key per project, held
-//! by the daemon, from that project's `.env`). The key is the consuming
+//! by the daemon, generated and kept by ctxloom; no project file is a key
+//! source). The key is the consuming
 //! code's to give: this port is what the core asks of it, and an adapter
 //! holds the keys. The `field` names what a value is for (a variable's name,
 //! a server's header) and is bound to the sealed value, so it cannot be moved
@@ -92,16 +93,11 @@ impl fmt::Debug for KeySet {
     }
 }
 
-/// What the application knows of a project that its keys depend on: where its
-/// live `.env` is (the registered root, which a git worktree shares with its
-/// primary checkout) and whether the user trusts it.
+/// What the application knows of a project that its key depends on: its id,
+/// which names the directory of the key ctxloom generates for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectEvidence {
-    /// The project's id, which names the directory of the key ctxloom
-    /// generates for it.
     pub project_id: String,
-    pub root: String,
-    pub trusted: bool,
 }
 
 /// Where the application learns of a project (by harp or id): none for one
@@ -110,10 +106,9 @@ pub trait ProjectFacts: Send + Sync {
     fn evidence(&self, project: &str) -> Option<ProjectEvidence>;
 }
 
-/// A project's seal keys: the driven adapter gives the key ctxloom generated
-/// and keeps for the project, at its first sealing, unless the project's
-/// trusted `.env` names its own (which overrides it). A key that cannot be had
-/// or made refuses (a [`SealingError`] naming the project, never a key).
+/// A project's seal key: the driven adapter gives the key ctxloom generated
+/// and keeps for the project, at its first sealing. No file of the project is
+/// a key source. A key that cannot be had or made refuses (a [`SealingError`] naming the project, never a key).
 pub trait ProjectSecrets: Send + Sync {
     fn key_set(&self, project: &str, evidence: &ProjectEvidence) -> Result<KeySet, SealingError>;
 }
@@ -135,15 +130,26 @@ pub trait KeysSeen: Send + Sync {
 /// Why a value could not be sealed or opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SealingError {
-    /// The project has no seal key that can be read (a key set from a
-    /// `.env` that is not usable): nothing can be sealed or opened, and
-    /// nothing is sent in the clear instead.
+    /// The project has no seal key that can be had (it is not registered):
+    /// nothing can be sealed or opened, and nothing is sent in the clear
+    /// instead.
     NoKey { project: String, file: String },
-    /// The key given is not a key: the project and its file, never the value.
+    /// The stored key is not a key: the project and the stored key's path,
+    /// never the value.
     BadKey { project: String, file: String },
-    /// The value was sealed to a key the project's set does not hold (its
-    /// `.env` lost or replaced it): the key's id and the project.
+    /// The value was sealed to a key the project's set does not hold (the
+    /// stored key was replaced): the key's id and the project.
     UnknownKey { project: String, key_id: String },
+    /// The project is not registered with the daemon, or its record holds no
+    /// id, so it has no key to be had: the project as it was named.
+    Unregistered { project: String },
+    /// An export would overwrite a file: it is never overwritten.
+    KeyFileExists { file: String },
+    /// An import names a key other than the one the project has: the project.
+    KeyConflict { project: String },
+    /// A key file could not be written, or read, or is no key: the file and
+    /// why, never a value.
+    KeyFile { file: String, ext_err_txt: String },
     /// The sealing itself failed.
     Seal { field: String, ext_err_txt: String },
     /// The value did not open: another key, another field, or damage.
@@ -164,6 +170,10 @@ impl Diagnostic for SealingError {
             SealingError::NoKey { .. } => code!("sealing-no-key"),
             SealingError::BadKey { .. } => code!("sealing-bad-key"),
             SealingError::UnknownKey { .. } => code!("sealing-unknown-key"),
+            SealingError::Unregistered { .. } => code!("sealing-unregistered"),
+            SealingError::KeyFileExists { .. } => code!("sealing-key-file-exists"),
+            SealingError::KeyConflict { .. } => code!("sealing-key-conflict"),
+            SealingError::KeyFile { .. } => code!("sealing-key-file"),
             SealingError::Seal { .. } => code!("sealing-seal"),
             SealingError::Open { .. } => code!("sealing-open"),
         }
@@ -177,6 +187,13 @@ impl Diagnostic for SealingError {
                     ("file", file.clone().into()),
                 ]
             }
+            SealingError::Unregistered { project } => vec![("project", project.clone().into())],
+            SealingError::KeyFileExists { file } => vec![("file", file.clone().into())],
+            SealingError::KeyConflict { project } => vec![("project", project.clone().into())],
+            SealingError::KeyFile { file, ext_err_txt } => vec![
+                ("file", file.clone().into()),
+                ("ext_err_txt", ext_err_txt.clone().into()),
+            ],
             SealingError::UnknownKey { project, key_id } => vec![
                 ("project", project.clone().into()),
                 ("key_id", key_id.clone().into()),
@@ -222,7 +239,7 @@ impl Sealing for TestSealing {
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let project = "calm-otter".to_string();
-    let file = "/work/demo/.env".to_string();
+    let file = "/home/u/.ctxloom/keys/p-1/seal.key".to_string();
     let field = "ANTHROPIC_API_KEY".to_string();
     let ext_err_txt = "authentication failed".to_string();
     vec![
@@ -237,6 +254,19 @@ pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(SealingError::UnknownKey {
             project,
             key_id: "k-1a2b3c4d".to_string(),
+        }),
+        Box::new(SealingError::Unregistered {
+            project: "calm-otter".to_string(),
+        }),
+        Box::new(SealingError::KeyFileExists {
+            file: "/home/u/p-1.key".to_string(),
+        }),
+        Box::new(SealingError::KeyConflict {
+            project: "calm-otter".to_string(),
+        }),
+        Box::new(SealingError::KeyFile {
+            file: "/home/u/p-1.key".to_string(),
+            ext_err_txt: "not 64 hexadecimal digits".to_string(),
         }),
         Box::new(SealingError::Seal {
             field: field.clone(),

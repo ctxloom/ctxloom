@@ -925,15 +925,15 @@ async fn a_fresh_daemon_holds_the_library_trees_observed_before_its_first_round(
             Box::new(|_| {}),
         )
     });
-    let token = || {
+    let etag = || {
         folds
             .checkouts
             .checkouts()
-            .token(&tree.root(), "config.yaml")
+            .etag(&tree.root(), "config.yaml")
     };
-    assert_eq!(token(), None, "nothing folded yet");
+    assert_eq!(etag(), None, "nothing folded yet");
     daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
-    assert_eq!(token(), Some(0), "the tree is held at the start");
+    assert!(etag().is_some(), "the tree is held at the start");
 }
 
 // The owner's condition on a FRESH daemon: every read model it plans and

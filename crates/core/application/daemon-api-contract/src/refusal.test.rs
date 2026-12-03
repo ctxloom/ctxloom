@@ -319,8 +319,8 @@ fn a_library_refusal_travels_as_the_domains_own_and_comes_back_by_its_type() {
     for rejection in [
         Why::PlanStale {
             path: "p".to_string(),
-            seen: 1,
-            now: 2,
+            expected: "a".to_string(),
+            found: "b".to_string(),
         },
         Why::ResourceExists {
             path: "p".to_string(),

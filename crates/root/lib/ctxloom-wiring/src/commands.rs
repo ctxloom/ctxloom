@@ -234,6 +234,7 @@ impl Extension for Commands {
         nouns.extend(surface_cli::nouns());
         nouns.extend(setup_cli::nouns());
         nouns.extend(container_cli::nouns());
+        nouns.extend(crate::keys::nouns());
         nouns.extend(sessions::nouns());
         nouns.push(crate::daemon::cli::noun());
         nouns.push(crate::daemon::shutdown::noun());
@@ -368,6 +369,9 @@ impl Commands {
         }
         if noun == "container" {
             return crate::isolation::container(&self.env, call, catalog, out);
+        }
+        if noun == crate::keys::NOUN {
+            return self.key(call, out);
         }
         if noun == sessions::TRUST_NOUN {
             return self.trust(call, catalog, out, err);

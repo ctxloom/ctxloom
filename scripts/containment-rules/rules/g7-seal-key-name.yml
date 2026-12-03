@@ -1,0 +1,12 @@
+id: G7-seal-key-name
+language: rust
+severity: error
+message: A seal-key variable name is spelled outside run-ports' notice detector.
+note: r11 section 7, G7 (`CTXLOOM_SEAL_KEY`, `CTXLOOM_SEAL_KEY_PREVIOUS`). The `.env` is no key source; only the notice's detector names them, and tests.
+rule:
+  any:
+    - kind: string_literal
+    - kind: raw_string_literal
+  regex: 'CTXLOOM_SEAL_KEY'
+  not:
+    matches: in-test-code

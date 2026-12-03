@@ -116,7 +116,9 @@ impl ExitClass for RunError {
             RunError::Sealing(error)
                 if matches!(
                     **error,
-                    run_ports::SealingError::NoKey { .. } | run_ports::SealingError::BadKey { .. }
+                    run_ports::SealingError::NoKey { .. }
+                        | run_ports::SealingError::Unregistered { .. }
+                        | run_ports::SealingError::BadKey { .. }
                 ) =>
             {
                 Exit::REFUSED

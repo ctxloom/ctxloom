@@ -6,6 +6,8 @@ use angzarr_embedded::testing::{Harness, Samples};
 use angzarr_embedded::v1::{event_page, Cover, EventPage, Uuid};
 use angzarr_embedded::{Any, Registry, Stream};
 
+use prost::Message;
+
 use super::{session_upcaster, INFORM_RECAST_NOTE, RECAST_TITLE_ATTEMPT};
 use crate::{
     failures_for, Delivery, MessageSent, SendMessage, SessionAggregate, SessionEvent, TitleFailed,
@@ -268,4 +270,25 @@ fn current_versions_come_back_byte_identical() {
     });
     sent.value.extend_from_slice(&[0x78, 0x01]);
     assert_eq!(super::message_sent().recast(&sent).unwrap(), sent);
+}
+
+// A stamp-less payload of the typed shape keeps what it holds: read as version
+// 0, a retryable second attempt is still a retryable second attempt.
+#[test]
+fn a_typed_title_failed_read_as_version_zero_keeps_its_kind_and_attempt() {
+    let typed = any_of(&sessions_proto::v1::TitleFailed {
+        retitle: RETITLE.to_string(),
+        reason: REASON.to_string(),
+        attempt: 2,
+        kind: sessions_proto::v1::TitleFailureKind::Retryable.into(),
+        inputs: "names".to_string(),
+    });
+    let read = super::title_failed().recast(&typed).unwrap();
+    let read = sessions_proto::v1::TitleFailed::decode(&read.value[..]).unwrap();
+    assert_eq!(read.attempt, 2);
+    assert_eq!(
+        read.kind,
+        i32::from(sessions_proto::v1::TitleFailureKind::Retryable)
+    );
+    assert_eq!(read.inputs, "names");
 }

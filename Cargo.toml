@@ -316,20 +316,20 @@ debug = 0
 # TEMPORARY, until the rust-support pin moves past the Windows fixture-program form (branch
 # feat/fixture-windows): every crate of that repository at one commit, a23f001 plus that change.
 [patch."https://github.com/benjaminabbitt/rust-support"]
-cli-support = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-coded-diagnostic = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-duration-text = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-exit-code = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-file-lock = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-file-system = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-fixture-program = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-fnv-hash = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-os = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-presentation = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-process-env = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-project-dir = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-run-within = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-secret-mask = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-test-dir = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-tidemark = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
-tidemark-prost = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "d57a7e30ba4ce5a2de8e65f1a0c6744e3d9c91c3" }
+cli-support = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+coded-diagnostic = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+duration-text = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+exit-code = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+file-lock = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+file-system = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+fixture-program = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+fnv-hash = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+os = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+presentation = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+process-env = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+project-dir = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+run-within = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+secret-mask = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+test-dir = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+tidemark = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }
+tidemark-prost = { git = "https://www.github.com/benjaminabbitt/rust-support", rev = "b8044aae760620f3ee55af6205c74507abf960d4" }

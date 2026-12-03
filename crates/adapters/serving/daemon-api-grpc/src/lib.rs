@@ -47,6 +47,29 @@ use tonic::{Code, Request, Response, Status};
 /// How many of a watched run's events wait for its caller to read them.
 const WATCH_BUFFER: usize = 16;
 
+/// How many watch streams (`WatchRun`, `WatchLibrary`, `WatchSession`,
+/// `WatchTop`) one principal may hold open at once. Each costs a task and a
+/// buffer for as long as it is held, so a caller that opens them without
+/// ending any is refused, not served until the daemon is out of memory. Sixty
+/// four is far above what a person's terminals and the agents they host hold
+/// (a `top`, a watch per hosted session and per run) and far below what
+/// exhausts a daemon. The one principal this service admits is the user
+/// ([`UserGate`]): the cap is the user's, and a service that admits more
+/// principals counts each separately.
+pub const MAX_WATCHES_PER_PRINCIPAL: usize = 64;
+
+/// The most bytes a request to the `Ctxloom` service may hold; past it a
+/// request is refused before it is decoded (and after the gate has
+/// authenticated it). The largest requests are a library write's document,
+/// an import and a launch's environment and prompt; tonic's own default is
+/// this value, stated so that a change of tonic's default does not change the
+/// daemon's.
+pub const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
+
+/// What a watch refused past the cap says. It names the limit, never a
+/// caller.
+const WATCH_LIMIT_MESSAGE: &str = "too many watches are open; end one and ask again";
+
 /// The application's wait, on this runtime's timer.
 struct TokioTimer;
 
@@ -66,11 +89,23 @@ pub use daemon_proto::service::ctxloom_server::SERVICE_NAME;
 /// every request admitted before it reaches a handler or the generated
 /// UNIMPLEMENTED.
 pub fn service(calls: Arc<dyn Calls>, gate: UserGate) -> Gated<Warned<CtxloomServer<Served>>> {
+    service_limited(calls, gate, MAX_WATCHES_PER_PRINCIPAL)
+}
+
+/// [`service`] with at most `watches` watch streams open at once (a test's
+/// small cap; the daemon's is [`MAX_WATCHES_PER_PRINCIPAL`]).
+pub fn service_limited(
+    calls: Arc<dyn Calls>,
+    gate: UserGate,
+    watches: usize,
+) -> Gated<Warned<CtxloomServer<Served>>> {
     Gated {
         inner: Warned {
             inner: CtxloomServer::new(Served {
                 calls: Arc::clone(&calls),
-            }),
+                watches: Arc::new(tokio::sync::Semaphore::new(watches)),
+            })
+            .max_decoding_message_size(MAX_REQUEST_BYTES),
             calls,
         },
         gate: Arc::new(gate),
@@ -176,6 +211,9 @@ pub fn warn(headers: &mut http::HeaderMap, warnings: &[v1::Notice]) {
 /// The `Ctxloom` service's handlers.
 pub struct Served {
     calls: Arc<dyn Calls>,
+    /// The places of the open watch streams: one is taken before a watch is
+    /// asked of the use case and given back when its task ends.
+    watches: Arc<tokio::sync::Semaphore>,
 }
 
 /// A gRPC service `inner` behind the user bearer: a request is handed on
@@ -271,7 +309,9 @@ pub fn run_service(
         inner: Warned {
             inner: CtxloomServer::new(Served {
                 calls: Arc::clone(&calls),
-            }),
+                watches: Arc::new(tokio::sync::Semaphore::new(MAX_WATCHES_PER_PRINCIPAL)),
+            })
+            .max_decoding_message_size(MAX_REQUEST_BYTES),
             calls,
         },
         gate: Arc::new(gate),
@@ -461,6 +501,15 @@ const APPROVAL_READS: &[&str] = &["pending-approvals"];
 const TRUST_READS: &[&str] = &["trust-index"];
 
 impl Served {
+    /// A place for one more watch stream, or the refusal that the cap is
+    /// reached. Taken before the watch is asked of the use case, held by the
+    /// task that serves it.
+    fn watch_place(&self) -> Result<tokio::sync::OwnedSemaphorePermit, Status> {
+        Arc::clone(&self.watches)
+            .try_acquire_owned()
+            .map_err(|_| infrastructure(Infrastructure::Exhausted, WATCH_LIMIT_MESSAGE))
+    }
+
     /// [`Served::answer`], the answer's `NOTICE_METADATA` carrying how
     /// current it is when a projection it reads (`reads`, by name) is behind
     /// ([`Calls::as_of`]), and nothing otherwise.
@@ -784,6 +833,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::WatchRunRequest>,
     ) -> Result<Response<BoxStream<v1::RunEvent>>, Status> {
+        let place = self.watch_place()?;
         let mut events = self
             .answer(request, |calls, message| async move {
                 calls.watch_run(message).await
@@ -792,6 +842,7 @@ impl Ctxloom for Served {
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
         tokio::spawn(async move {
+            let _place = place;
             loop {
                 let next = tokio::select! {
                     next = events.next_event() => next,
@@ -813,6 +864,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::WatchLibraryRequest>,
     ) -> Result<Response<BoxStream<v1::LibraryChange>>, Status> {
+        let place = self.watch_place()?;
         let mut tail = self
             .answer(request, |calls, message| async move {
                 calls.watch_library(message).await
@@ -821,6 +873,7 @@ impl Ctxloom for Served {
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
         tokio::spawn(async move {
+            let _place = place;
             loop {
                 let changes = tokio::select! {
                     changes = tail.next_changes() => changes,
@@ -844,6 +897,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::WatchSessionRequest>,
     ) -> Result<Response<BoxStream<v1::SessionSignal>>, Status> {
+        let place = self.watch_place()?;
         let mut tail = self
             .answer(request, |calls, message| async move {
                 calls.watch_session(message).await
@@ -852,6 +906,7 @@ impl Ctxloom for Served {
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
         tokio::spawn(async move {
+            let _place = place;
             loop {
                 let keepalive = tail.keepalive();
                 let signal = tokio::select! {
@@ -876,6 +931,7 @@ impl Ctxloom for Served {
         &self,
         request: Request<v1::WatchTopRequest>,
     ) -> Result<Response<BoxStream<v1::TopEvent>>, Status> {
+        let place = self.watch_place()?;
         let mut events = self
             .answer(request, |calls, message| async move {
                 calls.watch_top(message).await
@@ -884,6 +940,7 @@ impl Ctxloom for Served {
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
         tokio::spawn(async move {
+            let _place = place;
             loop {
                 let next = tokio::select! {
                     next = events.next_event(&TokioTimer) => next,

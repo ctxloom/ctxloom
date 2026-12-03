@@ -238,6 +238,9 @@ install when="":
     program="$lib/ctxloom"
     wrapper="$HOME/.local/bin/ctxloom"
     mkdir -p "$lib" "$HOME/.local/bin"
+    # The daemon's binary leads every child's PATH: nobody but its owner may
+    # write its directory, whatever umask made it (a 002 umask makes 775).
+    chmod 0755 "$lib"
     if cmp -s "$built" "$program"; then
         echo "ok   unchanged $program"
     else

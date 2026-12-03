@@ -82,6 +82,7 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
             "ctxloom-compose-scan",
             "ctxloom-compose-devcontainer-ambiguous",
             "ctxloom-compose-devcontainer-unreadable",
+            "ctxloom-compose-hook-input-too-large",
             "ctxloom-compose-held-set-aside",
         ]
     );

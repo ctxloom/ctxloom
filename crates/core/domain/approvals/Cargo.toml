@@ -20,6 +20,9 @@ scheduler.workspace = true
 serde_json.workspace = true
 # The input's SHA-256, journaled beside its excerpt.
 sha2.workspace = true
+# An excerpt's free text is masked before it is journaled, with the one
+# mask every recorded tool text already goes through (pure, no I/O).
+secret-mask.workspace = true
 # An ask's stream root is the UUIDv5 of its asking session and its key; a
 # name's claim, the UUIDv5 of its resource name (sessions::root_of).
 sessions.workspace = true

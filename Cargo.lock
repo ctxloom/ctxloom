@@ -431,6 +431,7 @@ dependencies = [
  "coded-diagnostic",
  "mutants",
  "scheduler",
+ "secret-mask",
  "serde_json",
  "sessions",
  "sha2 0.10.9",

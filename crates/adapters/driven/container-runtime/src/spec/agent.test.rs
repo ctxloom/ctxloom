@@ -1,0 +1,481 @@
+//! The agent's spec: a mount plan rendered to the engine's argv, and the
+//! proofs `validate` makes on that argv. Every plan here is the planner's own
+//! output over a fake host tree; a violation is a plan edited by hand.
+
+use std::path::PathBuf;
+
+use coded_diagnostic::Diagnostic;
+use isolation_ports::{
+    plan, Access, Chosen, FakeTree, GitLayer, HomeView, ImplicitMount, LayerAt, LayerMounts, Mask,
+    MaskShape, MountKind as Kind, MountLayer, MountPlan, PlanInput, PlannedMount, ProjectMaps,
+    Protected, RunShape, SensitiveSet, UserMap,
+};
+
+use super::*;
+use crate::spec::{Flavour, Violation, Why};
+
+const HOME: &str = "/h/.ctxloom";
+const PATTERNS: [&str; 5] = ["/cache", "/sessions", "/project-id", "/state", "*.lock"];
+
+fn sensitive() -> SensitiveSet {
+    SensitiveSet {
+        files: [
+            "ctxloom.db",
+            "ctxloom.db-wal",
+            "ctxloom.db-shm",
+            "config.yaml",
+        ]
+        .iter()
+        .map(|n| format!("{HOME}/{n}"))
+        .collect(),
+        dirs: ["keys", "daemon"]
+            .iter()
+            .map(|n| format!("{HOME}/{n}"))
+            .collect(),
+    }
+}
+
+fn tree(project: &str) -> FakeTree {
+    let mut tree = FakeTree::new()
+        .dir(&format!("{project}/.git/hooks"))
+        .dir(&format!("{project}/.ctxloom/cache"))
+        .dir(&format!("{project}/.ctxloom/state"))
+        .file(&format!("{project}/.ctxloom/project-id"), "calm-otter")
+        .dir(&format!("{HOME}/keys"))
+        .dir(&format!("{HOME}/daemon"));
+    for file in [
+        "ctxloom.db",
+        "ctxloom.db-wal",
+        "ctxloom.db-shm",
+        "config.yaml",
+    ] {
+        tree = tree.file(&format!("{HOME}/{file}"), "x");
+    }
+    tree
+}
+
+fn map(host: &str, access: Access, home: HomeView) -> UserMap {
+    UserMap::chosen_in_home_layer(host.to_string(), None, access, home)
+}
+
+/// The planner's plan and the choices it was made from.
+fn planned(tree: &FakeTree, project: &str, maps: Vec<UserMap>) -> (MountPlan, Chosen) {
+    let implicit = vec![ImplicitMount {
+        host: project.to_string(),
+        access: Access::Rw,
+    }];
+    let layers = LayerMounts::ask(
+        &[&GitLayer as &dyn MountLayer],
+        &LayerAt {
+            implicit: &implicit,
+        },
+        tree,
+    )
+    .expect("layers");
+    let chosen = Chosen {
+        maps: ProjectMaps::of(maps),
+        layers,
+    };
+    let set = sensitive();
+    let mounts = plan(
+        &PlanInput {
+            run: RunShape::Project { project },
+            chosen: &chosen,
+            private_state: &PATTERNS,
+            sensitive: &set,
+            home: HOME,
+        },
+        tree,
+    )
+    .expect("plan");
+    (mounts, chosen)
+}
+
+fn agent_of(cli: Cli, plan: MountPlan) -> Result<ContainerSpec, SpecRefusal> {
+    ContainerSpec::agent(AgentSpec {
+        cli,
+        ownership: Ownership::Rootless,
+        user: Ids {
+            uid: 1000,
+            gid: 1000,
+        },
+        selinux_enforcing: false,
+        name: "ctxloom-amber-owl".to_string(),
+        run: "run1".to_string(),
+        session: "sess1".to_string(),
+        home: HOME.to_string(),
+        image: "ctxloom-agent:latest".to_string(),
+        workdir: "/w/p".to_string(),
+        program: "/ctxloom".to_string(),
+        args: vec![],
+        env: vec!["HOME".to_string()],
+        plan,
+        cover: Some(PathBuf::from(format!("{HOME}/daemon/cover"))),
+        interactive: true,
+        tty: false,
+    })
+}
+
+fn agent(cli: Cli, plan: &MountPlan) -> ContainerSpec {
+    agent_of(cli, plan.clone()).expect("a spec")
+}
+
+fn check(cli: Cli, plan: &MountPlan, chosen: &Chosen) -> Result<(), Violation> {
+    agent(cli, plan).validate(chosen, &Protected::of_plan(plan, HOME))
+}
+
+fn why(result: Result<(), Violation>) -> Why {
+    result.expect_err("refused").why
+}
+
+fn argv(cli: Cli, plan: &MountPlan) -> String {
+    agent(cli, plan).argv(Flavour::Linux).as_slice().join(" ")
+}
+
+fn without(plan: &MountPlan, dst: &str) -> MountPlan {
+    let mut edited = plan.clone();
+    edited.mounts.retain(|m| m.dst != dst);
+    edited
+}
+
+fn mount_at<'a>(plan: &'a mut MountPlan, dst: &str) -> &'a mut PlannedMount {
+    plan.mounts
+        .iter_mut()
+        .find(|m| m.dst == dst)
+        .expect("mount")
+}
+
+// ---- rendering ---------------------------------------------------------
+
+#[test]
+fn a_plan_renders_every_mount_ro_where_planned_and_validates_on_both_clis() {
+    let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    for cli in [Cli::Podman, Cli::Docker] {
+        let text = argv(cli, &plan);
+        assert!(
+            text.contains("--mount type=bind,src=/w/p,dst=/w/p -"),
+            "{text}"
+        );
+        assert!(
+            text.contains("--mount type=bind,src=/w/p/.ctxloom/cache,dst=/w/p/.ctxloom/cache,ro"),
+            "{text}"
+        );
+        assert_eq!(check(cli, &plan, &chosen), Ok(()), "{cli:?}");
+    }
+}
+
+#[test]
+fn the_env_names_are_rendered_without_values_and_the_create_flags_follow() {
+    let (plan, _) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let text = argv(Cli::Podman, &plan);
+    assert!(text.contains(" -e HOME "), "{text}");
+    assert!(text.contains(" -i "), "{text}");
+    assert!(text.ends_with("ctxloom-agent:latest /ctxloom"), "{text}");
+}
+
+#[test]
+fn podman_renders_one_mask_option_with_the_container_paths() {
+    let (plan, chosen) = planned(&tree("/h"), "/h", vec![]);
+    let text = argv(Cli::Podman, &plan);
+    let list: Vec<String> = plan.masks.iter().map(|m| m.dst.clone()).collect();
+    assert_eq!(text.matches("--security-opt mask=").count(), 1, "{text}");
+    assert!(
+        text.contains(&format!("--security-opt mask={}", list.join(":"))),
+        "{text}"
+    );
+    assert!(!text.contains("type=tmpfs"));
+    assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
+}
+
+#[test]
+fn docker_renders_a_cover_file_bind_for_a_file_and_a_readonly_tmpfs_for_a_directory() {
+    let (plan, chosen) = planned(&tree("/h"), "/h", vec![]);
+    let text = argv(Cli::Docker, &plan);
+    assert!(!text.contains("mask="), "{text}");
+    assert!(
+        text.contains(&format!(
+            "--mount type=bind,src={HOME}/daemon/cover,dst={HOME}/ctxloom.db,ro"
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("--mount type=tmpfs,dst={HOME}/keys,readonly")),
+        "{text}"
+    );
+    assert_eq!(check(Cli::Docker, &plan, &chosen), Ok(()));
+}
+
+#[test]
+fn the_discovery_file_is_masked_through_its_directory_on_both_clis() {
+    let (plan, _) = planned(&tree("/h"), "/h", vec![]);
+    for cli in [Cli::Podman, Cli::Docker] {
+        let text = argv(cli, &plan);
+        assert!(text.contains(&format!("{HOME}/daemon")), "{text}");
+        assert!(!text.contains("daemon.discovery"), "{text}");
+    }
+}
+
+#[test]
+fn a_mask_path_with_a_colon_is_refused_on_podman() {
+    let (mut plan, _) = planned(&tree("/w/p"), "/w/p", vec![]);
+    plan.masks.push(Mask {
+        dst: "/odd:path".to_string(),
+        shape: MaskShape::Dir,
+    });
+    let err = agent_of(Cli::Podman, plan.clone()).expect_err("unrenderable");
+    assert_eq!(err.code(), "container-runtime-mask-path-unrenderable");
+    assert!(agent_of(Cli::Docker, plan).is_ok());
+}
+
+#[test]
+fn a_file_mask_on_docker_without_a_cover_file_is_refused() {
+    let (plan, _) = planned(&tree("/h"), "/h", vec![]);
+    let spec = ContainerSpec::agent(AgentSpec {
+        cover: None,
+        ..agent_fields(Cli::Docker, plan)
+    });
+    assert_eq!(
+        spec.expect_err("no cover").code(),
+        "container-runtime-mask-cover-missing"
+    );
+}
+
+fn agent_fields(cli: Cli, plan: MountPlan) -> AgentSpec {
+    AgentSpec {
+        cli,
+        ownership: Ownership::Rootless,
+        user: Ids {
+            uid: 1000,
+            gid: 1000,
+        },
+        selinux_enforcing: false,
+        name: "n".to_string(),
+        run: "r".to_string(),
+        session: "s".to_string(),
+        home: HOME.to_string(),
+        image: "i".to_string(),
+        workdir: "/w/p".to_string(),
+        program: "/p".to_string(),
+        args: vec![],
+        env: vec![],
+        plan,
+        cover: None,
+        interactive: false,
+        tty: false,
+    }
+}
+
+// ---- the proofs ---------------------------------------------------------
+
+#[test]
+fn a_src_that_is_not_canonical_is_refused() {
+    let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    mount_at(&mut plan, "/w/p").src = "/w//p/".to_string();
+    assert_eq!(
+        why(check(Cli::Podman, &plan, &chosen)),
+        Why::SourceNotCanonical
+    );
+}
+
+#[test]
+fn a_mapped_mount_without_a_user_map_is_refused_and_a_layer_mount_without_a_declaration_is_refused()
+{
+    let t = tree("/w/lp")
+        .dir("/data")
+        .file("/w/lp/.git", "gitdir: /r/.git\n")
+        .dir("/r/.git/hooks");
+    let (plan, chosen) = planned(
+        &t,
+        "/w/lp",
+        vec![map("/data", Access::Ro, HomeView::Masked)],
+    );
+    assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
+    let no_maps = Chosen {
+        maps: ProjectMaps::empty(),
+        layers: chosen.layers.clone(),
+    };
+    assert_eq!(
+        why(check(Cli::Podman, &plan, &no_maps)),
+        Why::MountNotChosen
+    );
+    let no_layers = Chosen {
+        maps: chosen.maps.clone(),
+        layers: LayerMounts::empty(),
+    };
+    assert_eq!(
+        why(check(Cli::Podman, &plan, &no_layers)),
+        Why::MountNotChosen
+    );
+}
+
+#[test]
+fn a_rendered_argv_missing_an_overlay_for_a_protected_path_under_a_mount_is_refused() {
+    let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let edited = without(&plan, "/w/p/.ctxloom/state");
+    let spec = agent(Cli::Podman, &edited);
+    let found = spec
+        .validate(&chosen, &Protected::of_plan(&plan, HOME))
+        .expect_err("missing overlay");
+    assert_eq!(
+        (found.why, found.token.as_str()),
+        (Why::OverlayMissing, "/w/p/.ctxloom/state")
+    );
+}
+
+#[test]
+fn an_overlay_with_the_wrong_mode_is_refused() {
+    let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    mount_at(&mut plan, "/w/p/.ctxloom/cache").access = Access::Rw;
+    assert_eq!(why(check(Cli::Podman, &plan, &chosen)), Why::OverlayMode);
+}
+
+#[test]
+fn an_overlay_at_an_absent_path_is_refused() {
+    let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let mut protected = Protected::of_plan(&plan, HOME);
+    protected.overlays.retain(|h| h != "/w/p/.ctxloom/state");
+    protected.absent.push("/w/p/.ctxloom/state".to_string());
+    let found = agent(Cli::Podman, &plan)
+        .validate(&chosen, &protected)
+        .expect_err("refused");
+    assert_eq!(found.why, Why::OverlayAtAbsent);
+}
+
+#[test]
+fn a_rendered_argv_missing_a_mask_under_a_mount_covering_the_ctxloom_home_is_refused() {
+    let (mut plan, chosen) = planned(&tree("/h"), "/h", vec![]);
+    let protected = Protected::of_plan(&plan, HOME);
+    plan.masks.retain(|m| !m.dst.ends_with("/keys"));
+    let found = agent(Cli::Podman, &plan)
+        .validate(&chosen, &protected)
+        .expect_err("refused");
+    assert_eq!(found.why, Why::MaskNotThePlans);
+    let mut protected = protected;
+    protected.masks = plan.masks.clone();
+    let found = agent(Cli::Podman, &plan)
+        .validate(&chosen, &protected)
+        .expect_err("refused");
+    assert_eq!(
+        (found.why, found.token.as_str()),
+        (Why::MaskMissing, "/h/.ctxloom/keys")
+    );
+}
+
+#[test]
+fn a_mask_over_another_mounts_destination_is_refused() {
+    let (mut plan, chosen) = planned(&tree("/h"), "/h", vec![]);
+    plan.masks.push(Mask {
+        dst: "/h/.ctxloom/cache".to_string(),
+        shape: MaskShape::Dir,
+    });
+    let found = agent(Cli::Podman, &plan)
+        .validate(&chosen, &Protected::of_plan(&plan, HOME))
+        .expect_err("refused");
+    assert_eq!(found.why, Why::MaskOverMount);
+}
+
+#[test]
+fn a_map_saying_as_is_needs_no_mask_under_it() {
+    let (plan, chosen) = planned(
+        &tree("/w/p"),
+        "/w/p",
+        vec![map("/h", Access::Ro, HomeView::AsIs)],
+    );
+    assert!(plan.masks.is_empty());
+    assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
+}
+
+#[test]
+fn a_rendered_argv_missing_an_anchor_for_an_ancestor_of_a_protective_mount_is_refused() {
+    let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let edited = without(&plan, "/w/p/.ctxloom");
+    let found = agent(Cli::Podman, &edited)
+        .validate(&chosen, &Protected::of_plan(&plan, HOME))
+        .expect_err("refused");
+    assert_eq!(
+        (found.why, found.token.as_str()),
+        (Why::AnchorMissing, "/w/p/.ctxloom")
+    );
+}
+
+#[test]
+fn a_rw_home_map_plans_and_then_validates() {
+    let t = tree("/h/work/p");
+    let (plan, chosen) = planned(
+        &t,
+        "/h/work/p",
+        vec![map("/h", Access::Rw, HomeView::Masked)],
+    );
+    assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
+    assert_eq!(check(Cli::Docker, &plan, &chosen), Ok(()));
+    let edited = without(&plan, "/h/work");
+    let found = agent(Cli::Podman, &edited)
+        .validate(&chosen, &Protected::of_plan(&plan, HOME))
+        .expect_err("refused");
+    assert_eq!(
+        (found.why, found.token.as_str()),
+        (Why::AnchorMissing, "/h/work")
+    );
+}
+
+#[test]
+fn a_non_protective_mount_under_a_rw_map_needs_no_anchor() {
+    let t = tree("/w/lp")
+        .file("/w/lp/.git", "gitdir: /r/x/y.git\n")
+        .dir("/r/x/y.git/hooks");
+    let (plan, chosen) = planned(&t, "/w/lp", vec![map("/r", Access::Rw, HomeView::Masked)]);
+    assert!(plan
+        .mounts
+        .iter()
+        .any(|m| m.kind == Kind::Layer && m.dst == "/r/x/y.git"));
+    assert!(plan.mounts.iter().all(|m| m.dst != "/r/x"));
+    assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
+}
+
+#[test]
+fn a_rendered_argv_with_two_mounts_at_one_destination_is_refused() {
+    let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let again = plan.mounts[1].clone();
+    plan.mounts.push(again);
+    assert_eq!(
+        why(check(Cli::Podman, &plan, &chosen)),
+        Why::DestinationTwice
+    );
+}
+
+#[test]
+fn a_rendered_argv_listing_a_descendant_before_its_ancestor_is_refused() {
+    let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    plan.mounts.reverse();
+    let found = why(check(Cli::Podman, &plan, &chosen));
+    assert_eq!(found, Why::AncestorAfterDescendant);
+}
+
+#[test]
+fn a_rendered_argv_with_an_overlay_or_anchor_source_not_derived_from_its_mount_is_refused() {
+    let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    mount_at(&mut plan, "/w/p/.ctxloom/cache").src = "/w/other/cache".to_string();
+    assert_eq!(
+        why(check(Cli::Podman, &plan, &chosen)),
+        Why::SourceNotDerived
+    );
+    let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    mount_at(&mut plan, "/w/p/.ctxloom").src = "/elsewhere".to_string();
+    assert_eq!(
+        why(check(Cli::Podman, &plan, &chosen)),
+        Why::SourceNotDerived
+    );
+}
+
+#[test]
+fn a_session_directory_style_overlay_under_a_non_identity_map_derives_from_that_map() {
+    let t = tree("/w/p");
+    let moved = UserMap::chosen_in_home_layer(
+        "/w/p".to_string(),
+        Some("/mnt/p".to_string()),
+        Access::Rw,
+        HomeView::Masked,
+    );
+    let (plan, chosen) = planned(&t, "/w/p", vec![moved]);
+    assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
+}

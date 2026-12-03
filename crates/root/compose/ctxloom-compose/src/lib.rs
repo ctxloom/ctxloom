@@ -20,6 +20,7 @@ pub mod frontend_asks;
 pub mod hook_asks;
 pub mod hook_library;
 pub mod hook_messages;
+pub mod host_tree;
 pub mod library_build;
 pub mod oneshot;
 pub mod process_env;

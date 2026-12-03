@@ -1,0 +1,779 @@
+//! The mount plan over a fake host tree: the project, the layers' mounts, the
+//! overlays, the masks of the ctxloom home, the anchors and the ensure list.
+
+use coded_diagnostic::Diagnostic;
+
+use super::*;
+use crate::tree_fake_test_support::FakeTree;
+use crate::{
+    Access, Chosen, DroppedMap, Ensure, GitLayer, HomeView, ImplicitMount, LayerAt, LayerMounts,
+    Mask, MaskShape, MountKind, MountLayer, Origin, PlanInput, PlanRefusal, PlannedMount,
+    ProjectMaps, RunShape, SensitiveSet, UserMap,
+};
+
+const PATTERNS: [&str; 5] = ["/cache", "/sessions", "/project-id", "/state", "*.lock"];
+const HOME: &str = "/h/.ctxloom";
+
+fn sensitive() -> SensitiveSet {
+    SensitiveSet {
+        files: [
+            "ctxloom.db",
+            "ctxloom.db-wal",
+            "ctxloom.db-shm",
+            "config.yaml",
+        ]
+        .iter()
+        .map(|n| format!("{HOME}/{n}"))
+        .collect(),
+        dirs: ["keys", "daemon"]
+            .iter()
+            .map(|n| format!("{HOME}/{n}"))
+            .collect(),
+    }
+}
+
+/// The ctxloom home with every sensitive entry present.
+fn home_tree(tree: FakeTree) -> FakeTree {
+    let mut tree = tree
+        .dir(&format!("{HOME}/keys"))
+        .dir(&format!("{HOME}/daemon"));
+    for file in [
+        "ctxloom.db",
+        "ctxloom.db-wal",
+        "ctxloom.db-shm",
+        "config.yaml",
+    ] {
+        tree = tree.file(&format!("{HOME}/{file}"), "x");
+    }
+    tree
+}
+
+/// A project with a git directory and its private state.
+fn project_tree(tree: FakeTree, root: &str) -> FakeTree {
+    tree.dir(&format!("{root}/.git/hooks"))
+        .dir(&format!("{root}/.ctxloom/cache"))
+        .dir(&format!("{root}/.ctxloom/state"))
+        .file(&format!("{root}/.ctxloom/project-id"), "calm-otter")
+        .dir(&format!("{root}/.ctxloom/sessions"))
+        .file(&format!("{root}/.ctxloom/config.yaml"), "x")
+}
+
+fn map(host: &str, to: Option<&str>, access: Access, home: HomeView) -> UserMap {
+    UserMap::chosen_in_home_layer(host.to_string(), to.map(str::to_string), access, home)
+}
+
+fn ro(host: &str) -> UserMap {
+    map(host, None, Access::Ro, HomeView::Masked)
+}
+
+fn rw(host: &str) -> UserMap {
+    map(host, None, Access::Rw, HomeView::Masked)
+}
+
+fn implicit_of(run: RunShape) -> Vec<ImplicitMount> {
+    match run {
+        RunShape::Project { project } => vec![ImplicitMount {
+            host: project.to_string(),
+            access: Access::Rw,
+        }],
+        RunShape::Worktree { checkout, live } => vec![
+            ImplicitMount {
+                host: checkout.to_string(),
+                access: Access::Rw,
+            },
+            ImplicitMount {
+                host: live.to_string(),
+                access: Access::Ro,
+            },
+        ],
+    }
+}
+
+fn plan_in(tree: &FakeTree, run: RunShape, maps: Vec<UserMap>) -> Result<MountPlan, PlanRefusal> {
+    let implicit = implicit_of(run);
+    let layers = LayerMounts::ask(
+        &[&GitLayer as &dyn MountLayer],
+        &LayerAt {
+            implicit: &implicit,
+        },
+        tree,
+    )?;
+    let chosen = Chosen {
+        maps: ProjectMaps::of(maps),
+        layers,
+    };
+    let set = sensitive();
+    plan(
+        &PlanInput {
+            run,
+            chosen: &chosen,
+            private_state: &PATTERNS,
+            sensitive: &set,
+            home: HOME,
+        },
+        tree,
+    )
+}
+
+fn project_plan(tree: &FakeTree, project: &str, maps: Vec<UserMap>) -> MountPlan {
+    plan_in(tree, RunShape::Project { project }, maps).expect("the plan")
+}
+
+fn dsts(plan: &MountPlan, kind: MountKind) -> Vec<&str> {
+    plan.mounts
+        .iter()
+        .filter(|m| m.kind == kind)
+        .map(|m| m.dst.as_str())
+        .collect()
+}
+
+fn at<'a>(plan: &'a MountPlan, dst: &str) -> &'a PlannedMount {
+    plan.mounts
+        .iter()
+        .find(|m| m.dst == dst)
+        .unwrap_or_else(|| panic!("no mount at {dst}: {:?}", plan.mounts))
+}
+
+fn masked(plan: &MountPlan) -> Vec<&str> {
+    let mut all: Vec<&str> = plan.masks.iter().map(|m| m.dst.as_str()).collect();
+    all.sort();
+    all
+}
+
+fn every_sensitive_entry() -> Vec<String> {
+    let mut all: Vec<String> = sensitive()
+        .files
+        .into_iter()
+        .chain(sensitive().dirs)
+        .collect();
+    all.sort();
+    all
+}
+
+// ---- the project and its private state -------------------------------
+
+#[test]
+fn no_maps_means_the_project_alone() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    let all: Vec<&str> = plan.mounts.iter().map(|m| m.dst.as_str()).collect();
+    assert_eq!(
+        all,
+        [
+            "/w/p",
+            "/w/p/.ctxloom",
+            "/w/p/.ctxloom/cache",
+            "/w/p/.ctxloom/project-id",
+            "/w/p/.ctxloom/state",
+            "/w/p/.git/hooks",
+        ]
+    );
+    let project = at(&plan, "/w/p");
+    assert_eq!(
+        (project.kind, project.access, project.origin),
+        (MountKind::Project, Access::Rw, Origin::Project)
+    );
+    assert!(plan.masks.is_empty() && plan.ensure.is_empty() && plan.dropped.is_empty());
+}
+
+#[test]
+fn private_state_and_hooks_are_read_only_over_their_own_host_path() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    for dst in [
+        "/w/p/.ctxloom/cache",
+        "/w/p/.ctxloom/state",
+        "/w/p/.ctxloom/project-id",
+    ] {
+        let m = at(&plan, dst);
+        assert_eq!(
+            (m.kind, m.access, m.src.as_str()),
+            (MountKind::PrivateState, Access::Ro, dst)
+        );
+    }
+    let hooks = at(&plan, "/w/p/.git/hooks");
+    assert_eq!((hooks.kind, hooks.access), (MountKind::Hooks, Access::Ro));
+}
+
+#[test]
+fn a_lock_file_under_the_ctxloom_directory_is_read_only_and_a_config_file_is_not_touched() {
+    let tree = project_tree(FakeTree::new(), "/w/p").file("/w/p/.ctxloom/x.lock", "");
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    assert_eq!(
+        at(&plan, "/w/p/.ctxloom/x.lock").kind,
+        MountKind::PrivateState
+    );
+    assert!(plan
+        .mounts
+        .iter()
+        .all(|m| m.dst != "/w/p/.ctxloom/config.yaml"));
+}
+
+#[test]
+fn a_project_without_a_ctxloom_directory_gets_no_entries_and_nothing_is_ensured() {
+    let tree = FakeTree::new().dir("/w/p/.git/hooks");
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    assert!(dsts(&plan, MountKind::PrivateState).is_empty());
+    assert!(plan.ensure.is_empty());
+}
+
+#[test]
+fn an_absent_protected_leaf_under_a_writable_mount_is_listed_for_ensure_and_planned_as_a_host_path()
+{
+    let tree = FakeTree::new().dir("/w/p/.git").dir("/w/p/.ctxloom");
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    assert_eq!(
+        plan.ensure,
+        [
+            Ensure::Leaf {
+                parent: "/w/p/.ctxloom".into(),
+                name: "cache".into()
+            },
+            Ensure::Leaf {
+                parent: "/w/p/.ctxloom".into(),
+                name: "state".into()
+            },
+            Ensure::Leaf {
+                parent: "/w/p/.git".into(),
+                name: "hooks".into()
+            },
+        ]
+    );
+    let cache = at(&plan, "/w/p/.ctxloom/cache");
+    assert_eq!(
+        (cache.kind, cache.src.as_str()),
+        (MountKind::PrivateState, "/w/p/.ctxloom/cache")
+    );
+    assert!(plan
+        .mounts
+        .iter()
+        .all(|m| m.dst != "/w/p/.ctxloom/project-id"));
+}
+
+#[test]
+fn an_absent_protected_path_under_a_read_only_mount_is_not_covered() {
+    let tree = FakeTree::new()
+        .dir("/p/.git/hooks")
+        .dir("/p/.ctxloom")
+        .dir("/h/.ctxloom/worktrees/x/agent");
+    let plan = plan_in(
+        &tree,
+        RunShape::Worktree {
+            checkout: "/h/.ctxloom/worktrees/x/agent",
+            live: "/p",
+        },
+        vec![],
+    )
+    .unwrap();
+    assert!(plan.mounts.iter().all(|m| m.dst != "/p/.ctxloom/cache"));
+    assert!(plan.ensure.is_empty(), "{:?}", plan.ensure);
+}
+
+#[test]
+fn a_checkout_without_a_ctxloom_directory_gets_no_private_state_entries() {
+    let tree = project_tree(FakeTree::new(), "/p").dir("/h/.ctxloom/worktrees/x/agent");
+    let plan = plan_in(
+        &tree,
+        RunShape::Worktree {
+            checkout: "/h/.ctxloom/worktrees/x/agent",
+            live: "/p",
+        },
+        vec![],
+    )
+    .unwrap();
+    assert!(plan
+        .mounts
+        .iter()
+        .all(|m| !m.dst.starts_with("/h/.ctxloom/worktrees") || m.kind == MountKind::Checkout));
+}
+
+#[test]
+fn an_existing_entry_under_a_read_only_live_project_is_overlaid_and_there_is_no_anchor() {
+    let tree = project_tree(FakeTree::new(), "/p").dir("/h/.ctxloom/worktrees/x/agent");
+    let plan = plan_in(
+        &tree,
+        RunShape::Worktree {
+            checkout: "/h/.ctxloom/worktrees/x/agent",
+            live: "/p",
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(at(&plan, "/p").kind, MountKind::LiveProject);
+    assert_eq!(at(&plan, "/p").access, Access::Ro);
+    assert_eq!(at(&plan, "/p/.ctxloom/cache").access, Access::Ro);
+    assert!(
+        dsts(&plan, MountKind::Anchor).is_empty(),
+        "an ancestor in a read-only mount needs none"
+    );
+}
+
+#[test]
+fn a_symlinked_ctxloom_entry_in_the_project_is_refused() {
+    let tree = FakeTree::new().dir("/w/p/.git/hooks").link("/w/p/.ctxloom");
+    let err = plan_in(&tree, RunShape::Project { project: "/w/p" }, vec![]).unwrap_err();
+    assert_eq!(err.code(), "isolation-ports-protected-path-symlink");
+}
+
+#[test]
+fn a_symlinked_hooks_dir_is_refused() {
+    let tree = FakeTree::new().dir("/w/p/.git").link("/w/p/.git/hooks");
+    let err = plan_in(&tree, RunShape::Project { project: "/w/p" }, vec![]).unwrap_err();
+    assert_eq!(err.code(), "isolation-ports-protected-path-symlink");
+}
+
+// ---- layers -----------------------------------------------------------
+
+fn linked_worktree_tree() -> FakeTree {
+    project_tree(FakeTree::new(), "/w/lp")
+        .file("/w/lp/.git", "gitdir: /r/.git/worktrees/lp\n")
+        .file("/r/.git/worktrees/lp/commondir", "../..\n")
+        .dir("/r/.git/hooks")
+}
+
+#[test]
+fn a_gitfile_project_gets_its_common_git_dir_from_the_git_layer() {
+    let plan = project_plan(&linked_worktree_tree(), "/w/lp", vec![]);
+    let layer = at(&plan, "/r/.git");
+    assert_eq!(
+        (layer.kind, layer.access, layer.src.as_str(), layer.origin),
+        (
+            MountKind::Layer,
+            Access::Rw,
+            "/r/.git",
+            Origin::Layer(crate::GitLayer.name())
+        )
+    );
+}
+
+#[test]
+fn the_layer_mounts_hooks_are_read_only_and_one_overlay_serves_both_git_entries() {
+    let plan = project_plan(&linked_worktree_tree(), "/w/lp", vec![]);
+    assert_eq!(dsts(&plan, MountKind::Hooks), ["/r/.git/hooks"]);
+    assert_eq!(at(&plan, "/r/.git/hooks").access, Access::Ro);
+}
+
+#[test]
+fn the_layer_mounts_hooks_are_ensured_when_absent() {
+    let tree = FakeTree::new()
+        .file("/w/lp/.git", "gitdir: /r/.git/worktrees/lp\n")
+        .file("/r/.git/worktrees/lp/commondir", "../..\n");
+    let plan = project_plan(&tree, "/w/lp", vec![]);
+    assert!(plan.ensure.contains(&Ensure::Leaf {
+        parent: "/r/.git".into(),
+        name: "hooks".into()
+    }));
+    assert_eq!(at(&plan, "/r/.git/hooks").kind, MountKind::Hooks);
+}
+
+#[test]
+fn the_worktree_runs_live_git_dir_is_rw_inside_the_read_only_live_project() {
+    let tree = project_tree(FakeTree::new(), "/p")
+        .file(
+            "/h/.ctxloom/worktrees/x/agent/.git",
+            "gitdir: /p/.git/worktrees/agent\n",
+        )
+        .file("/p/.git/worktrees/agent/commondir", "../..\n");
+    let plan = plan_in(
+        &tree,
+        RunShape::Worktree {
+            checkout: "/h/.ctxloom/worktrees/x/agent",
+            live: "/p",
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(at(&plan, "/p").access, Access::Ro);
+    let git = at(&plan, "/p/.git");
+    assert_eq!((git.kind, git.access), (MountKind::Layer, Access::Rw));
+    assert_eq!(at(&plan, "/p/.git/hooks").access, Access::Ro);
+}
+
+#[test]
+fn a_git_directory_project_declares_no_layer_mount() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    assert!(dsts(&project_plan(&tree, "/w/p", vec![]), MountKind::Layer).is_empty());
+}
+
+#[test]
+fn a_layer_source_inside_a_protected_path_is_refused() {
+    // The checkout's gitdir lies in the live project's private state: outside
+    // the rw checkout, so the git layer declares it.
+    let tree = project_tree(FakeTree::new(), "/p")
+        .file(
+            "/h/.ctxloom/worktrees/x/agent/.git",
+            "gitdir: /p/.ctxloom/cache/r.git\n",
+        )
+        .dir("/p/.ctxloom/cache/r.git");
+    let err = plan_in(
+        &tree,
+        RunShape::Worktree {
+            checkout: "/h/.ctxloom/worktrees/x/agent",
+            live: "/p",
+        },
+        vec![],
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "isolation-ports-source-inside-protected");
+}
+
+#[test]
+fn a_map_at_a_layer_destination_is_dropped_and_announced_with_holder_layer_git() {
+    let tree = linked_worktree_tree();
+    let plan = project_plan(&tree, "/w/lp", vec![ro("/r/.git")]);
+    assert_eq!(
+        plan.dropped,
+        [DroppedMap {
+            map: 0,
+            holder: "layer:git".into(),
+            why: plan.dropped[0].why.clone()
+        }]
+    );
+    assert_eq!(at(&plan, "/r/.git").kind, MountKind::Layer);
+    assert_eq!(at(&plan, "/r/.git").access, Access::Rw);
+}
+
+#[test]
+fn a_ro_map_containing_a_layer_source_leaves_it_rw() {
+    let plan = project_plan(&linked_worktree_tree(), "/w/lp", vec![ro("/r")]);
+    assert_eq!(at(&plan, "/r").access, Access::Ro);
+    assert_eq!(at(&plan, "/r/.git").access, Access::Rw);
+    let order: Vec<&str> = plan.mounts.iter().map(|m| m.dst.as_str()).collect();
+    let pos = |d: &str| order.iter().position(|x| *x == d).unwrap();
+    assert!(pos("/r") < pos("/r/.git"));
+}
+
+#[test]
+fn a_map_inside_a_layer_source_stands() {
+    let tree = linked_worktree_tree().dir("/r/.git/refs");
+    let plan = project_plan(&tree, "/w/lp", vec![ro("/r/.git/refs")]);
+    assert_eq!(at(&plan, "/r/.git/refs").kind, MountKind::Mapped);
+}
+
+// ---- maps -------------------------------------------------------------
+
+#[test]
+fn an_identity_map_of_the_project_adds_no_second_mount_and_is_announced() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let plan = project_plan(&tree, "/w/p", vec![ro("/w/p")]);
+    assert_eq!(dsts(&plan, MountKind::Mapped), Vec::<&str>::new());
+    assert_eq!(plan.dropped.len(), 1);
+    assert_eq!(plan.dropped[0].holder, "project");
+}
+
+#[test]
+fn a_ro_map_containing_the_project_leaves_the_project_rw() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let plan = project_plan(&tree, "/w/p", vec![ro("/w")]);
+    assert_eq!(at(&plan, "/w").access, Access::Ro);
+    assert_eq!(at(&plan, "/w/p").access, Access::Rw);
+}
+
+#[test]
+fn a_missing_map_source_is_refused_and_not_created() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let err = plan_in(
+        &tree,
+        RunShape::Project { project: "/w/p" },
+        vec![ro("/nope")],
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "isolation-ports-map-source-missing");
+}
+
+#[test]
+fn a_file_map_source_is_refused() {
+    let tree = project_tree(FakeTree::new(), "/w/p").file("/f.txt", "x");
+    let err = plan_in(
+        &tree,
+        RunShape::Project { project: "/w/p" },
+        vec![ro("/f.txt")],
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "isolation-ports-map-source-not-directory");
+}
+
+#[test]
+fn two_maps_sharing_a_target_are_refused() {
+    let tree = project_tree(FakeTree::new(), "/w/p").dir("/a").dir("/b");
+    let maps = vec![
+        map("/a", Some("/data"), Access::Ro, HomeView::Masked),
+        map("/b", Some("/data"), Access::Ro, HomeView::Masked),
+    ];
+    let err = plan_in(&tree, RunShape::Project { project: "/w/p" }, maps).unwrap_err();
+    assert_eq!(err.code(), "isolation-ports-map-target-duplicate");
+}
+
+#[test]
+fn a_non_identity_map_target_equal_to_an_anchor_destination_is_refused() {
+    let tree = project_tree(FakeTree::new(), "/w/p").dir("/a");
+    let maps = vec![map(
+        "/a",
+        Some("/w/p/.ctxloom"),
+        Access::Ro,
+        HomeView::Masked,
+    )];
+    let err = plan_in(&tree, RunShape::Project { project: "/w/p" }, maps).unwrap_err();
+    assert_eq!(err.code(), "isolation-ports-map-target-reserved");
+}
+
+#[test]
+fn a_map_source_inside_a_protected_path_is_refused() {
+    let tree = project_tree(FakeTree::new(), "/w/p").dir("/w/p/.ctxloom/cache/repos");
+    let err = plan_in(
+        &tree,
+        RunShape::Project { project: "/w/p" },
+        vec![rw("/w/p/.ctxloom/cache/repos")],
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "isolation-ports-source-inside-protected");
+}
+
+#[test]
+fn a_map_containing_a_protected_path_is_not_refused_and_gets_the_overlay() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let plan = project_plan(&tree, "/w/p", vec![rw("/w")]);
+    assert_eq!(at(&plan, "/w/p/.ctxloom/cache").access, Access::Ro);
+}
+
+#[test]
+fn a_non_identity_map_of_the_project_gets_the_private_state_overlays_at_its_own_target() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let maps = vec![map("/w/p", Some("/mnt/p"), Access::Rw, HomeView::Masked)];
+    let plan = project_plan(&tree, "/w/p", maps);
+    let m = at(&plan, "/mnt/p/.ctxloom/cache");
+    assert_eq!(
+        (m.src.as_str(), m.access),
+        ("/w/p/.ctxloom/cache", Access::Ro)
+    );
+    assert_eq!(at(&plan, "/mnt/p/.git/hooks").kind, MountKind::Hooks);
+}
+
+#[test]
+fn every_ancestor_destination_is_listed_before_its_descendants() {
+    let tree = linked_worktree_tree().dir("/r/.git/refs");
+    let plan = project_plan(&tree, "/w/lp", vec![ro("/r"), ro("/r/.git/refs")]);
+    for (i, m) in plan.mounts.iter().enumerate() {
+        for later in &plan.mounts[..i] {
+            assert!(
+                !std::path::Path::new(&later.dst).starts_with(&m.dst) || later.dst == m.dst,
+                "{} listed before its ancestor {}",
+                later.dst,
+                m.dst
+            );
+        }
+    }
+}
+
+#[test]
+fn no_two_planned_mounts_share_a_destination() {
+    let tree = linked_worktree_tree();
+    let plan = project_plan(&tree, "/w/lp", vec![ro("/r"), ro("/w")]);
+    let mut seen = std::collections::BTreeSet::new();
+    for m in &plan.mounts {
+        assert!(seen.insert(m.dst.clone()), "{} twice", m.dst);
+    }
+}
+
+// ---- the masks of the ctxloom home -----------------------------------
+
+#[test]
+fn a_mount_covering_the_ctxloom_home_masks_the_sensitive_set() {
+    // The project at ~, a map of ~, a map of the ctxloom home: each ro and rw.
+    let at_home = home_tree(project_tree(FakeTree::new(), "/h"));
+    let elsewhere = home_tree(project_tree(FakeTree::new(), "/w/p"));
+    assert_eq!(
+        masked(&project_plan(&at_home, "/h", vec![])),
+        every_sensitive_entry()
+    );
+    for access in [Access::Ro, Access::Rw] {
+        for host in ["/h", HOME] {
+            let plan = project_plan(
+                &elsewhere,
+                "/w/p",
+                vec![map(host, None, access, HomeView::Masked)],
+            );
+            assert_eq!(masked(&plan), every_sensitive_entry(), "{host} {access:?}");
+        }
+    }
+}
+
+#[test]
+fn a_mask_is_a_file_or_a_directory_as_the_entry_is() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/h"));
+    let plan = project_plan(&tree, "/h", vec![]);
+    let shape = |dst: &str| plan.masks.iter().find(|m| m.dst == dst).map(|m| m.shape);
+    assert_eq!(shape(&format!("{HOME}/keys")), Some(MaskShape::Dir));
+    assert_eq!(shape(&format!("{HOME}/ctxloom.db")), Some(MaskShape::File));
+}
+
+#[test]
+fn the_discovery_file_is_masked_through_its_directory() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/h"))
+        .file(&format!("{HOME}/daemon/daemon.discovery"), "t");
+    let plan = project_plan(&tree, "/h", vec![]);
+    assert!(plan.masks.contains(&Mask {
+        dst: format!("{HOME}/daemon"),
+        shape: MaskShape::Dir
+    }));
+    assert!(plan
+        .masks
+        .iter()
+        .all(|m| !m.dst.contains("daemon.discovery")));
+}
+
+#[test]
+fn a_map_naming_only_a_subdirectory_of_the_home_exposes_only_that() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/w/p")).dir("/h/docs");
+    let plan = project_plan(&tree, "/w/p", vec![ro("/h/docs")]);
+    assert!(plan.masks.is_empty());
+}
+
+#[test]
+fn no_map_for_the_home_adds_no_home_mount_and_no_mask_to_a_project_elsewhere() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/w/p"));
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    assert!(plan.masks.is_empty());
+    assert!(plan.mounts.iter().all(|m| !m.dst.starts_with("/h")));
+}
+
+#[test]
+fn an_absent_sensitive_entry_is_not_masked_and_nothing_is_created_for_it() {
+    let tree = FakeTree::new()
+        .dir("/w/p/.git/hooks")
+        .dir(&format!("{HOME}/keys"))
+        .file(&format!("{HOME}/ctxloom.db"), "x");
+    let plan = project_plan(&tree, "/w/p", vec![ro("/h")]);
+    assert_eq!(
+        masked(&plan),
+        [format!("{HOME}/ctxloom.db"), format!("{HOME}/keys")]
+    );
+}
+
+#[test]
+fn a_map_saying_as_is_shows_the_ctxloom_home_unmasked() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/w/p"));
+    let plan = project_plan(
+        &tree,
+        "/w/p",
+        vec![map("/h", None, Access::Ro, HomeView::AsIs)],
+    );
+    assert!(plan.masks.is_empty());
+}
+
+#[test]
+fn as_is_reaches_only_images_under_that_map() {
+    // The project at ~ stays masked beside a non-identity as-is map of ~.
+    let tree = home_tree(project_tree(FakeTree::new(), "/h"));
+    let maps = vec![map("/h", Some("/mnt/h"), Access::Ro, HomeView::AsIs)];
+    let plan = project_plan(&tree, "/h", maps);
+    assert!(plan.masks.iter().any(|m| m.dst == format!("{HOME}/keys")));
+    assert!(plan.masks.iter().all(|m| !m.dst.starts_with("/mnt/h")));
+}
+
+#[test]
+fn an_identity_map_of_a_project_at_home_drops_its_as_is_word_with_it() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/h"));
+    let plan = project_plan(
+        &tree,
+        "/h",
+        vec![map("/h", None, Access::Rw, HomeView::AsIs)],
+    );
+    assert_eq!(masked(&plan), every_sensitive_entry());
+    assert_eq!(plan.dropped.len(), 1);
+}
+
+#[test]
+fn a_map_inside_keys_is_refused_unless_it_says_as_is() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/w/p")).dir(&format!("{HOME}/keys/abc"));
+    let inside = format!("{HOME}/keys/abc");
+    let err = plan_in(
+        &tree,
+        RunShape::Project { project: "/w/p" },
+        vec![ro(&inside)],
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "isolation-ports-source-inside-protected");
+    let plan = project_plan(
+        &tree,
+        "/w/p",
+        vec![map(&inside, None, Access::Ro, HomeView::AsIs)],
+    );
+    assert_eq!(at(&plan, &inside).kind, MountKind::Mapped);
+}
+
+// ---- the anchors ------------------------------------------------------
+
+#[test]
+fn the_ctxloom_directory_inside_a_writable_mount_is_anchored_and_hides_nothing() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    let anchor = at(&plan, "/w/p/.ctxloom");
+    assert_eq!(
+        (
+            anchor.kind,
+            anchor.access,
+            anchor.src.as_str(),
+            anchor.origin
+        ),
+        (
+            MountKind::Anchor,
+            Access::Rw,
+            "/w/p/.ctxloom",
+            Origin::Ctxloom
+        )
+    );
+}
+
+#[test]
+fn nothing_in_git_is_anchored() {
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    assert!(dsts(&plan, MountKind::Anchor)
+        .iter()
+        .all(|d| !d.contains(".git")));
+}
+
+#[test]
+fn a_rw_map_of_the_home_anchors_every_directory_between_it_and_the_project() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/h/work/p"));
+    let plan = project_plan(&tree, "/h/work/p", vec![rw("/h")]);
+    let mut anchors = dsts(&plan, MountKind::Anchor);
+    anchors.sort();
+    assert_eq!(anchors, ["/h/.ctxloom", "/h/work", "/h/work/p/.ctxloom"]);
+}
+
+#[test]
+fn a_ro_map_of_the_home_needs_no_anchor_for_the_ctxloom_home() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/h/work/p"));
+    let plan = project_plan(&tree, "/h/work/p", vec![ro("/h")]);
+    let mut anchors = dsts(&plan, MountKind::Anchor);
+    anchors.sort();
+    assert_eq!(anchors, ["/h/work/p/.ctxloom"]);
+}
+
+#[test]
+fn the_ctxloom_home_is_anchored_under_a_writable_holder() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/h"));
+    let plan = project_plan(&tree, "/h", vec![]);
+    assert_eq!(dsts(&plan, MountKind::Anchor), ["/h/.ctxloom"]);
+}
+
+#[test]
+fn an_anchor_is_computed_on_the_deduped_list() {
+    // A dropped identity map above the project anchors nothing.
+    let tree = project_tree(FakeTree::new(), "/w/p");
+    let plan = project_plan(&tree, "/w/p", vec![rw("/w/p")]);
+    assert_eq!(dsts(&plan, MountKind::Anchor), ["/w/p/.ctxloom"]);
+}
+
+// ---- the planner writes nothing --------------------------------------
+
+#[test]
+fn the_planner_writes_nothing_to_the_host() {
+    // FakeTree panics on ensure_dir and ensure_marker; every test above
+    // reaches the plan through it, and an ensure list is only a list.
+    let tree = FakeTree::new().dir("/w/p/.git").dir("/w/p/.ctxloom");
+    let plan = project_plan(&tree, "/w/p", vec![]);
+    assert!(!plan.ensure.is_empty());
+}

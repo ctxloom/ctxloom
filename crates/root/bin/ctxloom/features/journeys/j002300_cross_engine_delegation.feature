@@ -92,6 +92,7 @@ Feature: Delegation — each child sees only its own context, and hears from and
   Scenario: Two children at work at the same time, each in a checkout of its own, never see each other's files
     # new: concurrent children with differing context, each in its own workspace (a hosted child follows its agent's workspace, s4-Q11)
     Given Alice's project config says "workspace: worktree"
+    And Alice's orchestrator launches its children on workspace "worktree"
     And Alice's orchestrator has launched "brisk-copper-moth" on "librarian" and "quiet-silver-fern" on "cartographer", both open and idle
     When "brisk-copper-moth" and "quiet-silver-fern" each write "NOTES.md" in turns that run at the same time
     Then "brisk-copper-moth" works in a checkout of its own, on the branch "ctxloom/brisk-copper-moth/librarian"

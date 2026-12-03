@@ -148,6 +148,9 @@ message LaunchChild {
     refuses: "ctxloom.sessions.v1.DelegationLimit"
     refuses: "ctxloom.sessions.v1.UntrustedTarget"
     refuses: "ctxloom.sessions.v1.NotOwner"
+    refuses: "ctxloom.sessions.v1.ChildTargetMissing"
+    refuses: "ctxloom.sessions.v1.IsolationAxisInvalid"
+    refuses: "ctxloom.sessions.v1.LessContainedChild"
   };
 
   string child_project_id = 1;
@@ -516,6 +519,33 @@ message UntrustedTarget {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string root = 1;
+}
+
+// A launch that names no target: the run's stamp derived none (a project
+// nothing registers, a plan that failed), so the command carries an empty
+// `field` of the target (`child_project_id`, `child_root`, `child_session`).
+message ChildTargetMissing {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string field = 1;
+}
+
+// An isolation axis a command names empty or as no word of its vocabulary:
+// `axis` is `runtime` or `workspace`, `value` the word given.
+message IsolationAxisInvalid {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string axis = 1;
+  string value = 2;
+}
+
+// A child launched on a runtime less contained than its owner's: `owner` and
+// `child` are the two runtime words.
+message LessContainedChild {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string owner = 1;
+  string child = 2;
 }
 
 // A delivery the recipient's engine cannot honour (S-c): `delivery` is its

@@ -12,7 +12,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
 
   Surfaces covered here:
 
-    ctxloom session launch <owner> [--name <harp>] [--project <dir>] [--agent <agent>] [--engine <engine>] ["<task>"]
+    ctxloom session launch <owner> --runtime <runtime> --workspace <workspace> [--name <harp>] [--project <dir>] [--agent <agent>] [--engine <engine>] ["<task>"]
     ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>" [--id <id>]
     ctxloom session clear <harp>
     ctxloom session close <harp>
@@ -58,7 +58,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       Given an initialized ctxloom project
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
-      When I run 'ctxloom session launch amber-quiet-heron --name brisk-copper-moth --format json "review the change"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --format json "review the change"'
       Then the command succeeds
       And the output reports "name" containing "/sessions/brisk-copper-moth"
       And the child "brisk-copper-moth" of "amber-quiet-heron" ran its first turn on "review the change"
@@ -71,7 +71,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       And a session "amber-quiet-heron" that is still running
       And a second project "api" beside this one, initialized with ctxloom
       And I run "ctxloom trust --yes" in the project "api"
-      When I run 'ctxloom session launch amber-quiet-heron --name brisk-copper-moth --project ../api --format json "review the change"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --project ../api --format json "review the change"'
       Then the command succeeds
       And the child "brisk-copper-moth" of "amber-quiet-heron" ran its first turn on "review the change", in the root of "api"
       When I run "ctxloom session show brisk-copper-moth --format json" in the project "api"
@@ -87,7 +87,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
       And an empty directory "nowhere" beside this project
-      When I run 'ctxloom session launch amber-quiet-heron --name brisk-copper-moth --project ../nowhere "review"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --project ../nowhere "review"'
       Then the command exits with code 48
       And the output contains "is in no ctxloom project"
       And no hand-off file was left behind
@@ -97,7 +97,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       Given an initialized ctxloom project
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
-      When I run 'ctxloom session launch amber-quiet-heron --name ask-tidy-wren "review"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name ask-tidy-wren "review"'
       Then the command exits with code 48
       And the refusal is "sessions-harp-invalid"
       And the output contains "ask-"
@@ -106,7 +106,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
     Scenario: A launch for an owner nobody recorded is refused
       # new: session launch.
       Given an initialized ctxloom project
-      When I run 'ctxloom session launch nobody-ever-ran "review"'
+      When I run 'ctxloom session launch nobody-ever-ran --runtime host --workspace none "review"'
       Then the command exits with code 48
       And the output contains "there is no session named nobody-ever-ran"
       And no hand-off file was left behind
@@ -115,7 +115,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       # new: a child needs a credential in its environment.
       Given an initialized ctxloom project
       And a session "amber-quiet-heron" that is still running
-      When I run 'ctxloom session launch amber-quiet-heron --name brisk-copper-moth "review"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth "review"'
       Then the command exits with code 48
       And the output contains "needs a credential in the environment"
       And no hand-off file was left behind
@@ -125,7 +125,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       Given an initialized ctxloom project
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
-      When I run 'ctxloom session launch amber-quiet-heron --agent developer "review"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --agent developer "review"'
       Then the command exits with code 48
       And the refusal is "library-application-launch-no-agent"
       And the output contains "developer"
@@ -151,7 +151,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       And a session "amber-quiet-heron" that is still running
       And a second project "api" beside this one, initialized with ctxloom, whose config says "output.dir: notes"
       And I run "ctxloom trust --yes" in the project "api"
-      When I run 'ctxloom session launch amber-quiet-heron --name brisk-copper-moth --project ../api "review the change"'
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --project ../api "review the change"'
       And I run "ctxloom session show brisk-copper-moth --format json" in the project "api"
       Then the output reports "output_dir" as "notes/brisk-copper-moth" in the project "api"
 

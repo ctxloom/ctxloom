@@ -32,10 +32,11 @@ use crate::{
     StopOrdered, SuggestTitle, TitleFailed, TitleSet, WorkspaceMismatch,
 };
 use crate::{
-    daemon, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
-    ClearRequested, CloseSession, DelegationLimit, DeliveryUnsupported, EndChild, ForgetChild,
-    LaunchChild, MessageSent, NoOpenIncarnation, NotOwner, OwnerIsClosed, RecordChildLaunchFailed,
-    SendMessage, SessionClosed, SessionIsClosed, SessionNotWakeable, UntrustedTarget,
+    daemon, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ChildTargetMissing,
+    ClearChild, ClearRequested, CloseSession, DelegationLimit, DeliveryUnsupported, EndChild,
+    ForgetChild, IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent,
+    NoOpenIncarnation, NotOwner, OwnerIsClosed, RecordChildLaunchFailed, SendMessage,
+    SessionClosed, SessionIsClosed, SessionNotWakeable, UntrustedTarget,
 };
 use crate::{title_retry_due, TitleRetryDue};
 use crate::{
@@ -418,7 +419,10 @@ impl SessionAggregate {
             NoOpenIncarnation,
             DelegationLimit,
             UntrustedTarget,
-            NotOwner
+            NotOwner,
+            ChildTargetMissing,
+            IsolationAxisInvalid,
+            LessContainedChild
         )
     )]
     fn launch_child(
@@ -436,7 +440,7 @@ impl SessionAggregate {
                 SessionRejection,
                 rejection,
                 Refuses<Self, LaunchChild>,
-                [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NoOpenIncarnation{harp} => NoOpenIncarnation, DelegationLimit{limit, open} => DelegationLimit, UntrustedTarget{root} => UntrustedTarget, NotOwner{requester} => NotOwner]
+                [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NoOpenIncarnation{harp} => NoOpenIncarnation, DelegationLimit{limit, open} => DelegationLimit, UntrustedTarget{root} => UntrustedTarget, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing, IsolationAxisInvalid{axis, value} => IsolationAxisInvalid, LessContainedChild{owner, child} => LessContainedChild]
             )
         })
     }

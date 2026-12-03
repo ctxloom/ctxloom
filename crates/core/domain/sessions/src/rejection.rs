@@ -51,6 +51,12 @@ pub enum SessionRejection {
     DelegationLimit { limit: u64, open: u64 },
     /// A child in another repository that has not passed the trust check.
     UntrustedTarget { root: String },
+    /// A launch whose target is not named: `field` of it is empty.
+    ChildTargetMissing { field: String },
+    /// A launch naming an isolation axis empty or outside its vocabulary.
+    IsolationAxisInvalid { axis: String, value: String },
+    /// A child launched less contained than its owner.
+    LessContainedChild { owner: String, child: String },
     /// A delivery the recipient's engine cannot honour (S-c): its word, the
     /// engine, and the words the engine does take (comma-separated).
     DeliveryUnsupported {
@@ -118,6 +124,37 @@ impl fmt::Display for SessionRejection {
     }
 }
 
+impl SessionRejection {
+    /// The args of the refusals of a launch and of the owner rule.
+    fn launch_args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            SessionRejection::NotOwner { requester } => {
+                vec![("requester", requester.as_str().into())]
+            }
+            SessionRejection::DelegationLimit { limit, open } => {
+                vec![("limit", (*limit).into()), ("open", (*open).into())]
+            }
+            SessionRejection::UntrustedTarget { root } => vec![("root", root.as_str().into())],
+            SessionRejection::ChildTargetMissing { field } => {
+                vec![("field", field.as_str().into())]
+            }
+            SessionRejection::IsolationAxisInvalid { axis, value } => {
+                vec![
+                    ("axis", axis.as_str().into()),
+                    ("value", value.as_str().into()),
+                ]
+            }
+            SessionRejection::LessContainedChild { owner, child } => {
+                vec![
+                    ("owner", owner.as_str().into()),
+                    ("child", child.as_str().into()),
+                ]
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
 impl Diagnostic for SessionRejection {
     fn code(&self) -> &str {
         match self {
@@ -138,6 +175,9 @@ impl Diagnostic for SessionRejection {
             SessionRejection::NoOpenIncarnation { .. } => code!("no-open-incarnation"),
             SessionRejection::DelegationLimit { .. } => code!("delegation-limit"),
             SessionRejection::UntrustedTarget { .. } => code!("untrusted-target"),
+            SessionRejection::ChildTargetMissing { .. } => code!("child-target-missing"),
+            SessionRejection::IsolationAxisInvalid { .. } => code!("isolation-axis-invalid"),
+            SessionRejection::LessContainedChild { .. } => code!("less-contained-child"),
             SessionRejection::DeliveryUnsupported { .. } => code!("delivery-unsupported"),
             SessionRejection::NotWakeable { .. } => code!("not-wakeable"),
             SessionRejection::WakeOutstanding { .. } => code!("wake-outstanding"),
@@ -195,13 +235,12 @@ impl Diagnostic for SessionRejection {
                 ("spared", (*spared).into()),
                 ("skipped", (*skipped).into()),
             ],
-            SessionRejection::NotOwner { requester } => {
-                vec![("requester", requester.as_str().into())]
-            }
-            SessionRejection::DelegationLimit { limit, open } => {
-                vec![("limit", (*limit).into()), ("open", (*open).into())]
-            }
-            SessionRejection::UntrustedTarget { root } => vec![("root", root.as_str().into())],
+            SessionRejection::NotOwner { .. }
+            | SessionRejection::DelegationLimit { .. }
+            | SessionRejection::UntrustedTarget { .. }
+            | SessionRejection::ChildTargetMissing { .. }
+            | SessionRejection::IsolationAxisInvalid { .. }
+            | SessionRejection::LessContainedChild { .. } => self.launch_args(),
             SessionRejection::DeliveryUnsupported {
                 delivery,
                 engine,
@@ -332,6 +371,17 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(SessionRejection::DelegationLimit { limit: 2, open: 2 }),
         Box::new(SessionRejection::UntrustedTarget {
             root: "/work/other".to_string(),
+        }),
+        Box::new(SessionRejection::ChildTargetMissing {
+            field: "child_root".to_string(),
+        }),
+        Box::new(SessionRejection::IsolationAxisInvalid {
+            axis: "runtime".to_string(),
+            value: "kubernetes".to_string(),
+        }),
+        Box::new(SessionRejection::LessContainedChild {
+            owner: "container-rootless".to_string(),
+            child: "host".to_string(),
         }),
         Box::new(SessionRejection::DeliveryUnsupported {
             delivery: "urgent".to_string(),

@@ -25,8 +25,10 @@ tonic = { version = "0.14", default-features = false, features = ["codegen"] }
 # probes the plain daemon's API).
 daemon-api-grpc = { path = ".", features = ["purge"] }
 daemon-proto = { workspace = true, features = ["server", "client"] }
+angzarr-embedded.workspace = true
 mutants.workspace = true
 run-ports.workspace = true
+sessions.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time", "sync"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "router", "server"] }

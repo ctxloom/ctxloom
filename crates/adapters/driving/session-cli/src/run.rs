@@ -213,6 +213,8 @@ pub fn child<W: ChildWrites>(
                     task: args.task.clone().unwrap_or_default(),
                     project: args.project.clone(),
                     title: args.title.clone(),
+                    runtime: args.runtime.clone(),
+                    workspace: args.workspace.clone(),
                 };
                 let written = writes.launch(&launch).await.map_err(call_failure)?;
                 let said = match written.applied {

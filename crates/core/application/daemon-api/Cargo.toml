@@ -85,6 +85,8 @@ sessions-application = { workspace = true, features = ["purge"] }
 sessions = { workspace = true, features = ["test-support"] }
 # The destroy's own tests compile it.
 daemon-api = { path = ".", features = ["purge"] }
+daemon-api-client.workspace = true
+angzarr-coordinator.workspace = true
 mutants.workspace = true
 # The destroy tests read the launches the kernel folds inline.
 pending-launches.workspace = true

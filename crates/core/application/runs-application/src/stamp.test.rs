@@ -2,8 +2,8 @@
 
 use angzarr_embedded::v1::Uuid;
 use sessions::{
-    ClearChild, CloseSession, Delivery, LaunchChild, SendMessage, SessionCommand, SessionRef,
-    SetKept, TargetTrust,
+    ClearChild, CloseSession, Delivery, LaunchChild, RequestRetitle, SendMessage, SessionCommand,
+    SessionRef, SetKept, SetSessionTitle, TargetTrust,
 };
 
 use crate::identity::Identity;
@@ -32,6 +32,8 @@ fn requester_of(command: &SessionCommand) -> Option<SessionRef> {
         SessionCommand::SendMessage(c) => c.requester.clone(),
         SessionCommand::ClearChild(c) => c.requester.clone(),
         SessionCommand::LaunchChild(c) => c.requester.clone(),
+        SessionCommand::SetSessionTitle(c) => c.requester.clone(),
+        SessionCommand::RequestRetitle(c) => c.requester.clone(),
         _ => None,
     }
 }
@@ -94,6 +96,18 @@ fn every_guarded_command_is_stamped_with_the_credentials_requester() {
         }
         .into(),
     ];
+    let commands = commands.into_iter().chain([
+        SetSessionTitle {
+            title: "t".to_string(),
+            requester: forged(),
+        }
+        .into(),
+        RequestRetitle {
+            id: "r".to_string(),
+            requester: None,
+        }
+        .into(),
+    ]);
     for command in commands {
         let stamped = stamped(command, &me);
         assert_eq!(requester_of(&stamped), Some(me.clone()), "{stamped:?}");

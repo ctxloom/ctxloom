@@ -232,6 +232,12 @@ pub struct LaunchArgs {
     /// The child's title (default: generated from its first prompt)
     #[arg(long, value_name = "TITLE")]
     pub title: Option<String>,
+    /// Where the child's process runs: host, container-rootless or container-rootful
+    #[arg(long, value_name = "RUNTIME")]
+    pub runtime: String,
+    /// Where the child's files are: none or worktree
+    #[arg(long, value_name = "WORKSPACE")]
+    pub workspace: String,
 }
 
 /// How a message reaches its session.

@@ -25,6 +25,12 @@ sessions-delegation-limit = this session holds { $open } open children, and its 
 sessions-delegation-limit-fix = close a child first, or raise the limit
 sessions-untrusted-target = { $root } is another repository that has not passed the trust check
 sessions-untrusted-target-fix = review and trust that repository's configuration first
+sessions-child-target-missing = the launch names no target: { $field } is empty
+sessions-isolation-axis-invalid = the { $axis } of a launch must be a word of its vocabulary, not "{ $value }"
+sessions-isolation-axis-invalid-fix = name the runtime (host, container-rootful, container-rootless) and the workspace (none, worktree) of the child
+sessions-less-contained-child = a session on { $owner } may not launch a child on { $child }, which is less contained
+sessions-less-contained-child-fix = launch the child on { $owner } or a more contained runtime
+sessions-child-target-missing-fix = launch into a project this daemon has registered, and plan the child with `CreateHandOff` first
 sessions-delivery-unsupported = the session's engine { $engine } cannot take a message delivered as { $delivery }; it takes { $takes }
 sessions-delivery-unsupported-fix = send it as one of the deliveries the engine takes
 # The terminal wake: DRAFT wording (2026-11-18), the owner's to approve.

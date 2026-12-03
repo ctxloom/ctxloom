@@ -950,8 +950,8 @@ async fn launched_child(f: &Fixture, owner: &str, child: &str) {
         settings_places: Vec::new(),
         env: Vec::new(),
         title: None,
-        runtime: String::new(),
-        workspace: String::new(),
+        runtime: "host".to_string(),
+        workspace: "none".to_string(),
     };
     let book = sessions::keyed_book(cover_of(owner), &launch, &format!("launch:{child}"));
     f.world.handle(book).await.unwrap();

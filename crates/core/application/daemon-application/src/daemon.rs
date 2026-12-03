@@ -208,6 +208,12 @@ impl Releases for LostCheckouts {
     }
 }
 
+/// Why a child is not started.
+pub(crate) mod errmsg {
+    pub const NO_CONTAINER_LAUNCHER: &str =
+        "its session runs in a container and this daemon starts none";
+}
+
 /// The daemon's launcher over the one store's edge `E`.
 pub struct Daemon<E: Edge> {
     pub(crate) edge: Arc<E>,
@@ -247,6 +253,9 @@ pub struct Daemon<E: Edge> {
     /// Where a child's program is found (`RunnerLauncher::find_program`:
     /// PATHEXT's on Windows); none, it is started as named.
     finder: Option<Arc<dyn RunnerLauncher>>,
+    /// Starts a child whose session was minted on a container runtime; none,
+    /// such a child is refused and never started on the host.
+    contained: Option<Arc<dyn RunnerLauncher>>,
     /// The one-shots it hosts (U4), shared with its API; none, it hosts
     /// none.
     one_shots: Option<Arc<OneShots>>,
@@ -416,6 +425,7 @@ impl<E: Edge + 'static> Daemon<E> {
             refused: BTreeSet::new(),
             complained: BTreeSet::new(),
             finder: None,
+            contained: None,
             one_shots: None,
             asked_to_stop: BTreeSet::new(),
             unflushed: BTreeMap::new(),
@@ -622,6 +632,14 @@ impl<E: Edge + 'static> Daemon<E> {
     /// (`RunnerLauncher::start_child`). Without one no child starts.
     pub fn finding(mut self, finder: Arc<dyn RunnerLauncher>) -> Daemon<E> {
         self.finder = Some(finder);
+        self
+    }
+
+    /// The daemon, starting a child whose session was minted on a container
+    /// runtime through `contained` (`RunnerLauncher::start_child`) and never
+    /// through the host's launcher. Without one such a child is refused.
+    pub fn containing(mut self, contained: Arc<dyn RunnerLauncher>) -> Daemon<E> {
+        self.contained = Some(contained);
         self
     }
 
@@ -1291,14 +1309,6 @@ impl<E: Edge + 'static> Daemon<E> {
             Step::Launch {
                 mut mint, failed, ..
             } => {
-                // The axis it works on, recorded at its mint (s4-Q11): its
-                // agent's `workspace`, as its plan settles it.
-                if mint.mint.command.workspace.is_empty() {
-                    let session = mint.claim.command.session.clone();
-                    mint.mint.command.workspace = self
-                        .axis_of(&session, &mint.mint.command)
-                        .unwrap_or_default();
-                }
                 // Its output folder, which its plan leaves to its project:
                 // that project's `output.dir`, as its config says, and its
                 // OWN harp, whether its owner's project or another (step 8
@@ -1684,30 +1694,6 @@ impl<E: Edge + 'static> Daemon<E> {
         Taken::Done
     }
 
-    /// The workspace axis the child minted by `mint` works on, as its plan
-    /// settles it (its agent's `workspace`), on its engine and in its
-    /// launcher's environment (its hand-off); none where it cannot be
-    /// planned (its start says why).
-    fn axis_of(&mut self, session: &str, mint: &sessions::MintSession) -> Option<String> {
-        let handed = self.child_inputs(session, owner_of(mint)).ok()?;
-        let trusted = self.trusts.projector().index().trusts(&mint.project_id);
-        let previewed = self
-            .plans
-            .preview(
-                &mint.engine,
-                &handed.agent,
-                &mint.project_dir,
-                &handed.env,
-                trusted,
-            )
-            .ok()?;
-        Some(
-            run_launcher::Axis::of(&previewed.plan.axes.0)
-                .word()
-                .to_string(),
-        )
-    }
-
     /// The output folder of the child `session` that `mint` makes: its
     /// project's root of session outputs, read in that project with the
     /// environment its launcher handed (none handed, an empty one), then
@@ -2072,11 +2058,31 @@ impl<E: Edge + 'static> Daemon<E> {
         let spec = made
             .child
             .ok_or_else(|| format!("{harp}: no child was planned"))?;
-        let launcher: &dyn RunnerLauncher = self.finder.as_deref().unwrap_or(&Unlaunched);
+        let launcher = self.launcher_of(&at.session)?;
         let started = starts
             .start(&spec, &made.launch, launcher)
             .map_err(|e| e.to_string())?;
         Ok((started, (engine.transcripts)(&spec), made.placed))
+    }
+
+    /// What starts the child of `session`: the container launcher when its
+    /// session was minted on a container runtime, whose absence refuses the
+    /// start (a contained child is never started on the host); the host's
+    /// otherwise.
+    fn launcher_of(&self, session: &str) -> Result<&dyn RunnerLauncher, String> {
+        let contained = self
+            .board
+            .projector()
+            .board()
+            .session(session)
+            .is_some_and(|held| {
+                isolation_axes::Runtime::CONTAINER_WORDS.contains(&held.runtime.as_str())
+            });
+        match (contained, self.contained.as_deref()) {
+            (true, Some(launcher)) => Ok(launcher),
+            (true, None) => Err(errmsg::NO_CONTAINER_LAUNCHER.to_string()),
+            (false, _) => Ok(self.finder.as_deref().unwrap_or(&Unlaunched)),
+        }
     }
 
     /// The environment a child's engine is started with: its launcher's,

@@ -145,9 +145,11 @@ pub fn tools() -> Vec<Tool> {
                     "agent": {"type": "string", "description": "The agent it runs as, chosen by its purpose from the project's agent list"},
                     "task": {"type": "string", "description": "Its first task (default: none; it waits for its first message)"},
                     "project": {"type": "string", "description": "The directory of the ctxloom project the child works in, relative to your project's root; omit it for your own project."},
-                    "title": {"type": "string", "description": "The child's title, a few words (default: generated from its first prompt)"}
+                    "title": {"type": "string", "description": "The child's title, a few words (default: generated from its first prompt)"},
+                    "runtime": {"type": "string", "description": "Where the child's process runs, one of the daemon's runtime words; never less contained than yours"},
+                    "workspace": {"type": "string", "enum": ["none", "worktree"], "description": "Where the child's files are: your checkout, or a worktree of it"}
                 }),
-                &["agent"],
+                &["agent", "runtime", "workspace"],
             ),
         ),
         Tool::new(
@@ -554,6 +556,12 @@ async fn launch<D: Daemons>(caller: &Caller<D>, args: &JsonObject) -> Result<Vec
         task: optional("task").unwrap_or_default().to_string(),
         project: optional("project").map(str::to_string),
         title: optional("title").map(str::to_string),
+        runtime: text("child_launch", args, "runtime")
+            .map_err(|e| -> Refused { Box::new(e) })?
+            .to_string(),
+        workspace: text("child_launch", args, "workspace")
+            .map_err(|e| -> Refused { Box::new(e) })?
+            .to_string(),
     };
     let written = caller
         .launch(&launch)

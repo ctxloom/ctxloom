@@ -34,7 +34,10 @@ fn the_tools_offered_are_the_built_ones_each_with_an_object_schema() {
         }
     }
     let launch = offered.iter().find(|t| t.name == "child_launch").unwrap();
-    assert_eq!(launch.input_schema["required"], json!(["agent"]));
+    assert_eq!(
+        launch.input_schema["required"],
+        json!(["agent", "runtime", "workspace"])
+    );
     // One messaging system: the delivery defaults to wake, so only the
     // addressee and the text are required; a reply names the message it
     // answers.
@@ -453,7 +456,7 @@ async fn child_launch_launches_the_sessions_own_child() {
         &caller,
         &Engine::default(),
         "child_launch",
-        &args(json!({"name": "brisk-copper-moth", "agent": "reviewer", "task": "t"})),
+        &args(json!({"name": "brisk-copper-moth", "agent": "reviewer", "task": "t", "runtime": "host", "workspace": "none"})),
     )
     .await
     .unwrap_or_else(|_| panic!("launched"));
@@ -473,7 +476,7 @@ async fn child_launch_launches_the_sessions_own_child() {
         &caller,
         &Engine::default(),
         "child_launch",
-        &args(json!({"agent": "reviewer"})),
+        &args(json!({"agent": "reviewer", "runtime": "host", "workspace": "none"})),
     )
     .await
     .unwrap_or_else(|_| panic!("launched"));
@@ -576,7 +579,7 @@ async fn child_launch_with_the_declared_task_still_launches() {
         &caller,
         &Engine::default(),
         "child_launch",
-        &args(json!({"agent": "reviewer", "task": "x"})),
+        &args(json!({"agent": "reviewer", "task": "x", "runtime": "host", "workspace": "none"})),
     )
     .await
     .unwrap_or_else(|_| panic!("launched"));
@@ -689,7 +692,7 @@ async fn child_launch_with_a_project_launches_the_child_there() {
         &caller,
         &Engine::default(),
         "child_launch",
-        &args(json!({"name": "brisk-copper-moth", "agent": "reviewer", "project": "../api", "task": "t"})),
+        &args(json!({"name": "brisk-copper-moth", "agent": "reviewer", "project": "../api", "task": "t", "runtime": "host", "workspace": "none"})),
     )
     .await
     .unwrap_or_else(|_| panic!("launched"));
@@ -1065,6 +1068,31 @@ async fn an_unknown_tool_is_refused_by_name() {
     )
     .await;
     assert!(refused.is_err());
+}
+
+// A launch names its runtime and its workspace: one that names neither is
+// refused as a missing argument, and launches nothing.
+#[tokio::test]
+async fn child_launch_without_its_axes_is_refused_as_a_missing_argument() {
+    for (given, missing) in [
+        (json!({"agent": "reviewer"}), "runtime"),
+        (json!({"agent": "reviewer", "runtime": "host"}), "workspace"),
+    ] {
+        let daemons = Launching::default();
+        let caller = daemon_api_client::Caller::new(
+            daemons.clone(),
+            "projects/calm-quiet-heron/sessions/amber-quiet-heron",
+            daemon_proto::v1::Caller::default(),
+            Box::new(|| "id-1".to_string()),
+        )
+        .unwrap_or_else(|_| panic!("a name"));
+        let refused = super::dispatch(&caller, &Engine::default(), "child_launch", &args(given))
+            .await
+            .expect_err("refused");
+        assert_eq!(refused.code(), "mcp-server-argument-missing");
+        assert!(format!("{:?}", refused.args()).contains(missing));
+        assert!(daemons.0.lock().unwrap().is_empty());
+    }
 }
 
 // A cut turn is one line to an agent reading `session_show`: who and why. The

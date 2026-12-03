@@ -53,7 +53,7 @@ pub use sqlite_store_opener::OpenError;
 pub use sqlite_store_opener::EN_US as OPENER_EN_US;
 
 /// The store's file name: beside taskloom's `state.db`, never the same file.
-const FILE_NAME: &str = "ctxloom.db";
+pub const FILE_NAME: &str = "ctxloom.db";
 
 /// The ctxloom store under one home.
 pub struct Stores {

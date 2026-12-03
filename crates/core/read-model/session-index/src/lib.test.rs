@@ -646,6 +646,8 @@ fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
         delegation_limit: 4,
         requester: None,
         prompt: String::new(),
+        runtime: "host".to_string(),
+        workspace: "none".to_string(),
         ..Default::default()
     };
     let mut project = Project::new();
@@ -830,6 +832,8 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
             delegation_limit: 1,
             requester: None,
             prompt: String::new(),
+            runtime: "host".to_string(),
+            workspace: "none".to_string(),
             ..Default::default()
         },
     );
@@ -1385,6 +1389,8 @@ fn owned_sessions(n: u8) -> Index {
                 delegation_limit: 255,
                 requester: None,
                 prompt: String::new(),
+                runtime: "host".to_string(),
+                workspace: "none".to_string(),
                 ..Default::default()
             },
         );

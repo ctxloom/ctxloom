@@ -1,0 +1,223 @@
+//! The launcher of a child that runs in a container: the one place a
+//! child's `Launch` becomes a container. It plans the run's mounts
+//! (`MountSelection::prepare`), builds the closed spec (`ContainerSpec::agent`),
+//! judges it (`ContainerSpec::validate`), creates the container through the
+//! host launcher and starts it on the pipes its engine converses over. No flag
+//! is written here: the rendered argv is the spec's, and a spec that does not
+//! validate starts nothing.
+//!
+//! The environment's VALUES never enter an argv: the container takes each by
+//! name from the engine process's own environment.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use container_runtime::{AgentSpec, Cli, ContainerSpec, Flavour, Ids, Ownership};
+use isolation_ports::{ProjectMaps, RunShape};
+use run_ports::{
+    Launch, LaunchFailure, LaunchKind, Limits, PipedProcess, RunnerLauncher, Running, TurnCommand,
+};
+
+use crate::mount_selection::MountSelection;
+
+/// How long the container's creation may take.
+const CREATE_DEADLINE: Duration = Duration::from_secs(60);
+
+/// A child's launch that cannot become a container.
+pub mod errmsg {
+    pub const NOT_A_CHILD: &str = "a container hosts a child alone";
+    pub const NO_PROJECT: &str = "a contained child has no directory to work in";
+    pub const CREATE_FAILED: &str = "the container engine could not create the container";
+    /// A name of the child's environment is one of the engine CLI's own: the
+    /// engine would read the child's value for itself (`HOME` moves its
+    /// storage), or the child would get the engine's.
+    pub const ENV_COLLIDES: &str =
+        "the child's environment names a variable of the container engine's own";
+}
+
+/// The container engine the daemon found, and who runs it.
+#[derive(Clone, Debug)]
+pub struct ContainerHost {
+    pub cli: Cli,
+    pub ownership: Ownership,
+    pub user: Ids,
+    pub selinux_enforcing: bool,
+    /// The engine's program, as the daemon probed it (absolute).
+    pub program: String,
+    /// The engine's own environment (`XDG_RUNTIME_DIR`, `DOCKER_HOST`...), as
+    /// the probe recorded it.
+    pub env: std::collections::BTreeMap<String, String>,
+    /// A local image; never pulled.
+    pub image: String,
+}
+
+/// Starts children in containers.
+pub struct ContainerLauncher {
+    inner: Arc<dyn RunnerLauncher>,
+    selection: MountSelection,
+    host: ContainerHost,
+    home: String,
+    /// Flags a test adds to the rendered `create`, after validation. The
+    /// default launch adds none.
+    extra: Vec<String>,
+}
+
+impl ContainerLauncher {
+    /// A launcher that runs the engine CLI through `inner` and plans mounts
+    /// with `selection`, under the ctxloom home `home`.
+    pub fn new(
+        inner: Arc<dyn RunnerLauncher>,
+        selection: MountSelection,
+        host: ContainerHost,
+        home: &Path,
+    ) -> ContainerLauncher {
+        ContainerLauncher {
+            inner,
+            selection,
+            host,
+            home: home.display().to_string(),
+            extra: Vec::new(),
+        }
+    }
+
+    /// Flags added to every `create` after the spec is judged: the engine
+    /// runs with them, the allow list never saw them. For a test that needs
+    /// the host's network (an engine reaching a service on the host).
+    #[must_use]
+    pub fn with_unvalidated_flags(mut self, flags: Vec<String>) -> ContainerLauncher {
+        self.extra = flags;
+        self
+    }
+
+    /// The name of the container of `launch`'s run.
+    fn name_of(launch: &Launch) -> String {
+        format!("ctxloom-{}-{}", launch.at.harp, launch.at.run)
+    }
+
+    fn spec_of(&self, launch: &Launch, name: &str) -> Result<ContainerSpec, LaunchFailure> {
+        let project = launch
+            .cwd
+            .as_deref()
+            .ok_or_else(|| refused(errmsg::NO_PROJECT.to_string()))?;
+        let planned = self
+            .selection
+            .prepare(RunShape::Project { project }, ProjectMaps::of(Vec::new()))
+            .map_err(|e| refused(e.to_string()))?;
+        let spec = ContainerSpec::agent(AgentSpec {
+            cli: self.host.cli,
+            ownership: self.host.ownership,
+            user: self.host.user,
+            selinux_enforcing: self.host.selinux_enforcing,
+            name: name.to_string(),
+            run: launch.at.run.clone(),
+            session: launch.at.session.clone(),
+            home: self.home.clone(),
+            image: self.host.image.clone(),
+            workdir: project.to_string(),
+            program: in_image(&launch.program),
+            args: launch.args.clone(),
+            env: launch.env.keys().cloned().collect(),
+            plan: planned.plan.clone(),
+            cover: None,
+            interactive: true,
+            tty: false,
+        })
+        .map_err(|e| refused(format!("{e:?}")))?;
+        spec.validate(&planned.chosen, &planned.protected)
+            .map_err(|violation| refused(violation.to_string()))?;
+        Ok(spec)
+    }
+
+    /// The engine CLI's command: its own environment, and the child's
+    /// values under their names for `-e NAME` to read.
+    fn engine(&self, args: Vec<String>, values: &Launch) -> Result<TurnCommand, LaunchFailure> {
+        if values
+            .env
+            .keys()
+            .any(|name| self.host.env.contains_key(name))
+        {
+            return Err(refused(errmsg::ENV_COLLIDES.to_string()));
+        }
+        let mut env = self.host.env.clone();
+        env.extend(values.env.clone());
+        Ok(TurnCommand {
+            program: self.host.program.clone(),
+            args,
+            env,
+            stdin: Vec::new(),
+            cwd: None,
+        })
+    }
+}
+
+/// The program as the image names it: its file name, found on the image's
+/// own `PATH`.
+fn in_image(program: &str) -> String {
+    Path::new(program)
+        .file_name()
+        .map_or_else(|| program.to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+fn refused(detail: String) -> LaunchFailure {
+    LaunchFailure {
+        deterministic: true,
+        detail,
+    }
+}
+
+impl RunnerLauncher for ContainerLauncher {
+    fn launch(
+        &self,
+        command: &TurnCommand,
+        limits: &Limits,
+    ) -> Result<Box<dyn Running>, LaunchFailure> {
+        self.inner.launch(command, limits)
+    }
+
+    fn launch_terminal(&self, command: &TurnCommand) -> Result<Box<dyn Running>, LaunchFailure> {
+        self.inner.launch_terminal(command)
+    }
+
+    fn launch_piped(&self, command: &TurnCommand) -> Result<PipedProcess, LaunchFailure> {
+        self.inner.launch_piped(command)
+    }
+
+    fn start_child(&self, launch: &Launch) -> Result<PipedProcess, LaunchFailure> {
+        if launch.kind != LaunchKind::Child {
+            return Err(refused(errmsg::NOT_A_CHILD.to_string()));
+        }
+        let name = Self::name_of(launch);
+        let spec = self.spec_of(launch, &name)?;
+        let mut create = spec.argv(Flavour::Linux).as_slice().to_vec();
+        create.splice(1..1, self.extra.iter().cloned());
+        let created = self
+            .inner
+            .launch(&self.engine(create, launch)?, &Limits::new(CREATE_DEADLINE))?
+            .finish()?;
+        if created.exit.code != Some(0) {
+            return Err(LaunchFailure {
+                deterministic: false,
+                detail: format!(
+                    "{}: {}",
+                    errmsg::CREATE_FAILED,
+                    String::from_utf8_lossy(&created.stderr).trim()
+                ),
+            });
+        }
+        let start: Vec<String> = ["start", "--attach", "--interactive", &name]
+            .map(String::from)
+            .into();
+        self.inner.launch_piped(&TurnCommand {
+            program: self.host.program.clone(),
+            args: start,
+            env: self.host.env.clone(),
+            stdin: Vec::new(),
+            cwd: None,
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "container_launcher.test.rs"]
+mod tests;

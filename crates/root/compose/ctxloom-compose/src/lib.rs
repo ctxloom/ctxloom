@@ -11,6 +11,7 @@
 pub mod capture;
 pub mod checkout;
 pub mod compose;
+pub mod container_launcher;
 pub mod containers;
 pub mod daemon;
 pub mod devcontainer;

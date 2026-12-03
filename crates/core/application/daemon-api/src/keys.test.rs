@@ -125,3 +125,28 @@ async fn a_replace_is_answered_by_the_keys_in_a_purge_build() {
     assert_eq!(replaced.key_id, "k-r");
     assert_eq!(*held.0.lock().unwrap(), ["replace demo /in/k"]);
 }
+
+/// A root that implements the two key moves alone, as one built without
+/// `purge` does while a test build unifies the feature into this crate.
+#[cfg(feature = "purge")]
+struct MovesOnly;
+
+#[cfg(feature = "purge")]
+impl Keys for MovesOnly {
+    fn export(&self, _: v1::ExportSealKeyRequest) -> Answer<'_, v1::ExportSealKeyResponse> {
+        Box::pin(async { Ok(v1::ExportSealKeyResponse::default()) })
+    }
+
+    fn import(&self, _: v1::ImportSealKeyRequest) -> Answer<'_, v1::ImportSealKeyResponse> {
+        Box::pin(async { Ok(v1::ImportSealKeyResponse::default()) })
+    }
+}
+
+#[cfg(feature = "purge")]
+#[tokio::test]
+async fn a_root_that_replaces_nothing_answers_a_failure_to_a_replace() {
+    let answered = MovesOnly
+        .replace(v1::ReplaceSealKeyRequest::default())
+        .await;
+    assert!(matches!(answered, Err(ApiError::Failed { .. })));
+}

@@ -90,8 +90,8 @@ fn launch(child: &str, requester: Option<&str>) -> LaunchChild {
         settings_places: Vec::new(),
         env: Vec::new(),
         title: None,
-        runtime: String::new(),
-        workspace: String::new(),
+        runtime: "host".to_string(),
+        workspace: "none".to_string(),
     }
 }
 
@@ -538,6 +538,8 @@ fn a_launch_records_the_child_on_the_owner() {
             depth: 1,
             prompt: "port the parser".to_string(),
             client_program: Some(crate::ChildProgram::default()),
+            runtime: "host".to_string(),
+            workspace: "none".to_string(),
             ..Default::default()
         })]
     );
@@ -601,6 +603,31 @@ fn a_launch_past_the_delegation_limit_is_refused() {
     let mut none = Session::minted();
     let (code, _) = none.run(limited(CHILD, 0)).unwrap_err();
     assert_eq!(code, "sessions-delegation-limit");
+}
+
+// Design 8.2: a launch that names no target, because the run's stamp could
+// derive none (an unregistered project, a failed plan), is refused naming
+// the field, and nothing is recorded.
+#[test]
+fn a_launch_with_no_target_is_refused_naming_the_field() {
+    type Blank = fn(&mut LaunchChild);
+    let blanked: [(&str, Blank); 3] = [
+        ("child_project_id", |l| l.child_project_id.clear()),
+        ("child_root", |l| l.child_root.clear()),
+        ("child_session", |l| l.child_session.clear()),
+    ];
+    for (field, blank) in blanked {
+        let mut owner = Session::minted();
+        let mut asked = launch(CHILD, None);
+        blank(&mut asked);
+        let (code, args) = owner.run(asked).unwrap_err();
+        assert_eq!(code, "sessions-child-target-missing", "{field}");
+        assert_eq!(args["field"], field);
+        assert!(
+            owner.state().children.is_empty(),
+            "{field}: nothing recorded"
+        );
+    }
 }
 
 // D26, S8: a child in another repository needs that repository trusted.

@@ -1492,6 +1492,7 @@ dependencies = [
 name = "daemon-api"
 version = "0.1.0"
 dependencies = [
+ "angzarr-coordinator",
  "angzarr-embedded",
  "angzarr-yaml",
  "approvals",
@@ -1499,6 +1500,7 @@ dependencies = [
  "coded-diagnostic",
  "ctxloom-ports",
  "daemon-api",
+ "daemon-api-client",
  "daemon-api-contract",
  "daemon-application",
  "daemon-board",
@@ -1612,6 +1614,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-coordinator",
  "angzarr-coordinator-grpc",
+ "angzarr-embedded",
  "daemon-api",
  "daemon-api-grpc",
  "daemon-proto",
@@ -1620,6 +1623,7 @@ dependencies = [
  "prost-types",
  "run-ports",
  "runs-application",
+ "sessions",
  "tokio",
  "tokio-stream",
  "tonic",
@@ -1634,6 +1638,7 @@ dependencies = [
  "daemon-board",
  "daemon-proto",
  "duration-text",
+ "isolation-axes",
  "isolation-ports",
  "library-application",
  "library-checkout",
@@ -5328,6 +5333,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-macros",
  "coded-diagnostic",
+ "isolation-axes",
  "mutants",
  "prost",
  "scheduler",

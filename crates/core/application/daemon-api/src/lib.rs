@@ -78,6 +78,7 @@ pub mod library_writes;
 mod projection_behind;
 mod reactions;
 mod run_log;
+mod run_scope;
 mod runs;
 mod server;
 mod setup_reads;
@@ -116,6 +117,7 @@ pub use run_ports::{wake_line, wake_nonce, WakePost};
 /// The infrastructure tree's one root (owner, 2026-11-14), for the daemon's
 /// service, which answers an error that is no refusal through it.
 pub use run_ports::{Infrastructure, DIAGNOSED};
+pub use run_scope::{run_scoped, OutsideRunScope, RUN_SCOPED};
 pub use server::{About, Answer, Api, Calls, Harps, Hosting, Observing, Parts, SessionStates};
 /// The one joiner and placer of a log's words, for the screen and `session
 /// transcript show` alike (`session_index::conversation`).
@@ -146,6 +148,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all.extend(hand_over::samples());
     all.extend(projection_behind::samples());
     all.extend(as_of::samples());
+    all.extend(run_scope::samples());
     all
 }
 

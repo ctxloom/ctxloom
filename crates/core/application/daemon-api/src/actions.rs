@@ -145,6 +145,7 @@ impl<E: Edge + 'static> Api<E> {
         let held = self
             .get_session(v1::GetSessionRequest {
                 name: request.name.clone(),
+                detail: false,
             })
             .await?;
         let cause = match request.requester.is_empty() {
@@ -160,8 +161,11 @@ impl<E: Edge + 'static> Api<E> {
             .await?;
         Ok(v1::CloseSessionResponse {
             session: Some(
-                self.get_session(v1::GetSessionRequest { name: request.name })
-                    .await?,
+                self.get_session(v1::GetSessionRequest {
+                    name: request.name,
+                    detail: false,
+                })
+                .await?,
             ),
             applied: Some(applied && !held.closed),
         })
@@ -179,6 +183,7 @@ impl<E: Edge + 'static> Api<E> {
         let held = self
             .get_session(v1::GetSessionRequest {
                 name: request.name.clone(),
+                detail: false,
             })
             .await?;
         if held.owner.is_empty() {
@@ -205,8 +210,11 @@ impl<E: Edge + 'static> Api<E> {
             .await?;
         Ok(v1::StopSessionResponse {
             session: Some(
-                self.get_session(v1::GetSessionRequest { name: request.name })
-                    .await?,
+                self.get_session(v1::GetSessionRequest {
+                    name: request.name,
+                    detail: false,
+                })
+                .await?,
             ),
             applied: Some(applied),
         })

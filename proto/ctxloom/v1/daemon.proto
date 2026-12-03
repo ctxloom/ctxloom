@@ -1258,6 +1258,9 @@ message Session {
   // failed to start (step 9, owner ruling 2026-11-17); unset when neither
   // did. Nothing tries such a turn again: `session send <harp> wake` does.
   SessionFailure last_failure = 21;
+  // `GetSession` only: how its latest run's last turn was cut on purpose,
+  // when that is how it ended: one line, who and why. Unset otherwise.
+  SessionInterruption last_interruption = 34;
   // `GetSession` only: its ctxloom MCP server watches it (`WatchSession`),
   // so a wake reaches it (the terminal wake); a primary session takes a
   // wake only while it does.
@@ -1322,6 +1325,18 @@ message SessionFailure {
   Notice notice = 3;
 }
 
+// A turn cut on purpose (a recorded `TurnInterrupted`), as the one line an
+// agent reads: who cut it and why. `output`, the engine's words while it was
+// cut, is filled only when the request asked for detail, which an agent
+// surface never does.
+message SessionInterruption {
+  // The session's name that interrupted it, or `the user`.
+  string by = 1;
+  // `interrupted`, `closed`, `stopped` or `drained`.
+  string cause = 2;
+  string output = 3;
+}
+
 // A native session a session was bound to before (its binding rotated).
 message SessionRotation {
   // The engine's session id it was bound to.
@@ -1339,6 +1354,9 @@ message GetSessionRequest {
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94;
   reserved "env";
+  // Also fill what the session's last cut turn's engine said, in full
+  // (`last_interruption.output`). A person's request: an agent's never is.
+  bool detail = 3;
 }
 
 // `session list [--all] [--state]`, and `session transcript list`

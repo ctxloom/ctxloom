@@ -1,9 +1,9 @@
 //! What `session show` says of a session's latest run (step 9).
 
-use daemon_board::{RunFold, TurnFailure};
+use daemon_board::{EndedTurn, Interruption, RunFold, TurnFailure};
 use runs::{EndCause, Grant, TurnFailureClass};
 
-use super::{failure_of, grant_of};
+use super::{failure_of, grant_of, interruption_of};
 
 fn run() -> RunFold {
     RunFold::default()
@@ -112,4 +112,61 @@ fn a_run_that_ended_well_says_none() {
     let mut fold = run();
     fold.state.ended = Some(EndCause::RunnerExit);
     assert_eq!(failure_of("kid", true, &fold), None);
+}
+
+fn cut_turn(by: Option<(&str, &str)>, cause: &str) -> RunFold {
+    let mut fold = run();
+    fold.ended_turns.push(EndedTurn {
+        turn: 1,
+        message_ids: vec!["m1".to_string()],
+        failed: false,
+        interruption: Some(Interruption {
+            by: by.map(|(project, session)| (project.to_string(), session.to_string())),
+            cause: cause.to_string(),
+            output: "STOP what you are doing".to_string(),
+        }),
+    });
+    fold
+}
+
+// The one line an agent reads of a cut turn: who and why. The engine's output
+// is there only when a person asked for the detail.
+#[test]
+fn an_interrupted_turn_is_said_by_whom_and_why_and_its_output_only_on_request() {
+    let user = cut_turn(None, "interrupted");
+    let said = interruption_of(&user, false, |_| None).expect("an interruption");
+    assert_eq!(
+        (said.by.as_str(), said.cause.as_str(), said.output.as_str()),
+        ("the user", "interrupted", "")
+    );
+    let detailed = interruption_of(&user, true, |_| None).expect("an interruption");
+    assert_eq!(detailed.output, "STOP what you are doing");
+}
+
+// A session that interrupted is named by its harp, else by its id.
+#[test]
+fn an_interrupting_session_is_named_by_its_harp() {
+    let by_session = cut_turn(Some(("p", "s-1")), "interrupted");
+    let named = interruption_of(&by_session, false, |s| {
+        (s == "s-1").then(|| "kind-owl".to_string())
+    })
+    .unwrap();
+    assert_eq!(named.by, "kind-owl");
+    let unknown = interruption_of(&by_session, false, |_| None).unwrap();
+    assert_eq!(unknown.by, "s-1");
+}
+
+// Only the last turn's end is said: a later turn that ended any other way
+// clears it, and a run with no ended turn has none.
+#[test]
+fn only_the_last_turns_interruption_is_said() {
+    assert_eq!(interruption_of(&run(), false, |_| None), None);
+    let mut fold = cut_turn(None, "interrupted");
+    fold.ended_turns.push(EndedTurn {
+        turn: 3,
+        message_ids: vec!["m2".to_string()],
+        failed: false,
+        interruption: None,
+    });
+    assert_eq!(interruption_of(&fold, false, |_| None), None);
 }

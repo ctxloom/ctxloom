@@ -394,6 +394,7 @@ impl<D: Daemons> Caller<D> {
     async fn read(&self, api: &D::Api, name: &SessionName) -> Result<v1::Session, Called> {
         api.get_session(v1::GetSessionRequest {
             name: name.to_string(),
+            detail: false,
         })
         .await
     }

@@ -424,6 +424,7 @@ async fn a_delete_destroys_the_session_its_runs_and_its_directory() {
         .api
         .get_session(v1::GetSessionRequest {
             name: NAME.to_string(),
+            detail: false,
         })
         .await;
     let (_, missing): (_, v1::SessionNotFound) = refused(gone);

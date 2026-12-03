@@ -131,6 +131,10 @@ pub fn session(session: &v1::Session) -> Value {
         )
         .message("grant", session.grant.as_ref().map(grant))
         .message("last_failure", session.last_failure.as_ref().map(failure))
+        .message(
+            "last_interruption",
+            session.last_interruption.as_ref().map(interruption),
+        )
         .flag("wakeable", session.wakeable)
         .text("wake", &session.wake)
         .text("agent", &session.agent)
@@ -188,6 +192,14 @@ fn failure(failure: &v1::SessionFailure) -> Value {
         .text("kind", &failure.kind)
         .text("detail", &failure.detail)
         .message("notice", failure.notice.as_ref().map(notice))
+        .done()
+}
+
+fn interruption(cut: &v1::SessionInterruption) -> Value {
+    Fields::default()
+        .text("by", &cut.by)
+        .text("cause", &cut.cause)
+        .text("output", &cut.output)
         .done()
 }
 

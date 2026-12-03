@@ -276,7 +276,21 @@ impl daemon_api_client::DaemonApi for Launching {
         };
         // `brisk-copper-moth` is a hosted child of the caller: it takes a wake.
         let hosted = r.name.ends_with("/sessions/brisk-copper-moth");
+        // `cut-child`'s last turn was cut by the user: the engine's words
+        // ride only a request that asks for the detail, as the daemon does.
+        let last_interruption = r.name.ends_with("/sessions/cut-child").then(|| {
+            daemon_proto::v1::SessionInterruption {
+                by: "the user".to_string(),
+                cause: "interrupted".to_string(),
+                output: if r.detail {
+                    "STOP what you are doing".to_string()
+                } else {
+                    String::new()
+                },
+            }
+        });
         Ok(daemon_proto::v1::Session {
+            last_interruption,
             owner: if hosted {
                 "projects/calm-quiet-heron/sessions/amber-quiet-heron".to_string()
             } else {
@@ -848,4 +862,31 @@ async fn an_unknown_tool_is_refused_by_name() {
     )
     .await;
     assert!(refused.is_err());
+}
+
+// A cut turn is one line to an agent reading `session_show`: who and why. The
+// engine's own words are a person's to ask for, which the tool never does.
+#[tokio::test]
+async fn session_show_gives_an_agent_the_interruption_as_one_line_and_never_the_engines_words() {
+    let daemons = Launching::default();
+    let shown = super::dispatch(
+        &session_caller(&daemons),
+        &Engine::default(),
+        "session_show",
+        &args(json!({"session": "cut-child"})),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("shown"));
+    let text = format!("{shown:?}");
+    assert!(text.contains("interrupted"), "{text}");
+    assert!(text.contains("the user"), "{text}");
+    assert!(!text.contains("STOP what you are doing"), "{text}");
+}
+
+// The tool offers no way to ask for the detail.
+#[test]
+fn session_show_offers_no_detail_argument() {
+    let listed = super::tools();
+    let tool = listed.iter().find(|t| t.name == "session_show").unwrap();
+    assert!(tool.input_schema["properties"].get("detail").is_none());
 }

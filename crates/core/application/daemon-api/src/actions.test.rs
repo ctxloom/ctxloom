@@ -93,6 +93,7 @@ async fn a_wake_is_recorded_under_the_clients_id_and_sent_again_is_one_message()
         .api
         .get_session(v1::GetSessionRequest {
             name: CHILD_NAME.to_string(),
+            detail: false,
         })
         .await
         .unwrap();
@@ -133,6 +134,7 @@ async fn a_steer_from_the_owner_is_taken_by_the_child_it_owns() {
         .api
         .get_session(v1::GetSessionRequest {
             name: CHILD_NAME.to_string(),
+            detail: false,
         })
         .await
         .unwrap();
@@ -166,6 +168,7 @@ async fn a_wake_to_a_primary_nobody_watches_is_refused_and_writes_nothing() {
         .api
         .get_session(v1::GetSessionRequest {
             name: ROOT_NAME.to_string(),
+            detail: false,
         })
         .await
         .unwrap();

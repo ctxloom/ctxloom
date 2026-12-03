@@ -422,7 +422,10 @@ pub fn read<R: SessionReads>(
                 listing(&found, format, out)
             }
             Some(SessionVerb::Show(args)) => {
-                let shown = reads.get_session(&args.harp).await.map_err(call_failure)?;
+                let shown = reads
+                    .get_session(&args.harp, args.verbose)
+                    .await
+                    .map_err(call_failure)?;
                 wrote(match format {
                     Format::Text => session_text(&shown, out),
                     _ => write_json(out, &shown),

@@ -210,6 +210,11 @@ fn every_field_of_a_session() -> v1::Session {
                 text: "its last turn ran into its rate limit".to_string(),
             }),
         }),
+        last_interruption: Some(v1::SessionInterruption {
+            by: "kind-owl".to_string(),
+            cause: "interrupted".to_string(),
+            output: "STOP what you are doing".to_string(),
+        }),
         wakeable: true,
         wake: "not answered".to_string(),
         agent: "reviewer".to_string(),

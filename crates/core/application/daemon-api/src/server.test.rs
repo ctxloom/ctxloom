@@ -657,6 +657,7 @@ async fn a_sessions_reads_say_when_its_stream_last_changed_as_folded() {
         .api
         .get_session(v1::GetSessionRequest {
             name: name.to_string(),
+            detail: false,
         })
         .await
         .unwrap();
@@ -1145,6 +1146,7 @@ async fn get_session_answers_the_session_by_its_name() {
         .api
         .get_session(v1::GetSessionRequest {
             name: name.to_string(),
+            detail: false,
         })
         .await
         .unwrap();
@@ -1155,6 +1157,7 @@ async fn get_session_answers_the_session_by_its_name() {
         f.api
             .get_session(v1::GetSessionRequest {
                 name: "projects/calm-quiet-heron/sessions/far-heron".to_string(),
+                detail: false,
             })
             .await,
     );
@@ -1163,6 +1166,7 @@ async fn get_session_answers_the_session_by_its_name() {
         f.api
             .get_session(v1::GetSessionRequest {
                 name: "amber-swift-owl".to_string(),
+                detail: false,
             })
             .await,
     );
@@ -1206,6 +1210,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
     let get = || {
         f.api.get_session(v1::GetSessionRequest {
             name: name.to_string(),
+            detail: false,
         })
     };
     let before = get().await.unwrap();
@@ -1514,6 +1519,7 @@ async fn get_session_answers_its_record_and_reads_fresh() {
         .api
         .get_session(v1::GetSessionRequest {
             name: "projects/calm-quiet-heron/sessions/amber-swift-owl".to_string(),
+            detail: false,
         })
         .await
         .unwrap();
@@ -1569,6 +1575,7 @@ async fn a_name_whose_segment_is_no_harp_says_why() {
         f.api
             .get_session(v1::GetSessionRequest {
                 name: name.to_string(),
+                detail: false,
             })
             .await,
     );

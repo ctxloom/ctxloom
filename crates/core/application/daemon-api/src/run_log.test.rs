@@ -86,6 +86,27 @@ fn test_an_answered_run_is_told_its_notices_its_reply_and_its_end() {
         .all(|logged| logged.event.position == logged.sequence));
 }
 
+// What a run's watchers (and the distiller, which reads the same stream) are
+// told never carries the engine's words from a turn that was cut: the
+// recorded interruption is no reply.
+#[test]
+fn test_a_cut_turns_output_is_never_a_reply_a_watcher_or_the_distiller_is_told() {
+    let cut = runs::TurnInterrupted {
+        turn: 1,
+        message_ids: Vec::new(),
+        requester: None,
+        cause: "interrupted".to_string(),
+        output: "STOP what you are doing".to_string(),
+    };
+    let pages = [page(0, cut), page(1, reported(&[], None))];
+    let told = derive(&pages);
+    assert_eq!(kinds(&told), ["end"]);
+    assert!(
+        !format!("{told:?}").contains("STOP what you are doing"),
+        "{told:?}"
+    );
+}
+
 #[test]
 fn test_a_run_that_failed_is_told_its_end_and_no_reply() {
     let failed = v1::RunEnd {

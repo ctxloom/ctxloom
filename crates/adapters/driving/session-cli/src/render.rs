@@ -175,6 +175,16 @@ pub(crate) fn session_text(session: &v1::Session, out: &mut dyn Write) -> io::Re
             writeln!(out, "          {}", failure.detail)?;
         }
     }
+    if let Some(cut) = &session.last_interruption {
+        writeln!(
+            out,
+            "cut:      its last turn was {}: by {}",
+            cut.cause, cut.by
+        )?;
+        if !cut.output.is_empty() {
+            writeln!(out, "          {}", cut.output)?;
+        }
+    }
     if !session.title_failure.is_empty() {
         writeln!(out, "title:    not generated: {}", session.title_failure)?;
     }

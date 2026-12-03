@@ -116,6 +116,8 @@ struct Reads {
     refuse: Option<daemon_api_client::CallError>,
     /// The transcript's entries `get_transcript` answers.
     transcript: Vec<v1::LogEntry>,
+    /// The `detail` each `get_session` was asked with.
+    details: std::cell::RefCell<Vec<bool>>,
 }
 
 impl daemon_api_client::SessionReads for Reads {
@@ -172,8 +174,13 @@ impl daemon_api_client::SessionReads for Reads {
         })
     }
 
-    async fn get_session(&self, harp: &str) -> Result<v1::Session, daemon_api_client::CallError> {
+    async fn get_session(
+        &self,
+        harp: &str,
+        detail: bool,
+    ) -> Result<v1::Session, daemon_api_client::CallError> {
         self.asked.borrow_mut().push(format!("get {harp}"));
+        self.details.borrow_mut().push(detail);
         if let Some(refused) = &self.refuse {
             return Err(refused.clone());
         }
@@ -641,6 +648,43 @@ fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     let ran = read_go(&plain, Format::Text, &["show", "calm-dusty-wren"]);
     assert!(!ran.out.contains("granted:"), "{}", ran.out);
     assert!(!ran.out.contains("failed:"), "{}", ran.out);
+}
+
+// A cut turn is one line in `show`; its engine's words only on `--verbose`,
+// which asks the daemon for the detail.
+#[test]
+fn show_says_a_cut_turn_in_one_line_and_its_words_only_on_verbose() {
+    let mut s = session("brisk-copper-moth", v1::session::State::Live);
+    s.last_interruption = Some(v1::SessionInterruption {
+        by: "the user".to_string(),
+        cause: "interrupted".to_string(),
+        output: String::new(),
+    });
+    let plain = Reads {
+        sessions: vec![s.clone()],
+        ..Reads::default()
+    };
+    let ran = read_go(&plain, Format::Text, &["show", "brisk-copper-moth"]);
+    assert!(
+        ran.out
+            .contains("cut:      its last turn was interrupted: by the user"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(*plain.details.borrow(), [false], "no detail asked");
+    // With `--verbose` the daemon is asked for the detail, and says it.
+    s.last_interruption.as_mut().unwrap().output = "STOP what you are doing".to_string();
+    let verbose = Reads {
+        sessions: vec![s],
+        ..Reads::default()
+    };
+    let ran = read_go(
+        &verbose,
+        Format::Text,
+        &["show", "brisk-copper-moth", "--verbose"],
+    );
+    assert_eq!(*verbose.details.borrow(), [true]);
+    assert!(ran.out.contains("STOP what you are doing"), "{}", ran.out);
 }
 
 // A session whose titler could not be hosted says why, once, in `show`.

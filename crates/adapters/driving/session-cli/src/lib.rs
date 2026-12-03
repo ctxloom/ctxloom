@@ -108,8 +108,10 @@ pub enum SessionVerb {
     )]
     Search(SearchArgs),
     /// Show a named session: its title, state, engine and times
-    #[command(after_help = "Examples:\n  ctxloom session show amber-swift-owl")]
-    Show(HarpArgs),
+    #[command(
+        after_help = "Examples:\n  ctxloom session show amber-swift-owl\n  ctxloom session show amber-swift-owl --verbose"
+    )]
+    Show(ShowArgs),
     /// Set a recorded session's title; its name never changes
     #[command(
         after_help = "Examples:\n  ctxloom session rename amber-swift-owl \"the auth refactor\""
@@ -303,6 +305,16 @@ pub struct HarpArgs {
     /// The session's name
     #[arg(value_name = "SESSION-NAME")]
     pub harp: String,
+}
+
+#[derive(Args, Debug)]
+pub struct ShowArgs {
+    /// The session's name
+    #[arg(value_name = "SESSION-NAME")]
+    pub harp: String,
+    /// Also print what its engine said while its last turn was cut
+    #[arg(long)]
+    pub verbose: bool,
 }
 
 #[derive(Args, Debug)]

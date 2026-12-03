@@ -275,16 +275,17 @@ fn test_opening_a_wiring_holds_a_wider_home_to_0700() {
     }
 }
 
+// Opening a wiring is a read: it makes nothing, so a read-only command (the
+// HUD hook) leaves the home as it was and a process started with a HOME
+// that is not its own leaves no `.ctxloom` there.
 #[test]
-fn test_opening_a_wiring_makes_a_missing_home_0700() {
+fn test_opening_a_wiring_creates_no_home() {
     let mut world = crate::fixtures::World::new("missinghome");
     let home = world.dir().join("fresh").join("ctxhome");
     world.set("CTXLOOM_HOME", &home);
     let _ = world.wiring();
-    assert!(crate::fixtures::exists(&home));
-    if let Some(mode) = dir_mode(&home) {
-        assert_eq!(mode, 0o700);
-    }
+    assert!(!crate::fixtures::exists(&home));
+    assert!(!crate::fixtures::exists(home.parent().unwrap()));
 }
 
 // An empty CTXLOOM_HOME names nothing: HOME is the home.

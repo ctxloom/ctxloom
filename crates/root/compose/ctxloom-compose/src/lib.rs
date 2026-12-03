@@ -205,15 +205,17 @@ pub struct Wiring {
 /// is the user's alone.
 const HOME_MODE: u32 = 0o700;
 
-/// `home` made if missing and held to [`HOME_MODE`] whoever made it (a
+/// `home`, where it already is, held to [`HOME_MODE`] whoever made it (a
 /// command that only wrote a file in it made it with the umask's mode, and an
 /// older install's may be wider), as the daemon holds its own directory.
-/// Best-effort: a home that cannot be made or changed fails where it is used,
-/// with its own error. Windows has no modes.
+/// Opening a wiring is a read and makes nothing: a home that is not there is
+/// made by the process that writes it (the daemon's spawn makes it 0700), so
+/// a read-only command, or a process started with a HOME that is not its own,
+/// leaves nothing behind. Best-effort: a home that cannot be changed fails
+/// where it is used, with its own error. Windows has no modes.
 fn hold_private(fs: &dyn Fs, home: &std::path::Path) {
-    let mode = Mode::from_bits(HOME_MODE);
-    if fs.create_dir_all(home, mode).is_ok() {
-        let _ = fs.set_permissions(home, mode);
+    if fs.exists(home).unwrap_or(false) {
+        let _ = fs.set_permissions(home, Mode::from_bits(HOME_MODE));
     }
 }
 

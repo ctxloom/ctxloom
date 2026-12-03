@@ -19,6 +19,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::DefaultTerminal;
 
+use crate::bindings::{bar_rows, scope_of};
 use crate::run::Failure;
 use crate::screen::{too_small, Frame, Key, Mark, Tone};
 use crate::screen_run::{drawing, Display, Input};
@@ -195,10 +196,13 @@ fn paint_pane(
         }
         wrapped.extend(pieces.map(|piece| (piece, Vec::new())));
     }
-    let asks_lines = wrapped.len().max(usize::from(frame.selected.is_some()));
-    let asks_height = (1 + asks_lines)
-        .min(usize::from(pane.height) * 2 / 3)
-        .max(1) as u16;
+    // No asks, no pane: the log has all of it.
+    let asks_height = match wrapped.is_empty() {
+        true => 0,
+        false => (1 + wrapped.len())
+            .min(usize::from(pane.height) * 2 / 3)
+            .max(1) as u16,
+    };
     let [asks_area, log_area] =
         Layout::vertical([Constraint::Length(asks_height), Constraint::Min(1)]).areas(pane);
     let room = usize::from(asks_height).saturating_sub(1);
@@ -210,9 +214,6 @@ fn paint_pane(
     let mut asks = vec![rule(&frame.asks_title, asks_area.width, look)];
     for (line, marks) in &wrapped {
         asks.push(toned(line, marks, Style::default(), colour));
-    }
-    if frame.asks.is_empty() && frame.selected.is_some() {
-        asks.push(Line::styled("  (no asks)", style_of(Tone::Quiet, colour)));
     }
     screen.render_widget(Paragraph::new(asks), asks_area);
     let mut log = vec![rule(&frame.log_title, log_area.width, look)];
@@ -310,11 +311,12 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
     let marks_of = |all: &'_ Vec<Vec<Mark>>, at: usize| all.get(at).cloned().unwrap_or_default();
     let top = (frame.rows.len() + frame.groups.len() + 2)
         .min(usize::from(screen.area().height) * 2 / 5) as u16;
+    let bar = bar_rows(scope_of(frame), frame.asks_waiting, usize::from(area.width));
     let [header, table, pane, help] = Layout::vertical([
         Constraint::Length(1 + frame.status.len() as u16),
         Constraint::Length(top.max(2)),
         Constraint::Min(1),
-        Constraint::Length(2),
+        Constraint::Length(bar.len() as u16),
     ])
     .areas(screen.area());
     let mut head = vec![header_of(frame, colour)];
@@ -385,13 +387,11 @@ fn paint(screen: &mut ratatui::Frame<'_>, frame: &Frame, look: &Look) {
 
     paint_pane(screen, frame, look, pane);
     screen.render_widget(
-        Paragraph::new(vec![
-            Line::styled(
-                session_keys_of(frame.asks_focused, frame.log_focused),
-                style_of(Tone::Quiet, colour),
-            ),
-            Line::styled(help_of(frame), style_of(Tone::Quiet, colour)),
-        ]),
+        Paragraph::new(
+            bar.into_iter()
+                .map(|row| Line::styled(row, style_of(Tone::Quiet, colour)))
+                .collect::<Vec<_>>(),
+        ),
         help,
     );
 }
@@ -508,31 +508,6 @@ fn rule(title: &str, width: u16, look: &Look) -> Line<'static> {
         ),
         Span::styled(tail, quiet),
     ])
-}
-
-/// The keys that act on the selected session, said above the bottom line
-/// while the table has the focus.
-fn session_keys_of(asks_focused: bool, log_focused: bool) -> &'static str {
-    match asks_focused || log_focused {
-        true => "",
-        false => " enter/d details  m message  t title  g retitle  c close  x stop  (c, x ask)",
-    }
-}
-
-/// The keys the screen answers to, as the bottom line says them: those of
-/// the details while they are open, the table, or the asks while they have
-/// the focus.
-fn help_of(frame: &Frame) -> &'static str {
-    if frame.details_open {
-        return " esc back to log  a agent description  up/down select  q quit";
-    }
-    match (frame.asks_focused, frame.log_focused) {
-        (_, true) => " pgup/pgdn page  home oldest  end newest  wheel scroll  tab table  q quit",
-        (true, false) => " up/down ask  1-9 answer  tab log  q quit",
-        (false, false) => {
-            " up/down select tab asks 1-9 answer f filter s sort r reverse e ended q quit"
-        }
-    }
 }
 
 /// The keys of the terminal, read on a thread of their own until `stop`.

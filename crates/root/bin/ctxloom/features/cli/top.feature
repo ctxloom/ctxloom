@@ -1166,8 +1166,9 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And "brisk-copper-moth" is given the prompt "line 13"
       And "brisk-copper-moth" is given the prompt "line 14"
       Then a later frame's log section ends with "line 14"
+      # brisk-copper-moth has no ask, so its asks pane is hidden and one tab
+      # reaches the log.
       When I press "tab"
-      And I press "tab"
       And I press "pgup"
       Then the log section never shows "line 14"
       When "brisk-copper-moth" is given the prompt "late news"
@@ -1262,7 +1263,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And a unix host with a pseudo-terminal
       When I start "ctxloom top" on a pseudo-terminal of 100 columns and 30 rows
-      Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "asks of"
+      Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "log of"
       And the terminal is on its alternate screen
       When I type "q" on it
       Then the command exits with code 0
@@ -1276,8 +1277,10 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       And a unix host with a pseudo-terminal
       When I start "ctxloom top" on a pseudo-terminal of 100 columns and 30 rows
+      Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "ASK"
+      When I type the keys "down" on it
       Then within 10 seconds the terminal shows the row "brisk-copper-moth" and the line "asks of"
-      When I type the keys "down tab 3" on it
+      When I type the keys "tab 3" on it
       Then within 10 seconds the terminal shows the row "answer?" and the line "[y/N]"
       When I type the keys "y" on it
       Then within 10 seconds the terminal shows the row "answered" and the line "allow-always"

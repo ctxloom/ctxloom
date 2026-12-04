@@ -16,11 +16,13 @@ use std::time::Duration;
 
 use ctxloom_compose::{LibError, Wiring};
 
+use super::stop_error::StopError;
 use super::*;
 
 #[derive(Subcommand, Debug)]
 enum DaemonVerb {
     /// Be the user's daemon
+    #[command(hide = true)]
     Serve {
         /// Exit after this many seconds with nothing hosted and nothing to do
         #[arg(long, default_value_t = 600)]
@@ -35,28 +37,38 @@ enum DaemonVerb {
     },
     /// Say whether a daemon serves, and where
     Status,
-    /// Ask the daemon to drain and exit
+    /// Stop the daemon, or schedule its drain within DURATION and return
+    ///
+    /// With a DURATION (15m, 1h30m, `now`) the daemon drains: it tells its
+    /// live sessions, hands what it hosts over to the next daemon within the
+    /// time, stops what remains and exits. The command asks, says when the
+    /// drain ends, and returns; it waits for nothing. Without one, the
+    /// daemon stops at once, refused while it hosts live runs.
     Stop {
+        /// How long the drain waits (15m, 1h30m, now)
+        #[arg(value_name = "DURATION", conflicts_with_all = ["even_if_live", "drain"])]
+        duration: Option<String>,
         /// Stop it even while it hosts live runs, ending them first
         #[arg(long, conflicts_with = "drain")]
         even_if_live: bool,
-        /// Hand what it hosts over to the next daemon, which resumes each
-        /// child in its own conversation, then exit
+        /// Drain within the configured `daemon.drain_timeout`
         #[arg(long)]
         drain: bool,
     },
     /// Start a daemon if none serves, and say where a client connects
+    #[command(hide = true)]
     Ensure,
     /// Register this project with the daemon, or recheck it
+    #[command(hide = true)]
     Resolve,
 }
 
-/// The noun, hidden from the help.
+/// The noun: `status` and `stop` are shown; `serve`, `ensure` and `resolve`
+/// are the plumbing the commands themselves call, hidden.
 pub(crate) fn noun() -> Command {
     shaped(DaemonVerb::augment_subcommands(
         Command::new(NOUN)
             .about("The user's daemon")
-            .hide(true)
             .subcommand_required(true),
     ))
 }
@@ -145,10 +157,21 @@ fn not_serving(
     })
 }
 
-/// What `stop` answers (smoke 2026-11-19): the daemon it stopped, as the
-/// stop's answer says it, or none serving; whether it drained first. Its
-/// json is [`DaemonList`].
-struct Stopped(Option<daemon_proto::v1::Daemon>, bool);
+/// How a stop was asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stopping {
+    /// The plain stop: the daemon exits now.
+    Plain,
+    /// A drain within the span, or (none) within the daemon's own configured
+    /// time: the daemon hands what it hosts over and exits by then; the
+    /// command returned when it was asked.
+    Drain(Option<Duration>),
+}
+
+/// What `stop` answers (smoke 2026-11-19): the daemon it asked to stop, as
+/// the answer says it, or none serving; how it was asked. Its json is
+/// [`DaemonList`].
+struct Stopped(Option<daemon_proto::v1::Daemon>, Stopping);
 
 impl Render for Stopped {
     fn json(&self) -> impl Serialize + '_ {
@@ -160,16 +183,20 @@ impl Render for Stopped {
         let Some(daemon) = &self.0 else {
             return writeln!(out, "no ctxloom daemon was serving: nothing to stop");
         };
-        let done = if self.1 {
-            "drained and stopped"
-        } else {
-            "stopped"
-        };
-        writeln!(
-            out,
-            "{done} the ctxloom daemon (pid {}), ctxloom {}",
-            daemon.pid, daemon.version
-        )
+        match self.1 {
+            Stopping::Plain => writeln!(
+                out,
+                "stopped the ctxloom daemon (pid {}), ctxloom {}",
+                daemon.pid, daemon.version
+            ),
+            Stopping::Drain(within) => writeln!(
+                out,
+                "asked the ctxloom daemon (pid {}), ctxloom {}, to drain: it hands what it hosts over and exits within {}",
+                daemon.pid,
+                daemon.version,
+                within.map_or("its configured drain time".to_string(), duration_text::format_exact)
+            ),
+        }
     }
 }
 
@@ -188,6 +215,28 @@ fn warned(warnings: &[daemon_proto::v1::Notice], catalog: &Catalog) -> Vec<Strin
             }
         })
         .collect()
+}
+
+/// How `daemon stop` is asked: the duration given (a span of the one
+/// grammar, or `now`) is a drain within it; `--drain` alone, a drain within
+/// the daemon's own configured time (`daemon.drain_timeout`, else its
+/// hand-over period); otherwise the plain stop.
+fn stopping_of(duration: Option<&str>, drain: bool) -> Result<Stopping, Failure> {
+    match duration {
+        Some(text) => duration_text::parse(text)
+            .map(|within| Stopping::Drain(Some(within)))
+            .map_err(|cause| {
+                Failure::new(
+                    StopError::BadDuration {
+                        value: text.to_string(),
+                        cause: cause.to_string(),
+                    },
+                    Exit::REFUSED,
+                )
+            }),
+        None if drain => Ok(Stopping::Drain(None)),
+        None => Ok(Stopping::Plain),
+    }
 }
 
 fn output(written: std::io::Result<()>) -> Result<(), Failure> {
@@ -249,20 +298,33 @@ pub(crate) fn run(
             Ok(Exit::OK)
         }
         DaemonVerb::Stop {
+            duration,
             even_if_live,
             drain,
         } => {
+            let how = stopping_of(duration.as_deref(), drain)?;
             let reach = Reach::new(&wiring, stamp).observing();
             let client = client_reaching(&wiring, reach);
             // Its warnings (a drain's hand-over among them) are heard from
             // the stop's answer, as every call's (OD-55), and said at once.
-            let stopped = match drain {
-                // OD-54 (3): handed over within the configured timeout.
-                true => block_on(client.drain(None))?,
-                false => block_on(client.stop(even_if_live))?,
+            let stopped = match how {
+                // OD-54 (3): handed over within the time asked, else within
+                // the daemon's own.
+                Stopping::Drain(within) => block_on(client.drain(within))?,
+                Stopping::Plain => block_on(client.stop(even_if_live))?,
             }
             .map_err(called)?;
-            output(render(out, format, &Stopped(stopped, drain)))?;
+            // A daemon that holds the store and does not answer is running,
+            // never absent: it cannot be asked, and is named.
+            if stopped.is_none() {
+                if let Some(silent) = not_serving(&files_of(&wiring)) {
+                    return Err(failed(StopError::Stalled {
+                        pid: silent.pid,
+                        endpoint: silent.endpoint,
+                    }));
+                }
+            }
+            output(render(out, format, &Stopped(stopped, how)))?;
             Ok(Exit::OK)
         }
         DaemonVerb::Ensure => {
@@ -311,10 +373,20 @@ impl Render for Ensured {
     }
 }
 
-/// `ensure`: the daemon made to serve as any client's reach does (version
-/// skew reconciled, one spawned detached when none is live), then what the
-/// discovery file says.
-fn ensured(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensured, Failure> {
+/// The daemon made to serve as any client's reach does (version skew
+/// reconciled, one spawned detached when none is live), with the files it
+/// advertises in and what they say; the failure is why none serves.
+fn started(
+    wiring: &Wiring,
+    env: &Arc<EnvSnapshot>,
+    stamp: &str,
+) -> Result<
+    (
+        ctxloom_compose::daemon::files::DaemonFiles,
+        run_ports::Discovery,
+    ),
+    Failure,
+> {
     let files = files_of(wiring);
     reconciled(
         &files,
@@ -337,6 +409,14 @@ fn ensured(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensur
         };
         return Err(failed(LibError::NoRuntime { detail }));
     };
+    Ok((files, found))
+}
+
+/// `ensure`: the daemon made to serve as any client's reach does (version
+/// skew reconciled, one spawned detached when none is live), then what the
+/// discovery file says.
+fn ensured(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensured, Failure> {
+    let (files, found) = started(wiring, env, stamp)?;
     Ok(Ensured {
         endpoint: found.endpoint,
         pid: found.pid,
@@ -353,28 +433,7 @@ fn resolve(
     env: &Arc<EnvSnapshot>,
     stamp: &str,
 ) -> Result<daemon_proto::v1::Project, Failure> {
-    let files = files_of(wiring);
-    reconciled(
-        &files,
-        serving(wiring, &files)?.as_ref(),
-        own_stamp(env, stamp),
-    )?;
-    let died = ensure(wiring, env);
-    let Some(found) = serving(wiring, &files)? else {
-        if let Some(NotServing::TimedOut { phase, waited }) = died {
-            return Err(failed(LibError::DaemonWaitExpired {
-                phase: phase.key().to_string(),
-                seconds: waited.as_secs(),
-            }));
-        }
-        let detail = match died {
-            Some(NotServing::Died(Died { status, tail })) => format!(
-                "no ctxloom daemon could be started: the one started exited ({status}); the end of its log:\n{tail}"
-            ),
-            _ => "no ctxloom daemon could be started".to_string(),
-        };
-        return Err(failed(LibError::NoRuntime { detail }));
-    };
+    let (_, found) = started(wiring, env, stamp)?;
     // It answers the project's name, so it names it (owner ruling
     // 2026-11-14): one nothing has named gets its id at its root.
     let request = wiring

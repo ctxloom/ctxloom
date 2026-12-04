@@ -11,22 +11,25 @@ fn said_text(value: &impl presentation::Render) -> String {
 // that nothing was serving, and its json is the stopped daemon's message.
 #[test]
 fn daemon_stop_says_what_it_stopped_and_when_nothing_served() {
-    use super::Stopped;
+    use super::{Stopped, Stopping};
     let daemon = daemon_proto::v1::Daemon {
         pid: 4242,
         version: "v0.1.0-abc1234".to_string(),
         ..daemon_proto::v1::Daemon::default()
     };
     assert_eq!(
-        said_text(&Stopped(Some(daemon.clone()), false)),
+        said_text(&Stopped(Some(daemon.clone()), Stopping::Plain)),
         "stopped the ctxloom daemon (pid 4242), ctxloom v0.1.0-abc1234\n"
     );
     assert_eq!(
-        said_text(&Stopped(Some(daemon), true)),
-        "drained and stopped the ctxloom daemon (pid 4242), ctxloom v0.1.0-abc1234\n"
+        said_text(&Stopped(
+            Some(daemon),
+            Stopping::Drain(Some(std::time::Duration::from_secs(120)))
+        )),
+        "asked the ctxloom daemon (pid 4242), ctxloom v0.1.0-abc1234, to drain: it hands what it hosts over and exits within 2m\n"
     );
     assert_eq!(
-        said_text(&Stopped(None, false)),
+        said_text(&Stopped(None, Stopping::Plain)),
         "no ctxloom daemon was serving: nothing to stop\n"
     );
 }
@@ -43,13 +46,13 @@ fn said_json(value: &impl presentation::Render) -> serde_json::Value {
 // empty list when none served (the text carries the message).
 #[test]
 fn daemon_status_and_stop_json_are_a_list_of_daemons() {
-    use super::{Status, Stopped};
+    use super::{Status, Stopped, Stopping};
     assert_eq!(
         said_json(&Status(None, Vec::new())),
         serde_json::json!({"daemons": []})
     );
     assert_eq!(
-        said_json(&Stopped(None, false)),
+        said_json(&Stopped(None, Stopping::Plain)),
         serde_json::json!({"daemons": []})
     );
     let daemon = daemon_proto::v1::Daemon {
@@ -59,7 +62,7 @@ fn daemon_status_and_stop_json_are_a_list_of_daemons() {
     };
     for json in [
         said_json(&Status(Some(daemon.clone()), Vec::new())),
-        said_json(&Stopped(Some(daemon.clone()), true)),
+        said_json(&Stopped(Some(daemon.clone()), Stopping::Drain(None))),
     ] {
         let listed = json["daemons"].as_array().expect("a list");
         assert_eq!(listed.len(), 1, "{json}");
@@ -169,7 +172,7 @@ fn an_output_that_could_not_be_written_is_a_failure() {
 fn warnings_are_said_in_the_catalogs_words_with_their_fix() {
     let catalog = presentation::Catalog::en_us(&crate::catalog_sources()).expect("builds");
     let notice = daemon_proto::v1::Notice {
-        code: "ctxloom-wiring-shutdown-bad-time".to_string(),
+        code: "ctxloom-wiring-daemon-bad-duration".to_string(),
         args: vec![
             daemon_proto::v1::NeedArg {
                 name: "value".to_string(),

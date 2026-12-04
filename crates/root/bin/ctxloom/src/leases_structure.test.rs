@@ -38,7 +38,7 @@ fn test_no_frontend_is_stopped_or_told_through_a_file() {
         "crates/adapters/driven/liveness/src/frontends.rs",
         "crates/adapters/driven/liveness/src/lib.rs",
         "crates/root/compose/ctxloom-compose/src/frontend.rs",
-        "crates/root/lib/ctxloom-wiring/src/daemon/shutdown.rs",
+        "crates/root/lib/ctxloom-wiring/src/daemon/cli.rs",
         "crates/root/compose/ctxloom-compose/src/daemon/files.rs",
     ] {
         let text = source(rel);
@@ -49,7 +49,7 @@ fn test_no_frontend_is_stopped_or_told_through_a_file() {
 }
 
 /// Row removed: the scan of `<home>/.ctxloom/frontends/<pid>.lock` that
-/// `ctxloom shutdown` and the drain read live frontends from. The live
+/// `ctxloom daemon stop` and the drain read live frontends from. The live
 /// frontends are the open leases of terminal runs (`pending-launches`'
 /// `Leases::open`).
 #[test]
@@ -58,7 +58,7 @@ fn test_no_frontend_is_found_by_a_lock_file() {
     let mut held = Vec::new();
     for rel in [
         "crates/adapters/driven/liveness/src/lib.rs",
-        "crates/root/lib/ctxloom-wiring/src/daemon/shutdown.rs",
+        "crates/root/lib/ctxloom-wiring/src/daemon/cli.rs",
         "crates/root/compose/ctxloom-compose/src/daemon/files.rs",
         "crates/root/compose/ctxloom-compose/src/frontend.rs",
         "crates/root/daemon/ctxloom-daemon/src/serve.rs",

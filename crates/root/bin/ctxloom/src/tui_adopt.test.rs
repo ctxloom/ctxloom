@@ -620,13 +620,14 @@ fn test_a_tui_exit_held_while_no_daemon_serves_ends_its_run_with_its_exit_code()
     rig.stop();
 }
 
-// Owner, 2026-11-15 (OD-62): `ctxloom shutdown now` asks a live TUI's
-// frontend to stop (a frontend outlives its daemon, so the daemon alone is
-// not enough), then the daemon the plain stop: the TUI is stopped as a
-// SIGTERM to its frontend would stop it (ruling 114), its end is recorded,
-// and nothing of ctxloom runs after.
+// Owner, 2026-11-15 (OD-62): `ctxloom daemon stop now` drains the daemon
+// within no time, which asks a live TUI's frontend to stop (a frontend
+// outlives its daemon, so the daemon alone is not enough): the TUI is
+// stopped as a SIGTERM to its frontend would stop it (ruling 114), its end
+// is recorded, and the daemon exits once it has reported. The command
+// itself asks and returns (2026-12-03).
 #[test]
-fn test_a_shutdown_now_stops_a_live_tuis_frontend_and_the_daemon() {
+fn test_a_daemon_stop_now_stops_a_live_tuis_frontend_and_the_daemon() {
     let Some(rig) = rig() else {
         return;
     };
@@ -641,19 +642,8 @@ fn test_a_shutdown_now_stops_a_live_tuis_frontend_and_the_daemon() {
             .any(|t| t == "RunnerStartedRecorded")
     });
     let daemon = rig.daemon_pid().expect("a daemon serves");
-    let shut = rig.run(&["shutdown", "now"]);
-    assert_eq!(shut.code, 0, "{}\n{}", shut.said(), rig.log());
-    assert!(
-        shut.stdout.contains("asked the frontend pid"),
-        "{}",
-        shut.said()
-    );
-    assert!(
-        shut.stdout
-            .contains("stopped: nothing of ctxloom is running"),
-        "{}",
-        shut.said()
-    );
+    let stop = rig.run(&["daemon", "stop", "now"]);
+    assert_eq!(stop.code, 0, "{}\n{}", stop.said(), rig.log());
     let _ = finished(session);
     wait(&rig.log(), "the stopped daemon's exit", || !alive(daemon));
     assert_eq!(rig.ended(&harp), "runner-exit", "{}", rig.log());
@@ -661,34 +651,22 @@ fn test_a_shutdown_now_stops_a_live_tuis_frontend_and_the_daemon() {
 }
 
 // A drain leaves a TUI to its human for the drain's whole timeout (no TUI
-// is handed over): `ctxloom shutdown 2s` waits the two seconds, says the
-// frontend still runs, then asks it to stop.
+// is handed over): `ctxloom daemon stop 2s` returns at once; the daemon tells
+// the frontend at once and asks it to stop at the drain's end.
 #[test]
-fn test_a_shutdown_with_a_span_waits_it_out_for_a_live_tui_then_stops_it() {
+fn test_a_daemon_stop_with_a_span_tells_a_live_tui_at_once_and_stops_it_at_the_end() {
     let Some(rig) = rig() else {
         return;
     };
     let session = rig.start_session(&[]);
-    wait(&rig.log(), "the TUI's start", || {
-        files::exists(rig.bin.join("tui-started"))
-    });
-    let shut = rig.run(&["shutdown", "2s"]);
-    assert_eq!(shut.code, 0, "{}\n{}", shut.said(), rig.log());
-    assert!(
-        shut.stdout.contains("after the drain's 2s, still running")
-            && shut.stdout.contains("asked the frontend pid"),
-        "{}",
-        shut.said()
-    );
-    let told = shut
-        .stdout
-        .find("told the frontend pid")
-        .unwrap_or_else(|| panic!("the frontend was told at once: {}", shut.said()));
-    let after = shut
-        .stdout
-        .find("after the drain's 2s")
-        .expect("said above");
-    assert!(told < after, "told at the drain's start: {}", shut.said());
+    let daemon = {
+        wait(&rig.log(), "the TUI's start", || {
+            files::exists(rig.bin.join("tui-started"))
+        });
+        rig.daemon_pid().expect("a daemon serves")
+    };
+    let stop = rig.run(&["daemon", "stop", "2s"]);
+    assert_eq!(stop.code, 0, "{}\n{}", stop.said(), rig.log());
     let ran = finished(session);
     assert!(
         ran.stderr.contains(
@@ -697,6 +675,7 @@ fn test_a_shutdown_with_a_span_waits_it_out_for_a_live_tui_then_stops_it() {
         "its terminal showed the notice: {}",
         ran.said()
     );
+    wait(&rig.log(), "the drained daemon's exit", || !alive(daemon));
     rig.stop();
 }
 

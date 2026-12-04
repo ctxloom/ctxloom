@@ -53,6 +53,8 @@ struct Loop {
     shared: Arc<super::Shared>,
     terminals: Arc<daemon_application::Terminals>,
     say: Say,
+    /// Every status the loop told its readiness, in order.
+    readiness: Arc<Mutex<Vec<HealthStatus>>>,
 }
 
 impl Loop {
@@ -115,6 +117,7 @@ impl Loop {
             shared,
             terminals,
             say,
+            readiness: Arc::default(),
         }
     }
 
@@ -129,6 +132,11 @@ impl Loop {
         pace: Pace,
         lifeline: &Lifeline,
     ) -> (Result<(), String>, Duration) {
+        let told = Arc::clone(&self.readiness);
+        let readiness = super::Readiness::reporting(move |status| {
+            told.lock().unwrap().push(status);
+            Box::pin(async {})
+        });
         let ended = tokio::time::timeout(
             ENDS_WITHIN,
             super::run(
@@ -136,7 +144,7 @@ impl Loop {
                 &self.core,
                 (&self.files, &self.own, &self.held),
                 (pace, &self.shared, &self.terminals, lifeline),
-                &self.say,
+                (&self.say, &readiness),
             ),
         )
         .await;
@@ -216,8 +224,44 @@ fn a_drained_daemon_hosting_nothing_hands_over_and_exits_without_waiting_to_idle
     });
 }
 
+// A daemon that takes a plain stop stops being ready at once: its readiness
+// is told NOT_SERVING when the loop takes the stop, so a client waits for the
+// next daemon instead of calling this one. A drain does not flip it (a
+// draining daemon stays for its frontends' last reports, which a client that
+// waits for readiness cannot deliver), and a loop that ends by idling takes
+// neither, so it tells nothing here (the exit does, in `serve`).
+#[test]
+fn a_daemon_that_takes_a_plain_stop_tells_its_readiness_not_serving_and_a_drain_or_idle_does_not() {
+    runtime().block_on(async {
+        let (_kept, say) = lines();
+        let pace = pace(Duration::from_secs(3600));
+        let world = Loop::new(pace, say).await;
+        let told = Arc::clone(&world.readiness);
+        world.shared.stop(false);
+        world.run(pace, &no_lifeline()).await.expect("exited");
+        assert_eq!(*told.lock().unwrap(), [HealthStatus::NotServing]);
+
+        let (_kept, say) = lines();
+        let world = Loop::new(pace, say).await;
+        let told = Arc::clone(&world.readiness);
+        world.shared.drain(None);
+        world.run(pace, &no_lifeline()).await.expect("exited");
+        assert_eq!(*told.lock().unwrap(), []);
+
+        let (_kept, say) = lines();
+        let pace = super::Pace {
+            idle: Duration::ZERO,
+            ..pace
+        };
+        let world = Loop::new(pace, say).await;
+        let told = Arc::clone(&world.readiness);
+        world.run(pace, &no_lifeline()).await.expect("exited");
+        assert_eq!(*told.lock().unwrap(), []);
+    });
+}
+
 // A drain asked with the default period and asked again for none (`ctxloom
-// shutdown now`) hands over with none, and the log says the change; a
+// daemon stop now`) hands over with none, and the log says the change; a
 // longer ask after it changes nothing (unsafe-pelvis). Both ends are the
 // deadline of the request: `now`, the period from the drain's start is the moment between the two asks.
 #[test]
@@ -241,6 +285,61 @@ fn a_second_drain_asking_none_shortens_the_hand_over_and_the_log_says_so() {
         assert!(
             said_lines.iter().any(|line| line == "the drain ends in 0s"),
             "{said_lines:?}"
+        );
+    });
+}
+
+/// A one-shot host whose runs are threads that live until the test says
+/// (`release`), standing in for a hosted run the loop cannot end by itself.
+struct ParkedRuns {
+    release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl daemon_application::OneShotHost for ParkedRuns {
+    fn host(
+        &self,
+        _: daemon_application::HostRequest,
+        _: daemon_application::Told,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        let release = self.release.lock().unwrap().take()?;
+        Some(std::thread::spawn(move || {
+            let _ = release.recv();
+        }))
+    }
+}
+
+// A plain stop is accepted while the daemon hosts nothing, but a run can be
+// hosted between that check and the loop taking the stop. The loop must then
+// end what it hosts and exit, not outlive an answered stop for as long as the
+// run lives: here the run is hosted, then the plain stop (`--even-if-live`
+// not asked) is taken, and the run ends only when the loop says it is ending
+// what it hosts.
+#[test]
+fn a_run_hosted_when_a_plain_stop_is_taken_is_ended_and_the_daemon_exits_in_time() {
+    runtime().block_on(async {
+        let (kept, _) = lines();
+        let (ended, run_ended) = std::sync::mpsc::channel();
+        let sink = Arc::clone(&kept);
+        let say: Say = Arc::new(Mutex::new(Box::new(move |line: &str| {
+            sink.lock().unwrap().push(line.to_string());
+            if line == "asked to stop even if live: ending what it hosts" {
+                let _ = ended.send(());
+            }
+        })));
+        let pace = pace(Duration::from_secs(3600));
+        let mut world = Loop::new(pace, say).await;
+        let one_shots = Arc::new(daemon_application::OneShots::new(Box::new(ParkedRuns {
+            release: Mutex::new(Some(run_ended)),
+        })));
+        world.launcher = world.launcher.hosting_one_shots(Arc::clone(&one_shots));
+        one_shots.start(daemon_application::HostRequest::default());
+        assert_eq!(world.launcher.hosting(), 1, "a run is hosted");
+        world.shared.stop(false);
+        world.run(pace, &no_lifeline()).await.expect("exited");
+        assert!(
+            said(&kept, "asked to stop even if live: ending what it hosts"),
+            "{:?}",
+            kept.lock().unwrap()
         );
     });
 }
@@ -354,7 +453,7 @@ async fn the_health_watch_says_serving_while_the_loop_beats() {
     let sink = Arc::clone(&said);
     let watch = tokio::spawn(super::health_watch(
         Arc::clone(&beat),
-        pace(Duration::ZERO),
+        heartbeat::stale_after(pace(Duration::ZERO).poll),
         move |status| {
             let sink = Arc::clone(&sink);
             async move { sink.lock().unwrap().push(status) }

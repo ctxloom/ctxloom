@@ -1157,7 +1157,7 @@ macro_rules! served_library_reads {
                 Box::pin(async move {
                     // `GetConfig` is served while the daemon drains (step
                     // 10a U2): a drain's own timeout is changed and read
-                    // back while it runs (shutdown.feature), and the read
+                    // back while it runs (daemon_stop.feature), and the read
                     // starts no work.
                     if stringify!($rpc) != "GetConfig" {
                         self.open()?;

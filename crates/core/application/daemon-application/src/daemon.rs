@@ -658,7 +658,7 @@ impl<E: Edge + 'static> Daemon<E> {
         self
     }
 
-    /// Hand what it hosts over to the next daemon (OD-54; `ctxloom shutdown`, a SIGTERM):
+    /// Hand what it hosts over to the next daemon (OD-54; `ctxloom daemon stop`, a SIGTERM):
     /// from its next round on it starts no child and delivers no message
     /// but the drain's guidance, and each child it hosts with no turn in
     /// flight is ended, its incarnation ended `drained` and its hand-off

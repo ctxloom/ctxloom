@@ -53,38 +53,54 @@ pub fn stood_in(_: &EnvSnapshot) -> bool {
     false
 }
 
-impl Terminal for StdTerminal {
+impl StdTerminal {
     // Reads the process's own terminal, which a unit test cannot be given;
     // the acceptance tests stand one in and answer on standard input.
     #[cfg_attr(test, mutants::skip)]
-    fn is_terminal(&self) -> bool {
+    fn at_terminal(&self) -> bool {
         self.stood_in || (std::io::stdin().is_terminal() && std::io::stdout().is_terminal())
     }
 
-    // Reads the process's own standard input (see above).
+    /// `prompt` said on standard error, and the line read from standard
+    /// input; none where the input was closed or unreadable. The one place
+    /// the process's own input is read.
     #[cfg_attr(test, mutants::skip)]
-    fn confirm(&self, question: &str) -> bool {
+    fn read_answer(&self, prompt: &str) -> Option<String> {
         let mut err = std::io::stderr();
-        let _ = write!(err, "{question} [Y/n] ");
-        let _ = err.flush();
-        let mut line = String::new();
-        match std::io::stdin().lock().read_line(&mut line) {
-            Ok(0) | Err(_) => answered(None),
-            Ok(_) => answered(Some(&line)),
-        }
-    }
-
-    // Reads the process's own standard input (see above).
-    #[cfg_attr(test, mutants::skip)]
-    fn ask(&self, question: &str, suggested: &str) -> Option<String> {
-        let mut err = std::io::stderr();
-        let _ = write!(err, "{question} [{suggested}] ");
+        let _ = write!(err, "{prompt} ");
         let _ = err.flush();
         let mut line = String::new();
         match std::io::stdin().lock().read_line(&mut line) {
             Ok(0) | Err(_) => None,
             Ok(_) => Some(line),
         }
+    }
+}
+
+impl Terminal for StdTerminal {
+    fn is_terminal(&self) -> bool {
+        self.at_terminal()
+    }
+
+    /// `[Y/n]`: a bare Enter is a yes.
+    fn confirm(&self, question: &str) -> bool {
+        answered(self.read_answer(&format!("{question} [Y/n]")).as_deref())
+    }
+
+    fn ask(&self, question: &str, suggested: &str) -> Option<String> {
+        self.read_answer(&format!("{question} [{suggested}]"))
+    }
+}
+
+/// The trust and removal questions (`[y/N]`: only `y` or `yes` is a yes).
+impl session_cli::Asking for StdTerminal {
+    fn is_terminal(&self) -> bool {
+        self.at_terminal()
+    }
+
+    fn confirm(&self, question: &str) -> bool {
+        self.read_answer(&format!("{question} [y/N]"))
+            .is_some_and(|line| crate::sessions::said_yes(&line))
     }
 }
 

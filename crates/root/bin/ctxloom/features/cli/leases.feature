@@ -28,10 +28,9 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
 
   A renewal is delivered to the daemon serving or dropped, never held in the
   fact-spool (a held renewal flushed late would extend a lease on stale
-  evidence). With no daemon serving, `ctxloom shutdown` starts none (a daemon
-  it started would be the running binary's and receive old holds): it waits
-  a bounded time for the live frontends to reach a daemon of their own, which
-  records the stop and notice commands.
+  evidence). With no daemon serving, `ctxloom daemon stop` starts none (a
+  daemon it started would be the running binary's and receive old holds), so
+  there is nothing to ask.
 
   Rule: A run whose holder stopped renewing is ended by its lease's alarm
 
@@ -49,7 +48,7 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
       Given the lease of a run lasts 3 seconds
       And an interactive session "amber-swift-owl" whose assistant is running on its terminal
       And the session's run records a lease taken by its frontend
-      When I run "ctxloom shutdown now"
+      When I run "ctxloom daemon stop now"
       Then the command succeeds
       And the run's stream records the lease released, then the run's end for its runner's exit
 
@@ -70,20 +69,10 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
     Scenario: A drain tells a live frontend and then asks it to stop, as commands, in that order
       # new: P5 (replaces `<pid>.notice` and `<pid>.stop`, `FrontendLocks::{tell,ask_to_stop}`).
       Given an interactive session "amber-swift-owl" is running in a terminal
-      When I run "ctxloom shutdown 2s"
+      When I run "ctxloom daemon stop 2s"
       Then the command succeeds
       And the session's human was told at once "ctxloom is shutting down: this session will be stopped in 2s; finish and exit"
       And the session's run records the holder told, then the stop requested, in that order
-
-    Scenario: A shutdown that finds no daemon waits for the frontend's own to serve, then records the stop as a command
-      # new: P5 (replaces `<pid>.stop`, which a frontend heard with no daemon at all; owner ruling: a shutdown never starts a daemon, the frontend's own old-version daemon serves).
-      # The frontend watches for a daemon and starts none; what starts the daemon of its own version is its next lease renewal (a third of the lease), so the lease is short enough for that to come inside the shutdown's wait.
-      Given the lease of a run lasts 3 seconds
-      And an interactive session "amber-swift-owl" is running in a terminal
-      And the daemon is killed
-      When I run "ctxloom shutdown now"
-      Then the command succeeds
-      And the session's run records the stop requested
 
   Rule: A session is wakeable while a watch of it is recorded open
 

@@ -26,7 +26,7 @@ sha2 = "0.10"
 # The nearest known key to a misspelt one (already in the lock).
 strsim = "0.11"
 # The one span grammar (rust-support's, S9), which `daemon.drain_timeout`
-# and `ctxloom shutdown <duration>` read, with `now` beside it (`span`).
+# and `ctxloom daemon stop <duration>` read, with `now` beside it (`span`).
 duration-text.workspace = true
 # The config file's generations: tidemark's registry carries an older layer up, in memory.
 tidemark.workspace = true

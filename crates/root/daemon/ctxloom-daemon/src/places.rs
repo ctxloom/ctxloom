@@ -106,10 +106,10 @@ impl daemon_api::Places for ProjectPlaces {
         let wiring = super::caller_wiring(&self.home, &self.temp, (root, Some(root)), pairs(env));
         let mut env: Vec<(String, String)> = env
             .iter()
-            .filter(|(name, _)| name != "CTXLOOM_ROOT")
+            .filter(|(name, _)| name != run_ports::ROOT_VARIABLE)
             .cloned()
             .collect();
-        env.push(("CTXLOOM_ROOT".to_string(), root.to_string()));
+        env.push((run_ports::ROOT_VARIABLE.to_string(), root.to_string()));
         Box::new(SweepSettings::new(
             Arc::new(ConfigFilesFs::new(
                 Arc::clone(&self.fs),

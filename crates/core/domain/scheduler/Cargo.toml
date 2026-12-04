@@ -12,6 +12,7 @@ publish.workspace = true
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded-macros.workspace = true
+hex.workspace = true
 scheduler-proto.workspace = true
 # The alarm id's instant as RFC 3339 text: pure calendar arithmetic, no clock.
 time.workspace = true

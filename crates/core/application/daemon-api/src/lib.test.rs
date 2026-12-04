@@ -14,6 +14,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-projection-behind",
             "daemon-api-as-of",
             "daemon-api-outside-run-scope",
+            "daemon-api-library-watch-gap",
         ]
     );
 }

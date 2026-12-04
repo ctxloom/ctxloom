@@ -253,3 +253,169 @@ fn test_an_empty_owner_or_an_empty_repository_names_none() {
         assert_eq!(owner_repo(url), None, "{url}");
     }
 }
+
+/// An address, its repository key and its lock key (for the bundle `b`).
+type Pinned = (&'static str, &'static str, Option<&'static str>);
+
+const PINNED: &[Pinned] = &[
+    (
+        "https://github.com/o/r",
+        "github.com/o/r",
+        Some("ctxloom+git://github.com/o/r//bundles/b"),
+    ),
+    (
+        "https://GitHub.com/o/r/",
+        "github.com/o/r",
+        Some("ctxloom+git://github.com/o/r//bundles/b"),
+    ),
+    (
+        "https://github.com:8443/acme/hub",
+        "github.com:8443/acme/hub",
+        Some("ctxloom+git://github.com:8443/acme/hub//bundles/b"),
+    ),
+    (
+        "https://GitHub.com:443/acme/hub",
+        "github.com:443/acme/hub",
+        Some("ctxloom+git://github.com/acme/hub//bundles/b"),
+    ),
+    (
+        "http://github.com:80/acme/hub",
+        "github.com:80/acme/hub",
+        Some("ctxloom+git://github.com:80/acme/hub//bundles/b"),
+    ),
+    (
+        "https://[::1]:8443/acme/hub",
+        "[::1]:8443/acme/hub",
+        Some("ctxloom+git://[::1]:8443/acme/hub//bundles/b"),
+    ),
+    (
+        "https://github.com:/acme/hub",
+        "github.com:/acme/hub",
+        Some("ctxloom+git://github.com/acme/hub//bundles/b"),
+    ),
+    (
+        "https://g\u{131}thub.com/acme/hub",
+        "g\u{131}thub.com/acme/hub",
+        Some("ctxloom+git://g\u{131}thub.com/acme/hub//bundles/b"),
+    ),
+    (
+        "https://github.com/acme/hub?x=1",
+        "github.com/acme/hub?x=1",
+        Some("ctxloom+git://github.com/acme/hub%3Fx=1//bundles/b"),
+    ),
+    (
+        "https://github.com/acme/hub#frag",
+        "github.com/acme/hub",
+        Some("ctxloom+git://github.com/acme/hub%23frag//bundles/b"),
+    ),
+    (
+        "https://github.com/acme/h%75b",
+        "github.com/acme/h%75b",
+        Some("ctxloom+git://github.com/acme/h%2575b//bundles/b"),
+    ),
+    (
+        "https://github.com/%61cme/hub",
+        "github.com/%61cme/hub",
+        Some("ctxloom+git://github.com/%2561cme/hub//bundles/b"),
+    ),
+    (
+        "https://github.com/acme/hub%2Fx",
+        "github.com/acme/hub%2Fx",
+        Some("ctxloom+git://github.com/acme/hub%252Fx//bundles/b"),
+    ),
+    (
+        "https://github.com/./acme/hub",
+        "github.com/./acme/hub",
+        Some("ctxloom+git://github.com/acme/hub//bundles/b"),
+    ),
+    (
+        "https://github.com/acme/hub.git?ref=x",
+        "github.com/acme/hub.git?ref=x",
+        Some("ctxloom+git://github.com/acme/hub.git%3Fref=x//bundles/b"),
+    ),
+    (
+        "https://user@github.com/acme/hub",
+        "user@github.com/acme/hub",
+        None,
+    ),
+    (
+        "file:///tmp/x/remote.git",
+        "file:///tmp/x/remote",
+        Some("ctxloom+file:///tmp/x/remote.git//bundles/b"),
+    ),
+];
+
+// The lock key is persisted, so a change of how an address is parsed must not
+// move one: every address form the parser has accepted keeps exactly the key,
+// the stored text and the repository identity it has always had. The forms
+// with a query, a fragment or an escape are pinned as they are, odd as some
+// keys are, because a lockfile may already hold them.
+#[test]
+fn test_every_accepted_address_form_keeps_the_key_it_has_always_had() {
+    for &(raw, key, canonical) in PINNED {
+        assert_eq!(
+            stored_url(raw).as_deref(),
+            Ok(raw),
+            "{raw}: stored as written"
+        );
+        assert_eq!(
+            repository_key(raw).as_deref(),
+            Some(key),
+            "{raw}: repository key"
+        );
+        assert_eq!(
+            canonical_ref(raw, "b").as_deref(),
+            canonical,
+            "{raw}: lock key"
+        );
+    }
+}
+
+// The path of a repository is the URL's path: a query or a fragment is not
+// part of the repository's name, and a dot segment is resolved, as a URL
+// parser reads the address (the forge API is asked for this owner and name).
+#[test]
+fn test_a_query_a_fragment_or_a_dot_segment_is_not_part_of_the_owner_or_repository() {
+    for url in [
+        "https://github.com/acme/hub?x=1",
+        "https://github.com/acme/hub#frag",
+        "https://github.com/acme/hub.git?ref=x",
+        "https://github.com/./acme/hub",
+        "https://github.com/x/../acme/hub",
+        "https://user:pw@github.com/acme/hub",
+    ] {
+        assert_eq!(
+            owner_repo(url),
+            Some(("acme".to_string(), "hub".to_string())),
+            "{url}"
+        );
+    }
+}
+
+// `?` and `#` end the authority, so these name host `github.com` and no path.
+#[test]
+fn test_a_query_or_fragment_straight_after_the_host_leaves_no_owner_or_repository() {
+    for url in [
+        "https://github.com?x/acme/hub",
+        "https://github.com#x/acme/hub",
+    ] {
+        assert_eq!(owner_repo(url), None, "{url}");
+    }
+}
+
+// An address a URL parser refuses (a port that is no port, a host with a `?`
+// in it) is refused where it is written, not stored to fail at the first fetch.
+#[test]
+fn test_an_address_a_url_parser_refuses_is_not_stored() {
+    for raw in [
+        "https://github.com?x/acme/hub",
+        "https://github.com:99999/o/r",
+        "https://github.com:port/o/r",
+    ] {
+        let refused = stored_url(raw).expect_err(raw);
+        assert!(
+            matches!(&refused, DepsError::NoRepository { url, .. } if url == raw),
+            "{raw}: {refused:?}"
+        );
+    }
+}

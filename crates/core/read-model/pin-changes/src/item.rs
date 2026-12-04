@@ -12,8 +12,7 @@ use crate::{Change, ExecDelta, ExecSpec, ItemChange};
 /// changed value reads as changed, without the value ever being shown.
 pub fn fingerprint(value: &str) -> String {
     let digest = library::sha256::digest(value.as_bytes());
-    let hex: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
-    format!("<{hex}>")
+    format!("<{}>", hex::encode(&digest[..4]))
 }
 
 /// The items that differ between `from` and `to`, in a fixed kind order (hook,

@@ -526,16 +526,17 @@ pub fn discovered(out: &mut dyn Write, found: &Discovered, query: &str) -> io::R
 const DESCRIPTION_CAP: usize = 35;
 
 /// `text` within `max` bytes: cut at a character, with an ellipsis, where it
-/// is longer (Go's `textutil.Ellipsize`).
+/// is longer (Go's `textutil.Ellipsize`). A limit too small for the ellipsis
+/// cuts without one.
 fn ellipsize(text: &str, max: usize) -> String {
     const MARK: &str = "\u{2026}";
     if text.len() <= max {
         return text.to_string();
     }
-    let mut end = max - MARK.len();
-    while !text.is_char_boundary(end) {
-        end -= 1;
+    if max <= MARK.len() {
+        return text[..text.floor_char_boundary(max)].to_string();
     }
+    let end = text.floor_char_boundary(max - MARK.len());
     format!("{}{MARK}", &text[..end])
 }
 

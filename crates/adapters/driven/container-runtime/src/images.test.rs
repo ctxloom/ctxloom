@@ -417,3 +417,14 @@ fn a_build_reports_what_each_engine_command_said_on_both_streams() {
         "{lines:?}"
     );
 }
+
+#[test]
+fn the_stderr_tail_is_cut_from_the_front_at_a_character_boundary() {
+    // A trailing ASCII byte makes the front cut fall inside a two-byte
+    // character, so it moves forward past it.
+    let stderr = format!("{}z", "\u{e9}".repeat(super::STDERR_TAIL_BYTES));
+    let tail = super::tail_of(&stderr);
+    assert_eq!(tail.len(), super::STDERR_TAIL_BYTES - 1);
+    assert!(tail.ends_with("\u{e9}z"));
+    assert_eq!(super::tail_of("short"), "short");
+}

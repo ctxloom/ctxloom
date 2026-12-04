@@ -921,3 +921,30 @@ fn test_a_profile_s_hooks_read_as_hooks_by_event_and_engine() {
     assert_eq!(note[0].event, "Notification");
     assert!(HooksConfig::default().read().unified.is_empty());
 }
+
+// A hook the library cannot read is named, with where it stands and why, and
+// never dropped without a word: `read` leaves it out and `unread` says it.
+#[test]
+fn test_a_hook_that_does_not_read_is_named_by_where_it_stands_and_why() {
+    let profile = Profile::decode(
+        "hooks:\n  unified:\n    pre_tool:\n      - command: ok\n      - command: bad\n        tool: nope\n  ext:\n    claude-code:\n      Notification:\n        - command: ping\n          timeout: soon\n",
+    )
+    .unwrap();
+    let unread = profile.hooks.unread();
+    let at: Vec<&str> = unread.iter().map(|u| u.at.as_str()).collect();
+    assert_eq!(
+        at,
+        [
+            "hooks.unified.pre_tool[1]",
+            "hooks.ext.claude-code.Notification[0]"
+        ]
+    );
+    assert!(unread[0].detail.contains("nope"), "{:?}", unread[0]);
+    assert!(
+        Profile::decode("hooks:\n  unified:\n    pre_tool:\n      - command: ok\n")
+            .unwrap()
+            .hooks
+            .unread()
+            .is_empty()
+    );
+}

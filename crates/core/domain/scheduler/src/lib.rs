@@ -65,7 +65,7 @@ fn text_of(domain: &str, root: &[u8], edition: Option<&str>) -> String {
     let root = match uuid::Uuid::from_slice(root) {
         Ok(root) => root.to_string(),
         // Not 16 bytes: never a stream, but named so the error can say it.
-        Err(_) => root.iter().map(|b| format!("{b:02x}")).collect(),
+        Err(_) => hex::encode(root),
     };
     match edition.filter(|e| !e.is_empty()) {
         Some(edition) => format!("{domain}/{root}@{edition}"),

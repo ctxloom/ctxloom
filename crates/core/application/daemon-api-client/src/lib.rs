@@ -49,7 +49,8 @@ pub use keys::KeyWrites;
 pub use library_api::premise::{render_premise_index, Shown};
 pub use run_ports::{wake_line, wake_nonce, WakePost};
 pub use session_client::{
-    Client, LibraryReads, LibraryWrites, Removed, RequestIds, SessionReads, SessionRemovals,
+    Client, ContainerCalls, LibraryReads, LibraryWrites, Removed, RequestIds, SessionReads,
+    SessionRemovals,
 };
 /// The one joiner and placer of a log's words, for the screen and `session
 /// transcript show` alike (`session_index::conversation`).

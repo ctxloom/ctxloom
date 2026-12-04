@@ -188,6 +188,7 @@ impl Commands {
         };
         let containers = crate::isolation::ContainerCheck {
             env: &env,
+            version: &stamp,
             flags: &call.globals,
         };
         let cleaning = crate::library::DaemonServed::new(Arc::clone(&env), stamp.clone());
@@ -370,7 +371,7 @@ impl Commands {
             return ran;
         }
         if noun == "container" {
-            return crate::isolation::container(&self.env, call, catalog, out);
+            return crate::isolation::container(&self.env, &self.version, call, catalog, out);
         }
         if noun == crate::keys::NOUN {
             return self.key(call, out);

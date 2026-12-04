@@ -112,6 +112,11 @@ write_requests! {
     SetDefaultRemoteRequest.parent;
     PullDependenciesRequest.parent;
     UpgradeDependenciesRequest.parent;
+    CheckContainerRequest.project;
+    BuildContainerImageRequest.project;
+    PruneContainerImagesRequest.project;
+    ScaffoldDevcontainerRequest.project;
+    ListContainerToolingRequest.project;
 }
 
 #[cfg(test)]

@@ -248,11 +248,6 @@ reason = "test-only: the crate's own tests compile the served destroy (M5) throu
 # removes the dependency deletes its entry in the same change.
 
 [[exception]]
-from = "container-cli"
-to = "container-application"
-reason = "`ContainerUse`, its reports and `ContainerError`, rendered in process (no proto names containers); retires: container verbs served by daemon RPCs (container build/check/scaffold/tooling) answering messages the CLI renders"
-
-[[exception]]
 from = "ctxloom-cli"
 to = "library-application"
 reason = "the global `Flags` it parses; retires: move `Flags` (the global flags) into a client-side crate beside the CLI parse; library-application leaves the CLI"
@@ -379,11 +374,6 @@ reason = "the daemon-side mapping crate, used for the surfaces' read-back; retir
 
 [[exception]]
 from = "ctxloom-wiring"
-to = "content-fs"
-reason = "`isolation.rs` reads library trees in process; retires: isolation/worktree verbs served by daemon RPCs; the client opens no content tree"
-
-[[exception]]
-from = "ctxloom-wiring"
 to = "ctxloom-ports"
 reason = "`library.rs` composes the content and config ports in process; retires: in-process library composition leaves the CLI when the last library verb is served (init interview read and `--degraded` reads)"
 
@@ -406,11 +396,6 @@ reason = "`library.rs` names the deps ports it builds in process; retires: in-pr
 from = "ctxloom-wiring"
 to = "init-application"
 reason = "`interview.rs`: init's interview and companion questions; retires: `InitProject` preview carries the questions; the CLI asks them from the message"
-
-[[exception]]
-from = "ctxloom-wiring"
-to = "isolation-ports"
-reason = "`isolation.rs` builds the worktree ports in process; retires: `session worktrees` served by a daemon RPC"
 
 [[exception]]
 from = "ctxloom-wiring"

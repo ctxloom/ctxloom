@@ -4,7 +4,8 @@
 //! (`ctxloom-compose`'s `containers::on_host`) puts them over this machine's
 //! runtimes. This crate, `container-runtime` and the `container` command
 //! group are the only places that may name the container engines (podman,
-//! docker); the frontend calls [`ContainerUse`] and renders its reports.
+//! docker); the daemon runs [`Containers`] and a frontend renders what it
+//! answers.
 //!
 //! Go: `cli/container_cmd.go`, `operations/tooling.go` and
 //! `isolation/diagnose.go` (release/0.7). `build` and `prune` act on a live
@@ -218,9 +219,14 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
         let backend = self.backend(backend)?;
         let markers = self.runtimes.in_container();
         let installed = self.runtimes.installed();
-        let chosen = installed
-            .iter()
-            .find(|r| r.reachable)
+        // The runtime a build and a launch use (the machine's one rootless
+        // selection), so the report is about the one that matters; only
+        // where none is rootless does it fall back to what answers.
+        let rootless = self.runtimes.rootless_runtime();
+        let chosen = rootless
+            .as_deref()
+            .and_then(|name| installed.iter().find(|r| r.name == name))
+            .or_else(|| installed.iter().find(|r| r.reachable))
             .or_else(|| installed.first());
         let mut report = CheckReport {
             backend: backend
@@ -254,6 +260,12 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
             ));
             return Ok(report);
         }
+        if rootless.is_none() {
+            report.guidance.push(format!(
+                "no rootless container runtime answers (podman): `ctxloom container build` and a container launch refuse until one does; {} answers but is not one",
+                runtime.name
+            ));
+        }
         if let Some(backend) = backend {
             match self.image_of(&backend) {
                 Ok(choice) => {
@@ -283,11 +295,13 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
     /// agent image of `backend` built under `runtime`, else under the
     /// machine's rootless runtime (the one a contained child is started
     /// under), unless it is already there. The one command
-    /// that may pull a base image.
+    /// that may pull a base image. `log` is told each line the runtime said
+    /// while it built.
     pub fn build(
         &self,
         backend: Option<&str>,
         runtime: Option<&str>,
+        log: &mut dyn FnMut(&str),
     ) -> Result<BuildReport, ContainerError> {
         let backend = self.backend(backend)?.ok_or(ContainerError::NoBackend)?;
         let rootless = match runtime {
@@ -304,7 +318,7 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
         let built = !self.images.present(&runtime.name, &choice);
         if built {
             self.images
-                .build(&runtime.name, &choice)
+                .build(&runtime.name, &choice, log)
                 .map_err(ContainerError::Adapter)?;
         }
         Ok(BuildReport {
@@ -405,57 +419,6 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
             instructions: TOOLING_INSTRUCTIONS.to_string(),
             declarations,
         })
-    }
-}
-
-/// What the `container` commands call.
-pub trait ContainerUse {
-    fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError>;
-    fn build(
-        &self,
-        backend: Option<&str>,
-        runtime: Option<&str>,
-    ) -> Result<BuildReport, ContainerError>;
-    fn prune(
-        &self,
-        runtime: Option<&str>,
-        yes: bool,
-        min_age: Option<&str>,
-    ) -> Result<PruneReport, ContainerError>;
-    fn scaffold(&self) -> Result<ScaffoldReport, ContainerError>;
-    fn tooling(&self) -> Result<ToolingReport, ContainerError>;
-}
-
-impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images> ContainerUse
-    for Containers<R, B, C, U, I>
-{
-    fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError> {
-        Containers::check(self, backend)
-    }
-
-    fn build(
-        &self,
-        backend: Option<&str>,
-        runtime: Option<&str>,
-    ) -> Result<BuildReport, ContainerError> {
-        Containers::build(self, backend, runtime)
-    }
-
-    fn prune(
-        &self,
-        runtime: Option<&str>,
-        yes: bool,
-        min_age: Option<&str>,
-    ) -> Result<PruneReport, ContainerError> {
-        Containers::prune(self, runtime, yes, min_age)
-    }
-
-    fn scaffold(&self) -> Result<ScaffoldReport, ContainerError> {
-        Containers::scaffold(self)
-    }
-
-    fn tooling(&self) -> Result<ToolingReport, ContainerError> {
-        Containers::tooling(self)
     }
 }
 

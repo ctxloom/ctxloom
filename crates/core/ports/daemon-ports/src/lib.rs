@@ -418,7 +418,43 @@ pub trait DaemonApi: Send + Sync {
 
     // The library's writes (step 10b U3, D12), from their one table.
     daemon_proto::library_writes!(library_write_methods);
+
+    // The `container` verbs' unary calls (owner, 2026-12-03), from theirs.
+    daemon_proto::container_calls!(library_write_methods);
+
+    /// `BuildContainerImage`: the runtime's output and the image built, as
+    /// the daemon tells them. Not idempotent: a started stream is never sent
+    /// again by a transport.
+    fn build_container_image(
+        &self,
+        request: v1::BuildContainerImageRequest,
+    ) -> impl Future<Output = Result<Box<dyn EventStream<v1::ImageBuildEvent>>, Called>> + Send
+    {
+        let _ = request;
+        async { Err(unserved("BuildContainerImage")) }
+    }
+
+    /// `PruneContainerImages`: each superseded image removed (or that would
+    /// be), as the daemon tells them.
+    fn prune_container_images(
+        &self,
+        request: v1::PruneContainerImagesRequest,
+    ) -> impl Future<Output = Result<Box<dyn EventStream<v1::ImagePruneEvent>>, Called>> + Send
+    {
+        let _ = request;
+        async { Err(unserved("PruneContainerImages")) }
+    }
 }
+
+/// A server stream's events, each in order, none once it has ended, or what
+/// broke it (the daemon gone: unreachable).
+pub trait EventStream<T>: Send {
+    fn next(&mut self) -> NextOf<'_, T>;
+}
+
+/// A stream's next event, as [`EventStream::next`] answers it.
+pub type NextOf<'a, T> =
+    std::pin::Pin<Box<dyn Future<Output = Option<Result<T, Called>>> + Send + 'a>>;
 
 /// [`DaemonApi`]'s library writes, from `daemon_proto::library_writes!`.
 macro_rules! library_write_methods {

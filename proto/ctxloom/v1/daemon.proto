@@ -730,8 +730,39 @@ service Ctxloom {
   // closing note); PushBundle (T26
   // sequences; its response B4's); InstallManage, UninstallManage, CheckManage;
   // Materialize (T26, its record written first); Clean; RunDoctor;
-  // GetAuthStatus; containers (Build and Prune as streaming custom
-  // methods, Scaffold, Check).
+  // GetAuthStatus.
+  //
+  // (-- region containers --)
+  // The `container` verbs, run in the daemon (owner, 2026-12-03): the
+  // images a container child starts from are the daemon's runtime's, so
+  // what `container check` and `build` say is about the machine the
+  // launcher uses, never the caller's own HOME and its own image storage.
+  // `projects/{project}:checkContainer`: whether containerized agents can
+  // launch here, by the runtime a build and a launch use. Diagnostic only.
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a diagnosis of the machine, its capability. --)
+  rpc CheckContainer(CheckContainerRequest) returns (ContainerCapability);
+  // `projects/{project}:buildContainerImage` (a custom method that streams):
+  // the runtime's output as it finishes each of its commands, then the
+  // image built or found present. Not idempotent as a call, so a client
+  // does not resend a started build.
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a stream of a build's output and its result. --)
+  rpc BuildContainerImage(BuildContainerImageRequest) returns (stream ImageBuildEvent);
+  // `projects/{project}:pruneContainerImages` (streams): each superseded
+  // image removed, or, without `apply`, each that would be.
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a stream of each image's fate. --)
+  rpc PruneContainerImages(PruneContainerImagesRequest) returns (stream ImagePruneEvent);
+  // `projects/{project}:scaffoldDevcontainer`: `.devcontainer/` written from
+  // ctxloom's default base; refused when the project has one.
+  rpc ScaffoldDevcontainer(ScaffoldDevcontainerRequest) returns (ScaffoldDevcontainerResponse);
+  // `projects/{project}:listContainerTooling`: the registered companions'
+  // agent-image tooling declarations and the instructions that apply them.
+  // (-- api-linter: core::0132::response-message-name=disabled
+  //     aip.dev/not-precedent: the declarations the companions made. --)
+  rpc ListContainerTooling(ListContainerToolingRequest) returns (ListContainerToolingResponse);
+  // (-- endregion containers --)
 }
 
 // (-- region shared --)

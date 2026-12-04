@@ -26,6 +26,12 @@ use crate::runtimes::{HostRuntimes, RUNTIMES};
 /// How long one image build may run.
 const BUILD_DEADLINE: Duration = Duration::from_secs(3600);
 
+/// How much of an engine's stderr a failed build keeps: the last lines, and
+/// at most this many bytes of them, so a failure carries what the engine
+/// said last without carrying a whole build log.
+const STDERR_TAIL_LINES: usize = 20;
+const STDERR_TAIL_BYTES: usize = 2048;
+
 /// The Containerfile every build of a layer is written as.
 const CONTAINERFILE: &str = "Containerfile";
 
@@ -100,15 +106,21 @@ impl HostImages {
 
     fn run(&self, runtime: &str, command: &EngineCommand) -> Result<exec::Ran, ImageFailure> {
         let bin = self.bin(runtime)?;
-        exec::run(
+        exec::run_reporting(
             &bin,
             command,
             &self.runtimes.env,
             BUILD_DEADLINE,
             self.runtimes.drain_grace,
         )
-        .ok_or_else(|| ImageFailure::NoRuntime {
-            runtime: runtime.to_string(),
+        .map_err(|unrun| match unrun {
+            exec::Unrun::Spawn(ext_err_txt) => ImageFailure::EngineNotRun {
+                runtime: runtime.to_string(),
+                ext_err_txt,
+            },
+            exec::Unrun::TimedOut => ImageFailure::EngineTimedOut {
+                runtime: runtime.to_string(),
+            },
         })
     }
 
@@ -155,24 +167,38 @@ impl HostImages {
         Ok((real(&dir)?, real(&file)?))
     }
 
+    /// Run a build command, telling `log` each line the engine said (stdout,
+    /// then stderr: the engine's output is read once it has finished, so the
+    /// two are not interleaved and nothing is said before then).
     fn built(
         &self,
         runtime: &str,
         image: &str,
         command: &EngineCommand,
+        log: &mut dyn FnMut(&str),
     ) -> Result<(), ImageFailure> {
-        match self.run(runtime, command)? {
-            ran if ran.success => Ok(()),
-            _ => Err(ImageFailure::BuildFailed {
-                runtime: runtime.to_string(),
-                image: image.to_string(),
-            }),
+        let ran = self.run(runtime, command)?;
+        for line in ran.stdout.lines().chain(ran.stderr.lines()) {
+            log(line);
         }
+        if ran.success {
+            return Ok(());
+        }
+        Err(ImageFailure::BuildFailed {
+            runtime: runtime.to_string(),
+            image: image.to_string(),
+            stderr_tail: tail_of(&ran.stderr),
+        })
     }
 
     /// Make sure the base `source` names exists under `runtime`, building it
     /// when it is ctxloom's or the devcontainer's; its image name.
-    fn base_image(&self, runtime: &str, source: &Source) -> Result<String, ImageFailure> {
+    fn base_image(
+        &self,
+        runtime: &str,
+        source: &Source,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<String, ImageFailure> {
         match source {
             Source::Local(reference) => {
                 let found = self.run(runtime, &EngineCommand::ImageInspect(reference))?;
@@ -195,7 +221,7 @@ impl HostImages {
                     file: &file,
                     context: &context,
                 };
-                self.built(runtime, &name, &command).map(|()| name)
+                self.built(runtime, &name, &command, log).map(|()| name)
             }
             Source::Devcontainer(found) => {
                 let dockerfile = self.base_part(source)?;
@@ -206,7 +232,7 @@ impl HostImages {
                     file: std::path::Path::new(&found.containerfile),
                     context: std::path::Path::new(&found.context),
                 };
-                self.built(runtime, &name, &command).map(|()| name)
+                self.built(runtime, &name, &command, log).map(|()| name)
             }
         }
     }
@@ -239,8 +265,13 @@ impl Images for HostImages {
         self.runtimes.image_present_by_name(runtime, &choice.image)
     }
 
-    fn build(&self, runtime: &str, choice: &ImageChoice) -> Result<(), Failure> {
-        let built = || -> Result<(), ImageFailure> {
+    fn build(
+        &self,
+        runtime: &str,
+        choice: &ImageChoice,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<(), Failure> {
+        let mut built = || -> Result<(), ImageFailure> {
             let layer =
                 self.layers
                     .engine(&choice.engine)
@@ -248,13 +279,13 @@ impl Images for HostImages {
                         engine: choice.engine.clone(),
                     })?;
             self.bin(runtime)?;
-            let base = self.base_image(runtime, &choice.source)?;
+            let base = self.base_image(runtime, &choice.source, log)?;
             if layer.is_empty() {
                 let command = EngineCommand::Tag {
                     from: &base,
                     to: &choice.image,
                 };
-                return self.built(runtime, &choice.image, &command);
+                return self.built(runtime, &choice.image, &command, log);
             }
             let (context, file) = self.context_for(&choice.image, layer)?;
             let command = EngineCommand::Build {
@@ -263,7 +294,7 @@ impl Images for HostImages {
                 file: &file,
                 context: &context,
             };
-            self.built(runtime, &choice.image, &command)
+            self.built(runtime, &choice.image, &command, log)
         };
         built().map_err(|e| Box::new(e) as Failure)
     }
@@ -315,6 +346,21 @@ impl Images for HostImages {
     }
 }
 
+/// The last lines of `stderr`, at most [`STDERR_TAIL_LINES`] of them and
+/// [`STDERR_TAIL_BYTES`] bytes (cut at a character boundary, from the front).
+fn tail_of(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr.lines().collect();
+    let kept = lines[lines.len().saturating_sub(STDERR_TAIL_LINES)..].join("\n");
+    if kept.len() <= STDERR_TAIL_BYTES {
+        return kept;
+    }
+    let mut start = kept.len() - STDERR_TAIL_BYTES;
+    while !kept.is_char_boundary(start) {
+        start += 1;
+    }
+    kept[start..].to_string()
+}
+
 /// A duration the runtimes read: digits and one unit of `h m s`, repeated
 /// (`72h`, `1h30m`).
 fn is_duration(text: &str) -> bool {
@@ -344,6 +390,17 @@ pub enum ImageFailure {
     BuildFailed {
         runtime: String,
         image: String,
+        /// The last lines the engine said on stderr, bounded.
+        stderr_tail: String,
+    },
+    /// The runtime is installed but its command could not be started.
+    EngineNotRun {
+        runtime: String,
+        ext_err_txt: String,
+    },
+    /// The runtime's command ran past its deadline and was killed.
+    EngineTimedOut {
+        runtime: String,
     },
     NameInvalid {
         image: String,
@@ -383,6 +440,8 @@ impl Diagnostic for ImageFailure {
             ImageFailure::NoRuntime { .. } => code!("image-no-runtime"),
             ImageFailure::BaseMissing { .. } => code!("image-base-missing"),
             ImageFailure::BuildFailed { .. } => code!("image-build-failed"),
+            ImageFailure::EngineNotRun { .. } => code!("image-engine-not-run"),
+            ImageFailure::EngineTimedOut { .. } => code!("image-engine-timed-out"),
             ImageFailure::NameInvalid { .. } => code!("image-name-invalid"),
             ImageFailure::DockerfileUnreadable { .. } => code!("image-dockerfile-unreadable"),
             ImageFailure::DevcontainerNoDockerfile { .. } => {
@@ -397,14 +456,31 @@ impl Diagnostic for ImageFailure {
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             ImageFailure::NoEngine { engine } => vec![("engine", engine.as_str().into())],
-            ImageFailure::NoRuntime { runtime } | ImageFailure::ListFailed { runtime } => {
+            ImageFailure::NoRuntime { runtime }
+            | ImageFailure::ListFailed { runtime }
+            | ImageFailure::EngineTimedOut { runtime } => {
                 vec![("runtime", runtime.as_str().into())]
             }
+            ImageFailure::EngineNotRun {
+                runtime,
+                ext_err_txt,
+            } => vec![
+                ("runtime", runtime.as_str().into()),
+                ("ext_err_txt", ext_err_txt.as_str().into()),
+            ],
+            ImageFailure::BuildFailed {
+                runtime,
+                image,
+                stderr_tail,
+            } => vec![
+                ("runtime", runtime.as_str().into()),
+                ("image", image.as_str().into()),
+                ("stderr_tail", stderr_tail.as_str().into()),
+            ],
             ImageFailure::BaseMissing { image } | ImageFailure::NameInvalid { image } => {
                 vec![("image", image.as_str().into())]
             }
-            ImageFailure::BuildFailed { runtime, image }
-            | ImageFailure::RemoveFailed { runtime, image } => vec![
+            ImageFailure::RemoveFailed { runtime, image } => vec![
                 ("runtime", runtime.as_str().into()),
                 ("image", image.as_str().into()),
             ],
@@ -431,7 +507,13 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(ImageFailure::BuildFailed {
             runtime: runtime(),
             image: image(),
+            stderr_tail: "Error: short-name resolution enforced".to_string(),
         }),
+        Box::new(ImageFailure::EngineNotRun {
+            runtime: runtime(),
+            ext_err_txt: "permission denied".to_string(),
+        }),
+        Box::new(ImageFailure::EngineTimedOut { runtime: runtime() }),
         Box::new(ImageFailure::NameInvalid {
             image: "--force".to_string(),
         }),

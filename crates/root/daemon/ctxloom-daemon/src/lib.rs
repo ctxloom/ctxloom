@@ -24,6 +24,7 @@ pub use imports::EdgeDispatch;
 mod places;
 mod scheduling;
 pub use scheduling::SchedulerDues;
+mod container_work;
 #[cfg(feature = "test-support")]
 mod library_events;
 #[cfg(feature = "test-support")]

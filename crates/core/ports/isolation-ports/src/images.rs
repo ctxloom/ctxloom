@@ -142,8 +142,14 @@ pub trait Images {
     fn present(&self, runtime: &str, choice: &ImageChoice) -> bool;
 
     /// Build `choice`'s image under `runtime`; the only place a base image is
-    /// pulled.
-    fn build(&self, runtime: &str, choice: &ImageChoice) -> Result<(), Failure>;
+    /// pulled. `log` is told each line the runtime said, on either stream, as
+    /// each of its commands finishes.
+    fn build(
+        &self,
+        runtime: &str,
+        choice: &ImageChoice,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<(), Failure>;
 
     /// The images ctxloom built under `runtime` (`ctxloom-agent-*`), narrowed
     /// to those older than `older_than` (a duration such as `72h`, which the

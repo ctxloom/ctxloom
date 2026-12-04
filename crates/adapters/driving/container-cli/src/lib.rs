@@ -11,17 +11,17 @@
 //! ```
 //!
 //! The whole command line is parsed by the program's own; this crate gives it
-//! the `container` noun and, given the matches of one, runs it.
+//! the `container` noun and, given the matches of one, asks the daemon and
+//! renders what it answers.
 
 mod commands;
 mod fault;
 mod text;
 
-use cli_support::{Exit, ExitClass};
+use cli_support::Exit;
+use daemon_proto::v1;
 use std::io::Write;
 
-use coded_diagnostic::Diagnostic;
-use container_application::{ContainerError, ContainerUse};
 use presentation::{write_json, Format};
 
 pub use commands::nouns;
@@ -31,13 +31,8 @@ pub use fault::{CliFault, EN_US};
 
 pub use cli_support::{Call, Failure};
 
-fn failure(cause: impl Diagnostic + 'static, exit: Exit) -> Failure {
+fn failure(cause: CliFault, exit: Exit) -> Failure {
     Failure::new(cause, exit)
-}
-
-fn app(error: ContainerError) -> Failure {
-    let exit = error.exit();
-    failure(error, exit)
 }
 
 fn output(error: std::io::Error) -> Failure {
@@ -49,9 +44,53 @@ fn output(error: std::io::Error) -> Failure {
     )
 }
 
+/// What the `container` commands ask of the daemon, which runs each as
+/// itself and answers in the API's messages (owner, 2026-12-03): the
+/// container engine and its images are the daemon's, never this process's.
+/// A refusal or failure is the daemon's own, in the [`Failure`] it ends the
+/// command with.
+pub trait Served {
+    fn check(&self, request: v1::CheckContainerRequest)
+        -> Result<v1::ContainerCapability, Failure>;
+
+    /// Build, told each event as the daemon streams it.
+    fn build(
+        &self,
+        request: v1::BuildContainerImageRequest,
+        on_event: &mut dyn FnMut(v1::ImageBuildEvent) -> Result<(), Failure>,
+    ) -> Result<(), Failure>;
+
+    /// Prune, told each event as the daemon streams it.
+    fn prune(
+        &self,
+        request: v1::PruneContainerImagesRequest,
+        on_event: &mut dyn FnMut(v1::ImagePruneEvent) -> Result<(), Failure>,
+    ) -> Result<(), Failure>;
+
+    fn scaffold(
+        &self,
+        request: v1::ScaffoldDevcontainerRequest,
+    ) -> Result<v1::ScaffoldDevcontainerResponse, Failure>;
+
+    fn tooling(
+        &self,
+        request: v1::ListContainerToolingRequest,
+    ) -> Result<v1::ListContainerToolingResponse, Failure>;
+}
+
+/// A streamed event as one line of its proto3 JSON.
+fn event_line<T: serde::Serialize>(out: &mut dyn Write, event: &T) -> std::io::Result<()> {
+    let line = serde_json::to_string(event).map_err(std::io::Error::other)?;
+    writeln!(out, "{line}")
+}
+
+fn named(m: &clap::ArgMatches, id: &str) -> String {
+    m.get_one::<String>(id).cloned().unwrap_or_default()
+}
+
 /// Run `container` (given the matches of the whole line).
 pub fn run<G>(
-    uses: &dyn ContainerUse,
+    served: &dyn Served,
     call: &Call<'_, G>,
     out: &mut dyn Write,
 ) -> Result<Exit, Failure> {
@@ -70,9 +109,10 @@ pub fn run<G>(
     match sub.subcommand() {
         None => return bare(call, out),
         Some(("check", m)) => {
-            let report = uses
-                .check(m.get_one::<String>("backend").map(String::as_str))
-                .map_err(app)?;
+            let report = served.check(v1::CheckContainerRequest {
+                backend: named(m, "backend"),
+                ..v1::CheckContainerRequest::default()
+            })?;
             match format {
                 Format::Text => text::check(&report, out),
                 _ => write_json(out, &report),
@@ -80,49 +120,62 @@ pub fn run<G>(
             .map_err(output)?;
         }
         Some(("build", m)) => {
-            let report = uses
-                .build(
-                    m.get_one::<String>("backend").map(String::as_str),
-                    m.get_one::<String>("runtime").map(String::as_str),
-                )
-                .map_err(app)?;
-            match format {
-                Format::Text => text::build(&report, out),
-                _ => write_json(out, &report),
-            }
-            .map_err(output)?;
+            let json = format != Format::Text;
+            served.build(
+                v1::BuildContainerImageRequest {
+                    backend: named(m, "backend"),
+                    runtime: named(m, "runtime"),
+                    ..v1::BuildContainerImageRequest::default()
+                },
+                &mut |event| {
+                    if json {
+                        event_line(out, &event)
+                    } else {
+                        text::build_event(&event, out)
+                    }
+                    .map_err(output)
+                },
+            )?;
         }
         Some(("prune", m)) => {
-            let report = uses
-                .prune(
-                    m.get_one::<String>("runtime").map(String::as_str),
-                    m.get_flag("yes"),
-                    m.get_one::<String>("min-age").map(String::as_str),
-                )
-                .map_err(app)?;
-            match format {
-                Format::Text => text::prune(&report, out),
-                _ => write_json(out, &report),
+            let json = format != Format::Text;
+            let apply = m.get_flag("yes");
+            let mut seen = Prune::default();
+            served.prune(
+                v1::PruneContainerImagesRequest {
+                    runtime: named(m, "runtime"),
+                    apply,
+                    min_age: named(m, "min-age"),
+                    ..v1::PruneContainerImagesRequest::default()
+                },
+                &mut |event| {
+                    seen.take(&event);
+                    if json {
+                        event_line(out, &event)
+                    } else {
+                        text::prune_event(&event, out)
+                    }
+                    .map_err(output)
+                },
+            )?;
+            if !json {
+                text::prune_end(&seen, apply, out).map_err(output)?;
             }
-            .map_err(output)?;
-            if !report.failed.is_empty() {
+            if seen.kept > 0 {
                 return Ok(Exit::FAILED);
             }
         }
         Some(("scaffold", _)) => {
-            let report = uses.scaffold().map_err(app)?;
-            writeln!(out, "Devcontainer: {}", report.dir)
-                .and_then(|()| {
-                    writeln!(
-                        out,
-                        "Edit its Dockerfile (the engine's agent stage layers on top), then run `ctxloom container build`."
-                    )
-                })
-                .map_err(output)?;
+            let report = served.scaffold(v1::ScaffoldDevcontainerRequest::default())?;
+            match format {
+                Format::Text => text::scaffold(&report, out),
+                _ => write_json(out, &report),
+            }
+            .map_err(output)?;
         }
         // `tooling` and `tooling list` are one command: the bare form lists.
         Some(("tooling", _)) => {
-            let report = uses.tooling().map_err(app)?;
+            let report = served.tooling(v1::ListContainerToolingRequest::default())?;
             match format {
                 Format::Text => text::tooling(&report, out),
                 _ => write_json(out, &report),
@@ -139,6 +192,23 @@ pub fn run<G>(
         }
     }
     Ok(Exit::OK)
+}
+
+/// What a prune's stream told, for its exit and its closing line.
+#[derive(Default)]
+pub(crate) struct Prune {
+    pub(crate) removed: usize,
+    pub(crate) kept: usize,
+}
+
+impl Prune {
+    fn take(&mut self, event: &v1::ImagePruneEvent) {
+        match event.event {
+            Some(v1::image_prune_event::Event::Removed(_)) => self.removed += 1,
+            Some(v1::image_prune_event::Event::Kept(_)) => self.kept += 1,
+            None => {}
+        }
+    }
 }
 
 /// The bare noun prints its help, which is prose: no encoding carries it, so

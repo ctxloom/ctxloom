@@ -132,6 +132,21 @@ macro_rules! library_reads {
     };
 }
 
+/// The `container` verbs' unary calls (owner, 2026-12-03), one row each, in
+/// the shape of [`library_writes!`]'s so the same layers generate their part
+/// (the two streaming verbs, `BuildContainerImage` and
+/// `PruneContainerImages`, are written by hand like `WatchRun`).
+#[macro_export]
+macro_rules! container_calls {
+    ($each:ident) => {
+        $each! {
+            check_container (CheckContainer) CheckContainerRequest => ContainerCapability,
+            scaffold_devcontainer (ScaffoldDevcontainer) ScaffoldDevcontainerRequest => ScaffoldDevcontainerResponse,
+            list_container_tooling (ListContainerTooling) ListContainerToolingRequest => ListContainerToolingResponse,
+        }
+    };
+}
+
 /// The library's writes the daemon serves (step 10b U3, D12), one row
 /// each: `method (Rpc) Request => Response` (what each request writes,
 /// its target, is `daemon-api`'s `LibraryWriteRequest`). The same layers as

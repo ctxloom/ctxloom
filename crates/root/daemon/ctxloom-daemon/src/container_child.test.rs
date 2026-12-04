@@ -307,7 +307,9 @@ fn image_built_as_container_build_does(
         .choose(ENGINE, None, devcontainer.as_ref())
         .expect("an image is chosen");
     if !images.present("podman", &choice) {
-        images.build("podman", &choice).expect("the image builds");
+        images
+            .build("podman", &choice, &mut |_| {})
+            .expect("the image builds");
     }
 }
 

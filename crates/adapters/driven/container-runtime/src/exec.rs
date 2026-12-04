@@ -119,9 +119,41 @@ impl EngineCommand<'_> {
 }
 
 /// What a finished engine command left.
+#[derive(Debug)]
 pub(crate) struct Ran {
     pub success: bool,
     pub stdout: String,
+    pub stderr: String,
+}
+
+/// Why an engine command left nothing to read: it was never started, or it
+/// was killed for running out of time. Neither says the runtime is absent.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unrun {
+    /// The program could not be started; the OS's own words.
+    Spawn(String),
+    /// It ran past its deadline and was killed with what it started.
+    TimedOut,
+}
+
+/// Run `command` under `bin` in `env`, bounded by `deadline`, saying why when
+/// it left no outcome.
+pub(crate) fn run_reporting(
+    bin: &Path,
+    command: &EngineCommand,
+    env: &EnvSnapshot,
+    deadline: Duration,
+    drain_grace: Duration,
+) -> Result<Ran, Unrun> {
+    let spec = Spec::new(bin).args(command.args()).envs(env.vars());
+    let within = Within::new(deadline).drain_grace(drain_grace);
+    let outcome = run_within(&spec, &within).map_err(|e| Unrun::Spawn(e.to_string()))?;
+    let status = outcome.status.ok_or(Unrun::TimedOut)?;
+    Ok(Ran {
+        success: status.success(),
+        stdout: String::from_utf8_lossy(&outcome.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&outcome.stderr).into_owned(),
+    })
 }
 
 /// Run `command` under `bin` in `env`, bounded by `deadline`: `None` when it
@@ -133,12 +165,9 @@ pub(crate) fn run(
     deadline: Duration,
     drain_grace: Duration,
 ) -> Option<Ran> {
-    let spec = Spec::new(bin).args(command.args()).envs(env.vars());
-    let within = Within::new(deadline).drain_grace(drain_grace);
-    let outcome = run_within(&spec, &within).ok()?;
-    let status = outcome.status?;
-    Some(Ran {
-        success: status.success(),
-        stdout: String::from_utf8_lossy(&outcome.stdout).into_owned(),
-    })
+    run_reporting(bin, command, env, deadline, drain_grace).ok()
 }
+
+#[cfg(test)]
+#[path = "exec.test.rs"]
+mod tests;

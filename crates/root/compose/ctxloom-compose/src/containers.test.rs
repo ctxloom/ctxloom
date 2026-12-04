@@ -1,5 +1,6 @@
-//! The registered companions' tooling: only a registered companion is run,
-//! and what it declares is what `container` reads.
+//! The `container` verbs' composition: the registered companions' tooling
+//! (only a registered companion is run), the engines asked about, and the
+//! runtime the engine is found on.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -11,7 +12,7 @@ use process_env::EnvSnapshot;
 
 use isolation_ports::Backends;
 
-use super::{Engines, Registered};
+use super::{ConfiguredEngines, RegisteredCompanions};
 use crate::fixtures::{fs, mkdirs, put_mode, root, runs_scripts};
 
 const LOADOUT: &str =
@@ -19,7 +20,7 @@ const LOADOUT: &str =
 
 /// A home and a `bin` directory holding the companions `names`, on the PATH
 /// of the environment the companions run in.
-fn registered(names: &[&str], register: &[&str]) -> (file_system::Rooted, Registered) {
+fn registered(names: &[&str], register: &[&str]) -> (file_system::Rooted, RegisteredCompanions) {
     let temp = root();
     let dir: PathBuf = temp.root().to_path_buf();
     let (home, work, bin) = (dir.join("home"), dir.join("work"), dir.join("bin"));
@@ -46,14 +47,14 @@ fn registered(names: &[&str], register: &[&str]) -> (file_system::Rooted, Regist
         ],
     ));
     let wiring = crate::Wiring::new(env).unwrap();
-    let library = Rc::new(crate::library::build(&wiring).unwrap());
+    let library = Rc::new(crate::library_build::build(&wiring).unwrap());
     for name in register {
         library
             .companion_add(&Flags::default(), name)
             .result
             .unwrap();
     }
-    let companions = Registered {
+    let companions = RegisteredCompanions {
         library,
         flags: Flags::default(),
     };
@@ -102,7 +103,7 @@ fn a_companion_nobody_registered_declares_nothing() {
 
 /// Engines over a home and a project of the test's own, whose config is
 /// `config` when given.
-fn engines_of(names: &[&str], config: Option<&str>) -> (file_system::Rooted, Engines) {
+fn engines_of(names: &[&str], config: Option<&str>) -> (file_system::Rooted, ConfiguredEngines) {
     let temp = root();
     let dir: PathBuf = temp.root().to_path_buf();
     let (home, work) = (dir.join("home"), dir.join("work"));
@@ -119,8 +120,8 @@ fn engines_of(names: &[&str], config: Option<&str>) -> (file_system::Rooted, Eng
         vec![(crate::fixtures::home_var().into(), home.into_os_string())],
     ));
     let wiring = crate::Wiring::new(env).unwrap();
-    let library = Rc::new(crate::library::build(&wiring).unwrap());
-    let engines = Engines {
+    let library = Rc::new(crate::library_build::build(&wiring).unwrap());
+    let engines = ConfiguredEngines {
         names: names.iter().map(ToString::to_string).collect(),
         library,
         flags: Flags::default(),
@@ -223,11 +224,21 @@ fn a_projects_devcontainer_is_carried_to_the_image_choice() {
         ".devcontainer/devcontainer.json",
         r#"{"build": {"dockerfile": "Dockerfile"}}"#,
     )]);
-    let host = super::host_inputs(&env, &Flags::default(), true).unwrap();
-    let found = host.settings.devcontainer.expect("detected");
+    let wiring = crate::Wiring::new(env).unwrap();
+    let library = crate::library_build::build(&wiring).unwrap();
+    let project = wiring.ctxloom_project();
+    let found = super::image_settings(
+        &*wiring.fs(),
+        &library,
+        &Flags::default(),
+        project.as_deref(),
+    )
+    .unwrap()
+    .devcontainer
+    .expect("detected");
     assert!(found.containerfile.ends_with(".devcontainer/Dockerfile"));
-    let skipped = super::host_inputs(&env, &Flags::default(), false).unwrap();
-    assert_eq!(skipped.settings.devcontainer, None);
+    let skipped = super::image_settings(&*wiring.fs(), &library, &Flags::default(), None).unwrap();
+    assert_eq!(skipped.devcontainer, None);
 }
 
 #[test]
@@ -237,9 +248,36 @@ fn an_ambiguous_devcontainer_refuses_the_container_commands_only() {
         (".devcontainer/a/devcontainer.json", "{}"),
         (".devcontainer/b/devcontainer.json", "{}"),
     ]);
-    let refused = super::host_inputs(&env, &Flags::default(), true)
+    let wiring = crate::Wiring::new(Arc::clone(&env)).unwrap();
+    let refused = super::for_project(&wiring, &env, &Flags::default(), true)
         .err()
         .expect("refused");
     assert_eq!(refused.code(), "ctxloom-compose-devcontainer-ambiguous");
-    assert!(super::host_inputs(&env, &Flags::default(), false).is_ok());
+    assert!(super::for_project(&wiring, &env, &Flags::default(), false).is_ok());
+}
+
+// The engine is found on the environment it is given to run under, not on
+// the wiring's (the caller's): the daemon runs the verbs on its own.
+#[test]
+fn the_engine_is_found_on_the_runtime_environment_not_the_projects() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_temp, env) = project_env(&[]);
+    let bin = root();
+    fixture_program::install_program(&*fs(), &bin.root().join("podman"), "#!/bin/sh\nexit 0\n")
+        .unwrap();
+    let base = crate::fixtures::host_snapshot();
+    let runtime = Arc::new(EnvSnapshot::from_parts(
+        base.flavor(),
+        Ok(bin.root().to_path_buf()),
+        base.temp_dir().to_path_buf(),
+        vec![("PATH".into(), bin.root().as_os_str().to_owned())],
+    ));
+    let wiring = crate::Wiring::new(env).unwrap();
+    let report = super::for_project(&wiring, &runtime, &Flags::default(), false)
+        .unwrap()
+        .check(Some("mock"))
+        .unwrap();
+    assert_eq!(report.runtime, "podman", "{report:?}");
 }

@@ -5506,3 +5506,145 @@ message SetupFatalFindings {
 
 // (-- endregion --)
 
+
+// (-- region containers --)
+// The `container` verbs' messages (owner, 2026-12-03). Each request carries
+// the caller's working context: the daemon reads the project's configuration
+// where the caller stands and runs the container engine as itself.
+
+// `container check`.
+message CheckContainerRequest {
+  // The project, `projects/{project}`; empty, the caller's (its `cwd`).
+  string project = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The engine whose agent image this is about; empty, the configured one.
+  string backend = 2 [(google.api.field_behavior) = OPTIONAL];
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Accepted for the shape every request has; a container verb ignores it.
+  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Whether containerized agents can launch here, as the daemon's runtime says.
+message ContainerCapability {
+  // The engine the report is about; `(unresolved)` when none could be.
+  string backend = 1;
+  bool in_container = 2;
+  repeated string markers = 3;
+  // The runtime a build and a launch use; `none` when no runtime is installed.
+  string runtime = 4;
+  bool reachable = 5;
+  // The agent image's name; empty when none could be chosen.
+  string image = 6;
+  bool image_present = 7;
+  // `ok`, `mismatch: ...` or `unprobed: ...`.
+  string shared_fs = 8;
+  repeated string guidance = 9;
+}
+
+// `container build`.
+message BuildContainerImageRequest {
+  string project = 1 [(google.api.field_behavior) = OPTIONAL];
+  string backend = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The runtime to build under; empty, the machine's rootless one.
+  string runtime = 3 [(google.api.field_behavior) = OPTIONAL];
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Accepted for the shape every request has; a container verb ignores it.
+  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One thing a build said: a line the runtime printed, then the result.
+message ImageBuildEvent {
+  oneof event {
+    // A line of the runtime's output, either stream.
+    string output_line = 1;
+    ImageBuilt built = 2;
+  }
+}
+
+message ImageBuilt {
+  string image = 1;
+  string runtime = 2;
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    BUILT = 1;
+    // The image was already on the machine; nothing was built.
+    ALREADY_PRESENT = 2;
+  }
+  Outcome outcome = 3;
+}
+
+// `container prune`.
+message PruneContainerImagesRequest {
+  string project = 1 [(google.api.field_behavior) = OPTIONAL];
+  string runtime = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Remove the images; without it the stream tells what would be removed.
+  bool apply = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Keep any image younger than this (a duration such as `72h`).
+  string min_age = 4 [(google.api.field_behavior) = OPTIONAL];
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Accepted for the shape every request has; a container verb ignores it.
+  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+message ImagePruneEvent {
+  oneof event {
+    ImageRemoved removed = 1;
+    ImageKept kept = 2;
+  }
+}
+
+message ImageRemoved {
+  string image = 1;
+  string runtime = 2;
+  // False when the call was a plan: the image would be removed.
+  bool applied = 3;
+}
+
+message ImageKept {
+  string image = 1;
+  string runtime = 2;
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // The runtime refused to remove it.
+    REMOVAL_FAILED = 1;
+  }
+  Reason reason = 3;
+}
+
+// `container scaffold`.
+message ScaffoldDevcontainerRequest {
+  string project = 1 [(google.api.field_behavior) = OPTIONAL];
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Accepted for the shape every request has; a container verb ignores it.
+  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+message ScaffoldDevcontainerResponse {
+  // The `.devcontainer` directory written, relative to the project.
+  string dir = 1;
+}
+
+// `container tooling`.
+message ListContainerToolingRequest {
+  string project = 1 [(google.api.field_behavior) = OPTIONAL];
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Accepted for the shape every request has; a container verb ignores it.
+  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+message ListContainerToolingResponse {
+  // The instructions for the LLM that folds the declarations in.
+  string instructions = 1;
+  repeated ContainerToolingDeclaration declarations = 2;
+}
+
+message ContainerToolingDeclaration {
+  // The companion that declared it.
+  string source = 1;
+  string content = 2;
+}
+// (-- endregion containers --)

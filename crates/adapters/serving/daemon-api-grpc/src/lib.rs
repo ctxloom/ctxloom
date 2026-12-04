@@ -1026,6 +1026,67 @@ impl Ctxloom for Served {
     // The library's writes (step 10b U3, D12), from their one table: each
     // answered with its message, its notices inside it.
     daemon_proto::library_writes!(library_write_handlers);
+
+    // The `container` verbs' unary calls (owner, 2026-12-03).
+    daemon_proto::container_calls!(library_write_handlers);
+
+    /// A build's output and result, awaited on a task of its own as the
+    /// work tells them (no thread parked), until it ends or the caller is
+    /// gone; a failure ends the stream with its status. A caller that goes
+    /// changes nothing of the build.
+    async fn build_container_image(
+        &self,
+        request: Request<v1::BuildContainerImageRequest>,
+    ) -> Result<Response<BoxStream<v1::ImageBuildEvent>>, Status> {
+        let place = self.watch_place()?;
+        let events = self
+            .answer(request, |calls, message| async move {
+                calls.build_container_image(message).await
+            })
+            .await?
+            .into_inner();
+        Ok(Response::new(pumped(events, place)))
+    }
+
+    /// A prune's images, as a build's events are.
+    async fn prune_container_images(
+        &self,
+        request: Request<v1::PruneContainerImagesRequest>,
+    ) -> Result<Response<BoxStream<v1::ImagePruneEvent>>, Status> {
+        let place = self.watch_place()?;
+        let events = self
+            .answer(request, |calls, message| async move {
+                calls.prune_container_images(message).await
+            })
+            .await?
+            .into_inner();
+        Ok(Response::new(pumped(events, place)))
+    }
+}
+
+/// `events` pumped to the caller on a task of its own, under a watch's
+/// place, with a failure as the stream's last status.
+fn pumped<T: Send + 'static>(
+    mut events: daemon_api::ContainerStream<T>,
+    place: tokio::sync::OwnedSemaphorePermit,
+) -> BoxStream<T> {
+    let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
+    tokio::spawn(async move {
+        let _place = place;
+        loop {
+            let next = tokio::select! {
+                next = events.next_event() => next,
+                () = tell.closed() => return,
+            };
+            let Some(event) = next else { return };
+            let event = event.map_err(status_of_error);
+            let failed = event.is_err();
+            if tell.send(event).await.is_err() || failed {
+                return;
+            }
+        }
+    });
+    Box::pin(ReceiverStream::new(heard))
 }
 
 /// [`Served`]'s library writes, from `daemon_proto::library_writes!`, in

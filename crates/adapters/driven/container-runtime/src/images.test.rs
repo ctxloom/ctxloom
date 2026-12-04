@@ -181,7 +181,7 @@ fn building_the_fallback_builds_the_base_then_the_engine_layer_on_it() {
     lab.engine("docker", "exit 0");
     let images = lab.images(layers());
     let claude = choice(&images, "claude-code");
-    images.build("docker", &claude).unwrap();
+    images.build("docker", &claude, &mut |_| {}).unwrap();
     let base = format!(
         "ctxloom-agent-base:{}",
         isolation_ports::identity(&[BASE.as_bytes()])
@@ -213,7 +213,7 @@ fn an_engine_with_no_install_layer_is_its_base_under_its_own_name() {
     lab.engine("docker", "exit 0");
     let images = lab.images(layers());
     let mock = choice(&images, "mock");
-    images.build("docker", &mock).unwrap();
+    images.build("docker", &mock, &mut |_| {}).unwrap();
     let log = lab.logged();
     let base = format!(
         "ctxloom-agent-base:{}",
@@ -235,7 +235,9 @@ fn a_local_base_that_is_not_on_the_machine_is_refused_and_nothing_is_built() {
     let local = images
         .choose("claude-code", Some("my-base:1"), None)
         .unwrap();
-    let failure = images.build("docker", &local).expect_err("refused");
+    let failure = images
+        .build("docker", &local, &mut |_| {})
+        .expect_err("refused");
     assert_eq!(failure.code(), "container-runtime-image-base-missing");
     assert!(lab.logged().iter().all(|line| !line.starts_with("build")));
 }
@@ -249,7 +251,9 @@ fn a_failing_build_is_reported_with_the_runtime_and_the_image() {
     lab.engine("docker", "[ \"$1\" = build ] && exit 3; exit 0");
     let images = lab.images(layers());
     let claude = choice(&images, "claude-code");
-    let failure = images.build("docker", &claude).expect_err("failed");
+    let failure = images
+        .build("docker", &claude, &mut |_| {})
+        .expect_err("failed");
     assert_eq!(failure.code(), "container-runtime-image-build-failed");
 }
 
@@ -258,7 +262,9 @@ fn building_under_a_runtime_that_is_not_installed_is_refused() {
     let lab = lab();
     let images = lab.images(layers());
     let claude = choice(&images, "claude-code");
-    let failure = images.build("podman", &claude).expect_err("refused");
+    let failure = images
+        .build("podman", &claude, &mut |_| {})
+        .expect_err("refused");
     assert_eq!(failure.code(), "container-runtime-image-no-runtime");
 }
 
@@ -331,4 +337,83 @@ fn a_devcontainer_that_names_an_image_has_no_base_to_build_from() {
     );
     let explicit = images.choose("claude-code", Some("ctxloom"), Some(&image_only));
     assert!(explicit.is_ok(), "an explicit base does not adopt it");
+}
+
+#[test]
+fn a_failing_build_carries_the_tail_of_what_the_engine_said_on_stderr() {
+    if !runs_scripts() {
+        return;
+    }
+    let lab = lab();
+    lab.engine(
+        "docker",
+        "if [ \"$1\" = build ]; then echo 'Error: short-name resolution enforced' >&2; exit 125; fi; exit 0",
+    );
+    let images = lab.images(layers());
+    let claude = choice(&images, "claude-code");
+    let failure = images
+        .build("docker", &claude, &mut |_| {})
+        .expect_err("failed");
+    let args = failure.args();
+    let tail = args
+        .iter()
+        .find(|(name, _)| *name == "stderr_tail")
+        .map(|(_, value)| format!("{value:?}"))
+        .expect("a stderr_tail arg");
+    assert!(tail.contains("short-name resolution enforced"), "{tail}");
+    assert!(failure
+        .to_string()
+        .contains("short-name resolution enforced"));
+}
+
+#[test]
+fn the_stderr_tail_is_bounded_to_the_last_lines() {
+    if !runs_scripts() {
+        return;
+    }
+    let lab = lab();
+    lab.engine(
+        "docker",
+        "if [ \"$1\" = build ]; then i=0; while [ $i -lt 100 ]; do echo \"line-$i\" >&2; i=$((i+1)); done; exit 1; fi; exit 0",
+    );
+    let images = lab.images(layers());
+    let claude = choice(&images, "claude-code");
+    let failure = images
+        .build("docker", &claude, &mut |_| {})
+        .expect_err("failed");
+    let text = failure.to_string();
+    assert!(text.contains("line-99"), "{text}");
+    assert!(
+        !text.contains("line-0\n") && !text.contains("line-10\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_build_reports_what_each_engine_command_said_on_both_streams() {
+    if !runs_scripts() {
+        return;
+    }
+    let lab = lab();
+    lab.engine(
+        "docker",
+        "if [ \"$1\" = build ]; then echo \"step on stdout\"; echo \"step on stderr\" >&2; fi; exit 0",
+    );
+    let images = lab.images(layers());
+    let claude = choice(&images, "claude-code");
+    let mut lines = Vec::new();
+    images
+        .build("docker", &claude, &mut |line| lines.push(line.to_string()))
+        .unwrap();
+    // The base build then the layer build: each says both streams.
+    assert_eq!(
+        lines.iter().filter(|l| *l == "step on stdout").count(),
+        2,
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines.iter().filter(|l| *l == "step on stderr").count(),
+        2,
+        "{lines:?}"
+    );
 }

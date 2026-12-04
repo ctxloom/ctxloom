@@ -40,9 +40,9 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
                                        the trash removed
     bundle import --force              the old bundle renamed to trash, then the
                                        new one renamed in, then the trash removed
-    materialize, doctor --fix,         other tools' files: each step ordered so a
-    manage uninstall,                  re-run converges (materialize writes its
-    bundle move --to <remote>          record first)
+    materialize, manage uninstall,     other tools' files: each step ordered so a
+    bundle move --to <remote>          re-run converges (materialize writes its
+                                       record first)
 
   A local `bundle move` is one move. A writer of other tools' files lists
   them, with git's ids for what it will write, in its intent (L15), so a
@@ -395,7 +395,6 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
         | command                                | step |
         | ctxloom materialize --target out --yes | 1    |
         | ctxloom materialize --target out --yes | 2    |
-        | ctxloom doctor --fix                   | 1    |
         | ctxloom manage uninstall               | 1    |
 
     Scenario: Another tool's files are recorded as their command's intent in a project outside git too

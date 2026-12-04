@@ -379,43 +379,8 @@ pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
     }
 }
 
-/// `MCP-INVOCATION-g7`: a settings file whose ctxloom entry LAUNCHES a
-/// server. ctxloom ships no stdio MCP server, so the engine waits on a
-/// handshake that never arrives. No record of this machine writing the entry
-/// is read yet (S9 ports the records): the remedy is the by-hand one.
-/// ctxloom is `ctxloom` or `name`, the running binary's file name.
-pub fn mcp_invocation(files: &[(String, String)], name: &str) -> Check {
-    const M: &str = "DOCTOR-CHECK-MCP-INVOCATION-g7";
-    const N: &str = "MCP invocation";
-    let bad: Vec<&str> = files
-        .iter()
-        .filter(|(_, text)| crate::hooks::launches_ctxloom_mcp(text, name))
-        .map(|(path, _)| path.as_str())
-        .collect();
-    let Some(first) = bad.first() else {
-        return row(
-            M,
-            N,
-            Status::Ok,
-            "no settings file launches a ctxloom MCP server",
-            "",
-        );
-    };
-    row(
-        M,
-        N,
-        Status::Warn,
-        &format!(
-            "the ctxloom entry from {first} launches `ctxloom mcp serve`, which does not exist: the session comes up without ctxloom's tools and nothing says why"
-        ),
-        &format!(
-            "this machine holds no record of writing that entry, so delete it from {first} by hand; a session renders its own endpoint"
-        ),
-    )
-}
-
 /// `STALE-HOOKS-n5`: hook entries running a `ctxloom hook` subcommand this
-/// ctxloom does not have: the Go-era ones, once Go ctxloom is retired.
+/// ctxloom does not have.
 pub fn stale_hooks(stale: &[(String, Stale)]) -> Check {
     const M: &str = "DOCTOR-CHECK-STALE-HOOKS-n5";
     const N: &str = "stale hook entries";
@@ -435,28 +400,13 @@ pub fn stale_hooks(stale: &[(String, Stale)]) -> Check {
     if stale.len() > 1 {
         detail.push_str(&format!("; {} entries in all", stale.len()));
     }
-    row(M, N, Status::Warn, &detail, "ctxloom doctor --fix")
-}
-
-/// `GO-ERA-HOOK-n6` (owner ruling 162): while Go ctxloom is present
-/// (`legacy.go`), each Go-era hook entry is its own `info` row, left alone:
-/// it may be a live hook of the Go ctxloom that shares the user's settings.
-pub fn go_era_hooks(entries: &[(String, Stale)]) -> Vec<Check> {
-    entries
-        .iter()
-        .map(|(file, entry)| {
-            row(
-                "DOCTOR-CHECK-GO-ERA-HOOK-n6",
-                "Go-era hook",
-                Status::Info,
-                &format!(
-                    "Go-era hook, left alone: {} runs `ctxloom hook {}` ({file}); Go ctxloom is present (legacy.go), and the hook is its own",
-                    entry.event, entry.sub
-                ),
-                "once Go ctxloom is gone, set `legacy.go: retired` in the home config; then `ctxloom doctor --fix` removes it",
-            )
-        })
-        .collect()
+    row(
+        M,
+        N,
+        Status::Warn,
+        &detail,
+        &format!("delete the entry from {file} by hand"),
+    )
 }
 
 /// `NOT-CARRIED-r8`: every agent's engine carries what its profiles
@@ -521,33 +471,6 @@ pub fn stale_distilled(stale: &[String]) -> Check {
             stale.join(", ")
         ),
         "run `ctxloom fragment distill <ref>` (or `ctxloom command distill <ref>`) for each, or `ctxloom bundle distill <bundle>`",
-    )
-}
-
-/// `SIDECARS-u4` (step 10c U5, owner T27, D15): each bundle whose metadata
-/// is in the old layout, where it is no longer read, so the bundle is
-/// refused whole; `found` is each one's message and the move that migrates
-/// it, as the library says them. A warning: every other bundle still runs.
-pub fn sidecars(found: &[(String, String)]) -> Check {
-    const M: &str = "DOCTOR-CHECK-SIDECARS-u4";
-    const N: &str = "every bundle's metadata is where ctxloom reads it";
-    if found.is_empty() {
-        return row(
-            M,
-            N,
-            Status::Ok,
-            "no bundle keeps its metadata in the old layout",
-            "",
-        );
-    }
-    let said =
-        |pick: fn(&(String, String)) -> &str| found.iter().map(pick).collect::<Vec<_>>().join("; ");
-    row(
-        M,
-        N,
-        Status::Warn,
-        &said(|(message, _)| message),
-        &said(|(_, fix)| fix),
     )
 }
 

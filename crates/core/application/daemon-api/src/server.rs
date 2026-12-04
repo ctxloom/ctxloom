@@ -821,26 +821,14 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
-    /// `RunDoctor` (step 10c U10 serves its `--fix`; U5 the checks).
+    /// `RunDoctor` (step 10c U5): the checks, read where the caller stands.
     fn run_doctor(&self, request: v1::RunDoctorRequest) -> Answer<'_, v1::RunDoctorResponse> {
         Box::pin(async move {
-            if !request.fix {
-                let ask = crate::setup_reads::SetupRead::Doctor { deps: request.deps };
-                return match self.setup_read(&request, ask).await? {
-                    crate::setup_reads::SetupAnswer::Doctor(answer) => Ok(answer),
-                    other => Err(ApiError::Failed {
-                        detail: format!("doctor answered {other:?}"),
-                    }),
-                };
-            }
-            let ask = crate::foreign::ForeignAsk::DoctorFix;
-            match self
-                .foreign_write(&request, "doctor --fix", ask, false)
-                .await?
-            {
-                crate::foreign::ForeignAnswer::Fixed(answer) => Ok(answer),
+            let ask = crate::setup_reads::SetupRead::Doctor { deps: request.deps };
+            match self.setup_read(&request, ask).await? {
+                crate::setup_reads::SetupAnswer::Doctor(answer) => Ok(answer),
                 other => Err(ApiError::Failed {
-                    detail: format!("doctor --fix answered {other:?}"),
+                    detail: format!("doctor answered {other:?}"),
                 }),
             }
         })

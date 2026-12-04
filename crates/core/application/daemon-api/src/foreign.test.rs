@@ -54,17 +54,13 @@ fn an_answer_says_the_reads_notices_before_its_own() {
     };
     let codes: Vec<&str> = said.notices.iter().map(|n| n.code.as_str()).collect();
     assert_eq!(codes, ["read", "own"]);
-    for answer in [
-        ForeignAnswer::Materialized(v1::MaterializeResponse::default()),
-        ForeignAnswer::Fixed(v1::RunDoctorResponse::default()),
-    ] {
-        let notices = match answer.saying(vec![notice("read")]) {
-            ForeignAnswer::Materialized(a) => a.notices,
-            ForeignAnswer::Uninstalled(a) => a.notices,
-            ForeignAnswer::Fixed(a) => a.notices,
-        };
-        assert_eq!(notices.len(), 1);
-    }
+    let ForeignAnswer::Materialized(said) =
+        ForeignAnswer::Materialized(v1::MaterializeResponse::default())
+            .saying(vec![notice("read")])
+    else {
+        panic!("not a materialize")
+    };
+    assert_eq!(said.notices.len(), 1);
 }
 
 #[test]

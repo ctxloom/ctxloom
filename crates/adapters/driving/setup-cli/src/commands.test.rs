@@ -37,16 +37,20 @@ fn clean_takes_yes_long_or_short() {
 }
 
 #[test]
-fn doctor_takes_all_deps_and_fix_as_switches() {
+fn doctor_takes_all_and_deps_as_switches_and_no_fix() {
     let none = parse(&["doctor"]);
     let none = none.subcommand_matches("doctor").unwrap();
-    assert!(!none.get_flag("all") && !none.get_flag("deps") && !none.get_flag("fix"));
-    let m = parse(&["doctor", "--all", "--deps", "--fix"]);
+    assert!(!none.get_flag("all") && !none.get_flag("deps"));
+    let m = parse(&["doctor", "--all", "--deps"]);
     let m = m.subcommand_matches("doctor").unwrap();
-    assert!(m.get_flag("all") && m.get_flag("deps") && m.get_flag("fix"));
-    let m = parse(&["doctor", "--fix"]);
-    let m = m.subcommand_matches("doctor").unwrap();
-    assert!(m.get_flag("fix") && !m.get_flag("all"));
+    assert!(m.get_flag("all") && m.get_flag("deps"));
+    // `--fix` removed the stale hook entries; with that stripper gone it is no flag.
+    let refused = nouns()
+        .into_iter()
+        .fold(Command::new("ctxloom"), Command::subcommand)
+        .try_get_matches_from(["ctxloom", "doctor", "--fix"])
+        .expect_err("--fix is not a flag");
+    assert_eq!(refused.kind(), clap::error::ErrorKind::UnknownArgument);
 }
 
 #[test]

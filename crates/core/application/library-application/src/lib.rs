@@ -40,7 +40,7 @@ pub mod write;
 pub use agents::ENGINES;
 pub use companions::CompanionInit;
 pub use config::{
-    load as load_config, Flags, Function, LegacyGo, OnRun, RegisteredCompanion, OUTPUT_DIR_DEFAULT,
+    load as load_config, Flags, Function, OnRun, RegisteredCompanion, OUTPUT_DIR_DEFAULT,
 };
 pub use config_show::{config_yaml, ConfigShown};
 pub use distill::{DistillAsk, ItemDistilled, ModelAsk};

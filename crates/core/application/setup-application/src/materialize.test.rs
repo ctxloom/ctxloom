@@ -249,23 +249,25 @@ fn test_an_incoherent_request_is_refused_before_anything_is_written() {
     };
     bad(&[], true, &["dev"]);
     bad(&["commands:x.md"], false, &[]);
-    bad(&["context=file:x.md"], true, &[]);
-    bad(&["context=link"], false, &[]);
+    bad(&["context:x.md"], true, &[]);
     bad(&["context", "context:x.md"], false, &[]);
     assert!(w.store.state().log.is_empty());
 }
 
 #[test]
-fn test_a_surface_spec_is_kind_mechanism_and_destination() {
-    let spec = SurfaceSpec::parse("context=file:docs/AGENTS.md").unwrap();
+fn test_a_surface_spec_is_kind_and_destination() {
+    let spec = SurfaceSpec::parse("context:docs/AGENTS.md").unwrap();
     assert_eq!(
-        (spec.kind, spec.mechanism.as_str(), spec.dest.as_str()),
-        (Kind::Context, "file", "docs/AGENTS.md")
+        (spec.kind, spec.dest.as_str()),
+        (Kind::Context, "docs/AGENTS.md")
     );
-    assert!(matches!(
-        SurfaceSpec::parse("nothing"),
-        Err(SetupError::Request { .. })
-    ));
+    // The retired `KIND=MECHANISM` spelling is no kind.
+    for text in ["nothing", "context=file", "context=file:docs/AGENTS.md"] {
+        assert!(
+            matches!(SurfaceSpec::parse(text), Err(SetupError::Request { .. })),
+            "{text}"
+        );
+    }
 }
 
 // materialize.feature: "Context written into the user's own file": the
@@ -274,7 +276,7 @@ fn test_a_surface_spec_is_kind_mechanism_and_destination() {
 fn test_the_context_goes_to_the_destination_asked_for() {
     let w = world(CONFIG);
     let mut r = request(&["claude-code"]);
-    r.surfaces = vec![SurfaceSpec::parse("context=file:docs/AGENTS.md").unwrap()];
+    r.surfaces = vec![SurfaceSpec::parse("context:docs/AGENTS.md").unwrap()];
     let done = w.setup.materialize(&r).unwrap().value;
     assert_eq!(
         outcome(&done, "claude-code").context_file,

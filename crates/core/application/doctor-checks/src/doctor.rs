@@ -1,14 +1,14 @@
-//! The use case: read the files the checks need through the ports, run the
-//! checks, and (with `fix`) remove the stale hook entries.
+//! The use case: read the files the checks need through the ports and run
+//! the checks.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use auth_application::Auth;
 use ctxloom_ports::{
-    ConfigFiles, Executables, Failure, ForeignWorktrees, GitIdentity, Scope, Source, UserFiles,
+    ConfigFiles, Executables, ForeignWorktrees, GitIdentity, Scope, Source, UserFiles,
 };
-use library_application::{AgentLosses, AgentUnresolved, LegacyGo};
+use library_application::{AgentLosses, AgentUnresolved};
 use run_ports::HeldFacts;
 use serde::Serialize;
 
@@ -26,14 +26,6 @@ impl Report {
     pub fn failed(&self) -> bool {
         self.checks.iter().any(|c| c.status == Status::Fail)
     }
-}
-
-/// A stale hook entry `fix` took out.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Removed {
-    pub file: String,
-    pub event: String,
-    pub sub: String,
 }
 
 /// The doctor, over the ports it reads.
@@ -62,9 +54,6 @@ pub struct Doctor {
     /// The items whose distilled form is stale (T30, S51), asked when the
     /// report is made; none wired, no row.
     stale: Option<Box<dyn Fn() -> Vec<String>>>,
-    /// The bundles whose metadata is in the old layout (step 10c U5, D15),
-    /// asked when the report is made.
-    old_layouts: Option<OldLayouts>,
     /// The enabled registered companions, each asked for its loadout through
     /// the library's one probe, when the report is made; none wired, no row.
     companions: Option<CompanionsAsked>,
@@ -83,12 +72,6 @@ struct Holds {
 
 /// Asks the enabled registered companions for their loadouts: what
 /// answered, and what was noticed of the rest.
-/// What a doctor asks for the bundles in the old layout (step 10c U5):
-/// each one's refusal and the move that migrates it, as the library's
-/// catalog says them (the composition root renders them: their messages
-/// select on their args).
-pub type OldLayouts = Box<dyn Fn() -> Vec<(String, String)>>;
-
 pub type CompanionsAsked =
     Box<dyn Fn() -> library_application::Outcome<Vec<library_application::CompanionInit>>>;
 
@@ -115,18 +98,9 @@ impl Doctor {
             unresolved: None,
             worktrees: None,
             stale: None,
-            old_layouts: None,
             companions: None,
             holds: None,
         }
-    }
-
-    /// The doctor, its files (what `--fix` reads and writes) `files`: a
-    /// recording store's in the daemon (step 10c U10), whose write is then
-    /// one sequence of the files it would have written.
-    #[must_use]
-    pub fn writing_through(self, files: Arc<dyn UserFiles>) -> Doctor {
-        Doctor { files, ..self }
     }
 
     /// This doctor, reporting what `held` holds, judged by this ctxloom's
@@ -175,16 +149,6 @@ impl Doctor {
     pub fn reporting_unresolved(self, unresolved: Box<dyn Fn() -> Vec<AgentUnresolved>>) -> Doctor {
         Doctor {
             unresolved: Some(unresolved),
-            ..self
-        }
-    }
-
-    /// This doctor, asking `old_layouts` which bundles keep their metadata
-    /// in the old layout (the library's, step 10c U5, D15), for a row of
-    /// its own.
-    pub fn reporting_old_layouts(self, old_layouts: OldLayouts) -> Doctor {
-        Doctor {
-            old_layouts: Some(old_layouts),
             ..self
         }
     }
@@ -254,18 +218,6 @@ impl Doctor {
         paths
     }
 
-    /// `(shown, path)` of the files that register MCP servers.
-    fn mcp_paths(&self) -> Vec<(String, String)> {
-        let mut paths = Vec::new();
-        if let Some(root) = self.root() {
-            paths.push((".mcp.json".to_string(), format!("{root}/.mcp.json")));
-        }
-        if let Some(home) = &self.user_home {
-            paths.push(("~/.claude.json".to_string(), format!("{home}/.claude.json")));
-        }
-        paths
-    }
-
     /// The report; with `deps_only`, the machine-capability probes alone
     /// (true or false whether anything is configured).
     pub fn report(&self, deps_only: bool) -> Report {
@@ -282,23 +234,14 @@ impl Doctor {
             .map(|layer| layer.text);
         let layers = self.layer_texts();
         let settings = self.present(&self.settings_paths());
-        let mut go_era = Vec::new();
+        let mut stale = Vec::new();
         for (file, text) in &settings {
-            go_era.extend(
-                hooks::go_era(text, &self.program)
+            stale.extend(
+                hooks::stale(text, &self.program)
                     .into_iter()
                     .map(|s| (file.clone(), s)),
             );
         }
-        // Ruling 162: a Go-era entry is Go ctxloom's while it is present, and
-        // stale once it is retired.
-        let (stale, left_alone) = match self.legacy_go() {
-            LegacyGo::Retired => (go_era, Vec::new()),
-            LegacyGo::Present => (Vec::new(), go_era),
-        };
-        let mcp = self.present(&self.mcp_paths());
-        let mcp_and_settings: Vec<(String, String)> =
-            mcp.into_iter().chain(settings.iter().cloned()).collect();
         let root = self.root();
         let gitignore = root
             .as_ref()
@@ -332,26 +275,16 @@ impl Doctor {
                 checks::version(&self.version),
                 checks::hooks(&settings, &self.program),
                 checks::gitignore(gitignore.as_deref(), &unignored),
-                checks::mcp_invocation(&mcp_and_settings, &self.program),
                 checks::stale_hooks(&stale),
                 checks::not_carried(&self.losses.as_ref().map(|ask| ask()).unwrap_or_default()),
                 checks::ingestion(),
             ],
         };
-        // The Go-era rows follow the stale row; the stated limit stays last.
-        let at = report.checks.len() - 2;
-        report
-            .checks
-            .splice(at..at, checks::go_era_hooks(&left_alone));
         // The stale distilled forms' row, where it is asked, before the
         // stated limit (and the foreign worktrees' row).
         if let Some(stale) = &self.stale {
             let at = report.checks.len() - 1;
             report.checks.insert(at, checks::stale_distilled(&stale()));
-        }
-        if let Some(ask) = &self.old_layouts {
-            let at = report.checks.len() - 1;
-            report.checks.insert(at, checks::sidecars(&ask()));
         }
         if let Some(ask) = &self.companions {
             let at = report.checks.len() - 1;
@@ -375,19 +308,6 @@ impl Doctor {
                 .insert(at, checks::foreign_worktrees(root.as_deref(), &listing));
         }
         report
-    }
-
-    /// Whether Go ctxloom still runs here (`legacy.go`), read as a run reads
-    /// the config; a config no run can read retires nothing, so Go is then
-    /// present and its hooks are never removed.
-    fn legacy_go(&self) -> LegacyGo {
-        library_application::load_config(
-            self.config.as_ref(),
-            &[],
-            &library_application::Flags::default(),
-            &mut Vec::new(),
-        )
-        .map_or(LegacyGo::Present, |config| config.legacy_go())
     }
 
     /// What every run would refuse the config with, read as a run reads it
@@ -428,32 +348,6 @@ impl Doctor {
             .layers()
             .map(|layers| layers.into_iter().map(|layer| layer.text).collect())
             .unwrap_or_default()
-    }
-
-    /// `--fix`: take every stale hook entry out of the engine's project and
-    /// user settings, and nothing else; what went. A Go-era entry is stale
-    /// only once Go ctxloom is retired (ruling 162): while it is present,
-    /// nothing is touched.
-    pub fn fix(&self) -> Result<Vec<Removed>, Failure> {
-        let mut removed = Vec::new();
-        if self.legacy_go() == LegacyGo::Present {
-            return Ok(removed);
-        }
-        for (shown, path) in self.settings_paths() {
-            let Some(text) = self.text(&path) else {
-                continue;
-            };
-            let Some((fixed, gone)) = hooks::strip(&text, &self.program) else {
-                continue;
-            };
-            self.files.write_file(&path, fixed.as_bytes(), true)?;
-            removed.extend(gone.into_iter().map(|s| Removed {
-                file: shown.clone(),
-                event: s.event,
-                sub: s.sub,
-            }));
-        }
-        Ok(removed)
     }
 }
 

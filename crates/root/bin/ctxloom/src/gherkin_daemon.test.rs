@@ -2270,11 +2270,10 @@ fn old_and_new_notes(w: &mut World) {
 }
 
 /// What a foreign writer's run leaves (step 10c U10), project-relative: a
-/// file holding a text, or a file gone, or a file without a text.
+/// file holding a text, or a file gone.
 #[derive(Clone, Debug)]
 pub(super) enum Leaves {
     Holding(&'static str, &'static str),
-    Without(&'static str, &'static str),
     Gone(&'static str),
 }
 
@@ -2286,29 +2285,10 @@ fn foreign_step(when: &str) -> Option<(usize, String)> {
     Some((n.parse().ok()?, command.strip_suffix('\'')?.to_string()))
 }
 
-/// A Go-era hook entry `doctor --fix` takes out (once Go is retired).
-const STALE_HOOK: &str = "ctxloom hook inject-context abc";
-
-/// What `command` presupposes, planted (a stale hook to take out, claims to
-/// give back), and what its run must leave.
+/// What `command` presupposes, planted (claims to give back), and what its
+/// run must leave.
 fn foreign_presupposed(w: &mut World, command: &str) -> Leaves {
     match command {
-        "ctxloom doctor --fix" => {
-            // Its report passes, so the run's exit is the fix's: an agent
-            // credential is exported (doctor's credentials row).
-            w.common
-                .set_env("CLAUDE_CODE_OAUTH_TOKEN", "not-a-real-token".to_string());
-            let home_config = w.common.project.home().join(".ctxloom/config.yaml");
-            let said = files::read(&home_config).unwrap_or_default();
-            files::put(&home_config, format!("{said}legacy:\n  go: retired\n"));
-            files::put(
-                w.common.project.dir().join(".claude/settings.json"),
-                format!(
-                    r#"{{"hooks":{{"SessionStart":[{{"hooks":[{{"type":"command","command":"{STALE_HOOK}"}}]}}]}}}}"#
-                ),
-            );
-            Leaves::Without(".claude/settings.json", STALE_HOOK)
-        }
         "ctxloom manage uninstall --yes" | "ctxloom manage uninstall" => {
             let ran = run_now(w, &["materialize", "--yes", "--backend", "claude-code"]);
             assert_eq!(ran.code, 0, "the claims to give back: {}", ran.said());
@@ -6736,10 +6716,6 @@ fn foreign_converged(w: &mut World) {
         Leaves::Holding(rel, text) => {
             let held = files::read(at(rel)).unwrap_or_else(|_| panic!("{rel} was not written"));
             assert!(held.contains(text), "{rel} holds {held:?}");
-        }
-        Leaves::Without(rel, text) => {
-            let held = files::read(at(rel)).unwrap_or_default();
-            assert!(!held.contains(text), "{rel} still holds {text:?}: {held:?}");
         }
         Leaves::Gone(rel) => assert!(!files::exists(at(rel)), "{rel} is still there"),
     }

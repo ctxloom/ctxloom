@@ -10,7 +10,7 @@
 //!   takes a credential.
 //! - `clean [--yes]`: reports the cache it would remove and says outright
 //!   that it removed nothing, until `--yes`.
-//! - `doctor [--all] [--deps] [--fix]`: one row per check, each with its
+//! - `doctor [--all] [--deps]`: one row per check, each with its
 //!   `DOCTOR-CHECK-*` marker; json is `{checks: [...]}`. Exit 20 when a row
 //!   failed, after the whole report. The text report lists the warnings;
 //!   `--all` lists every check.
@@ -47,12 +47,6 @@ pub use cli_support::{Call, Failure};
 /// taken into the project's trash, or (`validate_only`) reported.
 pub trait Cleaning {
     fn clean(&self, request: v1::CleanRequest) -> Result<v1::CleanResponse, Failure>;
-}
-
-/// `doctor --fix` through the daemon (step 10c U10): the stale entries
-/// taken out as one sequence of other tools' files.
-pub trait DoctorFixing {
-    fn fix(&self, request: v1::RunDoctorRequest) -> Result<v1::RunDoctorResponse, Failure>;
 }
 
 /// The setup reads through the daemon (step 10c U5 and U6, D1): each
@@ -116,8 +110,6 @@ pub struct UseCases<'a> {
     pub auth: &'a Auth,
     /// `clean`, the daemon's (step 10b U9).
     pub cleaning: &'a dyn Cleaning,
-    /// `doctor --fix`, the daemon's (step 10c U10).
-    pub fixing: &'a dyn DoctorFixing,
     /// `doctor`, `auth status` and `init prompt`, the daemon's (step 10c
     /// U5, U6).
     pub reading: &'a dyn SetupReading,
@@ -262,22 +254,6 @@ fn doctor(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    if sub.get_flag("fix") {
-        let answered = uses.fixing.fix(v1::RunDoctorRequest {
-            fix: true,
-            deps: sub.get_flag("deps"),
-            all: sub.get_flag("all"),
-            caller: v1::Caller::of(Some(uses.globals.clone()), None),
-            ..v1::RunDoctorRequest::default()
-        })?;
-        for r in &answered.removed {
-            let _ = writeln!(
-                err,
-                "removed stale hook entry: {} runs `ctxloom hook {}` in {}",
-                r.event, r.sub, r.file
-            );
-        }
-    }
     // The checks, the daemon's (step 10c U5): diagnosed where the caller
     // stands, never in process.
     let answered = uses.reading.doctor(v1::RunDoctorRequest {

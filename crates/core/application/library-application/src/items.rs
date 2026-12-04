@@ -94,7 +94,7 @@ impl Library {
 
     /// The bundles whose metadata is in the old layout (owner T27, D15),
     /// each its refusal, naming the move that migrates it: doctor's
-    /// `SIDECARS-u4` row (step 10c U5).
+    /// old-layout row (step 10c U5).
     pub fn old_layouts(&self, flags: &Flags) -> Outcome<Vec<library::BundleError>> {
         self.run(flags, |p| Ok(p.old_layouts()))
     }

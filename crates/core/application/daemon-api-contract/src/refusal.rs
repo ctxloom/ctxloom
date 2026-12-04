@@ -651,7 +651,7 @@ fn cause_report(cause: Option<v1::Cause>) -> Report {
 }
 
 /// A setup use case's error (step 10c U10: `materialize`, `manage
-/// uninstall`, `doctor --fix`), of the class `exit` it says of itself, as
+/// uninstall`), of the class `exit` it says of itself, as
 /// the call answers it: a decline is its typed refusal (`SetupDeclined`),
 /// fatal findings theirs (`SetupFatalFindings`), each carrying the
 /// diagnostic as its cause; a failure is said in its own words.

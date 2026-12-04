@@ -17,8 +17,6 @@ crates/core/application/daemon-application/src/terminal.rs | lock_path: Arc<dyn 
 crates/core/application/doctor-checks/src/doctor.rs | Option<Box<dyn Fn() | doctor's lazily computed inputs (losses, unresolved, stale): pure queries run in the one command, nothing handed to another component
 crates/root/daemon/ctxloom-daemon/src/places.rs | now: Box<dyn Fn() -> std::time::SystemTime + Send + Sync> | an injected clock, the seam a test replaces
 crates/root/compose/ctxloom-compose/src/daemon/flush.rs | static SAID: Mutex<Vec<HeldSetAside>> | this command process's own report, said once on stderr as it ends (the CLI process is its own reader and writer)
-crates/root/daemon/ctxloom-daemon/src/foreign.rs | written: Mutex<BTreeMap | the recording store of one foreign plan, read back by that plan's own reads within one call, then written as one sequence
-crates/root/daemon/ctxloom-daemon/src/foreign.rs | order: Mutex<Vec<String> | the recording store's order of writes within one call, as above
 crates/core/application/deps-application/src/fakes.rs | Mutex< | test fakes (this crate's fakes.rs): they record the calls a test asserts on
 crates/core/application/run-launcher/src/fakes.rs | Mutex< | test fakes (this crate's fakes.rs): they record the calls a test asserts on
 crates/root/daemon/ctxloom-daemon/src/project_secrets.rs | sets: Mutex<BTreeMap | an edge cache of each project's key set keyed by its `.env`'s stat, as the scanner's memo is; read again when the file or the trust moves, never projector state and never handed to another component

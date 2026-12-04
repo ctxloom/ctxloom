@@ -101,6 +101,28 @@ pub struct BuildReport {
     pub built: bool,
 }
 
+/// What became of one superseded image, said the moment it is known: a prune
+/// tells each as it goes, so a caller sees the first removal while the rest
+/// still run, and a failure midway leaves the removals already done told.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PruneStep {
+    /// The runtime the image is in.
+    pub runtime: String,
+    pub image: String,
+    pub outcome: PruneOutcome,
+}
+
+/// The fate of one image in a prune.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PruneOutcome {
+    /// A plan only: a run with `yes` would remove it.
+    WouldRemove,
+    /// Removed.
+    Removed,
+    /// The runtime refused its removal; it is still there.
+    Kept,
+}
+
 /// What `container prune` found, and removed when it was told to.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct PruneReport {
@@ -333,11 +355,14 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
     /// `yes`. Images and containers are caches, never recorded history, and
     /// this removes images only. A `--runtime` that is none of the runtimes
     /// ctxloom knows is refused, and so is a machine with none (exit 48).
+    /// `step` is called with each image's fate as soon as it is known: before
+    /// the next image is touched.
     pub fn prune(
         &self,
         runtime: Option<&str>,
         yes: bool,
         min_age: Option<&str>,
+        step: &mut dyn FnMut(&PruneStep),
     ) -> Result<PruneReport, ContainerError> {
         let reachable = self.reachable(runtime)?;
         let runtime = reachable.first().ok_or(ContainerError::NoPruneRuntime)?;
@@ -357,12 +382,20 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
             .filter(|image| !current.contains(image))
             .collect();
         let mut failed = Vec::new();
-        if yes {
-            for image in &images {
-                if self.images.remove(&runtime.name, image).is_err() {
-                    failed.push(image.clone());
-                }
-            }
+        for image in &images {
+            let outcome = if !yes {
+                PruneOutcome::WouldRemove
+            } else if self.images.remove(&runtime.name, image).is_ok() {
+                PruneOutcome::Removed
+            } else {
+                failed.push(image.clone());
+                PruneOutcome::Kept
+            };
+            step(&PruneStep {
+                runtime: runtime.name.clone(),
+                image: image.clone(),
+                outcome,
+            });
         }
         Ok(PruneReport {
             runtime: runtime.name.clone(),

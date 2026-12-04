@@ -483,3 +483,30 @@ fn test_no_help_text_cites_a_plan_step_or_a_runtime_value_that_is_gone() {
         }
     }
 }
+
+/// The refusal that says what `ctxloom run` needs to run names only flags
+/// `run` takes: a flag it names must exist on `run`, by long or short spelling.
+#[test]
+fn test_the_no_prompt_refusal_names_only_flags_run_takes() {
+    let catalog = presentation::Catalog::en_us(&[runs::EN_US]).unwrap();
+    let said = catalog.message(&runs::RunRejection::NoPrompt);
+    let root = tree();
+    let run = must(&root, "run");
+    let mut named = 0;
+    for word in said.split_whitespace() {
+        let word = word.trim_end_matches([',', '.', ';']);
+        let takes_it = if let Some(long) = word.strip_prefix("--") {
+            takes(run, long)
+        } else if let Some(short) = word.strip_prefix('-').and_then(|s| s.chars().next()) {
+            run.get_arguments().any(|a| a.get_short() == Some(short))
+        } else {
+            continue;
+        };
+        named += 1;
+        assert!(
+            takes_it,
+            "`ctxloom run` takes no `{word}`, yet says: {said}"
+        );
+    }
+    assert!(named > 0, "the refusal names no flag at all: {said}");
+}

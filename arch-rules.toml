@@ -207,33 +207,12 @@ to = "embedded-edge"
 kind = "dev"
 reason = "test-only: the end-to-end test serves the real kernel through the edge adapter"
 
-# session-cli depends on itself, as a dev-dependency, with `purge`
-# (rulings 94b, 98, 99): the destroy compiles only under that feature, and the
-# crate's own tests and mutants must see it with no feature rule; a plain build
-# builds no dev-dependency, so the shipped binary stays without it
-# (scripts/plain-destroy-check.sh).
-[[exception]]
-from = "session-cli"
-to = "session-cli"
-kind = "dev"
-reason = "test-only: the crate's own tests compile the purge feature (ruling 99) through a self dev-dependency, so no feature rule is needed and the plain binary stays without the destroy"
-
-# key-cli depends on itself, as a dev-dependency, with `purge`, for the same
-# reason: `key import --replace` compiles only under it.
-[[exception]]
-from = "key-cli"
-to = "key-cli"
-kind = "dev"
-reason = "test-only: the crate's own tests compile `key import --replace` through a self dev-dependency, so no feature rule is needed and the plain binary stays without it"
-
-# daemon-api-grpc depends on itself, as a dev-dependency, with
-# `purge` (M5, owner 2026-11-12), for the same reason: the served
-# DeleteSession and SweepSessions compile only under it.
-[[exception]]
-from = "daemon-api-grpc"
-to = "daemon-api-grpc"
-kind = "dev"
-reason = "test-only: the crate's own tests compile the served destroy (M5) through a self dev-dependency, so no feature rule is needed and the plain daemon answers UNIMPLEMENTED"
+# session-cli, key-cli and daemon-api-grpc depend on themselves, as a
+# dev-dependency, with `purge` (rulings 94b, 98, 99): the destroy compiles only
+# under that feature, and the crate's own tests and mutants must see it with no
+# feature rule; a plain build builds no dev-dependency, so the shipped binary
+# stays without it (scripts/plain-destroy-check.sh). arch-lint counts a crate's
+# dev-dependency on itself as no edge, so none of them needs an exception.
 
 # THE CLIENT-BOUNDARY LEDGER (owner ruling 2026-12-03; client-boundary-ledger).
 # The ctxloom CLIENT may hold only terminal rendering, run control, the agent's

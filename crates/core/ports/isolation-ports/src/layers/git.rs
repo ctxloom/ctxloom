@@ -6,7 +6,9 @@
 //! whose target's `commondir` names the common directory (a linked worktree,
 //! a submodule checked out as a project, `--separate-git-dir`).
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+
+use file_system::normalize_lexically;
 
 use crate::{
     walk, Access, HostTree, ImplicitMount, LayerAt, LayerMount, LayerName, LayerRefusal,
@@ -43,10 +45,10 @@ pub fn git_dirs(tree: &dyn HostTree, source: &Path) -> Result<Option<GitDirs>, L
         (path, TreeKind::File) => {
             let text = tree.read_small_file(&path).map_err(|_| unresolved(&path))?;
             let named = gitdir_of(&text).ok_or_else(|| unresolved(&path))?;
-            let gitdir = lexical(&source.join(named));
+            let gitdir = normalize_lexically(&source.join(named));
             require_dir(tree, &gitdir, &unresolved)?;
             let common = match common_dir_of(tree, &gitdir)? {
-                Some(rel) => lexical(&gitdir.join(rel)),
+                Some(rel) => normalize_lexically(&gitdir.join(rel)),
                 None => gitdir,
             };
             require_dir(tree, &common, &unresolved)?;
@@ -102,23 +104,6 @@ fn require_dir(
         Walked::Found(_, TreeKind::Dir) => Ok(()),
         _ => Err(unresolved(path)),
     }
-}
-
-/// `.` and `..` removed lexically. A link that would change the meaning of a
-/// `..` is caught afterwards: the result is walked component by component and
-/// a link there is refused.
-fn lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 /// What a tool inside a container needs of a git repository: its common git

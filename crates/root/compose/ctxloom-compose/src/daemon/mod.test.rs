@@ -259,15 +259,34 @@ fn each_request_id_is_fresh() {
 }
 
 // Step 8 Q1: a launch's `--project ../api` is the sibling directory, by its
-// words alone.
+// words alone. A directory in no project is refused naming the path as it was
+// read, so the refusal shows what the words came to.
+fn unknown_project_at(base: &str, dir: &str) -> String {
+    let env = std::sync::Arc::new(process_env::EnvSnapshot::of([(
+        "HOME",
+        "/nonexistent-home",
+    )]));
+    let wiring = crate::Wiring::at(env, std::path::PathBuf::from("/nonexistent-ctxloom-home"));
+    let resolve = super::project_resolver(&wiring, std::path::PathBuf::from(base));
+    match resolve(dir) {
+        Err(daemon_api_client::CallError::Refused(daemon_api_client::Rejection::Api(
+            daemon_api_client::ApiRejection::ProjectUnknown { cwd },
+        ))) => cwd,
+        other => panic!("{base} + {dir} is no project, got {:?}", other.map(|_| ())),
+    }
+}
+
 #[test]
 fn a_projects_directory_is_read_lexically() {
-    assert_eq!(
-        super::lexical(Path::new("/w/project/../api")),
-        Path::new("/w/api")
-    );
-    assert_eq!(super::lexical(Path::new("/w/./a/b/..")), Path::new("/w/a"));
-    assert_eq!(super::lexical(Path::new("../x")), Path::new("../x"));
+    assert_eq!(unknown_project_at("/w/project", "../api"), "/w/api");
+    assert_eq!(unknown_project_at("/w", "./a/b/.."), "/w/a");
+}
+
+// The top of an absolute path has no parent: climbing above it stays at it.
+#[test]
+fn a_projects_directory_above_the_root_is_the_root() {
+    assert_eq!(unknown_project_at("/", ".."), "/");
+    assert_eq!(unknown_project_at("/w", "../../.."), "/");
 }
 
 // The daemon log's path as a person reads it is `~` and the rest joined by

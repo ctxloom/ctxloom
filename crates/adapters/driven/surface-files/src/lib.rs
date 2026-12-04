@@ -225,8 +225,10 @@ fn remove(fs: &dyn Fs, target: &str, path: &Path) -> Result<(), SurfaceError> {
     }
     let mut dir = path.parent();
     while let Some(d) = dir {
-        let empty = fs.read_dir(d).is_ok_and(|entries| entries.is_empty());
-        if d == Path::new(target) || !empty || fs.remove_dir_all(d).is_err() {
+        // `remove_dir` takes only a directory that is empty at the instant of
+        // the removal (a listing before it could be stale); a missing or
+        // refilled one is left, and so is everything above it.
+        if d == Path::new(target) || fs.remove_dir(d).is_err() {
             break;
         }
         dir = d.parent();
@@ -504,3 +506,7 @@ impl SurfaceFiles {
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "remove_refill.test.rs"]
+mod remove_refill_tests;

@@ -482,8 +482,11 @@ impl Workspaces for GitWorkspaces {
             let mut dir = Path::new(rel).parent();
             while let Some(at) = dir.filter(|d| !d.as_os_str().is_empty()) {
                 let path = root.join(at);
-                let empty = self.fs.read_dir(&path).is_ok_and(|e| e.is_empty());
-                if !empty || self.fs.remove_dir_all(&path).is_err() {
+                // `remove_dir` takes only a directory that is empty at the
+                // instant of the removal (a listing before it could be stale);
+                // a missing or refilled one is left, and so is everything
+                // above it.
+                if self.fs.remove_dir(&path).is_err() {
                     break;
                 }
                 dir = at.parent();
@@ -597,3 +600,7 @@ impl Workspaces for GitWorkspaces {
 #[cfg(test)]
 #[path = "workspace.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workspace_refill.test.rs"]
+mod refill_tests;

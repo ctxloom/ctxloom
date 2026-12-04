@@ -872,6 +872,9 @@ impl Fs for Faulty {
         self.fault(Op::Remove, path)?;
         self.inner.remove_file(path)
     }
+    fn remove_dir(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_dir(path)
+    }
     fn remove_dir_all(&self, path: &Path) -> std::io::Result<()> {
         self.inner.remove_dir_all(path)
     }

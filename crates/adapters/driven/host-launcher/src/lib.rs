@@ -158,7 +158,7 @@ fn spec(command: &TurnCommand) -> Spec {
 fn exit_of(status: std::process::ExitStatus) -> Exit {
     Exit {
         code: status.code(),
-        signal: signal_of(&status),
+        signal: os::process::exit_signal(status),
     }
 }
 
@@ -268,19 +268,6 @@ impl RunnerLauncher for HostLauncher {
             })
         })
     }
-}
-
-/// The signal that ended a process, when one did: std spells it in the
-/// status's text ("signal: 9 (SIGKILL)"), and the os crate has no accessor for
-/// it, so that text is read rather than naming the platform here.
-fn signal_of(status: &std::process::ExitStatus) -> Option<i32> {
-    status
-        .to_string()
-        .strip_prefix("signal: ")?
-        .split(|c: char| !c.is_ascii_digit())
-        .next()?
-        .parse()
-        .ok()
 }
 
 #[cfg(test)]

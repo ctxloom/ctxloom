@@ -109,8 +109,18 @@ pub(crate) fn tree_of(known: &library_checkout::Known) -> Option<TreeName> {
 }
 
 /// The refusal code of a companion whose program is not on the caller's
-/// machine (`companion add`'s own).
-const PROGRAM_MISSING: &str = "library-application-write-companion-program-missing";
+/// machine, as `companion add`'s own write names it: read from the write's
+/// typed error, so a renamed code cannot leave init matching a stale literal.
+fn program_missing_code() -> String {
+    use coded_diagnostic::Diagnostic as _;
+    library_application::WriteError::CompanionProgramMissing {
+        program: String::new(),
+        name: String::new(),
+        path: String::new(),
+    }
+    .code()
+    .to_string()
+}
 
 /// The request id of a write init makes beside the project: derived from
 /// the init's own, so a retry of the init finds each write as it left it;
@@ -450,7 +460,7 @@ impl<E: Edge + 'static> Api<E> {
                 }
                 .to_string();
             }
-            Err(error) if error_report(&error).code() == PROGRAM_MISSING => {
+            Err(error) if error_report(&error).code() == program_missing_code() => {
                 result.outcome = "missing".to_string();
                 result.program = error_report(&error)
                     .args()

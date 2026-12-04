@@ -78,7 +78,7 @@ pub fn load(
     }
     let layers = files.layers().map_err(AppError::Cause)?;
     let project_path = files.project_layer_path();
-    let mut violations: Vec<String> = Vec::new();
+    let mut violations: Vec<(Violation, String)> = Vec::new();
     let mut shape_failure = false;
     let mut values = Vec::new();
     let mut held_back = Vec::new();
@@ -140,7 +140,10 @@ pub fn load(
         if flags.degraded {
             drop_unknown_keys(&mut value, &found);
         }
-        violations.extend(found.into_iter().map(|v| v.text(&layer.path)));
+        violations.extend(found.into_iter().map(|v| {
+            let text = v.text(&layer.path);
+            (v, text)
+        }));
         drop_engineless_agents(&mut value, &layer.path, notices);
         values.push(value);
     }
@@ -271,14 +274,14 @@ fn remedy_of(violation: &Violation) -> &'static str {
     }
 }
 
-fn refused(violations: &[String]) -> AppError {
+fn refused(violations: &[(Violation, String)]) -> AppError {
     let lines: String = violations
         .iter()
-        .map(|v| format!("\n  - [config] {v}"))
+        .map(|(_, text)| format!("\n  - [config] {text}"))
         .collect();
     if violations
         .first()
-        .is_some_and(|v| v.starts_with("unknown key"))
+        .is_some_and(|(violation, _)| matches!(violation, Violation::UnknownKey { .. }))
     {
         AppError::ConfigUnknownKey { violations: lines }
     } else {
@@ -385,7 +388,13 @@ fn override_with(
         if !added.is_empty() {
             // The refusal names each one; a warning beside it would say it
             // twice (as `judged` does not, for a layer).
-            let texts: Vec<String> = added.iter().map(|v| v.text(CONFIG_SET)).collect();
+            let texts: Vec<(Violation, String)> = added
+                .into_iter()
+                .map(|v| {
+                    let text = v.text(CONFIG_SET);
+                    (v, text)
+                })
+                .collect();
             return Err(refused(&texts));
         }
     }

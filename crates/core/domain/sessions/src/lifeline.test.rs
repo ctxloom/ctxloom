@@ -241,8 +241,8 @@ fn a_mint_records_the_sessions_workspace() {
         })
         .unwrap();
     assert!(matches!(&events[0],
-        SessionEvent::SessionMinted(minted) if minted.workspace.as_deref() == Some("worktree")));
-    assert_eq!(session.state().workspace.as_deref(), Some("worktree"));
+        SessionEvent::SessionMinted(minted) if minted.workspace == "worktree"));
+    assert_eq!(session.state().workspace, "worktree");
 }
 
 fn resume_in(workspace: &str) -> crate::ResumeSession {

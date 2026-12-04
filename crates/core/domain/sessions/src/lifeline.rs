@@ -38,7 +38,7 @@ pub(crate) const RESUMED: &str = "resume";
 /// sessions, not the engine's conversation). Refused for a stream holding no session (a destroyed one: the
 /// caller asks only for a claimed name), while an incarnation is open, before
 /// the engine bound a native session, for another engine, and for another
-/// workspace axis than the one it was minted on (none recorded: `none`).
+/// workspace axis than the one it was minted on.
 pub(crate) fn resumed(
     held: &SessionState,
     resume: &ResumeSession,
@@ -58,7 +58,7 @@ pub(crate) fn resumed(
         });
     }
     // A session from before its axis was recorded worked in the project.
-    let workspace = held.workspace.as_deref().unwrap_or("none");
+    let workspace = held.workspace.as_str();
     if !resume.workspace.is_empty() && resume.workspace != workspace {
         return Err(SessionRejection::WorkspaceMismatch {
             harp: harp(),

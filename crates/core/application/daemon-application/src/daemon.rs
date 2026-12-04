@@ -1737,7 +1737,7 @@ impl<E: Edge + 'static> Daemon<E> {
         let board = self.board.projector().board();
         let recorded = board
             .session(&at.session)
-            .and_then(|session| session.workspace.clone());
+            .map(|session| session.workspace.clone());
         let axis = recorded.unwrap_or_else(|| child.axis.clone());
         let agent = [&handed.agent, &child.agent]
             .into_iter()

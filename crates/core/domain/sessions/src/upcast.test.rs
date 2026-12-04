@@ -292,3 +292,53 @@ fn a_typed_title_failed_read_as_version_zero_keeps_its_kind_and_attempt() {
     );
     assert_eq!(read.inputs, "names");
 }
+
+// ------------------------------------------------ SessionMinted.workspace
+//
+// A session minted before the workspace axis was recorded holds no workspace
+// field; its axis was `none`. The probe reads only the wire field the axis
+// lives on (tag 10), so these tests say what is STORED, whatever the current
+// Rust type of the field is.
+
+#[derive(Clone, PartialEq, prost::Message)]
+struct MintedWorkspaceProbe {
+    #[prost(string, tag = "1")]
+    harp: String,
+    #[prost(string, optional, tag = "10")]
+    workspace: Option<String>,
+}
+
+fn minted_any(workspace: Option<&str>) -> Any {
+    Any {
+        type_url: <sessions_proto::v1::SessionMinted as prost::Name>::type_url(),
+        value: MintedWorkspaceProbe {
+            harp: "s".to_string(),
+            workspace: workspace.map(str::to_string),
+        }
+        .encode_to_vec(),
+    }
+}
+
+fn workspace_after_upcast(workspace: Option<&str>) -> Option<String> {
+    let read = session_upcaster()
+        .upcast_event(&minted_any(workspace))
+        .unwrap();
+    MintedWorkspaceProbe::decode(&read.value[..])
+        .unwrap()
+        .workspace
+}
+
+// Pins: a SessionMinted with no workspace is read with the axis `none`.
+#[test]
+fn a_minted_without_a_workspace_is_read_as_none() {
+    assert_eq!(workspace_after_upcast(None), Some("none".to_string()));
+}
+
+// Pins: a recorded axis is read as recorded.
+#[test]
+fn a_minted_with_a_workspace_keeps_it() {
+    assert_eq!(
+        workspace_after_upcast(Some("worktree")),
+        Some("worktree".to_string())
+    );
+}

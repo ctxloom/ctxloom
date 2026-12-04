@@ -222,6 +222,15 @@ pub(crate) fn record<E: angzarr_embedded::markup::DomainMessage>(
     })))
 }
 
+/// The workspace axis a mint records: the one asked for, `none` when the
+/// command named none.
+fn minted_workspace(asked: &str) -> String {
+    match asked.is_empty() {
+        true => isolation_axes::Workspace::None.word().to_string(),
+        false => asked.to_string(),
+    }
+}
+
 /// What a mint records: refused when the stream is `taken` (it holds a
 /// session: its id is never reused) or the harp cannot be a
 /// name.
@@ -246,9 +255,7 @@ fn session_minted(
         started_at: mint.started_at,
         depth: mint.depth,
         owner: mint.owner.clone(),
-        // An unnamed workspace reads as none recorded, as it did when the
-        // field was optional.
-        workspace: Some(mint.workspace.clone()).filter(|axis| !axis.is_empty()),
+        workspace: minted_workspace(&mint.workspace),
         title: mint.title.clone(),
         runtime: mint.runtime.clone(),
     })

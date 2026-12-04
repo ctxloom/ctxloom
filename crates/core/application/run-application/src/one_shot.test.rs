@@ -3145,7 +3145,7 @@ async fn a_session_is_minted_on_the_workspace_its_plan_settled() {
         let events = session_events(&rig.edge, &answer.session).await;
         assert!(
             events.iter().any(|e| matches!(e,
-                sessions::SessionEvent::SessionMinted(m) if m.workspace.as_deref() == Some(recorded))),
+                sessions::SessionEvent::SessionMinted(m) if m.workspace == recorded)),
             "{axis:?}"
         );
     }

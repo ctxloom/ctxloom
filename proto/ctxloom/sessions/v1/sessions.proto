@@ -78,9 +78,9 @@ message SessionState {
   repeated Child children = 25;
   // The free-text title `session rename` sets (S55); empty when none is.
   string title = 26;
-  // The workspace axis it was minted on (`SessionMinted.workspace`); absent:
-  // none was recorded, read as `none`.
-  optional string workspace = 27;
+  // The workspace axis it was minted on (`SessionMinted.workspace`): `none`
+  // or `worktree`.
+  string workspace = 27;
   // The terminal wake's outstanding nonce; empty when none is.
   string wake_outstanding = 28;
   // The nonce of the last wake, when it was disarmed unanswered and no
@@ -381,9 +381,9 @@ message SessionMinted {
   optional SessionRef owner = 9;
   // The workspace axis the session was minted on (`none`, `worktree`; a
   // session trait, owner ruling 2026-11-12): a resume works in the same
-  // place. Absent on a session from before it was recorded, which reads as
-  // `none`.
-  optional string workspace = 10;
+  // place. Never empty: a stream from before the axis was recorded is read
+  // through `sessions::upcast` as `none`.
+  string workspace = 10;
   // The launch title (`MintSession.title`).
   optional string title = 11;
   // The runtime axis the session was minted on (`MintSession.runtime`).

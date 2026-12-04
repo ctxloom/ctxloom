@@ -80,9 +80,8 @@ pub struct SessionState {
     pub title_failure_kind: i32,
     /// The names the last one depended on.
     pub title_failure_inputs: String,
-    /// The workspace axis it was minted on; none recorded (a session from
-    /// before it was): `none`.
-    pub workspace: Option<String>,
+    /// The workspace axis it was minted on: `none` or `worktree`.
+    pub workspace: String,
     /// The runtime axis it was minted on; empty when none was recorded.
     pub runtime: String,
     /// The terminal wake outstanding, by its nonce; empty when none is.

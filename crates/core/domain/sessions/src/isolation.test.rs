@@ -125,9 +125,9 @@ fn mint_records_both_axes_as_given() {
         panic!("a SessionMinted first, got {events:?}");
     };
     assert_eq!(minted.runtime, "container-rootful");
-    assert_eq!(minted.workspace.as_deref(), Some("worktree"));
+    assert_eq!(minted.workspace, "worktree");
     assert_eq!(session.state().runtime, "container-rootful");
-    assert_eq!(session.state().workspace.as_deref(), Some("worktree"));
+    assert_eq!(session.state().workspace, "worktree");
 }
 
 #[test]
@@ -188,11 +188,10 @@ fn the_old_behaviour_is_unchanged() {
     let SessionEvent::SessionMinted(minted) = &events[0] else {
         panic!("a SessionMinted first, got {events:?}");
     };
-    // An unnamed workspace reads as none recorded, as it did when the field
-    // was optional.
-    assert_eq!(minted.workspace, None);
+    // An unnamed workspace is minted on the axis `none`.
+    assert_eq!(minted.workspace, "none");
     assert_eq!(minted.runtime, "");
-    assert_eq!(session.state().workspace, None);
+    assert_eq!(session.state().workspace, "none");
     assert_eq!(owed_of(&events).runtime, "");
 
     let mut session = ended_on("");

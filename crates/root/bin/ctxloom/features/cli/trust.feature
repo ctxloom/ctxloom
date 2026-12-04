@@ -187,6 +187,20 @@ Feature: trust — the user's verdict on a project's own settings
       And the output reports "trusts[0].name" containing "/trust"
       And the project is listed as trusted by the user running ctxloom, with the time it was given
 
+    # cli-ux-review F5 (owner 2026-12-03): every bare noun lists. A bare `project`
+    # once did nothing and said so with exit 0.
+    Scenario: A bare project lists the trusted projects, as project list does
+      # new: a bare noun lists; it is never a silent success.
+      Given an initialized ctxloom project whose project config says "engines.claude-code.command: /opt/their-claude"
+      When I run "ctxloom project trust --yes --format json"
+      Then the command succeeds
+      When I run "ctxloom project --format json"
+      Then the command succeeds
+      And the output reports "trusts[0].name" containing "/trust"
+      When I run "ctxloom project --format text"
+      Then the command succeeds
+      And the output contains "by "
+
     Scenario: A trust whose settings changed between the preview and the yes is refused
       # new: what was seen is what is trusted.
       Given an initialized ctxloom project whose project config says "engines.claude-code.command: /opt/their-claude"

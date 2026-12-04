@@ -409,18 +409,108 @@ fn test_each_error_has_its_exit_code() {
 }
 
 // A mounted noun is shaped as the command line's own: no `help` command, and
-// a group that is not on the bare-runs list prints its usage when bare.
+// a group with a `list` verb lists when bare (it runs its default), where one
+// without prints its usage.
 #[test]
 fn test_a_mounted_noun_is_shaped_like_the_command_lines_own() {
-    let group = |name: &'static str| shaped(Command::new(name).subcommand(Command::new("list")));
-    let listed = group("session");
+    let group = |name: &'static str, verb: &'static str| {
+        shaped(Command::new(name).subcommand(Command::new(verb)))
+    };
+    let listed = group("session", "list");
     assert!(!listed.is_arg_required_else_help_set());
     assert!(listed.is_disable_help_subcommand_set());
-    // Step 8 U1: a bare `trust` previews and asks, as its own verb.
-    assert!(!group("trust").is_arg_required_else_help_set());
-    let other = group("elsewhere");
+    let other = group("elsewhere", "go");
     assert!(other.is_arg_required_else_help_set());
     assert!(other.is_disable_help_subcommand_set());
+}
+
+/// An extension of two shaped groups: `lst`, which has a `list` verb, and
+/// `grp`, which has none; each says its name when it is run.
+struct Shaped;
+
+impl Extension for Shaped {
+    fn nouns(&self) -> Vec<Command> {
+        vec![
+            shaped(Command::new("lst").subcommand(Command::new("list"))),
+            shaped(Command::new("grp").subcommand(Command::new("go"))),
+        ]
+    }
+
+    fn run(
+        &mut self,
+        noun: &str,
+        call: &Call<'_>,
+        _catalog: &Catalog,
+        out: &mut dyn Write,
+        _err: &mut dyn Write,
+    ) -> Result<Exit, Failure> {
+        let _ = writeln!(out, "{noun} ran, format {:?}", call.explicit_format);
+        Ok(Exit::OK)
+    }
+}
+
+struct WireShaped(Shaped);
+
+impl Services for WireShaped {
+    fn extension(&mut self) -> &mut dyn Extension {
+        &mut self.0
+    }
+}
+
+fn go_shaped(line: &[&str]) -> Ran {
+    let context = Context {
+        version: "1.2.3".to_string(),
+        lock_protocol: 4,
+        stdout_is_terminal: false,
+    };
+    let catalog = Catalog::en_us(&[crate::EN_US]).unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let args = std::iter::once("ctxloom")
+        .chain(line.iter().copied())
+        .map(OsString::from);
+    let code = run(
+        args,
+        &context,
+        &catalog,
+        &mut WireShaped(Shaped),
+        &mut out,
+        &mut err,
+    );
+    Ran {
+        code,
+        out: String::from_utf8(out).unwrap(),
+        err: String::from_utf8(err).unwrap(),
+    }
+}
+
+// cli-ux-review F5: a bare group behaves the same with or without a global
+// flag. One without a default verb prints its usage and succeeds, the
+// extension never asked; one with `list` is asked, whatever flag is given.
+#[test]
+fn test_a_bare_group_is_the_same_with_or_without_a_global_flag() {
+    let plain = go_shaped(&["grp"]);
+    assert_eq!(plain.code, 0, "{}", plain.err);
+    assert!(plain.out.contains("Usage:"), "{}", plain.out);
+    for line in [
+        &["grp", "--format", "text"][..],
+        &["--format", "text", "grp"],
+        &["grp", "--format", "json"],
+        &["grp", "--degraded"],
+    ] {
+        let flagged = go_shaped(line);
+        assert_eq!(flagged.code, 0, "{line:?}: {}", flagged.err);
+        assert_eq!(flagged.out, plain.out, "{line:?}");
+        assert!(!flagged.out.contains("ran"), "{line:?}: {}", flagged.out);
+    }
+    for line in [&["lst"][..], &["lst", "--format", "text"]] {
+        let listed = go_shaped(line);
+        assert_eq!(listed.code, 0, "{line:?}: {}", listed.err);
+        assert!(
+            listed.out.starts_with("lst ran"),
+            "{line:?}: {}",
+            listed.out
+        );
+    }
 }
 
 /// `error` reported under `format`: its exit code and what was said.

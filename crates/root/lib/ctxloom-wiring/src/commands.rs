@@ -93,6 +93,8 @@ fn project_noun() -> Command {
         ),
         Command::subcommand,
     ))
+    // A bare `project` is `project list`: it reaches its own dispatch.
+    .arg_required_else_help(false)
 }
 
 /// `setup`, its hooks reading the library and their contexts through the
@@ -365,8 +367,9 @@ impl Commands {
             .matches
             .subcommand_matches(PROJECT_NOUN)
             .unwrap_or_else(|| unreachable!("the line named {PROJECT_NOUN}"));
+        // A bare noun lists.
         let Some((verb, args)) = project.subcommand() else {
-            return Ok(Exit::OK);
+            return self.trusted(call, catalog, out, err);
         };
         match verb {
             "list" => self.trusted(call, catalog, out, err),

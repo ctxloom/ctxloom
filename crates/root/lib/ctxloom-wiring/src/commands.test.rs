@@ -139,6 +139,23 @@ fn test_clean_asks_the_daemon_and_takes_nothing_without_one() {
     assert!(crate::fixtures::exists(&cached), "nothing taken");
 }
 
+// cli-ux-review F5: a bare `project` is `project list`, as a bare noun lists:
+// it asks the daemon for the trusted projects (this world has none, so it
+// fails as `project list` does), and never succeeds silently doing nothing.
+#[test]
+fn test_a_bare_project_lists_as_project_list_does() {
+    let code_of = |line: &[&str]| {
+        let world = World::new("setup");
+        match try_line(&mut world.commands(), Format::Json, line) {
+            Ok(ran) => panic!("{line:?} went on without a daemon: {ran:?}"),
+            Err(failure) => coded_diagnostic::Diagnostic::code(failure.cause.as_ref()).to_string(),
+        }
+    };
+    let listed = code_of(&["project", "list"]);
+    assert!(listed.starts_with("daemon-"), "{listed}");
+    assert_eq!(code_of(&["project"]), listed);
+}
+
 #[test]
 fn test_a_dependency_command_is_run_over_the_home() {
     let world = World::new("deps");

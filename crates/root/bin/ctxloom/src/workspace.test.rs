@@ -660,7 +660,6 @@ const CALLERLESS_RPCS: &[&str] = &[
     "ListSessions",
     "SearchSessions",
     "GetTranscript",
-    "WatchTranscript",
     "WatchSession",
     "WatchTop",
     "ListWorktrees",

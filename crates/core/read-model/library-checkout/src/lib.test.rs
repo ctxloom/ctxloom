@@ -435,3 +435,32 @@ fn the_log_keeps_the_last_few_thousand_changes_and_no_more() {
     assert_eq!(model.since(0).len(), super::LOG_KEPT);
     assert_eq!(model.since(0).last().map(|r| r.at), Some(model.last()));
 }
+
+// A watch whose cursor is older than the ring keeps is told so (a gap), never
+// handed what is left as if it were everything.
+#[test]
+fn a_cursor_older_than_the_log_keeps_is_a_gap_and_a_current_one_is_not() {
+    let mut model = LibraryCheckout::new();
+    model
+        .project(&on(LIBRARY_DOMAIN, 0, vec![observed(true, &[(FILE, "a")])]))
+        .unwrap();
+    assert!(!model.gapped(0), "nothing dropped yet");
+    for n in 1..=(super::LOG_KEPT as u64 + 10) {
+        let oid = format!("o{n}");
+        model
+            .project(&on(
+                LIBRARY_DOMAIN,
+                n,
+                vec![observed(false, &[(FILE, oid.as_str())])],
+            ))
+            .unwrap();
+    }
+    let oldest_kept = model.since(0)[0].at;
+    assert!(model.gapped(0), "the first changes were dropped");
+    assert!(model.gapped(oldest_kept - 2), "one dropped change is a gap");
+    assert!(
+        !model.gapped(oldest_kept - 1),
+        "told up to the one before the oldest kept: nothing missed"
+    );
+    assert!(!model.gapped(model.last()));
+}

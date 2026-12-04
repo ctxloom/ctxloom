@@ -1,10 +1,12 @@
 //! What an engine adapter says of a tool call, readably, through the engine
 //! extension (`<engine>.summary`, `<engine>.result`, `<engine>.exit`): ONE
 //! meaningful line of the call's input, the first lines of its result, and a
-//! shell command's exit code. Every text is MASKED before it is recorded
-//! ([`masked`]) and bounded ([`SUMMARY_CUT`], [`RESULT_LINES`]). Pure: the
-//! adapters decide which field of which tool is the summary; this is what is
-//! done with it.
+//! shell command's exit code, each bounded ([`SUMMARY_CUT`], [`RESULT_LINES`]).
+//! A tool's own input and output are recorded as captured, unmasked. Text that
+//! is not a tool's own (a notification, a task subject, a failure's reason) goes
+//! through [`masked_summary_line`] and [`masked_result_lines`], which mask it
+//! first. Pure: the adapters decide which field of which tool is the summary;
+//! this is what is done with it.
 
 use std::collections::BTreeMap;
 
@@ -12,51 +14,69 @@ use std::collections::BTreeMap;
 pub const SUMMARY_CUT: usize = 120;
 /// A result is its first this many (non-empty) lines.
 pub const RESULT_LINES: usize = 5;
-/// Past this many characters a line is not read further, before it is masked
-/// (a bound on the work, not on what is kept).
+/// Past this many characters a line is not read further (a bound on the work,
+/// not on what is kept).
 const READ_BOUND: usize = 1000;
 
-/// The masking seam: `text` with every block that looks like a random token
-/// replaced by its marker (`[masked:N]`, rust-support's `secret-mask`). Every text an adapter records goes
-/// through it first, and nothing is cut before it, so a token is never kept
-/// in part.
-pub fn masked(text: &str) -> String {
-    secret_mask::mask(text).text
-}
-
-/// `line` masked, then cut at [`SUMMARY_CUT`] characters (an ellipsis marks
-/// the cut).
-fn tidy(line: &str) -> String {
+/// `line` bounded, then cut at [`SUMMARY_CUT`] characters (an ellipsis marks
+/// the cut). With `mask`, every block that looks like a random token is
+/// replaced by its marker (`[masked:N]`, rust-support's `secret-mask`) before
+/// the cut, so a token is never kept in part.
+fn tidy(line: &str, mask: bool) -> String {
     let bounded: String = line.trim().chars().take(READ_BOUND).collect();
-    let masked = masked(&bounded);
-    if masked.chars().count() <= SUMMARY_CUT {
-        return masked;
+    let said = if mask {
+        secret_mask::mask(&bounded).text
+    } else {
+        bounded
+    };
+    if said.chars().count() <= SUMMARY_CUT {
+        return said;
     }
-    let mut cut: String = masked.chars().take(SUMMARY_CUT).collect();
+    let mut cut: String = said.chars().take(SUMMARY_CUT).collect();
     cut.push('\u{2026}');
     cut
 }
 
-/// The first non-empty line of `text`, masked and cut: a summary. Empty when
-/// the text has none.
-pub fn summary_line(text: &str) -> String {
+fn first_line(text: &str, mask: bool) -> String {
     text.lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
-        .map(tidy)
+        .map(|line| tidy(line, mask))
         .unwrap_or_default()
 }
 
-/// The first [`RESULT_LINES`] non-empty lines of `text`, each masked and cut,
-/// joined by newlines. Empty when the text has none.
-pub fn result_lines(text: &str) -> String {
+fn first_lines(text: &str, mask: bool) -> String {
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .take(RESULT_LINES)
-        .map(tidy)
+        .map(|line| tidy(line, mask))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The first non-empty line of a tool's `text`, cut: a summary. Empty when the
+/// text has none.
+pub fn summary_line(text: &str) -> String {
+    first_line(text, false)
+}
+
+/// The first non-empty line of `text`, masked and cut: the summary of text that
+/// is not a tool's own input or output.
+pub fn masked_summary_line(text: &str) -> String {
+    first_line(text, true)
+}
+
+/// The first [`RESULT_LINES`] non-empty lines of a tool's `text`, each cut,
+/// joined by newlines. Empty when the text has none.
+pub fn result_lines(text: &str) -> String {
+    first_lines(text, false)
+}
+
+/// The first [`RESULT_LINES`] non-empty lines of `text`, each masked and cut:
+/// the lines of text that is not a tool's own input or output.
+pub fn masked_result_lines(text: &str) -> String {
+    first_lines(text, true)
 }
 
 /// A search's summary: its `pattern` (quoted when `quoted`) and, when given,

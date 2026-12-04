@@ -362,6 +362,9 @@ fn watching_health(
     bound: Duration,
 ) -> tokio::task::JoinHandle<()> {
     let health = listener.health();
+    // The heartbeat was made with `Shared`, before a start-up that may outlast
+    // `bound`: beaten here, so the watch's first look is not of a stale beat.
+    heartbeat.beat();
     tokio::spawn(health_watch(Arc::clone(heartbeat), bound, move |status| {
         let health = health.clone();
         async move { health.set("", status).await }

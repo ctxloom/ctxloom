@@ -5406,7 +5406,6 @@ dependencies = [
  "run-ports",
  "serde",
  "serde_json",
- "similar",
  "surface-ports",
 ]
 

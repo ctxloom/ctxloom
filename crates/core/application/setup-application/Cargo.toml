@@ -17,8 +17,6 @@ library.workspace = true
 library-application.workspace = true
 run-ports.workspace = true
 serde.workspace = true
-# The line diff of `materialize --diff`.
-similar = "2"
 surface-ports.workspace = true
 
 [dev-dependencies]

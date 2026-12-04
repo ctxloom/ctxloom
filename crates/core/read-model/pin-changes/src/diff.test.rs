@@ -116,17 +116,59 @@ fn test_lines_added_or_removed_before_a_common_end_are_numbered_on_each_side() {
     );
 }
 
-// A large pair of texts is worked out like a small one: the common line
-// between two thousand changed lines is found, not replaced with them.
+// The work is bounded, because the texts are untrusted (script files of a
+// remote tree): up to four million line pairs between the common start and
+// end the common line between is found; beyond it that middle is replaced
+// whole, so the work does not depend on how different the texts are.
 #[test]
-fn test_a_large_pair_is_worked_out_and_keeps_the_common_line() {
-    let mut before = numbered("old", 3000);
-    let mut after = numbered("new", 3000);
-    before[1500] = "common".to_string();
-    after[1500] = "common".to_string();
-    let found = unified_diff("p", &text(&before), &text(&after));
-    assert!(found.contains("\n common\n"), "{}", &found[..200]);
-    assert!(!found.contains("-common"), "the common line is kept");
+fn test_the_work_limit_replaces_the_middle_whole_only_beyond_it() {
+    let around = |count: usize| {
+        let mut before = numbered("old", count);
+        let mut after = numbered("new", count);
+        before[count / 2] = "common".to_string();
+        after[count / 2] = "common".to_string();
+        (text(&before), text(&after))
+    };
+    let (before, after) = around(2000);
+    let found = unified_diff("p", &before, &after);
+    assert!(found.contains("\n common\n"), "2000 x 2000 is worked out");
+    let (before, after) = around(2001);
+    let replaced = unified_diff("p", &before, &after);
+    assert!(!replaced.contains("\n common\n"), "2001 x 2001 is replaced");
+    assert!(
+        replaced.contains("\n-common\n"),
+        "the common line is removed"
+    );
+    assert!(replaced.contains("\n+common\n"), "and added");
+}
+
+// A middle replaced whole still sits between the common start and end, with
+// three lines of each as context and the hunk's ranges counting them.
+#[test]
+fn test_a_replaced_middle_keeps_three_lines_of_context_each_side() {
+    let mut before = vec![
+        "s1".to_string(),
+        "s2".to_string(),
+        "s3".to_string(),
+        "s4".to_string(),
+    ];
+    let mut after = before.clone();
+    before.extend(numbered("old", 2001));
+    after.extend(numbered("new", 2001));
+    let tail = ["e1", "e2", "e3", "e4"].map(String::from);
+    before.extend(tail.clone());
+    after.extend(tail);
+    let diff = unified_diff("p", &text(&before), &text(&after));
+    assert!(
+        diff.starts_with("--- a/p\n+++ b/p\n@@ -2,2007 +2,2007 @@\n s2\n s3\n s4\n-old0\n"),
+        "{}",
+        &diff[..diff.len().min(120)]
+    );
+    assert!(
+        diff.ends_with("+new2000\n e1\n e2\n e3\n"),
+        "{}",
+        &diff[diff.len().saturating_sub(60)..]
+    );
 }
 
 /// The length of a longest common subsequence, worked out the slow way.
@@ -141,6 +183,50 @@ fn lcs_len(a: &[&str], b: &[&str]) -> usize {
         }
         _ => 0,
     }
+}
+
+/// Which text a diff is applied to: `Forward` takes `before` to `after`,
+/// `Backward` takes `after` back to `before`.
+#[derive(Clone, Copy)]
+enum Side {
+    Forward,
+    Backward,
+}
+
+/// `base` with the hunks of `diff` applied, by the line numbers the hunk
+/// headers give and checking each context and removed line against `base`: the
+/// other text, which the diff must rebuild from this one.
+fn apply<'a>(base: &[&'a str], diff: &'a str, side: Side) -> Vec<&'a str> {
+    let (drop, add, range_at) = match side {
+        Side::Forward => ('-', '+', 1),
+        Side::Backward => ('+', '-', 2),
+    };
+    let mut out: Vec<&str> = Vec::new();
+    let mut at = 0;
+    for line in diff.lines().skip(2) {
+        if let Some(header) = line.strip_prefix("@@ ") {
+            let range = header.split(' ').nth(range_at - 1).unwrap();
+            let (start, len) = match range[1..].split_once(',') {
+                Some((start, len)) => (start.parse::<usize>().unwrap(), len.parse().unwrap()),
+                None => (range[1..].parse::<usize>().unwrap(), 1),
+            };
+            let first = if len == 0 { start } else { start - 1 };
+            out.extend(base[at..first].iter().copied());
+            at = first;
+        } else if let Some(text) = line.strip_prefix(' ') {
+            assert_eq!(base[at], text, "context line {at}");
+            out.push(&line[1..]);
+            at += 1;
+        } else if line.starts_with(drop) {
+            assert_eq!(base[at], &line[1..], "dropped line {at}");
+            at += 1;
+        } else {
+            assert!(line.starts_with(add), "a diff line: {line}");
+            out.push(&line[1..]);
+        }
+    }
+    out.extend(base[at..].iter().copied());
+    out
 }
 
 // The diff is a minimal edit: the lines it removes and adds are exactly those
@@ -168,6 +254,12 @@ fn test_a_diff_removes_and_adds_only_what_is_outside_a_longest_common_subsequenc
         assert_eq!(
             changed,
             n + m - 2 * lcs_len(&a, &b),
+            "{a:?} -> {b:?}\n{diff}"
+        );
+        assert_eq!(apply(&a, &diff, Side::Forward), b, "{a:?} -> {b:?}\n{diff}");
+        assert_eq!(
+            apply(&b, &diff, Side::Backward),
+            a,
             "{a:?} -> {b:?}\n{diff}"
         );
     }

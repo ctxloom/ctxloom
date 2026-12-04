@@ -116,28 +116,17 @@ fn test_lines_added_or_removed_before_a_common_end_are_numbered_on_each_side() {
     );
 }
 
-// Beyond four million line pairs the middle is replaced whole rather than
-// worked out; up to it, the common line between is found.
+// A large pair of texts is worked out like a small one: the common line
+// between two thousand changed lines is found, not replaced with them.
 #[test]
-fn test_the_work_limit_replaces_the_middle_whole_only_beyond_it() {
-    let around = |count: usize| {
-        let mut before = numbered("old", count);
-        let mut after = numbered("new", count);
-        before[count / 2] = "common".to_string();
-        after[count / 2] = "common".to_string();
-        (text(&before), text(&after))
-    };
-    let (before, after) = around(2000);
-    let found = unified_diff("p", &before, &after);
-    assert!(found.contains("\n common\n"), "2000 x 2000 is worked out");
-    let (before, after) = around(2001);
-    let replaced = unified_diff("p", &before, &after);
-    assert!(!replaced.contains("\n common\n"), "2001 x 2001 is replaced");
-    assert!(
-        replaced.contains("\n-common\n"),
-        "the common line is removed"
-    );
-    assert!(replaced.contains("\n+common\n"), "and added");
+fn test_a_large_pair_is_worked_out_and_keeps_the_common_line() {
+    let mut before = numbered("old", 3000);
+    let mut after = numbered("new", 3000);
+    before[1500] = "common".to_string();
+    after[1500] = "common".to_string();
+    let found = unified_diff("p", &text(&before), &text(&after));
+    assert!(found.contains("\n common\n"), "{}", &found[..200]);
+    assert!(!found.contains("-common"), "the common line is kept");
 }
 
 /// The length of a longest common subsequence, worked out the slow way.
@@ -154,9 +143,10 @@ fn lcs_len(a: &[&str], b: &[&str]) -> usize {
     }
 }
 
-// An edit script keeps the longest common subsequence and rebuilds both texts.
+// The diff is a minimal edit: the lines it removes and adds are exactly those
+// outside a longest common subsequence of the two texts.
 #[test]
-fn test_an_edit_script_keeps_a_longest_common_subsequence_and_rebuilds_both_texts() {
+fn test_a_diff_removes_and_adds_only_what_is_outside_a_longest_common_subsequence() {
     let alphabet = ["a", "b", "c", "d"];
     let mut seed = 12345_u64;
     let mut next = move |bound: u64| {
@@ -169,23 +159,16 @@ fn test_an_edit_script_keeps_a_longest_common_subsequence_and_rebuilds_both_text
         let (n, m) = (next(9) as usize, next(9) as usize);
         let a: Vec<&str> = (0..n).map(|_| alphabet[next(4) as usize]).collect();
         let b: Vec<&str> = (0..m).map(|_| alphabet[next(4) as usize]).collect();
-        let ops = edit_script(&a, &b);
-        let old: Vec<&str> = ops
-            .iter()
-            .filter_map(|op| match op {
-                Op::Equal(l) | Op::Del(l) => Some(*l),
-                Op::Add(_) => None,
-            })
-            .collect();
-        let new: Vec<&str> = ops
-            .iter()
-            .filter_map(|op| match op {
-                Op::Equal(l) | Op::Add(l) => Some(*l),
-                Op::Del(_) => None,
-            })
-            .collect();
-        assert_eq!((old, new), (a.clone(), b.clone()));
-        let kept = ops.iter().filter(|op| matches!(op, Op::Equal(_))).count();
-        assert_eq!(kept, lcs_len(&a, &b), "{a:?} -> {b:?}");
+        let diff = unified_diff("f", &a.join("\n"), &b.join("\n"));
+        let changed = diff
+            .lines()
+            .skip(2)
+            .filter(|line| line.starts_with('-') || line.starts_with('+'))
+            .count();
+        assert_eq!(
+            changed,
+            n + m - 2 * lcs_len(&a, &b),
+            "{a:?} -> {b:?}\n{diff}"
+        );
     }
 }

@@ -14,6 +14,8 @@ hex.workspace = true
 # The tree reader, and the digest an env value is fingerprinted with.
 library.workspace = true
 serde.workspace = true
+# The line diff of a file's two versions.
+similar = "2"
 
 [lints]
 workspace = true

@@ -9,6 +9,8 @@
 //! separates the repository's path from the bundle's, `@<version>` follows the
 //! bundle, and `#<kind>/<name>` selects one item.
 
+use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+
 use crate::error::RefError;
 
 /// The scheme prefix every canonical reference begins with.
@@ -379,47 +381,40 @@ fn escape_at(s: &str) -> String {
     s.replace('@', "%40")
 }
 
-/// Go's `url.URL{Path: p}.EscapedPath()`.
+/// Everything but the unreserved characters (`A-Za-z0-9-._~`) is escaped,
+/// but for the ones a piece of a reference keeps as they are.
+const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
+/// A path keeps `$&+,/:;=@` (Go's `url.URL{Path: p}.EscapedPath()`).
+const PATH_KEPT: &AsciiSet = &UNRESERVED
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'+')
+    .remove(b',')
+    .remove(b'/')
+    .remove(b':')
+    .remove(b';')
+    .remove(b'=')
+    .remove(b'@');
+
+/// A fragment keeps what a path does, and `?!()*`.
+const FRAGMENT_KEPT: &AsciiSet = &PATH_KEPT
+    .remove(b'?')
+    .remove(b'!')
+    .remove(b'(')
+    .remove(b')')
+    .remove(b'*');
+
 pub fn escape_path(path: &str) -> String {
-    escape(path, |c| {
-        matches!(
-            c,
-            b'$' | b'&' | b'+' | b',' | b'/' | b':' | b';' | b'=' | b'@'
-        )
-    })
+    utf8_percent_encode(path, PATH_KEPT).to_string()
 }
 
 fn escape_fragment(fragment: &str) -> String {
-    escape(fragment, |c| {
-        matches!(
-            c,
-            b'$' | b'&'
-                | b'+'
-                | b','
-                | b'/'
-                | b':'
-                | b';'
-                | b'='
-                | b'?'
-                | b'@'
-                | b'!'
-                | b'('
-                | b')'
-                | b'*'
-        )
-    })
-}
-
-fn escape(s: &str, keep: impl Fn(u8) -> bool) -> String {
-    let mut out = String::with_capacity(s.len());
-    for &c in s.as_bytes() {
-        if is_unreserved(c) || keep(c) {
-            out.push(char::from(c));
-        } else {
-            out.push_str(&format!("%{c:02X}"));
-        }
-    }
-    out
+    utf8_percent_encode(fragment, FRAGMENT_KEPT).to_string()
 }
 
 /// The version after the last `@`, decoded; the rest, still escaped.

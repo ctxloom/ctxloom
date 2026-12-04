@@ -95,17 +95,13 @@ impl CacheFiles {
                 };
                 into.push(Base {
                     path: rel.to_string(),
-                    oid: hex(&Sha256::digest(bytes)),
+                    oid: hex::encode(Sha256::digest(bytes)),
                 });
             }
             _ => {}
         }
         Ok(())
     }
-}
-
-fn hex(digest: &[u8]) -> String {
-    digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn io_failure(op: &str, path: &Path, error: &io::Error) -> Failure {

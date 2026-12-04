@@ -55,7 +55,8 @@ pub(crate) fn budget_of(asked: u32) -> usize {
 /// cursor on the checkout model's log of what it recorded, awaited as a
 /// future on the model's position (no wake callback, no thread parked): each
 /// call answers those recorded since the last, oldest first, waiting while
-/// none was. A watch is "from now on": a client that must not lose a change
+/// none was; a cursor the log has outrun is answered with the gap
+/// ([`crate::LibraryWatchGap`]) and ends. A watch is "from now on": a client that must not lose a change
 /// across a restart lists again, every change carrying its tree's sequence.
 pub struct LibraryTail {
     checkouts: library_checkout::LibraryCheckouts,
@@ -65,12 +66,20 @@ pub struct LibraryTail {
 
 impl LibraryTail {
     /// The next changes of the watched trees, awaited.
-    pub async fn next_changes(&mut self) -> Vec<v1::LibraryChange> {
+    pub async fn next_changes(&mut self) -> Result<Vec<v1::LibraryChange>, ApiError> {
         loop {
             // The position is read before the log, so a change recorded in
             // between is awaited, not lost.
             let position = self.checkouts.position();
-            let told = self.checkouts.checkouts().since(self.cursor);
+            let (gapped, told) = {
+                let model = self.checkouts.checkouts();
+                (model.gapped(self.cursor), model.since(self.cursor))
+            };
+            if gapped {
+                return Err(ApiError::diagnosed(&crate::LibraryWatchGap {
+                    cursor: self.cursor,
+                }));
+            }
             if let Some(last) = told.last() {
                 self.cursor = last.at;
             }
@@ -80,7 +89,7 @@ impl LibraryTail {
                 .map(notice_of)
                 .collect();
             if !ours.is_empty() {
-                return ours;
+                return Ok(ours);
             }
             self.checkouts.changed(position).await;
         }

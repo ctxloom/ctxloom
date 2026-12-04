@@ -116,28 +116,51 @@ fn test_lines_added_or_removed_before_a_common_end_are_numbered_on_each_side() {
     );
 }
 
-// Beyond four million line pairs the middle is replaced whole rather than
-// worked out; up to it, the common line between is found.
+// The work is bounded, because the texts are untrusted (script files of a
+// remote tree): a pair whose lines are all different and numerous is given up
+// on at the deadline, and the diff still accounts for every line of both texts.
 #[test]
-fn test_the_work_limit_replaces_the_middle_whole_only_beyond_it() {
-    let around = |count: usize| {
-        let mut before = numbered("old", count);
-        let mut after = numbered("new", count);
-        before[count / 2] = "common".to_string();
-        after[count / 2] = "common".to_string();
-        (text(&before), text(&after))
-    };
-    let (before, after) = around(2000);
-    let found = unified_diff("p", &before, &after);
-    assert!(found.contains("\n common\n"), "2000 x 2000 is worked out");
-    let (before, after) = around(2001);
-    let replaced = unified_diff("p", &before, &after);
-    assert!(!replaced.contains("\n common\n"), "2001 x 2001 is replaced");
-    assert!(
-        replaced.contains("\n-common\n"),
-        "the common line is removed"
+fn test_a_pathological_pair_finishes_and_still_rebuilds_both_texts() {
+    let before = numbered("old", 60_000);
+    let after = numbered("new", 60_000);
+    // Sixty thousand lines each side with nothing in common is minutes of
+    // Myers: this returns only because of the deadline.
+    let diff = unified_diff("p", &text(&before), &text(&after));
+    let (b, a): (Vec<&str>, Vec<&str>) = (
+        before.iter().map(String::as_str).collect(),
+        after.iter().map(String::as_str).collect(),
     );
-    assert!(replaced.contains("\n+common\n"), "and added");
+    assert_eq!(apply(&b, &diff, Side::Forward), a);
+    assert_eq!(apply(&a, &diff, Side::Backward), b);
+}
+
+// A middle with nothing in common still sits between the common start and end, with
+// three lines of each as context and the hunk's ranges counting them.
+#[test]
+fn test_a_replaced_middle_keeps_three_lines_of_context_each_side() {
+    let mut before = vec![
+        "s1".to_string(),
+        "s2".to_string(),
+        "s3".to_string(),
+        "s4".to_string(),
+    ];
+    let mut after = before.clone();
+    before.extend(numbered("old", 2001));
+    after.extend(numbered("new", 2001));
+    let tail = ["e1", "e2", "e3", "e4"].map(String::from);
+    before.extend(tail.clone());
+    after.extend(tail);
+    let diff = unified_diff("p", &text(&before), &text(&after));
+    assert!(
+        diff.starts_with("--- a/p\n+++ b/p\n@@ -2,2007 +2,2007 @@\n s2\n s3\n s4\n-old0\n"),
+        "{}",
+        &diff[..diff.len().min(120)]
+    );
+    assert!(
+        diff.ends_with("+new2000\n e1\n e2\n e3\n"),
+        "{}",
+        &diff[diff.len().saturating_sub(60)..]
+    );
 }
 
 /// The length of a longest common subsequence, worked out the slow way.
@@ -154,9 +177,54 @@ fn lcs_len(a: &[&str], b: &[&str]) -> usize {
     }
 }
 
-// An edit script keeps the longest common subsequence and rebuilds both texts.
+/// Which text a diff is applied to: `Forward` takes `before` to `after`,
+/// `Backward` takes `after` back to `before`.
+#[derive(Clone, Copy)]
+enum Side {
+    Forward,
+    Backward,
+}
+
+/// `base` with the hunks of `diff` applied, by the line numbers the hunk
+/// headers give and checking each context and removed line against `base`: the
+/// other text, which the diff must rebuild from this one.
+fn apply<'a>(base: &[&'a str], diff: &'a str, side: Side) -> Vec<&'a str> {
+    let (drop, add, range_at) = match side {
+        Side::Forward => ('-', '+', 1),
+        Side::Backward => ('+', '-', 2),
+    };
+    let mut out: Vec<&str> = Vec::new();
+    let mut at = 0;
+    for line in diff.lines().skip(2) {
+        if let Some(header) = line.strip_prefix("@@ ") {
+            let range = header.split(' ').nth(range_at - 1).unwrap();
+            let (start, len) = match range[1..].split_once(',') {
+                Some((start, len)) => (start.parse::<usize>().unwrap(), len.parse().unwrap()),
+                None => (range[1..].parse::<usize>().unwrap(), 1),
+            };
+            let first = if len == 0 { start } else { start - 1 };
+            out.extend(base[at..first].iter().copied());
+            at = first;
+        } else if let Some(text) = line.strip_prefix(' ') {
+            assert_eq!(base[at], text, "context line {at}");
+            out.push(&line[1..]);
+            at += 1;
+        } else if line.starts_with(drop) {
+            assert_eq!(base[at], &line[1..], "dropped line {at}");
+            at += 1;
+        } else {
+            assert!(line.starts_with(add), "a diff line: {line}");
+            out.push(&line[1..]);
+        }
+    }
+    out.extend(base[at..].iter().copied());
+    out
+}
+
+// The diff is a minimal edit: the lines it removes and adds are exactly those
+// outside a longest common subsequence of the two texts.
 #[test]
-fn test_an_edit_script_keeps_a_longest_common_subsequence_and_rebuilds_both_texts() {
+fn test_a_diff_removes_and_adds_only_what_is_outside_a_longest_common_subsequence() {
     let alphabet = ["a", "b", "c", "d"];
     let mut seed = 12345_u64;
     let mut next = move |bound: u64| {
@@ -169,23 +237,22 @@ fn test_an_edit_script_keeps_a_longest_common_subsequence_and_rebuilds_both_text
         let (n, m) = (next(9) as usize, next(9) as usize);
         let a: Vec<&str> = (0..n).map(|_| alphabet[next(4) as usize]).collect();
         let b: Vec<&str> = (0..m).map(|_| alphabet[next(4) as usize]).collect();
-        let ops = edit_script(&a, &b);
-        let old: Vec<&str> = ops
-            .iter()
-            .filter_map(|op| match op {
-                Op::Equal(l) | Op::Del(l) => Some(*l),
-                Op::Add(_) => None,
-            })
-            .collect();
-        let new: Vec<&str> = ops
-            .iter()
-            .filter_map(|op| match op {
-                Op::Equal(l) | Op::Add(l) => Some(*l),
-                Op::Del(_) => None,
-            })
-            .collect();
-        assert_eq!((old, new), (a.clone(), b.clone()));
-        let kept = ops.iter().filter(|op| matches!(op, Op::Equal(_))).count();
-        assert_eq!(kept, lcs_len(&a, &b), "{a:?} -> {b:?}");
+        let diff = unified_diff("f", &a.join("\n"), &b.join("\n"));
+        let changed = diff
+            .lines()
+            .skip(2)
+            .filter(|line| line.starts_with('-') || line.starts_with('+'))
+            .count();
+        assert_eq!(
+            changed,
+            n + m - 2 * lcs_len(&a, &b),
+            "{a:?} -> {b:?}\n{diff}"
+        );
+        assert_eq!(apply(&a, &diff, Side::Forward), b, "{a:?} -> {b:?}\n{diff}");
+        assert_eq!(
+            apply(&b, &diff, Side::Backward),
+            a,
+            "{a:?} -> {b:?}\n{diff}"
+        );
     }
 }

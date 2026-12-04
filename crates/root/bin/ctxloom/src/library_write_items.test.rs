@@ -246,7 +246,7 @@ fn test_alice_creates_a_command_and_it_is_listed() {
         project
             .read(&format!("{DEMO}/prompts/review.md"))
             .as_deref(),
-        Some("# review\n\nAdd content here.")
+        Some("---\ndescription: review\n---\nAdd prompt content here.")
     );
     project
         .run(&["bundle", "command", "list"])

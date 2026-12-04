@@ -880,6 +880,13 @@ impl Ctxloom for Served {
                     changes = tail.next_changes() => changes,
                     () = tell.closed() => return,
                 };
+                let changes = match changes {
+                    Ok(changes) => changes,
+                    Err(error) => {
+                        let _ = tell.send(Err(status_of_error(error))).await;
+                        return;
+                    }
+                };
                 for change in changes {
                     if tell.send(Ok(change)).await.is_err() {
                         return;

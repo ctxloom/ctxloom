@@ -94,6 +94,8 @@ library-application-loadout-unknown-key =
        *[other] { "" }
     }
 library-application-loadout-unknown-key-fix = update ctxloom if the companion is newer, or fix the companion's loadout (`<program> loadout --format yaml`)
+library-application-profile-hook-unread = profile "{ $profile }": the hook at { $at } does not read as a hook ({ $detail }), so it is left out
+library-application-profile-hook-unread-fix = fix the hook in the profile's file, or remove it
 library-application-notice-config-keyless = config file { $path } defines no keys
 library-application-notice-runtime-weakens = runtime { $runtime } replaces { $key } { $replaced }: weakens isolation
 library-application-notice-runtime-strengthens = runtime { $runtime } replaces { $key } { $replaced }: strengthens isolation

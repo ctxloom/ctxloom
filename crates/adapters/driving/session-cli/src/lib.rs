@@ -70,8 +70,10 @@ pub use error::{CliFault, EN_US};
 pub use run::destroy;
 pub use run::{child, is_child, is_destroy, is_read, read, run, Done, Failure};
 pub use screen::{Effect, Frame, Key, Screen};
-pub use screen_run::{drive, Display, Frames, Input, TopAnswers};
-pub use top::{needs_terminal, top, top_noun, Sort, Top, TopFeed, TopSource, Within};
+#[cfg(any(test, feature = "test-support"))]
+pub use screen_run::Frames;
+pub use screen_run::{drive, Display, Input, TopAnswers};
+pub use top::{needs_terminal, top, top_noun, Sort, Top, TopFeed, TopSource, TopTerminal, Within};
 pub use trust::{project_verbs, trust, trusted, Asking, Trust};
 pub use tui::{colour_wanted, utf8_wanted, Look};
 

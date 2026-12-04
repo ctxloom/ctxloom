@@ -282,7 +282,7 @@ fn with_no_daemon_it_says_waiting_once_and_waits_until_one_serves() {
         &source,
         &NoAnswers,
         Format::Json,
-        (true, false, Look::default()),
+        (true, TopTerminal::Real, Look::default()),
         &mut out,
     )
     .unwrap();
@@ -309,7 +309,7 @@ fn a_daemon_lost_under_the_stream_puts_it_back_to_waiting_and_the_next_snapshot_
         &source,
         &NoAnswers,
         Format::Json,
-        (true, false, Look::default()),
+        (true, TopTerminal::Real, Look::default()),
         &mut out,
     )
     .unwrap();
@@ -334,7 +334,7 @@ fn a_watch_that_ends_ends_the_command() {
         &source,
         &NoAnswers,
         Format::Json,
-        (true, false, Look::default()),
+        (true, TopTerminal::Real, Look::default()),
         &mut out,
     )
     .unwrap();
@@ -357,7 +357,7 @@ fn the_snapshot_is_printed_in_the_sorted_order() {
         &source,
         &NoAnswers,
         Format::Json,
-        (true, false, Look::default()),
+        (true, TopTerminal::Real, Look::default()),
         &mut out,
     )
     .unwrap();
@@ -380,7 +380,7 @@ fn text_off_a_terminal_is_refused_naming_json() {
         &source,
         &NoAnswers,
         Format::Text,
-        (false, false, Look::default()),
+        (false, TopTerminal::Real, Look::default()),
         &mut Vec::new(),
     )
     .unwrap_err();
@@ -442,7 +442,7 @@ fn a_command_asked_to_stop_ends_though_its_watch_says_nothing() {
         &source,
         &NoAnswers,
         Format::Json,
-        (true, false, Look::default()),
+        (true, TopTerminal::Real, Look::default()),
         &mut Vec::new(),
     )
     .unwrap_err();
@@ -509,7 +509,7 @@ fn a_watch_that_does_not_ask_to_be_reopened_is_never_opened_again_when_idle() {
         &source,
         &NoAnswers,
         Format::Json,
-        (true, false, Look::default()),
+        (true, TopTerminal::Real, Look::default()),
         &mut Vec::new(),
     )
     .unwrap_err();
@@ -531,7 +531,7 @@ fn test_the_json_stream_is_colour_free_even_where_the_terminal_has_colour() {
         Format::Json,
         (
             true,
-            false,
+            TopTerminal::Real,
             Look {
                 colour: true,
                 utf8: true,
@@ -562,4 +562,53 @@ fn test_here_with_a_session_is_a_usage_error() {
         named.failure.cause.code(),
         "session-cli-top-all-with-session"
     );
+}
+
+/// Production code cannot reach the scripted terminal (owner ruling
+/// 2026-12-03, unfrozen-outcome): every item of the test protocol sits behind
+/// `cfg(any(test, feature = "test-support"))`, so the shipped binary has no
+/// stand-in terminal, no line input, no `resize` line and no `consumed`
+/// count. A `compile_fail` doctest cannot pin this: a workspace test build
+/// unifies `test-support` onto this crate, so the doctest compiles. This reads
+/// the source instead, and `just build-plain` proves the plain build compiles
+/// without any of it.
+#[test]
+fn test_the_scripted_terminal_seam_is_compiled_only_for_tests() {
+    const GATE: &str = "#[cfg(any(test, feature = \"test-support\"))]";
+    let seam: [(&str, &str, &[&str]); 3] = [
+        (
+            "top.rs",
+            include_str!("top.rs"),
+            &["Scripted,", "fn scripted("],
+        ),
+        (
+            "screen_run.rs",
+            include_str!("screen_run.rs"),
+            &[
+                "Line(String),",
+                "fn resized(",
+                "fn consumed(",
+                "pub struct Frames<",
+                "impl Display for Frames<",
+            ],
+        ),
+        (
+            "lib.rs",
+            include_str!("lib.rs"),
+            &["pub use screen_run::Frames;"],
+        ),
+    ];
+    for (file, source, items) in seam {
+        let lines: Vec<&str> = source.lines().map(str::trim).collect();
+        for item in items {
+            let at = lines
+                .iter()
+                .position(|line| line.starts_with(item) || line.contains(&format!(" {item}")))
+                .unwrap_or_else(|| panic!("{file} has no item `{item}`"));
+            assert_eq!(
+                lines[at - 1], GATE,
+                "{file}: `{item}` is the scripted terminal's and must sit behind the test-support gate"
+            );
+        }
+    }
 }

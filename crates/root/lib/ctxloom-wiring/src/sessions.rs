@@ -329,7 +329,7 @@ impl Commands {
             format,
             (
                 session_cli::Asking::is_terminal(&terminal),
-                crate::interview::stood_in(&self.env),
+                crate::interview::top_terminal(&self.env),
                 self.look()?,
             ),
             out,

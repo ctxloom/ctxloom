@@ -92,6 +92,7 @@ purge = ["session-cli/purge", "key-cli/purge"]
 test-support = [
     "ctxloom-compose/test-support",
     "ctxloom-cli/test-support",
+    "session-cli/test-support",
     "library-application/test-support",
     "engine-claude/test-support",
     "engine-opencode/test-support",

@@ -378,7 +378,8 @@ async fn test_a_watcher_is_told_each_change_its_trees_record() {
     listed(&world, &checkout, "a").await;
     let told = tokio::time::timeout(Duration::from_secs(5), tail.next_changes())
         .await
-        .expect("the change wakes the watch");
+        .expect("the change wakes the watch")
+        .unwrap();
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0].tree, checkout.to_string());
     let home = library_tree::TreeName::home("brisk-copper-moth").unwrap();
@@ -388,6 +389,7 @@ async fn test_a_watcher_is_told_each_change_its_trees_record() {
     listed(&world, &checkout, "b").await;
     let told = tokio::time::timeout(Duration::from_secs(5), tail.next_changes())
         .await
-        .expect("the next change");
+        .expect("the next change")
+        .unwrap();
     assert_eq!(told.len(), 1, "{told:?}");
 }

@@ -41,7 +41,7 @@ impl Library {
         self.run(flags, |p| p.skill_remove(reference, yes))
     }
 
-    /// `skill export <bundle>#skills/<name> [-o file.zip]`: `<name>.zip` by
+    /// `skill export <bundle>#skills/<name> [--to file.zip]`: `<name>.zip` by
     /// default; a file that is there is not replaced.
     pub fn skill_export(
         &self,

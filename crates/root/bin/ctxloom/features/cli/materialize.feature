@@ -33,15 +33,15 @@ Feature: materialize — the profiles' surfaces written at rest, any subset of t
       And a fragment "testing" in bundle "demo" exists
       And I run "ctxloom skill create demo reviewer -d SKILL-MARKER-reviewer"
       And a profile "dev" with bundle "demo"
-      When I run "ctxloom materialize dev --target out --backend mock"
+      When I run "ctxloom materialize dev --to out --engine mock"
       Then the command succeeds
       And the file "out/MOCK_CONTEXT.md" contains "FRAGMENT-BODY-testing"
       And the file "out/.mock/commands/demo/example.md" exists
-      When I run "ctxloom materialize dev --target out --backend mock --surface context"
+      When I run "ctxloom materialize dev --to out --engine mock --surface context"
       Then the command succeeds
       And the file "out/MOCK_CONTEXT.md" contains "FRAGMENT-BODY-testing" exactly 1 times
       And the file "out/.mock/commands/demo/example.md" exists
-      When I run "ctxloom materialize --target out --backend mock --release --surface commands"
+      When I run "ctxloom materialize --to out --engine mock --release --surface commands"
       Then the command succeeds
       And the file "out/.mock/commands/demo/example.md" does not exist
       And the file "out/MOCK_CONTEXT.md" contains "FRAGMENT-BODY-testing"
@@ -59,12 +59,12 @@ Feature: materialize — the profiles' surfaces written at rest, any subset of t
 
         Hand-written notes that stay ours.
         """
-      When I run "ctxloom materialize dev --target out --backend mock --surface context=file:docs/AGENTS.md"
+      When I run "ctxloom materialize dev --to out --engine mock --surface context=file:docs/AGENTS.md"
       Then the command succeeds
       And the file "out/docs/AGENTS.md" contains "Hand-written notes that stay ours."
       And the file "out/docs/AGENTS.md" contains "FRAGMENT-BODY-testing"
       And the file "out/MOCK_CONTEXT.md" does not exist
-      When I run "ctxloom materialize --target out --backend mock --release --surface context"
+      When I run "ctxloom materialize --to out --engine mock --release --surface context"
       Then the command succeeds
       And the file "out/docs/AGENTS.md" does not contain "FRAGMENT-BODY-testing"
       And the file "out/docs/AGENTS.md" matches "\A# Our agents\n\nHand-written notes that stay ours.\n?\z"
@@ -76,11 +76,11 @@ Feature: materialize — the profiles' surfaces written at rest, any subset of t
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
       And a profile "dev" with bundle "demo"
-      When I run "ctxloom materialize dev --target out --backend mock --backend claude-code"
+      When I run "ctxloom materialize dev --to out --engine mock --engine claude-code"
       Then the command succeeds
       And the file "out/MOCK_CONTEXT.md" contains "FRAGMENT-BODY-testing"
       And the file "out/CLAUDE.md" contains "FRAGMENT-BODY-testing"
-      When I run "ctxloom materialize --target out --backend mock --release"
+      When I run "ctxloom materialize --to out --engine mock --release"
       Then the command succeeds
       And the file "out/MOCK_CONTEXT.md" does not exist
       And the file "out/CLAUDE.md" contains "FRAGMENT-BODY-testing"
@@ -92,11 +92,11 @@ Feature: materialize — the profiles' surfaces written at rest, any subset of t
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
       And a profile "dev" with bundle "demo"
-      When I run "ctxloom materialize dev --backend mock"
+      When I run "ctxloom materialize dev --engine mock"
       Then the command fails
-      And the output contains "no --target given"
+      And the output contains "no --to given"
       And the file "MOCK_CONTEXT.md" does not exist
-      When I run "ctxloom materialize dev --backend mock --yes"
+      When I run "ctxloom materialize dev --engine mock --yes"
       Then the command succeeds
       And the file "MOCK_CONTEXT.md" contains "FRAGMENT-BODY-testing"
 
@@ -109,7 +109,7 @@ Feature: materialize — the profiles' surfaces written at rest, any subset of t
       And a fragment "testing" in bundle "demo" exists
       And a profile "dev" with bundle "demo"
       And the mock LLM responds "MOCK-REPLY"
-      When I run "ctxloom materialize dev --backend mock --surface context --yes"
+      When I run "ctxloom materialize dev --engine mock --surface context --yes"
       Then the command succeeds
       When I run "ctxloom run --one-shot --profile dev unicorn-prompt"
       Then the command succeeds

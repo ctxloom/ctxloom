@@ -225,10 +225,10 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom command create demo#commands/review                    |
         | ctxloom skill create demo#skills/review                        |
         | ctxloom mcp server set demo#mcp/tools --command echo           |
-        | ctxloom profile create dev --include demo                      |
-        | ctxloom agent create reviewer --profiles dev                   |
+        | ctxloom profile create dev --add-bundle demo                      |
+        | ctxloom agent create reviewer --profile dev                   |
         | ctxloom config set engines.claude-code.command claude-beta     |
-        | ctxloom bundle export demo exported                            |
+        | ctxloom bundle export demo --to exported                            |
         | ctxloom clean --yes                                            |
         | ctxloom session keep amber-swift-owl                           |
         | ctxloom session keep amber-swift-owl --undo                    |
@@ -258,7 +258,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom init --bare                                                   |
         | ctxloom manage install --engine claude-code --no-pull         |
         | ctxloom manage gitignore install                               |
-        | ctxloom materialize --target out --yes                         |
+        | ctxloom materialize --to out --yes                         |
         | ctxloom doctor --fix                                           |
 
     Scenario Outline: A setup read that cannot start a daemon fails, and diagnoses nothing in process
@@ -670,7 +670,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Given an initialized ctxloom project
       And a bundle "notes" exists
       And the daemon will be killed outright after the write is applied, before it is answered
-      When I run 'ctxloom bundle export notes exported'
+      When I run 'ctxloom bundle export notes --to exported'
       Then the command succeeds
       And the command started a new daemon and sent the write once more, under the same id
       And the write was applied once, and its second delivery was a duplicate

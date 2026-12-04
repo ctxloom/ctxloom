@@ -11,7 +11,7 @@ pub(crate) fn read(
 ) -> Result<Exit, Failure> {
     // The kind is the API's enum: a word that names none is refused here,
     // as the use case refuses it, since the request cannot carry it.
-    let word = text_arg(sub, "type");
+    let word = text_arg(sub, "kind");
     let (kind, _) = library_api::resources::item_kind(&word);
     if !word.is_empty() && kind == v1::ItemKind::Unspecified {
         return Err(AppError::SearchType { value: word }.into_failure());

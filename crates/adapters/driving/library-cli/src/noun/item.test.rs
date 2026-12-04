@@ -138,7 +138,7 @@ mod distill {
         let run = "projects/calm-otter/runs/r1";
         let asks = Asks::answering(vec![Box::new(asking(run)), Box::new(())], None);
         let ran = go_served(
-            &["fragment", "distill", "demo#fragments/golang", "-f"],
+            &["fragment", "distill", "demo#fragments/golang", "--again"],
             JSON,
             BARE,
             &Project,
@@ -261,7 +261,7 @@ mod distill {
             .contains("its distilled form matches its source"));
         assert_eq!(
             go(
-                &["fragment", "distill", "demo#fragments/dist", "-f"],
+                &["fragment", "distill", "demo#fragments/dist", "--again"],
                 JSON,
                 BARE
             )
@@ -273,7 +273,7 @@ mod distill {
             "library-catalog-bundle-not-found:48"
         );
         assert_eq!(
-            go(&["bundle", "distill", "demo", "-f"], JSON, BARE).refused(),
+            go(&["bundle", "distill", "demo", "--again"], JSON, BARE).refused(),
             "library-catalog-bundle-not-found:48"
         );
     }

@@ -287,7 +287,7 @@ fn prune_prints_the_plan_then_the_removals_and_fails_on_a_kept_image() {
         &[
             "container",
             "prune",
-            "--runtime",
+            "--container-tool",
             "docker",
             "--min-age",
             "72h",
@@ -300,7 +300,7 @@ fn prune_prints_the_plan_then_the_removals_and_fails_on_a_kept_image() {
     assert!(out.contains("--yes"), "{out}");
     let (result, out) = go(
         &fake(),
-        &["container", "prune", "--runtime", "docker", "--yes"],
+        &["container", "prune", "--container-tool", "docker", "--yes"],
         Some(Format::Text),
     );
     assert_eq!(result.unwrap(), Exit::FAILED);
@@ -313,7 +313,7 @@ fn prune_prints_the_plan_then_the_removals_and_fails_on_a_kept_image() {
 fn prune_with_nothing_superseded_says_so() {
     let (result, out) = go(
         &fake(),
-        &["container", "prune", "--runtime", "empty"],
+        &["container", "prune", "--container-tool", "empty"],
         Some(Format::Text),
     );
     assert_eq!(result.unwrap(), Exit::OK);
@@ -324,7 +324,7 @@ fn prune_with_nothing_superseded_says_so() {
 fn prune_in_json_is_one_event_a_line() {
     let (result, out) = go(
         &fake(),
-        &["container", "prune", "--runtime", "docker"],
+        &["container", "prune", "--container-tool", "docker"],
         Some(Format::Json),
     );
     assert_eq!(result.unwrap(), Exit::OK);
@@ -348,7 +348,11 @@ fn prune_refusals_carry_their_exit_codes() {
     );
     assert_eq!(failure.exit, Exit::REFUSED);
     assert!(out.is_empty());
-    let (result, _) = go(&fake(), &["container", "prune", "--runtime", "rkt"], None);
+    let (result, _) = go(
+        &fake(),
+        &["container", "prune", "--container-tool", "rkt"],
+        None,
+    );
     assert_eq!(result.unwrap_err().exit, Exit::REFUSED);
 }
 
@@ -357,7 +361,7 @@ fn prune_refusals_carry_their_exit_codes() {
 fn build_says_the_runtimes_output_then_the_image() {
     let (result, out) = go(
         &fake(),
-        &["container", "build", "--runtime", "podman"],
+        &["container", "build", "--container-tool", "podman"],
         Some(Format::Text),
     );
     assert_eq!(result.unwrap(), Exit::OK);
@@ -385,7 +389,7 @@ fn a_build_in_json_is_one_event_a_line_and_asks_what_was_typed() {
     let uses = fake();
     let (result, out) = go(
         &uses,
-        &["container", "build", "--runtime", "podman"],
+        &["container", "build", "--container-tool", "podman"],
         Some(Format::Json),
     );
     assert_eq!(result.unwrap(), Exit::OK);

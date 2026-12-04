@@ -23,7 +23,7 @@ use crate::write::WriteError;
 use crate::Flags;
 
 impl Library {
-    /// `profile create <name> [--parent P]... [--include B]... [-d D]
+    /// `profile create <name> [--add-parent P]... [--add-bundle B]... [-d D]
     /// [--bundle B]`.
     pub fn profile_create(
         &self,
@@ -33,7 +33,7 @@ impl Library {
         self.run(flags, |p| p.profile_create(request))
     }
 
-    /// `profile modify <name> ...`: only the lines of what changes change.
+    /// `profile edit <name> ...`: only the lines of what changes change.
     pub fn profile_modify(
         &self,
         flags: &Flags,
@@ -49,7 +49,7 @@ impl Library {
         self.run(flags, |p| p.profile_edit(name))
     }
 
-    /// `profile export <name> <dest-dir>`: the definition, as `<dest>/<name>.yaml`.
+    /// `profile export <name> --to <dir>`: the definition, as `<dest>/<name>.yaml`.
     pub fn profile_export(
         &self,
         flags: &Flags,

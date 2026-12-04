@@ -3,9 +3,9 @@
 //!
 //! ```text
 //! ctxloom container                    (bare: help, which is no payload)
-//! ctxloom container check [backend]    diagnostic only
-//! ctxloom container build [backend] [--runtime ...]
-//! ctxloom container prune [--yes] [--runtime ...] [--min-age ...]
+//! ctxloom container check [engine]     diagnostic only
+//! ctxloom container build [engine] [--container-tool ...]
+//! ctxloom container prune [--yes] [--container-tool ...] [--min-age ...]
 //! ctxloom container scaffold
 //! ctxloom container tooling [list]     (bare: lists)
 //! ```
@@ -110,7 +110,7 @@ pub fn run<G>(
         None => return bare(call, out),
         Some(("check", m)) => {
             let report = served.check(v1::CheckContainerRequest {
-                backend: named(m, "backend"),
+                backend: named(m, "engine"),
                 ..v1::CheckContainerRequest::default()
             })?;
             match format {
@@ -123,8 +123,8 @@ pub fn run<G>(
             let json = format != Format::Text;
             served.build(
                 v1::BuildContainerImageRequest {
-                    backend: named(m, "backend"),
-                    runtime: named(m, "runtime"),
+                    backend: named(m, "engine"),
+                    runtime: named(m, "container-tool"),
                     ..v1::BuildContainerImageRequest::default()
                 },
                 &mut |event| {
@@ -143,7 +143,7 @@ pub fn run<G>(
             let mut seen = Prune::default();
             served.prune(
                 v1::PruneContainerImagesRequest {
-                    runtime: named(m, "runtime"),
+                    runtime: named(m, "container-tool"),
                     apply,
                     min_age: named(m, "min-age"),
                     ..v1::PruneContainerImagesRequest::default()

@@ -329,9 +329,9 @@ Feature: init — the setup interview, and what it does to a project that alread
         """
       Then the command fails
       And the output contains "bundle \"ctxloom\" is built into ctxloom (ctxloom/builtin) and is read-only"
-      And the output contains "copy it into the project and change that copy: ctxloom bundle export ctxloom "
+      And the output contains "copy it into the project and change that copy: ctxloom bundle export ctxloom --to "
       And the file ".ctxloom/content/bundles/v2/ctxloom" does not exist
-      When I run "ctxloom bundle export ctxloom .ctxloom/content/bundles/v2"
+      When I run "ctxloom bundle export ctxloom --to .ctxloom/content/bundles/v2"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/ctxloom/prompts/setup-interview.md" exists
       And the file ".ctxloom/content/bundles/v2/ctxloom/prompts/distill.md" exists

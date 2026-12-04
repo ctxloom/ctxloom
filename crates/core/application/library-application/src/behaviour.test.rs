@@ -199,7 +199,7 @@ fn test_the_library_preview_cuts_at_seventy_bytes_on_a_character_boundary() {
     );
 }
 
-// bundle view: an unknown mcp server name falls back to the bundle's only
+// bundle show: an unknown mcp server name falls back to the bundle's only
 // server; with several it is missing; a profile, skill and command show.
 #[test]
 fn test_viewing_one_item_of_each_kind() {
@@ -603,7 +603,7 @@ fn test_a_search_finds_each_kind_by_the_fields_that_kind_has() {
     assert!(none.local.is_empty());
 }
 
-// search.feature: --type narrows to one kind.
+// search.feature: --kind narrows to one kind.
 #[test]
 fn test_a_search_by_type_looks_at_that_kind_only() {
     let library = search_library();
@@ -1829,7 +1829,7 @@ fn test_bundle_show_says_which_commands_distilled_form_is_stale() {
     assert!(shown.commands["old"].stale);
 }
 
-// bundle view of a profile gives it as data, every field it wrote.
+// bundle show of a profile gives it as data, every field it wrote.
 #[test]
 fn test_viewing_a_profile_gives_each_of_its_fields() {
     let files: &[(&str, &str)] = &[
@@ -1857,7 +1857,7 @@ fn test_viewing_a_profile_gives_each_of_its_fields() {
     assert_eq!(shown.exclude_mcp, ["em"]);
 }
 
-// bundle view of a whole bundle gives its files as data: the manifest first,
+// bundle show of a whole bundle gives its files as data: the manifest first,
 // then the rest by path, each once.
 #[test]
 fn test_viewing_a_whole_bundle_gives_the_manifest_first_then_each_file() {

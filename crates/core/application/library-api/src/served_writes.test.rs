@@ -1514,7 +1514,7 @@ fn test_a_profile_edit_with_nothing_given_asks_its_document_and_writes_the_answe
     );
 }
 
-// `profile modify <name>` alone sends a mask naming nothing: a patch that
+// `profile edit <name>` alone sends a mask naming nothing: a patch that
 // changes nothing, never the editor.
 #[test]
 fn test_a_profile_patch_of_an_empty_mask_asks_no_editor_and_changes_nothing() {

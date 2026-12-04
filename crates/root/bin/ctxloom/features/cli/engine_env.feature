@@ -322,7 +322,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
       # new: ruling 66 and agent --env, for the mapping shape.
       Given an initialized ctxloom project
       And a profile "dev" exists
-      When I run "ctxloom agent create developer --engine claude-code --profiles dev --env ALPHA_TOKEN --env 'OPENCODE_API_KEY=${env:MY_OC_KEY}'"
+      When I run "ctxloom agent create developer --engine claude-code --profile dev --env ALPHA_TOKEN --env 'OPENCODE_API_KEY=${env:MY_OC_KEY}'"
       Then the command succeeds
       # owner ruling 2026-11-27 (Q7 unchanged): the agent is the project's own, so its env applies once the user trusts the project.
       When I run "ctxloom trust --yes"

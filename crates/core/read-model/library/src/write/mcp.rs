@@ -28,7 +28,7 @@ pub fn content_path(name: &str) -> String {
     format!("mcp/{name}.yaml")
 }
 
-/// The server a bare `bundle edit --add-mcp <name>` adds: it launches `name`.
+/// The server a bare `bundle edit --add-mcp-server <name>` adds: it launches `name`.
 pub fn placeholder(name: &str) -> McpServer {
     McpServer {
         command: name.to_string(),

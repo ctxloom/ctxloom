@@ -444,3 +444,7 @@ impl Commands {
 #[cfg(test)]
 #[path = "commands.test.rs"]
 pub mod tests;
+
+#[cfg(test)]
+#[path = "help_surface.test.rs"]
+mod help_surface;

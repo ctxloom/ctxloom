@@ -11,7 +11,7 @@
 //! - `clean [--yes]`: reports the cache it would remove and says outright
 //!   that it removed nothing, until `--yes`.
 //! - `doctor [--all] [--deps] [--fix]`: one row per check, each with its
-//!   `DOCTOR-CHECK-*` marker; json is `{checks: [...]}`. Exit 20 when a row
+//!   check name; json is `{checks: [...]}`. Exit 20 when a row
 //!   failed, after the whole report. The text report lists the warnings;
 //!   `--all` lists every check.
 //! - `init` and `init prompt` print text whatever the format: the prompt is

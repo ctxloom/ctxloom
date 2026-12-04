@@ -813,7 +813,8 @@ fn doctor_prints_its_report_and_exits_zero_when_no_row_failed() {
     let r = go(&["doctor"], Format::Text, token);
     assert_eq!(r.exit.unwrap(), Exit::OK);
     assert!(r.out.starts_with("ctxloom doctor\n"), "{}", r.out);
-    assert!(r.out.contains("[warn] DOCTOR-CHECK-"), "{}", r.out);
+    assert!(r.out.contains("[warn] "), "{}", r.out);
+    assert!(!r.out.contains("DOCTOR-CHECK"), "{}", r.out);
     assert!(!r.out.contains("[ok]"), "{}", r.out);
     let all = go(&["doctor", "--all"], Format::Text, token);
     assert!(all.out.contains("[ok]"), "{}", all.out);
@@ -833,23 +834,19 @@ fn variables_alone(world: &World, _: &Fixture) {
 fn doctor_exits_refused_after_the_whole_report_when_a_credential_is_missing() {
     let r = go(&["doctor"], Format::Text, variables_alone);
     assert_eq!(r.exit.unwrap(), Exit::REFUSED);
-    assert!(
-        r.out.contains("[fail] DOCTOR-CHECK-CREDENTIALS-m5"),
-        "{}",
-        r.out
-    );
+    assert!(r.out.contains("[fail] credentials"), "{}", r.out);
     assert!(
         r.out.contains("export CLAUDE_CODE_OAUTH_TOKEN"),
         "{}",
         r.out
     );
-    assert!(r.out.contains("DOCTOR-CHECK-INGESTION-q7") || r.out.contains("[warn]"));
+    assert!(r.out.contains("engine-ingestion") || r.out.contains("[warn]"));
     // The built-in source: the primary signs in with claude's own login, so
     // only a child is refused, a warn, exit 0 (owner ruling 2026-11-19).
     let builtin = go(&["doctor"], Format::Text, none);
     assert_eq!(builtin.exit.unwrap(), Exit::OK);
     assert!(
-        builtin.out.contains("[warn] DOCTOR-CHECK-CREDENTIALS-m5"),
+        builtin.out.contains("[warn] credentials"),
         "{}",
         builtin.out
     );
@@ -861,8 +858,7 @@ fn doctor_exits_refused_after_the_whole_report_when_a_credential_is_missing() {
     let json = go(&["doctor"], Format::Json, variables_alone);
     assert_eq!(json.exit.unwrap(), Exit::REFUSED);
     assert!(
-        json.out
-            .contains("\"marker\": \"DOCTOR-CHECK-CREDENTIALS-m5\""),
+        json.out.contains("\"check\": \"credentials\""),
         "{}",
         json.out
     );
@@ -873,8 +869,8 @@ fn doctor_exits_refused_after_the_whole_report_when_a_credential_is_missing() {
 fn doctor_deps_checks_only_the_machine_and_json_lists_the_checks() {
     let r = go(&["doctor", "--deps"], Format::Json, none);
     assert_eq!(r.exit.unwrap(), Exit::OK);
-    assert!(r.out.contains("DOCTOR-CHECK-DEPS-a1"), "{}", r.out);
-    assert!(!r.out.contains("DOCTOR-CHECK-SETUP-MARKER"), "{}", r.out);
+    assert!(r.out.contains("git-identity"), "{}", r.out);
+    assert!(!r.out.contains("project-config"), "{}", r.out);
 }
 
 #[test]
@@ -909,7 +905,7 @@ fn doctor_fix_removes_a_stale_entry_and_names_it_on_the_error_stream() {
 fn the_exit_of_a_report_is_three_only_when_a_row_failed() {
     use doctor_checks::{Check, Report, Status};
     let row = |status| Check {
-        marker: "DOCTOR-CHECK-X-a1".to_string(),
+        check: "x-check".to_string(),
         name: "x".to_string(),
         status,
         detail: String::new(),

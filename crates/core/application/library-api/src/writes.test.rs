@@ -924,7 +924,7 @@ fn test_a_bundle_moved_into_another_tree_is_one_move_out_of_this_one() {
 // T29 (S52, owner): several removals are one change only when they are one
 // item's (its file and its distilled form); a fragment and a prompt taken
 // away together are two, refused, each named (bundle.feature's
-// `--remove-fragment example --remove-prompt example`).
+// `--remove-fragment example --remove-command example`).
 #[test]
 fn test_two_items_removed_together_are_two_changes_refused() {
     let two = Planned::Changed {

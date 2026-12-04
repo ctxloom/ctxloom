@@ -69,7 +69,7 @@ mod write {
         );
         let said = text(
             &library,
-            &["skill", "export", "demo#skills/reviewer", "-o", "r.zip"],
+            &["skill", "export", "demo#skills/reviewer", "--to", "r.zip"],
         );
         assert!(
             said.starts_with("Exported skill \"reviewer\" to r.zip (")
@@ -78,7 +78,7 @@ mod write {
         );
         let doc = json(
             &library,
-            &["skill", "export", "demo#skills/reviewer", "-o", "r2.zip"],
+            &["skill", "export", "demo#skills/reviewer", "--to", "r2.zip"],
         );
         // `ExportSkillResponse`, its bytes a uint64 (a JSON string, OQ-12).
         assert_eq!(doc["zip_path"], "r2.zip");

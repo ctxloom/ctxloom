@@ -219,7 +219,7 @@ fn test_a_config_write_is_a_section_merge_with_sorted_keys() {
             "mid",
             "--engine",
             "mock",
-            "--profiles",
+            "--profile",
             "p",
         ])
         .succeeds();
@@ -256,7 +256,7 @@ fn test_a_config_write_never_heals_a_corrupt_file() {
                 "big",
                 "--engine",
                 "mock",
-                "--profiles",
+                "--profile",
                 "p",
             ],
             vec!["agent", "default", "x"],

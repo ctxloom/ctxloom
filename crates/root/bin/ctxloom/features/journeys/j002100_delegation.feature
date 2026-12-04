@@ -144,11 +144,11 @@ Feature: Orchestrator delegates isolated work
   # that is given both MCP servers; the record of what the first fixer was
   # launched with still shows what it was actually given.
   Scenario: What a child was launched with stays on its record, and a later edit of its agent changes only the next child's
-    # substitution: delegation is `child_launch`; the profiles are `agent edit --profiles` (there is no `--add-profile`), and permissions are written by hand (ruling 138)
+    # substitution: delegation is `child_launch`; the profiles are `agent edit --profile` (there is no `--add-profile`), and permissions are written by hand (ruling 138)
     Given Alice's orchestrator has launched "quiet-silver-fern" on "fixer", which is open and idle
     When Alice gives "fixer" the reviewer's profile as well:
       """
-      ctxloom agent edit fixer --profiles fixing,reviewing
+      ctxloom agent edit fixer --profile fixing,reviewing
       """
     Then the command succeeds
     When Alice's orchestrator launches "steady-lunar-pike" on "fixer" to "fix the next finding"

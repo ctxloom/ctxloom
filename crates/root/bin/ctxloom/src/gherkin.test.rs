@@ -1132,7 +1132,7 @@ fn doctor_names_foreign(w: &mut World) {
     let doc = w.json();
     let row = array(&doc, "checks")
         .iter()
-        .find(|c| c["marker"] == "DOCTOR-CHECK-FOREIGN-WORKTREES-s9")
+        .find(|c| c["check"] == "foreign-worktrees")
         .unwrap_or_else(|| panic!("no foreign-worktrees row: {doc}"))
         .clone();
     assert_eq!(row["status"], "warn", "{row}");

@@ -220,7 +220,7 @@ fn each_go_era_entry_is_an_info_row_left_alone() {
     let rows = checks::go_era_hooks(&entries);
     assert_eq!(rows.len(), 2);
     for row in &rows {
-        assert_eq!(row.marker, "DOCTOR-CHECK-GO-ERA-HOOK-n6");
+        assert_eq!(row.check, "go-era-hooks");
         assert_eq!(row.status, Status::Info);
         assert!(
             row.detail.starts_with("Go-era hook, left alone: "),
@@ -275,7 +275,7 @@ fn credentials(layers: &[&str], exported: &'static [&'static str]) -> checks::Ch
 #[test]
 fn a_missing_claude_token_is_a_warn_row_when_the_primary_can_sign_in() {
     let check = credentials(&["schema_version: 8\n"], &[]);
-    assert_eq!(check.marker, "DOCTOR-CHECK-CREDENTIALS-m5");
+    assert_eq!(check.check, "credentials");
     assert_eq!(check.status, Status::Warn);
     assert_eq!(
         check.detail,
@@ -502,7 +502,7 @@ fn an_agent_bound_by_profiles_alone_or_engine_alone_is_bound_and_an_empty_list_i
 fn test_an_engine_that_cannot_carry_an_agent_s_hook_is_a_warning_naming_each() {
     use library_application::{AgentLosses, NotCarried};
     let ok = checks::not_carried(&[]);
-    assert_eq!(ok.marker, "DOCTOR-CHECK-NOT-CARRIED-r8");
+    assert_eq!(ok.check, "not-carried");
     assert_eq!(ok.status, Status::Ok);
     let lost = |event: &str| NotCarried {
         engine: "opencode".to_string(),
@@ -551,7 +551,7 @@ fn test_the_registered_companions_are_named_and_one_that_gives_nothing_is_a_warn
         result: Ok(Vec::new()),
         notices: Vec::new(),
     });
-    assert_eq!(none.marker, "DOCTOR-CHECK-COMPANIONS-m4");
+    assert_eq!(none.check, "companions");
     assert_eq!(
         (none.status, none.detail.as_str()),
         (Status::Ok, "no enabled companion gives a loadout")
@@ -611,7 +611,7 @@ fn a_foreign_worktree_is_named_with_its_states_and_the_commands_that_remove_it()
         },
     ]);
     let check = checks::foreign_worktrees(Some("/p"), &listing);
-    assert_eq!(check.marker, "DOCTOR-CHECK-FOREIGN-WORKTREES-s9");
+    assert_eq!(check.check, "foreign-worktrees");
     assert_eq!(check.status, Status::Warn);
     let said = format!("{}\n{}", check.detail, check.remedy);
     assert!(
@@ -704,7 +704,7 @@ fn no_foreign_worktree_is_ok_and_no_repository_or_project_is_info() {
 #[test]
 fn test_a_stale_distilled_form_is_a_warning_naming_each() {
     let ok = checks::stale_distilled(&[]);
-    assert_eq!(ok.marker, "DOCTOR-CHECK-STALE-DISTILLED-t1");
+    assert_eq!(ok.check, "stale-distilled");
     assert_eq!(ok.status, Status::Ok);
     let warned = checks::stale_distilled(&[
         "demo#fragments/rules".to_string(),
@@ -725,8 +725,8 @@ fn test_a_stale_distilled_form_is_a_warning_naming_each() {
 fn a_bundle_in_the_old_layout_warns_naming_its_move() {
     let quiet = checks::sidecars(&[]);
     assert_eq!(
-        (quiet.marker.as_str(), quiet.status),
-        ("DOCTOR-CHECK-SIDECARS-u4", Status::Ok)
+        (quiet.check.as_str(), quiet.status),
+        ("sidecars", Status::Ok)
     );
     let found = checks::sidecars(&[
         ("demo keeps it at a".to_string(), "git mv a b".to_string()),
@@ -761,7 +761,7 @@ fn test_an_agent_that_does_not_resolve_fails_naming_it_and_why() {
             fix: "run `ctxloom deps pull` or fix the bundle ref, or pass --degraded".to_string(),
         }],
     );
-    assert_eq!(failed.marker, "DOCTOR-CHECK-AGENTS-b2");
+    assert_eq!(failed.check, "agents-resolve");
     assert_eq!(failed.status, Status::Fail);
     assert_eq!(
         failed.detail,

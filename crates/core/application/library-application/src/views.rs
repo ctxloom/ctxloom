@@ -158,7 +158,7 @@ pub struct BundleShow {
     pub listing: BundleRow,
 }
 
-/// What `bundle view` read, as data (its API resource, OD-40): the
+/// What `bundle show` read, as data (its API resource, OD-40): the
 /// bundle's files, or the one item the path selects.
 #[derive(Clone, Debug, Default)]
 pub enum Viewed {
@@ -182,7 +182,7 @@ pub enum Viewed {
     Profile(ProfileShow),
 }
 
-/// What `bundle view` answers.
+/// What `bundle show` answers.
 #[derive(Clone, Debug, Serialize)]
 pub struct BundleView {
     pub bundle: String,

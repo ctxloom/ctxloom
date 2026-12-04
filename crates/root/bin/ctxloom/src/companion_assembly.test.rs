@@ -85,9 +85,9 @@ fn a_registered_companions_fragment_reaches_materialize_and_run() {
         .run(&[
             "materialize",
             "dev",
-            "--target",
+            "--to",
             "out",
-            "--backend",
+            "--engine",
             "claude-code",
         ])
         .succeeds();
@@ -106,9 +106,9 @@ fn materialized(project: &Project, flags: &[&str]) {
     args.extend([
         "materialize",
         "dev",
-        "--target",
+        "--to",
         "out",
-        "--backend",
+        "--engine",
         "claude-code",
     ]);
     project.run(&args).succeeds();

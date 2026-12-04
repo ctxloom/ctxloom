@@ -71,7 +71,7 @@ Feature: skill — authoring an Agent Skill package, curating it, and shipping i
       And I run "ctxloom skill create vault planner -d SKILL-MARKER-planner-1a2b3c"
       And a profile "studio" with bundle "vault"
       And profile "studio" curates skill "vault#skills/reviewer"
-      When I run "ctxloom materialize studio --target out-curated --backend claude-code"
+      When I run "ctxloom materialize studio --to out-curated --engine claude-code"
       Then "out-curated/.claude/skills/reviewer/SKILL.md" carries the marker "SKILL-MARKER-reviewer-9f3c21"
       And "out-curated/.claude/skills/planner" does not exist
 
@@ -85,7 +85,7 @@ Feature: skill — authoring an Agent Skill package, curating it, and shipping i
       And I run "ctxloom skill create vault reviewer -d SKILL-MARKER-reviewer-9f3c21"
       And Alice adds an executable scripts/run.sh carrying the marker "SCRIPT-MARKER-reviewer-2b7e40" to the skill "vault#skills/reviewer"
       And a directory-form bundle "landed" exists
-      When I run "ctxloom skill export vault#skills/reviewer -o reviewer.zip"
+      When I run "ctxloom skill export vault#skills/reviewer --to reviewer.zip"
       And I run "ctxloom skill import reviewer.zip --bundle landed --format json"
       Then the command succeeds
       And the imported files under "landed#skills/reviewer" match the originally-authored "vault#skills/reviewer", byte for byte
@@ -105,10 +105,10 @@ Feature: skill — authoring an Agent Skill package, curating it, and shipping i
     Scenario Outline: The ctxloom-doctor skill's full body reaches <engine>'s native skill surface
       When Carol materializes the "clinic" profile for <engine>
       Then the <engine> skill surface carries the doctor skill's marker "DOCTOR-SKILL-MARKER-7d4e21"
-      And the <engine> skill surface carries the doctor skill's marker "DOCTOR-CHECK-DEPS-a1"
-      And the <engine> skill surface carries the doctor skill's marker "DOCTOR-CHECK-AGENTS-b2"
-      And the <engine> skill surface carries the doctor skill's marker "DOCTOR-CHECK-VERSION-c3"
-      And the <engine> skill surface carries the doctor skill's marker "DOCTOR-CHECK-HOOKS-TRUST-d4"
+      And the <engine> skill surface carries the doctor skill's marker "git-identity"
+      And the <engine> skill surface carries the doctor skill's marker "agents-resolve"
+      And the <engine> skill surface carries the doctor skill's marker "version"
+      And the <engine> skill surface carries the doctor skill's marker "hooks-registered"
 
       Examples:
         | engine      |

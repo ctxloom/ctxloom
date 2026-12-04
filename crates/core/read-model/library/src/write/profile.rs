@@ -54,7 +54,7 @@ pub fn new_profile(new: &NewProfile) -> String {
     angzarr_yaml::write(&Value::Map(entries), usize::MAX)
 }
 
-/// What `profile modify` changes.
+/// What `profile edit` changes.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct ProfileEdit {
     pub description: Option<String>,

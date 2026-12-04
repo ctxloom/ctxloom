@@ -75,7 +75,7 @@ pub fn placeholder_fragment(name: &str) -> String {
     format!("# {name}\n\nAdd content here.")
 }
 
-/// What `bundle edit --add-prompt` writes.
+/// What `bundle edit --add-command` writes.
 pub fn placeholder_prompt(name: &str) -> String {
     render(
         vec![("description".to_string(), scalar(name))],

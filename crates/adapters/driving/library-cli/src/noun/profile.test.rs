@@ -41,7 +41,15 @@ mod write {
         let (library, mem) = world();
         let said = text(
             &library,
-            &["profile", "create", "base", "-i", "demo", "-d", "d"],
+            &[
+                "profile",
+                "create",
+                "base",
+                "--add-bundle",
+                "demo",
+                "-d",
+                "d",
+            ],
         );
         assert!(
             said.starts_with("Created profile \"base\" with bundles: demo\nSaved to: "),
@@ -49,7 +57,15 @@ mod write {
         );
         let said = text(
             &library,
-            &["profile", "create", "kid", "--parent", "base", "-i", "demo"],
+            &[
+                "profile",
+                "create",
+                "kid",
+                "--add-parent",
+                "base",
+                "--add-bundle",
+                "demo",
+            ],
         );
         assert!(
             said.starts_with("Created profile \"kid\" with parents: base; bundles: demo\n"),
@@ -57,7 +73,7 @@ mod write {
         );
         let said = text(
             &library,
-            &["profile", "create", "bare-kid", "--parent", "base"],
+            &["profile", "create", "bare-kid", "--add-parent", "base"],
         );
         assert!(
             said.starts_with("Created profile \"bare-kid\" with parents: base\nSaved to: "),
@@ -67,7 +83,7 @@ mod write {
             &library,
             &[
                 "profile",
-                "modify",
+                "edit",
                 "kid",
                 "--add-parent",
                 "bare-kid",
@@ -75,10 +91,10 @@ mod write {
                 "project",
                 "-d",
                 "words",
-                "--exclude-fragment",
-                "f",
-                "--exclude-mcp",
-                "m",
+                "--mask",
+                "demo#fragments/f",
+                "--mask",
+                "demo#mcp/m",
             ],
         );
         assert!(
@@ -90,25 +106,21 @@ mod write {
             &library,
             &[
                 "profile",
-                "modify",
+                "edit",
                 "kid",
                 "--remove-parent",
                 "bare-kid",
                 "--remove-bundle",
                 "project",
-                "--include-fragment",
-                "f",
-                "--include-mcp",
-                "m",
+                "--unmask",
+                "demo#fragments/f",
+                "--unmask",
+                "demo#mcp/m",
             ],
         );
         assert!(
             said.contains("removed parent: bare-kid\nremoved bundle: project\n"),
             "{said}"
-        );
-        assert_eq!(
-            text(&library, &["profile", "modify", "kid"]),
-            "No changes made.\n"
         );
         assert_eq!(
             text(&library, &["profile", "edit", "kid"]),
@@ -123,9 +135,15 @@ mod write {
     #[test]
     fn test_profile_export_import_and_remove() {
         let (library, _mem) = world();
-        let _ = text(&library, &["profile", "create", "base", "-i", "demo"]);
-        let _ = text(&library, &["profile", "create", "kid", "--parent", "base"]);
-        let said = text(&library, &["profile", "export", "kid", "pout"]);
+        let _ = text(
+            &library,
+            &["profile", "create", "base", "--add-bundle", "demo"],
+        );
+        let _ = text(
+            &library,
+            &["profile", "create", "kid", "--add-parent", "base"],
+        );
+        let said = text(&library, &["profile", "export", "kid", "--to", "pout"]);
         assert!(
             said.starts_with("Exported: ") && said.ends_with(" -> pout/kid.yaml\n"),
             "{said}"
@@ -177,7 +195,15 @@ mod write {
         let (library, mem) = world();
         let made = json(
             &library,
-            &["profile", "create", "base", "-i", "demo", "-d", "d"],
+            &[
+                "profile",
+                "create",
+                "base",
+                "--add-bundle",
+                "demo",
+                "-d",
+                "d",
+            ],
         );
         assert_eq!(
             made["profile"]["name"],
@@ -188,10 +214,10 @@ mod write {
             "projects/calm-otter/bundles/demo"
         );
         assert_eq!(made["applied"], true);
-        let modified = json(&library, &["profile", "modify", "base", "-d", "other"]);
+        let modified = json(&library, &["profile", "edit", "base", "-d", "other"]);
         assert_eq!(modified["applied"], true);
         assert_eq!(modified["changes"][0], "updated description");
-        let unchanged = json(&library, &["profile", "modify", "base"]);
+        let unchanged = json(&library, &["profile", "edit", "base"]);
         assert_eq!(unchanged["applied"], false);
         mem.set_editor(|_, content| Ok(content.to_string()));
         let edited = json(&library, &["profile", "edit", "base"]);
@@ -200,7 +226,7 @@ mod write {
             edited["profile"]["name"],
             "projects/calm-otter/bundles/project/profiles/base"
         );
-        let exported = json(&library, &["profile", "export", "base", "pout"]);
+        let exported = json(&library, &["profile", "export", "base", "--to", "pout"]);
         assert_eq!(exported["destination"], "pout/base.yaml");
         assert_eq!(
             exported["profile"],
@@ -225,7 +251,7 @@ mod write {
         // (profile.feature: "only an explicit --format json is json").
         let said = run_on(
             &library,
-            &["profile", "create", "other", "-i", "demo"],
+            &["profile", "create", "other", "--add-bundle", "demo"],
             unasked,
         );
         assert_eq!(
@@ -234,11 +260,7 @@ mod write {
             "{}",
             said.out
         );
-        let said = run_on(
-            &library,
-            &["profile", "modify", "other", "-d", "x"],
-            unasked,
-        );
+        let said = run_on(&library, &["profile", "edit", "other", "-d", "x"], unasked);
         assert!(
             said.out.contains("Modified profile \"other\"\n"),
             "{}",
@@ -392,9 +414,9 @@ mod writes_asked {
             "profile",
             "create",
             "clinic",
-            "--parent",
+            "--add-parent",
             "base",
-            "--include",
+            "--add-bundle",
             "demo",
             "--add-bundle",
             "ops",
@@ -413,7 +435,13 @@ mod writes_asked {
         assert_eq!(profile.bundles, ["demo", "ops"]);
         assert_eq!(profile.skills, ["ops#skills/doctor"]);
         let (under, _) = asked_once::<v1::CreateProfileRequest>(&[
-            "profile", "create", "clinic", "-i", "demo", "--bundle", "ops",
+            "profile",
+            "create",
+            "clinic",
+            "--add-bundle",
+            "demo",
+            "--bundle",
+            "ops",
         ]);
         assert_eq!(under, "/bundles/ops");
     }
@@ -434,14 +462,14 @@ mod writes_asked {
             "c",
             "--remove-bundle",
             "d",
-            "--exclude-fragment",
-            "e",
-            "--include-fragment",
-            "f",
-            "--exclude-mcp",
-            "g",
-            "--include-mcp",
-            "h",
+            "--mask",
+            "demo#fragments/e",
+            "--mask",
+            "demo#mcp/g",
+            "--unmask",
+            "demo#fragments/f",
+            "--unmask",
+            "demo#mcp/h",
         ]);
         assert_eq!(under, "/profiles/dev");
         assert!(!patch.validate_only);
@@ -461,9 +489,6 @@ mod writes_asked {
             ],
             [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"]]
         );
-        // `modify` alone is a patch of nothing: its mask sent, naming none.
-        let (_, bare) = asked_once::<v1::UpdateProfileRequest>(&["profile", "modify", "dev"]);
-        assert_eq!(bare.update_mask.map(|m| m.paths.len()), Some(0));
     }
 
     #[test]

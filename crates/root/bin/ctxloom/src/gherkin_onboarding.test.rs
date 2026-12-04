@@ -168,9 +168,9 @@ impl World {
         self.bob_runs(&[
             "materialize",
             J000700_PROFILE,
-            "--target",
+            "--to",
             "out",
-            "--backend",
+            "--engine",
             "claude-code",
         ]);
         let said = self.onboarding.last.as_ref().expect("ran").said();
@@ -303,7 +303,7 @@ fn team_context(w: &mut World) {
     // `ctxloom run` starts for Bob.
     w.common.run_lines(
         &format!(
-            "ctxloom agent create default --engine claude-code --profiles {J000700_PROFILE}\nctxloom agent default default"
+            "ctxloom agent create default --engine claude-code --profile {J000700_PROFILE}\nctxloom agent default default"
         ),
         "",
     );
@@ -338,7 +338,7 @@ fn fetches(w: &mut World) {
 
 #[when("Bob fetches the context the project draws on, reinstalling every reference")]
 fn fetches_forced(w: &mut World) {
-    w.bob_runs(&["deps", "pull", "--force"]);
+    w.bob_runs(&["deps", "pull", "--reinstall"]);
     w.onboarding.last.as_ref().expect("ran").succeeds();
 }
 
@@ -347,9 +347,9 @@ fn starts(w: &mut World) {
     w.bob_runs(&[
         "materialize",
         J000700_PROFILE,
-        "--target",
+        "--to",
         "out",
-        "--backend",
+        "--engine",
         "claude-code",
     ]);
 }
@@ -420,9 +420,9 @@ fn starts_on(w: &mut World, engine: String) {
     w.bob_runs(&[
         "materialize",
         J000700_PROFILE,
-        "--target",
+        "--to",
         &target,
-        "--backend",
+        "--engine",
         &engine,
     ]);
     w.onboarding.session_on = Some((engine, target));

@@ -192,7 +192,7 @@ pub(crate) fn write(
             out,
             err,
         )?,
-        "distill" => distill(cx, kind, &reference, flag(sub, "force"), out, err)?,
+        "distill" => distill(cx, kind, &reference, flag(sub, "again"), out, err)?,
         _ => return Ok(None),
     };
     Ok(Some(code))
@@ -709,7 +709,7 @@ pub(crate) fn distilled_text(done: &ItemDistilled, out: &mut dyn Write) -> std::
         ),
         "fresh" => writeln!(
             out,
-            "{} \"{}\" in bundle \"{}\": its distilled form matches its source (-f distills it again)",
+            "{} \"{}\" in bundle \"{}\": its distilled form matches its source (--again distills it again)",
             done.kind, done.name, done.bundle
         ),
         _ => writeln!(

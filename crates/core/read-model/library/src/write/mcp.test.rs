@@ -22,7 +22,7 @@ fn test_a_server_is_its_one_file_in_the_kind_directory() {
     assert_eq!(content_path("tools"), "mcp/tools.yaml");
 }
 
-// captured from a Go run: bundle edit --add-mcp tree-sitter
+// captured from a Go run: bundle edit --add-mcp-server tree-sitter
 #[test]
 fn test_the_placeholder_launches_its_own_name() {
     assert_eq!(

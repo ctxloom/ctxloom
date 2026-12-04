@@ -3,7 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // search.feature: query, --tag, --type, --local; --remote is refused here.
+    // search.feature: query, --tag, --kind, --local; --remote is refused here.
     // OD-40 (design §5.9): the json is `SearchLibraryResponse`, each local
     // hit named by `resource` and its kind the `ItemKind` value, a zero
     // count left out.
@@ -20,20 +20,20 @@ mod read {
         assert!(json_of(&["search", "--tag", "nosuch", "golang"])
             .get("count")
             .is_none());
-        let skill = json_of(&["search", "--type", "skill", "rev"]);
+        let skill = json_of(&["search", "--kind", "skill", "rev"]);
         assert_eq!(skill["local"][0]["kind"], "SKILL");
         assert_eq!(
             skill["local"][0]["resource"],
             "projects/calm-otter/bundles/demo/skills/reviewer"
         );
-        let command = json_of(&["search", "--type", "command", "rev"]);
+        let command = json_of(&["search", "--kind", "command", "rev"]);
         assert_eq!(command["count"], 1);
         assert_eq!(command["local"][0]["kind"], "COMMAND");
         assert_eq!(
             command["local"][0]["resource"],
             "projects/calm-otter/bundles/demo/commands/review"
         );
-        assert!(json_of(&["search", "--type", "fragment", "rev"])
+        assert!(json_of(&["search", "--kind", "fragment", "rev"])
             .get("count")
             .is_none());
         assert_eq!(
@@ -72,13 +72,13 @@ mod read {
     // own under the bundle `project`, an MCP server under `mcpServers`.
     #[test]
     fn test_each_local_kind_is_named_under_its_bundle() {
-        let profile = json_of(&["search", "--type", "profile", "dev"]);
+        let profile = json_of(&["search", "--kind", "profile", "dev"]);
         assert_eq!(profile["local"][0]["kind"], "PROFILE");
         assert_eq!(
             profile["local"][0]["resource"],
             "projects/calm-otter/bundles/project/profiles/dev"
         );
-        let server = json_of(&["search", "--type", "mcp_server", "tree"]);
+        let server = json_of(&["search", "--kind", "mcp_server", "tree"]);
         assert_eq!(server["local"][0]["kind"], "MCP_SERVER");
         assert_eq!(
             server["local"][0]["resource"],

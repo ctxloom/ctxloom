@@ -13,9 +13,9 @@
 @doc
 Feature: bundle — the container authored content lives in, and everything that reads or moves one
 
-  Covers: `ctxloom bundle list`, `bundle show`, `bundle view` (including the
+  Covers: `ctxloom bundle list`, `bundle show`, `bundle show` (including the
   `#path` payload read), `bundle create`, `bundle edit`, `bundle remove` (and
-  its `rm`/`del` aliases), `bundle export`, `bundle import`, `bundle push`,
+  its `rm` alias), `bundle export`, `bundle import`, `bundle push`,
   `bundle move`, and the bare `ctxloom bundle` form.
 
   A bundle is a CONTAINER. One directory under `.ctxloom/content/bundles/v2/`
@@ -30,11 +30,11 @@ Feature: bundle — the container authored content lives in, and everything that
   THE CONTAINER IS NOT THE CONTENTS, and the difference decides which command
   answers a question. `list` summarizes every bundle by count. `show` renders
   one bundle's structure — the sections, the tags, the distill markers — but
-  never an item's body. `view` is the only verb that hands back BYTES, and the
-  `#path` suffix is how it drills from the container into one item. A reader
-  looking for a fragment's text who reaches for `show` gets a header and a
-  70-character preview, which is the single most common wrong turn on this
-  noun.
+  never an item's body. `show` of a ref (`<bundle>#<kind>/<name>`) is the one
+  way that hands back BYTES: the `#path` suffix is how it drills from the
+  container into one item. A reader looking for a fragment's text who gives
+  `show` the bundle's name alone gets a header and a 70-character preview,
+  which is the single most common wrong turn on this noun.
 
   SOME OF THIS NOUN'S LEAVES BELONG TO MECHANISMS BIGGER THAN THE CONTAINER,
   and are specified where that mechanism is, rather than duplicated here:
@@ -142,8 +142,8 @@ Feature: bundle — the container authored content lives in, and everything that
     `show` is the map: which sections exist, how many entries each holds, what
     each entry is tagged, and whether it carries a distilled rendering. It
     deliberately stops at a first-line preview of a fragment — reading an
-    item's bytes is `view`'s job, and the two are separated so a `show` cannot
-    quietly become a way to dump a whole bundle's content.
+    item's bytes is `show` of that item's ref, and a bundle's name alone can
+    never become a way to dump a whole bundle's content.
 
     # "the output contains demo" is satisfied by the `Bundle: demo` header
     # alone, so a render that stopped right after the header — suppressing
@@ -179,86 +179,31 @@ Feature: bundle — the container authored content lives in, and everything that
         | --format json | projects/{project}/bundles/demo | acceptance fixture bundle | 2       | true                                  | false                                | 1               | Example prompt             |
         | --format text | Bundle: demo      | Description: acceptance fixture bundle | Fragments (2): | - example [example] (no_distill)      | - testing                            | Commands (1):   | Example prompt             |
 
-    # THE ONE WRONG TURN THIS NOUN INVITES, pinned so it stays a documented
-    # boundary rather than an accident. `show` takes a bundle NAME and nothing
-    # else: the `#path` selector is `view`'s grammar, and passing one to `show`
-    # is a lookup for a bundle whose name happens to contain a `#`, which
-    # cannot exist. The refusal is the correct behaviour and the message names
-    # the whole argument back, so a reader can see what was actually looked up.
-    #
-    # The positive case runs FIRST, in the same fixture, so "cannot be read
-    # this way" is read off a bundle that demonstrably CAN be read.
-    Scenario Outline: Show does not take the item selector — that grammar belongs to view
-      Given an initialized ctxloom project
-      And a bundle "demo" exists
-      And a fragment "testing" in bundle "demo" exists
-      When I run "ctxloom bundle show demo <flags>"
-      Then the command succeeds
-      And the output reports "fragments" having "<fragment count>" entries
-      When Alice tries to drill into an item the way view lets her:
-        """
-        ctxloom bundle show demo#fragments/testing
-        """
-      Then the command fails
-      And the output contains "bundle not found: demo#fragments/testing"
-      When I run "ctxloom bundle view demo#fragments/testing"
-      Then the command succeeds
-      And the output contains "FRAGMENT-BODY-testing"
+  Rule: Show of a ref hands back one item's bytes, drilling from the bundle into it
 
-      @json-default
-      Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
-        | flags         | fragment count |
-        |               | 2              |
-        | --format json | 2              |
-        | --format text | Fragments (2): |
-
-  Rule: View hands back bytes, and `#path` drills from the container into one item
-
-    Without a path, `view` dumps the bundle's stored YAML verbatim. With one,
-    it returns exactly that item's content and nothing else — which is what
-    makes it the payload read, and what makes an assertion on it capable of
-    catching a renderer that emits structure without content.
-
-    # `bundle view <name>` dumps the whole bundle YAML, and "testing" is the
-    # fragment's YAML KEY — so re-marshalling through a struct that omits each
-    # item's content left this green while view showed nothing of the fragment
-    # it is named after. The marker exists only inside the fragment's stored
-    # bytes.
-    Scenario: Viewing a bundle dumps the manifest with its items' bodies in it
-      Given an initialized ctxloom project
-      And a bundle "demo" exists
-      And a fragment "testing" in bundle "demo" exists
-      When Alice reads the bundle as it is stored:
-        """
-        ctxloom bundle view demo
-        """
-      Then the command succeeds
-      And the output contains "testing"
-      And the output contains "FRAGMENT-BODY-testing"
-      And the output contains "Example prompt content. Describe what this prompt does."
+    `show` takes a bundle name (its summary) or a ref (`<bundle>#<kind>/<name>`),
+    and with a ref returns exactly that item's content and nothing else, which
+    makes it the payload read, and makes an assertion on it capable of catching
+    a renderer that emits structure without content.
 
     # Drilling in is a claim about what is left OUT as much as what comes back.
-    # A `view` that ignored the selector and dumped the whole manifest would
+    # A `show` that ignored the selector and dumped the whole manifest would
     # satisfy every "contains" assertion here; the command body's absence is
-    # what proves the selector narrowed anything, and the whole-bundle read
-    # above it is what proves that body was there to be excluded.
+    # what proves the selector narrowed anything.
     Scenario: A path selector returns one item's bytes and leaves the rest behind
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
-      When I run "ctxloom bundle view demo"
-      Then the output contains "FRAGMENT-BODY-testing"
-      And the output contains "Example prompt content. Describe what this prompt does."
       When Alice drills into the fragment alone:
         """
-        ctxloom bundle view demo#fragments/testing
+        ctxloom bundle show demo#fragments/testing
         """
       Then the command succeeds
       And the output contains "FRAGMENT-BODY-testing"
       And the output does not contain "Example prompt content. Describe what this prompt does."
       When Alice drills into the command instead:
         """
-        ctxloom bundle view demo#commands/example
+        ctxloom bundle show demo#commands/example
         """
       Then the command succeeds
       And the output contains "Example prompt content. Describe what this prompt does."
@@ -271,10 +216,10 @@ Feature: bundle — the container authored content lives in, and everything that
     Scenario: The selector reaches an MCP server's configuration too
       Given an initialized ctxloom project
       And a bundle "demo" exists
-      And I run "ctxloom bundle edit demo --add-mcp tree-sitter"
+      And I run "ctxloom bundle edit demo --add-mcp-server tree-sitter"
       When Alice reads the server the bundle declares:
         """
-        ctxloom bundle view demo#mcp/tree-sitter --format text
+        ctxloom bundle show demo#mcp/tree-sitter --format text
         """
       Then the command succeeds
       And the output contains "# MCP Server: tree-sitter"
@@ -290,12 +235,12 @@ Feature: bundle — the container authored content lives in, and everything that
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
-      When I run "ctxloom bundle view demo#fragments/testing"
+      When I run "ctxloom bundle show demo#fragments/testing"
       Then the command succeeds
       And the output contains "FRAGMENT-BODY-testing"
       When Alice asks for the compressed rendering that was never made:
         """
-        ctxloom bundle view demo#fragments/testing --distilled
+        ctxloom bundle show demo#fragments/testing --distilled
         """
       Then the command succeeds
       And the output contains "FRAGMENT-BODY-testing"
@@ -308,17 +253,17 @@ Feature: bundle — the container authored content lives in, and everything that
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
-      When I run "ctxloom bundle view demo#fragments"
+      When I run "ctxloom bundle show demo#fragments"
       Then the command fails
       And the output contains "invalid path format"
-      When I run "ctxloom bundle view demo#widgets/testing"
+      When I run "ctxloom bundle show demo#widgets/testing"
       Then the command fails
       And the output contains "unknown item kind"
       And the output contains "widgets"
       And the output contains "expected fragments, commands, mcp, skills, or profiles"
       # And the well-formed spelling still works, so the refusals above are
       # refusals about the PATH rather than about this fixture's bundle.
-      When I run "ctxloom bundle view demo#fragments/testing"
+      When I run "ctxloom bundle show demo#fragments/testing"
       Then the command succeeds
       And the output contains "FRAGMENT-BODY-testing"
 
@@ -357,8 +302,8 @@ Feature: bundle — the container authored content lives in, and everything that
         """
         ctxloom bundle edit demo --add-fragment coding-standards
         """
-      And I run "ctxloom bundle edit demo --add-prompt review"
-      And I run "ctxloom bundle edit demo --add-mcp tree-sitter"
+      And I run "ctxloom bundle edit demo --add-command review"
+      And I run "ctxloom bundle edit demo --add-mcp-server tree-sitter"
       And I run "ctxloom bundle edit demo --add-tag golang"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/fragments/coding-standards.md" exists
@@ -369,7 +314,7 @@ Feature: bundle — the container authored content lives in, and everything that
         """
         ctxloom bundle edit demo --remove-fragment coding-standards
         """
-      And I run "ctxloom bundle edit demo --remove-mcp tree-sitter"
+      And I run "ctxloom bundle edit demo --remove-mcp-server tree-sitter"
       And I run "ctxloom bundle edit demo --remove-tag golang"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/fragments/coding-standards.md" does not exist
@@ -395,9 +340,9 @@ Feature: bundle — the container authored content lives in, and everything that
 
       Examples:
         | flags                                             | first                  | second               |
-        | --add-fragment a --add-prompt b                   | fragments/a.md         | prompts/b.md         |
+        | --add-fragment a --add-command b                   | fragments/a.md         | prompts/b.md         |
         | --add-fragment a --add-tag golang                 | fragments/a.md         | bundle.yaml          |
-        | --remove-fragment example --remove-prompt example | fragments/example.md   | prompts/example.md   |
+        | --remove-fragment example --remove-command example | fragments/example.md   | prompts/example.md   |
 
     # Metadata and tags are both bundle.yaml's, so changing both is one file.
     Scenario: A description and a tag changed together are one file, and one edit
@@ -451,7 +396,7 @@ Feature: bundle — the container authored content lives in, and everything that
       And a bundle "demo" exists
       When Alice exports the bundle to share it:
         """
-        ctxloom bundle export demo exported
+        ctxloom bundle export demo --to exported
         """
       Then the command succeeds
       And the file "exported/demo/prompts/example.md" contains "Example prompt content. Describe what this prompt does."
@@ -469,19 +414,6 @@ Feature: bundle — the container authored content lives in, and everything that
       And the file ".ctxloom/content/bundles/v2/demo/prompts/example.md" contains "Example prompt content. Describe what this prompt does."
       And the file ".ctxloom/content/bundles/v2/demo/fragments/example.md" contains "# Example Fragment"
 
-    # `-o` writes to an exact file path instead of a directory. Same payload
-    # claim, different destination shape — and the only place this flag is
-    # exercised at all.
-    Scenario: Export can name the destination file outright
-      Given an initialized ctxloom project
-      And a bundle "demo" exists
-      When Alice exports to a path of her own choosing:
-        """
-        ctxloom bundle export demo -o handoff
-        """
-      Then the command succeeds
-      And the file "handoff/fragments/example.md" contains "# Example Fragment"
-
     # THE DATA-LOSS GUARD. An import lands on a path that may already hold
     # somebody's work, so the refusal has to be proven by what SURVIVES it, not
     # by the error text: a guard that printed the message and overwrote anyway
@@ -491,7 +423,7 @@ Feature: bundle — the container authored content lives in, and everything that
     Scenario: Importing over an existing bundle refuses, and the local edit survives
       Given an initialized ctxloom project
       And a bundle "demo" exists
-      And I run "ctxloom bundle export demo exported"
+      And I run "ctxloom bundle export demo --to exported"
       And I run "ctxloom bundle edit demo -d LOCAL-EDIT-MARKER"
       When Alice imports the shared copy over her own:
         """
@@ -598,7 +530,7 @@ Feature: bundle — the container authored content lives in, and everything that
         """
       Then the command succeeds
       And the output contains "nothing to hold"
-      When I run "ctxloom deps unhold demo"
+      When I run "ctxloom deps hold demo --undo"
       Then the command succeeds
 
   Rule: ctxloom's built-in bundle is listed under its origin, read-only, and a project bundle of the same name overrides it
@@ -614,7 +546,7 @@ Feature: bundle — the container authored content lives in, and everything that
     gets it. Every project's listing carries it beside its own bundles
     and those installed from remotes, marked with its origin (`origin` is
     `BUILTIN` in json, `[built-in]` in text, ruling 127), with or
-    without a bundles directory; `show`, `view` and `export` read it as it ships. It is
+    without a bundles directory; `show` and `export` read it as it ships. It is
     read-only: every write to it (`bundle edit`, `bundle remove`, an item's
     create, edit or remove, an MCP server's or a skill's) is refused before
     anything is written, naming the directory where a project bundle of its
@@ -645,7 +577,7 @@ Feature: bundle — the container authored content lives in, and everything that
       When I run "ctxloom bundle remove ctxloom --yes"
       Then the command fails
       And the output contains "is built into ctxloom (ctxloom/builtin) and is read-only"
-      When I run "ctxloom bundle export ctxloom .ctxloom/content/bundles/v2"
+      When I run "ctxloom bundle export ctxloom --to .ctxloom/content/bundles/v2"
       Then the command succeeds
       When I run "ctxloom bundle remove ctxloom --yes"
       Then the command succeeds
@@ -707,7 +639,7 @@ Feature: bundle — the container authored content lives in, and everything that
         parents:
           - dev
         """
-      And I run "ctxloom agent create reviewer --profiles child"
+      And I run "ctxloom agent create reviewer --profile child"
       When Alice asks what removing the bundle would cost:
         """
         ctxloom bundle remove demo --format json
@@ -761,7 +693,7 @@ Feature: bundle — the container authored content lives in, and everything that
       Then the command succeeds
       And the output reports "applied" as "<nothing was applied>"
       And the file ".ctxloom/content/bundles/v2/demo/bundle.yaml" exists
-      When I run "ctxloom bundle del demo --yes"
+      When I run "ctxloom bundle rm demo --yes"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/bundle.yaml" does not exist
 

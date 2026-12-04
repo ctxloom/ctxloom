@@ -47,13 +47,13 @@ fn doctor_resolves_an_agent_naming_a_remote_installed_bundle_as_a_run_does() {
     let agents = report
         .checks
         .iter()
-        .find(|c| c.detail.contains("orch") && c.marker.contains("AGENTS"))
+        .find(|c| c.detail.contains("orch") && c.check.contains("agents"))
         .map(|c| (c.status, c.detail.clone()));
     let rows: Vec<String> = report
         .checks
         .iter()
         .filter(|c| c.detail.contains("hub/demo"))
-        .map(|c| format!("{} {:?}: {}", c.marker, c.status, c.detail))
+        .map(|c| format!("{} {:?}: {}", c.check, c.status, c.detail))
         .collect();
     assert!(rows.is_empty(), "doctor says: {rows:?} ({agents:?})");
 }

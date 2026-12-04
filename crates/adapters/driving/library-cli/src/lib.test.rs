@@ -873,13 +873,13 @@ fn test_notices_are_said_as_a_json_line_or_as_words_with_their_fix() {
 // stream, in text; the json form is the raw bytes.
 #[test]
 fn test_a_body_rendered_inert_is_noted_and_json_is_raw() {
-    let text = go(&["bundle", "view", "demo#fragments/ctl"], TEXT, BARE);
+    let text = go(&["bundle", "show", "demo#fragments/ctl"], TEXT, BARE);
     assert_eq!(text.out, "a\u{27e8}U+0007\u{27e9}b\n");
     assert_eq!(
         text.err,
         "ctxloom: warning: demo#fragments/ctl is publisher-authored and was rendered inert for this terminal (1 control character(s) escaped); use --format json for the raw bytes\n"
     );
-    let json = go(&["bundle", "view", "demo#fragments/ctl"], JSON, BARE);
+    let json = go(&["bundle", "show", "demo#fragments/ctl"], JSON, BARE);
     assert_eq!(json.json()["body"], "a\u{7}b\n");
     assert!(json.err.is_empty());
 }
@@ -1129,7 +1129,7 @@ fn test_the_daemons_reads_are_told_from_the_verbs_in_process() {
         &["bundle"][..],
         &["bundle", "ls"],
         &["bundle", "show", "demo"],
-        &["bundle", "view", "demo#fragments/x"],
+        &["bundle", "show", "demo#fragments/x"],
         &["fragment", "show", "demo#fragments/x"],
         &["fragment", "premises"],
         &["command", "list"],
@@ -1192,16 +1192,16 @@ fn test_the_daemons_writes_are_told_from_the_verbs_in_process() {
         &["config", "set", "a.b", "c"],
         &["mcp", "server", "set", "demo#mcp/x", "--command", "echo"],
         &["mcp", "server", "edit", "demo#mcp/x"],
-        &["profile", "create", "dev", "--include", "demo"],
+        &["profile", "create", "dev", "--add-bundle", "demo"],
         &["profile", "edit", "dev"],
-        &["profile", "modify", "dev", "--add-bundle", "demo"],
+        &["profile", "edit", "dev", "--add-bundle", "demo"],
     ] {
         assert!(is_served_writing(line), "{line:?} is served");
     }
     for line in [
         &["mcp", "server", "list"][..],
         &["mcp", "server", "show", "x"],
-        &["profile", "export", "dev", "out"],
+        &["profile", "export", "dev", "--to", "out"],
     ] {
         assert!(!is_served_writing(line), "{line:?} is no served write");
     }

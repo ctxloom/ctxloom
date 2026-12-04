@@ -514,13 +514,13 @@ message UpdateBundleRequest {
   repeated string add_fragments = 5 [(google.api.field_behavior) = OPTIONAL];
   // The fragments removed, by id (`--remove-fragment`).
   repeated string remove_fragments = 6 [(google.api.field_behavior) = OPTIONAL];
-  // The commands added, by id, each a placeholder (`--add-prompt`).
+  // The commands added, by id, each a placeholder (`--add-command`).
   repeated string add_commands = 7 [(google.api.field_behavior) = OPTIONAL];
-  // The commands removed, by id (`--remove-prompt`).
+  // The commands removed, by id (`--remove-command`).
   repeated string remove_commands = 8 [(google.api.field_behavior) = OPTIONAL];
-  // The MCP servers added, by id, each a placeholder (`--add-mcp`).
+  // The MCP servers added, by id, each a placeholder (`--add-mcp-server`).
   repeated string add_mcp_servers = 9 [(google.api.field_behavior) = OPTIONAL];
-  // The MCP servers removed, by id (`--remove-mcp`).
+  // The MCP servers removed, by id (`--remove-mcp-server`).
   repeated string remove_mcp_servers = 10 [(google.api.field_behavior) = OPTIONAL];
   // The client's id for this write (AIP-155), sent again unchanged on the one
   // retry (API Q13).
@@ -3506,7 +3506,7 @@ message DeleteRemoteResponse {
   repeated Notice notices = 92;
 }
 
-// `remote default [r] [--clear]` (AIP-136).
+// `remote default [r] [--unset]` (AIP-136).
 message SetDefaultRemoteRequest {
   // The project whose default remote to set.
   string parent = 1 [(google.api.field_behavior) = REQUIRED];
@@ -3722,7 +3722,7 @@ message HoldDependencyRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// `deps unhold <ref>`, `deps hold --undo`.
+// `deps hold <ref> --undo`.
 message ReleaseDependencyRequest {
   // The Dependency to release, by its resource name.
   string name = 1 [(google.api.field_behavior) = REQUIRED];
@@ -3926,7 +3926,7 @@ message ProjectRefresh {
   repeated RefreshEngine engines = 2;
 }
 
-// `deps pull [--force] [--lock=false] [--yes]` (AIP-136, collection `:pull`).
+// `deps pull [--reinstall] [--lock=false] [--materialize]` (AIP-136, collection `:pull`).
 message PullDependenciesRequest {
   // The project whose dependencies to pull.
   string parent = 1;
@@ -3958,7 +3958,7 @@ message PullDependenciesResponse {
   optional bool applied = 3;
   // What the preview would change, one line each.
   repeated string detail = 4;
-  // `ctxloom deps pull --yes` when skipped_refresh would write or release
+  // `ctxloom deps pull --materialize` when skipped_refresh would write or release
   // something.
   string apply_command = 5;
   // Every reference of the closure. was: synced, skipped and failed.
@@ -4353,7 +4353,7 @@ message CleanResponse {
   repeated Notice notices = 92;
 }
 
-// `materialize [profiles...] [--target] [--yes] [--backend] [--surface]
+// `materialize [profiles...] [--to] [--yes] [--engine] [--surface]
 // [--release] [--dry-run]` (step 10c U10). Additive proto extension.
 message MaterializeRequest {
   // The project, `projects/{project}`; empty, the caller's (its `cwd`).
@@ -4496,8 +4496,8 @@ message RemovedHook {
 
 // One row of `doctor`'s report (step 10c U5), as its JSON names it.
 message DoctorCheck {
-  // Its `DOCTOR-CHECK-*` marker.
-  string marker = 1;
+  // The check's stable name, never reused for another check (`credentials`, `git-identity`).
+  string check = 1;
   string name = 2;
   // `ok`, `warn`, `fail` or `info`.
   string status = 3;
@@ -4803,7 +4803,7 @@ message RemoteFound {
   string pull_reference = 7;
 }
 
-// `search [query] [--tag] [--type] [--local] [--remote]`.
+// `search [query] [--tag] [--kind] [--local] [--remote]`.
 message SearchLibraryRequest {
   // The project whose library to search.
   string parent = 1 [(google.api.field_behavior) = REQUIRED];
@@ -5068,7 +5068,7 @@ message LibrarySearchNothing {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 }
 
-// `library-application-search-type`: A search `--type` nobody recognizes.
+// `library-application-search-type`: A search `--kind` nobody recognizes.
 message LibrarySearchType {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `value`, as the diagnostic says it.

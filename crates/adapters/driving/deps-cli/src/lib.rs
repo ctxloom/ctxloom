@@ -1,6 +1,6 @@
 //! The remote and dependency commands as a driving adapter (S3): arguments
 //! in, answers out, no logic. `remote list|show|create|edit|remove|default|
-//! discover`, `deps list|pull|check|upgrade|hold|unhold` and the `bundle`
+//! discover`, `deps list|pull|check|upgrade|hold` and the `bundle`
 //! verbs `push` and `move`.
 //!
 //! The whole command line is parsed by the program's own command line (one
@@ -449,14 +449,14 @@ fn remote_remove(
     Ok(Exit::OK)
 }
 
-/// `remote default`: the daemon's write; `--clear` names none.
+/// `remote default`: the daemon's write; `--unset` names none.
 fn remote_default(
     cx: &Context<'_>,
     args: &ArgMatches,
     (out, err): (&mut dyn Write, &mut dyn Write),
 ) -> Result<(), Failure> {
     let name = text_arg(args, "remote");
-    let chosen = if flag(args, "clear") {
+    let chosen = if flag(args, "unset") {
         None
     } else if name.is_empty() {
         return Err(AppError::DefaultNeedsName.into_failure());
@@ -534,9 +534,9 @@ fn dependencies(
             let _ = writeln!(err, "Pulling dependencies...");
             let lock = args.get_one::<bool>("lock").copied().unwrap_or(true);
             let request = v1::PullDependenciesRequest {
-                force: flag(args, "force"),
+                force: flag(args, "reinstall"),
                 lock: Some(lock),
-                validate_only: !flag(args, "yes"),
+                validate_only: !flag(args, "materialize"),
                 caller: v1::Caller::of(cx.globals.clone(), None),
                 ..v1::PullDependenciesRequest::default()
             };
@@ -551,7 +551,7 @@ fn dependencies(
             written(cx, (out, err), &notices, &answered, |out| {
                 text::pull(out, &report)?;
                 skipped.as_ref().map_or(Ok(()), |skipped| {
-                    refresh::text(out, skipped, "ctxloom deps pull --yes")
+                    refresh::text(out, skipped, "ctxloom deps pull --materialize")
                 })
             })?;
             if let Some(failure) = report.failure() {
@@ -587,8 +587,8 @@ fn dependencies(
                 return Ok(Exit::WOULD_CHANGE);
             }
         }
-        verb => {
-            let held = verb == "hold" && !flag(args, "undo");
+        _ => {
+            let held = !flag(args, "undo");
             let result = answer(cx, deps.hold(&text_arg(args, "name"), held), err)?;
             // A local bundle is no dependency: its name is null (owner
             // 2026-11-14).

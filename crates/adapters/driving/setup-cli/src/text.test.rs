@@ -59,7 +59,7 @@ fn nothing_present_says_so() {
 
 fn row(status: Status, remedy: &str) -> Check {
     Check {
-        marker: "DOCTOR-CHECK-X-a1".to_string(),
+        check: "x-check".to_string(),
         name: "x".to_string(),
         status,
         detail: "detail".to_string(),
@@ -114,12 +114,12 @@ fn the_failure_count_is_exact_and_a_row_shows_a_fix_only_where_there_is_one() {
     assert_eq!(
         text,
         "ctxloom doctor\n\
-         \x20 [fail] DOCTOR-CHECK-X-a1 x: detail\n\
+         \x20 [fail] x-check x: detail\n\
          \x20     fix: mend a\n\
-         \x20 [fail] DOCTOR-CHECK-X-a1 x: detail\n\
+         \x20 [fail] x-check x: detail\n\
          \x20     fix: mend b\n\
-         \x20 [warn] DOCTOR-CHECK-X-a1 x: detail\n\
-         \x20 [ok] DOCTOR-CHECK-X-a1 x: detail\n\
+         \x20 [warn] x-check x: detail\n\
+         \x20 [ok] x-check x: detail\n\
          2 failure(s), 1 warning(s); first fix: mend a\n"
     );
 }

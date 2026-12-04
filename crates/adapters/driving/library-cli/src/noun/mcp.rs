@@ -9,10 +9,11 @@ pub(crate) fn read(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let Some(("server", server)) = sub.subcommand() else {
-        return Err(mcp_bare(cx));
+    // A bare `mcp` lists, as every bare noun does.
+    let (name, args) = match sub.subcommand() {
+        Some(("server", server)) => verb(server, "list"),
+        _ => ("list", sub),
     };
-    let (name, args) = verb(server, "list");
     if let Some(code) = write(cx, (name, args), out, err)? {
         return Ok(code);
     }
@@ -187,14 +188,6 @@ fn edit_served(
         },
         |_| Exit::OK,
     )
-}
-
-/// A bare `mcp`: no stdio server to point a client at.
-pub(crate) fn mcp_bare(cx: &Context<'_>) -> Failure {
-    if cx.explicit && cx.format == Format::Json {
-        return AppError::from(WriteError::McpBareJson {}).into_failure();
-    }
-    AppError::from(WriteError::McpBare {}).into_failure()
 }
 
 #[cfg(test)]

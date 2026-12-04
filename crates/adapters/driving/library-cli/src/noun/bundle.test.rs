@@ -48,43 +48,33 @@ mod read {
         assert!(text.starts_with("Bundle: demo\nVersion: 1.0.0\n"));
     }
 
-    // bundle.feature: view hands back bytes, the bundle's or one item's.
+    // bundle.feature: show of an item ref hands back that item.
     #[test]
-    fn test_bundle_view_is_the_bundles_files_or_the_items_resource() {
-        // `bundle view <bundle>`: the `Bundle` (CONTENT), file by file.
-        let view = json_of(&["bundle", "view", "demo"]);
-        assert_eq!(view["name"], "projects/calm-otter/bundles/demo");
-        assert_eq!(view["files"][0]["path"], "bundle.yaml");
-        assert!(view["files"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|f| f["path"] == "fragments/golang.md"));
-        assert!(text_of(&["bundle", "view", "demo"]).starts_with("==> bundle.yaml <==\n"));
+    fn test_bundle_show_of_an_item_is_the_items_resource() {
         // An item's path: the item's own resource, its body the bytes served.
-        let long = json_of(&["bundle", "view", "demo#fragments/dist"]);
+        let long = json_of(&["bundle", "show", "demo#fragments/dist"]);
         assert_eq!(
             long["name"],
             "projects/calm-otter/bundles/demo/fragments/dist"
         );
         assert_eq!(long["body"], "long form\n");
         assert!(long.get("body_is_distilled").is_none());
-        let short = json_of(&["bundle", "view", "demo#fragments/dist", "-d"]);
+        let short = json_of(&["bundle", "show", "demo#fragments/dist", "-d"]);
         assert_eq!(short["body_is_distilled"], true);
         assert_eq!(short["body"], "short form\n");
-        let command = json_of(&["bundle", "view", "demo#prompts/review"]);
+        let command = json_of(&["bundle", "show", "demo#prompts/review"]);
         assert_eq!(
             command["name"],
             "projects/calm-otter/bundles/demo/commands/review"
         );
-        let server = json_of(&["bundle", "view", "demo#mcp/tree-sitter"]);
+        let server = json_of(&["bundle", "show", "demo#mcp/tree-sitter"]);
         assert_eq!(
             server["name"],
             "projects/calm-otter/bundles/demo/mcpServers/tree-sitter"
         );
         assert_eq!(server["command"], "tree-sitter");
         assert_eq!(server["args"][0], "--stdio");
-        let skill = json_of(&["bundle", "view", "demo#skills/reviewer"]);
+        let skill = json_of(&["bundle", "show", "demo#skills/reviewer"]);
         assert_eq!(
             skill["name"],
             "projects/calm-otter/bundles/demo/skills/reviewer"
@@ -93,25 +83,25 @@ mod read {
         // body as served, else its fields as YAML, keys sorted, references
         // short.
         assert_eq!(
-            text_of(&["bundle", "view", "demo#fragments/dist"]),
+            text_of(&["bundle", "show", "demo#fragments/dist"]),
             "long form\n"
         );
         assert_eq!(
-            text_of(&["bundle", "view", "demo#fragments/dist", "-d"]),
+            text_of(&["bundle", "show", "demo#fragments/dist", "-d"]),
             "# (distilled version)\nshort form\n"
         );
-        assert!(text_of(&["bundle", "view", "demo#mcp/tree-sitter"])
+        assert!(text_of(&["bundle", "show", "demo#mcp/tree-sitter"])
             .starts_with("# MCP Server: tree-sitter\nargs:\n  - --stdio\ncommand: tree-sitter\n"));
         assert_eq!(
-            text_of(&["bundle", "view", "project#profiles/dev"]),
+            text_of(&["bundle", "show", "project#profiles/dev"]),
             "# Profile: dev\nbundles:\n  - demo\ndescription: dev profile\ntags:\n  - team\n"
         );
         assert!(
-            text_of(&["bundle", "view", "demo#skills/reviewer"]).starts_with("# Skill: reviewer\n")
+            text_of(&["bundle", "show", "demo#skills/reviewer"]).starts_with("# Skill: reviewer\n")
         );
         // A path no item kind serves is the view's own refusal.
         assert_eq!(
-            go(&["bundle", "view", "demo#widgets/x"], JSON, BARE).refused(),
+            go(&["bundle", "show", "demo#widgets/x"], JSON, BARE).refused(),
             "library-application-view-path:48"
         );
         assert_eq!(
@@ -174,9 +164,9 @@ mod write {
                 "zz",
                 "--add-fragment",
                 "example",
-                "--add-prompt",
+                "--add-command",
                 "review",
-                "--add-mcp",
+                "--add-mcp-server",
                 "tools",
             ],
         );
@@ -202,9 +192,9 @@ mod write {
                 "a",
                 "--remove-fragment",
                 "example",
-                "--remove-prompt",
+                "--remove-command",
                 "review",
-                "--remove-mcp",
+                "--remove-mcp-server",
                 "tools",
             ],
         );
@@ -257,7 +247,7 @@ mod write {
         let said = text(&library, &["bundle", "remove", "demo", "--yes"]);
         assert!(said.starts_with("Removed bundle: "), "{said}");
         assert!(!mem.has_bundle("demo"));
-        let doc = json(&library, &["bundle", "del", "project", "-y"]);
+        let doc = json(&library, &["bundle", "rm", "project", "-y"]);
         assert_eq!(doc["applied"], true);
         assert_eq!(doc["bundle"]["name"], "projects/calm-otter/bundles/project");
         assert!(doc.get("status").is_none());
@@ -295,7 +285,7 @@ mod write {
                 "dev",
                 "--engine",
                 "claude-code",
-                "--profiles",
+                "--profile",
                 "dev",
             ],
         );
@@ -311,13 +301,13 @@ mod write {
     #[test]
     fn test_bundle_export_and_import_say_where_they_went() {
         let (library, mem) = world();
-        let said = text(&library, &["bundle", "export", "demo", "out"]);
+        let said = text(&library, &["bundle", "export", "demo", "--to", "out"]);
         assert!(said.starts_with("Exported: "), "{said}");
         assert!(said.ends_with(" -> out/demo\n"), "{said}");
         assert!(mem.user_paths().iter().any(|p| p.starts_with("out/demo/")));
         // `ExportBundleResponse`.
-        let doc = json(&library, &["bundle", "export", "demo", "-o", "elsewhere"]);
-        assert_eq!(doc["destination"], "elsewhere");
+        let doc = json(&library, &["bundle", "export", "demo", "--to", "elsewhere"]);
+        assert_eq!(doc["destination"], "elsewhere/demo");
         assert_eq!(doc["bundle"], "projects/calm-otter/bundles/demo");
         assert_eq!(doc["applied"], true);
         let _ = text(&library, &["bundle", "remove", "demo", "--yes"]);
@@ -599,19 +589,13 @@ mod asks {
         assert_eq!(show.caller_globals().cloned(), degraded());
         let (_, list) = asked_once::<v1::ListBundlesRequest>(&["bundle", "list"]);
         assert_eq!(list.caller_globals().cloned(), degraded());
-        let (under, whole) =
-            asked_once::<v1::GetBundleRequest>(&["bundle", "view", "--distilled", "demo"]);
-        assert_eq!(under, library_api::names::bundle_target("demo").unwrap());
-        assert_eq!(whole.view, v1::bundle::View::Content as i32);
-        assert!(whole.prefer_distilled);
-        assert_eq!(whole.caller_globals().cloned(), degraded());
     }
 
     #[test]
     fn test_bundle_view_of_an_item_asks_its_kinds_read_with_the_globals() {
         let (under, fragment) = asked_once::<v1::GetFragmentRequest>(&[
             "bundle",
-            "view",
+            "show",
             "--distilled",
             "demo#fragments/golang",
         ]);
@@ -623,23 +607,23 @@ mod asks {
         assert_eq!(fragment.caller_globals().cloned(), degraded());
         let (_, command) = asked_once::<v1::GetCommandRequest>(&[
             "bundle",
-            "view",
+            "show",
             "--distilled",
             "demo#commands/review",
         ]);
         assert!(command.prefer_distilled);
         assert_eq!(command.caller_globals().cloned(), degraded());
         let (_, skill) =
-            asked_once::<v1::GetSkillRequest>(&["bundle", "view", "demo#skills/reviewer"]);
+            asked_once::<v1::GetSkillRequest>(&["bundle", "show", "demo#skills/reviewer"]);
         assert_eq!(skill.caller_globals().cloned(), degraded());
         let (_, mcp) =
-            asked_once::<v1::GetMcpServerRequest>(&["bundle", "view", "demo#mcp/tree-sitter"]);
+            asked_once::<v1::GetMcpServerRequest>(&["bundle", "show", "demo#mcp/tree-sitter"]);
         assert_eq!(mcp.caller_globals().cloned(), degraded());
         let (_, profile) =
-            asked_once::<v1::GetProfileRequest>(&["bundle", "view", "project#profiles/dev"]);
+            asked_once::<v1::GetProfileRequest>(&["bundle", "show", "project#profiles/dev"]);
         assert_eq!(profile.caller_globals().cloned(), degraded());
         let (_, other) =
-            asked_once::<v1::GetBundleRequest>(&["bundle", "view", "--distilled", "demo#notes/x"]);
+            asked_once::<v1::GetBundleRequest>(&["bundle", "show", "--distilled", "demo#notes/x"]);
         assert_eq!(other.view, v1::bundle::View::Content as i32);
         assert!(other.prefer_distilled);
         assert_eq!(other.caller_globals().cloned(), degraded());
@@ -674,13 +658,13 @@ mod writes_asked {
             "f",
             "--remove-fragment",
             "g",
-            "--add-prompt",
+            "--add-command",
             "p",
-            "--remove-prompt",
+            "--remove-command",
             "q",
-            "--add-mcp",
+            "--add-mcp-server",
             "m",
-            "--remove-mcp",
+            "--remove-mcp-server",
             "n",
         ]);
         assert_eq!(under, library_api::names::bundle_target("demo").unwrap());
@@ -718,15 +702,13 @@ mod export_asked {
 
     #[test]
     fn test_bundle_export_asks_export_bundle_with_its_paths() {
-        let (under, asked) =
-            asked_once::<v1::ExportBundleRequest>(&["bundle", "export", "demo", "exported"]);
+        let (under, asked) = asked_once::<v1::ExportBundleRequest>(&[
+            "bundle", "export", "demo", "--to", "exported",
+        ]);
         assert_eq!(under, "/bundles/demo");
         assert_eq!(asked.destination, "exported");
-        assert!(asked.output.is_empty());
+        assert!(asked.output.is_empty(), "no verb names an exact path");
         assert!(!asked.validate_only);
         assert_eq!(asked.caller_globals().cloned(), degraded());
-        let (_, asked) =
-            asked_once::<v1::ExportBundleRequest>(&["bundle", "export", "demo", "-o", "handoff"]);
-        assert_eq!(asked.output, "handoff");
     }
 }

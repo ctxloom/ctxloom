@@ -439,7 +439,7 @@ pub(crate) fn verb<'a>(sub: &'a ArgMatches, default: &'a str) -> (&'a str, &'a A
 /// is its default verb's ([`is_served_read`]).
 pub const SERVED_VERBS: &[(&str, &[&str])] = &[
     ("config", &["show"]),
-    ("bundle", &["list", "show", "view"]),
+    ("bundle", &["list", "show"]),
     ("fragment", &["list", "show", "premises"]),
     ("command", &["list", "show"]),
     ("skill", &["list", "show"]),
@@ -455,10 +455,11 @@ pub const SERVED_VERBS: &[(&str, &[&str])] = &[
 /// `mcp server list|show`, `search`, `loadout`, and `run --dry-run`.
 pub fn is_served_read(noun: &str, sub: &ArgMatches) -> bool {
     match noun {
-        "mcp" => matches!(
-            sub.subcommand(),
-            Some(("server", server)) if matches!(verb(server, "list").0, "list" | "show")
-        ),
+        "mcp" => match sub.subcommand() {
+            Some(("server", server)) => matches!(verb(server, "list").0, "list" | "show"),
+            Some(_) => false,
+            None => true,
+        },
         "search" | "loadout" => true,
         "run" => cli_support::flag(sub, "dry-run"),
         _ => {
@@ -487,7 +488,7 @@ pub const SERVED_WRITES: &[(&str, &[&str])] = &[
     ("command", &["create", "edit", "remove", "distill"]),
     ("config", &["set", "edit"]),
     ("skill", &["create", "remove"]),
-    ("profile", &["create", "edit", "modify", "remove"]),
+    ("profile", &["create", "edit", "remove"]),
     ("agent", &["create", "edit", "remove"]),
     ("companion", &["add", "enable", "disable", "remove"]),
     ("mcp server", &["set", "edit"]),

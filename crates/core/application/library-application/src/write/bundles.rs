@@ -47,7 +47,7 @@ impl Library {
         self.run(flags, |p| p.bundle_remove(name, yes))
     }
 
-    /// `bundle export <name> [dest-dir] [-o path]`: the whole tree, copied.
+    /// `bundle export <name> [--to dir]`: the whole tree, copied.
     pub fn bundle_export(
         &self,
         flags: &Flags,

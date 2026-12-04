@@ -1,2 +1,2 @@
 No profiles defined.
-Use 'ctxloom profile create <name> --include <bundle>...' to create one.
+Use 'ctxloom profile create <name> --add-bundle <bundle>...' to create one.

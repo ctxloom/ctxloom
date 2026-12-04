@@ -2255,7 +2255,7 @@ fn daemon_gone(w: &mut World) {
 fn old_and_new_notes(w: &mut World) {
     for args in [
         &["bundle", "create", "notes", "--description", "my notes"][..],
-        &["bundle", "export", "notes", "exported"][..],
+        &["bundle", "export", "notes", "--to", "exported"][..],
     ] {
         let ran = run_now(w, args);
         assert_eq!(ran.code, 0, "{args:?}: {}", ran.said());
@@ -2310,12 +2310,12 @@ fn foreign_presupposed(w: &mut World, command: &str) -> Leaves {
             Leaves::Without(".claude/settings.json", STALE_HOOK)
         }
         "ctxloom manage uninstall --yes" | "ctxloom manage uninstall" => {
-            let ran = run_now(w, &["materialize", "--yes", "--backend", "claude-code"]);
+            let ran = run_now(w, &["materialize", "--yes", "--engine", "claude-code"]);
             assert_eq!(ran.code, 0, "the claims to give back: {}", ran.said());
             assert!(files::exists(w.common.project.dir().join("CLAUDE.md")));
             Leaves::Gone("CLAUDE.md")
         }
-        "ctxloom materialize --target out --yes" => Leaves::Holding("out/CLAUDE.md", "ctxloom"),
+        "ctxloom materialize --to out --yes" => Leaves::Holding("out/CLAUDE.md", "ctxloom"),
         other => panic!("no foreign writer the harness knows: {other}"),
     }
 }

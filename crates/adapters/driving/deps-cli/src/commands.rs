@@ -79,7 +79,7 @@ fn remote() -> Command {
     .subcommand(remote_edit())
     .subcommand(
         Command::new("remove")
-            .visible_aliases(["rm", "del"])
+            .visible_alias("rm")
             .about("Remove a remote source")
             .arg(one("remote", "The remote"))
             .arg(yes(
@@ -91,10 +91,10 @@ fn remote() -> Command {
             .about("Set the default remote")
             .arg(Arg::new("remote").value_name("REMOTE"))
             .arg(
-                Arg::new("clear")
-                    .long("clear")
+                Arg::new("unset")
+                    .long("unset")
                     .action(ArgAction::SetTrue)
-                    .help("Clear the default remote"),
+                    .help("Unset the default remote"),
             ),
     )
     .subcommand(remote_discover())
@@ -166,9 +166,8 @@ fn deps() -> Command {
         Command::new("pull")
             .about("Make this project's installed closure match upstream")
             .arg(
-                Arg::new("force")
-                    .short('f')
-                    .long("force")
+                Arg::new("reinstall")
+                    .long("reinstall")
                     .action(ArgAction::SetTrue)
                     .help("Reinstall every reference at its pin instead of skipping what is installed"),
             )
@@ -181,7 +180,12 @@ fn deps() -> Command {
                     .value_parser(clap::value_parser!(bool))
                     .help("Update the lockfile after the pull (--lock=false leaves it alone)"),
             )
-            .arg(yes("Let the post-pull refresh write the project directory's engine files")),
+            .arg(
+                Arg::new("materialize")
+                    .long("materialize")
+                    .action(ArgAction::SetTrue)
+                    .help("Let the post-pull refresh write the project directory's engine files"),
+            ),
     )
     .subcommand(
         Command::new("check")
@@ -208,11 +212,6 @@ fn deps() -> Command {
                     .action(ArgAction::SetTrue)
                     .help("Release the hold so `upgrade` can advance the dependency again"),
             ),
-    )
-    .subcommand(
-        Command::new("unhold")
-            .about("Release a hold so `upgrade` can advance the dependency again")
-            .arg(one("name", "The dependency")),
     )
 }
 

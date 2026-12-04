@@ -1,4 +1,4 @@
-//! `deps list`, `deps hold` and `deps unhold`.
+//! `deps list`, `deps hold` and `deps hold --undo`.
 
 use deps::address::same_repository;
 use deps::reference::RemoteRef;
@@ -83,7 +83,7 @@ impl Deps {
             .filter(|identity| lock.entries.contains_key(identity))
     }
 
-    /// `deps hold` (`held`) and `deps unhold`: freeze one locked dependency
+    /// `deps hold` (`held`) and `deps hold --undo`: freeze one locked dependency
     /// against `upgrade`, or release it. A hold is local policy: it edits the
     /// lock, not the bundle. Naming a bundle of this project holds nothing,
     /// and says so; naming nothing at all is refused.
@@ -99,7 +99,7 @@ impl Deps {
         held: bool,
         notices: &mut Vec<Notice>,
     ) -> Result<HoldResult, AppError> {
-        let verb = if held { "hold" } else { "unhold" };
+        let verb = if held { "hold" } else { "release" };
         let (mut lock, text) = self.lock()?;
         let registry = self
             .registry()

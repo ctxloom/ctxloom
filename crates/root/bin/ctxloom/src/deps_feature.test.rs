@@ -3,8 +3,8 @@
 //! included (the project refresh, which is S9's materialize). Each test names
 //! its scenario. A scenario outline's Examples rows are the `FORMATS` loop.
 //!
-//! plan supersedes Go: where a scenario reads `materialize dev --target out
-//! --backend claude-code` and its `out/CLAUDE.md`, the context is read from
+//! plan supersedes Go: where a scenario reads `materialize dev --to out
+//! --engine claude-code` and its `out/CLAUDE.md`, the context is read from
 //! `context assemble -p dev` (materialize is S9, plan 8.2).
 
 use super::super::library::{entries, reports_as};
@@ -329,7 +329,7 @@ fn test_an_upgrade_names_each_dependency_it_drops_from_the_lock() {
     world.run(&["remote", "default", "origin"]).succeeds();
     world.profile_including("dev", &[("origin", "demo"), ("other", "demo")]);
     world.run(&["deps", "pull"]).succeeds();
-    // profile modify dev --remove-bundle other/demo
+    // profile edit dev --remove-bundle other/demo
     world.profile_including("dev", &[("origin", "demo")]);
     world
         .run(&["deps", "upgrade", "--yes", "--format", "text"])
@@ -436,11 +436,11 @@ fn test_a_first_pin_shows_everything_the_bundle_brings_in_executables_included()
 fn test_a_pull_never_moves_an_existing_pin_even_when_its_constraint_changed() {
     let mut world = World::pulled_dev();
     world.advances("origin");
-    // profile modify dev --remove-bundle origin/demo --add-bundle origin/demo@main
+    // profile edit dev --remove-bundle origin/demo --add-bundle origin/demo@main
     let pinned = format!("{}@main", world.reference("origin", "demo"));
     world.write_profile("dev", &[pinned]);
     world
-        .run(&["deps", "pull", "--force", "--format", "text"])
+        .run(&["deps", "pull", "--reinstall", "--format", "text"])
         .succeeds()
         .contains("the manifest now asks for main; the pin stays at")
         .contains("ctxloom deps upgrade --yes")
@@ -468,7 +468,7 @@ fn test_a_held_dependency_s_content_survives_even_a_forced_pull() {
     let mut world = World::pulled_dev();
     world.run(&["deps", "hold", "origin/demo"]).succeeds();
     world.advances("origin");
-    world.run(&["deps", "pull", "--force"]).succeeds();
+    world.run(&["deps", "pull", "--reinstall"]).succeeds();
     assert!(world.lock().contains("held: true"), "{}", world.lock());
     let context = assembled(&world);
     assert!(context.contains("Demo fragment content."), "{context}");
@@ -481,7 +481,9 @@ fn test_unholding_lets_the_pin_move_again() {
     let mut world = World::pulled_dev();
     world.run(&["deps", "hold", "origin/demo"]).succeeds();
     world.advances("origin");
-    world.run(&["deps", "unhold", "origin/demo"]).succeeds();
+    world
+        .run(&["deps", "hold", "origin/demo", "--undo"])
+        .succeeds();
     world
         .run(&["deps", "upgrade", "--yes", "--format", "text"])
         .succeeds()
@@ -532,7 +534,9 @@ fn test_a_pull_and_a_hold_round_trip_leave_the_lockfile_byte_identical() {
     assert_eq!(world.lock(), first, "a second pull rewrites nothing");
     world.run(&["deps", "hold", "origin/demo"]).succeeds();
     assert_ne!(world.lock(), first, "a hold is recorded");
-    world.run(&["deps", "unhold", "origin/demo"]).succeeds();
+    world
+        .run(&["deps", "hold", "origin/demo", "--undo"])
+        .succeeds();
     assert_eq!(world.lock(), first, "an unhold restores the bytes");
 }
 
@@ -562,7 +566,7 @@ fn test_a_corrupt_lockfile_is_refused_and_never_overwritten() {
 
 // deps.feature: Rule "Pull writes the project's engine files only with --yes"
 
-// Scenario: A pull without --yes installs the closure and leaves the project's
+// Scenario: A pull without --materialize installs the closure and leaves the project's
 // engine files alone
 #[test]
 fn test_a_pull_without_yes_installs_the_closure_and_leaves_the_projects_engine_files_alone() {
@@ -573,7 +577,7 @@ fn test_a_pull_without_yes_installs_the_closure_and_leaves_the_projects_engine_f
     let ran = world.run(&["deps", "pull", "--format", "text"]);
     ran.succeeds()
         .contains("Project refresh skipped")
-        .contains("ctxloom deps pull --yes")
+        .contains("ctxloom deps pull --materialize")
         .contains("ctxloom materialize --yes");
     assert!(world.lock().contains("//bundles/demo"));
     world
@@ -581,12 +585,12 @@ fn test_a_pull_without_yes_installs_the_closure_and_leaves_the_projects_engine_f
         .file_contains(".claude/settings.json", "SessionStart");
 }
 
-// Scenario: A pull right after a --yes pull has no refresh to skip
+// Scenario: A pull right after a --materialize pull has no refresh to skip
 #[test]
 fn test_a_pull_right_after_a_yes_pull_has_no_refresh_to_skip() {
     let world = World::unpulled_dev();
     world
-        .run(&["deps", "pull", "--yes", "--format", "text"])
+        .run(&["deps", "pull", "--materialize", "--format", "text"])
         .succeeds();
     world
         .run(&["deps", "pull", "--format", "text"])
@@ -611,13 +615,13 @@ fn test_a_refresh_the_project_would_refuse_is_named_with_its_fix_and_the_pull_st
         .contains("fix: ");
 }
 
-// Scenario: A pull with --yes also refreshes the project's engine files
+// Scenario: A pull with --materialize also refreshes the project's engine files
 #[test]
 fn test_a_pull_with_yes_also_refreshes_the_projects_engine_files() {
     let world = World::unpulled_dev();
     world.run(&["materialize", "--yes"]).succeeds();
     world
-        .run(&["deps", "pull", "--yes", "--format", "text"])
+        .run(&["deps", "pull", "--materialize", "--format", "text"])
         .succeeds()
         .lacks("Project refresh skipped");
     // The hooks ride the launch now: the refresh gave back the copy at rest.

@@ -338,7 +338,7 @@ fn materialize(
     if let Some(file) = one(args, "diff") {
         let request = DiffRequest {
             profiles: many(args, "profiles"),
-            engines: many(args, "backend"),
+            engines: many(args, "engine"),
             surfaces,
             release: flag(args, "release"),
             file,
@@ -356,9 +356,9 @@ fn materialize(
     let _ = surfaces;
     let answered = cx.foreign.materialize(v1::MaterializeRequest {
         profiles: many(args, "profiles"),
-        target: one(args, "target").unwrap_or_default(),
+        target: one(args, "to").unwrap_or_default(),
         yes: flag(args, "yes"),
-        backends: many(args, "backend"),
+        backends: many(args, "engine"),
         surfaces: many(args, "surface"),
         release: flag(args, "release"),
         dry_run: flag(args, "dry-run"),

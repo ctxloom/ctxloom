@@ -253,7 +253,7 @@ fn test_a_skills_files_survive_export_and_import_byte_for_byte() {
                 "skill",
                 "export",
                 "vault#skills/reviewer",
-                "-o",
+                "--to",
                 "reviewer.zip",
             ],
             flags,
@@ -317,7 +317,7 @@ fn test_a_skills_files_survive_export_and_import_byte_for_byte() {
             assert!(!project.is_executable(&format!("{LANDED}/skills/reviewer/assets/blob.bin")));
         }
         project.file_is_absent("reviewer.zip.bak");
-        project.run(&["bundle", "view", "landed"]).succeeds();
+        project.run(&["bundle", "show", "landed"]).succeeds();
         let _ = files::fs().remove_file(&project.dir().join("reviewer.zip"));
     }
 }
@@ -339,7 +339,7 @@ fn test_an_exec_bit_on_disk_but_not_in_the_sidecar_does_not_travel() {
             "skill",
             "export",
             "vault#skills/reviewer",
-            "-o",
+            "--to",
             "reviewer.zip",
         ])
         .succeeds();
@@ -365,7 +365,7 @@ fn test_importing_over_an_existing_skill_refuses_and_the_local_edit_survives() {
             "skill",
             "export",
             "vault#skills/reviewer",
-            "-o",
+            "--to",
             "reviewer.zip",
         ])
         .succeeds();
@@ -405,7 +405,7 @@ fn test_export_and_import_refuse_what_they_must_and_write_nothing() {
     let project = project_with_bundles();
     create_reviewer(&project);
     project
-        .run(&["skill", "export", "vault#skills/never", "-o", "never.zip"])
+        .run(&["skill", "export", "vault#skills/never", "--to", "never.zip"])
         .fails()
         .contains("never");
     project.file_is_absent("never.zip");

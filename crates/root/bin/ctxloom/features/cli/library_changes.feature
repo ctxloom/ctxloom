@@ -541,7 +541,7 @@ Feature: library changes — the daemon records what changed in a library, once,
         | write                                                         | path                                         |
         | ctxloom bundle create notes --description "my notes"          | content/bundles/v2/notes/bundle.yaml         |
         | ctxloom fragment create demo#fragments/rules --body "be kind" | content/bundles/v2/demo/fragments/rules.md   |
-        | ctxloom profile create dev --include demo                     | content/bundles/v2/project/profiles/dev.yaml |
+        | ctxloom profile create dev --add-bundle demo                     | content/bundles/v2/project/profiles/dev.yaml |
 
     Scenario: A write where git ignores the library is made
       # new: DRAFT (the library is git-free, owner 2026-11-18): was "refused, naming the rule" (G1, superseded).
@@ -789,7 +789,7 @@ Feature: library changes — the daemon records what changed in a library, once,
       And a profile "dev" with bundle "demo"
       And the project's changes are committed
       And I run "ctxloom bundle list"
-      When I run "ctxloom materialize dev --target . --backend claude-code --yes"
+      When I run "ctxloom materialize dev --to . --engine claude-code --yes"
       And I run "ctxloom bundle list"
       And I run "ctxloom test library-events --format json"
       Then the command succeeds

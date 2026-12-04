@@ -12,7 +12,7 @@ use super::api::{count, item_kind};
 use super::refresh::{self, Skipped};
 use crate::deps::dependency_name;
 
-/// `deps hold` and `deps unhold`: the Dependency after the write (AIP-136),
+/// `deps hold` and `deps hold --undo`: the Dependency after the write (AIP-136),
 /// read from the listing that followed it; a bundle of this project is no
 /// dependency, so nothing (its notice says why).
 pub fn held(parent: &str, held: &HoldResult, listing: &DepsListing) -> v1::Dependency {
@@ -139,7 +139,7 @@ pub fn pulled(
     v1::PullDependenciesResponse {
         applied: (report.status != "empty").then_some(true),
         apply_command: if applies {
-            "ctxloom deps pull --yes".to_string()
+            "ctxloom deps pull --materialize".to_string()
         } else {
             String::new()
         },

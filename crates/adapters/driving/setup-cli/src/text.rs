@@ -118,7 +118,7 @@ pub(crate) fn doctor(report: &Report, all: bool, out: &mut dyn Write) -> io::Res
             out,
             "  [{}] {} {}: {}",
             word(check.status),
-            check.marker,
+            check.check,
             check.name,
             check.detail
         )?;

@@ -20,7 +20,7 @@ pub enum Status {
 /// One row of the report.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct Check {
-    pub marker: String,
+    pub check: String,
     pub name: String,
     pub status: Status,
     pub detail: String,
@@ -30,14 +30,14 @@ pub struct Check {
 }
 
 fn row(
-    marker: &'static str,
+    check: &'static str,
     name: &'static str,
     status: Status,
     detail: &str,
     remedy: &str,
 ) -> Check {
     Check {
-        marker: marker.to_string(),
+        check: check.to_string(),
         name: name.to_string(),
         status,
         detail: detail.to_string(),
@@ -55,7 +55,7 @@ pub fn setup_marker(
     config: Option<&str>,
     refused: Option<(&str, &str)>,
 ) -> Check {
-    const M: &str = "DOCTOR-CHECK-SETUP-MARKER-e5";
+    const M: &str = "project-config";
     const N: &str = "setup and config";
     if let Some((message, fix)) = refused {
         return row(M, N, Status::Fail, message, fix);
@@ -94,7 +94,7 @@ pub fn setup_marker(
 /// longer commits; `bundle push` does, so that is what a missing identity
 /// breaks (the session home's identity is seeded from the same).
 pub fn deps(git_found: bool, identity_known: bool) -> Check {
-    const M: &str = "DOCTOR-CHECK-DEPS-a1";
+    const M: &str = "git-identity";
     const N: &str = "system dependencies";
     if !git_found {
         return row(
@@ -129,7 +129,7 @@ pub fn deps(git_found: bool, identity_known: bool) -> Check {
 /// library's word: a bundle its profiles include that is not there, a
 /// profile nobody has) is a `fail` naming the agent and why.
 pub fn agents(config: Option<&str>, unresolved: &[library_application::AgentUnresolved]) -> Check {
-    const M: &str = "DOCTOR-CHECK-AGENTS-b2";
+    const M: &str = "agents-resolve";
     const N: &str = "agents";
     if !unresolved.is_empty() {
         let detail: Vec<String> = unresolved
@@ -146,7 +146,7 @@ pub fn agents(config: Option<&str>, unresolved: &[library_application::AgentUnre
             .iter()
             .map(|agent| agent.fix.as_str())
             .find(|fix| !fix.is_empty())
-            .unwrap_or("ctxloom agent edit <name> --profiles <profile>");
+            .unwrap_or("ctxloom agent edit <name> --profile <profile>");
         return row(M, N, Status::Fail, &detail.join("; "), fix);
     }
     let Some(Ok(value)) = config.map(angzarr_yaml::parse) else {
@@ -211,7 +211,7 @@ pub fn agents(config: Option<&str>, unresolved: &[library_application::AgentUnre
 /// CLI. A source that is a file alone is a `warn`: the primary session may
 /// run on it, no child can.
 pub fn credentials(layers: &[String], auth: &Auth) -> Check {
-    const M: &str = "DOCTOR-CHECK-CREDENTIALS-m5";
+    const M: &str = "credentials";
     const N: &str = "credentials";
     let engines =
         library::config::engines::engines_in_use(&library::config::engines::merged(layers));
@@ -290,7 +290,7 @@ pub fn credentials(layers: &[String], auth: &Auth) -> Check {
 /// `VERSION-c3`.
 pub fn version(version: &str) -> Check {
     row(
-        "DOCTOR-CHECK-VERSION-c3",
+        "version",
         "version",
         Status::Ok,
         &format!("ctxloom {version}"),
@@ -301,7 +301,7 @@ pub fn version(version: &str) -> Check {
 /// `HOOKS-TRUST-d4`: whether ctxloom's hooks (by `ctxloom` or by `name`, the
 /// running binary's file name) are registered with the engine.
 pub fn hooks(settings: &[(String, String)], name: &str) -> Check {
-    const M: &str = "DOCTOR-CHECK-HOOKS-TRUST-d4";
+    const M: &str = "hooks-registered";
     const N: &str = "hooks";
     let registered = settings
         .iter()
@@ -330,7 +330,7 @@ pub fn hooks(settings: &[(String, String)], name: &str) -> Check {
 /// And the other half: ctxloom's private state that git can see
 /// (`unignored`, the patterns no ignore file covers).
 pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
-    const M: &str = "DOCTOR-CHECK-GITIGNORE-f6";
+    const M: &str = "gitignore";
     const N: &str = ".gitignore posture";
     let blanket = text
         .unwrap_or_default()
@@ -385,7 +385,7 @@ pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
 /// is read yet (S9 ports the records): the remedy is the by-hand one.
 /// ctxloom is `ctxloom` or `name`, the running binary's file name.
 pub fn mcp_invocation(files: &[(String, String)], name: &str) -> Check {
-    const M: &str = "DOCTOR-CHECK-MCP-INVOCATION-g7";
+    const M: &str = "mcp-invocation";
     const N: &str = "MCP invocation";
     let bad: Vec<&str> = files
         .iter()
@@ -417,7 +417,7 @@ pub fn mcp_invocation(files: &[(String, String)], name: &str) -> Check {
 /// `STALE-HOOKS-n5`: hook entries running a `ctxloom hook` subcommand this
 /// ctxloom does not have: the Go-era ones, once Go ctxloom is retired.
 pub fn stale_hooks(stale: &[(String, Stale)]) -> Check {
-    const M: &str = "DOCTOR-CHECK-STALE-HOOKS-n5";
+    const M: &str = "stale-hooks";
     const N: &str = "stale hook entries";
     let Some((file, first)) = stale.first() else {
         return row(
@@ -446,7 +446,7 @@ pub fn go_era_hooks(entries: &[(String, Stale)]) -> Vec<Check> {
         .iter()
         .map(|(file, entry)| {
             row(
-                "DOCTOR-CHECK-GO-ERA-HOOK-n6",
+                "go-era-hooks",
                 "Go-era hook",
                 Status::Info,
                 &format!(
@@ -464,7 +464,7 @@ pub fn go_era_hooks(entries: &[(String, Stale)]) -> Vec<Check> {
 /// warning naming the agent, its engine and each loss. The hook is not run;
 /// nothing else of the agent is.
 pub fn not_carried(losses: &[library_application::AgentLosses]) -> Check {
-    const M: &str = "DOCTOR-CHECK-NOT-CARRIED-r8";
+    const M: &str = "not-carried";
     const N: &str = "what each agent's engine cannot carry";
     if losses.is_empty() {
         return row(
@@ -501,7 +501,7 @@ pub fn not_carried(losses: &[library_application::AgentLosses]) -> Check {
 /// digest recorded) is never used, its original is, and it is a warning
 /// naming each, with the command that distills it again.
 pub fn stale_distilled(stale: &[String]) -> Check {
-    const M: &str = "DOCTOR-CHECK-STALE-DISTILLED-t1";
+    const M: &str = "stale-distilled";
     const N: &str = "every distilled form matches its source";
     if stale.is_empty() {
         return row(
@@ -529,7 +529,7 @@ pub fn stale_distilled(stale: &[String]) -> Check {
 /// refused whole; `found` is each one's message and the move that migrates
 /// it, as the library says them. A warning: every other bundle still runs.
 pub fn sidecars(found: &[(String, String)]) -> Check {
-    const M: &str = "DOCTOR-CHECK-SIDECARS-u4";
+    const M: &str = "sidecars";
     const N: &str = "every bundle's metadata is where ctxloom reads it";
     if found.is_empty() {
         return row(
@@ -558,7 +558,7 @@ pub fn sidecars(found: &[(String, String)]) -> Check {
 pub fn companions(
     asked: &library_application::Outcome<Vec<library_application::CompanionInit>>,
 ) -> Check {
-    const M: &str = "DOCTOR-CHECK-COMPANIONS-m4";
+    const M: &str = "companions";
     const N: &str = "registered companions";
     let answered: Vec<&str> = asked
         .result
@@ -606,7 +606,7 @@ pub fn companions(
 /// measured is said unknown, and its command is the safe form, which git
 /// itself refuses where it would lose work. Go: doctorCheckForeignWorktrees.
 pub fn foreign_worktrees(root: Option<&str>, listing: &ForeignListing) -> Check {
-    const M: &str = "DOCTOR-CHECK-FOREIGN-WORKTREES-s9";
+    const M: &str = "foreign-worktrees";
     const N: &str = "worktrees ctxloom did not create";
     let Some(root) = root else {
         return row(M, N, Status::Info, "no project directory to check", "");
@@ -696,7 +696,7 @@ pub fn foreign_worktrees(root: Option<&str>, listing: &ForeignListing) -> Check 
 /// `INGESTION-q7`: the one thing no check can confirm.
 pub fn ingestion() -> Check {
     row(
-        "DOCTOR-CHECK-INGESTION-q7",
+        "engine-ingestion",
         "delivered versus ingested",
         Status::Info,
         "ctxloom writes the context onto the engine's surface, but whether the engine reads it happens in a process ctxloom does not own",

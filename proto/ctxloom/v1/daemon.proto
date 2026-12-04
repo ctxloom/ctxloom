@@ -589,7 +589,7 @@ service Ctxloom {
   rpc DeleteRemote(DeleteRemoteRequest) returns (DeleteRemoteResponse) {
     option (google.api.method_signature) = "name,etag";
   }
-  // `remote default [r] [--clear]`.
+  // `remote default [r] [--unset]`.
   rpc SetDefaultRemote(SetDefaultRemoteRequest) returns (SetDefaultRemoteResponse);
   // (-- endregion --)
 
@@ -600,7 +600,7 @@ service Ctxloom {
   }
   // AIP-136: a resource-based custom method answers the resource.
   rpc HoldDependency(HoldDependencyRequest) returns (Dependency);
-  // `deps unhold`, `deps hold --undo`: the dependency, released.
+  // `deps hold --undo`: the dependency, released.
   rpc ReleaseDependency(ReleaseDependencyRequest) returns (Dependency);
   // `deps pull` (step 10c U4, protos.md §1.2): planned where the caller
   // stands, git run in its environment, then made as ONE retryable

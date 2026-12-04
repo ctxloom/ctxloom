@@ -237,24 +237,21 @@ fn test_a_set_that_would_leave_two_targets_is_refused_and_saves_nothing() {
         .contains("bundle not found: nodemo");
 }
 
-// mcp.feature: Scenario: A client pointed at the bare noun is told there is no
-// stdio server to point at
+// mcp.feature: Scenario Outline: The bare noun lists the servers a project
+// registers
 #[test]
-fn test_a_client_pointed_at_the_bare_noun_is_told_there_is_no_stdio_server_to_point_at() {
-    let project = Project::initialized();
-    let ran = project.run(&["mcp"]);
-    ran.fails()
-        .contains("no stdio MCP server")
-        .contains("session's endpoint");
-}
-
-// mcp.feature: Scenario: Asking the bare noun for JSON is refused and points
-// at the listing leaf
-#[test]
-fn test_asking_the_bare_noun_for_json_is_refused_and_points_at_the_listing_leaf() {
-    let project = Project::initialized();
+fn test_the_bare_noun_lists_what_mcp_server_list_lists() {
+    let project = Project::initialized().on_gos_catalog();
+    project.bundle("demo");
     project
-        .run(&["--format", "json", "mcp"])
-        .fails()
-        .contains("ctxloom mcp server list");
+        .run(&["bundle", "edit", "demo", "--add-mcp-server", "tree-sitter"])
+        .succeeds();
+    let bare = project.run(&["mcp", "--format", "json"]);
+    let listed = project.run(&["mcp", "server", "list", "--format", "json"]);
+    assert_eq!(bare.succeeds().stdout, listed.succeeds().stdout);
+    for format in ["json", "text"] {
+        let bare = project.run(&["mcp", "--format", format]);
+        let listed = project.run(&["mcp", "server", "list", "--format", format]);
+        assert_eq!(bare.succeeds().stdout, listed.succeeds().stdout, "{format}");
+    }
 }

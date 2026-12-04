@@ -398,7 +398,7 @@ impl Project {
     }
 
     /// Go's `a profile "<name>" with bundle "<bundle>"`: the file
-    /// `profile create <name> --include <bundle> -d "acceptance fixture
+    /// `profile create <name> --add-bundle <bundle> -d "acceptance fixture
     /// profile"` writes, in the project bundle.
     pub(crate) fn profile(&self, name: &str, bundle: &str) {
         self.write(

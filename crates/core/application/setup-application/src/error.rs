@@ -25,9 +25,9 @@ pub enum SetupError {
         cause: Box<dyn Diagnostic>,
         exit: Exit,
     },
-    /// `materialize` with no `--target` and no `--yes`.
+    /// `materialize` with no `--to` and no `--yes`.
     NoTarget { engines: String, dir: String },
-    /// A `--target` that is a file.
+    /// A `--to` that is a file.
     TargetNotDirectory { path: String },
     /// A request that contradicts itself.
     Request { detail: String },

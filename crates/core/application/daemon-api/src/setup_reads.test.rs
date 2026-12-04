@@ -61,7 +61,7 @@ impl SetupReads for Told {
         Ok(match ask {
             SetupRead::Doctor { .. } => SetupAnswer::Doctor(v1::RunDoctorResponse {
                 checks: vec![v1::DoctorCheck {
-                    marker: dir.to_string(),
+                    check: dir.to_string(),
                     ..v1::DoctorCheck::default()
                 }],
                 ..v1::RunDoctorResponse::default()
@@ -117,7 +117,7 @@ async fn each_setup_read_is_answered_where_the_caller_stands() {
         })
         .await
         .unwrap();
-    assert_eq!(doctor.checks[0].marker, "/work/a");
+    assert_eq!(doctor.checks[0].check, "/work/a");
     let auth = api
         .get_auth_status(v1::GetAuthStatusRequest {
             project: "users/me".to_string(),

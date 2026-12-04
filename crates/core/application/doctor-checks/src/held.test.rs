@@ -36,7 +36,7 @@ fn hold(name: &str, facts: u64, stamps: &[&str], ago: i64) -> HoldSummary {
 #[test]
 fn nothing_held_is_ok() {
     let row = held_facts(&Ok(Vec::new()), OWN, NOW);
-    assert_eq!(row.marker, MARKER);
+    assert_eq!(row.check, MARKER);
     assert_eq!(row.status, Status::Ok);
     assert!(row.detail.contains("no fact is held"), "{}", row.detail);
     assert!(row.remedy.is_empty());

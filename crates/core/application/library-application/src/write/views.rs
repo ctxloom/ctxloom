@@ -293,7 +293,7 @@ pub struct ProfileCreated {
     pub path: String,
 }
 
-/// `profile modify` (text only).
+/// `profile edit` (text only).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileModified {
     pub name: String,

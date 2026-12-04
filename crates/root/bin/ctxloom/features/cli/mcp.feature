@@ -25,7 +25,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
     # command's own executable is asserted beside the name.
     Scenario: Alice's team bundle registers a shared MCP server
       Given Carol's team profile carries a shared fragment, command, MCP server, and hook
-      And I run "ctxloom agent create dev --profiles team"
+      And I run "ctxloom agent create dev --profile team"
       And I run "ctxloom agent default dev"
       When I run "ctxloom mcp server list"
       Then the command succeeds
@@ -281,33 +281,24 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
         | engine      |
         | claude-code |
 
-  Rule: The bare noun answers a person and refuses a protocol client
+  Rule: The bare noun lists, as every bare noun does
 
-    `ctxloom mcp` on its own lists the MCP servers this project registers, the
-    way every other noun answers its own bare form. A caller that is NOT a
-    person at a terminal is almost always an engine that has opened a pipe and
-    is waiting for JSON-RPC, and a server listing written into that pipe is
-    indistinguishable from a hang: nothing frames, nothing errors, the session
-    comes up with no ctxloom tools and no cause named anywhere. So off a
-    terminal the bare noun refuses, and says what IS the server: the running
-    session's endpoint — no ctxloom command speaks the protocol.
+    `ctxloom mcp` on its own lists the MCP servers this project registers,
+    exactly what `ctxloom mcp server list` lists. ctxloom has no stdio MCP
+    server to point a client at (its own server is the running session's
+    endpoint), so nothing here answers a protocol client: the bare noun is a
+    listing for a person or a script, in either format.
 
-    # Every command in this suite is a subprocess on pipes, which IS the
-    # machine side — the harness has no terminal to offer. The human half, the
-    # listing itself, is driven in internal/adapters/cli's mcp_bare_test.go, where the
-    # terminal predicate can be presented either way.
-    Scenario: A client pointed at the bare noun is told there is no stdio server to point at
-      Given an initialized ctxloom project
-      When I run "ctxloom mcp"
-      Then the command fails
-      And the output contains "no stdio MCP server"
-      And the output contains "session's endpoint"
+    Scenario Outline: The bare noun lists the servers a project registers
+      Given Carol's team profile carries a shared fragment, command, MCP server, and hook
+      And I run "ctxloom agent create dev --profile team"
+      And I run "ctxloom agent default dev"
+      When I run "ctxloom mcp <flags>"
+      Then the command succeeds
+      And the output reports "mcp_servers[name$=/mcpServers/toolserver].command" as "j000400-mcp-tool-9e1b52"
 
-    # The shape a script reaches for next. Asking for JSON does not make a
-    # listing safe to hand a caller that wanted a protocol stream, so the
-    # refusal holds and names the leaf that produces the servers as data.
-    Scenario: Asking the bare noun for JSON is refused and points at the listing leaf
-      Given an initialized ctxloom project
-      When I run "ctxloom --format json mcp"
-      Then the command fails
-      And the output contains "ctxloom mcp server list"
+      @json-default
+      Examples:
+        | flags         |
+        |               |
+        | --format json |

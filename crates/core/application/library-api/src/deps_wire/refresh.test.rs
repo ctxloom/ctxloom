@@ -44,7 +44,9 @@ fn test_the_message_carries_the_reason_and_fix_of_a_refused_kind() {
         engine.refused_kinds[0].reason,
         "aborting project refresh: not json"
     );
-    assert!(engine.refused_kinds[0].fix.contains("deps pull --yes"));
+    assert!(engine.refused_kinds[0]
+        .fix
+        .contains("deps pull --materialize"));
     assert_eq!(message.target, "/p");
 }
 

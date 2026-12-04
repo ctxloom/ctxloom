@@ -267,7 +267,7 @@ fn item_line(
     writeln!(out)
 }
 
-/// `bundle view`.
+/// `bundle show`.
 pub fn bundle_view(
     out: &mut dyn Write,
     notes: &mut Notes,

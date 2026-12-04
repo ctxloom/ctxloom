@@ -57,7 +57,7 @@ fn test_creating_a_profile_writes_its_definition_and_it_is_listed_back() {
                 "profile",
                 "create",
                 "dev",
-                "--include",
+                "--add-bundle",
                 "demo",
                 "-d",
                 "day-to-day-work",
@@ -104,7 +104,7 @@ fn test_create_says_what_it_wrote_and_refuses_what_it_must() {
         "profile",
         "create",
         "base",
-        "--include",
+        "--add-bundle",
         "demo",
         "-d",
         "base d",
@@ -123,9 +123,9 @@ fn test_create_says_what_it_wrote_and_refuses_what_it_must() {
         "profile",
         "create",
         "dev",
-        "--parent",
+        "--add-parent",
         "base",
-        "--include",
+        "--add-bundle",
         "demo",
         "-d",
         "day-to-day-work",
@@ -143,7 +143,7 @@ fn test_create_says_what_it_wrote_and_refuses_what_it_must() {
             "profile",
             "create",
             "only-parent",
-            "--parent",
+            "--add-parent",
             "base",
             "--format",
             "text",
@@ -152,15 +152,15 @@ fn test_create_says_what_it_wrote_and_refuses_what_it_must() {
         .contains("Created profile \"only-parent\" with parents: base\n");
     let before = project.tree(PROFILES);
     project
-        .run(&["profile", "create", "dev", "--include", "demo"])
+        .run(&["profile", "create", "dev", "--add-bundle", "demo"])
         .fails()
         .contains("profile \"dev\" already exists");
     project
-        .run(&["profile", "create", "bad#name", "--include", "demo"])
+        .run(&["profile", "create", "bad#name", "--add-bundle", "demo"])
         .fails()
         .contains("a bundle profile is addressed as <bundle>#profiles/<name>");
     project
-        .run(&["profile", "create", "a/b", "--include", "demo"])
+        .run(&["profile", "create", "a/b", "--add-bundle", "demo"])
         .fails()
         .contains("a profile name is a single path segment");
     project
@@ -168,7 +168,7 @@ fn test_create_says_what_it_wrote_and_refuses_what_it_must() {
             "profile",
             "create",
             "x",
-            "--include",
+            "--add-bundle",
             "demo",
             "--llm",
             "zzz",
@@ -185,7 +185,7 @@ fn test_create_says_what_it_wrote_and_refuses_what_it_must() {
             "profile",
             "create",
             "dev9",
-            "--include",
+            "--add-bundle",
             "demo",
             "--format",
             "json",
@@ -229,7 +229,7 @@ fn test_a_profile_that_names_neither_a_bundle_nor_a_parent_is_refused() {
     let project = Project::initialized().on_gos_catalog();
     project.bundle("demo");
     project
-        .run(&["profile", "create", "dev", "--include", "demo"])
+        .run(&["profile", "create", "dev", "--add-bundle", "demo"])
         .succeeds();
     project.file_is_absent(&format!("{PROFILES}/hollow.yaml"));
     assert!(project.exists(DEV_YAML));
@@ -246,16 +246,16 @@ fn test_a_profile_that_names_neither_a_bundle_nor_a_parent_is_refused() {
 fn test_inheriting_from_a_profile_that_does_not_exist_is_refused_at_creation() {
     let project = demo_and_dev();
     project
-        .run(&["profile", "create", "base", "--include", "demo"])
+        .run(&["profile", "create", "base", "--add-bundle", "demo"])
         .succeeds();
     project
         .run(&[
             "profile",
             "create",
             "good",
-            "--parent",
+            "--add-parent",
             "base",
-            "--include",
+            "--add-bundle",
             "demo",
         ])
         .succeeds();
@@ -265,9 +265,9 @@ fn test_inheriting_from_a_profile_that_does_not_exist_is_refused_at_creation() {
             "profile",
             "create",
             "dev2",
-            "--parent",
+            "--add-parent",
             "no-such-base",
-            "--include",
+            "--add-bundle",
             "demo",
         ])
         .fails()
@@ -287,7 +287,7 @@ fn test_a_bundle_is_attached_to_a_profile_and_detached_again_and_the_assembled_c
     project.bundle("demo");
     project.fragment("demo", "testing");
     project.profile("dev", "demo");
-    let ran = project.run(&["profile", "modify", "dev", "--add-bundle", "house-style"]);
+    let ran = project.run(&["profile", "edit", "dev", "--add-bundle", "house-style"]);
     ran.succeeds();
     assert_eq!(
         ran.stdout,
@@ -297,7 +297,7 @@ fn test_a_bundle_is_attached_to_a_profile_and_detached_again_and_the_assembled_c
     assert!(attached.contains("FRAGMENT-BODY-house-rules"), "{attached}");
     assert!(attached.contains("FRAGMENT-BODY-testing"), "{attached}");
     project
-        .run(&["profile", "modify", "dev", "--remove-bundle", "house-style"])
+        .run(&["profile", "edit", "dev", "--remove-bundle", "house-style"])
         .succeeds()
         .contains("removed bundle: house-style");
     let detached = assembled(&project, "dev");
@@ -324,9 +324,9 @@ fn test_a_parent_profiles_content_is_inherited_and_detaching_the_parent_takes_it
                 "profile",
                 "create",
                 "dev",
-                "--parent",
+                "--add-parent",
                 "base",
-                "--include",
+                "--add-bundle",
                 "demo",
                 "-d",
                 "day-to-day-work",
@@ -349,7 +349,7 @@ fn test_a_parent_profiles_content_is_inherited_and_detaching_the_parent_takes_it
         );
         assert!(inherited.contains("FRAGMENT-BODY-testing"), "{inherited}");
         project
-            .run(&["profile", "modify", "dev", "--remove-parent", "base"])
+            .run(&["profile", "edit", "dev", "--remove-parent", "base"])
             .succeeds();
         let standalone = assembled(&project, "dev");
         assert!(
@@ -382,10 +382,6 @@ fn test_edit_with_flags_patches_the_profile_without_an_editor() {
 fn test_a_modify_that_was_told_to_change_nothing_says_so() {
     let project = demo_and_dev();
     let before = project.tree(PROFILES);
-    project
-        .run(&["profile", "modify", "dev"])
-        .succeeds()
-        .contains("No changes made.");
     project.file_contains(DEV_YAML, "- demo");
     // Flags that restate what is there, or take out what is not, change
     // nothing either.
@@ -393,25 +389,25 @@ fn test_a_modify_that_was_told_to_change_nothing_says_so() {
         vec!["--add-bundle", "demo"],
         vec!["--remove-bundle", "nope"],
         vec!["--remove-parent", "nope"],
-        vec!["--include-fragment", "nope"],
-        vec!["--include-mcp", "nope"],
+        vec!["--unmask", "demo#fragments/nope"],
+        vec!["--unmask", "demo#mcp/nope"],
     ] {
-        let mut all = vec!["profile", "modify", "dev"];
+        let mut all = vec!["profile", "edit", "dev"];
         all.extend(args);
         let ran = project.run(&all);
         assert_eq!(ran.stdout, "No changes made.\n", "{all:?}");
     }
     assert_eq!(project.tree(PROFILES), before);
     project
-        .run(&["profile", "modify", "nosuch", "-d", "x"])
+        .run(&["profile", "edit", "nosuch", "-d", "x"])
         .fails()
         .contains("profile not found: nosuch");
     project
-        .run(&["profile", "modify", "dev", "--add-parent", "nosuch"])
+        .run(&["profile", "edit", "dev", "--add-parent", "nosuch"])
         .fails()
         .contains("parent profile \"nosuch\" not found");
     project
-        .run(&["profile", "modify", "dev", "--llm", "zzz"])
+        .run(&["profile", "edit", "dev", "--llm", "zzz"])
         .fails()
         .contains("--llm");
     assert_eq!(
@@ -431,7 +427,7 @@ fn test_a_fragment_is_masked_out_of_the_assembled_context_and_let_back_in() {
     project.profile("dev", "demo");
     assert!(assembled(&project, "dev").contains("FRAGMENT-BODY-testing"));
     project
-        .run(&["profile", "modify", "dev", "--exclude-fragment", "testing"])
+        .run(&["profile", "edit", "dev", "--mask", "demo#fragments/testing"])
         .succeeds()
         .contains("added exclude fragment: testing");
     project.file_contains(DEV_YAML, "exclude_fragments");
@@ -439,7 +435,13 @@ fn test_a_fragment_is_masked_out_of_the_assembled_context_and_let_back_in() {
     assert!(!masked.contains("FRAGMENT-BODY-testing"), "{masked}");
     assert!(masked.contains("Add your content here."), "{masked}");
     project
-        .run(&["profile", "modify", "dev", "--include-fragment", "testing"])
+        .run(&[
+            "profile",
+            "edit",
+            "dev",
+            "--unmask",
+            "demo#fragments/testing",
+        ])
         .succeeds()
         .contains("removed exclude fragment: testing");
     assert!(assembled(&project, "dev").contains("FRAGMENT-BODY-testing"));
@@ -457,20 +459,20 @@ fn test_an_mcp_server_is_masked_out_of_the_registry_and_let_back_in() {
             "bundle",
             "edit",
             "demo",
-            "--add-mcp",
+            "--add-mcp-server",
             "tree-sitter",
-            "--add-mcp",
+            "--add-mcp-server",
             "thinker",
         ])
         .succeeds();
     project.profile("dev", "demo");
     project
-        .run(&["profile", "modify", "dev", "--exclude-mcp", "tree-sitter"])
+        .run(&["profile", "edit", "dev", "--mask", "demo#mcp/tree-sitter"])
         .succeeds()
         .contains("added exclude mcp: tree-sitter");
     project.file_contains(DEV_YAML, "exclude_mcp:\n  - tree-sitter\n");
     project
-        .run(&["profile", "modify", "dev", "--include-mcp", "tree-sitter"])
+        .run(&["profile", "edit", "dev", "--unmask", "demo#mcp/tree-sitter"])
         .succeeds()
         .contains("removed exclude mcp: tree-sitter");
     project.file_lacks(DEV_YAML, "exclude_mcp");
@@ -521,7 +523,7 @@ fn test_the_description_can_be_set_by_flag_instead() {
         let project = demo_and_dev();
         project.file_contains(DEV_YAML, "acceptance fixture profile");
         project
-            .run(&["profile", "modify", "dev", "-d", "updated-desc"])
+            .run(&["profile", "edit", "dev", "-d", "updated-desc"])
             .succeeds();
         project
             .file_contains(DEV_YAML, "updated-desc")
@@ -543,7 +545,7 @@ fn test_a_profile_has_no_preferred_engine_any_more() {
     let project = demo_and_dev();
     let before = project.tree(PROFILES);
     project
-        .run(&["profile", "modify", "dev", "--llm", "big"])
+        .run(&["profile", "edit", "dev", "--llm", "big"])
         .fails()
         .contains("--llm");
     assert_eq!(project.tree(PROFILES), before);
@@ -572,18 +574,18 @@ fn test_modify_names_each_change_and_leaves_the_rest_of_the_file_alone() {
     project.write(&format!("{PROFILES}/dev3.yaml"), "bundles:\n  - demo\n");
     let ran = project.run(&[
         "profile",
-        "modify",
+        "edit",
         "dev",
         "--add-bundle",
         "demo2",
         "--add-bundle",
         "demo3",
-        "--exclude-fragment",
-        "f1",
-        "--exclude-fragment",
-        "f2",
-        "--exclude-mcp",
-        "m1",
+        "--mask",
+        "demo#fragments/f1",
+        "--mask",
+        "demo#fragments/f2",
+        "--mask",
+        "demo#mcp/m1",
         "--add-parent",
         "dev3",
     ]);
@@ -596,16 +598,16 @@ fn test_modify_names_each_change_and_leaves_the_rest_of_the_file_alone() {
     project.file_contains(DEV_YAML, "  - demo # the base");
     let ran = project.run(&[
         "profile",
-        "modify",
+        "edit",
         "dev",
         "--remove-bundle",
         "demo2",
         "--remove-parent",
         "dev3",
-        "--include-fragment",
-        "f1",
-        "--include-mcp",
-        "m1",
+        "--unmask",
+        "demo#fragments/f1",
+        "--unmask",
+        "demo#mcp/m1",
         "-d",
         "new d",
     ]);
@@ -620,7 +622,7 @@ fn test_modify_names_each_change_and_leaves_the_rest_of_the_file_alone() {
         .file_lacks(DEV_YAML, "demo2")
         .file_contains(DEV_YAML, "  - f2");
     project
-        .run(&["profile", "modify", "dev", "--format", "json", "-d", "x"])
+        .run(&["profile", "edit", "dev", "--format", "json", "-d", "x"])
         .succeeds()
         .contains("\"changes\"");
     // OD-40: json asked for by name is `UpdateProfileResponse`.
@@ -634,7 +636,7 @@ fn test_modify_names_each_change_and_leaves_the_rest_of_the_file_alone() {
 fn test_export_remove_and_re_import_a_profile() {
     for flags in FORMATS {
         let project = demo_and_dev();
-        let exported = project.run(&["profile", "export", "dev", "pexport"]);
+        let exported = project.run(&["profile", "export", "dev", "--to", "pexport"]);
         exported.succeeds();
         assert_eq!(
             exported.stdout,
@@ -682,10 +684,10 @@ fn test_export_remove_and_re_import_a_profile() {
 fn test_importing_over_an_existing_profile_refuses_and_the_local_edit_survives() {
     let project = demo_and_dev();
     project
-        .run(&["profile", "export", "dev", "pexport"])
+        .run(&["profile", "export", "dev", "--to", "pexport"])
         .succeeds();
     project
-        .run(&["profile", "modify", "dev", "-d", "LOCAL-EDIT-MARKER"])
+        .run(&["profile", "edit", "dev", "-d", "LOCAL-EDIT-MARKER"])
         .succeeds();
     let before = project.tree(PROFILES);
     project
@@ -708,7 +710,7 @@ fn test_importing_over_an_existing_profile_refuses_and_the_local_edit_survives()
 fn test_export_and_import_refuse_what_they_must() {
     let project = demo_and_dev();
     project
-        .run(&["profile", "export", "nosuch", "out"])
+        .run(&["profile", "export", "nosuch", "--to", "out"])
         .fails()
         .contains("profile not found: nosuch");
     project.run(&["profile", "export", "dev"]).fails();
@@ -735,7 +737,7 @@ fn test_export_carries_the_definition() {
     project.fragment("demo", "testing");
     project.profile("dev", "demo");
     project
-        .run(&["profile", "export", "dev", "definition"])
+        .run(&["profile", "export", "dev", "--to", "definition"])
         .succeeds();
     project
         .file_contains("definition/dev.yaml", "bundles:")
@@ -837,7 +839,7 @@ fn test_the_profile_rm_alias_previews_and_destroys_exactly_as_remove_does() {
             assert_eq!(reports_as(&ran.json(), "applied"), "false");
         }
         project.file_contains(DEV_YAML, "- demo");
-        project.run(&["profile", "del", "dev", "--yes"]).succeeds();
+        project.run(&["profile", "rm", "dev", "--yes"]).succeeds();
         project.file_is_absent(DEV_YAML);
     }
 }

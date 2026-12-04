@@ -1,6 +1,6 @@
 //! Acceptance: what reclaims a session's HOLD (s4-Q14, unit H4), through the
 //! real binary: `session remove` warns of the held facts it discards (owner
-//! H-Q8 (a)), doctor reports what is held (`DOCTOR-CHECK-HELD-FACTS-h1`),
+//! H-Q8 (a)), doctor reports what is held (`held-facts`),
 //! and `clean` never takes a hold (it is no cache).
 //!
 //! The hold is written as a hook writes it, through fact-spool, under the
@@ -19,7 +19,7 @@ use crate::tests::files;
 
 const HARP: &str = "amber-swift-owl";
 const NEWER: &str = "v99.0.0-abcdef0";
-const MARKER: &str = "DOCTOR-CHECK-HELD-FACTS-h1";
+const MARKER: &str = "held-facts";
 
 /// A home with an ended session, its lock free, past its retention.
 fn ended() -> Env {
@@ -108,7 +108,7 @@ fn held_row(env: &Env) -> Value {
         .as_array()
         .expect("checks")
         .iter()
-        .find(|c| c["marker"] == MARKER)
+        .find(|c| c["check"] == MARKER)
         .unwrap_or_else(|| panic!("no {MARKER} row: {}", ran.said()))
         .clone()
 }

@@ -557,7 +557,7 @@ fn test_remote_default_sets_clears_and_wants_a_name() {
         "Set default remote to: origin\n"
     );
     assert_eq!(
-        go(&fx, &["remote", "default", "--clear"], TEXT).ok().out,
+        go(&fx, &["remote", "default", "--unset"], TEXT).ok().out,
         "Cleared default remote.\n"
     );
     assert_eq!(
@@ -565,7 +565,7 @@ fn test_remote_default_sets_clears_and_wants_a_name() {
         serde_json::json!({"remote": named("remotes/origin"), "applied": true})
     );
     assert_eq!(
-        go(&fx, &["remote", "default", "--clear"], JSON).json(),
+        go(&fx, &["remote", "default", "--unset"], JSON).json(),
         serde_json::json!({"applied": true})
     );
     assert_eq!(
@@ -883,14 +883,14 @@ fn test_deps_pull_text_says_what_it_installed_kept_and_removed() {
         again.ok().out,
         "\nDependencies (1):\n  Skipped (kept at their locked commit): 1\n    Pull never moves an existing pin and does not ask upstream whether one could move.\n    Run 'ctxloom deps check' to find out.\n"
     );
-    let forced = go(&fx, &["deps", "pull", "--force"], TEXT);
+    let forced = go(&fx, &["deps", "pull", "--reinstall"], TEXT);
     assert!(
         forced.ok().out.contains("  Reinstalled at their pin: 1\n"),
         "{}",
         forced.out
     );
     assert_eq!(
-        go(&fx, &["deps", "pull", "-f", "--lock=false"], JSON).json()["reconciliation"],
+        go(&fx, &["deps", "pull", "--reinstall", "--lock=false"], JSON).json()["reconciliation"],
         serde_json::Value::Null
     );
 }
@@ -930,7 +930,7 @@ fn test_deps_pull_json_is_each_result_by_its_state_and_the_first_pins() {
     let again = go(&fx, &["deps", "pull"], JSON).json();
     assert_eq!(again["results"][0]["state"], "KEPT", "{again}");
     assert!(again.get("changes").is_none(), "{again}");
-    let forced = go(&fx, &["deps", "pull", "--force"], JSON).json();
+    let forced = go(&fx, &["deps", "pull", "--reinstall"], JSON).json();
     assert_eq!(forced["results"][0]["state"], "REINSTALLED", "{forced}");
     for gone in [
         "status",
@@ -1387,7 +1387,7 @@ fn test_deps_upgrade_names_what_it_drops_what_it_could_not_reach_and_what_is_not
 }
 
 // j001900: `hold --undo` is the toggle's undo (vocabulary: every toggle
-// undoes with `--undo`), and says what `unhold` says.
+// undoes with `--undo`), and says what releasing a hold says.
 #[test]
 fn test_hold_undo_releases_the_hold() {
     let (fx, _) = pulled();
@@ -1435,14 +1435,16 @@ fn test_deps_upgrade_of_one_reference_moves_that_pin() {
 }
 
 #[test]
-fn test_hold_and_unhold_say_what_they_did() {
+fn test_hold_and_hold_undo_say_what_they_did() {
     let (fx, _) = pulled();
     assert_eq!(
         go(&fx, &["deps", "hold", "origin/demo"], TEXT).ok().out,
         "Held \"origin/demo\" at its locked SHA.\n"
     );
     assert_eq!(
-        go(&fx, &["deps", "unhold", "origin/demo"], TEXT).ok().out,
+        go(&fx, &["deps", "hold", "origin/demo", "--undo"], TEXT)
+            .ok()
+            .out,
         "Released hold on \"origin/demo\"; the next 'ctxloom deps upgrade' may advance it.\n"
     );
     // OD-40: HoldDependency and ReleaseDependency answer the Dependency
@@ -1454,7 +1456,7 @@ fn test_hold_and_unhold_say_what_they_did() {
         named(&format!("dependencies/{}", dependency_id(&demo_ref())))
     );
     assert_eq!(held["held"], true);
-    let released = go(&fx, &["deps", "unhold", "origin/demo"], JSON).json();
+    let released = go(&fx, &["deps", "hold", "origin/demo", "--undo"], JSON).json();
     assert_eq!(released["held"], false, "{released}");
     fx.files.author("mine", &[("bundle.yaml", "v: 1\n")]);
     let local = go(&fx, &["deps", "hold", "mine"], TEXT);
@@ -1765,7 +1767,7 @@ fn writing_hooks() -> FakeRefresh {
     }
 }
 
-// deps.feature: A pull without --yes installs the closure and leaves the
+// deps.feature: A pull without --materialize installs the closure and leaves the
 // project's engine files alone
 #[test]
 fn test_a_pull_without_yes_says_what_the_refresh_would_have_written() {
@@ -1776,8 +1778,9 @@ fn test_a_pull_without_yes_says_what_the_refresh_would_have_written() {
     let ran = go_refreshing(&fx, &refresh, &["deps", "pull"], TEXT);
     ran.ok();
     assert!(
-        ran.out
-            .contains("Project refresh skipped: without --yes nothing was written into /project."),
+        ran.out.contains(
+            "Project refresh skipped: without --materialize nothing was written into /project."
+        ),
         "{}",
         ran.out
     );
@@ -1787,7 +1790,7 @@ fn test_a_pull_without_yes_says_what_the_refresh_would_have_written() {
         ran.out
     );
     assert!(
-        ran.out.contains("Apply it with 'ctxloom deps pull --yes', or 'ctxloom materialize --yes --surface hooks'."),
+        ran.out.contains("Apply it with 'ctxloom deps pull --materialize', or 'ctxloom materialize --yes --surface hooks'."),
         "{}",
         ran.out
     );
@@ -1810,22 +1813,27 @@ fn test_a_pull_without_yes_carries_the_skipped_refresh_in_json() {
         skipped["engines"][0],
         serde_json::json!({"engine": named("engines/claude-code"), "written_kinds": ["hooks"]})
     );
-    assert_eq!(json["apply_command"], "ctxloom deps pull --yes");
+    assert_eq!(json["apply_command"], "ctxloom deps pull --materialize");
     assert_eq!(json["results"][0]["state"], "INSTALLED");
 }
 
-// deps.feature: A pull with --yes also refreshes the project's engine files
+// deps.feature: A pull with --materialize also refreshes the project's engine files
 #[test]
 fn test_a_pull_with_yes_asks_for_the_write_and_carries_no_note() {
     let fx = Fixture::new();
     fx.origin("origin", URL);
     fx.profile("dev", &[&demo_ref()]);
     let refresh = writing_hooks();
-    let ran = go_refreshing(&fx, &refresh, &["deps", "pull", "--yes"], TEXT);
+    let ran = go_refreshing(&fx, &refresh, &["deps", "pull", "--materialize"], TEXT);
     ran.ok();
     assert!(!ran.out.contains("Project refresh skipped"), "{}", ran.out);
     assert_eq!(*refresh.asked.lock().unwrap(), [true]);
-    let json = go_refreshing(&fx, &writing_hooks(), &["deps", "pull", "--yes"], JSON);
+    let json = go_refreshing(
+        &fx,
+        &writing_hooks(),
+        &["deps", "pull", "--materialize"],
+        JSON,
+    );
     assert!(json.json().get("skipped_refresh").is_none());
     assert!(json.json().get("apply_command").is_none());
 }
@@ -1841,7 +1849,7 @@ fn test_a_pull_with_yes_whose_refresh_is_refused_exits_20_after_the_pull() {
         refused: Some("hooks".to_string()),
         ..FakeRefresh::default()
     };
-    let ran = go_refreshing(&fx, &refresh, &["deps", "pull", "--yes"], JSON);
+    let ran = go_refreshing(&fx, &refresh, &["deps", "pull", "--materialize"], JSON);
     assert_eq!(ran.refused(), ("deps-application-refresh-aborted", 48));
     assert_eq!(ran.json()["results"][0]["state"], "INSTALLED");
 }

@@ -579,8 +579,8 @@ pub fn bundle_shown(parent: &str, show: &BundleShow) -> v1::Bundle {
     }
 }
 
-/// `bundle view <bundle>`: the `Bundle` (CONTENT), its files in the order
-/// they are viewed (its manifest first, then the rest by path).
+/// The `Bundle` (CONTENT) of a whole bundle: its files in the order they
+/// are viewed (its manifest first, then the rest by path).
 pub fn bundle_viewed(parent: &str, view: &BundleView) -> v1::Bundle {
     let files = match &view.viewed {
         library_application::Viewed::Files(files) => files

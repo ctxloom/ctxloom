@@ -487,7 +487,7 @@ fn string(value: &Value, key: &str, at: &str) -> Result<String, BundleError> {
     }
 }
 
-/// Every file of the tree as `bundle view` prints it: the envelope first,
+/// Every file of the tree as `bundle show` prints it: the envelope first,
 /// then the rest by path, each under a `==> path <==` line, a blank line
 /// between, and a final newline added where a file lacks one.
 pub fn dump(files: &Files) -> String {

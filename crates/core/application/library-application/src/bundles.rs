@@ -1,4 +1,4 @@
-//! `bundle list`, `bundle show` and `bundle view`.
+//! `bundle list` and `bundle show`.
 
 use std::collections::BTreeMap;
 
@@ -28,7 +28,7 @@ impl Library {
         self.run(flags, |p| p.bundle_show(ask))
     }
 
-    /// `bundle view <name[#path]> [--distilled]`.
+    /// `bundle show <name[#path]> [--distilled]`.
     pub fn bundle_view(&self, flags: &Flags, ask: &str, distilled: bool) -> Outcome<BundleView> {
         self.run(flags, |p| p.bundle_view(ask, distilled))
     }
@@ -256,7 +256,7 @@ pub(crate) fn library_preview(content: &str) -> String {
     format!("{}\u{2026}", &first[..end])
 }
 
-/// One item of a bundle, as data (`bundle view <bundle>#<path>`, and
+/// One item of a bundle, as data (`bundle show <bundle>#<path>`, and
 /// `GetMcpServer`'s server); a path no item kind serves is refused.
 fn view_item(bundle: &Bundle, path: &str, distilled: bool) -> Result<Viewed, AppError> {
     if let Some(name) = path.strip_prefix("profiles/") {
@@ -348,7 +348,7 @@ fn view_item(bundle: &Bundle, path: &str, distilled: bool) -> Result<Viewed, App
     }
 }
 
-/// A bundle's files as text, in the order `bundle view` dumps them: its
+/// A bundle's files as text, in the order `bundle show` dumps them: its
 /// manifest first, then the rest by path.
 fn files_in_order(files: &tree::Files) -> Vec<(String, String)> {
     let text = |bytes: &Vec<u8>| String::from_utf8_lossy(bytes).into_owned();

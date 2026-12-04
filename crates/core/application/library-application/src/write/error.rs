@@ -147,6 +147,8 @@ write_errors! {
     McpEditInvalid { detail } = "write-mcp-edit-invalid";
     /// A reference that is not bundle#mcp/name.
     McpReference { got } = "write-mcp-reference";
+    /// A `--mask` or `--unmask` that names no fragment or MCP server by its ref.
+    MaskReference { got } = "write-mask-reference";
     /// A skill that is already there.
     SkillExists { name } = "write-skill-exists";
     /// A skill nobody has.
@@ -167,14 +169,10 @@ write_errors! {
     ConfigCorrupt { path, cause } = "write-config-corrupt";
     /// A config the write would leave breaking its schema.
     ConfigBreaks { violations } = "write-config-breaks";
-    /// A bare `mcp` off a terminal.
-    McpBare { } = "write-mcp-bare";
     /// A `loadout` format ctxloom has no document in.
     LoadoutFormat { format } = "write-loadout-format";
     /// A repeatable flag whose value is not `NAME=value`.
     FlagPair { flag, got } = "write-flag-pair";
-    /// `mcp` asked for json.
-    McpBareJson { } = "write-mcp-bare-json";
 }
 
 impl fmt::Display for WriteError {

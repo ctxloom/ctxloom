@@ -26,14 +26,14 @@ fn a_doctor_report_reads_back_as_it_was_made() {
     let made = Report {
         checks: vec![
             Check {
-                marker: "DOCTOR-CHECK-GITIGNORE-f6".to_string(),
+                check: "gitignore".to_string(),
                 name: ".gitignore posture".to_string(),
                 status: Status::Fail,
                 detail: "blanket".to_string(),
                 remedy: "ctxloom manage gitignore install".to_string(),
             },
             Check {
-                marker: "DOCTOR-CHECK-VERSION-c3".to_string(),
+                check: "version".to_string(),
                 name: "version".to_string(),
                 status: Status::Ok,
                 detail: "v1".to_string(),

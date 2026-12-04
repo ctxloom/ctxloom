@@ -9,8 +9,8 @@
 Feature: profile — the composition that decides what an agent actually receives
 
   Covers: `ctxloom profile list` (and its `ls` alias), `profile show`, `profile
-  create`, `profile edit`, `profile modify` (the attach/detach and
-  include/exclude surface), `profile remove` (and its `rm`/`del` aliases),
+  create`, `profile edit`, `profile edit` (the attach/detach and
+  include/exclude surface), `profile remove` (and its `rm` alias),
   `profile export`, `profile import`, and the bare `ctxloom profile` form,
   with `ctxloom materialize` as the vehicle that delivers a profile at rest.
 
@@ -24,16 +24,16 @@ Feature: profile — the composition that decides what an agent actually receive
   as flags on two commands, and the vocabulary is worth learning once:
 
   | intent                      | how it is spelled                                   |
-  | attach a bundle             | `profile create --include <bundle>` / `modify --add-bundle`|
-  | detach a bundle             | `profile modify --remove-bundle <bundle>`           |
-  | attach a parent             | `profile create --parent <p>` / `modify --add-parent`|
-  | detach a parent             | `profile modify --remove-parent <p>`                |
-  | mask inherited content out  | `profile modify --exclude-fragment` / `--exclude-mcp`|
-  | stop masking it out         | `profile modify --include-fragment` / `--include-mcp`|
+  | attach a bundle             | `profile create --add-bundle <bundle>` / `edit --add-bundle`|
+  | detach a bundle             | `profile edit --remove-bundle <bundle>`           |
+  | attach a parent             | `profile create --add-parent <p>` / `edit --add-parent`|
+  | detach a parent             | `profile edit --remove-parent <p>`                |
+  | mask inherited content out  | `profile edit --mask <ref>`                       |
+  | stop masking it out         | `profile edit --unmask <ref>`                     |
 
   The mask exists because a profile cannot DELETE what it inherits — the
-  bundle belongs to whoever published it. `--exclude-*` is a veto applied at
-  assembly, and `--include-*` lifts that veto; neither touches the bundle. So
+  bundle belongs to whoever published it. `--mask` is a veto applied at
+  assembly, and `--unmask` lifts that veto; neither touches the bundle. So
   the only honest test of either is the assembled surface, and that is what
   every scenario in the mask rule reads.
 
@@ -64,7 +64,7 @@ Feature: profile — the composition that decides what an agent actually receive
       And a bundle "demo" exists
       When Alice names the context she wants to work in:
         """
-        ctxloom profile create dev --include demo -d day-to-day-work
+        ctxloom profile create dev --add-bundle demo -d day-to-day-work
         """
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" exists
@@ -91,7 +91,7 @@ Feature: profile — the composition that decides what an agent actually receive
       # new: unvisited-pedigree
       Given an initialized ctxloom project
       And a bundle "demo" exists
-      And I run "ctxloom profile create dev --include demo -d day-to-day-work"
+      And I run "ctxloom profile create dev --add-bundle demo -d day-to-day-work"
       When I run "ctxloom profile show projects/{project}/bundles/project/profiles/dev --format json"
       Then the command succeeds
       And the output reports "name" as "projects/{project}/bundles/project/profiles/dev"
@@ -109,7 +109,7 @@ Feature: profile — the composition that decides what an agent actually receive
       And a bundle "demo" exists
       # The composed form first, so "no file was written" below is read in a
       # fixture where a create demonstrably DOES write one.
-      When I run "ctxloom profile create dev --include demo"
+      When I run "ctxloom profile create dev --add-bundle demo"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" exists
       When I run "ctxloom profile create hollow"
@@ -180,19 +180,19 @@ Feature: profile — the composition that decides what an agent actually receive
       And a profile "dev" with bundle "demo"
       When Alice attaches the team's house style to her profile:
         """
-        ctxloom profile modify dev --add-bundle house-style
+        ctxloom profile edit dev --add-bundle house-style
         """
       Then the command succeeds
-      When I run "ctxloom materialize dev --target attached --backend claude-code"
+      When I run "ctxloom materialize dev --to attached --engine claude-code"
       Then the command succeeds
       And the file "attached/CLAUDE.md" contains "FRAGMENT-BODY-house-rules"
       And the file "attached/CLAUDE.md" contains "FRAGMENT-BODY-testing"
       When Alice detaches it again:
         """
-        ctxloom profile modify dev --remove-bundle house-style
+        ctxloom profile edit dev --remove-bundle house-style
         """
       Then the command succeeds
-      When I run "ctxloom materialize dev --target detached --backend claude-code"
+      When I run "ctxloom materialize dev --to detached --engine claude-code"
       Then the command succeeds
       And the file "detached/CLAUDE.md" does not contain "FRAGMENT-BODY-house-rules"
       And the file "detached/CLAUDE.md" contains "FRAGMENT-BODY-testing"
@@ -212,22 +212,22 @@ Feature: profile — the composition that decides what an agent actually receive
       And a fragment "testing" in bundle "demo" exists
       When Alice composes her profile on top of the team's base:
         """
-        ctxloom profile create dev --parent base --include demo -d day-to-day-work
+        ctxloom profile create dev --add-parent base --add-bundle demo -d day-to-day-work
         """
       Then the command succeeds
       When I run "ctxloom profile show dev <flags>"
       Then the command succeeds
       And the output reports "parents" containing "<inherits the parent>"
-      When I run "ctxloom materialize dev --target inherited --backend claude-code"
+      When I run "ctxloom materialize dev --to inherited --engine claude-code"
       Then the command succeeds
       And the file "inherited/CLAUDE.md" contains "FRAGMENT-BODY-house-rules"
       And the file "inherited/CLAUDE.md" contains "FRAGMENT-BODY-testing"
       When Alice stops inheriting from the base:
         """
-        ctxloom profile modify dev --remove-parent base
+        ctxloom profile edit dev --remove-parent base
         """
       Then the command succeeds
-      When I run "ctxloom materialize dev --target standalone --backend claude-code"
+      When I run "ctxloom materialize dev --to standalone --engine claude-code"
       Then the command succeeds
       And the file "standalone/CLAUDE.md" does not contain "FRAGMENT-BODY-house-rules"
       And the file "standalone/CLAUDE.md" contains "FRAGMENT-BODY-testing"
@@ -249,16 +249,16 @@ Feature: profile — the composition that decides what an agent actually receive
       And a profile "base" with bundle "demo"
       # A real parent composes, so the refusal below is about the NAME rather
       # than about `--parent` never having worked in this fixture.
-      When I run "ctxloom profile create good --parent base --include demo"
+      When I run "ctxloom profile create good --add-parent base --add-bundle demo"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/project/profiles/good.yaml" exists
-      When I run "ctxloom profile create dev --parent no-such-base --include demo"
+      When I run "ctxloom profile create dev --add-parent no-such-base --add-bundle demo"
       Then the command fails
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" does not exist
 
     # `modify` with nothing to do must not read as a successful change.
     #
-    # NOT TABLED. `profile modify` prints this prose by default whatever the
+    # NOT TABLED. `profile edit` prints this prose by default whatever the
     # resolved format (it was Go's format debt); only an EXPLICIT --format
     # json answers `UpdateProfileResponse` (OD-40, design §5.5), so the
     # no-flag row this outline would give is prose, not json.
@@ -266,7 +266,7 @@ Feature: profile — the composition that decides what an agent actually receive
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a profile "dev" with bundle "demo"
-      When I run "ctxloom profile modify dev"
+      When I run "ctxloom profile edit dev"
       Then the command succeeds
       And the output contains "No changes made."
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" contains "- demo"
@@ -274,8 +274,9 @@ Feature: profile — the composition that decides what an agent actually receive
   Rule: The mask hides inherited content without deleting it
 
     A profile cannot remove an item from a bundle it does not own, so
-    `--exclude-fragment` and `--exclude-mcp` are a VETO applied while the
-    context is assembled. `--include-*` lifts the veto. The bundle is untouched
+    `--mask <ref>` is a VETO applied while the context is assembled, on a
+    fragment (`<bundle>#fragments/<name>`) or an MCP server
+    (`<bundle>#mcp/<name>`). `--unmask` lifts the veto. The bundle is untouched
     throughout — which is why both scenarios end by lifting the mask and
     finding the content still there to come back.
 
@@ -287,16 +288,16 @@ Feature: profile — the composition that decides what an agent actually receive
       # Established first: the fragment really does reach the surface, so the
       # absence asserted next is a mask working rather than a fixture that
       # never delivered anything.
-      When I run "ctxloom materialize dev --target before --backend claude-code"
+      When I run "ctxloom materialize dev --to before --engine claude-code"
       Then the command succeeds
       And the file "before/CLAUDE.md" contains "FRAGMENT-BODY-testing"
       When Alice masks the inherited fragment out of her own context:
         """
-        ctxloom profile modify dev --exclude-fragment testing
+        ctxloom profile edit dev --mask demo#fragments/testing
         """
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" contains "exclude_fragments"
-      When I run "ctxloom materialize dev --target masked --backend claude-code"
+      When I run "ctxloom materialize dev --to masked --engine claude-code"
       Then the command succeeds
       And the file "masked/CLAUDE.md" does not contain "FRAGMENT-BODY-testing"
       # The rest of the bundle still arrives: the veto took one item, not the
@@ -307,10 +308,10 @@ Feature: profile — the composition that decides what an agent actually receive
       # touched the manifest.
       When Alice lifts the mask:
         """
-        ctxloom profile modify dev --include-fragment testing
+        ctxloom profile edit dev --unmask demo#fragments/testing
         """
       Then the command succeeds
-      When I run "ctxloom materialize dev --target restored --backend claude-code"
+      When I run "ctxloom materialize dev --to restored --engine claude-code"
       Then the command succeeds
       And the file "restored/CLAUDE.md" contains "FRAGMENT-BODY-testing"
 
@@ -323,27 +324,27 @@ Feature: profile — the composition that decides what an agent actually receive
     Scenario: An MCP server is masked out of the materialized registry and let back in
       Given an initialized ctxloom project
       And a bundle "demo" exists
-      And I run "ctxloom bundle edit demo --add-mcp tree-sitter --add-mcp thinker"
+      And I run "ctxloom bundle edit demo --add-mcp-server tree-sitter --add-mcp-server thinker"
       And a profile "dev" with bundle "demo"
-      When I run "ctxloom materialize dev --target before --backend claude-code"
+      When I run "ctxloom materialize dev --to before --engine claude-code"
       Then the command succeeds
       And the file "before/.mcp.json" registers an MCP server named "tree-sitter"
       And the file "before/.mcp.json" registers an MCP server named "thinker"
       When Alice vetoes one of the servers her bundle ships:
         """
-        ctxloom profile modify dev --exclude-mcp tree-sitter
+        ctxloom profile edit dev --mask demo#mcp/tree-sitter
         """
       Then the command succeeds
-      When I run "ctxloom materialize dev --target masked --backend claude-code"
+      When I run "ctxloom materialize dev --to masked --engine claude-code"
       Then the command succeeds
       And the file "masked/.mcp.json" registers no MCP server named "tree-sitter"
       And the file "masked/.mcp.json" registers an MCP server named "thinker"
       When Alice lifts the veto:
         """
-        ctxloom profile modify dev --include-mcp tree-sitter
+        ctxloom profile edit dev --unmask demo#mcp/tree-sitter
         """
       Then the command succeeds
-      When I run "ctxloom materialize dev --target restored --backend claude-code"
+      When I run "ctxloom materialize dev --to restored --engine claude-code"
       Then the command succeeds
       And the file "restored/.mcp.json" registers an MCP server named "tree-sitter"
 
@@ -380,7 +381,7 @@ Feature: profile — the composition that decides what an agent actually receive
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" contains "acceptance fixture profile"
       When Alice re-describes the profile without opening an editor:
         """
-        ctxloom profile modify dev -d updated-desc
+        ctxloom profile edit dev -d updated-desc
         """
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" contains "updated-desc"
@@ -405,7 +406,7 @@ Feature: profile — the composition that decides what an agent actually receive
       And a profile "dev" with bundle "demo"
       When Alice tries to set which engine this profile prefers to launch:
         """
-        ctxloom profile modify dev --llm big
+        ctxloom profile edit dev --llm big
         """
       Then the command fails
       And the output contains "--llm"
@@ -429,7 +430,7 @@ Feature: profile — the composition that decides what an agent actually receive
       And a profile "dev" with bundle "demo"
       When Alice exports the profile definition to share it:
         """
-        ctxloom profile export dev pexport
+        ctxloom profile export dev --to pexport
         """
       Then the command succeeds
       And the file "pexport/dev.yaml" contains "- demo"
@@ -462,8 +463,8 @@ Feature: profile — the composition that decides what an agent actually receive
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a profile "dev" with bundle "demo"
-      And I run "ctxloom profile export dev pexport"
-      And I run "ctxloom profile modify dev -d LOCAL-EDIT-MARKER"
+      And I run "ctxloom profile export dev --to pexport"
+      And I run "ctxloom profile edit dev -d LOCAL-EDIT-MARKER"
       When Alice imports the shared copy over her own:
         """
         ctxloom profile import pexport/dev.yaml
@@ -491,8 +492,8 @@ Feature: profile — the composition that decides what an agent actually receive
       And a profile "dev" with bundle "demo"
       When Alice publishes the definition and stands up a runnable surface:
         """
-        ctxloom profile export dev definition
-        ctxloom materialize dev --target surface --backend claude-code
+        ctxloom profile export dev --to definition
+        ctxloom materialize dev --to surface --engine claude-code
         """
       Then the command succeeds
       # The definition NAMES the bundle — the `bundles:` key and the entry
@@ -512,7 +513,7 @@ Feature: profile — the composition that decides what an agent actually receive
     # person who needs this line is reading a terminal.
     Scenario: The uncarried surfaces are stated in the prose report, not only in the JSON
       Given Carol's team profile carries a shared fragment, command, MCP server, and hook
-      When I run "ctxloom materialize team --target out-launch-text --backend mock-launch --format text"
+      When I run "ctxloom materialize team --to out-launch-text --engine mock-launch --format text"
       Then the command succeeds
       And the materialize report names each surface mock-launch does not carry, with a reason
 
@@ -575,7 +576,7 @@ Feature: profile — the composition that decides what an agent actually receive
       Then the command succeeds
       And the output reports "applied" as "<nothing was applied>"
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" exists
-      When I run "ctxloom profile del dev --yes"
+      When I run "ctxloom profile rm dev --yes"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" does not exist
 

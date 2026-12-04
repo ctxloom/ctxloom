@@ -151,8 +151,8 @@ fn test_profile_modify_and_remove_take_the_name_profile_list_prints() {
     let name = format!("{P}/bundles/project/profiles/dev");
     let (short_lib, _) = world();
     let (full_lib, _) = world();
-    let short = json(&short_lib, &["profile", "modify", "dev", "-d", "changed"]);
-    let full = json(&full_lib, &["profile", "modify", &name, "-d", "changed"]);
+    let short = json(&short_lib, &["profile", "edit", "dev", "-d", "changed"]);
+    let full = json(&full_lib, &["profile", "edit", &name, "-d", "changed"]);
     assert_eq!(short["profile"], full["profile"]);
     let (a, b) = (
         run_on(&short_lib, &["profile", "show", "dev"], JSON),

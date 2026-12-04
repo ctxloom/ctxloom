@@ -132,7 +132,7 @@ fn test_profile_create_and_agent_default_answer_json_off_a_terminal() {
     let (library, _) = world();
     let created = run_on(
         &library,
-        &["profile", "create", "base", "-i", "demo"],
+        &["profile", "create", "base", "--add-bundle", "demo"],
         DERIVED,
     );
     assert_eq!(created.code(), 16, "{}", created.err);

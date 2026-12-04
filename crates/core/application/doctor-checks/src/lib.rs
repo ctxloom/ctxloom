@@ -1,25 +1,25 @@
 //! `ctxloom doctor` (S12): the deterministic setup checks, one row each,
-//! every row prefixed with a `DOCTOR-CHECK-*` marker shared with the
-//! "ctxloom-doctor" skill. Of the Go doctor's 26 checks these are ported
+//! every row named for what it checks, in kebab-case, the name the
+//! "ctxloom-doctor" skill shares. A name is never reused for another check. Of the Go doctor's 26 checks these are ported
 //! (some reshaped); the rest are left to their slices:
 //!
-//! | marker | the check |
+//! | check | what it checks |
 //! |---|---|
-//! | `SETUP-MARKER-e5` | the `.ctxloom` marker and the config's validity |
-//! | `DEPS-a1` | `git` on the PATH and a git identity |
-//! | `AGENTS-b2` | every configured agent names an engine |
-//! | `CREDENTIALS-m5` | the credential each configured engine needs is exported (presence only, never the value); a missing one is a `fail` when nothing can run on it, a `warn` naming what a child needs when the primary can still sign in |
-//! | `VERSION-c3` | the binary's version |
-//! | `HOOKS-TRUST-d4` | ctxloom's hooks registered with the engine (the trust store half is dead since ADR 0037) |
-//! | `GITIGNORE-f6` | no blanket `.ctxloom` ignore rule |
-//! | `MCP-INVOCATION-g7` | no settings file launches a ctxloom MCP server that does not exist |
-//! | `STALE-HOOKS-n5` | no hook entry runs a `ctxloom hook` subcommand this ctxloom lacks (a Go-era one only once `legacy.go: retired`) |
-//! | `GO-ERA-HOOK-n6` | one `info` row per Go-era hook entry, left alone while `legacy.go: present` (owner ruling 162) |
-//! | `NOT-CARRIED-r8` | every agent's engine carries the hooks its profiles configure; one it cannot is a `warn` naming the agent, the engine and each (the capability-loss report `agent show` gives too) |
-//! | `STALE-DISTILLED-t1` | every distilled form matches its source (T30, S51); a stale one is a `warn` naming each (asked only where the library's listing is wired) |
-//! | `FOREIGN-WORKTREES-s9` | the project's worktrees ctxloom did not create (j001300), each with its merge and dirty state and the commands that remove it; ctxloom removes none (asked only where a worktrees port is wired) |
-//! | `HELD-FACTS-h1` | the capture facts this home's holds keep that no daemon has recorded (s4-Q14): `info` while a daemon of their version takes them, `warn` for a hold held over an hour, of a newer ctxloom, with gaps, set-aside parts, an unreadable format or a bad tail (asked only where the holds are wired) |
-//! | `INGESTION-q7` | the stated limit: whether the engine reads what ctxloom wrote |
+//! | `project-config` | the `.ctxloom` marker and the config's validity |
+//! | `git-identity` | `git` on the PATH and a git identity |
+//! | `agents-resolve` | every configured agent names an engine |
+//! | `credentials` | the credential each configured engine needs is exported (presence only, never the value); a missing one is a `fail` when nothing can run on it, a `warn` naming what a child needs when the primary can still sign in |
+//! | `version` | the binary's version |
+//! | `hooks-registered` | ctxloom's hooks registered with the engine (the trust store half is dead since ADR 0037) |
+//! | `gitignore` | no blanket `.ctxloom` ignore rule |
+//! | `mcp-invocation` | no settings file launches a ctxloom MCP server that does not exist |
+//! | `stale-hooks` | no hook entry runs a `ctxloom hook` subcommand this ctxloom lacks (a Go-era one only once `legacy.go: retired`) |
+//! | `go-era-hooks` | one `info` row per Go-era hook entry, left alone while `legacy.go: present` (owner ruling 162) |
+//! | `not-carried` | every agent's engine carries the hooks its profiles configure; one it cannot is a `warn` naming the agent, the engine and each (the capability-loss report `agent show` gives too) |
+//! | `stale-distilled` | every distilled form matches its source (T30, S51); a stale one is a `warn` naming each (asked only where the library's listing is wired) |
+//! | `foreign-worktrees` | the project's worktrees ctxloom did not create (j001300), each with its merge and dirty state and the commands that remove it; ctxloom removes none (asked only where a worktrees port is wired) |
+//! | `held-facts` | the capture facts this home's holds keep that no daemon has recorded (s4-Q14): `info` while a daemon of their version takes them, `warn` for a hold held over an hour, of a newer ctxloom, with gaps, set-aside parts, an unreadable format or a bad tail (asked only where the holds are wired) |
+//! | `engine-ingestion` | the stated limit: whether the engine reads what ctxloom wrote |
 //!
 //! Left out here: the run-end and
 //! runner/MCP-state checks (S6), the container runtime (S11), and the

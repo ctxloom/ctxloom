@@ -1,0 +1,216 @@
+//! The help surface: the names the November vocabulary rulings and the
+//! 2026-12-03 CLI rulings give the command line, and the absence of every
+//! name they replace. Each test walks the whole command tree the binary
+//! serves, so a flag spelled the old way anywhere fails it.
+
+use super::*;
+
+fn tree() -> Command {
+    let nouns = Commands::new(
+        Arc::new(crate::fixtures::host_snapshot()),
+        crate::fixtures::VERSION,
+    )
+    .nouns();
+    ctxloom_cli::command(crate::fixtures::VERSION, nouns)
+}
+
+/// The command at `path` (`"bundle edit"`), if the tree has one.
+fn at<'a>(root: &'a Command, path: &str) -> Option<&'a Command> {
+    path.split_whitespace()
+        .try_fold(root, |at, name| at.find_subcommand(name))
+}
+
+fn must<'a>(root: &'a Command, path: &str) -> &'a Command {
+    at(root, path).unwrap_or_else(|| panic!("`ctxloom {path}` is not a command"))
+}
+
+/// Whether `command` takes `name`: a flag's long spelling or a positional's id.
+fn takes(command: &Command, name: &str) -> bool {
+    command
+        .get_arguments()
+        .any(|a| a.get_long() == Some(name) || (a.get_long().is_none() && a.get_id() == name))
+}
+
+/// Every command of the tree, with its path.
+fn every(root: &Command) -> Vec<(String, &Command)> {
+    fn walk<'a>(at: &'a Command, path: &str, out: &mut Vec<(String, &'a Command)>) {
+        for sub in at.get_subcommands() {
+            let here = format!("{path} {}", sub.get_name()).trim().to_string();
+            out.push((here.clone(), sub));
+            walk(sub, &here, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, "", &mut out);
+    out
+}
+
+fn assert_flags(root: &Command, path: &str, has: &[&str], lacks: &[&str]) {
+    let command = must(root, path);
+    for name in has {
+        assert!(takes(command, name), "`ctxloom {path}` takes no `{name}`");
+    }
+    for name in lacks {
+        assert!(
+            !takes(command, name),
+            "`ctxloom {path}` still takes the retired `{name}`"
+        );
+    }
+}
+
+#[test]
+fn test_profile_modify_bundle_view_and_deps_unhold_are_gone() {
+    let root = tree();
+    for path in ["profile modify", "bundle view", "deps unhold"] {
+        assert!(at(&root, path).is_none(), "`ctxloom {path}` still exists");
+    }
+}
+
+#[test]
+fn test_the_one_alias_of_remove_is_rm() {
+    let root = tree();
+    for (path, command) in every(&root) {
+        let aliases: Vec<&str> = command.get_all_aliases().collect();
+        assert!(
+            !aliases.contains(&"del"),
+            "`ctxloom {path}` keeps the retired alias `del`: {aliases:?}"
+        );
+    }
+}
+
+#[test]
+fn test_a_bundle_names_its_commands_and_mcp_servers_by_their_kind() {
+    assert_flags(
+        &tree(),
+        "bundle edit",
+        &[
+            "add-command",
+            "remove-command",
+            "add-mcp-server",
+            "remove-mcp-server",
+        ],
+        &["add-prompt", "remove-prompt", "add-mcp", "remove-mcp"],
+    );
+}
+
+#[test]
+fn test_a_profile_is_masked_and_unmasked_by_ref_and_created_with_the_flags_edit_takes() {
+    let root = tree();
+    assert_flags(
+        &root,
+        "profile edit",
+        &["mask", "unmask", "add-parent", "add-bundle"],
+        &[
+            "exclude-fragment",
+            "include-fragment",
+            "exclude-mcp",
+            "include-mcp",
+        ],
+    );
+    assert_flags(
+        &root,
+        "profile create",
+        &["add-parent", "add-bundle", "add-skill"],
+        &["parent", "include"],
+    );
+}
+
+#[test]
+fn test_an_agent_names_its_profiles_with_a_repeatable_profile() {
+    let root = tree();
+    for path in ["agent create", "agent edit"] {
+        assert_flags(&root, path, &["profile"], &["profiles"]);
+    }
+}
+
+#[test]
+fn test_every_export_and_target_names_its_destination_with_to() {
+    let root = tree();
+    assert_flags(&root, "bundle export", &["to"], &["output", "dest"]);
+    assert_flags(&root, "skill export", &["to"], &["output"]);
+    assert_flags(&root, "profile export", &["to"], &["dest"]);
+    assert_flags(&root, "materialize", &["to"], &["target"]);
+}
+
+#[test]
+fn test_what_names_a_program_is_engine_and_the_container_program_is_container_tool() {
+    let root = tree();
+    assert_flags(&root, "materialize", &["engine"], &["backend"]);
+    for path in ["container check", "container build"] {
+        assert_flags(&root, path, &["engine"], &["backend"]);
+    }
+    assert_flags(&root, "container build", &["container-tool"], &["runtime"]);
+    assert_flags(&root, "container prune", &["container-tool"], &["runtime"]);
+}
+
+#[test]
+fn test_search_filters_by_kind() {
+    assert_flags(&tree(), "search", &["kind"], &["type"]);
+}
+
+#[test]
+fn test_a_default_is_cleared_with_unset_and_a_hold_released_with_undo() {
+    let root = tree();
+    assert_flags(&root, "remote default", &["unset"], &["clear"]);
+    assert_flags(&root, "deps hold", &["undo"], &[]);
+}
+
+#[test]
+fn test_deps_pull_writes_engine_files_with_materialize_and_yes_means_nothing_there() {
+    assert_flags(&tree(), "deps pull", &["materialize"], &["yes"]);
+}
+
+/// Every word a command, a flag or a positional says of itself.
+fn words(root: &Command) -> Vec<(String, String)> {
+    let mut said = Vec::new();
+    for (path, command) in every(root) {
+        for text in [
+            command.get_about(),
+            command.get_long_about(),
+            command.get_after_help(),
+            command.get_after_long_help(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            said.push((path.clone(), text.to_string()));
+        }
+        for arg in command.get_arguments() {
+            for text in [arg.get_help(), arg.get_long_help()].into_iter().flatten() {
+                said.push((format!("{path} --{}", arg.get_id()), text.to_string()));
+            }
+            said.push((format!("{path} {}", arg.get_id()), arg.get_id().to_string()));
+        }
+    }
+    said
+}
+
+#[test]
+fn test_no_help_text_says_backend() {
+    for (at, text) in words(&tree()) {
+        assert!(
+            !text.to_lowercase().contains("backend"),
+            "`ctxloom {at}` says backend: {text}"
+        );
+    }
+}
+
+#[test]
+fn test_a_noun_that_writes_is_not_described_as_inspecting() {
+    let root = tree();
+    let writes = ["create", "edit", "set", "remove", "add", "import"];
+    for command in root.get_subcommands() {
+        let writes_too = command
+            .get_subcommands()
+            .any(|s| writes.contains(&s.get_name()));
+        let about = command
+            .get_about()
+            .map(|a| a.to_string())
+            .unwrap_or_default();
+        assert!(
+            !(writes_too && about.starts_with("Inspect")),
+            "`ctxloom {}` writes, and says \"{about}\"",
+            command.get_name()
+        );
+    }
+}

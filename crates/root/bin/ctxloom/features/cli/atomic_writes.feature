@@ -310,7 +310,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       # new: step 10 G12(a), a sequence's own trash is purged by its last step.
       Given an initialized ctxloom project
       And a bundle "notes" exists
-      And I run "ctxloom bundle export notes exported"
+      And I run "ctxloom bundle export notes --to exported"
       When I run '<command>'
       Then the command succeeds
       And nothing is left under ".ctxloom/state/trash"
@@ -325,7 +325,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Given an initialized ctxloom project
       And a finished session "amber-swift-owl" with a transcript
       And a bundle "notes" exists
-      And I run "ctxloom bundle export notes exported"
+      And I run "ctxloom bundle export notes --to exported"
       When I run '<command>'
       Then the command succeeds
       And nothing is left under ".ctxloom/state/trash"
@@ -393,15 +393,15 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
 
       Examples:
         | command                                | step |
-        | ctxloom materialize --target out --yes | 1    |
-        | ctxloom materialize --target out --yes | 2    |
+        | ctxloom materialize --to out --yes | 1    |
+        | ctxloom materialize --to out --yes | 2    |
         | ctxloom doctor --fix                   | 1    |
         | ctxloom manage uninstall               | 1    |
 
     Scenario: Another tool's files are recorded as their command's intent in a project outside git too
       # new: DRAFT (the library is git-free, owner 2026-11-18): U10's unrecorded outside-git fallback is gone; a foreign write is recorded in any directory.
       Given an initialized ctxloom project outside git
-      When I run 'ctxloom materialize --target out --yes'
+      When I run 'ctxloom materialize --to out --yes'
       Then the command succeeds
       When I run "ctxloom test library-events --format json"
       Then the output reports "events[1].type" as "ChangeIntended"
@@ -415,7 +415,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And a git remote "vendor" serving a ctxloom bundle
-      And I run "ctxloom profile create dev --include origin/demo --include vendor/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo --add-bundle vendor/demo"
       And the daemon will be killed outright <between>
       When I run "ctxloom deps pull"
       And I run "ctxloom deps pull"
@@ -435,7 +435,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And the daemon will be killed outright after every tree is installed, before the lock is written
       And the command's retry is turned off
       When I run "ctxloom deps pull"

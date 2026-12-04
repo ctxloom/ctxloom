@@ -24,20 +24,20 @@ fn test_the_nouns_are_manage_materialize_and_a_hidden_util() {
 }
 
 #[test]
-fn test_materialize_takes_profiles_and_repeatable_backends_and_surfaces() {
+fn test_materialize_takes_profiles_and_repeatable_engines_and_surfaces() {
     let m = parse(&[
         "materialize",
         "dev",
         "ops",
-        "--backend",
+        "--engine",
         "mock",
-        "--backend",
+        "--engine",
         "claude-code",
         "--surface",
         "context",
         "--surface",
         "hooks",
-        "--target",
+        "--to",
         "out",
         "--release",
         "-y",
@@ -45,9 +45,9 @@ fn test_materialize_takes_profiles_and_repeatable_backends_and_surfaces() {
     ]);
     let (_, args) = m.subcommand().expect("materialize");
     assert_eq!(many(args, "profiles"), vec!["dev", "ops"]);
-    assert_eq!(many(args, "backend"), vec!["mock", "claude-code"]);
+    assert_eq!(many(args, "engine"), vec!["mock", "claude-code"]);
     assert_eq!(many(args, "surface"), vec!["context", "hooks"]);
-    assert_eq!(one(args, "target").as_deref(), Some("out"));
+    assert_eq!(one(args, "to").as_deref(), Some("out"));
     assert!(flag(args, "release") && flag(args, "yes") && flag(args, "dry-run"));
     assert!(!flag(args, "force") && one(args, "diff").is_none());
 }
@@ -478,14 +478,7 @@ mod commands_run {
     #[test]
     fn materialize_delivers_and_dry_run_only_plans() {
         let delivered = go(
-            &[
-                "materialize",
-                "--target",
-                "/out",
-                "--backend",
-                "mock",
-                "dev",
-            ],
+            &["materialize", "--to", "/out", "--engine", "mock", "dev"],
             Format::Text,
         );
         assert_eq!(delivered.exit.unwrap(), Exit::OK);
@@ -499,9 +492,9 @@ mod commands_run {
         let planned = go(
             &[
                 "materialize",
-                "--target",
+                "--to",
                 "/out",
-                "--backend",
+                "--engine",
                 "mock",
                 "dev",
                 "--dry-run",
@@ -557,7 +550,7 @@ mod commands_run {
     #[test]
     fn diff_prints_the_unified_diff_and_writes_nothing() {
         let ran = diff_go(
-            &["materialize", "--diff", "bob.md", "--backend", "mock"],
+            &["materialize", "--diff", "bob.md", "--engine", "mock"],
             Format::Text,
             &[("/p/bob.md", "BOB-ONLY-LINE\n")],
         );
@@ -579,7 +572,7 @@ mod commands_run {
     #[test]
     fn diff_over_the_same_context_says_there_is_no_difference() {
         let first = diff_go(
-            &["materialize", "--diff", "bob.md", "--backend", "mock"],
+            &["materialize", "--diff", "bob.md", "--engine", "mock"],
             Format::Json,
             &[("/p/bob.md", "x")],
         );
@@ -594,14 +587,7 @@ mod commands_run {
             .map(|l| format!("{l}\n"))
             .collect();
         let same = diff_go(
-            &[
-                "materialize",
-                "dev",
-                "--diff",
-                "bob.md",
-                "--backend",
-                "mock",
-            ],
+            &["materialize", "dev", "--diff", "bob.md", "--engine", "mock"],
             Format::Text,
             &[("/p/bob.md", &context)],
         );
@@ -615,14 +601,7 @@ mod commands_run {
     #[test]
     fn diff_json_is_the_flat_object() {
         let ran = diff_go(
-            &[
-                "materialize",
-                "dev",
-                "--diff",
-                "bob.md",
-                "--backend",
-                "mock",
-            ],
+            &["materialize", "dev", "--diff", "bob.md", "--engine", "mock"],
             Format::Json,
             &[("/p/bob.md", "x")],
         );
@@ -640,7 +619,7 @@ mod commands_run {
     #[test]
     fn diff_over_a_missing_file_fails_naming_it() {
         let ran = diff_go(
-            &["materialize", "--diff", "nowhere.md", "--backend", "mock"],
+            &["materialize", "--diff", "nowhere.md", "--engine", "mock"],
             Format::Text,
             &[],
         );
@@ -654,14 +633,7 @@ mod commands_run {
     fn a_refused_delivery_fails_the_command_after_the_report() {
         let world = world(CONFIG);
         world.store.state().refuse_path = Some("mock.md".to_string());
-        let matches = parse(&[
-            "materialize",
-            "--target",
-            "/out",
-            "--backend",
-            "mock",
-            "dev",
-        ]);
+        let matches = parse(&["materialize", "--to", "/out", "--engine", "mock", "dev"]);
         let call = Call {
             matches: &matches,
             explicit_format: Some(Format::Text),

@@ -21,8 +21,8 @@ use run_ports::{up_to_date, HoldError, HoldSummary};
 
 use crate::checks::{Check, Status};
 
-/// The row's marker.
-pub const MARKER: &str = "DOCTOR-CHECK-HELD-FACTS-h1";
+/// The row's check name.
+pub const MARKER: &str = "held-facts";
 
 /// The row's name.
 const NAME: &str = "held facts";
@@ -128,7 +128,7 @@ fn described(hold: &HoldSummary, own: &str, now: i64) -> (String, bool) {
 /// The row: `status`, `detail` and `remedy`.
 fn row(status: Status, detail: String, remedy: &str) -> Check {
     Check {
-        marker: MARKER.to_string(),
+        check: MARKER.to_string(),
         name: NAME.to_string(),
         status,
         detail,

@@ -345,7 +345,7 @@ pub fn list_mcp_servers(
     })
 }
 
-/// `GetMcpServer`: one bundle's server, as `bundle view
+/// `GetMcpServer`: one bundle's server, as `bundle show
 /// <bundle>#mcp/<id>` reads it (a bundle of one server answers it
 /// whatever the ID, as Go's view did), named by the server it found. A
 /// name of no bundle is refused as the view refuses it.
@@ -416,7 +416,7 @@ fn only_set(request: &v1::GetConfigRequest) -> bool {
 }
 
 /// `GetBundle`: the bundle its name names, by the text typed: what it
-/// holds (FULL, `bundle show`), or its files (CONTENT, `bundle view`).
+/// holds (FULL, `bundle show`), or its files (CONTENT, which no command-line verb asks for).
 pub fn get_bundle(
     library: &Library,
     flags: &Flags,

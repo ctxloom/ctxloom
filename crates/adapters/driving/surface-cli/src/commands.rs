@@ -46,9 +46,9 @@ fn manage() -> Command {
         )
         .subcommand(Command::new("check").about("Show what ctxloom has wired into this project"))
         .subcommand(
-            group("hooks", "Inspect ctxloom backend hooks")
+            group("hooks", "Show the ctxloom hooks wired into each engine")
                 .subcommand(
-                    Command::new("check").about("Show which backends have ctxloom hooks wired in"),
+                    Command::new("check").about("Show which engines have ctxloom hooks wired in"),
                 )
                 .subcommand(
                     Command::new("list")
@@ -88,7 +88,7 @@ fn manage() -> Command {
 fn materialize() -> Command {
     Command::new("materialize")
         .about("Write the profiles' surfaces at rest, as each engine's native files")
-        .after_help("Examples:\n  ctxloom materialize dev --target out --backend claude-code\n  ctxloom materialize --release --surface commands --target out --backend mock")
+        .after_help("Examples:\n  ctxloom materialize dev --to out --engine claude-code\n  ctxloom materialize --release --surface commands --to out --engine mock")
         .arg(
             Arg::new("profiles")
                 .value_name("PROFILE")
@@ -96,8 +96,8 @@ fn materialize() -> Command {
                 .help("The profiles to deliver (the default agent's when none)"),
         )
         .arg(
-            Arg::new("backend")
-                .long("backend")
+            Arg::new("engine")
+                .long("engine")
                 .value_name("ENGINE")
                 .action(ArgAction::Append)
                 .help("Deliver for this engine (repeatable; the configured engines when none)"),
@@ -110,8 +110,8 @@ fn materialize() -> Command {
                 .help("Deliver only this kind: context, mcp, settings, hooks, commands, skills (repeatable)"),
         )
         .arg(
-            Arg::new("target")
-                .long("target")
+            Arg::new("to")
+                .long("to")
                 .value_name("DIR")
                 .help("Write into this directory instead of the project's"),
         )
@@ -126,7 +126,7 @@ fn materialize() -> Command {
                 .short('y')
                 .long("yes")
                 .action(ArgAction::SetTrue)
-                .help("Write the project directory when no --target is given"),
+                .help("Write the project directory when no --to is given"),
         )
         .arg(
             Arg::new("dry-run")

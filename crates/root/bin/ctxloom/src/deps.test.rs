@@ -6,7 +6,7 @@
 //!
 //! The steps are Go's (`tests/acceptance/steps_fixture.go`), as methods of
 //! [`World`]. Where a step runs a write command that is S2's (`profile
-//! create`, `profile modify`), the file it writes is put in place directly,
+//! create`, `profile edit`), the file it writes is put in place directly,
 //! as the S1 harness does (`Project::profile`).
 //!
 //! plan supersedes Go: `ctxloom materialize` is S9 (plan 8.2), so the
@@ -397,7 +397,7 @@ impl World {
         )
     }
 
-    /// Go's `ctxloom profile create dev --include <name>/<bundle> ...`.
+    /// Go's `ctxloom profile create dev --add-bundle <name>/<bundle> ...`.
     pub(crate) fn profile_including(&self, profile: &str, bundles: &[(&str, &str)]) {
         let refs: Vec<String> = bundles
             .iter()

@@ -7,16 +7,16 @@ pub fn nouns() -> Vec<Command> {
     vec![container()]
 }
 
-fn backend() -> Arg {
-    Arg::new("backend")
-        .value_name("BACKEND")
+fn engine() -> Arg {
+    Arg::new("engine")
+        .value_name("ENGINE")
         .help("The engine whose agent image this is about (the configured default when omitted)")
 }
 
-fn runtime(help: &'static str) -> Arg {
-    Arg::new("runtime")
-        .long("runtime")
-        .value_name("RUNTIME")
+fn container_tool(help: &'static str) -> Arg {
+    Arg::new("container-tool")
+        .long("container-tool")
+        .value_name("TOOL")
         .help(help)
 }
 
@@ -24,8 +24,8 @@ fn container() -> Command {
     Command::new("container")
         .about("Manage agent container images")
         .long_about(
-            "Manage the per-backend agent images a containerized engine runs in \
-             (agents with 'runtime: container', or the project 'runtime:' default).",
+            "Manage the per-engine agent images a containerized engine runs in \
+             (agents with a container runtime, or a project 'runtime:' default that is one; `ctxloom agent create --help` lists the runtime words).",
         )
         .subcommand(check())
         .subcommand(build())
@@ -36,34 +36,34 @@ fn container() -> Command {
 
 fn check() -> Command {
     Command::new("check")
-        .about("Diagnose container capability (runtime, image, shared filesystem)")
+        .about("Diagnose container capability (container tool, image, shared filesystem)")
         .long_about(
-            "Report whether containerized agents ('runtime: container') can launch here: \
-             whether THIS process runs inside a container, which container runtime is \
-             reachable, whether the backend's agent image is present locally, and whether \
-             the runtime's daemon shares this filesystem.\n\n\
+            "Report whether containerized agents (those with a container runtime) can \
+             launch here: whether THIS process runs inside a \
+             container, which container tool is reachable, whether the engine's agent image \
+             is present locally, and whether the tool's daemon shares this filesystem.\n\n\
              Diagnostic only: no probe outcome fails the command, and nothing is built or \
              changed - read the report, not the exit code. A usage error is still an error \
-             (an unknown backend argument, or a --format this build cannot render).",
+             (an unknown engine argument, or a --format this build cannot render).",
         )
         .after_help("Examples:\n  ctxloom container check")
-        .arg(backend())
+        .arg(engine())
 }
 
 fn build() -> Command {
     Command::new("build")
-        .about("Build the agent container image for a backend")
+        .about("Build the agent container image for an engine")
         .long_about(
-            "Build the agent image a containerized run of the given backend uses (the \
-             configured default backend when omitted). The backend is validated before any \
+            "Build the agent image a containerized run of the given engine uses (the \
+             configured default engine when omitted). The engine is validated before any \
              daemon is touched.",
         )
         .after_help(
-            "Examples:\n  ctxloom container build\n  ctxloom container build --runtime podman",
+            "Examples:\n  ctxloom container build\n  ctxloom container build --container-tool podman",
         )
-        .arg(backend())
-        .arg(runtime(
-            "container runtime to build with (docker|podman); auto-detected when empty",
+        .arg(engine())
+        .arg(container_tool(
+            "container tool to build with (docker|podman); auto-detected when empty",
         ))
 }
 
@@ -75,7 +75,7 @@ fn prune() -> Command {
              remove them. Without --yes this only prints the plan. Available in both builds of \
              ctxloom: images are caches, never recorded history, and prune touches nothing else.\n\n\
              Exit status: 0 when the plan printed or everything planned was removed; 32 when any \
-             removal failed; 48 when no container runtime is available.",
+             removal failed; 48 when no container tool is available.",
         )
         .after_help(
             "Examples:\n  ctxloom container prune\n  ctxloom container prune --yes --min-age 72h",
@@ -93,8 +93,8 @@ fn prune() -> Command {
                 .value_name("DURATION")
                 .help("keep any image younger than this (a duration such as 72h)"),
         )
-        .arg(runtime(
-            "sweep this container runtime (docker|podman); the first available one when empty",
+        .arg(container_tool(
+            "sweep this container tool (docker|podman); the first available one when empty",
         ))
 }
 

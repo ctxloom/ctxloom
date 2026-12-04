@@ -314,7 +314,7 @@ fn test_show_and_the_stale_listing_judge_the_distilled_form_now() {
     );
 }
 
-// bundle show and bundle view: a stale form is said stale, and never viewed
+// bundle show and bundle show: a stale form is said stale, and never viewed
 // as the distilled form.
 #[test]
 fn test_bundle_show_says_a_stale_form_and_view_serves_its_original() {

@@ -450,7 +450,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
     Scenario: --llm is gone from the agent
       # new: --engine names a program, --llm names nothing
       Given an initialized ctxloom project
-      When I run "ctxloom agent create developer --llm claude-code --profiles dev"
+      When I run "ctxloom agent create developer --llm claude-code --profile dev"
       Then the command fails
       And the output contains "unknown flag"
       And the output contains "--llm"

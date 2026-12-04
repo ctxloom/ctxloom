@@ -381,7 +381,7 @@ pub mod update_bundle {
     }
 }
 
-/// `profile create <name> [--parent P]... [--include B]... [--add-skill
+/// `profile create <name> [--add-parent P]... [--add-bundle B]... [--add-skill
 /// S]... [-d D] [--bundle B]`: `CreateProfile`, the profile's one file in
 /// the bundle its parent names (the project's own, `project`, when it
 /// names none, made with it the first time: one new directory).
@@ -1656,7 +1656,7 @@ pub mod move_bundle {
     }
 }
 
-/// `bundle export <bundle> <dest-dir>` (or `-o <path>`): `ExportBundle`,
+/// `bundle export <bundle> --to <dir>`: `ExportBundle`,
 /// the bundle's tree put in outside ctxloom's trees, whole or not at all,
 /// never over what is there (D2's EXCEPTION: no step, no intent; the
 /// daemon makes the use case's recorded tree on an apply). Its paths are

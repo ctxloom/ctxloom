@@ -57,11 +57,7 @@ fn doctor_is_diagnosed_at_the_callers_directory() {
     let SetupAnswer::Doctor(doctor) = answer else {
         panic!("{answer:?}")
     };
-    let version = doctor
-        .checks
-        .iter()
-        .find(|c| c.marker == "DOCTOR-CHECK-VERSION-c3")
-        .unwrap();
+    let version = doctor.checks.iter().find(|c| c.check == "version").unwrap();
     assert!(version.detail.contains("v9.9.9-abc"), "{version:?}");
     // `--deps`: this machine's checks alone.
     let only = readers(&world)
@@ -159,7 +155,7 @@ fn doctors_credentials_row_reads_the_callers_environment() {
         SetupAnswer::Doctor(doctor) => doctor
             .checks
             .into_iter()
-            .find(|c| c.marker == "DOCTOR-CHECK-CREDENTIALS-m5")
+            .find(|c| c.check == "credentials")
             .unwrap(),
         other => panic!("{other:?}"),
     };

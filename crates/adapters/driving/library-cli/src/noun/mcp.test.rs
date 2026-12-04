@@ -5,7 +5,7 @@ mod read {
 
     // mcp.feature (moved from the four-noun test of lib.test.rs, unchanged)
     #[test]
-    fn test_mcp_server_list_and_show_and_the_bare_noun() {
+    fn test_mcp_server_list_and_show_and_the_bare_noun_lists() {
         // OD-40: `ListMcpServersResponse`, each server below its bundle; a
         // show is the list filtered by the ID (design §3.5).
         let servers = json_of(&["mcp", "server", "list"]);
@@ -24,16 +24,14 @@ mod read {
         assert!(shown.get("found").is_none());
         assert!(text_of(&["mcp", "server", "show", "tree-sitter"])
             .starts_with("MCP Server: tree-sitter\n"));
-        // plan supersedes Go: mcp.feature (S2) refuses the bare noun, which
-        // listed the servers in S1.
-        assert!(go(&["mcp"], TEXT, BARE).refused().contains("mcp-bare"));
-        assert!(go(&["mcp"], JSON, BARE).refused().contains("mcp-bare-json"));
+        // A bare `mcp` lists, as every bare noun does.
+        assert_eq!(json_of(&["mcp"]), servers);
     }
 }
 
 mod write {
     use crate::tests::write_verbs::*;
-    use crate::tests::{How, JSON, TEXT};
+    use crate::tests::TEXT;
 
     // mcp.feature
     #[test]
@@ -108,10 +106,9 @@ mod write {
         );
     }
 
-    // mcp.feature: a bad pair is refused, the edit's round trip, and the
-    // bare noun.
+    // mcp.feature: a bad pair is refused, and the edit's round trip.
     #[test]
-    fn test_mcp_edit_and_the_bare_noun() {
+    fn test_mcp_edit_round_trips_and_a_bad_pair_is_refused() {
         let (library, mem) = world();
         for flags in [
             &["--command", "run"][..],
@@ -151,23 +148,6 @@ mod write {
             edited["mcp_server"]["name"],
             "projects/calm-otter/bundles/demo/mcpServers/tools"
         );
-        // json that nobody asked for (the default, off a terminal) is not json
-        let unasked = How {
-            explicit: None,
-            terminal: false,
-            degraded: false,
-        };
-        let said = refused_code(&library, &["mcp"], unasked);
-        assert!(
-            said.contains("mcp-bare") && !said.contains("mcp-bare-json"),
-            "{said}"
-        );
-        let said = refused_code(&library, &["mcp"], TEXT);
-        assert!(
-            said.contains("mcp-bare") && !said.contains("mcp-bare-json"),
-            "{said}"
-        );
-        assert!(refused_code(&library, &["mcp"], JSON).contains("mcp-bare-json"));
     }
 }
 

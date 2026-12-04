@@ -34,7 +34,7 @@ pub fn checks(report: &Report) -> Vec<v1::DoctorCheck> {
         .checks
         .iter()
         .map(|check| v1::DoctorCheck {
-            marker: check.marker.clone(),
+            check: check.check.clone(),
             name: check.name.clone(),
             status: status_word(check.status).to_string(),
             detail: check.detail.clone(),
@@ -49,7 +49,7 @@ pub fn report(checks: &[v1::DoctorCheck]) -> Report {
         checks: checks
             .iter()
             .map(|check| Check {
-                marker: check.marker.clone(),
+                check: check.check.clone(),
                 name: check.name.clone(),
                 status: status_of(&check.status),
                 detail: check.detail.clone(),

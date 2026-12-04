@@ -60,9 +60,9 @@ pub enum AppError {
     },
     /// A project with no bundles directory.
     NoBundlesDir,
-    /// A `bundle view` path that is not `<kind>/<name>`.
+    /// A `bundle show` path that is not `<kind>/<name>`.
     ViewPath { cause: Box<RefError> },
-    /// An item a `bundle view` path names that the bundle lacks.
+    /// An item a `bundle show` path names that the bundle lacks.
     ViewMissing { kind: String, name: String },
     /// A kind a bundle cannot show.
     NotViewable { dir: String, path: String },
@@ -98,7 +98,7 @@ pub enum AppError {
     NoBundleNamed { name: String, known: String },
     /// A search with neither a query nor a tag.
     SearchNothing,
-    /// A search `--type` nobody recognizes.
+    /// A search `--kind` nobody recognizes.
     SearchType { value: String },
     /// `search --remote`, until the remotes arrive.
     SearchRemote,

@@ -165,7 +165,7 @@ fn apply_command(name: &str, request: &AgentRequest) -> String {
         }
     }
     if let Some(profiles) = &request.profiles {
-        flag("--profiles", &profiles.join(","));
+        flag("--profile", &profiles.join(","));
     }
     for (name, pairs) in [("--surface", &request.surfaces), ("--root", &request.roots)] {
         for (kind, value) in pairs.iter().flatten() {

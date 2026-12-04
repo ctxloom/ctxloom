@@ -413,7 +413,7 @@ Feature: container — the images isolated agents run in, and the questions you 
 
     Scenario: A --runtime ctxloom does not know is refused, naming the ones it does
       Given an initialized ctxloom project
-      When I run "ctxloom container prune --runtime rkt"
+      When I run "ctxloom container prune --container-tool rkt"
       Then the command fails
       And the output contains "unknown container runtime"
       And the output contains "rkt"

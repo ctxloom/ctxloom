@@ -9,4 +9,4 @@ setup-cli-runtime-question = Run agents on the host or in containers? Answer { $
 setup-cli-runtime-question-host-only = Run agents on the host? Host is not isolated: the agent runs as you, with your files.
 setup-cli-runtime-containers-absent = containers are not offered: { $reason }
 setup-cli-runtime-container-unavailable = { $runtime } was asked for, but this machine fails the container check: { $reason }
-setup-cli-runtime-container-unavailable-fix = run `ctxloom container check` for the diagnosis, or pass --runtime host
+setup-cli-runtime-container-unavailable-fix = run `ctxloom container check` for the diagnosis, or pass --container-tool host

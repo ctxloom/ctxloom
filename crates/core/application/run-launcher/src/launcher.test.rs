@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use coded_diagnostic::Diagnostic;
 use run_ports::{FailureClass, LaunchFailure, TurnLaunch, TurnOutcome};
 use runs::{EndCause, RunEvent};
 use sessions::SessionEvent;
@@ -701,6 +702,14 @@ async fn an_interactive_runner_start_carries_the_pid_of_the_spawn() {
     assert_eq!(pid, Some(777));
 }
 
+/// The refusal a launch of an engine this build does not drive ends with.
+fn unknown_engine() -> runs::RunRejection {
+    runs::RunRejection::UnknownEngine {
+        name: String::new(),
+        known: String::new(),
+    }
+}
+
 // Nothing was started when there is no engine of that name, or it will not
 // drive, or the home cannot be written: no sign of life is recorded and the
 // command is never run.
@@ -714,7 +723,7 @@ async fn an_engine_that_is_not_there_starts_nothing() {
     enqueued(&rig.edge, SESSION, HARP).await;
     let launched = rig.step().await;
     assert!(
-        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains("run-launcher-no-engine") && detail.contains("bogus"))
+        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains(unknown_engine().code()) && detail.contains("bogus"))
     );
     assert_eq!(
         names(&run_events(&rig.edge, SESSION).await),
@@ -1756,7 +1765,7 @@ async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_pr
     enqueued(&rig.edge, SESSION, HARP).await;
     let launched = rig.step().await;
     assert!(
-        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains("isolation-ports-worktree-unavailable")),
+        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains(isolation_ports::WorktreeUnavailable { project: String::new(), why: String::new() }.code())),
         "{:?}",
         launched[0].outcome
     );
@@ -1772,7 +1781,6 @@ async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_pr
 #[tokio::test]
 async fn a_launch_that_prepares_nothing_records_the_cause_as_a_code_and_args() {
     use crate::fakes::{worktree_order, worktree_unavailable, ScriptedWorkspaces};
-    use coded_diagnostic::Diagnostic;
     let workspaces = Arc::new(ScriptedWorkspaces::new(worktree_unavailable));
     let mut rig = rig_placing(worktree_order("fake", "reviewer"), workspaces);
     enqueued(&rig.edge, SESSION, HARP).await;
@@ -1835,8 +1843,11 @@ async fn a_worktree_run_with_no_workspaces_port_is_refused() {
     );
     enqueued(&rig.edge, SESSION, HARP).await;
     let launched = rig.step().await;
+    let refusal = crate::LaunchError::NoWorkspaces {
+        project: String::new(),
+    };
     assert!(
-        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains("isolation-ports-worktree-unavailable")),
+        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains(refusal.code())),
         "{:?}",
         launched[0].outcome
     );

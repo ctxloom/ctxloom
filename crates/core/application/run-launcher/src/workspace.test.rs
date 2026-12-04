@@ -4,7 +4,10 @@ use crate::fakes::{
     worktree_checkout as checkout, worktree_refused as refused,
     worktree_unavailable as unavailable, ScriptedWorkspaces as Scripted,
 };
-use isolation_ports::Request;
+use coded_diagnostic::Diagnostic;
+use isolation_ports::{Request, WorktreeUnavailable};
+
+use crate::LaunchError;
 
 use super::{place_workspace, Axis};
 
@@ -44,7 +47,11 @@ fn a_worktree_that_cannot_be_had_is_refused_not_degraded() {
     let port = Scripted::new(unavailable);
     let error =
         place_workspace(Axis::Worktree, "/work/proj", WORK, "reviewer", &[], &port).unwrap_err();
-    assert_eq!(error.code(), "isolation-ports-worktree-unavailable");
+    let unavailable = WorktreeUnavailable {
+        project: String::new(),
+        why: String::new(),
+    };
+    assert_eq!(error.code(), unavailable.code());
 }
 
 #[test]
@@ -52,7 +59,10 @@ fn a_session_with_no_checkouts_directory_is_refused_and_the_port_is_not_asked() 
     let port = Scripted::new(checkout);
     let error =
         place_workspace(Axis::Worktree, "/work/proj", "", "reviewer", &[], &port).unwrap_err();
-    assert_eq!(error.code(), "isolation-ports-worktree-unavailable");
+    let refusal = LaunchError::NoWorkDir {
+        project: String::new(),
+    };
+    assert_eq!(error.code(), refusal.code());
     assert!(port.asked.lock().unwrap().is_empty());
 }
 

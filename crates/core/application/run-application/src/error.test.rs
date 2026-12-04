@@ -250,13 +250,15 @@ fn said(error: &RunError) -> String {
 // string (the store's text was once lost here).
 #[test]
 fn a_launch_failure_carries_its_cause_as_a_nested_diagnostic() {
-    let error = RunError::Launch(run_launcher::LaunchError::CatchUp {
+    let cause = run_launcher::LaunchError::CatchUp {
         ext_err_txt: "the store is locked".to_string(),
-    });
+    };
+    let cause_code = cause.code().to_string();
+    let error = RunError::Launch(cause);
     let args = error.args();
     let (_, reason) = args.iter().find(|(name, _)| *name == "reason").unwrap();
     match reason {
-        Arg::Nested(cause) => assert_eq!(cause.code(), "run-launcher-catch-up"),
+        Arg::Nested(cause) => assert_eq!(cause.code(), cause_code),
         other => panic!("the cause is not nested: {other:?}"),
     }
     assert!(said(&error).contains("ext_err_txt=\"the store is locked\""));

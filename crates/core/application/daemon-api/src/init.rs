@@ -122,6 +122,25 @@ fn program_missing_code() -> String {
     .to_string()
 }
 
+/// What a companion's write that did not register says in `result`: its
+/// program when it is not on the caller's machine, else the failure.
+fn companion_refused(result: &mut v1::InitCompanionResult, error: &ApiError) {
+    if error_report(error).code() == program_missing_code() {
+        result.outcome = "missing".to_string();
+        result.program = error_report(error)
+            .args()
+            .into_iter()
+            .find_map(|(name, arg)| match arg {
+                coded_diagnostic::Arg::Str(value) if name == "program" => Some(value),
+                _ => None,
+            })
+            .unwrap_or_default();
+    } else {
+        result.outcome = "failed".to_string();
+        result.error = Some(error_notice(error));
+    }
+}
+
 /// The request id of a write init makes beside the project: derived from
 /// the init's own, so a retry of the init finds each write as it left it;
 /// none where the init named none.
@@ -460,21 +479,7 @@ impl<E: Edge + 'static> Api<E> {
                 }
                 .to_string();
             }
-            Err(error) if error_report(&error).code() == program_missing_code() => {
-                result.outcome = "missing".to_string();
-                result.program = error_report(&error)
-                    .args()
-                    .into_iter()
-                    .find_map(|(name, arg)| match arg {
-                        coded_diagnostic::Arg::Str(value) if name == "program" => Some(value),
-                        _ => None,
-                    })
-                    .unwrap_or_default();
-            }
-            Err(error) => {
-                result.outcome = "failed".to_string();
-                result.error = Some(error_notice(&error));
-            }
+            Err(error) => companion_refused(&mut result, &error),
         }
         result
     }

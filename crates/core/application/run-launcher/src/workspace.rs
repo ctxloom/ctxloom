@@ -15,7 +15,9 @@
 //! A worktree is never replaced by the live project: one that cannot be had
 //! refuses the launch.
 
-use isolation_ports::{Checkout, Failure, Request, Workspaces, WorktreeUnavailable};
+use isolation_ports::{Checkout, Failure, Request, Workspaces};
+
+use crate::LaunchError;
 
 /// The workspace axis, as a run settles on it (`DryRun.axes.0`: the flag,
 /// else the config's default, else `none`).
@@ -92,7 +94,9 @@ pub fn place_workspace(
         });
     }
     if work_dir.is_empty() {
-        return Err(unavailable(project_dir, NO_WORK_DIR));
+        return Err(Box::new(LaunchError::NoWorkDir {
+            project: project_dir.to_string(),
+        }));
     }
     let request = Request {
         project_dir: project_dir.to_string(),
@@ -109,22 +113,6 @@ pub fn place_workspace(
         files: Vec::new(),
     })
 }
-
-/// The refusal of a worktree demanded where none can be had.
-pub(crate) fn unavailable(project: &str, why: &str) -> Failure {
-    Box::new(WorktreeUnavailable {
-        project: project.to_string(),
-        why: why.to_string(),
-    })
-}
-
-/// Why a worktree asked for of a session with no checkouts directory (a run
-/// outside any project) cannot be had.
-pub(crate) const NO_WORK_DIR: &str = "the session has no checkouts directory (no project)";
-
-/// Why a worktree asked for of a launcher that makes none cannot be had; and
-/// why a checkout it made is left in place when it cannot remove it.
-pub(crate) const NO_WORKSPACES: &str = "this launcher makes no worktrees";
 
 #[cfg(test)]
 #[path = "workspace.test.rs"]

@@ -682,9 +682,13 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         placed: &mut Option<Placement>,
     ) -> Result<(Arc<dyn Engine>, Launch), NotLaunched> {
         let engine = self.engine(&order.engine).ok_or_else(|| {
-            NotLaunched::Failed(coded_diagnostic::Report::of(&LaunchError::NoEngine {
-                engine: order.engine.clone(),
-            }))
+            let known: Vec<&str> = self.engines.iter().map(|e| e.name()).collect();
+            NotLaunched::Failed(coded_diagnostic::Report::of(
+                &runs::RunRejection::UnknownEngine {
+                    name: order.engine.clone(),
+                    known: known.join(", "),
+                },
+            ))
         })?;
         let request = LaunchRequest {
             at,
@@ -771,7 +775,12 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 workspaces.remove_files(&checkout.path, files);
                 workspaces.remove(&checkout.repo_dir, &checkout.path)
             }
-            None => isolation_ports::Removal::Left(crate::workspace::NO_WORKSPACES.to_string()),
+            None => isolation_ports::Removal::Left(
+                LaunchError::NoWorkspaces {
+                    project: checkout.repo_dir.clone(),
+                }
+                .to_string(),
+            ),
         }
     }
 

@@ -1767,6 +1767,40 @@ async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_pr
     );
 }
 
+// The end a launch that prepared nothing records carries the cause as its
+// code and args, not only as the English `detail` of the same end.
+#[tokio::test]
+async fn a_launch_that_prepares_nothing_records_the_cause_as_a_code_and_args() {
+    use crate::fakes::{worktree_order, worktree_unavailable, ScriptedWorkspaces};
+    use coded_diagnostic::Diagnostic;
+    let workspaces = Arc::new(ScriptedWorkspaces::new(worktree_unavailable));
+    let mut rig = rig_placing(worktree_order("fake", "reviewer"), workspaces);
+    enqueued(&rig.edge, SESSION, HARP).await;
+    rig.step().await;
+    let cause = isolation_ports::WorktreeUnavailable {
+        project: String::new(),
+        why: String::new(),
+    };
+    let ended = run_events(&rig.edge, SESSION)
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            RunEvent::RunEnded(ended) => Some(ended),
+            _ => None,
+        })
+        .expect("the run ended");
+    assert_eq!(ended.code, cause.code());
+    let args: Vec<(&str, &str)> = ended
+        .args
+        .iter()
+        .map(|a| (a.name.as_str(), a.text.as_str()))
+        .collect();
+    assert!(
+        args.contains(&("why", "it is not a git repository")),
+        "{args:?}"
+    );
+}
+
 // A worktree the port refuses (an occupant it will not adopt, a git that
 // hung) starts nothing: the launch fails, deterministically.
 #[tokio::test]

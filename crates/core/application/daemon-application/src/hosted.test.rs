@@ -1037,6 +1037,106 @@ async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() 
     assert_eq!(launch.at.harp, "kid");
 }
 
+/// A finder that finds no program on any PATH.
+struct FindsNothing;
+
+impl FindsNothing {
+    fn missing(program: &str) -> run_ports::ProgramNotFound {
+        run_ports::ProgramNotFound {
+            program: program.to_string(),
+            names: vec![program.to_string()],
+            dirs: vec!["/usr/bin".to_string()],
+        }
+    }
+}
+
+impl run_ports::RunnerLauncher for FindsNothing {
+    fn launch_piped(
+        &self,
+        _: &run_ports::TurnCommand,
+    ) -> Result<run_ports::PipedProcess, run_ports::LaunchFailure> {
+        unreachable!("this fake hosts no piped process")
+    }
+
+    fn launch(
+        &self,
+        _: &TurnCommand,
+        _: &run_ports::Limits,
+    ) -> Result<Box<dyn run_ports::Running>, run_ports::LaunchFailure> {
+        unreachable!("nothing is started")
+    }
+
+    fn launch_terminal(
+        &self,
+        _: &TurnCommand,
+    ) -> Result<Box<dyn run_ports::Running>, run_ports::LaunchFailure> {
+        unreachable!("nothing is started")
+    }
+
+    fn find_program(&self, command: &TurnCommand) -> Result<String, run_ports::ProgramNotFound> {
+        Err(Self::missing(&command.program))
+    }
+}
+
+// A hosted child whose launch prepares nothing ends its run launch-failed
+// carrying the cause as its code and args, not only as the English detail.
+#[tokio::test]
+async fn a_hosted_child_that_cannot_be_prepared_ends_its_run_with_the_causes_code_and_args() {
+    use coded_diagnostic::Diagnostic;
+    let mut world = World::new(Box::new(Plans));
+    world.daemon = Daemon::new(Ports {
+        edge: Arc::clone(&world.edge),
+        engines: vec![HostedEngine {
+            engine: world.engine.clone(),
+            child: world.engine.clone(),
+            transcripts: Arc::new(|_| None),
+            for_launch: None,
+        }],
+        plans: Box::new(Plans),
+        sealing: Arc::new(run_ports::TestSealing),
+        homes: Box::new(Homes::default()),
+        ears: Box::new(Listening),
+        holder: HOLDER.to_string(),
+        start_id: START.to_string(),
+        lease_seconds: LEASE_SECONDS,
+        place: Place {
+            home: "/home/u".to_string(),
+            program_dir: Some("/opt/ctx".to_string()),
+            os: "linux".to_string(),
+            user_home: None,
+        },
+        folds: Folds {
+            launches: world.edge.launches(),
+            ..Folds::default()
+        },
+        say: Box::new(|_| {}),
+    })
+    .finding(Arc::new(FindsNothing));
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.tick().await;
+    let cause = FindsNothing::missing(ENGINE);
+    let ended = world
+        .run_events()
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            RunEvent::RunEnded(ended) => Some(ended),
+            _ => None,
+        })
+        .expect("the run ended");
+    assert_eq!(ended.cause, runs::EndCause::LaunchFailed);
+    assert_eq!(ended.code, cause.code());
+    assert!(
+        ended
+            .args
+            .iter()
+            .any(|a| a.name == "program" && a.text == ENGINE),
+        "{:?}",
+        ended.args
+    );
+}
+
 /// A plan of the child whose agent wrote a permissions document.
 struct Permitted;
 

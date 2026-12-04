@@ -215,6 +215,22 @@ pub(crate) mod errmsg {
         "its session runs in a container and this daemon starts none";
 }
 
+/// A child that was not started: its words, and the cause as a code and args
+/// when it has one (a launch that prepared nothing), for the run's end.
+struct NotSpawned {
+    detail: String,
+    diagnosis: runs::RunDiagnosis,
+}
+
+impl From<String> for Box<NotSpawned> {
+    fn from(detail: String) -> Self {
+        Box::new(NotSpawned {
+            detail,
+            diagnosis: runs::RunDiagnosis::default(),
+        })
+    }
+}
+
 /// The daemon's launcher over the one store's edge `E`.
 pub struct Daemon<E: Edge> {
     pub(crate) edge: Arc<E>,
@@ -1659,9 +1675,12 @@ impl<E: Edge + 'static> Daemon<E> {
         );
         let (child, transcripts, placed) = match started {
             Ok(started) => started,
-            Err(detail) => {
+            Err(not_spawned) => {
+                let NotSpawned { detail, diagnosis } = *not_spawned;
                 (self.say)(&format!("{harp}: not started: {detail}"));
-                let _ = facts.launch_failed(&who.run, false, &detail).await;
+                let _ = facts
+                    .launch_failed_as(&who.run, false, &detail, diagnosis)
+                    .await;
                 let _ = facts
                     .incarnation_ended(&at.session, at.incarnation, "launch-failed")
                     .await;
@@ -1985,7 +2004,7 @@ impl<E: Edge + 'static> Daemon<E> {
             Option<String>,
             Option<run_launcher::Placement>,
         ),
-        String,
+        Box<NotSpawned>,
     > {
         let Spawn {
             project_id,
@@ -2071,7 +2090,12 @@ impl<E: Edge + 'static> Daemon<E> {
             &request,
             &self.place.os,
         )
-        .map_err(|unprepared| unprepared.why.to_string())?;
+        .map_err(|unprepared| {
+            Box::new(NotSpawned {
+                detail: unprepared.why.to_string(),
+                diagnosis: runs_application::diagnosis_of_cause(unprepared.why.cause()),
+            })
+        })?;
         let spec = made
             .child
             .ok_or_else(|| format!("{harp}: no child was planned"))?;

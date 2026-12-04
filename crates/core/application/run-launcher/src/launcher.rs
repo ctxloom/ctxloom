@@ -51,7 +51,7 @@ use run_ports::{
     Edge, Engine, FailureClass, Launch, LaunchAt, LaunchKind, Limits, RunnerLauncher,
     SessionRecords, TurnOutcome,
 };
-use runs_application::{Facts, Identity, RunnerFact};
+use runs_application::{diagnosis_of_cause, Facts, Identity, RunnerFact};
 
 use crate::error::LaunchError;
 use crate::launch::{LaunchEngines, LaunchRequest, NotLaunched, Unprepared};
@@ -392,7 +392,12 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         error: LaunchError,
     ) -> Result<(), LaunchError> {
         self.facts
-            .launch_failed(&launch.run, true, &error.to_string())
+            .launch_failed_as(
+                &launch.run,
+                true,
+                &error.to_string(),
+                diagnosis_of_cause(&error),
+            )
             .await
             .map(drop)
             .map_err(|e| LaunchError::Fact {
@@ -614,6 +619,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         unprepared: NotLaunched,
         deferred: bool,
     ) -> Result<(Outcome, Option<PendingEnd>), LaunchError> {
+        let diagnosis = diagnosis_of_cause(unprepared.cause());
         let (detail, outcome) = match unprepared {
             NotLaunched::Failed(report) => {
                 let detail = report.to_string();
@@ -627,7 +633,9 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 (missing.to_string(), Outcome::ProgramNotFound(missing))
             }
         };
-        let end = self.not_started(who, true, &detail, deferred).await?;
+        let end = self
+            .not_started(who, true, &detail, diagnosis, deferred)
+            .await?;
         Ok((outcome, end))
     }
 
@@ -640,7 +648,13 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         done: impl Fn(Outcome) -> Launched,
     ) -> Result<Launched, LaunchError> {
         let end = self
-            .not_started(who, failure.deterministic, &failure.detail, deferred)
+            .not_started(
+                who,
+                failure.deterministic,
+                &failure.detail,
+                runs::RunDiagnosis::default(),
+                deferred,
+            )
             .await?;
         Ok(Launched {
             end,
@@ -776,6 +790,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         who: &Identity,
         deterministic: bool,
         detail: &str,
+        diagnosis: runs::RunDiagnosis,
         deferred: bool,
     ) -> Result<Option<PendingEnd>, LaunchError> {
         if deferred {
@@ -785,7 +800,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             }));
         }
         self.facts
-            .launch_failed(&who.run, deterministic, detail)
+            .launch_failed_as(&who.run, deterministic, detail, diagnosis)
             .await
             .map(|_| None)
             .map_err(|e| LaunchError::Fact {

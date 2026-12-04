@@ -131,7 +131,7 @@ impl fmt::Display for NotLaunched {
 
 /// A launch that started nothing: why, and what its steps before the
 /// refusal said (the placement its run still releases, the settings left
-/// out, the permits ignored).
+/// out, the env entries ignored).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unprepared {
     pub why: NotLaunched,
@@ -152,7 +152,7 @@ impl Unprepared {
 }
 
 /// Make `request` into its launch on `engines`, in the one order (the
-/// module's): set up, the engine's command, the permits, the program found
+/// module's): set up, the engine's command, the env entries, the program found
 /// by `find`, the batch check and the length check for `os` (an empty `os`
 /// measures nothing). Its error is why nothing can start.
 pub fn launch_of(
@@ -222,8 +222,7 @@ pub fn launch_of(
 
 /// Steps 3 and 3b: the command's environment `env`, as the engine built it,
 /// made the launch's: its templates applied over it (never over a name ctxloom
-/// set), the retired permits named, and the credentials a session carried
-/// given. What it said of it, by names.
+/// set), and the credentials a session carried given. What it said of it, by names.
 fn environment_of(
     engines: LaunchEngines<'_>,
     request: &LaunchRequest,

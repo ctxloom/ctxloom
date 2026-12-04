@@ -10,7 +10,7 @@
 //! ([`RedactedEnv`]), and shows how much input it has, never the input (a
 //! one-shot's prompt).
 //!
-//! What the launch SAID (the permits it did not follow, the user's settings
+//! What the launch SAID (the env entries it did not follow, the user's settings
 //! it left out) rides beside it for the caller to tell, and its input (a
 //! one-shot turn's prompt on stdin) is the host's alone: neither is on the
 //! wire.

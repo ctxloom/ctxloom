@@ -1971,7 +1971,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// engine started with its launcher's environment, its hooks told its
     /// run and session (they find the daemon themselves): made by the one
     /// launch (T10,
-    /// `run_launcher::launch_of`), its program found and its permits
+    /// `run_launcher::launch_of`), its program found and its env entries
     /// applied there, then started exactly as made.
     fn spawn_child(
         &self,
@@ -2005,7 +2005,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // its seeds, her git identity, and what the engine was composed
         // with: her own settings, the program its callbacks run).
         let mut records = self.homes.records(project_id);
-        // The one launch (T10): set up, the child's command, the permits,
+        // The one launch (T10): set up, the child's command, the env entries,
         // its program found, the batch and length checks, as every launch's.
         let request = run_launcher::LaunchRequest {
             at: run_ports::LaunchAt {

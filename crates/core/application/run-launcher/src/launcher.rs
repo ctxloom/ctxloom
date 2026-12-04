@@ -4,7 +4,7 @@
 //!
 //! The order of a launch, and why:
 //! 1. the launch is made ([`crate::launch_of`], T10: the session home
-//!    written, the engine's command built, the permits applied, the program
+//!    written, the engine's command built, the env entries applied, the program
 //!    found, the command checked); a launch that fails here has started
 //!    nothing, and is a `RecordLaunchFailed`;
 //! 2. `RecordRunnerAttached` is recorded, then the launch is SPAWNED

@@ -1,4 +1,4 @@
-//! The one launch's order (T10): set up, the engine's command, the permits,
+//! The one launch's order (T10): set up, the engine's command, the env entries,
 //! the program found, the batch check, the length check; one test a step,
 //! each refusing at its step and proving the step before it was taken.
 
@@ -283,8 +283,7 @@ fn a_turn_is_offered_the_approval_prompt_unless_it_carries_no_context() {
 
 // 3. The engine's environment templates, over its command and before the
 // program is looked for: the finder is asked for the command with the entries
-// applied; a name the run set is not replaced and said, and the retired
-// permits reach nothing and are said by name.
+// applied; a name the run set is not replaced and said.
 #[test]
 fn the_templates_are_applied_before_the_program_is_looked_for() {
     let engine = ScriptedEngine::answering("", None);

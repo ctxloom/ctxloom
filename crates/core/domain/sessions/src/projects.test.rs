@@ -624,3 +624,22 @@ fn a_seal_key_seen_is_recorded_once_and_moves_the_current_one() {
     assert_eq!(state.seal_keys.len(), 2);
     assert_eq!(state.seal_keys["k-1"], "fp-k-1");
 }
+
+// Pins: the word each removal step is recorded under in the intent. The words
+// are persisted, so renaming one strands an intent written by an older build.
+#[test]
+fn each_removal_step_is_recorded_under_its_stored_word() {
+    let words: Vec<(crate::RemovalStep, &str)> = crate::RemovalStep::ALL
+        .iter()
+        .map(|step| (*step, step.word()))
+        .collect();
+    assert_eq!(
+        words,
+        [
+            (crate::RemovalStep::Worktrees, "worktrees"),
+            (crate::RemovalStep::Trash, "trash"),
+            (crate::RemovalStep::PurgeStreams, "purge"),
+            (crate::RemovalStep::PurgeTrash, "purge_trash"),
+        ]
+    );
+}

@@ -444,6 +444,7 @@ fn a_warming_daemon_is_waited_on_not_called_hung_and_reached_once_it_is_ready() 
             }
         },
         || exit(48),
+        || false,
         died,
         pausing(&mut delays),
         |_| panic!("a quiet wait says nothing"),
@@ -462,6 +463,7 @@ fn a_holder_that_never_answers_is_waited_for_until_the_deadline_and_named_not_st
         patience(300, 1, 4, None),
         || Health::Down,
         || exit(48),
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -471,12 +473,42 @@ fn a_holder_that_never_answers_is_waited_for_until_the_deadline_and_named_not_st
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
+// The spawned daemon lost the lock to a holder that was stopping; once the
+// holder lets go with nothing serving, the client starts the replacement
+// itself (once) and waits for that one, not for an advertisement that the
+// holder will never make.
+#[test]
+fn a_spawn_that_lost_the_lock_to_a_holder_that_let_go_is_replaced_and_waited_for() {
+    let replaced = std::cell::Cell::new(0);
+    let waited = wait_for_daemon(
+        patience(30_000, 1, 4, None),
+        || {
+            if replaced.get() > 0 {
+                Health::Ready
+            } else {
+                Health::Down
+            }
+        },
+        || exit(48),
+        || {
+            replaced.set(replaced.get() + 1);
+            true
+        },
+        died,
+        std::thread::sleep,
+        |_| {},
+    );
+    assert_eq!(waited, Waited::Serving);
+    assert_eq!(replaced.get(), 1);
+}
+
 #[test]
 fn a_daemon_that_stays_warming_to_the_deadline_is_named_warming() {
     let waited = wait_for_daemon(
         patience(100, 1, 4, None),
         || Health::Warming,
         || None,
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -492,6 +524,7 @@ fn a_daemon_that_stays_stalled_to_the_deadline_is_named_stalled() {
         patience(100, 1, 4, None),
         || Health::Stalled,
         || None,
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -514,6 +547,7 @@ fn the_deadline_names_the_last_phase_seen() {
             }
         },
         || None,
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -529,6 +563,7 @@ fn the_waits_between_looks_grow_and_stop_at_the_cap() {
         patience(120, 1, 8, None),
         || Health::Down,
         || None,
+        || false,
         died,
         pausing(&mut delays),
         |_| {},
@@ -555,6 +590,7 @@ fn a_long_wait_says_once_what_it_waits_for() {
             }
         },
         || None,
+        || false,
         died,
         std::thread::sleep,
         |phase| said.push(phase),
@@ -569,6 +605,7 @@ fn a_wait_that_ends_before_it_is_long_says_nothing() {
         patience(300, 1, 4, Some(5_000)),
         || Health::Ready,
         || None,
+        || false,
         died,
         |_| {},
         |_| said += 1,
@@ -586,6 +623,7 @@ fn a_hooks_wait_gives_up_within_its_budget_and_says_nothing() {
         Patience::quiet(budget, daemon_api_client::backoff::DEFAULT_WAIT),
         || Health::Warming,
         || None,
+        || false,
         died,
         std::thread::sleep,
         |_| panic!("a hook says nothing"),
@@ -657,6 +695,7 @@ fn a_spawn_that_died_otherwise_ends_the_wait_at_once() {
         patience(30_000, 1, 4, None),
         || Health::Down,
         || exit(101),
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -680,6 +719,7 @@ fn a_spawn_that_lost_the_lock_is_served_by_the_holder() {
             }
         },
         || exit(48),
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -695,6 +735,7 @@ fn a_spawn_still_running_that_never_serves_times_out_not_started() {
         patience(100, 1, 4, None),
         || Health::Down,
         || None,
+        || false,
         died,
         std::thread::sleep,
         |_| {},

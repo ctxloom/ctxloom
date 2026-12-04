@@ -1402,10 +1402,10 @@ fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<N
         return None;
     }
     // One that is alive holds the lock: it is waited for, not spawned over.
-    let mut spawned = match first {
+    let spawned = std::cell::RefCell::new(match first {
         Health::Down => Some(spawn_daemon(wiring, env, &files)?),
         Health::Stalled | Health::Warming | Health::Ready => None,
-    };
+    });
     let log = files.log_path();
     let waited = wait_for_daemon(
         patience,
@@ -1416,11 +1416,20 @@ fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<N
         },
         || {
             spawned
+                .borrow_mut()
                 .as_mut()?
                 .try_wait()
                 .ok()
                 .flatten()
                 .map(|s| (s.code(), s.to_string()))
+        },
+        // The lock holder this spawn lost to has let go with no daemon
+        // serving (it was stopping): the next one is this client's to start.
+        || {
+            files.take_instance(Duration::ZERO).is_ok() && {
+                *spawned.borrow_mut() = spawn_daemon(wiring, env, &files);
+                spawned.borrow().is_some()
+            }
         },
         |status| {
             let text = wiring.fs().read(&log).unwrap_or_default();
@@ -1687,11 +1696,14 @@ pub enum NotServing {
 /// text, once it has) decides what the wait is for: an exit that is not the
 /// lost lock ([`spawn_waits_on`]) ends it at once as [`Waited::Died`]; the
 /// lost lock means another daemon holds it, which is waited for, however long
-/// it warms, until the deadline. Running out names the last phase seen.
+/// it warms, until the deadline, unless it lets go with no daemon serving
+/// (`holder_gone` starts the replacement and says so). Running out names the
+/// last phase seen.
 fn wait_for_daemon(
     patience: Patience,
     mut probe: impl FnMut() -> Health,
     mut exited: impl FnMut() -> Option<(Option<i32>, String)>,
+    mut holder_gone: impl FnMut() -> bool,
     died: impl FnOnce(String) -> Died,
     mut pause: impl FnMut(Duration),
     mut note: impl FnMut(Phase),
@@ -1707,6 +1719,12 @@ fn wait_for_daemon(
             return Waited::Serving;
         }
         let phase = Phase::of(seen);
+        // The holder the spawn lost the lock to is gone and nothing serves:
+        // the daemon `holder_gone` started in its place is waited for, as the
+        // first was.
+        if lost_lock && seen == Health::Down && holder_gone() {
+            lost_lock = false;
+        }
         // Looked at once, after the probe, so one that served and exited
         // is seen first.
         if !lost_lock {

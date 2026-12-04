@@ -2960,3 +2960,51 @@ fn a_daemon_that_takes_a_stop_stops_being_ready_before_it_exits() {
         Some(0)
     );
 }
+
+// FORCED with `test-hold-at` naming `withdrawn`, the point where a stopping
+// daemon has withdrawn its advertisement and still holds the single-instance
+// lock: a client that starts then finds no daemon and spawns one, which
+// gives up on the lock after its wait (`instance-held`). The client must
+// then start another once the old daemon lets go, not wait out its whole
+// deadline for an advertisement that will never come.
+#[test]
+fn a_client_that_starts_while_a_daemon_is_stopping_reaches_a_fresh_daemon_once_the_lock_is_free() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let (old, _) = served(&world);
+    let mut old = Killed(old);
+    let dir = world.project.home().join(".ctxloom/daemon");
+    let hold = dir.join("test-hold-at");
+    files::put(&hold, "withdrawn\n");
+    let stop = world.run(&["daemon", "stop"]);
+    assert_eq!(stop.code, 0, "{}", stop.said());
+    world.until("the advertisement withdrawn", |_| {
+        (!files::exists(dir.join("daemon.discovery"))).then_some(())
+    });
+    let mut ensure = Killed(world.project.start_with(
+        &[
+            ("CTXLOOM_DAEMON_IDLE_SECONDS", "60"),
+            ("CTXLOOM_DAEMON_WAIT", "40"),
+        ],
+        &["daemon", "ensure"],
+    ));
+    // The daemon it spawned lost the lock to the stopping one and said so.
+    world.until("the spawned daemon giving up the lock", |w| {
+        w.log().contains("instance-held").then_some(())
+    });
+    files::remove(&hold);
+    assert_eq!(
+        exited_within(&mut old.0, Duration::from_secs(20)),
+        Some(0),
+        "the stopping daemon exits; its log:\n{}",
+        world.log()
+    );
+    assert_eq!(
+        exited_within(&mut ensure.0, Duration::from_secs(30)),
+        Some(0),
+        "the client reached a fresh daemon without waiting out its deadline; log:\n{}",
+        world.log()
+    );
+}

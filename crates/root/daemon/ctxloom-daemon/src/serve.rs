@@ -199,9 +199,7 @@ pub(crate) fn serve(
         said(&say, &format!("serving at {endpoint}"));
         let health = watching_health(&shared.heartbeat, &listener, pace);
         let readiness = Readiness::of(&listener);
-        // Under test-support, held while `test-hold-at` names `serving`.
-        #[cfg(feature = "test-support")]
-        files.hold_at("serving");
+        held_at(&files, "serving");
         let scheduler = scheduler_over(&core, &kept, (pace, &files), &say);
         // A SIGTERM is a drain (owner, 2026-11-15), a second one the plain
         // stop (`--even-if-live`); heard for the daemon's life.
@@ -219,6 +217,8 @@ pub(crate) fn serve(
         stop_watching_health(health).await;
         lifelong_ended(terminated, scheduler, &say).await;
         files.withdraw_own(&own);
+        // The advertisement is gone and the instance lock still held.
+        held_at(&files, "withdrawn");
         // Every holder of the store let go before the close (ruling 131):
         // the launcher (its edge and its folds), the edge, the listener's
         // connection and stream tasks (its stop returns once every copy of
@@ -1659,7 +1659,7 @@ async fn run<E: run_ports::Edge + 'static>(
         if stopping && !leaving {
             leaving = true;
             readiness.leaving().await;
-            held_leaving(files);
+            held_at(files, "leaving");
         }
         let draining = stopping;
         // A drain's daemon stays for the live frontends of its home (owner
@@ -1728,14 +1728,14 @@ async fn run<E: run_ports::Edge + 'static>(
     }
 }
 
-/// Under test-support, held while `test-hold-at` names `leaving`.
+/// Under test-support, held while `test-hold-at` names `point`.
 #[cfg(feature = "test-support")]
-fn held_leaving(files: &DaemonFiles) {
-    files.hold_at("leaving");
+fn held_at(files: &DaemonFiles, point: &str) {
+    files.hold_at(point);
 }
 
 #[cfg(not(feature = "test-support"))]
-fn held_leaving(_: &DaemonFiles) {}
+fn held_at(_: &DaemonFiles, _: &str) {}
 
 /// The idle limit of this round: the pace's; under test-support, the
 /// switch's while it is there (`test-idle-seconds`).

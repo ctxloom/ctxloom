@@ -1586,9 +1586,13 @@ fn test_a_bundle_export_plans_its_tree_below_the_callers_directory_and_answers_i
     };
     let (library, recorder) = demo().recording();
     let refused = super::export_bundle::plan(&library, &plain(), &nowhere, true);
-    assert!(
-        refused.result.is_err(),
-        "an export with no destination is refused"
+    let refused = refused
+        .result
+        .expect_err("an export with no destination is refused");
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(&refused),
+        coded_diagnostic::Diagnostic::code(&library_application::WriteError::ExportNeedsDest {}),
+        "refused for want of a destination, not for another reason"
     );
     assert!(recorder.take().is_empty(), "nothing was planned");
 }

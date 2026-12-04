@@ -1425,8 +1425,10 @@ fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<N
         Health::Stalled | Health::Warming | Health::Ready => None,
     });
     let log = files.log_path();
+    // This client spawned none: the daemon it met holds the lock.
+    let on_holder = spawned.borrow().is_none();
     let waited = wait_for_daemon(
-        patience,
+        (patience, on_holder),
         || {
             files
                 .discovery()
@@ -1710,7 +1712,8 @@ pub enum NotServing {
 /// Wait under `patience` for a daemon to be ready (`probe`), looking again
 /// after each of its backoff's delays (`pause` waits one), and saying
 /// (`note`) once, after `patience.note_after`, the phase it waits in. The
-/// spawned one's exit (`exited`: its code, a signal's `None`, and its status
+/// spawned one's exit (`on_holder`: this client spawned none, so a daemon it
+/// met holds the lock from the first look; `exited`: its code, a signal's `None`, and its status
 /// text, once it has) decides what the wait is for: an exit that is not the
 /// lost lock ([`spawn_waits_on`]) ends it at once as [`Waited::Died`]; the
 /// lost lock means another daemon holds it, which is waited for, however long
@@ -1718,7 +1721,7 @@ pub enum NotServing {
 /// (`holder_gone` starts the replacement and says so). Running out names the
 /// last phase seen.
 fn wait_for_daemon(
-    patience: Patience,
+    (patience, on_holder): (Patience, bool),
     mut probe: impl FnMut() -> Health,
     mut exited: impl FnMut() -> Option<(Option<i32>, String)>,
     mut holder_gone: impl FnMut() -> bool,
@@ -1729,7 +1732,7 @@ fn wait_for_daemon(
     let started = Instant::now();
     let deadline = started + patience.total;
     let mut backoff = patience.backoff;
-    let mut lost_lock = false;
+    let mut lost_lock = on_holder;
     let mut noted = false;
     loop {
         let seen = probe();

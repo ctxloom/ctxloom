@@ -300,8 +300,9 @@ async fn store_closed(
 /// NOT_SERVING from bind until the start-up is done, SERVING after, and
 /// NOT_SERVING again from the moment the daemon takes a plain stop or the
 /// loop ends (its idle exit), so a client always reads NOT_SERVING as "wait
-/// and try again": a daemon that then exits is seen as gone and a new one is
-/// started (owner, 2026-12-03: one readiness signal, no separate "leaving").
+/// and try again": a daemon that then exits is seen as gone and the client
+/// that waited on it starts the next one, whether or not it spawned the one it
+/// found (owner, 2026-12-03: one readiness signal, no separate "leaving").
 /// A drain does not flip it: see `run`.
 #[derive(Clone)]
 struct Readiness(Arc<dyn Fn(hook_listener::HealthStatus) -> ReportFuture + Send + Sync>);

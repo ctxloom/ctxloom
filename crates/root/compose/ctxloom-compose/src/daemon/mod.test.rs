@@ -434,7 +434,7 @@ fn a_warming_daemon_is_waited_on_not_called_hung_and_reached_once_it_is_ready() 
     let mut looks = 0;
     let mut delays = Vec::new();
     let waited = wait_for_daemon(
-        patience(30_000, 1, 4, None),
+        (patience(30_000, 1, 4, None), false),
         || {
             looks += 1;
             if looks < 12 {
@@ -460,7 +460,7 @@ fn a_warming_daemon_is_waited_on_not_called_hung_and_reached_once_it_is_ready() 
 fn a_holder_that_never_answers_is_waited_for_until_the_deadline_and_named_not_started() {
     let started = Instant::now();
     let waited = wait_for_daemon(
-        patience(300, 1, 4, None),
+        (patience(300, 1, 4, None), false),
         || Health::Down,
         || exit(48),
         || false,
@@ -481,7 +481,7 @@ fn a_holder_that_never_answers_is_waited_for_until_the_deadline_and_named_not_st
 fn a_spawn_that_lost_the_lock_to_a_holder_that_let_go_is_replaced_and_waited_for() {
     let replaced = std::cell::Cell::new(0);
     let waited = wait_for_daemon(
-        patience(30_000, 1, 4, None),
+        (patience(30_000, 1, 4, None), false),
         || {
             if replaced.get() > 0 {
                 Health::Ready
@@ -505,7 +505,7 @@ fn a_spawn_that_lost_the_lock_to_a_holder_that_let_go_is_replaced_and_waited_for
 #[test]
 fn a_daemon_that_stays_warming_to_the_deadline_is_named_warming() {
     let waited = wait_for_daemon(
-        patience(100, 1, 4, None),
+        (patience(100, 1, 4, None), false),
         || Health::Warming,
         || None,
         || false,
@@ -521,7 +521,7 @@ fn a_daemon_that_stays_warming_to_the_deadline_is_named_warming() {
 #[test]
 fn a_daemon_that_stays_stalled_to_the_deadline_is_named_stalled() {
     let waited = wait_for_daemon(
-        patience(100, 1, 4, None),
+        (patience(100, 1, 4, None), false),
         || Health::Stalled,
         || None,
         || false,
@@ -537,7 +537,7 @@ fn a_daemon_that_stays_stalled_to_the_deadline_is_named_stalled() {
 fn the_deadline_names_the_last_phase_seen() {
     let mut looks = 0;
     let waited = wait_for_daemon(
-        patience(100, 1, 4, None),
+        (patience(100, 1, 4, None), false),
         || {
             looks += 1;
             if looks < 3 {
@@ -560,7 +560,7 @@ fn the_deadline_names_the_last_phase_seen() {
 fn the_waits_between_looks_grow_and_stop_at_the_cap() {
     let mut delays = Vec::new();
     wait_for_daemon(
-        patience(120, 1, 8, None),
+        (patience(120, 1, 8, None), false),
         || Health::Down,
         || None,
         || false,
@@ -580,7 +580,7 @@ fn a_long_wait_says_once_what_it_waits_for() {
     let mut said = Vec::new();
     let mut looks = 0;
     wait_for_daemon(
-        patience(300, 5, 10, Some(40)),
+        (patience(300, 5, 10, Some(40)), false),
         || {
             looks += 1;
             if looks < 4 {
@@ -602,7 +602,7 @@ fn a_long_wait_says_once_what_it_waits_for() {
 fn a_wait_that_ends_before_it_is_long_says_nothing() {
     let mut said = 0;
     let waited = wait_for_daemon(
-        patience(300, 1, 4, Some(5_000)),
+        (patience(300, 1, 4, Some(5_000)), false),
         || Health::Ready,
         || None,
         || false,
@@ -620,7 +620,10 @@ fn a_hooks_wait_gives_up_within_its_budget_and_says_nothing() {
     let budget = MS(200);
     let started = Instant::now();
     let waited = wait_for_daemon(
-        Patience::quiet(budget, daemon_api_client::backoff::DEFAULT_WAIT),
+        (
+            Patience::quiet(budget, daemon_api_client::backoff::DEFAULT_WAIT),
+            false,
+        ),
         || Health::Warming,
         || None,
         || false,
@@ -692,7 +695,7 @@ fn the_most_a_client_waits_is_read_from_its_variable_and_a_bad_value_is_refused(
 #[test]
 fn a_spawn_that_died_otherwise_ends_the_wait_at_once() {
     let waited = wait_for_daemon(
-        patience(30_000, 1, 4, None),
+        (patience(30_000, 1, 4, None), false),
         || Health::Down,
         || exit(101),
         || false,
@@ -709,7 +712,7 @@ fn a_spawn_that_died_otherwise_ends_the_wait_at_once() {
 fn a_spawn_that_lost_the_lock_is_served_by_the_holder() {
     let mut looks = 0;
     let waited = wait_for_daemon(
-        patience(30_000, 1, 4, None),
+        (patience(30_000, 1, 4, None), false),
         || {
             looks += 1;
             if looks < 4 {
@@ -732,7 +735,7 @@ fn a_spawn_that_lost_the_lock_is_served_by_the_holder() {
 #[test]
 fn a_spawn_still_running_that_never_serves_times_out_not_started() {
     let waited = wait_for_daemon(
-        patience(100, 1, 4, None),
+        (patience(100, 1, 4, None), false),
         || Health::Down,
         || None,
         || false,
@@ -741,6 +744,41 @@ fn a_spawn_still_running_that_never_serves_times_out_not_started() {
         |_| {},
     );
     assert_eq!(waited, Waited::TimedOut(Phase::NotStarted));
+}
+
+// A client that spawned nothing (it met a daemon warming or stalled) waits on
+// that daemon as on a lock holder: when it leaves and nothing serves, the
+// replacement is this client's to start, exactly as for a spawn that lost the
+// lock. Without that the client waits out the whole deadline on a daemon that
+// is gone.
+#[test]
+fn a_client_that_spawned_nothing_starts_the_daemon_when_the_one_it_met_leaves() {
+    let mut looks = 0;
+    let mut restarted = 0;
+    let waited = wait_for_daemon(
+        (patience(30_000, 1, 4, None), true),
+        || {
+            looks += 1;
+            match looks {
+                1 => Health::Warming,
+                2 | 3 => Health::Down,
+                _ => Health::Ready,
+            }
+        },
+        || None,
+        || {
+            restarted += 1;
+            true
+        },
+        died,
+        std::thread::sleep,
+        |_| {},
+    );
+    assert_eq!(waited, Waited::Serving);
+    assert_eq!(
+        restarted, 1,
+        "it started the replacement once the holder was gone"
+    );
 }
 
 // A phase says its own name, the argument its messages choose their words by.

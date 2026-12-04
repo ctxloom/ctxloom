@@ -2693,6 +2693,71 @@ fn a_client_that_starts_while_a_daemon_is_stopping_reaches_a_fresh_daemon_once_t
     );
 }
 
+// FORCED with `test-hold-at` naming `leaving`: the stopping daemon is alive
+// with readiness NOT_SERVING, so a client that arrives now finds it Warming
+// and spawns nothing. The client's own waiting note (stderr, said once it has
+// looked and found a daemon not yet serving) proves it looked before the
+// daemon is released. Once the daemon exits and nothing serves, the client
+// starts the next daemon itself and reaches it, rather than waiting out its
+// whole deadline for an advertisement that never comes.
+#[test]
+fn a_client_that_meets_a_leaving_daemon_starts_a_fresh_one_when_it_has_gone() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let (old, _) = served(&world);
+    let mut old = Killed(old);
+    world.until("the daemon ready", |w| {
+        (health_of(w) == Some(Probed::Ready)).then_some(())
+    });
+    let dir = world.project.home().join(".ctxloom/daemon");
+    let hold = dir.join("test-hold-at");
+    files::put(&hold, "leaving\n");
+    let stop = world.run(&["daemon", "stop"]);
+    assert_eq!(stop.code, 0, "{}", stop.said());
+    world.until("the daemon held leaving", |w| {
+        w.log()
+            .contains("test-hold-at: held at leaving")
+            .then_some(())
+    });
+    let mut ensure = Killed(world.project.start_with(
+        &[
+            ("CTXLOOM_DAEMON_IDLE_SECONDS", "60"),
+            ("CTXLOOM_DAEMON_WAIT", "40"),
+        ],
+        &["daemon", "ensure", "--format", "text"],
+    ));
+    let mut note = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(ensure.0.stderr.take().expect("stderr piped")),
+        &mut note,
+    )
+    .expect("the client's note");
+    assert!(
+        note.contains("waiting for the ctxloom daemon"),
+        "the client looked at the leaving daemon and waits on it: {note:?}"
+    );
+    files::remove(&hold);
+    assert_eq!(
+        exited_within(&mut old.0, Duration::from_secs(20)),
+        Some(0),
+        "the leaving daemon exits; its log:\n{}",
+        world.log()
+    );
+    assert_eq!(
+        exited_within(&mut ensure.0, Duration::from_secs(30)),
+        Some(0),
+        "the client started a fresh daemon without waiting out its deadline; log:\n{}",
+        world.log()
+    );
+    assert_eq!(
+        health_of(&world),
+        Some(Probed::Ready),
+        "a fresh daemon serves"
+    );
+}
+
 // ------------------------------------------------ `daemon stop [DURATION]`
 //
 // `ctxloom daemon stop DURATION` schedules a drain within DURATION and gives

@@ -50,10 +50,8 @@ impl isolation_application::WorktreeUse for Fake {
             "worktrees plan"
         });
         if self.wt_fails {
-            return Err(isolation_application::IsolationError::NothingRemoved {
+            return Err(isolation_application::IsolationError::NoSession {
                 harp: harp.unwrap_or_default().to_string(),
-                spared: 0,
-                skipped: 0,
             });
         }
         let answer = if apply {
@@ -1852,111 +1850,6 @@ fn the_json_listing_is_the_report() {
     assert_eq!(doc["applied"], false);
 }
 
-// "Purging worktrees reports before it removes": succeeds, says it removed
-// nothing and names the command that would.
-#[test]
-fn purge_without_yes_reports_and_names_the_command_that_removes() {
-    use isolation_application::Verdict;
-    let mut fake = Fake {
-        wt_report: Some(wt_report(
-            vec![checkout("amber-swift-owl", "clean", Verdict::Reapable, "")],
-            false,
-        )),
-        ..Fake::default()
-    };
-    let ran = go(
-        &mut fake,
-        Format::Text,
-        &["worktrees", "purge", "amber-swift-owl"],
-    );
-    let notices = ran.result.unwrap().notices;
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].code(), "sessions-application-removed-nothing");
-    let command = notices[0]
-        .args()
-        .into_iter()
-        .find(|(name, _)| *name == "command")
-        .map(|(_, value)| format!("{value:?}"))
-        .unwrap();
-    assert!(
-        command.contains("ctxloom session worktrees purge amber-swift-owl --yes"),
-        "{command}"
-    );
-    assert_eq!(
-        fake.wt_asked,
-        vec![(Some("amber-swift-owl".to_string()), false)]
-    );
-}
-
-// j001300 "Purging removes only what it can prove is safe": --yes applies
-// and the tally says what happened.
-#[test]
-fn purge_with_yes_applies_and_tallies() {
-    use isolation_application::Verdict;
-    let mut fake = Fake {
-        wt_report: Some(wt_report(
-            vec![
-                checkout("amber-quiet-heron", "clean", Verdict::Reaped, ""),
-                checkout(
-                    "amber-quiet-heron",
-                    "wip",
-                    Verdict::Spared,
-                    "has uncommitted changes",
-                ),
-            ],
-            true,
-        )),
-        ..Fake::default()
-    };
-    let ran = go(
-        &mut fake,
-        Format::Text,
-        &["worktrees", "purge", "amber-quiet-heron", "--yes"],
-    );
-    assert!(
-        ran.out.contains("removed 1, spared 1, skipped 0"),
-        "{}",
-        ran.out
-    );
-    let done = ran.result.unwrap();
-    assert!(done.notices.is_empty());
-    assert_eq!(
-        fake.wt_asked,
-        vec![(Some("amber-quiet-heron".to_string()), true)]
-    );
-}
-
-// j001300 "Purging a session that is still running removes nothing": an
-// action that changed nothing refuses (exit 48), after the report is out.
-#[test]
-fn purge_with_yes_that_removed_nothing_refuses_after_reporting() {
-    use isolation_application::Verdict;
-    let mut fake = Fake {
-        wt_report: Some(wt_report(
-            vec![checkout(
-                "teal-running-wren",
-                "clean",
-                Verdict::Skipped,
-                "its session is running",
-            )],
-            true,
-        )),
-        ..Fake::default()
-    };
-    let ran = go(
-        &mut fake,
-        Format::Text,
-        &["worktrees", "purge", "teal-running-wren", "--yes"],
-    );
-    assert!(ran.out.contains("skipped"), "{}", ran.out);
-    let failure = ran.result.unwrap_err();
-    assert_eq!(
-        failure.failure.cause.code(),
-        "isolation-application-nothing-removed"
-    );
-    assert_eq!(failure.failure.exit, Exit::REFUSED);
-}
-
 // "The retired reap switch is gone, not hidden".
 #[test]
 fn the_retired_reap_switch_is_refused() {
@@ -2041,11 +1934,7 @@ fn a_sweep_reports_each_sessions_fate_with_its_reason_and_command_and_removes_no
             ..v1::SweepCounts::default()
         },
     );
-    let ran = destroy_go(
-        &daemon,
-        Format::Text,
-        &["sweep", "--purge-older-than", "1d"],
-    );
+    let ran = destroy_go(&daemon, Format::Text, &["remove", "--older-than", "1d"]);
     assert!(
         ran.out
             .starts_with("Session sweep: purge before 2026-07-16."),
@@ -2066,7 +1955,7 @@ fn a_sweep_reports_each_sessions_fate_with_its_reason_and_command_and_removes_no
     assert!(done.would_change);
     let command = notice_command(&done);
     assert!(
-        command.contains("ctxloom session sweep --purge-older-than 1d --yes"),
+        command.contains("ctxloom session remove --older-than 1d --yes"),
         "{command}"
     );
     assert_eq!(
@@ -2081,13 +1970,13 @@ fn a_sweep_without_a_purge_age_says_purges_are_held() {
     if let Some(swept) = daemon.swept.as_mut() {
         swept.purge_cutoff.clear();
     }
-    let ran = destroy_go(&daemon, Format::Text, &["sweep", "--all-projects"]);
+    let ran = destroy_go(&daemon, Format::Text, &["remove", "--all"]);
     assert!(ran.out.contains("not set (purges are held)"), "{}", ran.out);
     let done = ran.result.unwrap();
     assert!(!done.would_change);
     let command = notice_command(&done);
     assert!(
-        command.contains("ctxloom session sweep --all-projects --yes"),
+        command.contains("ctxloom session remove --all --yes"),
         "{command}"
     );
     assert_eq!(*daemon.sweeps.borrow(), [(true, None, false)]);
@@ -2106,7 +1995,7 @@ fn a_sweep_report_in_json_is_the_report() {
     let doc = json_of(&destroy_go(
         &daemon,
         Format::Json,
-        &["sweep", "--purge-older-than", "1d"],
+        &["remove", "--older-than", "1d"],
     ));
     assert_eq!(doc["rows"][0]["harp"], "plan-one");
     assert_eq!(doc["rows"][0]["verdict"], "planned");
@@ -2121,7 +2010,7 @@ fn a_sweep_warns_of_the_authored_files_each_destroy_takes() {
     let mut planned = row("plan-one", "purge", "planned", "", "");
     planned.authored = vec!["notes.md".to_string()];
     let daemon = swept(vec![planned], v1::SweepCounts::default());
-    let done = destroy_go(&daemon, Format::Text, &["sweep"])
+    let done = destroy_go(&daemon, Format::Text, &["remove"])
         .result
         .unwrap();
     let warned = authored_warning(&done).expect("the warning");
@@ -2159,7 +2048,7 @@ fn a_sweep_report_warns_of_each_planned_destroys_held_facts() {
         ];
     }
     let daemon = holding(daemon, "projects/calm-otter/sessions/plan-two", 4, 0);
-    let done = destroy_go(&daemon, Format::Text, &["sweep"])
+    let done = destroy_go(&daemon, Format::Text, &["remove"])
         .result
         .unwrap();
     let warnings: Vec<String> = done
@@ -2192,7 +2081,7 @@ fn a_sweep_discards_the_hold_of_each_session_it_destroyed() {
         swept.sessions = vec![swept_removal("gone-one", true)];
     }
     let daemon = holding(daemon, "projects/calm-otter/sessions/gone-one", 2, 0);
-    let failure = destroy_go(&daemon, Format::Text, &["sweep", "--yes"])
+    let failure = destroy_go(&daemon, Format::Text, &["remove", "--yes"])
         .result
         .unwrap_err();
     assert_eq!(failure.failure.cause.code(), "session-cli-sweep-failed");
@@ -2211,7 +2100,7 @@ fn a_sweep_with_yes_acts_and_leaves_no_notice() {
             ..v1::SweepCounts::default()
         },
     );
-    let ran = destroy_go(&daemon, Format::Text, &["sweep", "--yes"]);
+    let ran = destroy_go(&daemon, Format::Text, &["remove", "--yes"]);
     assert!(ran.out.contains("1 done"), "{}", ran.out);
     assert!(without_authored(ran.result.unwrap()).is_empty());
     assert_eq!(*daemon.sweeps.borrow(), [(false, None, true)]);
@@ -2226,28 +2115,24 @@ fn a_sweep_that_failed_while_acting_exits_nonzero_but_a_report_of_a_failure_does
             ..v1::SweepCounts::default()
         },
     );
-    let ran = destroy_go(&daemon, Format::Text, &["sweep"]);
+    let ran = destroy_go(&daemon, Format::Text, &["remove"]);
     assert!(ran.out.contains("1 failed"), "{}", ran.out);
     assert!(ran.result.is_ok(), "a report only reports");
-    let failure = destroy_go(&daemon, Format::Text, &["sweep", "--yes"])
+    let failure = destroy_go(&daemon, Format::Text, &["remove", "--yes"])
         .result
         .unwrap_err();
     assert_eq!(failure.failure.cause.code(), "session-cli-sweep-failed");
     assert_eq!(failure.failure.exit, Exit::FAILED);
 }
 
-// A --purge-older-than that is no age is refused here (exit 48), naming the
+// A --older-than that is no age is refused here (exit 48), naming the
 // flag, before the daemon is asked.
 #[test]
 fn a_purge_age_that_is_none_is_refused_before_the_daemon_is_asked() {
     let daemon = swept(Vec::new(), v1::SweepCounts::default());
-    let failure = destroy_go(
-        &daemon,
-        Format::Text,
-        &["sweep", "--purge-older-than", "soon"],
-    )
-    .result
-    .unwrap_err();
+    let failure = destroy_go(&daemon, Format::Text, &["remove", "--older-than", "soon"])
+        .result
+        .unwrap_err();
     assert_eq!(failure.failure.exit, Exit::REFUSED);
     assert_eq!(failure.failure.cause.code(), "reclaim-application-bad-age");
     assert!(daemon.sweeps.borrow().is_empty());
@@ -2331,17 +2216,18 @@ fn remove_older_than_an_age_that_is_none_is_refused_naming_the_flag() {
     assert!(daemon.sweeps.borrow().is_empty());
 }
 
-// One session or an age: exactly one of them, and `--even-if-live` is the
-// single session's override alone.
+// One session, or an age (or none, the configured one): never both, and
+// `--even-if-live` is the single session's override alone, `--all` the sweep's.
 #[test]
-fn remove_takes_a_session_or_an_age_never_both_nor_neither() {
+fn remove_takes_a_session_or_an_age_never_both() {
     let refused = |words: &[&str]| {
         Session::augment_args(Command::new("session"))
             .no_binary_name(true)
             .try_get_matches_from(words.iter().map(|w| w.to_string()))
             .is_err()
     };
-    assert!(refused(&["remove"]));
+    assert!(!refused(&["remove"]));
+    assert!(refused(&["remove", "amber-swift-owl", "--all"]));
     assert!(refused(&[
         "remove",
         "amber-swift-owl",
@@ -2354,8 +2240,10 @@ fn remove_takes_a_session_or_an_age_never_both_nor_neither() {
         "90d",
         "--even-if-live"
     ]));
+    assert!(refused(&["remove", "--all", "--even-if-live"]));
     assert!(!refused(&["remove", "amber-swift-owl"]));
     assert!(!refused(&["remove", "--older-than", "90d"]));
+    assert!(!refused(&["remove", "--older-than", "90d", "--all"]));
 }
 
 // Two messages whose pieces interleave in the stream are two `assistant:`
@@ -2482,23 +2370,17 @@ fn a_preview_that_would_destroy_says_it_would_change_and_an_applied_one_does_not
             .unwrap()
             .would_change
     };
-    let words = ["sweep", "--purge-older-than", "1d", "--all-projects"];
+    let words = ["remove", "--older-than", "1d", "--all"];
     assert!(sweep(1, &words), "one is planned");
     assert!(!sweep(0, &words), "nothing is planned");
-    let yes = [
-        "sweep",
-        "--purge-older-than",
-        "1d",
-        "--all-projects",
-        "--yes",
-    ];
+    let yes = ["remove", "--older-than", "1d", "--all", "--yes"];
     assert!(!sweep(1, &yes), "applied");
 }
 
-// Only `remove` and `sweep` are the daemon's destroys; a read or a
-// worktree listing is not.
+// Only `remove` is the daemon's destroy; a read or a worktree listing is
+// not, and `sweep` is no verb.
 #[test]
-fn only_remove_and_sweep_are_destroys() {
+fn only_remove_is_a_destroy() {
     for words in [
         vec![],
         vec!["list"],
@@ -2507,9 +2389,17 @@ fn only_remove_and_sweep_are_destroys() {
     ] {
         assert!(!crate::is_destroy(&parsed(&words)), "{words:?}");
     }
-    for words in [vec!["remove", "amber-swift-owl"], vec!["sweep"]] {
+    for words in [
+        vec!["remove", "amber-swift-owl"],
+        vec!["remove"],
+        vec!["remove", "--older-than", "90d", "--all"],
+    ] {
         assert!(crate::is_destroy(&parsed(&words)), "{words:?}");
     }
+    let refused = Session::augment_args(Command::new("session"))
+        .no_binary_name(true)
+        .try_get_matches_from(["sweep"]);
+    assert!(refused.is_err(), "`session sweep` is no verb");
 }
 
 // ---- the child verbs (slice 4 U3, S2, S19)

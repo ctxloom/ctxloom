@@ -1,4 +1,4 @@
-//! `--older-than` and `--purge-older-than`: an age before now (`30d`, `1h30m`,
+//! `--older-than` and `--older-than`: an age before now (`30d`, `1h30m`,
 //! `1.5d`) or a date (`2026-01-01`, UTC midnight), as an instant. The grammar
 //! is `duration-text`'s; this converts at the edge between the application's
 //! [`Timestamp`] and the std instants it speaks. The core's purity rules ban

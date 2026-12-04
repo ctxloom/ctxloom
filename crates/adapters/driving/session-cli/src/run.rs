@@ -86,16 +86,13 @@ pub fn is_read(session: &Session) -> bool {
     ) || matches!(&session.verb, Some(SessionVerb::Transcript(_)))
 }
 
-/// Whether `session`'s command is a destroy the daemon runs (`remove`,
-/// `sweep`: owner, 2026-11-12), which [`destroy`] runs; none in a plain
-/// build, which has neither verb.
+/// Whether `session`'s command is a destroy the daemon runs (`remove`: owner,
+/// 2026-11-12), which [`destroy`] runs; none in a plain build, which has no
+/// such verb.
 pub fn is_destroy(session: &Session) -> bool {
     #[cfg(feature = "purge")]
     {
-        matches!(
-            session.verb,
-            Some(SessionVerb::Remove(_) | SessionVerb::Sweep(_))
-        )
+        matches!(session.verb, Some(SessionVerb::Remove(_)))
     }
     #[cfg(not(feature = "purge"))]
     {
@@ -128,33 +125,18 @@ pub fn destroy<R: SessionRemovals>(
         })?;
     runtime.block_on(async {
         match &session.verb {
-            Some(SessionVerb::Remove(args)) => match (&args.older_than, &args.harp) {
-                (Some(age), _) => {
+            Some(SessionVerb::Remove(args)) => match &args.harp {
+                Some(harp) => remove(removals, (holds, asking), harp, args, format, out).await,
+                // Neither a session nor an age is the configured age's.
+                None => {
                     let ask = Sweep {
-                        all_projects: false,
-                        age: Some((AGE_FLAG, age)),
+                        all_projects: args.all,
+                        age: args.older_than.as_deref(),
                         yes: args.yes,
-                        verb: REMOVE_VERB,
                     };
                     sweep(removals, holds, &ask, format, out).await
                 }
-                (None, Some(harp)) => {
-                    remove(removals, (holds, asking), harp, args, format, out).await
-                }
-                (None, None) => unreachable!("clap requires a session or an age"),
             },
-            Some(SessionVerb::Sweep(args)) => {
-                let ask = Sweep {
-                    all_projects: args.all_projects,
-                    age: args
-                        .purge_older_than
-                        .as_deref()
-                        .map(|age| (PURGE_FLAG, age)),
-                    yes: args.yes,
-                    verb: "session sweep",
-                };
-                sweep(removals, holds, &ask, format, out).await
-            }
             _ => unreachable!("only a destroy: session_cli::is_destroy"),
         }
     })
@@ -554,7 +536,7 @@ async fn execute<S: WorktreeUse>(
         }
         // The daemon's: `destroy` runs them.
         #[cfg(feature = "purge")]
-        Some(SessionVerb::Remove(_) | SessionVerb::Sweep(_)) => {
+        Some(SessionVerb::Remove(_)) => {
             unreachable!("a destroy is the daemon's: session_cli::destroy")
         }
         // The daemon's: `read` runs them.
@@ -586,42 +568,25 @@ fn isolation_failure(error: IsolationError) -> Failure {
     Failure::new(error, exit, Vec::new())
 }
 
-/// `session worktrees ...`: the scratch checkouts, listed or purged. A purge
-/// reports first, and an action that changed nothing refuses (exit 48) after
-/// the report is out, so an unattended run that found nothing safe cannot be
-/// mistaken for one that cleaned up.
+/// `session worktrees ...`: the scratch checkouts, listed. Nothing is removed
+/// by this verb: `session remove` takes a session's with it, and the daemon
+/// is the one writer of them.
 fn worktree_verb<S: WorktreeUse>(
     service: &mut S,
     worktrees: &Worktrees,
     format: Format,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
-    let (harp, apply) = match &worktrees.verb {
-        None => (None, false),
-        Some(WorktreesVerb::List(args)) => (args.harp.as_deref(), false),
-        Some(WorktreesVerb::Purge(args)) => (Some(args.harp.as_str()), args.yes),
+    let harp = match &worktrees.verb {
+        None => None,
+        Some(WorktreesVerb::List(args)) => args.harp.as_deref(),
     };
-    let report = service.worktrees(harp, apply).map_err(isolation_failure)?;
+    let report = service.worktrees(harp, false).map_err(isolation_failure)?;
     wrote(match format {
         Format::Text => worktrees_text(&report, out),
         _ => write_json(out, &report),
     })?;
-    let mut done = Done::default();
-    let Some(WorktreesVerb::Purge(args)) = &worktrees.verb else {
-        return Ok(done);
-    };
-    if !args.yes {
-        done.notices.push(Box::new(RemovedNothing {
-            command: format!("ctxloom session worktrees purge {} --yes", args.harp),
-        }));
-    } else if report.reaped == 0 {
-        return Err(isolation_failure(IsolationError::NothingRemoved {
-            harp: args.harp.clone(),
-            spared: report.spared,
-            skipped: report.skipped,
-        }));
-    }
-    Ok(done)
+    Ok(Done::default())
 }
 
 async fn list<R: SessionReads>(
@@ -740,27 +705,21 @@ fn confirmation(needs: &[v1::Need]) -> Option<(&str, &str)> {
     })
 }
 
-/// `session sweep`'s purge age flag.
-#[cfg(feature = "purge")]
-const PURGE_FLAG: &str = "--purge-older-than";
-
-/// `session remove`'s age form's flag: the same sweep, by that age.
+/// `session remove`'s age flag.
 #[cfg(feature = "purge")]
 const AGE_FLAG: &str = "--older-than";
 
-/// A sweep as asked, by `session sweep` or `session remove --older-than`.
+/// A sweep as asked, by `session remove` with no session named.
 #[cfg(feature = "purge")]
 struct Sweep<'a> {
     all_projects: bool,
-    /// The purge age, with the flag it was given by.
-    age: Option<(&'static str, &'a str)>,
+    /// The purge age asked; none, the configured one.
+    age: Option<&'a str>,
     yes: bool,
-    /// The verb the apply is named with.
-    verb: &'static str,
 }
 
-/// `session sweep` (and `session remove --older-than`, the same sweep):
-/// every session's fate reported by the daemon, and with `--yes` acted on
+/// `session remove` with no session named: every session's fate reported by
+/// the daemon, and with `--yes` acted on
 /// there (a destroy: the purge feature's). An age that is none is
 /// refused here, naming its flag, before the daemon is asked.
 #[cfg(feature = "purge")]
@@ -771,7 +730,7 @@ async fn sweep<R: SessionRemovals>(
     format: Format,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
-    if let Some((flag, age)) = args.age {
+    if let Some(age) = args.age {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
@@ -779,14 +738,10 @@ async fn sweep<R: SessionRemovals>(
             seconds: now,
             nanos: 0,
         };
-        reclaim_application::parse_age(flag, age, now).map_err(reclaim_failure)?;
+        reclaim_application::parse_age(AGE_FLAG, age, now).map_err(reclaim_failure)?;
     }
     let report = removals
-        .sweep_sessions(
-            args.all_projects,
-            args.age.map(|(_, age)| age.to_string()),
-            args.yes,
-        )
+        .sweep_sessions(args.all_projects, args.age.map(str::to_string), args.yes)
         .await
         .map_err(call_failure)?;
     wrote(match format {
@@ -826,15 +781,11 @@ async fn sweep<R: SessionRemovals>(
         done.would_change = counts.planned > 0;
         let age = args
             .age
-            .map(|(flag, age)| format!(" {flag} {age}"))
+            .map(|age| format!(" {AGE_FLAG} {age}"))
             .unwrap_or_default();
-        let all = if args.all_projects {
-            " --all-projects"
-        } else {
-            ""
-        };
+        let all = if args.all_projects { " --all" } else { "" };
         done.notices.push(Box::new(RemovedNothing {
-            command: format!("ctxloom {}{all}{age} --yes", args.verb),
+            command: format!("ctxloom {REMOVE_VERB}{all}{age} --yes"),
         }));
     }
     Ok(done)

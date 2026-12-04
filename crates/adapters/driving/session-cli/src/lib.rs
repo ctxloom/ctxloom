@@ -10,14 +10,12 @@
 //! ctxloom session rename <harp> <title>
 //! ctxloom session keep <harp> [--undo]
 //! ctxloom session remove <harp> [--yes] [--even-if-live]  (purge)
-//! ctxloom session remove --older-than <age> [--yes]     (purge)
-//! ctxloom session sweep [--purge-older-than <age>] [--yes] (purge)
+//! ctxloom session remove [--older-than <age>] [--all] [--yes]  (purge)
 //! ctxloom session transcript               (bare: lists)
 //! ctxloom session transcript list [<harp>] [--all]
 //! ctxloom session transcript show <harp>
 //! ctxloom session worktrees                (bare: lists)
 //! ctxloom session worktrees list [<harp>]
-//! ctxloom session worktrees purge <harp> [--yes]
 //! ctxloom session launch <owner> [--name <harp>] [--agent <a>] [--engine <e>] ["<task>"]
 //! ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>" [--id <id>]
 //! ctxloom session clear <harp>
@@ -128,12 +126,6 @@ pub enum SessionVerb {
         after_help = "Examples:\n  ctxloom session remove amber-swift-owl\n  ctxloom session remove amber-swift-owl --yes\n  ctxloom session remove --older-than 90d --yes"
     )]
     Remove(RemoveArgs),
-    /// Tidy every ended session of this project by rule: destroy what it can prove is safe, report the rest
-    #[cfg(feature = "purge")]
-    #[command(
-        after_help = "Examples:\n  ctxloom session sweep\n  ctxloom session sweep --purge-older-than 90d --yes"
-    )]
-    Sweep(SweepArgs),
     /// The recorded conversation behind a session: list it, show it
     Transcript(Transcript),
     /// The scratch git checkouts a session left behind: list them, remove the safe ones
@@ -352,17 +344,21 @@ pub struct KeepArgs {
 }
 
 /// One session by its name, or every ended session of this project last
-/// active before an age (the age form is `session sweep`'s, with that age).
+/// active before an age; neither, the sessions the configured age
+/// (`session_purge_age`) makes reapable. Each is decided by the one rule: what
+/// it can prove safe is destroyed, the rest is reported.
 #[cfg(feature = "purge")]
 #[derive(Args, Debug)]
-#[command(group = clap::ArgGroup::new("which").required(true).args(["harp", "older_than"]))]
 pub struct RemoveArgs {
     /// The session's name
-    #[arg(value_name = "SESSION-NAME")]
+    #[arg(value_name = "HARP", conflicts_with_all = ["older_than", "all"])]
     pub harp: Option<String>,
-    /// Instead of one session, every ended session of this project last active before this age (90d, 12w, 720h) or date (2026-01-01), each decided as `session sweep` decides it
+    /// Instead of one session, every ended session last active before this age (90d, 12w, 720h) or date (2026-01-01); without it, the configured session_purge_age (none: nothing is purged)
     #[arg(long, value_name = "AGE", conflicts_with_all = ["harp", "even_if_live"])]
     pub older_than: Option<String>,
+    /// Of every project on this machine, not only this one's
+    #[arg(long, conflicts_with_all = ["harp", "even_if_live"])]
+    pub all: bool,
     /// Apply the plan this invocation printed (default: report only)
     #[arg(short = 'y', long)]
     pub yes: bool,
@@ -384,19 +380,6 @@ pub enum TranscriptVerb {
     List(TranscriptListArgs),
     /// Print a session's whole transcript, then exit
     Show(HarpArgs),
-}
-
-#[derive(Args, Debug)]
-pub struct SweepArgs {
-    /// Purge ended sessions last active before this age (30d, 12w, 720h) or date (2026-01-01); overriding session_purge_age; without either nothing is purged
-    #[arg(long, value_name = "AGE")]
-    pub purge_older_than: Option<String>,
-    /// Sweep every session on this machine, not only this project's
-    #[arg(long)]
-    pub all_projects: bool,
-    /// Act on exactly the plan this reports
-    #[arg(short = 'y', long)]
-    pub yes: bool,
 }
 
 #[derive(Args, Debug, Default)]
@@ -421,9 +404,6 @@ pub enum WorktreesVerb {
     /// List ctxloom-owned scratch worktrees and the verdict each one would get
     #[command(after_help = "Examples:\n  ctxloom session worktrees list")]
     List(WorktreesListArgs),
-    /// Remove a session's scratch worktrees that this run can prove are safe
-    #[command(after_help = "Examples:\n  ctxloom session worktrees purge amber-swift-owl --yes")]
-    Purge(WorktreesPurgeArgs),
 }
 
 #[derive(Args, Debug, Default)]
@@ -431,16 +411,6 @@ pub struct WorktreesListArgs {
     /// Restrict the listing to this session
     #[arg(value_name = "SESSION-NAME")]
     pub harp: Option<String>,
-}
-
-#[derive(Args, Debug)]
-pub struct WorktreesPurgeArgs {
-    /// The session whose scratch worktrees to remove
-    #[arg(value_name = "SESSION-NAME")]
-    pub harp: String,
-    /// Act on exactly the plan this invocation printed. No config key may pre-answer it.
-    #[arg(short = 'y', long)]
-    pub yes: bool,
 }
 
 #[cfg(test)]

@@ -266,7 +266,7 @@ fn a_session_whose_directory_holds_nothing_is_still_purged() {
     }
 }
 
-// session sweep --help: "Purging has NO default: without --purge-older-than or
+// session sweep --help: "Purging has NO default: without --older-than or
 // session_purge_age the purge rows are reported as held and never acted on."
 #[test]
 fn without_a_purge_age_every_purge_is_held() {
@@ -284,7 +284,7 @@ fn without_a_purge_age_every_purge_is_held() {
     assert_eq!(report.purge_cutoff, None);
 }
 
-// session sweep --help: "older than --purge-older-than".
+// session sweep --help: "older than --older-than".
 #[test]
 fn a_session_active_after_the_purge_age_is_left() {
     let mut fake = Fake {

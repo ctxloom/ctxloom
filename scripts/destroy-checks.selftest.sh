@@ -87,16 +87,20 @@ expect 1 "key import --replace is not an unknown flag" "plain: a build with proj
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky_key"
 
 # purge-present-check
-purge_ok='"session --help") printf "Commands:\n  list  L\n  remove  R\n  sweep  S\n"; exit 0 ;;
-"session remove --help"|"session sweep --help") exit 0 ;;
+purge_ok='"session --help") printf "Commands:\n  list  L\n  remove  R\n"; exit 0 ;;
+"session remove --help") exit 0 ;;
 "project key import --help") printf "  --replace  Replace\n"; exit 0 ;;
-"session purge "*) '"$unknown"' ;;'
+"session purge "*|"session sweep "*) '"$unknown"' ;;'
 good_purge=$(fake good-purge "$purge_ok")
-no_sweep=$(fake no-sweep '"session --help") printf "Commands:\n  list  L\n  remove  R\n"; exit 0 ;;
+no_remove=$(fake no-remove '"session --help") printf "Commands:\n  list  L\n"; exit 0 ;;
+'"$purge_ok")
+# A purge build that still has `session sweep`.
+leaky_sweep=$(fake leaky-sweep '"session sweep "*) echo swept; exit 0 ;;
 '"$purge_ok")
 expect 0 "" "purge: a binary with the destroy verbs" "$purge" "$good_purge"
 expect 1 "cannot run" "purge: no binary" "$purge" "$work/absent"
 expect 1 "cannot probe" "purge: a binary that knows nothing" "$purge" "$blind"
-expect 1 "does not name sweep" "purge: a binary without session sweep" "$purge" "$no_sweep"
+expect 1 "does not name remove" "purge: a binary without session remove" "$purge" "$no_remove"
+expect 1 "session sweep is not an unknown verb" "purge: a binary that still has session sweep" "$purge" "$leaky_sweep"
 expect 1 "does not name remove" "purge: the plain build" "$purge" "$good_plain"
 echo "ok   destroy-checks selftest"

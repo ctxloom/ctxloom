@@ -216,6 +216,38 @@ fn test_the_item_nouns_are_sub_nouns_of_bundle_each_with_its_own_verbs() {
     }
 }
 
+// Owner ruling 2026-12-03 (3): the worktrees are listed, never purged by a
+// verb of their own; `session remove` takes a session's with it.
+#[test]
+fn test_session_worktrees_lists_and_purges_nothing() {
+    let root = tree();
+    let verbs: Vec<&str> = must(&root, "session worktrees")
+        .get_subcommands()
+        .map(Command::get_name)
+        .collect();
+    assert_eq!(verbs, ["list"]);
+}
+
+// cli-ux-review F2 (accepted): one destroyer. `session remove` takes `--older-than`
+// and `--all` and, with neither a session nor an age, the configured age;
+// `session sweep` is gone. A plain build has no `remove` at all.
+#[test]
+fn test_session_remove_is_the_one_destroyer_and_sweep_is_gone() {
+    let root = tree();
+    assert!(
+        at(&root, "session sweep").is_none(),
+        "`ctxloom session sweep` still exists"
+    );
+    if at(&root, "session remove").is_some() {
+        assert_flags(
+            &root,
+            "session remove",
+            &["older-than", "all", "yes", "even-if-live"],
+            &["purge-older-than", "all-projects"],
+        );
+    }
+}
+
 #[test]
 fn test_project_is_the_noun_manage_materialize_clean_trust_and_key_moved_under() {
     let root = tree();

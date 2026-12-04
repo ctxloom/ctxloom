@@ -2,10 +2,11 @@
 # The counterpart of plain-destroy-check.sh: a `purge` build HAS the deleting
 # verbs (owner ruling 2026-11-26: the purge flavour is built and released
 # beside the plain one). This runs the binary a `--features purge` build made,
-# in a temporary home, and refuses one where `session remove` or `session
-# sweep` is an unknown subcommand, or whose `session --help` does not name
-# them, or whose `project key import --help` does not name `--replace`. `session
-# purge` exists in no build (owner ruling 98) and is held unknown here too.
+# in a temporary home, and refuses one where `session remove` is an unknown
+# subcommand, or whose `session --help` does not name it, or whose `project key
+# import --help` does not name `--replace`. `session purge` exists in no build
+# (owner ruling 98) and `session sweep` was folded into `session remove`
+# (`--older-than`, `--all`): both are held unknown here too.
 #
 # A check that cannot probe FAILS: no binary, or one that cannot list its own
 # sessions, is no pass.
@@ -30,7 +31,7 @@ ctxloom() { (cd "$home" && env -i PATH="$PATH" HOME="$home" TMPDIR="$home" ${win
 rc=0
 help=$(ctxloom session --help 2>&1) || rc=$?
 require_askable purge-present-check "$help" "$rc"
-for verb in remove sweep; do
+for verb in remove; do
     if ! grep -qE "^\s+$verb\b" <<< "$help"; then
         echo "purge build: session --help does not name $verb"
         echo "$help"
@@ -51,10 +52,12 @@ if ! grep -q -- "--replace" <<< "$help"; then
     echo "$help"
     exit 1
 fi
-rc=0
-said=$(ctxloom session purge amber-swift-owl --yes --format text 2>&1) || rc=$?
-if [ "$rc" -ne 48 ] || ! grep -qi "unrecognized subcommand\|unknown verb\|did you mean\|unexpected argument" <<< "$said"; then
-    echo "purge build: session purge is not an unknown verb (exit $rc)"
-    echo "$said"
-    exit 1
-fi
+for verb in purge sweep; do
+    rc=0
+    said=$(ctxloom session "$verb" amber-swift-owl --yes --format text 2>&1) || rc=$?
+    if [ "$rc" -ne 48 ] || ! grep -qi "unrecognized subcommand\|unknown verb\|did you mean\|unexpected argument" <<< "$said"; then
+        echo "purge build: session $verb is not an unknown verb (exit $rc)"
+        echo "$said"
+        exit 1
+    fi
+done

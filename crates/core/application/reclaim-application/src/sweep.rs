@@ -254,7 +254,7 @@ async fn decide<S: Removals + Send>(
             harp,
             "purge",
             Verdict::Held,
-            "no --purge-older-than or session_purge_age is set, so nothing is purged",
+            "no --older-than or session_purge_age is set, so nothing is purged",
             String::new(),
         ));
     };

@@ -1716,11 +1716,11 @@ message DeleteSessionResponse {
   repeated Notice notices = 92;
 }
 
-// `session sweep [--purge-older-than] [--yes]`.
+// `session sweep [--older-than] [--yes]`.
 message SweepSessionsRequest {
   // `projects/{project}`, or `projects/-` for every project's sessions.
   string parent = 1 [(google.api.field_behavior) = REQUIRED];
-  // `--purge-older-than`: an age (`90d`) or a date; none, the configured
+  // `--older-than`: an age (`90d`) or a date; none, the configured
   // `session_purge_age` of `project`.
   string older_than = 2 [(google.api.field_behavior) = OPTIONAL];
   // The caller's project (`projects/{project}`): whose configuration (read

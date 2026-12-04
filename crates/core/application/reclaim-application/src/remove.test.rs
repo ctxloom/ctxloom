@@ -76,7 +76,7 @@ impl Removals for Fake {
             "worktrees plan"
         });
         if self.fails {
-            return Err(IsolationError::NothingRemoved {
+            return Err(IsolationError::KeepsSession {
                 harp: HARP.to_string(),
                 spared: 0,
                 skipped: 0,

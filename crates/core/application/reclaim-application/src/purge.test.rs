@@ -46,7 +46,7 @@ impl SweepConfig for Config {
     }
 }
 
-// The sweep's purge-age rule: a purge age is `--purge-older-than`, else
+// The sweep's purge-age rule: a purge age is `--older-than`, else
 // `session_purge_age`; the flag beats the configuration.
 #[test]
 fn the_flag_beats_the_configured_age_and_the_configuration_is_not_asked() {
@@ -105,7 +105,7 @@ fn a_configured_age_that_is_none_is_refused_naming_the_key() {
 fn a_flag_that_is_none_is_refused_naming_the_flag_whatever_the_configuration_says() {
     let mut config = Config::says("90d");
     match purge_cutoff(Some("soon"), &mut config, NOW) {
-        Err(ReclaimError::BadAge { flag, .. }) => assert_eq!(flag, "--purge-older-than"),
+        Err(ReclaimError::BadAge { flag, .. }) => assert_eq!(flag, "--older-than"),
         other => panic!("{other:?}"),
     }
 }

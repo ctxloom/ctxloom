@@ -33,7 +33,7 @@ fn an_age_is_that_long_before_now() {
 
 #[test]
 fn a_date_is_its_midnight_in_utc() {
-    let at = parse_age("--purge-older-than", "2026-01-01", NOW).unwrap();
+    let at = parse_age("--older-than", "2026-01-01", NOW).unwrap();
     assert_eq!((at.seconds, at.nanos), (1_767_225_600, 0));
 }
 

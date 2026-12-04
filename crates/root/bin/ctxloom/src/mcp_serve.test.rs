@@ -708,20 +708,21 @@ fn test_a_newer_sessions_call_stops_an_idle_older_daemon_and_is_answered_by_its_
     assert_eq!(code, 0, "{err}");
 }
 
-// OD-3: a session's call of an OLDER version never touches the daemon: it
-// is refused, typed, naming both stamps, and the daemon serves on.
+// A session's MCP server of an OLDER version is served by the newer daemon
+// (stagnant-acid, 2026-12-03, amending OD-3, which refused it): a session
+// already running across an upgrade keeps its tools. The daemon serves on;
+// it is neither replaced nor stopped.
 #[test]
-fn test_an_older_sessions_call_is_refused_and_the_daemon_serves_on() {
+fn test_an_older_sessions_call_is_served_and_the_daemon_serves_on() {
     let world = World::new();
     world.seed("amber-quiet-heron", &[]);
     let me = world.session("amber-quiet-heron");
     let old = discovered(&world.project);
     let older = "v0.0.1-abcdef0";
     let mut mcp = Mcp::for_session(&world.project, &me, &[("CTXLOOM_TEST_STAMP", older)]);
-    let refused = mcp.call("session_list", json!({}));
-    assert_eq!(refused["isError"], true, "{refused}");
-    let said = refused.to_string();
-    assert!(said.contains(older) && said.contains(&old.stamp), "{said}");
+    let served = mcp.call("session_list", json!({}));
+    assert_eq!(served["isError"], false, "{served}");
+    assert!(served.to_string().contains("amber-quiet-heron"), "{served}");
     assert_eq!(discovered(&world.project).pid, old.pid, "the same daemon");
     let (code, err) = mcp.finish();
     assert_eq!(code, 0, "{err}");

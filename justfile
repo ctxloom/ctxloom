@@ -493,7 +493,7 @@ _arch-lint-ready:
 [group('check')]
 [doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
 [no-exit-message]
-lint: lint-arch lint-path-deps lint-unused-deps lint-handoffs lint-one-writer lint-projectors lint-containment
+lint: lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-one-writer lint-projectors lint-containment
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -534,6 +534,16 @@ lint: lint-arch lint-path-deps lint-unused-deps lint-handoffs lint-one-writer li
 [no-exit-message]
 lint-handoffs:
     @{{TOP}}/scripts/handoff-check.sh
+
+# The client-boundary ledger (arch-rules.toml, owner ruling 2026-12-03) only
+# shrinks: no entry the merge-base lacks, each naming the RPC or unit that
+# retires it. arch-lint (lint-arch) holds the edges and stale entries. Part of
+# `just lint`.
+[group('check')]
+[doc("The client-boundary ledger only shrinks (scripts/client-boundary-check.sh)")]
+[no-exit-message]
+lint-client-boundary:
+    @{{TOP}}/scripts/client-boundary-check.sh
 
 # The daemon is the store's one writer: clippy's disallowed-methods refuses a
 # kernel started or the store opened outside it, and an allowed site lives in
@@ -872,9 +882,10 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, client-boundary ledger, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
-selftest:
+selftest: _arch-lint-ready
+    @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
     @{{TOP}}/scripts/drop-worktree.selftest.sh
     @{{TOP}}/scripts/mutants-batch.selftest.sh
     @{{TOP}}/scripts/mutants-verdict.selftest.sh

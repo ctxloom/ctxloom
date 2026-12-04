@@ -1,58 +1,117 @@
 #!/usr/bin/env bash
 # scripts/install-shutdown.sh, as `just install` and `install-windows` run
-# it before they replace the installed binary (OD-62; owner ruling
-# 2026-11-16, "flush before install"), over a fake `ctxloom` that exits as
-# FAKE_RC says: 0 goes on (nothing runs); a failure (32) goes on, said; a
-# decline (48-63: held facts no daemon took, or a time that is no span)
-# refuses, exit 1, so the binary is not replaced. The fake's stdout is
-# prefixed `ok   shutdown: `, its stderr passed through as it is.
+# it before they rename the new binary over the installed one (OD-62): over
+# a fake `ctxloom` whose `daemon status` says FAKE_PID's daemon serves (or
+# none, FAKE_PID empty) and whose `daemon stop` exits FAKE_STOP_RC, killing
+# that daemon (a real `sleep`) unless FAKE_SURVIVES. The install must
+#   - ask a PLAIN `daemon stop` (never `shutdown`, `--drain`,
+#     `--even-if-live`: those end the user's frontends),
+#   - go on (exit 0) only once the old daemon's PROCESS exited,
+#   - refuse (exit 1, a FAIL line, the binary kept) when the stop is refused
+#     (children hosted), fails, or the process outlives it.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 script=$here/install-shutdown.sh
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+daemon_pid=
+cleanup() {
+    [ -n "$daemon_pid" ] && kill "$daemon_pid" 2>/dev/null || true
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
 fail() { echo "FAIL install-shutdown.selftest: $*" >&2; exit 1; }
 
 fake=$tmp/ctxloom
 cat > "$fake" <<'S'
 #!/usr/bin/env bash
-echo "home $CTXLOOM_HOME args $*"
-echo "a step"
-echo "ctxloom: what shutdown said" >&2
-exit "${FAKE_RC:-0}"
+echo "home $CTXLOOM_HOME args $*" >> "$FAKE_LOG"
+case "$1 $2" in
+    "daemon status")
+        if [ -n "${FAKE_PID:-}" ]; then
+            echo "{\"daemons\":[{\"name\":\"daemon\",\"pid\":$FAKE_PID,\"version\":\"v0\"}]}"
+        else
+            echo '{"daemons":[]}'
+        fi
+        ;;
+    "daemon stop")
+        echo "a stop step"
+        echo "ctxloom: what stop said" >&2
+        if [ "${FAKE_STOP_RC:-0}" = 0 ] && [ -z "${FAKE_SURVIVES:-}" ]; then
+            kill "$FAKE_PID"
+            while kill -0 "$FAKE_PID" 2>/dev/null; do sleep 0.05; done
+        fi
+        exit "${FAKE_STOP_RC:-0}"
+        ;;
+    *) echo "unexpected: $*" >&2; exit 99 ;;
+esac
 S
 chmod +x "$fake"
 
-# run <rc> <when>: the script's exit, its stdout and its stderr.
+# run <pid-or-empty> <stop rc> [survives]: the script's exit, stdout, stderr.
 run() {
+    : > "$tmp/log"
     set +e
-    FAKE_RC=$1 "$script" "$fake" "$tmp/home" "$2" > "$tmp/out" 2> "$tmp/err"
+    FAKE_LOG=$tmp/log FAKE_PID=$1 FAKE_STOP_RC=$2 FAKE_SURVIVES=${3:-} INSTALL_STOP_WAIT=2 \
+        "$script" "$fake" "$tmp/home" > "$tmp/out" 2> "$tmp/err"
     got=$?
     set -e
 }
+start_daemon() {
+    sleep 300 &
+    daemon_pid=$!
+    disown "$daemon_pid"
+}
 
-run 0 ""
-[ "$got" = 0 ] || fail "exit 0 went on: got $got"
-grep -qx "ok   shutdown: home $tmp/home args shutdown --format text" "$tmp/out" || fail "the home and no time: $(cat "$tmp/out")"
-grep -qx "ok   shutdown: a step" "$tmp/out" || fail "stdout prefixed: $(cat "$tmp/out")"
-grep -qx "ok   nothing of ctxloom runs" "$tmp/out" || fail "done said: $(cat "$tmp/out")"
-grep -qx "ctxloom: what shutdown said" "$tmp/err" || fail "stderr as it is: $(cat "$tmp/err")"
-grep -q "^ok" "$tmp/err" && fail "an error line said ok: $(cat "$tmp/err")"
+# No daemon serves: nothing is stopped, the install goes on.
+run "" 0
+[ "$got" = 0 ] || fail "no daemon: the install goes on, got $got"
+grep -q "daemon stop" "$tmp/log" && fail "no daemon: a stop was asked: $(cat "$tmp/log")"
+grep -qx "ok   no ctxloom daemon is serving" "$tmp/out" || fail "no daemon said: $(cat "$tmp/out")"
 
-run 0 "now"
-grep -qx "ok   shutdown: home $tmp/home args shutdown now --format text" "$tmp/out" || fail "the time passed: $(cat "$tmp/out")"
+# A daemon serves and its stop ends its process: PLAIN stop, said, goes on.
+start_daemon
+run "$daemon_pid" 0
+[ "$got" = 0 ] || fail "a stopped daemon: the install goes on, got $got ($(cat "$tmp/err"))"
+grep -qx "home $tmp/home args daemon stop --format text" "$tmp/log" || fail "a plain stop on the home: $(cat "$tmp/log")"
+grep -Eq "shutdown|--drain|--even-if-live" "$tmp/log" && fail "a stop that ends frontends or children was asked: $(cat "$tmp/log")"
+grep -qx "ok   daemon stop: a stop step" "$tmp/out" || fail "stdout prefixed: $(cat "$tmp/out")"
+grep -qx "ok   the old ctxloom daemon (pid $daemon_pid) exited" "$tmp/out" || fail "exit confirmed: $(cat "$tmp/out")"
+grep -qx "ctxloom: what stop said" "$tmp/err" || fail "stderr as it is: $(cat "$tmp/err")"
+kill -0 "$daemon_pid" 2>/dev/null && fail "the fake daemon still runs"
 
-run 32 "now"
-[ "$got" = 0 ] || fail "a failure (32) goes on: got $got"
-grep -q "^note some of ctxloom still runs" "$tmp/out" || fail "a failure said: $(cat "$tmp/out")"
+# A daemon that hosts children refuses the stop (a decline, 48): the install
+# is refused, the daemon and what it hosts untouched.
+start_daemon
+run "$daemon_pid" 48
+[ "$got" = 1 ] || fail "a refused stop refuses the install: got $got"
+grep -q "^FAIL install: " "$tmp/err" || fail "a refused stop said FAIL: $(cat "$tmp/err")"
+grep -q "not replaced" "$tmp/err" || fail "the binary kept said: $(cat "$tmp/err")"
+grep -q "hosts children" "$tmp/err" || fail "the children said: $(cat "$tmp/err")"
+kill -0 "$daemon_pid" 2>/dev/null || fail "a refused stop ended the daemon"
 
-for rc in 48 49 63; do
-    run "$rc" "now"
-    [ "$got" = 1 ] || fail "a decline ($rc) refuses: got $got"
-    grep -q "^FAIL install: " "$tmp/err" || fail "a decline ($rc) said FAIL: $(cat "$tmp/err")"
-    grep -q "not replaced" "$tmp/err" || fail "the binary kept said ($rc): $(cat "$tmp/err")"
-    grep -q "nothing of ctxloom runs" "$tmp/out" && fail "a decline ($rc) said done"
-done
+# Any other failed stop refuses the install too.
+run "$daemon_pid" 1
+[ "$got" = 1 ] || fail "a failed stop refuses the install: got $got"
+
+# A stop that answers 0 but leaves the process running is not success.
+run "$daemon_pid" 0 survives
+[ "$got" = 1 ] || fail "a daemon that outlives its stop refuses the install: got $got"
+grep -q "pid $daemon_pid.*still runs" "$tmp/err" || fail "the survivor said: $(cat "$tmp/err")"
+grep -q "ok   the old ctxloom daemon" "$tmp/out" && fail "a survivor said exited"
+kill -0 "$daemon_pid" 2>/dev/null || fail "the survivor is gone"
+
+# A status that fails refuses the install: nothing is known of the daemon.
+cat > "$tmp/broken" <<'S'
+#!/usr/bin/env bash
+echo "ctxloom: no home" >&2
+exit 2
+S
+chmod +x "$tmp/broken"
+set +e
+"$script" "$tmp/broken" "$tmp/home" > "$tmp/out" 2> "$tmp/err"
+got=$?
+set -e
+[ "$got" = 1 ] || fail "an unknown daemon refuses the install: got $got"
 
 # scripts/install-guard.sh, run first by both install recipes: refuses (48,
 # a FAIL line and a fix naming the terminal and `!`) inside a session, goes
@@ -66,9 +125,18 @@ grep -q "own terminal.*\`!\`" "$tmp/gerr" || fail "guard fix: $(cat "$tmp/gerr")
 env -u CTXLOOM_SESSION "$guard" || fail "outside a session the guard refused"
 CTXLOOM_SESSION= "$guard" || fail "an empty CTXLOOM_SESSION refused"
 # Both recipes call it before anything is built.
-for r in "^install when" "^install-windows when"; do
+for r in "^install:" "^install-windows:"; do
     sed -n "/$r/,/install-guard.sh/p" "$here/../justfile" | grep -q 'install-guard.sh' || fail "recipe $r does not call the guard"
     sed -n "/$r/,/install-guard.sh/p" "$here/../justfile" | grep -q 'cargo build\|install-build' && fail "recipe $r builds before the guard"
+done
+# Both recipes put the new binary beside the old one, stop the daemon, and
+# only then rename it into place.
+for r in "^install:" "^install-windows:"; do
+    body=$(sed -n "/$r/,/^$/p" "$here/../justfile")
+    beside=$(grep -n '\.new"' <<< "$body" | head -n 1 | cut -d: -f1)
+    stop=$(grep -n 'install-shutdown.sh' <<< "$body" | head -n 1 | cut -d: -f1)
+    [ -n "$beside" ] && [ -n "$stop" ] || fail "recipe $r: no beside copy or no stop ($beside, $stop)"
+    [ "$beside" -lt "$stop" ] || fail "recipe $r stops the daemon before the new binary is beside the old one"
 done
 
 echo "ok   install-shutdown.selftest"

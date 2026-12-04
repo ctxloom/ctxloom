@@ -43,8 +43,7 @@ pub(crate) fn read(
         ..v1::CreateRunRequest::default()
     };
     let mut run = cx.served.preview_run(request)?;
-    let notices: Vec<library_application::Notice> =
-        run.notices.iter().map(library_api::reads::said).collect();
+    let notices: Vec<library_application::Notice> = library_api::reads::said_all(&run.notices);
     say_notices(&notices, PROG, cx.format, cx.catalog, err);
     run.notices.clear();
     let fatal: Vec<_> = crate::read_back::findings(&run)

@@ -62,7 +62,7 @@ pub use crate::fixtures::{enclosing_session, host_snapshot, without_enclosing_se
 #[test]
 fn test_a_test_starts_from_none_of_an_enclosing_session_s_variables() {
     let caller = EnvSnapshot::of([
-        ("CTXLOOM_HOME", "/caller/.ctxloom-rs"),
+        ("CTXLOOM_DATA_DIR", "/caller/.ctxloom-rs"),
         ("CTXLOOM_ENDPOINT", "https://127.0.0.1:4000"),
         ("CTXLOOM_BEARER", "run.secret"),
         ("CLAUDE_CONFIG_DIR", "/caller/session/home"),
@@ -80,17 +80,17 @@ fn test_a_test_starts_from_none_of_an_enclosing_session_s_variables() {
 }
 
 // The host snapshot a test starts from reaches no real home: the
-// guard's CTXLOOM_HOME is dropped with the rest of the enclosing session's, so
+// guard's CTXLOOM_DATA_DIR is dropped with the rest of the enclosing session's, so
 // the wiring would fall back to `<HOME>/.ctxloom`; HOME is the null device,
 // never the account's (the passwd entry's, not HOME, names the real one).
 #[test]
 fn test_the_host_snapshot_resolves_no_home_under_the_real_one() {
     let snapshot = host_snapshot();
     let real = os::host().user_home().expect("the account has a home");
-    // `Wiring::new` reads CTXLOOM_HOME, else `<home>/.ctxloom`; asked of the
+    // `Wiring::new` reads CTXLOOM_DATA_DIR, else `<home>/.ctxloom`; asked of the
     // snapshot, not by building a wiring, which would touch the real directory
     // were the snapshot wrong.
-    assert!(snapshot.non_empty(run_ports::HOME_VARIABLE).is_none());
+    assert!(snapshot.non_empty(run_ports::DATA_DIR_VARIABLE).is_none());
     let user = std::path::PathBuf::from(snapshot.home().expect("a home is named"));
     assert!(
         !user.starts_with(&real),
@@ -107,7 +107,7 @@ fn test_the_host_snapshot_resolves_no_home_under_the_real_one() {
 /// The variables that place ctxloom's home or an engine's state, which a
 /// test run never inherits from the shell it was started in (OD-34).
 const GUARDED_HOMES: [&str; 8] = [
-    "CTXLOOM_HOME",
+    "CTXLOOM_DATA_DIR",
     "TASKLOOM_HOME",
     "CLAUDE_CONFIG_DIR",
     "OPENCODE_CONFIG_DIR",
@@ -118,7 +118,7 @@ const GUARDED_HOMES: [&str; 8] = [
 ];
 
 // OD-34: the wiring's fixtures once started from the process's environment
-// with CTXLOOM_HOME in it (it outranks HOME), so a test run from the owner's
+// with CTXLOOM_DATA_DIR in it (it outranks HOME), so a test run from the owner's
 // shell registered 85 temporary projects in the owner's real ctxloom home.
 // The run itself holds no such home now: nextest's setup script
 // `guard-homes` names each of these variables as a FILE, under which nothing
@@ -183,7 +183,7 @@ impl Env {
             .filter_map(|(name, _)| name.into_string().ok())
             .collect();
         for var in enclosing.iter().map(String::as_str).chain([
-            "CTXLOOM_HOME",
+            "CTXLOOM_DATA_DIR",
             "CTXLOOM_ROOT",
             "CTXLOOM_PROJECT_ID",
             "CTXLOOM_DEGRADED",
@@ -253,24 +253,24 @@ fn test_the_home_is_the_home_variable_as_given() {
 }
 
 // Owner ruling 2026-11-08: an interactive engine's hook processes run without
-// HOME, and find the home through CTXLOOM_HOME.
+// HOME, and find the home through CTXLOOM_DATA_DIR.
 #[test]
 fn test_without_home_the_home_is_the_ctxloom_home_variable() {
     let mut env = Env::new("ctxloomhome");
     let variable = os::host().flavor().home_var().to_string();
     env.unset(&variable);
-    env.set("CTXLOOM_HOME", env.dir.join("elsewhere"));
+    env.set("CTXLOOM_DATA_DIR", env.dir.join("elsewhere"));
     let wiring = from_process().ok().unwrap();
     assert_eq!(wiring.home(), env.dir.join("elsewhere"));
 }
 
 // Owner ruling 112: an engine's HOME is its session home, so a hook process
 // (and any ctxloom its tools run) sees HOME set to the session's directory;
-// ctxloom's own home is CTXLOOM_HOME, which the run names, and it wins.
+// ctxloom's own home is CTXLOOM_DATA_DIR, which the run names, and it wins.
 #[test]
 fn test_the_ctxloom_home_variable_wins_over_home() {
     let mut env = Env::new("ctxloomwins");
-    env.set("CTXLOOM_HOME", env.dir.join("elsewhere"));
+    env.set("CTXLOOM_DATA_DIR", env.dir.join("elsewhere"));
     let wiring = from_process().ok().unwrap();
     assert_eq!(wiring.home(), env.dir.join("elsewhere"));
 }
@@ -292,7 +292,7 @@ fn test_opening_a_wiring_holds_a_wider_home_to_0700() {
     crate::fixtures::fs()
         .set_permissions(&home, os::Mode::from_bits(0o770))
         .unwrap();
-    world.set("CTXLOOM_HOME", &home);
+    world.set("CTXLOOM_DATA_DIR", &home);
     let wiring = world.wiring();
     assert_eq!(wiring.home(), home);
     if let Some(mode) = dir_mode(&home) {
@@ -307,17 +307,17 @@ fn test_opening_a_wiring_holds_a_wider_home_to_0700() {
 fn test_opening_a_wiring_creates_no_home() {
     let mut world = crate::fixtures::World::new("missinghome");
     let home = world.dir().join("fresh").join("ctxhome");
-    world.set("CTXLOOM_HOME", &home);
+    world.set("CTXLOOM_DATA_DIR", &home);
     let _ = world.wiring();
     assert!(!crate::fixtures::exists(&home));
     assert!(!crate::fixtures::exists(home.parent().unwrap()));
 }
 
-// An empty CTXLOOM_HOME names nothing: HOME is the home.
+// An empty CTXLOOM_DATA_DIR names nothing: HOME is the home.
 #[test]
 fn test_an_empty_ctxloom_home_falls_back_to_home() {
     let mut env = Env::new("emptyfallsback");
-    env.set("CTXLOOM_HOME", "");
+    env.set("CTXLOOM_DATA_DIR", "");
     let wiring = from_process().ok().unwrap();
     assert_eq!(wiring.home(), env.home().join(".ctxloom"));
 }
@@ -327,7 +327,7 @@ fn test_an_empty_ctxloom_home_is_none() {
     let mut env = Env::new("emptyctxloomhome");
     let variable = os::host().flavor().home_var().to_string();
     env.unset(&variable);
-    env.set("CTXLOOM_HOME", "");
+    env.set("CTXLOOM_DATA_DIR", "");
     assert_eq!(from_process().err(), Some(LibError::NoHome { variable }));
 }
 

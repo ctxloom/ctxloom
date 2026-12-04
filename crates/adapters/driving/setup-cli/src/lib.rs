@@ -10,10 +10,9 @@
 //!   takes a credential.
 //! - `clean [--yes]`: reports the cache it would remove and says outright
 //!   that it removed nothing, until `--yes`.
-//! - `doctor [--all] [--deps] [--fix]`: one row per check, each with its
+//! - `doctor [--deps] [--fix]`: one row per check, each with its
 //!   check name; json is `{checks: [...]}`. Exit 20 when a row
-//!   failed, after the whole report. The text report lists the warnings;
-//!   `--all` lists every check.
+//!   failed, after the whole report. The text report lists every check.
 //! - `init` and `init prompt` print text whatever the format: the prompt is
 //!   the body an engine is handed.
 
@@ -184,7 +183,7 @@ pub fn run<G>(
 
 /// The daemon's notices, said as the use case's own were.
 fn say_v1(notices: &[v1::Notice], format: Format, catalog: &Catalog, err: &mut dyn Write) {
-    let said: Vec<_> = notices.iter().map(library_api::reads::said).collect();
+    let said: Vec<_> = library_api::reads::said_all(notices);
     say_notices(&said, PROG, format, catalog, err);
 }
 
@@ -223,11 +222,7 @@ fn clean(
         validate_only: !yes,
         ..v1::CleanRequest::default()
     })?;
-    let said: Vec<_> = answered
-        .notices
-        .iter()
-        .map(library_api::reads::said)
-        .collect();
+    let said: Vec<_> = library_api::reads::said_all(&answered.notices);
     say_notices(&said, PROG, format, catalog, err);
     let report = report_of(&answered);
     match format {
@@ -266,7 +261,6 @@ fn doctor(
         let answered = uses.fixing.fix(v1::RunDoctorRequest {
             fix: true,
             deps: sub.get_flag("deps"),
-            all: sub.get_flag("all"),
             caller: v1::Caller::of(Some(uses.globals.clone()), None),
             ..v1::RunDoctorRequest::default()
         })?;
@@ -282,14 +276,13 @@ fn doctor(
     // stands, never in process.
     let answered = uses.reading.doctor(v1::RunDoctorRequest {
         deps: sub.get_flag("deps"),
-        all: sub.get_flag("all"),
         caller: v1::Caller::of(Some(uses.globals.clone()), None),
         ..v1::RunDoctorRequest::default()
     })?;
     say_v1(&answered.notices, format, catalog, err);
     let report = setup_api::wire::report(&answered.checks);
     match format {
-        Format::Text => text::doctor(&report, sub.get_flag("all"), out),
+        Format::Text => text::doctor(&report, out),
         _ => write_json(out, &report),
     }
     .map_err(output)?;

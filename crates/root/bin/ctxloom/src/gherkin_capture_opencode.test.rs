@@ -63,7 +63,7 @@ const TOOL_DIGEST: &str = "f9fc3b8ff40ee1d221c6fceee65a46ef013a24f52d8e8d0a46858
 /// The stub opencode: records its environment, then runs the driver over the
 /// plugin its session home holds.
 const STUB: &str = r#"here="$(dirname "$0")"
-for v in CTXLOOM_RUN CTXLOOM_HOME CTXLOOM_SESSION OPENCODE_CONFIG_DIR; do
+for v in CTXLOOM_RUN CTXLOOM_DATA_DIR CTXLOOM_SESSION OPENCODE_CONFIG_DIR; do
   eval "[ -n \"\${$v:-}\" ]" || echo "$v" >> "$here/opencode-missing"
 done
 env | grep -E '^(CTXLOOM_|OPENCODE_|XDG_|HOME=)' > "$here/opencode-env"

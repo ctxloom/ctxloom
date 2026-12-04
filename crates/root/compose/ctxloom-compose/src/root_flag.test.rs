@@ -37,49 +37,46 @@ fn test_a_relative_directory_is_resolved_against_the_working_directory() {
     assert_same_path(applied.utf8("CTXLOOM_ROOT"), "/work/here/sub");
 }
 
+/// A bare `--root` used to make the user's home the project root; the
+/// flag names a directory, and `--root=<dir>` says which.
 #[test]
-fn test_a_bare_flag_names_the_users_home() {
-    let applied = applied(&env(), Some("")).expect("applied");
-    assert_same_path(applied.utf8("CTXLOOM_ROOT"), "/home/u");
-}
-
-#[test]
-fn test_a_bare_flag_with_no_home_is_refused() {
-    let none = Arc::new(EnvSnapshot::of::<&str, &str>([]));
-    assert!(matches!(
-        applied(&none, Some("")),
-        Err(LibError::NoHome { .. })
-    ));
+fn test_a_bare_flag_is_refused_with_its_own_code_home_or_none() {
+    for env in [env(), Arc::new(EnvSnapshot::of::<&str, &str>([]))] {
+        assert!(matches!(
+            applied(&env, Some("")),
+            Err(LibError::BareRoot { .. })
+        ));
+    }
 }
 
 fn daemon_env() -> Arc<EnvSnapshot> {
     Arc::new(
-        EnvSnapshot::of([("HOME", "/home/u"), ("CTXLOOM_HOME", "/old")]).with_cwd("/work/here"),
+        EnvSnapshot::of([("HOME", "/home/u"), ("CTXLOOM_DATA_DIR", "/old")]).with_cwd("/work/here"),
     )
 }
 
 #[test]
 fn test_the_daemon_root_flag_omitted_leaves_the_environment_as_it_is() {
-    let applied = home_dir_applied(&daemon_env(), None);
-    assert_eq!(applied.utf8("CTXLOOM_HOME"), Some("/old"));
+    let applied = data_dir_applied(&daemon_env(), None);
+    assert_eq!(applied.utf8("CTXLOOM_DATA_DIR"), Some("/old"));
 }
 
 #[test]
 fn test_a_given_daemon_root_wins_over_the_variable() {
-    let applied = home_dir_applied(&daemon_env(), Some("/elsewhere"));
-    assert_eq!(applied.utf8("CTXLOOM_HOME"), Some("/elsewhere"));
+    let applied = data_dir_applied(&daemon_env(), Some("/elsewhere"));
+    assert_eq!(applied.utf8("CTXLOOM_DATA_DIR"), Some("/elsewhere"));
     assert_eq!(applied.utf8("HOME"), Some("/home/u"));
 }
 
 #[test]
 fn test_a_relative_daemon_root_is_resolved_against_the_working_directory() {
-    let applied = home_dir_applied(&daemon_env(), Some("sub"));
-    assert_same_path(applied.utf8("CTXLOOM_HOME"), "/work/here/sub");
+    let applied = data_dir_applied(&daemon_env(), Some("sub"));
+    assert_same_path(applied.utf8("CTXLOOM_DATA_DIR"), "/work/here/sub");
 }
 
 #[test]
 fn test_the_daemon_root_flag_leaves_the_project_root_alone() {
-    let applied = home_dir_applied(&env(), Some("/elsewhere"));
+    let applied = data_dir_applied(&env(), Some("/elsewhere"));
     assert_eq!(applied.utf8("CTXLOOM_ROOT"), Some("/other"));
 }
 

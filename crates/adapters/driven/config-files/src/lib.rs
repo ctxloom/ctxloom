@@ -14,7 +14,7 @@
 //!    (owner ruling 2026-11-20). A `.git` directory or file marks a root (a
 //!    worktree's is a file).
 //!    The walk never adopts the user's own home's `.ctxloom` nor ctxloom's own data
-//!    directory (`CTXLOOM_HOME`): those are theirs, a project root only when
+//!    directory (`CTXLOOM_DATA_DIR`): those are theirs, a project root only when
 //!    `CTXLOOM_ROOT` (or `--root`) names it.
 //! 3. Otherwise ctxloom's data directory (no project).
 //!
@@ -51,11 +51,11 @@ pub struct Surroundings {
     /// `CTXLOOM_ROOT`, as given (empty counts as unset).
     pub root_env: Option<String>,
     pub cwd: PathBuf,
-    /// ctxloom's data directory (`CTXLOOM_HOME`, else `<account home>/.ctxloom`):
+    /// ctxloom's data directory (`CTXLOOM_DATA_DIR`, else `<account home>/.ctxloom`):
     /// the store's, the home config layer's.
     pub home: PathBuf,
     /// The user's own home directory (the account's, whose `.ctxloom` is
-    /// ctxloom's data directory only when `CTXLOOM_HOME` names none): the walk never adopts its
+    /// ctxloom's data directory only when `CTXLOOM_DATA_DIR` names none): the walk never adopts its
     /// `.ctxloom` as a project. `CTXLOOM_ROOT` (or `--root`) naming it does.
     pub user_home: Option<PathBuf>,
     /// `CTXLOOM_ROOT` was named on purpose (`--root`), not inherited from a

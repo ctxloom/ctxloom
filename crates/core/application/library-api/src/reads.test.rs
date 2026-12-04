@@ -260,3 +260,48 @@ fn a_read_s_flags_and_notices_are_carried_as_the_request_and_answer_say_them() {
     assert!(!notice.code.is_empty());
     assert!(notice.text.contains("TEXT"), "{notice:?}");
 }
+
+fn notice(code: &str, reference: &str) -> daemon_proto::v1::Notice {
+    daemon_proto::v1::Notice {
+        code: code.to_string(),
+        args: vec![daemon_proto::v1::NeedArg {
+            name: "reference".to_string(),
+            value: reference.to_string(),
+        }],
+        ..daemon_proto::v1::Notice::default()
+    }
+}
+
+/// Library warnings are said in full by `doctor` alone: any other command
+/// that reads three stale distilled forms says one line, their count.
+#[test]
+fn test_stale_distilled_notices_are_said_as_one_count_line() {
+    use coded_diagnostic::Diagnostic;
+    let stale = "library-application-stale-distilled";
+    let other = "library-application-mcp-server-shadowed";
+    let said = super::said_all(&[
+        notice(stale, "demo#fragments/a"),
+        notice(other, "x"),
+        notice(stale, "demo#fragments/b"),
+        notice(stale, "demo#commands/c"),
+    ]);
+    let codes: Vec<&str> = said.iter().map(|n| n.code()).collect();
+    assert_eq!(
+        codes,
+        [other, "library-application-stale-distilled-count"],
+        "the other notice is said as it was; the three stale ones are one count"
+    );
+    let count = said[1].args();
+    assert!(
+        format!("{count:?}").contains('3'),
+        "the count says how many: {count:?}"
+    );
+}
+
+#[test]
+fn test_no_stale_notice_says_no_count_line() {
+    use coded_diagnostic::Diagnostic;
+    let said = super::said_all(&[notice("library-application-mcp-server-shadowed", "x")]);
+    assert_eq!(said.len(), 1);
+    assert_eq!(said[0].code(), "library-application-mcp-server-shadowed");
+}

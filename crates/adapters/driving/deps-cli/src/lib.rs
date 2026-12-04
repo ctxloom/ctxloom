@@ -220,7 +220,7 @@ fn served<M: Serialize>(
     text: impl FnOnce(&M, &mut dyn Write) -> io::Result<()>,
 ) -> Result<(), Failure> {
     let (message, notices) = read?;
-    let said: Vec<_> = notices.iter().map(library_api::reads::said).collect();
+    let said: Vec<_> = library_api::reads::said_all(&notices);
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     emit(cx.format, out, &message, |out| text(&message, out))
 }
@@ -235,7 +235,7 @@ fn written<M: Serialize>(
     message: &M,
     text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> Result<(), Failure> {
-    let said: Vec<_> = notices.iter().map(library_api::reads::said).collect();
+    let said: Vec<_> = library_api::reads::said_all(notices);
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     emit(cx.format, out, message, text)
 }
@@ -742,11 +742,7 @@ fn moved_locally(
     };
     let under = library_api::names::bundle_target(name).map_err(refused)?;
     let answered = cx.served.move_bundle(&under, request)?;
-    let said: Vec<_> = answered
-        .notices
-        .iter()
-        .map(library_api::reads::said)
-        .collect();
+    let said: Vec<_> = library_api::reads::said_all(&answered.notices);
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     Ok(deps_application::Moved {
         status: "moved",

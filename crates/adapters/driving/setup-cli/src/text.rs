@@ -99,17 +99,16 @@ fn word(status: Status) -> &'static str {
     }
 }
 
-/// The text report: the warnings and failures (every check with `all`), then
-/// one line counting them and naming the first fix.
-pub(crate) fn doctor(report: &Report, all: bool, out: &mut dyn Write) -> io::Result<()> {
+/// The text report: every check, then one line counting the warnings and
+/// failures and naming the first fix.
+pub(crate) fn doctor(report: &Report, out: &mut dyn Write) -> io::Result<()> {
     writeln!(out, "ctxloom doctor")?;
     let (mut warnings, mut failures, mut first_fix) = (0, 0, String::new());
     for check in &report.checks {
         match check.status {
             Status::Fail => failures += 1,
             Status::Warn => warnings += 1,
-            _ if all => {}
-            _ => continue,
+            _ => {}
         }
         if first_fix.is_empty() && matches!(check.status, Status::Fail | Status::Warn) {
             first_fix = check.remedy.clone();
@@ -132,10 +131,7 @@ pub(crate) fn doctor(report: &Report, all: bool, out: &mut dyn Write) -> io::Res
         format!("first fix: {first_fix}")
     };
     match (failures, warnings) {
-        (0, 0) => writeln!(
-            out,
-            "No warnings. `ctxloom doctor --all` lists every check."
-        ),
+        (0, 0) => writeln!(out, "No warnings."),
         (0, w) => writeln!(out, "{w} warning(s); {fix}"),
         (f, w) => writeln!(out, "{f} failure(s), {w} warning(s); {fix}"),
     }

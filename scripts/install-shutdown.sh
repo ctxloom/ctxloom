@@ -19,7 +19,7 @@
 set -uo pipefail
 built=$1 home=$2
 wait_seconds=${INSTALL_STOP_WAIT:-60}
-ctxloom() { CTXLOOM_HOME="$home" "$built" "$@"; }
+ctxloom() { CTXLOOM_DATA_DIR="$home" "$built" "$@"; }
 
 # Whether process `$1` runs (a Windows pid, under Git Bash, is the OS's, not
 # the shell's).

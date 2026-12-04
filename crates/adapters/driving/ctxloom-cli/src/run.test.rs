@@ -305,10 +305,14 @@ fn test_a_builtin_command_never_reaches_the_extension() {
     assert!(!ran.out.contains("explicit="));
 }
 
-// -v is accepted and changes nothing.
+// -v and --verbose are no flags: they were accepted and changed nothing.
 #[test]
-fn test_verbose_changes_no_output() {
-    assert_eq!(go(&["-v", "version", "--format", "text"]).out, "1.2.3\n");
+fn test_verbose_is_no_flag() {
+    for flag in ["-v", "--verbose"] {
+        let ran = go(&[flag, "version", "--format", "text"]);
+        assert_eq!(ran.code, 48, "{flag}: {}", ran.out);
+        assert_eq!(ran.out, "", "{flag}");
+    }
 }
 
 // An answer that cannot be written failed: exit 32.

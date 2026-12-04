@@ -264,10 +264,10 @@ impl Extension for Commands {
                 .map(String::as_str),
         )
         .map_err(|e| Failure::new(e, cli_support::Exit::REFUSED))?;
-        self.env = crate::root_flag::home_dir_applied(
+        self.env = crate::root_flag::data_dir_applied(
             &self.env,
             call.matches
-                .try_get_one::<String>("home_dir")
+                .try_get_one::<String>("data_dir")
                 .ok()
                 .flatten()
                 .map(String::as_str),

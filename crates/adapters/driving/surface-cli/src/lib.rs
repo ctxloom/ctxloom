@@ -304,7 +304,7 @@ fn manage(
 
 /// The daemon's notices, said as the use case's own were.
 fn say_v1(cx: &Context<'_>, notices: &[v1::Notice], err: &mut dyn Write) {
-    let said: Vec<_> = notices.iter().map(library_api::reads::said).collect();
+    let said: Vec<_> = library_api::reads::said_all(notices);
     say_notices(&said, PROG, cx.format, cx.catalog, err);
 }
 

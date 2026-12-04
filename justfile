@@ -203,7 +203,7 @@ _extract-plain-binary log rc:
 # defines no release profile of its own), as
 # ~/.local/lib/ctxloom/ctxloom, and the wrapper ~/.local/bin/ctxloom (ahead of
 # a Go ctxloom in ~/go/bin on PATH) that runs it with the default home,
-# CTXLOOM_HOME=~/.ctxloom (owner, 2026-11-30: Go is retired; its files there
+# CTXLOOM_DATA_DIR=~/.ctxloom (owner, 2026-11-30: Go is retired; its files there
 # were archived and ~/.ctxloom-rs/.ctxloom moved in), named so a stale value
 # inherited from an older install never wins. Its hooks call `ctxloom`,
 # the running binary's file name (ruling 163), which leads the engine's PATH.
@@ -255,7 +255,7 @@ install:
         echo "ok   installed $program"
     fi
     text='#!/bin/sh
-    export CTXLOOM_HOME="$HOME/.ctxloom"
+    export CTXLOOM_DATA_DIR="$HOME/.ctxloom"
     exec "$HOME/.local/lib/ctxloom/ctxloom" "$@"'
     text=$(sed 's/^    //' <<< "$text")
     if [ -f "$wrapper" ] && [ "$(cat "$wrapper")" = "$text" ] && [ "$(stat -c %a "$wrapper")" = 755 ]; then
@@ -271,12 +271,12 @@ install:
     fi
 
 # Install the Rust ctxloom on Windows (owner ruling: the exe on PATH and a
-# user CTXLOOM_HOME), under Git Bash: the PLAIN binary (`cargo build` of the
+# user CTXLOOM_DATA_DIR), under Git Bash: the PLAIN binary (`cargo build` of the
 # package, no feature named), as %LOCALAPPDATA%\Programs\ctxloom\ctxloom.exe,
-# and the USER variable CTXLOOM_HOME set to %USERPROFILE%\.ctxloom (the default, named) with
+# and the USER variable CTXLOOM_DATA_DIR set to %USERPROFILE%\.ctxloom (the default, named) with
 # `setx`, only when the user's own value (HKCU\Environment) is not that
 # already. There is no wrapper: the home is the variable, which every new
-# terminal and every engine's hook process (ruling 112's CTXLOOM_HOME) sees.
+# terminal and every engine's hook process (ruling 112's CTXLOOM_DATA_DIR) sees.
 # The directory is put on nobody's PATH: when the current PATH lacks it, the
 # recipe says how to add it to the user's Path, and edits no registry key for
 # it. A running ctxloom.exe cannot be overwritten but can be renamed, so the
@@ -286,7 +286,7 @@ install:
 # no USERPROFILE (`just install` and `just build` hold the same build to them
 # on unix). Unverified: written without a Windows machine to run it on.
 [group('install')]
-[doc("On Windows (Git Bash): install ctxloom.exe in %LOCALAPPDATA%\\Programs\\ctxloom, CTXLOOM_HOME a user variable")]
+[doc("On Windows (Git Bash): install ctxloom.exe in %LOCALAPPDATA%\\Programs\\ctxloom, CTXLOOM_DATA_DIR a user variable")]
 [no-exit-message]
 install-windows:
     #!/usr/bin/env bash
@@ -335,11 +335,11 @@ install-windows:
             awk -v name="$1" 'toupper($1) == toupper(name) { $1 = ""; $2 = ""; sub(/^ +/, ""); print }'
     }
     home="$USERPROFILE\\.ctxloom"
-    if [ "$(user_var CTXLOOM_HOME)" = "$home" ]; then
-        echo "ok   unchanged CTXLOOM_HOME=$home (user)"
+    if [ "$(user_var CTXLOOM_DATA_DIR)" = "$home" ]; then
+        echo "ok   unchanged CTXLOOM_DATA_DIR=$home (user)"
     else
-        MSYS2_ARG_CONV_EXCL='*' setx CTXLOOM_HOME "$home" >/dev/null
-        echo "ok   set CTXLOOM_HOME=$home (user; a new terminal sees it)"
+        MSYS2_ARG_CONV_EXCL='*' setx CTXLOOM_DATA_DIR "$home" >/dev/null
+        echo "ok   set CTXLOOM_DATA_DIR=$home (user; a new terminal sees it)"
     fi
     case ":$PATH:" in
         *":$dir:"*) echo "ok   on PATH $win_dir" ;;

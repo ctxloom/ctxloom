@@ -1,5 +1,5 @@
 //! `--root[=<dir>]`, the flag form of `CTXLOOM_ROOT`: the PROJECT root, never
-//! the daemon root (`CTXLOOM_HOME`). The flag is put in the process's
+//! the daemon root (`CTXLOOM_DATA_DIR`). The flag is put in the process's
 //! environment snapshot as `CTXLOOM_ROOT` before anything is wired, so the
 //! resolution in this process and the daemon's (which reads the caller's
 //! whole environment) see one answer.
@@ -21,26 +21,23 @@ const VARIABLE: &str = "CTXLOOM_ROOT";
 pub const PINNED: &str = "CTXLOOM_ROOT_PINNED";
 
 /// `env` with `CTXLOOM_ROOT` as `--root` says it: `given` is the flag's
-/// value, `Some("")` for a bare `--root` (the user's home directory), a
-/// directory resolved against the working directory when relative; `None`
-/// (the flag omitted) leaves `env` as it is, and the flag, given, wins over
-/// a `CTXLOOM_ROOT` already set.
+/// value, a directory resolved against the working directory when relative;
+/// a bare `--root` (`Some("")`) names none and is refused; `None` (the flag
+/// omitted) leaves `env` as it is, and the flag, given, wins over a
+/// `CTXLOOM_ROOT` already set.
 pub fn applied(env: &Arc<EnvSnapshot>, given: Option<&str>) -> Result<Arc<EnvSnapshot>, LibError> {
     let Some(given) = given else {
         return Ok(Arc::clone(env));
     };
-    let root = if given.is_empty() {
-        env.home()
-            .map(PathBuf::from)
-            .ok_or_else(|| LibError::NoHome {
-                variable: env.flavor().home_var().to_string(),
-            })?
-    } else {
-        let named = PathBuf::from(given);
-        match (named.is_absolute(), env.cwd()) {
-            (false, Ok(cwd)) => cwd.join(named),
-            _ => named,
-        }
+    if given.is_empty() {
+        return Err(LibError::BareRoot {
+            flag: "--root".to_string(),
+        });
+    }
+    let named = PathBuf::from(given);
+    let root = match (named.is_absolute(), env.cwd()) {
+        (false, Ok(cwd)) => cwd.join(named),
+        _ => named,
     };
     Ok(with_variable(
         &with_variable(env, VARIABLE, root),
@@ -49,12 +46,12 @@ pub fn applied(env: &Arc<EnvSnapshot>, given: Option<&str>) -> Result<Arc<EnvSna
     ))
 }
 
-/// `env` with `CTXLOOM_HOME` as `--home-dir` says it: the DAEMON
+/// `env` with `CTXLOOM_DATA_DIR` as `--data-dir` says it: the DAEMON
 /// root (the store, the daemon's directory), never the project's. `given`
 /// is the flag's value, resolved against the working directory when
 /// relative; `None` leaves `env` as it is, and the flag, given, wins over a
 /// variable already set.
-pub fn home_dir_applied(env: &Arc<EnvSnapshot>, given: Option<&str>) -> Arc<EnvSnapshot> {
+pub fn data_dir_applied(env: &Arc<EnvSnapshot>, given: Option<&str>) -> Arc<EnvSnapshot> {
     let Some(given) = given else {
         return Arc::clone(env);
     };
@@ -63,7 +60,7 @@ pub fn home_dir_applied(env: &Arc<EnvSnapshot>, given: Option<&str>) -> Arc<EnvS
         (false, Ok(cwd)) => cwd.join(named),
         _ => named,
     };
-    with_variable(env, run_ports::HOME_VARIABLE, root)
+    with_variable(env, run_ports::DATA_DIR_VARIABLE, root)
 }
 
 fn with_variable(env: &Arc<EnvSnapshot>, variable: &str, value: PathBuf) -> Arc<EnvSnapshot> {

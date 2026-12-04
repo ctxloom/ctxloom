@@ -169,7 +169,7 @@ pub const HEALTH_WAIT: Duration = Duration::from_secs(1);
 /// The environment a spawned daemon is given of its spawner's `vars`
 /// (D-N45): what it needs to run, named as `flavor` compares names (so
 /// Windows' `Path` is `PATH`), and ctxloom's `home` when the spawner set
-/// one (its `CTXLOOM_HOME`; with none the daemon serves the account's home,
+/// one (its `CTXLOOM_DATA_DIR`; with none the daemon serves the account's home,
 /// [`daemon_home`]). Nothing else of the spawner's crosses: a child's
 /// environment is its launcher's (S6).
 pub fn daemon_env<N: AsRef<OsStr>, V: AsRef<OsStr>>(
@@ -193,7 +193,7 @@ pub fn daemon_env<N: AsRef<OsStr>, V: AsRef<OsStr>>(
         .collect();
     if let Some(home) = home {
         env.push((
-            run_ports::HOME_VARIABLE.into(),
+            run_ports::DATA_DIR_VARIABLE.into(),
             home.as_os_str().to_os_string(),
         ));
     }
@@ -274,7 +274,7 @@ pub fn account_home(_: &EnvSnapshot) -> Option<PathBuf> {
 
 /// Under `test-support` the account's home is the test's
 /// ([`ACCOUNT_HOME_VARIABLE`]), else the directory holding the process's
-/// `CTXLOOM_HOME` when that is a `.ctxloom` (an engine's hook processes carry
+/// `CTXLOOM_DATA_DIR` when that is a `.ctxloom` (an engine's hook processes carry
 /// it, their HOME being the session home), else the process's HOME (each
 /// test's temporary home), never the real account's: no test reaches the real
 /// account's lock or files.
@@ -282,7 +282,7 @@ pub fn account_home(_: &EnvSnapshot) -> Option<PathBuf> {
 pub fn account_home(env: &EnvSnapshot) -> Option<PathBuf> {
     env.non_empty(ACCOUNT_HOME_VARIABLE)
         .or_else(|| {
-            let home = std::path::Path::new(env.non_empty(run_ports::HOME_VARIABLE)?);
+            let home = std::path::Path::new(env.non_empty(run_ports::DATA_DIR_VARIABLE)?);
             if home.file_name()? == config_files::APP_DIR_NAME {
                 home.parent().map(std::path::Path::as_os_str)
             } else {
@@ -300,12 +300,12 @@ pub fn account_data_dir(env: &EnvSnapshot) -> Option<PathBuf> {
     account_home(env).map(|home| home.join(config_files::APP_DIR_NAME))
 }
 
-/// The daemon's ctxloom home (M4): `CTXLOOM_HOME` when it was given one
+/// The daemon's ctxloom home (M4): `CTXLOOM_DATA_DIR` when it was given one
 /// (its spawner's, [`daemon_env`]), else the ACCOUNT's default
 /// ([`account_data_dir`]), never its HOME: the daemon serves the account,
 /// whoever spawned it.
 pub fn daemon_home(env: &EnvSnapshot) -> Option<PathBuf> {
-    env.non_empty(run_ports::HOME_VARIABLE)
+    env.non_empty(run_ports::DATA_DIR_VARIABLE)
         .map(PathBuf::from)
         .or_else(|| account_data_dir(env))
 }
@@ -1431,7 +1431,9 @@ fn spawn_daemon(
     // The daemon's own environment is what it needs to run, nothing more: a
     // child's is its launcher's (S6, D-N45), so no spawner's credential
     // lives in the daemon.
-    let ctxloom_home = env.non_empty(run_ports::HOME_VARIABLE).map(PathBuf::from);
+    let ctxloom_home = env
+        .non_empty(run_ports::DATA_DIR_VARIABLE)
+        .map(PathBuf::from);
     let mut kept = daemon_env(env.flavor(), env.vars(), ctxloom_home.as_deref());
     // A test's place for the single-instance lock, and its account's home,
     // are the daemon's too.

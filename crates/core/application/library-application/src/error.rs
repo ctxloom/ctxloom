@@ -527,6 +527,9 @@ pub enum Notice {
     /// digest of it (T30, S51): its original was used in its place.
     /// `kind` is `fragment` or `command`.
     StaleDistilled { kind: String, reference: String },
+    /// How many distilled forms a command's read found stale, said in one
+    /// line in place of one each (`ctxloom doctor` lists them in full).
+    StaleDistilledCount { count: String },
     /// An interactive session's TUI is over and the session can be resumed:
     /// its harp names it for `ctxloom run --session <harp>`.
     SessionEnded { harp: String },
@@ -605,6 +608,7 @@ impl Diagnostic for Notice {
             Notice::UntrustedSetting { .. } => code!("notice-untrusted-setting"),
             Notice::CheckoutLeft { .. } => code!("notice-checkout-left"),
             Notice::StaleDistilled { .. } => code!("stale-distilled"),
+            Notice::StaleDistilledCount { .. } => code!("stale-distilled-count"),
             Notice::SessionEnded { .. } => code!("notice-session-ended"),
             Notice::EnvSecretLiteral { .. } => code!("notice-env-secret-literal"),
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
@@ -713,6 +717,7 @@ impl Diagnostic for Notice {
                 ("kind", kind.as_str().into()),
                 ("reference", reference.as_str().into()),
             ],
+            Notice::StaleDistilledCount { count } => vec![("count", count.as_str().into())],
             Notice::SessionEnded { harp } => vec![("harp", harp.as_str().into())],
             Notice::EnvSecretLiteral { path, file } => vec![
                 ("path", path.as_str().into()),
@@ -1002,6 +1007,7 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             kind: s("fragment"),
             reference: s("demo#fragments/rules"),
         }),
+        Box::new(Notice::StaleDistilledCount { count: s("3") }),
         Box::new(runtime_override(library::config::engines::Change::Weakens)),
         Box::new(runtime_override(
             library::config::engines::Change::Strengthens,

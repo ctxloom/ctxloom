@@ -815,9 +815,7 @@ fn doctor_prints_its_report_and_exits_zero_when_no_row_failed() {
     assert!(r.out.starts_with("ctxloom doctor\n"), "{}", r.out);
     assert!(r.out.contains("[warn] "), "{}", r.out);
     assert!(!r.out.contains("DOCTOR-CHECK"), "{}", r.out);
-    assert!(!r.out.contains("[ok]"), "{}", r.out);
-    let all = go(&["doctor", "--all"], Format::Text, token);
-    assert!(all.out.contains("[ok]"), "{}", all.out);
+    assert!(r.out.contains("[ok]"), "{}", r.out);
 }
 
 /// A launch whose claude-code credential is a variable alone, and unset:

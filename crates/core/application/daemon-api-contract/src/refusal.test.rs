@@ -221,9 +221,9 @@ fn the_diagnostics_display_their_code_and_args() {
         ),
         (
             ApiRejection::SessionNotFound {
-                name: "s".to_string(),
+                name: "projects/p/sessions/s".to_string(),
             },
-            "daemon-api-contract-session-not-found name=s",
+            "daemon-api-contract-session-not-found harp=s",
         ),
         (
             ApiRejection::ProjectNotFound {

@@ -212,7 +212,7 @@ Feature: run — assembling a project's context and handing it to an engine
       And the mock LLM responds "MOCK-REPLY"
       When Alice runs the review prompt her team saved:
         """
-        ctxloom run --one-shot --profile dev -r review
+        ctxloom run --one-shot --profile dev --command review
         """
       Then the command succeeds
       And the output contains "MOCK-REPLY"

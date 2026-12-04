@@ -43,7 +43,7 @@ discovery file yourself.
 **The discovery file** is `daemon.discovery`, beside the single-instance lock in
 `<account home>/.ctxloom/daemon/` (0600, in a 0700 directory). The account's
 home is the system's (the account database's), never `$HOME` and never
-`CTXLOOM_HOME`: there is one daemon per OS user, so the file is found there
+`CTXLOOM_DATA_DIR`: there is one daemon per OS user, so the file is found there
 whichever ctxloom home the daemon serves (the served home is field 8). `ctxloom
 daemon ensure` names the exact path. It is one
 `ctxloom.v1.Discovery` in protobuf binary encoding

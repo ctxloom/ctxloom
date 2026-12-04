@@ -68,14 +68,13 @@ fn row(status: Status, remedy: &str) -> Check {
 }
 
 #[test]
-fn the_report_lists_warnings_and_counts_them_with_the_first_fix() {
+fn the_report_lists_every_check_and_counts_the_warnings_with_the_first_fix() {
     let report = Report {
         checks: vec![row(Status::Ok, ""), row(Status::Warn, "do this")],
     };
-    let text = render(|o| doctor(&report, false, o));
-    assert!(text.contains("[warn]") && !text.contains("[ok]"));
+    let text = render(|o| doctor(&report, o));
+    assert!(text.contains("[warn]") && text.contains("[ok]"), "{text}");
     assert!(text.contains("1 warning(s); first fix: do this"));
-    assert!(render(|o| doctor(&report, true, o)).contains("[ok]"));
 }
 
 #[test]
@@ -83,12 +82,13 @@ fn a_clean_report_says_so_and_a_failure_is_counted_first() {
     let clean_report = Report {
         checks: vec![row(Status::Ok, "")],
     };
-    assert!(render(|o| doctor(&clean_report, false, o)).contains("No warnings."));
+    assert!(render(|o| doctor(&clean_report, o)).contains("No warnings."));
     let failing = Report {
         checks: vec![row(Status::Fail, "fix it"), row(Status::Warn, "")],
     };
-    assert!(render(|o| doctor(&failing, false, o))
-        .contains("1 failure(s), 1 warning(s); first fix: fix it"));
+    assert!(
+        render(|o| doctor(&failing, o)).contains("1 failure(s), 1 warning(s); first fix: fix it")
+    );
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn the_failure_count_is_exact_and_a_row_shows_a_fix_only_where_there_is_one() {
             row(Status::Ok, "ignored remedy"),
         ],
     };
-    let text = render(|o| doctor(&report, true, o));
+    let text = render(|o| doctor(&report, o));
     assert_eq!(
         text,
         "ctxloom doctor\n\

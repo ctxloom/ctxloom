@@ -244,7 +244,7 @@ fn a_prompt_piped_in_is_read_only_when_nothing_else_gave_one() {
     // A saved command is the prompt: standard input is not read for one.
     let mut service = Double::answering("A");
     go(
-        &["--one-shot", "-r", "review"],
+        &["--one-shot", "--command", "review"],
         Some(Format::Text),
         Some("PIPED-PROMPT"),
         &mut service,
@@ -263,7 +263,7 @@ fn every_selection_flag_reaches_the_request() {
             "dev",
             "--profile",
             "p",
-            "-f",
+            "--fragment",
             "a,b",
             "-t",
             "go",

@@ -72,13 +72,11 @@ fn test_every_spelling_of_version_agrees() {
 }
 
 #[test]
-fn test_v_is_accepted_globally_and_changes_no_output() {
+fn test_v_is_no_flag() {
     let env = Env::new();
-    let plain = env.run(&["version", "--format", "json"]);
-    assert_eq!(plain.code, 0, "{}", plain.said());
-    let with_v = env.run(&["-v", "version", "--format", "json"]);
-    assert_eq!(with_v.code, 0, "{}", with_v.said());
-    assert_eq!(with_v.json()["name"], "ctxloom", "{}", with_v.said());
-    assert_eq!(with_v.stdout, plain.stdout);
-    assert_eq!(with_v.stderr, "");
+    for flag in ["-v", "--verbose"] {
+        let ran = env.run(&[flag, "version", "--format", "json"]);
+        assert_eq!(ran.code, 48, "{flag}: {}", ran.said());
+        assert_eq!(ran.stdout, "", "{flag}");
+    }
 }

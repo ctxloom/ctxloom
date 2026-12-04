@@ -1,6 +1,6 @@
 //! The command line's shape.
 
-use clap::{ArgAction, Args, Command, Parser, Subcommand};
+use clap::{Arg, ArgAction, Args, Command, Parser, Subcommand};
 
 /// The program's name.
 pub const PROG: &str = "ctxloom";
@@ -21,9 +21,6 @@ pub struct Globals {
     /// The output format: json or text (json when stdout is not a terminal)
     #[arg(long, global = true, value_name = "FORMAT", overrides_with = "format")]
     pub format: Option<String>,
-    /// Accepted by every command; changes no output
-    #[arg(short = 'v', long, global = true, action = ArgAction::Count)]
-    pub verbose: u8,
     /// Degrade instead of failing: downgrade fatal startup findings (broken
     /// config, unresolvable profiles or bundles) to warnings
     #[arg(long, global = true)]
@@ -36,9 +33,8 @@ pub struct Globals {
     /// --config-set config.content_form=original)
     #[arg(long = "config-set", global = true, value_name = "PATH=VALUE", action = ArgAction::Append)]
     pub config_set: Vec<String>,
-    /// The project root: `--root=<dir>` names it, a bare `--root` makes the
-    /// user's home directory the project root; omitted, `CTXLOOM_ROOT`,
-    /// else the walk up to the git root. Not `--home` (the home CONFIG layer)
+    /// The project root: `--root=<dir>` names it; omitted, `CTXLOOM_ROOT`,
+    /// else the walk up to the git root. A bare `--root` is refused
     #[arg(
         long,
         global = true,
@@ -48,17 +44,16 @@ pub struct Globals {
         default_missing_value = ""
     )]
     pub root: Option<String>,
-    /// The daemon root (the store, the daemon's directory, the user
-    /// library): `--home-dir=<dir>` names it; omitted,
-    /// `CTXLOOM_HOME`, else the account's home. Not `--root` (the
-    /// project) and not `--home` (the home CONFIG layer)
+    /// The data directory (the store, the daemon's directory, the user
+    /// library): `--data-dir=<dir>` names it; omitted, `CTXLOOM_DATA_DIR`,
+    /// else `.ctxloom` in the account's home
     #[arg(
         long,
         global = true,
         value_name = "DIR",
         value_parser = clap::builder::NonEmptyStringValueParser::new()
     )]
-    pub home_dir: Option<String>,
+    pub data_dir: Option<String>,
     /// Exit 17 for a success that would change something (a dry run or a
     /// preview that would act) and 16 for any other success; without it
     /// every success exits 0
@@ -87,7 +82,7 @@ pub struct CompletionArgs {
 }
 
 /// The command with its version flag (`--version`, long only: `-v` is
-/// verbose), and with no `help` command anywhere: help is `-h` and
+/// not a flag), and with no `help` command anywhere: help is `-h` and
 /// `--help`, and a group given no command prints its own.
 pub fn command(version: &str, nouns: Vec<Command>) -> Command {
     use clap::CommandFactory;
@@ -111,7 +106,35 @@ pub fn command(version: &str, nouns: Vec<Command>) -> Command {
     for noun in nouns {
         command = command.subcommand(noun);
     }
-    command
+    without_global_options_below_the_root(command)
+}
+
+/// The global options in full on the root's help alone: every command still
+/// accepts them, none but the root lists them. A global option reaches a
+/// subcommand unless it declares that option itself, so each subcommand is
+/// given a hidden copy of every global one.
+fn without_global_options_below_the_root(command: Command) -> Command {
+    let globals: Vec<Arg> = command
+        .get_arguments()
+        .filter(|arg| arg.is_global_set())
+        .cloned()
+        .collect();
+    hide_below(command, &globals)
+}
+
+fn hide_below(command: Command, globals: &[Arg]) -> Command {
+    let names: Vec<String> = command
+        .get_subcommands()
+        .map(|sub| sub.get_name().to_string())
+        .collect();
+    names.into_iter().fold(command, |command, name| {
+        command.mut_subcommand(name, |sub| {
+            let sub = globals
+                .iter()
+                .fold(sub, |sub, arg| sub.arg(arg.clone().hide(true)));
+            hide_below(sub, globals)
+        })
+    })
 }
 
 /// The groups whose bare form runs their default verb rather than printing

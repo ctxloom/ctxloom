@@ -662,7 +662,7 @@ fn the_daemon_noun_is_hidden_and_a_stop_with_no_daemon_does_nothing() {
     }
     let world = World::new();
     let help = world.run(&["--help"]);
-    // The noun is not listed; the global `--home-dir` names the word in
+    // The noun is not listed; the global `--data-dir` names the word in
     // its own line.
     assert!(
         !help
@@ -894,7 +894,7 @@ fn a_ctxloom_home_not_made_yet_gets_a_daemon() {
     let fresh = world.project.home().join("not-made-yet");
     assert!(!files::exists(&fresh), "a home not made yet");
     let mut env = ENV.to_vec();
-    env.push(("CTXLOOM_HOME", fresh.to_str().unwrap()));
+    env.push(("CTXLOOM_DATA_DIR", fresh.to_str().unwrap()));
     let listed = world
         .project
         .run_with(&env, &["bundle", "list", "--format", "json"]);
@@ -1119,7 +1119,7 @@ fn a_client_on_another_ctxloom_home_is_refused_naming_both_and_starts_no_daemon(
     });
     let home = world.project.home().to_str().unwrap().to_string();
     let mut elsewhere = env.clone();
-    elsewhere.push(("CTXLOOM_HOME", other_text));
+    elsewhere.push(("CTXLOOM_DATA_DIR", other_text));
     for verb in ["status", "stop"] {
         let ran = world
             .project
@@ -1217,7 +1217,7 @@ fn a_daemon_whose_home_is_removed_exits_and_writes_nothing_there_again() {
 }
 
 // OD-60: a daemon whose home is deleted exits even when its single-instance
-// lock is elsewhere (the account's, while `CTXLOOM_HOME` names another home:
+// lock is elsewhere (the account's, while `CTXLOOM_DATA_DIR` names another home:
 // `just install`'s `~/.ctxloom-rs`), so nothing but the home says it is
 // gone; a test's daemon so never outlives its temporary home.
 #[test]

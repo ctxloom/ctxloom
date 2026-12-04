@@ -214,3 +214,80 @@ fn test_a_noun_that_writes_is_not_described_as_inspecting() {
         );
     }
 }
+
+#[test]
+fn test_the_daemon_root_is_data_dir_and_verbose_is_gone() {
+    let root = tree();
+    assert!(takes(&root, "data-dir"), "the root takes no --data-dir");
+    for retired in ["home-dir", "verbose"] {
+        assert!(!takes(&root, retired), "the root still takes --{retired}");
+    }
+    assert!(
+        root.get_arguments().all(|a| a.get_short() != Some('v')),
+        "-v is not a flag"
+    );
+}
+
+#[test]
+fn test_the_global_options_are_in_full_on_the_root_help_alone() {
+    let mut root = tree();
+    let root_help = root.render_long_help().to_string();
+    for flag in ["--format", "--data-dir", "--root", "--degraded"] {
+        assert!(root_help.contains(flag), "the root help lacks {flag}");
+    }
+    for path in [
+        "bundle list",
+        "session list",
+        "doctor",
+        "run",
+        "daemon status",
+    ] {
+        let mut command = must(&root, path).clone();
+        let help = command.render_long_help().to_string();
+        for flag in ["--format", "--data-dir", "--degraded", "--config-set"] {
+            assert!(
+                !help.contains(flag),
+                "`ctxloom {path} --help` reprints the global {flag}:\n{help}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_one_flag_means_overwrite_and_one_means_every_project() {
+    let root = tree();
+    // `materialize --force` ("write the user-global scope too") was read by
+    // nothing, so it is gone rather than renamed.
+    assert_flags(&root, "materialize", &[], &["force", "global"]);
+    assert_flags(&root, "deps pull", &["reinstall"], &["force"]);
+    for path in ["fragment distill", "command distill", "bundle distill"] {
+        assert_flags(&root, path, &["again"], &["force"]);
+    }
+    assert_flags(&root, "doctor", &["fix"], &["all"]);
+}
+
+#[test]
+fn test_run_has_no_short_flags_for_fragment_and_command() {
+    let root = tree();
+    let run = must(&root, "run");
+    for arg in run.get_arguments() {
+        assert!(
+            !matches!(arg.get_short(), Some('f' | 'r')),
+            "`ctxloom run --{}` still has the short -{}",
+            arg.get_id(),
+            arg.get_short().unwrap_or(' ')
+        );
+    }
+}
+
+#[test]
+fn test_no_help_text_cites_a_plan_step_or_a_runtime_value_that_is_gone() {
+    for (at, text) in words(&tree()) {
+        for gone in ["DRAFT", "step 10", "runtime: container"] {
+            assert!(
+                !text.contains(gone),
+                "`ctxloom {at}` says \"{gone}\": {text}"
+            );
+        }
+    }
+}

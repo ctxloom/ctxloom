@@ -283,8 +283,12 @@ impl Diagnostic for ApiRejection {
                 ("name", name.as_str().into()),
                 ("reason", reason.as_str().into()),
             ],
-            ApiRejection::SessionNotFound { name }
-            | ApiRejection::TranscriptEmpty { name }
+            // The user typed a harp, so the message says the harp, never the
+            // resource name the daemon holds it under.
+            ApiRejection::SessionNotFound { name } => {
+                vec![("harp", name.rsplit('/').next().unwrap_or(name).into())]
+            }
+            ApiRejection::TranscriptEmpty { name }
             | ApiRejection::ProjectNotFound { name }
             | ApiRejection::RunNotFound { name }
             | ApiRejection::SessionNotHosted { name } => {

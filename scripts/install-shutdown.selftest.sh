@@ -24,7 +24,7 @@ fail() { echo "FAIL install-shutdown.selftest: $*" >&2; exit 1; }
 fake=$tmp/ctxloom
 cat > "$fake" <<'S'
 #!/usr/bin/env bash
-echo "home $CTXLOOM_HOME args $*" >> "$FAKE_LOG"
+echo "home $CTXLOOM_DATA_DIR args $*" >> "$FAKE_LOG"
 case "$1 $2" in
     "daemon status")
         if [ -n "${FAKE_PID:-}" ]; then

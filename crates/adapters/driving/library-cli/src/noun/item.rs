@@ -694,8 +694,7 @@ pub(crate) fn distill_followed(
 
 /// `notices` said, as a write's are.
 pub(crate) fn say(cx: &Context<'_>, notices: &[v1::Notice], err: &mut dyn Write) {
-    let said: Vec<library_application::Notice> =
-        notices.iter().map(library_api::reads::said).collect();
+    let said: Vec<library_application::Notice> = library_api::reads::said_all(notices);
     say_notices(&said, PROG, cx.format, cx.catalog, err);
 }
 

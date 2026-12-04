@@ -355,7 +355,20 @@ Feature: session — the record of what your assistant did, and the tools to pru
       Given an initialized ctxloom project
       When I run "ctxloom session stop brisk-copper-moth"
       Then the command exits with code 48
-      And the output contains "no session is named"
+      And the output contains "no session is named brisk-copper-moth"
+
+    Scenario Outline: A session nobody recorded is named as the user typed it, never by its resource name
+      # new: the refusal's words say the harp; its json args keep the full name.
+      Given an initialized ctxloom project
+      When I run "ctxloom session <verb> brisk-copper-moth --format text"
+      Then the command exits with code 48
+      And the output contains "no session is named brisk-copper-moth"
+      And the output does not contain "projects/"
+
+      Examples:
+        | verb |
+        | show |
+        | stop |
 
     Scenario: Stopping a session the daemon does not run is refused, and says what to do
       # new: a terminal session is stopped from its own terminal.

@@ -713,9 +713,10 @@ fn many(name: &'static str, short: char, help: &'static str) -> Arg {
 
 fn context() -> Command {
     noun("context", "Assemble context")
-        .subcommand(Command::new("refresh").about(
-            "Forget what the daemon has seen of the library and observe it now (a DRAFT, step 10c)",
-        ))
+        .subcommand(
+            Command::new("refresh")
+                .about("Forget what the daemon has seen of the library and observe it now"),
+        )
         .subcommand(
             Command::new("assemble")
                 .about("Assemble the context of a profile set, fragments and tags")
@@ -755,12 +756,17 @@ fn run() -> Command {
         )
         .arg(
             Arg::new("command")
-                .short('r')
                 .long("command")
                 .value_name("NAME")
                 .help("Run a saved command by name"),
         )
-        .arg(many("fragment", 'f', "Context fragment(s) to include (can be repeated)"))
+        .arg(
+            Arg::new("fragment")
+                .long("fragment")
+                .value_delimiter(',')
+                .action(ArgAction::Append)
+                .help("Context fragment(s) to include (can be repeated)"),
+        )
         .arg(many("tag", 't', "Include fragments with this tag (can be repeated)"))
         .arg(
             Arg::new("profile")

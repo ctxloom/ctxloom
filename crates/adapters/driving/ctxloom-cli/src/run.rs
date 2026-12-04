@@ -82,7 +82,6 @@ fn answer(
         Ok(format) => format,
         Err(e) => return report(&e, asked_format(args, context), catalog, err),
     };
-    let _ = cli.globals.verbose;
     let answered = match cli.command {
         Some(Verb::Version) => version(context, format, out),
         Some(Verb::Completion(args)) => {

@@ -344,7 +344,7 @@ pub(crate) fn served<M: Serialize>(
     text: impl FnOnce(&M, &mut dyn Write, &mut Vec<String>) -> io::Result<()>,
 ) -> Result<Exit, Failure> {
     let (message, notices) = read?;
-    let said: Vec<Notice> = notices.iter().map(library_api::reads::said).collect();
+    let said: Vec<Notice> = library_api::reads::said_all(&notices);
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     let json = cx.format == Format::Json && (cx.explicit || !explicit_json);
     let mut notes = Vec::new();
@@ -372,10 +372,7 @@ pub(crate) fn answer_written<M: Serialize>(
     exit: impl FnOnce(&M) -> Exit,
 ) -> Result<Exit, Failure> {
     let mut message = written?;
-    let said: Vec<Notice> = notices(&mut message)
-        .iter()
-        .map(library_api::reads::said)
-        .collect();
+    let said: Vec<Notice> = library_api::reads::said_all(&notices(&mut message));
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     if cx.format == Format::Json {
         api::print(out, &message).map_err(output_failure)?;

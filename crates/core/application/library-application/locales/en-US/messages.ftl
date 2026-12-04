@@ -133,6 +133,8 @@ library-application-notice-permit-retired = { $permit } is no longer honoured
 library-application-notice-permit-retired-fix = add an entry for { $variable } to engines.{ $engine }.env in your config, its value a template such as { "${env:NAME}" }
 library-application-stale-distilled = the distilled form of the { $kind } { $reference } is stale: it does not match its source as it is now, or records no digest of it, so the original was used
 library-application-stale-distilled-fix = run `ctxloom { $kind } distill { $reference }` to distill it again
+library-application-stale-distilled-count = { $count } distilled form(s) are stale, so their originals were used
+library-application-stale-distilled-count-fix = run `ctxloom doctor` to list them
 library-application-notice-root-ignored = CTXLOOM_ROOT={ $root } is not a directory; ignoring it
 
 ## Writes (S2). A refused write has written nothing.

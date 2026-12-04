@@ -141,12 +141,6 @@ fn materialize() -> Command {
                 .value_name("FILE")
                 .help("Compare the context as it would be written against this file, writing nothing"),
         )
-        .arg(
-            Arg::new("force")
-                .long("force")
-                .action(ArgAction::SetTrue)
-                .help("Write an engine's user-global scope too"),
-        )
 }
 
 fn util() -> Command {

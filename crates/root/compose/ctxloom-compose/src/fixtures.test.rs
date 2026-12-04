@@ -195,7 +195,7 @@ pub fn host_snapshot() -> EnvSnapshot {
 
 /// The null device: a file nothing can be created under, so a home that
 /// is it fails (ENOTDIR) where it is written, as the nextest guard's
-/// `CTXLOOM_HOME` does (`scripts/nextest-guard-homes.sh`).
+/// `CTXLOOM_DATA_DIR` does (`scripts/nextest-guard-homes.sh`).
 pub fn unwritable_home(flavor: os::Flavor) -> &'static str {
     match flavor {
         os::Flavor::Unix => "/dev/null",
@@ -205,7 +205,7 @@ pub fn unwritable_home(flavor: os::Flavor) -> &'static str {
 
 /// `process` with its home variable (`HOME`, `USERPROFILE`) pointing at
 /// [`unwritable_home`]. `without_enclosing_session` drops the guard's
-/// `CTXLOOM_HOME`, so the wiring would fall back to `<real home>/.ctxloom`
+/// `CTXLOOM_DATA_DIR`, so the wiring would fall back to `<real home>/.ctxloom`
 /// (the developer's, with a running daemon's discovery file in it). A test
 /// that wants a home sets its own (`World`).
 pub fn without_real_home(process: &EnvSnapshot) -> EnvSnapshot {

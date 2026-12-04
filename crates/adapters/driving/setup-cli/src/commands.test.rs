@@ -37,16 +37,13 @@ fn clean_takes_yes_long_or_short() {
 }
 
 #[test]
-fn doctor_takes_all_deps_and_fix_as_switches() {
+fn doctor_takes_deps_and_fix_as_switches() {
     let none = parse(&["doctor"]);
     let none = none.subcommand_matches("doctor").unwrap();
-    assert!(!none.get_flag("all") && !none.get_flag("deps") && !none.get_flag("fix"));
-    let m = parse(&["doctor", "--all", "--deps", "--fix"]);
+    assert!(!none.get_flag("deps") && !none.get_flag("fix"));
+    let m = parse(&["doctor", "--deps", "--fix"]);
     let m = m.subcommand_matches("doctor").unwrap();
-    assert!(m.get_flag("all") && m.get_flag("deps") && m.get_flag("fix"));
-    let m = parse(&["doctor", "--fix"]);
-    let m = m.subcommand_matches("doctor").unwrap();
-    assert!(m.get_flag("fix") && !m.get_flag("all"));
+    assert!(m.get_flag("deps") && m.get_flag("fix"));
 }
 
 #[test]

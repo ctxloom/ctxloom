@@ -907,7 +907,7 @@ fn test_a_library_open_is_counted_and_its_definition_is_not() {
     assert_eq!(library_opens(text), 3);
 }
 
-/// ctxloom's data directory is `CTXLOOM_HOME`; the daemon-root variable it
+/// ctxloom's data directory is `CTXLOOM_DATA_DIR`; the daemon-root variable it
 /// replaced (which named the directory CONTAINING `.ctxloom`)
 /// is read and passed on nowhere (a hard migrate, no alias). The old name is
 /// spelled in two pieces so this file is not its own hit; the dated

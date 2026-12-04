@@ -55,9 +55,8 @@ fn doctor() -> Command {
     Command::new("doctor")
         .about("Run deterministic setup checks (deps, agents, hooks, MCP, gitignore)")
         .after_help(
-            "Examples:\n  ctxloom doctor            # the warnings, and the first fix\n  ctxloom doctor --all      # every check\n  ctxloom doctor --deps     # only what this machine needs\n  ctxloom doctor --fix      # remove stale ctxloom hook entries, then report",
+            "Examples:\n  ctxloom doctor            # every check, and the first fix\n  ctxloom doctor --deps     # only what this machine needs\n  ctxloom doctor --fix      # remove stale ctxloom hook entries, then report",
         )
-        .arg(flag("all", "list every check in the text report, not only the warnings"))
         .arg(flag(
             "deps",
             "check ONLY machine-capability dependencies (git and its identity), for use before a project is set up",

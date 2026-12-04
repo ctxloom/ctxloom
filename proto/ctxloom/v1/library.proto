@@ -4470,8 +4470,8 @@ message RunDoctorRequest {
   bool fix = 2 [(google.api.field_behavior) = OPTIONAL];
   // Only what this machine needs.
   bool deps = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Every check, passing ones too.
-  bool all = 4 [(google.api.field_behavior) = OPTIONAL];
+  reserved 4;
+  reserved "all";
   // The client's id for the fix (AIP-155), sent again on the one retry.
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
   // Unset: a write of other tools' files alone takes no etag.

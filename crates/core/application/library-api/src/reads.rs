@@ -11,9 +11,7 @@
 //! generates its part from it (D12).
 
 use daemon_proto::v1;
-use library_application::{
-    AssembleRequest, DefaultAgent, Flags, ItemKind, Library, Outcome, SearchRequest,
-};
+use library_application::{AssembleRequest, Flags, ItemKind, Library, Outcome, SearchRequest};
 
 use crate::{names, resources};
 
@@ -277,10 +275,7 @@ pub fn get_profile(
 
 /// The agent a bare run binds, empty when none.
 fn default_agent(library: &Library, flags: &Flags) -> String {
-    match library.agent_default(flags, None).result {
-        Ok(DefaultAgent::Current(name)) => name,
-        _ => String::new(),
-    }
+    library.default_agent(flags).result.unwrap_or_default()
 }
 
 /// `GetAgent`: the agent its name names, by the text typed, what it

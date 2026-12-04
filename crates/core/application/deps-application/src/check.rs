@@ -39,8 +39,6 @@ impl Deps {
             unchecked: Vec::new(),
             refresh_failures: Vec::new(),
             skipped_empty: 0,
-            missing_default_profiles: Vec::new(),
-            missing_defaults_error: String::new(),
         };
         if lock.is_empty() {
             return Ok(report);

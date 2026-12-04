@@ -50,14 +50,10 @@
 //! `SweepSessionsResponse`; a refused removal prints the plan its refusal
 //! carries.
 
-mod error;
-mod log_text;
-// The hand-written renderer the generated JSON replaced (OQ-21), kept as
-// the oracle its byte-equality test holds the generated JSON to.
 mod approvals;
 mod bindings;
-#[cfg(test)]
-mod proto_json;
+mod error;
+mod log_text;
 mod render;
 mod run;
 mod screen;

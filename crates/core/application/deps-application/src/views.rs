@@ -241,8 +241,6 @@ pub struct CheckReport {
     pub unchecked: Vec<UncheckedRow>,
     pub refresh_failures: Vec<RefreshFailure>,
     pub skipped_empty: u64,
-    pub missing_default_profiles: Vec<String>,
-    pub missing_defaults_error: String,
 }
 
 /// `deps check <reference>`.

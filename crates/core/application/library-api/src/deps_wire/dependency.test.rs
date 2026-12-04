@@ -159,8 +159,6 @@ fn test_a_whole_check_counts_its_entries_and_the_skipped() {
         unchecked: Vec::new(),
         refresh_failures: Vec::new(),
         skipped_empty: 2,
-        missing_default_profiles: Vec::new(),
-        missing_defaults_error: String::new(),
     };
     let message = checked("projects/p", &report);
     assert_eq!((message.dependency_count, message.skipped_count), (3, 2));
@@ -256,8 +254,6 @@ fn test_a_check_carries_each_entrys_fields_and_the_failed_refreshes() {
         }],
         refresh_failures: failures.clone(),
         skipped_empty: 0,
-        missing_default_profiles: Vec::new(),
-        missing_defaults_error: String::new(),
     };
     let message = checked("projects/p", &report);
     let [outdated, unchecked] = &message.checks[..] else {

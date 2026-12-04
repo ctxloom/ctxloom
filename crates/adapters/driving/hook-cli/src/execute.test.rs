@@ -48,41 +48,24 @@ impl HookService for Service {
 }
 
 #[test]
-fn the_statusline_is_rendered_here_and_the_application_is_not_asked() {
-    let service = Service::default();
-    let out = execute(
-        "claude-code",
-        "statusline",
-        HUD_PAYLOAD,
-        "brisk-copper-moth",
-        &service,
-    )
-    .unwrap();
+fn the_statusline_is_rendered_here_and_records_nothing() {
+    let out = statusline(HUD_PAYLOAD, "brisk-copper-moth", 0);
     assert!(
         out.stdout.contains("Opus 5") && out.stdout.contains("42%"),
         "{}",
         out.stdout
     );
     assert!(out.stdout.contains("brisk-copper-moth"));
-    assert!(out.warnings.is_empty());
-    assert!(service.asked.borrow().is_empty());
+    assert!(out.warnings.is_empty() && out.offered.is_empty());
 }
 
 #[test]
 fn a_statusline_that_does_not_parse_is_the_sentinel_never_an_error() {
-    let out = execute(
-        "claude-code",
-        "statusline",
-        "not json",
-        "",
-        &Service::default(),
-    )
-    .unwrap();
-    assert_eq!(out.stdout, "ctxloom");
+    assert_eq!(statusline("not json", "", 0).stdout, "ctxloom");
 }
 
 #[test]
-fn any_other_name_is_the_applications_answer_for_that_engine() {
+fn a_name_is_the_applications_answer_for_that_engine() {
     let service = Service {
         answer: HookAnswer {
             stdout: "{}\n".into(),

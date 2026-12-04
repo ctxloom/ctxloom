@@ -80,20 +80,12 @@ pub(crate) fn write(
             // The current default: still read in process (a default may name
             // an agent no listing has yet).
             text_only(cx, "agent default")?;
-            let asked = given(sub, "name");
-            let outcome = cx.library.agent_default(&cx.flags, asked.as_deref());
-            finish_text(cx, outcome, out, err, |done, out, notes| match done {
-                DefaultAgent::Current(current) if current.is_empty() => {
+            let outcome = cx.library.default_agent(&cx.flags);
+            finish_text(cx, outcome, out, err, |current, out, _notes| {
+                if current.is_empty() {
                     writeln!(out, "No default agent set.")
-                }
-                DefaultAgent::Current(current) => writeln!(out, "Default agent: {current}"),
-                DefaultAgent::Set { name, defined } => {
-                    if !defined {
-                        notes.push(format!(
-                            "agent \"{name}\" is not defined yet; define it with `ctxloom agent create {name}`"
-                        ));
-                    }
-                    writeln!(out, "Set default agent to \"{name}\".")
+                } else {
+                    writeln!(out, "Default agent: {current}")
                 }
             })?
         }

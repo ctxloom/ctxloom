@@ -1,6 +1,7 @@
 //! What records a hook's observations, and what it did not record: the
-//! application's side of the hook, which the CLI's `execute_recording` runs
-//! and the daemon's tests drive (a backend crate: it names no frontend).
+//! hook relay's side of the recording, which the CLI's `execute_recording`
+//! runs and the daemon's tests drive (a client crate: the frontends see it, so
+//! it names no use case).
 //! Fail-open is by type: [`Recording::record`] cannot fail, only report what
 //! it did not record ([`Unrecorded`]: dropped, or HELD for later, s4-Q14).
 

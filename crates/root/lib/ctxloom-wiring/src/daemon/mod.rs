@@ -4,6 +4,7 @@
 
 pub mod cli;
 pub mod shutdown;
+pub mod undelivered;
 pub mod watch;
 
 pub use ctxloom_compose::daemon::*;

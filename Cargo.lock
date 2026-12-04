@@ -2732,9 +2732,7 @@ name = "hook-relay"
 version = "0.1.0"
 dependencies = [
  "mutants",
- "run-ports",
  "surface-ports",
- "uuid",
 ]
 
 [[package]]

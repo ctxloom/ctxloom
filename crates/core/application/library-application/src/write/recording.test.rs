@@ -157,7 +157,7 @@ fn test_an_import_of_a_new_bundle_is_planned_as_one_new_directory() {
 fn test_an_export_is_planned_as_a_tree_outside_and_writes_nothing() {
     let (library, mem) = world();
     let (recording, recorder) = library.recording();
-    let exported = recording.bundle_export(&plain(), "demo", "out", "");
+    let exported = recording.bundle_export(&plain(), "demo", "out");
     assert!(exported.result.is_ok(), "{:?}", exported.result.err());
     assert_eq!(mem.writes(), 0, "{:?}", mem.log());
     assert!(mem.user_paths().is_empty(), "{:?}", mem.user_paths());
@@ -177,7 +177,7 @@ fn test_an_export_onto_a_path_that_is_there_is_refused_and_plans_nothing() {
     let (library, mem) = world();
     mem.put_user("out/demo/keep.md", b"hers", false);
     let (recording, recorder) = library.recording();
-    let refused = recording.bundle_export(&plain(), "demo", "out", "");
+    let refused = recording.bundle_export(&plain(), "demo", "out");
     let error = refused.result.expect_err("refused");
     assert_eq!(
         coded_diagnostic::Diagnostic::code(&error),

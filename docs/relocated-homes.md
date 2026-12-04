@@ -189,9 +189,9 @@ session terminal inherits all of the above. It is not that session.
    with a test that no companion name remains in launch code. (The row has
    moved from `tool_homes` to `DEFAULT_ENV`; the named gap stands.)
 4. The acceptance harness uses one home for `CTXLOOM_DATA_DIR` and `HOME`, so the
-   two-homes path (the wrapper's `CTXLOOM_HOME=~/.ctxloom-rs`) is untested by
+   two-homes path (the justfile's `CTXLOOM_DATA_DIR=~/.ctxloom`) is untested by
    default. Task `little-vertigo` (its text may be stale: it names the
-   retired daemon-root variable, now `CTXLOOM_HOME`; triage marked it unclear).
+   retired daemon-root variable, `CTXLOOM_HOME`; triage marked it unclear).
 5. The CLI and the daemon resolve an unset `CTXLOOM_DATA_DIR` differently: the
    CLI from `HOME` (`Wiring::new`), the daemon from the account database
    (`daemon_home`). With a relocated `HOME` and no `CTXLOOM_DATA_DIR`, the two

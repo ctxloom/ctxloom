@@ -11,6 +11,7 @@ publish.workspace = true
 # What a move between two versions is worth.
 deps.workspace = true
 # The tree reader, and the digest an env value is fingerprinted with.
+hex.workspace = true
 library.workspace = true
 serde.workspace = true
 

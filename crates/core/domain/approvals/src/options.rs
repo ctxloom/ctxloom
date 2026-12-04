@@ -182,7 +182,7 @@ pub fn bounded(tool: &str, input: &str) -> Bounded {
     Bounded {
         excerpt: excerpt_of(tool, input),
         bytes: input.len() as u64,
-        sha256: digest.iter().map(|b| format!("{b:02x}")).collect(),
+        sha256: hex::encode(digest),
     }
 }
 

@@ -37,7 +37,7 @@ fn root_text(cover: &Cover) -> String {
 /// readers ask of it (a session removal's harp and steps among them).
 fn row(any: &angzarr_embedded::Any) -> Value {
     let kind = any.type_url.rsplit('.').next().unwrap_or_default();
-    let hex: String = any.value.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = hex::encode(&any.value);
     let mut row = json!({"type": kind, "payload": hex});
     if let Ok(event) = SessionEvent::from_any(any) {
         match event {

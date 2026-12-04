@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 coded-diagnostic.workspace = true
 # The axes' words and the order of the runtimes: their one home.
+hex.workspace = true
 isolation-axes.workspace = true
 # The one config reader (D15): the parsed tree, versioned documents.
 angzarr-yaml.workspace = true

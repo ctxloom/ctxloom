@@ -429,6 +429,7 @@ dependencies = [
  "angzarr-embedded-macros",
  "approvals-proto",
  "coded-diagnostic",
+ "hex",
  "mutants",
  "scheduler",
  "secret-mask",
@@ -646,6 +647,7 @@ dependencies = [
  "coded-diagnostic",
  "ctxloom-ports",
  "file-system",
+ "hex",
  "mutants",
  "os",
  "sha2 0.10.9",
@@ -1248,6 +1250,7 @@ dependencies = [
  "fixture-program",
  "harp-names",
  "held-projection",
+ "hex",
  "hook-listener",
  "hook-tls",
  "host-launcher",
@@ -2638,6 +2641,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
+ "hex",
  "mutants",
 ]
 
@@ -3228,6 +3232,7 @@ name = "isolation-ports"
 version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
+ "hex",
  "sha2 0.10.9",
 ]
 
@@ -3409,6 +3414,7 @@ dependencies = [
  "duration-text",
  "env-template",
  "flate2",
+ "hex",
  "isolation-axes",
  "presentation",
  "secret-mask",
@@ -4035,6 +4041,7 @@ name = "pin-changes"
 version = "0.1.0"
 dependencies = [
  "deps",
+ "hex",
  "library",
  "serde",
 ]
@@ -4738,6 +4745,7 @@ dependencies = [
  "coded-diagnostic",
  "daemon-proto",
  "env-template",
+ "hex",
  "mutants",
  "prost",
  "session-ports",
@@ -4921,6 +4929,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-macros",
  "coded-diagnostic",
+ "hex",
  "mutants",
  "scheduler-proto",
  "time",
@@ -5278,6 +5287,7 @@ dependencies = [
  "angzarr-embedded",
  "daemon-proto",
  "held-projection",
+ "hex",
  "mutants",
  "pending-messages",
  "prost",

@@ -757,7 +757,7 @@ fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
 fn uuid_text(root: &[u8]) -> String {
     #[cfg(test)]
     tally::id();
-    let hex: String = root.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = hex::encode(root);
     if hex.len() != 32 {
         return hex;
     }

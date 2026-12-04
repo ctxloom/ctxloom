@@ -17,9 +17,9 @@ use presentation::{write_json, Format};
 use reclaim_application::{destroys_held, ReclaimError, SessionHolds};
 #[cfg(feature = "purge")]
 use sessions_application::Timestamp;
-use sessions_application::{Delivery, RemovedNothing, State, TranscriptRow, STATES};
+use sessions_application::{Delivery, State, TranscriptRow, STATES};
 #[cfg(feature = "purge")]
-use sessions_application::{DestroysAuthored, DestroysHeld, REMOVE_VERB};
+use sessions_application::{DestroysAuthored, DestroysHeld, RemovedNothing, REMOVE_VERB};
 
 use crate::render::{
     conversation_text, listing_text, session_text, transcripts_text, worktrees_text, KeepDoc,

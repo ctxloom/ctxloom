@@ -69,7 +69,7 @@ pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
 pub use names::NameClaimAggregate;
 pub use projects::{
-    fold_project, removal_refused, ProjectAggregate, ProjectNameAggregate, REMOVAL_STEPS,
+    fold_project, removal_refused, ProjectAggregate, ProjectNameAggregate, RemovalStep,
 };
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]

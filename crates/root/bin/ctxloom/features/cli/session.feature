@@ -358,7 +358,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
       And the output contains "no session is named brisk-copper-moth"
 
     Scenario Outline: A session nobody recorded is named as the user typed it, never by its resource name
-      # new: the refusal's words say the harp; its json args keep the full name.
+      # new: the refusal's words and its args say the harp the user typed; the resource name stays the daemon's.
       Given an initialized ctxloom project
       When I run "ctxloom session <verb> brisk-copper-moth --format text"
       Then the command exits with code 48

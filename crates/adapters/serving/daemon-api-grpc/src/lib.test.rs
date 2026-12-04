@@ -140,6 +140,30 @@ impl Calls for Scripted {
         })
     }
 
+    fn build_container_image(
+        &self,
+        _: v1::BuildContainerImageRequest,
+    ) -> Answer<'_, daemon_api::ContainerStream<v1::ImageBuildEvent>> {
+        Box::pin(async {
+            Ok(daemon_api::ContainerStream::told(vec![
+                Ok(v1::ImageBuildEvent {
+                    event: Some(v1::image_build_event::Event::OutputLine(
+                        "STEP 1".to_string(),
+                    )),
+                }),
+                Err(ApiError::Failed {
+                    detail: "the build failed".to_string(),
+                }),
+                // Nothing is told after a failure.
+                Ok(v1::ImageBuildEvent {
+                    event: Some(v1::image_build_event::Event::OutputLine(
+                        "never".to_string(),
+                    )),
+                }),
+            ]))
+        })
+    }
+
     fn watch_run(&self, _: v1::WatchRunRequest) -> Answer<'_, daemon_api::RunStream> {
         Box::pin(async { Ok(daemon_api::RunStream::told(run_events())) })
     }
@@ -1637,4 +1661,28 @@ async fn the_users_listener_leaves_the_requester_as_sent() {
         .await
         .unwrap();
     assert_eq!(*calls.requesters.lock().unwrap(), ["named"]);
+}
+
+// A container build streams what it said in order, and a failure ends the
+// stream as its last status, with nothing after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_container_build_streams_its_output_and_a_failure_ends_it() {
+    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut stream = client
+        .build_container_image(with_bearer(
+            v1::BuildContainerImageRequest::default(),
+            BEARER,
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    let first = stream.message().await.unwrap().expect("an event");
+    assert_eq!(
+        first.event,
+        Some(v1::image_build_event::Event::OutputLine(
+            "STEP 1".to_string()
+        ))
+    );
+    let ended = stream.message().await.unwrap_err();
+    assert_eq!(ended.code(), Code::Internal, "{ended:?}");
 }

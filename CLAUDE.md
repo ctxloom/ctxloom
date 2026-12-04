@@ -3839,6 +3839,33 @@ its full name (`projects/<its project>/sessions/<harp>`, the launch's
 answer); a bare harp is the caller's project's. Its asks are the root's
 project's (Q-A, U4).
 
+### The `container` verbs run in the daemon (owner, 2026-12-03)
+
+`container check|build|prune|scaffold|tooling` are the daemon's: the CLI
+(`container-cli`, a pure client over `ctxloom_wiring::isolation::ContainerServed`)
+sends `CheckContainer`, `BuildContainerImage` and `PruneContainerImages` (the
+last two server streams: `ImageBuildEvent` is a runtime output line or the
+image built, `ImagePruneEvent` an image removed (`applied` false in a plan) or
+kept), `ScaffoldDevcontainer` and `ListContainerTooling`, and renders the v1
+messages. The daemon (`ctxloom-daemon`'s `container_work`, behind
+`daemon_api::ContainerWork`) runs `container-application`'s `Containers` built
+by `ctxloom_compose::containers::for_project`: the project and its
+configuration are read where the caller stands, the container engine runs
+under the DAEMON's environment, the one a container child is launched under,
+so an image a build makes is the one a launch finds (a CLI run from a session
+has the session home as its HOME, and rootless podman stores its images under
+it). `check` reports on the runtime a build and a launch use (the machine's
+rootless selection, `ContainerRuntimes::rootless_runtime`), not the first
+that answers. The runtime's output is read once each engine command has
+finished (`run-within` has no live stream), so a build's lines arrive after
+each command, base then layer. A failed build carries the last lines of the
+engine's stderr (`image-build-failed`'s `stderr_tail`); an engine that cannot
+be started or times out is `image-engine-not-run` / `image-engine-timed-out`,
+never "no runtime". A started build or prune is never resent on a new daemon
+(`ContainerCalls`); the unary verbs retry once as a library write does. Image
+prune and scaffold are in the default build (images are caches, not event-store
+history).
+
 ### What a project's data may point at (owner ruling, accepted risk)
 
 A project's `devcontainer.json` `dockerfile` and `context` may resolve

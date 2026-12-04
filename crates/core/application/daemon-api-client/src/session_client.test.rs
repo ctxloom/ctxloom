@@ -8,7 +8,7 @@ use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use exit_code::{Exit, ExitClass};
 
-use super::{Client, Removed, SessionReads, SessionRemovals};
+use super::{Client, ContainerCalls, Removed, SessionReads, SessionRemovals};
 use crate::CallError;
 
 /// What every daemon of a test was asked, in order, `<daemon>:<rpc>`.
@@ -44,7 +44,36 @@ impl Fake {
     }
 }
 
+/// A server stream that tells nothing and ends.
+struct Silent;
+
+impl daemon_ports::EventStream<v1::ImageBuildEvent> for Silent {
+    fn next(&mut self) -> daemon_ports::NextOf<'_, v1::ImageBuildEvent> {
+        Box::pin(async { None })
+    }
+}
+
 impl DaemonApi for Fake {
+    async fn check_container(
+        &self,
+        r: v1::CheckContainerRequest,
+    ) -> Result<v1::ContainerCapability, Called> {
+        self.ask("check", r.caller.clone())?;
+        self.request_ids
+            .lock()
+            .unwrap()
+            .push(format!("{}:{}", self.n, r.request_id));
+        Ok(v1::ContainerCapability::default())
+    }
+
+    async fn build_container_image(
+        &self,
+        r: v1::BuildContainerImageRequest,
+    ) -> Result<Box<dyn daemon_ports::EventStream<v1::ImageBuildEvent>>, Called> {
+        self.ask("build", r.caller.clone())?;
+        Ok(Box::new(Silent))
+    }
+
     async fn get_daemon(&self, _: v1::GetDaemonRequest) -> Result<v1::Daemon, Called> {
         self.ask("get", None)?;
         Ok(v1::Daemon {
@@ -1060,4 +1089,47 @@ async fn a_foreign_session_is_read_but_not_removed_and_no_shape_is_refused() {
         coded_diagnostic::Diagnostic::code(&malformed),
         "library-api-name-malformed"
     );
+}
+
+// A unary container verb is sent as a write is: once more on a new daemon
+// when the first is gone, the request id the same.
+#[tokio::test]
+async fn a_container_check_is_retried_once_on_a_new_daemon_under_one_request_id() {
+    let daemons = Fakes::new();
+    daemons.template.dying.lock().unwrap().push(1);
+    in_project(&daemons)
+        .check_container("", v1::CheckContainerRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(daemons.reaches(), 2);
+    let ids = daemons.template.request_ids.lock().unwrap().clone();
+    assert_eq!(
+        ids.len(),
+        1,
+        "only the daemon that answered recorded it: {ids:?}"
+    );
+}
+
+// A build is not idempotent: a daemon that is gone when it starts is the
+// call's failure, never a second build on another daemon.
+#[tokio::test]
+async fn a_started_container_build_is_never_sent_again() {
+    let daemons = Fakes::new();
+    daemons.template.dying.lock().unwrap().push(1);
+    let failed = in_project(&daemons)
+        .build_container_image("", v1::BuildContainerImageRequest::default())
+        .await
+        .err()
+        .expect("failed");
+    assert!(
+        matches!(failed, CallError::Call(Called::Unreachable { .. })),
+        "{failed:?}"
+    );
+    assert_eq!(daemons.reaches(), 1, "reached once, not again");
+    let builds = daemons
+        .asked()
+        .iter()
+        .filter(|a| a.ends_with(":build"))
+        .count();
+    assert_eq!(builds, 1);
 }

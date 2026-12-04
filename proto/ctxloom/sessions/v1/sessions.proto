@@ -131,6 +131,12 @@ message SessionState {
   // The runtime axis it was minted on (`SessionMinted.runtime`); empty: none
   // was recorded. Every incarnation owed records it.
   string runtime = 43;
+  // When each re-host of the session was recorded (`IncarnationOwed` with
+  // reason `rehost`), oldest first: what the re-host budget counts.
+  repeated google.protobuf.Timestamp rehosted_at = 45;
+  // When the last incarnation ended (the loss a re-host answers); absent
+  // until one has. The budget's hour ends here.
+  optional google.protobuf.Timestamp incarnation_lost_at = 46;
 }
 
 // What a titler failure says about trying again.
@@ -523,11 +529,11 @@ message ResumeSession {
 // incarnation once the run its last incarnation had was lost (a killed
 // daemon's child, ended `orphaned` by the next start's sweep), so the
 // daemon starts it again resuming its engine's own session. Keyed
-// `rehost:<session>:<n+1>`, so a second daemon's is a DUPLICATE. The
-// evidence, `recent_rehosts`, is the daemon's count of this session's
-// `IncarnationOwed{reason: rehost}` recorded in the hour before the loss it
-// answers, by their recorded instants (decide reads no clock); at
-// `REHOST_BUDGET` (60) or more it is refused, and the child stays ended. A
+// `rehost:<session>:<n+1>`, so a second daemon's is a DUPLICATE. The session
+// decides the budget on its own history: the `IncarnationOwed{reason: rehost}`
+// it folded, by their recorded instants, in the hour before the loss it
+// answers (decide reads no clock); at `REHOST_BUDGET` (60) or more it is
+// refused, and the child stays ended. A
 // drain's hand-over (`cause: drain`, s4-Q5) is not counted and never
 // refused for the budget. Refused, too, for a stream holding no session, a
 // closed one, one whose incarnation is still open, and one whose engine
@@ -543,9 +549,7 @@ message RehostSession {
     refuses: "ctxloom.sessions.v1.RehostBudgetSpent"
   };
 
-  // How many times the session was re-hosted in the hour before the loss
-  // this re-host answers.
-  uint32 recent_rehosts = 1;
+  reserved 1;
   // Why it is re-hosted: `rehost` (empty: the same), after its host was
   // lost; `drain`, handed over by a draining daemon (not counted);
   // `restart`, a restart owed (`RestartOwed`, Stage 2a; not counted).

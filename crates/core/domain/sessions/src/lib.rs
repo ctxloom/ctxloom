@@ -179,10 +179,10 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         // RecordEnd: IncarnationEnded supersedes it), at its page's instant.
         SessionEvent::IncarnationEnded(_) => {
             state.ended_at = Some(recorded_at);
-            lifeline::apply(state, event);
+            lifeline::apply(state, event, recorded_at);
         }
         SessionEvent::IncarnationOwed(_) | SessionEvent::RestartOwed(_) => {
-            lifeline::apply(state, event);
+            lifeline::apply(state, event, recorded_at);
         }
         // Retired (owner 2026-11-15: no stop latch): it folds to nothing.
         SessionEvent::StopOrdered(_) => {}

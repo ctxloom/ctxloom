@@ -153,7 +153,6 @@ fn incarnation_owed_records_the_runtime_it_is_given() {
     let mut session = ended_on("container-rootful");
     let events = session
         .run(RehostSession {
-            recent_rehosts: 0,
             cause: String::new(),
             runtime: String::new(),
         })

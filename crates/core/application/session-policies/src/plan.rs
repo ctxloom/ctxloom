@@ -137,9 +137,9 @@ pub enum Step {
         project_dir: String,
         resume: Option<String>,
     },
-    /// Owe a lost child its next incarnation, `at` (T19): the daemon counts
-    /// its recent re-hosts and sends `RehostSession`; refused for the
-    /// budget, `owner` is told the child ended.
+    /// Owe a lost child its next incarnation, `at` (T19): the daemon sends
+    /// `RehostSession`; the session refuses it for the budget on its own
+    /// re-host history, and `owner` is told the child ended.
     Rehost {
         key: String,
         at: RunAt,

@@ -2357,7 +2357,6 @@ async fn past_the_rehost_budget(owner_watched: bool) {
             .handle(
                 CHILD,
                 sessions::RehostSession {
-                    recent_rehosts: 0,
                     cause: String::new(),
                     runtime: String::new(),
                 },

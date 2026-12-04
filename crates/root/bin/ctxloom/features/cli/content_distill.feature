@@ -37,7 +37,7 @@ Feature: Distilling authored content — does the compression happen, is it kept
 
   The distiller runs on no context, so it is given no ctxloom MCP server and
   no approval prompt (owner, 2026-11-16): a permission ask its engine makes
-  is never routed to `session approvals`, and claude's headless default
+  is never routed to `session asks`, and claude's headless default
   denies it. Distilling needs no tool; an agent whose rules would ask is
   told no.
 

@@ -157,11 +157,11 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
 
       Examples:
         | who                                                                                 | answer                                                                                     |
-        | Alice runs "ctxloom session approvals answer brisk-copper-moth allow-once"          | {"behavior":"allow"} with the input unchanged                                              |
-        | Alice runs "ctxloom session approvals answer brisk-copper-moth allow-session"       | {"behavior":"allow"} with the input unchanged, and a session rule for "Bash" "rm -rf build/" |
-        | Alice runs "ctxloom session approvals answer brisk-copper-moth allow-always"        | {"behavior":"allow"} with the input unchanged, and a local settings rule for "Bash" "rm -rf build/" |
-        | Alice runs 'ctxloom session approvals answer brisk-copper-moth deny "not yet"'      | {"behavior":"deny"} with the message "not yet"                                             |
-        | Alice runs "ctxloom session approvals answer brisk-copper-moth deny"                | {"behavior":"deny"}, saying the user denied it                                             |
+        | Alice runs "ctxloom session answer brisk-copper-moth allow-once"          | {"behavior":"allow"} with the input unchanged                                              |
+        | Alice runs "ctxloom session answer brisk-copper-moth allow-session"       | {"behavior":"allow"} with the input unchanged, and a session rule for "Bash" "rm -rf build/" |
+        | Alice runs "ctxloom session answer brisk-copper-moth allow-always"        | {"behavior":"allow"} with the input unchanged, and a local settings rule for "Bash" "rm -rf build/" |
+        | Alice runs 'ctxloom session answer brisk-copper-moth deny "not yet"'      | {"behavior":"deny"} with the message "not yet"                                             |
+        | Alice runs "ctxloom session answer brisk-copper-moth deny"                | {"behavior":"deny"}, saying the user denied it                                             |
 
     Scenario: A claude child's permission ask nobody answers in time is denied through the approval prompt
       # new: the timeout, through the scheduler's alarm (a short time of its own, so the rows above never race it).

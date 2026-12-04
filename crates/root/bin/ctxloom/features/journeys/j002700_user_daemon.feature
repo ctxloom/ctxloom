@@ -129,14 +129,14 @@ Feature: One daemon of her own does ctxloom's work, wherever Alice types
     And "brisk-copper-moth" asks to run "Bash" with "make release"
     When Alice looks at what her session's children are waiting on:
       """
-      ctxloom session approvals amber-quiet-heron
+      ctxloom session asks amber-quiet-heron
       """
     Then the command succeeds
     And she sees "brisk-copper-moth" asking to run "Bash" with "make release"
     And she sees she may allow it once, for the rest of the child's session, or always, or deny it
     When Alice allows it this once:
       """
-      ctxloom session approvals answer brisk-copper-moth allow-once
+      ctxloom session answer brisk-copper-moth allow-once
       """
     Then the command succeeds
     And "brisk-copper-moth" ran "make release", and nothing waits for her any more

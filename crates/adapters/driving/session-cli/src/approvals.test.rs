@@ -1,4 +1,4 @@
-//! `session approvals` over a fake daemon: the listing and an answer. An
+//! `session asks` over a fake daemon: the listing and an answer. An
 //! `allow-always` is answered like any option: ctxloom writes no rule.
 
 use std::cell::RefCell;
@@ -8,7 +8,7 @@ use daemon_api_client::{Answered, ApiRejection, ApprovalAnswers, CallError, Reje
 use daemon_proto::v1;
 use presentation::Format;
 
-use super::{approvals, is_approvals};
+use super::{asks, is_asks};
 use crate::{noun, Session};
 
 struct Fake {
@@ -97,11 +97,19 @@ impl ApprovalAnswers for Fake {
     }
 }
 
+/// `session <args>`: `answer ...` is the answer verb; anything else (a harp,
+/// or nothing) is what `session asks` takes.
 fn parsed(args: &[&str]) -> Session {
+    let verb = if args.first() == Some(&"answer") {
+        &[][..]
+    } else {
+        &["asks"][..]
+    };
     let matches = noun()
         .try_get_matches_from(
-            ["session", "approvals"]
+            ["session"]
                 .into_iter()
+                .chain(verb.iter().copied())
                 .chain(args.iter().copied()),
         )
         .expect("the line parses");
@@ -110,7 +118,7 @@ fn parsed(args: &[&str]) -> Session {
 
 fn ran(args: &[&str], fake: &Fake, format: Format) -> (Result<bool, String>, String) {
     let mut out = Vec::new();
-    let done = approvals(&parsed(args), fake, format, &mut out);
+    let done = asks(&parsed(args), fake, format, &mut out);
     let out = String::from_utf8(out).unwrap();
     let done = done
         .map(|d| d.would_change)
@@ -121,9 +129,9 @@ fn ran(args: &[&str], fake: &Fake, format: Format) -> (Result<bool, String>, Str
 const ALWAYS: (&str, &str, &str) = ("allow-always", "allow_always", "Bash(rm -rf build/)");
 
 #[test]
-fn approvals_is_its_own_verb() {
-    assert!(is_approvals(&parsed(&[])));
-    assert!(is_approvals(&parsed(&["answer", "ask-a-b", "deny"])));
+fn asks_and_answer_are_their_own_verbs() {
+    assert!(is_asks(&parsed(&[])));
+    assert!(is_asks(&parsed(&["answer", "ask-a-b", "deny"])));
 }
 
 #[test]
@@ -149,7 +157,7 @@ fn bare_it_lists_the_waiting_asks_under_a_root_when_named() {
         "{text}"
     );
     assert!(
-        text.contains("answer: ctxloom session approvals answer ask-tidy-wren <option>"),
+        text.contains("answer: ctxloom session answer ask-tidy-wren <option>"),
         "{text}"
     );
     assert_eq!(fake.calls.borrow()[1], "list -");
@@ -173,7 +181,7 @@ fn an_empty_listing_says_nothing_waits() {
         }
     }
     let mut out = Vec::new();
-    approvals(&parsed(&[]), &Empty, Format::Text, &mut out).unwrap();
+    asks(&parsed(&[]), &Empty, Format::Text, &mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "no ask is waiting\n");
 }
 
@@ -213,7 +221,6 @@ fn allow_always_is_answered_like_any_option_and_ctxloom_writes_no_rule() {
 fn an_answer_takes_no_yes_flag() {
     let matches = noun().try_get_matches_from([
         "session",
-        "approvals",
         "answer",
         "ask-tidy-wren",
         "allow-always",
@@ -288,10 +295,10 @@ fn a_successful_answer_in_json_is_the_approval() {
 }
 
 #[test]
-fn test_another_session_verb_is_not_approvals() {
+fn test_another_session_verb_is_not_asks() {
     let matches = noun()
         .try_get_matches_from(["session", "list"])
         .expect("the line parses");
     let session = Session::from_arg_matches(&matches).expect("the matches read");
-    assert!(!is_approvals(&session));
+    assert!(!is_asks(&session));
 }

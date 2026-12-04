@@ -539,8 +539,8 @@ async fn execute<S: WorktreeUse>(
             | SessionVerb::Keep(_)
             | SessionVerb::Title(_),
         ) => unreachable!("a child verb is the daemon's: session_cli::child"),
-        Some(SessionVerb::Approvals(_)) => {
-            unreachable!("the asks are the daemon's: session_cli::approvals")
+        Some(SessionVerb::Asks(_) | SessionVerb::Answer(_)) => {
+            unreachable!("the asks are the daemon's: session_cli::asks")
         }
     }
 }

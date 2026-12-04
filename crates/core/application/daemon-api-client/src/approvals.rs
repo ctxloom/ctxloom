@@ -41,8 +41,7 @@ pub struct Answered {
     pub applied: bool,
 }
 
-/// The user's approvals verbs (`session approvals`, `session approvals
-/// answer`), as the CLI calls them.
+/// The user's approvals verbs (`session asks`, `session answer`), as the CLI calls them.
 #[allow(async_fn_in_trait)]
 pub trait ApprovalAnswers {
     /// This project's waiting asks; under the root `root` (a harp) only,
@@ -86,7 +85,7 @@ impl<D: Daemons> Caller<D> {
         .await
     }
 
-    /// `session approvals [<harp>]`: this project's waiting asks, under the
+    /// `session asks [<harp>]`: this project's waiting asks, under the
     /// root session `root` names when it names one.
     pub async fn list_approvals(
         &self,
@@ -153,7 +152,7 @@ impl<D: Daemons> Caller<D> {
         }
     }
 
-    /// `session approvals answer`: `approval` answered with `option` (and
+    /// `session answer`: `approval` answered with `option` (and
     /// `message`, a claude deny's). The daemon keys it by an id minted once
     /// per call, the same on the retry on a new daemon, so the retry is one
     /// answer; a settled ask, or an option it does not offer, is refused by

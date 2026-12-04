@@ -492,7 +492,7 @@ fn answered_elsewhere(w: &mut World, option: String) {
     let ran = w
         .common
         .project
-        .run_with(&env, &["session", "approvals", "answer", &harp, &option]);
+        .run_with(&env, &["session", "answer", &harp, &option]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     // The screen is told by the push: it shows the ask settled.
     until(w, "with the ask settled", |p| {

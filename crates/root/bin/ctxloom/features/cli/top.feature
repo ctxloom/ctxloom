@@ -12,7 +12,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   `ctxloom top` is the management view of what the user's daemon hosts. It is
   a client of the daemon's `ctxloom.v1` service like every other verb, and in
   v1 it READS, and it ANSWERS permission asks as the user, as `ctxloom session
-  approvals answer` does. It sends, stops, restarts and closes nothing:
+  session answer` does. It sends, stops, restarts and closes nothing:
   session controls are not v1.
 
     ctxloom top [<harp>|<session name> [--tree]] [--here] [--format json|text]
@@ -465,12 +465,12 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And that line reports "approval_asked.approval.options[3].id" as "deny"
 
     Scenario: An answer made elsewhere arrives as approval_settled, naming the option
-      # new: DRAFT; the answer is `session approvals answer`'s, unchanged.
+      # new: DRAFT; the answer is `session answer`'s, unchanged.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       And I start "ctxloom top --format json" and read its output as it streams
       And I note the ask named by the first line's "snapshot.approvals[0].name" as "the ask"
-      When I run "ctxloom session approvals answer {the ask} allow-once"
+      When I run "ctxloom session answer {the ask} allow-once"
       Then within 10 seconds a line has "approval_settled.approval.name" as "{the ask}"
       And that line reports "approval_settled.approval.state" as "answered"
       And that line reports "approval_settled.approval.option" as "allow-once"
@@ -702,7 +702,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I start "ctxloom top --format json" and read its output as it streams
       When the engine of "brisk-copper-moth" asks to run "Bash" with "rm -rf build/"
       Then within 5 seconds a line has "approval_asked.approval.child" containing "/sessions/brisk-copper-moth"
-      When I run "ctxloom session approvals answer brisk-copper-moth allow-once"
+      When I run "ctxloom session answer brisk-copper-moth allow-once"
       Then within 5 seconds a line has "approval_settled.approval.state" as "answered"
 
     Scenario: Stopping the stream with SIGINT ends it, exit 128 plus the signal
@@ -981,7 +981,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then the asks section holds the ask's name, "Bash", "rm -rf build/" and the options "1 allow-once", "2 allow-session", "3 allow-always", "4 deny"
 
     Scenario: Choosing an option answers the ask as the user, and the screen shows it settled
-      # new: the same answer as `session approvals answer`; DRAFT.
+      # new: the same answer as `session answer`; DRAFT.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       When I start "ctxloom top --format text" in a terminal and read its frames
@@ -1007,7 +1007,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-always"
 
     Scenario: An ask of another project's session is answered from top, through its own project
-      # new: DRAFT; the answer is `session approvals answer`'s, made in the ask's own project.
+      # new: DRAFT; the answer is `session answer`'s, made in the ask's own project.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
       When I start "ctxloom top --format text" in a terminal and read its frames

@@ -22,7 +22,7 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
   everything: `ctxloom top <harp>` follows one session, and `ctxloom top
   <harp> --tree` a session and everything under it.
 
-  She answers as herself: the same answer `ctxloom session approvals
+  She answers as herself: the same answer `ctxloom session asks
   answer` gives, from the screen or from any other terminal. Nothing in
   `top` sends, stops or closes a session; that stays with the session verbs.
 
@@ -46,7 +46,7 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
   # about. The ask shows up on the child's row and in its detail; Alice
   # answers it from a second terminal, and the first screen sees it settle.
   Scenario: A child's ask appears in top, and Alice answers it from another terminal
-    # new: an ask seen in top, answered with `session approvals answer`.
+    # new: an ask seen in top, answered with `session answer`.
     Given Alice has `ctxloom top` open at her terminal
     When the engine of "brisk-copper-moth" asks to run "Bash" with "rm -rf build/"
     Then the row of "brisk-copper-moth" shows one ask waiting
@@ -54,7 +54,7 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
     Then the bottom part lists the ask, what it would run, and the options "allow-once", "allow-session", "allow-always" and "deny"
     When Alice answers it from another terminal:
       """
-      ctxloom session approvals answer brisk-copper-moth allow-once
+      ctxloom session answer brisk-copper-moth allow-once
       """
     Then the command succeeds
     And her first screen shows the ask settled, answered "allow-once", and no ask waiting on the row
@@ -112,7 +112,7 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
     Then the next line says an ask arrived for "brisk-copper-moth"
     When Alice answers it from another terminal:
       """
-      ctxloom session approvals answer brisk-copper-moth allow-once
+      ctxloom session answer brisk-copper-moth allow-once
       """
     Then the next line says the ask was answered "allow-once"
 

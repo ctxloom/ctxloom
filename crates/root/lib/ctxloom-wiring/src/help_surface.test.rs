@@ -248,6 +248,32 @@ fn test_sessions_have_one_list_and_one_title_verb() {
     assert_flags(&root, "session title", &["harp", "text"], &[]);
 }
 
+// cli-ux-review F2 and driving-print (accepted): the permission asks waiting
+// for the person are `session asks [HARP]`, answered by `session answer`, a
+// verb of its own, not the `approvals` group with an `answer` under it.
+#[test]
+fn test_session_asks_lists_and_session_answer_answers_and_approvals_is_gone() {
+    let root = tree();
+    assert!(
+        at(&root, "session approvals").is_none(),
+        "`ctxloom session approvals` still exists"
+    );
+    assert_flags(&root, "session asks", &["harp"], &[]);
+    assert!(
+        must(&root, "session asks")
+            .get_subcommands()
+            .next()
+            .is_none(),
+        "`ctxloom session asks` has verbs of its own"
+    );
+    assert_flags(
+        &root,
+        "session answer",
+        &["target", "option", "message"],
+        &[],
+    );
+}
+
 // cli-ux-review F2 (accepted): one destroyer. `session remove` takes `--older-than`
 // and `--all` and, with neither a session nor an age, the configured age;
 // `session sweep` is gone. A plain build has no `remove` at all.

@@ -1,9 +1,9 @@
-//! `session approvals` (step 8 U4, ruling 142): the permission asks of the
+//! `session asks` and `session answer` (step 8 U4, ruling 142): the permission asks of the
 //! sessions the user's daemon runs, listed and answered by the user (S25).
 //!
 //! ```text
-//! ctxloom session approvals [<harp>]                     (this project's waiting asks; under a root)
-//! ctxloom session approvals answer <ask|harp> <option> ["<message>"] [--yes]
+//! ctxloom session asks [<harp>]                          (this project's waiting asks; under a root)
+//! ctxloom session answer <ask|harp> <option> ["<message>"] [--yes]
 //! ```
 //!
 //! Each is a client of the daemon ([`daemon_api_client::ApprovalAnswers`]). An
@@ -20,23 +20,26 @@ use presentation::{write_json, Format};
 use crate::error::CliFault;
 use crate::run::{call_failure, fault, wrote, Done, Failure};
 use crate::text::Text;
-use crate::{AnswerArgs, Approvals, ApprovalsVerb, Session, SessionVerb};
+use crate::{AnswerArgs, AsksArgs, Session, SessionVerb};
 
-/// Whether `session`'s command is `session approvals ...`, which
-/// [`approvals`] runs.
-pub fn is_approvals(session: &Session) -> bool {
-    matches!(session.verb, Some(SessionVerb::Approvals(_)))
+/// Whether `session`'s command is `session asks` or `session answer`, which
+/// [`asks`] runs.
+pub fn is_asks(session: &Session) -> bool {
+    matches!(
+        session.verb,
+        Some(SessionVerb::Asks(_) | SessionVerb::Answer(_))
+    )
 }
 
-/// Run `session approvals ...` on the user's `answers`.
-pub fn approvals<A: ApprovalAnswers>(
+/// Run `session asks` or `session answer` on the user's `answers`.
+pub fn asks<A: ApprovalAnswers>(
     session: &Session,
     answers: &A,
     format: Format,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
-    let Some(SessionVerb::Approvals(command)) = &session.verb else {
-        unreachable!("only `session approvals`: session_cli::is_approvals")
+    let Some(verb) = &session.verb else {
+        unreachable!("only `session asks` and `session answer`: session_cli::is_asks")
     };
     // Time and I/O: the daemon is called over the network.
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -48,15 +51,16 @@ pub fn approvals<A: ApprovalAnswers>(
             })
         })?;
     runtime.block_on(async {
-        match &command.verb {
-            None => listed(command, answers, format, out).await,
-            Some(ApprovalsVerb::Answer(args)) => answered(args, answers, format, out).await,
+        match verb {
+            SessionVerb::Asks(command) => listed(command, answers, format, out).await,
+            SessionVerb::Answer(args) => answered(args, answers, format, out).await,
+            _ => unreachable!("only `session asks` and `session answer`: session_cli::is_asks"),
         }
     })
 }
 
 async fn listed<A: ApprovalAnswers>(
-    command: &Approvals,
+    command: &AsksArgs,
     answers: &A,
     format: Format,
     out: &mut dyn Write,

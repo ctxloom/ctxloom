@@ -20,7 +20,8 @@
 //! ctxloom session clear <harp>
 //! ctxloom session close <harp>
 //! ctxloom project trust [--yes] | project trust --undo [--yes] | project list   (step 8 U1)
-//! ctxloom session approvals [<harp>] | approvals answer <ask|harp> <option> [msg]   (step 8 U4)
+//! ctxloom session asks [<harp>]
+//! ctxloom session answer <ask|harp> <option> [msg]
 //! ```
 //!
 //! The child verbs (slice 4 U3, S2, S19) are the user's: each is the session
@@ -32,7 +33,7 @@
 //!
 //! `session remove` DESTROYS a session (owner ruling 98): a plain build has
 //! no deleting verb, and `session purge` is gone. Go's `session adopt` and
-//! `approvals` arrive with S10 and S12; `session watch` waits on the
+//! the asks arrive with S10 and S12; `session watch` waits on the
 //! owner's ruling on the watch lines. `title` sets the title (S55): a
 //! harp is permanent, and the harp-changing `edit --name` is gone.
 //!
@@ -62,7 +63,7 @@ mod tui;
 
 use clap::{Args, Command, Subcommand};
 
-pub use approvals::{approvals, is_approvals};
+pub use approvals::{asks, is_asks};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CliFault, EN_US};
@@ -147,31 +148,24 @@ pub enum SessionVerb {
         after_help = "Examples:\n  ctxloom session restart brisk-copper-moth\n  ctxloom session restart brisk-copper-moth --note \"the context changed\""
     )]
     Restart(RestartArgs),
-    /// The permission asks waiting for you, from the sessions your daemon runs: list them, answer one
+    /// The permission asks waiting for you, from the sessions your daemon runs
     #[command(
-        after_help = "Examples:\n  ctxloom session approvals\n  ctxloom session approvals amber-quiet-heron\n  ctxloom session approvals answer ask-tidy-wren allow-once\n  ctxloom session approvals answer brisk-copper-moth deny \"not yet\""
+        after_help = "Examples:\n  ctxloom session asks\n  ctxloom session asks amber-quiet-heron"
     )]
-    Approvals(Approvals),
-}
-
-/// The `session approvals` group: bare, the waiting asks listed.
-#[derive(Args, Debug)]
-#[command(args_conflicts_with_subcommands = true)]
-pub struct Approvals {
-    #[command(subcommand)]
-    pub verb: Option<ApprovalsVerb>,
-    /// Only the asks under this root session (default: every ask waiting in this project)
-    #[arg(value_name = "SESSION-NAME")]
-    pub harp: Option<String>,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum ApprovalsVerb {
-    /// Answer an ask with one of the options it offers
+    Asks(AsksArgs),
+    /// Answer a permission ask with one of the options it offers
     #[command(
-        after_help = "Examples:\n  ctxloom session approvals answer ask-tidy-wren allow-once\n  ctxloom session approvals answer brisk-copper-moth allow-always\n  ctxloom session approvals answer brisk-copper-moth deny \"not yet\""
+        after_help = "Examples:\n  ctxloom session answer ask-tidy-wren allow-once\n  ctxloom session answer brisk-copper-moth allow-always\n  ctxloom session answer brisk-copper-moth deny \"not yet\""
     )]
     Answer(AnswerArgs),
+}
+
+/// `session asks`: the waiting asks listed.
+#[derive(Args, Debug)]
+pub struct AsksArgs {
+    /// Only the asks under this root session (default: every ask waiting in this project)
+    #[arg(value_name = "HARP")]
+    pub harp: Option<String>,
 }
 
 #[derive(Args, Debug)]

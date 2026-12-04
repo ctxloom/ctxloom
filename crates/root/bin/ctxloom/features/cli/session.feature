@@ -7,7 +7,7 @@
 #   Left out: the `session remove` Rule (retired: `session remove`
 #   is the one destroyer, cli/session_purge.feature) and the `session adopt`
 #   Rule (dropped: it repaired transcripts a Go defect orphaned).
-#   Left out: the `session approvals` Rule (Go's coordinator's, readable
+#   Left out: the `session asks` Rule (Go's coordinator's, readable
 #   only): the contract is cli/session_approvals.feature.
 # Ported from journeys/j001200_recall.feature (its empty search, the last scenario of the reading Rule)
 

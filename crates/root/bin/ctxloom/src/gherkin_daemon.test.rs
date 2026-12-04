@@ -7448,9 +7448,9 @@ fn ask_input(tool: &str, text: &str) -> Value {
     }
 }
 
-/// The waiting asks `session approvals [<root>]` lists now.
+/// The waiting asks `session asks [<root>]` lists now.
 fn waiting_asks(w: &World, root: Option<&str>) -> Vec<Value> {
-    let mut args = vec!["session", "approvals"];
+    let mut args = vec!["session", "asks"];
     args.extend(root);
     args.extend(["--format", "json"]);
     let ran = run_now(w, &args);
@@ -7481,7 +7481,7 @@ fn ask_of_session(w: &mut World, me: &str, beside: Option<&str>, tool: &str, tex
     let waiting = |w: &World| match beside {
         None => waiting_asks(w, None).len(),
         Some(name) => {
-            let ran = run_in_beside(w, name, &["session", "approvals", "--format", "json"]);
+            let ran = run_in_beside(w, name, &["session", "asks", "--format", "json"]);
             assert_eq!(ran.code, 0, "{}", ran.said());
             ran.json()["approvals"].as_array().map_or(0, Vec::len)
         }
@@ -9433,8 +9433,7 @@ fn no_daemon_serving(w: &mut World) {
 fn terminal_shown_no_line(w: &mut World) {
     let session = session_ran(w);
     assert!(
-        !session.stderr.contains("session approvals answer")
-            && !session.stderr.contains("asks to run"),
+        !session.stderr.contains("session answer") && !session.stderr.contains("asks to run"),
         "{}",
         session.said()
     );

@@ -121,8 +121,7 @@ pub trait Display {
     fn draw(&mut self, frame: &Frame) -> Result<(), Failure>;
 }
 
-/// Answering an ask, as the person at the screen: the `session approvals
-/// answer` of it (the root composes it).
+/// Answering an ask, as the person at the screen: the `session answer` of it (the root composes it).
 pub trait TopAnswers {
     /// `ask` answered with `option` at once, its rule written first when
     /// the option is an `allow-always`'s; what to say of it (the rule and

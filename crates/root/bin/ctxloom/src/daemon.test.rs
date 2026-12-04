@@ -460,7 +460,7 @@ fn a_childs_ask_waits_on_the_users_answer_through_the_approval_prompt() {
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
     let asked = world.until("the child's ask listed", |w| {
-        let listed = w.ok(&["session", "approvals", "--format", "json"]);
+        let listed = w.ok(&["session", "asks", "--format", "json"]);
         listed["approvals"]
             .as_array()
             .and_then(|asks| asks.first().cloned())
@@ -482,7 +482,7 @@ fn a_childs_ask_waits_on_the_users_answer_through_the_approval_prompt() {
         files::read(world.stub_dir.join("ran")).is_err(),
         "ran before the answer"
     );
-    world.ok(&["session", "approvals", "answer", CHILD, "allow-once"]);
+    world.ok(&["session", "answer", CHILD, "allow-once"]);
     let ran = world.until("the child to run it", |w| {
         files::read(w.stub_dir.join("ran")).ok()
     });
@@ -493,7 +493,7 @@ fn a_childs_ask_waits_on_the_users_answer_through_the_approval_prompt() {
         serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(said["behavior"], "allow", "{said}");
     assert_eq!(said["updatedInput"]["command"], "touch hi.txt", "{said}");
-    let listed = world.ok(&["session", "approvals", "--format", "json"]);
+    let listed = world.ok(&["session", "asks", "--format", "json"]);
     assert!(
         listed["approvals"].as_array().is_none_or(Vec::is_empty),
         "{listed}"

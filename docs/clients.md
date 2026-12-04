@@ -290,7 +290,7 @@ commands (`user_allowlist`; CLAUDE.md, "ONE PRINCIPAL").
 
 ## 5. Worked examples
 
-Both are what `ctxloom session approvals answer` and `ctxloom session send` do
+Both are what `ctxloom session answer` and `ctxloom session send` do
 (`daemon-api-client`'s `answer_approval` and `Caller::message`, now one RPC
 each). The shapes below are from the protos and the daemon's tests; **a live
 exchange was not run for this document**.

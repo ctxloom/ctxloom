@@ -174,8 +174,14 @@ fn test_a_two_word_create_writes_gos_placeholder_and_refuses_a_missing_bundle() 
             panic!()
         };
         assert_eq!(put.path, format!("{dir}/rules.md"));
+        // A fragment seeds a fragment and a command seeds a command.
+        let seeded = if kind == "fragments" {
+            "Add content here."
+        } else {
+            "Add prompt content here."
+        };
         assert!(
-            String::from_utf8_lossy(&put.bytes).contains("Add content here."),
+            String::from_utf8_lossy(&put.bytes).contains(seeded),
             "{:?}",
             String::from_utf8_lossy(&put.bytes)
         );

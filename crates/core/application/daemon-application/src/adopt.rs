@@ -248,4 +248,4 @@ impl<E: Edge + 'static> Daemon<E> {
 
 #[cfg(test)]
 #[path = "adopt.test.rs"]
-mod tests;
+pub(crate) mod tests;

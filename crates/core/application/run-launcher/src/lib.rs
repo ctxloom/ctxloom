@@ -31,7 +31,8 @@ pub use launch::{
     launch_of, FindProgram, LaunchEngines, LaunchMade, LaunchRequest, NotLaunched, Unprepared,
 };
 pub use launcher::{
-    Launched, Launcher, LostRun, Outcome, PendingEnd, Reaper, Released, Releases, Swept,
+    Launched, Launcher, LostRun, Outcome, PendingEnd, Reaped, Reaper, Released, Releases, Skipped,
+    Swept,
 };
 pub use order::Order;
 pub use record::{order_of, spec_of, RecordError, Recording};

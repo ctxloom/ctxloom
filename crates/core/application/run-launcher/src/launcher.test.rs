@@ -1236,7 +1236,12 @@ const OTHER: &str = "daemon:2";
 
 /// The run's ends, as its stream holds them: (cause, detail).
 async fn ends(edge: &TestEdge) -> Vec<(EndCause, String)> {
-    run_events(edge, SESSION)
+    run_ends(edge, SESSION).await
+}
+
+/// The ends of `session`'s run.
+async fn run_ends(edge: &TestEdge, session: &str) -> Vec<(EndCause, String)> {
+    run_events(edge, session)
         .await
         .into_iter()
         .filter_map(|event| match event {
@@ -1329,24 +1334,127 @@ async fn a_run_proven_lost_before_its_runner_started_is_ended_orphaned_once() {
     let edge = Arc::new(TestEdge::new());
     owed_run(&edge).await;
     let lost = lost_runs(&edge).await;
-    let reaped = reaper(&edge).reap(&lost).await.unwrap();
+    let reaped = reaper(&edge).reap(&lost).await.unwrap().swept;
     assert_eq!(reaped.len(), 1);
     assert_eq!(ends(&edge).await, [orphaned()]);
     assert_eq!(closed(&edge).await, [(1, "orphaned".to_string())]);
-    assert!(reaper(&edge).reap(&lost).await.unwrap().is_empty(), "once");
+    assert!(
+        reaper(&edge).reap(&lost).await.unwrap().swept.is_empty(),
+        "once"
+    );
     assert_eq!(ends(&edge).await.len(), 1);
 }
 
-// A lost run whose session id is no UUID names no session stream: the reap
-// fails, and ends nothing (its open turns are not failed on the nil UUID's).
+/// The session of a second lost run, minted nowhere: it is owed a runner.
+const GOOD: &str = "5f0c7a52-3333-5333-8333-000000000003";
+
+/// Two lost runs in one sweep, the first with a session id that is no UUID
+/// (a started run of `SESSION` whose session text is mangled), the second an
+/// ordinary owed run of `GOOD`.
+async fn a_bad_id_run_then_a_good_one(edge: &Arc<TestEdge>) -> Vec<crate::LostRun> {
+    started_run(edge).await;
+    let mut bad = lost_runs(edge).await;
+    bad[0].session = "not a uuid".to_string();
+    enqueued_by(edge, GOOD, HARP, OTHER).await;
+    let good = lost_runs(edge)
+        .await
+        .into_iter()
+        .filter(|run| run.session == GOOD)
+        .collect::<Vec<_>>();
+    assert_eq!(good.len(), 1, "the fixture holds the good run");
+    bad.into_iter().chain(good).collect()
+}
+
+// A lost run whose session id is no UUID has no session stream to record its
+// turns' failure or its incarnation's end on. Those are skipped, but the run
+// is ENDED and the sweep goes on: a later, ordinary lost run is reaped.
 #[tokio::test]
-async fn a_lost_run_whose_session_id_is_no_uuid_is_not_reaped() {
+async fn a_bad_session_id_lost_run_does_not_abort_the_sweep_and_its_run_is_ended() {
     let edge = Arc::new(TestEdge::new());
-    started_run(&edge).await;
-    let mut lost = lost_runs(&edge).await;
-    lost[0].session = "not a uuid".to_string();
-    assert!(reaper(&edge).reap(&lost).await.is_err());
-    assert!(ends(&edge).await.is_empty(), "no end was recorded");
+    let lost = a_bad_id_run_then_a_good_one(&edge).await;
+    let reaped = reaper(&edge).reap(&lost).await;
+    assert!(
+        reaped.is_ok(),
+        "the sweep went on past the bad id: {reaped:?}"
+    );
+    assert_eq!(ends(&edge).await, [lost_end()], "the bad run was ended");
+    assert_eq!(
+        run_ends(&edge, GOOD).await,
+        [orphaned()],
+        "the run after the bad one was reaped"
+    );
+    assert!(
+        closed(&edge).await.is_empty(),
+        "no incarnation end recorded for the bad id"
+    );
+    assert_eq!(
+        reaped
+            .unwrap()
+            .swept
+            .iter()
+            .map(|s| s.session.as_str())
+            .collect::<Vec<_>>(),
+        [GOOD]
+    );
+}
+
+// The skipped run comes back beside the swept ones, with its session text and
+// why that names no stream, so its caller can say it.
+#[tokio::test]
+async fn a_bad_session_id_lost_run_comes_back_skipped() {
+    let edge = Arc::new(TestEdge::new());
+    let lost = a_bad_id_run_then_a_good_one(&edge).await;
+    let reaped = reaper(&edge).reap(&lost).await.unwrap_or_default();
+    assert_eq!(reaped.skipped.len(), 1, "one run skipped: {reaped:?}");
+    assert_eq!(reaped.skipped[0].run, lost[0].run);
+    assert_eq!(reaped.skipped[0].session, "not a uuid");
+    assert!(!reaped.skipped[0].why.is_empty());
+}
+
+// A skipped run is ENDED, so what it held is let go like a swept run's: its
+// checkout through the reaper's releases (told where it worked) and its
+// containers through the container leg (by its run). Owner ruling 2026-12-04.
+#[tokio::test]
+async fn a_skipped_runs_checkout_and_container_are_released() {
+    let edge = Arc::new(TestEdge::new());
+    let lost = a_bad_id_run_then_a_good_one(&edge).await;
+    let left = crate::Released::Left {
+        path: "/work/proj".to_string(),
+        why: "it holds work".to_string(),
+    };
+    let releases = Arc::new(Releasing(std::sync::Mutex::default(), left.clone()));
+    let legs = Arc::new(RemovesContainers(
+        std::sync::Mutex::default(),
+        isolation_ports::ContainerReleased::Removed,
+    ));
+    let reaped = reaper(&edge)
+        .releasing(Arc::clone(&releases) as Arc<dyn crate::Releases>)
+        .removing(Arc::clone(&legs) as Arc<dyn isolation_ports::ContainerReleases>)
+        .reap(&lost)
+        .await
+        .unwrap();
+    assert_eq!(reaped.skipped.len(), 1, "one run skipped: {reaped:?}");
+    assert_eq!(reaped.skipped[0].released, left);
+    assert_eq!(
+        reaped.skipped[0].container,
+        isolation_ports::ContainerReleased::Removed
+    );
+    let bad_run = uuid::Uuid::from_slice(&lost[0].run.value)
+        .unwrap()
+        .hyphenated()
+        .to_string();
+    assert!(
+        releases
+            .0
+            .lock()
+            .unwrap()
+            .contains(&(lost[0].project_dir.clone(), "/work/proj".to_string())),
+        "the skipped run's checkout was asked to be released"
+    );
+    assert!(
+        legs.0.lock().unwrap().contains(&bad_run),
+        "the skipped run's container was asked to be released"
+    );
 }
 
 // Ruling 95: a STARTED run whose holder is proven gone is ended
@@ -1396,7 +1504,7 @@ async fn a_run_whose_runner_started_since_it_was_found_is_not_ended() {
         }),
     )
     .await;
-    assert!(reaper(&edge).reap(&lost).await.unwrap().is_empty());
+    assert!(reaper(&edge).reap(&lost).await.unwrap().swept.is_empty());
     assert!(ends(&edge).await.is_empty());
 }
 
@@ -1430,7 +1538,7 @@ async fn a_lost_runs_turn_in_flight_ends_failed_before_the_run_ends() {
             < at(|e| matches!(e, RunEvent::RunEnded(_))),
         "the turn fails before the run ends"
     );
-    assert!(reaper(&edge).reap(&lost).await.unwrap().is_empty());
+    assert!(reaper(&edge).reap(&lost).await.unwrap().swept.is_empty());
     let again = run_events(&edge, SESSION).await;
     assert_eq!(
         again
@@ -1456,7 +1564,7 @@ async fn a_run_the_lease_ended_is_followed_up_without_ending_it_again() {
     for run in &mut lost {
         run.ended = true;
     }
-    let reaped = reaper(&edge).reap(&lost).await.unwrap();
+    let reaped = reaper(&edge).reap(&lost).await.unwrap().swept;
     assert_eq!(reaped.len(), 1);
     assert_eq!(ends(&edge).await.len(), 1, "no second end");
     assert_eq!(closed(&edge).await, [(1, "orphaned".to_string())]);
@@ -1612,7 +1720,8 @@ async fn a_lost_runs_checkout_is_released_through_the_reapers_releases() {
         .releasing(Arc::clone(&releases) as Arc<dyn crate::Releases>)
         .reap(&lost)
         .await
-        .unwrap();
+        .unwrap()
+        .swept;
     assert_eq!(swept[0].released, left);
     assert_eq!(
         *releases.0.lock().unwrap(),
@@ -1646,7 +1755,8 @@ async fn a_lost_runs_containers_are_released_through_the_container_leg_by_its_ru
         .removing(Arc::clone(&legs) as Arc<dyn isolation_ports::ContainerReleases>)
         .reap(&lost)
         .await
-        .unwrap();
+        .unwrap()
+        .swept;
     assert_eq!(
         swept[0].container,
         isolation_ports::ContainerReleased::Left("busy".to_string())

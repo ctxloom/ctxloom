@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use angzarr_embedded::v1::Uuid;
-use run_launcher::{LostRun, Reaper, Released, Swept};
+use run_launcher::{LostRun, Reaper, Released};
 use run_ports::Edge;
 use runs_application::Facts;
 
@@ -119,7 +119,8 @@ impl<E: Edge + 'static> Daemon<E> {
             return false;
         }
         match self.reaped(&lost).await {
-            Ok(reaped) => !reaped.is_empty(),
+            // A skipped run was ended and released: work done, as a swept one is.
+            Ok(reaped) => !(reaped.swept.is_empty() && reaped.skipped.is_empty()),
             Err(why) => {
                 (self.say)(&format!("a lapsed run\'s follow-up failed: {why}"));
                 false
@@ -145,7 +146,11 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// Follow up `lost`, ending the ones whose end is owed, and say each.
-    pub(crate) async fn reaped(&mut self, lost: &[LostRun]) -> Result<Vec<Swept>, String> {
+    /// What it did: the runs followed up, and the ones it could only end.
+    pub(crate) async fn reaped(
+        &mut self,
+        lost: &[LostRun],
+    ) -> Result<run_launcher::Reaped, String> {
         let mut reaper = Reaper::new(Arc::clone(&self.edge));
         if let Some(releases) = self.releases() {
             reaper = reaper.releasing(releases);
@@ -160,7 +165,14 @@ impl<E: Edge + 'static> Daemon<E> {
             .reap(lost)
             .await
             .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
-        for run in &reaped {
+        for run in &reaped.skipped {
+            (self.say)(&format!(
+                "{}: its holder is gone; the run {} ended, its follow-up skipped: {}",
+                run.session, run.run, run.why
+            ));
+            self.say_released(&run.session, &run.container, &run.released);
+        }
+        for run in &reaped.swept {
             (self.say)(&format!(
                 "{}: its holder is gone; ended {}",
                 run.session,
@@ -179,26 +191,36 @@ impl<E: Edge + 'static> Daemon<E> {
                     }
                 ));
             }
-            match &run.container {
-                isolation_ports::ContainerReleased::Nothing => {}
-                isolation_ports::ContainerReleased::Removed => {
-                    (self.say)(&format!("{}: its container removed", run.session));
-                }
-                isolation_ports::ContainerReleased::Left(why) => {
-                    (self.say)(&format!("{}: its container left: {why}", run.session));
-                }
-            }
-            match &run.released {
-                Released::Nothing => {}
-                Released::Removed(path) => {
-                    (self.say)(&format!("{}: its checkout {path} removed", run.session));
-                }
-                Released::Left { path, why } => {
-                    (self.say)(&format!("{}: its checkout {path} left: {why}", run.session))
-                }
-            }
+            self.say_released(&run.session, &run.container, &run.released);
         }
         Ok(reaped)
+    }
+
+    /// Say what the release of an ended run's containers and checkout came to.
+    fn say_released(
+        &mut self,
+        session: &str,
+        container: &isolation_ports::ContainerReleased,
+        released: &Released,
+    ) {
+        match container {
+            isolation_ports::ContainerReleased::Nothing => {}
+            isolation_ports::ContainerReleased::Removed => {
+                (self.say)(&format!("{session}: its container removed"));
+            }
+            isolation_ports::ContainerReleased::Left(why) => {
+                (self.say)(&format!("{session}: its container left: {why}"));
+            }
+        }
+        match released {
+            Released::Nothing => {}
+            Released::Removed(path) => {
+                (self.say)(&format!("{session}: its checkout {path} removed"));
+            }
+            Released::Left { path, why } => {
+                (self.say)(&format!("{session}: its checkout {path} left: {why}"))
+            }
+        }
     }
 
     /// The live interactive frontends: each open lease a `frontend:<pid>`

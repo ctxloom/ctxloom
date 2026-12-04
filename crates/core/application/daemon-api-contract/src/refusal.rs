@@ -90,6 +90,17 @@ impl ApiError {
     }
 }
 
+/// A request id the shared parse (`sessions::request_id`) refused, as the
+/// refusal the caller is answered: the id as it wrote it.
+impl From<sessions::IdInvalid> for ApiError {
+    fn from(invalid: sessions::IdInvalid) -> ApiError {
+        ApiRefusal::of(&v1::RequestIdInvalid {
+            request_id: invalid.id,
+        })
+        .into()
+    }
+}
+
 impl From<ApiRefusal> for ApiError {
     fn from(refusal: ApiRefusal) -> ApiError {
         ApiError::Refused(refusal)

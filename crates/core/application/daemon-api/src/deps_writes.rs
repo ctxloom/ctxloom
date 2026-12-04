@@ -394,7 +394,7 @@ impl<E: Edge + 'static> Api<E> {
         };
         let scanner = observers.scanner();
         let foreign = files_of(&root, &planned.foreign);
-        let id = uuid::Uuid::parse_str(request_id).unwrap_or_else(|_| uuid::Uuid::now_v7());
+        let id = sessions::request_id(request_id)?;
         let request_id = id.to_string();
         let (start, steps) = match pending {
             Some(pending) => pending,

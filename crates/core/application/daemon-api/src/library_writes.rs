@@ -55,10 +55,8 @@ pub(crate) struct Landing<'a> {
 
 /// The request id as the command id's bytes: the client's UUID, or (a
 /// client that named none) one minted for this call alone.
-fn request_bytes(request_id: &str) -> [u8; 16] {
-    uuid::Uuid::parse_str(request_id)
-        .unwrap_or_else(|_| uuid::Uuid::now_v7())
-        .into_bytes()
+fn request_bytes(request_id: &str) -> Result<[u8; 16], ApiError> {
+    Ok(sessions::request_id(request_id)?.into_bytes())
 }
 
 /// What a write that took paths into the trash to keep says (step 10b
@@ -337,7 +335,7 @@ impl<E: Edge + 'static> Api<E> {
             plan_rejection: None,
             builtin: false,
         };
-        let id = request_bytes(request_id);
+        let id = request_bytes(request_id)?;
         let request_id = uuid::Uuid::from_bytes(id).to_string();
         // A retry's plan reads the tree as the earlier try left it, so only
         // a fresh write is held to the etag its preview named.

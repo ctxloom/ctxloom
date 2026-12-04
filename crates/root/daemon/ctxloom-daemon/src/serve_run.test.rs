@@ -53,6 +53,8 @@ struct Loop {
     shared: Arc<super::Shared>,
     terminals: Arc<daemon_application::Terminals>,
     say: Say,
+    /// Every status the loop told its readiness, in order.
+    readiness: Arc<Mutex<Vec<HealthStatus>>>,
 }
 
 impl Loop {
@@ -115,6 +117,7 @@ impl Loop {
             shared,
             terminals,
             say,
+            readiness: Arc::default(),
         }
     }
 
@@ -129,6 +132,11 @@ impl Loop {
         pace: Pace,
         lifeline: &Lifeline,
     ) -> (Result<(), String>, Duration) {
+        let told = Arc::clone(&self.readiness);
+        let readiness = super::Readiness::reporting(move |status| {
+            told.lock().unwrap().push(status);
+            Box::pin(async {})
+        });
         let ended = tokio::time::timeout(
             ENDS_WITHIN,
             super::run(
@@ -136,7 +144,7 @@ impl Loop {
                 &self.core,
                 (&self.files, &self.own, &self.held),
                 (pace, &self.shared, &self.terminals, lifeline),
-                &self.say,
+                (&self.say, &readiness),
             ),
         )
         .await;
@@ -213,6 +221,33 @@ fn a_drained_daemon_hosting_nothing_hands_over_and_exits_without_waiting_to_idle
             !said_lines.iter().any(|line| line == "idle: exiting"),
             "{said_lines:?}"
         );
+    });
+}
+
+// A daemon that begins to leave stops being ready at once: its readiness is
+// told NOT_SERVING when the loop takes the drain, so a client waits for the
+// next daemon instead of calling this one. A loop that ends by idling takes
+// no drain or stop, so it tells nothing here (the exit does, in `serve`).
+#[test]
+fn a_daemon_that_takes_a_drain_tells_its_readiness_not_serving_and_one_that_idles_does_not() {
+    runtime().block_on(async {
+        let (_kept, say) = lines();
+        let pace = pace(Duration::from_secs(3600));
+        let world = Loop::new(pace, say).await;
+        let told = Arc::clone(&world.readiness);
+        world.shared.drain(None);
+        world.run(pace, &no_lifeline()).await.expect("exited");
+        assert_eq!(*told.lock().unwrap(), [HealthStatus::NotServing]);
+
+        let (_kept, say) = lines();
+        let pace = super::Pace {
+            idle: Duration::ZERO,
+            ..pace
+        };
+        let world = Loop::new(pace, say).await;
+        let told = Arc::clone(&world.readiness);
+        world.run(pace, &no_lifeline()).await.expect("exited");
+        assert_eq!(*told.lock().unwrap(), []);
     });
 }
 

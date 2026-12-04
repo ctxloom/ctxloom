@@ -2852,3 +2852,111 @@ fn test_a_prompt_hook_prints_the_contained_message_then_acknowledges_it() {
             .then_some(())
     });
 }
+
+// ------------------------------------------------ readiness across the lifecycle
+//
+// The daemon advertises itself when it is bound, not when its read models
+// have replayed (a slow start otherwise reads as "could not be started"),
+// and says through the readiness health service (`ctxloom.v1.Ctxloom`) when
+// to wait: NOT_SERVING while warming and again once it starts to leave.
+
+/// What a client's probe reads of the daemon the discovery file names:
+/// whether it is `Alive` (liveness serving) and whether it is `Ready`; none
+/// while none is advertised.
+#[derive(Debug, PartialEq)]
+enum Probed {
+    /// Alive, readiness NOT_SERVING: warming, or leaving.
+    Warming,
+    Ready,
+    Other,
+}
+
+fn health_of(world: &World) -> Option<Probed> {
+    let bytes = files::read_bytes(
+        world
+            .project
+            .home()
+            .join(".ctxloom/daemon/daemon.discovery"),
+    )
+    .ok()?;
+    let found = run_ports::Discovery::decode(&bytes)?;
+    Some(
+        match (
+            ctxloom_compose::daemon::live(&found),
+            ctxloom_compose::daemon::ready(&found),
+        ) {
+            (true, true) => Probed::Ready,
+            (true, false) => Probed::Warming,
+            _ => Probed::Other,
+        },
+    )
+}
+
+// FORCED with `test-hold-at` naming `warming`, the point between the daemon's
+// advertisement and its start-up: while it holds there the discovery file is
+// there and the probe says Warming; once released, Ready.
+#[test]
+fn a_warming_daemon_is_advertised_and_not_ready_until_its_start_up_is_done() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let dir = world.project.home().join(".ctxloom/daemon");
+    files::mkdirs(&dir);
+    let hold = dir.join("test-hold-at");
+    files::put(&hold, "warming\n");
+    let (daemon, _) = served(&world);
+    let mut daemon = Killed(daemon);
+    assert_eq!(
+        health_of(&world),
+        Some(Probed::Warming),
+        "advertised while warming; its log:\n{}",
+        world.log()
+    );
+    files::remove(&hold);
+    world.until("the daemon ready", |w| {
+        (health_of(w) == Some(Probed::Ready)).then_some(())
+    });
+    signal(daemon.0.id(), "-TERM");
+    assert_eq!(
+        exited_within(&mut daemon.0, Duration::from_secs(20)),
+        Some(0)
+    );
+}
+
+// FORCED with `test-hold-at` naming `leaving`, the point just after the
+// daemon's loop takes a stop and says so: held there, the probe says
+// Warming (alive, readiness NOT_SERVING), so a client waits for the next
+// daemon rather than calling this one.
+#[test]
+fn a_daemon_that_takes_a_stop_stops_being_ready_before_it_exits() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let (daemon, _) = served(&world);
+    let mut daemon = Killed(daemon);
+    world.until("the daemon ready", |w| {
+        (health_of(w) == Some(Probed::Ready)).then_some(())
+    });
+    let dir = world.project.home().join(".ctxloom/daemon");
+    let hold = dir.join("test-hold-at");
+    files::put(&hold, "leaving\n");
+    let stop = world.run(&["daemon", "stop"]);
+    assert_eq!(stop.code, 0, "{}", stop.said());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while health_of(&world) != Some(Probed::Warming) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        health_of(&world),
+        Some(Probed::Warming),
+        "a stopping daemon is not ready; its log:\n{}",
+        world.log()
+    );
+    files::remove(&hold);
+    assert_eq!(
+        exited_within(&mut daemon.0, Duration::from_secs(20)),
+        Some(0)
+    );
+}

@@ -112,7 +112,7 @@ fn instance(files: &DaemonFiles) -> Result<Instance, Unserved> {
 
 #[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
 /// Run the daemon in this process until it exits: the instance held, served,
-/// advertised, swept, then ticking. `say` is its log.
+/// advertised at bind, swept (not ready until then), then ticking. `say` is its log.
 pub(crate) fn serve(
     fs: Arc<dyn Fs>,
     place: Place,
@@ -198,6 +198,7 @@ pub(crate) fn serve(
         let endpoint = own.endpoint.clone();
         said(&say, &format!("serving at {endpoint}"));
         let health = watching_health(&shared.heartbeat, &listener, pace);
+        let readiness = Readiness::of(&listener);
         // Under test-support, held while `test-hold-at` names `serving`.
         #[cfg(feature = "test-support")]
         files.hold_at("serving");
@@ -209,9 +210,12 @@ pub(crate) fn serve(
             &core,
             (&files, &own, &held),
             (pace, &shared, &terminals, lifeline.as_ref()),
-            &say,
+            (&say, &readiness),
         )
         .await;
+        // Whatever ended the loop (an idle exit, its home gone), it is not
+        // ready from here on, before its liveness goes with its listener.
+        readiness.leaving().await;
         stop_watching_health(health).await;
         lifelong_ended(terminated, scheduler, &say).await;
         files.withdraw_own(&own);
@@ -288,6 +292,63 @@ async fn store_closed(
             }
         }
         Err(unclosed) => said(say, &format!("the store did not close: {unclosed}")),
+    }
+}
+
+/// The daemon API's readiness: the health service named by the generated
+/// service's own constant (`ctxloom.v1.Ctxloom`), beside liveness (`""`).
+/// NOT_SERVING from bind until the start-up is done, SERVING after, and
+/// NOT_SERVING again from the moment the daemon starts to leave (a stop, a
+/// drain, its idle exit), so a client always reads NOT_SERVING as "wait and
+/// try again": a daemon that then exits is seen as gone and a new one is
+/// started (owner, 2026-12-03: one readiness signal, no separate "leaving").
+#[derive(Clone)]
+struct Readiness(Arc<dyn Fn(hook_listener::HealthStatus) -> ReportFuture + Send + Sync>);
+
+/// What a [`Readiness`] report returns.
+type ReportFuture = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
+impl Readiness {
+    /// The readiness of `listener`'s health service.
+    fn of(listener: &HookListener) -> Readiness {
+        let health = listener.health();
+        Readiness::reporting(move |status| {
+            let health = health.clone();
+            Box::pin(async move {
+                health
+                    .set(daemon_proto::service::ctxloom_server::SERVICE_NAME, status)
+                    .await;
+            })
+        })
+    }
+
+    /// A readiness that tells `report` each status (the loop driven without a
+    /// listener, by a test, records them).
+    fn reporting(
+        report: impl Fn(hook_listener::HealthStatus) -> ReportFuture + Send + Sync + 'static,
+    ) -> Readiness {
+        Readiness(Arc::new(report))
+    }
+
+    /// The readiness of `listener`, registered NOT_SERVING: made the moment
+    /// it is bound, before the discovery file names it, so no client finds
+    /// it unregistered.
+    async fn registered_on(listener: &HookListener) -> Readiness {
+        let readiness = Readiness::of(listener);
+        readiness.warming().await;
+        readiness
+    }
+
+    async fn warming(&self) {
+        (self.0)(hook_listener::HealthStatus::NotServing).await;
+    }
+
+    async fn ready(&self) {
+        (self.0)(hook_listener::HealthStatus::Serving).await;
+    }
+
+    async fn leaving(&self) {
+        (self.0)(hook_listener::HealthStatus::NotServing).await;
     }
 }
 
@@ -842,13 +903,8 @@ async fn start(
     )
     .await
     .map_err(|e| code(&e))?;
-    let endpoint = match run_ports::endpoint_url("127.0.0.1", listener.local_addr().port()) {
-        Ok(endpoint) => endpoint,
-        Err(e) => {
-            let _ = listener.stop().await;
-            return Err(code(&e));
-        }
-    };
+    let readiness = Readiness::registered_on(&listener).await;
+    let (listener, endpoint) = endpoint_of(listener).await?;
     shared.serving_at(&endpoint);
     let launcher = launcher(
         fs,
@@ -866,12 +922,7 @@ async fn start(
     let launcher = timed(launcher, pace)
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
-        .flushing_at_start(Arc::new(super::flush::StartFlush {
-            fs: Arc::clone(fs),
-            home: home.to_path_buf(),
-            edge: Arc::clone(&edge),
-            stamp: stamp.clone(),
-        }));
+        .flushing_at_start(start_flush(fs, home, &edge, &stamp));
     let own = Discovery {
         stamp,
         pid: std::process::id(),
@@ -880,13 +931,48 @@ async fn start(
         bearer,
         home: home.display().to_string(),
     };
-    match swept_and_advertised(launcher, core, (files, shared.as_ref()), &own, say).await {
+    match advertised_and_swept(
+        launcher,
+        core,
+        (files, shared.as_ref()),
+        (&own, &readiness),
+        say,
+    )
+    .await
+    {
         Ok(launcher) => Ok((listener, launcher, own)),
         Err(detail) => {
             let _ = listener.stop().await;
             Err(detail)
         }
     }
+}
+
+/// `listener` and the URL it is reached at; it is stopped when it has none.
+async fn endpoint_of(listener: HookListener) -> Result<(HookListener, String), String> {
+    match run_ports::endpoint_url("127.0.0.1", listener.local_addr().port()) {
+        Ok(endpoint) => Ok((listener, endpoint)),
+        Err(e) => {
+            let _ = listener.stop().await;
+            Err(coded_diagnostic::Diagnostic::code(&e).to_string())
+        }
+    }
+}
+
+/// The delivery of the holds a judged run's session left, at the daemon's
+/// start.
+fn start_flush(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    edge: &Arc<CoreEdge>,
+    stamp: &str,
+) -> Arc<super::flush::StartFlush<CoreEdge>> {
+    Arc::new(super::flush::StartFlush {
+        fs: Arc::clone(fs),
+        home: home.to_path_buf(),
+        edge: Arc::clone(edge),
+        stamp: stamp.to_string(),
+    })
 }
 
 /// The daemon's engines, as a live session's re-assembled context is
@@ -899,29 +985,34 @@ impl daemon_api::Deliveries for EngineDeliveries {
     }
 }
 
-/// The launcher's first step (T18), before the daemon is advertised: the
-/// runs other processes, and a killed daemon, left are swept (their
-/// checkouts let go, OD-19), so the first command that finds it finds the
-/// record whole; then `own` is published. A start-up that failed (its
-/// catch-up or its sweep) still publishes it (owner ruling OD-52), loud:
-/// the log says so and `shared` keeps why, which `GetDaemon` answers as a
-/// warning and every command that reaches it says. On a failure to
-/// publish, the launcher is let go and why is answered.
-async fn swept_and_advertised(
+/// The daemon advertised the moment it is bound (`own` published, so a
+/// client finds a warming daemon and waits for its readiness instead of
+/// starting another), then the launcher's first step (T18): the runs other
+/// processes, and a killed daemon, left are swept (their checkouts let go,
+/// OD-19) and its read models caught up. A start-up that failed (its
+/// catch-up or its sweep) is still served (owner ruling OD-52), loud: the
+/// log says so and `shared` keeps why, which `GetDaemon` answers as a
+/// warning and every command that reaches it says. On a failure to publish,
+/// the launcher is let go and why is answered.
+async fn advertised_and_swept(
     mut launcher: Daemon<CoreEdge>,
     core: &InProcessCore<SqliteStore>,
     (files, shared): (&DaemonFiles, &Shared),
-    own: &Discovery,
+    (own, readiness): (&Discovery, &Readiness),
     say: &Say,
 ) -> Result<Daemon<CoreEdge>, String> {
-    if let Err(detail) = started_up(&mut launcher, core, files).await {
-        said(say, &incomplete_line(&detail));
-        shared.start_up_failed_with(Some(detail));
-    }
     if let Err(e) = files.publish(own) {
         drop(launcher);
         return Err(format!("the discovery file cannot be written: {e}"));
     }
+    // Under test-support, held while `test-hold-at` names `warming`.
+    #[cfg(feature = "test-support")]
+    files.hold_at("warming");
+    if let Err(detail) = started_up(&mut launcher, core, files).await {
+        said(say, &incomplete_line(&detail));
+        shared.start_up_failed_with(Some(detail));
+    }
+    readiness.ready().await;
     Ok(launcher)
 }
 
@@ -1497,7 +1588,7 @@ async fn run<E: run_ports::Edge + 'static>(
         &daemon_application::Terminals,
         &Lifeline,
     ),
-    say: &Say,
+    (say, readiness): (&Say, &Readiness),
 ) -> Result<(), String> {
     let mut quiet_since = Instant::now();
     // Asked to stop through its API (`StopDaemon`): drain, its hosted
@@ -1506,6 +1597,7 @@ async fn run<E: run_ports::Edge + 'static>(
     let mut stopping = false;
     let mut handing_over = false;
     let mut staying = Staying::new();
+    let mut leaving = false;
     loop {
         shared.tell(
             launcher.hosted_runs(),
@@ -1561,6 +1653,13 @@ async fn run<E: run_ports::Edge + 'static>(
         }
         if handing_over {
             staying.drain_round(shared, launcher, say).await;
+        }
+        // From the round that sees a stop or a drain taken, it is not
+        // ready: clients wait for its successor.
+        if stopping && !leaving {
+            leaving = true;
+            readiness.leaving().await;
+            held_leaving(files);
         }
         let draining = stopping;
         // A drain's daemon stays for the live frontends of its home (owner
@@ -1628,6 +1727,15 @@ async fn run<E: run_ports::Edge + 'static>(
         let _ = tokio::time::timeout(pace.poll, either(commit, shared.wake.notified())).await;
     }
 }
+
+/// Under test-support, held while `test-hold-at` names `leaving`.
+#[cfg(feature = "test-support")]
+fn held_leaving(files: &DaemonFiles) {
+    files.hold_at("leaving");
+}
+
+#[cfg(not(feature = "test-support"))]
+fn held_leaving(_: &DaemonFiles) {}
 
 /// The idle limit of this round: the pace's; under test-support, the
 /// switch's while it is there (`test-idle-seconds`).

@@ -195,18 +195,13 @@ impl library_cli::Served for DaemonServed {
     /// test-support); none off a terminal.
     fn confirm(&self, question: &str) -> Option<bool> {
         use session_cli::Asking as _;
-        let terminal = crate::sessions::TrustTerminal {
-            stood_in: crate::interview::stood_in(&self.env),
-        };
+        let terminal = crate::interview::StdTerminal::new(&self.env);
         terminal.is_terminal().then(|| terminal.confirm(question))
     }
 
     fn at_terminal(&self) -> bool {
         use session_cli::Asking as _;
-        crate::sessions::TrustTerminal {
-            stood_in: crate::interview::stood_in(&self.env),
-        }
-        .is_terminal()
+        crate::interview::StdTerminal::new(&self.env).is_terminal()
     }
 
     fn edit_document(&self, edit: &daemon_proto::v1::Edit) -> Result<String, Failure> {

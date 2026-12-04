@@ -311,10 +311,20 @@ impl Render for Ensured {
     }
 }
 
-/// `ensure`: the daemon made to serve as any client's reach does (version
-/// skew reconciled, one spawned detached when none is live), then what the
-/// discovery file says.
-fn ensured(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensured, Failure> {
+/// The daemon made to serve as any client's reach does (version skew
+/// reconciled, one spawned detached when none is live), with the files it
+/// advertises in and what they say; the failure is why none serves.
+fn started(
+    wiring: &Wiring,
+    env: &Arc<EnvSnapshot>,
+    stamp: &str,
+) -> Result<
+    (
+        ctxloom_compose::daemon::files::DaemonFiles,
+        run_ports::Discovery,
+    ),
+    Failure,
+> {
     let files = files_of(wiring);
     reconciled(
         &files,
@@ -337,6 +347,14 @@ fn ensured(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensur
         };
         return Err(failed(LibError::NoRuntime { detail }));
     };
+    Ok((files, found))
+}
+
+/// `ensure`: the daemon made to serve as any client's reach does (version
+/// skew reconciled, one spawned detached when none is live), then what the
+/// discovery file says.
+fn ensured(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensured, Failure> {
+    let (files, found) = started(wiring, env, stamp)?;
     Ok(Ensured {
         endpoint: found.endpoint,
         pid: found.pid,
@@ -353,28 +371,7 @@ fn resolve(
     env: &Arc<EnvSnapshot>,
     stamp: &str,
 ) -> Result<daemon_proto::v1::Project, Failure> {
-    let files = files_of(wiring);
-    reconciled(
-        &files,
-        serving(wiring, &files)?.as_ref(),
-        own_stamp(env, stamp),
-    )?;
-    let died = ensure(wiring, env);
-    let Some(found) = serving(wiring, &files)? else {
-        if let Some(NotServing::TimedOut { phase, waited }) = died {
-            return Err(failed(LibError::DaemonWaitExpired {
-                phase: phase.key().to_string(),
-                seconds: waited.as_secs(),
-            }));
-        }
-        let detail = match died {
-            Some(NotServing::Died(Died { status, tail })) => format!(
-                "no ctxloom daemon could be started: the one started exited ({status}); the end of its log:\n{tail}"
-            ),
-            _ => "no ctxloom daemon could be started".to_string(),
-        };
-        return Err(failed(LibError::NoRuntime { detail }));
-    };
+    let (_, found) = started(wiring, env, stamp)?;
     // It answers the project's name, so it names it (owner ruling
     // 2026-11-14): one nothing has named gets its id at its root.
     let request = wiring

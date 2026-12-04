@@ -88,20 +88,8 @@ pub fn client_terminal(
         result: Err(error),
         notices: Vec::new(),
     };
-    if let Err(e) = wiring.require_project_root() {
-        return refused(crate::oneshot::failed(cli_support::Failure::new(
-            e,
-            cli_support::Exit::REFUSED,
-        )));
-    }
-    // Resolved before the run's runtime starts: the resolution blocks on a
-    // runtime of its own.
-    let parent = match crate::daemon::library_parent(wiring, stamp, crate::Minting::AtRoot) {
-        Ok(parent) => parent,
-        Err(failure) => return refused(crate::oneshot::failed(failure)),
-    };
-    let request = &match crate::oneshot::named_in(&parent, request) {
-        Ok(request) => request,
+    let prepared = match crate::oneshot::prepared(wiring, stamp, request) {
+        Ok(prepared) => prepared,
         Err(error) => return refused(*error),
     };
     let runtime = match run_runtime() {
@@ -138,23 +126,7 @@ pub fn client_terminal(
                 None
             }
         };
-        let asked = client::Asked {
-            parent,
-            cwd: wiring
-                .env()
-                .cwd()
-                .map(|cwd| cwd.display().to_string())
-                .unwrap_or_default(),
-            env: wiring.env().vars_utf8().into_iter().collect(),
-            flags: flags.clone(),
-            request: request.clone(),
-            request_id: crate::daemon::request_id(),
-            client: crate::daemon::calling_client(
-                wiring.env(),
-                daemon_proto::v1::client::Kind::Cli,
-                stamp,
-            ),
-        };
+        let asked = crate::oneshot::asked_of(wiring, stamp, flags, prepared);
         let mut done = terminal(wiring, stamp, &asked, (&stop, &stopped)).await;
         if let Some(hearing) = hearing {
             hearing.abort();

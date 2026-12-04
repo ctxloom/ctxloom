@@ -35,37 +35,6 @@ pub fn nouns() -> Vec<Command> {
     ]
 }
 
-/// The person at this process's terminal, asked yes or no (`[y/N]`: only
-/// `y` or `yes` is a yes); a terminal stood in under test-support
-/// (`CTXLOOM_TEST_TERMINAL`), its answers on standard input.
-pub struct TrustTerminal {
-    pub stood_in: bool,
-}
-
-impl session_cli::Asking for TrustTerminal {
-    // Reads the process's own terminal, which a unit test cannot be given;
-    // the acceptance tests stand one in.
-    #[cfg_attr(test, mutants::skip)]
-    fn is_terminal(&self) -> bool {
-        use std::io::IsTerminal;
-        self.stood_in || (std::io::stdin().is_terminal() && std::io::stdout().is_terminal())
-    }
-
-    // Reads the process's own standard input (see above).
-    #[cfg_attr(test, mutants::skip)]
-    fn confirm(&self, question: &str) -> bool {
-        use std::io::BufRead;
-        let mut err = std::io::stderr();
-        let _ = write!(err, "{question} [y/N] ");
-        let _ = err.flush();
-        let mut line = String::new();
-        match std::io::stdin().lock().read_line(&mut line) {
-            Ok(0) | Err(_) => false,
-            Ok(_) => said_yes(&line),
-        }
-    }
-}
-
 /// The person at `ctxloom top`'s screen answering an ask: what `session
 /// approvals answer` does.
 struct TopAnswering<'a, A> {
@@ -196,7 +165,7 @@ impl<
 
 /// Whether `line`, what she typed at a `[y/N]` question, is a yes: `y` or
 /// `yes`, in any case; anything else, a bare Enter too, is a no.
-fn said_yes(line: &str) -> bool {
+pub(crate) fn said_yes(line: &str) -> bool {
     matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
@@ -272,9 +241,7 @@ impl Commands {
         let format = call.format();
         let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
         let caller = crate::daemon::child_caller(&wiring, &self.version)?;
-        let asking = TrustTerminal {
-            stood_in: crate::interview::stood_in(&self.env),
-        };
+        let asking = crate::interview::StdTerminal::new(&self.env);
         let user = user_login(&self.env);
         let ran = session_cli::trust(&command, &caller, &user, &asking, format, out);
         said(ran, format, catalog, err)
@@ -310,9 +277,7 @@ impl Commands {
             .unwrap_or_else(|e| unreachable!("clap parsed it: {e}"));
         let format = call.format();
         let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
-        let terminal = TrustTerminal {
-            stood_in: crate::interview::stood_in(&self.env),
-        };
+        let terminal = crate::interview::StdTerminal::new(&self.env);
         let source = crate::top::DaemonTop::new(&wiring, &self.version).map_err(failed)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -353,7 +318,7 @@ impl Commands {
             format,
             (
                 session_cli::Asking::is_terminal(&terminal),
-                terminal.stood_in,
+                crate::interview::stood_in(&self.env),
                 self.look()?,
             ),
             out,
@@ -401,9 +366,7 @@ impl Commands {
                 reclaim_application::Holds(fact_spool::Spool::at_home(wiring.fs(), wiring.home()));
             // At her terminal the removal's confirmation is asked there
             // (step 10c U11).
-            let asking = TrustTerminal {
-                stood_in: crate::interview::stood_in(&self.env),
-            };
+            let asking = crate::interview::StdTerminal::new(&self.env);
             destroy(&command, &client, (&holds, &asking), format, out)
         } else {
             let worktrees = self.sessions().map_err(failed)?;

@@ -11,6 +11,7 @@
 //! user's own engine settings (ruling 169) and the program its callbacks run
 //! (ruling 163) are the engine's own, as the composition root built it.
 
+use coded_diagnostic::Report;
 use isolation_ports::Workspaces;
 use run_ports::{
     Engine, GitUser, HomeFile, LaunchSurfaces, LeftOut, PrepareRequest, SessionHome, SessionRecords,
@@ -60,7 +61,7 @@ pub fn set_up_home(
     engine: &dyn Engine,
     records: &mut dyn SessionRecords,
     setup: &HomeSetup,
-) -> Result<HomeSetUp, String> {
+) -> Result<HomeSetUp, Report> {
     let harp = setup.harp.as_str();
     let home = format!("{}/home", records.dir(harp));
     // What the home holds of the files the engine merges into (ruling
@@ -69,7 +70,7 @@ pub fn set_up_home(
     for rel in engine.merges() {
         if let Some(bytes) = records
             .read(harp, &format!("home/{rel}"))
-            .map_err(|e| e.to_string())?
+            .map_err(|e| Report::of(&e))?
         {
             existing.insert((*rel).to_string(), bytes);
         }
@@ -87,7 +88,7 @@ pub fn set_up_home(
             session_home: setup.session_home,
             surfaces: setup.surfaces.clone(),
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Report::of(&e))?;
     for file in &prepared.files {
         let rel = format!("home/{}", file.rel);
         let written = if file.executable {
@@ -95,7 +96,7 @@ pub fn set_up_home(
         } else {
             records.write(harp, &rel, &file.bytes)
         };
-        written.map_err(|e| e.to_string())?;
+        written.map_err(|e| Report::of(&e))?;
     }
     for seed in &prepared.seeds {
         seed_once(records, harp, &format!("home/{}", seed.rel), &seed.bytes)?;
@@ -171,7 +172,7 @@ pub fn set_up_launch(
     records: &mut dyn SessionRecords,
     workspaces: Option<&dyn Workspaces>,
     setup: &LaunchSetup,
-) -> Result<LaunchSetUp, String> {
+) -> Result<LaunchSetUp, Report> {
     let mut placed = place(
         setup.home.cwd.as_deref(),
         &setup.workspace,
@@ -216,15 +217,15 @@ fn place(
     asked: &Workspace,
     patterns: &[String],
     workspaces: Option<&dyn Workspaces>,
-) -> Result<Option<Placement>, String> {
+) -> Result<Option<Placement>, Report> {
     let Some(project) = project else {
         return Ok(None);
     };
     let Some(workspaces) = workspaces else {
         if asked.axis == Axis::Worktree {
-            return Err(
-                crate::workspace::unavailable(project, crate::workspace::NO_WORKSPACES).to_string(),
-            );
+            return Err(Report::of(
+                crate::workspace::unavailable(project, crate::workspace::NO_WORKSPACES).as_ref(),
+            ));
         }
         return Ok(Some(Placement {
             cwd: project.to_string(),
@@ -241,7 +242,7 @@ fn place(
         workspaces,
     )
     .map(Some)
-    .map_err(|e| e.to_string())
+    .map_err(|e| Report::of(e.as_ref()))
 }
 
 /// Write what the launch carries that its engine reads only from where it
@@ -252,7 +253,7 @@ fn place_files(
     placed: Option<&mut Placement>,
     files: &[HomeFile],
     workspaces: Option<&dyn Workspaces>,
-) -> Result<(), String> {
+) -> Result<(), Report> {
     let (Some(placed), Some(workspaces)) = (placed, workspaces) else {
         return Ok(());
     };
@@ -271,7 +272,7 @@ fn place_files(
         .collect();
     workspaces
         .place_files(&checkout.path, &pairs)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Report::of(e.as_ref()))?;
     placed.files = files.iter().map(|f| f.rel.clone()).collect();
     Ok(())
 }
@@ -282,7 +283,7 @@ fn place_files(
 /// already there, which a tool of an earlier run may have written, is left
 /// as it is. Under `session_home: host` the engine's HOME is the user's own,
 /// which holds her git identity already, so nothing is seeded.
-fn seed_git_user(records: &mut dyn SessionRecords, setup: &HomeSetup) -> Result<(), String> {
+fn seed_git_user(records: &mut dyn SessionRecords, setup: &HomeSetup) -> Result<(), Report> {
     if setup.session_home == SessionHome::Host {
         return Ok(());
     }
@@ -302,10 +303,12 @@ fn seed_once(
     harp: &str,
     rel: &str,
     bytes: &[u8],
-) -> Result<(), String> {
-    let there = records.read(harp, rel).map_err(|e| e.to_string())?;
+) -> Result<(), Report> {
+    let there = records.read(harp, rel).map_err(|e| Report::of(&e))?;
     if there.is_none() {
-        records.write(harp, rel, bytes).map_err(|e| e.to_string())?;
+        records
+            .write(harp, rel, bytes)
+            .map_err(|e| Report::of(&e))?;
     }
     Ok(())
 }

@@ -714,7 +714,7 @@ async fn an_engine_that_is_not_there_starts_nothing() {
     enqueued(&rig.edge, SESSION, HARP).await;
     let launched = rig.step().await;
     assert!(
-        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains("bogus"))
+        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains("run-launcher-no-engine") && detail.contains("bogus"))
     );
     assert_eq!(
         names(&run_events(&rig.edge, SESSION).await),

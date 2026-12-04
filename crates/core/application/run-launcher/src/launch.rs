@@ -23,6 +23,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use coded_diagnostic::Report;
 use isolation_ports::Workspaces;
 use run_ports::{
     ChildEngine, ChildPermissions, ChildSpec, Engine, EngineSettings, Ignored, Launch, LaunchAt,
@@ -31,6 +32,7 @@ use run_ports::{
 
 use crate::home::{set_up_launch, LaunchSetUp, LaunchSetup};
 use crate::workspace::Placement;
+use crate::LaunchError;
 
 /// What a launch is made from: which run it starts and how, its setup, and
 /// what its engine's command is built with.
@@ -109,7 +111,7 @@ pub struct LaunchMade {
 pub enum NotLaunched {
     /// Its words: a home that could not be written, a command the engine
     /// would not build.
-    Failed(String),
+    Failed(Report),
     /// The program is on no directory of the command's PATH.
     ProgramNotFound(ProgramNotFound),
     /// A batch file's argument std will not pass.
@@ -121,7 +123,7 @@ pub enum NotLaunched {
 impl fmt::Display for NotLaunched {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NotLaunched::Failed(detail) => f.write_str(detail),
+            NotLaunched::Failed(report) => report.fmt(f),
             NotLaunched::ProgramNotFound(missing) => missing.fmt(f),
             NotLaunched::BatchArguments(refusal) => refusal.fmt(f),
             NotLaunched::TooLong(refusal) => refusal.fmt(f),
@@ -141,7 +143,7 @@ pub struct Unprepared {
 }
 
 impl Unprepared {
-    fn at_setup(detail: String) -> Box<Unprepared> {
+    fn at_setup(detail: Report) -> Box<Unprepared> {
         Box::new(Unprepared {
             why: NotLaunched::Failed(detail),
             placed: None,
@@ -167,44 +169,40 @@ pub fn launch_of(
     let mut set_up = set_up_launch(engines.engine, records, workspaces, &request.setup)
         .map_err(Unprepared::at_setup)?;
     give_tool_homes(&mut set_up, request);
-    let mut said = Unprepared {
-        why: NotLaunched::Failed(String::new()),
-        placed: set_up.placed.clone(),
-        left_out: set_up.home.left_out.clone(),
-        ignored: Vec::new(),
-    };
-    let refused = |mut said: Unprepared, why| {
-        said.why = why;
-        Box::new(said)
+    let refused = |ignored: Vec<Ignored>, why| {
+        Box::new(Unprepared {
+            why,
+            placed: set_up.placed.clone(),
+            left_out: set_up.home.left_out.clone(),
+            ignored,
+        })
     };
     // 2. The engine's command, as the kind is driven.
     let (mut command, stdio, child) = match drive(engines, request, &set_up) {
         Ok(driven) => driven,
-        Err(detail) => return Err(refused(said, NotLaunched::Failed(detail))),
+        Err(detail) => return Err(refused(Vec::new(), NotLaunched::Failed(detail))),
     };
     // 3. The engine's environment, from its templates (and 3b, the credentials
     // a session carried).
-    said.ignored = environment_of(engines, request, &set_up, &mut command.env);
+    let ignored = environment_of(engines, request, &set_up, &mut command.env);
     // 4. The program is found on the command's own PATH, by the names the
     // host looks it up by (PATHEXT's on Windows, which std's spawn does not
     // try), and the file found is what is spawned.
     command.program = match find(&command) {
         Ok(program) => program,
-        Err(missing) => return Err(refused(said, NotLaunched::ProgramNotFound(missing))),
+        Err(missing) => return Err(refused(ignored, NotLaunched::ProgramNotFound(missing))),
     };
     // 5. A batch file (an npm `claude.cmd`) is run through cmd.exe, which std
     // will not hand an argument of more than one line.
     if let Err(refusal) = run_ports::check_batch_arguments(os, &command) {
-        return Err(refused(said, NotLaunched::BatchArguments(refusal)));
+        return Err(refused(ignored, NotLaunched::BatchArguments(refusal)));
     }
     // 6. The command is complete: measured against the platform's command
     // line (the terminal's opening prompt is on it).
     if let Err(refusal) = run_ports::check_command_line(os, &command) {
-        return Err(refused(said, NotLaunched::TooLong(refusal)));
+        return Err(refused(ignored, NotLaunched::TooLong(refusal)));
     }
-    let Unprepared {
-        left_out, ignored, ..
-    } = said;
+    let left_out = set_up.home.left_out.clone();
     let launch = Launch {
         at: request.at.clone(),
         session_home: set_up.home.home.clone(),
@@ -305,7 +303,7 @@ fn drive(
     engines: LaunchEngines<'_>,
     request: &LaunchRequest,
     set_up: &LaunchSetUp,
-) -> Result<(TurnCommand, Stdio, Option<ChildSpec>), String> {
+) -> Result<(TurnCommand, Stdio, Option<ChildSpec>), Report> {
     let turn = || TurnRequest {
         prompt: request.prompt.clone(),
         home: set_up.home.home.clone(),
@@ -325,15 +323,17 @@ fn drive(
         LaunchKind::Terminal => engine
             .drive_interactive(&turn())
             .map(|command| (command, Stdio::Inherit, None))
-            .map_err(|e| e.to_string()),
+            .map_err(|e| Report::of(&e)),
         LaunchKind::OneShot => engine
             .drive_turn(&turn())
             .map(|command| (command, Stdio::Piped, None))
-            .map_err(|e| e.to_string()),
+            .map_err(|e| Report::of(&e)),
         LaunchKind::Child => {
-            let child = engines
-                .child
-                .ok_or_else(|| format!("{} hosts no child", engine.name()))?;
+            let child = engines.child.ok_or_else(|| {
+                Report::of(&LaunchError::NoChildHost {
+                    engine: engine.name().to_string(),
+                })
+            })?;
             let spec = ChildSpec {
                 home: set_up.home.home.clone(),
                 context_path: set_up.home.context_path.clone(),
@@ -347,10 +347,12 @@ fn drive(
                 session_id: request.session_id.clone(),
                 permissions: request.child_permissions,
             };
-            let command = child.command(&spec).map_err(|e| e.to_string())?;
+            let command = child.command(&spec).map_err(|e| Report::of(&e))?;
             Ok((command, child.stdio(), Some(spec)))
         }
-        LaunchKind::Editor => Err(format!("{} launches no editor", engine.name())),
+        LaunchKind::Editor => Err(Report::of(&LaunchError::NoEditor {
+            engine: engine.name().to_string(),
+        })),
     }
 }
 

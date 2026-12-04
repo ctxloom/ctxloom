@@ -7,6 +7,9 @@ run-launcher-fact = the launch could not be recorded: { $reason }
 run-launcher-bad-session = { $session } is not a session id
 run-launcher-no-spec = the run { $run } was enqueued with no launch spec recorded, so it cannot be launched
 run-launcher-unreadable = the launch spec of the run { $run } cannot be read: { $reason }
+run-launcher-no-engine = no engine named { $engine } can be driven here
+run-launcher-no-child-host = the engine { $engine } hosts no child
+run-launcher-no-editor = the engine { $engine } launches no editor
 # Step 10c U13 (texts.md §1, a DRAFT): the framing of a live session's
 # re-assembled context, handed to its engine at its next event.
 run-launcher-context-redelivered = ctxloom: your context changed while this session ran ({ $changed }). What follows replaces the context you were given when the session started; where the two differ, follow this one.

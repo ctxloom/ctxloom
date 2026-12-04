@@ -20,6 +20,12 @@ pub enum LaunchError {
     /// A run's record holds what cannot be read back (a sealed value that
     /// does not open, a hooks document that is no document).
     Unreadable { run: String, reason: String },
+    /// A launch names an engine this build does not drive.
+    NoEngine { engine: String },
+    /// A child is launched on an engine that hosts none.
+    NoChildHost { engine: String },
+    /// An editor is launched on an engine that launches none.
+    NoEditor { engine: String },
 }
 
 impl fmt::Display for LaunchError {
@@ -37,6 +43,9 @@ impl Diagnostic for LaunchError {
             LaunchError::BadSession { .. } => code!("bad-session"),
             LaunchError::NoSpec { .. } => code!("no-spec"),
             LaunchError::Unreadable { .. } => code!("unreadable"),
+            LaunchError::NoEngine { .. } => code!("no-engine"),
+            LaunchError::NoChildHost { .. } => code!("no-child-host"),
+            LaunchError::NoEditor { .. } => code!("no-editor"),
         }
     }
 
@@ -52,6 +61,9 @@ impl Diagnostic for LaunchError {
                 ("run", run.as_str().into()),
                 ("reason", reason.as_str().into()),
             ],
+            LaunchError::NoEngine { engine }
+            | LaunchError::NoChildHost { engine }
+            | LaunchError::NoEditor { engine } => vec![("engine", engine.as_str().into())],
         }
     }
 }
@@ -84,6 +96,15 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(LaunchError::Unreadable {
             run: "r".to_string(),
             reason: "does not open".to_string(),
+        }),
+        Box::new(LaunchError::NoEngine {
+            engine: "fake".to_string(),
+        }),
+        Box::new(LaunchError::NoChildHost {
+            engine: "fake".to_string(),
+        }),
+        Box::new(LaunchError::NoEditor {
+            engine: "fake".to_string(),
         }),
         Box::new(crate::ContextRedelivered {
             changed: vec!["demo".to_string()],

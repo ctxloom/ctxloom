@@ -615,7 +615,10 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         deferred: bool,
     ) -> Result<(Outcome, Option<PendingEnd>), LaunchError> {
         let (detail, outcome) = match unprepared {
-            NotLaunched::Failed(detail) => (detail.clone(), Outcome::NotStarted { detail }),
+            NotLaunched::Failed(report) => {
+                let detail = report.to_string();
+                (detail.clone(), Outcome::NotStarted { detail })
+            }
             NotLaunched::TooLong(refusal) => (refusal.to_string(), Outcome::TooLong(refusal)),
             NotLaunched::BatchArguments(refusal) => {
                 (refusal.to_string(), Outcome::BatchArguments(refusal))
@@ -664,9 +667,11 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         left_out: &mut Vec<run_ports::LeftOut>,
         placed: &mut Option<Placement>,
     ) -> Result<(Arc<dyn Engine>, Launch), NotLaunched> {
-        let engine = self
-            .engine(&order.engine)
-            .ok_or_else(|| NotLaunched::Failed(format!("no engine named {}", order.engine)))?;
+        let engine = self.engine(&order.engine).ok_or_else(|| {
+            NotLaunched::Failed(coded_diagnostic::Report::of(&LaunchError::NoEngine {
+                engine: order.engine.clone(),
+            }))
+        })?;
         let request = LaunchRequest {
             at,
             kind: match order.interactive {

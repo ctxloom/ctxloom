@@ -93,8 +93,18 @@ impl<E: Edge + 'static> Daemon<E> {
                 .into_iter()
                 .filter_map(|lapsed| {
                     let place = board.session(&lapsed.session);
+                    let run = match root_of(&lapsed.run) {
+                        Ok(run) => run,
+                        Err(invalid) => {
+                            (self.say)(&format!(
+                                "{}: its follow-up was dropped: {invalid}",
+                                lapsed.run
+                            ));
+                            return None;
+                        }
+                    };
                     Some(LostRun {
-                        run: root_of(&lapsed.run).ok()?,
+                        run,
                         harp: place.map(|s| s.harp.clone()).unwrap_or_default(),
                         project_dir: place.map(|s| s.project_dir.clone()).unwrap_or_default(),
                         session: lapsed.session,

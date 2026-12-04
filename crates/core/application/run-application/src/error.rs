@@ -15,9 +15,7 @@ use sessions::SessionRejection;
 /// asked of a stream that is none.
 impl From<sessions::IdInvalid> for RunError {
     fn from(invalid: sessions::IdInvalid) -> RunError {
-        RunError::Session(CoreError::Failed {
-            reason: invalid.to_string(),
-        })
+        RunError::IdInvalid(invalid)
     }
 }
 
@@ -39,6 +37,10 @@ pub enum RunError {
     Lock(LockError),
     /// The kernel refused, or failed, to make the session or enqueue its run.
     Session(CoreError),
+    /// A session or run id that is no UUID: the kernel cannot be asked of a
+    /// stream that is none. The shared parse's own refusal, with its code,
+    /// args and message.
+    IdInvalid(sessions::IdInvalid),
     /// The session asked for cannot be resumed (owner ruling 115): the
     /// session domain's own refusal, with its code, args and message.
     Resume(SessionRejection),
@@ -193,6 +195,7 @@ impl Diagnostic for RunError {
             RunError::Called(called) => called.code(),
             RunError::Refused(rejection) => rejection.code(),
             RunError::Resume(rejection) => rejection.code(),
+            RunError::IdInvalid(invalid) => invalid.code(),
             RunError::TooLong(refusal) => refusal.code(),
             RunError::BatchArguments(refusal) => refusal.code(),
             RunError::ProgramNotFound(missing) => missing.code(),
@@ -223,6 +226,7 @@ impl Diagnostic for RunError {
             RunError::EmptyAnswer => Vec::new(),
             RunError::Refused(rejection) => rejection.args(),
             RunError::Resume(rejection) => rejection.args(),
+            RunError::IdInvalid(invalid) => invalid.args(),
             RunError::TooLong(refusal) => refusal.args(),
             RunError::BatchArguments(refusal) => refusal.args(),
             RunError::ProgramNotFound(missing) => missing.args(),

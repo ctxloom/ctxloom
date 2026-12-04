@@ -92,6 +92,22 @@ fn what_cannot_be_run_is_refused_and_what_went_wrong_in_a_run_failed() {
     }
 }
 
+// A session or run id that is no UUID is a typed error of its own, in the
+// shared parse's code and args, so a caller matches the variant and not a
+// string.
+#[test]
+fn an_id_that_is_no_uuid_is_a_typed_error_in_the_parses_own_code() {
+    let error = RunError::from(sessions::IdInvalid {
+        id: "not a uuid".to_string(),
+    });
+    assert!(
+        matches!(&error, RunError::IdInvalid(invalid) if invalid.id == "not a uuid"),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), "sessions-id-invalid");
+    assert!(matches!(&error.args()[0].1, Arg::Str(id) if id == "not a uuid"));
+}
+
 // A run a signal stopped (ruling 114) exits as a shell reports a process that
 // signal ended, and says which signal it was.
 #[test]

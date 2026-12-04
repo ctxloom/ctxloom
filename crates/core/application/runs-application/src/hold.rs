@@ -147,6 +147,8 @@ impl Kept {
 pub struct HoldReport {
     pub flushed: Vec<Kept>,
     pub own: Vec<Kept>,
+    /// Where the flush of the session's hold left its outbox.
+    pub outbox: Option<FlushSignal>,
 }
 
 impl HoldReport {
@@ -270,7 +272,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
             report.own = self.hold_all(&root, observed, &why);
             return report;
         }
-        let clear = self.flush(&root, stamp, sink, &mut report.flushed);
+        let clear = self.flush(&root, stamp, sink, &mut report);
         report.own = if clear {
             self.deliver_own(&root, observed, sink)
         } else {
@@ -286,10 +288,11 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
         root: &uuid::Uuid,
         daemon: &str,
         sink: &S,
-        flushed: &mut Vec<Kept>,
+        report: &mut HoldReport,
     ) -> bool {
         let done = Flush::new(self.held, self.clock).session(root, daemon, sink);
-        flushed.extend(done.flushed);
+        report.flushed.extend(done.flushed);
+        report.outbox = done.outbox;
         done.left == Left::Nothing
     }
 
@@ -413,6 +416,20 @@ pub enum Left {
     Failed(HoldError),
 }
 
+/// Where a flush left one session's outbox, as its signal said it: what a
+/// surface says of the session (Q-N4's three states).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlushSignal {
+    /// DRAINING: it began delivering and did not settle; QUEUED: it settled
+    /// with records still held; CLEAR: it settled with none.
+    pub phase: sessions::OutboxPhase,
+    pub delivered: u32,
+    pub duplicate: u32,
+    pub set_aside: u32,
+    /// What is still held after the last settle.
+    pub remaining: u32,
+}
+
 /// What a flush did to one session's hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionFlush {
@@ -424,6 +441,8 @@ pub struct SessionFlush {
     pub flushed: Vec<Kept>,
     /// What it left, and why.
     pub left: Left,
+    /// Where it left the outbox; none when it took nothing to deliver.
+    pub outbox: Option<FlushSignal>,
 }
 
 impl SessionFlush {
@@ -469,6 +488,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                     session: None,
                     flushed: Vec::new(),
                     left: Left::OutOfTime,
+                    outbox: None,
                 });
                 continue;
             }
@@ -500,12 +520,13 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
             sink,
             (&mut flushed, &mut name, &mut tally),
         );
-        self.say_flushed(&session, sink, &tally, &left);
+        let settled = self.say_flushed(&session, sink, &tally, &left);
         SessionFlush {
             root: *root,
             session: name,
             flushed,
             left,
+            outbox: tally.signal(settled),
         }
     }
 
@@ -513,23 +534,23 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
     /// the batches it took and what is still held. Sent live and never held,
     /// last. Not sent when no draining was said, when what is held is
     /// unknown, or when the daemon stopped answering or the time is spent
-    /// (the next flush says its own).
+    /// (the next flush says its own). Whether the daemon settled it.
     fn say_flushed<S: FactSink + ?Sized>(
         &self,
         session: &Uuid,
         sink: &S,
         tally: &Tally,
         left: &Left,
-    ) {
+    ) -> bool {
         let (true, Some(remaining)) = (tally.drained, tally.remaining) else {
-            return;
+            return false;
         };
         if matches!(left, Left::Unsettled(_) | Left::OutOfTime) {
-            return;
+            return false;
         }
         let within = self.clock.remaining();
         if within.is_zero() {
-            return;
+            return false;
         }
         let fact = Observation::OutboxFlushed(sessions::RecordOutboxFlushed {
             delivered: tally.delivered,
@@ -539,7 +560,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
             oldest_remaining: tally.oldest_remaining.as_ref().map(embedded_instant),
             last_key: tally.last_key.clone(),
         });
-        let _ = sink.deliver(fact.book(session), within);
+        sink.deliver(fact.book(session), within).settled()
     }
 
     /// The outbox signal's "draining", before `batch`'s `deliverable`
@@ -755,6 +776,27 @@ impl Tally {
             }
         }
         Ok(())
+    }
+
+    /// Where the flush left the outbox: none when no draining was said;
+    /// DRAINING while its "flushed" was not settled.
+    fn signal(&self, flushed_settled: bool) -> Option<FlushSignal> {
+        if !self.drained {
+            return None;
+        }
+        let remaining = self.remaining.unwrap_or(0);
+        let phase = match (flushed_settled, remaining) {
+            (false, _) => sessions::OutboxPhase::Draining,
+            (true, 0) => sessions::OutboxPhase::Clear,
+            (true, _) => sessions::OutboxPhase::Queued,
+        };
+        Some(FlushSignal {
+            phase,
+            delivered: self.delivered,
+            duplicate: self.duplicate,
+            set_aside: self.set_aside,
+            remaining,
+        })
     }
 
     /// Count one settled answer to a delivery.

@@ -1614,3 +1614,72 @@ fn an_unsettled_delivery_mid_batch_sends_no_flushed() {
         .concat()
     );
 }
+
+// What a flush reports of the outbox it signalled (Q-N4): CLEAR when it
+// settled with nothing held, with what became of each record; QUEUED when it
+// settled with records passed over; DRAINING when it began and the daemon
+// stopped answering; nothing when it took nothing to deliver.
+#[test]
+fn a_flush_reports_where_it_left_the_outbox() {
+    use sessions::OutboxPhase;
+    let signal = |phase, delivered, remaining| {
+        Some(FlushSignal {
+            phase,
+            delivered,
+            duplicate: 0,
+            set_aside: 0,
+            remaining,
+        })
+    };
+    let flush = |entries: Vec<HeldEntry>, answers: Vec<Delivery>| {
+        let memory = Memory::holding(entries);
+        let clock = long();
+        let sink = Sink::new().answering(answers);
+        Flush::new(&memory, &clock)
+            .session(&root(), OWN, &sink)
+            .outbox
+    };
+    let both = || vec![held_of(&prompt("p1"), OWN), held_of(&prompt("p2"), OWN)];
+    assert_eq!(
+        flush(both(), vec![]),
+        signal(OutboxPhase::Clear, 2, 0),
+        "settled, nothing held"
+    );
+    assert_eq!(
+        flush(
+            vec![held_of(&prompt("p1"), OWN), held_of(&prompt("p2"), NEWER)],
+            vec![]
+        ),
+        signal(OutboxPhase::Queued, 1, 1),
+        "settled, a record passed over"
+    );
+    assert_eq!(
+        flush(both(), vec![Delivery::Applied, Delivery::TimedOut]),
+        signal(OutboxPhase::Draining, 1, 1),
+        "began, and the daemon stopped answering"
+    );
+    assert_eq!(flush(vec![], vec![]), None, "nothing to deliver");
+    assert_eq!(
+        flush(vec![held_of(&prompt("p1"), NEWER)], vec![]),
+        None,
+        "nothing the daemon is up to date for"
+    );
+}
+
+// A hook's own flush reports the same: its HoldReport carries where the
+// hold of its session was left.
+#[test]
+fn a_hooks_hold_report_carries_where_its_flush_left_the_outbox() {
+    let memory = Memory::holding(vec![held_of(&prompt("p1"), OLDER)]);
+    let clock = long();
+    let sink = Sink::new();
+    let report = Holding::new(&memory, &clock, OWN, NAME).record(
+        &session(),
+        &turn_end("p1"),
+        daemon(OWN, &sink),
+    );
+    assert_eq!(
+        report.outbox.map(|o| (o.phase, o.delivered, o.remaining)),
+        Some((sessions::OutboxPhase::Clear, 1, 0))
+    );
+}

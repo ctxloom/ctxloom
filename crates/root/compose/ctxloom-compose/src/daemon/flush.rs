@@ -245,50 +245,72 @@ pub fn on_the_way_in(wiring: &Wiring, own: &str, found: &run_ports::Discovery) {
     }
 }
 
-/// What this process's flush set aside, to be said once on stderr.
-static SAID: Mutex<Vec<HeldSetAside>> = Mutex::new(Vec::new());
+/// What this process's flush has to say, to be said once on stderr.
+static SAID: Mutex<Vec<Said>> = Mutex::new(Vec::new());
 
-pub fn to_say(notices: Vec<HeldSetAside>) {
+pub fn to_say(notices: Vec<Said>) {
     if let Ok(mut said) = SAID.lock() {
         said.extend(notices);
     }
 }
 
-/// What this process's flush set aside and has not said yet, taken: the
+/// What this process's flush has to say and has not said yet, taken: the
 /// command says each once, on stderr, as it ends.
-pub fn take_said() -> Vec<HeldSetAside> {
+pub fn take_said() -> Vec<Said> {
     SAID.lock()
         .map(|mut said| std::mem::take(&mut *said))
         .unwrap_or_default()
 }
 
-/// What a flush set aside, one notice a session (PROPOSAL, the owner's to
-/// word): how many of its held facts, and why, the reasons in held order,
-/// each once.
-pub fn notices(flushed: &Flushed) -> Vec<HeldSetAside> {
+/// What a flush has to say of each session's hold it touched (PROPOSAL, the
+/// owner's to word): what it set aside, how many facts and why, the reasons
+/// in held order, each once; then where it left the session's outbox (Q-N4).
+pub fn notices(flushed: &Flushed) -> Vec<Said> {
     let Flushed::Done(done) = flushed else {
         return Vec::new();
     };
-    done.iter()
-        .filter_map(|session| {
-            let aside = session.set_aside();
-            if aside.is_empty() {
-                return None;
+    done.iter().flat_map(session_notices).collect()
+}
+
+/// What one session's flush has to say, the set-aside first.
+pub fn session_notices(session: &SessionFlush) -> Vec<Said> {
+    let mut said = Vec::new();
+    let aside = session.set_aside();
+    if !aside.is_empty() {
+        let mut whys: Vec<String> = Vec::new();
+        for kept in &aside {
+            let why = why_set_aside(&kept.outcome);
+            if !whys.contains(&why) {
+                whys.push(why);
             }
-            let mut whys: Vec<String> = Vec::new();
-            for kept in &aside {
-                let why = why_set_aside(&kept.outcome);
-                if !whys.contains(&why) {
-                    whys.push(why);
-                }
-            }
-            Some(HeldSetAside {
-                session: session_said(session),
-                count: aside.len() as u64,
-                why: whys.join("; "),
-            })
-        })
-        .collect()
+        }
+        said.push(Said::SetAside(HeldSetAside {
+            session: session_said(session),
+            count: aside.len() as u64,
+            why: whys.join("; "),
+        }));
+    }
+    said.extend(session.outbox.as_ref().map(|signal| {
+        let session = session_said(session);
+        match signal.phase {
+            sessions::OutboxPhase::Queued => Said::Queued(HeldQueued {
+                session,
+                remaining: signal.remaining.into(),
+            }),
+            sessions::OutboxPhase::Draining => Said::Draining(HeldDraining {
+                session,
+                delivered: signal.delivered.into(),
+                remaining: signal.remaining.into(),
+            }),
+            sessions::OutboxPhase::Clear => Said::Clear(HeldClear {
+                session,
+                delivered: signal.delivered.into(),
+                duplicate: signal.duplicate.into(),
+                set_aside: signal.set_aside.into(),
+            }),
+        }
+    }));
+    said
 }
 
 /// The session a notice names: its harp, as its hold's first fact names
@@ -331,6 +353,81 @@ pub struct HeldSetAside {
     pub count: u64,
     pub why: String,
 }
+
+/// A session's outbox still holds facts after a flush settled: they wait for
+/// a later command or hook (Q-N4's QUEUED).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldQueued {
+    pub session: String,
+    pub remaining: u64,
+}
+
+/// A flush began delivering a session's hold and the daemon stopped
+/// answering: the rest waits for the next flush (Q-N4's DRAINING).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldDraining {
+    pub session: String,
+    pub delivered: u64,
+    pub remaining: u64,
+}
+
+/// A flush settled a session's hold with nothing left (Q-N4's CLEAR).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldClear {
+    pub session: String,
+    pub delivered: u64,
+    pub duplicate: u64,
+    pub set_aside: u64,
+}
+
+/// One thing a command's flush says on stderr as it ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    SetAside(HeldSetAside),
+    Queued(HeldQueued),
+    Draining(HeldDraining),
+    Clear(HeldClear),
+}
+
+impl Diagnostic for Said {
+    fn code(&self) -> &str {
+        match self {
+            Said::SetAside(said) => said.code(),
+            Said::Queued(_) => code!("held-queued"),
+            Said::Draining(_) => code!("held-draining"),
+            Said::Clear(_) => code!("held-clear"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            Said::SetAside(said) => said.args(),
+            Said::Queued(said) => vec![
+                ("session", said.session.clone().into()),
+                ("remaining", said.remaining.into()),
+            ],
+            Said::Draining(said) => vec![
+                ("session", said.session.clone().into()),
+                ("delivered", said.delivered.into()),
+                ("remaining", said.remaining.into()),
+            ],
+            Said::Clear(said) => vec![
+                ("session", said.session.clone().into()),
+                ("delivered", said.delivered.into()),
+                ("duplicate", said.duplicate.into()),
+                ("set_aside", said.set_aside.into()),
+            ],
+        }
+    }
+}
+
+impl std::fmt::Display for Said {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for Said {}
 
 impl std::fmt::Display for HeldSetAside {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -466,11 +466,14 @@ fn what_the_daemon_refuses_is_set_aside_and_said_once_a_session() {
     let said = notices(&flushed);
     assert_eq!(
         said,
-        vec![HeldSetAside {
-            session: "amber-swift-owl".to_string(),
-            count: 2,
-            why: "the daemon refused it: the domain sessions is not served".to_string(),
-        }]
+        vec![
+            Said::SetAside(HeldSetAside {
+                session: "amber-swift-owl".to_string(),
+                count: 2,
+                why: "the daemon refused it: the domain sessions is not served".to_string(),
+            }),
+            clear("amber-swift-owl", 0, 0, 2),
+        ]
     );
     assert!(held.is_empty(&root_of(ONE)).unwrap(), "nothing held");
     assert_eq!(
@@ -503,37 +506,104 @@ fn a_parked_and_a_foreign_record_are_set_aside_each_reason_said_once() {
     let flushed = flush_with(&held, &soon(), OWN, OWN, &Answering(Delivery::Parked));
     assert_eq!(
         notices(&flushed),
-        vec![HeldSetAside {
-            session: "amber-swift-owl".to_string(),
-            count: 3,
-            why: "the daemon parked it, as a fact it can never record; \
-                  it is not a fact of this session's stream"
-                .to_string(),
-        }]
+        vec![
+            Said::SetAside(HeldSetAside {
+                session: "amber-swift-owl".to_string(),
+                count: 3,
+                why: "the daemon parked it, as a fact it can never record; \
+                      it is not a fact of this session's stream"
+                    .to_string(),
+            }),
+            clear("amber-swift-owl", 0, 0, 3),
+        ]
     );
     assert!(held.is_empty(&root_of(ONE)).unwrap());
 }
 
-// A flush that delivered everything says nothing; one that did not run
-// says nothing either.
+// A flush that delivered everything says only that the session's hold is
+// clear (Q-N4); one that did not run says nothing.
 #[test]
-fn a_flush_that_set_nothing_aside_says_nothing() {
+fn a_flush_that_delivered_everything_says_the_hold_is_clear() {
     let held = spool();
     hold(&held, ONE, &prompt("p1"));
     let flushed = flush_with(&held, &soon(), OWN, OWN, &Answering(Delivery::Applied));
-    assert!(notices(&flushed).is_empty());
+    assert_eq!(notices(&flushed), vec![clear("amber-swift-owl", 1, 0, 0)]);
     assert!(notices(&Flushed::NotServing).is_empty());
     assert!(held_files(&held).is_empty());
+}
+
+fn clear(session: &str, delivered: u64, duplicate: u64, set_aside: u64) -> Said {
+    Said::Clear(HeldClear {
+        session: session.to_string(),
+        delivered,
+        duplicate,
+        set_aside,
+    })
+}
+
+// Q-N4: a flush that settled with a record passed over (one of a ctxloom
+// newer than this command) says the session's hold is QUEUED, how many
+// remain; one the daemon stopped answering mid-way says it is DRAINING.
+#[test]
+fn a_flush_says_queued_when_records_remain_and_draining_when_the_daemon_stopped() {
+    let newer = |name: &str, event: &HookEvent| {
+        let observation = &observe(event)[0];
+        HeldFact::of_book(
+            "v0.3.0-ccccccc",
+            name,
+            observation.external_id(&id_of(name)),
+            &observation.book(&id_of(name)),
+            None,
+        )
+    };
+    let held = spool();
+    hold(&held, ONE, &prompt("p1"));
+    held.hold(&root_of(ONE), newer(ONE, &turn_end("p1")))
+        .unwrap();
+    let flushed = flush_with(&held, &soon(), OWN, OWN, &Answering(Delivery::Applied));
+    assert_eq!(
+        notices(&flushed),
+        vec![Said::Queued(HeldQueued {
+            session: "amber-swift-owl".to_string(),
+            remaining: 1,
+        })]
+    );
+
+    // The daemon answers the draining and the first record, then not.
+    struct Dying(Mutex<u32>);
+    impl FactSink for Dying {
+        fn deliver(&self, _: CommandBook, _: Duration) -> Delivery {
+            let mut calls = self.0.lock().unwrap();
+            *calls += 1;
+            if *calls <= 2 {
+                Delivery::Applied
+            } else {
+                Delivery::TimedOut
+            }
+        }
+    }
+    let held = spool();
+    hold(&held, TWO, &prompt("q1"));
+    hold(&held, TWO, &turn_end("q1"));
+    let flushed = flush_with(&held, &soon(), OWN, OWN, &Dying(Mutex::new(0)));
+    assert_eq!(
+        notices(&flushed),
+        vec![Said::Draining(HeldDraining {
+            session: "brisk-copper-moth".to_string(),
+            delivered: 1,
+            remaining: 1,
+        })]
+    );
 }
 
 // What the way in set aside is said once: taken, it is gone.
 #[test]
 fn what_is_to_be_said_is_taken_once() {
-    let notice = HeldSetAside {
+    let notice = Said::SetAside(HeldSetAside {
         session: "s".to_string(),
         count: 1,
         why: "w".to_string(),
-    };
+    });
     to_say(vec![notice.clone()]);
     assert_eq!(take_said(), vec![notice]);
     assert!(take_said().is_empty());
@@ -555,11 +625,14 @@ async fn a_hold_of_a_session_the_daemon_has_no_record_of_is_set_aside_and_said()
             .unwrap();
     assert_eq!(
         notices(&flushed),
-        vec![HeldSetAside {
-            session: "never-minted-wren".to_string(),
-            count: 1,
-            why: "the daemon has no record of this session".to_string(),
-        }]
+        vec![
+            Said::SetAside(HeldSetAside {
+                session: "never-minted-wren".to_string(),
+                count: 1,
+                why: "the daemon has no record of this session".to_string(),
+            }),
+            clear("never-minted-wren", 0, 0, 1),
+        ]
     );
     assert_eq!(held_files(&held), vec![(root_of(NOBODY), 1, 0)]);
     assert!(recorded(&edge, NOBODY).await.is_empty());
@@ -665,6 +738,7 @@ fn a_start_flush_says_why_it_left_what_it_left() {
             },
         ],
         left,
+        outbox: None,
     };
     let said = |left: Left, empty| held_flushed(&flushed(left), empty);
     let whole = said(Left::Nothing, Ok(true));

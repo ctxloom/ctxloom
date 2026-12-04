@@ -50,6 +50,11 @@ ctxloom-compose-test-findings = { $count } fatal findings
 # s4-Q14 (H3): DRAFT wording, the owner's to approve. A command's flush of
 # the home's holds could never deliver these (said once a session).
 ctxloom-compose-held-set-aside = set aside { $count } held facts of { $session }, which will never be recorded: { $why }; they are kept beside the session's hold under ~/.ctxloom/held, and not delivered again
+# Q-N4: the outbox signal's three states, said by the command whose flush
+# touched the session's hold. DRAFT wording, the owner's to approve (Q-N9).
+ctxloom-compose-held-queued = { $remaining } held facts of { $session } are queued: they wait in its hold for a later command or hook to deliver them
+ctxloom-compose-held-draining = draining the hold of { $session }: { $delivered } facts delivered, { $remaining } still held, and the daemon stopped answering
+ctxloom-compose-held-clear = the hold of { $session } is clear: { $delivered } facts delivered, { $duplicate } already recorded, { $set_aside } set aside
 ctxloom-compose-devcontainer-ambiguous = more than one devcontainer is found, and none is the project's own: { $paths }
 ctxloom-compose-devcontainer-ambiguous-fix = keep one, or put the project's at .devcontainer/devcontainer.json or .devcontainer.json
 ctxloom-compose-devcontainer-unreadable = the devcontainer at { $path } could not be read: { $ext_err_txt }

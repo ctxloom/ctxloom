@@ -466,6 +466,7 @@ impl<H: run_ports::HeldFacts> ReportAt<'_, H> {
             session: Some(self.session.to_string()),
             flushed: report.flushed.clone(),
             left: runs_application::Left::Nothing,
+            outbox: report.outbox.clone(),
         }]);
         crate::daemon::flush::to_say(crate::daemon::flush::notices(&flushed));
         reported_of(report.own.first())

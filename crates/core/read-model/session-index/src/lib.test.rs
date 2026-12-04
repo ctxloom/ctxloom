@@ -637,6 +637,7 @@ fn a_records_outbox_is_what_the_flushers_facts_said() {
             wire(&sessions::RecordOutboxDraining {
                 entries: 2,
                 oldest: None,
+                first_key: "k1".to_string(),
             }),
             "outbox-draining:r:k1",
         ),

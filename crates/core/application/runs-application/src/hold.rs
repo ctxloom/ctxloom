@@ -42,11 +42,12 @@ use std::time::Duration;
 use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
 use daemon_proto::google::protobuf::Timestamp;
 use run_ports::{
-    up_to_date, Bound, Delivery, FactSink, Fate, Held, HeldEntry, HeldFact, HeldFacts, HoldError,
+    up_to_date, Batch, Bound, Delivery, FactSink, Fate, Held, HeldEntry, HeldFact, HeldFacts,
+    HoldError, Settled,
 };
 use surface_ports::HookEvent;
 
-use crate::capture::{observe, Observation};
+use crate::capture::{embedded_instant, observe, Observation};
 
 /// How many times one hook takes its session's hold before it gives up and
 /// holds its own facts behind what is left: facts held by other hooks while
@@ -491,7 +492,15 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
         let session = Uuid::from_bytes(*root.as_bytes());
         let mut flushed = Vec::new();
         let mut name = None;
-        let left = self.rounds(root, &session, daemon, sink, &mut flushed, &mut name);
+        let mut tally = Tally::default();
+        let left = self.rounds(
+            root,
+            &session,
+            daemon,
+            sink,
+            (&mut flushed, &mut name, &mut tally),
+        );
+        self.say_flushed(&session, sink, &tally, &left);
         SessionFlush {
             root: *root,
             session: name,
@@ -500,14 +509,72 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
         }
     }
 
+    /// The outbox signal's "flushed", after the flush settled: what became of
+    /// the batches it took and what is still held. Sent live and never held,
+    /// last. Not sent when no draining was said, when what is held is
+    /// unknown, or when the daemon stopped answering or the time is spent
+    /// (the next flush says its own).
+    fn say_flushed<S: FactSink + ?Sized>(
+        &self,
+        session: &Uuid,
+        sink: &S,
+        tally: &Tally,
+        left: &Left,
+    ) {
+        let (true, Some(remaining)) = (tally.drained, tally.remaining) else {
+            return;
+        };
+        if matches!(left, Left::Unsettled(_) | Left::OutOfTime) {
+            return;
+        }
+        let within = self.clock.remaining();
+        if within.is_zero() {
+            return;
+        }
+        let fact = Observation::OutboxFlushed(sessions::RecordOutboxFlushed {
+            delivered: tally.delivered,
+            duplicate: tally.duplicate,
+            set_aside: tally.set_aside,
+            remaining,
+            oldest_remaining: tally.oldest_remaining.as_ref().map(embedded_instant),
+            last_key: tally.last_key.clone(),
+        });
+        let _ = sink.deliver(fact.book(session), within);
+    }
+
+    /// The outbox signal's "draining", before `batch`'s `deliverable`
+    /// records are delivered: how many, how old the oldest, the first key.
+    /// Sent live and never held. `Some(left)` when the flush must stop here
+    /// (the time is spent, or the daemon did not settle it): the batch is
+    /// left as it was, so the queue stays queued.
+    fn say_draining<S: FactSink + ?Sized>(
+        &self,
+        session: &Uuid,
+        sink: &S,
+        deliverable: &[&Pending],
+    ) -> Option<Left> {
+        let within = self.clock.remaining();
+        if within.is_zero() {
+            return Some(Left::OutOfTime);
+        }
+        let fact = Observation::OutboxDraining(sessions::RecordOutboxDraining {
+            entries: deliverable.len() as u32,
+            oldest: oldest_of(deliverable.iter().filter_map(|p| p.held_at.as_ref()))
+                .as_ref()
+                .map(embedded_instant),
+            first_key: deliverable[0].external_id.clone(),
+        });
+        let delivery = sink.deliver(fact.book(session), within);
+        (!delivery.settled()).then_some(Left::Unsettled(delivery))
+    }
+
     fn rounds<S: FactSink + ?Sized>(
         &self,
         root: &uuid::Uuid,
         session: &Uuid,
         daemon: &str,
         sink: &S,
-        flushed: &mut Vec<Kept>,
-        name: &mut Option<String>,
+        (flushed, name, tally): (&mut Vec<Kept>, &mut Option<String>, &mut Tally),
     ) -> Left {
         for _ in 0..TAKE_ROUNDS {
             match self.held.is_empty(root) {
@@ -526,35 +593,39 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                     HeldEntry::Gap(_) => None,
                 });
             }
-            let mut fates = vec![Fate::Keep; batch.entries().len()];
+            let pending: Vec<Pending> = batch
+                .entries()
+                .iter()
+                .map(|entry| Pending::of(entry, session))
+                .collect();
+            let deliverable: Vec<&Pending> = pending
+                .iter()
+                .filter(|p| up_to_date(daemon, &p.stamp))
+                .collect();
+            if !deliverable.is_empty() {
+                if let Some(left) = self.say_draining(session, sink, &deliverable) {
+                    return match batch.settle(|_| true) {
+                        Ok(_) => left,
+                        Err(error) => Left::Failed(error),
+                    };
+                }
+                tally.drained = true;
+            }
+            let mut fates = vec![Fate::Keep; pending.len()];
             let mut removed = false;
             let mut stopped = None;
-            for (i, entry) in batch.entries().iter().enumerate() {
-                let (stamp, external_id, book) = match entry {
-                    HeldEntry::Fact(fact) => (
-                        &fact.stamp,
-                        fact.external_id.clone(),
-                        own_book(fact, session),
-                    ),
-                    // A fact the hold dropped: recorded in its place, on the
-                    // hold's own stream (H3).
-                    HeldEntry::Gap(gap) => {
-                        let observation = Observation::gap(gap);
-                        (
-                            &gap.stamp,
-                            observation.external_id(session),
-                            Some(observation.book(session)),
-                        )
-                    }
-                };
-                if !up_to_date(daemon, stamp) {
+            for (i, entry) in pending.iter().enumerate() {
+                if !up_to_date(daemon, &entry.stamp) {
                     continue;
                 }
+                let external_id = entry.external_id.clone();
+                tally.last_key.clone_from(&external_id);
                 // No fact of this session's stream: never delivered, never
                 // dropped either (H3), but set aside.
-                let Some(book) = book else {
+                let Some(book) = entry.book.clone() else {
                     fates[i] = Fate::SetAside;
                     removed = true;
+                    tally.set_aside += 1;
                     flushed.push(Kept {
                         external_id,
                         outcome: Outcome::NotHeld(NotHeld::Foreign),
@@ -579,13 +650,14 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                     }
                     _ => Fate::Cut,
                 };
+                tally.count(&delivery);
                 removed = true;
                 flushed.push(Kept {
                     external_id,
                     outcome: Outcome::Delivered(delivery),
                 });
             }
-            if let Err(error) = batch.settle_fates(|i| fates[i]) {
+            if let Err(error) = tally.settle(batch, &pending, &fates) {
                 return Left::Failed(error);
             }
             if let Some(left) = stopped {
@@ -597,6 +669,101 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
             }
         }
         Left::Rounds
+    }
+}
+
+/// One record of a taken hold, resolved for delivery: what it is delivered
+/// as (a fact's own book when it is a fact of the session, the gap fact in
+/// a gap record's place), under which key, held when, by which hook.
+struct Pending {
+    stamp: String,
+    /// The external id it is delivered under.
+    external_id: String,
+    held_at: Option<Timestamp>,
+    /// None: a record that is no fact of the session's stream.
+    book: Option<CommandBook>,
+}
+
+impl Pending {
+    fn of(entry: &HeldEntry, session: &Uuid) -> Pending {
+        match entry {
+            HeldEntry::Fact(fact) => Pending {
+                stamp: fact.stamp.clone(),
+                external_id: fact.external_id.clone(),
+                held_at: fact.held_at,
+                book: own_book(fact, session),
+            },
+            // A fact the hold dropped: recorded in its place, on the hold's
+            // own stream (H3).
+            HeldEntry::Gap(gap) => {
+                let observation = Observation::gap(gap);
+                Pending {
+                    stamp: gap.stamp.clone(),
+                    external_id: observation.external_id(session),
+                    held_at: gap.held_at,
+                    book: Some(observation.book(session)),
+                }
+            }
+        }
+    }
+}
+
+/// The earliest of `instants`.
+fn oldest_of<'a>(instants: impl Iterator<Item = &'a Timestamp>) -> Option<Timestamp> {
+    instants.min_by_key(|at| (at.seconds, at.nanos)).copied()
+}
+
+/// What a session's flush has done so far, across its rounds: what its
+/// "flushed" signal says.
+#[derive(Default)]
+struct Tally {
+    /// A "draining" was said and settled: a "flushed" is owed.
+    drained: bool,
+    delivered: u32,
+    duplicate: u32,
+    set_aside: u32,
+    /// The last key the flush went through.
+    last_key: String,
+    /// What the last settle left held; none when it could not say (the hold
+    /// was replaced meanwhile, or never settled).
+    remaining: Option<u32>,
+    oldest_remaining: Option<Timestamp>,
+}
+
+impl Tally {
+    /// Settle `batch`, whose records are `pending`, as `fates` says, and
+    /// note what that left held.
+    fn settle(
+        &mut self,
+        batch: Batch,
+        pending: &[Pending],
+        fates: &[Fate],
+    ) -> Result<(), HoldError> {
+        let kept: Vec<&Pending> = pending
+            .iter()
+            .zip(fates)
+            .filter(|(_, fate)| **fate == Fate::Keep)
+            .map(|(entry, _)| entry)
+            .collect();
+        let remaining = kept.len() as u32;
+        let oldest = oldest_of(kept.iter().filter_map(|p| p.held_at.as_ref()));
+        match batch.settle_fates(|i| fates[i])? {
+            Settled::Replaced => self.remaining = None,
+            _ => {
+                self.remaining = Some(remaining);
+                self.oldest_remaining = oldest;
+            }
+        }
+        Ok(())
+    }
+
+    /// Count one settled answer to a delivery.
+    fn count(&mut self, delivery: &Delivery) {
+        match delivery {
+            Delivery::Applied => self.delivered += 1,
+            Delivery::Duplicate => self.duplicate += 1,
+            _ => self.set_aside += 1,
+        }
     }
 }
 

@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
 use daemon_proto::google::protobuf::Timestamp;
 use run_ports::{
@@ -287,6 +288,14 @@ struct Sink<'c> {
     delivered: RefCell<Vec<String>>,
     within: RefCell<Vec<Duration>>,
     during: RefCell<Option<Box<dyn FnOnce() + 'c>>>,
+    /// Every external id delivered, the outbox signal's included, in order.
+    order: RefCell<Vec<String>>,
+    /// The outbox signal facts (`RecordOutboxDraining`, `RecordOutboxFlushed`)
+    /// delivered, apart from `books`: they are no capture fact, so they take
+    /// no scripted answer, no time and no place in `delivered`.
+    signals: RefCell<Vec<CommandBook>>,
+    /// What the signal facts are answered, `Applied` once it runs out.
+    signal_answers: RefCell<VecDeque<Delivery>>,
 }
 
 impl<'c> Sink<'c> {
@@ -299,6 +308,9 @@ impl<'c> Sink<'c> {
             delivered: RefCell::new(Vec::new()),
             within: RefCell::new(Vec::new()),
             during: RefCell::new(None),
+            order: RefCell::new(Vec::new()),
+            signals: RefCell::new(Vec::new()),
+            signal_answers: RefCell::new(VecDeque::new()),
         }
     }
 
@@ -315,9 +327,33 @@ impl<'c> Sink<'c> {
         self
     }
 
+    fn signal_answering(self, answers: impl IntoIterator<Item = Delivery>) -> Sink<'c> {
+        *self.signal_answers.borrow_mut() = answers.into_iter().collect();
+        self
+    }
+
     fn delivered(&self) -> Vec<String> {
         self.delivered.borrow().clone()
     }
+}
+
+/// Whether `book` is one of the outbox signal's two facts.
+fn is_signal(book: &CommandBook) -> bool {
+    fn url<M: DomainMessage>() -> String {
+        <M::Wire as prost::Name>::type_url()
+    }
+    let Some(command_page::Body::Fact(fact)) = book.page.as_ref().and_then(|p| p.body.as_ref())
+    else {
+        return false;
+    };
+    let Some(payload) = fact.payload.as_ref() else {
+        return false;
+    };
+    [
+        url::<sessions::RecordOutboxDraining>(),
+        url::<sessions::RecordOutboxFlushed>(),
+    ]
+    .contains(&payload.type_url)
 }
 
 fn external_id(book: &CommandBook) -> String {
@@ -329,6 +365,15 @@ fn external_id(book: &CommandBook) -> String {
 
 impl FactSink for Sink<'_> {
     fn deliver(&self, book: CommandBook, within: Duration) -> Delivery {
+        self.order.borrow_mut().push(external_id(&book));
+        if is_signal(&book) {
+            self.signals.borrow_mut().push(book);
+            return self
+                .signal_answers
+                .borrow_mut()
+                .pop_front()
+                .unwrap_or(Delivery::Applied);
+        }
         self.delivered.borrow_mut().push(external_id(&book));
         self.books.borrow_mut().push(book.clone());
         self.within.borrow_mut().push(within);
@@ -1357,4 +1402,215 @@ fn a_frontends_report_left_unsettled_is_held() {
         vec![Outcome::Held(Why::Unsettled(Delivery::TimedOut))]
     );
     assert_eq!(ids_held(&memory), [run_report(1, false).external_id]);
+}
+
+// ------------------------------------------------------- the outbox signal
+
+fn held_at_of(event: &HookEvent, stamp: &str, seconds: i64) -> HeldEntry {
+    let HeldEntry::Fact(mut fact) = held_of(event, stamp) else {
+        unreachable!("held_of holds a fact")
+    };
+    fact.held_at = Some(Timestamp { seconds, nanos: 0 });
+    HeldEntry::Fact(fact)
+}
+
+fn moment(seconds: i64) -> angzarr_embedded::Timestamp {
+    angzarr_embedded::Timestamp { seconds, nanos: 0 }
+}
+
+fn draining_book(entries: u32, oldest: Option<i64>, first: &HookEvent) -> CommandBook {
+    Observation::OutboxDraining(sessions::RecordOutboxDraining {
+        entries,
+        oldest: oldest.map(moment),
+        first_key: ids_of(first).remove(0),
+    })
+    .book(&session())
+}
+
+struct Flushed {
+    delivered: u32,
+    duplicate: u32,
+    set_aside: u32,
+    remaining: u32,
+    oldest_remaining: Option<i64>,
+}
+
+fn flushed_book(counts: Flushed, last: &HookEvent) -> CommandBook {
+    Observation::OutboxFlushed(sessions::RecordOutboxFlushed {
+        delivered: counts.delivered,
+        duplicate: counts.duplicate,
+        set_aside: counts.set_aside,
+        remaining: counts.remaining,
+        oldest_remaining: counts.oldest_remaining.map(moment),
+        last_key: ids_of(last).remove(0),
+    })
+    .book(&session())
+}
+
+fn key_of(book: &CommandBook) -> String {
+    external_id(book)
+}
+
+// Q-N4: a flush of a non-empty hold says "draining" LIVE before it delivers
+// the held batch, then "flushed" after it settled: draining carries how many
+// records it takes, the oldest's age and the first key; flushed carries what
+// became of them and what is still held, keyed by the last key delivered.
+#[test]
+fn a_flush_of_a_nonempty_hold_records_draining_then_flushed_with_the_counts() {
+    let memory = Memory::holding(vec![
+        held_at_of(&prompt("p1"), OWN, 1_700_000_300),
+        held_at_of(&prompt("p2"), OWN, 1_700_000_100),
+    ]);
+    let clock = long();
+    let sink = Sink::new();
+    let done = Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert_eq!(done.left, Left::Nothing);
+    let draining = draining_book(2, Some(1_700_000_100), &prompt("p1"));
+    let flushed = flushed_book(
+        Flushed {
+            delivered: 2,
+            duplicate: 0,
+            set_aside: 0,
+            remaining: 0,
+            oldest_remaining: None,
+        },
+        &prompt("p2"),
+    );
+    assert_eq!(
+        *sink.order.borrow(),
+        [
+            vec![key_of(&draining)],
+            ids_of(&prompt("p1")),
+            ids_of(&prompt("p2")),
+            vec![key_of(&flushed)],
+        ]
+        .concat(),
+        "draining first, flushed last, the held facts between"
+    );
+    assert_eq!(*sink.signals.borrow(), [draining, flushed]);
+}
+
+// The flushed fact counts each answer: applied, duplicate, and set aside
+// (a final refusal), and is keyed by the LAST key the flush went through.
+#[test]
+fn a_flushed_fact_counts_applied_duplicate_and_set_aside() {
+    let memory = Memory::holding(vec![
+        held_of(&prompt("p1"), OWN),
+        held_of(&prompt("p2"), OWN),
+        held_of(&prompt("p3"), OWN),
+    ]);
+    let clock = long();
+    let sink = Sink::new().answering([
+        Delivery::Applied,
+        Delivery::Duplicate,
+        Delivery::Refused {
+            detail: "no".to_string(),
+        },
+    ]);
+    Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    let signals = sink.signals.borrow();
+    assert_eq!(
+        signals[1],
+        flushed_book(
+            Flushed {
+                delivered: 1,
+                duplicate: 1,
+                set_aside: 1,
+                remaining: 0,
+                oldest_remaining: None,
+            },
+            &prompt("p3"),
+        )
+    );
+}
+
+// A record the daemon is not up to date for stays held: the flush says how
+// many remain and how old the oldest is, so the outbox reads QUEUED again,
+// and draining counts only what it will deliver.
+#[test]
+fn a_flush_that_passes_a_record_over_says_how_many_remain() {
+    let memory = Memory::holding(vec![
+        held_at_of(&prompt("p1"), OWN, 1_700_000_100),
+        held_at_of(&prompt("p2"), NEWER, 1_700_000_200),
+    ]);
+    let clock = long();
+    let sink = Sink::new();
+    Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert_eq!(
+        *sink.signals.borrow(),
+        [
+            draining_book(1, Some(1_700_000_100), &prompt("p1")),
+            flushed_book(
+                Flushed {
+                    delivered: 1,
+                    duplicate: 0,
+                    set_aside: 0,
+                    remaining: 1,
+                    oldest_remaining: Some(1_700_000_200),
+                },
+                &prompt("p1"),
+            ),
+        ]
+    );
+}
+
+// Nothing to deliver says nothing: an empty hold, and one holding only what
+// the daemon is not up to date for. A "draining" that no "flushed" follows
+// would leave the outbox reading DRAINING for good.
+#[test]
+fn a_flush_with_nothing_to_deliver_records_no_signal() {
+    for entries in [vec![], vec![held_of(&prompt("p1"), NEWER)]] {
+        let memory = Memory::holding(entries);
+        let clock = long();
+        let sink = Sink::new();
+        Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+        assert!(sink.order.borrow().is_empty());
+    }
+}
+
+// "Draining" is never itself held, and a failed send of it stops the drain:
+// nothing is delivered, the hold is untouched (the queue stays queued), and
+// no "flushed" follows.
+#[test]
+fn a_draining_that_is_not_settled_stops_the_flush_and_leaves_the_hold() {
+    let memory = Memory::holding(vec![
+        held_of(&prompt("p1"), OWN),
+        held_of(&prompt("p2"), OWN),
+    ]);
+    let clock = long();
+    let sink = Sink::new().signal_answering([Delivery::TimedOut]);
+    let done = Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert_eq!(done.left, Left::Unsettled(Delivery::TimedOut));
+    assert_eq!(
+        *sink.order.borrow(),
+        vec![key_of(&draining_book(2, None, &prompt("p1")))]
+    );
+    assert_eq!(
+        ids_held(&memory),
+        [ids_of(&prompt("p1")), ids_of(&prompt("p2"))].concat()
+    );
+    assert!(!memory.calls().contains(&"hold"), "never itself held");
+}
+
+// A delivery left unsettled mid-batch means the daemon is not answering: no
+// "flushed" is sent into it. The next flush sends the same "draining" key
+// (a DUPLICATE) and its own "flushed".
+#[test]
+fn an_unsettled_delivery_mid_batch_sends_no_flushed() {
+    let memory = Memory::holding(vec![
+        held_of(&prompt("p1"), OWN),
+        held_of(&prompt("p2"), OWN),
+    ]);
+    let clock = long();
+    let sink = Sink::new().answering([Delivery::Applied, Delivery::TimedOut]);
+    Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert_eq!(
+        *sink.order.borrow(),
+        [
+            vec![key_of(&draining_book(2, None, &prompt("p1")))],
+            ids_of(&prompt("p1")),
+            ids_of(&prompt("p2")),
+        ]
+        .concat()
+    );
 }

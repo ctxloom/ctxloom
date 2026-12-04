@@ -1114,6 +1114,7 @@ fn an_outbox_draining_fact_is_recorded_on_a_live_session_once() {
     let fact = RecordOutboxDraining {
         entries: 3,
         oldest: Some(oldest()),
+        first_key: "k1".to_string(),
     };
     let key = "outbox-draining:r:k1";
     let mut session = Session::minted();
@@ -1170,6 +1171,7 @@ fn outbox_facts_fold_into_the_sessions_outbox_phase() {
         RecordOutboxDraining {
             entries: 3,
             oldest: Some(oldest()),
+            first_key: "k1".to_string(),
         },
         "outbox-draining:r:k1",
     );

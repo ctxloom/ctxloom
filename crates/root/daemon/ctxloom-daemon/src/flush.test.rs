@@ -114,6 +114,16 @@ fn id(name: &str, event: &HookEvent) -> String {
     observe(event)[0].external_id(&id_of(name))
 }
 
+/// `delivered`, the capture facts one flush of `name`'s hold sent, as its
+/// stream records them: the outbox signal's "draining" first, keyed by the
+/// first, and its "flushed" last, keyed by the last.
+fn signalled(name: &str, delivered: Vec<String>) -> Vec<String> {
+    let root = root_of(name).hyphenated().to_string();
+    let draining = format!("outbox-draining:{root}:{}", delivered[0]);
+    let flushed = format!("outbox-flushed:{root}:{}", delivered[delivered.len() - 1]);
+    [vec![draining], delivered, vec![flushed]].concat()
+}
+
 /// The external ids of the facts `name`'s stream recorded, in order.
 async fn recorded(edge: &TheEdge, name: &str) -> Vec<String> {
     edge.events(&cover_of(name), 0)
@@ -208,9 +218,12 @@ async fn a_command_delivers_every_sessions_hold_in_held_order() {
     );
     assert_eq!(
         recorded(&edge, ONE).await,
-        vec![id(ONE, &prompt("p1")), id(ONE, &turn_end("p1"))]
+        signalled(ONE, vec![id(ONE, &prompt("p1")), id(ONE, &turn_end("p1"))])
     );
-    assert_eq!(recorded(&edge, TWO).await, vec![id(TWO, &prompt("q1"))]);
+    assert_eq!(
+        recorded(&edge, TWO).await,
+        signalled(TWO, vec![id(TWO, &prompt("q1"))])
+    );
     assert!(held.sessions().unwrap().is_empty(), "no hold is left");
 }
 
@@ -240,10 +253,13 @@ async fn a_gap_is_delivered_in_its_place() {
         .unwrap();
     assert_eq!(
         recorded(&edge, ONE).await,
-        vec![
-            id(ONE, &prompt("p1")),
-            format!("hook:gap:{}", id(ONE, &turn_end("p1")))
-        ]
+        signalled(
+            ONE,
+            vec![
+                id(ONE, &prompt("p1")),
+                format!("hook:gap:{}", id(ONE, &turn_end("p1")))
+            ]
+        )
     );
 }
 
@@ -371,10 +387,13 @@ async fn two_commands_at_once_one_flushes_a_hold_the_other_skips_it() {
         lefts(&flushed),
         vec![(roots[0], Left::Nothing), (roots[1], Left::Nothing)]
     );
-    assert_eq!(recorded(&edge, first).await, vec![id(first, &prompt("p1"))]);
+    assert_eq!(
+        recorded(&edge, first).await,
+        signalled(first, vec![id(first, &prompt("p1"))])
+    );
     assert_eq!(
         recorded(&edge, second).await,
-        vec![id(second, &prompt("q1"))]
+        signalled(second, vec![id(second, &prompt("q1"))])
     );
     assert!(held.sessions().unwrap().is_empty());
 }
@@ -585,7 +604,7 @@ async fn the_starts_flush_delivers_the_judged_sessions_hold_alone() {
     );
     assert_eq!(
         recorded(&edge, ONE).await,
-        [id(ONE, &prompt("p1")), id(ONE, &turn_end("p1"))]
+        signalled(ONE, vec![id(ONE, &prompt("p1")), id(ONE, &turn_end("p1"))])
     );
     assert!(
         recorded(&edge, TWO).await.is_empty(),

@@ -54,10 +54,14 @@ message RecordOutboxDraining {
     emits: ["ctxloom.sessions.v1.OutboxDraining"]
   };
 
-  // How many records the batch holds.
+  // How many records the batch holds that the flusher will deliver (those
+  // the serving daemon is up to date for).
   uint32 entries = 1;
   // The oldest of them was held at this instant; absent when unknown.
   optional google.protobuf.Timestamp oldest = 2;
+  // The first key it delivers: the other half of the fact's own key, so a
+  // resend of the same batch is a DUPLICATE. Not recorded in the event.
+  string first_key = 3;
 }
 
 message OutboxDraining {

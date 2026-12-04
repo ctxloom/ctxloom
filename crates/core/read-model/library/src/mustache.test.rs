@@ -65,11 +65,13 @@ fn test_a_raw_variable_is_not_escaped() {
     assert!(out.contains("<b>bold</b>"), "{out}");
 }
 
-// html/template's escaper, which cbroglie/mustache uses for {{name}}
+// The output is Markdown, not HTML: a plain `{{name}}` is substituted as the
+// variable's own text, so an `&` or a `<` in it is not turned into an entity.
 #[test]
-fn test_a_plain_variable_is_html_escaped() {
-    let (out, _) = run("{{name}}", &[("name", "A&B <c> \"d\" 'e'")]);
-    assert_eq!(out, "A&amp;B &lt;c&gt; &#34;d&#34; &#39;e&#39;");
+fn test_a_plain_variable_is_not_html_escaped() {
+    let value = "A&B <c> \"d\" 'e'";
+    let (out, _) = run("{{name}}", &[("name", value)]);
+    assert_eq!(out, value);
 }
 
 // TestSubstituteVariables_NestedSectionWithVariables
@@ -269,7 +271,7 @@ fn test_the_tag_spellings() {
     for odd in ["{{=<% %>}}", "{{=a=}}"] {
         let (out, warnings) = run(odd, &x);
         assert_eq!(warnings, [format!("undefined variable: {odd}")], "{odd}");
-        assert!(out.starts_with("{{=") || out.contains("&lt;"), "{out}");
+        assert!(out.starts_with("{{="), "{out}");
     }
 }
 

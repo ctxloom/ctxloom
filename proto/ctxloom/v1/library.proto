@@ -1231,47 +1231,6 @@ message DistillFragmentResponse {
   repeated Notice notices = 92;
 }
 
-// `fragment draft-premise` (the distill step's).
-message DraftFragmentPremiseRequest {
-  // The Fragment whose premise to draft, by its resource name.
-  string name = 1 [(google.api.field_behavior) = REQUIRED];
-  // The client's id for this write (AIP-155), sent again unchanged on the one
-  // retry (API Q13).
-  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
-  // The preview (AIP-163): what the write would do and the needs a person
-  // must answer first, applying nothing.
-  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
-  // Moved into `caller` (owner, 2026-11-18).
-  reserved 94, 96, 97;
-  reserved "env", "globals", "cwd";
-  // The client's working context (needs.proto), as every request made on a
-  // user's behalf carries it (owner, 2026-11-18).
-  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// What `fragment draft-premise` did.
-message DraftFragmentPremiseResponse {
-  // The Fragment with its premise drafted (on a preview, as it would be).
-  Fragment fragment = 1;
-  // The file or directory the write's one atomic operation targets (T25).
-  string path = 2;
-  // Whether the write was applied: false on a preview, and printed either way
-  // (OQ-7).
-  optional bool applied = 3;
-  // What the preview would change, one line each.
-  repeated string detail = 4;
-  // The exact command that applies this preview (OQ-8); empty once applied.
-  string apply_command = 5;
-  // On a preview, the needs a person must answer before the apply
-  // (needs.proto); empty once applied.
-  repeated Need needs = 90;
-  // On a preview, the etag of what it was planned against, for the apply to
-  // send back (AIP-154).
-  string etag = 91;
-  // What is said beside the result, each notice its code, args and text.
-  repeated Notice notices = 92;
-}
-
 // `command show <ref>`.
 message GetCommandRequest {
   // The Command to read, by its resource name.

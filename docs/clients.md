@@ -139,7 +139,7 @@ and `api_revision` (an editor's).
 
 **Callerless RPCs** (they take no `Caller`, and no version check): `GetDaemon`,
 `StopDaemon`, `GetProject`, `GetSession`, `ListSessions`, `SearchSessions`,
-`GetTranscript`, `WatchTranscript`, `WatchSession`, `WatchTop`, `ListWorktrees`,
+`GetTranscript`, `WatchSession`, `WatchTop`, `ListWorktrees`,
 `GetRun`, `WatchRun`, `CreateApproval`, `GetApproval`,
 `ListApprovals`, `WaitApproval`, `GetTrust`, `ListTrusts` (the list is
 `CALLERLESS_RPCS` in `workspace.test.rs`, which fails any other RPC that lacks

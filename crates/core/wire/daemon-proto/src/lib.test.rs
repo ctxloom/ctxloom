@@ -159,3 +159,28 @@ fn an_approval_with_the_dropped_agent_field_still_decodes_without_it() {
     assert_eq!(read, current);
     assert_eq!(read.encode_to_vec(), current.encode_to_vec());
 }
+
+// A daemon RPC the daemon never serves advertises a capability it lacks, so
+// the service declares none of these (deleted: nothing served them and
+// nothing called them).
+const DELETED_RPCS: &[&str] = &["WatchTranscript", "DraftFragmentPremise", "ScaffoldConfig"];
+
+#[test]
+fn test_the_service_declares_no_rpc_that_was_deleted_unserved() {
+    let set = crate::descriptors().expect("the descriptor set decodes");
+    let declared: Vec<String> = set
+        .file
+        .iter()
+        .filter(|file| file.package() == "ctxloom.v1")
+        .flat_map(|file| &file.service)
+        .filter(|service| service.name() == "Ctxloom")
+        .flat_map(|service| &service.method)
+        .map(|method| method.name().to_string())
+        .collect();
+    assert!(declared.len() > 100, "read only {} RPCs", declared.len());
+    let still: Vec<&&str> = DELETED_RPCS
+        .iter()
+        .filter(|name| declared.iter().any(|d| d == **name))
+        .collect();
+    assert!(still.is_empty(), "these RPCs are still declared: {still:?}");
+}

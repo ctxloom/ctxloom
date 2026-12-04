@@ -121,8 +121,8 @@ syntax = "proto3";
 // region markers and notes that belong to no element are internal comments,
 // `(-- region ... --)` (step 10 U1, its remainder). Departures are commented
 // exceptions at their site: a write request's `answers` (needs are
-// ctxloom's, API Q2, S38); `WatchTranscript` and `WatchRun` are
-// daemon-folded streams (S44). Write responses carry `needs` (AIP-163
+// ctxloom's, API Q2, S38); `WatchRun` is a
+// daemon-folded stream (S44). Write responses carry `needs` (AIP-163
 // returns the would-be response alone), S38 too.
 //
 // NAMES (S42, owner): user-addressable things are HARPS, minted once and
@@ -252,10 +252,6 @@ service Ctxloom {
   rpc GetTranscript(GetTranscriptRequest) returns (Transcript) {
     option (google.api.method_signature) = "name";
   }
-  // `session transcript watch`: its entries as they are delivered.
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a daemon-folded stream of the resource's lines or events (S44). --)
-  rpc WatchTranscript(WatchTranscriptRequest) returns (stream LogEntry);
   // The terminal wake (owner ruling 2026-11-18): a session's ctxloom MCP
   // server watches its own session for messages that would wake it, and
   // posts the wake on its engine's messaging socket. While a watch is open
@@ -404,8 +400,6 @@ service Ctxloom {
   // `fragment distill`: the `.distilled.md` alone, recording the source's
   // digest (T30); `clear` removes it.
   rpc DistillFragment(DistillFragmentRequest) returns (DistillFragmentResponse);
-  // `fragment draft-premise`: a premise drafted for a fragment.
-  rpc DraftFragmentPremise(DraftFragmentPremiseRequest) returns (DraftFragmentPremiseResponse);
   // `fragment premises`: `projects/{project}/premiseIndex` (a singleton).
   rpc GetPremiseIndex(GetPremiseIndexRequest) returns (PremiseIndex) {
     option (google.api.method_signature) = "name";
@@ -657,7 +651,7 @@ service Ctxloom {
   // notice. Never content. The test build's `ctxloom test watch-library` is
   // its one client. Additive (10c).
   // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a daemon-folded stream of the trees' changes, as WatchTranscript's. --)
+  //     aip.dev/not-precedent: a daemon-folded stream of the trees' changes, as WatchRun's. --)
   rpc WatchLibrary(WatchLibraryRequest) returns (stream LibraryChange);
   // `projects/{project}/sessions/{session}:redeliverContext` (AIP-136; step
   // 10c U13, G6/G7, protos.md §2-§3): asked by a live session's hook at its
@@ -2362,13 +2356,6 @@ message TopLog {
   string session = 1;
   google.protobuf.Timestamp time = 2;
   LogEntry entry = 7;
-}
-
-// `session transcript watch <harp>`.
-message WatchTranscriptRequest {
-  // The Transcript to watch,
-  // `projects/{project}/sessions/{session}/transcript`.
-  string name = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 // One scratch checkout of a session, on its own branch for its agent.

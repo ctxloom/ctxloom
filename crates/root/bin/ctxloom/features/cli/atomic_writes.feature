@@ -100,8 +100,8 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Examples:
         | write                                                         |
         | ctxloom bundle create notes --description "my notes"          |
-        | ctxloom fragment create demo#fragments/rules --body "be kind" |
-        | ctxloom skill create demo#skills/review                       |
+        | ctxloom bundle fragment create demo#fragments/rules --body "be kind" |
+        | ctxloom bundle skill create demo#skills/review                       |
         | ctxloom config set engines.claude-code.command claude-beta    |
 
     Scenario Outline: A write killed at any point of it converges on its one retry, and is recorded once, as ctxloom's
@@ -145,7 +145,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       # new: sidecars inside.
       Given an initialized ctxloom project
       And a bundle "demo" exists
-      When I run "ctxloom skill create demo#skills/review"
+      When I run "ctxloom bundle skill create demo#skills/review"
       Then the command succeeds
       And the skill "review" is the one directory "skills/review" of the bundle "demo", holding its ".meta.yaml"
 
@@ -180,7 +180,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
         """
         changed by hand meanwhile
         """
-      When I run "ctxloom fragment edit demo#fragments/example"
+      When I run "ctxloom bundle fragment edit demo#fragments/example"
       Then the command exits with code 48
       And the refusal is "library-tree-plan-stale"
       And the output contains "fragments/example.md"
@@ -193,7 +193,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Given a ctxloom project with a marker editor
       And a bundle "demo" exists
       And the project's changes are committed
-      When I run "ctxloom fragment edit demo#fragments/example"
+      When I run "ctxloom bundle fragment edit demo#fragments/example"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/fragments/example.md" contains "EDITED-BY-TEST"
 
@@ -207,7 +207,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
         """
         changed by hand meanwhile
         """
-      When I run "ctxloom fragment edit demo#fragments/example"
+      When I run "ctxloom bundle fragment edit demo#fragments/example"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/fragments/example.md" contains "EDITED-BY-TEST"
 
@@ -227,10 +227,10 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       # new: the edit writes the .md only.
       Given an initialized ctxloom project
       And a fragment "rules" in bundle "demo" with a fresh distilled form
-      When I run 'ctxloom fragment edit demo#fragments/rules --body "be kinder"'
+      When I run 'ctxloom bundle fragment edit demo#fragments/rules --body "be kinder"'
       Then the command succeeds
       And only "fragments/rules.md" of the bundle "demo" changed
-      And "ctxloom fragment show demo#fragments/rules" says its distilled form is stale
+      And "ctxloom bundle fragment show demo#fragments/rules" says its distilled form is stale
 
   Rule: A distilled form is used only while it matches its source
 
@@ -259,6 +259,40 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       # changed: owner ruling 2026-11-18, presence not position: the notices hold the code, wherever it is.
       And the output reports "notices[code=library-application-stale-distilled].code" as "library-application-stale-distilled"
 
+    # Ruling 5 (2026-12-03): a command other than `doctor` says its library's
+    # warnings in at most one line, a count and where to see them.
+    Scenario: A dry run over several stale distilled forms says so in one line, not one each
+      # new: ruling 5, a command other than doctor says stale distilled forms in one count line.
+      Given an initialized ctxloom project
+      And a fragment "alpha" in bundle "demo" with a fresh distilled form
+      And a fragment "beta" in bundle "demo" with a fresh distilled form
+      And a fragment "gamma" in bundle "demo" with a fresh distilled form
+      And a profile "dev" with bundle "demo"
+      And the source of "alpha" is edited by hand
+      And the source of "beta" is edited by hand
+      And the source of "gamma" is edited by hand
+      When I run "ctxloom run --dry-run --profile dev --format text hello"
+      Then the command succeeds
+      And the output contains "3 distilled form(s) are stale"
+      And the output contains "ctxloom doctor"
+      And the output does not contain "the distilled form of the fragment"
+
+    Scenario: A one-shot run over several stale distilled forms says so in one line, not one each
+      # new: ruling 5, a command other than doctor says stale distilled forms in one count line.
+      Given an initialized ctxloom project
+      And a fragment "alpha" in bundle "demo" with a fresh distilled form
+      And a fragment "beta" in bundle "demo" with a fresh distilled form
+      And a fragment "gamma" in bundle "demo" with a fresh distilled form
+      And a profile "dev" with bundle "demo"
+      And the source of "alpha" is edited by hand
+      And the source of "beta" is edited by hand
+      And the source of "gamma" is edited by hand
+      And the mock LLM responds "MOCK-REPLY"
+      When I run "ctxloom run --one-shot --profile dev --format text hello"
+      Then the command succeeds
+      And the output contains "3 distilled form(s) are stale"
+      And the output does not contain "the distilled form of the fragment"
+
     Scenario: A distilled form that records no digest is stale
       # new: an older distilled file.
       Given an initialized ctxloom project
@@ -273,7 +307,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Given an initialized ctxloom project
       And a fragment "rules" in bundle "demo" whose distilled form records no source digest
       And a profile "dev" with bundle "demo"
-      When I run "ctxloom fragment distill demo#fragments/rules"
+      When I run "ctxloom bundle fragment distill demo#fragments/rules"
       And I run "ctxloom context assemble --profile dev --format json"
       Then the command succeeds
       And the assembled context holds the distilled form of "rules"
@@ -284,7 +318,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       # new: step 10 G12 (N = 7 days) and L12: the trash is recorded, kept across a restart, then purged.
       Given an initialized ctxloom project
       And a bundle "demo" exists
-      And I run "ctxloom skill create demo#skills/review"
+      And I run "ctxloom bundle skill create demo#skills/review"
       And the project already has the file ".ctxloom/cache/context/assembled.md":
         """
         assembled context
@@ -303,14 +337,14 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Examples:
         | removal                                       | path                                  |
         | ctxloom bundle remove demo --yes              | content/bundles/v2/demo               |
-        | ctxloom skill remove demo#skills/review --yes | content/bundles/v2/demo/skills/review |
-        | ctxloom clean --yes                           | cache/context                         |
+        | ctxloom bundle skill remove demo#skills/review --yes | content/bundles/v2/demo/skills/review |
+        | ctxloom project clean --yes                           | cache/context                         |
 
     Scenario Outline: A sequence that takes something to the trash leaves no trash once it ends
       # new: step 10 G12(a), a sequence's own trash is purged by its last step.
       Given an initialized ctxloom project
       And a bundle "notes" exists
-      And I run "ctxloom bundle export notes exported"
+      And I run "ctxloom bundle export notes --to exported"
       When I run '<command>'
       Then the command succeeds
       And nothing is left under ".ctxloom/state/trash"
@@ -325,7 +359,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Given an initialized ctxloom project
       And a finished session "amber-swift-owl" with a transcript
       And a bundle "notes" exists
-      And I run "ctxloom bundle export notes exported"
+      And I run "ctxloom bundle export notes --to exported"
       When I run '<command>'
       Then the command succeeds
       And nothing is left under ".ctxloom/state/trash"
@@ -393,18 +427,18 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
 
       Examples:
         | command                                | step |
-        | ctxloom materialize --target out --yes | 1    |
-        | ctxloom materialize --target out --yes | 2    |
-        | ctxloom manage uninstall               | 1    |
+        | ctxloom project materialize --to out --yes | 1    |
+        | ctxloom project materialize --to out --yes | 2    |
+        | ctxloom project uninstall --yes               | 1    |
 
     Scenario: Another tool's files are recorded as their command's intent in a project outside git too
       # new: DRAFT (the library is git-free, owner 2026-11-18): U10's unrecorded outside-git fallback is gone; a foreign write is recorded in any directory.
       Given an initialized ctxloom project outside git
-      When I run 'ctxloom materialize --target out --yes'
+      When I run 'ctxloom project materialize --to out --yes'
       Then the command succeeds
       When I run "ctxloom test library-events --format json"
       Then the output reports "events[1].type" as "ChangeIntended"
-      And the output reports "events[1].verb" as "materialize"
+      And the output reports "events[1].verb" as "project materialize"
       And the output reports "events[2].type" as "StepApplied"
 
   Rule: A pull is a sequence of whole trees, then the lock, and a killed pull converges
@@ -414,7 +448,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And a git remote "vendor" serving a ctxloom bundle
-      And I run "ctxloom profile create dev --include origin/demo --include vendor/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo --add-bundle vendor/demo"
       And the daemon will be killed outright <between>
       When I run "ctxloom deps pull"
       And I run "ctxloom deps pull"
@@ -434,7 +468,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And the daemon will be killed outright after every tree is installed, before the lock is written
       And the command's retry is turned off
       When I run "ctxloom deps pull"

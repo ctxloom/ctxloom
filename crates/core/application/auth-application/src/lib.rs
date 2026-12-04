@@ -1,4 +1,4 @@
-//! `ctxloom auth status` (S12), and the rules the doctor's credentials check
+//! The credential report (S12), and the rules the doctor's credentials check
 //! shares with it.
 //!
 //! ctxloom never collects, stores or mints a credential: a run reads the
@@ -30,7 +30,7 @@ const PRIMARY: &str = "primary";
 /// no ctxloom command takes one.
 const CLAUDE_REMEDY: &str = "run `claude setup-token` and export CLAUDE_CODE_OAUTH_TOKEN (or store it in your secret manager)";
 
-/// One row of `auth status`: whether an engine's credential is exported, the
+/// One row of `doctor --check credentials`: whether an engine's credential is exported, the
 /// variable it is read from when it is (never its value), and the fix when it
 /// is not.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
@@ -400,7 +400,7 @@ fn builtin_variables(engine: &str) -> Vec<String> {
 }
 
 /// `d` in the runs catalog's en-US words: the wording a child's run is
-/// refused with, so doctor, `auth status` and init say what the run says
+/// refused with, so doctor, `doctor --check credentials` and init say what the run says
 /// (owner ruling 81).
 struct InRunsWords<'a>(&'a dyn Diagnostic);
 

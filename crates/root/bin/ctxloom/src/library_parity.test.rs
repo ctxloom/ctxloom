@@ -424,7 +424,7 @@ fn unsay_tokens(line: &str) -> String {
 /// owner reworded it (2026-11-12).
 const GO_LOAD_CLAUSE: &str = "Then call the ctxloom\n`assemble_context` tool with the names you chose (the `bundles` argument)\nand follow what it returns.";
 const LOAD_CLAUSE: &str =
-    "Then run\n`ctxloom fragment show <name>` for each name you chose and follow what it\nreturns.";
+    "Then run\n`ctxloom bundle fragment show <name>` for each name you chose and follow what it\nreturns.";
 
 /// A dry run's keys that are compared (D16); the rest print later slices'
 /// surfaces.

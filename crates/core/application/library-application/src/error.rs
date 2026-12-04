@@ -60,9 +60,9 @@ pub enum AppError {
     },
     /// A project with no bundles directory.
     NoBundlesDir,
-    /// A `bundle view` path that is not `<kind>/<name>`.
+    /// A `bundle show` path that is not `<kind>/<name>`.
     ViewPath { cause: Box<RefError> },
-    /// An item a `bundle view` path names that the bundle lacks.
+    /// An item a `bundle show` path names that the bundle lacks.
     ViewMissing { kind: String, name: String },
     /// A kind a bundle cannot show.
     NotViewable { dir: String, path: String },
@@ -98,7 +98,7 @@ pub enum AppError {
     NoBundleNamed { name: String, known: String },
     /// A search with neither a query nor a tag.
     SearchNothing,
-    /// A search `--type` nobody recognizes.
+    /// A search `--kind` nobody recognizes.
     SearchType { value: String },
     /// `search --remote`, until the remotes arrive.
     SearchRemote,
@@ -527,6 +527,9 @@ pub enum Notice {
     /// digest of it (T30, S51): its original was used in its place.
     /// `kind` is `fragment` or `command`.
     StaleDistilled { kind: String, reference: String },
+    /// How many distilled forms a command's read found stale, said in one
+    /// line in place of one each (`ctxloom doctor` lists them in full).
+    StaleDistilledCount { count: String },
     /// An interactive session's TUI is over and the session can be resumed:
     /// its harp names it for `ctxloom run --session <harp>`.
     SessionEnded { harp: String },
@@ -561,6 +564,29 @@ impl Notice {
             text: text.into(),
             remedy: String::new(),
         }
+    }
+
+    /// The notices a command says: every stale distilled form together is
+    /// one [`Notice::StaleDistilledCount`], placed after the others, never a
+    /// line each (`ctxloom doctor` lists them in full). Every command that
+    /// says a library's notices goes through this.
+    pub fn collapse_stale(notices: Vec<Notice>) -> Vec<Notice> {
+        // By code, not by variant: a notice the daemon told arrives as its
+        // code and args (`Notice::Engine`), not as this enum's own variant.
+        let stale_code = Notice::StaleDistilled {
+            kind: String::new(),
+            reference: String::new(),
+        }
+        .code()
+        .to_string();
+        let (stale, mut said): (Vec<_>, Vec<_>) =
+            notices.into_iter().partition(|n| n.code() == stale_code);
+        if !stale.is_empty() {
+            said.push(Notice::StaleDistilledCount {
+                count: stale.len().to_string(),
+            });
+        }
+        said
     }
 }
 
@@ -598,6 +624,7 @@ impl Diagnostic for Notice {
             Notice::UntrustedSetting { .. } => code!("notice-untrusted-setting"),
             Notice::CheckoutLeft { .. } => code!("notice-checkout-left"),
             Notice::StaleDistilled { .. } => code!("stale-distilled"),
+            Notice::StaleDistilledCount { .. } => code!("stale-distilled-count"),
             Notice::SessionEnded { .. } => code!("notice-session-ended"),
             Notice::EnvSecretLiteral { .. } => code!("notice-env-secret-literal"),
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
@@ -705,6 +732,7 @@ impl Diagnostic for Notice {
                 ("kind", kind.as_str().into()),
                 ("reference", reference.as_str().into()),
             ],
+            Notice::StaleDistilledCount { count } => vec![("count", count.as_str().into())],
             Notice::SessionEnded { harp } => vec![("harp", harp.as_str().into())],
             Notice::EnvSecretLiteral { path, file } => vec![
                 ("path", path.as_str().into()),
@@ -819,7 +847,7 @@ fn error_samples() -> Vec<Box<dyn Diagnostic>> {
             expected: s("bundle#fragments/name"),
         }),
         Box::new(AppError::UnsupportedFormat {
-            command: s("fragment show"),
+            command: s("bundle fragment show"),
             format: s("json"),
         }),
         Box::new(AppError::SkillNotFound {
@@ -934,12 +962,12 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             path: s("/home/u/.claude/settings.json"),
         }),
         Box::new(Notice::NoEditor {
-            verb: s("fragment edit"),
+            verb: s("bundle fragment edit"),
             instead: s("give the content with --body"),
             template: false,
         }),
         Box::new(Notice::NoEditor {
-            verb: s("fragment create"),
+            verb: s("bundle fragment create"),
             instead: s("give the content with --body"),
             template: true,
         }),
@@ -980,6 +1008,7 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             kind: s("fragment"),
             reference: s("demo#fragments/rules"),
         }),
+        Box::new(Notice::StaleDistilledCount { count: s("3") }),
         Box::new(runtime_override(library::config::engines::Change::Weakens)),
         Box::new(runtime_override(
             library::config::engines::Change::Strengthens,

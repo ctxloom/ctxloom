@@ -183,7 +183,7 @@ fn test_auth_state_reads_the_source_and_names_the_variable_never_its_value() {
 }
 
 // hand-test 2026-11-10: opencode's built-in keys are optional (rulings 69,
-// 79), so with none exported it needs none, as `auth status` and doctor say;
+// 79), so with none exported it needs none, as `doctor --check credentials` and doctor say;
 // one exported is present by its name; a source the config names is required.
 #[test]
 fn test_opencode_with_no_key_exported_needs_none() {

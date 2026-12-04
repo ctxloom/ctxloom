@@ -10,8 +10,6 @@ pub enum CliFault {
     HelpNotPayload { format: String },
     /// The answer could not be written out.
     Output { ext_err_txt: String },
-    /// A noun the program gave this crate that it does not own.
-    NoSuchCommand { noun: String },
 }
 
 impl fmt::Display for CliFault {
@@ -25,7 +23,6 @@ impl Diagnostic for CliFault {
         match self {
             CliFault::HelpNotPayload { .. } => code!("help-not-payload"),
             CliFault::Output { .. } => code!("output"),
-            CliFault::NoSuchCommand { .. } => code!("no-such-command"),
         }
     }
 
@@ -33,7 +30,6 @@ impl Diagnostic for CliFault {
         match self {
             CliFault::HelpNotPayload { format } => vec![("format", format.as_str().into())],
             CliFault::Output { ext_err_txt } => vec![("ext_err_txt", ext_err_txt.as_str().into())],
-            CliFault::NoSuchCommand { noun } => vec![("noun", noun.as_str().into())],
         }
     }
 }
@@ -53,9 +49,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(CliFault::Output {
             ext_err_txt: "broken pipe".to_string(),
-        }),
-        Box::new(CliFault::NoSuchCommand {
-            noun: "container".to_string(),
         }),
     ]
 }

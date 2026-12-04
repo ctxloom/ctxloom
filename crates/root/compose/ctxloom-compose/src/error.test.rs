@@ -71,6 +71,7 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
         [
             "ctxloom-compose-no-home",
             "ctxloom-compose-real-home-in-test",
+            "ctxloom-compose-bare-root",
             "ctxloom-compose-bad-session",
             "ctxloom-compose-output",
             "ctxloom-compose-no-runtime",

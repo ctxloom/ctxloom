@@ -14,7 +14,7 @@ Feature: Live distillation with a real agent
   Scenario Outline: Distilling a fragment compresses it while preserving the key fact
     Given a real <agent> agent is available
     And a bundle "lore" with a long fragment "rules"
-    When I run "ctxloom fragment distill lore#fragments/rules -f"
+    When I run "ctxloom bundle fragment distill lore#fragments/rules --again"
     Then the command succeeds
     And the distilled fragment "rules" in bundle "lore" is a real compression
     And the distilled fragment "rules" in bundle "lore" preserves the domain
@@ -39,7 +39,7 @@ Feature: Live distillation with a real agent
   Scenario Outline: Distilling a prompt records a compressed rendering
     Given a real <agent> agent is available
     And a bundle "lore" with a long fragment "rules"
-    When I run "ctxloom command distill lore#commands/guidance -f"
+    When I run "ctxloom bundle command distill lore#commands/guidance --again"
     Then the command succeeds
     And the bundle "lore" records a distillation
 
@@ -63,7 +63,7 @@ Feature: Live distillation with a real agent
   Scenario Outline: Distilling a whole bundle distills its fragment
     Given a real <agent> agent is available
     And a bundle "lore" with a long fragment "rules"
-    When I run "ctxloom bundle distill .ctxloom/content/bundles/v2/lore/bundle.yaml -f"
+    When I run "ctxloom bundle distill .ctxloom/content/bundles/v2/lore/bundle.yaml --again"
     Then the command succeeds
     And the distilled fragment "rules" in bundle "lore" is a real compression
     And the distilled fragment "rules" in bundle "lore" preserves the domain

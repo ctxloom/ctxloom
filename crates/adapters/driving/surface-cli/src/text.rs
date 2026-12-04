@@ -2,105 +2,20 @@
 
 use std::io::{self, Write};
 
-use setup_application::{
-    CheckReport, GitignoreReport, HooksList, InstallPlan, InstallReport, MaterializeDiff,
-    MaterializeResult, UninstallReport,
-};
+use setup_application::{HooksList, MaterializeDiff, MaterializeResult, UninstallReport};
 
-pub(crate) fn install(w: &mut dyn Write, report: &InstallReport) -> io::Result<()> {
-    if report.initialized {
-        writeln!(w, "Initialized ctxloom directory: {}", report.app_dir)?;
+pub(crate) fn uninstall(
+    w: &mut dyn Write,
+    report: &UninstallReport,
+    applied: bool,
+) -> io::Result<()> {
+    let verb = if applied { "Removed" } else { "Would remove" };
+    writeln!(w, "{verb} ctxloom harness from: {:?}", report.backends)?;
+    writeln!(w, "{}", report.note)?;
+    if !applied {
+        writeln!(w, "Nothing was removed. Pass --yes to remove it.")?;
     }
-    writeln!(
-        w,
-        "{}: {}/.gitignore",
-        report.gitignore_status, report.app_dir
-    )?;
-    match report.pull.status.as_str() {
-        "skipped" => writeln!(
-            w,
-            "Dependencies were not pulled (--no-pull); run 'ctxloom deps pull' to install them."
-        )?,
-        "pulled" if report.pull.installed > 0 => {
-            writeln!(w, "Pulled {} dependencies", report.pull.installed)?;
-        }
-        "failed" => writeln!(
-            w,
-            "The dependency pull failed ({}); 'ctxloom deps pull' retries.",
-            report.pull.error
-        )?,
-        _ => {}
-    }
-    writeln!(
-        w,
-        "No engine file was written: a `ctxloom run` session delivers ctxloom's hooks and MCP server into its own session home. An engine launched directly here gets neither."
-    )
-}
-
-pub(crate) fn plan(w: &mut dyn Write, plan: &InstallPlan) -> io::Result<()> {
-    writeln!(w, "manage install would:")?;
-    if plan.ctxloom_dir_exists {
-        writeln!(w, "  - reuse existing .ctxloom: {}", plan.ctxloom_dir)?;
-    } else {
-        writeln!(
-            w,
-            "  - scaffold .ctxloom: {} (engine: {})",
-            plan.ctxloom_dir, plan.engine
-        )?;
-    }
-    writeln!(w, "  - update .gitignore: {}", plan.gitignore)?;
-    writeln!(w, "  - write no engine file: hooks, MCP and statusline reach an engine through a `ctxloom run` session's own home")
-}
-
-pub(crate) fn uninstall(w: &mut dyn Write, report: &UninstallReport) -> io::Result<()> {
-    writeln!(w, "Removed ctxloom harness from: {:?}", report.backends)?;
-    writeln!(w, "{}", report.note)
-}
-
-pub(crate) fn gitignore(w: &mut dyn Write, report: &GitignoreReport) -> io::Result<()> {
-    if report.nested_written {
-        writeln!(
-            w,
-            "Wrote {} (ctxloom's private-state rules; commit it)",
-            report.nested_path
-        )
-    } else {
-        writeln!(
-            w,
-            "No change: {} already matches ctxloom's private-state rules",
-            report.nested_path
-        )
-    }
-}
-
-pub(crate) fn check(w: &mut dyn Write, report: &CheckReport) -> io::Result<()> {
-    writeln!(w, "Project: {}", report.work_dir)?;
-    // The config's word for it (`config.statusline: ctxloom|none`, rulings
-    // 59 and 60), never a boolean.
-    let statusline = if report.manage_statusline {
-        "ctxloom"
-    } else {
-        "none"
-    };
-    writeln!(w, "Statusline (HUD): {statusline}\n")?;
-    for b in &report.backends {
-        if !b.settings_exists {
-            writeln!(w, "  {}: not configured", b.backend)?;
-            continue;
-        }
-        writeln!(
-            w,
-            "  {}: hooks={} statusline={} mcp={}",
-            b.backend, b.hooks_present, b.status_line, b.mcp_present
-        )?;
-    }
-    if !report.surfaces.is_empty() {
-        writeln!(w, "\nMaterialized surfaces:")?;
-        for s in &report.surfaces {
-            writeln!(w, "  {} ({}): {}", s.route, s.backend, s.status)?;
-        }
-    }
-    writeln!(w)
+    Ok(())
 }
 
 pub(crate) fn hooks(w: &mut dyn Write, list: &HooksList) -> io::Result<()> {

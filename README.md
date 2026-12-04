@@ -6,7 +6,7 @@ with architect review of each piece as it is ported.
 ## Notes on using it
 
 These cover behaviour a command's `-h` does not spell out. Each was run
-against a built binary in a fresh `HOME` and `CTXLOOM_HOME`, except where a
+against a built binary in a fresh `HOME` and `CTXLOOM_DATA_DIR`, except where a
 line says it is pinned by a test.
 
 ### The library needs no git
@@ -94,15 +94,15 @@ agent run is refused (no token in the environment), it is a warning, not a
 failure, and its fix names the variables to export (for claude-code, `claude
 setup-token` makes `CLAUDE_CODE_OAUTH_TOKEN`).
 
-### Moving a project's seal key: `ctxloom key`
+### Moving a project's seal key: `ctxloom project key`
 
 A project's seal key is what its sealed credentials open with; ctxloom makes
 it when it is first needed and keeps it under its home, never in the project.
 To carry it to another machine:
 
 ```
-ctxloom key export [--project P] <file>    # writes a NEW file, mode 0600
-ctxloom key import [--project P] <file>    # installs it where the project has none
+ctxloom project key export [--root R] <file>    # writes a NEW file, mode 0600
+ctxloom project key import [--root R] <file>    # installs it where the project has none
 ```
 
 The daemon reads and writes the file itself, so the key is never printed,
@@ -111,7 +111,7 @@ relative file is taken from the directory you ran the command in. Export
 refuses to overwrite a file and refuses a project that has no key yet. Import
 of the key a project already has changes nothing; a different key is refused.
 
-`ctxloom key import --replace <file>` installs a key over the project's own,
+`ctxloom project key import --replace <file>` installs a key over the project's own,
 after which anything the old key sealed no longer opens. Not available in the
 default `ctxloom` build; this exists only in `ctxloom-purge`.
 

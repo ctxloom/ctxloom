@@ -1,7 +1,7 @@
 daemon-api-contract-refused = the daemon refused with { $ext_err_txt }
 daemon-api-contract-failed = the daemon could not answer: { $ext_err_txt }
 daemon-api-contract-name-invalid = { $name } is not a resource name: { $reason }
-daemon-api-contract-session-not-found = no session is named { $name }
+daemon-api-contract-session-not-found = no session is named { $harp }
 daemon-api-contract-project-not-found = no project is named { $name }
 daemon-api-contract-run-not-found = the daemon hosts no run named { $name }
 daemon-api-contract-unimplemented = the daemon does not serve { $method } yet

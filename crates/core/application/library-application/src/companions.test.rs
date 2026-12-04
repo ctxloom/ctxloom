@@ -109,7 +109,7 @@ fn a_companion_fragment_with_a_premise_is_held_back_and_indexed() {
 }
 
 // Owner ruling of 2026-11-12: the premise index tells the agent to run
-// `ctxloom fragment show <name>` for each name it chose, so a companion's
+// `ctxloom bundle fragment show <name>` for each name it chose, so a companion's
 // name, as the index gives it, is shown too.
 #[test]
 fn a_companion_fragment_is_shown_by_the_name_the_index_gives_it() {
@@ -407,7 +407,7 @@ fn the_premise_index_is_worded_for_the_surface_its_context_rides() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
     let (library, _) = setup(&[AGENT], &companions, &[]);
     let tool = "the ctxloom `context_assemble` tool";
-    let cli = "`ctxloom fragment show <name>`";
+    let cli = "`ctxloom bundle fragment show <name>`";
     let plan = library
         .dry_run(&plain(), &RunRequest::default())
         .result

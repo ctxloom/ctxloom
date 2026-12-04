@@ -8,56 +8,63 @@ mod read {
     #[test]
     fn test_fragment_and_command_list_show_and_premises() {
         // OD-40: `ListFragmentsResponse`; an empty list is `{}`.
-        let fragments = json_of(&["fragment", "list"]);
+        let fragments = json_of(&["bundle", "fragment", "list"]);
         assert_eq!(fragments["fragments"].as_array().unwrap().len(), 4);
         assert_eq!(
             fragments["fragments"][0]["name"],
             "projects/calm-otter/bundles/demo/fragments/ctl"
         );
         assert_eq!(fragments["fragments"][0]["reference"], "demo#fragments/ctl");
-        assert_eq!(json_of(&["fragment"]), fragments);
+        assert_eq!(json_of(&["bundle", "fragment"]), fragments);
         assert_eq!(
-            json_of(&["fragment", "list", "--bundle", "project"]),
+            json_of(&["bundle", "fragment", "list", "--bundle", "project"]),
             serde_json::json!({})
         );
         assert_eq!(
-            go(&["fragment", "list", "--bundle", "nosuch"], JSON, BARE).refused(),
+            go(
+                &["bundle", "fragment", "list", "--bundle", "nosuch"],
+                JSON,
+                BARE
+            )
+            .refused(),
             "library-application-no-bundle-named:48"
         );
-        assert!(text_of(&["fragment", "list"]).starts_with("Fragments (4):\n"));
-        let commands = json_of(&["command", "list"]);
+        assert!(text_of(&["bundle", "fragment", "list"]).starts_with("Fragments (4):\n"));
+        let commands = json_of(&["bundle", "command", "list"]);
         assert_eq!(
             commands["commands"][0]["name"],
             "projects/calm-otter/bundles/demo/commands/review"
         );
         assert_eq!(commands["commands"][0]["reference"], "demo#commands/review");
-        assert_eq!(json_of(&["command"]), commands);
+        assert_eq!(json_of(&["bundle", "command"]), commands);
         assert_eq!(
-            text_of(&["fragment", "show", "demo#fragments/golang"]),
+            text_of(&["bundle", "fragment", "show", "demo#fragments/golang"]),
             "golang\n\nGO-RULES\n"
         );
         assert_eq!(
-            text_of(&["command", "show", "demo#commands/review"]),
+            text_of(&["bundle", "command", "show", "demo#commands/review"]),
             "review\n\nREVIEW-BODY\n"
         );
         assert_eq!(
-            text_of(&["fragment", "show", "demo#fragments/dist", "-d"]),
+            text_of(&["bundle", "fragment", "show", "demo#fragments/dist", "-d"]),
             "# (distilled version)\ndist\n\nshort form\n"
         );
-        assert!(
-            !go(&["fragment", "show", "demo#commands/review"], TEXT, BARE)
-                .refused()
-                .is_empty()
-        );
+        assert!(!go(
+            &["bundle", "fragment", "show", "demo#commands/review"],
+            TEXT,
+            BARE
+        )
+        .refused()
+        .is_empty());
         // The `PremiseIndex` singleton, each entry naming its fragment.
-        let premises = json_of(&["fragment", "premises"]);
+        let premises = json_of(&["bundle", "fragment", "premises"]);
         assert_eq!(premises["name"], "projects/calm-otter/premiseIndex");
         assert_eq!(
             premises["fragments"][0]["fragment"],
             "projects/calm-otter/bundles/demo/fragments/golang"
         );
         assert_eq!(premises["fragments"][0]["premise"], "when editing Go code");
-        assert!(text_of(&["fragment", "premises"])
+        assert!(text_of(&["bundle", "fragment", "premises"])
             .ends_with("- demo#fragments/golang: when editing Go code\n"));
     }
 
@@ -66,7 +73,11 @@ mod read {
     // (an agent's shell runs it off a terminal).
     #[test]
     fn test_an_item_show_answers_an_asked_for_json_and_a_default_text() {
-        let asked = go(&["fragment", "show", "demo#fragments/golang"], JSON, BARE);
+        let asked = go(
+            &["bundle", "fragment", "show", "demo#fragments/golang"],
+            JSON,
+            BARE,
+        );
         let fragment = asked.json();
         assert_eq!(
             fragment["name"],
@@ -79,20 +90,25 @@ mod read {
             degraded: false,
         };
         let ran = go(
-            &["fragment", "show", "demo#fragments/golang"],
+            &["bundle", "fragment", "show", "demo#fragments/golang"],
             by_default,
             BARE,
         );
         assert_eq!(ran.code(), 16);
         assert_eq!(ran.out, "golang\n\nGO-RULES\n");
-        let command = go(&["command", "show", "demo#commands/review"], JSON, BARE).json();
+        let command = go(
+            &["bundle", "command", "show", "demo#commands/review"],
+            JSON,
+            BARE,
+        )
+        .json();
         assert_eq!(
             command["name"],
             "projects/calm-otter/bundles/demo/commands/review"
         );
         assert_eq!(command["body"], "REVIEW-BODY\n");
         let short = go(
-            &["fragment", "show", "demo#fragments/dist", "-d"],
+            &["bundle", "fragment", "show", "demo#fragments/dist", "-d"],
             JSON,
             BARE,
         )
@@ -138,7 +154,13 @@ mod distill {
         let run = "projects/calm-otter/runs/r1";
         let asks = Asks::answering(vec![Box::new(asking(run)), Box::new(())], None);
         let ran = go_served(
-            &["fragment", "distill", "demo#fragments/golang", "-f"],
+            &[
+                "bundle",
+                "fragment",
+                "distill",
+                "demo#fragments/golang",
+                "--again",
+            ],
             JSON,
             BARE,
             &Project,
@@ -162,7 +184,7 @@ mod distill {
         assert!(ran.err.contains("stale-distilled"), "{}", ran.err);
         let asks = Asks::answering(vec![Box::new(asking(run)), Box::new(())], None);
         let ran = go_served(
-            &["fragment", "distill", "demo#fragments/golang"],
+            &["bundle", "fragment", "distill", "demo#fragments/golang"],
             TEXT,
             BARE,
             &Project,
@@ -184,7 +206,7 @@ mod distill {
         let run = "projects/calm-otter/runs/r1";
         let asks = Asks::answering(vec![Box::new(asking(run)), Box::new(())], None);
         let ran = go_served(
-            &["fragment", "distill", "demo#fragments/golang"],
+            &["bundle", "fragment", "distill", "demo#fragments/golang"],
             JSON,
             BARE,
             &Project,
@@ -216,7 +238,7 @@ mod distill {
     fn test_a_distill_whose_run_fails_fails_saying_what_was_said() {
         let asks = Asks::answering(vec![Box::new(asking("projects/calm-otter/runs/r2"))], None);
         let ran = go_served(
-            &["fragment", "distill", "demo#fragments/golang"],
+            &["bundle", "fragment", "distill", "demo#fragments/golang"],
             JSON,
             BARE,
             &Project,
@@ -232,7 +254,7 @@ mod distill {
     fn test_a_distill_that_asks_nothing_follows_no_run() {
         let asks = Asks::answering(vec![Box::new(asking(""))], None);
         let ran = go_served(
-            &["fragment", "distill", "demo#fragments/golang"],
+            &["bundle", "fragment", "distill", "demo#fragments/golang"],
             JSON,
             BARE,
             &Project,
@@ -249,7 +271,7 @@ mod distill {
     // `ctxloom` bundle, so it is refused, as `bundle distill` is.
     #[test]
     fn test_distill_keeps_a_fresh_form_and_fails_without_a_distiller() {
-        let kept = json_of(&["fragment", "distill", "demo#fragments/dist"]);
+        let kept = json_of(&["bundle", "fragment", "distill", "demo#fragments/dist"]);
         assert_eq!(
             kept["fragment"]["name"],
             "projects/calm-otter/bundles/demo/fragments/dist"
@@ -257,11 +279,19 @@ mod distill {
         assert_eq!(kept["applied"], false);
         assert_eq!(kept["detail"], serde_json::json!(["fresh"]));
         assert_eq!(kept["fragment"]["distilled"], "FRESH");
-        assert!(text_of(&["fragment", "distill", "demo#fragments/dist"])
-            .contains("its distilled form matches its source"));
+        assert!(
+            text_of(&["bundle", "fragment", "distill", "demo#fragments/dist"])
+                .contains("its distilled form matches its source")
+        );
         assert_eq!(
             go(
-                &["fragment", "distill", "demo#fragments/dist", "-f"],
+                &[
+                    "bundle",
+                    "fragment",
+                    "distill",
+                    "demo#fragments/dist",
+                    "--again"
+                ],
                 JSON,
                 BARE
             )
@@ -269,11 +299,16 @@ mod distill {
             "library-catalog-bundle-not-found:48"
         );
         assert_eq!(
-            go(&["command", "distill", "demo#commands/review"], JSON, BARE).refused(),
+            go(
+                &["bundle", "command", "distill", "demo#commands/review"],
+                JSON,
+                BARE
+            )
+            .refused(),
             "library-catalog-bundle-not-found:48"
         );
         assert_eq!(
-            go(&["bundle", "distill", "demo", "-f"], JSON, BARE).refused(),
+            go(&["bundle", "distill", "demo", "--again"], JSON, BARE).refused(),
             "library-catalog-bundle-not-found:48"
         );
     }
@@ -290,22 +325,28 @@ mod write {
         let (library, mem) = world();
         mem.set_editor(|_, content| Ok(format!("{content}\nNOTES")));
         assert_eq!(
-            text(&library, &["fragment", "create", "runbook#fragments/deploy"]),
-            "Created bundle \"runbook\"\nCreated fragment \"deploy\" in bundle \"runbook\"\nEdit with: ctxloom fragment edit runbook#fragments/deploy\n"
+            text(&library, &["bundle", "fragment", "create", "runbook#fragments/deploy"]),
+            "Created bundle \"runbook\"\nCreated fragment \"deploy\" in bundle \"runbook\"\nEdit with: ctxloom bundle fragment edit runbook#fragments/deploy\n"
         );
         assert!(mem
             .text("runbook", "fragments/deploy.md")
             .unwrap()
             .ends_with("NOTES"));
         // OD-40: `CreateCommandResponse` and `CreateFragmentResponse`.
-        let doc = json(&library, &["command", "create", "demo#commands/third"]);
+        let doc = json(
+            &library,
+            &["bundle", "command", "create", "demo#commands/third"],
+        );
         assert_eq!(
             doc["command"]["name"],
             "projects/calm-otter/bundles/demo/commands/third"
         );
         assert_eq!(doc["applied"], true);
         assert!(doc.get("bundle_created").is_none(), "{doc}");
-        let doc = json(&library, &["fragment", "create", "fresh#fragments/one"]);
+        let doc = json(
+            &library,
+            &["bundle", "fragment", "create", "fresh#fragments/one"],
+        );
         assert_eq!(doc["bundle_created"], true, "{doc}");
         assert_eq!(
             doc["fragment"]["name"],
@@ -316,21 +357,24 @@ mod write {
     // fragment.feature / command.feature: create, remove, edit
     #[test]
     fn test_fragment_and_command_create_remove_and_edit() {
-        let (library, mem) = world();
+        let (library, _) = world();
         assert_eq!(
-            text(&library, &["fragment", "create", "demo", "testing"]),
-            "Created fragment \"testing\" in bundle \"demo\"\nEdit with: ctxloom fragment edit demo#fragments/testing\n"
+            text(&library, &["bundle", "fragment", "create", "demo", "testing"]),
+            "Created fragment \"testing\" in bundle \"demo\"\nEdit with: ctxloom bundle fragment edit demo#fragments/testing\n"
         );
         assert_eq!(
-            text(&library, &["command", "create", "demo", "second"]),
-            "Created command \"second\" in bundle \"demo\"\nEdit with: ctxloom command edit demo#commands/second\n"
+            text(&library, &["bundle", "command", "create", "demo", "second"]),
+            "Created command \"second\" in bundle \"demo\"\nEdit with: ctxloom bundle command edit demo#commands/second\n"
         );
         assert_eq!(
-            json(&library, &["fragment", "create", "demo", "third"])["fragment"]["name"],
+            json(&library, &["bundle", "fragment", "create", "demo", "third"])["fragment"]["name"],
             "projects/calm-otter/bundles/demo/fragments/third"
         );
         // `DeleteFragmentResponse`: the preview names the fragment.
-        let preview = json(&library, &["fragment", "remove", "demo#fragments/testing"]);
+        let preview = json(
+            &library,
+            &["bundle", "fragment", "remove", "demo#fragments/testing"],
+        );
         assert_eq!(preview["applied"], false);
         assert_eq!(
             preview["fragment"]["name"],
@@ -338,29 +382,50 @@ mod write {
         );
         assert_eq!(
             preview["apply_command"],
-            "ctxloom fragment remove demo#fragments/testing --yes"
+            "ctxloom bundle fragment remove demo#fragments/testing --yes"
         );
         assert_eq!(
-            text(&library, &["fragment", "remove", "demo#fragments/testing"]),
-            "Would remove fragment \"testing\" from bundle \"demo\".\n\nNothing was removed. Re-run with --yes to apply:\n  ctxloom fragment remove demo#fragments/testing --yes\n"
+            text(&library, &["bundle", "fragment", "remove", "demo#fragments/testing"]),
+            "Would remove fragment \"testing\" from bundle \"demo\".\n\nNothing was removed. Re-run with --yes to apply:\n  ctxloom bundle fragment remove demo#fragments/testing --yes\n"
         );
         assert_eq!(
             text(
                 &library,
-                &["fragment", "rm", "demo#fragments/testing", "--yes"]
+                &[
+                    "bundle",
+                    "fragment",
+                    "rm",
+                    "demo#fragments/testing",
+                    "--yes"
+                ]
             ),
             "Removed fragment \"testing\" from bundle \"demo\"\n"
         );
         assert_eq!(
             text(
                 &library,
-                &["command", "remove", "demo#commands/second", "-y"]
+                &["bundle", "command", "remove", "demo#commands/second", "-y"]
             ),
             "Removed command \"second\" from bundle \"demo\"\n"
         );
+        let removed = json(
+            &library,
+            &["bundle", "fragment", "remove", "demo#fragments/third", "-y"],
+        );
+        assert_eq!(removed["applied"], true);
+        assert_eq!(
+            removed["fragment"]["name"],
+            "projects/calm-otter/bundles/demo/fragments/third"
+        );
+    }
+
+    // fragment.feature / command.feature: edit
+    #[test]
+    fn test_fragment_and_command_edit() {
+        let (library, mem) = world();
         mem.set_editor(|_, content| Ok(format!("{content}\nMORE")));
         assert_eq!(
-            text(&library, &["fragment", "edit", "demo#fragments/example", "--no-distill"]),
+            text(&library, &["bundle", "fragment", "edit", "demo#fragments/example", "--no-distill"]),
             "Updated fragment \"example\" in bundle \"demo\"\n\nBundle modified. To publish changes:\n  ctxloom bundle push demo [remote]\n"
         );
         assert!(mem
@@ -369,7 +434,13 @@ mod write {
             .contains("MORE"));
         let ran = run_on(
             &library,
-            &["command", "edit", "demo#commands/review", "--no-distill"],
+            &[
+                "bundle",
+                "command",
+                "edit",
+                "demo#commands/review",
+                "--no-distill",
+            ],
             TEXT,
         );
         assert_eq!(ran.code(), 16);
@@ -381,25 +452,22 @@ mod write {
         );
         mem.set_editor(|_, content| Ok(content.to_string()));
         assert_eq!(
-            text(&library, &["fragment", "edit", "demo#fragments/example"]),
+            text(
+                &library,
+                &["bundle", "fragment", "edit", "demo#fragments/example"]
+            ),
             "No changes made.\n"
         );
         // `UpdateFragmentResponse`: an edit that changed nothing applied
         // nothing.
-        let unchanged = json(&library, &["fragment", "edit", "demo#fragments/example"]);
+        let unchanged = json(
+            &library,
+            &["bundle", "fragment", "edit", "demo#fragments/example"],
+        );
         assert_eq!(unchanged["applied"], false);
         assert_eq!(
             unchanged["fragment"]["name"],
             "projects/calm-otter/bundles/demo/fragments/example"
-        );
-        let removed = json(
-            &library,
-            &["fragment", "remove", "demo#fragments/third", "-y"],
-        );
-        assert_eq!(removed["applied"], true);
-        assert_eq!(
-            removed["fragment"]["name"],
-            "projects/calm-otter/bundles/demo/fragments/third"
         );
     }
 }
@@ -442,15 +510,17 @@ mod asks {
     // (no preview, no editor), Go's placeholder asked for.
     #[test]
     fn test_a_two_word_create_asks_the_daemon_once_for_gos_placeholder() {
-        let (under, fragment) =
-            asked_once::<v1::CreateFragmentRequest>(&["fragment", "create", "demo", "testing"]);
+        let (under, fragment) = asked_once::<v1::CreateFragmentRequest>(&[
+            "bundle", "fragment", "create", "demo", "testing",
+        ]);
         assert_eq!(under, library_api::names::bundle_target("demo").unwrap());
         assert_eq!(fragment.fragment_id, "testing");
         assert!(fragment.placeholder);
         assert!(!fragment.validate_only);
         assert_eq!(fragment.caller_globals().cloned(), degraded());
-        let (_, command) =
-            asked_once::<v1::CreateCommandRequest>(&["command", "create", "demo", "second"]);
+        let (_, command) = asked_once::<v1::CreateCommandRequest>(&[
+            "bundle", "command", "create", "demo", "second",
+        ]);
         assert_eq!(command.command_id, "second");
         assert!(command.placeholder);
         assert!(!command.validate_only);
@@ -480,7 +550,7 @@ mod asks {
             go_served(line, TEXT, BARE, &Project, Some(&asks))
         };
         let edit = run(
-            &["fragment", "edit", "demo#fragments/example"],
+            &["bundle", "fragment", "edit", "demo#fragments/example"],
             Box::new(v1::UpdateFragmentResponse {
                 needs: unlaunched(),
                 ..v1::UpdateFragmentResponse::default()
@@ -488,7 +558,7 @@ mod asks {
         );
         assert!(
             edit.err.contains("no editor could be opened")
-                && edit.err.contains("`ctxloom fragment edit`")
+                && edit.err.contains("`ctxloom bundle fragment edit`")
                 && edit.err.contains("nothing was edited")
                 && edit
                     .err
@@ -497,14 +567,14 @@ mod asks {
             edit.err
         );
         let create = run(
-            &["fragment", "create", "demo#fragments/new"],
+            &["bundle", "fragment", "create", "demo#fragments/new"],
             Box::new(v1::CreateFragmentResponse {
                 needs: unlaunched(),
                 ..v1::CreateFragmentResponse::default()
             }),
         );
         assert!(
-            create.err.contains("`ctxloom fragment create`")
+            create.err.contains("`ctxloom bundle fragment create`")
                 && create.err.contains("the template was stored as it is"),
             "{}",
             create.err
@@ -514,6 +584,7 @@ mod asks {
     #[test]
     fn test_item_reads_carry_distilled_and_the_globals() {
         let (_, command) = asked_once::<v1::GetCommandRequest>(&[
+            "bundle",
             "command",
             "show",
             "--distilled",
@@ -522,6 +593,7 @@ mod asks {
         assert!(command.prefer_distilled);
         assert_eq!(command.caller_globals().cloned(), degraded());
         let (_, fragment) = asked_once::<v1::GetFragmentRequest>(&[
+            "bundle",
             "fragment",
             "show",
             "--distilled",
@@ -529,15 +601,16 @@ mod asks {
         ]);
         assert!(fragment.prefer_distilled);
         assert_eq!(fragment.caller_globals().cloned(), degraded());
-        let (under, index) = asked_once::<v1::GetPremiseIndexRequest>(&["fragment", "premises"]);
+        let (under, index) =
+            asked_once::<v1::GetPremiseIndexRequest>(&["bundle", "fragment", "premises"]);
         assert_eq!(under, "/premiseIndex");
         assert_eq!(index.caller_globals().cloned(), degraded());
-        let commands = asked::<v1::ListCommandsRequest>(&["command", "list"]);
+        let commands = asked::<v1::ListCommandsRequest>(&["bundle", "command", "list"]);
         assert!(!commands.is_empty());
         assert!(commands
             .iter()
             .all(|(_, r)| r.caller_globals().cloned() == degraded()));
-        let fragments = asked::<v1::ListFragmentsRequest>(&["fragment", "list"]);
+        let fragments = asked::<v1::ListFragmentsRequest>(&["bundle", "fragment", "list"]);
         assert!(!fragments.is_empty());
         assert!(fragments
             .iter()

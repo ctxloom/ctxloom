@@ -24,7 +24,7 @@ pub enum MountKind {
     Anchor,
 }
 
-/// Who asked for a mount, as `container check` prints it.
+/// Who asked for a mount, as `doctor --check container` prints it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
     Project,

@@ -52,7 +52,7 @@ pub(crate) fn refresh(
 }
 
 /// An assembly as `context assemble` shows it: its premise index rendered
-/// after its context, at rest (`ctxloom fragment show`); its notices said
+/// after its context, at rest (`ctxloom bundle fragment show`); its notices said
 /// as every read's are, and kept in the message too, so its json carries
 /// them (owner ruling 2026-11-18, night: a stale distilled form's notice).
 pub(crate) fn at_rest(

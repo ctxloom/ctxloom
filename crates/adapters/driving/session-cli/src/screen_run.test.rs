@@ -870,8 +870,8 @@ fn test_the_agent_description_is_read_shown_and_written_from_the_details() {
     );
 }
 
-// Top's title edit and retitle go to the same client calls `session rename`
-// and `session retitle` make (`TopAnswers::title`, `retitle`); Esc writes none.
+// Top's title edit and retitle go to the same client calls `session title`
+// and `session title` make (`TopAnswers::title`, `retitle`); Esc writes none.
 #[test]
 fn test_title_and_retitle_are_asked_of_the_daemon_and_cancelled_by_esc() {
     let script = vec![

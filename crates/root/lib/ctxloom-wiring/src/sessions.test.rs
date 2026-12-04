@@ -70,18 +70,6 @@ fn test_the_nouns_include_session_and_a_hidden_hook() {
     );
 }
 
-// Step 8 U1: `trust` is a noun of its own, shown.
-#[test]
-fn test_the_nouns_include_trust_with_its_list_verb() {
-    let nouns = commands().nouns();
-    let trust = nouns
-        .iter()
-        .find(|n| n.get_name() == super::TRUST_NOUN)
-        .expect("trust");
-    assert!(!trust.is_hide_set());
-    assert!(trust.get_subcommands().any(|v| v.get_name() == "list"));
-}
-
 // A trust is given only on an explicit yes: a bare Enter is a no.
 #[test]
 fn test_only_y_or_yes_is_a_yes_to_trust() {

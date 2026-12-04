@@ -1,4 +1,4 @@
-//! `bundle`: list, show and view, and its writes (B1), each json answer its
+//! `bundle`: list and show, and its writes (B1), each json answer its
 //! AIP resource or method response (OD-40, design §5.1).
 
 use library_application::BundleView;
@@ -13,6 +13,8 @@ pub(crate) fn read(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     match verb {
+        // A bundle's ref (`bundle#kind/name`) shows the one item of it.
+        "show" if text_arg(sub, "name").contains('#') => viewed_by_the_daemon(cx, sub, out, err),
         "show" => {
             // The daemon's read (step 10a U2), its text from the message (D10).
             let request = v1::GetBundleRequest {
@@ -31,7 +33,6 @@ pub(crate) fn read(
                 written
             })
         }
-        "view" => viewed_by_the_daemon(cx, sub, out, err),
         _ => listed_by_the_daemon(cx, out, err),
     }
 }
@@ -58,7 +59,7 @@ fn listed_by_the_daemon(
     )
 }
 
-/// `bundle view <bundle>#<path>`, one item, the daemon's read of its kind
+/// `bundle show <bundle>#<path>`, one item, the daemon's read of its kind
 /// (step 10a U2, owner ruling 2026-11-17): a fragment's or a command's
 /// body, or a skill's, an MCP server's or a profile's fields as YAML, keys
 /// sorted and references short, each rendered from the item's message
@@ -331,10 +332,10 @@ fn edit(
         remove_tags: many(sub, "remove-tag"),
         add_fragments: many(sub, "add-fragment"),
         remove_fragments: many(sub, "remove-fragment"),
-        add_commands: many(sub, "add-prompt"),
-        remove_commands: many(sub, "remove-prompt"),
-        add_mcp_servers: many(sub, "add-mcp"),
-        remove_mcp_servers: many(sub, "remove-mcp"),
+        add_commands: many(sub, "add-command"),
+        remove_commands: many(sub, "remove-command"),
+        add_mcp_servers: many(sub, "add-mcp-server"),
+        remove_mcp_servers: many(sub, "remove-mcp-server"),
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::UpdateBundleRequest::default()
     };
@@ -386,7 +387,7 @@ fn remove(
     )
 }
 
-/// `bundle export <name> <dest-dir>` (or `-o <path>`): the daemon's
+/// `bundle export <name> --to <path>`: the daemon's
 /// `ExportBundle` (step 10b, D2's EXCEPTION): the bundle's tree put in at
 /// her path, below this command's working directory (the request's `cwd`),
 /// whole or not at all and never over what is there. Its text from the
@@ -398,8 +399,7 @@ fn export(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let request = v1::ExportBundleRequest {
-        destination: text_arg(sub, "dest"),
-        output: text_arg(sub, "output"),
+        destination: text_arg(sub, "to"),
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::ExportBundleRequest::default()
     };

@@ -1,4 +1,4 @@
-//! `config create` and `config edit` (Go's `cli/config.go`,
+//! `init`'s scaffold and `config edit` (Go's `cli/config.go`,
 //! `operations.InitializeProject`). They work on the `.ctxloom` under the
 //! working directory and do not load the configuration first: a config that
 //! does not load is the very thing `config edit` is for.
@@ -12,7 +12,7 @@ use crate::agents::ENGINES;
 use crate::error::AppError;
 use crate::project::{Library, Outcome};
 use crate::write::editor::editor_from_env;
-use crate::write::views::{ConfigCreated, ConfigEdited, GitignoreInstalled, ProjectInitialized};
+use crate::write::views::{ConfigEdited, GitignoreInstalled, ProjectInitialized};
 use crate::write::{WriteError, WritePorts};
 
 impl Library {
@@ -22,7 +22,7 @@ impl Library {
             .ok_or_else(|| WriteError::NotWired {}.into())
     }
 
-    /// `manage gitignore install` (step 10c U5): `.ctxloom/.gitignore`
+    /// The `.ctxloom/.gitignore` a re-run of `init` gives (step 10c U5):
     /// written whole through the scaffold when it is not what ctxloom
     /// writes; whether it was, and the `.ctxloom` it is in.
     pub fn gitignore_install(&self) -> Outcome<GitignoreInstalled> {
@@ -51,7 +51,7 @@ impl Library {
     /// through the scaffold when its directory is not there, the config
     /// holding what init was `answered`; a directory that is there is init's
     /// re-run, and nothing is written. No git: the library is git-free.
-    /// The default agent's engine is `engine` (`manage install --engine`),
+    /// The default agent's engine is `engine` (`init --engine`),
     /// claude-code where it is empty; an engine this build does not know
     /// is refused, nothing written.
     pub fn project_init(
@@ -88,40 +88,6 @@ impl Library {
             result,
             notices: Vec::new(),
         }
-    }
-
-    /// `config create [--engine E]`: the config, the default remotes registry,
-    /// the seeded default profile and the nested `.gitignore` of ctxloom's
-    /// private state; it refuses an existing config. It makes no git
-    /// repository (the library is git-free, owner 2026-11-18).
-    pub fn config_create(&self, engine: &str) -> Outcome<ConfigCreated> {
-        Outcome {
-            result: self.created(engine),
-            notices: Vec::new(),
-        }
-    }
-
-    fn created(&self, engine: &str) -> Result<ConfigCreated, AppError> {
-        let scaffold = &self.write_side()?.scaffold;
-        let path = format!("{}/config.yaml", scaffold.app_dir());
-        if scaffold.exists("config.yaml").map_err(AppError::Cause)? {
-            return Err(WriteError::ConfigExists { path }.into());
-        }
-        let engine = if engine.is_empty() {
-            "claude-code"
-        } else {
-            engine
-        };
-        if !ENGINES.contains(&engine) {
-            return Err(WriteError::ConfigEngine {
-                engine: engine.to_string(),
-                valid: ENGINES.join(", "),
-            }
-            .into());
-        }
-        let files = scaffold_files(scaffold.as_ref(), scaffold::initial_config(engine))?;
-        scaffold.write(&files).map_err(AppError::Cause)?;
-        Ok(ConfigCreated { path })
     }
 
     /// `config edit`, served (step 10b U3): the config of where it is run

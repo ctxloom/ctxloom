@@ -36,7 +36,7 @@ pub struct Doctor {
     identity: Arc<dyn GitIdentity>,
     auth: Auth,
     /// The user's own `HOME`, where her engine files are (never ctxloom's
-    /// home, which `CTXLOOM_HOME` may put elsewhere); none when unset, and
+    /// home, which `CTXLOOM_DATA_DIR` may put elsewhere); none when unset, and
     /// then none of her files is read.
     user_home: Option<String>,
     version: String,
@@ -145,7 +145,7 @@ impl Doctor {
     }
 
     /// This doctor, asking `unresolved` which agents' runs would be refused
-    /// as planned (the library's, for `AGENTS-b2`).
+    /// as planned (the library's, for `agents-resolve`).
     pub fn reporting_unresolved(self, unresolved: Box<dyn Fn() -> Vec<AgentUnresolved>>) -> Doctor {
         Doctor {
             unresolved: Some(unresolved),

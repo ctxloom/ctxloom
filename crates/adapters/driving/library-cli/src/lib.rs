@@ -342,7 +342,7 @@ pub(crate) fn served<M: Serialize>(
     text: impl FnOnce(&M, &mut dyn Write, &mut Vec<String>) -> io::Result<()>,
 ) -> Result<Exit, Failure> {
     let (message, notices) = read?;
-    let said: Vec<Notice> = notices.iter().map(library_api::reads::said).collect();
+    let said: Vec<Notice> = library_api::reads::said_all(&notices);
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     let json = cx.format == Format::Json && (cx.explicit || !explicit_json);
     let mut notes = Vec::new();
@@ -370,10 +370,7 @@ pub(crate) fn answer_written<M: Serialize>(
     exit: impl FnOnce(&M) -> Exit,
 ) -> Result<Exit, Failure> {
     let mut message = written?;
-    let said: Vec<Notice> = notices(&mut message)
-        .iter()
-        .map(library_api::reads::said)
-        .collect();
+    let said: Vec<Notice> = library_api::reads::said_all(&notices(&mut message));
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     if cx.format == Format::Json {
         api::print(out, &message).map_err(output_failure)?;
@@ -420,7 +417,19 @@ pub fn run(
         .subcommand()
         .filter(|(name, _)| *name == noun)
         .ok_or_else(|| failed(AppError::SearchNothing))?;
+    let (noun, sub) = item_noun(noun, sub);
     dispatch(&cx, noun, sub, out, err)
+}
+
+/// The kind noun and its matches that `bundle fragment|command|skill|mcp-server
+/// <verb>` names, each with the verbs it always had; any other command as it
+/// is. The MCP servers' kind noun is `mcp`.
+pub(crate) fn item_noun<'a>(noun: &'a str, sub: &'a ArgMatches) -> (&'a str, &'a ArgMatches) {
+    match (noun, sub.subcommand()) {
+        ("bundle", Some((kind @ ("fragment" | "command" | "skill"), below))) => (kind, below),
+        ("bundle", Some(("mcp-server", below))) => ("mcp", below),
+        _ => (noun, sub),
+    }
 }
 
 /// The verb of a noun's matches, or its default.
@@ -437,7 +446,7 @@ pub(crate) fn verb<'a>(sub: &'a ArgMatches, default: &'a str) -> (&'a str, &'a A
 /// is its default verb's ([`is_served_read`]).
 pub const SERVED_VERBS: &[(&str, &[&str])] = &[
     ("config", &["show"]),
-    ("bundle", &["list", "show", "view"]),
+    ("bundle", &["list", "show"]),
     ("fragment", &["list", "show", "premises"]),
     ("command", &["list", "show"]),
     ("skill", &["list", "show"]),
@@ -452,11 +461,9 @@ pub const SERVED_VERBS: &[(&str, &[&str])] = &[
 /// (step 10a U2): a verb of [`SERVED_VERBS`] (a bare noun its default's),
 /// `mcp server list|show`, `search`, `loadout`, and `run --dry-run`.
 pub fn is_served_read(noun: &str, sub: &ArgMatches) -> bool {
+    let (noun, sub) = item_noun(noun, sub);
     match noun {
-        "mcp" => matches!(
-            sub.subcommand(),
-            Some(("server", server)) if matches!(verb(server, "list").0, "list" | "show")
-        ),
+        "mcp" => matches!(verb(sub, "list").0, "list" | "show"),
         "search" | "loadout" => true,
         "run" => cli_support::flag(sub, "dry-run"),
         _ => {
@@ -485,25 +492,18 @@ pub const SERVED_WRITES: &[(&str, &[&str])] = &[
     ("command", &["create", "edit", "remove", "distill"]),
     ("config", &["set", "edit"]),
     ("skill", &["create", "remove"]),
-    ("profile", &["create", "edit", "modify", "remove"]),
+    ("profile", &["create", "edit", "remove"]),
     ("agent", &["create", "edit", "remove"]),
     ("companion", &["add", "enable", "disable", "remove"]),
-    ("mcp server", &["set", "edit"]),
+    ("mcp", &["edit"]),
 ];
 
 /// Whether `noun`, given its matches `sub`, is a write the daemon serves
-/// (a verb of [`SERVED_WRITES`]; `mcp`'s are its `server`'s, the table's
-/// `mcp server`).
+/// (a verb of [`SERVED_WRITES`]; a kind noun's are under `bundle`).
 pub fn is_served_write(noun: &str, sub: &ArgMatches) -> bool {
-    let Some((asked, matches)) = sub.subcommand() else {
+    let (noun, sub) = item_noun(noun, sub);
+    let Some((asked, _)) = sub.subcommand() else {
         return false;
-    };
-    let (noun, asked) = match (noun, asked) {
-        ("mcp", "server") => match matches.subcommand() {
-            Some((verb, _)) => ("mcp server", verb),
-            None => return false,
-        },
-        other => other,
     };
     SERVED_WRITES
         .iter()
@@ -580,7 +580,13 @@ pub(crate) fn answer<T>(
     err: &mut dyn Write,
     write: impl FnOnce(T, &mut dyn Write, &mut Vec<String>) -> io::Result<Exit>,
 ) -> Result<Exit, Failure> {
-    say_notices(&outcome.notices, PROG, cx.format, cx.catalog, err);
+    say_notices(
+        &Notice::collapse_stale(outcome.notices),
+        PROG,
+        cx.format,
+        cx.catalog,
+        err,
+    );
     let value = outcome.result.map_err(failed)?;
     let mut inert = Vec::new();
     let code = write(value, out, &mut inert).map_err(output_failure)?;

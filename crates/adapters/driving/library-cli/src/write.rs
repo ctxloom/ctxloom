@@ -184,8 +184,7 @@ pub(crate) fn removal_served<M: RemovalResponse>(
             let again = ask(true, Vec::new(), String::new());
             if let Ok(mut again) = again {
                 let notices = again.notices();
-                let said: Vec<library_application::Notice> =
-                    notices.iter().map(library_api::reads::said).collect();
+                let said: Vec<library_application::Notice> = library_api::reads::said_all(&notices);
                 cli_support::say_notices(&said, crate::PROG, cx.format, cx.catalog, err);
                 if let Some((_, confirm)) = confirm_need(again.needs()) {
                     removal_preview_text(&again, confirm, out).map_err(crate::output_failure)?;

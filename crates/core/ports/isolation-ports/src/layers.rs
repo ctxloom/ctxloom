@@ -21,7 +21,7 @@ pub(crate) mod session;
 pub use git::{git_dirs, GitDirs, GitLayer};
 pub use session::SessionHomeLayer;
 
-/// A layer's name, as a notice and `container check` print it.
+/// A layer's name, as a notice and `doctor --check container` print it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayerName(&'static str);
 
@@ -72,7 +72,7 @@ impl LayerMount {
         self.access
     }
 
-    /// One line, for the launch notice and `container check`.
+    /// One line, for the launch notice and `doctor --check container`.
     pub fn why(&self) -> &str {
         &self.why
     }

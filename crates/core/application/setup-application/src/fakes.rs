@@ -404,7 +404,7 @@ pub(crate) fn world_of(
         ..LibrarySetup::default()
     }
     .fixture();
-    let setup = Setup::new(library, engines, store.clone(), mem.clone(), "/p", "/p")
+    let setup = Setup::new(library, engines, store.clone(), "/p", "/p")
         .with_hook_library(Box::new(DaemonReads(read)));
     World { setup, store, mem }
 }

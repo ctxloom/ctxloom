@@ -461,7 +461,7 @@ fn nothing_moves(out: &mut dyn Write, report: &UpgradeReport) -> io::Result<()> 
     }
 }
 
-/// `deps hold` and `deps unhold`.
+/// `deps hold` and `deps hold --undo`.
 pub fn hold(out: &mut dyn Write, held: &HoldResult) -> io::Result<()> {
     match held.status {
         "held" => writeln!(out, "Held {:?} at its locked SHA.", held.name),

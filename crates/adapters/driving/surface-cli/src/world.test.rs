@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use library_application::fakes::{Mem, Setup as LibrarySetup};
+use library_application::fakes::Setup as LibrarySetup;
 use surface_ports::{
     Claim, Delivered, EngineSurfaces, HookCodec, HookEvent, HookResponse, Inputs, Inspected, Json,
     Kind, Planned, Registry, Released, SurfaceError, SurfaceStore, Wiring,
@@ -282,18 +282,24 @@ pub(crate) fn bundles() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)
 pub(crate) struct World {
     pub setup: Setup,
     pub store: Arc<Store>,
-    pub mem: Arc<Mem>,
 }
 
 /// The use cases over a library of `bundles()` and `config`, with the engines
 /// `claude-code` (every kind) and `mock` (context only).
 pub(crate) fn world(config: &'static str) -> World {
-    let owned = bundles();
+    world_over(config, bundles())
+}
+
+/// `world`, but over `owned` bundles: a test that needs a library of its own.
+pub(crate) fn world_over(
+    config: &'static str,
+    owned: Vec<(&'static str, Vec<(&'static str, &'static str)>)>,
+) -> World {
     let trees: Vec<(&str, Vec<(&str, &str)>)> = owned;
     let slices: Vec<(&str, &[(&str, &str)])> =
         trees.iter().map(|(n, f)| (*n, f.as_slice())).collect();
     let layers = [config];
-    let (library, mem) = LibrarySetup {
+    let (library, _) = LibrarySetup {
         bundles: &slices,
         layers: &layers,
         ..LibrarySetup::default()
@@ -309,6 +315,6 @@ pub(crate) fn world(config: &'static str) -> World {
             rides_launch: false,
         }),
     ]);
-    let setup = Setup::new(library, engines, store.clone(), mem.clone(), "/p", "/p");
-    World { setup, store, mem }
+    let setup = Setup::new(library, engines, store.clone(), "/p", "/p");
+    World { setup, store }
 }

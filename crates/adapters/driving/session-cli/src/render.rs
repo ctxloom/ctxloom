@@ -191,7 +191,7 @@ pub(crate) fn session_text(session: &v1::Session, out: &mut dyn Write) -> io::Re
     Ok(())
 }
 
-/// `session rename`'s answer: the session, its title and whether it changed.
+/// `session title`'s answer: the session, its title and whether it changed.
 #[derive(Serialize)]
 pub(crate) struct TitleDoc {
     harp: String,
@@ -210,7 +210,7 @@ impl TitleDoc {
     }
 }
 
-/// `session retitle`'s answer: the session whose title was asked for again.
+/// `session title`'s answer: the session whose title was asked for again.
 #[derive(Serialize)]
 pub(crate) struct RetitleDoc {
     harp: String,

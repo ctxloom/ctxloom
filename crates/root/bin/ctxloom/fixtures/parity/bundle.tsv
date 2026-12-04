@@ -14,21 +14,18 @@ bundle-show-demo-json	lib	bundle show demo --format json
 bundle-show-demo-text	lib	bundle show demo --format text
 bundle-show-rules-json	lib	bundle show rules --format json
 bundle-show-nosuch	lib	bundle show nosuch
-bundle-show-item-selector	lib	bundle show demo#fragments/testing
-bundle-view-demo	lib	bundle view demo --format json
-bundle-view-fragment	lib	bundle view demo#fragments/testing --format json
-bundle-view-command	lib	bundle view demo#commands/review --format json
-bundle-view-prompts-alias	lib	bundle view demo#prompts/review --format json
-bundle-view-mcp	lib	bundle view demo#mcp/tree-sitter --format json
-bundle-view-skill	lib	bundle view demo#skills/reviewer --format json
-bundle-view-profile	lib	bundle view project#profiles/dev --format json
-bundle-view-distilled	lib	bundle view demo#fragments/dist --distilled --format json
-bundle-view-no-distilled-falls-back	lib	bundle view demo#fragments/testing --distilled --format json
-bundle-view-text-fragment	lib	bundle view demo#fragments/golang --format text
-bundle-view-bad-path	lib	bundle view demo#fragments
-bundle-view-unknown-kind	lib	bundle view demo#widgets/testing
-bundle-view-missing-fragment	lib	bundle view demo#fragments/nope
-bundle-view-nosuch	lib	bundle view nosuch
+bundle-view-fragment	lib	bundle show demo#fragments/testing --format json
+bundle-view-command	lib	bundle show demo#commands/review --format json
+bundle-view-prompts-alias	lib	bundle show demo#prompts/review --format json
+bundle-view-mcp	lib	bundle show demo#mcp/tree-sitter --format json
+bundle-view-skill	lib	bundle show demo#skills/reviewer --format json
+bundle-view-profile	lib	bundle show project#profiles/dev --format json
+bundle-view-distilled	lib	bundle show demo#fragments/dist --distilled --format json
+bundle-view-no-distilled-falls-back	lib	bundle show demo#fragments/testing --distilled --format json
+bundle-view-text-fragment	lib	bundle show demo#fragments/golang --format text
+bundle-view-bad-path	lib	bundle show demo#fragments
+bundle-view-unknown-kind	lib	bundle show demo#widgets/testing
+bundle-view-missing-fragment	lib	bundle show demo#fragments/nope
 # ctxloom-project bundle, adapters/content's tree fixtures, a premised bundle
 gold-bundle-list-json	gold	bundle list --format json
 gold-bundle-list-text	gold	bundle list --format text
@@ -36,8 +33,7 @@ gold-bundle-show-code-quality-json	gold	bundle show code-quality --format json
 gold-bundle-show-code-quality-text	gold	bundle show code-quality --format text
 gold-bundle-show-ctxloom-project-json	gold	bundle show ctxloom-project --format json
 gold-bundle-show-premised-json	gold	bundle show premised --format json
-gold-bundle-view-ctxloom-project	gold	bundle view ctxloom-project --format json
-gold-bundle-view-distilled	gold	bundle view ctxloom-project#fragments/conditional-guidance --distilled --format json
+gold-bundle-view-distilled	gold	bundle show ctxloom-project#fragments/conditional-guidance --distilled --format json
 # Envelope generations 0 to 4 (bundles/upgrade.go envelopeSteps): one model whatever the stamp
 gens-bundle-list-json	gens	bundle list --format json
 gens-bundle-list-text	gens	bundle list --format text

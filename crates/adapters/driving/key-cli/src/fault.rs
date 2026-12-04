@@ -13,8 +13,6 @@ pub enum CliFault {
     /// The file named is relative and the directory it is relative to is not
     /// known.
     NoDirectory { file: String, ext_err_txt: String },
-    /// A noun or verb the program gave this crate that it does not own.
-    NoSuchCommand { noun: String },
 }
 
 impl fmt::Display for CliFault {
@@ -29,7 +27,6 @@ impl Diagnostic for CliFault {
             CliFault::Runtime { .. } => code!("runtime"),
             CliFault::Output { .. } => code!("output"),
             CliFault::NoDirectory { .. } => code!("no-directory"),
-            CliFault::NoSuchCommand { .. } => code!("no-such-command"),
         }
     }
 
@@ -42,7 +39,6 @@ impl Diagnostic for CliFault {
                 ("file", file.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
             ],
-            CliFault::NoSuchCommand { noun } => vec![("noun", noun.as_str().into())],
         }
     }
 }
@@ -66,9 +62,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(CliFault::NoDirectory {
             file: "key.out".to_string(),
             ext_err_txt: "no current directory".to_string(),
-        }),
-        Box::new(CliFault::NoSuchCommand {
-            noun: "key".to_string(),
         }),
     ]
 }

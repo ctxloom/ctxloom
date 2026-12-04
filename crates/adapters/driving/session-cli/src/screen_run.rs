@@ -130,7 +130,7 @@ pub trait TopAnswers {
         Err("a message cannot be sent from here".to_string())
     }
 
-    /// `title` set on `session` (its full name), as `session rename` sets it.
+    /// `title` set on `session` (its full name), as `session title` sets it.
     fn title(&self, _session: &str, _title: &str) -> Result<String, String> {
         Err("a title cannot be set from here".to_string())
     }
@@ -151,7 +151,7 @@ pub trait TopAnswers {
         Err("an agent cannot be described from here".to_string())
     }
 
-    /// `session retitle` of `session` (its full name).
+    /// `session title` of `session` (its full name).
     fn retitle(&self, _session: &str) -> Result<String, String> {
         Err("a session cannot be retitled from here".to_string())
     }

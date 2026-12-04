@@ -20,7 +20,7 @@ Feature: deps — holds, and the tree a pull keeps
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And I run "ctxloom deps hold origin/demo"
       And the remote "origin" advances its bundle
@@ -41,17 +41,17 @@ Feature: deps — holds, and the tree a pull keeps
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And I run "ctxloom deps hold origin/demo"
       And the remote "origin" advances its bundle
       When Alice forces a pull of every reference:
         """
-        ctxloom deps pull --force
+        ctxloom deps pull --reinstall
         """
       Then the command succeeds
       And the file ".ctxloom/lock.yaml" contains "held: true"
-      When I run "ctxloom materialize dev --target out --backend claude-code"
+      When I run "ctxloom project materialize dev --to out --engine claude-code"
       Then the file "out/CLAUDE.md" contains "Demo fragment content."
       And the file "out/CLAUDE.md" does not contain "version two"
 
@@ -59,13 +59,13 @@ Feature: deps — holds, and the tree a pull keeps
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And I run "ctxloom deps hold origin/demo"
       And the remote "origin" advances its bundle
       When Alice releases the freeze:
         """
-        ctxloom deps unhold origin/demo
+        ctxloom deps hold origin/demo --undo
         """
       Then the command succeeds
       When I run "ctxloom deps upgrade --yes --format text"

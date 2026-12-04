@@ -612,12 +612,12 @@ fn test_an_item_show_says_a_stale_distilled_form() {
         (
             "demo#fragments/x",
             Stale,
-            Some("distilled: stale (run `ctxloom fragment distill demo#fragments/x`)"),
+            Some("distilled: stale (run `ctxloom bundle fragment distill demo#fragments/x`)"),
         ),
         (
             "demo#commands/x",
             Stale,
-            Some("distilled: stale (run `ctxloom command distill demo#commands/x`)"),
+            Some("distilled: stale (run `ctxloom bundle command distill demo#commands/x`)"),
         ),
         ("demo#fragments/x", Fresh, None),
     ] {
@@ -714,11 +714,11 @@ fn test_a_skill_listing_says_why_it_is_empty() {
         .starts_with("No skills found in bundle \"demo\".\nSkills exist in other bundles"));
     assert_eq!(
         say("demo", 0),
-        "No skills found.\nCreate one with: ctxloom skill create <bundle> <name>\n"
+        "No skills found.\nCreate one with: ctxloom bundle skill create <bundle> <name>\n"
     );
     assert_eq!(
         say("", 3),
-        "No skills found.\nCreate one with: ctxloom skill create <bundle> <name>\n"
+        "No skills found.\nCreate one with: ctxloom bundle skill create <bundle> <name>\n"
     );
 }
 

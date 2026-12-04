@@ -47,8 +47,54 @@ fn piped_prompt() -> Option<String> {
     let stdin = std::io::stdin();
     (!stdin.is_terminal()).then(|| std::io::read_to_string(stdin).unwrap_or_default())
 }
+/// The dependency pull `init` ends with, over the dependency use cases.
+struct InitPulls<'a>(&'a Rc<Deps>);
+
+impl setup_cli::Pulling for InitPulls<'_> {
+    fn pull(&self) -> Result<u64, String> {
+        use setup_application::Puller as _;
+        crate::compose::DepsPuller(Rc::clone(self.0)).pull()
+    }
+}
+/// The noun the project verbs of every crate are assembled under.
+pub(crate) const PROJECT_NOUN: &str = "project";
 /// The nouns the surface commands own outright.
-const SURFACE_NOUNS: [&str; 3] = ["manage", "materialize", "util"];
+const SURFACE_NOUNS: [&str; 1] = ["util"];
+
+/// `project`'s verbs in the order a person reaches for them.
+const PROJECT_VERBS: [&str; 8] = [
+    "list",
+    "trust",
+    "materialize",
+    "clean",
+    "uninstall",
+    "hooks",
+    "statusline",
+    "key",
+];
+
+/// `project`: the verbs about the project itself, each from the crate that
+/// owns it.
+fn project_noun() -> Command {
+    let mut verbs: Vec<Command> = session_cli::project_verbs()
+        .into_iter()
+        .chain(surface_cli::project_verbs())
+        .chain(setup_cli::project_verbs())
+        .chain(key_cli::project_verbs())
+        .collect();
+    verbs.sort_by_key(|verb| {
+        PROJECT_VERBS
+            .iter()
+            .position(|name| *name == verb.get_name())
+    });
+    ctxloom_cli::shaped(verbs.into_iter().fold(
+        Command::new(PROJECT_NOUN).about(
+            "This project: who trusts it, what ctxloom delivered into it, its cache and its seal key",
+        ),
+        Command::subcommand,
+    ))
+}
+
 /// `setup`, its hooks reading the library and their contexts through the
 /// daemon, as the client stamped `stamp` (a hook process's own setup).
 pub fn with_hook_clients(setup: Setup, wiring: &Wiring, stamp: &str) -> Setup {
@@ -168,10 +214,10 @@ impl Commands {
     }
 }
 impl Commands {
-    /// A setup command: `auth`, `clean`, `doctor` or `init`.
+    /// A setup command: `project clean`, `doctor` or `init`.
     fn setup(
         &mut self,
-        noun: &str,
+        path: &[&str],
         call: &Call<'_>,
         catalog: &Catalog,
         out: &mut dyn Write,
@@ -192,8 +238,11 @@ impl Commands {
             flags: &call.globals,
         };
         let cleaning = crate::library::DaemonServed::new(Arc::clone(&env), stamp.clone());
+        let pulling = InitPulls(&wired.deps);
         let uses = setup_cli::UseCases {
             auth: &wired.setup.auth,
+            pulling: &pulling,
+            engines: library_application::ENGINES,
             cleaning: &cleaning,
             reading: &cleaning,
             globals: library_api::reads::globals_of(&call.globals),
@@ -206,7 +255,7 @@ impl Commands {
         };
         // `init` names the project it set up (owner rulings 2026-11-13 and
         // 14), as the daemon named it (step 10c U6: `Initializing`).
-        setup_cli::run(&uses, noun, call, catalog, out, err)
+        setup_cli::run(&uses, path, call, catalog, out, err)
     }
 }
 impl Extension for Commands {
@@ -217,11 +266,6 @@ impl Extension for Commands {
                 if noun.get_name() == "run" {
                     return run_cli::with_one_shot(noun);
                 }
-                // ctxloom's own MCP server, hidden, beside the library's
-                // `mcp server` listing (slice 3, T20).
-                if noun.get_name() == crate::mcp::NOUN {
-                    return noun.subcommand(mcp_server::verb());
-                }
                 if noun.get_name() != "bundle" {
                     return noun;
                 }
@@ -230,11 +274,19 @@ impl Extension for Commands {
                     .fold(noun, |noun, verb| noun.subcommand(verb))
             })
             .collect();
+        // ctxloom's own MCP server, hidden plumbing an engine starts (slice 3,
+        // T20): the one verb of `mcp`.
+        nouns.push(ctxloom_cli::shaped(
+            Command::new(crate::mcp::NOUN)
+                .about("ctxloom's own MCP server (an engine starts it)")
+                .hide(true)
+                .subcommand(mcp_server::verb()),
+        ));
         nouns.extend(deps_cli::nouns());
         nouns.extend(surface_cli::nouns());
         nouns.extend(setup_cli::nouns());
         nouns.extend(container_cli::nouns());
-        nouns.extend(crate::keys::nouns());
+        nouns.push(project_noun());
         nouns.extend(sessions::nouns());
         nouns.push(crate::daemon::cli::noun());
         #[cfg(feature = "test-support")]
@@ -262,10 +314,10 @@ impl Extension for Commands {
                 .map(String::as_str),
         )
         .map_err(|e| Failure::new(e, cli_support::Exit::REFUSED))?;
-        self.env = crate::root_flag::home_dir_applied(
+        self.env = crate::root_flag::data_dir_applied(
             &self.env,
             call.matches
-                .try_get_one::<String>("home_dir")
+                .try_get_one::<String>("data_dir")
                 .ok()
                 .flatten()
                 .map(String::as_str),
@@ -303,6 +355,45 @@ impl Extension for Commands {
     }
 }
 impl Commands {
+    /// `project <verb>`: each verb run by the crate that owns it.
+    fn project(
+        &mut self,
+        call: &Call<'_>,
+        catalog: &Catalog,
+        out: &mut dyn Write,
+        err: &mut dyn Write,
+    ) -> Result<Exit, Failure> {
+        let project = call
+            .matches
+            .subcommand_matches(PROJECT_NOUN)
+            .unwrap_or_else(|| unreachable!("the line named {PROJECT_NOUN}"));
+        // A bare noun lists.
+        let Some((verb, args)) = project.subcommand() else {
+            return self.trusted(call, catalog, out, err);
+        };
+        match verb {
+            "list" => self.trusted(call, catalog, out, err),
+            "trust" => self.trust(args, call, catalog, out, err),
+            "key" => self.key(call, out),
+            "clean" => self.setup(&[PROJECT_NOUN, verb], call, catalog, out, err),
+            _ => {
+                let env = Arc::clone(&self.env);
+                let version = self.version.clone();
+                let wired = self.wired().map_err(|e| Failure::new(e, Exit::FAILED))?;
+                let foreign = crate::library::DaemonServed::new(env, version);
+                surface_cli::run(
+                    &wired.surface,
+                    &foreign,
+                    &[PROJECT_NOUN, verb],
+                    call,
+                    catalog,
+                    out,
+                    err,
+                )
+            }
+        }
+    }
+
     /// The nouns about ctxloom's own process (the test commands, the daemon,
     /// the MCP server), answered before any project is looked at;
     /// `None` for every other noun.
@@ -365,11 +456,8 @@ impl Commands {
         if noun == "container" {
             return crate::isolation::container(&self.env, &self.version, call, catalog, out);
         }
-        if noun == crate::keys::NOUN {
-            return self.key(call, out);
-        }
-        if noun == sessions::TRUST_NOUN {
-            return self.trust(call, catalog, out, err);
+        if noun == PROJECT_NOUN {
+            return self.project(call, catalog, out, err);
         }
         if noun == sessions::TOP_NOUN {
             return self.top(call, catalog, out, err);
@@ -388,7 +476,7 @@ impl Commands {
             return self.hook(&input, call, catalog, out, err);
         }
         if SETUP_NOUNS.contains(&noun) {
-            return self.setup(noun, call, catalog, out, err);
+            return self.setup(&[noun], call, catalog, out, err);
         }
         let verb = call
             .matches
@@ -412,7 +500,7 @@ impl Commands {
         }
         if SURFACE_NOUNS.contains(&noun) {
             let foreign = crate::library::DaemonServed::new(Arc::clone(&env), version.clone());
-            return surface_cli::run(&wired.surface, &foreign, noun, call, catalog, out, err);
+            return surface_cli::run(&wired.surface, &foreign, &[noun], call, catalog, out, err);
         }
         let ours =
             OWN_NOUNS.contains(&noun) || (noun == "bundle" && deps_cli::is_bundle_verb(&verb));
@@ -436,3 +524,7 @@ impl Commands {
 #[cfg(test)]
 #[path = "commands.test.rs"]
 pub mod tests;
+
+#[cfg(test)]
+#[path = "help_surface.test.rs"]
+mod help_surface;

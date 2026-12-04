@@ -89,7 +89,7 @@ pub const EN_US: (&str, &str) = (
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![Box::new(ReclaimError::BadAge {
-        flag: "--purge-older-than".to_string(),
+        flag: "--older-than".to_string(),
         value: "soon".to_string(),
         cause: DurationError::Malformed {
             text: "soon".to_string(),

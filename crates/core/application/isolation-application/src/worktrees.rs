@@ -1,4 +1,4 @@
-//! `session worktrees list|purge`: the scratch checkouts a session left
+//! `session worktrees list` (and the removal `session remove` makes of them): the scratch checkouts a session left
 //! behind, each classified against its owning SESSION's liveness lock.
 //!
 //! Go: `isolation.ClassifyOrphanedWorktrees` and `ReapWorktrees` (release/0.7).

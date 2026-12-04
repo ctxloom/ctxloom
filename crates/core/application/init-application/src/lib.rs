@@ -8,7 +8,7 @@
 //! from her answers ([`companions`], D2), the setup interview's mechanism
 //! ([`interview`]: on a terminal, the interview and the offer to restart
 //! into the configured session) and `init prompt`'s body ([`prompt`]).
-//! No git is asked or run for init, nor for `config create`: the library
+//! No git is asked or run for init, nor for `init`: the library
 //! is git-free (owner, 2026-11-18).
 //!
 //! NOT BUILT: the interview's own questions (the engine asks them). The

@@ -1673,7 +1673,7 @@ fn test_m_asks_for_the_text_then_the_delivery_and_defaults_to_wake() {
     assert!(!screen.prompting());
 }
 
-// Top's `t` asks for a title, and Enter sends it as `session rename` does.
+// Top's `t` asks for a title, and Enter sends it as `session title` does.
 #[test]
 fn test_t_asks_for_a_title_and_enter_sets_it() {
     let mut screen = selected_moth();

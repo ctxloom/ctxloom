@@ -245,7 +245,7 @@ fn test_every_write_to_a_built_in_bundle_is_refused_and_writes_nothing() {
 #[test]
 fn test_a_built_in_bundle_exports_its_shipped_files() {
     let (library, mem) = world(&[]);
-    let done = ok(library.bundle_export(&plain(), "ctxloom", "out", ""));
+    let done = ok(library.bundle_export(&plain(), "ctxloom", "out"));
     assert_eq!(done.dest, "out/ctxloom");
     assert_eq!(done.source, "<built-in>/ctxloom/bundle.yaml");
     let paths = mem.user_paths();
@@ -261,7 +261,7 @@ fn test_a_built_in_bundle_exports_its_shipped_files() {
 #[test]
 fn test_an_import_of_a_built_in_name_makes_the_overriding_project_bundle() {
     let (library, mem) = world(&[]);
-    ok(library.bundle_export(&plain(), "ctxloom", "out", ""));
+    ok(library.bundle_export(&plain(), "ctxloom", "out"));
     let imported = ok(library.bundle_import(&plain(), "out/ctxloom", false));
     assert_eq!(imported.dest, "/p/.ctxloom/content/bundles/v2/ctxloom");
     assert_eq!(

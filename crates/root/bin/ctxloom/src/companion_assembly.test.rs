@@ -83,11 +83,12 @@ fn a_registered_companions_fragment_reaches_materialize_and_run() {
     let (project, _stub, _dir) = world(LOADOUT);
     project
         .run(&[
+            "project",
             "materialize",
             "dev",
-            "--target",
+            "--to",
             "out",
-            "--backend",
+            "--engine",
             "claude-code",
         ])
         .succeeds();
@@ -104,11 +105,12 @@ const ITEMS: &str = "run:\n  version: 1.0.0\n  hooks:\n    pre_tool:\n      - co
 fn materialized(project: &Project, flags: &[&str]) {
     let mut args: Vec<&str> = flags.to_vec();
     args.extend([
+        "project",
         "materialize",
         "dev",
-        "--target",
+        "--to",
         "out",
-        "--backend",
+        "--engine",
         "claude-code",
     ]);
     project.run(&args).succeeds();
@@ -145,7 +147,7 @@ fn a_premised_companion_fragment_is_offered_in_the_premise_index_and_delivered_w
         return;
     }
     let (project, _stub, _dir) = world(LOADOUT);
-    let premises = project.run(&["fragment", "premises", "--format", "json"]);
+    let premises = project.run(&["bundle", "fragment", "premises", "--format", "json"]);
     premises.succeeds();
     // OD-40: the `PremiseIndex` names the companion's fragment by its
     // resource name, below the companion's loadout.

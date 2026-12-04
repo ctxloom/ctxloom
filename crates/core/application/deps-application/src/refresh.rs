@@ -2,8 +2,8 @@
 //! settings, commands and skills re-delivered into its engine files.
 //!
 //! That directory is shared by every session and person using the checkout,
-//! so the refresh asks the consent `ctxloom materialize` asks before writing
-//! there: `--yes`. Without it the pull still succeeds, writes no engine file,
+//! so the refresh asks the consent `ctxloom project materialize` asks before writing
+//! there: `--materialize`. Without it the pull still succeeds, writes no engine file,
 //! and names what the refresh would have changed. The delivery itself is a
 //! port ([`ProjectRefresh`]), so that this crate does not depend on the
 //! surfaces it is delivered through: the program's composition wires one.

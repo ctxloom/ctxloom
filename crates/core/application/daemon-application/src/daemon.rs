@@ -2115,7 +2115,7 @@ impl<E: Edge + 'static> Daemon<E> {
     ) -> BTreeMap<String, String> {
         let mut env = sent.clone();
         env.insert(
-            run_ports::HOME_VARIABLE.to_string(),
+            run_ports::DATA_DIR_VARIABLE.to_string(),
             self.place.home.clone(),
         );
         let dir = program

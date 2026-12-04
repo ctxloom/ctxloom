@@ -12,83 +12,73 @@ fn group(name: &'static str, about: &'static str) -> Command {
 
 /// The nouns this adds to the command line.
 pub fn nouns() -> Vec<Command> {
-    vec![manage(), materialize(), util()]
+    vec![util()]
 }
 
-fn manage() -> Command {
-    group("manage", "Install and manage ctxloom's project harness")
-        .subcommand(
-            Command::new("install")
-                .about("Scaffold .ctxloom and git-ignore its private state")
-                .after_help("Examples:\n  ctxloom manage install --engine claude-code")
-                .arg(
-                    Arg::new("engine")
-                        .long("engine")
-                        .value_name("ENGINE")
-                        .help("AI engine to record when scaffolding"),
-                )
-                .arg(
-                    Arg::new("print")
-                        .long("print")
-                        .action(ArgAction::SetTrue)
-                        .help("Print the steps that would run, without executing"),
-                )
-                .arg(
-                    Arg::new("no-pull")
-                        .long("no-pull")
-                        .action(ArgAction::SetTrue)
-                        .help("Skip the dependency pull install ends with; declared dependencies stay uninstalled until 'ctxloom deps pull' runs"),
-                ),
+/// The verbs this adds to the `project` noun, which the program's wiring
+/// assembles from every crate that has one.
+pub fn project_verbs() -> Vec<Command> {
+    vec![materialize(), uninstall(), hooks(), statusline()]
+}
+
+fn yes(help: &'static str) -> Arg {
+    Arg::new("yes")
+        .short('y')
+        .long("yes")
+        .action(ArgAction::SetTrue)
+        .help(help)
+}
+
+fn uninstall() -> Command {
+    Command::new("uninstall")
+        .about("Remove what ctxloom delivered into the project, for every engine")
+        .long_about(
+            "Take back exactly what an at-rest delivery wrote into the project, for every \
+             engine: the empty plan over the ownership record. Without --yes this only \
+             reports what it would remove.",
         )
-        .subcommand(
-            Command::new("uninstall")
-                .about("Remove what ctxloom delivered into the project, for every engine"),
+        .after_help("Examples:\n  ctxloom project uninstall\n  ctxloom project uninstall --yes")
+        .arg(yes("remove what the report shows"))
+}
+
+fn hooks() -> Command {
+    Command::new("hooks")
+        .about("List the hooks that will fire, per event, in their resolved order")
+        .after_help("Examples:\n  ctxloom project hooks\n  ctxloom project hooks --event pre_tool")
+        .arg(
+            Arg::new("event")
+                .long("event")
+                .value_name("EVENT")
+                .help("Report only this lifecycle event"),
         )
-        .subcommand(Command::new("check").about("Show what ctxloom has wired into this project"))
-        .subcommand(
-            group("hooks", "Inspect ctxloom backend hooks")
-                .subcommand(
-                    Command::new("check").about("Show which backends have ctxloom hooks wired in"),
-                )
-                .subcommand(
-                    Command::new("list")
-                        .about("List the hooks that will fire, per event, in their resolved order")
-                        .arg(
-                            Arg::new("event")
-                                .long("event")
-                                .value_name("EVENT")
-                                .help("Report only this lifecycle event"),
-                        )
-                        .arg(
-                            Arg::new("profile")
-                                .long("profile")
-                                .value_name("PROFILE")
-                                .action(ArgAction::Append)
-                                .help("Resolve against these profiles instead of the configured defaults (repeatable)"),
-                        ),
-                ),
+        .arg(
+            Arg::new("profile")
+                .long("profile")
+                .value_name("PROFILE")
+                .action(ArgAction::Append)
+                .help("Resolve against these profiles instead of the configured defaults (repeatable)"),
         )
-        .subcommand(
-            group("statusline", "Enable or disable ctxloom's HUD statusline")
-                .subcommand(
-                    Command::new("install").about("Let ctxloom manage the HUD statusline (default)"),
-                )
-                .subcommand(
-                    Command::new("uninstall")
-                        .about("Stop managing the HUD statusline; keep your own"),
-                ),
+}
+
+fn statusline() -> Command {
+    Command::new("statusline")
+        .about("Let ctxloom manage the HUD statusline (--undo: stop, keeping your own)")
+        .after_help(
+            "Examples:\n  ctxloom project statusline\n  ctxloom project statusline --undo --yes",
         )
-        .subcommand(
-            group("gitignore", "Maintain ctxloom's .gitignore entries").subcommand(
-                Command::new("install").about("Add ctxloom's private-state and transient-artifact ignores"),
-            ),
+        .arg(
+            Arg::new("undo")
+                .long("undo")
+                .action(ArgAction::SetTrue)
+                .help("stop managing the HUD statusline; keep your own"),
         )
+        .arg(yes("apply the removal --undo reports"))
 }
 
 fn materialize() -> Command {
     Command::new("materialize")
         .about("Write the profiles' surfaces at rest, as each engine's native files")
-        .after_help("Examples:\n  ctxloom materialize dev --target out --backend claude-code\n  ctxloom materialize --release --surface commands --target out --backend mock")
+        .after_help("Examples:\n  ctxloom project materialize dev --to out --engine claude-code\n  ctxloom project materialize --release --surface commands --to out --engine mock")
         .arg(
             Arg::new("profiles")
                 .value_name("PROFILE")
@@ -96,8 +86,8 @@ fn materialize() -> Command {
                 .help("The profiles to deliver (the default agent's when none)"),
         )
         .arg(
-            Arg::new("backend")
-                .long("backend")
+            Arg::new("engine")
+                .long("engine")
                 .value_name("ENGINE")
                 .action(ArgAction::Append)
                 .help("Deliver for this engine (repeatable; the configured engines when none)"),
@@ -110,8 +100,8 @@ fn materialize() -> Command {
                 .help("Deliver only this kind: context, mcp, settings, hooks, commands, skills (repeatable)"),
         )
         .arg(
-            Arg::new("target")
-                .long("target")
+            Arg::new("to")
+                .long("to")
                 .value_name("DIR")
                 .help("Write into this directory instead of the project's"),
         )
@@ -126,7 +116,7 @@ fn materialize() -> Command {
                 .short('y')
                 .long("yes")
                 .action(ArgAction::SetTrue)
-                .help("Write the project directory when no --target is given"),
+                .help("Write the project directory when no --to is given; without it that is only previewed"),
         )
         .arg(
             Arg::new("dry-run")
@@ -140,12 +130,6 @@ fn materialize() -> Command {
                 .long("diff")
                 .value_name("FILE")
                 .help("Compare the context as it would be written against this file, writing nothing"),
-        )
-        .arg(
-            Arg::new("force")
-                .long("force")
-                .action(ArgAction::SetTrue)
-                .help("Write an engine's user-global scope too"),
         )
 }
 

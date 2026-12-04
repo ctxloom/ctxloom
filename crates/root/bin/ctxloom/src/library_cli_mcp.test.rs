@@ -22,7 +22,7 @@ fn test_mcp_server_list_names_the_servers_the_default_agents_bundles_ship() {
         ".ctxloom/config.yaml",
         "schema_version: 9\nagents:\n  developer:\n    profiles: [dev]\ndefault_agent: developer\n",
     );
-    let ran = project.run(&["mcp", "server", "list"]);
+    let ran = project.run(&["bundle", "mcp-server", "list"]);
     ran.succeeds();
     assert_eq!(
         reports_as(
@@ -39,7 +39,7 @@ fn test_the_config_level_mcp_write_leaves_do_not_exist() {
     for leaf in ["create", "remove"] {
         let project = Project::initialized().on_gos_catalog();
         project
-            .run(&["mcp", "server", leaf, "tools"])
+            .run(&["bundle", "mcp-server", leaf, "tools"])
             .fails()
             .contains("unknown command");
     }
@@ -54,7 +54,7 @@ fn test_a_native_mcp_block_fails_the_load_and_names_the_key() {
         "schema_version: 9\nmcp:\n    auto_register_ctxloom: true\n    servers:\n        tools:\n            command: echo\n",
     );
     project
-        .run(&["mcp", "server", "list"])
+        .run(&["bundle", "mcp-server", "list"])
         .fails()
         .contains("unknown key `mcp`");
 }

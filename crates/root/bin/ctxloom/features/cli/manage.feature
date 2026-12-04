@@ -10,20 +10,20 @@
 #   The mock rows of "Check", "A team's hook" etc. are as Go wrote them; only
 #   the engines this port registers run.
 @doc
-Feature: manage — wiring ctxloom into a project, and taking it back out
+Feature: project — wiring ctxloom into a project, and taking it back out
 
-  `ctxloom manage` is the noun that owns a project's HARNESS: the `.ctxloom`
-  scaffold, the gitignore entries that keep ctxloom's private state out of
-  source control, and — only when asked for explicitly — the engine's own
-  hooks and statusline and MCP registration in the project tree. It is the
-  first command anyone runs and the one they run again when they want to
-  leave.
+  `ctxloom project` is the noun that owns a project's HARNESS: the engine's
+  own hooks and statusline and MCP registration in the project tree, written
+  only when asked for explicitly (`project materialize`), listed (`project
+  hooks`) and taken back out (`project uninstall`). The `.ctxloom` scaffold
+  and the gitignore entries that keep ctxloom's private state out of source
+  control are `init`'s.
 
   A `ctxloom run` session carries every runtime surface in its own session
-  home, so `manage install` writes no engine file; an engine launched
+  home, so `init` writes no engine file; an engine launched
   directly in the project tree gets no ctxloom hooks and no ctxloom MCP
-  server. The project-side copy exists only where `ctxloom materialize`
-  was asked for, and `manage uninstall` is how it leaves.
+  server. The project-side copy exists only where `ctxloom project materialize`
+  was asked for, and `project uninstall` is how it leaves.
 
   This is the comprehensive per-noun spec: what the noun DOES, leaf by leaf,
   including the refusals and the shapes that only matter to a machine. The
@@ -34,13 +34,13 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
 
   Rule: Installing scaffolds the project for one engine, and validates which
 
-    `manage install` scaffolds `.ctxloom`, records the chosen engine,
+    `init` scaffolds `.ctxloom`, records the chosen engine,
     git-ignores ctxloom's private state, and pulls the remote dependencies
     the profiles reference (`--no-pull` skips that, and keeps every cell
     here off the network). It writes NO engine file: the
     engine's own native configuration is delivered into a `ctxloom run`
     session's home, and reaches the project tree only through an explicit
-    `ctxloom materialize`. Which files THAT writes differs per engine and is
+    `ctxloom project materialize`. Which files THAT writes differs per engine and is
     the whole point of the engine axis; what they must all do is put the
     project's context in front of that engine and register ctxloom as an MCP
     server.
@@ -57,7 +57,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an empty project directory
       When Alice installs ctxloom for <engine>:
         """
-        ctxloom manage install --engine <engine> --no-pull
+        ctxloom init --bare --engine <engine>
         """
       Then the command succeeds
       And the output does not contain "git repository"
@@ -102,8 +102,8 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an empty project directory
       When Alice installs ctxloom for <engine> and wires its files in:
         """
-        ctxloom manage install --engine <engine> --no-pull
-        ctxloom materialize --yes
+        ctxloom init --bare --engine <engine>
+        ctxloom project materialize --yes
         """
       Then the command succeeds
       And the file ".ctxloom/config.yaml" is valid YAML
@@ -138,8 +138,8 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an empty project directory
       When Alice installs ctxloom for <engine> and wires its files in:
         """
-        ctxloom manage install --engine <engine> --no-pull
-        ctxloom materialize --yes
+        ctxloom init --bare --engine <engine>
+        ctxloom project materialize --yes
         """
       Then the command succeeds
       And the file "<mcp_surface>" registers no MCP server named "ctxloom"
@@ -172,8 +172,8 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an empty project directory
       When Alice installs ctxloom for <engine> and wires its files in:
         """
-        ctxloom manage install --engine <engine> --no-pull
-        ctxloom materialize --yes
+        ctxloom init --bare --engine <engine>
+        ctxloom project materialize --yes
         """
       Then the command succeeds
       And the file "<command_surface>" contains "Scan the current project and discover matching ctxloom content"
@@ -195,7 +195,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an empty project directory
       When Alice mistypes the engine name:
         """
-        ctxloom manage install --engine totally-bogus-engine
+        ctxloom init --bare --engine totally-bogus-engine
         """
       Then the command fails
       And the output contains "unknown engine"
@@ -204,66 +204,6 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       And the file ".ctxloom/config.yaml" does not exist
       And the file ".git" does not exist
       And the file ".mcp.json" does not exist
-
-  Rule: Config create selects the engine without writing any engine files
-
-    `config create` scaffolds `.ctxloom` and records which engine the project
-    uses — it writes no engine-native files at all. Every engine therefore
-    produces a byte-identical tree apart from config.yaml, so the config's
-    CONTENTS are the only place the flag is observable and a file-exists check
-    proves nothing about which engine was asked for.
-
-    Scenario: Config create scaffolds a config in a bare project
-      Given an empty project directory
-      When Alice scaffolds a config without wiring any engine:
-        """
-        ctxloom config create --engine claude-code
-        """
-      Then the command succeeds
-      And the file ".ctxloom/config.yaml" exists
-
-    Scenario Outline: Config create records which engine the project uses
-      Given an empty project directory
-      When Alice scaffolds a config for <engine>:
-        """
-        ctxloom config create --engine <engine>
-        """
-      Then the command succeeds
-      And the file ".ctxloom/config.yaml" contains "engine: <engine>"
-
-      Examples:
-        | engine |
-        | mock   |
-
-  Rule: The wiring can be inspected, and reports per-surface state
-
-    # The engine NAME appears in both "claude-code: not configured" and
-    # "claude-code: hooks=true ...", so matching it says nothing about whether
-    # anything was wired. The per-surface flags are what "wired" means, so the
-    # assertion is a regex over them.
-    #
-    # mcp is NOT wired at rest, and the report says so: ctxloom's own server
-    # is served by the running session's endpoint and injected into the
-    # session's registry at start, so an explicit materialize registers no
-    # managed MCP server in the project — a "true" here would claim a wiring
-    # the engine could not launch: ctxloom's MCP server is registered only in a
-    # running session's home.
-    Scenario Outline: Check reports which surfaces are actually wired
-      # substitution: the Examples column headers "hooks are wired" etc. are spelled with underscores (cucumber-rs does not substitute a placeholder that has spaces).
-      Given an initialized ctxloom project
-      When Alice wires the hooks in and asks what is configured:
-        """
-        ctxloom materialize --yes
-        ctxloom manage check <flags>
-        """
-      Then the command succeeds
-      And the output reports "backends[backend=claude-code].hooks_present" as "<hooks_are_wired>"
-      And the output reports "backends[backend=claude-code].mcp_present" as "<mcp_is_wired>"
-      Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
-        | flags         | hooks_are_wired | mcp_is_wired |
-        |               | true              | false         |
-        | --format json | true              | false         |
-        | --format text | hooks=true        | mcp=false     |
 
   Rule: A materialized hook reaches every engine in its own native shape
 
@@ -296,14 +236,14 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an initialized ctxloom project
       When Alice installs the hooks:
         """
-        ctxloom materialize --yes
+        ctxloom project materialize --yes
         """
       Then the command succeeds
       And the file ".claude/settings.json" registers a SessionStart hook whose command contains "hook claude-code execute SessionStart"
       When Alice inspects and then removes them:
         """
-        ctxloom manage hooks check
-        ctxloom materialize --release --yes
+        ctxloom project hooks
+        ctxloom project materialize --release --yes
         """
       Then the command succeeds
       And the file ".claude/settings.json" does not exist
@@ -323,8 +263,8 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an initialized ctxloom project
       When Alice installs the hooks twice:
         """
-        ctxloom materialize --yes
-        ctxloom materialize --yes
+        ctxloom project materialize --yes
+        ctxloom project materialize --yes
         """
       Then the command succeeds
       And the file ".claude/settings.json" contains "Skill" exactly 1 times
@@ -353,7 +293,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       And a profile "hooky" with bundle "hooked"
       When Alice asks which hooks run on a tool call:
         """
-        ctxloom manage hooks list --event pre_tool --profile hooky <flags>
+        ctxloom project hooks --event pre_tool --profile hooky <flags>
         """
       Then the command succeeds
       # The order claim stays a plain ordering check: this dev machine's real
@@ -394,7 +334,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
         """
       When Alice asks where each hook came from:
         """
-        ctxloom manage hooks list --event pre_tool --profile dir-prov <flags>
+        ctxloom project hooks --event pre_tool --profile dir-prov <flags>
         """
       Then the command succeeds
       # Selected by source_kind: this fixture declares exactly one
@@ -412,7 +352,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       # rather than as an unexplained final number.
       When Alice asks for the same answer in machine form:
         """
-        ctxloom manage hooks list --event pre_tool --profile dir-prov --format json
+        ctxloom project hooks --event pre_tool --profile dir-prov --format json
         """
       Then the command succeeds
       And the output contains "profile-directory"
@@ -432,7 +372,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an initialized ctxloom project
       When Alice asks for the hook list as JSON:
         """
-        ctxloom manage hooks list --format json
+        ctxloom project hooks --format json
         """
       Then the command succeeds
       And the output is valid JSON
@@ -446,7 +386,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an initialized ctxloom project
       When Alice mistypes an event name:
         """
-        ctxloom manage hooks list --event pre_toll
+        ctxloom project hooks --event pre_toll
         """
       Then the command fails
       And the output contains "pre_toll"
@@ -457,8 +397,8 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an initialized ctxloom project
       When Alice turns the statusline off and re-materializes:
         """
-        ctxloom manage statusline uninstall
-        ctxloom materialize --yes
+        ctxloom project statusline --undo --yes
+        ctxloom project materialize --yes
         """
       Then the command succeeds
       And the file ".claude/settings.json" does not contain "execute statusline"
@@ -466,8 +406,8 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       And the file ".ctxloom/config.yaml" contains "statusline: none"
       When Alice turns it back on and re-applies:
         """
-        ctxloom manage statusline install
-        ctxloom materialize --yes
+        ctxloom project statusline
+        ctxloom project materialize --yes
         """
       Then the command succeeds
       And the file ".claude/settings.json" contains "execute statusline"
@@ -492,7 +432,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
         """
       When Alice materializes over her hand-written settings:
         """
-        ctxloom materialize --yes
+        ctxloom project materialize --yes
         """
       Then the command succeeds
       And the file ".claude/settings.json" registers a SessionStart hook whose command contains "hook claude-code execute SessionStart"
@@ -521,7 +461,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
         """
       When Alice materializes over a statusline ctxloom cannot parse:
         """
-        ctxloom materialize --yes
+        ctxloom project materialize --yes
         """
       Then the command fails
       And the output contains "refusing to write settings.json"
@@ -537,33 +477,39 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
     # silently dead. Root keeps only the patterns naming paths OUTSIDE .ctxloom,
     # which no nested file can express -- and one of them is a credential, so
     # asserting it stays is not decoration.
-    Scenario: Gitignore install excludes ctxloom's private state
-      # substitution: told as the user's flow, with the commands she runs.
+    Scenario: A re-run of init gives the project's private state its ignore rules
+      # substitution: told as the user's flow, with the command she runs: init is the one setup verb, and its re-run is what installs the rules in a project that lacks them.
       Given an initialized ctxloom project
-      When Alice adds ctxloom's gitignore entries:
+      And the project already has the file ".ctxloom/.gitignore":
         """
-        ctxloom manage gitignore install
+        # an older ctxloom's
+        /cache
+        """
+      When Alice adds ctxloom's gitignore entries by running init again:
+        """
+        ctxloom init --bare
         """
       Then the command succeeds
+      And the output contains "updated"
       And the file ".ctxloom/.gitignore" contains "/cache"
       And the file ".ctxloom/.gitignore" contains "/state"
-      And the file ".ctxloom/.gitignore" contains "/state"
+      And the file ".ctxloom/.gitignore" contains "/project-id"
       And the file ".gitignore" does not exist
 
     # The shipped defect this replaced: the writer emitted a fresh comment header
     # above only the MISSING patterns, so every run added another header and the
-    # copies accumulated, one of them captioning an unrelated entry. Installing
-    # twice is what makes the header count meaningful -- a single install would
+    # copies accumulated, one of them captioning an unrelated entry. Running init
+    # twice is what makes the header count meaningful -- a single run would
     # read 1 either way.
-    Scenario: Repeated gitignore installs do not stack comment headers
+    Scenario: Repeated runs of init do not stack comment headers
       Given an initialized ctxloom project
-      When Alice adds ctxloom's gitignore entries:
+      When Alice runs init again:
         """
-        ctxloom manage gitignore install
+        ctxloom init --bare
         """
-      And Alice adds ctxloom's gitignore entries:
+      And Alice runs init again:
         """
-        ctxloom manage gitignore install
+        ctxloom init --bare
         """
       Then the command succeeds
       And the file ".ctxloom/.gitignore" contains "ctxloom's private working state" exactly 1 times
@@ -592,8 +538,8 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       Given an empty project directory
       When Alice wires ctxloom in:
         """
-        ctxloom manage install --engine claude-code --no-pull
-        ctxloom materialize --yes --degraded
+        ctxloom init --bare --engine claude-code
+        ctxloom project materialize --yes --degraded
         """
       Then the command succeeds
       And the file ".claude/settings.json" registers a SessionStart hook whose command contains "hook claude-code execute SessionStart"
@@ -601,7 +547,7 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       And the file ".mcp.json" registers no MCP server named "ctxloom"
       When Alice takes it back out:
         """
-        ctxloom manage uninstall
+        ctxloom project uninstall --yes
         """
       Then the command succeeds
       # ctxloom created the settings file in this empty project, so the empty
@@ -628,14 +574,14 @@ Feature: manage — wiring ctxloom into a project, and taking it back out
       # A run delivers a kind only when it has items (engine.Base.Delegate), and
       # the record step requires every surface to be named; the skill is what
       # puts the skills surface on the record.
-      And I run "ctxloom skill create demo reviewer -d SKILL-MARKER-reviewer"
+      And I run "ctxloom bundle skill create demo reviewer -d SKILL-MARKER-reviewer"
       And a profile "dev" with bundle "demo"
       And the mock LLM responds "MOCK-REPLY"
       When Alice wires the mock in, takes it back out, and runs:
         """
-        ctxloom manage install --engine mock
-        ctxloom materialize --yes
-        ctxloom manage uninstall
+        ctxloom init --bare --engine mock
+        ctxloom project materialize --yes
+        ctxloom project uninstall --yes
         ctxloom run --one-shot --profile dev unicorn-prompt
         """
       Then the command succeeds

@@ -26,10 +26,8 @@ mod materialize_diff;
 mod owner_voice;
 mod recording;
 
-use std::rc::Rc;
 use std::sync::Arc;
 
-use ctxloom_ports::Scaffold;
 use library_application::{Library, Notice};
 use surface_ports::{ForeignFiles, Registry, SurfaceStore};
 
@@ -44,8 +42,7 @@ pub use error::{SetupError, EN_US};
 pub use hooks::{harp_marker, hook_skills, HookAnswer, HookLibrary, HookSkill};
 pub use hooks_wake::{HookCarried, HookContexts, Offered};
 pub use manage::{
-    engine_applies, BackendStatus, CheckReport, GitignoreReport, HookRow, HooksEvent, HooksList,
-    InstallPlan, InstallReport, InstallRequest, PullReport, SurfaceCurrency, UninstallReport,
+    BackendStatus, CheckReport, HookRow, HooksEvent, HooksList, SurfaceCurrency, UninstallReport,
 };
 pub use materialize::{
     EngineOutcome, MaterializeRequest, MaterializeResult, NotCarried, SurfaceSpec,
@@ -60,7 +57,7 @@ pub struct Done<T> {
     pub notices: Vec<Notice>,
 }
 
-/// The dependency pull `manage install` ends with, where the program has one.
+/// A dependency pull, as `init` and a run's start make it.
 pub trait Puller {
     /// Pull the dependencies the project's profiles reference; how many were
     /// newly installed.
@@ -72,8 +69,6 @@ pub struct Setup {
     library: Library,
     engines: Registry,
     store: Arc<dyn SurfaceStore>,
-    scaffold: Arc<dyn Scaffold>,
-    puller: Option<Rc<dyn Puller>>,
     foreign: Option<Arc<dyn ForeignFiles>>,
     /// The project's directory (where `.ctxloom` is), else the working one.
     project_dir: String,
@@ -92,12 +87,11 @@ pub struct Setup {
 
 impl Setup {
     /// The use cases over `library`, the `engines` composed in (the first the
-    /// default), the surface `store` and the project `scaffold`.
+    /// default), and the surface `store`.
     pub fn new(
         library: Library,
         engines: Registry,
         store: Arc<dyn SurfaceStore>,
-        scaffold: Arc<dyn Scaffold>,
         project_dir: impl Into<String>,
         cwd: impl Into<String>,
     ) -> Setup {
@@ -105,8 +99,6 @@ impl Setup {
             library,
             engines,
             store,
-            scaffold,
-            puller: None,
             foreign: None,
             project_dir: project_dir.into(),
             cwd: cwd.into(),
@@ -126,12 +118,6 @@ impl Setup {
     /// (`std::env::consts::OS`): what is absolute, and how one is spelled.
     pub fn with_os(mut self, os: impl Into<String>) -> Setup {
         self.os = os.into();
-        self
-    }
-
-    /// `manage install` ends by pulling dependencies through `puller`.
-    pub fn with_puller(mut self, puller: Rc<dyn Puller>) -> Setup {
-        self.puller = Some(puller);
         self
     }
 

@@ -80,7 +80,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And a profile "dev" exists
       When Alice binds an engine and a runtime to a profile:
         """
-        ctxloom agent create developer --engine claude-code --profiles dev --runtime container-rootless <flags>
+        ctxloom agent create developer --engine claude-code --profile dev --runtime container-rootless <flags>
         """
       Then the command succeeds
       And the output reports "agent.name" containing "<the binding written>"
@@ -107,7 +107,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario Outline: Bare agent lists the bindings
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create developer --profiles dev"
+      And I run "ctxloom agent create developer --profile dev"
       When I run "ctxloom agent <flags>"
       Then the command succeeds
       And the output reports "agents[name$=/agents/developer].name" as "<the binding listed>"
@@ -132,7 +132,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario Outline: Showing one binding reports what was declared and what it resolves to
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create developer --engine claude-code --profiles dev --runtime container-rootless"
+      And I run "ctxloom agent create developer --engine claude-code --profile dev --runtime container-rootless"
       When Alice inspects one binding:
         """
         ctxloom agent show developer <flags>
@@ -195,10 +195,10 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       Given an initialized ctxloom project
       And a profile "dev" exists
       And a profile "ops" exists
-      And I run "ctxloom agent create developer --engine claude-code --profiles dev"
+      And I run "ctxloom agent create developer --engine claude-code --profile dev"
       When Alice re-uses a name that is already bound:
         """
-        ctxloom agent create developer --profiles ops
+        ctxloom agent create developer --profile ops
         """
       Then the command fails
       And the output contains "already exists"
@@ -223,7 +223,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And a profile "dev" exists
       When Alice edits a name she has not defined:
         """
-        ctxloom agent edit nosuchagent --profiles dev
+        ctxloom agent edit nosuchagent --profile dev
         """
       Then the command fails
       And the output contains "no agent named"
@@ -251,7 +251,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       Given an initialized ctxloom project
       And a profile "dev" exists
       And a profile "ops" exists
-      And I run "ctxloom agent create developer --engine claude-code --profiles dev,ops --runtime host --model haiku"
+      And I run "ctxloom agent create developer --engine claude-code --profile dev,ops --runtime host --model haiku"
       When Alice moves one binding into a container and changes nothing else:
         """
         ctxloom agent edit developer --runtime container-rootless <flags>
@@ -281,7 +281,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario Outline: Setting a surface delivery preference records it in the binding
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create developer --engine claude-code --profiles dev"
+      And I run "ctxloom agent create developer --engine claude-code --profile dev"
       When Alice sets how this binding's context should be delivered:
         """
         ctxloom agent edit developer --surface context=system-prompt <flags>
@@ -305,7 +305,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario: Selecting a root for a surface kind records it in the binding
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create developer --engine claude-code --profiles dev"
+      And I run "ctxloom agent create developer --engine claude-code --profile dev"
       When Alice picks where this binding's MCP config is written:
         """
         ctxloom agent edit developer --surface-root mcp=project-root
@@ -316,7 +316,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario: A root the engine does not offer is refused, and the binding is left alone
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create developer --engine claude-code --profiles dev"
+      And I run "ctxloom agent create developer --engine claude-code --profile dev"
       When I run "ctxloom agent edit developer --surface-root context=nowhere"
       Then the command fails
       And the output contains "context=nowhere"
@@ -328,7 +328,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario: There is no flag that gives an agent an auth mode
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create developer --engine claude-code --profiles dev"
+      And I run "ctxloom agent create developer --engine claude-code --profile dev"
       When I run "ctxloom agent edit developer --auth login"
       Then the command fails
       And the output contains "unknown flag: --auth"
@@ -413,7 +413,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario: Create records the declared environment names, and show reads them back
       Given an initialized ctxloom project
       And a profile "dev" exists
-      When I run "ctxloom agent create developer --engine claude-code --profiles dev --env ALPHA_TOKEN --env BETA_TOKEN"
+      When I run "ctxloom agent create developer --engine claude-code --profile dev --env ALPHA_TOKEN --env BETA_TOKEN"
       Then the command succeeds
       When I run "ctxloom agent show developer --format text"
       Then the command succeeds
@@ -423,7 +423,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario: An edit passing an empty --env clears the names
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create developer --engine claude-code --profiles dev --env ALPHA_TOKEN"
+      And I run "ctxloom agent create developer --engine claude-code --profile dev --env ALPHA_TOKEN"
       When I run "ctxloom agent edit developer --env ''"
       Then the command succeeds
       When I run "ctxloom agent show developer --format text"
@@ -435,7 +435,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario: Create records the description, list and show read it back, and an empty edit clears it
       Given an initialized ctxloom project
       And a profile "dev" exists
-      When I run "ctxloom agent create developer --engine claude-code --profiles dev --description 'Implements Rust changes test-first'"
+      When I run "ctxloom agent create developer --engine claude-code --profile dev --description 'Implements Rust changes test-first'"
       Then the command succeeds
       When I run "ctxloom agent list --format text"
       Then the output contains "description: Implements Rust changes test-first"
@@ -457,7 +457,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       # (owner ruling 138: no flag writes them).
       Given an initialized ctxloom project
       And a profile "dev" exists
-      When I run "ctxloom agent create reviewer --engine claude-code --model haiku --effort low --profiles dev"
+      When I run "ctxloom agent create reviewer --engine claude-code --model haiku --effort low --profile dev"
       Then the command succeeds
       And the file ".ctxloom/config.yaml" contains "engine: claude-code"
       And the file ".ctxloom/config.yaml" contains "engines:"
@@ -483,7 +483,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       # new: owner ruling 57 (2026-11-09)
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create reviewer --engine claude-code --model haiku --runtime host --profiles dev"
+      And I run "ctxloom agent create reviewer --engine claude-code --model haiku --runtime host --profile dev"
       When I run "ctxloom agent edit reviewer --engine opencode --model opencode/big-pickle"
       Then the command succeeds
       And the file ".ctxloom/config.yaml" contains "model: haiku"
@@ -508,7 +508,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       # new: unvisited-pedigree
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create reviewer --engine claude-code --model haiku --runtime host --profiles dev"
+      And I run "ctxloom agent create reviewer --engine claude-code --model haiku --runtime host --profile dev"
       When I run "ctxloom run --dry-run --agent reviewer hello --format json"
       Then the command succeeds
       And the output reports "agent" as "projects/{project}/agents/reviewer"
@@ -540,7 +540,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
               claude-code:
                 model: sonnet
         """
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       When I run "ctxloom run --dry-run --agent dev hello --format text"
       Then the command succeeds
       And the output contains "=== Settings ==="
@@ -679,7 +679,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       # new: owner ruling 68
       Given an initialized ctxloom project
       And a profile "dev" exists
-      When I run "ctxloom agent create plain --profiles dev --model haiku --format text"
+      When I run "ctxloom agent create plain --profile dev --model haiku --format text"
       Then the command succeeds
       And the output contains "agent plain names no engine: its settings were written to agents.plain.engines.claude-code, the default engine's block"
       And the output contains "engines.claude-code: {model: haiku}"
@@ -704,7 +704,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       # new: ruling 42, unset means the engine's own default
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create plain --engine claude-code --profiles dev"
+      And I run "ctxloom agent create plain --engine claude-code --profile dev"
       When I run "ctxloom agent show plain --format text"
       Then the command succeeds
       And the output contains "Model: engine default, no flag passed"
@@ -718,7 +718,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       # new: empty clears, as every flag of this noun
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create reviewer --engine claude-code --model haiku --profiles dev"
+      And I run "ctxloom agent create reviewer --engine claude-code --model haiku --profile dev"
       When I run "ctxloom agent edit reviewer --model ''"
       Then the command succeeds
       And the file ".ctxloom/config.yaml" does not contain "model:"
@@ -728,7 +728,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       # new: owner ruling 138 (hard migrate): the block is written in config
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create reviewer --engine claude-code --profiles dev"
+      And I run "ctxloom agent create reviewer --engine claude-code --profile dev"
       When I run "ctxloom agent edit reviewer --permissions plan"
       Then the command fails
       And the output contains "unknown flag: --permissions"
@@ -761,7 +761,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       # new: --engine is validated before the write
       Given an initialized ctxloom project
       And a profile "dev" exists
-      When I run "ctxloom agent create reviewer --engine gpt-9 --profiles dev"
+      When I run "ctxloom agent create reviewer --engine gpt-9 --profile dev"
       Then the command fails
       And the output contains "claude-code"
       And the output contains "opencode"
@@ -843,7 +843,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
             engine: claude-code
             env: [ALPHA_TOKEN]
         """
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       When I run "ctxloom agent show narrow --format json"
       Then the command succeeds
       And the output reports "resolved.env.value" containing "ALPHA_TOKEN"
@@ -915,7 +915,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And a bundle "roles" exists
       And a fragment "developer" in bundle "roles" exists
       And a profile "dev" with bundle "roles#fragments/developer"
-      And I run "ctxloom agent create developer --engine claude-code --profiles dev"
+      And I run "ctxloom agent create developer --engine claude-code --profile dev"
       When I run "ctxloom run --dry-run --agent developer hello --format json"
       Then the command succeeds
       And the output contains "FRAGMENT-BODY-developer"
@@ -946,7 +946,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       Then the command succeeds
       And the output contains "No default agent set."
       Given a profile "dev" exists
-      And I run "ctxloom agent create developer --profiles dev"
+      And I run "ctxloom agent create developer --profile dev"
       When Alice makes one binding the one a bare run picks up:
         """
         ctxloom agent default developer --format text
@@ -982,7 +982,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario Outline: Bare remove reports and destroys nothing
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create developer --profiles dev"
+      And I run "ctxloom agent create developer --profile dev"
       When I run "ctxloom agent remove developer <flags>"
       Then the command succeeds
       And the output reports "applied" as "<nothing was applied>"
@@ -1005,7 +1005,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
     Scenario Outline: --yes takes the binding out of the config it was written to
       Given an initialized ctxloom project
       And a profile "dev" exists
-      And I run "ctxloom agent create developer --profiles dev"
+      And I run "ctxloom agent create developer --profile dev"
       And the file ".ctxloom/config.yaml" contains "developer"
       When Alice retires a binding for good:
         """

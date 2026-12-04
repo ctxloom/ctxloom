@@ -973,7 +973,6 @@ async fn test_an_export_previewed_is_not_recorded_as_made() {
             cwd: crate::server::tests::ROOT.to_string(),
             ..daemon_proto::v1::Caller::default()
         }),
-        ..daemon_proto::v1::ExportBundleRequest::default()
     };
     let previewed = w.api.export_bundle(export(true)).await.unwrap();
     assert_eq!(previewed.applied, Some(false));

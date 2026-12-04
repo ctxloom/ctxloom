@@ -22,7 +22,7 @@ fn test_the_nouns_are_the_librarys_and_the_dependency_ones() {
     )
     .nouns();
     let names: Vec<&str> = nouns.iter().map(Command::get_name).collect();
-    for noun in ["bundle", "fragment", "profile", "search", "remote", "deps"] {
+    for noun in ["bundle", "profile", "search", "remote", "deps"] {
         assert!(names.contains(&noun), "{noun} in {names:?}");
     }
     assert_eq!(names.iter().filter(|n| **n == "bundle").count(), 1);
@@ -42,7 +42,7 @@ fn test_only_the_bundle_noun_gains_the_publishing_verbs() {
         bundle.contains(&"list".to_string()),
         "the library's verbs stay: {bundle:?}"
     );
-    for other in ["fragment", "profile"] {
+    for other in ["profile", "agent"] {
         let verbs = verbs(find(other));
         assert!(
             !verbs.contains(&"push".to_string()) && !verbs.contains(&"move".to_string()),
@@ -126,13 +126,34 @@ fn test_clean_asks_the_daemon_and_takes_nothing_without_one() {
     let cached = world.dir.join("home/.ctxloom/cache/bundles/kept.txt");
     crate::fixtures::mkdirs(cached.parent().expect("a directory"));
     crate::fixtures::put_mode(&cached, "cached", 0o644);
-    let failed = try_line(&mut world.commands(), Format::Json, &["clean", "--yes"]);
+    let failed = try_line(
+        &mut world.commands(),
+        Format::Json,
+        &["project", "clean", "--yes"],
+    );
     let Err(failure) = failed else {
         panic!("clean ran in process")
     };
     let code = coded_diagnostic::Diagnostic::code(failure.cause.as_ref()).to_string();
     assert!(code.starts_with("daemon-"), "{code}");
     assert!(crate::fixtures::exists(&cached), "nothing taken");
+}
+
+// cli-ux-review F5: a bare `project` is `project list`, as a bare noun lists:
+// it asks the daemon for the trusted projects (this world has none, so it
+// fails as `project list` does), and never succeeds silently doing nothing.
+#[test]
+fn test_a_bare_project_lists_as_project_list_does() {
+    let code_of = |line: &[&str]| {
+        let world = World::new("setup");
+        match try_line(&mut world.commands(), Format::Json, line) {
+            Ok(ran) => panic!("{line:?} went on without a daemon: {ran:?}"),
+            Err(failure) => coded_diagnostic::Diagnostic::code(failure.cause.as_ref()).to_string(),
+        }
+    };
+    let listed = code_of(&["project", "list"]);
+    assert!(listed.starts_with("daemon-"), "{listed}");
+    assert_eq!(code_of(&["project"]), listed);
 }
 
 #[test]
@@ -256,7 +277,7 @@ fn test_a_consented_refresh_writes_the_project_and_answers_its_target() {
 
 const ORIGIN: &str = "file:///srv/origin.git";
 
-/// The pull a manage install ends with, over fakes: `dev` drawing on
+/// The pull a init ends with, over fakes: `dev` drawing on
 /// origin's demo bundle, which is not yet installed.
 fn unpulled() -> (Arc<deps_application::fakes::FakeFiles>, DepsPuller) {
     use deps_application::fakes::Fixture;

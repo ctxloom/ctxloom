@@ -158,7 +158,7 @@ fn export(
     let reference = text_arg(sub, "ref");
     let outcome = cx
         .library
-        .skill_export(&cx.flags, &reference, &text_arg(sub, "output"));
+        .skill_export(&cx.flags, &reference, &text_arg(sub, "to"));
     catalog::answer(
         cx,
         outcome,

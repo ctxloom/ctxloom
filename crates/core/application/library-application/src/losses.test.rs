@@ -199,7 +199,7 @@ fn test_the_preview_is_refused_as_the_write_would_be_and_names_every_flag() {
     };
     assert_eq!(
         preview.apply,
-        "ctxloom agent edit dev --engine opencode --model 'big pickle' --profiles team --surface context=file --env '' --yes"
+        "ctxloom agent edit dev --engine opencode --model 'big pickle' --profile team --surface context=file --env '' --yes"
     );
     // An unknown agent is the write's refusal, not a preview.
     let ghost = library.agent_edit(&plain(), "ghost", &swap("opencode"), false);

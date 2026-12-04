@@ -53,7 +53,7 @@ pub enum Planned {
         bases: Vec<Base>,
     },
     /// Files written below the tree's `.ctxloom` by its scaffold (step 10c
-    /// U5: `manage gitignore install`'s `.gitignore`), each relative to it;
+    /// U5: `init`'s `.gitignore`), each relative to it;
     /// `bases` the ids of what was there, each path as written.
     TreeFiles { files: Vec<Put>, bases: Vec<Base> },
     /// A tree's `.ctxloom` written whole where it was not (step 10c U6: a

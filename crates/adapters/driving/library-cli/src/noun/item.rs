@@ -192,7 +192,7 @@ pub(crate) fn write(
             out,
             err,
         )?,
-        "distill" => distill(cx, kind, &reference, flag(sub, "force"), out, err)?,
+        "distill" => distill(cx, kind, &reference, flag(sub, "again"), out, err)?,
         _ => return Ok(None),
     };
     Ok(Some(code))
@@ -212,7 +212,7 @@ fn created_text(
     writeln!(out, "Created {kind} \"{name}\" in bundle \"{bundle}\"")?;
     writeln!(
         out,
-        "Edit with: ctxloom {kind} edit {bundle}#{}/{name}",
+        "Edit with: ctxloom bundle {kind} edit {bundle}#{}/{name}",
         dir_of(kind)
     )
 }
@@ -322,7 +322,12 @@ fn create_served(
         let mut answers = Vec::new();
         if previewed {
             let preview = cx.served.create_command(&under, ask(true, Vec::new()))?;
-            answers = edit_answers(cx, &preview.needs, no_editor("command create", true), err)?;
+            answers = edit_answers(
+                cx,
+                &preview.needs,
+                no_editor("bundle command create", true),
+                err,
+            )?;
         }
         let made = cx.served.create_command(&under, ask(false, answers));
         return crate::answer_written(
@@ -353,7 +358,12 @@ fn create_served(
     let mut answers = Vec::new();
     if previewed {
         let preview = cx.served.create_fragment(&under, ask(true, Vec::new()))?;
-        answers = edit_answers(cx, &preview.needs, no_editor("fragment create", true), err)?;
+        answers = edit_answers(
+            cx,
+            &preview.needs,
+            no_editor("bundle fragment create", true),
+            err,
+        )?;
     }
     let made = cx.served.create_fragment(&under, ask(false, answers));
     crate::answer_written(
@@ -436,7 +446,12 @@ fn edit_served(
             let preview = cx
                 .served
                 .update_command(&under, ask(true, Vec::new(), String::new()))?;
-            answers = edit_answers(cx, &preview.needs, no_editor("command edit", false), err)?;
+            answers = edit_answers(
+                cx,
+                &preview.needs,
+                no_editor("bundle command edit", false),
+                err,
+            )?;
             etag = preview.etag;
         }
         let edited = cx.served.update_command(&under, ask(false, answers, etag));
@@ -475,7 +490,12 @@ fn edit_served(
             let preview = cx
                 .served
                 .update_fragment(&under, ask(true, Vec::new(), String::new()))?;
-            answers = edit_answers(cx, &preview.needs, no_editor("fragment edit", false), err)?;
+            answers = edit_answers(
+                cx,
+                &preview.needs,
+                no_editor("bundle fragment edit", false),
+                err,
+            )?;
             etag = preview.etag;
         }
         let edited = cx.served.update_fragment(&under, ask(false, answers, etag));
@@ -694,8 +714,7 @@ pub(crate) fn distill_followed(
 
 /// `notices` said, as a write's are.
 pub(crate) fn say(cx: &Context<'_>, notices: &[v1::Notice], err: &mut dyn Write) {
-    let said: Vec<library_application::Notice> =
-        notices.iter().map(library_api::reads::said).collect();
+    let said: Vec<library_application::Notice> = library_api::reads::said_all(notices);
     say_notices(&said, PROG, cx.format, cx.catalog, err);
 }
 
@@ -709,7 +728,7 @@ pub(crate) fn distilled_text(done: &ItemDistilled, out: &mut dyn Write) -> std::
         ),
         "fresh" => writeln!(
             out,
-            "{} \"{}\" in bundle \"{}\": its distilled form matches its source (-f distills it again)",
+            "{} \"{}\" in bundle \"{}\": its distilled form matches its source (--again distills it again)",
             done.kind, done.name, done.bundle
         ),
         _ => writeln!(

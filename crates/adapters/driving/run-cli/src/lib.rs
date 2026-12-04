@@ -2,7 +2,7 @@
 //! out, no logic. The `run` command itself is the library's (it previews with
 //! `--dry-run`); this crate adds the flags a one-shot takes ([`with_one_shot`])
 //! and, for a line that names `--one-shot`, [`run`]s it: the prompt is given
-//! as arguments, with `--prompt`, as a saved command, or piped on standard
+//! as arguments, as a saved command, or piped on standard
 //! input; the reply is written as the text itself, or as json with the name of
 //! the session that made it; what the plan noticed is said on the error
 //! stream.
@@ -95,7 +95,13 @@ pub fn run<S: RunService>(
     }
     let request = request_of(run, prompt);
     let done = service.one_shot(&call.globals, &request);
-    say_notices(&done.notices, PROG, format, catalog, err);
+    say_notices(
+        &library_application::Notice::collapse_stale(done.notices),
+        PROG,
+        format,
+        catalog,
+        err,
+    );
     let answer = done.result.map_err(failed)?;
     write_answer(format, call.stdout_is_terminal, &answer, out).map_err(|e| {
         Failure::new(
@@ -108,14 +114,9 @@ pub fn run<S: RunService>(
     Ok(Exit::OK)
 }
 
-/// The prompt the line gave: `--prompt`, else the words.
+/// The prompt the line gave: its words.
 fn prompt_of(run: &ArgMatches) -> String {
-    let prompt = one(run, "prompt").unwrap_or_default();
-    if prompt.is_empty() {
-        many(run, "prompt_words").join(" ")
-    } else {
-        prompt
-    }
+    many(run, "prompt_words").join(" ")
 }
 
 fn request_of(run: &ArgMatches, prompt: String) -> OneShot {
@@ -156,7 +157,13 @@ pub fn session<S: RunService>(
 ) -> Result<Exit, Failure> {
     let request = request_of(run, prompt_of(run));
     let done = service.interactive(&call.globals, &request);
-    say_notices(&done.notices, PROG, call.format(), catalog, err);
+    say_notices(
+        &library_application::Notice::collapse_stale(done.notices),
+        PROG,
+        call.format(),
+        catalog,
+        err,
+    );
     let ended = done.result.map_err(failed)?;
     Ok(Exit::from_child_status(ended.code, None))
 }

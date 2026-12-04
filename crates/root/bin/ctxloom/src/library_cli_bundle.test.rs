@@ -105,54 +105,17 @@ fn test_showing_a_bundle_names_every_section_it_carries() {
     }
 }
 
-// bundle.feature: Scenario Outline: Show does not take the item selector —
-// that grammar belongs to view
-#[test]
-fn test_show_does_not_take_the_item_selector_but_view_does() {
-    for flags in FORMATS {
-        let project = demo_with_testing();
-        let shown = run_with_flags(&project, &["bundle", "show", "demo"], flags);
-        shown.succeeds();
-        if is_text(flags) {
-            shown.contains("Fragments (2):");
-        } else {
-            assert_eq!(entries(&shown.json(), "fragments"), 2);
-        }
-        project
-            .run(&["bundle", "show", "demo#fragments/testing"])
-            .fails()
-            .contains("bundle not found: demo#fragments/testing");
-        project
-            .run(&["bundle", "view", "demo#fragments/testing"])
-            .succeeds()
-            .contains("FRAGMENT-BODY-testing");
-    }
-}
-
-// bundle.feature: Scenario: Viewing a bundle dumps the manifest with its
-// items' bodies in it
-#[test]
-fn test_viewing_a_bundle_dumps_the_manifest_with_its_items_bodies() {
-    let project = demo_with_testing();
-    project
-        .run(&["bundle", "view", "demo"])
-        .succeeds()
-        .contains("testing")
-        .contains("FRAGMENT-BODY-testing")
-        .contains("Example prompt content. Describe what this prompt does.");
-}
-
 // bundle.feature: Scenario: A path selector returns one item's bytes and
 // leaves the rest behind
 #[test]
 fn test_a_path_selector_returns_one_items_bytes() {
     let project = demo_with_testing();
-    let fragment = project.run(&["bundle", "view", "demo#fragments/testing"]);
+    let fragment = project.run(&["bundle", "show", "demo#fragments/testing"]);
     fragment
         .succeeds()
         .contains("FRAGMENT-BODY-testing")
         .lacks("Example prompt content. Describe what this prompt does.");
-    let command = project.run(&["bundle", "view", "demo#commands/example"]);
+    let command = project.run(&["bundle", "show", "demo#commands/example"]);
     command
         .succeeds()
         .contains("Example prompt content. Describe what this prompt does.")
@@ -170,7 +133,7 @@ fn test_the_selector_reaches_an_mcp_servers_configuration() {
         "command: tree-sitter\n",
     );
     project
-        .run(&["bundle", "view", "demo#mcp/tree-sitter", "--format", "text"])
+        .run(&["bundle", "show", "demo#mcp/tree-sitter", "--format", "text"])
         .succeeds()
         .contains("# MCP Server: tree-sitter")
         .contains("command: tree-sitter");
@@ -182,11 +145,11 @@ fn test_the_selector_reaches_an_mcp_servers_configuration() {
 fn test_asking_for_a_distilled_rendering_that_was_never_made_falls_back() {
     let project = demo_with_testing();
     project
-        .run(&["bundle", "view", "demo#fragments/testing"])
+        .run(&["bundle", "show", "demo#fragments/testing"])
         .succeeds()
         .contains("FRAGMENT-BODY-testing");
     project
-        .run(&["bundle", "view", "demo#fragments/testing", "--distilled"])
+        .run(&["bundle", "show", "demo#fragments/testing", "--distilled"])
         .succeeds()
         .contains("FRAGMENT-BODY-testing");
 }
@@ -197,17 +160,17 @@ fn test_asking_for_a_distilled_rendering_that_was_never_made_falls_back() {
 fn test_a_bad_selector_is_refused_by_name() {
     let project = demo_with_testing();
     project
-        .run(&["bundle", "view", "demo#fragments"])
+        .run(&["bundle", "show", "demo#fragments"])
         .fails()
         .contains("invalid path format");
     project
-        .run(&["bundle", "view", "demo#widgets/testing"])
+        .run(&["bundle", "show", "demo#widgets/testing"])
         .fails()
         .contains("unknown item kind")
         .contains("widgets")
         .contains("expected fragments, commands, mcp, skills, or profiles");
     project
-        .run(&["bundle", "view", "demo#fragments/testing"])
+        .run(&["bundle", "show", "demo#fragments/testing"])
         .succeeds()
         .contains("FRAGMENT-BODY-testing");
 }

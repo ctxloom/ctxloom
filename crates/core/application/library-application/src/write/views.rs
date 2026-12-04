@@ -293,7 +293,7 @@ pub struct ProfileCreated {
     pub path: String,
 }
 
-/// `profile modify` (text only).
+/// `profile edit` (text only).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileModified {
     pub name: String,
@@ -373,12 +373,6 @@ pub struct CompanionRemoved {
     pub removed: bool,
 }
 
-/// `config create` (text only).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConfigCreated {
-    pub path: String,
-}
-
 /// `config edit`, served (step 10b U3): the layer edited, and whether the
 /// editor changed it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -387,7 +381,7 @@ pub struct ConfigEdited {
     pub changed: bool,
 }
 
-/// What `manage gitignore install` did (step 10c U5).
+/// What a re-run of `init`'s gitignore step did (step 10c U5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitignoreInstalled {
     /// The `.ctxloom` the file is in.

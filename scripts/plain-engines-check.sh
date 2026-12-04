@@ -3,12 +3,9 @@
 # the mock engine and the mock-* test engines are compiled and registered only
 # under the `test-support` feature the acceptance tests build with. This runs
 # the binary a plain `cargo build` made, in a temporary home, and refuses one
-# whose config created on a mock (the library's list, which the refusal names)
-# or `manage install --engine mock` (the surface registry) is not the
-# unknown-engine refusal. It reaches no daemon: `config create --engine`
-# judges the list in process (`agent create`, which judges the same list,
-# `library_application::agents::ENGINES`, is the daemon's write since step
-# 10b U3).
+# for which `init --engine mock` (judged against the library's list, which the
+# refusal names) is not the unknown-engine refusal. It reaches no daemon: init
+# judges `--engine` before it asks one.
 #
 # The unit tests cannot see this: a workspace test build unifies features, so
 # every crate there has `test-support` on. Only a build without the
@@ -37,36 +34,24 @@ fi
 # "${a[@]}" of an empty one unbound under set -u.
 # A Windows jq ends its lines CRLF; its answers here are compared as text.
 jq() { command jq "$@" | tr -d '\r'; }
-ctxloom() { (cd "$home" && env -i PATH="$PATH" HOME="$home" TMPDIR="$home" ${windows[@]+"${windows[@]}"} "$bin" "$@"); }
 
-# The library's list (`engine list` and `show` are the daemon's reads since
-# step 10a U2, `agent create` its write since 10b U3, and this check reaches
-# no daemon): a config created on an engine the list does not hold is
-# refused, in process, naming the list.
+# The library's list: `init --engine` on an engine the list does not hold is
+# refused, before any daemon is asked, naming the list.
 project="$home/project"
 mkdir -p "$project"
 inproject() { (cd "$project" && env -i PATH="$PATH" HOME="$home" TMPDIR="$home" ${windows[@]+"${windows[@]}"} "$bin" "$@"); }
 for engine in mock mock-launch mock-lossy mock-noskills; do
     rc=0
-    said=$(inproject config create --engine "$engine" 2>&1) || rc=$?
+    said=$(inproject init --bare --engine "$engine" --format json 2>&1) || rc=$?
     code=$(jq -r '.code? // empty' <<< "$said" 2>/dev/null || true)
-    valid=$(jq -r '.args.valid? // empty' <<< "$said" 2>/dev/null || true)
-    if [ "$rc" -eq 0 ] || [ "$code" != library-application-write-config-engine ]; then
-        echo "plain build: a config on $engine is not refused as an unknown engine (exit $rc)"
+    known=$(jq -r '.args.known? // empty' <<< "$said" 2>/dev/null || true)
+    if [ "$rc" -eq 0 ] || [ "$code" != setup-cli-unknown-engine ]; then
+        echo "plain build: init --engine $engine is not refused as an unknown engine (exit $rc)"
         echo "$said"
         exit 1
     fi
-    if grep -q mock <<< "$valid"; then
-        echo "plain build: the engines known name a test engine: $valid"
+    if grep -q mock <<< "$known"; then
+        echo "plain build: the engines known name a test engine: $known"
         exit 1
     fi
 done
-# The surface registry: an engine it does not hold is refused by name.
-rc=0
-said=$(ctxloom manage install --engine mock --format json 2>&1) || rc=$?
-code=$(jq -r '.code? // empty' <<< "$said" 2>/dev/null || true)
-if [ "$rc" -eq 0 ] || [ "$code" != setup-application-unknown-engine ]; then
-    echo "plain build: manage install --engine mock is not refused as an unknown engine (exit $rc)"
-    echo "$said"
-    exit 1
-fi

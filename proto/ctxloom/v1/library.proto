@@ -273,7 +273,7 @@ message Bundle {
     BASIC = 1;
     // `bundle show`.
     FULL = 2;
-    // `bundle view <bundle>`.
+    // `bundle show <bundle>#<path>` of a path no item kind serves.
     CONTENT = 3;
   }
 
@@ -340,7 +340,7 @@ message Bundle {
   repeated string profiles = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
   // OUTPUT_ONLY, FULL: hook labels.
   repeated string hooks = 25 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // OUTPUT_ONLY, CONTENT: each file of `bundle view`.
+  // OUTPUT_ONLY, CONTENT: each file of the bundle's tree that was read.
   repeated BundleFile files = 26 [(google.api.field_behavior) = OUTPUT_ONLY];
   // OUTPUT_ONLY, CONTENT: the distilled forms were asked.
   optional bool distilled = 27 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -381,7 +381,7 @@ message BundleItem {
   string path = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// One file of `bundle view <bundle>`.
+// One file of a bundle's tree, as the CONTENT read gives it.
 message BundleFile {
   // The file's path in the bundle's tree.
   string path = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -389,7 +389,8 @@ message BundleFile {
   string content = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// `bundle show <bundle>` (FULL) and `bundle view <bundle>` (CONTENT).
+// `bundle show <bundle>` (FULL) and `bundle show <bundle>#<path>` of a path
+// no item kind serves (CONTENT).
 message GetBundleRequest {
   // The Bundle to read, by its resource name.
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Bundle"];
@@ -514,13 +515,13 @@ message UpdateBundleRequest {
   repeated string add_fragments = 5 [(google.api.field_behavior) = OPTIONAL];
   // The fragments removed, by id (`--remove-fragment`).
   repeated string remove_fragments = 6 [(google.api.field_behavior) = OPTIONAL];
-  // The commands added, by id, each a placeholder (`--add-prompt`).
+  // The commands added, by id, each a placeholder (`--add-command`).
   repeated string add_commands = 7 [(google.api.field_behavior) = OPTIONAL];
-  // The commands removed, by id (`--remove-prompt`).
+  // The commands removed, by id (`--remove-command`).
   repeated string remove_commands = 8 [(google.api.field_behavior) = OPTIONAL];
-  // The MCP servers added, by id, each a placeholder (`--add-mcp`).
+  // The MCP servers added, by id, each a placeholder (`--add-mcp-server`).
   repeated string add_mcp_servers = 9 [(google.api.field_behavior) = OPTIONAL];
-  // The MCP servers removed, by id (`--remove-mcp`).
+  // The MCP servers removed, by id (`--remove-mcp-server`).
   repeated string remove_mcp_servers = 10 [(google.api.field_behavior) = OPTIONAL];
   // The client's id for this write (AIP-155), sent again unchanged on the one
   // retry (API Q13).
@@ -632,11 +633,10 @@ message ExportBundleRequest {
   // The directory the bundle's tree lands in, as `<destination>/<bundle>`
   // (`DEST-DIR`); relative, below the caller's `cwd`.
   string destination = 2 [(google.api.field_behavior) = OPTIONAL];
-  // The tree's own path instead (`--output`), relative below the caller's
-  // `cwd`: additive proto extension, owner ruling 2026-11-18. Either way the
-  // tree is put in whole, never over what is there (D2's EXCEPTION: staged
-  // beside it, renamed in NOREPLACE; no intent on any stream).
-  string output = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The tree is put in whole, never over what is there (D2's EXCEPTION:
+  // staged beside it, renamed in NOREPLACE; no intent on any stream).
+  reserved 3;
+  reserved "output";
   // The client's id for this write (AIP-155), sent again unchanged on the one
   // retry (API Q13).
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
@@ -1564,7 +1564,7 @@ message PremiseIndex {
   // `projects/{project}/premiseIndex`.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
   // The instruction the index opens with, telling the agent to load a
-  // fragment it chooses with `ctxloom fragment show <name>`.
+  // fragment it chooses with `ctxloom bundle fragment show <name>`.
   string instruction = 2;
   // Each fragment with a premise, by name, sorted, each once.
   repeated PremiseEntry fragments = 3;
@@ -2050,8 +2050,7 @@ message Profile {
   repeated string bundles = 5 [(google.api.field_behavior) = OPTIONAL];
   // FULL.
   map<string, string> variables = 6 [(google.api.field_behavior) = OPTIONAL];
-  // Fragment names it leaves out of what its bundles give
-  // (`--exclude-fragment`).
+  // Fragment names it leaves out of what its bundles give (`--mask`).
   repeated string exclude_fragments = 7 [(google.api.field_behavior) = OPTIONAL];
   // was: exclude_mcp.
   repeated string exclude_mcp_servers = 8 [(google.api.field_behavior) = OPTIONAL];
@@ -2259,9 +2258,9 @@ message UpdateProfileRequest {
   repeated string add_bundles = 5 [(google.api.field_behavior) = OPTIONAL];
   // The bundles taken out (`--remove-bundle`).
   repeated string remove_bundles = 6 [(google.api.field_behavior) = OPTIONAL];
-  // The fragments it leaves out (`--exclude-fragment`).
+  // The fragments it leaves out (`--mask`).
   repeated string exclude_fragments = 7 [(google.api.field_behavior) = OPTIONAL];
-  // The fragments no longer left out (`--include-fragment`).
+  // The fragments no longer left out (`--unmask`).
   repeated string include_fragments = 8 [(google.api.field_behavior) = OPTIONAL];
   // The MCP servers it leaves out (`--exclude-mcp`).
   repeated string exclude_mcp_servers = 9 [(google.api.field_behavior) = OPTIONAL];
@@ -3506,7 +3505,7 @@ message DeleteRemoteResponse {
   repeated Notice notices = 92;
 }
 
-// `remote default [r] [--clear]` (AIP-136).
+// `remote default [r] [--unset]` (AIP-136).
 message SetDefaultRemoteRequest {
   // The project whose default remote to set.
   string parent = 1 [(google.api.field_behavior) = REQUIRED];
@@ -3722,7 +3721,7 @@ message HoldDependencyRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// `deps unhold <ref>`, `deps hold --undo`.
+// `deps hold <ref> --undo`.
 message ReleaseDependencyRequest {
   // The Dependency to release, by its resource name.
   string name = 1 [(google.api.field_behavior) = REQUIRED];
@@ -3926,7 +3925,7 @@ message ProjectRefresh {
   repeated RefreshEngine engines = 2;
 }
 
-// `deps pull [--force] [--lock=false] [--yes]` (AIP-136, collection `:pull`).
+// `deps pull [--reinstall] [--lock=false] [--materialize]` (AIP-136, collection `:pull`).
 message PullDependenciesRequest {
   // The project whose dependencies to pull.
   string parent = 1;
@@ -3958,7 +3957,7 @@ message PullDependenciesResponse {
   optional bool applied = 3;
   // What the preview would change, one line each.
   repeated string detail = 4;
-  // `ctxloom deps pull --yes` when skipped_refresh would write or release
+  // `ctxloom deps pull --materialize` when skipped_refresh would write or release
   // something.
   string apply_command = 5;
   // Every reference of the closure. was: synced, skipped and failed.
@@ -4342,7 +4341,7 @@ message CleanResponse {
   // (`.ctxloom/cache/context`).
   repeated string targets = 1;
   bool applied = 2;
-  // `ctxloom clean --yes` on a preview.
+  // `ctxloom project clean --yes` on a preview.
   string apply_command = 3;
   // Additive: every target, present or not, as the report says it.
   repeated CleanTarget items = 4;
@@ -4353,7 +4352,7 @@ message CleanResponse {
   repeated Notice notices = 92;
 }
 
-// `materialize [profiles...] [--target] [--yes] [--backend] [--surface]
+// `materialize [profiles...] [--to] [--yes] [--engine] [--surface]
 // [--release] [--dry-run]` (step 10c U10). Additive proto extension.
 message MaterializeRequest {
   // The project, `projects/{project}`; empty, the caller's (its `cwd`).
@@ -4361,10 +4360,11 @@ message MaterializeRequest {
   // The profile set; none, the default agent's.
   repeated string profiles = 2 [(google.api.field_behavior) = OPTIONAL];
   // Where, as the caller named it (relative to its `cwd`); empty, the
-  // project's directory, which needs `yes`.
+  // project's directory, which is written only with `yes` and otherwise
+  // previewed.
   string target = 3 [(google.api.field_behavior) = OPTIONAL];
   bool yes = 4 [(google.api.field_behavior) = OPTIONAL];
-  // The engines (`--backend`); none, the configured ones.
+  // The engines (`--engine`); none, the configured ones.
   repeated string backends = 5 [(google.api.field_behavior) = OPTIONAL];
   // The kinds, each `KIND[:DEST]` as given (`DEST` for context alone); none,
   // every kind.
@@ -4461,15 +4461,16 @@ message UninstallManageResponse {
   repeated Notice notices = 92;
 }
 
-// `doctor [--deps] [--all]` (step 10c U5): the checks, a read. Additive
+// `doctor [--deps]` (step 10c U5): the checks, a read. Additive
 // proto extension.
 message RunDoctorRequest {
   // The project, `projects/{project}`; empty, the caller's (its `cwd`).
   string project = 1 [(google.api.field_behavior) = OPTIONAL];
   // Only what this machine needs.
   bool deps = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Every check, passing ones too.
-  bool all = 4 [(google.api.field_behavior) = OPTIONAL];
+  // 4 was `--all`; every check is always listed.
+  reserved 4;
+  reserved "all";
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // 2 and 91 were `doctor --fix` and its etag; the fix is gone, doctor
@@ -4486,8 +4487,8 @@ message RunDoctorRequest {
 
 // One row of `doctor`'s report (step 10c U5), as its JSON names it.
 message DoctorCheck {
-  // Its `DOCTOR-CHECK-*` marker.
-  string marker = 1;
+  // The check's stable name, never reused for another check (`credentials`, `git-identity`).
+  string check = 1;
   string name = 2;
   // `ok`, `warn`, `fail` or `info`.
   string status = 3;
@@ -4510,43 +4511,7 @@ message RunDoctorResponse {
   repeated Notice notices = 92;
 }
 
-// `auth status` (step 10c U5), read where the caller stands.
-message GetAuthStatusRequest {
-  // The project, `projects/{project}`; empty, the caller's (its `cwd`).
-  string project = 1 [(google.api.field_behavior) = OPTIONAL];
-  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
-  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
-  // Moved into `caller` (owner, 2026-11-18).
-  reserved 94, 96, 97;
-  reserved "env", "globals", "cwd";
-  // The client's working context (needs.proto), as every request made on a
-  // user's behalf carries it (owner, 2026-11-18).
-  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// One engine's credential (step 10c U5): its variables by NAME, never a
-// value.
-message AuthStatusRow {
-  string engine = 1;
-  string mode = 2;
-  // Whether it is exported: a variable row's alone; a file row has none.
-  optional bool present = 3;
-  repeated string vars = 4;
-  // The variable it was found in, by name.
-  string via = 5;
-  string message = 6;
-  string remedy = 7;
-  // `primary` for a source that is a file alone; empty otherwise.
-  string usable_by = 8;
-}
-
-// What `auth status` reports (step 10c U5).
-message GetAuthStatusResponse {
-  repeated AuthStatusRow rows = 1;
-  repeated Notice notices = 92;
-}
-
-// `manage check` (step 10c U5), read where the caller stands.
+// `doctor`'s `engine-wiring` row, read where the caller stands.
 message CheckManageRequest {
   // The project, `projects/{project}`; empty, the caller's (its `cwd`).
   string project = 1 [(google.api.field_behavior) = OPTIONAL];
@@ -4560,7 +4525,7 @@ message CheckManageRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// One engine's wiring, as `manage check` reads it off its own files.
+// One engine's wiring, as `doctor` reads it off its own files.
 message ManagedBackend {
   string backend = 1;
   bool settings_exists = 2;
@@ -4578,78 +4543,12 @@ message ManagedSurface {
   string status = 3;
 }
 
-// What `manage check` shows (step 10c U5).
+// What `doctor`'s `engine-wiring` row is made of.
 message CheckManageResponse {
   string work_dir = 1;
   bool manage_statusline = 2;
   repeated ManagedBackend backends = 3;
   repeated ManagedSurface surfaces = 4;
-  repeated Notice notices = 92;
-}
-
-// `manage gitignore install` (step 10c U5), written where the caller
-// stands.
-message InstallGitignoreRequest {
-  // The project, `projects/{project}`; empty, the caller's (its `cwd`).
-  string project = 1 [(google.api.field_behavior) = OPTIONAL];
-  // The client's id for this write (AIP-155), sent again on the one retry.
-  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
-  string etag = 91 [(google.api.field_behavior) = OPTIONAL];
-  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
-  // Moved into `caller` (owner, 2026-11-18).
-  reserved 94, 96, 97;
-  reserved "env", "globals", "cwd";
-  // The client's working context (needs.proto), as every request made on a
-  // user's behalf carries it (owner, 2026-11-18).
-  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// What `manage gitignore install` did (step 10c U5).
-message InstallGitignoreResponse {
-  // `updated` or `unchanged`.
-  string status = 1;
-  // The project's own `.gitignore`.
-  string path = 2;
-  // `.ctxloom/.gitignore`, the file it writes.
-  string nested_path = 3;
-  bool nested_written = 4;
-  // The file's token once written.
-  string etag = 91;
-  repeated Notice notices = 92;
-}
-
-// `manage install` (step 10c U6). Additive.
-message InstallManageRequest {
-  // The project, `projects/{project}`; empty, the caller's (its `cwd`).
-  string project = 1 [(google.api.field_behavior) = OPTIONAL];
-  // `--engine`: the new project's default agent's engine; empty,
-  // claude-code.
-  string engine = 2 [(google.api.field_behavior) = OPTIONAL];
-  // The client's id for this write (AIP-155), sent again on the one retry.
-  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
-  string etag = 91 [(google.api.field_behavior) = OPTIONAL];
-  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
-  // Moved into `caller` (owner, 2026-11-18).
-  reserved 94, 96, 97;
-  reserved "env", "globals", "cwd";
-  // The client's working context (needs.proto), as every request made on a
-  // user's behalf carries it (owner, 2026-11-18).
-  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// What `manage install` did (step 10c U6).
-message InstallManageResponse {
-  // The project's `.ctxloom`.
-  string app_dir = 1;
-  // It was not there, and was created whole (on a preview: it would be).
-  bool initialized = 2;
-  // The project's own `.gitignore`.
-  string gitignore = 3;
-  // `updated` or `unchanged`: `.ctxloom/.gitignore`.
-  string gitignore_status = 4;
-  // The id a new project was named by, for the client to bind at its
-  // root; empty when it was there.
-  string project_id = 5;
   repeated Notice notices = 92;
 }
 
@@ -4689,47 +4588,6 @@ message EditConfigResponse {
   optional bool applied = 3;
   // On a preview, the needs a person must answer before the apply: the Edit
   // of the config's text.
-  repeated Need needs = 90;
-  // On a preview, the etag of what it was planned against, for the apply to
-  // send back (AIP-154).
-  string etag = 91;
-  // What is said beside the result, each notice its code, args and text.
-  repeated Notice notices = 92;
-}
-
-// `config create` (AIP-136: AIP-156 forbids Create on a singleton).
-message ScaffoldConfigRequest {
-  // The Config to scaffold, `projects/{project}/config` or `users/me/config`.
-  string name = 1 [(google.api.field_behavior) = REQUIRED];
-  // The client's id for this write (AIP-155), sent again unchanged on the one
-  // retry (API Q13).
-  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
-  // The preview (AIP-163): what the write would do and the needs a person
-  // must answer first, applying nothing.
-  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
-  // Moved into `caller` (owner, 2026-11-18).
-  reserved 94, 96, 97;
-  reserved "env", "globals", "cwd";
-  // The client's working context (needs.proto), as every request made on a
-  // user's behalf carries it (owner, 2026-11-18).
-  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// What `config create` did.
-message ScaffoldConfigResponse {
-  // The Config scaffolded (on a preview, as it would be).
-  Config config = 1;
-  // The file or directory the write's one atomic operation targets (T25).
-  string path = 2;
-  // Whether the write was applied: false on a preview, and printed either way
-  // (OQ-7).
-  optional bool applied = 3;
-  // What the preview would change, one line each.
-  repeated string detail = 4;
-  // The exact command that applies this preview (OQ-8); empty once applied.
-  string apply_command = 5;
-  // On a preview, the needs a person must answer before the apply
-  // (needs.proto); empty once applied.
   repeated Need needs = 90;
   // On a preview, the etag of what it was planned against, for the apply to
   // send back (AIP-154).
@@ -4795,7 +4653,7 @@ message RemoteFound {
   string pull_reference = 7;
 }
 
-// `search [query] [--tag] [--type] [--local] [--remote]`.
+// `search [query] [--tag] [--kind] [--local] [--remote]`.
 message SearchLibraryRequest {
   // The project whose library to search.
   string parent = 1 [(google.api.field_behavior) = REQUIRED];
@@ -4952,14 +4810,14 @@ message LibraryNoBundlesDir {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
-// `library-application-view-path`: A `bundle view` path that is not `<kind>/<name>`.
+// `library-application-view-path`: A `bundle show` path that is not `<kind>/<name>`.
 message LibraryViewPath {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `cause`, as the diagnostic says it.
   Cause cause = 1;
 }
 
-// `library-application-view-missing`: An item a `bundle view` path names that the bundle lacks.
+// `library-application-view-missing`: An item a `bundle show` path names that the bundle lacks.
 message LibraryViewMissing {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `kind`, as the diagnostic says it.
@@ -5060,7 +4918,7 @@ message LibrarySearchNothing {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 }
 
-// `library-application-search-type`: A search `--type` nobody recognizes.
+// `library-application-search-type`: A search `--kind` nobody recognizes.
 message LibrarySearchType {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `value`, as the diagnostic says it.
@@ -5504,7 +5362,7 @@ message SetupFatalFindings {
 // the caller's working context: the daemon reads the project's configuration
 // where the caller stands and runs the container engine as itself.
 
-// `container check`.
+// `doctor`'s `container` row.
 message CheckContainerRequest {
   // The project, `projects/{project}`; empty, the caller's (its `cwd`).
   string project = 1 [(google.api.field_behavior) = OPTIONAL];

@@ -38,7 +38,7 @@ impl<'a> ContainerServed<'a> {
         })
     }
 
-    /// A client of the daemon that mints nothing: `container check` runs
+    /// A client of the daemon that mints nothing: `doctor --check container` runs
     /// from `init` before the project exists.
     fn client<'w>(
         &self,
@@ -52,20 +52,21 @@ impl<'a> ContainerServed<'a> {
     }
 }
 
-impl container_cli::Served for ContainerServed<'_> {
-    fn check(
-        &self,
-        request: v1::CheckContainerRequest,
-    ) -> Result<v1::ContainerCapability, Failure> {
+impl ContainerServed<'_> {
+    /// What the daemon's container check found, for `doctor`'s `container`
+    /// row and `init`'s runtime question.
+    fn check(&self) -> Result<v1::ContainerCapability, Failure> {
         let wiring = self.wiring()?;
         let client = self.client(&wiring)?;
         let request = v1::CheckContainerRequest {
             caller: self.caller(),
-            ..request
+            ..v1::CheckContainerRequest::default()
         };
         crate::daemon::answered(client.check_container("", request))
     }
+}
 
+impl container_cli::Served for ContainerServed<'_> {
     fn build(
         &self,
         request: v1::BuildContainerImageRequest,
@@ -158,7 +159,7 @@ pub fn container(
     )
 }
 
-/// `container check`'s verdict for `init`: a container runtime is offered
+/// `doctor --check container`'s verdict for `init`: a container runtime is offered
 /// only where the daemon's check says one answers.
 pub struct ContainerCheck<'a> {
     pub env: &'a Arc<EnvSnapshot>,
@@ -167,16 +168,9 @@ pub struct ContainerCheck<'a> {
 }
 
 impl setup_cli::ContainerReach for ContainerCheck<'_> {
-    fn unavailable(&self) -> Option<String> {
-        use container_cli::Served as _;
-        let served = ContainerServed::new(self.env, self.version, self.flags);
-        let report = match served.check(v1::CheckContainerRequest::default()) {
-            Ok(report) => report,
-            Err(unreadable) => return Some(unreadable.cause.to_string()),
-        };
-        if report.reachable {
-            return None;
-        }
-        Some(report.guidance.join("; "))
+    fn capability(&self) -> Result<v1::ContainerCapability, String> {
+        ContainerServed::new(self.env, self.version, self.flags)
+            .check()
+            .map_err(|unreadable| unreadable.cause.to_string())
     }
 }

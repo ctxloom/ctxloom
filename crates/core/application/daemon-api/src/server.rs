@@ -803,7 +803,7 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             let ask = crate::foreign::ForeignAsk::Materialize(&request);
             match self
-                .foreign_write(&request, "materialize", ask, request.dry_run)
+                .foreign_write(&request, "project materialize", ask, request.dry_run)
                 .await?
             {
                 crate::foreign::ForeignAnswer::Materialized(answer) => Ok(answer),
@@ -822,12 +822,12 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             let ask = crate::foreign::ForeignAsk::Uninstall;
             match self
-                .foreign_write(&request, "manage uninstall", ask, false)
+                .foreign_write(&request, "project uninstall", ask, false)
                 .await?
             {
                 crate::foreign::ForeignAnswer::Uninstalled(answer) => Ok(answer),
                 other => Err(ApiError::Failed {
-                    detail: format!("manage uninstall answered {other:?}"),
+                    detail: format!("project uninstall answered {other:?}"),
                 }),
             }
         })
@@ -846,22 +846,6 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
-    /// `GetAuthStatus` (step 10c U5): read where the caller stands.
-    fn get_auth_status(
-        &self,
-        request: v1::GetAuthStatusRequest,
-    ) -> Answer<'_, v1::GetAuthStatusResponse> {
-        Box::pin(async move {
-            let ask = crate::setup_reads::SetupRead::AuthStatus;
-            match self.setup_read(&request, ask).await? {
-                crate::setup_reads::SetupAnswer::AuthStatus(answer) => Ok(answer),
-                other => Err(ApiError::Failed {
-                    detail: format!("auth status answered {other:?}"),
-                }),
-            }
-        })
-    }
-
     /// `CheckManage` (step 10c U5): read where the caller stands.
     fn check_manage(&self, request: v1::CheckManageRequest) -> Answer<'_, v1::CheckManageResponse> {
         Box::pin(async move {
@@ -869,7 +853,7 @@ impl<E: Edge + 'static> Calls for Api<E> {
             match self.setup_read(&request, ask).await? {
                 crate::setup_reads::SetupAnswer::CheckManage(answer) => Ok(answer),
                 other => Err(ApiError::Failed {
-                    detail: format!("manage check answered {other:?}"),
+                    detail: format!("doctor --check engine-wiring answered {other:?}"),
                 }),
             }
         })
@@ -889,30 +873,6 @@ impl<E: Edge + 'static> Calls for Api<E> {
                 }),
             }
         })
-    }
-
-    /// `InstallGitignore` (step 10c U5): `.ctxloom/.gitignore`, one library
-    /// write of the caller's project.
-    fn install_gitignore(
-        &self,
-        request: v1::InstallGitignoreRequest,
-    ) -> Answer<'_, v1::InstallGitignoreResponse> {
-        Box::pin(async move {
-            let wrote = self
-                .library_write(&request, "manage gitignore install", |library, _, _| {
-                    library.gitignore_install()
-                })
-                .await?;
-            Ok(crate::setup_reads::gitignore_installed(&wrote))
-        })
-    }
-
-    /// `InstallManage` (step 10c U6): `manage install`, init's creation.
-    fn install_manage(
-        &self,
-        request: v1::InstallManageRequest,
-    ) -> Answer<'_, v1::InstallManageResponse> {
-        Box::pin(Api::install_manage(self, request))
     }
 
     /// `InitProject` (step 10c U6): a project's `.ctxloom` created whole.
@@ -1204,7 +1164,7 @@ pub struct Api<E> {
     /// `UpgradeDependencies` fail.
     pub(crate) deps: Option<Arc<dyn crate::deps_writes::DepsPlans>>,
     /// The setup use cases that read (step 10c U5); none, `RunDoctor`,
-    /// `GetAuthStatus`, `CheckManage` and `GetInitPrompt` fail.
+    /// `CheckManage` and `GetInitPrompt` fail.
     pub(crate) setup_reads: Option<Arc<dyn crate::setup_reads::SetupReads>>,
     /// The `container` verbs' work, run as the daemon (owner, 2026-12-03);
     /// none, they fail.

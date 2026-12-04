@@ -39,7 +39,14 @@ fn vault_with_reviewer() -> Project {
 #[test]
 fn test_a_skills_listing_and_show_reflect_the_real_tree() {
     let project = vault_with_reviewer();
-    let shown = project.run(&["skill", "show", "vault#skills/reviewer", "--format", "json"]);
+    let shown = project.run(&[
+        "bundle",
+        "skill",
+        "show",
+        "vault#skills/reviewer",
+        "--format",
+        "json",
+    ]);
     shown.succeeds();
     let doc = shown.json();
     let files = doc["files"].as_array().expect("a files list");
@@ -57,10 +64,10 @@ fn test_a_skills_listing_and_show_reflect_the_real_tree() {
     assert!(script["sha256"]
         .as_str()
         .is_some_and(|s| s.starts_with("sha256:")));
-    let list = project.run(&["skill", "list"]);
+    let list = project.run(&["bundle", "skill", "list"]);
     list.succeeds().contains("reviewer").contains("vault");
     project
-        .run(&["skill", "show", "vault#skills/reviewer"])
+        .run(&["bundle", "skill", "show", "vault#skills/reviewer"])
         .succeeds()
         .contains("SKILL-MARKER-reviewer-9f3c21");
 }
@@ -71,6 +78,6 @@ fn test_a_skills_listing_and_show_reflect_the_real_tree() {
 fn test_showing_a_skill_nobody_created_is_refused() {
     let project = vault_with_reviewer();
     project
-        .run(&["skill", "show", "vault#skills/never-created"])
+        .run(&["bundle", "skill", "show", "vault#skills/never-created"])
         .fails();
 }

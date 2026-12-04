@@ -56,7 +56,7 @@ pub struct SessionState {
     /// The children this session holds as an owner, oldest first: launched
     /// and not yet ended, failed or forgotten (K2).
     pub children: Vec<Child>,
-    /// The free-text title `session rename` sets (S55); empty when none is.
+    /// The free-text title `session title` sets (S55); empty when none is.
     pub title: String,
     /// A title was ever recorded or given, a clear included: a suggested
     /// title never overwrites one.

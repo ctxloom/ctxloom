@@ -28,7 +28,7 @@ fn a_blanket_ignore_rule_warns_and_names_the_install() {
         let check = checks::gitignore(Some(&format!("target/\n{rule}\n")), &[]);
         assert_eq!(check.status, Status::Warn, "{rule}");
         assert!(check.detail.contains("blanket"));
-        assert_eq!(check.remedy, "ctxloom manage gitignore install");
+        assert_eq!(check.remedy, "ctxloom init");
     }
 }
 
@@ -51,7 +51,7 @@ fn private_state_git_can_see_warns_naming_it() {
         "{}",
         check.detail
     );
-    assert_eq!(check.remedy, "ctxloom manage gitignore install");
+    assert_eq!(check.remedy, "ctxloom init");
     let blanket = checks::gitignore(Some(".ctxloom/\n"), &["/cache"]);
     assert!(blanket.detail.contains("blanket"), "{}", blanket.detail);
 }
@@ -96,7 +96,7 @@ fn a_config_every_run_refuses_is_a_fail_row_with_its_fix() {
 
 // hand-test 2 2026-11-11: an unknown config key was filed under "setup
 // marker"; the check reads the config too, and is named for both (its marker
-// stays `SETUP-MARKER-e5`, which the doctor skill and doctor.feature name).
+// stays `project-config`, which the doctor skill and doctor.feature name).
 #[test]
 fn the_setup_check_is_named_for_the_config_it_reads() {
     let refused = checks::setup_marker(true, None, Some(("failed to load config: no", "")));
@@ -231,7 +231,7 @@ fn credentials(layers: &[&str], exported: &'static [&'static str]) -> checks::Ch
 #[test]
 fn a_missing_claude_token_is_a_warn_row_when_the_primary_can_sign_in() {
     let check = credentials(&["schema_version: 8\n"], &[]);
-    assert_eq!(check.marker, "DOCTOR-CHECK-CREDENTIALS-m5");
+    assert_eq!(check.check, "credentials");
     assert_eq!(check.status, Status::Warn);
     assert_eq!(
         check.detail,
@@ -395,7 +395,7 @@ fn opencode_is_keyless_without_its_optional_key_and_never_fails() {
     let check = credentials(&[config], &[]);
     assert_eq!(check.status, Status::Ok);
     // hand-test 2026-11-10: no key is exported, so the row does not call it
-    // present; it says what `auth status` says (rulings 69, 79).
+    // present; it says what `doctor --check credentials` says (rulings 69, 79).
     assert_eq!(
         check.detail,
         "opencode (auth token): not needed: none of ANTHROPIC_API_KEY, OPENAI_API_KEY is exported, so opencode runs keyless on its free models; export one for a provider's models"
@@ -458,7 +458,7 @@ fn an_agent_bound_by_profiles_alone_or_engine_alone_is_bound_and_an_empty_list_i
 fn test_an_engine_that_cannot_carry_an_agent_s_hook_is_a_warning_naming_each() {
     use library_application::{AgentLosses, NotCarried};
     let ok = checks::not_carried(&[]);
-    assert_eq!(ok.marker, "DOCTOR-CHECK-NOT-CARRIED-r8");
+    assert_eq!(ok.check, "not-carried");
     assert_eq!(ok.status, Status::Ok);
     let lost = |event: &str| NotCarried {
         engine: "opencode".to_string(),
@@ -507,7 +507,7 @@ fn test_the_registered_companions_are_named_and_one_that_gives_nothing_is_a_warn
         result: Ok(Vec::new()),
         notices: Vec::new(),
     });
-    assert_eq!(none.marker, "DOCTOR-CHECK-COMPANIONS-m4");
+    assert_eq!(none.check, "companions");
     assert_eq!(
         (none.status, none.detail.as_str()),
         (Status::Ok, "no enabled companion gives a loadout")
@@ -567,7 +567,7 @@ fn a_foreign_worktree_is_named_with_its_states_and_the_commands_that_remove_it()
         },
     ]);
     let check = checks::foreign_worktrees(Some("/p"), &listing);
-    assert_eq!(check.marker, "DOCTOR-CHECK-FOREIGN-WORKTREES-s9");
+    assert_eq!(check.check, "foreign-worktrees");
     assert_eq!(check.status, Status::Warn);
     let said = format!("{}\n{}", check.detail, check.remedy);
     assert!(
@@ -660,7 +660,7 @@ fn no_foreign_worktree_is_ok_and_no_repository_or_project_is_info() {
 #[test]
 fn test_a_stale_distilled_form_is_a_warning_naming_each() {
     let ok = checks::stale_distilled(&[]);
-    assert_eq!(ok.marker, "DOCTOR-CHECK-STALE-DISTILLED-t1");
+    assert_eq!(ok.check, "stale-distilled");
     assert_eq!(ok.status, Status::Ok);
     let warned = checks::stale_distilled(&[
         "demo#fragments/rules".to_string(),
@@ -671,7 +671,9 @@ fn test_a_stale_distilled_form_is_a_warning_naming_each() {
         warned.detail,
         "stale distilled forms (their originals are used instead): demo#fragments/rules, demo#commands/review"
     );
-    assert!(warned.remedy.contains("ctxloom fragment distill <ref>"));
+    assert!(warned
+        .remedy
+        .contains("ctxloom bundle fragment distill <ref>"));
 }
 
 // Smoke 2026-11-19: an agent whose profile includes a bundle that is gone
@@ -689,7 +691,7 @@ fn test_an_agent_that_does_not_resolve_fails_naming_it_and_why() {
             fix: "run `ctxloom deps pull` or fix the bundle ref, or pass --degraded".to_string(),
         }],
     );
-    assert_eq!(failed.marker, "DOCTOR-CHECK-AGENTS-b2");
+    assert_eq!(failed.check, "agents-resolve");
     assert_eq!(failed.status, Status::Fail);
     assert_eq!(
         failed.detail,
@@ -700,4 +702,97 @@ fn test_an_agent_that_does_not_resolve_fails_naming_it_and_why() {
         "{}",
         failed.remedy
     );
+}
+
+// doctor.feature: `--check container`: whether containerized agents can launch
+// here is a row of its own, said in the doctor --check container's own facts.
+#[test]
+fn the_container_row_says_the_tool_the_image_and_the_shared_filesystem_where_containers_launch() {
+    let facts = checks::ContainerFacts {
+        reachable: true,
+        runtime: "podman".to_string(),
+        image: "ctxloom-claude:1".to_string(),
+        image_present: false,
+        shared_fs: "ok".to_string(),
+        ..checks::ContainerFacts::default()
+    };
+    let ok = checks::container(Ok(&facts));
+    assert_eq!((ok.check.as_str(), ok.status), ("container", Status::Ok));
+    assert_eq!(
+        ok.detail,
+        "containerized agents can launch here: podman reachable, image ctxloom-claude:1 not built, shared filesystem ok"
+    );
+}
+
+#[test]
+fn the_container_row_is_info_with_the_guidance_where_they_do_not_and_where_the_check_failed() {
+    let absent = checks::container(Ok(&checks::ContainerFacts {
+        guidance: vec!["no container runtime is reachable".to_string()],
+        ..checks::ContainerFacts::default()
+    }));
+    assert_eq!(absent.status, Status::Info, "containers are optional");
+    assert!(
+        absent.detail.contains("no container runtime is reachable"),
+        "{}",
+        absent.detail
+    );
+    let unasked = checks::container(Err("the daemon is not reachable"));
+    assert_eq!(unasked.status, Status::Info);
+    assert!(
+        unasked.detail.contains("the daemon is not reachable"),
+        "{}",
+        unasked.detail
+    );
+}
+
+fn wiring(engine: &str, hooks: (bool, bool)) -> checks::EngineWiring {
+    checks::EngineWiring {
+        engine: engine.to_string(),
+        settings_exists: true,
+        hooks_present: hooks.0,
+        hooks_at_launch: hooks.1,
+        statusline: false,
+        mcp_present: false,
+    }
+}
+
+// doctor.feature: `engine-wiring` carries what `doctor --check engine-wiring` said: each
+// engine's settings, hooks (at rest or carried by a launch) and MCP entry.
+#[test]
+fn the_engine_wiring_row_says_each_engines_settings_hooks_and_mcp() {
+    let row = checks::engine_wiring(
+        &[
+            wiring("claude-code", (false, true)),
+            wiring("mock", (true, false)),
+        ],
+        &[],
+    );
+    assert_eq!(
+        (row.check.as_str(), row.status),
+        ("engine-wiring", Status::Info)
+    );
+    assert!(
+        row.detail.contains(
+            "claude-code: settings present, hooks at launch, statusline absent, mcp absent"
+        ),
+        "{}",
+        row.detail
+    );
+    assert!(
+        row.detail
+            .contains("mock: settings present, hooks present, statusline absent, mcp absent"),
+        "{}",
+        row.detail
+    );
+}
+
+#[test]
+fn the_engine_wiring_row_warns_of_a_delivery_its_file_no_longer_shows() {
+    let row = checks::engine_wiring(
+        &[wiring("claude-code", (true, false))],
+        &[("hooks".to_string(), "claude-code".to_string())],
+    );
+    assert_eq!(row.status, Status::Warn);
+    assert!(row.detail.contains("hooks (claude-code)"), "{}", row.detail);
+    assert!(row.remedy.contains("materialize"), "{}", row.remedy);
 }

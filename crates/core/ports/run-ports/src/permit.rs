@@ -69,7 +69,7 @@ pub fn carried(caller: &BTreeMap<String, String>, names: &[String]) -> BTreeMap<
 /// The first spelling among `names` that `is_set` says holds a value: the
 /// name itself, else its carrier (`CTXLOOM_CHILD_<name>`, which a child's
 /// launch applies as the name). The one judgement of whether a credential is
-/// held, shared by a run's evidence and by `auth status` and doctor; a name,
+/// held, shared by a run's evidence and by `doctor --check credentials` and doctor; a name,
 /// never a value.
 pub fn credential_set(names: &[String], is_set: impl Fn(&str) -> bool) -> Option<String> {
     names.iter().find_map(|name| {

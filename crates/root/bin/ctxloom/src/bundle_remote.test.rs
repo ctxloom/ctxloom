@@ -80,7 +80,7 @@ fn test_narrowing_to_bundles_searches_upstream_alone() {
         all.succeeds();
         assert_eq!(reports_as(&all.json(), "count"), "2");
 
-        let narrowed = search(&world, &["--type", "bundle", "demo"], flags);
+        let narrowed = search(&world, &["--kind", "bundle", "demo"], flags);
         if is_text(flags) {
             narrowed.contains("Results (1):").contains("demo");
         } else {
@@ -220,7 +220,7 @@ fn test_holding_a_local_bundle_reports_it_is_not_lockfile_tracked() {
         .run(&["deps", "hold", "demo"])
         .succeeds()
         .contains("nothing to hold");
-    world.run(&["deps", "unhold", "demo"]).succeeds();
+    world.run(&["deps", "hold", "demo", "--undo"]).succeeds();
 }
 
 // deps.feature (hold): a name that is neither a local bundle nor a locked

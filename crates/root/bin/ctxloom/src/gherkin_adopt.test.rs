@@ -759,11 +759,7 @@ fn as_it_was(w: &mut World) {
 /// makes it the check Alice can run before she trusts anything else.
 #[then("she is shown a health check for every part of the harness")]
 fn health_check(w: &mut World) {
-    for marker in [
-        "DOCTOR-CHECK-DEPS-a1",
-        "DOCTOR-CHECK-AGENTS-b2",
-        "DOCTOR-CHECK-HOOKS-TRUST-d4",
-    ] {
+    for marker in ["git-identity", "agents-resolve", "hooks-registered"] {
         w.ran().contains(marker);
     }
 }

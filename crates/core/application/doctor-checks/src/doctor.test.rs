@@ -157,7 +157,7 @@ fn a_go_era_entry_is_a_stale_hook_and_the_file_is_left_alone() {
         GO_AND_RUST.to_string(),
     );
     let report = doctor(&mem, true).report(false);
-    let row = row(&report, "DOCTOR-CHECK-STALE-HOOKS-n5");
+    let row = row(&report, "stale-hooks");
     assert_eq!(row.status, Status::Warn);
     assert!(
         row.detail
@@ -173,12 +173,12 @@ fn a_go_era_entry_is_a_stale_hook_and_the_file_is_left_alone() {
     );
 }
 
-fn status(report: &crate::Report, marker: &str) -> Status {
+fn status(report: &crate::Report, check: &str) -> Status {
     report
         .checks
         .iter()
-        .find(|c| c.marker == marker)
-        .unwrap_or_else(|| panic!("no {marker}"))
+        .find(|c| c.check == check)
+        .unwrap_or_else(|| panic!("no {check}"))
         .status
 }
 
@@ -187,20 +187,34 @@ fn status(report: &crate::Report, marker: &str) -> Status {
 fn the_report_carries_every_marker_and_none_fails_on_a_plain_project() {
     let report = doctor(&project(), true).report(false);
     for marker in [
-        "DOCTOR-CHECK-DEPS-a1",
-        "DOCTOR-CHECK-AGENTS-b2",
-        "DOCTOR-CHECK-CREDENTIALS-m5",
-        "DOCTOR-CHECK-VERSION-c3",
-        "DOCTOR-CHECK-HOOKS-TRUST-d4",
-        "DOCTOR-CHECK-SETUP-MARKER-e5",
-        "DOCTOR-CHECK-GITIGNORE-f6",
-        "DOCTOR-CHECK-STALE-HOOKS-n5",
-        "DOCTOR-CHECK-INGESTION-q7",
+        "git-identity",
+        "agents-resolve",
+        "credentials",
+        "version",
+        "hooks-registered",
+        "project-config",
+        "gitignore",
+        "stale-hooks",
+        "engine-ingestion",
     ] {
-        assert!(report.checks.iter().any(|c| c.marker == marker), "{marker}");
+        assert!(report.checks.iter().any(|c| c.check == marker), "{marker}");
     }
     assert!(report.checks.iter().all(|c| !c.detail.is_empty()));
     assert!(!report.failed());
+}
+
+// `doctor --check` takes a name from `NAMES`: every row a doctor makes is one,
+// and no name is listed twice.
+#[test]
+fn every_row_a_report_makes_is_a_name_check_takes() {
+    let report = doctor(&project(), true).report(false);
+    for row in &report.checks {
+        assert!(crate::NAMES.contains(&row.check.as_str()), "{}", row.check);
+    }
+    let mut names = crate::NAMES.to_vec();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), crate::NAMES.len());
 }
 
 // doctor.feature: "The scoped report keeps the capability probes and drops
@@ -209,7 +223,7 @@ fn the_report_carries_every_marker_and_none_fails_on_a_plain_project() {
 fn deps_narrows_to_the_capability_probes() {
     let report = doctor(&project(), true).report(true);
     assert_eq!(report.checks.len(), 1);
-    assert_eq!(report.checks[0].marker, "DOCTOR-CHECK-DEPS-a1");
+    assert_eq!(report.checks[0].check, "git-identity");
 }
 
 // doctor.feature: "Doctor names a stale ctxloom hook entry" (the project's
@@ -227,7 +241,7 @@ fn the_stale_row_names_the_stale_entries_of_the_project_and_the_user() {
         stale.to_string(),
     );
     let report = doctor(&mem, true).report(false);
-    let row = row(&report, "DOCTOR-CHECK-STALE-HOOKS-n5");
+    let row = row(&report, "stale-hooks");
     assert_eq!(row.status, Status::Warn);
     assert!(
         row.detail.contains("(.claude/settings.json)"),
@@ -250,13 +264,13 @@ fn a_doctor_calling_another_program_reads_that_programs_entries() {
     );
     let doctor = doctor(&mem, true).calling("ctxloom-other");
     let report = doctor.report(false);
-    assert_eq!(status(&report, "DOCTOR-CHECK-STALE-HOOKS-n5"), Status::Warn);
-    assert_eq!(status(&report, "DOCTOR-CHECK-HOOKS-TRUST-d4"), Status::Ok);
+    assert_eq!(status(&report, "stale-hooks"), Status::Warn);
+    assert_eq!(status(&report, "hooks-registered"), Status::Ok);
 }
 
 // The identity is git's answer where ctxloom runs, in her own environment
 // (handtest D2): a `.gitconfig` in the doctor's home, which is ctxloom's home
-// (`CTXLOOM_HOME`), is not read for it, either way.
+// (`CTXLOOM_DATA_DIR`), is not read for it, either way.
 #[test]
 fn the_git_identity_is_gits_answer_and_never_the_homes_gitconfig() {
     let mem = project();
@@ -265,10 +279,10 @@ fn the_git_identity_is_gits_answer_and_never_the_homes_gitconfig() {
         "[user]\n\tname = A\n\temail = a@b.c\n".to_string(),
     );
     let unknown = doctor_with(&mem, true, false, true).report(true);
-    assert_eq!(status(&unknown, "DOCTOR-CHECK-DEPS-a1"), Status::Warn);
+    assert_eq!(status(&unknown, "git-identity"), Status::Warn);
     assert!(unknown.checks[0].detail.contains("has no identity"));
     let known = doctor_with(&project(), true, true, true).report(true);
-    assert_eq!(status(&known, "DOCTOR-CHECK-DEPS-a1"), Status::Ok);
+    assert_eq!(status(&known, "git-identity"), Status::Ok);
 }
 
 // No git on the PATH is said as that, whatever an identity would answer.
@@ -282,17 +296,14 @@ fn without_git_the_row_says_git_is_missing() {
 fn without_a_project_the_marker_warns_and_project_files_are_not_read() {
     let mem = Arc::new(Mem::default());
     let report = doctor(&mem, false).report(false);
-    assert_eq!(
-        status(&report, "DOCTOR-CHECK-SETUP-MARKER-e5"),
-        Status::Warn
-    );
-    assert_eq!(status(&report, "DOCTOR-CHECK-DEPS-a1"), Status::Warn);
+    assert_eq!(status(&report, "project-config"), Status::Warn);
+    assert_eq!(status(&report, "git-identity"), Status::Warn);
 }
 
 #[test]
 fn a_report_fails_only_when_a_row_fails() {
     let row = |status| crate::Check {
-        marker: "M".to_string(),
+        check: "M".to_string(),
         name: "n".to_string(),
         status,
         detail: String::new(),
@@ -317,16 +328,16 @@ fn a_missing_credential_fails_the_report_only_when_nothing_can_run() {
         "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [CLAUDE_CODE_OAUTH_TOKEN]\n".to_string(),
     );
     let report = doctor_with_token(&mem, true, false).report(false);
-    assert_eq!(status(&report, "DOCTOR-CHECK-CREDENTIALS-m5"), Status::Fail);
+    assert_eq!(status(&report, "credentials"), Status::Fail);
     assert!(report.failed());
     let report = doctor_with_token(&mem, true, true).report(false);
-    assert_eq!(status(&report, "DOCTOR-CHECK-CREDENTIALS-m5"), Status::Ok);
+    assert_eq!(status(&report, "credentials"), Status::Ok);
     assert!(!report.failed());
     let report = doctor_with_token(&project(), true, false).report(false);
-    assert_eq!(status(&report, "DOCTOR-CHECK-CREDENTIALS-m5"), Status::Warn);
+    assert_eq!(status(&report, "credentials"), Status::Warn);
     assert!(!report.failed());
     let report = doctor_with_token(&project(), true, true).report(false);
-    assert_eq!(status(&report, "DOCTOR-CHECK-CREDENTIALS-m5"), Status::Ok);
+    assert_eq!(status(&report, "credentials"), Status::Ok);
     assert!(!report.failed());
 }
 
@@ -340,15 +351,15 @@ fn the_homes_auth_mode_is_read_with_the_projects_config() {
         "schema_version: 9\nengines:\n  claude-code:\n    auth: login\n".to_string(),
     );
     let report = doctor_with_token(&mem, true, false).report(false);
-    assert_eq!(status(&report, "DOCTOR-CHECK-CREDENTIALS-m5"), Status::Info);
+    assert_eq!(status(&report, "credentials"), Status::Info);
 }
 
-fn row(report: &crate::Report, marker: &str) -> crate::Check {
+fn row(report: &crate::Report, check: &str) -> crate::Check {
     report
         .checks
         .iter()
-        .find(|c| c.marker == marker)
-        .unwrap_or_else(|| panic!("no {marker}"))
+        .find(|c| c.check == check)
+        .unwrap_or_else(|| panic!("no {check}"))
         .clone()
 }
 
@@ -362,7 +373,7 @@ fn a_config_every_run_refuses_fails_the_setup_marker_in_the_runs_words() {
         "schema_version: 9\nsync:\n  auto_sync: true\n".to_string(),
     );
     let report = doctor(&mem, true).report(false);
-    let marker = row(&report, "DOCTOR-CHECK-SETUP-MARKER-e5");
+    let marker = row(&report, "project-config");
     assert_eq!(marker.status, Status::Fail, "{marker:?}");
     assert!(
         marker
@@ -388,10 +399,7 @@ fn a_home_config_every_run_refuses_fails_the_setup_marker() {
         "/home/u/.ctxloom/config.yaml".to_string(),
         "schema_version: 9\nzzz: 1\n".to_string(),
     );
-    let marker = row(
-        &doctor(&mem, true).report(false),
-        "DOCTOR-CHECK-SETUP-MARKER-e5",
-    );
+    let marker = row(&doctor(&mem, true).report(false), "project-config");
     assert_eq!(marker.status, Status::Fail);
     assert!(
         marker.detail.contains("/home/u/.ctxloom/config.yaml"),
@@ -402,22 +410,19 @@ fn a_home_config_every_run_refuses_fails_the_setup_marker() {
 
 // Hand-test 2026-11-10: a project whose private state git can see (no
 // nested `.ctxloom/.gitignore`, nothing in the root one) is a warning naming
-// what is exposed; the nested rules `manage gitignore install` writes, or
+// what is exposed; the nested rules `init` writes, or
 // the same rules in the root `.gitignore`, keep it quiet.
 #[test]
 fn private_state_git_can_see_is_a_gitignore_warning() {
     let mem = project();
-    let check = row(
-        &doctor(&mem, true).report(false),
-        "DOCTOR-CHECK-GITIGNORE-f6",
-    );
+    let check = row(&doctor(&mem, true).report(false), "gitignore");
     assert_eq!(check.status, Status::Warn, "{check:?}");
     assert!(
         check.detail.contains("/state") && check.detail.contains("/cache"),
         "{}",
         check.detail
     );
-    assert_eq!(check.remedy, "ctxloom manage gitignore install");
+    assert_eq!(check.remedy, "ctxloom init");
     // No session home is under the project: the message names what is.
     assert!(!check.detail.contains("session homes"), "{}", check.detail);
     assert!(check.detail.contains("lock"), "{}", check.detail);
@@ -426,10 +431,7 @@ fn private_state_git_can_see_is_a_gitignore_warning() {
         "/work/.ctxloom/.gitignore".to_string(),
         "# ctxloom\n/cache\n/project-id\n/state\n*.lock\n".to_string(),
     );
-    let check = row(
-        &doctor(&mem, true).report(false),
-        "DOCTOR-CHECK-GITIGNORE-f6",
-    );
+    let check = row(&doctor(&mem, true).report(false), "gitignore");
     assert_eq!(check.status, Status::Ok, "{check:?}");
 }
 
@@ -440,10 +442,7 @@ fn private_state_ignored_from_the_root_gitignore_is_quiet() {
         "/work/.gitignore".to_string(),
         ".ctxloom/cache/\n.ctxloom/project-id\n.ctxloom/state/\n*.lock\n".to_string(),
     );
-    let check = row(
-        &doctor(&mem, true).report(false),
-        "DOCTOR-CHECK-GITIGNORE-f6",
-    );
+    let check = row(&doctor(&mem, true).report(false), "gitignore");
     assert_eq!(check.status, Status::Ok, "{check:?}");
 }
 
@@ -455,17 +454,14 @@ fn a_private_state_pattern_left_out_is_named() {
         "/work/.ctxloom/.gitignore".to_string(),
         "/cache\n/project-id\n*.lock\n".to_string(),
     );
-    let check = row(
-        &doctor(&mem, true).report(false),
-        "DOCTOR-CHECK-GITIGNORE-f6",
-    );
+    let check = row(&doctor(&mem, true).report(false), "gitignore");
     assert_eq!(check.status, Status::Warn);
     assert!(check.detail.contains("/state"), "{}", check.detail);
     assert!(!check.detail.contains("/cache"), "{}", check.detail);
 }
 
 // With no HOME of hers known, none of her files is read: never a fallback to
-// another home (CTXLOOM_HOME's), which is the two-homes defect.
+// another home (CTXLOOM_DATA_DIR's), which is the two-homes defect.
 #[test]
 fn without_her_home_none_of_her_files_is_read() {
     let mem = project();
@@ -485,7 +481,7 @@ fn without_her_home_none_of_her_files_is_read() {
         "0.1.0",
     );
     let report = doctor.report(false);
-    assert_eq!(status(&report, "DOCTOR-CHECK-STALE-HOOKS-n5"), Status::Ok);
+    assert_eq!(status(&report, "stale-hooks"), Status::Ok);
     assert!(report
         .checks
         .iter()
@@ -494,7 +490,7 @@ fn without_her_home_none_of_her_files_is_read() {
         .report(false)
         .checks
         .iter()
-        .any(|c| c.marker == "DOCTOR-CHECK-STALE-HOOKS-n5" && c.status == Status::Warn));
+        .any(|c| c.check == "stale-hooks" && c.status == Status::Warn));
 }
 
 // A doctor reporting losses asks for them, and the row names what is lost.
@@ -515,7 +511,7 @@ fn a_doctor_reporting_losses_warns_of_each() {
             }]
         }))
         .report(false);
-    let lost = row(&report, "DOCTOR-CHECK-NOT-CARRIED-r8");
+    let lost = row(&report, "not-carried");
     assert_eq!(lost.status, Status::Warn);
     assert!(lost.detail.contains("agent dev on opencode cannot carry"));
 }
@@ -534,7 +530,7 @@ fn a_doctor_reporting_unresolved_agents_fails_the_agents_row() {
             }]
         }))
         .report(false);
-    let agents = row(&report, "DOCTOR-CHECK-AGENTS-b2");
+    let agents = row(&report, "agents-resolve");
     assert_eq!(agents.status, Status::Fail);
     assert!(
         agents.detail.contains("agent dev does not resolve"),
@@ -569,21 +565,14 @@ fn the_foreign_worktrees_row_is_asked_of_the_project_and_precedes_the_stated_lim
     let report = doctor(&mem, true)
         .reporting_worktrees(foreign.clone())
         .report(false);
-    let markers: Vec<&str> = report.checks.iter().map(|c| c.marker.as_str()).collect();
+    let markers: Vec<&str> = report.checks.iter().map(|c| c.check.as_str()).collect();
     let n = markers.len();
-    assert_eq!(
-        markers[n - 2],
-        "DOCTOR-CHECK-FOREIGN-WORKTREES-s9",
-        "{markers:?}"
-    );
-    assert_eq!(markers[n - 1], "DOCTOR-CHECK-INGESTION-q7");
+    assert_eq!(markers[n - 2], "foreign-worktrees", "{markers:?}");
+    assert_eq!(markers[n - 1], "engine-ingestion");
     assert_eq!(report.checks[n - 2].status, Status::Warn);
     assert_eq!(*foreign.0.lock().unwrap(), ["/work"]);
     let plain = doctor(&mem, true).report(false);
-    assert!(!plain
-        .checks
-        .iter()
-        .any(|c| c.marker == "DOCTOR-CHECK-FOREIGN-WORKTREES-s9"));
+    assert!(!plain.checks.iter().any(|c| c.check == "foreign-worktrees"));
 }
 
 // Outside a project nothing is asked, and the row says there is no project.
@@ -597,7 +586,7 @@ fn outside_a_project_the_foreign_worktrees_row_asks_nothing() {
     let row = report
         .checks
         .iter()
-        .find(|c| c.marker == "DOCTOR-CHECK-FOREIGN-WORKTREES-s9")
+        .find(|c| c.check == "foreign-worktrees")
         .expect("the row");
     assert_eq!(row.status, Status::Info);
     assert!(foreign.0.lock().unwrap().is_empty());
@@ -611,22 +600,15 @@ fn a_doctor_reporting_stale_distilled_forms_warns_of_each_before_the_stated_limi
     let report = doctor(&mem, true)
         .reporting_stale_distilled(Box::new(|| vec!["demo#fragments/rules".to_string()]))
         .report(false);
-    let markers: Vec<&str> = report.checks.iter().map(|c| c.marker.as_str()).collect();
+    let markers: Vec<&str> = report.checks.iter().map(|c| c.check.as_str()).collect();
     let n = markers.len();
-    assert_eq!(
-        markers[n - 2],
-        "DOCTOR-CHECK-STALE-DISTILLED-t1",
-        "{markers:?}"
-    );
-    assert_eq!(markers[n - 1], "DOCTOR-CHECK-INGESTION-q7");
-    let stale = row(&report, "DOCTOR-CHECK-STALE-DISTILLED-t1");
+    assert_eq!(markers[n - 2], "stale-distilled", "{markers:?}");
+    assert_eq!(markers[n - 1], "engine-ingestion");
+    let stale = row(&report, "stale-distilled");
     assert_eq!(stale.status, Status::Warn);
     assert!(stale.detail.contains("demo#fragments/rules"));
     let plain = doctor(&mem, true).report(false);
-    assert!(!plain
-        .checks
-        .iter()
-        .any(|c| c.marker == "DOCTOR-CHECK-STALE-DISTILLED-t1"));
+    assert!(!plain.checks.iter().any(|c| c.check == "stale-distilled"));
 }
 
 // A doctor asked to report the companions gives their row, just before the
@@ -639,11 +621,11 @@ fn the_companions_row_comes_just_before_the_stated_limit() {
             notices: Vec::new(),
         }))
         .report(false);
-    let markers: Vec<&str> = report.checks.iter().map(|c| c.marker.as_str()).collect();
+    let markers: Vec<&str> = report.checks.iter().map(|c| c.check.as_str()).collect();
     let n = markers.len();
     assert_eq!(
         markers[n - 2..],
-        ["DOCTOR-CHECK-COMPANIONS-m4", "DOCTOR-CHECK-INGESTION-q7"],
+        ["companions", "engine-ingestion"],
         "{markers:?}"
     );
 }
@@ -702,10 +684,10 @@ fn a_doctor_reporting_the_holds_has_their_row_before_the_stated_limit() {
     let report = doctor(&mem, true)
         .reporting_holds(Arc::new(held), "v0.4.0-abc1234", 1_794_700_800)
         .report(false);
-    let markers: Vec<&str> = report.checks.iter().map(|c| c.marker.as_str()).collect();
+    let markers: Vec<&str> = report.checks.iter().map(|c| c.check.as_str()).collect();
     let n = markers.len();
-    assert_eq!(markers[n - 2], crate::HELD_FACTS_MARKER, "{markers:?}");
-    assert_eq!(markers[n - 1], "DOCTOR-CHECK-INGESTION-q7");
+    assert_eq!(markers[n - 2], crate::HELD_FACTS_CHECK, "{markers:?}");
+    assert_eq!(markers[n - 1], "engine-ingestion");
     assert_eq!(
         report.checks[n - 2].status,
         Status::Warn,
@@ -716,7 +698,7 @@ fn a_doctor_reporting_the_holds_has_their_row_before_the_stated_limit() {
     assert!(!plain
         .checks
         .iter()
-        .any(|c| c.marker == crate::HELD_FACTS_MARKER));
+        .any(|c| c.check == crate::HELD_FACTS_CHECK));
     // Doctor's json says the row as the others are said.
     assert!(!report.failed(), "a warning is advisory");
 }

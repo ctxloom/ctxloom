@@ -10,7 +10,7 @@
 Feature: deps — the installed dependency closure, and everything that moves it
 
   Covers: `ctxloom deps list`, `deps pull`, `deps check`, `deps upgrade`,
-  `deps hold`, `deps unhold`, and the bare `ctxloom deps` form.
+  `deps hold` (with `--undo`), and the bare `ctxloom deps` form.
 
   A profile names a remote bundle by its short form ("<remote>/<bundle>"; a
   bare name is local). The CLOSURE is every bundle that follows from those
@@ -78,7 +78,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       When Alice asks what she has installed:
         """
@@ -112,7 +112,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And I run "ctxloom deps hold origin/demo"
       When Alice reviews what is frozen:
@@ -135,7 +135,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       When Alice installs the content her profile draws on:
         """
         ctxloom deps pull
@@ -168,7 +168,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And a git remote "vendor" serving a bundle "kit" whose profile "reach" draws on bundle "demo" of the remote "origin"
-      And I run "ctxloom profile create dev --include vendor/kit"
+      And I run "ctxloom profile create dev --add-bundle vendor/kit"
       And I run "ctxloom deps pull"
       When Alice looks at the vendor's profile:
         """
@@ -184,7 +184,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And a git remote "vendor" serving a ctxloom bundle
-      And I run "ctxloom profile create dev --include origin/demo --include vendor/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo --add-bundle vendor/demo"
       When Alice installs the content her profile draws on:
         """
         ctxloom deps pull
@@ -196,7 +196,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       When Alice pulls again with nothing new pinned:
         """
@@ -215,7 +215,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" changes fragment "demo-frag" to "MARKER-SKIPPED-PULL-never-seen"
       When Alice pulls again while upstream has moved on:
@@ -227,7 +227,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       And the output contains "ctxloom deps check"
       And the output does not contain "ctxloom deps upgrade"
       And the output does not contain "already installed"
-      When I run "ctxloom materialize dev --target out --backend claude-code"
+      When I run "ctxloom project materialize dev --to out --engine claude-code"
       Then the command succeeds
       And the file "out/CLAUDE.md" contains "Demo fragment content."
       And the file "out/CLAUDE.md" does not contain "MARKER-SKIPPED-PULL-never-seen"
@@ -239,19 +239,19 @@ Feature: deps — the installed dependency closure, and everything that moves it
     carries itself (claude's hooks, MCP servers, settings, commands and skills,
     owner ruling 2026-11-12) is given back, and the rest re-delivered. That directory is shared by every
     session and person using the checkout, so the refresh asks the same
-    consent `ctxloom materialize` asks before writing there: `--yes`. Without
+    consent `ctxloom project materialize` asks before writing there: `--yes`. Without
     it the PULL STILL SUCCEEDS. It installs and locks the closure, writes no
     engine file, and names what the refresh would have changed and the two
     ways to apply it. The note compares against the project as it stands: a
     project already current gets no note, and a kind the refresh would be
     refused is named with its fix.
 
-    Scenario: A pull without --yes installs the closure and leaves the project's engine files alone
+    Scenario: A pull without --materialize installs the closure and leaves the project's engine files alone
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
-      And I run "ctxloom materialize --yes"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
+      And I run "ctxloom project materialize --yes"
       When Alice pulls without consenting to the project refresh:
         """
         ctxloom deps pull --format text
@@ -260,17 +260,17 @@ Feature: deps — the installed dependency closure, and everything that moves it
       And the file ".ctxloom/lock.yaml" contains "//bundles/demo"
       And the file ".claude/settings.json" contains "SessionStart"
       And the output contains "Project refresh skipped"
-      And the output contains "ctxloom deps pull --yes"
-      And the output contains "ctxloom materialize --yes"
+      And the output contains "ctxloom deps pull --materialize"
+      And the output contains "ctxloom project materialize --yes"
 
-    Scenario: A pull right after a --yes pull has no refresh to skip
+    Scenario: A pull right after a --materialize pull has no refresh to skip
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And Alice has already let a pull refresh the project:
         """
-        ctxloom deps pull --yes --format text
+        ctxloom deps pull --materialize --format text
         """
       When Alice pulls again without consenting to the project refresh:
         """
@@ -283,8 +283,8 @@ Feature: deps — the installed dependency closure, and everything that moves it
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
-      And I run "ctxloom materialize --yes"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
+      And I run "ctxloom project materialize --yes"
       And the project already has the file ".claude/settings.json":
         """
         { this is not json
@@ -298,16 +298,16 @@ Feature: deps — the installed dependency closure, and everything that moves it
       And the output contains "hooks refused"
       And the output contains "fix: "
 
-    Scenario: A pull with --yes also refreshes the project's engine files
+    Scenario: A pull with --materialize also refreshes the project's engine files
       # new: owner ruling 2026-11-12, the hooks ride the launch, so the refresh gives back the copy an earlier materialize wrote.
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
-      And I run "ctxloom materialize --yes"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
+      And I run "ctxloom project materialize --yes"
       When Alice pulls and lets the refresh write the project:
         """
-        ctxloom deps pull --yes --format text
+        ctxloom deps pull --materialize --format text
         """
       Then the command succeeds
       And the file ".claude/settings.json" does not contain "SessionStart"

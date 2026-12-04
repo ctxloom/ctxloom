@@ -22,11 +22,7 @@ mod read {
             serde_json::json!(["projects/calm-otter/bundles/project/profiles/dev"])
         );
         assert_eq!(
-            json_of(&["run", "--dry-run", "--prompt", "pp", "hello"])["prompt"],
-            "pp"
-        );
-        assert_eq!(
-            json_of(&["run", "--dry-run", "-r", "review"])["prompt"],
+            json_of(&["run", "--dry-run", "--command", "review"])["prompt"],
             "REVIEW-BODY\n"
         );
         let agent = json_of(&[
@@ -44,7 +40,7 @@ mod read {
         let only = json_of(&[
             "run",
             "--dry-run",
-            "-f",
+            "--fragment",
             "demo#fragments/golang",
             "-t",
             "go",
@@ -189,7 +185,13 @@ mod read {
         // A run with no agent has no settings, and an empty selection prints
         // no list at all.
         let bare = go(
-            &["run", "--dry-run", "-f", "demo#fragments/testing", "hello"],
+            &[
+                "run",
+                "--dry-run",
+                "--fragment",
+                "demo#fragments/testing",
+                "hello",
+            ],
             JSON,
             &["schema_version: 9\n"],
         );

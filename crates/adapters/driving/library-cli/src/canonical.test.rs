@@ -50,8 +50,9 @@ fn test_engine_show_takes_the_name_engine_list_prints() {
 #[test]
 fn test_fragment_and_bundle_show_take_the_names_their_lists_print() {
     alike(
-        &["fragment", "show", "demo#fragments/golang"],
+        &["bundle", "fragment", "show", "demo#fragments/golang"],
         &[
+            "bundle",
             "fragment",
             "show",
             &format!("{P}/bundles/demo/fragments/golang"),
@@ -91,6 +92,7 @@ fn test_a_name_in_another_project_is_refused_not_read_there() {
         vec!["agent", "show", &format!("{OTHER}/agents/dev")],
         vec!["engine", "show", &format!("{OTHER}/engines/claude-code")],
         vec![
+            "bundle",
             "fragment",
             "show",
             &format!("{OTHER}/bundles/demo/fragments/golang"),
@@ -151,8 +153,8 @@ fn test_profile_modify_and_remove_take_the_name_profile_list_prints() {
     let name = format!("{P}/bundles/project/profiles/dev");
     let (short_lib, _) = world();
     let (full_lib, _) = world();
-    let short = json(&short_lib, &["profile", "modify", "dev", "-d", "changed"]);
-    let full = json(&full_lib, &["profile", "modify", &name, "-d", "changed"]);
+    let short = json(&short_lib, &["profile", "edit", "dev", "-d", "changed"]);
+    let full = json(&full_lib, &["profile", "edit", &name, "-d", "changed"]);
     assert_eq!(short["profile"], full["profile"]);
     let (a, b) = (
         run_on(&short_lib, &["profile", "show", "dev"], JSON),

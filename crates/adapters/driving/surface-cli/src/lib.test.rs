@@ -5,73 +5,107 @@ use clap::Command;
 
 use super::*;
 
+/// The program's line as this crate gives it: its nouns, and the verbs it
+/// adds to `project`.
+fn root() -> Command {
+    nouns()
+        .into_iter()
+        .chain(std::iter::once(
+            Command::new("project").subcommands(project_verbs()),
+        ))
+        .fold(Command::new("ctxloom"), Command::subcommand)
+}
+
 fn parse(args: &[&str]) -> ArgMatches {
     let mut line = vec!["ctxloom"];
     line.extend(args);
-    nouns()
-        .into_iter()
-        .fold(Command::new("ctxloom"), Command::subcommand)
-        .try_get_matches_from(line)
-        .expect("parses")
+    root().try_get_matches_from(line).expect("parses")
+}
+
+/// The matches of the verb under `project`.
+fn verb_of(matches: &ArgMatches) -> &ArgMatches {
+    matches
+        .subcommand_matches("project")
+        .and_then(|project| project.subcommand().map(|(_, args)| args))
+        .expect("a project verb")
+}
+
+/// The path `run` is given for the command of `matches`: `project <verb>`, or
+/// the noun.
+fn path_of(matches: &ArgMatches) -> Vec<String> {
+    let (noun, sub) = matches.subcommand().expect("a noun");
+    match (noun, sub.subcommand_name()) {
+        ("project", Some(verb)) => vec![noun.to_string(), verb.to_string()],
+        _ => vec![noun.to_string()],
+    }
 }
 
 #[test]
-fn test_the_nouns_are_manage_materialize_and_a_hidden_util() {
+fn test_the_noun_is_a_hidden_util_and_the_project_verbs_are_four() {
     let nouns = nouns();
     let names: Vec<&str> = nouns.iter().map(Command::get_name).collect();
-    assert_eq!(names, vec!["manage", "materialize", "util"]);
-    assert!(nouns[2].is_hide_set());
+    assert_eq!(names, vec!["util"]);
+    assert!(nouns[0].is_hide_set());
+    let verbs = project_verbs();
+    let names: Vec<&str> = verbs.iter().map(Command::get_name).collect();
+    assert_eq!(
+        names,
+        vec!["materialize", "uninstall", "hooks", "statusline"]
+    );
 }
 
 #[test]
-fn test_materialize_takes_profiles_and_repeatable_backends_and_surfaces() {
+fn test_materialize_takes_profiles_and_repeatable_engines_and_surfaces() {
     let m = parse(&[
+        "project",
         "materialize",
         "dev",
         "ops",
-        "--backend",
+        "--engine",
         "mock",
-        "--backend",
+        "--engine",
         "claude-code",
         "--surface",
         "context",
         "--surface",
         "hooks",
-        "--target",
+        "--to",
         "out",
         "--release",
         "-y",
         "-n",
     ]);
-    let (_, args) = m.subcommand().expect("materialize");
+    let args = verb_of(&m);
     assert_eq!(many(args, "profiles"), vec!["dev", "ops"]);
-    assert_eq!(many(args, "backend"), vec!["mock", "claude-code"]);
+    assert_eq!(many(args, "engine"), vec!["mock", "claude-code"]);
     assert_eq!(many(args, "surface"), vec!["context", "hooks"]);
-    assert_eq!(one(args, "target").as_deref(), Some("out"));
+    assert_eq!(one(args, "to").as_deref(), Some("out"));
     assert!(flag(args, "release") && flag(args, "yes") && flag(args, "dry-run"));
     assert!(!flag(args, "force") && one(args, "diff").is_none());
 }
 
 #[test]
 fn test_diff_takes_a_file_not_a_switch() {
-    let m = parse(&["materialize", "dev", "--diff", "../bob/CLAUDE.md"]);
-    let (_, args) = m.subcommand().expect("materialize");
+    let m = parse(&[
+        "project",
+        "materialize",
+        "dev",
+        "--diff",
+        "../bob/CLAUDE.md",
+    ]);
+    let args = verb_of(&m);
     assert_eq!(one(args, "diff").as_deref(), Some("../bob/CLAUDE.md"));
     assert_eq!(many(args, "profiles"), vec!["dev"]);
     // A bare --diff is a usage error: there is no file to compare against.
-    let bare = nouns()
-        .into_iter()
-        .fold(Command::new("ctxloom"), Command::subcommand)
-        .try_get_matches_from(["ctxloom", "materialize", "--diff"]);
+    let bare = root().try_get_matches_from(["ctxloom", "project", "materialize", "--diff"]);
     assert!(bare.is_err());
 }
 
 #[test]
-fn test_manage_has_its_verbs_and_hooks_list_takes_an_event_and_profiles() {
+fn test_project_hooks_takes_an_event_and_profiles_and_the_removing_verbs_take_yes() {
     let m = parse(&[
-        "manage",
+        "project",
         "hooks",
-        "list",
         "--event",
         "pre_tool",
         "--profile",
@@ -79,26 +113,13 @@ fn test_manage_has_its_verbs_and_hooks_list_takes_an_event_and_profiles() {
         "--profile",
         "b",
     ]);
-    let (_, manage) = m.subcommand().expect("manage");
-    let (_, hooks) = manage.subcommand().expect("hooks");
-    let (verb, list) = hooks.subcommand().expect("list");
-    assert_eq!(verb, "list");
-    assert_eq!(one(list, "event").as_deref(), Some("pre_tool"));
-    assert_eq!(many(list, "profile"), vec!["a", "b"]);
+    let hooks = verb_of(&m);
+    assert_eq!(one(hooks, "event").as_deref(), Some("pre_tool"));
+    assert_eq!(many(hooks, "profile"), vec!["a", "b"]);
     for line in [
-        &[
-            "manage",
-            "install",
-            "--engine",
-            "mock",
-            "--no-pull",
-            "--print",
-        ][..],
-        &["manage", "uninstall"],
-        &["manage", "check"],
-        &["manage", "statusline", "install"],
-        &["manage", "statusline", "uninstall"],
-        &["manage", "gitignore", "install"],
+        &["project", "uninstall", "--yes"][..],
+        &["project", "statusline"],
+        &["project", "statusline", "--undo", "--yes"],
         &["util", "config-write", "--file", "/x.json"],
     ] {
         parse(line);
@@ -130,55 +151,6 @@ fn words(f: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> String {
     let mut out = Vec::new();
     f(&mut out).expect("written");
     String::from_utf8(out).expect("text")
-}
-
-#[test]
-fn test_the_check_report_reads_as_go_prints_it() {
-    let report = setup_application::CheckReport {
-        work_dir: "/p".into(),
-        manage_statusline: true,
-        backends: vec![
-            setup_application::BackendStatus {
-                backend: "claude-code".into(),
-                settings_exists: true,
-                hooks_present: true,
-                hooks_at_launch: true,
-                status_line: true,
-                mcp_present: false,
-            },
-            setup_application::BackendStatus {
-                backend: "mock".into(),
-                settings_exists: false,
-                hooks_present: false,
-                hooks_at_launch: false,
-                status_line: false,
-                mcp_present: false,
-            },
-        ],
-        surfaces: vec![setup_application::SurfaceCurrency {
-            route: "context".into(),
-            backend: "claude-code".into(),
-            status: "materialized".into(),
-        }],
-    };
-    let text = words(|w| text::check(w, &report));
-    // The config's word (rulings 59, 60), never a boolean.
-    assert!(
-        text.starts_with("Project: /p\nStatusline (HUD): ctxloom\n\n"),
-        "{text}"
-    );
-    assert!(text.contains("  claude-code: hooks=true statusline=true mcp=false\n"));
-    assert!(text.contains("  mock: not configured\n"));
-    assert!(text.contains("Materialized surfaces:\n  context (claude-code): materialized\n"));
-    let off = setup_application::CheckReport {
-        manage_statusline: false,
-        ..report.clone()
-    };
-    let text = words(|w| text::check(w, &off));
-    assert!(
-        text.starts_with("Project: /p\nStatusline (HUD): none\n\n"),
-        "{text}"
-    );
 }
 
 #[test]
@@ -219,7 +191,7 @@ mod commands_run {
     use surface_ports::ForeignFiles;
 
     use super::*;
-    use crate::world::{world, World, CONFIG};
+    use crate::world::{bundles, world, world_over, World, CONFIG};
 
     struct Ran {
         exit: Result<Exit, Failure>,
@@ -238,9 +210,18 @@ mod commands_run {
     }
 
     fn go_to(line: &[&str], format: Format, out: &mut dyn Write) -> (Ran, ArgMatches) {
-        let world = world(CONFIG);
+        go_to_in(world(CONFIG), line, format, out)
+    }
+
+    fn go_to_in(
+        world: World,
+        line: &[&str],
+        format: Format,
+        out: &mut dyn Write,
+    ) -> (Ran, ArgMatches) {
         let matches = parse(line);
-        let noun = matches.subcommand_name().expect("a noun").to_string();
+        let path = path_of(&matches);
+        let path: Vec<&str> = path.iter().map(String::as_str).collect();
         let call = Call {
             matches: &matches,
             explicit_format: Some(format),
@@ -261,7 +242,7 @@ mod commands_run {
         let exit = run(
             &world.setup,
             &foreign,
-            &noun,
+            &path,
             &call,
             &catalog(),
             out,
@@ -286,7 +267,7 @@ mod commands_run {
     #[test]
     fn a_noun_the_line_does_not_carry_is_refused_with_exit_two() {
         let world = world(CONFIG);
-        let matches = parse(&["manage", "check"]);
+        let matches = parse(&["project", "uninstall", "--yes"]);
         let call = Call {
             matches: &matches,
             explicit_format: None,
@@ -305,7 +286,7 @@ mod commands_run {
                 setup: &world.setup,
                 notice_of: &said,
             },
-            "materialize",
+            &["project", "materialize"],
             &call,
             &catalog(),
             &mut Vec::new(),
@@ -318,7 +299,7 @@ mod commands_run {
                 .cause
                 .args()
                 .iter()
-                .any(|(_, a)| format!("{a:?}").contains("no materialize command")),
+                .any(|(_, a)| format!("{a:?}").contains("no project materialize command")),
             "{:?}",
             failure.cause.args()
         );
@@ -327,7 +308,7 @@ mod commands_run {
     #[test]
     fn the_format_is_the_terminals_text_unless_one_was_asked_for() {
         let world = world(CONFIG);
-        let matches = parse(&["manage", "check"]);
+        let matches = parse(&["project", "uninstall", "--yes"]);
         let mut call = Call {
             matches: &matches,
             explicit_format: None,
@@ -347,14 +328,16 @@ mod commands_run {
                 setup: &world.setup,
                 notice_of: &said,
             },
-            "manage",
+            &["project", "uninstall"],
             &call,
             &catalog(),
             &mut out,
             &mut Vec::new(),
         )
         .unwrap();
-        assert!(String::from_utf8(out).unwrap().starts_with("Project: "));
+        assert!(String::from_utf8(out)
+            .unwrap()
+            .starts_with("Removed ctxloom harness from: "));
         call.stdout_is_terminal = false;
         let mut out = Vec::new();
         run(
@@ -363,7 +346,7 @@ mod commands_run {
                 setup: &world.setup,
                 notice_of: &said,
             },
-            "manage",
+            &["project", "uninstall"],
             &call,
             &catalog(),
             &mut out,
@@ -374,51 +357,56 @@ mod commands_run {
     }
 
     #[test]
-    fn manage_check_and_a_bare_hooks_report_the_project() {
-        for line in [&["manage", "check"][..], &["manage", "hooks"]] {
-            let ran = go(line, Format::Text);
-            assert_eq!(ran.exit.unwrap(), Exit::OK, "{line:?}");
-            assert!(
-                ran.out.starts_with("Project: /p\n"),
-                "{line:?}: {}",
-                ran.out
-            );
-        }
-        let json = go(&["manage", "check"], Format::Json);
-        assert!(json.out.contains("\"work_dir\": \"/p\""), "{}", json.out);
-    }
-
-    #[test]
     fn manage_hooks_list_lists_the_events() {
-        let ran = go(&["manage", "hooks", "list"], Format::Text);
+        let ran = go(&["project", "hooks"], Format::Text);
         assert_eq!(ran.exit.unwrap(), Exit::OK);
         assert!(ran.out.contains("(none)"), "{}", ran.out);
         assert!(!ran.out.contains("Project:"), "{}", ran.out);
     }
 
+    /// `bundles()` with `n` fragments in `demo` whose distilled form records
+    /// no digest, so each is stale and `Library::package` says so once each.
+    fn bundles_with_stale_fragments(
+        n: usize,
+    ) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
+        const NAMES: [(&str, &str, &str); 3] = [
+            ("fragments/a.md", "fragments/a.distilled.md", "A"),
+            ("fragments/b.md", "fragments/b.distilled.md", "B"),
+            ("fragments/c.md", "fragments/c.distilled.md", "C"),
+        ];
+        let mut all = bundles();
+        let demo = &mut all.iter_mut().find(|(name, _)| *name == "demo").unwrap().1;
+        for (source, distilled, body) in NAMES.iter().take(n) {
+            demo.push((source, body));
+            demo.push((distilled, "short\n"));
+        }
+        all
+    }
+
+    /// Pins that `project hooks` over three stale distilled forms says ONE
+    /// count warning, never a warning per form.
     #[test]
-    fn manage_install_print_plans_and_a_plain_install_installs() {
-        let plan = go(&["manage", "install", "--print"], Format::Text);
-        assert_eq!(plan.exit.unwrap(), Exit::OK);
-        assert!(
-            plan.out.starts_with("manage install would:\n"),
-            "{}",
-            plan.out
+    fn project_hooks_over_three_stale_forms_says_one_count_line() {
+        let mut out = Vec::new();
+        let (ran, _) = go_to_in(
+            world_over(CONFIG, bundles_with_stale_fragments(3)),
+            &["project", "hooks"],
+            Format::Text,
+            &mut out,
         );
-        assert!(plan.world.mem.scaffold_paths().is_empty());
-        let done = go(&["manage", "install", "--no-pull"], Format::Text);
-        assert_eq!(done.exit.unwrap(), Exit::OK);
+        assert_eq!(ran.exit.unwrap(), Exit::OK);
+        let warnings = ran.err.lines().filter(|l| l.contains("warning:")).count();
+        assert_eq!(warnings, 1, "{}", ran.err);
         assert!(
-            done.out.contains("Initialized ctxloom directory: "),
+            ran.err.contains("3 distilled form(s) are stale"),
             "{}",
-            done.out
+            ran.err
         );
-        assert!(!done.out.contains("would:"), "{}", done.out);
     }
 
     #[test]
     fn manage_uninstall_names_what_it_removed() {
-        let ran = go(&["manage", "uninstall"], Format::Text);
+        let ran = go(&["project", "uninstall", "--yes"], Format::Text);
         assert_eq!(ran.exit.unwrap(), Exit::OK);
         assert!(
             ran.out.starts_with("Removed ctxloom harness from: "),
@@ -429,42 +417,74 @@ mod commands_run {
 
     #[test]
     fn manage_statusline_install_and_uninstall_say_the_new_state() {
-        let on = go(&["manage", "statusline", "install"], Format::Text);
+        let on = go(&["project", "statusline"], Format::Text);
         assert_eq!(on.exit.unwrap(), Exit::OK);
         assert_eq!(
             on.out,
-            "ctxloom HUD statusline: enabled\nRun 'ctxloom run' or 'ctxloom materialize' to apply the change.\n"
+            "ctxloom HUD statusline: enabled\nRun 'ctxloom run' or 'ctxloom project materialize' to apply the change.\n"
         );
-        let off = go(&["manage", "statusline", "uninstall"], Format::Text);
+        let off = go(&["project", "statusline", "--undo", "--yes"], Format::Text);
         assert!(
             off.out.starts_with("ctxloom HUD statusline: disabled\n"),
             "{}",
             off.out
         );
-        let json = go(&["manage", "statusline", "install"], Format::Json);
+        let json = go(&["project", "statusline"], Format::Json);
         assert!(json.out.contains("\"status\": \"enabled\""), "{}", json.out);
         assert!(json.out.contains("\"statusline\": true"), "{}", json.out);
-        let bare = go(&["manage", "statusline"], Format::Text);
-        assert_eq!((bare.exit.unwrap(), bare.out.as_str()), (Exit::OK, ""));
     }
 
+    // Rulings 2026-12-03 (the review's F2 and vocabulary section 6): a verb
+    // that removes confirms. Without `--yes` the statusline is left as it is,
+    // and the answer says so.
     #[test]
-    fn manage_gitignore_install_writes_the_rules_and_a_bare_gitignore_does_nothing() {
-        let ran = go(&["manage", "gitignore", "install"], Format::Text);
+    fn taking_the_statusline_back_without_yes_changes_nothing_and_says_so() {
+        let said_first = go(&["project", "statusline"], Format::Text);
+        said_first.exit.unwrap();
+        let before = said_first
+            .world
+            .setup
+            .set_statusline(true, &Default::default())
+            .unwrap();
+        assert!(before.value);
+        let preview = go(&["project", "statusline", "--undo"], Format::Text);
+        assert_eq!(preview.exit.unwrap(), Exit::OK);
+        assert!(
+            preview
+                .out
+                .contains("nothing was changed. Pass --yes to do it."),
+            "{}",
+            preview.out
+        );
+        assert!(!preview.out.contains("disabled"), "{}", preview.out);
+        let json = go(&["project", "statusline", "--undo"], Format::Json);
+        assert!(
+            json.out.contains("\"status\": \"would-disable\""),
+            "{}",
+            json.out
+        );
+    }
+
+    // The same for the removal of the harness: without `--yes` the daemon is
+    // asked for the preview alone and the report says nothing was removed.
+    #[test]
+    fn uninstall_without_yes_asks_for_the_preview_and_says_nothing_was_removed() {
+        let ran = go(&["project", "uninstall"], Format::Text);
         assert_eq!(ran.exit.unwrap(), Exit::OK);
-        assert!(ran.out.starts_with("Wrote "), "{}", ran.out);
-        assert!(ran.world.mem.scaffold_text(".gitignore").is_some());
-        let bare = go(&["manage", "gitignore"], Format::Text);
-        assert_eq!((bare.exit.unwrap(), bare.out.as_str()), (Exit::OK, ""));
-        assert!(bare.world.mem.scaffold_text(".gitignore").is_none());
-    }
-
-    #[test]
-    fn a_bare_manage_does_nothing_and_succeeds() {
-        let ran = go(&["manage"], Format::Text);
+        assert!(
+            ran.out.starts_with("Would remove ctxloom harness from: "),
+            "{}",
+            ran.out
+        );
         assert_eq!(
-            (ran.exit.unwrap(), ran.out.as_str(), ran.err.as_str()),
-            (Exit::OK, "", "")
+            ran.err, "",
+            "the preview says its words on the answer, not beside it"
+        );
+        assert!(
+            ran.out
+                .contains("Nothing was removed. Pass --yes to remove it."),
+            "{}",
+            ran.out
         );
     }
 
@@ -472,10 +492,11 @@ mod commands_run {
     fn materialize_delivers_and_dry_run_only_plans() {
         let delivered = go(
             &[
+                "project",
                 "materialize",
-                "--target",
+                "--to",
                 "/out",
-                "--backend",
+                "--engine",
                 "mock",
                 "dev",
             ],
@@ -491,10 +512,11 @@ mod commands_run {
         assert!(!delivered.world.store.state().claims.is_empty());
         let planned = go(
             &[
+                "project",
                 "materialize",
-                "--target",
+                "--to",
                 "/out",
-                "--backend",
+                "--engine",
                 "mock",
                 "dev",
                 "--dry-run",
@@ -533,7 +555,7 @@ mod commands_run {
                 setup: &world.setup,
                 notice_of: &said,
             },
-            "materialize",
+            &["project", "materialize"],
             &call,
             &catalog(),
             &mut out,
@@ -550,7 +572,14 @@ mod commands_run {
     #[test]
     fn diff_prints_the_unified_diff_and_writes_nothing() {
         let ran = diff_go(
-            &["materialize", "--diff", "bob.md", "--backend", "mock"],
+            &[
+                "project",
+                "materialize",
+                "--diff",
+                "bob.md",
+                "--engine",
+                "mock",
+            ],
             Format::Text,
             &[("/p/bob.md", "BOB-ONLY-LINE\n")],
         );
@@ -572,7 +601,14 @@ mod commands_run {
     #[test]
     fn diff_over_the_same_context_says_there_is_no_difference() {
         let first = diff_go(
-            &["materialize", "--diff", "bob.md", "--backend", "mock"],
+            &[
+                "project",
+                "materialize",
+                "--diff",
+                "bob.md",
+                "--engine",
+                "mock",
+            ],
             Format::Json,
             &[("/p/bob.md", "x")],
         );
@@ -588,11 +624,12 @@ mod commands_run {
             .collect();
         let same = diff_go(
             &[
+                "project",
                 "materialize",
                 "dev",
                 "--diff",
                 "bob.md",
-                "--backend",
+                "--engine",
                 "mock",
             ],
             Format::Text,
@@ -609,11 +646,12 @@ mod commands_run {
     fn diff_json_is_the_flat_object() {
         let ran = diff_go(
             &[
+                "project",
                 "materialize",
                 "dev",
                 "--diff",
                 "bob.md",
-                "--backend",
+                "--engine",
                 "mock",
             ],
             Format::Json,
@@ -633,7 +671,14 @@ mod commands_run {
     #[test]
     fn diff_over_a_missing_file_fails_naming_it() {
         let ran = diff_go(
-            &["materialize", "--diff", "nowhere.md", "--backend", "mock"],
+            &[
+                "project",
+                "materialize",
+                "--diff",
+                "nowhere.md",
+                "--engine",
+                "mock",
+            ],
             Format::Text,
             &[],
         );
@@ -648,10 +693,11 @@ mod commands_run {
         let world = world(CONFIG);
         world.store.state().refuse_path = Some("mock.md".to_string());
         let matches = parse(&[
+            "project",
             "materialize",
-            "--target",
+            "--to",
             "/out",
-            "--backend",
+            "--engine",
             "mock",
             "dev",
         ]);
@@ -674,7 +720,7 @@ mod commands_run {
                 setup: &world.setup,
                 notice_of: &said,
             },
-            "materialize",
+            &["project", "materialize"],
             &call,
             &catalog(),
             &mut out,
@@ -700,10 +746,18 @@ mod commands_run {
                 Ok(())
             }
         }
-        let (ran, _) = go_to(&["manage", "check"], Format::Text, &mut Broken);
+        let (ran, _) = go_to(
+            &["project", "uninstall", "--yes"],
+            Format::Text,
+            &mut Broken,
+        );
         let failure = ran.exit.expect_err("fails");
         assert_eq!(failure.exit, Exit::REFUSED);
-        let (ran, _) = go_to(&["manage", "check"], Format::Json, &mut Broken);
+        let (ran, _) = go_to(
+            &["project", "uninstall", "--yes"],
+            Format::Json,
+            &mut Broken,
+        );
         assert!(ran.exit.is_err());
     }
 

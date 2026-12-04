@@ -3,9 +3,8 @@
 //!
 //! ```text
 //! ctxloom container                    (bare: help, which is no payload)
-//! ctxloom container check [backend]    diagnostic only
-//! ctxloom container build [backend] [--runtime ...]
-//! ctxloom container prune [--yes] [--runtime ...] [--min-age ...]
+//! ctxloom container build [engine] [--container-tool ...]
+//! ctxloom container prune [--yes] [--container-tool ...] [--min-age ...]
 //! ctxloom container scaffold
 //! ctxloom container tooling [list]     (bare: lists)
 //! ```
@@ -50,9 +49,6 @@ fn output(error: std::io::Error) -> Failure {
 /// A refusal or failure is the daemon's own, in the [`Failure`] it ends the
 /// command with.
 pub trait Served {
-    fn check(&self, request: v1::CheckContainerRequest)
-        -> Result<v1::ContainerCapability, Failure>;
-
     /// Build, told each event as the daemon streams it.
     fn build(
         &self,
@@ -98,33 +94,15 @@ pub fn run<G>(
     let sub = call
         .matches
         .subcommand_matches("container")
-        .ok_or_else(|| {
-            failure(
-                CliFault::NoSuchCommand {
-                    noun: "container".to_string(),
-                },
-                Exit::REFUSED,
-            )
-        })?;
+        .unwrap_or_else(|| unreachable!("the line named container"));
     match sub.subcommand() {
         None => return bare(call, out),
-        Some(("check", m)) => {
-            let report = served.check(v1::CheckContainerRequest {
-                backend: named(m, "backend"),
-                ..v1::CheckContainerRequest::default()
-            })?;
-            match format {
-                Format::Text => text::check(&report, out),
-                _ => write_json(out, &report),
-            }
-            .map_err(output)?;
-        }
         Some(("build", m)) => {
             let json = format != Format::Text;
             served.build(
                 v1::BuildContainerImageRequest {
-                    backend: named(m, "backend"),
-                    runtime: named(m, "runtime"),
+                    backend: named(m, "engine"),
+                    runtime: named(m, "container-tool"),
                     ..v1::BuildContainerImageRequest::default()
                 },
                 &mut |event| {
@@ -143,7 +121,7 @@ pub fn run<G>(
             let mut seen = Prune::default();
             served.prune(
                 v1::PruneContainerImagesRequest {
-                    runtime: named(m, "runtime"),
+                    runtime: named(m, "container-tool"),
                     apply,
                     min_age: named(m, "min-age"),
                     ..v1::PruneContainerImagesRequest::default()
@@ -182,14 +160,7 @@ pub fn run<G>(
             }
             .map_err(output)?;
         }
-        Some((other, _)) => {
-            return Err(failure(
-                CliFault::NoSuchCommand {
-                    noun: other.to_string(),
-                },
-                Exit::REFUSED,
-            ))
-        }
+        Some((other, _)) => unreachable!("clap parsed {other}, which container has not"),
     }
     Ok(Exit::OK)
 }

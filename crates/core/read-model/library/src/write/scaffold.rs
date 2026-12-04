@@ -1,4 +1,4 @@
-//! What `config create` leaves in a new project (Go's
+//! What `init` leaves in a new project (Go's
 //! `operations.InitializeProject`, `BuildInitialConfig`): the config, the
 //! remotes registry and the seeded default profile. The two texts were Go's
 //! `resources/` at release/0.7 ca14d6046; they diverge from Go by owner
@@ -7,8 +7,8 @@
 //! first `init` adds ctxloom-default's general bundles after it, owner ruling
 //! 2026-12-02, which narrows 117 to the scaffold). And the
 //! nested
-//! `.ctxloom/.gitignore` of ctxloom's private state, which `manage gitignore
-//! install` writes too, and which doctor checks for.
+//! `.ctxloom/.gitignore` of ctxloom's private state, which a re-run of
+//! `init` writes too, and which doctor checks for.
 
 use angzarr_yaml::Value;
 

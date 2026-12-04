@@ -74,7 +74,7 @@ impl KeyWrites for Fake {
 
 type Cwd<'a> = Result<&'a Path, &'a std::io::Error>;
 
-/// Run `ctxloom <args>` on `fake` in `cwd`: the exit, and what it said.
+/// Run `ctxloom project <args>` on `fake` in `cwd`: the exit, and what it said.
 fn go(
     fake: &Fake,
     args: &[&str],
@@ -82,7 +82,7 @@ fn go(
     cwd: Cwd<'_>,
 ) -> (Result<Exit, Failure>, String) {
     let matches = clap::Command::new("ctxloom")
-        .subcommands(commands::nouns())
+        .subcommand(clap::Command::new("project").subcommands(commands::project_verbs()))
         .get_matches_from(std::iter::once("ctxloom").chain(args.iter().copied()));
     let call = Call::new(&matches, format, Format::Json);
     let mut out = Vec::new();
@@ -103,13 +103,15 @@ fn export_asks_the_daemon_for_the_project_and_an_absolute_file_and_says_the_key_
     let fake = Fake::default();
     let (result, out) = go(
         &fake,
-        &["key", "export", "--project", "demo", "/out/demo.key"],
+        &["project", "key", "export", "/out/demo.key"],
         Some(Format::Text),
         Ok(here()),
     );
     assert_eq!(result.unwrap(), Exit::OK);
-    assert_eq!(asked(&fake), ["export demo /out/demo.key"]);
-    assert!(out.contains("k-1234abcd") && out.contains("demo") && out.contains("/out/demo.key"));
+    assert_eq!(asked(&fake), ["export - /out/demo.key"]);
+    assert!(
+        out.contains("k-1234abcd") && out.contains("this project") && out.contains("/out/demo.key")
+    );
 }
 
 #[test]
@@ -117,7 +119,7 @@ fn a_relative_file_is_resolved_against_the_directory_the_command_ran_in() {
     let fake = Fake::default();
     let (result, _) = go(
         &fake,
-        &["key", "export", "k.out"],
+        &["project", "key", "export", "k.out"],
         Some(Format::Text),
         Ok(here()),
     );
@@ -130,7 +132,7 @@ fn with_no_project_named_the_daemon_is_asked_for_the_callers_own() {
     let fake = Fake::default();
     let (_, out) = go(
         &fake,
-        &["key", "import", "/in/k"],
+        &["project", "key", "import", "/in/k"],
         Some(Format::Text),
         Ok(here()),
     );
@@ -143,7 +145,7 @@ fn an_import_says_installed_or_that_nothing_changed() {
     let fresh = Fake::default();
     let (_, out) = go(
         &fresh,
-        &["key", "import", "/in/k"],
+        &["project", "key", "import", "/in/k"],
         Some(Format::Text),
         Ok(here()),
     );
@@ -154,7 +156,7 @@ fn an_import_says_installed_or_that_nothing_changed() {
     };
     let (_, out) = go(
         &same,
-        &["key", "import", "/in/k"],
+        &["project", "key", "import", "/in/k"],
         Some(Format::Text),
         Ok(here()),
     );
@@ -164,7 +166,12 @@ fn an_import_says_installed_or_that_nothing_changed() {
 #[test]
 fn json_answers_are_the_api_messages_and_hold_the_key_id_only() {
     let fake = Fake::default();
-    let (result, out) = go(&fake, &["key", "export", "/out/k"], None, Ok(here()));
+    let (result, out) = go(
+        &fake,
+        &["project", "key", "export", "/out/k"],
+        None,
+        Ok(here()),
+    );
     assert_eq!(result.unwrap(), Exit::OK);
     let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(doc["key_id"], "k-1234abcd");
@@ -179,7 +186,7 @@ fn a_failed_call_ends_the_command_with_the_calls_own_exit() {
     };
     let (result, out) = go(
         &fake,
-        &["key", "export", "/out/k"],
+        &["project", "key", "export", "/out/k"],
         Some(Format::Text),
         Ok(here()),
     );
@@ -194,7 +201,7 @@ fn a_relative_file_with_no_known_directory_is_refused_and_asks_nothing() {
     let broken = std::io::Error::other("gone");
     let (result, _) = go(
         &fake,
-        &["key", "export", "k.out"],
+        &["project", "key", "export", "k.out"],
         Some(Format::Text),
         Err(&broken),
     );
@@ -216,7 +223,7 @@ fn an_absolute_file_needs_no_known_directory() {
     let broken = std::io::Error::other("gone");
     let (result, _) = go(
         &fake,
-        &["key", "export", "/out/k"],
+        &["project", "key", "export", "/out/k"],
         Some(Format::Text),
         Err(&broken),
     );
@@ -225,19 +232,11 @@ fn an_absolute_file_needs_no_known_directory() {
 }
 
 #[test]
-fn the_bare_noun_names_no_verb_and_asks_nothing() {
-    let fake = Fake::default();
-    let (result, _) = go(&fake, &["key"], Some(Format::Text), Ok(here()));
-    assert_eq!(result.unwrap_err().exit, Exit::REFUSED);
-    assert!(asked(&fake).is_empty());
-}
-
-#[test]
 fn replace_asks_the_daemon_to_replace_and_not_to_import() {
     let fake = Fake::default();
     let (result, out) = go(
         &fake,
-        &["key", "import", "--replace", "/in/k"],
+        &["project", "key", "import", "--replace", "/in/k"],
         Some(Format::Text),
         Ok(here()),
     );
@@ -248,7 +247,7 @@ fn replace_asks_the_daemon_to_replace_and_not_to_import() {
 
 #[test]
 fn the_export_help_says_it_never_overwrites_and_replace_says_it_is_purge_only() {
-    let mut key = commands::nouns().remove(0);
+    let mut key = commands::project_verbs().remove(0);
     let help = key.render_long_help().to_string();
     assert!(help.contains("export") && help.contains("import"));
     let import = key

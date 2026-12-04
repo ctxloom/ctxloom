@@ -21,7 +21,7 @@ fn test_search_finds_a_fragment_by_name() {
 fn test_show_a_fragments_content() {
     let project = demo_with_testing();
     project
-        .run(&["fragment", "show", "demo#fragments/testing"])
+        .run(&["bundle", "fragment", "show", "demo#fragments/testing"])
         .succeeds()
         .contains("testing")
         .contains("FRAGMENT-BODY-testing");
@@ -34,7 +34,7 @@ fn test_show_a_prompts_content() {
     project.bundle("demo");
     project.command("demo", "review");
     project
-        .run(&["command", "show", "demo#commands/review"])
+        .run(&["bundle", "command", "show", "demo#commands/review"])
         .succeeds()
         .contains("review")
         .contains("COMMAND-BODY-review");
@@ -47,7 +47,7 @@ fn test_show_a_prompts_content() {
 fn test_a_fragment_in_a_bundle_is_in_the_listing() {
     let project = demo_with_testing();
     project
-        .run(&["fragment", "list"])
+        .run(&["bundle", "fragment", "list"])
         .succeeds()
         .contains("testing");
 }
@@ -62,7 +62,7 @@ fn test_a_command_listing_with_a_misspelled_bundle_is_refused() {
     project.bundle("demo");
     project.command("demo", "review");
     project
-        .run(&["command", "list", "--bundle", "nosuchbundle"])
+        .run(&["bundle", "command", "list", "--bundle", "nosuchbundle"])
         .fails()
         .contains("no bundle named")
         .contains("nosuchbundle");
@@ -76,7 +76,7 @@ fn test_a_command_in_a_bundle_is_listed() {
     project.bundle("demo");
     project.command("demo", "review");
     project
-        .run(&["command", "list"])
+        .run(&["bundle", "command", "list"])
         .succeeds()
         .contains("review");
 }

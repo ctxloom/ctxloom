@@ -205,7 +205,7 @@ fn test_release_surfaces_without_context_and_two_engines_are_refused() {
     for (req, wants) in [
         (release, "--release takes no profiles and no --diff"),
         (no_context, "without context leaves nothing to compare"),
-        (two, "name at most one --backend"),
+        (two, "name at most one --engine"),
     ] {
         let err = compare(&w, &req).unwrap_err();
         assert!(err.to_string().contains(wants), "{err}");

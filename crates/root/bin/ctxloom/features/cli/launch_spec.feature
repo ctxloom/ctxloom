@@ -144,7 +144,7 @@ Feature: launch spec — what a plan decided is on the event that records it, so
     Background:
       # new: owner ruling 2026-11-27 (task threefold-canyon, reworked): ctxloom GENERATES
       # each project's one key when it is first needed and keeps it itself,
-      # `$CTXLOOM_HOME/keys/<id>/seal.key` (random, 256 bits, file 0600 in a 0700 directory, never in the repository).
+      # `$CTXLOOM_DATA_DIR/keys/<id>/seal.key` (random, 256 bits, file 0600 in a 0700 directory, never in the repository).
       Given an initialized ctxloom project
       And Alice has exported her assistant's token
       And the mock LLM responds "MOCK-REPLY"
@@ -162,7 +162,7 @@ Feature: launch spec — what a plan decided is on the event that records it, so
         """
         KEY_OF_THE_PROJECT=not-a-key-at-all
         """
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       When I run "ctxloom run --one-shot unicorn-prompt"
       Then the command succeeds
       And the output does not contain "not-a-key-at-all"

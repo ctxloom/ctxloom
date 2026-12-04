@@ -10,14 +10,6 @@ use isolation_ports::Failure;
 pub enum IsolationError {
     /// A worktree command named a session that has no directory.
     NoSession { harp: String },
-    /// `session worktrees purge --yes` removed nothing: an action that
-    /// changed nothing refuses, so an unattended run cannot be mistaken for
-    /// one that cleaned up.
-    NothingRemoved {
-        harp: String,
-        spared: u64,
-        skipped: u64,
-    },
     /// `session remove` of a session holding a worktree it cannot prove
     /// safe to remove (spared: work in it; skipped: its owner not proven
     /// ended, or its repository unresolved). A session goes whole or not at
@@ -33,16 +25,14 @@ pub enum IsolationError {
 
 impl ExitClass for IsolationError {
     /// How a command this ends exits (ruling 152): refused (48) when the
-    /// request declines against the line or the machine's state (nothing
-    /// removed, a session nobody has, a session its worktrees keep); failed
+    /// request declines against the line or the machine's state (a session
+    /// nobody has, a session its worktrees keep); failed
     /// (32) when an adapter broke. Fatal findings (49) are the run plan's
     /// alone.
     fn exit(&self) -> Exit {
         match self {
             IsolationError::Adapter(_) => Exit::FAILED,
-            IsolationError::NothingRemoved { .. }
-            | IsolationError::KeepsSession { .. }
-            | IsolationError::NoSession { .. } => Exit::REFUSED,
+            IsolationError::KeepsSession { .. } | IsolationError::NoSession { .. } => Exit::REFUSED,
         }
     }
 }
@@ -57,7 +47,6 @@ impl Diagnostic for IsolationError {
     fn code(&self) -> &str {
         match self {
             IsolationError::NoSession { .. } => code!("no-session"),
-            IsolationError::NothingRemoved { .. } => code!("nothing-removed"),
             IsolationError::KeepsSession { .. } => code!("keeps-session"),
             IsolationError::Adapter(cause) => cause.code(),
         }
@@ -66,12 +55,7 @@ impl Diagnostic for IsolationError {
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             IsolationError::NoSession { harp } => vec![("harp", harp.as_str().into())],
-            IsolationError::NothingRemoved {
-                harp,
-                spared,
-                skipped,
-            }
-            | IsolationError::KeepsSession {
+            IsolationError::KeepsSession {
                 harp,
                 spared,
                 skipped,
@@ -102,11 +86,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let mut all: Vec<Box<dyn Diagnostic>> = vec![
         Box::new(IsolationError::NoSession {
             harp: "amber-swift-owl".to_string(),
-        }),
-        Box::new(IsolationError::NothingRemoved {
-            harp: "amber-swift-owl".to_string(),
-            spared: 1,
-            skipped: 2,
         }),
         Box::new(IsolationError::KeepsSession {
             harp: "amber-swift-owl".to_string(),

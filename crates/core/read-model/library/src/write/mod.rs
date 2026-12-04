@@ -8,7 +8,7 @@
 //! - [`item`], [`envelope`], [`mcp`], [`skill`]: the files of a bundle's tree,
 //!   in the bytes Go writes them.
 //! - [`profile`]: a profile document, made and changed in place.
-//! - [`scaffold`]: what `config create` leaves, and the registry's engines.
+//! - [`scaffold`]: what `init` leaves, and the registry's engines.
 //! - [`archive`]: a skill package as a zip, packed and unpacked (adversarial
 //!   input).
 //! - [`loadout`]: ctxloom's own loadout document.

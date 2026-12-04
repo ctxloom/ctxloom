@@ -2,9 +2,9 @@
 //! logic, and no key in either.
 //!
 //! ```text
-//! ctxloom key export [--project P] <file>
-//! ctxloom key import [--project P] <file>
-//! ctxloom key import [--project P] --replace <file>   (`ctxloom-purge` only)
+//! ctxloom project key export <file>
+//! ctxloom project key import <file>
+//! ctxloom project key import --replace <file>   (`ctxloom-purge` only)
 //! ```
 //!
 //! Each is a client of the user's daemon ([`daemon_api_client::KeyWrites`]),
@@ -31,7 +31,7 @@ use coded_diagnostic::Diagnostic;
 use daemon_api_client::{CallError, KeyWrites};
 use presentation::{write_json, Format};
 
-pub use commands::nouns;
+pub use commands::project_verbs;
 #[cfg(any(test, feature = "test-support"))]
 pub use fault::diagnostic_samples;
 pub use fault::{CliFault, EN_US};
@@ -64,7 +64,7 @@ fn absolute(file: &str, cwd: &Path) -> PathBuf {
     cwd.join(file)
 }
 
-/// Run `key` (given the matches of the whole line) on `writes`, files named
+/// Run `project key` (given the matches of the whole line) on `writes`, files named
 /// relative to `cwd` (none: the directory is not known and a relative file is
 /// refused).
 pub fn run<W: KeyWrites, G>(
@@ -74,24 +74,20 @@ pub fn run<W: KeyWrites, G>(
     out: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let format = call.explicit_format.unwrap_or(call.default_format);
-    let no_such = |noun: &str| {
-        failure(
-            CliFault::NoSuchCommand {
-                noun: noun.to_string(),
-            },
-            Exit::REFUSED,
-        )
-    };
     let sub = call
         .matches
-        .subcommand_matches("key")
-        .ok_or_else(|| no_such("key"))?;
-    let (verb, m) = sub.subcommand().ok_or_else(|| no_such("key"))?;
-    let project = m.get_one::<String>("project").map(String::as_str);
+        .subcommand_matches("project")
+        .and_then(|project| project.subcommand_matches("key"))
+        .unwrap_or_else(|| unreachable!("the line named project key"));
+    // A bare `project key` prints its usage before it reaches here, and
+    // `file` is a required argument of both verbs.
+    let (verb, m) = sub
+        .subcommand()
+        .unwrap_or_else(|| unreachable!("project key has a verb"));
     let given = m
         .get_one::<String>("file")
         .map(String::as_str)
-        .ok_or_else(|| no_such(verb))?;
+        .unwrap_or_else(|| unreachable!("{verb} requires a file"));
     let file = match cwd {
         Ok(cwd) => absolute(given, cwd),
         Err(_) if Path::new(given).is_absolute() => PathBuf::from(given),
@@ -106,7 +102,8 @@ pub fn run<W: KeyWrites, G>(
         }
     };
     let file = file.display().to_string();
-    let shown = project.unwrap_or("this project");
+    // The project is the one the command line is run in (`--root` moves it).
+    let shown = "this project";
     // Time and I/O: the daemon is called over the network.
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -122,7 +119,7 @@ pub fn run<W: KeyWrites, G>(
     match (verb, replacing(m)) {
         ("export", _) => {
             let answer = runtime
-                .block_on(writes.export_key(project, &file))
+                .block_on(writes.export_key(None, &file))
                 .map_err(called)?;
             match format {
                 Format::Text => text::exported(shown, &file, &answer, out),
@@ -132,7 +129,7 @@ pub fn run<W: KeyWrites, G>(
         }
         ("import", false) => {
             let answer = runtime
-                .block_on(writes.import_key(project, &file))
+                .block_on(writes.import_key(None, &file))
                 .map_err(called)?;
             match format {
                 Format::Text => text::imported(shown, &answer, out),
@@ -143,7 +140,7 @@ pub fn run<W: KeyWrites, G>(
         #[cfg(feature = "purge")]
         ("import", true) => {
             let answer = runtime
-                .block_on(writes.replace_key(project, &file))
+                .block_on(writes.replace_key(None, &file))
                 .map_err(called)?;
             match format {
                 Format::Text => text::replaced(shown, &answer, out),
@@ -151,7 +148,7 @@ pub fn run<W: KeyWrites, G>(
             }
             .map_err(output)?;
         }
-        (other, _) => return Err(no_such(other)),
+        (other, _) => unreachable!("clap parsed {other}, which key has not"),
     }
     Ok(Exit::OK)
 }

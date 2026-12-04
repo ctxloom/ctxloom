@@ -269,7 +269,7 @@ pub struct UpgradeReport {
     pub removed: Vec<String>,
 }
 
-/// `deps hold` and `deps unhold`.
+/// `deps hold` and `deps hold --undo`.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct HoldResult {
     /// `held`, `released`, or `not_tracked` for a bundle of this project.

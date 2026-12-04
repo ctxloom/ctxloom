@@ -25,16 +25,12 @@ pub enum SetupError {
         cause: Box<dyn Diagnostic>,
         exit: Exit,
     },
-    /// `materialize` with no `--target` and no `--yes`.
-    NoTarget { engines: String, dir: String },
-    /// A `--target` that is a file.
+    /// A `--to` that is a file.
     TargetNotDirectory { path: String },
     /// A request that contradicts itself.
     Request { detail: String },
     /// An engine ctxloom does not know.
     UnknownEngine { engine: String, known: String },
-    /// `manage install --engine` over a project that already has its config.
-    EngineNotApplied { engine: String },
     /// A selection that assembles to nothing.
     EmptyContext { profiles: String, engine: String },
     /// Findings a strict run refuses over; nothing was written.
@@ -77,11 +73,9 @@ impl ExitClass for SetupError {
             SetupError::Classed { exit, .. } => *exit,
             SetupError::Refused { .. } => Exit::FATAL_FINDINGS,
             SetupError::Cause(_) | SetupError::DiffFileUnreadable { .. } => Exit::FAILED,
-            SetupError::NoTarget { .. }
-            | SetupError::TargetNotDirectory { .. }
+            SetupError::TargetNotDirectory { .. }
             | SetupError::Request { .. }
             | SetupError::UnknownEngine { .. }
-            | SetupError::EngineNotApplied { .. }
             | SetupError::EmptyContext { .. }
             | SetupError::UnknownHookEngine { .. }
             | SetupError::UnknownEvent { .. }
@@ -103,11 +97,9 @@ impl Diagnostic for SetupError {
     fn code(&self) -> &str {
         match self {
             SetupError::Cause(cause) | SetupError::Classed { cause, .. } => cause.code(),
-            SetupError::NoTarget { .. } => code!("no-target"),
             SetupError::TargetNotDirectory { .. } => code!("target-not-directory"),
             SetupError::Request { .. } => code!("request"),
             SetupError::UnknownEngine { .. } => code!("unknown-engine"),
-            SetupError::EngineNotApplied { .. } => code!("engine-not-applied"),
             SetupError::EmptyContext { .. } => code!("empty-context"),
             SetupError::Refused { .. } => code!("refused"),
             SetupError::UnknownHookEngine { .. } => code!("unknown-hook-engine"),
@@ -121,12 +113,6 @@ impl Diagnostic for SetupError {
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             SetupError::Cause(cause) | SetupError::Classed { cause, .. } => cause.args(),
-            SetupError::NoTarget { engines, dir } => {
-                vec![
-                    ("engines", engines.as_str().into()),
-                    ("dir", dir.as_str().into()),
-                ]
-            }
             SetupError::TargetNotDirectory { path } => vec![("path", path.as_str().into())],
             SetupError::Request { detail } | SetupError::ConfigWrite { detail } => {
                 vec![("detail", detail.as_str().into())]
@@ -141,7 +127,6 @@ impl Diagnostic for SetupError {
                 ("path", path.as_str().into()),
                 ("detail", detail.as_str().into()),
             ],
-            SetupError::EngineNotApplied { engine } => vec![("engine", engine.as_str().into())],
             SetupError::EmptyContext { profiles, engine } => vec![
                 ("profiles", profiles.as_str().into()),
                 ("engine", engine.as_str().into()),
@@ -159,10 +144,6 @@ impl Diagnostic for SetupError {
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
-        Box::new(SetupError::NoTarget {
-            engines: "claude-code".into(),
-            dir: "/work/project".into(),
-        }),
         Box::new(SetupError::TargetNotDirectory {
             path: "/work/out".into(),
         }),
@@ -172,9 +153,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(SetupError::UnknownEngine {
             engine: "bogus".into(),
             known: "claude-code, mock".into(),
-        }),
-        Box::new(SetupError::EngineNotApplied {
-            engine: "mock".into(),
         }),
         Box::new(SetupError::EmptyContext {
             profiles: "dev".into(),

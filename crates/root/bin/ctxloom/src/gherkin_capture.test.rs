@@ -87,7 +87,7 @@ const TOOL_DIGEST: &str = "f9fc3b8ff40ee1d221c6fceee65a46ef013a24f52d8e8d0a46858
 const STUB: &str = r#"here="$(dirname "$0")"
 fired="$here/fired"
 mkdir -p "$fired"
-for v in CTXLOOM_RUN CTXLOOM_HOME CTXLOOM_SESSION CLAUDE_CONFIG_DIR; do
+for v in CTXLOOM_RUN CTXLOOM_DATA_DIR CTXLOOM_SESSION CLAUDE_CONFIG_DIR; do
   eval "[ -n \"\${$v:-}\" ]" || echo "$v" >> "$here/engine-missing"
 done
 for v in CTXLOOM_ENDPOINT CTXLOOM_BEARER CTXLOOM_TLS_CERT; do
@@ -137,7 +137,7 @@ done
 echo "$seen" > "$here/settings-flags"
 jq -r '.hooks | keys[]' "$settings" > "$here/registered"
 prompt="$(cat)"
-for v in CTXLOOM_RUN CTXLOOM_HOME CTXLOOM_SESSION CLAUDE_CONFIG_DIR; do
+for v in CTXLOOM_RUN CTXLOOM_DATA_DIR CTXLOOM_SESSION CLAUDE_CONFIG_DIR; do
   eval "[ -n \"\${$v:-}\" ]" || echo "$v" >> "$here/engine-missing"
 done
 for v in CTXLOOM_ENDPOINT CTXLOOM_BEARER CTXLOOM_TLS_CERT; do
@@ -933,7 +933,7 @@ const WATCHED_STUB: &str = r#"here="$(dirname "$0")"
 harp="${CTXLOOM_SESSION##*/}"
 echo "$harp" > "$here/watched-harp"
 ctxloom session list --ended --format json > "$here/live-list" 2> "$here/live-list.err"
-ctxloom session rename "$harp" "titled while live" --format json > "$here/live-rename" 2>&1
+ctxloom session title "$harp" "titled while live" --format json > "$here/live-rename" 2>&1
 echo "$?" > "$here/live-rename.code"
 ctxloom session remove "$harp" --yes --format json > "$here/live-remove" 2>&1
 echo "$?" > "$here/live-remove.code"

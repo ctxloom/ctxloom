@@ -470,7 +470,7 @@ fn test_the_registered_servers_follow_the_default_agents_profiles_and_their_excl
     assert_eq!(list.servers.len(), 1);
     assert_eq!(list.servers[0].name, "tree-sitter");
     assert_eq!(list.servers[0].source, "ctxloom+local:demo");
-    assert!(library.mcp_show(&plain(), "remote").result.is_err());
+    assert!(library.mcp_show(&plain(), "remote", "").result.is_err());
     // With no default agent there is no scope, so no server.
     let none = ok(setup(&[CONFIG]).library().mcp_list(&plain()));
     assert!(none.servers.is_empty());
@@ -759,7 +759,7 @@ fn test_agent_show_reports_the_declaration_the_resolution_and_a_failure_to_resol
     ));
 }
 
-// bundle view: the whole tree under "==> path <==", or one item.
+// bundle show: the whole tree under "==> path <==", or one item.
 #[test]
 fn test_viewing_a_bundle_dumps_its_tree_or_one_item() {
     let library = setup(&[CONFIG]).library();
@@ -813,7 +813,7 @@ fn test_the_fake_content_repo_refuses_a_path_that_climbs() {
 }
 
 // step 10a U2 (owner ruling 2026-11-17): `profile show` gives a profile's
-// select_tags, fragments, hooks and deny_tools, as one-item `bundle view`
+// select_tags, fragments, hooks and deny_tools, as one-item `bundle show`
 // does
 #[test]
 fn test_a_profile_show_gives_its_selecting_tags_fragments_hooks_and_denied_tools() {

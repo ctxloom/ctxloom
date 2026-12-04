@@ -23,11 +23,11 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
   # lands in (.claude/commands/, $CODEX_HOME/prompts/, a SKILL.md package for
   # the engines with no slash-command idiom of their own) is per-engine
   # knowledge this noun owns by SUBJECT, even though the command that writes
-  # it is `ctxloom materialize` — so the full three-engine matrix is built
+  # it is `ctxloom project materialize` — so the full three-engine matrix is built
   # HERE, never sampled down to one engine, which would prove strictly less.
   #
   # cli/manage.feature's own "shipped commands in its own idiom" scenario
-  # covers a DIFFERENT claim through the same renderer: that `manage install`
+  # covers a DIFFERENT claim through the same renderer: that `init`
   # ships ctxloom's own first-party "discover" command, to engines this
   # outline does not reach. Built-in content via
   # install, a team's own authored content via materialize — two claims, not
@@ -59,12 +59,12 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
       And a bundle "demo" exists
       When Alice creates a command for her team:
         """
-        ctxloom command create demo review
+        ctxloom bundle command create demo review
         """
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/prompts/review.md" exists
       And the file ".ctxloom/content/bundles/v2/demo/prompts/review.md" contains "Add content here."
-      When I run "ctxloom command list"
+      When I run "ctxloom bundle command list"
       Then the output contains "review"
 
   Rule: A command's content reaches a person and an agent byte for byte
@@ -77,7 +77,7 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
       And a command "review" in bundle "demo" exists
       When Alice reads it herself:
         """
-        ctxloom command show demo#commands/review
+        ctxloom bundle command show demo#commands/review
         """
       Then the command succeeds
       And the output contains "review"
@@ -93,7 +93,7 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a command "review" in bundle "demo" exists
-      When I run "ctxloom command remove demo#commands/review <flags>"
+      When I run "ctxloom bundle command remove demo#commands/review <flags>"
       Then the command succeeds
       And the output reports "applied" as "<reports nothing removed>"
       And the output reports "apply_command" as "<names the apply command>"
@@ -102,9 +102,9 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
     @json-default
     Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
       | flags         | reports nothing removed | names the apply command |
-      |               | false                   | ctxloom command remove demo#commands/review --yes |
-      | --format json | false                   | ctxloom command remove demo#commands/review --yes |
-      | --format text | Nothing was removed     | ctxloom command remove demo#commands/review --yes |
+      |               | false                   | ctxloom bundle command remove demo#commands/review --yes |
+      | --format json | false                   | ctxloom bundle command remove demo#commands/review --yes |
+      | --format text | Nothing was removed     | ctxloom bundle command remove demo#commands/review --yes |
 
 
     # Both halves are asserted on payload, separately: a remove that only
@@ -117,11 +117,11 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
       And a command "review" in bundle "demo" exists
       When Alice removes it:
         """
-        ctxloom command remove demo#commands/review --yes
+        ctxloom bundle command remove demo#commands/review --yes
         """
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/prompts/review.md" does not exist
-      When I run "ctxloom command list"
+      When I run "ctxloom bundle command list"
       Then the output does not contain "review"
 
   Rule: --no-distill controls whether an edit gets re-distilled, honestly
@@ -139,7 +139,7 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
       And a command "review" in bundle "demo" exists
       When Alice edits it without redistilling:
         """
-        ctxloom command edit demo#commands/review --no-distill <flags>
+        ctxloom bundle command edit demo#commands/review --no-distill <flags>
         """
       Then the command succeeds
       And the output reports "command.distilled" as "<says the distillation was not refreshed>"
@@ -164,7 +164,7 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
       And a command "review" in bundle "demo" exists
       When she edits it and the editor comes back empty:
         """
-        ctxloom command edit demo#commands/review
+        ctxloom bundle command edit demo#commands/review
         """
       Then the command fails
       And the output contains "refusing to overwrite"
@@ -189,7 +189,7 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
         """
       When Alice tries to distill it anyway:
         """
-        ctxloom command distill demo#commands/review <flags>
+        ctxloom bundle command distill demo#commands/review <flags>
         """
       Then the command succeeds
       And the output reports "detail" containing "<names no_distill as the reason>"
@@ -210,7 +210,7 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a command "review" in bundle "demo" exists
-      When I run "ctxloom command list --bundle nosuchbundle"
+      When I run "ctxloom bundle command list --bundle nosuchbundle"
       Then the command fails
       And the output contains "no bundle named"
       And the output contains "nosuchbundle"

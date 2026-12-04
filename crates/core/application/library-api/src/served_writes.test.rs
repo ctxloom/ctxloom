@@ -1514,7 +1514,7 @@ fn test_a_profile_edit_with_nothing_given_asks_its_document_and_writes_the_answe
     );
 }
 
-// `profile modify <name>` alone sends a mask naming nothing: a patch that
+// `profile edit <name>` alone sends a mask naming nothing: a patch that
 // changes nothing, never the editor.
 #[test]
 fn test_a_profile_patch_of_an_empty_mask_asks_no_editor_and_changes_nothing() {
@@ -1578,20 +1578,23 @@ fn test_a_bundle_export_plans_its_tree_below_the_callers_directory_and_answers_i
         retried.source,
         "/p/.ctxloom/content/bundles/v2/demo/bundle.yaml"
     );
-    let output = v1::ExportBundleRequest {
+    // The destination is the one place an export goes: a request that names
+    // no destination is refused, whatever else it carries.
+    let nowhere = v1::ExportBundleRequest {
         destination: String::new(),
-        output: "handoff".to_string(),
         ..request
     };
     let (library, recorder) = demo().recording();
-    super::export_bundle::plan(&library, &plain(), &output, true)
+    let refused = super::export_bundle::plan(&library, &plain(), &nowhere, true);
+    let refused = refused
         .result
-        .unwrap();
-    let planned = recorder.take();
-    let [library_application::write::recording::Planned::Outside { dir, .. }] = &planned[..] else {
-        panic!("{planned:?}")
-    };
-    assert_eq!(dir, "/work/handoff");
+        .expect_err("an export with no destination is refused");
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(&refused),
+        coded_diagnostic::Diagnostic::code(&library_application::WriteError::ExportNeedsDest {}),
+        "refused for want of a destination, not for another reason"
+    );
+    assert!(recorder.take().is_empty(), "nothing was planned");
 }
 
 // Step 10b U9 (QUESTIONS 1(a)): a local move plans the bundle's one move
@@ -1919,7 +1922,7 @@ fn a_preview() -> library_application::Removal<library_application::ItemRemoved>
         applied: false,
         target: "golang".to_string(),
         detail: Vec::new(),
-        apply: "ctxloom fragment remove demo#fragments/golang --yes".to_string(),
+        apply: "ctxloom bundle fragment remove demo#fragments/golang --yes".to_string(),
         dependents: Vec::new(),
     })
 }

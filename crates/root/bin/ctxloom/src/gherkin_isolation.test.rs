@@ -95,7 +95,7 @@ impl World {
 
 #[given(expr = "the mock LLM responds {string}")]
 fn mock_responds(w: &mut World, _reply: String) {
-    // The mock engine is the project's primary: a bare `container check`
+    // The mock engine is the project's primary: a bare `doctor --check container`
     // resolves it.
     w.common.project.write(
         ".ctxloom/config.yaml",
@@ -112,7 +112,7 @@ fn no_runtime(w: &mut World) {
     w.common.set_env("PATH", path);
 }
 
-/// The runtimes `container check` looks for on the PATH.
+/// The runtimes `doctor --check container` looks for on the PATH.
 const RUNTIMES: [&str; 2] = ["docker", "podman"];
 
 #[given("the host's container runtimes are hidden behind stubs")]

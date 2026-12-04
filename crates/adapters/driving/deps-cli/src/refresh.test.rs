@@ -40,9 +40,9 @@ fn said(refresh: &Refresh) -> String {
 fn test_writes_and_releases_are_named_and_the_apply_line_limits_materialize_to_them() {
     assert_eq!(
         said(&refresh(&["hooks", "mcp"], &["skills"], &[])),
-        "  Project refresh skipped: without --yes nothing was written into /p.\n    \
+        "  Project refresh skipped: without --materialize nothing was written into /p.\n    \
          claude-code: would write hooks, mcp; would release skills\n    \
-         Apply it with 'rerun --yes', or 'ctxloom materialize --yes --surface hooks --surface mcp --surface skills'.\n"
+         Apply it with 'rerun --yes', or 'ctxloom project materialize --yes --surface hooks --surface mcp --surface skills'.\n"
     );
 }
 
@@ -51,8 +51,8 @@ fn test_a_refused_kind_is_named_with_its_reason_and_fix_and_has_no_apply_line() 
     let said = said(&refresh(&[], &[], &["hooks"]));
     assert_eq!(
         said,
-        "  Project refresh skipped: without --yes nothing was written into /p.\n    \
+        "  Project refresh skipped: without --materialize nothing was written into /p.\n    \
          claude-code: hooks refused: aborting project refresh: not json\n      \
-         fix: the pull itself landed and wrote nothing into the project; fix what is named, then run `ctxloom deps pull --yes` again\n"
+         fix: the pull itself landed and wrote nothing into the project; fix what is named, then run `ctxloom deps pull --materialize` again\n"
     );
 }

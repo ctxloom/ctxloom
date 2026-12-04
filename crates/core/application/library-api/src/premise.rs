@@ -15,7 +15,7 @@ use library_application::premise::{render_on, Entry, Surface, SECTION_SEPARATOR}
 /// clause (s3-Q5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shown {
-    /// At rest: the agent runs `ctxloom fragment show`.
+    /// At rest: the agent runs `ctxloom bundle fragment show`.
     AtRest,
     /// On a launch, where ctxloom's MCP server is offered.
     Launch,

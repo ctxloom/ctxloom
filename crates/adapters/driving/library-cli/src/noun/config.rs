@@ -1,5 +1,5 @@
 //! `config`: show, as its API resource (OD-40, design §3.9, §5.8: the
-//! `Config` singleton), and create and edit, which answer in text only (B2).
+//! `Config` singleton), and edit, which answers in text only (B2).
 
 use crate::prelude::*;
 
@@ -35,14 +35,6 @@ pub(crate) fn write(
     err: &mut dyn Write,
 ) -> Result<Option<Exit>, Failure> {
     match verb {
-        "create" => {
-            text_only(cx, "config create")?;
-            let outcome = cx.library.config_create(&text_arg(sub, "engine"));
-            finish_text(cx, outcome, out, err, |made, out, _| {
-                writeln!(out, "Wrote {}", made.path)
-            })
-            .map(Some)
-        }
         "set" => {
             // The daemon's `UpdateConfig` (step 10b U3), its text from the
             // response (D10).

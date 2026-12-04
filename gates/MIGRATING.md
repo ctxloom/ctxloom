@@ -268,7 +268,7 @@ changed in its own branch the same day.
 
 `_cherenkov-judge` runs Cherenkov (libtest, not nextest), so nextest's
 `guard-homes` setup script never ran for mutants: their tests inherited the
-agent's CTXLOOM_HOME, TASKLOOM_HOME, CLAUDE_CONFIG_DIR and the rest, and a
+agent's CTXLOOM_DATA_DIR, TASKLOOM_HOME, CLAUDE_CONFIG_DIR and the rest, and a
 mutant could write into the real home. The gate now takes the same guard from
 `scripts/nextest-guard-homes.sh --print` (one list, also used by nextest) and
 passes it to the run's `env`. To be ported to the shared gates repository

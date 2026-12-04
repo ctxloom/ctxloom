@@ -188,7 +188,7 @@ mod write {
                     "dev",
                     "--engine",
                     "claude-code",
-                    "--profiles",
+                    "--profile",
                     "dev",
                     "--runtime",
                     "container-rootless"
@@ -200,7 +200,7 @@ mod write {
             text(
                 &library,
                 &[
-                    "agent", "edit", "dev", "--profiles", "dev,dev", "--runtime", "host",
+                    "agent", "edit", "dev", "--profile", "dev,dev", "--runtime", "host",
                     "--model", "haiku",
                     "--env", "A", "--env", "B", "--surface", "context=system-prompt", "--surface-root", "mcp=project-root",
                 ]
@@ -555,7 +555,7 @@ mod writes_asked {
             "haiku",
             "--effort",
             "low",
-            "--profiles",
+            "--profile",
             "a,b",
             "--runtime",
             "host",

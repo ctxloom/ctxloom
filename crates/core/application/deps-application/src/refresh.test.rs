@@ -56,7 +56,7 @@ fn aborted() -> Box<dyn Diagnostic> {
     })
 }
 
-// deps.feature: A pull without --yes installs the closure and leaves the
+// deps.feature: A pull without --materialize installs the closure and leaves the
 // project's engine files alone
 #[test]
 fn test_a_pull_without_consent_previews_the_refresh_and_keeps_what_it_would_change() {
@@ -74,7 +74,7 @@ fn test_a_pull_without_consent_previews_the_refresh_and_keeps_what_it_would_chan
     assert!(pulled.failure.is_none());
 }
 
-// deps.feature: A pull right after a --yes pull has no refresh to skip
+// deps.feature: A pull right after a --materialize pull has no refresh to skip
 #[test]
 fn test_a_preview_that_changes_nothing_is_no_note() {
     let fx = unpulled();
@@ -114,7 +114,7 @@ fn test_a_preview_that_would_be_refused_is_a_note() {
     assert!(pulled.skipped.is_some());
 }
 
-// deps.feature: A pull with --yes also refreshes the project's engine files
+// deps.feature: A pull with --materialize also refreshes the project's engine files
 #[test]
 fn test_a_consented_pull_writes_the_refresh_and_has_nothing_to_skip() {
     let fx = unpulled();

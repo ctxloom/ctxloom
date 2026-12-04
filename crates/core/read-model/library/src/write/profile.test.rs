@@ -87,7 +87,7 @@ fn test_an_edit_that_names_nothing_changes_nothing() {
     assert_eq!((text.as_str(), changes.len()), (BASE, 0));
 }
 
-// captured from a Go run: profile modify, every flag at once
+// captured from a Go run: profile edit, every flag at once
 #[test]
 fn test_every_change_is_named_in_go_s_order() {
     let all = ProfileEdit {

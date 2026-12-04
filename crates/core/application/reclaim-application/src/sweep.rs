@@ -1,4 +1,4 @@
-//! `ctxloom session sweep`: every session of a project, turned into a row by
+//! `ctxloom session remove --older-than`: every session of a project, turned into a row by
 //! a fixed table, in order:
 //!
 //! | the session                                   | the row                     |
@@ -254,7 +254,7 @@ async fn decide<S: Removals + Send>(
             harp,
             "purge",
             Verdict::Held,
-            "no --purge-older-than or session_purge_age is set, so nothing is purged",
+            "no --older-than or session_purge_age is set, so nothing is purged",
             String::new(),
         ));
     };

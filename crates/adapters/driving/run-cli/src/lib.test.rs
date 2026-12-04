@@ -14,7 +14,6 @@ use super::{is_one_shot, run, session, with_one_shot, Call, Exit};
 fn library_run() -> Command {
     Command::new("run")
         .arg(Arg::new("prompt_words").num_args(0..))
-        .arg(Arg::new("prompt").long("prompt"))
         .arg(Arg::new("command").short('r').long("command"))
         .arg(Arg::new("agent").long("agent"))
         .arg(Arg::new("profile").short('p').long("profile"))
@@ -210,18 +209,6 @@ fn the_reply_as_json_names_the_session_that_made_it() {
 }
 
 #[test]
-fn the_flag_and_the_words_both_give_a_prompt_and_the_flag_wins() {
-    let mut service = Double::answering("A");
-    go(
-        &["--one-shot", "--prompt", "from the flag", "from", "words"],
-        Some(Format::Text),
-        None,
-        &mut service,
-    );
-    assert_eq!(service.asked[0].1.run.prompt, "from the flag");
-}
-
-#[test]
 fn a_prompt_piped_in_is_read_only_when_nothing_else_gave_one() {
     let mut service = Double::answering("A");
     go(
@@ -244,7 +231,7 @@ fn a_prompt_piped_in_is_read_only_when_nothing_else_gave_one() {
     // A saved command is the prompt: standard input is not read for one.
     let mut service = Double::answering("A");
     go(
-        &["--one-shot", "-r", "review"],
+        &["--one-shot", "--command", "review"],
         Some(Format::Text),
         Some("PIPED-PROMPT"),
         &mut service,
@@ -263,7 +250,7 @@ fn every_selection_flag_reaches_the_request() {
             "dev",
             "--profile",
             "p",
-            "-f",
+            "--fragment",
             "a,b",
             "-t",
             "go",

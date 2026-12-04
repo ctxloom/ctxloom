@@ -41,7 +41,7 @@ impl Library {
         self.run(flags, |p| p.skill_remove(reference, yes))
     }
 
-    /// `skill export <bundle>#skills/<name> [-o file.zip]`: `<name>.zip` by
+    /// `skill export <bundle>#skills/<name> [--to file.zip]`: `<name>.zip` by
     /// default; a file that is there is not replaced.
     pub fn skill_export(
         &self,
@@ -160,7 +160,7 @@ impl Project {
             return Ok(Removal::Preview(Preview::of(
                 format!("skill \"{name}\" from bundle \"{bundle}\""),
                 Vec::new(),
-                format!("ctxloom skill remove {reference} --yes"),
+                format!("ctxloom bundle skill remove {reference} --yes"),
             )));
         }
         plan.remove_dir(&dir);

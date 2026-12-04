@@ -103,20 +103,26 @@ fn words(line: &str) -> Vec<String> {
 
 /// The verbs that write.
 const WRITE_VERBS: [&str; 10] = [
-    "create", "remove", "edit", "set", "export", "import", "move", "add", "distill", "rename",
+    "create", "remove", "edit", "set", "export", "import", "move", "add", "distill", "title",
 ];
 
-/// Whether `line` is a write: a verb that writes, or `clean`.
+/// Whether `line` is a write: a verb that writes, or `project clean`.
 fn is_write(line: &str) -> bool {
     let words = words(line);
     if words.first().map(String::as_str) == Some("test") {
         return false;
     }
-    words.first().map(String::as_str) == Some("clean")
+    is_clean(&words)
         || words
             .iter()
             .take(3)
             .any(|word| WRITE_VERBS.contains(&word.as_str()))
+}
+
+/// Whether the words are `project clean`.
+fn is_clean(words: &[String]) -> bool {
+    let at = |i: usize| words.get(i).map(String::as_str);
+    at(0) == Some("project") && at(1) == Some("clean")
 }
 
 /// Whether `line` is one of the setup nouns' writes (step 10c U4-U6),
@@ -127,16 +133,15 @@ fn is_setup_write(line: &str) -> bool {
     let second = |verb: &str| words.get(1).map(String::as_str) == Some(verb);
     (first("deps") && (second("pull") || second("upgrade")))
         || first("init") && !second("prompt")
-        || first("manage") && words.iter().any(|w| w == "install")
-        || first("materialize")
-        || first("session") && (second("keep") || second("rename"))
+        || first("project") && (second("materialize") || second("statusline"))
+        || first("session") && (second("keep") || second("title"))
 }
 
 /// Whether `line` takes something out of, or changes a file in, the tree:
 /// what the trash and an edit's one file are checked against.
 fn takes_or_edits(line: &str) -> bool {
     let words = words(line);
-    words.first().map(String::as_str) == Some("clean")
+    is_clean(&words)
         || words
             .iter()
             .take(3)
@@ -149,8 +154,34 @@ pub(super) fn verb_of(line: &str) -> String {
     let words = words(line);
     // `init` is one word: what follows it is a flag, or `prompt`, which
     // writes nothing.
+    // The kinds of a bundle's content are named `bundle <kind> <verb>`; the
+    // write is recorded as `<kind> <verb>`, the operation's own name.
+    let words = match words.as_slice() {
+        [bundle, kind, rest @ ..]
+            if bundle == "bundle" && matches!(kind.as_str(), "fragment" | "command" | "skill") =>
+        {
+            [vec![kind.clone()], rest.to_vec()].concat()
+        }
+        // `bundle mcp-server edit` patches from flags (recorded `mcp server
+        // set`) or opens the editor (`mcp server edit`).
+        [bundle, kind, _, ..] if bundle == "bundle" && kind == "mcp-server" => {
+            let patches = words.iter().any(|w| {
+                [
+                    "--command",
+                    "--arg",
+                    "--env",
+                    "--url",
+                    "--notes",
+                    "--installation",
+                ]
+                .contains(&w.as_str())
+            });
+            let verb = if patches { "set" } else { "edit" };
+            return format!("mcp server {verb}");
+        }
+        _ => words,
+    };
     let take = match words.first().map(String::as_str) {
-        Some("mcp") => 3,
         Some("init") => 1,
         _ => 2,
     };
@@ -650,7 +681,7 @@ fn written(line: &str) -> (String, String) {
         ["bundle", "create", name, "--description", description, ..] => {
             (format!("{v2}/{name}/bundle.yaml"), description.to_string())
         }
-        ["fragment", "create", item, "--body", body, ..] => {
+        ["bundle", "fragment", "create", item, "--body", body, ..] => {
             let (bundle, name) = item
                 .split_once("#fragments/")
                 .expect("bundle#fragments/name");
@@ -659,7 +690,7 @@ fn written(line: &str) -> (String, String) {
                 body.to_string(),
             )
         }
-        ["skill", "create", item, ..] => {
+        ["bundle", "skill", "create", item, ..] => {
             let (bundle, name) = item.split_once("#skills/").expect("bundle#skills/name");
             (
                 format!("{v2}/{bundle}/skills/{name}/SKILL.md"),
@@ -983,9 +1014,10 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
         "ctxloom deps upgrade --yes",
         "ctxloom init",
         "ctxloom init --bare --format json",
-        "ctxloom manage install --engine claude-code --no-pull",
-        "ctxloom manage gitignore install",
-        "ctxloom materialize --target out --yes",
+        "ctxloom init --bare --engine claude-code",
+        "ctxloom project materialize --to out --yes",
+        "ctxloom project statusline",
+        "ctxloom project statusline --undo --yes",
     ] {
         assert!(is_setup_write(line), "{line}");
         assert!(is_library_write(line), "{line}");
@@ -994,7 +1026,7 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
         "ctxloom deps check",
         "ctxloom deps list --format json",
         "ctxloom init prompt",
-        "ctxloom manage check",
+        "ctxloom doctor --check engine-wiring",
         "ctxloom doctor",
         "ctxloom bundle list",
         "ctxloom session remove amber-swift-owl --yes",
@@ -1011,4 +1043,10 @@ fn an_init_with_flags_is_the_verb_init() {
     assert_eq!(verb_of("ctxloom init --bare --format json"), "init");
     assert_eq!(verb_of("ctxloom init"), "init");
     assert_eq!(verb_of("ctxloom bundle create x"), "bundle create");
+    // The recorded verb of a project's write is its path.
+    assert_eq!(
+        verb_of("ctxloom project materialize --yes"),
+        "project materialize"
+    );
+    assert_eq!(verb_of("ctxloom project clean --yes"), "project clean");
 }

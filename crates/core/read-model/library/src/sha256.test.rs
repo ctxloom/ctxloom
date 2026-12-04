@@ -11,7 +11,7 @@ fn test_hex_is_lowercase_and_zero_padded() {
     );
 }
 
-// The digests `ctxloom skill show` printed for the fixture skill (fixtures/golden
+// The digests `ctxloom bundle skill show` printed for the fixture skill (fixtures/golden
 // lib-skill-show-json): the descriptor and the script.
 #[test]
 fn test_the_digests_go_printed_for_the_fixture_skill() {

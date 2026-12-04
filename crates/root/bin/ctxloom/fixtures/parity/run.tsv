@@ -11,12 +11,12 @@ run-dry-dev-json	lib	run --dry-run --profile dev hello --format json
 run-dry-dev-text	lib	run --dry-run --profile dev hello --format text
 run-dry-default-json	lib	run --dry-run hello --format json
 run-dry-agent-json	lib	run --dry-run --agent developer hello --format json
-run-dry-fragment-json	lib	run --dry-run -f demo#fragments/testing --format json
-run-dry-fragment-bare-json	lib	run --dry-run -f testing --format json
-run-dry-fragment-premised-json	lib	run --dry-run -f golang --format json
+run-dry-fragment-json	lib	run --dry-run --fragment demo#fragments/testing --format json
+run-dry-fragment-bare-json	lib	run --dry-run --fragment testing --format json
+run-dry-fragment-premised-json	lib	run --dry-run --fragment golang --format json
 run-dry-tag-json	lib	run --dry-run -t house --format json
 run-dry-tag-none	lib	run --dry-run -t no-such-tag-anywhere hello
-run-dry-fragment-none	lib	run --dry-run -f nosuch --format json
+run-dry-fragment-none	lib	run --dry-run --fragment nosuch --format json
 run-dry-profile-unknown	lib	run --dry-run -p nosuch hello
 run-dry-agent-unknown	lib	run --dry-run --agent nosuch hello
 run-dry-agent-and-profile	lib	run --dry-run --agent developer --profile dev hello
@@ -26,7 +26,7 @@ gold-run-dry-auto-json	gold	run --dry-run -p golden-auto --format json
 gold-run-dry-auto-text	gold	run --dry-run -p golden-auto --format text
 gold-run-dry-curated-json	gold	run --dry-run -p golden-curated --format json
 gold-run-dry-default-json	gold	run --dry-run --format json
-gold-run-dry-explicit-premised-json	gold	run --dry-run -p golden-auto -f premised#fragments/sometimes --format json
+gold-run-dry-explicit-premised-json	gold	run --dry-run -p golden-auto --fragment premised#fragments/sometimes --format json
 # Profile resolution (core/profiles/profiles.go, composite/select.go)
 prof-run-top	prof	run --dry-run -p top --format json
 prof-run-excl-parent	prof	run --dry-run -p excl-parent --format json

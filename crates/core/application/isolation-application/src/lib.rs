@@ -1,6 +1,6 @@
 //! The isolation use cases (S11):
 //!
-//! - `session worktrees list|purge` ([`Worktrees`]): the scratch checkouts a
+//! - `session worktrees list` ([`Worktrees`]): the scratch checkouts a
 //!   session left behind, classified against their session's lock; a purge
 //!   removes only what is provably safe, and reports first.
 //!

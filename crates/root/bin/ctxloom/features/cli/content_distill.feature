@@ -51,7 +51,7 @@ Feature: Distilling authored content — does the compression happen, is it kept
   # the REAL fragment was sent — not an empty request, not a stale one, not the
   # item's name alone.
   Scenario: Distilling a fragment sends its content and stores the answer
-    When I run "ctxloom fragment distill lore#fragments/rules -f"
+    When I run "ctxloom bundle fragment distill lore#fragments/rules --again"
     Then the command succeeds
     And the mock recorded input contains "dead-letter queue"
     And the distilled fragment "rules" in bundle "lore" is the distiller's answer
@@ -60,7 +60,7 @@ Feature: Distilling authored content — does the compression happen, is it kept
   # but carry their own content, so a regression that dropped command bodies
   # while still distilling fragments would show up here and nowhere else.
   Scenario: Distilling a command sends its content and stores the answer
-    When I run "ctxloom command distill lore#commands/guidance -f"
+    When I run "ctxloom bundle command distill lore#commands/guidance --again"
     Then the command succeeds
     And the mock recorded input contains "Operational guidance for reviewers"
     And the distilled command "guidance" in bundle "lore" is the distiller's answer
@@ -70,7 +70,7 @@ Feature: Distilling authored content — does the compression happen, is it kept
   # fragment AND the command is the point — a loop that stopped after its first
   # item would still satisfy either assertion alone.
   Scenario: Distilling a bundle stores an answer for every item in it
-    When I run "ctxloom bundle distill lore -f"
+    When I run "ctxloom bundle distill lore --again"
     Then the command succeeds
     And the distilled fragment "rules" in bundle "lore" is the distiller's answer
     And the distilled command "guidance" in bundle "lore" is the distiller's answer
@@ -87,11 +87,11 @@ Feature: Distilling authored content — does the compression happen, is it kept
   # the stub and cleared the field would pass a first-distillation version of
   # this and still lose the author's content.
   Scenario: An implausibly short answer is refused, and the good distillation survives
-    When I run "ctxloom fragment distill lore#fragments/rules -f"
+    When I run "ctxloom bundle fragment distill lore#fragments/rules --again"
     Then the command succeeds
     And the distilled fragment "rules" in bundle "lore" is the distiller's answer
     Given the mock LLM responds "tiny"
-    When I run "ctxloom fragment distill lore#fragments/rules -f"
+    When I run "ctxloom bundle fragment distill lore#fragments/rules --again"
     Then the command fails
     # State before message, deliberately: godog stops a scenario at its first
     # failing step, so putting the warning check first would let it mask the
@@ -108,7 +108,7 @@ Feature: Distilling authored content — does the compression happen, is it kept
   # downstream reader, whatever its exit status said.
   Scenario: When the distiller cannot run, the item is left raw rather than stamped
     Given the distillation backend cannot start
-    When I run "ctxloom fragment distill lore#fragments/rules -f"
+    When I run "ctxloom bundle fragment distill lore#fragments/rules --again"
     Then the command fails
     And the fragment "rules" in bundle "lore" has no distilled rendering
     # The failure names the engine's exit either way the race lands: the turn
@@ -125,7 +125,7 @@ Feature: Distilling authored content — does the compression happen, is it kept
   # signal's number.
   Scenario Outline: A distill asked to stop stops its run, and the command exits as the signal says
     Given the distiller works until it is asked to stop
-    When I run "ctxloom fragment distill lore#fragments/rules -f", and ctxloom is sent a <signal> while the distiller works
+    When I run "ctxloom bundle fragment distill lore#fragments/rules --again", and ctxloom is sent a <signal> while the distiller works
     Then the distiller was asked to stop, and it was gone before the command exited
     And the command exits 128 plus the signal's number, <code>, saying the run was stopped by <signal>
     And the fragment "rules" in bundle "lore" has no distilled rendering

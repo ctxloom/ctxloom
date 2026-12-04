@@ -12,7 +12,7 @@
 //! the surface (s3-Q5, owner-approved 2026-11-14): context that rides a
 //! launch, where ctxloom's own MCP server is offered, names its
 //! `context_assemble` tool and its `bundles` argument; context at rest (no
-//! server) says "run `ctxloom fragment show <name>` for each name you
+//! server) says "run `ctxloom bundle fragment show <name>` for each name you
 //! chose" (owner ruling of 2026-11-12). Every other word is Go's. A name the
 //! index gives is one `fragment show` shows (a companion's too), and one
 //! `context_assemble` loads.
@@ -60,7 +60,7 @@ pub fn selection_instruction_on(surface: Surface) -> String {
 const PREAMBLE: &str = "# Conditional guidance\n\nSome of this project's guidance applies CONDITIONALLY. Each entry gives a\nfragment's NAME and the PREMISE under which it applies. Load any your\ncontext does not already carry.\n\nMatch against WHAT YOU ARE ABOUT TO DO -- the next action, not the whole\nconversation behind you. Take each premise ON ITS OWN and ask whether it\ndescribes that action; you are not picking the single best match, and\nseveral premises often apply at once.\n\nWhen it is a BORDERLINE call, include it. An unnecessary fragment costs a\nlittle context; one you withhold is never learned to exist and cannot be\nasked for.\n\nSelect on the premise, not on the name. ";
 
 /// The last clause at rest (owner ruling of 2026-11-12: the CLI).
-const AT_REST: &str = "Then run\n`ctxloom fragment show <name>` for each name you chose and follow what it\nreturns.\n";
+const AT_REST: &str = "Then run\n`ctxloom bundle fragment show <name>` for each name you chose and follow what it\nreturns.\n";
 
 /// The last clause on a launch (s3-Q5, owner-approved 2026-11-14).
 const ON_LAUNCH: &str = "Then for each name you chose, call\nthe ctxloom `context_assemble` tool with those names as its `bundles`\nargument.\n";

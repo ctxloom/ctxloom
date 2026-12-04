@@ -150,8 +150,7 @@ pub(crate) fn loadout(
         ..v1::GetLoadoutRequest::default()
     };
     let (loadout, notices) = cx.served.own_loadout(request)?;
-    let said: Vec<library_application::Notice> =
-        notices.iter().map(library_api::reads::said).collect();
+    let said: Vec<library_application::Notice> = library_api::reads::said_all(&notices);
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     let document = library_application::loadout::document(&crate::read_back::loadout(&loadout));
     out.write_all(document.as_bytes())

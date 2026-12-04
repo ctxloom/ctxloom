@@ -28,9 +28,9 @@ no_flag='echo "error: unexpected argument '"'--replace'"'" >&2; exit 48'
 # The plain build as it should be: the destroy verbs unknown, `list` known, no
 # daemon that serves.
 plain_ok='"session --help") printf "Commands:\n  list  List\n"; exit 0 ;;
-"session remove "*|"session purge "*|"session sweep "*) '"$unknown"' ;;
-"key import --replace "*) '"$no_flag"' ;;
-"key import --help") echo "Usage: ctxloom key import"; exit 0 ;;
+"session remove "*|"session purge "*|"session sweep "*|"session worktrees purge "*) '"$unknown"' ;;
+"project key import --replace "*) '"$no_flag"' ;;
+"project key import --help") echo "Usage: ctxloom project key import"; exit 0 ;;
 "daemon stop") exit 0 ;;
 "daemon serve "*) exit 1 ;;'
 good_plain=$(fake good-plain "$plain_ok")
@@ -40,7 +40,10 @@ blind=$(fake blind '*) '"$unknown"' ;;')
 leaky=$(fake leaky '"session remove "*) echo removed; exit 0 ;;
 '"$plain_ok")
 # A plain build that accepts `key import --replace`.
-leaky_key=$(fake leaky-key '"key import --replace "*) exit 0 ;;
+leaky_key=$(fake leaky-key '"project key import --replace "*) exit 0 ;;
+'"$plain_ok")
+# A plain build that still has `session worktrees purge`.
+leaky_wt=$(fake leaky-wt '"session worktrees purge "*) echo purged; exit 0 ;;
 '"$plain_ok")
 
 bins="$work/bins"
@@ -83,20 +86,30 @@ if grep -qiE '(^|[^a-z])ok([^a-z]|$)' <<< "$local_out"; then echo "selftest FAIL
 # plain-destroy-check: a destroy verb
 expect 1 "session remove is not an unknown verb" "plain: a build with session remove" \
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky"
-expect 1 "key import --replace is not an unknown flag" "plain: a build with key import --replace" \
+expect 1 "session worktrees purge is not an unknown verb" "plain: a build with session worktrees purge" \
+    clean PATH="$bins/h2:$PATH" "$plain" "$leaky_wt"
+expect 1 "key import --replace is not an unknown flag" "plain: a build with project key import --replace" \
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky_key"
 
 # purge-present-check
-purge_ok='"session --help") printf "Commands:\n  list  L\n  remove  R\n  sweep  S\n"; exit 0 ;;
-"session remove --help"|"session sweep --help") exit 0 ;;
-"key import --help") printf "  --replace  Replace\n"; exit 0 ;;
-"session purge "*) '"$unknown"' ;;'
+purge_ok='"session --help") printf "Commands:\n  list  L\n  remove  R\n"; exit 0 ;;
+"session remove --help") exit 0 ;;
+"project key import --help") printf "  --replace  Replace\n"; exit 0 ;;
+"session purge "*|"session sweep "*|"session worktrees purge "*) '"$unknown"' ;;'
 good_purge=$(fake good-purge "$purge_ok")
-no_sweep=$(fake no-sweep '"session --help") printf "Commands:\n  list  L\n  remove  R\n"; exit 0 ;;
+no_remove=$(fake no-remove '"session --help") printf "Commands:\n  list  L\n"; exit 0 ;;
+'"$purge_ok")
+# A purge build that still has `session sweep`.
+leaky_sweep=$(fake leaky-sweep '"session sweep "*) echo swept; exit 0 ;;
+'"$purge_ok")
+# A purge build that still has `session worktrees purge`.
+leaky_wt_purge=$(fake leaky-wt-purge '"session worktrees purge "*) echo purged; exit 0 ;;
 '"$purge_ok")
 expect 0 "" "purge: a binary with the destroy verbs" "$purge" "$good_purge"
 expect 1 "cannot run" "purge: no binary" "$purge" "$work/absent"
 expect 1 "cannot probe" "purge: a binary that knows nothing" "$purge" "$blind"
-expect 1 "does not name sweep" "purge: a binary without session sweep" "$purge" "$no_sweep"
+expect 1 "does not name remove" "purge: a binary without session remove" "$purge" "$no_remove"
+expect 1 "session sweep is not an unknown verb" "purge: a binary that still has session sweep" "$purge" "$leaky_sweep"
+expect 1 "session worktrees purge is not an unknown verb" "purge: a binary that still has session worktrees purge" "$purge" "$leaky_wt_purge"
 expect 1 "does not name remove" "purge: the plain build" "$purge" "$good_plain"
 echo "ok   destroy-checks selftest"

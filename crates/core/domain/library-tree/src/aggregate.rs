@@ -37,11 +37,10 @@ pub const TREE_UNREADABLE: &str = "library-tree-tree-unreadable";
 /// The verbs that write other tools' files (step 10c U10, L15, T26): only
 /// a sequence of one of them may hold a foreign step.
 pub const FOREIGN_WRITERS: &[&str] = &[
-    "materialize",
-    // A consented pull's project refresh (`deps pull --yes`, step 10c U4).
+    "project materialize",
+    // A consented pull's project refresh (`deps pull --materialize`, step 10c U4).
     "deps pull",
-    "manage install",
-    "manage uninstall",
+    "project uninstall",
     "bundle move",
 ];
 

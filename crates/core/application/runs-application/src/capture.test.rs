@@ -191,7 +191,10 @@ fn a_tool_result_is_recorded_as_size_and_digest_only() {
         panic!("one tool call, not {observed:?}");
     };
     assert_eq!(call.tool, "Bash");
-    assert_eq!(call.input, "", "the input's text is not recorded either");
+    assert_eq!(
+        call.input, r#"{"command":"echo hi"}"#,
+        "the input's text is recorded whole"
+    );
     assert_eq!(
         call.response_bytes,
         response.len() as u64,
@@ -904,16 +907,16 @@ fn test_observe_carries_the_codecs_engine_data_onto_every_fact() {
     assert_eq!(ended.extra, extra(&[("opencode.step", "1")]));
 }
 
-// The owner's ruling of 2026-11-24: a tool call's input is recorded as its
-// size and SHA-256, as its result is, and its text is never set.
+// Owner ruling of 2026-12-04: a tool call's input text is history worth
+// keeping, so it is recorded whole, with its size and SHA-256 beside it.
 #[test]
-fn test_observe_records_a_tool_inputs_size_and_digest_and_not_its_text() {
+fn test_observe_records_a_tool_inputs_text_with_its_size_and_digest() {
     let input = r#"{"file_path":"/work/a.rs","content":"fn main() {}"}"#;
     let made = observe(&batch(&[("t1", "Write", input, "ok")]));
     let [Observation::ToolCall(call)] = &made[..] else {
         panic!("one tool fact");
     };
-    assert_eq!(call.input, "", "the input's text is not recorded");
+    assert_eq!(call.input, input, "the input's text is recorded");
     assert_eq!(call.input_bytes, Some(input.len() as u64));
     assert_eq!(
         call.input_sha256.as_deref(),

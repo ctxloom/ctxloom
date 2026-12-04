@@ -67,13 +67,13 @@ impl Projection {
 }
 
 /// The size of the tool call's input: as recorded, else (a call recorded
-/// before the input was summarized, whose text the store keeps) the text's.
+/// before the size was) the text's.
 fn input_size(called: &sessions::ToolCalled) -> u64 {
     called.input_bytes.unwrap_or(called.input.len() as u64)
 }
 
 /// The SHA-256 (lowercase hex) of the tool call's input, as recorded, else
-/// of the text an older call kept: the entry never carries the text.
+/// of the text an older call kept.
 fn input_digest(called: &sessions::ToolCalled) -> String {
     called
         .input_sha256
@@ -108,6 +108,7 @@ fn arm_of(event: &SessionEvent) -> Option<(Arm, BTreeMap<String, String>)> {
                 prompt_id: called.prompt_id.clone(),
                 tool_use_id: called.tool_use_id.clone(),
                 name: called.tool.clone(),
+                input: called.input.clone(),
                 input_bytes: input_size(called),
                 input_sha256: input_digest(called),
                 response_bytes: called.response_bytes,

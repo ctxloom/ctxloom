@@ -138,7 +138,7 @@ fn a_tool_entry_carries_the_calls_status_when_it_is_known() {
 // SHA-256, and the entry names the tool. A new call records the input's size
 // and digest and no text.
 #[test]
-fn a_tool_entry_is_names_sizes_and_digests_and_no_text() {
+fn a_tool_recorded_without_its_input_text_reads_as_size_and_digest_only() {
     let mut called = tool();
     called.input = String::new();
     called.input_bytes = Some(20);
@@ -153,6 +153,7 @@ fn a_tool_entry_is_names_sizes_and_digests_and_no_text() {
             prompt_id: "p1".to_string(),
             tool_use_id: "toolu_1".to_string(),
             name: "Bash".to_string(),
+            input: String::new(),
             input_bytes: 20,
             input_sha256: "1e".repeat(32),
             response_bytes: 3,
@@ -162,22 +163,20 @@ fn a_tool_entry_is_names_sizes_and_digests_and_no_text() {
     );
 }
 
-// A call recorded before the input was summarized keeps its input text in
-// the store and still reads: its entry carries the size and digest of that
-// text, never the text.
+// A call that carries its input text (recorded with or without the size and
+// digest beside it) reads with that text, whole, in its entry.
 #[test]
-fn an_old_tool_event_reads_as_the_size_and_digest_of_its_input() {
+fn a_tool_entry_carries_the_input_text_with_its_size_and_digest() {
     let Arm::Tool(entry) = arm(Projection::new().fold(7, at(0), &SessionEvent::ToolCalled(tool())))
     else {
         panic!("tool")
     };
+    assert_eq!(entry.input, r#"{"command":"echo hi"}"#);
     assert_eq!(entry.input_bytes, 21);
     assert_eq!(
         entry.input_sha256,
         "1eab1ef18bb109ae99f48bfe7efaba9dde08e27bdb46438214bd6c65eb3ff2ff"
     );
-    let json = serde_json::to_string(&entry).unwrap();
-    assert!(!json.contains("echo hi"), "{json}");
 }
 
 #[test]

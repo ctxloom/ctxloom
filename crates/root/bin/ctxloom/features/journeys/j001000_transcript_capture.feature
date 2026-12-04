@@ -76,7 +76,7 @@ Feature: Cross-engine transcript capture — every engine's conversation becomes
       """
     Then the assistant's environment held what its hooks need to reach ctxloom
     And every hook it fired answered, said nothing was left unrecorded, and exited 0
-    And the session's transcript holds her prompt, the assistant's words in order, the tool call as a digest and the turn's end, each once
+    And the session's transcript holds her prompt, the assistant's words in order, the tool call with its input and a digest of its result and the turn's end, each once
     And while the engine ran, its session's transcript already held what its hooks had delivered
     And the session's directory holds its session home and nothing projected from its events
     # A late hook reaches the user's daemon, and what it repeats adds nothing;
@@ -160,7 +160,7 @@ Feature: Cross-engine transcript capture — every engine's conversation becomes
       """
     Then the assistant's environment held what its hooks need to reach ctxloom
     And every hook it fired answered, said nothing was left unrecorded, and exited 0
-    And the session's transcript holds her prompt, the assistant's words in order, the tool call as a digest and the turn's end, each once
+    And the session's transcript holds her prompt, the assistant's words in order, the tool call with its input and a digest of its result and the turn's end, each once
 
   # A one-shot's assistant is a child turn (`claude -p`), heard through the
   # same hooks (owner ruling 51): its session home registers the per-turn
@@ -179,7 +179,7 @@ Feature: Cross-engine transcript capture — every engine's conversation becomes
     And the assistant's turn held what its hooks need to reach ctxloom, and not the primary's token
     And the assistant's turn registered the hooks of a turn and not those of a session
     And every hook it fired answered, said nothing was left unrecorded, and exited 0
-    And the session's transcript holds her prompt, the assistant's words in order, the tool call as a digest and the turn's end, each once
+    And the session's transcript holds her prompt, the assistant's words in order, the tool call with its input and a digest of its result and the turn's end, each once
     And the session's directory holds its session home and nothing projected from its events
 
   # Hooks are the only source of a one-shot's conversation: one whose hooks

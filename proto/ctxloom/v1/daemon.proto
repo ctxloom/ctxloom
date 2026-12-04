@@ -2137,8 +2137,10 @@ message LogWords {
   string text = 6;
 }
 
-// One tool call. Neither its input nor its result's body is recorded: the
-// size and SHA-256 (lowercase hex) of each only, and the tool's name.
+// One tool call: its name, its input's text, and the size and SHA-256
+// (lowercase hex) of its input and of its result. The result's body is never
+// recorded. A call recorded while the input text was not kept carries no
+// `input`: its size and digest only.
 message LogTool {
   enum Status {
     STATUS_UNSPECIFIED = 0;
@@ -2148,10 +2150,9 @@ message LogTool {
   string prompt_id = 1;
   string tool_use_id = 2;
   string name = 3;
-  // The call's input is never in the entry (it can hold whole file contents):
-  // its size and SHA-256 (lowercase hex) are, as the result's are.
-  reserved 4;
-  reserved "input";
+  // The call's input text; empty on a call recorded without it.
+  string input = 4;
+  // The input's size and SHA-256, beside the text.
   uint64 input_bytes = 8;
   string input_sha256 = 9;
   uint64 response_bytes = 5;

@@ -129,8 +129,6 @@ library-application-notice-env-not-passed = env { $variable } was not passed on:
 library-application-notice-env-not-passed-fix = remove the entry; the launch owns this name
 library-application-notice-untrusted-dotenv = the project's .env is held back until you trust this project, so the env entries that read it were left out
 library-application-notice-untrusted-dotenv-fix = see what trusting the project allows with `ctxloom trust`, then say yes
-library-application-notice-permit-retired = { $permit } is no longer honoured
-library-application-notice-permit-retired-fix = add an entry for { $variable } to engines.{ $engine }.env in your config, its value a template such as { "${env:NAME}" }
 library-application-stale-distilled = the distilled form of the { $kind } { $reference } is stale: it does not match its source as it is now, or records no digest of it, so the original was used
 library-application-stale-distilled-fix = run `ctxloom { $kind } distill { $reference }` to distill it again
 library-application-notice-root-ignored = CTXLOOM_ROOT={ $root } is not a directory; ignoring it

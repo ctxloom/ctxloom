@@ -32,13 +32,6 @@ pub enum Ignored {
     /// The project's `.env` is held back until the project is trusted, and an
     /// entry would have read it.
     UntrustedDotenv,
-    /// A retired `CTXLOOM_PERMIT_<NAME>` was in the caller's environment:
-    /// nothing was forwarded; `engine`'s config entry of `variable` replaces it.
-    PermitRetired {
-        permit: String,
-        engine: String,
-        variable: String,
-    },
 }
 
 /// What the project's `.env` came to for this launch.

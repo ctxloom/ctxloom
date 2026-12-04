@@ -125,8 +125,8 @@ pub struct Launched {
     pub harp: String,
     pub engine: String,
     pub outcome: Outcome,
-    /// The caller's permits the launch did not follow (owner rulings 78,
-    /// 78b), by the permit's name: the run says them.
+    /// What the launch's environment left out or did not replace (owner
+    /// ruling 78b), by name: the run says them.
     pub ignored: Vec<run_ports::Ignored>,
     /// The user's own engine settings the session home was not started from
     /// because they are not a JSON object (owner ruling 169), by path: the

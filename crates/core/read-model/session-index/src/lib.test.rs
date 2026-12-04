@@ -1235,6 +1235,33 @@ fn a_record_carries_the_loadout_its_session_last_recorded() {
     );
 }
 
+/// A library change of `tree` at `sequence` touching each of `bundles`, as the
+/// daemon tells the session: the session decides what is owed, on its loadout
+/// (bundle `demo`) and the change's paths (a bundle's fragment, or the
+/// tree's config).
+fn owed(tree: &str, sequence: u64, bundles: &[&str]) -> CommandBook {
+    let payload = wire(&sessions::RecordLibraryChanged {
+        tree: tree.to_string(),
+        sequence,
+        paths: bundles
+            .iter()
+            .map(|b| match *b {
+                "config" => "config.yaml".to_string(),
+                bundle => format!("content/bundles/v2/{bundle}/fragments/a.md"),
+            })
+            .collect(),
+        recorded: Timestamp {
+            seconds: 1_000_000,
+            nanos: 0,
+        },
+    });
+    fact(
+        FIRST,
+        payload,
+        &format!("owed:{tree}@{sequence}:{}", bundles.join("+")),
+    )
+}
+
 /// A position of `tree` at `sequence`.
 fn at(tree: &str, sequence: u64) -> sessions::TreePosition {
     sessions::TreePosition {
@@ -1251,6 +1278,7 @@ fn at(tree: &str, sequence: u64) -> sessions::TreePosition {
 fn test_a_session_is_owed_each_change_past_what_its_context_covers() {
     const TREE: &str = "projects/p/checkouts/c/library";
     const HOME: &str = "users/me/library";
+    const DEMO_PATH: &str = "content/bundles/v2/demo/fragments/a.md";
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
     project.run(&mut index, FIRST, mint("amber-swift-owl"));
@@ -1264,19 +1292,6 @@ fn test_a_session_is_owed_each_change_past_what_its_context_covers() {
         covered: vec![at(TREE, 3)],
     });
     project.run_book(&mut index, fact(FIRST, loadout, "loadout:1:1"));
-    let owed = |tree: &str, sequence: u64, bundles: &[&str]| {
-        let payload = wire(&sessions::RecordContextOwed {
-            tree: tree.to_string(),
-            sequence,
-            bundles: bundles.iter().map(|b| b.to_string()).collect(),
-            paths: bundles.iter().map(|b| format!("{b}.md")).collect(),
-        });
-        fact(
-            FIRST,
-            payload,
-            &format!("owed:{tree}@{sequence}:{}", bundles.join("+")),
-        )
-    };
     let handed = |index: &Index| {
         index
             .projector()
@@ -1302,7 +1317,7 @@ fn test_a_session_is_owed_each_change_past_what_its_context_covers() {
     assert_eq!(handed(&index).owed_bundles(), vec!["config", "demo"]);
     assert_eq!(
         handed(&index).owed_paths(),
-        [(TREE, "config.md"), (TREE, "demo.md"), (HOME, "demo.md")]
+        [(TREE, "config.yaml"), (TREE, DEMO_PATH), (HOME, DEMO_PATH),]
             .map(|(t, p)| (t.to_string(), p.to_string()))
             .to_vec(),
         "every path owed, with its tree, sorted, its merges included"
@@ -1328,7 +1343,7 @@ fn test_a_session_is_owed_each_change_past_what_its_context_covers() {
             tree: TREE.to_string(),
             sequence: 5,
             bundles: vec!["demo".to_string()],
-            paths: vec!["demo.md".to_string()],
+            paths: vec![DEMO_PATH.to_string()],
         }]
     );
     // A later incarnation's loadout is a fresh assembly: nothing owed.

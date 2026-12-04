@@ -1344,31 +1344,35 @@ fn a_loadout_is_recorded_on_a_live_session_once() {
     assert!(none.fact(fact, "loadout:x:1").is_empty());
 }
 
-// Step 10c U13 rework: a change a live session's loadout draws on is
-// recorded on it as owed, once per key (the projector's book handed again
-// is a DUPLICATE), and nothing on a stream with no session.
+// Pins: the session aggregate handles no `RecordContextOwed` fact. The
+// daemon's OwedContexts runner sends `RecordLibraryChanged` and the session
+// decides what is owed; nothing sends a pre-decided owed record, so a book
+// carrying one is not a fact of this domain.
 #[test]
-fn an_owed_change_is_recorded_on_a_live_session_once() {
-    let fact = crate::RecordContextOwed {
-        tree: "projects/p/checkouts/c/library".to_string(),
-        sequence: 4,
-        bundles: vec!["demo".to_string()],
-        paths: vec!["content/bundles/v2/demo/fragments/a.md".to_string()],
-    };
-    let key = crate::owed_key("s", &fact.tree, 4);
+fn a_pre_decided_owed_record_is_not_a_fact_of_the_domain() {
     let mut session = Session::minted();
-    assert_eq!(
-        session.fact(fact.clone(), &key),
-        [SessionEvent::ContextOwed(crate::ContextOwed {
-            tree: fact.tree.clone(),
-            sequence: 4,
-            bundles: fact.bundles.clone(),
-            paths: fact.paths.clone(),
-        })]
+    let book = CommandBook {
+        cover: Some(cover()),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Fact(Fact {
+                payload: Some(Any {
+                    type_url: "type.googleapis.com/ctxloom.sessions.v1.RecordContextOwed"
+                        .to_string(),
+                    value: Vec::new(),
+                }),
+                origin: Some(FactOrigin {
+                    external_id: "owed:s:t@1".to_string(),
+                    description: String::new(),
+                }),
+            })),
+            ..CommandPage::default()
+        }),
+    };
+    let handled = session.harness.when_book(book).handled();
+    assert!(
+        handled.is_err(),
+        "a RecordContextOwed fact must be refused as unknown, but it was handled"
     );
-    assert!(session.fact(fact.clone(), &key).is_empty());
-    let mut none = Session::new();
-    assert!(none.fact(fact, &key).is_empty());
 }
 
 // Owner ruling 2026-11-27: the SESSION aggregate decides what a library

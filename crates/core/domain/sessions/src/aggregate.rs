@@ -46,9 +46,9 @@ use crate::{
 use crate::{
     AssistantTextShown, CaptureGapped, Compacted, ContextOwed, ContextRedelivered,
     ConversationCleared, LoadoutRecorded, PromptSubmitted, RecordAssistantText, RecordCaptureGap,
-    RecordCompaction, RecordContextOwed, RecordContextRedelivered, RecordConversationCleared,
-    RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted,
-    RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
+    RecordCompaction, RecordContextRedelivered, RecordConversationCleared, RecordLibraryChanged,
+    RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted, RecordTurnEnded,
+    SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
 use crate::{ElicitationAnswered, RecordElicitationAnswered};
 use crate::{ElicitationAsked, RecordElicitationAsked};
@@ -983,20 +983,6 @@ impl SessionAggregate {
             loadout: fact.loadout,
             incarnation: fact.incarnation,
             covered: fact.covered,
-        }))
-    }
-
-    /// RecordContextOwed (step 10c U13 rework): a library change a live
-    /// session's loadout draws on, recorded by the daemon's OwedContexts
-    /// projector; nothing on a stream with no live session.
-    #[handles_fact(RecordContextOwed)]
-    fn context_owed(&self, fact: RecordContextOwed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        record(live(&self.session).ok().map(|_| ContextOwed {
-            tree: fact.tree,
-            sequence: fact.sequence,
-            bundles: fact.bundles,
-            paths: fact.paths,
         }))
     }
 

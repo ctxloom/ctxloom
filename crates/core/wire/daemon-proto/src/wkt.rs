@@ -36,21 +36,41 @@ impl From<Timestamp> for prost_types::Timestamp {
     }
 }
 
+/// Why a `Timestamp` has no proto3 JSON form.
+pub(crate) mod errmsg {
+    pub const TIMESTAMP_OUT_OF_RANGE: &str =
+        "a google.protobuf.Timestamp is from 0001-01-01T00:00:00Z to 9999-12-31T23:59:59Z";
+    pub const TIMESTAMP_NANOS_OUT_OF_RANGE: &str =
+        "a google.protobuf.Timestamp's nanos are from 0 to 999999999";
+}
+
+/// The first second proto3 allows in a `Timestamp`: 0001-01-01T00:00:00Z.
+const FIRST_SECOND: i64 = -62_135_596_800;
+/// The last second proto3 allows in a `Timestamp`: 9999-12-31T23:59:59Z.
+const LAST_SECOND: i64 = 253_402_300_799;
+
 /// `at` as proto3 JSON writes it: `2026-07-17T17:27:32Z`, `...32.481Z`.
-/// An instant no calendar holds is written as the epoch.
-pub(crate) fn rfc3339(at: &Timestamp) -> String {
-    let whole =
-        OffsetDateTime::from_unix_timestamp(at.seconds).unwrap_or(OffsetDateTime::UNIX_EPOCH);
+/// An instant proto3 does not allow (outside years 1 to 9999, or nanos
+/// outside a second) has no form.
+pub(crate) fn rfc3339(at: &Timestamp) -> Result<String, &'static str> {
+    if !(FIRST_SECOND..=LAST_SECOND).contains(&at.seconds) {
+        return Err(errmsg::TIMESTAMP_OUT_OF_RANGE);
+    }
+    let nanos = u32::try_from(at.nanos)
+        .ok()
+        .filter(|n| *n < 1_000_000_000)
+        .ok_or(errmsg::TIMESTAMP_NANOS_OUT_OF_RANGE)?;
+    let whole = OffsetDateTime::from_unix_timestamp(at.seconds)
+        .map_err(|_| errmsg::TIMESTAMP_OUT_OF_RANGE)?;
     let date = whole.date();
     let clock = whole.time();
-    let nanos = u32::try_from(at.nanos).unwrap_or(0);
     let fraction = match nanos {
         0 => String::new(),
         n if n % 1_000_000 == 0 => format!(".{:03}", n / 1_000_000),
         n if n % 1_000 == 0 => format!(".{:06}", n / 1_000),
         n => format!(".{n:09}"),
     };
-    format!(
+    Ok(format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{fraction}Z",
         date.year(),
         u8::from(date.month()),
@@ -58,12 +78,12 @@ pub(crate) fn rfc3339(at: &Timestamp) -> String {
         clock.hour(),
         clock.minute(),
         clock.second(),
-    )
+    ))
 }
 
 impl Serialize for Timestamp {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&rfc3339(self))
+        serializer.serialize_str(&rfc3339(self).map_err(serde::ser::Error::custom)?)
     }
 }
 

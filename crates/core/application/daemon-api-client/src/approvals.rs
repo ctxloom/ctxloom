@@ -228,7 +228,13 @@ impl<D: Daemons> Caller<D> {
         reason: &str,
     ) -> Result<bool, CallError> {
         let ask_id = ask_of(approval).to_string();
-        let root = uuid::Uuid::parse_str(&approval.uid).unwrap_or_default();
+        let root = sessions::parse_id(&approval.uid).map_err(|invalid| {
+            CallError::Refused(daemon_api_contract::Rejection::Api(
+                daemon_api_contract::ApiRejection::RequestIdInvalid {
+                    request_id: invalid.id,
+                },
+            ))
+        })?;
         let cover = Cover {
             domain: APPROVALS_DOMAIN.to_string(),
             root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),

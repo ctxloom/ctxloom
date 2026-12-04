@@ -1096,7 +1096,11 @@ impl<E: Edge> Reaper<E> {
         lost: &Lost<'_>,
         state: &runs::RunState,
     ) -> Result<(), runs_application::AppError> {
-        let session = uuid::Uuid::parse_str(lost.session).unwrap_or_default();
+        let session = sessions::parse_id(lost.session).map_err(|invalid| {
+            runs_application::AppError::Failed {
+                reason: invalid.to_string(),
+            }
+        })?;
         let who = Identity {
             run: lost.run.clone(),
             session: Uuid::from_bytes(*session.as_bytes()),

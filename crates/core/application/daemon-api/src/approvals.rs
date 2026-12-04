@@ -157,7 +157,7 @@ impl<E: Edge + 'static> Api<E> {
         let project = project.ok_or_else(|| ApiError::Failed {
             detail: format!("the project {} has no harp", root.project_id),
         })?;
-        let stream = ask_root(&request.session, &asker.run, &request.engine_request_id);
+        let stream = ask_root(&request.session, &asker.run, &request.engine_request_id)?;
         let ask = self
             .claim(&approving, &project, &root.project_id, stream)
             .await?;

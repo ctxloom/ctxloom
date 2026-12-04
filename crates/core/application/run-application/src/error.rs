@@ -11,6 +11,16 @@ use runs::RunRejection;
 use runs_application::AppError as CoreError;
 use sessions::SessionRejection;
 
+/// A session or run id the shared parse refused: the kernel could not be
+/// asked of a stream that is none.
+impl From<sessions::IdInvalid> for RunError {
+    fn from(invalid: sessions::IdInvalid) -> RunError {
+        RunError::Session(CoreError::Failed {
+            reason: invalid.to_string(),
+        })
+    }
+}
+
 #[derive(Debug)]
 pub enum RunError {
     /// The library would not plan the run: a conflict of flags, an unreadable

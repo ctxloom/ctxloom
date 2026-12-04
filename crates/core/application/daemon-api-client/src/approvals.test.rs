@@ -318,6 +318,37 @@ async fn a_refused_answer_is_the_approvals_domains_typed_refusal_read_back() {
     );
 }
 
+// An ask's stream is the one its uid names: a uid that is no UUID is refused,
+// and no fact is recorded on the nil UUID's stream, where every such ask's
+// withdrawal would meet.
+#[tokio::test]
+async fn a_withdrawal_of_an_ask_whose_uid_is_no_uuid_is_refused_and_sends_nothing() {
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let caller = Caller::new(
+        Reached(Arc::clone(&seen)),
+        CHILD_NAME,
+        v1::Caller::default(),
+        ids(),
+    )
+    .unwrap();
+    let mut ask = waiting("ask-a-b", CHILD_NAME);
+    ask.uid = "not a uuid".to_string();
+    let refused = caller
+        .withdraw_approval(&ask, "AbortError")
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            crate::CallError::Refused(daemon_api_contract::Rejection::Api(
+                daemon_api_contract::ApiRejection::RequestIdInvalid { ref request_id }
+            )) if request_id == "not a uuid"
+        ),
+        "{refused:?}"
+    );
+    assert!(seen.lock().unwrap().books.is_empty(), "nothing was sent");
+}
+
 #[tokio::test]
 async fn a_sessions_ask_wait_and_withdrawal_reach_the_daemon_as_its_own() {
     let seen = Arc::new(Mutex::new(Seen::default()));

@@ -751,7 +751,7 @@ impl World {
         .await;
         // A primary is told of its children only while someone watches it.
         self.edge
-            .handle(sessions::watch_opened_book(session, "test-watcher"))
+            .handle(sessions::watch_opened_book(session, "test-watcher").unwrap())
             .await
             .unwrap();
     }
@@ -2479,10 +2479,7 @@ async fn past_the_rehost_budget(owner_watched: bool) {
     if owner_watched {
         world
             .edge
-            .handle(sessions::watch_opened_book(
-                OWNER,
-                "test-watcher-after-start",
-            ))
+            .handle(sessions::watch_opened_book(OWNER, "test-watcher-after-start").unwrap())
             .await
             .unwrap();
     }

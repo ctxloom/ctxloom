@@ -192,6 +192,7 @@ async fn an_ask_is_recorded_with_what_the_daemon_knows_and_named_under_its_root_
     assert_eq!(
         made.uid,
         approvals::ask_root(&uid(CHILD_NAME), &run_id(), "toolu_1")
+            .unwrap()
             .hyphenated()
             .to_string()
     );

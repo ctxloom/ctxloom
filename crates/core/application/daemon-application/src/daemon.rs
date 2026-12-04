@@ -10,6 +10,7 @@ use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use pending_messages::PendingMessages;
 use run_ports::{ChildControl, ChildMessage, Edge, HeldLock, RunnerLauncher};
 
+use crate::lease::root_of;
 use crate::unlaunched::Unlaunched;
 use runs::RunMode;
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Facts, Identity, RunnerFact};
@@ -367,12 +368,6 @@ pub(crate) fn child_delivery(message: Delivery) -> run_ports::MessageDelivery {
 /// The id of the owner a child's mint names, if it names one.
 fn owner_of(mint: &sessions::MintSession) -> Option<&str> {
     mint.owner.as_ref().map(|owner| owner.session.as_str())
-}
-
-/// A run root's text as its stream's root.
-fn root_of(text: &str) -> Uuid {
-    let id = uuid::Uuid::parse_str(text).unwrap_or_default();
-    Uuid::from_bytes(*id.as_bytes())
 }
 
 /// What a start-up flush did not deliver, as the log says it.
@@ -1175,9 +1170,13 @@ impl<E: Edge + 'static> Daemon<E> {
         requester: Option<runs::Requester>,
         cause: &str,
     ) {
+        let Ok(root) = root_of(run) else {
+            (self.say)(&format!("{run}: its stop was not recorded: no run id"));
+            return;
+        };
         let cover = angzarr_embedded::v1::Cover {
             domain: runs::RUN_DOMAIN.to_string(),
-            root: Some(root_of(run)),
+            root: Some(root),
             edition: None,
         };
         let command = runs::RequestStop {
@@ -1643,9 +1642,15 @@ impl<E: Edge + 'static> Daemon<E> {
             handed,
             session_lock,
         } = ready;
+        let (Ok(run_root), Ok(session_root)) = (root_of(&run), root_of(&at.session)) else {
+            (self.say)(&format!(
+                "{harp}: not started: its run or session id is no UUID"
+            ));
+            return Taken::Refused;
+        };
         let who = Identity {
-            run: root_of(&run),
-            session: root_of(&at.session),
+            run: run_root,
+            session: session_root,
             incarnation: at.incarnation,
             harp: harp.to_string(),
             depth: 1,

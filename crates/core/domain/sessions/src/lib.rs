@@ -582,27 +582,31 @@ pub fn fact_book(
     }
 }
 
-/// The cover of `session`'s (its stable id's text) stream.
-fn session_cover(session: &str) -> angzarr_embedded::v1::Cover {
-    let id = uuid::Uuid::parse_str(session).unwrap_or_default();
-    angzarr_embedded::v1::Cover {
+/// The cover of `session`'s (its stable id's text) stream; [`IdInvalid`]
+/// for an id that names none.
+fn session_cover(session: &str) -> Result<angzarr_embedded::v1::Cover, IdInvalid> {
+    let id = parse_id(session)?;
+    Ok(angzarr_embedded::v1::Cover {
         domain: SESSION_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())),
         edition: None,
-    }
+    })
 }
 
 /// The fact that `watcher` opened a watch of `session`
 /// (`watch:<session>:<watcher>:open`: one watcher's watch is one).
-pub fn watch_opened_book(session: &str, watcher: &str) -> angzarr_embedded::v1::CommandBook {
+pub fn watch_opened_book(
+    session: &str,
+    watcher: &str,
+) -> Result<angzarr_embedded::v1::CommandBook, IdInvalid> {
     let fact = RecordWatchOpened {
         watcher: watcher.to_string(),
     };
-    fact_book(
-        session_cover(session),
+    Ok(fact_book(
+        session_cover(session)?,
         &fact,
         &format!("watch:{session}:{watcher}:open"),
-    )
+    ))
 }
 
 /// The fact that `watcher`'s watch of `session` ended, for `cause` (the log's
@@ -612,16 +616,16 @@ pub fn watch_closed_book(
     session: &str,
     watcher: &str,
     cause: &str,
-) -> angzarr_embedded::v1::CommandBook {
+) -> Result<angzarr_embedded::v1::CommandBook, IdInvalid> {
     let fact = RecordWatchClosed {
         watcher: watcher.to_string(),
         cause: cause.to_string(),
     };
-    fact_book(
-        session_cover(session),
+    Ok(fact_book(
+        session_cover(session)?,
         &fact,
         &format!("watch:{session}:{watcher}:close"),
-    )
+    ))
 }
 
 /// The book that records `bind` on the session stream `cover` names: a Fact

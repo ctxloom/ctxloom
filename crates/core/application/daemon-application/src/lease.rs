@@ -18,18 +18,25 @@ use crate::daemon::Daemon;
 /// grace at its start, and judges it by its lease alone.
 pub(crate) const FRONTEND_HOLDERS: &str = "frontend:";
 
-/// A run root's text as its stream's root.
-fn root_of(text: &str) -> Uuid {
-    let id = uuid::Uuid::parse_str(text).unwrap_or_default();
-    Uuid::from_bytes(*id.as_bytes())
+/// A run root's text as its stream's root; [`sessions::IdInvalid`] for a text
+/// that is none.
+pub(crate) fn root_of(text: &str) -> Result<Uuid, sessions::IdInvalid> {
+    let id = sessions::parse_id(text)?;
+    Ok(Uuid::from_bytes(*id.as_bytes()))
 }
 
 impl<E: Edge + 'static> Daemon<E> {
     /// Take the lease of `run` (its root as text) for this daemon: it holds
     /// the run from its enqueue, until its end or another holder\'s take.
     pub(crate) async fn take_lease(&mut self, run: &str) {
-        let book =
-            runs_application::lease_taken_book(&root_of(run), &self.holder, self.lease_seconds);
+        let root = match root_of(run) {
+            Ok(root) => root,
+            Err(invalid) => {
+                (self.say)(&format!("{run}: its lease not recorded: {invalid}"));
+                return;
+            }
+        };
+        let book = runs_application::lease_taken_book(&root, &self.holder, self.lease_seconds);
         if let Err(error) = Facts::new(Arc::clone(&self.edge)).lease(book).await {
             (self.say)(&format!("{run}: its lease not recorded: {error:?}"));
         }
@@ -84,17 +91,17 @@ impl<E: Edge + 'static> Daemon<E> {
             board
                 .lapsed()
                 .into_iter()
-                .map(|lapsed| {
+                .filter_map(|lapsed| {
                     let place = board.session(&lapsed.session);
-                    LostRun {
-                        run: root_of(&lapsed.run),
+                    Some(LostRun {
+                        run: root_of(&lapsed.run).ok()?,
                         harp: place.map(|s| s.harp.clone()).unwrap_or_default(),
                         project_dir: place.map(|s| s.project_dir.clone()).unwrap_or_default(),
                         session: lapsed.session,
                         incarnation: lapsed.incarnation,
                         started: lapsed.started,
                         ended: true,
-                    }
+                    })
                 })
                 .collect()
         };
@@ -219,9 +226,13 @@ impl<E: Edge + 'static> Daemon<E> {
     pub async fn notify_frontends(&mut self, text: &str) -> Vec<u32> {
         let live = self.live_frontends();
         for (_, run) in &live {
+            let Ok(root) = root_of(run) else {
+                (self.say)(&format!("{run}: its holder was not told: no run id"));
+                continue;
+            };
             let cover = angzarr_embedded::v1::Cover {
                 domain: runs::RUN_DOMAIN.to_string(),
-                root: Some(root_of(run)),
+                root: Some(root),
                 edition: None,
             };
             let command = runs::NotifyHolder {

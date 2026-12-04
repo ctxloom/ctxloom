@@ -3726,3 +3726,13 @@ async fn a_stop_recorded_on_the_run_is_how_its_end_says_it_ended() {
     assert_eq!(ended.code, "run-application-stopped");
     assert_eq!(ended.exit_status, 143);
 }
+
+// A session's stream is the one its id names: an id that is no UUID names
+// none, and is refused rather than read as the nil UUID's stream.
+#[test]
+fn a_session_id_that_is_no_uuid_has_no_cover() {
+    use crate::one_shot::session_cover;
+    assert!(session_cover("not a uuid").is_err());
+    assert!(session_cover("00000000-0000-0000-0000-000000000000").is_err());
+    assert!(session_cover("0195f0a4-7b1e-7000-8000-000000000001").is_ok());
+}

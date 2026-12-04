@@ -250,7 +250,7 @@ impl<E: Edge + 'static> PreparedLaunches for StoreLaunches<E> {
             },
         };
         let book = sessions::fact_book(
-            cover(runs::RUN_DOMAIN, &launch.at.run),
+            cover(runs::RUN_DOMAIN, &launch.at.run).map_err(unrecorded)?,
             &fact,
             &format!("prepared:{}", launch.at.run),
         );
@@ -269,7 +269,7 @@ impl<E: Edge + 'static> StoreLaunches<E> {
     /// The launch `run`'s stream holds, its environment opened.
     pub(crate) fn read(&self, run: &str) -> Option<Launch> {
         let edge = Arc::clone(&self.edge);
-        let run_cover = cover(runs::RUN_DOMAIN, run);
+        let run_cover = cover(runs::RUN_DOMAIN, run).ok()?;
         let (tell, heard) = std::sync::mpsc::channel();
         self.runtime.spawn(async move {
             let _ = tell.send(edge.events(&run_cover, 0).await.unwrap_or_default());
@@ -316,26 +316,28 @@ fn after(pages: &[angzarr_embedded::v1::EventPage], from: u64) -> u64 {
 }
 
 /// The stream of `domain` whose root is `id` (UUID text).
-fn cover(domain: &str, id: &str) -> Cover {
-    let root = uuid::Uuid::parse_str(id).unwrap_or_default();
-    Cover {
+fn cover(domain: &str, id: &str) -> Result<Cover, sessions::IdInvalid> {
+    let root = sessions::parse_id(id)?;
+    Ok(Cover {
         domain: domain.to_string(),
         root: Some(Uuid::from_bytes(*root.as_bytes())),
         edition: None,
-    }
+    })
 }
 
 impl<E: Edge + 'static> FrontendReports for StoreReports<E> {
     fn seen(&self, at: &LaunchAt) -> Seen {
         let edge = Arc::clone(&self.edge);
-        let (run, session) = (
-            cover(runs::RUN_DOMAIN, &at.run),
-            cover(sessions::SESSION_DOMAIN, &at.session),
-        );
         let mut followed = self
             .followed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (Ok(run), Ok(session)) = (
+            cover(runs::RUN_DOMAIN, &at.run),
+            cover(sessions::SESSION_DOMAIN, &at.session),
+        ) else {
+            return followed.seen.clone();
+        };
         let (run_from, session_from) = (followed.run_from, followed.session_from);
         let (tell, heard) = std::sync::mpsc::channel();
         self.runtime.spawn(async move {

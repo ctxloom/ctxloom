@@ -382,7 +382,7 @@ async fn owner_launches_child(edge: &Arc<impl run_ports::Edge>, project: &Path, 
     ))
     .await
     .expect("the owner is minted");
-    edge.handle(sessions::watch_opened_book(OWNER, "test-watcher"))
+    edge.handle(sessions::watch_opened_book(OWNER, "test-watcher").unwrap())
         .await
         .expect("watched");
     edge.handle(handle_book(

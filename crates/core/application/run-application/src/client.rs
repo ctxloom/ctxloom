@@ -397,14 +397,14 @@ async fn first<A, B>(
 }
 
 /// The run's stream named by `run` (`projects/{p}/runs/{root}`).
-fn run_cover(run: &str) -> Cover {
+fn run_cover(run: &str) -> Result<Cover, sessions::IdInvalid> {
     let root = run.rsplit('/').next().unwrap_or_default();
-    let id = uuid::Uuid::parse_str(root).unwrap_or_default();
-    Cover {
+    let id = sessions::parse_id(root)?;
+    Ok(Cover {
         domain: runs::RUN_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())),
         edition: None,
-    }
+    })
 }
 
 /// Ask the daemon to stop the run `run` for `signal` (API Q11: the run's
@@ -418,7 +418,15 @@ async fn request_stop<A: DaemonApi>(api: &A, run: &str, signal: &str) -> Option<
         requester: None,
         cause: String::new(),
     };
-    let book = sessions::keyed_book(run_cover(run), &command, &format!("stop:{run}"));
+    let cover = match run_cover(run) {
+        Ok(cover) => cover,
+        Err(invalid) => {
+            return Some(Notice::text(format!(
+                "the stop ({signal}) was not sent: {invalid}; the run goes on under the daemon until its turn ends"
+            )))
+        }
+    };
+    let book = sessions::keyed_book(cover, &command, &format!("stop:{run}"));
     match api.handle(book).await {
         Ok(_) => None,
         Err(called) => Some(Notice::text(format!(

@@ -40,7 +40,7 @@ fn fact_of(book: &angzarr_embedded::v1::CommandBook) -> (String, String, Vec<u8>
 
 #[test]
 fn each_report_is_its_run_s_fact_keyed_as_the_launcher_keys_its_own() {
-    let started = report_book(&launch(), &Report::Started { pid: 4242 });
+    let started = report_book(&launch(), &Report::Started { pid: 4242 }).unwrap();
     let (url, key, bytes) = fact_of(&started);
     assert!(url.ends_with(".RecordRunnerStarted"), "{url}");
     assert_eq!(key, format!("started:{RUN}"));
@@ -58,7 +58,8 @@ fn each_report_is_its_run_s_fact_keyed_as_the_launcher_keys_its_own() {
             code: None,
             signal: Some(15),
         },
-    );
+    )
+    .unwrap();
     let (url, key, bytes) = fact_of(&exited);
     assert!(url.ends_with(".RecordRunExited"), "{url}");
     assert_eq!(key, format!("exit:{RUN}"));
@@ -73,12 +74,29 @@ fn each_report_is_its_run_s_fact_keyed_as_the_launcher_keys_its_own() {
             deterministic: true,
             detail: "held".to_string(),
         },
-    );
+    )
+    .unwrap();
     let (url, key, _) = fact_of(&failed);
     assert!(url.ends_with(".RecordLaunchFailed"), "{url}");
     assert_eq!(key, format!("launch-failed:{RUN}"));
     for book in [started, exited, failed] {
         assert_eq!(book.cover.expect("a cover").domain, runs::RUN_DOMAIN);
+    }
+}
+
+// A report is a fact on its run's stream and its session's: a run or session
+// id that is no UUID names none, so no report is made (it would be recorded
+// on the nil UUID's stream), and the frontend is told it was lost.
+#[test]
+fn a_report_of_a_run_or_session_id_that_is_no_uuid_is_not_made() {
+    let started = Report::Started { pid: 1 };
+    for bad in ["not a uuid", "", "00000000-0000-0000-0000-000000000000"] {
+        let mut run = launch();
+        run.at.run = bad.to_string();
+        assert!(report_book(&run, &started).is_err(), "run {bad:?}");
+        let mut session = launch();
+        session.at.session = bad.to_string();
+        assert!(report_book(&session, &started).is_err(), "session {bad:?}");
     }
 }
 
@@ -126,7 +144,7 @@ fn a_reports_holding_is_what_the_frontend_is_told() {
 
 #[test]
 fn a_reports_external_id_is_its_books() {
-    let book = report_book(&launch(), &Report::Started { pid: 7 });
+    let book = report_book(&launch(), &Report::Started { pid: 7 }).unwrap();
     assert_eq!(external_id_of(&book), format!("started:{RUN}"));
     assert_eq!(
         external_id_of(&angzarr_embedded::v1::CommandBook::default()),

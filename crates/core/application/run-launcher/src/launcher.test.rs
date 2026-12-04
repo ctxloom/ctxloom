@@ -1337,6 +1337,18 @@ async fn a_run_proven_lost_before_its_runner_started_is_ended_orphaned_once() {
     assert_eq!(ends(&edge).await.len(), 1);
 }
 
+// A lost run whose session id is no UUID names no session stream: the reap
+// fails, and ends nothing (its open turns are not failed on the nil UUID's).
+#[tokio::test]
+async fn a_lost_run_whose_session_id_is_no_uuid_is_not_reaped() {
+    let edge = Arc::new(TestEdge::new());
+    started_run(&edge).await;
+    let mut lost = lost_runs(&edge).await;
+    lost[0].session = "not a uuid".to_string();
+    assert!(reaper(&edge).reap(&lost).await.is_err());
+    assert!(ends(&edge).await.is_empty(), "no end was recorded");
+}
+
 // Ruling 95: a STARTED run whose holder is proven gone is ended
 // `RecordRunnerLost`, for runner loss, and its incarnation closed.
 #[tokio::test]

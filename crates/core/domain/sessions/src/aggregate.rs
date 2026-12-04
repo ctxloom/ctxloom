@@ -1093,17 +1093,11 @@ impl SessionAggregate {
         fold(&mut self.session, event.into(), page);
     }
 
-    // Equivalent: a re-assembly's record carries no aggregate state (step
-    // 10c U13; the session's record keeps it for its readers).
-    #[cfg_attr(test, mutants::skip)]
     #[applies(ContextRedelivered)]
     fn applied_contextredelivered(&mut self, event: ContextRedelivered, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 
-    // Equivalent: a loadout carries no aggregate state (step 10c U13; the
-    // session index folds it).
-    #[cfg_attr(test, mutants::skip)]
     #[applies(LoadoutRecorded)]
     fn applied_loadoutrecorded(&mut self, event: LoadoutRecorded, page: &PageContext) {
         fold(&mut self.session, event.into(), page);

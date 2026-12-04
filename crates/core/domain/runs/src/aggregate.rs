@@ -923,10 +923,6 @@ impl RunAggregate {
         );
     }
 
-    // A turn starting changes nothing the run decides on: its fold is empty, so
-    // replacing it with nothing is the same function.
-    #[cfg_attr(test, mutants::skip)]
-    #[cfg_attr(test, mutants::skip)]
     #[applies(MessagesJoined)]
     fn messages_joined(&mut self, event: MessagesJoined, page: &PageContext) {
         apply(

@@ -11,17 +11,17 @@ pub use core_link::{
     ALARM_CONSUMERS,
 };
 mod deps;
+mod edge_dispatch;
+pub use edge_dispatch::EdgeDispatch;
 mod foreign;
 mod heartbeat;
 mod hosted_oneshots;
 mod hosted_terminals;
-mod imports;
 mod key_files;
 mod launch_plans;
+mod places;
 mod project_secrets;
 mod run_record;
-pub use imports::EdgeDispatch;
-mod places;
 mod scheduling;
 pub use scheduling::SchedulerDues;
 mod container_work;
@@ -69,7 +69,7 @@ use ctxloom_compose::fixtures;
 use ctxloom_compose::run_id;
 #[cfg(feature = "test-support")]
 use ctxloom_compose::{checkout_harp, checkout_tree, Minting, SeedArgs, TestError};
-use ctxloom_compose::{fresh_project_harps, registry, session_name, LibError, Wiring};
+use ctxloom_compose::{fresh_project_harps, session_name, LibError, Wiring};
 
 /// The daemon's composition as the command line takes it (handed in by the
 /// binary): `daemon serve` and, under `test-support`, the hidden commands that read or write the store.

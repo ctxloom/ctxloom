@@ -1,15 +1,12 @@
 //! The sessions application: what the daemon's session use cases share. A
 //! session's writes are commands SENT to the owner of the store
-//! ([`Dispatch`]); the importer plans Go's sessions into such commands
-//! ([`Importer`]) and a project is named through them ([`name_through`]); a
+//! ([`Dispatch`]); a project is named through them ([`name_through`]); a
 //! remove is the daemon's (daemon-api's `DeleteSession`, over the types here
 //! and [`purge`]). The ports are the only way out: this crate does no I/O,
 //! keeps no clock and starts no runtime, and opens no store.
 
 mod dispatch;
 mod error;
-mod go_sidecar;
-mod import;
 mod projects;
 #[cfg(feature = "purge")]
 mod purge;
@@ -30,10 +27,6 @@ pub use error::diagnostic_samples;
 pub use error::{
     AppError, DestroysAuthored, DestroysHeld, Refusal, RemovedNothing, CATALOGS, EN_US,
 };
-pub use go_sidecar::{
-    decode as decode_go_sidecar, GoEndReason, GoEntry, GoRotation, GoRunEnd, GoSidecarError,
-};
-pub use import::{ImportReport, ImportRequest, ImportService, Imported, Importer, Left, Why};
 pub use ports::{Project, Timestamp};
 pub use projects::{name_through, ProjectHarp};
 #[cfg(feature = "purge")]
@@ -75,7 +68,3 @@ pub fn dead_letter_sample(component: &str) -> DeadLetter {
         },
     }
 }
-
-#[cfg(test)]
-#[path = "fakes.test.rs"]
-mod fakes;

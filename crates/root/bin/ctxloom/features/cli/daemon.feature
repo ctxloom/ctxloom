@@ -233,7 +233,6 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom session keep amber-swift-owl                           |
         | ctxloom session keep amber-swift-owl --undo                    |
         | ctxloom session rename amber-swift-owl "the auth refactor"     |
-        | ctxloom session import                                         |
         | ctxloom remote create origin file:///tmp/acceptance-remote.git --forge git |
         | ctxloom deps pull                                              |
 
@@ -680,7 +679,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
 
     ONE WRITER (owner ruling 2026-11-25). The daemon is the only process that
     writes the user's store, and the only one that opens it. `session keep`,
-    `session rename`, `session import` and the naming of a project are its
+    `session rename` and the naming of a project are its
     clients as `session launch` and `session close` are: the command reaches
     the daemon (started if none serves), sends the session domain's command
     through the coordinator as the user, under an id it minted for the call
@@ -709,17 +708,6 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | write                                                      | command         |
         | ctxloom session keep amber-swift-owl                       | SetKept         |
         | ctxloom session rename amber-swift-owl "the auth refactor" | SetSessionTitle |
-
-    Scenario: Importing Go's sessions is the daemon's: it names the project, claims each name and records each session
-      # new: ONE WRITER; the import and the naming of its project were a kernel of the CLI's.
-      Given an initialized ctxloom project with a recorded session "brisk-copper-moth"
-      And Go's ctxloom left a session "amber-swift-owl" in its home for this project
-      And no ctxloom daemon is serving for this home
-      When I run "ctxloom session import --format json"
-      Then the command succeeds
-      And the output reports "imported[0].harp" as "amber-swift-owl"
-      And a ctxloom daemon serves for this home, started detached in a session of its own
-      And the daemon's log says it handled the command "MintSession" once
 
     Scenario: A refusal of the session domain is said in its own words, as the daemon answered it
       # new: ONE WRITER; the refusal crosses as its type, never as the CLI's own check.

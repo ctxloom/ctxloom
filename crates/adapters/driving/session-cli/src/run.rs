@@ -22,8 +22,8 @@ use sessions_application::{Delivery, RemovedNothing, State, TranscriptRow, STATE
 use sessions_application::{DestroysAuthored, DestroysHeld, REMOVE_VERB};
 
 use crate::render::{
-    conversation_text, import_text, listing_text, session_text, transcripts_text, worktrees_text,
-    ImportDoc, KeepDoc, RetitleDoc, TitleDoc, TranscriptsDoc,
+    conversation_text, listing_text, session_text, transcripts_text, worktrees_text, KeepDoc,
+    RetitleDoc, TitleDoc, TranscriptsDoc,
 };
 #[cfg(feature = "purge")]
 use crate::{
@@ -175,7 +175,6 @@ pub fn is_child(session: &Session) -> bool {
                 | SessionVerb::Keep(_)
                 | SessionVerb::Rename(_)
                 | SessionVerb::Retitle(_)
-                | SessionVerb::Import
         )
     )
 }
@@ -321,14 +320,6 @@ fn own_write<W: ChildWrites>(
                         kept,
                     },
                 ),
-            })?;
-            Ok(Some(Done::default()))
-        }
-        Some(SessionVerb::Import) => {
-            let report = runtime.block_on(writes.import()).map_err(call_failure)?;
-            wrote(match format {
-                Format::Text => import_text(&report, out),
-                _ => write_json(out, &ImportDoc::of(&report)),
             })?;
             Ok(Some(Done::default()))
         }
@@ -565,10 +556,6 @@ async fn execute<S: WorktreeUse>(
         #[cfg(feature = "purge")]
         Some(SessionVerb::Remove(_) | SessionVerb::Sweep(_)) => {
             unreachable!("a destroy is the daemon's: session_cli::destroy")
-        }
-        // The daemon's: `child` runs it.
-        Some(SessionVerb::Import) => {
-            unreachable!("an import is the daemon's: session_cli::child")
         }
         // The daemon's: `read` runs them.
         Some(SessionVerb::Transcript(_)) => {

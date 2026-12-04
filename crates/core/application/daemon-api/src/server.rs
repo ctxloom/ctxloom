@@ -175,14 +175,6 @@ pub trait Calls: Send + Sync {
         &self,
         request: v1::SweepSessionsRequest,
     ) -> Answer<'_, v1::SweepSessionsResponse>;
-    /// `ImportSessions` (ONE WRITER): an edge that serves none fails it.
-    fn import_sessions(
-        &self,
-        request: v1::ImportSessionsRequest,
-    ) -> Answer<'_, v1::ImportSessionsResponse> {
-        let _ = request;
-        Box::pin(async { Err(not_served("ImportSessions")) })
-    }
     /// `ExportSealKey` (ONE WRITER): an edge that serves none fails it.
     fn export_seal_key(
         &self,
@@ -558,16 +550,6 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             self.open()?;
             Api::delete_session(self, request).await
-        })
-    }
-
-    fn import_sessions(
-        &self,
-        request: v1::ImportSessionsRequest,
-    ) -> Answer<'_, v1::ImportSessionsResponse> {
-        Box::pin(async move {
-            self.open()?;
-            Api::import_sessions(self, request).await
         })
     }
 
@@ -1177,8 +1159,6 @@ pub struct Api<E> {
     /// Seals what a launch's inputs hold that may be a secret, to the
     /// daemon's own key.
     pub(crate) sealing: Option<Arc<dyn run_ports::Sealing>>,
-    /// What imports Go's sessions (ONE WRITER); none, `ImportSessions` fails.
-    pub(crate) imports: Option<Arc<dyn crate::Imports>>,
     /// What moves a project's seal key to and from a file (ONE WRITER); none,
     /// the key RPCs fail.
     pub(crate) keys: Option<Arc<dyn crate::Keys>>,
@@ -1247,7 +1227,6 @@ impl<E: Edge + 'static> Api<E> {
             one_shots: None,
             launch_plans: None,
             sealing: None,
-            imports: None,
             keys: None,
             legacy_stores: None,
             terminals: None,

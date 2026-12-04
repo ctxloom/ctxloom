@@ -815,7 +815,6 @@ async fn start(
         (fs, files, trash_clock(env)?),
         (home, temp, &stamp),
         (&engines, terminals, kept, sealing),
-        &edge,
     );
     let distilling = Arc::clone(&calls);
     let titling = Arc::clone(&calls);
@@ -1043,7 +1042,6 @@ fn served(
         &Projectors,
         &Arc<dyn run_ports::Sealing>,
     ),
-    edge: &Arc<CoreEdge>,
 ) -> Arc<dyn daemon_api::Calls> {
     // Shared, so what follows from a run it hosts (a distill's write, step
     // 10b) reaches it once the call that started the run has answered.
@@ -1057,13 +1055,6 @@ fn served(
             .reading(Arc::new(super::places::ProjectLibraries {
                 home: home.to_path_buf(),
                 temp: temp.to_path_buf(),
-            }))
-            // Go's sessions imported by commands sent through the core's own
-            // edge (ONE WRITER).
-            .importing(Arc::new(super::imports::Importing {
-                fs: Arc::clone(fs),
-                home: home.to_path_buf(),
-                edge: Arc::clone(edge),
             }))
             // A project's seal key moved to and from a file by the daemon
             // (ONE WRITER): the keys are the daemon's alone.

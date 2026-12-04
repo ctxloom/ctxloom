@@ -296,13 +296,7 @@ pub const CATALOGS: [(&str, &str); 2] = [sessions::EN_US, EN_US];
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let harp = || "amber-swift-owl".to_string();
-    let mut samples = crate::go_sidecar::diagnostic_samples();
-    samples.extend::<Vec<Box<dyn Diagnostic>>>(vec![
-        Box::new(crate::Why::NoProject {
-            project_dir: "/work/elsewhere".to_string(),
-        }),
-        Box::new(crate::Why::NameTaken { harp: harp() }),
-    ]);
+    let mut samples: Vec<Box<dyn Diagnostic>> = Vec::new();
     samples.extend::<Vec<Box<dyn Diagnostic>>>(vec![
         Box::new(AppError::NoSession { harp: harp() }),
         Box::new(AppError::NoCapturedTranscript { harp: harp() }),

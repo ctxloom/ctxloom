@@ -966,16 +966,6 @@ impl Ctxloom for Served {
         .await
     }
 
-    async fn import_sessions(
-        &self,
-        request: Request<v1::ImportSessionsRequest>,
-    ) -> Result<Response<v1::ImportSessionsResponse>, Status> {
-        self.answer(request, |calls, message| async move {
-            calls.import_sessions(message).await
-        })
-        .await
-    }
-
     async fn export_seal_key(
         &self,
         request: Request<v1::ExportSealKeyRequest>,

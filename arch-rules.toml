@@ -308,11 +308,6 @@ to = "reclaim-application"
 reason = "clean's `CleanReport`; retires: `Clean` RPC's answer rendered from its message"
 
 [[exception]]
-from = "setup-cli"
-to = "sessions-application"
-reason = "its errors and catalog; retires: client-side catalog and typed refusals"
-
-[[exception]]
 from = "surface-cli"
 to = "setup-application"
 reason = "materialize's diff and the hooks' status, rendered; retires: `Materialize` and `CheckManage` answering messages, render from them"

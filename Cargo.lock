@@ -5264,6 +5264,7 @@ dependencies = [
  "coded-diagnostic",
  "crossterm",
  "daemon-api-client",
+ "daemon-api-contract",
  "daemon-proto",
  "duration-text",
  "isolation-application",
@@ -5424,6 +5425,7 @@ dependencies = [
  "clap",
  "cli-support",
  "coded-diagnostic",
+ "daemon-api-contract",
  "daemon-proto",
  "deps-application",
  "doctor-checks",
@@ -5434,7 +5436,6 @@ dependencies = [
  "presentation",
  "reclaim-application",
  "serde_json",
- "sessions-application",
  "setup-api",
 ]
 

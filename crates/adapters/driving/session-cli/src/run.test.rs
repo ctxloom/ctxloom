@@ -1107,7 +1107,7 @@ fn at_a_terminal_a_yes_applies_the_preview_with_its_tag_and_her_answer() {
     assert!(done
         .notices
         .iter()
-        .all(|n| n.code() != "sessions-application-removed-nothing"));
+        .all(|n| n.code() != "daemon-api-contract-removed-nothing"));
 }
 
 // Her no, or no terminal at all, applies nothing: the preview stands.
@@ -1155,7 +1155,7 @@ fn a_removal_report_is_the_plan_and_says_nothing_was_removed() {
     assert_eq!(doc["authored"], json!(["notes.md"]));
     let notices = without_authored(ran.result.unwrap());
     assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].code(), "sessions-application-removed-nothing");
+    assert_eq!(notices[0].code(), "daemon-api-contract-removed-nothing");
     let command = format!("{:?}", notices[0].args());
     assert!(
         command.contains("ctxloom session remove amber-swift-owl --yes"),
@@ -1876,7 +1876,7 @@ fn notice_command(done: &crate::Done) -> String {
         .filter(|n| n.code() != "sessions-application-destroys-authored")
         .collect();
     assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].code(), "sessions-application-removed-nothing");
+    assert_eq!(notices[0].code(), "daemon-api-contract-removed-nothing");
     notices[0]
         .args()
         .into_iter()

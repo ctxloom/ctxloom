@@ -18,12 +18,14 @@
 pub mod launch;
 mod library_refusals;
 mod refusal;
+mod removed_nothing;
 mod write_request;
 
 pub use refusal::{
     app_error, deps_error, library_refusal, rejection_of, setup_error, ApiError, ApiRefusal,
     ApiRejection, Rejection, RemovalRejection,
 };
+pub use removed_nothing::RemovedNothing;
 pub use write_request::LibraryWriteRequest;
 
 /// How long a draining daemon waits for a busy child, steered to end its
@@ -40,7 +42,9 @@ pub const EN_US: (&str, &str) = (
 /// One value of every diagnostic of the crate, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
-    refusal::samples()
+    let mut all = refusal::samples();
+    all.extend(removed_nothing::samples());
+    all
 }
 
 /// The read model a trust command's answer is projected by.

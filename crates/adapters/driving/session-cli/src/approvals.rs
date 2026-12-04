@@ -2,8 +2,9 @@
 //! sessions the user's daemon runs, listed and answered by the user (S25).
 //!
 //! ```text
-//! ctxloom session asks [<harp>]                          (this project's waiting asks; under a root)
-//! ctxloom session answer <ask|harp> <option> ["<message>"] [--yes]
+//! ctxloom session asks [--session <harp>]                (this project's waiting asks; under a root)
+//! ctxloom session answer <ask> <option> ["<message>"]
+//! ctxloom session answer --session <harp> <option> ["<message>"]  (the session's one waiting ask)
 //! ```
 //!
 //! Each is a client of the daemon ([`daemon_api_client::ApprovalAnswers`]). An
@@ -82,11 +83,14 @@ async fn answered<A: ApprovalAnswers>(
     format: Format,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
-    let approval = answers.approval(&args.target).await.map_err(call_failure)?;
+    let approval = answers
+        .approval(&args.target())
+        .await
+        .map_err(call_failure)?;
     let ask = daemon_api_client::ask_of(&approval).to_string();
-    let message = args.message.clone().unwrap_or_default();
+    let message = args.message().unwrap_or_default();
     let answered = answers
-        .answer(&approval, &args.option, &message)
+        .answer(&approval, args.option(), message)
         .await
         .map_err(call_failure)?;
     wrote(match format {
@@ -95,7 +99,7 @@ async fn answered<A: ApprovalAnswers>(
             "{}",
             Text::Answered {
                 ask,
-                option: args.option.clone(),
+                option: args.option().to_string(),
             }
             .said()
         ),

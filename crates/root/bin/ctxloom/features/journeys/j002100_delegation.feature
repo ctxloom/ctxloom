@@ -120,7 +120,7 @@ Feature: Orchestrator delegates isolated work
     And once its rate limit has reset, "brisk-copper-moth" has still run no turn on its own
     When Alice resumes the child:
       """
-      ctxloom session send brisk-copper-moth wake "carry on with the review"
+      ctxloom session send --session brisk-copper-moth wake "carry on with the review"
       """
     Then the command succeeds
     And "brisk-copper-moth"'s next turn was "carry on with the review"
@@ -171,7 +171,7 @@ Feature: Orchestrator delegates isolated work
     And "amber-quiet-heron" lists "child quiet-silver-fern ended its run" as waiting for a turn
     When Alice gives the child its next task:
       """
-      ctxloom session send quiet-silver-fern wake "fix it the reversible way"
+      ctxloom session send --session quiet-silver-fern wake "fix it the reversible way"
       """
     Then the command succeeds
     And "quiet-silver-fern"'s next turn was "fix it the reversible way"

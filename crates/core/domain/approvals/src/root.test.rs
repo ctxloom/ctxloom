@@ -34,11 +34,8 @@ fn an_ask_of_a_session_id_that_is_no_uuid_is_refused_not_rooted_under_the_nil_na
 }
 
 #[test]
-fn an_asks_name_begins_ask_and_only_such_a_word_names_an_ask() {
+fn an_asks_name_begins_ask() {
     assert_eq!(ask_name("tidy-wren"), "ask-tidy-wren");
-    assert!(is_ask_name("ask-tidy-wren"));
-    assert!(!is_ask_name("brisk-copper-moth"));
-    assert!(!is_ask_name("task-x"));
 }
 
 #[test]

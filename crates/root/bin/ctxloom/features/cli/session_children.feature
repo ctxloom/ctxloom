@@ -13,7 +13,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
   Surfaces covered here:
 
     ctxloom session launch <owner> --runtime <runtime> --workspace <workspace> [--name <harp>] [--project <dir>] [--agent <agent>] [--engine <engine>] ["<task>"]
-    ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>" [--id <id>]
+    ctxloom session send --session <harp> {wake|steer|urgent|interrupt} "<text>" [--id <id>]
     ctxloom session clear <harp>
     ctxloom session close <harp>
 
@@ -158,7 +158,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
     Scenario: Each turn a child in another project ends is told to its owner
       # new: step 8 U2b.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" that is open and idle
-      When I run 'ctxloom session send projects/<api>/sessions/brisk-copper-moth wake "check the tests"'
+      When I run 'ctxloom session send --session projects/<api>/sessions/brisk-copper-moth wake "check the tests"'
       Then "amber-quiet-heron" lists "child brisk-copper-moth finished its turn" as waiting for a turn
 
     Scenario: Closing an owner closes the child it holds in another project
@@ -174,7 +174,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       # new: the delivery is a required word.
       Given an initialized ctxloom project
       And no ctxloom daemon is serving for this home
-      When I run 'ctxloom session send brisk-copper-moth "check the tests"'
+      When I run 'ctxloom session send --session brisk-copper-moth "check the tests"'
       Then the command exits with code 48
       And the output contains "wake, steer, urgent, interrupt"
       And no ctxloom daemon was started
@@ -184,7 +184,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       # new: session send.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is open and idle
-      When I run 'ctxloom session send brisk-copper-moth <delivery> "check the tests"'
+      When I run 'ctxloom session send --session brisk-copper-moth <delivery> "check the tests"'
       Then the command succeeds
       And the child <outcome>
 
@@ -198,7 +198,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       # new: session send interrupt.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is in the middle of a turn
-      When I run 'ctxloom session send brisk-copper-moth interrupt "stop and look at main.rs"'
+      When I run 'ctxloom session send --session brisk-copper-moth interrupt "stop and look at main.rs"'
       Then the command succeeds
       And the child's turn in flight was interrupted, and its next turn was "stop and look at main.rs"
 
@@ -206,8 +206,8 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       # new: a send is keyed by its id.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is open and idle
-      When I run 'ctxloom session send brisk-copper-moth wake "check the tests" --id m1'
-      And I run 'ctxloom session send brisk-copper-moth wake "check the tests" --id m1'
+      When I run 'ctxloom session send --session brisk-copper-moth wake "check the tests" --id m1'
+      And I run 'ctxloom session send --session brisk-copper-moth wake "check the tests" --id m1'
       Then the command succeeds
       And the child ran one turn on "check the tests"
 
@@ -215,7 +215,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       # new: a closed session takes no message.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that has been closed
-      When I run 'ctxloom session send brisk-copper-moth wake "one more thing"'
+      When I run 'ctxloom session send --session brisk-copper-moth wake "one more thing"'
       Then the command exits with code 48
       And the output contains "session brisk-copper-moth is closed"
 

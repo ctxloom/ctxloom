@@ -54,7 +54,7 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
     Then the bottom part lists the ask, what it would run, and the options "allow-once", "allow-session", "allow-always" and "deny"
     When Alice answers it from another terminal:
       """
-      ctxloom session answer brisk-copper-moth allow-once
+      ctxloom session answer --session brisk-copper-moth allow-once
       """
     Then the command succeeds
     And her first screen shows the ask settled, answered "allow-once", and no ask waiting on the row
@@ -112,7 +112,7 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
     Then the next line says an ask arrived for "brisk-copper-moth"
     When Alice answers it from another terminal:
       """
-      ctxloom session answer brisk-copper-moth allow-once
+      ctxloom session answer --session brisk-copper-moth allow-once
       """
     Then the next line says the ask was answered "allow-once"
 

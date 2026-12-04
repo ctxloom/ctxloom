@@ -108,14 +108,15 @@ A child or a one-shot has nobody at its terminal, so when its engine's rules
 say "ask", the ask is put to you through the daemon, and the engine waits.
 List the waiting asks, from any terminal in the project:
 
-    ctxloom session asks [<harp>]
+    ctxloom session asks [--session <harp>]
 
 Each ask is listed under the root of its session tree, with its name
 (`ask-<two words>`), the tool and an excerpt of its input, and the options it
 offers. Answer it by its name, or by the asking session's harp while that
 session has exactly one ask waiting:
 
-    ctxloom session answer <ask|harp> <option> ["<message>"]
+    ctxloom session answer <ask> <option> ["<message>"]
+    ctxloom session answer --session <harp> <option> ["<message>"]
 
 Only you answer: ctxloom gives agents no tool that answers an ask. A claude
 ask offers four options, built by ctxloom from the rule the ask implies, the

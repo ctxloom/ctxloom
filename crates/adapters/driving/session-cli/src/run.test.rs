@@ -1083,7 +1083,11 @@ fn asking(terminal: Option<bool>) -> Daemon {
 #[test]
 fn at_a_terminal_a_yes_applies_the_preview_with_its_tag_and_her_answer() {
     let daemon = asking(Some(true));
-    let ran = destroy_go(&daemon, Format::Json, &["remove", "amber-swift-owl"]);
+    let ran = destroy_go(
+        &daemon,
+        Format::Json,
+        &["remove", "--session", "amber-swift-owl"],
+    );
     assert_eq!(
         *daemon.asked.borrow(),
         ["Remove session \"amber-swift-owl\"?"]
@@ -1115,7 +1119,11 @@ fn at_a_terminal_a_yes_applies_the_preview_with_its_tag_and_her_answer() {
 fn a_no_or_no_terminal_applies_nothing() {
     for (terminal, questions) in [(Some(false), 1), (None, 0)] {
         let daemon = asking(terminal);
-        let ran = destroy_go(&daemon, Format::Json, &["remove", "amber-swift-owl"]);
+        let ran = destroy_go(
+            &daemon,
+            Format::Json,
+            &["remove", "--session", "amber-swift-owl"],
+        );
         assert_eq!(daemon.asked.borrow().len(), questions, "{terminal:?}");
         assert!(daemon.applies.borrow().is_empty(), "{terminal:?}");
         assert_eq!(json_of(&ran)["applied"], false);
@@ -1130,7 +1138,7 @@ fn yes_at_a_terminal_asks_nothing() {
     destroy_go(
         &daemon,
         Format::Json,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     );
     assert!(daemon.asked.borrow().is_empty());
     assert!(daemon.applies.borrow().is_empty());
@@ -1142,7 +1150,11 @@ fn yes_at_a_terminal_asks_nothing() {
 #[test]
 fn a_removal_report_is_the_plan_and_says_nothing_was_removed() {
     let daemon = done_with(plan(false));
-    let ran = destroy_go(&daemon, Format::Json, &["remove", "amber-swift-owl"]);
+    let ran = destroy_go(
+        &daemon,
+        Format::Json,
+        &["remove", "--session", "amber-swift-owl"],
+    );
     let doc = json_of(&ran);
     assert_eq!(doc["harp"], "amber-swift-owl");
     // OQ-7: `applied` has presence, so a plan says `false`, never leaves it out.
@@ -1158,7 +1170,7 @@ fn a_removal_report_is_the_plan_and_says_nothing_was_removed() {
     assert_eq!(notices[0].code(), "sessions-application-removed-nothing");
     let command = format!("{:?}", notices[0].args());
     assert!(
-        command.contains("ctxloom session remove amber-swift-owl --yes"),
+        command.contains("ctxloom session remove --session amber-swift-owl --yes"),
         "{command}"
     );
     assert_eq!(
@@ -1171,7 +1183,11 @@ fn a_removal_report_is_the_plan_and_says_nothing_was_removed() {
 #[test]
 fn a_removal_report_in_text_names_each_file_and_the_session() {
     let daemon = done_with(plan(false));
-    let ran = destroy_go(&daemon, Format::Text, &["remove", "amber-swift-owl"]);
+    let ran = destroy_go(
+        &daemon,
+        Format::Text,
+        &["remove", "--session", "amber-swift-owl"],
+    );
     let lines: Vec<&str> = ran.out.lines().collect();
     assert_eq!(
         lines[0],
@@ -1195,7 +1211,7 @@ fn an_applied_removal_says_destroyed_and_adds_no_notice() {
     let ran = destroy_go(
         &daemon,
         Format::Text,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     );
     assert!(ran
         .out
@@ -1232,9 +1248,15 @@ fn authored_warning(done: &crate::Done) -> Option<String> {
 #[test]
 fn a_removal_that_destroys_authored_files_warns_naming_them() {
     for words in [
-        &["remove", "amber-swift-owl", "--yes"][..],
-        &["remove", "amber-swift-owl"][..],
-        &["remove", "amber-swift-owl", "--yes", "--even-if-live"][..],
+        &["remove", "--session", "amber-swift-owl", "--yes"][..],
+        &["remove", "--session", "amber-swift-owl"][..],
+        &[
+            "remove",
+            "--session",
+            "amber-swift-owl",
+            "--yes",
+            "--even-if-live",
+        ][..],
     ] {
         let daemon = done_with(plan(words.contains(&"--yes")));
         let done = destroy_go(&daemon, Format::Text, words).result.unwrap();
@@ -1256,7 +1278,7 @@ fn a_removal_of_machine_files_alone_or_a_refused_one_does_not_warn() {
     let done = destroy_go(
         &done_with(machine),
         Format::Text,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     )
     .result
     .unwrap();
@@ -1266,7 +1288,7 @@ fn a_removal_of_machine_files_alone_or_a_refused_one_does_not_warn() {
             harp: "amber-swift-owl".to_string(),
         }),
         Format::Text,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     )
     .result
     .unwrap_err();
@@ -1297,9 +1319,13 @@ fn held_warning(done: &crate::Done) -> Option<String> {
 #[test]
 fn a_removal_report_warns_of_the_sessions_held_facts_and_keeps_them() {
     let daemon = holding(done_with(plan(false)), NAME, 3, 0);
-    let done = destroy_go(&daemon, Format::Text, &["remove", "amber-swift-owl"])
-        .result
-        .unwrap();
+    let done = destroy_go(
+        &daemon,
+        Format::Text,
+        &["remove", "--session", "amber-swift-owl"],
+    )
+    .result
+    .unwrap();
     let warned = held_warning(&done).expect("the held facts' warning");
     assert!(warned.contains("amber-swift-owl"), "{warned}");
     assert!(warned.contains("facts") && warned.contains('3'), "{warned}");
@@ -1318,7 +1344,7 @@ fn an_applied_removal_warns_of_its_held_facts_and_discards_them() {
     let done = destroy_go(
         &daemon,
         Format::Json,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     )
     .result
     .unwrap();
@@ -1342,7 +1368,7 @@ fn a_removal_of_a_session_that_holds_nothing_does_not_warn_of_held_facts() {
     let done = destroy_go(
         &daemon,
         Format::Text,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     )
     .result
     .unwrap();
@@ -1365,7 +1391,7 @@ fn a_refused_removal_leaves_its_hold_alone() {
     let failure = destroy_go(
         &daemon,
         Format::Text,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     )
     .result
     .unwrap_err();
@@ -1382,7 +1408,7 @@ fn a_removal_whose_hold_cannot_be_reached_fails() {
     let ran = destroy_go(
         &daemon,
         Format::Text,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     );
     assert!(ran.out.contains("destroyed"), "{}", ran.out);
     let failure = ran.result.unwrap_err();
@@ -1398,7 +1424,7 @@ fn even_if_live_reaches_the_daemon_and_the_applying_command_repeats_it() {
     let ran = destroy_go(
         &daemon,
         Format::Json,
-        &["remove", "amber-swift-owl", "--even-if-live"],
+        &["remove", "--session", "amber-swift-owl", "--even-if-live"],
     );
     assert!(daemon.deletes.borrow()[0].2);
     let notices = without_authored(ran.result.unwrap());
@@ -1417,7 +1443,7 @@ fn a_refusal_prints_the_plan_then_fails_refused() {
     let ran = destroy_go(
         &daemon,
         Format::Json,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     );
     let doc: Value = serde_json::from_str(&ran.out).unwrap();
     assert_eq!(
@@ -1433,7 +1459,7 @@ fn a_refusal_prints_the_plan_then_fails_refused() {
     let text = destroy_go(
         &daemon,
         Format::Text,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     );
     assert!(text.out.contains("would destroy 2 file(s)"), "{}", text.out);
 }
@@ -1469,7 +1495,7 @@ fn a_session_its_worktrees_keep_prints_them_then_fails_refused() {
     let ran = destroy_go(
         &daemon,
         Format::Text,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     );
     assert!(ran.out.contains("ctxloom-wt-wip"), "{}", ran.out);
     assert!(ran.out.contains("spared"), "{}", ran.out);
@@ -1487,7 +1513,7 @@ fn a_removal_the_daemon_could_not_answer_fails() {
     let failure = destroy_go(
         &Daemon::default(),
         Format::Text,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     )
     .result
     .unwrap_err();
@@ -1553,13 +1579,13 @@ fn the_bare_transcript_lists_and_names_the_harp_it_is_given() {
     let one = json_of(&read_go(
         &reads,
         Format::Json,
-        &["transcript", "list", "amber-swift-owl"],
+        &["transcript", "list", "--session", "amber-swift-owl"],
     ));
     assert_eq!(one["transcripts"].as_array().unwrap().len(), 1);
     let unknown = read_go(
         &reads,
         Format::Json,
-        &["transcript", "list", "no-such-harp"],
+        &["transcript", "list", "--session", "no-such-harp"],
     );
     let failure = unknown.result.unwrap_err();
     assert_eq!(failure.failure.exit, Exit::REFUSED);
@@ -1760,7 +1786,7 @@ fn worktrees_lists_bare_and_by_verb_and_by_session() {
     for words in [
         vec!["worktrees"],
         vec!["worktrees", "list"],
-        vec!["worktrees", "list", "amber-swift-owl"],
+        vec!["worktrees", "list", "--session", "amber-swift-owl"],
     ] {
         assert!(go(&mut fake, Format::Text, &words).result.is_ok());
     }
@@ -1857,9 +1883,13 @@ fn the_retired_reap_switch_is_refused() {
 #[test]
 fn a_session_with_no_directory_fails_the_listing() {
     let mut fake = Fake::default();
-    let failure = go(&mut fake, Format::Text, &["worktrees", "list", "nobody"])
-        .result
-        .unwrap_err();
+    let failure = go(
+        &mut fake,
+        Format::Text,
+        &["worktrees", "list", "--session", "nobody"],
+    )
+    .result
+    .unwrap_err();
     assert_eq!(
         failure.failure.cause.code(),
         "isolation-application-no-session"
@@ -1920,7 +1950,7 @@ fn a_sweep_reports_each_sessions_fate_with_its_reason_and_command_and_removes_no
                 "purge",
                 "planned",
                 "",
-                "ctxloom session remove plan-one --yes",
+                "ctxloom session remove --session plan-one --yes",
             ),
         ],
         v1::SweepCounts {
@@ -1939,7 +1969,7 @@ fn a_sweep_reports_each_sessions_fate_with_its_reason_and_command_and_removes_no
     assert!(ran.out.contains("it is running"), "{}", ran.out);
     assert!(
         ran.out
-            .contains("run: ctxloom session remove plan-one --yes"),
+            .contains("run: ctxloom session remove --session plan-one --yes"),
         "{}",
         ran.out
     );
@@ -2145,7 +2175,7 @@ fn remove_older_than_sweeps_this_project_by_that_age_and_names_the_apply() {
             "purge",
             "planned",
             "",
-            "ctxloom session remove plan-one --yes",
+            "ctxloom session remove --session plan-one --yes",
         )],
         v1::SweepCounts {
             planned: 1,
@@ -2222,7 +2252,12 @@ fn remove_takes_a_session_or_an_age_never_both() {
             .is_err()
     };
     assert!(!refused(&["remove"]));
-    assert!(refused(&["remove", "amber-swift-owl", "--all"]));
+    assert!(refused(&[
+        "remove",
+        "--session",
+        "amber-swift-owl",
+        "--all"
+    ]));
     assert!(refused(&[
         "remove",
         "amber-swift-owl",
@@ -2237,8 +2272,13 @@ fn remove_takes_a_session_or_an_age_never_both() {
     ]));
     assert!(refused(&["remove", "--all", "--even-if-live"]));
     assert!(refused(&["remove", "--even-if-live"]));
-    assert!(!refused(&["remove", "amber-swift-owl", "--even-if-live"]));
-    assert!(!refused(&["remove", "amber-swift-owl"]));
+    assert!(!refused(&[
+        "remove",
+        "--session",
+        "amber-swift-owl",
+        "--even-if-live"
+    ]));
+    assert!(!refused(&["remove", "--session", "amber-swift-owl"]));
     assert!(!refused(&["remove", "--older-than", "90d"]));
     assert!(!refused(&["remove", "--older-than", "90d", "--all"]));
 }
@@ -2344,13 +2384,13 @@ fn a_preview_that_would_destroy_says_it_would_change_and_an_applied_one_does_not
     let previewed = destroy_go(
         &done_with(plan(false)),
         Format::Json,
-        &["remove", "amber-swift-owl"],
+        &["remove", "--session", "amber-swift-owl"],
     );
     assert!(previewed.result.unwrap().would_change);
     let applied = destroy_go(
         &done_with(plan(true)),
         Format::Json,
-        &["remove", "amber-swift-owl", "--yes"],
+        &["remove", "--session", "amber-swift-owl", "--yes"],
     );
     assert!(!applied.result.unwrap().would_change);
 
@@ -2387,7 +2427,7 @@ fn only_remove_is_a_destroy() {
         assert!(!crate::is_destroy(&parsed(&words)), "{words:?}");
     }
     for words in [
-        vec!["remove", "amber-swift-owl"],
+        vec!["remove", "--session", "amber-swift-owl"],
         vec!["remove"],
         vec!["remove", "--older-than", "90d", "--all"],
     ] {
@@ -2605,6 +2645,7 @@ fn a_send_carries_its_urgency_text_and_id_and_says_a_duplicate() {
         Format::Text,
         &[
             "send",
+            "--session",
             "brisk-copper-moth",
             "steer",
             "look at main.rs",
@@ -2625,7 +2666,15 @@ fn a_send_carries_its_urgency_text_and_id_and_says_a_duplicate() {
     let ran = child_go(
         &again,
         Format::Text,
-        &["send", "brisk-copper-moth", "wake", "x", "--id", "m1"],
+        &[
+            "send",
+            "--session",
+            "brisk-copper-moth",
+            "wake",
+            "x",
+            "--id",
+            "m1",
+        ],
     );
     assert_eq!(ran.out, "brisk-copper-moth: m1 already recorded\n");
 }
@@ -2634,7 +2683,7 @@ fn a_send_carries_its_urgency_text_and_id_and_says_a_duplicate() {
 fn a_send_with_no_delivery_is_a_usage_error_naming_the_four() {
     let command = Session::augment_args(Command::new("session")).no_binary_name(true);
     let refused = command
-        .try_get_matches_from(["send", "brisk-copper-moth", "check the tests"])
+        .try_get_matches_from(["send", "--session", "brisk-copper-moth", "check the tests"])
         .unwrap_err()
         .to_string();
     assert!(
@@ -2666,7 +2715,7 @@ fn a_clear_and_a_close_say_what_they_did_and_a_second_close_says_so() {
     let ran = child_go(
         &again,
         Format::Json,
-        &["send", "brisk-copper-moth", "wake", "x"],
+        &["send", "--session", "brisk-copper-moth", "wake", "x"],
     );
     assert!(ran.result.unwrap().notices.is_empty(), "no close");
 }
@@ -2742,7 +2791,13 @@ fn a_refused_child_verb_fails_as_its_refusal_says() {
             unreachable!()
         }
     }
-    let command = parsed(&["send", "brisk-copper-moth", "wake", "one more thing"]);
+    let command = parsed(&[
+        "send",
+        "--session",
+        "brisk-copper-moth",
+        "wake",
+        "one more thing",
+    ]);
     let mut out = Vec::new();
     let failed = crate::child(&command, &Refusing, Format::Text, &mut out).unwrap_err();
     assert_eq!(failed.failure.exit, Exit::REFUSED);
@@ -2877,7 +2932,7 @@ fn a_launch_refused_for_fatal_findings_lists_them() {
 fn a_successful_send_close_and_stop_in_json_print_the_session() {
     let writes = Writes::default();
     for words in [
-        &["send", "brisk-copper-moth", "wake", "x"][..],
+        &["send", "--session", "brisk-copper-moth", "wake", "x"][..],
         &["close", "brisk-copper-moth"],
         &["stop", "brisk-copper-moth"],
     ] {

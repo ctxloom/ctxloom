@@ -1156,10 +1156,16 @@ fn ask_answered(w: &mut World, option: String) {
     settle_mark(w);
     let env = daemon_spec::env_of(w);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let ran = w
-        .common
-        .project
-        .run_with(&env, &["session", "answer", "brisk-copper-moth", &option]);
+    let ran = w.common.project.run_with(
+        &env,
+        &[
+            "session",
+            "answer",
+            "--session",
+            "brisk-copper-moth",
+            &option,
+        ],
+    );
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 

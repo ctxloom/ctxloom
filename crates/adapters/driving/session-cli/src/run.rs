@@ -686,7 +686,7 @@ async fn remove<R: SessionRemovals>(
             ""
         };
         done.notices.push(Box::new(RemovedNothing {
-            command: format!("ctxloom {REMOVE_VERB} {harp} --yes{flag}"),
+            command: format!("ctxloom {REMOVE_VERB} --session {harp} --yes{flag}"),
         }));
     }
     Ok(done)

@@ -207,7 +207,7 @@ message RemovalEvidence {
   reserved "blocking_lock";
 }
 
-// Remove one session (`session remove <harp> --yes`), a T28 sequence the
+// Remove one session (`session remove --session <harp> --yes`), a T28 sequence the
 // daemon runs on the event: its worktrees (reclaim), then its directory,
 // lock inside, renamed into the checkout's `state/trash/<request id>/`,
 // then its streams purged, then the slot removed. The steps are listed in

@@ -862,7 +862,7 @@ async fn a_sweep_reports_and_plans_through_the_removal() {
     assert_eq!(row(HARP).authored, ["design-notes.md"]);
     assert_eq!(
         row(HARP).command,
-        format!("ctxloom session remove {HARP} --yes")
+        format!("ctxloom session remove --session {HARP} --yes")
     );
     // Its engine wrote an hour ago: within its transcript's retention.
     assert_eq!(row("ended-brisk-moth").verdict, "held");

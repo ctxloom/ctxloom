@@ -59,7 +59,7 @@ showing it by hand needs two builds.)
 
 ### Messaging a session: `session send`
 
-`ctxloom session send <session> <delivery> <text>` takes one of four
+`ctxloom session send --session <session> <delivery> <text>` takes one of four
 deliveries:
 
 - `wake`: start a turn when the session is idle; when one is running, wait for

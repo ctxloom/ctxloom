@@ -249,7 +249,7 @@ fn test_sessions_have_one_list_and_one_title_verb() {
 }
 
 // cli-ux-review F2 and driving-print (accepted): the permission asks waiting
-// for the person are `session asks [HARP]`, answered by `session answer`, a
+// for the person are `session asks [--session HARP]`, answered by `session answer`, a
 // verb of its own, not the `approvals` group with an `answer` under it.
 #[test]
 fn test_session_asks_lists_and_session_answer_answers_and_approvals_is_gone() {
@@ -258,7 +258,7 @@ fn test_session_asks_lists_and_session_answer_answers_and_approvals_is_gone() {
         at(&root, "session approvals").is_none(),
         "`ctxloom session approvals` still exists"
     );
-    assert_flags(&root, "session asks", &["harp"], &[]);
+    assert_flags(&root, "session asks", &["session"], &[]);
     assert!(
         must(&root, "session asks")
             .get_subcommands()
@@ -269,7 +269,7 @@ fn test_session_asks_lists_and_session_answer_answers_and_approvals_is_gone() {
     assert_flags(
         &root,
         "session answer",
-        &["target", "option", "message"],
+        &["session", "first", "second", "third"],
         &[],
     );
 }

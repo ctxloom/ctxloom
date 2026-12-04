@@ -322,7 +322,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             lock: "C:/home/u/.ctxloom/projects/p-1/locks/amber-swift-owl.lock".to_string(),
         }),
         Box::new(RemovedNothing {
-            command: "ctxloom session remove amber-swift-owl --yes".to_string(),
+            command: "ctxloom session remove --session amber-swift-owl --yes".to_string(),
         }),
         Box::new(DestroysAuthored {
             harp: harp(),

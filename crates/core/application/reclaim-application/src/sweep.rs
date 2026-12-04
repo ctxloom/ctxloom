@@ -16,7 +16,7 @@
 //! (`worktree`), classified by the worktree leaf first, changing nothing:
 //! reapable, spared in place (held) or skipped, each saying why. Checkouts
 //! go ONLY as part of destroying their session (owner rulings 2026-11-13
-//! and 2026-11-14, as `session remove <harp>`): a session the sweep keeps,
+//! and 2026-11-14, as `session remove --session <harp>`): a session the sweep keeps,
 //! for ANY reason (skipped, marked keep, spared by a checkout, no purge
 //! age, active since it, within its retention, or its purge refused or
 //! failed), keeps every checkout, its clean ones held, saying why the
@@ -247,7 +247,7 @@ async fn decide<S: Removals + Send>(
                 SweepAction::Skip,
                 Verdict::Skipped,
                 "its liveness cannot be proven",
-                format!("ctxloom session remove {harp} --even-if-live"),
+                format!("ctxloom session remove --session {harp} --even-if-live"),
             ))
         }
         State::Ended if view.record.kept => {
@@ -293,7 +293,7 @@ async fn decide<S: Removals + Send>(
             String::new(),
         ));
     }
-    let purge = format!("ctxloom session remove {harp} --yes");
+    let purge = format!("ctxloom session remove --session {harp} --yes");
     purge_row(service, project, harp, &purge, request.yes).await
 }
 
@@ -382,7 +382,7 @@ fn worktree_row(harp: &str, checkout: &Row) -> SweepRow {
             Verdict::Planned,
             // The one verb that takes a session's worktrees (`session worktrees
             // purge` is retired): whole or not at all.
-            format!("ctxloom session remove {harp} --yes"),
+            format!("ctxloom session remove --session {harp} --yes"),
         ),
         Worktree::Spared => (Verdict::Held, String::new()),
         Worktree::Skipped => (Verdict::Skipped, String::new()),
@@ -440,7 +440,7 @@ async fn purge_row<S: Removals + Send>(
             Refusal::NotProvenDead { reason, .. } => (
                 Verdict::Skipped,
                 reason.clone(),
-                format!("ctxloom session remove {harp} --even-if-live"),
+                format!("ctxloom session remove --session {harp} --even-if-live"),
             ),
             // A sweep never asks `even_if_live`, so a held lock is
             // NotProvenDead first; said as one should the order change.

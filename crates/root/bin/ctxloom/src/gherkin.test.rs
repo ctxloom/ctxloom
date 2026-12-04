@@ -946,7 +946,9 @@ fn sweep_skipped(w: &mut World, running: String, unproven: String) {
         .succeeds()
         .contains("it is running")
         .contains("its liveness cannot be proven")
-        .contains(&format!("ctxloom session remove {unproven} --even-if-live"));
+        .contains(&format!(
+            "ctxloom session remove --session {unproven} --even-if-live"
+        ));
     for harp in [running, unproven] {
         assert!(recorded(w, &harp), "{harp} is no longer recorded");
         for (h, name, _) in w.planted_scratch.iter().filter(|(h, _, _)| *h == harp) {

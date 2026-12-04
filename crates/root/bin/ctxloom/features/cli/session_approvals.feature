@@ -16,8 +16,9 @@ Feature: session asks — a child's permission ask, answered by the user
 
   Surfaces covered here:
 
-    ctxloom session asks [<harp>]                          (bare: lists this project's waiting asks)
-    ctxloom session answer <ask|harp> <option> ["<message>"]
+    ctxloom session asks [--session <harp>]                          (bare: lists this project's waiting asks)
+    ctxloom session answer <ask> <option> ["<message>"]
+    ctxloom session answer --session <harp> <option> ["<message>"]
 
   AN ASK'S NAME is `ask-` and a harp of its own (`ask-tidy-wren`), minted
   when it is asked and shown in the listing; no session's name can begin
@@ -85,7 +86,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: the asks listed, with claude's four options and the ask's own name.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session asks amber-quiet-heron --format json"
+      When I run "ctxloom session asks --session amber-quiet-heron --format json"
       Then the command succeeds
       And the output reports "approvals[0].name" containing "/approvals/ask-"
       And the output reports "approvals[0].child" containing "/sessions/brisk-copper-moth"
@@ -102,7 +103,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # changed: the line said `denied at 1795533819` (epoch seconds); now `YYYY-MM-DD HH:MM:SS`, as `session list` shows its times.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session asks amber-quiet-heron --format text"
+      When I run "ctxloom session asks --session amber-quiet-heron --format text"
       Then the command succeeds
       And the output says "denied at" then a UTC date and time, then "unless answered"
 
@@ -110,7 +111,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: the rule a claude ask implies.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "<tool>" with "<input>"
-      When I run "ctxloom session asks amber-quiet-heron --format json"
+      When I run "ctxloom session asks --session amber-quiet-heron --format json"
       Then the command succeeds
       And the output reports "approvals[0].options" having "4" entries
       And the output reports "approvals[0].options[1].rule" as "<rule>"
@@ -124,7 +125,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: no rule, so no session or always option.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "mcp__github__create_issue" with "{\"title\":\"flaky test\"}"
-      When I run "ctxloom session asks amber-quiet-heron --format json"
+      When I run "ctxloom session asks --session amber-quiet-heron --format json"
       Then the command succeeds
       And the output reports "approvals[0].options" having "2" entries
       And the output reports "approvals[0].options[0].id" as "allow-once"
@@ -143,7 +144,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: session answer, by the asking child's harp.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run 'ctxloom session answer brisk-copper-moth <answer>'
+      When I run 'ctxloom session answer --session brisk-copper-moth <answer>'
       Then the command succeeds
       And the child's engine was told <told>
       And no ask is waiting under "amber-quiet-heron"
@@ -159,7 +160,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: an ask named by its name.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session asks amber-quiet-heron --format json"
+      When I run "ctxloom session asks --session amber-quiet-heron --format json"
       Then the command succeeds
       And I note the ask named by "approvals[0].name" as "the ask"
       When I run "ctxloom session answer {the ask} allow-once"
@@ -199,11 +200,11 @@ Feature: session asks — a child's permission ask, answered by the user
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       And "brisk-copper-moth"'s engine has also asked to run "Bash" with "make release"
-      When I run "ctxloom session asks amber-quiet-heron --format json"
+      When I run "ctxloom session asks --session amber-quiet-heron --format json"
       Then the command succeeds
       And I note the ask named by "approvals[0].name" as "the first ask"
       And I note the ask named by "approvals[1].name" as "the second ask"
-      When I run "ctxloom session answer brisk-copper-moth allow-once"
+      When I run "ctxloom session answer --session brisk-copper-moth allow-once"
       Then the command exits with code 48
       And the refusal is "daemon-api-contract-approval-ambiguous"
       And the output contains "{the first ask}"
@@ -217,7 +218,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: a harp names an ask only while one waits.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
-      When I run "ctxloom session answer brisk-copper-moth allow-once"
+      When I run "ctxloom session answer --session brisk-copper-moth allow-once"
       Then the command exits with code 48
       And the refusal is "daemon-api-contract-approval-none-waiting"
       And the output contains "brisk-copper-moth"
@@ -226,7 +227,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: the answer names one of the ask's own options.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session answer brisk-copper-moth deny-always"
+      When I run "ctxloom session answer --session brisk-copper-moth deny-always"
       Then the command exits with code 48
       And the refusal is "approvals-option-not-offered"
       And the output contains "allow-once, allow-session, allow-always, deny"
@@ -236,7 +237,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: an ask is answered once.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      And I run "ctxloom session asks amber-quiet-heron --format json"
+      And I run "ctxloom session asks --session amber-quiet-heron --format json"
       And I note the ask named by "approvals[0].name" as "the ask"
       And I run "ctxloom session answer {the ask} allow-once"
       When I run "ctxloom session answer {the ask} deny"
@@ -250,7 +251,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: the timeout, through the scheduler's alarm.
       Given an initialized ctxloom project whose project config says "engines.claude-code.approval_timeout: 2s"
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      And I run "ctxloom session asks amber-quiet-heron --format json"
+      And I run "ctxloom session asks --session amber-quiet-heron --format json"
       And I note the ask named by "approvals[0].name" as "the ask"
       When the ask's time runs out
       Then the child's engine was told not to run it, because no answer came in time
@@ -264,7 +265,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: the default time.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session asks amber-quiet-heron --format json"
+      When I run "ctxloom session asks --session amber-quiet-heron --format json"
       Then the command succeeds
       And the output reports the ask's "expire_time" as 300 seconds after its "ask_time"
 
@@ -280,9 +281,9 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: a cancelled ask is withdrawn (claude's `notifications/cancelled`).
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      And I run "ctxloom session asks amber-quiet-heron --format json"
+      And I run "ctxloom session asks --session amber-quiet-heron --format json"
       And I note the ask named by "approvals[0].name" as "the ask"
-      When I run 'ctxloom session send brisk-copper-moth interrupt "stop and look at main.rs"'
+      When I run 'ctxloom session send --session brisk-copper-moth interrupt "stop and look at main.rs"'
       Then the command succeeds
       And the child's engine cancelled its approval prompt call
       And no ask is waiting under "amber-quiet-heron"
@@ -295,7 +296,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: an ask's alarm ends it.
       Given an initialized ctxloom project whose project config says "engines.claude-code.approval_timeout: 2s"
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      And I run "ctxloom session asks amber-quiet-heron --format json"
+      And I run "ctxloom session asks --session amber-quiet-heron --format json"
       And I note the ask named by "approvals[0].name" as "the ask"
       When "brisk-copper-moth"'s engine exits without cancelling its approval prompt call
       Then an ask is still waiting under "amber-quiet-heron"
@@ -314,7 +315,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # <repo>/.claude/settings.local.json itself.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session answer brisk-copper-moth allow-always --format text"
+      When I run "ctxloom session answer --session brisk-copper-moth allow-always --format text"
       Then the command succeeds
       And the output contains "answered allow-always"
       And the child's engine was told to run the tool, and to keep "Bash(rm -rf build/)" in claude's local settings
@@ -324,7 +325,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # new: ctxloom's own storage of an "always" is gone.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
-      When I run "ctxloom session answer brisk-copper-moth allow-always --format json"
+      When I run "ctxloom session answer --session brisk-copper-moth allow-always --format json"
       Then the command succeeds
       And the output reports "state" as "answered"
       And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
@@ -384,7 +385,7 @@ Feature: session asks — a child's permission ask, answered by the user
       And I run "ctxloom session asks --format json"
       Then the command succeeds
       And the output reports "approvals[0].tool_name" as "Bash"
-      When I run "ctxloom session answer brisk-copper-moth allow-once"
+      When I run "ctxloom session answer --session brisk-copper-moth allow-once"
       Then the command succeeds
       And the child's engine was told to run the tool
 
@@ -437,7 +438,7 @@ Feature: session asks — a child's permission ask, answered by the user
       When "brisk-copper-moth"'s engine asks to run "Bash" with "rm -rf build/"
       Then the session's frontend has told its human of 1 ask
       And the session's statusline says "1 ask waiting: ctxloom top"
-      When I run "ctxloom session answer brisk-copper-moth allow-once"
+      When I run "ctxloom session answer --session brisk-copper-moth allow-once"
       Then the command succeeds
       And the session's statusline says nothing of asks
       When "brisk-copper-moth"'s engine asks to run "Bash" with "make release"

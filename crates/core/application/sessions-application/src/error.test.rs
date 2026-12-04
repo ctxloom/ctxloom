@@ -101,7 +101,7 @@ fn the_refusals_have_codes_and_the_arg_their_fix_needs() {
     };
     assert_eq!(held.code(), "sessions-application-refused-lock-held");
     let nothing = RemovedNothing {
-        command: "ctxloom session remove h --yes".to_string(),
+        command: "ctxloom session remove --session h --yes".to_string(),
     };
     assert_eq!(nothing.code(), "sessions-application-removed-nothing");
 }

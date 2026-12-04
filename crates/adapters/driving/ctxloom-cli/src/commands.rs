@@ -155,7 +155,7 @@ fn without_help_command(command: Command) -> Command {
     let mut command = command;
     if !names.is_empty() {
         // A command with arguments of its own is a verb that takes
-        // subcommands as well (`session asks [HARP]`): bare, it acts.
+        // subcommands as well (`session asks [--session HARP]`): bare, it acts.
         let own: Vec<bool> = command
             .get_arguments()
             .filter(|arg| !arg.is_global_set() && arg.get_id() != "help")

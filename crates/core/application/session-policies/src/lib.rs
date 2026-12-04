@@ -346,7 +346,7 @@ pub fn notice(
 pub const DRAIN_GUIDANCE: &str = "ctxloom is being upgraded: finish the step you are on and end your turn; you will be resumed in this conversation.";
 
 /// The drain's guidance to `child`'s run `incarnation` (OD-54): the
-/// session's own message, a STEER, as `session send <child> steer` records
+/// session's own message, a STEER, as `session send --session <child> steer` records
 /// one, so it reaches the child by the one delivery path. Keyed
 /// `drain:<child>:<incarnation>`, its message id the same; none when the
 /// child's engine takes no steer (`supported`).

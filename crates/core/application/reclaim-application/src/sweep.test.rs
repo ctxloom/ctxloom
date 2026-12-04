@@ -198,7 +198,7 @@ fn a_report_plans_each_old_session_and_purges_none() {
     assert_eq!(report.counts["planned"], 2);
     assert_eq!(
         report.rows[0].command,
-        "ctxloom session remove amber-quiet-heron --yes"
+        "ctxloom session remove --session amber-quiet-heron --yes"
     );
 }
 
@@ -224,7 +224,7 @@ fn running_and_unproven_sessions_are_skipped_and_never_asked_about() {
     assert_eq!(unproven.reason, "its liveness cannot be proven");
     assert_eq!(
         unproven.command,
-        "ctxloom session remove slate-unproven-vole --even-if-live"
+        "ctxloom session remove --session slate-unproven-vole --even-if-live"
     );
 }
 
@@ -530,7 +530,7 @@ fn a_reapable_checkout_is_planned_naming_the_leaf_that_removes_it() {
     assert_eq!(row.verdict, Verdict::Planned);
     assert_eq!(
         row.command,
-        "ctxloom session remove amber-quiet-heron --yes"
+        "ctxloom session remove --session amber-quiet-heron --yes"
     );
 }
 
@@ -657,7 +657,7 @@ fn an_unspared_session_has_its_clean_checkouts_reaped_on_yes() {
 }
 
 // Owner ruling 2026-11-14, extending 2026-11-13's: checkouts go ONLY as part
-// of destroying their session, as with `session remove <harp>`. A session the
+// of destroying their session, as with `session remove --session <harp>`. A session the
 // sweep keeps, for any reason, keeps every checkout, its clean ones too; their
 // rows are held, saying why the session was kept, and the leaf is never asked
 // to apply. One case per reason the sweep keeps a session.

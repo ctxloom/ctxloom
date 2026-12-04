@@ -1029,12 +1029,12 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
         "ctxloom doctor --check engine-wiring",
         "ctxloom doctor",
         "ctxloom bundle list",
-        "ctxloom session remove amber-swift-owl --yes",
+        "ctxloom session remove --session amber-swift-owl --yes",
     ] {
         assert!(!is_setup_write(line), "{line}");
     }
     assert!(!is_library_write(
-        "ctxloom session remove amber-swift-owl --yes"
+        "ctxloom session remove --session amber-swift-owl --yes"
     ));
 }
 

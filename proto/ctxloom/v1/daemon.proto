@@ -42,7 +42,7 @@ syntax = "proto3";
 //                                         (new with the rework: harps are
 //                                         permanent, S42; RenameSession goes)
 //   session keep <harp> [--undo]          sessions.SetKept          session-index
-//   session send <harp> <delivery> <text>  SendMessage (RPC, below)  sessions.SendMessage, served
+//   session send --session <harp> <delivery> <text>  SendMessage (RPC, below)  sessions.SendMessage, served
 //   session clear <harp>                  sessions.ClearChild       session-index
 //   session close <harp>                  CloseSession (RPC, below) sessions.CloseSession, served
 //   session stop <harp>                   StopSession (RPC, below)  runs.RequestStop, served
@@ -1287,7 +1287,7 @@ message Session {
   SessionGrant grant = 20;
   // `GetSession` only: how its latest run's last turn failed, or how the run
   // failed to start (step 9, owner ruling 2026-11-17); unset when neither
-  // did. Nothing tries such a turn again: `session send <harp> wake` does.
+  // did. Nothing tries such a turn again: `session send --session <harp> wake` does.
   SessionFailure last_failure = 21;
   // `GetSession` only: how its latest run's last turn was cut on purpose,
   // when that is how it ended: one line, who and why. Unset otherwise.
@@ -1602,9 +1602,9 @@ message SessionRunIsEnded {
   string harp = 1;
 }
 
-// `session remove <harp> [--even-if-live] [--yes]`.
+// `session remove --session <harp> [--even-if-live] [--yes]`.
 message DeleteSessionRequest {
-  // One session (`session remove <harp>`); the age form is `SweepSessions`.
+  // One session (`session remove --session <harp>`); the age form is `SweepSessions`.
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Session"];
   // Destroy a session whose lock does not prove it ended (`--even-if-live`):
   // the daemon judges by the session's lock. It reaches no worktree.

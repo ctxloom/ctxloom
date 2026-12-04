@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 
 use clap::FromArgMatches;
-use daemon_api_client::{Answered, ApiRejection, ApprovalAnswers, CallError, Rejection};
+use daemon_api_client::{
+    AnswerTarget, Answered, ApiRejection, ApprovalAnswers, CallError, Rejection,
+};
 use daemon_proto::v1;
 use presentation::Format;
 
@@ -66,8 +68,14 @@ impl ApprovalAnswers for Fake {
         })
     }
 
-    async fn approval(&self, word: &str) -> Result<v1::Approval, CallError> {
-        self.calls.borrow_mut().push(format!("approval {word}"));
+    async fn approval(&self, target: &AnswerTarget) -> Result<v1::Approval, CallError> {
+        let (kind, word) = match target {
+            AnswerTarget::Ask(word) => ("ask", word),
+            AnswerTarget::Session(word) => ("session", word),
+        };
+        self.calls
+            .borrow_mut()
+            .push(format!("approval {kind} {word}"));
         Ok(self.approval.clone())
     }
 
@@ -97,23 +105,25 @@ impl ApprovalAnswers for Fake {
     }
 }
 
-/// `session <args>`: `answer ...` is the answer verb; anything else (a harp,
+/// `session <args>`: `answer ...` is the answer verb; anything else (a flag,
 /// or nothing) is what `session asks` takes.
 fn parsed(args: &[&str]) -> Session {
+    try_parsed(args).expect("the line parses")
+}
+
+fn try_parsed(args: &[&str]) -> Result<Session, clap::Error> {
     let verb = if args.first() == Some(&"answer") {
         &[][..]
     } else {
         &["asks"][..]
     };
-    let matches = noun()
-        .try_get_matches_from(
-            ["session"]
-                .into_iter()
-                .chain(verb.iter().copied())
-                .chain(args.iter().copied()),
-        )
-        .expect("the line parses");
-    Session::from_arg_matches(&matches).expect("the matches read")
+    let matches = noun().try_get_matches_from(
+        ["session"]
+            .into_iter()
+            .chain(verb.iter().copied())
+            .chain(args.iter().copied()),
+    )?;
+    Ok(Session::from_arg_matches(&matches).expect("the matches read"))
 }
 
 fn ran(args: &[&str], fake: &Fake, format: Format) -> (Result<bool, String>, String) {
@@ -137,7 +147,7 @@ fn asks_and_answer_are_their_own_verbs() {
 #[test]
 fn bare_it_lists_the_waiting_asks_under_a_root_when_named() {
     let fake = fake(waiting(ALWAYS));
-    let (done, out) = ran(&["amber-quiet-heron"], &fake, Format::Json);
+    let (done, out) = ran(&["--session", "amber-quiet-heron"], &fake, Format::Json);
     assert_eq!(done, Ok(false));
     assert_eq!(fake.calls.borrow()[0], "list amber-quiet-heron");
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -173,7 +183,7 @@ fn an_empty_listing_says_nothing_waits() {
         ) -> Result<v1::ListApprovalsResponse, CallError> {
             Ok(v1::ListApprovalsResponse::default())
         }
-        async fn approval(&self, _: &str) -> Result<v1::Approval, CallError> {
+        async fn approval(&self, _: &AnswerTarget) -> Result<v1::Approval, CallError> {
             unreachable!()
         }
         async fn answer(&self, _: &v1::Approval, _: &str, _: &str) -> Result<Answered, CallError> {
@@ -189,14 +199,20 @@ fn an_empty_listing_says_nothing_waits() {
 fn an_answer_names_its_option_and_message() {
     let fake = fake(waiting(ALWAYS));
     let (done, out) = ran(
-        &["answer", "brisk-copper-moth", "deny", "not yet"],
+        &[
+            "answer",
+            "--session",
+            "brisk-copper-moth",
+            "deny",
+            "not yet",
+        ],
         &fake,
         Format::Text,
     );
     assert_eq!(done, Ok(false));
     assert_eq!(
         *fake.calls.borrow(),
-        ["approval brisk-copper-moth", "answer deny not yet"]
+        ["approval session brisk-copper-moth", "answer deny not yet"]
     );
     assert_eq!(out, "ask-tidy-wren: answered deny\n");
 }
@@ -205,14 +221,14 @@ fn an_answer_names_its_option_and_message() {
 fn allow_always_is_answered_like_any_option_and_ctxloom_writes_no_rule() {
     let fake = fake(waiting(ALWAYS));
     let (done, out) = ran(
-        &["answer", "brisk-copper-moth", "allow-always"],
+        &["answer", "--session", "brisk-copper-moth", "allow-always"],
         &fake,
         Format::Text,
     );
     assert_eq!(done, Ok(false));
     assert_eq!(
         *fake.calls.borrow(),
-        ["approval brisk-copper-moth", "answer allow-always "]
+        ["approval session brisk-copper-moth", "answer allow-always "]
     );
     assert_eq!(out, "ask-tidy-wren: answered allow-always\n");
 }
@@ -241,7 +257,7 @@ fn an_always_without_a_rule_is_relayed() {
     assert_eq!(done, Ok(false));
     assert_eq!(
         *fake.calls.borrow(),
-        ["approval ask-tidy-wren", "answer allow-always "]
+        ["approval ask ask-tidy-wren", "answer allow-always "]
     );
 }
 
@@ -270,7 +286,7 @@ fn an_ask_of_another_project_is_answered_by_its_full_name() {
     assert_eq!(
         *other.calls.borrow(),
         [
-            format!("approval {name}"),
+            format!("approval ask {name}"),
             "answer allow-always ".to_string()
         ]
     );
@@ -282,7 +298,7 @@ fn an_ask_of_another_project_is_answered_by_its_full_name() {
 fn a_successful_answer_in_json_is_the_approval() {
     let fake = fake(waiting(ALWAYS));
     let (done, out) = ran(
-        &["answer", "brisk-copper-moth", "deny"],
+        &["answer", "--session", "brisk-copper-moth", "deny"],
         &fake,
         Format::Json,
     );
@@ -301,4 +317,63 @@ fn test_another_session_verb_is_not_asks() {
         .expect("the line parses");
     let session = Session::from_arg_matches(&matches).expect("the matches read");
     assert!(!is_asks(&session));
+}
+
+// The harp is a `--session` flag wherever it is optional or the ask id is the positional: a bare
+// harp where a flag now goes is a usage error, not a guess at what the word is.
+#[test]
+fn asks_takes_its_root_as_a_session_flag_and_no_positional() {
+    assert!(try_parsed(&["--session", "amber-quiet-heron"]).is_ok());
+    assert!(
+        try_parsed(&["amber-quiet-heron"]).is_err(),
+        "a positional harp must be refused"
+    );
+}
+
+#[test]
+fn answer_takes_the_ask_id_as_its_positional() {
+    let fake = fake(waiting(ALWAYS));
+    let (done, _) = ran(
+        &["answer", "ask-tidy-wren", "deny", "no"],
+        &fake,
+        Format::Text,
+    );
+    assert_eq!(done, Ok(false));
+    assert_eq!(
+        *fake.calls.borrow(),
+        ["approval ask ask-tidy-wren", "answer deny no"]
+    );
+}
+
+#[test]
+fn answer_with_a_session_flag_takes_the_option_and_message_only() {
+    assert!(try_parsed(&["answer", "--session", "brisk-copper-moth"]).is_err());
+    assert!(try_parsed(&[
+        "answer",
+        "--session",
+        "brisk-copper-moth",
+        "deny",
+        "no",
+        "extra"
+    ])
+    .is_err());
+}
+
+#[test]
+fn answer_without_a_session_flag_needs_an_ask_and_an_option() {
+    assert!(try_parsed(&["answer", "ask-tidy-wren"]).is_err());
+    assert!(try_parsed(&["answer"]).is_err());
+}
+
+// A harp-shaped word in the ask slot is an ask id as far as the CLI is concerned (the daemon
+// refuses it); the CLI never reads the text to decide which it is.
+#[test]
+fn a_harp_shaped_word_in_the_ask_slot_is_still_an_ask() {
+    let fake = fake(waiting(ALWAYS));
+    let (_, _) = ran(
+        &["answer", "brisk-copper-moth", "deny"],
+        &fake,
+        Format::Text,
+    );
+    assert_eq!(fake.calls.borrow()[0], "approval ask brisk-copper-moth");
 }

@@ -47,7 +47,7 @@ fn a_rate_limited_turn_is_said_with_how_to_resume_it() {
     assert!(
         notice
             .text
-            .contains("ctxloom session send brisk-copper-moth wake"),
+            .contains("ctxloom session send --session brisk-copper-moth wake"),
         "{}",
         notice.text
     );

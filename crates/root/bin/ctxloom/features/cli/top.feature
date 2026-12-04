@@ -217,7 +217,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Given an initialized ctxloom project
       And an ended session "calm-dusty-wren" that nothing keeps
       And I start "ctxloom top --format json --state ended" and read its output as it streams
-      When I run "ctxloom session remove calm-dusty-wren --yes"
+      When I run "ctxloom session remove --session calm-dusty-wren --yes"
       Then within 10 seconds a line has "session_removed.name" containing "/sessions/calm-dusty-wren"
       And that line reports "session_removed.reason" as "DESTROYED"
 
@@ -311,7 +311,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Given an initialized ctxloom project
       And an ended session "calm-dusty-wren" that nothing keeps
       And I start "ctxloom top calm-dusty-wren --format json --state ended" and read its output as it streams
-      When I run "ctxloom session remove calm-dusty-wren --yes"
+      When I run "ctxloom session remove --session calm-dusty-wren --yes"
       Then within 10 seconds a line has "session_removed.reason" as "DESTROYED"
       And the stream then ends and the command exits with code 0
 
@@ -321,7 +321,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Given an initialized ctxloom project
       And an ended session "calm-dusty-wren" that nothing keeps
       And I start "ctxloom top calm-dusty-wren --tree --format json --state ended" and read its output as it streams
-      When I run "ctxloom session remove calm-dusty-wren --yes"
+      When I run "ctxloom session remove --session calm-dusty-wren --yes"
       Then within 10 seconds a line has "session_removed.reason" as "DESTROYED"
       And the stream then ends and the command exits with code 0
 
@@ -488,7 +488,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       And I start "ctxloom top --format json" and read its output as it streams
-      When I run 'ctxloom session send brisk-copper-moth interrupt "stop and look at main.rs"'
+      When I run 'ctxloom session send --session brisk-copper-moth interrupt "stop and look at main.rs"'
       Then the child's engine cancelled its approval prompt call
       And within 10 seconds a line has "approval_settled.approval.state" as "withdrawn"
 
@@ -702,7 +702,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I start "ctxloom top --format json" and read its output as it streams
       When the engine of "brisk-copper-moth" asks to run "Bash" with "rm -rf build/"
       Then within 5 seconds a line has "approval_asked.approval.child" containing "/sessions/brisk-copper-moth"
-      When I run "ctxloom session answer brisk-copper-moth allow-once"
+      When I run "ctxloom session answer --session brisk-copper-moth allow-once"
       Then within 5 seconds a line has "approval_settled.approval.state" as "answered"
 
     Scenario: Stopping the stream with SIGINT ends it, exit 128 plus the signal

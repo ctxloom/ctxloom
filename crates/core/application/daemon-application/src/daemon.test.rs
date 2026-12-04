@@ -370,6 +370,51 @@ async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept
     daemon.start_up(&edge.store, edge.catalog()).await.unwrap()
 }
 
+// A lost run whose session id is no UUID is ended by the sweep but cannot be
+// followed up on a session stream: the daemon SAYS it was skipped, naming its
+// session, rather than dropping it silently.
+#[tokio::test]
+async fn a_swept_run_with_a_bad_session_id_is_said_skipped() {
+    let edge = Arc::new(TestEdge::new());
+    mint_on(&edge, CHILD, "kid", "claude-code", None, "").await;
+    runs_application::Enqueuer::new(Arc::clone(&edge))
+        .enqueue(runs_application::EnqueueRequest {
+            session: CHILD.to_string(),
+            incarnation: 1,
+            mode: runs::RunMode::Structured,
+            evidence: runs_application::Evidence::passing("claude-code"),
+            grant: None,
+            spec: None,
+        })
+        .await
+        .unwrap();
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&said);
+    let mut daemon = daemon_saying(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
+    );
+    let lost = run_launcher::LostRun {
+        run: runs::run_root(CHILD, 1),
+        session: "not a uuid".to_string(),
+        incarnation: 1,
+        harp: "kid".to_string(),
+        project_dir: String::new(),
+        started: false,
+        ended: false,
+    };
+    let reaped = daemon.reaped(&[lost]).await;
+    assert!(reaped.is_ok(), "the sweep of a bad id answers: {reaped:?}");
+    let said = said.lock().unwrap();
+    assert!(
+        said.iter()
+            .any(|line| line.starts_with("not a uuid: ") && line.contains("skipped")),
+        "the skip is said: {said:?}"
+    );
+}
+
 // A sweep of a run that never ran in a container asks no container engine:
 // a host run's end is not delayed by (or made to touch) the machine's engine.
 #[tokio::test]

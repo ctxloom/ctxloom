@@ -156,10 +156,19 @@ impl<E: Edge + 'static> Daemon<E> {
                 runs: self.container_runs_of(lost),
             }));
         }
-        let reaped = reaper
+        let run_launcher::Reaped {
+            swept: reaped,
+            skipped,
+        } = reaper
             .reap(lost)
             .await
             .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
+        for run in &skipped {
+            (self.say)(&format!(
+                "{}: its holder is gone; the run {} ended, its follow-up skipped: {}",
+                run.session, run.run, run.why
+            ));
+        }
         for run in &reaped {
             (self.say)(&format!(
                 "{}: its holder is gone; ended {}",

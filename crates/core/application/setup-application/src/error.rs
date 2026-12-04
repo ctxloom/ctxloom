@@ -25,8 +25,6 @@ pub enum SetupError {
         cause: Box<dyn Diagnostic>,
         exit: Exit,
     },
-    /// `materialize` with no `--to` and no `--yes`.
-    NoTarget { engines: String, dir: String },
     /// A `--to` that is a file.
     TargetNotDirectory { path: String },
     /// A request that contradicts itself.
@@ -75,8 +73,7 @@ impl ExitClass for SetupError {
             SetupError::Classed { exit, .. } => *exit,
             SetupError::Refused { .. } => Exit::FATAL_FINDINGS,
             SetupError::Cause(_) | SetupError::DiffFileUnreadable { .. } => Exit::FAILED,
-            SetupError::NoTarget { .. }
-            | SetupError::TargetNotDirectory { .. }
+            SetupError::TargetNotDirectory { .. }
             | SetupError::Request { .. }
             | SetupError::UnknownEngine { .. }
             | SetupError::EmptyContext { .. }
@@ -100,7 +97,6 @@ impl Diagnostic for SetupError {
     fn code(&self) -> &str {
         match self {
             SetupError::Cause(cause) | SetupError::Classed { cause, .. } => cause.code(),
-            SetupError::NoTarget { .. } => code!("no-target"),
             SetupError::TargetNotDirectory { .. } => code!("target-not-directory"),
             SetupError::Request { .. } => code!("request"),
             SetupError::UnknownEngine { .. } => code!("unknown-engine"),
@@ -117,12 +113,6 @@ impl Diagnostic for SetupError {
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             SetupError::Cause(cause) | SetupError::Classed { cause, .. } => cause.args(),
-            SetupError::NoTarget { engines, dir } => {
-                vec![
-                    ("engines", engines.as_str().into()),
-                    ("dir", dir.as_str().into()),
-                ]
-            }
             SetupError::TargetNotDirectory { path } => vec![("path", path.as_str().into())],
             SetupError::Request { detail } | SetupError::ConfigWrite { detail } => {
                 vec![("detail", detail.as_str().into())]
@@ -154,10 +144,6 @@ impl Diagnostic for SetupError {
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
-        Box::new(SetupError::NoTarget {
-            engines: "claude-code".into(),
-            dir: "/work/project".into(),
-        }),
         Box::new(SetupError::TargetNotDirectory {
             path: "/work/out".into(),
         }),

@@ -116,7 +116,7 @@ fn materialize() -> Command {
                 .short('y')
                 .long("yes")
                 .action(ArgAction::SetTrue)
-                .help("Write the project directory when no --to is given"),
+                .help("Write the project directory when no --to is given; without it that is only previewed"),
         )
         .arg(
             Arg::new("dry-run")

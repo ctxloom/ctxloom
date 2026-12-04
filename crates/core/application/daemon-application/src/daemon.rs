@@ -835,7 +835,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 false => lost.push(LostRun::started(run)),
             }
         }
-        let swept = self.reaped(&lost).await?;
+        let swept = self.reaped(&lost).await?.swept;
         let facts = Facts::new(Arc::clone(&self.edge));
         for run in &graced {
             let book = runs_application::lease_graced_book(run, &self.start_id);

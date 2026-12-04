@@ -27,3 +27,21 @@ fn a_cut_never_splits_a_character() {
         "\u{e9}\u{e9}\u{2026}"
     );
 }
+
+#[test]
+fn a_limit_below_the_ellipsis_width_cuts_without_one_and_does_not_underflow() {
+    // The mark is three bytes. With a limit under that there is no room for it:
+    // the text is cut to the limit on a character boundary, as library-cli's
+    // `inert::ellipsize` does.
+    let cut = std::panic::catch_unwind(|| {
+        (
+            ellipsize("abcdefghij", 2),
+            ellipsize("abcdefghij", 0),
+            ellipsize("\u{e9}\u{e9}\u{e9}", 1),
+        )
+    });
+    assert_eq!(
+        cut.ok(),
+        Some(("ab".to_string(), String::new(), String::new()))
+    );
+}

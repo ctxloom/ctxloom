@@ -3,6 +3,7 @@
 
 sessions-session-exists = session { $harp } already exists
 sessions-no-session = there is no such session
+sessions-id-invalid = { $id } is not an id: it is no UUID, or it is the nil UUID
 sessions-harp-invalid = { $harp } cannot be a session name: { $reason }
 sessions-name-malformed = { $name } is not a resource name: { $reason }
 sessions-names-taken = the session name { $harp } is taken

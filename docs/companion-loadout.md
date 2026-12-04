@@ -189,13 +189,24 @@ selectable; a companion needing curation uses its fragments.
 | `fragments` | list | read |
 | `commands` | list | read |
 | `skills` | list | read |
-| `hooks` | mapping | read |
+| `hooks` | mapping, see below | read |
 | `select_tags` | list of strings | read |
 | `tags` | list of strings | read |
 | `variables` | mapping, string to string | read |
 | `exclude_fragments` | list of strings | read |
 | `exclude_mcp` | list of strings | read |
 | `deny_tools` | list of strings | read |
+
+### `run.profiles.<name>.hooks`
+
+A profile's own hooks, in two parts. A key not listed is skipped and said, like
+any unknown key.
+
+<!-- keys: profile-hooks -->
+| key | type | what ctxloom does with it |
+|---|---|---|
+| `unified` | mapping, event to list of hooks | neutral events, read |
+| `ext` | mapping, engine to (native event to list of hooks) | an engine's own events, read |
 
 ## The `init:` section
 

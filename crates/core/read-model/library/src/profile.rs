@@ -295,6 +295,10 @@ fn fragment_refs(
     Ok(out)
 }
 
+/// The keys of a profile's own `hooks` mapping: the one list the profile
+/// file's parser and a loadout's pruning both hold it to.
+pub const HOOKS_CONFIG_KEYS: [&str; 2] = ["ext", "unified"];
+
 fn hooks_config(value: &Value, at: &Located<'_>) -> Result<HooksConfig, ProfileError> {
     let mut out = HooksConfig::default();
     let Value::Map(entries) = value else {
@@ -323,8 +327,8 @@ fn hooks_config(value: &Value, at: &Located<'_>) -> Result<HooksConfig, ProfileE
                 return Err(ProfileError::UnknownKey {
                     key: other.to_string(),
                     line: at.line(&["hooks", other]),
-                    suggestion: yamlx::nearest(other, &["ext", "unified"]),
-                    valid: "ext, unified".to_string(),
+                    suggestion: yamlx::nearest(other, &HOOKS_CONFIG_KEYS),
+                    valid: HOOKS_CONFIG_KEYS.join(", "),
                 })
             }
         }

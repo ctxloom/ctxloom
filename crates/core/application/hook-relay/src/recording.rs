@@ -45,3 +45,7 @@ pub trait Recording {
     /// recorded now.
     fn record(&self, native: &str, harp: &str, answer: &HookAnswer) -> Vec<Unrecorded>;
 }
+
+#[cfg(test)]
+#[path = "recording.test.rs"]
+mod tests;

@@ -9,10 +9,10 @@ use angzarr_embedded::testing::{Fault, FaultyStore, MemoryStore};
 use angzarr_embedded::v1::{Cover, EventPage, Uuid};
 use angzarr_embedded::{Answered, CommandBookExt, Failure, Rejected, StoreError};
 use embedded_edge::EmbeddedEdge;
+use hook_relay::HookAnswer;
+use hook_relay::Recording;
 use run_ports::{Arrival, Delivery, Edge, FactSink, Unserved};
 use runs_application::observe;
-use setup_application::HookAnswer;
-use setup_application::Recording;
 use surface_ports::{HookEvent, ToolCall};
 
 use crate::InProcessCore;
@@ -215,9 +215,9 @@ fn answer(event: HookEvent) -> HookAnswer {
 }
 
 /// The not-recorded report an [`Unrecorded`] is (a test's expectation).
-fn dropped(unrecorded: &setup_application::Unrecorded) -> &setup_application::NotRecorded {
+fn dropped(unrecorded: &hook_relay::Unrecorded) -> &hook_relay::NotRecorded {
     match unrecorded {
-        setup_application::Unrecorded::Dropped(dropped) => dropped,
+        hook_relay::Unrecorded::Dropped(dropped) => dropped,
         other => panic!("not dropped: {other:?}"),
     }
 }
@@ -692,7 +692,7 @@ async fn a_hook_newer_than_its_daemon_holds_its_facts_and_says_so() {
     assert_eq!(held_ids(&held), external_ids(&batch()));
     assert_eq!(said.len(), 2);
     for unrecorded in &said {
-        let setup_application::Unrecorded::Held { harp, why, .. } = unrecorded else {
+        let hook_relay::Unrecorded::Held { harp, why, .. } = unrecorded else {
             panic!("held: {unrecorded:?}")
         };
         assert_eq!(harp, HARP);
@@ -708,7 +708,7 @@ fn a_hook_that_reaches_no_daemon_holds_and_says_why() {
     let recording = holding(Reaching::none(), &held);
     let said = recording.record("UserPromptSubmit", HARP, &answer(prompt("p1")));
     assert_eq!(held_ids(&held), external_ids(&prompt("p1")));
-    let [setup_application::Unrecorded::Held { why, .. }] = said.as_slice() else {
+    let [hook_relay::Unrecorded::Held { why, .. }] = said.as_slice() else {
         panic!("one held: {said:?}")
     };
     assert!(
@@ -814,7 +814,7 @@ async fn two_hooks_of_one_session_at_once_record_each_fact_once_in_held_order() 
     assert!(
         matches!(
             second.as_slice(),
-            [setup_application::Unrecorded::HeldBehind { .. }]
+            [hook_relay::Unrecorded::HeldBehind { .. }]
         ),
         "{second:?}"
     );

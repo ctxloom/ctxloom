@@ -26,11 +26,12 @@ presentation = ["presentation", "*-presentation"]
 support = ["git-cli"]
 # The client's daemon-API vocabulary (owner ruling 2026-12-03, client
 # boundary): the daemon API's shared contract and its client half, the only
-# application crates a frontend may see without a ledger entry. The areas'
+# application crates a frontend may see without a ledger entry (hook-relay: what
+# the hook relay carries between an engine's hook, its frontend and the daemon). The areas'
 # `*-api` crates (isolation-api, library-api, setup-api, surface-api) map a
 # use case's result to the API's message AND back, so a frontend that calls
 # them holds the backend's half too; each use is a ledger entry below.
-client = ["daemon-api-contract", "daemon-api-client", "client-args"]
+client = ["daemon-api-contract", "daemon-api-client", "client-args", "hook-relay"]
 # What the CLI's composition may hold besides the client, by name (owner
 # ruling 2026-12-03): the gRPC transport and the trait it implements
 # (daemon-client, daemon-ports: retry, deadlines, reconnect, auto-start), run
@@ -253,11 +254,6 @@ to = "deps-application"
 reason = "the rows it renders and its catalog; retires: deps reads and writes answered as messages (deps RPCs already served); render from the message; catalog moves to a client crate"
 
 [[exception]]
-from = "hook-cli"
-to = "setup-application"
-reason = "`HookAnswer`, what a hook answers its engine; retires: move `HookAnswer` into the hook relay's own crate (surface-ports or a new hook-relay crate)"
-
-[[exception]]
 from = "library-cli"
 to = "library-application"
 reason = "`Flags`, `SourcedValue`, `AgentSettings` and hints, rendered; retires: move `Flags` client-side; render `AgentSettings`/`SourcedValue` from the library RPCs' messages"
@@ -396,16 +392,6 @@ reason = "`sessions.rs`: `session worktrees` and the holds in process; retires: 
 from = "ctxloom-wiring"
 to = "run-application"
 reason = "`top.rs`, `interview.rs`, `library.rs`, `daemon/cli.rs`: the run's frontend and client; retires: split run-application: the frontend/client half becomes a client crate"
-
-[[exception]]
-from = "ctxloom-wiring"
-to = "runs"
-reason = "`daemon/shutdown.rs` names the runs domain's types for the held-fact survey; retires: `undelivered_in` survey moves behind the hook relay's own crate (fact-spool users)"
-
-[[exception]]
-from = "ctxloom-wiring"
-to = "runs-application"
-reason = "`daemon/shutdown.rs`: `undelivered`, the holds' survey and flush types; retires: move the hold survey and flush into the hook relay's crate"
 
 [[exception]]
 from = "ctxloom-wiring"

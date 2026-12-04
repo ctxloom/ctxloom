@@ -453,7 +453,7 @@ impl crate::HookContexts for Inbox {
         })
     }
 
-    fn acknowledge(&self, offered: &crate::Offered) -> bool {
+    fn acknowledge(&self, offered: &hook_relay::Offered) -> bool {
         if self.refusing {
             return false;
         }

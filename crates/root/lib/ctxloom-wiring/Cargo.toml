@@ -34,6 +34,7 @@ surface-ports.workspace = true
 engine-claude.workspace = true
 engine-opencode.workspace = true
 hook-cli.workspace = true
+hook-relay.workspace = true
 mcp-server.workspace = true
 session-cli.workspace = true
 cli-support.workspace = true
@@ -47,8 +48,6 @@ duration-text.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync"] }
 uuid.workspace = true
 sessions.workspace = true
-runs.workspace = true
-runs-application.workspace = true
 run-ports.workspace = true
 run-application.workspace = true
 run-cli.workspace = true
@@ -68,6 +67,9 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# The runs domain's finding and the run observations, built by the tests.
+runs.workspace = true
+runs-application.workspace = true
 # A projection's view, decoded (S32).
 prost.workspace = true
 fixture-program.workspace = true

@@ -9,8 +9,9 @@ use file_system::Rooted;
 use angzarr_embedded::v1::CommandBook;
 use cli_support::Exit;
 use ctxloom_compose::daemon::drain::{configured_drain_timeout, epoch_seconds, notice_text};
+use hook_relay::Undelivered;
 use run_ports::{Delivery, FactSink, Held, HeldFact, HeldFacts};
-use runs_application::{observe, Undelivered};
+use runs_application::observe;
 use surface_ports::HookEvent;
 
 use super::{

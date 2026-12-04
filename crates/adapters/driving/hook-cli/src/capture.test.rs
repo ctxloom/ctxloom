@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 
-use setup_application::HookAnswer;
+use hook_relay::HookAnswer;
 
 use super::*;
 use crate::{execute, HookError, HookWarning};

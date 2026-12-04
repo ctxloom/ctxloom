@@ -1175,6 +1175,7 @@ dependencies = [
  "harp-names",
  "held-projection",
  "hook-listener",
+ "hook-relay",
  "hook-sink-grpc",
  "hook-tls",
  "host-launcher",
@@ -1257,6 +1258,7 @@ dependencies = [
  "harp-names",
  "held-projection",
  "hook-listener",
+ "hook-relay",
  "hook-tls",
  "host-launcher",
  "isolation-application",
@@ -1383,6 +1385,7 @@ dependencies = [
  "fixture-program",
  "harp-core",
  "hook-cli",
+ "hook-relay",
  "init-application",
  "key-cli",
  "library",
@@ -2694,10 +2697,10 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "coded-diagnostic",
+ "hook-relay",
  "mutants",
  "serde",
  "serde_json",
- "setup-application",
 ]
 
 [[package]]
@@ -2721,6 +2724,16 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tonic",
+ "uuid",
+]
+
+[[package]]
+name = "hook-relay"
+version = "0.1.0"
+dependencies = [
+ "mutants",
+ "run-ports",
+ "surface-ports",
  "uuid",
 ]
 
@@ -5406,6 +5419,7 @@ dependencies = [
  "ctxloom-ports",
  "daemon-proto",
  "exit-code",
+ "hook-relay",
  "library",
  "library-api",
  "library-application",

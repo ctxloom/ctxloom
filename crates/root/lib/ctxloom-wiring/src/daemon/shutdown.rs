@@ -51,8 +51,8 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 use presentation::{render, Format, Render};
 use serde::Serialize;
 
+use hook_relay::Undelivered;
 use run_ports::{HeldFacts, HoldError};
-use runs_application::Undelivered;
 
 use super::drain::{configured_drain_timeout, notice_text};
 use super::{
@@ -180,9 +180,9 @@ pub fn samples() -> Vec<Box<dyn Diagnostic>> {
 /// shutdown flushes the holds, or confirms they are empty): a fact or a
 /// gap no daemon took, or a hold this ctxloom cannot read. A set-aside part
 /// is never delivered again, so it is no record a daemon will decode: it
-/// is not counted ([`runs_application::undelivered`]).
+/// is not counted ([`hook_relay::undelivered`]).
 pub fn undelivered_in<H: HeldFacts + ?Sized>(held: &H) -> Result<Vec<Undelivered>, HoldError> {
-    Ok(runs_application::undelivered(&held.survey()?))
+    Ok(hook_relay::undelivered(&held.survey()?))
 }
 
 /// The holds `left` names, as shutdown says them: each session's harp

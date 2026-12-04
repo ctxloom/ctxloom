@@ -120,13 +120,13 @@ impl hook_cli::HookService for Hooks<'_> {
         native: &str,
         payload: &str,
         harp: &str,
-    ) -> Result<setup_application::HookAnswer, Box<dyn coded_diagnostic::Diagnostic>> {
+    ) -> Result<hook_relay::HookAnswer, Box<dyn coded_diagnostic::Diagnostic>> {
         self.0
             .execute_hook(engine, native, payload, harp)
             .map_err(|e| Box::new(e) as _)
     }
 
-    fn acknowledge(&self, offered: &setup_application::Offered) -> bool {
+    fn acknowledge(&self, offered: &hook_relay::Offered) -> bool {
         self.0.acknowledge(offered)
     }
 }

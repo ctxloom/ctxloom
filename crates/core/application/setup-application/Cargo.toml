@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 client-args.workspace = true
 exit-code.workspace = true
+hook-relay.workspace = true
 coded-diagnostic.workspace = true
 ctxloom-ports.workspace = true
 # A hook's library read, as the daemon answers it (O3).

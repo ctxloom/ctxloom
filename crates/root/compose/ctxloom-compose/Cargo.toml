@@ -36,6 +36,7 @@ forge-github.workspace = true
 deps-ports.workspace = true
 remote-git.workspace = true
 setup-application.workspace = true
+hook-relay.workspace = true
 surface-files.workspace = true
 surface-ports.workspace = true
 engine-claude.workspace = true

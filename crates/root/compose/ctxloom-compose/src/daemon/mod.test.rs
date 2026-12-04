@@ -1147,6 +1147,34 @@ fn test_the_real_home_is_allowed_when_no_harness_declared_itself() {
     assert_eq!(super::refuse_real_home(&none, &real_ctxloom_home()), Ok(()));
 }
 
+// The account's lock and discovery file live under `account_data_dir`: with
+// the process's HOME (or the test's account-home variable) the real account's,
+// a test would put the account's single-instance lock in the developer's own
+// `~/.ctxloom`. The account's home is then none, as the real home is refused
+// for a wiring.
+#[test]
+fn test_the_account_home_is_none_where_it_would_be_the_real_one_under_a_declared_harness() {
+    let real_account = real_ctxloom_home()
+        .parent()
+        .expect("the real ctxloom home has a parent")
+        .to_path_buf();
+    let real = real_account.to_str().unwrap();
+    for pairs in [
+        vec![("HOME", real)],
+        vec![(super::ACCOUNT_HOME_VARIABLE, real), ("HOME", "/tmp")],
+    ] {
+        let env = harnessed(&pairs);
+        assert_eq!(super::account_home(&env), None, "{pairs:?}");
+        assert_eq!(super::account_data_dir(&env), None, "{pairs:?}");
+    }
+    let temp = harnessed(&[("HOME", "/tmp/a-test-home")]);
+    assert_eq!(
+        super::account_data_dir(&temp),
+        Some(std::path::PathBuf::from("/tmp/a-test-home/.ctxloom")),
+        "a test's temporary home is still the account's"
+    );
+}
+
 #[test]
 fn test_opening_a_wiring_over_the_real_home_is_refused_under_a_declared_harness() {
     let real = real_ctxloom_home();

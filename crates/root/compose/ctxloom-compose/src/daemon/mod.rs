@@ -276,7 +276,9 @@ pub fn account_home(_: &EnvSnapshot) -> Option<PathBuf> {
 /// ([`ACCOUNT_HOME_VARIABLE`]), else the directory holding the process's
 /// `CTXLOOM_HOME` when that is a `.ctxloom` (an engine's hook processes carry
 /// it, their HOME being the session home), else the process's HOME (each
-/// test's temporary home), never the real account's: no test reaches the real
+/// test's temporary home), never the real account's: where that would be the
+/// real account's ctxloom home under a declared harness
+/// ([`refuse_real_home`]) the account has no home, so no test reaches the real
 /// account's lock or files.
 #[cfg(feature = "test-support")]
 pub fn account_home(env: &EnvSnapshot) -> Option<PathBuf> {
@@ -291,6 +293,7 @@ pub fn account_home(env: &EnvSnapshot) -> Option<PathBuf> {
         })
         .or_else(|| env.home())
         .map(PathBuf::from)
+        .filter(|home| refuse_real_home(env, &home.join(config_files::APP_DIR_NAME)).is_ok())
 }
 
 /// The account's default ctxloom home, `<account home>/.ctxloom`: where the

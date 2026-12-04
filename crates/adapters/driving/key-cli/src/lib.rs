@@ -74,24 +74,20 @@ pub fn run<W: KeyWrites, G>(
     out: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let format = call.explicit_format.unwrap_or(call.default_format);
-    let no_such = |noun: &str| {
-        failure(
-            CliFault::NoSuchCommand {
-                noun: noun.to_string(),
-            },
-            Exit::REFUSED,
-        )
-    };
     let sub = call
         .matches
         .subcommand_matches("project")
         .and_then(|project| project.subcommand_matches("key"))
-        .ok_or_else(|| no_such("project key"))?;
-    let (verb, m) = sub.subcommand().ok_or_else(|| no_such("project key"))?;
+        .unwrap_or_else(|| unreachable!("the line named project key"));
+    // A bare `project key` prints its usage before it reaches here, and
+    // `file` is a required argument of both verbs.
+    let (verb, m) = sub
+        .subcommand()
+        .unwrap_or_else(|| unreachable!("project key has a verb"));
     let given = m
         .get_one::<String>("file")
         .map(String::as_str)
-        .ok_or_else(|| no_such(verb))?;
+        .unwrap_or_else(|| unreachable!("{verb} requires a file"));
     let file = match cwd {
         Ok(cwd) => absolute(given, cwd),
         Err(_) if Path::new(given).is_absolute() => PathBuf::from(given),
@@ -152,7 +148,7 @@ pub fn run<W: KeyWrites, G>(
             }
             .map_err(output)?;
         }
-        (other, _) => return Err(no_such(other)),
+        (other, _) => unreachable!("clap parsed {other}, which key has not"),
     }
     Ok(Exit::OK)
 }

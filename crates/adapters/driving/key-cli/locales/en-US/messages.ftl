@@ -4,4 +4,3 @@
 key-cli-runtime = cannot start the runtime: { $ext_err_txt }
 key-cli-output = cannot write the output: { $ext_err_txt }
 key-cli-no-directory = cannot resolve { $file } to an absolute path: { $ext_err_txt }
-key-cli-no-such-command = { $noun } is not a command of this crate

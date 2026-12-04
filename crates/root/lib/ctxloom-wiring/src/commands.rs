@@ -93,8 +93,6 @@ fn project_noun() -> Command {
         ),
         Command::subcommand,
     ))
-    // A bare `project` is `project list`: it reaches its own dispatch.
-    .arg_required_else_help(false)
 }
 
 /// `setup`, its hooks reading the library and their contexts through the

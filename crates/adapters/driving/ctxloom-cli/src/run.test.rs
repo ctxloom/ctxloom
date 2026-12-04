@@ -422,6 +422,21 @@ fn test_a_mounted_noun_is_shaped_like_the_command_lines_own() {
     let other = group("elsewhere", "go");
     assert!(other.is_arg_required_else_help_set());
     assert!(other.is_disable_help_subcommand_set());
+    // What a group does bare is read off its verbs, never off its name: no
+    // group is listed anywhere as one that acts.
+    assert!(!group("frobs", "list").is_arg_required_else_help_set());
+    assert!(group("trust", "go").is_arg_required_else_help_set());
+    assert!(group("init", "go").is_arg_required_else_help_set());
+    // A verb that has arguments of its own and subcommands too acts bare.
+    let verb = shaped(
+        Command::new("approvals")
+            .arg(Arg::new("session"))
+            .subcommand(Command::new("answer")),
+    );
+    assert!(!verb.is_arg_required_else_help_set());
+    // clap's own refusal of a missing verb never fires beside a global flag
+    // and not without: the line's rule is the one.
+    assert!(!other.is_subcommand_required_set());
 }
 
 /// An extension of two shaped groups: `lst`, which has a `list` verb, and

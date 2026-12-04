@@ -184,14 +184,7 @@ pub fn run<G>(
     let sub = path
         .iter()
         .try_fold(call.matches, |at, name| at.subcommand_matches(name))
-        .ok_or_else(|| {
-            failure(
-                CliFault::NoSuchCommand {
-                    noun: path.join(" "),
-                },
-                Exit::REFUSED,
-            )
-        })?;
+        .unwrap_or_else(|| unreachable!("the line named {path:?}"));
     match path.last().copied().unwrap_or_default() {
         "clean" => clean(uses, sub, format, catalog, out, err),
         "doctor" => doctor(uses, sub, format, catalog, out, err),

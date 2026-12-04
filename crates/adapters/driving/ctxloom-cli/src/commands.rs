@@ -100,7 +100,9 @@ pub fn command(version: &str, nouns: Vec<Command>) -> Command {
                     .help("Print the ctxloom version")
                     .action(ArgAction::Version),
             ),
-    );
+    )
+    // The root prints its usage when bare, whatever options it has of its own.
+    .arg_required_else_help(true);
     // An extension's nouns arrive shaped: a group that lists when bare must not
     // be made to print its help.
     for noun in nouns {
@@ -137,22 +139,10 @@ fn hide_below(command: Command, globals: &[Arg]) -> Command {
     })
 }
 
-/// The groups whose bare form runs their default verb rather than printing
-/// their usage (D28: "a bare namespace runs its default verb"; Go's
-/// `groupNodeDefault`). A group added by a later slice names itself here.
-pub const BARE_RUNS_DEFAULT: [&str; 7] = [
-    "session",
-    "transcript",
-    "init",
-    "worktrees",
-    "tooling",
-    "container",
-    // Step 8 U1: bare `trust` previews, then trusts (its flags are its own).
-    "trust",
-];
-
 /// A noun shaped as the command line shapes its own: no `help` command, and a
-/// bare group printing its usage unless it is in [`BARE_RUNS_DEFAULT`].
+/// bare group that has a `list` verb running it (every bare noun lists),
+/// where one without prints its usage. A command with arguments of its own
+/// is a verb, and acts when bare.
 pub fn shaped(command: Command) -> Command {
     without_help_command(command)
 }
@@ -164,10 +154,25 @@ fn without_help_command(command: Command) -> Command {
         .collect();
     let mut command = command;
     if !names.is_empty() {
-        let bare_runs = BARE_RUNS_DEFAULT.contains(&command.get_name());
+        // A command with arguments of its own is a verb that takes
+        // subcommands as well (`session approvals [SESSION]`): bare, it acts.
+        let own: Vec<bool> = command
+            .get_arguments()
+            .filter(|arg| !arg.is_global_set() && arg.get_id() != "help")
+            .map(clap::Arg::is_required_set)
+            .collect();
+        let acts = !own.is_empty() && own.iter().all(|required| !required);
+        let lists = acts || command.find_subcommand("list").is_some();
         command = command
             .disable_help_subcommand(true)
-            .arg_required_else_help(!bare_runs);
+            .arg_required_else_help(!lists);
+        // A group with no argument of its own has its missing verb said by
+        // the line, whatever flag it carries: clap's own refusal would fire
+        // only beside a global flag. One that takes an argument (`hook
+        // <ENGINE>`) keeps clap's.
+        if own.is_empty() {
+            command = command.subcommand_required(false);
+        }
     }
     for name in names {
         command = command.mut_subcommand(name, without_help_command);

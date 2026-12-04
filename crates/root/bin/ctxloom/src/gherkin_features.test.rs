@@ -479,6 +479,7 @@ mod features {
         features!(
             agent,
             atomic_writes,
+            bare_nouns,
             bundle,
             clean,
             command,

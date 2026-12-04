@@ -8,8 +8,6 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 pub enum CliFault {
     /// The answer could not be written out.
     Output { ext_err_txt: String },
-    /// A noun the program gave this crate that it does not own.
-    NoSuchCommand { noun: String },
     /// A notice, not a failure: no agent token is exported, so delegated
     /// agents cannot authenticate (init guides her to mint one).
     TokenNotExported,
@@ -41,7 +39,6 @@ impl Diagnostic for CliFault {
     fn code(&self) -> &str {
         match self {
             CliFault::Output { .. } => code!("output"),
-            CliFault::NoSuchCommand { .. } => code!("no-such-command"),
             CliFault::UnknownEngine { .. } => code!("unknown-engine"),
             CliFault::EngineNotApplied { .. } => code!("engine-not-applied"),
             CliFault::TokenNotExported => code!("token-not-exported"),
@@ -57,7 +54,6 @@ impl Diagnostic for CliFault {
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             CliFault::Output { ext_err_txt } => vec![("ext_err_txt", ext_err_txt.as_str().into())],
-            CliFault::NoSuchCommand { noun } => vec![("noun", noun.as_str().into())],
             CliFault::UnknownEngine { engine, known } => vec![
                 ("engine", engine.as_str().into()),
                 ("known", known.as_str().into()),
@@ -96,9 +92,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(CliFault::Output {
             ext_err_txt: "broken pipe".to_string(),
-        }),
-        Box::new(CliFault::NoSuchCommand {
-            noun: "doctor".to_string(),
         }),
         Box::new(CliFault::UnknownEngine {
             engine: "bogus".to_string(),

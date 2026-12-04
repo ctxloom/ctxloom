@@ -2,7 +2,6 @@
 # crate's name; the variables are its args.
 
 setup-cli-output = could not write the answer: { $ext_err_txt }
-setup-cli-no-such-command = { $noun } is not a setup command
 setup-cli-unknown-engine = unknown engine "{ $engine }"; ctxloom knows: { $known }
 setup-cli-engine-not-applied = --engine { $engine } cannot be applied: .ctxloom already exists, and the engine is only recorded while scaffolding it
 setup-cli-engine-not-applied-fix = change the default agent's engine with `ctxloom agent edit <agent> --engine <name>` (or remove .ctxloom to re-scaffold)

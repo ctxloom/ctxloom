@@ -8,20 +8,20 @@ fn output() -> CliFault {
     }
 }
 
-fn no_such() -> CliFault {
-    CliFault::NoSuchCommand {
-        noun: "frob".to_string(),
+fn not_applied() -> CliFault {
+    CliFault::EngineNotApplied {
+        engine: "mock".to_string(),
     }
 }
 
 #[test]
 fn each_fault_has_its_code_and_args() {
     assert_eq!(output().code(), "setup-cli-output");
-    assert_eq!(no_such().code(), "setup-cli-no-such-command");
+    assert_eq!(not_applied().code(), "setup-cli-engine-not-applied");
     assert_eq!(output().args().len(), 1);
     assert_eq!(output().args()[0].0, "ext_err_txt");
-    assert_eq!(no_such().args().len(), 1);
-    assert_eq!(no_such().args()[0].0, "noun");
+    assert_eq!(not_applied().args().len(), 1);
+    assert_eq!(not_applied().args()[0].0, "engine");
 }
 
 #[test]
@@ -30,13 +30,19 @@ fn each_fault_displays_its_code_and_args_and_has_its_words_in_the_catalog() {
         output().to_string(),
         "setup-cli-output ext_err_txt=\"broken pipe\""
     );
-    assert_eq!(no_such().to_string(), "setup-cli-no-such-command noun=frob");
+    assert_eq!(
+        not_applied().to_string(),
+        "setup-cli-engine-not-applied engine=mock"
+    );
     let catalog = presentation::Catalog::en_us(&[EN_US]).expect("a catalog");
     assert_eq!(
         catalog.message(&output()),
         "could not write the answer: broken pipe"
     );
-    assert_eq!(catalog.message(&no_such()), "frob is not a setup command");
+    assert_eq!(
+        catalog.message(&not_applied()),
+        "--engine mock cannot be applied: .ctxloom already exists, and the engine is only recorded while scaffolding it"
+    );
 }
 
 #[test]
@@ -49,7 +55,6 @@ fn the_samples_cover_every_fault_with_distinct_codes() {
         codes,
         vec![
             "setup-cli-output",
-            "setup-cli-no-such-command",
             "setup-cli-unknown-engine",
             "setup-cli-engine-not-applied",
             "setup-cli-token-not-exported",

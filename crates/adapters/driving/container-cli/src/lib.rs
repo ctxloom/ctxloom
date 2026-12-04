@@ -94,14 +94,7 @@ pub fn run<G>(
     let sub = call
         .matches
         .subcommand_matches("container")
-        .ok_or_else(|| {
-            failure(
-                CliFault::NoSuchCommand {
-                    noun: "container".to_string(),
-                },
-                Exit::REFUSED,
-            )
-        })?;
+        .unwrap_or_else(|| unreachable!("the line named container"));
     match sub.subcommand() {
         None => return bare(call, out),
         Some(("build", m)) => {
@@ -167,14 +160,7 @@ pub fn run<G>(
             }
             .map_err(output)?;
         }
-        Some((other, _)) => {
-            return Err(failure(
-                CliFault::NoSuchCommand {
-                    noun: other.to_string(),
-                },
-                Exit::REFUSED,
-            ))
-        }
+        Some((other, _)) => unreachable!("clap parsed {other}, which container has not"),
     }
     Ok(Exit::OK)
 }

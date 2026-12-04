@@ -232,14 +232,6 @@ fn an_absolute_file_needs_no_known_directory() {
 }
 
 #[test]
-fn the_bare_noun_names_no_verb_and_asks_nothing() {
-    let fake = Fake::default();
-    let (result, _) = go(&fake, &["project", "key"], Some(Format::Text), Ok(here()));
-    assert_eq!(result.unwrap_err().exit, Exit::REFUSED);
-    assert!(asked(&fake).is_empty());
-}
-
-#[test]
 fn replace_asks_the_daemon_to_replace_and_not_to_import() {
     let fake = Fake::default();
     let (result, out) = go(

@@ -2151,65 +2151,6 @@ fn init_prompt_the_catalog_lacks_is_refused() {
 }
 
 #[test]
-fn a_noun_the_line_does_not_carry_is_a_usage_failure() {
-    let world = Arc::new(World::default());
-    let fixture = Fixture::new();
-    let cleaner = Cleaner::new(world.clone());
-    let auth = Auth::new(world.clone());
-    let doctor = Doctor::new(
-        world.clone(),
-        world.clone(),
-        Arc::new(Git),
-        Arc::new(Git),
-        Auth::new(world.clone()),
-        Some("/h"),
-        "0",
-    );
-    let initializing = InitIn {
-        world: &world,
-        shipped: Vec::new(),
-        companions: &NoCompanions,
-        deps: Rc::new(fixture.deps),
-        bound: Mutex::default(),
-        requests: Mutex::default(),
-    };
-    let uses = UseCases {
-        auth: &auth,
-        cleaning: &CleaningIn(cleaner),
-        reading: &ReadingIn {
-            doctor: &doctor,
-            prompts: &Launches::default(),
-            stale_surfaces: Vec::new(),
-        },
-        pulling: &Pulls::default(),
-        engines: &[],
-        globals: daemon_proto::v1::Globals::default(),
-        doctor: &doctor,
-        initializing: &initializing,
-        terminal: &Person::default(),
-        containers: &Person::default(),
-        sessions: &Launches::default(),
-        prompts: &Launches::default(),
-    };
-    let matches = root()
-        .try_get_matches_from(["ctxloom", "project", "clean"])
-        .unwrap();
-    let call = Call::new(&matches, None, Format::Text);
-    let catalog = Catalog::en_us(&[EN_US]).unwrap();
-    let failure = run(
-        &uses,
-        &["doctor"],
-        &call,
-        &catalog,
-        &mut Vec::new(),
-        &mut Vec::new(),
-    )
-    .expect_err("fails");
-    assert_eq!(failure.exit, Exit::REFUSED);
-    assert_eq!(failure.cause.code(), "setup-cli-no-such-command");
-}
-
-#[test]
 fn an_unwritable_answer_is_an_output_failure_with_exit_one() {
     struct Broken;
     impl Write for Broken {

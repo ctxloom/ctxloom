@@ -20,7 +20,7 @@ mod error;
 mod extension;
 mod run;
 
-pub use commands::{command, shaped, BARE_RUNS_DEFAULT, PROG};
+pub use commands::{command, shaped, PROG};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CliError, EN_US};

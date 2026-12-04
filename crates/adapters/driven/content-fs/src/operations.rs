@@ -170,11 +170,17 @@ impl TreeOperations {
     /// `dir` removed when nothing is left in it (another request's staging
     /// is never touched); none there is done.
     fn drop_if_empty(&self, dir: &Path) -> Result<(), Failure> {
-        match self.fs.read_dir(dir) {
-            Ok(entries) if entries.is_empty() => self.remove_all(dir),
-            Ok(_) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(failed_at(ContentError::list_dir, dir, &e)),
+        match self.fs.remove_dir(dir) {
+            Ok(()) => Ok(()),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty
+                ) =>
+            {
+                Ok(())
+            }
+            Err(e) => Err(failed_at(ContentError::remove_path, dir, &e)),
         }
     }
 
@@ -520,11 +526,9 @@ impl TreeOperations {
             }
             let mut dir = path.parent();
             while let Some(here) = dir.filter(|here| *here != keep && here.starts_with(keep)) {
-                let empty = self
-                    .fs
-                    .read_dir(here)
-                    .is_ok_and(|entries| entries.is_empty());
-                if !empty || self.fs.remove_dir_all(here).is_err() {
+                // `remove_dir` removes only a directory that is empty at the
+                // instant of the removal; a listing before it could be stale.
+                if self.fs.remove_dir(here).is_err() {
                     break;
                 }
                 dir = here.parent();
@@ -634,3 +638,7 @@ impl Operations for TreeOperations {
 #[cfg(test)]
 #[path = "operations.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "operations_refill.test.rs"]
+mod refill_tests;

@@ -14,6 +14,7 @@ package ctxloom.sessions.v1;
 import "google/protobuf/timestamp.proto";
 import "ctxloom/sessions/v1/capture.proto";
 import "ctxloom/sessions/v1/daemon.proto";
+import "ctxloom/sessions/v1/outbox.proto";
 import "io/angzarr/v1/options.proto";
 
 // The session, folded from its events. Derived values (its summary, its
@@ -137,6 +138,9 @@ message SessionState {
   // When the last incarnation ended (the loss a re-host answers); absent
   // until one has. The budget's hour ends here.
   optional google.protobuf.Timestamp incarnation_lost_at = 46;
+  // Where its outbox stands, folded from `OutboxDraining` and `OutboxFlushed`;
+  // absent until either is recorded. Additive.
+  optional OutboxState outbox = 47;
 }
 
 // What a titler failure says about trying again.

@@ -66,6 +66,7 @@ fn view(harp: &str, state: State, ended_days_ago: i64, kept: bool) -> View {
             name: String::new(),
             loadout: None,
             context: None,
+            outbox: None,
         },
         state,
         title: None,

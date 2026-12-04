@@ -28,7 +28,9 @@ use daemon_proto::v1;
 use run_ports::Edge;
 use session_index::SessionRecord;
 use sessions::{DeliverMessages, SessionEvent, SessionName};
-use setup_application::{compose_context, messages_context, remaining, HookMessage};
+use setup_application::{
+    compose_context, messages_context, outbox_clear_line, remaining, HookMessage,
+};
 
 use crate::reactions::budget_of;
 use crate::server::Api;
@@ -61,9 +63,13 @@ impl<E: Edge + 'static> Api<E> {
             })?;
         let budget = budget_of(request.budget);
         let (messages, offered) = self.hook_messages(&record, &request, budget).await?;
-        // What the messages left of the budget; none left, the owed context
-        // waits (it stays owed).
-        let used = setup_application::HOOK_CONTEXT_BUDGET - remaining(&[&messages]);
+        let by_messages = setup_application::HOOK_CONTEXT_BUDGET - remaining(&[&messages]);
+        let cleared = self
+            .outbox_clear(&record, &request, budget.saturating_sub(by_messages))
+            .await?;
+        // What the messages and the clear line left of the budget; none
+        // left, the owed context waits (it stays owed).
+        let used = setup_application::HOOK_CONTEXT_BUDGET - remaining(&[&messages, &cleared]);
         let left = budget.saturating_sub(used);
         let owed = match left {
             0 => v1::RedeliveredContext::default(),
@@ -78,11 +84,74 @@ impl<E: Edge + 'static> Api<E> {
             }
         };
         Ok(v1::HookContext {
-            context: compose_context(&[&messages, &owed.context]),
+            context: compose_context(&[&messages, &cleared, &owed.context]),
             delivered: Vec::new(),
             changed: owed.changed,
             offered,
         })
+    }
+
+    /// The line that `record`'s outbox is clear, when this prompt's hook is
+    /// the first to hand it (Q-N6, rule 6): the fact `OutboxNoticeSaid` is
+    /// RECORDED, keyed by the clear it says, BEFORE the line is returned, and
+    /// a DUPLICATE answer (another hook, or a projection that has not yet
+    /// folded it) hands nothing. Only a hook that delivers messages (a
+    /// prompt's) says it, and only when `room` characters hold the line; it
+    /// never wakes the agent.
+    pub(crate) async fn outbox_clear(
+        &self,
+        record: &SessionRecord,
+        request: &v1::DeliverHookContextRequest,
+        room: usize,
+    ) -> Result<String, ApiError> {
+        let Some(outbox) = record.outbox.as_ref().filter(|outbox| {
+            outbox.phase == sessions::OutboxPhase::Clear
+                && !outbox.flushed_key.is_empty()
+                && outbox.said_key != outbox.flushed_key
+        }) else {
+            return Ok(String::new());
+        };
+        if request.deliveries.is_empty() {
+            return Ok(String::new());
+        }
+        let line = outbox_clear_line(outbox.delivered, outbox.duplicate, outbox.set_aside);
+        if line.chars().count() > room {
+            return Ok(String::new());
+        }
+        // RECORD, then hand: a hook that dies between the two loses the line,
+        // and nothing, replayed or restarted, says it twice.
+        match self.outbox_said(record, &outbox.flushed_key).await? {
+            true => Ok(line),
+            false => Ok(String::new()),
+        }
+    }
+
+    /// `OutboxNoticeSaid` recorded on `record`'s session, keyed by the clear
+    /// it says: whether this was the first time (a DUPLICATE was said).
+    async fn outbox_said(
+        &self,
+        record: &SessionRecord,
+        flushed_key: &str,
+    ) -> Result<bool, ApiError> {
+        let root = uuid::Uuid::parse_str(&record.id).map_err(|_| ApiError::Failed {
+            detail: format!("the session id {} is not a UUID", record.id),
+        })?;
+        let cover = Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes(*root.as_bytes())),
+            edition: None,
+        };
+        let fact = sessions::RecordOutboxNoticeSaid {
+            flushed_key: flushed_key.to_string(),
+        };
+        let key = sessions::outbox_said_key(&record.id, flushed_key);
+        let answered = self
+            .parts
+            .edge
+            .handle(sessions::fact_book(cover, &fact, &key))
+            .await
+            .map_err(ApiError::failed)?;
+        Ok(answered.delivery != DeliveryOutcome::Duplicate)
     }
 
     /// The messages of `request.deliveries` pending for the primary `record`,

@@ -223,6 +223,27 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             count: 2,
             why: "the daemon refused it".to_string(),
         }),
+        Box::new(crate::daemon::flush::Said::Queued(
+            crate::daemon::flush::HeldQueued {
+                session: "brisk-copper-moth".to_string(),
+                remaining: 2,
+            },
+        )),
+        Box::new(crate::daemon::flush::Said::Draining(
+            crate::daemon::flush::HeldDraining {
+                session: "brisk-copper-moth".to_string(),
+                delivered: 1,
+                remaining: 2,
+            },
+        )),
+        Box::new(crate::daemon::flush::Said::Clear(
+            crate::daemon::flush::HeldClear {
+                session: "brisk-copper-moth".to_string(),
+                delivered: 2,
+                duplicate: 1,
+                set_aside: 0,
+            },
+        )),
         Box::new(crate::daemon::Waiting {
             phase: crate::daemon::Phase::Warming,
         }),

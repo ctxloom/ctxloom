@@ -618,6 +618,58 @@ fn a_records_last_capture_is_its_newest_capture_events_instant() {
     assert_eq!(last.seconds, project.seconds);
 }
 
+// The outbox signal: a session's record carries where its outbox stands, as
+// the flusher's facts said it: DRAINING once a batch was taken, then CLEAR
+// (or QUEUED while records remain) once the flush settled. A record of a
+// session that no outbox fact touched carries none, and a rebuilt index
+// reads the same.
+#[test]
+fn a_records_outbox_is_what_the_flushers_facts_said() {
+    use sessions::OutboxPhase;
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    assert_eq!(records(&index)[0].outbox, None);
+    project.run_book(
+        &mut index,
+        fact(
+            FIRST,
+            wire(&sessions::RecordOutboxDraining {
+                entries: 2,
+                oldest: None,
+                first_key: "k1".to_string(),
+            }),
+            "outbox-draining:r:k1",
+        ),
+    );
+    let draining = records(&index)[0].outbox.clone().expect("draining");
+    assert_eq!(
+        (draining.phase, draining.entries),
+        (OutboxPhase::Draining, 2)
+    );
+    project.run_book(
+        &mut index,
+        fact(
+            FIRST,
+            wire(&sessions::RecordOutboxFlushed {
+                delivered: 2,
+                duplicate: 0,
+                set_aside: 0,
+                remaining: 0,
+                oldest_remaining: None,
+                last_key: "k2".to_string(),
+            }),
+            "outbox-flushed:r:k2",
+        ),
+    );
+    let clear = records(&index)[0].outbox.clone().expect("clear");
+    assert_eq!(
+        (clear.phase, clear.flushed_key.as_str()),
+        (OutboxPhase::Clear, "k2")
+    );
+    assert_eq!(records(&project.rebuilt())[0].outbox, Some(clear));
+}
+
 // ------------------------------------------------------------ owner link
 
 // D26, K2: the record carries the owner a child was minted for, its close,

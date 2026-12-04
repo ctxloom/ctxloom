@@ -103,6 +103,9 @@ pub struct SessionRecord {
     /// What its context covers and what it is owed (step 10c U13
     /// rework): none until a loadout is recorded.
     pub context: Option<Handed>,
+    /// Where its outbox stands, as its last outbox fact said (queued,
+    /// draining or clear): none until one is recorded.
+    pub outbox: Option<sessions::OutboxState>,
 }
 
 /// The context a session was handed and what it is owed since (step 10c
@@ -749,6 +752,7 @@ fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
         name: String::new(),
         loadout: None,
         context: None,
+        outbox: state.outbox.clone(),
     }
 }
 

@@ -106,6 +106,9 @@ pub struct SessionState {
     pub rehosted_at: Vec<Timestamp>,
     /// When the last incarnation ended; none until one has.
     pub incarnation_lost_at: Option<Timestamp>,
+    /// Where its outbox stands, as its last recorded outbox fact said; none
+    /// until one is recorded.
+    pub outbox: Option<crate::OutboxState>,
 }
 
 impl From<SessionState> for sessions_proto::v1::SessionState {
@@ -162,6 +165,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             context: value.context.map(sessions_proto::v1::ContextHanded::from),
             rehosted_at: value.rehosted_at,
             incarnation_lost_at: value.incarnation_lost_at,
+            outbox: value.outbox.map(sessions_proto::v1::OutboxState::from),
         }
     }
 }
@@ -239,6 +243,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
                 .transpose()?,
             rehosted_at: value.rehosted_at,
             incarnation_lost_at: value.incarnation_lost_at,
+            outbox: value.outbox.map(crate::OutboxState::try_from).transpose()?,
         })
     }
 }

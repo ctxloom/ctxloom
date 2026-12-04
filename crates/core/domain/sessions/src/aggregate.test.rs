@@ -1013,9 +1013,10 @@ fn event_any(page: &angzarr_embedded::v1::EventPage) -> &angzarr_embedded::Any {
 
 use crate::{
     AssistantTextShown, CaptureGapped, Compacted, CompactionPhase, ConversationCleared,
-    PromptSubmitted, RecordAssistantText, RecordCaptureGap, RecordCompaction,
-    RecordConversationCleared, RecordPromptSubmitted, RecordToolCall, RecordTurnEnded,
-    SessionEnded, ToolCallStatus, ToolCalled, TurnEnded,
+    OutboxDraining, OutboxFlushed, OutboxNoticeSaid, OutboxPhase, PromptSubmitted,
+    RecordAssistantText, RecordCaptureGap, RecordCompaction, RecordConversationCleared,
+    RecordOutboxDraining, RecordOutboxFlushed, RecordOutboxNoticeSaid, RecordPromptSubmitted,
+    RecordToolCall, RecordTurnEnded, SessionEnded, ToolCallStatus, ToolCalled, TurnEnded,
 };
 
 fn cleared_fact() -> RecordConversationCleared {
@@ -1096,6 +1097,165 @@ fn a_capture_gap_is_recorded_on_a_live_session_once() {
         .is_empty());
     let mut none = Session::new();
     assert!(none.fact(gap_fact(), "hook:gap:x").is_empty());
+}
+
+fn oldest() -> angzarr_embedded::Timestamp {
+    angzarr_embedded::Timestamp {
+        seconds: 1_700_000_000,
+        nanos: 0,
+    }
+}
+
+// The outbox signal's "draining": a flusher about to deliver a held batch
+// says so, as a fact on a live session; a redelivery is a DUPLICATE; on a
+// stream with no session it records nothing.
+#[test]
+fn an_outbox_draining_fact_is_recorded_on_a_live_session_once() {
+    let fact = RecordOutboxDraining {
+        entries: 3,
+        oldest: Some(oldest()),
+        first_key: "k1".to_string(),
+    };
+    let key = "outbox-draining:r:k1";
+    let mut session = Session::minted();
+    assert_eq!(
+        session.fact(fact.clone(), key),
+        [SessionEvent::OutboxDraining(OutboxDraining {
+            entries: 3,
+            oldest: Some(oldest()),
+        })]
+    );
+    assert!(session.fact(fact.clone(), key).is_empty());
+    assert!(Session::new().fact(fact, key).is_empty());
+}
+
+// The outbox signal's "flushed": what became of the batch and what is still
+// held, once per flush (keyed by its last key), nothing on a stream with no
+// session.
+#[test]
+fn an_outbox_flushed_fact_is_recorded_on_a_live_session_once() {
+    let fact = RecordOutboxFlushed {
+        delivered: 2,
+        duplicate: 1,
+        set_aside: 1,
+        remaining: 0,
+        oldest_remaining: None,
+        last_key: "k3".to_string(),
+    };
+    let key = "outbox-flushed:r:k3";
+    let mut session = Session::minted();
+    assert_eq!(
+        session.fact(fact.clone(), key),
+        [SessionEvent::OutboxFlushed(OutboxFlushed {
+            delivered: 2,
+            duplicate: 1,
+            set_aside: 1,
+            remaining: 0,
+            oldest_remaining: None,
+            last_key: "k3".to_string(),
+        })]
+    );
+    assert!(session.fact(fact.clone(), key).is_empty());
+    assert!(Session::new().fact(fact, key).is_empty());
+}
+
+// The fold: draining marks the outbox DRAINING with the batch's size; a
+// flush that left nothing makes it CLEAR and names the flush; one that left
+// records held makes it QUEUED again with how many remain. The session's
+// state is exactly this, and an event of neither kind leaves it alone.
+#[test]
+fn outbox_facts_fold_into_the_sessions_outbox_phase() {
+    let mut session = Session::minted();
+    assert_eq!(session.state().outbox, None);
+    session.fact(
+        RecordOutboxDraining {
+            entries: 3,
+            oldest: Some(oldest()),
+            first_key: "k1".to_string(),
+        },
+        "outbox-draining:r:k1",
+    );
+    let draining = session.state().outbox.expect("draining recorded");
+    assert_eq!(draining.phase, OutboxPhase::Draining);
+    assert_eq!(draining.entries, 3);
+    assert_eq!(draining.oldest, Some(oldest()));
+    session.fact(
+        RecordOutboxFlushed {
+            delivered: 2,
+            duplicate: 0,
+            set_aside: 0,
+            remaining: 1,
+            oldest_remaining: Some(oldest()),
+            last_key: "k2".to_string(),
+        },
+        "outbox-flushed:r:k2",
+    );
+    let queued = session.state().outbox.expect("flushed recorded");
+    assert_eq!(queued.phase, OutboxPhase::Queued);
+    assert_eq!(queued.entries, 1);
+    assert_eq!(queued.flushed_key, "k2");
+    session.fact(
+        RecordOutboxFlushed {
+            delivered: 1,
+            duplicate: 1,
+            set_aside: 1,
+            remaining: 0,
+            oldest_remaining: None,
+            last_key: "k3".to_string(),
+        },
+        "outbox-flushed:r:k3",
+    );
+    let clear = session.state().outbox.expect("flushed recorded");
+    assert_eq!(clear.phase, OutboxPhase::Clear);
+    assert_eq!(
+        (clear.delivered, clear.duplicate, clear.set_aside),
+        (1, 1, 1)
+    );
+    assert_eq!(clear.entries, 0);
+    assert_eq!(clear.oldest, None);
+    assert_eq!(clear.flushed_key, "k3");
+}
+
+// The agent was handed the line that its outbox is clear: recorded on a live
+// session once (a redelivery is a DUPLICATE: the gate of rule 6), nothing on a
+// stream with no session; the fold keeps WHICH clear was said, and a later
+// flush, being a new clear, is not yet said.
+#[test]
+fn an_outbox_notice_said_is_recorded_once_and_folds_which_clear_was_said() {
+    let said = || RecordOutboxNoticeSaid {
+        flushed_key: "k3".to_string(),
+    };
+    let key = "outbox-said:s:k3";
+    let flushed = |last: &str| RecordOutboxFlushed {
+        delivered: 1,
+        duplicate: 0,
+        set_aside: 0,
+        remaining: 0,
+        oldest_remaining: None,
+        last_key: last.to_string(),
+    };
+    let mut session = Session::minted();
+    session.fact(flushed("k3"), "outbox-flushed:r:k3");
+    assert_eq!(session.state().outbox.unwrap().said_key, "");
+    assert_eq!(
+        session.fact(said(), key),
+        [SessionEvent::OutboxNoticeSaid(OutboxNoticeSaid {
+            flushed_key: "k3".to_string(),
+        })]
+    );
+    assert!(session.fact(said(), key).is_empty(), "said once");
+    let outbox = session.state().outbox.unwrap();
+    assert_eq!(
+        (outbox.flushed_key.as_str(), outbox.said_key.as_str()),
+        ("k3", "k3")
+    );
+    session.fact(flushed("k4"), "outbox-flushed:r:k4");
+    let next = session.state().outbox.unwrap();
+    assert_eq!(
+        (next.flushed_key.as_str(), next.said_key.as_str()),
+        ("k4", "")
+    );
+    assert!(Session::new().fact(said(), key).is_empty());
 }
 
 fn prompt_fact() -> RecordPromptSubmitted {

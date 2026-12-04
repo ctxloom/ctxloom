@@ -59,6 +59,11 @@ pub enum Observation {
     /// place (s4-Q14, H3). [`observe`] never makes one: a flush makes it
     /// from the hold's gap record ([`Observation::gap`]).
     CaptureGap(sessions::RecordCaptureGap),
+    /// A flush took a held batch and is about to deliver it: the outbox
+    /// signal's "draining". Sent live by a flush, never held.
+    OutboxDraining(sessions::RecordOutboxDraining),
+    /// A flush settled: the outbox signal's "flushed". Sent live, last.
+    OutboxFlushed(sessions::RecordOutboxFlushed),
 }
 
 impl Observation {
@@ -68,18 +73,24 @@ impl Observation {
     pub fn gap(gap: &run_ports::HeldGap) -> Observation {
         let dropped_at = gap
             .held_at
-            .map_or_else(angzarr_embedded::Timestamp::default, |at| {
-                angzarr_embedded::Timestamp {
-                    seconds: at.seconds,
-                    nanos: at.nanos,
-                }
-            });
+            .as_ref()
+            .map_or_else(angzarr_embedded::Timestamp::default, embedded_instant);
         Observation::CaptureGap(sessions::RecordCaptureGap {
             dropped: gap.external_id.clone(),
             why: gap.why.clone(),
             dropped_at,
             stamp: gap.stamp.clone(),
         })
+    }
+}
+
+/// A hold's instant as the wire's own.
+pub(crate) fn embedded_instant(
+    at: &daemon_proto::google::protobuf::Timestamp,
+) -> angzarr_embedded::Timestamp {
+    angzarr_embedded::Timestamp {
+        seconds: at.seconds,
+        nanos: at.nanos,
     }
 }
 
@@ -478,6 +489,8 @@ impl Observation {
                 format!("hook:compact:{session}:{}:{trigger}:{phase}", f.prompt_id)
             }
             Observation::CaptureGap(f) => format!("hook:gap:{}", f.dropped),
+            Observation::OutboxDraining(f) => format!("outbox-draining:{session}:{}", f.first_key),
+            Observation::OutboxFlushed(f) => format!("outbox-flushed:{session}:{}", f.last_key),
         }
     }
 
@@ -513,6 +526,8 @@ impl Observation {
             Observation::Cleared(f) => any(f),
             Observation::Bound(f) => any(f),
             Observation::CaptureGap(f) => any(f),
+            Observation::OutboxDraining(f) => any(f),
+            Observation::OutboxFlushed(f) => any(f),
         }
     }
 

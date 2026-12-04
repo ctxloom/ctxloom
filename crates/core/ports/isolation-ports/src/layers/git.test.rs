@@ -157,3 +157,20 @@ fn a_link_on_the_gitdir_path_is_refused_not_followed() {
     let err = declared(&tree, &[implicit("/w/proj", Access::Rw)]).unwrap_err();
     assert_eq!(err.code(), "isolation-ports-protected-path-symlink");
 }
+
+// A `..` that has nothing before it to cancel is part of where the path
+// points, never dropped: the gitdir `../../g` of the relative source `proj`
+// is `../g`, and the refusal says so (a relative path is no mount source, so
+// it is refused either way, but not as the different path `g`).
+#[test]
+fn a_gitdir_that_climbs_above_a_relative_source_is_refused_as_the_path_it_names() {
+    let tree = FakeTree::new().file("proj/.git", "gitdir: ../../g\n");
+    let refused = declared(&tree, &[implicit("proj", Access::Rw)]).unwrap_err();
+    assert_eq!(
+        refused,
+        LayerRefusal::GitDirUnresolved {
+            project: "proj".to_string(),
+            path: "../g".to_string(),
+        }
+    );
+}

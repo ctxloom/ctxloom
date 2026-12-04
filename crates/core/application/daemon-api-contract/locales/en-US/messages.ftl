@@ -18,7 +18,7 @@ daemon-api-contract-client-version = the serving daemon is ctxloom { $daemon }, 
 daemon-api-contract-client-version-fix = stop the serving daemon, and the next command starts this version's: ctxloom daemon stop
 daemon-api-contract-client-api-revision = the serving daemon speaks API revision { $daemon }, and this editor client speaks revision { $client }
 daemon-api-contract-client-api-revision-fix = update the editor extension (or the ctxloom daemon) so both speak the same API revision
-daemon-api-contract-draining-fix = run the command again once it has exited (the next daemon resumes each child it handed over); to stop what it hosts now: ctxloom shutdown now
+daemon-api-contract-draining-fix = run the command again once it has exited (the next daemon resumes each child it handed over); to stop what it hosts now: ctxloom daemon stop now
 # Owner ruling 2026-11-17: DRAFT wording, the owner's to approve.
 daemon-api-contract-home-gone = the daemon's home { $home } is gone, so it creates nothing there and is exiting
 daemon-api-contract-home-gone-fix = run the command again: it starts a fresh daemon

@@ -261,7 +261,7 @@ fn a_daemon_that_takes_a_plain_stop_tells_its_readiness_not_serving_and_a_drain_
 }
 
 // A drain asked with the default period and asked again for none (`ctxloom
-// shutdown now`) hands over with none, and the log says the change; a
+// daemon stop now`) hands over with none, and the log says the change; a
 // longer ask after it changes nothing (unsafe-pelvis). Both ends are the
 // deadline of the request: `now`, the period from the drain's start is the moment between the two asks.
 #[test]

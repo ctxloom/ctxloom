@@ -162,7 +162,7 @@ service Ctxloom {
   }
   // `daemon stop`: refused `DaemonHosting` while it hosts live runs, unless
   // `even_if_live`, which ends the hosted engines cleanly first (S12), or
-  // `drain` (`daemon stop --drain`, `ctxloom daemon stop`, OD-54): it hands
+  // `drain` (`daemon stop --drain`, `ctxloom daemon stop <duration>`, OD-54): it hands
   // what it hosts over to the next daemon (of its own version: one version
   // runs at a time, OD-62) within `drain_timeout_seconds`
   // (else its configured `daemon.drain_timeout`), refusing every NEW call
@@ -845,7 +845,7 @@ message Daemon {
   // (`daemon-api-start-up-incomplete`); cleared once a later catch-up, which
   // the daemon tries again each round, succeeds. Empty while it is whole.
   repeated Notice warnings = 11;
-  // Once it was asked to drain (`daemon stop --drain`, `ctxloom daemon stop`,
+  // Once it was asked to drain (`daemon stop --drain`, `ctxloom daemon stop <duration>`,
   // a SIGTERM; OD-54): it takes no new call and exits once it hosts nothing.
   bool draining = 12;
   // NEW (step 10c U13, G5(b)): the rounds its loop has finished, each of
@@ -884,7 +884,7 @@ message StopDaemonRequest {
   // Stop even while it hosts live runs (`--even-if-live`): it ends each
   // hosted engine cleanly first (S12).
   bool even_if_live = 2 [(google.api.field_behavior) = OPTIONAL];
-  // Drain (OD-54; `daemon stop --drain`, `ctxloom daemon stop`). It is never
+  // Drain (OD-54; `daemon stop --drain`, `ctxloom daemon stop <duration>`). It is never
   // refused for what the daemon hosts: one-shots finish their turn, each
   // child is ended once it has no turn in flight, its hand-off kept, and the
   // next daemon re-hosts it (cause `drain`). `even_if_live` wins over it.

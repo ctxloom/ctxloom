@@ -38,3 +38,18 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
         ]
     );
 }
+
+// A draining daemon's fix names the verb that stops what it hosts now, and
+// that verb exists: `ctxloom daemon stop now` (the CLI's `daemon stop` takes
+// `now` as its duration, pinned by daemon_stop.feature). The deleted
+// `ctxloom shutdown` verb is not named.
+#[test]
+fn the_draining_fix_names_the_daemon_stop_verb_that_exists() {
+    let fix = crate::EN_US
+        .1
+        .lines()
+        .find(|line| line.starts_with("daemon-api-contract-draining-fix ="))
+        .expect("the draining refusal has a fix");
+    assert!(fix.contains("ctxloom daemon stop now"), "{fix}");
+    assert!(!fix.contains("ctxloom shutdown"), "{fix}");
+}

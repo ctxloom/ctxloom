@@ -1655,8 +1655,8 @@ async fn run<E: run_ports::Edge + 'static>(
             stopping = true;
             staying.plain = true;
         }
-        // Asked to drain (`daemon stop --drain`, `ctxloom daemon stop`, a
-        // SIGTERM; OD-54): it hands what it hosts over to the next daemon,
+        // Asked to drain (`daemon stop --drain`, `ctxloom daemon stop <duration>`,
+        // a SIGTERM; OD-54): it hands what it hosts over to the next daemon,
         // and exits once it hosts nothing.
         if drain_begins(
             handing_over,

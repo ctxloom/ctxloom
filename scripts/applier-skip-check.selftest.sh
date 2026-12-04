@@ -10,17 +10,20 @@ trap 'rm -rf "$work"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 while IFS= read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
 
-# fixture NAME SKIP-LINE ARM: a domain crate whose aggregate applies `Opened`
-# (with SKIP-LINE above it) and whose apply has ARM for it.
+# fixture NAME SKIP-LINE ARM [below]: a domain crate whose aggregate applies
+# `Opened` (with SKIP-LINE above it, or below `#[applies]` when `below` is
+# given) and whose apply has ARM for it.
 fixture() {
-  local d="$work/$1" src="$work/$1/crates/core/domain/demo/src"
+  local d="$work/$1" src="$work/$1/crates/core/domain/demo/src" above="$2" below=""
+  if [ "${4:-}" = below ]; then above="" below="$2"; fi
   mkdir -p "$src"
   git -C "$d" init -q
   cat > "$src/aggregate.rs" <<RS
 impl DemoAggregate {
     // A comment between the attributes and the applier.
-    $2
+    $above
     #[applies(Opened)]
+    $below
     fn opened(&mut self, event: Opened, page: &PageContext) {
         fold(&mut self.state, event.into(), page);
     }
@@ -51,4 +54,10 @@ expect 0 "$(fixture empty "$skip" 'DemoEvent::Opened(_) => {}')" "a skip on an e
 expect 0 "$(fixture grouped-empty "$skip" 'DemoEvent::Opened(_) | DemoEvent::Reopened(_) => {}')" "a skip on an event in a grouped empty arm"
 expect 0 "$(fixture empty-comment "$skip" 'DemoEvent::Opened(_) => { /* nothing */ }')" "an empty arm with a comment"
 expect 0 "$(fixture unskipped "" 'DemoEvent::Opened(opened) => { state.open = opened.at; }')" "no skip at all"
+expect 1 "$(fixture below "$skip" 'DemoEvent::Opened(opened) => { state.open = opened.at; }' below)" "a skip placed below #[applies] on a folded event"
+expect 0 "$(fixture below-empty "$skip" 'DemoEvent::Opened(_) => {}' below)" "a skip below #[applies] on an empty arm"
+expect 1 "$(fixture bare '#[mutants::skip]' 'DemoEvent::Opened(opened) => { state.open = opened.at; }')" "a bare #[mutants::skip] on a folded event"
+expect 1 "$(fixture spaced '#[cfg_attr( test , mutants :: skip )]' 'DemoEvent::Opened(opened) => { state.open = opened.at; }')" "a skip with different spacing on a folded event"
+expect 1 "$(fixture catch-all "$skip" '_ => state.n += 1,')" "a skip on an event only a non-empty _ => arm reaches"
+expect 0 "$(fixture catch-all-empty "$skip" '_ => {}')" "a skip on an event only an empty _ => arm reaches"
 echo "ok   applier-skip-check selftest"

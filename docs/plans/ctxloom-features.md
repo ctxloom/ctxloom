@@ -59,9 +59,9 @@ feature file; it belongs in git history.
   verb takes one ref.
 - **Verbs:**
   - `create` opens `$EDITOR` on a template when given no content, and stores the result.
-  - `edit` patches by flag, or opens `$EDITOR` with no flags. `profile edit` and
+  - `edit` patches by flag, or opens `$EDITOR` with no flags. `profile modify` and
     `mcp server set` are retired.
-  - `show` takes any ref (`bundle show` is retired).
+  - `show` takes any ref (`bundle view` is retired).
   - `--mask`/`--unmask` replace the include/exclude/veto flags.
   - Toggles undo with `--undo`.
   - `rm` is the one alias, on every noun.

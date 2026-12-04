@@ -78,7 +78,7 @@ Profiles take `--add-bundle` / `--remove-bundle` and `--add-parent` / `--remove-
 | Flag | Meaning, everywhere | Retired spellings / collisions |
 |---|---|---|
 | `--yes`, `-y` | Apply what the preview showed. Never means anything else. | `deps pull --yes` "also write engine files": give that its own `--materialize` |
-| `--force` | Overwrite what is there, and nothing else (`bundle`, `skill` and `profile import`, `bundle move`). Retention has no override: `keep --undo` and time release it. `session remove`'s one override of an unprovable liveness stays `--even-if-live`. | `-f` as "fragment" on run and "re-distill" on distill (`distill --again`), "reinstall" on `deps pull` (`--reinstall`), "write the user-global scope" on `materialize` (`--global`) |
+| `--force`, `-f` | Override a named safety refusal (overwrite, unprovable liveness). The refusal names the guard it overrides. Retention has no override: `keep --undo` and time release it. Replaces `--even-if-live` (owner ruling). | `--even-if-live`; `-f` as "fragment" on run and "re-distill" on distill (`distill --again`) |
 | `--dry-run` | Do everything except the effect; **writes nothing**, scaffolding included | |
 | `--format json\|text` | Output encoding; `text` is the en-US catalog's rendering | Default: JSON when stdout is not a terminal, text on a terminal (owner ruling) |
 | `--engine <engine>` | Name a program: claude-code, opencode, mock | `--llm`, `--backend`, `--type` |

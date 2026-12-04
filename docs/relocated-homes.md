@@ -62,10 +62,11 @@ external client (the VS Code extension) must do. Verified against the code on
   `LC_ALL`, the Windows startup variables) plus the spawner's `CTXLOOM_DATA_DIR`
   when set; never the spawner's `HOME`, profile or XDG variables.
 
-Why `CTXLOOM_DATA_DIR` is the directory itself: commit 83bcf2677 ("ctxloom's home
-is CTXLOOM_DATA_DIR, the .ctxloom directory itself; TASKLOOM_HOME is passed back
+Why `CTXLOOM_HOME` was the directory itself: commit 83bcf2677 ("ctxloom's home
+is CTXLOOM_HOME, the .ctxloom directory itself; TASKLOOM_HOME is passed back
 to agents") replaced the retired variable that named the directory
 CONTAINING `.ctxloom` with it, as `CARGO_HOME` names `~/.cargo`, with no alias.
+The variable has since been renamed `CTXLOOM_DATA_DIR`, with no alias.
 
 ## taskloom
 
@@ -77,7 +78,7 @@ CONTAINING `.ctxloom` with it, as `CARGO_HOME` names `~/.cargo`, with no alias.
 | Project root | none yet | see the known gap | the nearest ancestor holding `.git`, else the working directory |
 
 Source: `tasks_lib::Builder::from_env` (the data directory and config home
-rule is in its comment), `tasks_lib::DATA_DIR_VARIABLE`.
+rule is in its comment), `tasks_lib::HOME_VARIABLE`.
 
 OWNER RULING 2026-12-01: taskloom must NOT read `CTXLOOM_ROOT`; that
 coupling is old. taskloom resolves its own root: its own flag or variable,
@@ -188,9 +189,9 @@ session terminal inherits all of the above. It is not that session.
    with a test that no companion name remains in launch code. (The row has
    moved from `tool_homes` to `DEFAULT_ENV`; the named gap stands.)
 4. The acceptance harness uses one home for `CTXLOOM_DATA_DIR` and `HOME`, so the
-   two-homes path (the wrapper's `CTXLOOM_DATA_DIR=~/.ctxloom-rs`) is untested by
+   two-homes path (the wrapper's `CTXLOOM_HOME=~/.ctxloom-rs`) is untested by
    default. Task `little-vertigo` (its text may be stale: it names the
-   retired daemon-root variable, now `CTXLOOM_DATA_DIR`; triage marked it unclear).
+   retired daemon-root variable, now `CTXLOOM_HOME`; triage marked it unclear).
 5. The CLI and the daemon resolve an unset `CTXLOOM_DATA_DIR` differently: the
    CLI from `HOME` (`Wiring::new`), the daemon from the account database
    (`daemon_home`). With a relocated `HOME` and no `CTXLOOM_DATA_DIR`, the two

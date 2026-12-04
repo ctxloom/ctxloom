@@ -2226,7 +2226,7 @@ async fn a_childs_checkout_is_asked_in_its_launchers_environment() {
 #[tokio::test]
 async fn a_worktree_agents_child_is_minted_on_its_axis_and_works_in_its_checkout() {
     let (world, checkouts, _) = in_a_worktree(isolation_ports::Removal::Removed).await;
-    let minted: Vec<Option<String>> = world
+    let minted: Vec<String> = world
         .session_events(CHILD)
         .await
         .into_iter()
@@ -2235,7 +2235,7 @@ async fn a_worktree_agents_child_is_minted_on_its_axis_and_works_in_its_checkout
             _ => None,
         })
         .collect();
-    assert_eq!(minted, [Some("worktree".to_string())]);
+    assert_eq!(minted, ["worktree".to_string()]);
     assert_eq!(
         checkouts
             .asked
@@ -2457,7 +2457,6 @@ async fn past_the_rehost_budget(owner_watched: bool) {
             .handle(
                 CHILD,
                 sessions::RehostSession {
-                    recent_rehosts: 0,
                     cause: String::new(),
                     runtime: String::new(),
                 },

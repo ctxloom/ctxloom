@@ -123,9 +123,8 @@ fn field(input: Option<&Json>, key: &str) -> String {
         .to_string()
 }
 
-/// The ONE meaningful field of a tool's input, masked and cut (owner ruling
-/// 2026-11-25): a command's first line, a search's pattern and path, a URL or
-/// a query, a sub-agent's description. Empty for any other tool, and for the
+/// The ONE meaningful field of a tool's input, cut: a command's first line, a
+/// search's pattern and path, a URL or a query, a sub-agent's description. Empty for any other tool, and for the
 /// file tools, which say their path alone.
 fn summary_of(tool: &str, input: Option<&Json>) -> String {
     match tool {
@@ -174,7 +173,7 @@ fn exit_of(tool: &str, doc: Option<&Json>) -> Option<i64> {
 
 /// The engine data of one call (`claude-code.<name>`): the path a file tool
 /// touched, the input's summary, the result's first lines and a command's
-/// exit code. The summary and the result are masked before they are kept.
+/// exit code. The summary and the result are kept as captured, cut.
 fn engine_data(
     tool: &str,
     input: Option<&Json>,
@@ -349,9 +348,9 @@ impl HookCodec for Codec {
             agent_id: text(&doc, "agent_id"),
             details: details_of(&native, &doc),
             extra: match native.as_str() {
-                // What the call was asked to do, masked, never its input.
+                // What the call was asked to do, never its input.
                 "PreToolUse" | "PermissionDenied" => engine_data(&tool, input, None),
-                // ... and the first lines of why it failed, masked.
+                // ... and the first lines of why it failed.
                 "PostToolUseFailure" => {
                     let mut data = engine_data(&tool, input, None);
                     let lines = tool_view::result_lines(&text(&doc, "error"));
@@ -364,20 +363,20 @@ impl HookCodec for Codec {
                 "StopFailure" => tool_view::engine_data(
                     NAME,
                     "",
-                    &tool_view::result_lines(&text(&doc, "error_details")),
+                    &tool_view::masked_result_lines(&text(&doc, "error_details")),
                     None,
                 ),
                 // What it said, masked, one line.
                 "Notification" => tool_view::engine_data(
                     NAME,
-                    &tool_view::summary_line(&text(&doc, "message")),
+                    &tool_view::masked_summary_line(&text(&doc, "message")),
                     "",
                     None,
                 ),
                 // What the server asked, masked, one line.
                 "Elicitation" => tool_view::engine_data(
                     NAME,
-                    &tool_view::summary_line(&text(&doc, "message")),
+                    &tool_view::masked_summary_line(&text(&doc, "message")),
                     "",
                     None,
                 ),

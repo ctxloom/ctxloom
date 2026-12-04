@@ -135,6 +135,20 @@ fn lease_taken(w: &mut World) {
     assert!(held < 3, "taken with the first facts after the enqueue");
 }
 
+// The frontend takes the lease, spawns its TUI, and only then reports the
+// start (`frontend.rs`). A lapse ends a run RunnerLoss only when that report is
+// recorded; frozen before it, the run is still owed a runner and ends
+// LaunchOrphaned. A scenario that freezes the frontend waits for the report.
+#[given("the session's run records its runner started")]
+fn runner_started(w: &mut World) {
+    let record_now = || record(w);
+    eventually("the run's runner started", WAIT, || {
+        let record = record_now();
+        let harp = harp_of(&record);
+        position(&run_events(&record, &harp), "RunnerStartedRecorded")
+    });
+}
+
 // ------------------------------------------------------------------- when
 
 #[when("the session's frontend is frozen, its file locks still held")]

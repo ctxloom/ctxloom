@@ -196,6 +196,31 @@ fn a_file_tools_path_is_shown_relative_to_the_project_root() {
     );
 }
 
+// Owner ruling of 2026-12-04: the tool's input text is the history kept, so a
+// call that carries it says it, each line indented under the call. A call
+// recorded without the text (size and digest only) reads as before.
+#[test]
+fn a_tool_calls_input_text_is_shown_under_the_call_when_recorded() {
+    let tool = |input: &str| {
+        entry(Arm::Tool(v1::LogTool {
+            name: "Write".to_string(),
+            input: input.to_string(),
+            input_bytes: 20,
+            response_bytes: 2,
+            ..v1::LogTool::default()
+        }))
+    };
+    assert_eq!(
+        text_of(&tool("{\"a\":1}\nsecond")),
+        "tool Write, input 20 B, result 2 B\n  input:\n    {\"a\":1}\n    second"
+    );
+    assert_eq!(
+        text_of(&tool("")),
+        "tool Write, input 20 B, result 2 B",
+        "a call recorded without its text reads as size only"
+    );
+}
+
 // Only the session's own engine's key is read; another's, or none, shows no
 // path, and the tool is still named.
 #[test]

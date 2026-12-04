@@ -46,9 +46,9 @@ use crate::{
 use crate::{
     AssistantTextShown, CaptureGapped, Compacted, ContextOwed, ContextRedelivered,
     ConversationCleared, LoadoutRecorded, PromptSubmitted, RecordAssistantText, RecordCaptureGap,
-    RecordCompaction, RecordContextOwed, RecordContextRedelivered, RecordConversationCleared,
-    RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted,
-    RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
+    RecordCompaction, RecordContextRedelivered, RecordConversationCleared, RecordLibraryChanged,
+    RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted, RecordTurnEnded,
+    SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
 use crate::{ElicitationAnswered, RecordElicitationAnswered};
 use crate::{ElicitationAsked, RecordElicitationAsked};
@@ -986,20 +986,6 @@ impl SessionAggregate {
         }))
     }
 
-    /// RecordContextOwed (step 10c U13 rework): a library change a live
-    /// session's loadout draws on, recorded by the daemon's OwedContexts
-    /// projector; nothing on a stream with no live session.
-    #[handles_fact(RecordContextOwed)]
-    fn context_owed(&self, fact: RecordContextOwed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        record(live(&self.session).ok().map(|_| ContextOwed {
-            tree: fact.tree,
-            sequence: fact.sequence,
-            bundles: fact.bundles,
-            paths: fact.paths,
-        }))
-    }
-
     /// A watch of the session was opened.
     #[handles_fact(RecordWatchOpened)]
     fn watch_opened_fact(
@@ -1093,17 +1079,11 @@ impl SessionAggregate {
         fold(&mut self.session, event.into(), page);
     }
 
-    // Equivalent: a re-assembly's record carries no aggregate state (step
-    // 10c U13; the session's record keeps it for its readers).
-    #[cfg_attr(test, mutants::skip)]
     #[applies(ContextRedelivered)]
     fn applied_contextredelivered(&mut self, event: ContextRedelivered, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 
-    // Equivalent: a loadout carries no aggregate state (step 10c U13; the
-    // session index folds it).
-    #[cfg_attr(test, mutants::skip)]
     #[applies(LoadoutRecorded)]
     fn applied_loadoutrecorded(&mut self, event: LoadoutRecorded, page: &PageContext) {
         fold(&mut self.session, event.into(), page);

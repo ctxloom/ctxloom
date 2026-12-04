@@ -75,7 +75,7 @@ pub(crate) fn minted(owner: Option<&str>) -> Vec<Any> {
                 project_id: "calm-otter".to_string(),
                 session: session.to_string(),
             }),
-            workspace: None,
+            workspace: "none".to_string(),
             title: None,
             runtime: String::new(),
         })

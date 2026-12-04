@@ -561,7 +561,7 @@ where
             harp: state.harp,
             engine: state.engine,
             native_id: state.native_id,
-            workspace: state.workspace.unwrap_or_else(|| "none".to_string()),
+            workspace: state.workspace,
         })
     }
 

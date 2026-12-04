@@ -71,7 +71,7 @@ pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
 pub use names::NameClaimAggregate;
 pub use projects::{
-    fold_project, removal_refused, ProjectAggregate, ProjectNameAggregate, REMOVAL_STEPS,
+    fold_project, removal_refused, ProjectAggregate, ProjectNameAggregate, RemovalStep,
 };
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
@@ -181,10 +181,10 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         // RecordEnd: IncarnationEnded supersedes it), at its page's instant.
         SessionEvent::IncarnationEnded(_) => {
             state.ended_at = Some(recorded_at);
-            lifeline::apply(state, event);
+            lifeline::apply(state, event, recorded_at);
         }
         SessionEvent::IncarnationOwed(_) | SessionEvent::RestartOwed(_) => {
-            lifeline::apply(state, event);
+            lifeline::apply(state, event, recorded_at);
         }
         // Retired (owner 2026-11-15: no stop latch): it folds to nothing.
         SessionEvent::StopOrdered(_) => {}
@@ -224,6 +224,15 @@ pub(crate) fn record<E: angzarr_embedded::markup::DomainMessage>(
     })))
 }
 
+/// The workspace axis a mint records: the one asked for, `none` when the
+/// command named none.
+fn minted_workspace(asked: &str) -> String {
+    match asked.is_empty() {
+        true => isolation_axes::Workspace::None.word().to_string(),
+        false => asked.to_string(),
+    }
+}
+
 /// What a mint records: refused when the stream is `taken` (it holds a
 /// session: its id is never reused) or the harp cannot be a
 /// name.
@@ -248,9 +257,7 @@ fn session_minted(
         started_at: mint.started_at,
         depth: mint.depth,
         owner: mint.owner.clone(),
-        // An unnamed workspace reads as none recorded, as it did when the
-        // field was optional.
-        workspace: Some(mint.workspace.clone()).filter(|axis| !axis.is_empty()),
+        workspace: minted_workspace(&mint.workspace),
         title: mint.title.clone(),
         runtime: mint.runtime.clone(),
     })

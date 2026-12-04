@@ -60,13 +60,14 @@ const AFTER_CLEAR: &str = "2222bbbb-0000-4000-8000-000000000002";
 /// The prompt a late hook's turn's end names: one no hook had reported.
 const LATE_PROMPT: &str = "1a7e1a7e-0000-4000-8000-0000001a7e00";
 
-/// The file a file tool edited, and a word of its input that must never be
-/// recorded (only the path is, through the engine's data: `claude-code.path`).
+/// The file a file tool edited, and a word of its input: the input text is
+/// recorded whole, and the path is also said through the engine's data
+/// (`claude-code.path`).
 const EDITED: &str = "/work/src/lib.rs";
 const EDIT_SECRET: &str = "OLD-TEXT-THAT-MUST-NOT-BE-KEPT";
 
 /// A file tool's call beside the batch's own: its path is said through the
-/// engine's data, nothing else of its input.
+/// engine's data.
 fn with_a_file_tool(batch: &mut Value) {
     batch["tool_calls"].as_array_mut().unwrap().push(json!({
         "tool_name": "Edit",
@@ -77,7 +78,7 @@ fn with_a_file_tool(batch: &mut Value) {
 }
 
 /// The tool call's input as the codec compacts it, its size and its digest
-/// (`sha256sum`): the input's text is never recorded.
+/// (`sha256sum`): the input's text is recorded, with both beside it.
 const TOOL_INPUT: &str = r#"{"command":"echo hi","description":"Print hi via echo"}"#;
 const TOOL_INPUT_DIGEST: &str = "fa5825175a8445f0979f1631d64a01f4bf56995b04914038c5089e8dd1a6bea3";
 /// The digest of [`TOOL_BODY`] (`sha256sum`).
@@ -489,7 +490,7 @@ fn bash_is_said_by_its_command(bash: &Value) {
     assert!(bash["extra"].get("claude-code.path").is_none(), "{bash}");
 }
 
-#[then("the session's transcript holds her prompt, the assistant's words in order, the tool call as a digest and the turn's end, each once")]
+#[then("the session's transcript holds her prompt, the assistant's words in order, the tool call with its input and a digest of its result and the turn's end, each once")]
 fn child_transcript(w: &mut World) {
     let lines = w.transcript();
     let kinds: Vec<&str> = lines.iter().map(kind_of).collect();
@@ -513,17 +514,17 @@ fn child_transcript(w: &mut World) {
     assert_eq!(tool["name"], "Bash");
     assert_eq!(count(&tool["response_bytes"]), TOOL_BODY.len() as u64);
     assert_eq!(tool["response_sha256"], TOOL_DIGEST);
-    // The input is its size and digest, never its text.
+    // The input's text is recorded, with its size and digest beside it.
+    assert_eq!(tool["input"], TOOL_INPUT);
     assert_eq!(count(&tool["input_bytes"]), TOOL_INPUT.len() as u64);
     assert_eq!(tool["input_sha256"], TOOL_INPUT_DIGEST);
-    assert!(tool.get("input").is_none(), "{tool}");
     // The file tool: its path is the engine's data and the entry's `extra`.
     let edit = &lines[5];
     assert_eq!(edit["tool"]["name"], "Edit");
     assert_eq!(edit["extra"]["claude-code.path"], EDITED, "{edit}");
     assert_eq!(
         edit["extra"].as_object().map(|e| e.len()),
-        Some(2), // the path and the result: nothing of the input but the path
+        Some(2), // the path and the result: the engine's data holds no input text
         "{edit}"
     );
     bash_is_said_by_its_command(&lines[4]);
@@ -533,10 +534,12 @@ fn child_transcript(w: &mut World) {
         "the turn's end carries no text: {turn_end:?}"
     );
     let whole = serde_json::to_string(&lines).unwrap();
-    assert!(!whole.contains(EDIT_SECRET), "the edit's text was kept");
     assert!(
-        !whole.contains("Print hi via echo") && !whole.contains("description"),
-        "the tool's input was kept"
+        edit["tool"]["input"]
+            .as_str()
+            .unwrap()
+            .contains(EDIT_SECRET),
+        "the edit's input text is recorded: {edit}"
     );
     assert!(
         !whole.contains(CHILD_REPLY),

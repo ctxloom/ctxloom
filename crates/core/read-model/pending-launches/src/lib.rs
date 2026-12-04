@@ -252,7 +252,7 @@ impl Pending {
                 place.project_id = minted.project_id;
                 place.harp = minted.harp;
                 place.engine = minted.engine;
-                place.workspace = minted.workspace;
+                place.workspace = Some(minted.workspace);
                 place.minted = true;
             }
             SessionEvent::LoadoutRecorded(recorded) => {

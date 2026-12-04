@@ -4,7 +4,7 @@
 # Step 8 U4 (texts.md §5a, D14): accepted verbatim (owner, 2026-11-16;
 # reviewed before release).
 approvals-approval-unknown = { $ask_id } is no ask that was asked; nothing was answered.
-approvals-approval-unknown-fix = List what waits with `ctxloom session approvals`.
+approvals-approval-unknown-fix = List what waits with `ctxloom session asks`.
 approvals-approval-settled = { $ask_id } is already { $how }; nothing was answered.
 approvals-option-not-offered = { $ask_id } offers { $offered }, not { $option }; nothing was answered.
 approvals-option-not-offered-fix = Answer with one of { $offered }.

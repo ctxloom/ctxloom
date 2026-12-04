@@ -146,9 +146,15 @@ impl Project {
         set: &[ResolvedProfile],
         findings: &mut Vec<library::findings::Finding>,
     ) -> BTreeMap<String, Served> {
-        let excluded: BTreeSet<&str> = set
+        // A mask names a server as `<bundle>#mcp/<name>`, the bundle in its
+        // canonical spelling; a bare name withholds it from every bundle.
+        let excluded: BTreeSet<String> = set
             .iter()
-            .flat_map(|p| p.exclude_mcp.iter().map(String::as_str))
+            .flat_map(|p| &p.exclude_mcp)
+            .map(|mask| match mask.split_once("#mcp/") {
+                Some((bundle, name)) => format!("{}#mcp/{name}", canonical_bundle(bundle)),
+                None => mask.clone(),
+            })
             .collect();
         let mut out: BTreeMap<String, Served> = BTreeMap::new();
         let mut note = |finding: library::findings::Finding| {
@@ -177,7 +183,9 @@ impl Project {
             };
             let source = catalog.source_of(entry);
             for (name, server) in &entry.bundle.mcp {
-                if excluded.contains(name.as_str()) {
+                if excluded.contains(name.as_str())
+                    || excluded.contains(&format!("{}#mcp/{name}", canonical_bundle(reference)))
+                {
                     continue;
                 }
                 match out.get(name) {
@@ -416,4 +424,11 @@ pub(crate) fn engine_error(error: EngineError) -> AppError {
             .to_string(),
         },
     }
+}
+
+/// `reference` as the library spells a bundle canonically, so two spellings
+/// of one bundle compare equal; as written where it is no reference.
+fn canonical_bundle(reference: &str) -> String {
+    library::refs::bundle_ref_and_version(reference)
+        .map_or_else(|_| reference.to_string(), |(canonical, _)| canonical)
 }

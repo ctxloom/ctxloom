@@ -31,7 +31,7 @@ impl Diagnostic for RemovedNothing {
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
     vec![Box::new(RemovedNothing {
-        command: "ctxloom session remove amber-swift-owl --yes".to_string(),
+        command: "ctxloom session remove --session amber-swift-owl --yes".to_string(),
     })]
 }
 

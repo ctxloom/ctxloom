@@ -31,7 +31,7 @@ pub fn nouns() -> Vec<Command> {
 }
 
 /// The person at `ctxloom top`'s screen answering an ask: what `session
-/// approvals answer` does.
+/// answer` does.
 struct TopAnswering<'a, A> {
     /// The daemon's caller, made when the first answer is given: `top`
     /// starts no daemon and makes no project, so nothing reaches one before.
@@ -329,7 +329,7 @@ impl Commands {
             format,
             (
                 session_cli::Asking::is_terminal(&terminal),
-                crate::interview::stood_in(&self.env),
+                crate::interview::top_terminal(&self.env),
                 self.look()?,
             ),
             out,
@@ -355,11 +355,11 @@ impl Commands {
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
             let client = crate::daemon::client(&wiring, &self.version);
             session_cli::read(&command, &client, format, out)
-        } else if session_cli::is_approvals(&command) {
+        } else if session_cli::is_asks(&command) {
             // The asks are the daemon's (step 8 U4).
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
             let caller = crate::daemon::approvals_caller(&wiring, &self.version)?;
-            session_cli::approvals(&command, &caller, format, out)
+            session_cli::asks(&command, &caller, format, out)
         } else if session_cli::is_child(&command) {
             // The child verbs are the user's writes through the daemon's
             // coordinator (slice 4 U3): this process opens no store for them.

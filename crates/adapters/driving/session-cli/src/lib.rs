@@ -8,19 +8,21 @@
 //! ctxloom session show <harp>
 //! ctxloom session title <harp> [<text>]
 //! ctxloom session keep <harp> [--undo]
-//! ctxloom session remove <harp> [--yes] [--even-if-live]  (purge)
+//! ctxloom session remove --session <harp> [--yes] [--even-if-live]  (purge)
 //! ctxloom session remove [--older-than <age>] [--all] [--yes]  (purge)
 //! ctxloom session transcript               (bare: lists)
-//! ctxloom session transcript list [<harp>] [--all]
+//! ctxloom session transcript list [--session <harp>] [--all]
 //! ctxloom session transcript show <harp>
 //! ctxloom session worktrees                (bare: lists)
-//! ctxloom session worktrees list [<harp>]
+//! ctxloom session worktrees list [--session <harp>]
 //! ctxloom session launch <owner> [--name <harp>] [--agent <a>] [--engine <e>] ["<task>"]
-//! ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>" [--id <id>]
+//! ctxloom session send --session <harp> {wake|steer|urgent|interrupt} "<text>" [--id <id>]
 //! ctxloom session clear <harp>
 //! ctxloom session close <harp>
 //! ctxloom project trust [--yes] | project trust --undo [--yes] | project list   (step 8 U1)
-//! ctxloom session approvals [<harp>] | approvals answer <ask|harp> <option> [msg]   (step 8 U4)
+//! ctxloom session asks [--session <harp>]
+//! ctxloom session answer <ask> <option> [msg]
+//! ctxloom session answer --session <harp> <option> [msg]
 //! ```
 //!
 //! The child verbs (slice 4 U3, S2, S19) are the user's: each is the session
@@ -32,7 +34,7 @@
 //!
 //! `session remove` DESTROYS a session (owner ruling 98): a plain build has
 //! no deleting verb, and `session purge` is gone. Go's `session adopt` and
-//! `approvals` arrive with S10 and S12; `session watch` waits on the
+//! the asks arrive with S10 and S12; `session watch` waits on the
 //! owner's ruling on the watch lines. `title` sets the title (S55): a
 //! harp is permanent, and the harp-changing `edit --name` is gone.
 //!
@@ -62,7 +64,7 @@ mod tui;
 
 use clap::{Args, Command, Subcommand};
 
-pub use approvals::{approvals, is_approvals};
+pub use approvals::{asks, is_asks};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CliFault, EN_US};
@@ -70,8 +72,10 @@ pub use error::{CliFault, EN_US};
 pub use run::destroy;
 pub use run::{child, is_child, is_destroy, is_read, read, run, Done, Failure};
 pub use screen::{Effect, Frame, Key, Screen};
-pub use screen_run::{drive, Display, Frames, Input, TopAnswers};
-pub use top::{needs_terminal, top, top_noun, Sort, Top, TopFeed, TopSource, Within};
+#[cfg(any(test, feature = "test-support"))]
+pub use screen_run::Frames;
+pub use screen_run::{drive, Display, Input, TopAnswers};
+pub use top::{needs_terminal, top, top_noun, Sort, Top, TopFeed, TopSource, TopTerminal, Within};
 pub use trust::{project_verbs, trust, trusted, Asking, Trust};
 pub use tui::{colour_wanted, utf8_wanted, Look};
 
@@ -114,7 +118,7 @@ pub enum SessionVerb {
     /// Destroy a session: every event of it and of its runs, its directory and its lock; its name stays taken
     #[cfg(feature = "purge")]
     #[command(
-        after_help = "Examples:\n  ctxloom session remove amber-swift-owl\n  ctxloom session remove amber-swift-owl --yes\n  ctxloom session remove --older-than 90d --yes"
+        after_help = "Examples:\n  ctxloom session remove --session amber-swift-owl\n  ctxloom session remove --session amber-swift-owl --yes\n  ctxloom session remove --older-than 90d --yes"
     )]
     Remove(RemoveArgs),
     /// The recorded conversation behind a session: list it, show it
@@ -128,7 +132,7 @@ pub enum SessionVerb {
     Launch(LaunchArgs),
     /// Send a session a message: wake (start a turn, or after the one running), steer (join the turn in flight), urgent (end the turn in flight at its next point) or interrupt (cut it now)
     #[command(
-        after_help = "Examples:\n  ctxloom session send brisk-copper-moth wake \"now check the tests too\"\n  ctxloom session send brisk-copper-moth steer \"main moved\" --id m1"
+        after_help = "Examples:\n  ctxloom session send --session brisk-copper-moth wake \"now check the tests too\"\n  ctxloom session send --session brisk-copper-moth steer \"main moved\" --id m1"
     )]
     Send(SendArgs),
     /// Start a child's conversation again, in the same session
@@ -145,44 +149,71 @@ pub enum SessionVerb {
         after_help = "Examples:\n  ctxloom session restart brisk-copper-moth\n  ctxloom session restart brisk-copper-moth --note \"the context changed\""
     )]
     Restart(RestartArgs),
-    /// The permission asks waiting for you, from the sessions your daemon runs: list them, answer one
+    /// The permission asks waiting for you, from the sessions your daemon runs
     #[command(
-        after_help = "Examples:\n  ctxloom session approvals\n  ctxloom session approvals amber-quiet-heron\n  ctxloom session approvals answer ask-tidy-wren allow-once\n  ctxloom session approvals answer brisk-copper-moth deny \"not yet\""
+        after_help = "Examples:\n  ctxloom session asks\n  ctxloom session asks --session amber-quiet-heron"
     )]
-    Approvals(Approvals),
-}
-
-/// The `session approvals` group: bare, the waiting asks listed.
-#[derive(Args, Debug)]
-#[command(args_conflicts_with_subcommands = true)]
-pub struct Approvals {
-    #[command(subcommand)]
-    pub verb: Option<ApprovalsVerb>,
-    /// Only the asks under this root session (default: every ask waiting in this project)
-    #[arg(value_name = "SESSION-NAME")]
-    pub harp: Option<String>,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum ApprovalsVerb {
-    /// Answer an ask with one of the options it offers
+    Asks(AsksArgs),
+    /// Answer a permission ask with one of the options it offers
     #[command(
-        after_help = "Examples:\n  ctxloom session approvals answer ask-tidy-wren allow-once\n  ctxloom session approvals answer brisk-copper-moth allow-always\n  ctxloom session approvals answer brisk-copper-moth deny \"not yet\""
+        after_help = "Examples:\n  ctxloom session answer ask-tidy-wren allow-once\n  ctxloom session answer --session brisk-copper-moth allow-always\n  ctxloom session answer --session brisk-copper-moth deny \"not yet\""
     )]
     Answer(AnswerArgs),
 }
 
+/// `session asks`: the waiting asks listed.
+#[derive(Args, Debug)]
+pub struct AsksArgs {
+    /// Only the asks under this root session (default: every ask waiting in this project)
+    #[arg(long = "session", value_name = "HARP")]
+    pub harp: Option<String>,
+}
+
+/// `session answer`: the ask is the positional, or the asking session is `--session`.
+///
+/// The first word is the ask when there is no `--session`, and the option when there is one; the
+/// flag, never the word's shape, says which. [`AnswerArgs::target`], [`AnswerArgs::option`] and
+/// [`AnswerArgs::message`] read the words so.
 #[derive(Args, Debug)]
 pub struct AnswerArgs {
-    /// The ask's name (ask-...), or the name of the session that asked, while one of its asks waits
-    #[arg(value_name = "ASK-OR-SESSION")]
-    pub target: String,
-    /// One of the options the ask offers: allow-once, allow-session, allow-always, deny, deny-always
-    #[arg(value_name = "OPTION")]
-    pub option: String,
+    /// Answer the one ask this session has waiting, instead of naming the ask
+    #[arg(long, value_name = "HARP")]
+    pub session: Option<String>,
+    /// The ask's name (ask-...); with --session, the option instead
+    #[arg(value_name = "ASK")]
+    first: String,
+    /// One of the options the ask offers: allow-once, allow-session, allow-always, deny, deny-always; with --session, the message instead
+    #[arg(value_name = "OPTION", required_unless_present = "session")]
+    second: Option<String>,
     /// Said to the engine with a deny (claude's asks only)
-    #[arg(value_name = "MESSAGE")]
-    pub message: Option<String>,
+    #[arg(value_name = "MESSAGE", conflicts_with = "session")]
+    third: Option<String>,
+}
+
+impl AnswerArgs {
+    /// The ask answered: the ask named, or the session's one waiting ask.
+    pub fn target(&self) -> daemon_api_client::AnswerTarget {
+        match &self.session {
+            Some(harp) => daemon_api_client::AnswerTarget::Session(harp.clone()),
+            None => daemon_api_client::AnswerTarget::Ask(self.first.clone()),
+        }
+    }
+
+    /// The option the ask is answered with.
+    pub fn option(&self) -> &str {
+        match &self.session {
+            Some(_) => &self.first,
+            None => self.second.as_deref().unwrap_or_default(),
+        }
+    }
+
+    /// What is said to the engine with it, if anything.
+    pub fn message(&self) -> Option<&str> {
+        match &self.session {
+            Some(_) => self.second.as_deref(),
+            None => self.third.as_deref(),
+        }
+    }
 }
 
 #[derive(Args, Debug)]
@@ -232,7 +263,7 @@ pub enum DeliveryWord {
 #[derive(Args, Debug)]
 pub struct SendArgs {
     /// The session's name
-    #[arg(value_name = "SESSION-NAME")]
+    #[arg(long = "session", value_name = "SESSION-NAME")]
     pub harp: String,
     /// How it reaches the session: wake, steer, urgent or interrupt
     #[arg(value_name = "DELIVERY", value_enum)]
@@ -319,7 +350,7 @@ pub struct KeepArgs {
 #[derive(Args, Debug)]
 pub struct RemoveArgs {
     /// The session's name
-    #[arg(value_name = "HARP", conflicts_with_all = ["older_than", "all"])]
+    #[arg(long = "session", value_name = "HARP", conflicts_with_all = ["older_than", "all"])]
     pub harp: Option<String>,
     /// Instead of one session, every ended session last active before this age (90d, 12w, 720h) or date (2026-01-01); without it, the configured session_purge_age (none: nothing is purged)
     #[arg(long, value_name = "AGE", conflicts_with_all = ["harp", "even_if_live"])]
@@ -353,7 +384,7 @@ pub enum TranscriptVerb {
 #[derive(Args, Debug, Default)]
 pub struct TranscriptListArgs {
     /// Restrict the listing to this session
-    #[arg(value_name = "SESSION-NAME")]
+    #[arg(long = "session", value_name = "SESSION-NAME")]
     pub harp: Option<String>,
     /// Include sessions from every project (default: the current one)
     #[arg(long)]
@@ -377,7 +408,7 @@ pub enum WorktreesVerb {
 #[derive(Args, Debug, Default)]
 pub struct WorktreesListArgs {
     /// Restrict the listing to this session
-    #[arg(value_name = "SESSION-NAME")]
+    #[arg(long = "session", value_name = "SESSION-NAME")]
     pub harp: Option<String>,
 }
 

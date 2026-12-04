@@ -429,7 +429,7 @@ fn test_a_fragment_is_masked_out_of_the_assembled_context_and_let_back_in() {
     project
         .run(&["profile", "edit", "dev", "--mask", "demo#fragments/testing"])
         .succeeds()
-        .contains("added exclude fragment: testing");
+        .contains("added exclude fragment: demo#fragments/testing");
     project.file_contains(DEV_YAML, "exclude_fragments");
     let masked = assembled(&project, "dev");
     assert!(!masked.contains("FRAGMENT-BODY-testing"), "{masked}");
@@ -443,8 +443,68 @@ fn test_a_fragment_is_masked_out_of_the_assembled_context_and_let_back_in() {
             "demo#fragments/testing",
         ])
         .succeeds()
-        .contains("removed exclude fragment: testing");
+        .contains("removed exclude fragment: demo#fragments/testing");
     assert!(assembled(&project, "dev").contains("FRAGMENT-BODY-testing"));
+}
+
+// profile.feature, `--mask` (owner ruling 2026-12-03): a mask names its bundle
+// and its item. Two bundles ship a fragment of one name; masking one's leaves
+// the other's, and unmasking brings it back.
+#[test]
+fn test_a_mask_withholds_the_fragment_of_the_named_bundle_only() {
+    let project = Project::initialized().on_gos_catalog();
+    for (bundle, body) in [("a", "BODY-FROM-A"), ("b", "BODY-FROM-B")] {
+        project.bundle(bundle);
+        project.write(
+            &format!(".ctxloom/content/bundles/v2/{bundle}/fragments/testing.md"),
+            body,
+        );
+    }
+    project.profile("dev", "a");
+    project
+        .run(&["profile", "edit", "dev", "--add-bundle", "b"])
+        .succeeds();
+    let both = assembled(&project, "dev");
+    assert!(
+        both.contains("BODY-FROM-A") && both.contains("BODY-FROM-B"),
+        "{both}"
+    );
+    project
+        .run(&["profile", "edit", "dev", "--mask", "a#fragments/testing"])
+        .succeeds();
+    let masked = assembled(&project, "dev");
+    assert!(!masked.contains("BODY-FROM-A"), "{masked}");
+    assert!(masked.contains("BODY-FROM-B"), "{masked}");
+    project
+        .run(&["profile", "edit", "dev", "--unmask", "a#fragments/testing"])
+        .succeeds();
+    let back = assembled(&project, "dev");
+    assert!(
+        back.contains("BODY-FROM-A") && back.contains("BODY-FROM-B"),
+        "{back}"
+    );
+}
+
+// `--mask` and `--unmask` check the bundle half: a bundle nobody has is
+// refused, and nothing is written.
+#[test]
+fn test_a_mask_naming_an_unknown_bundle_is_refused_and_writes_nothing() {
+    let project = demo_and_dev();
+    let before = project.tree(PROFILES);
+    for args in [
+        ["--mask", "nosuch#fragments/testing"],
+        ["--mask", "nosuch#mcp/tree-sitter"],
+        ["--unmask", "nosuch#fragments/testing"],
+        ["--unmask", "nosuch#mcp/tree-sitter"],
+    ] {
+        let mut all = vec!["profile", "edit", "dev"];
+        all.extend(args);
+        project
+            .run(&all)
+            .fails()
+            .contains("bundle not found: nosuch");
+    }
+    assert_eq!(project.tree(PROFILES), before);
 }
 
 // profile.feature: Scenario: An MCP server is masked out of the materialized
@@ -469,12 +529,12 @@ fn test_an_mcp_server_is_masked_out_of_the_registry_and_let_back_in() {
     project
         .run(&["profile", "edit", "dev", "--mask", "demo#mcp/tree-sitter"])
         .succeeds()
-        .contains("added exclude mcp: tree-sitter");
-    project.file_contains(DEV_YAML, "exclude_mcp:\n  - tree-sitter\n");
+        .contains("added exclude mcp: demo#mcp/tree-sitter");
+    project.file_contains(DEV_YAML, "exclude_mcp:\n  - demo#mcp/tree-sitter\n");
     project
         .run(&["profile", "edit", "dev", "--unmask", "demo#mcp/tree-sitter"])
         .succeeds()
-        .contains("removed exclude mcp: tree-sitter");
+        .contains("removed exclude mcp: demo#mcp/tree-sitter");
     project.file_lacks(DEV_YAML, "exclude_mcp");
 }
 
@@ -592,7 +652,7 @@ fn test_modify_names_each_change_and_leaves_the_rest_of_the_file_alone() {
     ran.succeeds();
     assert_eq!(
         ran.stdout,
-        "added parent: dev3\nadded bundle: demo2\nadded bundle: demo3\nadded exclude fragment: f1\nadded exclude fragment: f2\nadded exclude mcp: m1\nModified profile \"dev\"\n"
+        "added parent: dev3\nadded bundle: demo2\nadded bundle: demo3\nadded exclude fragment: demo#fragments/f1\nadded exclude fragment: demo#fragments/f2\nadded exclude mcp: demo#mcp/m1\nModified profile \"dev\"\n"
     );
     project.file_contains(DEV_YAML, "# my own profile");
     project.file_contains(DEV_YAML, "  - demo # the base");
@@ -613,14 +673,14 @@ fn test_modify_names_each_change_and_leaves_the_rest_of_the_file_alone() {
     ]);
     assert_eq!(
         ran.stdout,
-        "updated description\nremoved parent: dev3\nremoved bundle: demo2\nremoved exclude fragment: f1\nremoved exclude mcp: m1\nModified profile \"dev\"\n"
+        "updated description\nremoved parent: dev3\nremoved bundle: demo2\nremoved exclude fragment: demo#fragments/f1\nremoved exclude mcp: demo#mcp/m1\nModified profile \"dev\"\n"
     );
     project
         .file_contains(DEV_YAML, "# my own profile")
         .file_contains(DEV_YAML, "description: new d")
-        .file_lacks(DEV_YAML, "m1")
+        .file_lacks(DEV_YAML, "demo#mcp/m1")
         .file_lacks(DEV_YAML, "demo2")
-        .file_contains(DEV_YAML, "  - f2");
+        .file_contains(DEV_YAML, "  - demo#fragments/f2");
     project
         .run(&["profile", "edit", "dev", "--format", "json", "-d", "x"])
         .succeeds()

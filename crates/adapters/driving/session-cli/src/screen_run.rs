@@ -10,6 +10,7 @@
 //! [`BATCH`] events, before the frame is drawn, so a backlog is not replayed
 //! frame by frame. The one thing looked for on a timer is a daemon to wait for.
 
+#[cfg(any(test, feature = "test-support"))]
 use std::io::Write;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -18,7 +19,9 @@ use daemon_api_client::Backoff;
 use daemon_proto::v1;
 
 use crate::error::CliFault;
-use crate::run::{fault, wrote, Done, Failure};
+#[cfg(any(test, feature = "test-support"))]
+use crate::run::wrote;
+use crate::run::{fault, Done, Failure};
 use crate::screen::{Effect, Frame, Key, Screen};
 use crate::top::{Sort, Top, TopFeed, TopSource, Within};
 
@@ -68,6 +71,7 @@ impl Looks {
 pub enum Input {
     Key(Key),
     /// A line of the seam's input: a key's name, or the answer to a prompt.
+    #[cfg(any(test, feature = "test-support"))]
     Line(String),
     /// The terminal is now this many columns by rows.
     Resize(u16, u16),
@@ -105,6 +109,7 @@ pub trait Display {
     /// How many lines of input the loop has consumed so far. The text seam
     /// says it in every frame (`keys: <n>`), so a test that sent a key knows
     /// which frame is drawn after it was read; the real display ignores it.
+    #[cfg(any(test, feature = "test-support"))]
     fn consumed(&mut self, _lines: usize) {}
 
     /// The size of the display now, in columns and rows, where it has one
@@ -116,8 +121,7 @@ pub trait Display {
     fn draw(&mut self, frame: &Frame) -> Result<(), Failure>;
 }
 
-/// Answering an ask, as the person at the screen: the `session approvals
-/// answer` of it (the root composes it).
+/// Answering an ask, as the person at the screen: the `session answer` of it (the root composes it).
 pub trait TopAnswers {
     /// `ask` answered with `option` at once, its rule written first when
     /// the option is an `allow-always`'s; what to say of it (the rule and
@@ -171,8 +175,10 @@ pub trait TopAnswers {
 /// own clock runs `.1` seconds ahead of the system's (zero unless a
 /// test-support build says otherwise), so a scenario reads a timer of hours
 /// with no waiting.
+#[cfg(any(test, feature = "test-support"))]
 pub struct Frames<'a>(pub &'a mut dyn Write, pub i64, pub usize);
 
+#[cfg(any(test, feature = "test-support"))]
 impl Display for Frames<'_> {
     fn now(&self) -> i64 {
         system_now().saturating_add(self.1)
@@ -302,6 +308,7 @@ pub fn drive(
             // A line read is drawn for, though it changed nothing on the
             // screen, so what the seam says it consumed is always news.
             if frame.bell || text != drawn || taken != told {
+                #[cfg(any(test, feature = "test-support"))]
                 display.consumed(taken);
                 display.draw(&frame)?;
                 drawn = text;
@@ -315,6 +322,7 @@ pub fn drive(
 /// event or the seam's line) is told to the screen. Either way it was read,
 /// so the next frame is drawn though the model's text may not have changed.
 fn key_of(input: Input, screen: &mut Screen) -> Option<Key> {
+    #[cfg(any(test, feature = "test-support"))]
     let input = match input {
         Input::Line(line) => match resized(&line) {
             Some((width, height)) => Input::Resize(width, height),
@@ -328,12 +336,15 @@ fn key_of(input: Input, screen: &mut Screen) -> Option<Key> {
             screen.resize(width, height);
             None
         }
+        #[cfg(any(test, feature = "test-support"))]
         Input::Line(line) if screen.prompting() => Some(Key::Text(line)),
+        #[cfg(any(test, feature = "test-support"))]
         Input::Line(line) => Key::named(line.trim()),
     }
 }
 
 /// The size a seam line `resize <columns>x<rows>` names.
+#[cfg(any(test, feature = "test-support"))]
 fn resized(line: &str) -> Option<(u16, u16)> {
     let (width, height) = line.strip_prefix("resize ")?.trim().split_once('x')?;
     Some((width.parse().ok()?, height.parse().ok()?))

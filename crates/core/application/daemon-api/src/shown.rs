@@ -60,7 +60,7 @@ pub(crate) fn failure_of(harp: &str, child: bool, run: &RunFold) -> Option<v1::S
         TurnFailureClass::RateLimited => (
             "rate-limited",
             format!(
-                "its last turn ran into its engine's rate limit, and nothing tries it again: once the limit has reset, resume it with `ctxloom session send {harp} wake <text>`"
+                "its last turn ran into its engine's rate limit, and nothing tries it again: once the limit has reset, resume it with `ctxloom session send --session {harp} wake <text>`"
             ),
         ),
         TurnFailureClass::CredentialRefused => (

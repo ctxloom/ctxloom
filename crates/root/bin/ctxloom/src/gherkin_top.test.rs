@@ -1160,8 +1160,8 @@ fn ask_answered(w: &mut World, option: String) {
         &env,
         &[
             "session",
-            "approvals",
             "answer",
+            "--session",
             "brisk-copper-moth",
             &option,
         ],

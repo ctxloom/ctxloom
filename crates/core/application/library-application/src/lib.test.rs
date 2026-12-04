@@ -477,6 +477,32 @@ fn test_the_registered_servers_follow_the_default_agents_profiles_and_their_excl
     assert!(none.servers.is_empty());
 }
 
+// profile.feature, `--mask` (owner ruling 2026-12-03): a mask names its bundle
+// and its item, so masking `a#mcp/shared` leaves the `shared` server `b` ships.
+#[test]
+fn test_an_mcp_mask_withholds_the_server_of_the_named_bundle_only() {
+    const A: &[(&str, &str)] = &[ENVELOPE, ("mcp/shared.yaml", "command: from-a\n")];
+    const B: &[(&str, &str)] = &[ENVELOPE, ("mcp/shared.yaml", "command: from-b\n")];
+    const MASKING: &[(&str, &str)] = &[
+        ENVELOPE,
+        (
+            "profiles/dev.yaml",
+            "bundles: [a, b]\nexclude_mcp: [\"a#mcp/shared\"]\n",
+        ),
+    ];
+    let layers = ["schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    profiles: [dev]\ndefault_agent: dev\n"];
+    let library = Setup {
+        bundles: &[("a", A), ("b", B), ("project", MASKING)],
+        layers: &layers,
+        ..Setup::default()
+    }
+    .library();
+    let list = ok(library.mcp_list(&plain()));
+    assert_eq!(list.servers.len(), 1);
+    assert_eq!(list.servers[0].command, "from-b");
+    assert_eq!(list.servers[0].source, "ctxloom+local:b");
+}
+
 // companion.feature: a registered companion is listed with the program its
 // name stands for, whether that is on the PATH, and its state; nothing is
 // run to say so.

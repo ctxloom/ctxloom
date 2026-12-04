@@ -6,8 +6,7 @@
 
 use angzarr_embedded::v1::Cover;
 use approvals::{
-    fact_book, is_ask_name, ApprovalName, ApprovalsRejection, RecordApprovalWithdrawn,
-    APPROVALS_DOMAIN,
+    fact_book, ApprovalName, ApprovalsRejection, RecordApprovalWithdrawn, APPROVALS_DOMAIN,
 };
 use daemon_api_contract::{ApiRejection, Rejection};
 use daemon_ports::{Called, DaemonApi, Daemons};
@@ -33,6 +32,15 @@ pub fn ask_of(approval: &v1::Approval) -> &str {
     approval.name.rsplit('/').next().unwrap_or_default()
 }
 
+/// The ask an answer is for: named by its own id, or by the session that asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnswerTarget {
+    /// An ask's name (`ask-...`), or its full resource name, of any project.
+    Ask(String),
+    /// The harp of the asking session, while exactly one of its asks waits.
+    Session(String),
+}
+
 /// What an answer came to: the ask as the daemon has it after, and whether
 /// this call applied it.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,8 +49,7 @@ pub struct Answered {
     pub applied: bool,
 }
 
-/// The user's approvals verbs (`session approvals`, `session approvals
-/// answer`), as the CLI calls them.
+/// The user's approvals verbs (`session asks`, `session answer`), as the CLI calls them.
 #[allow(async_fn_in_trait)]
 pub trait ApprovalAnswers {
     /// This project's waiting asks; under the root `root` (a harp) only,
@@ -52,9 +59,8 @@ pub trait ApprovalAnswers {
         root: Option<&str>,
     ) -> Result<v1::ListApprovalsResponse, CallError>;
 
-    /// The waiting ask `word` names: an ask's name, or the asking session's
-    /// harp while exactly one of its asks waits.
-    async fn approval(&self, word: &str) -> Result<v1::Approval, CallError>;
+    /// The waiting ask `target` names.
+    async fn approval(&self, target: &AnswerTarget) -> Result<v1::Approval, CallError>;
 
     /// `approval` answered with `option` and `message`.
     async fn answer(
@@ -86,7 +92,7 @@ impl<D: Daemons> Caller<D> {
         .await
     }
 
-    /// `session approvals [<harp>]`: this project's waiting asks, under the
+    /// `session asks [--session <harp>]`: this project's waiting asks, under the
     /// root session `root` names when it names one.
     pub async fn list_approvals(
         &self,
@@ -112,10 +118,18 @@ impl<D: Daemons> Caller<D> {
         on_daemon!(self, |api| api.list_approvals(request.clone()).await)
     }
 
-    /// The ask `word` names: an ask's own name (`ask-...`), its full
-    /// resource name (`projects/{p}/approvals/{ask}`, of any project), or the
-    /// harp of the session that asked while exactly one of its asks waits.
-    pub async fn approval(&self, word: &str) -> Result<v1::Approval, CallError> {
+    /// The ask `target` names: an ask's own name (`ask-...`) or full resource name
+    /// (`projects/{p}/approvals/{ask}`, of any project), or the session that asked, by its harp,
+    /// while exactly one of its asks waits. The kind is the caller's; the text is never read to
+    /// tell them apart.
+    pub async fn approval(&self, target: &AnswerTarget) -> Result<v1::Approval, CallError> {
+        match target {
+            AnswerTarget::Ask(word) => self.ask_named(word).await,
+            AnswerTarget::Session(harp) => self.ask_of_session(harp).await,
+        }
+    }
+
+    async fn ask_named(&self, word: &str) -> Result<v1::Approval, CallError> {
         if let Some(name) = ApprovalName::parse(word) {
             let name = name.to_string();
             return on_daemon!(self, |api| self.got_named(api, &name).await);
@@ -127,8 +141,16 @@ impl<D: Daemons> Caller<D> {
                 },
             )));
         }
-        if is_ask_name(word) {
-            return on_daemon!(self, |api| self.got(api, word).await);
+        on_daemon!(self, |api| self.got(api, word).await)
+    }
+
+    async fn ask_of_session(&self, word: &str) -> Result<v1::Approval, CallError> {
+        if self.is_anywhere() {
+            return Err(CallError::Refused(Rejection::Api(
+                ApiRejection::ApprovalNeedsProject {
+                    word: word.to_string(),
+                },
+            )));
         }
         let child = self.target(word)?.to_string();
         let listed = self.list_approvals(None).await?;
@@ -153,7 +175,7 @@ impl<D: Daemons> Caller<D> {
         }
     }
 
-    /// `session approvals answer`: `approval` answered with `option` (and
+    /// `session answer`: `approval` answered with `option` (and
     /// `message`, a claude deny's). The daemon keys it by an id minted once
     /// per call, the same on the retry on a new daemon, so the retry is one
     /// answer; a settled ask, or an option it does not offer, is refused by
@@ -255,8 +277,8 @@ impl<D: Daemons> ApprovalAnswers for Caller<D> {
         Caller::list_approvals(self, root).await
     }
 
-    async fn approval(&self, word: &str) -> Result<v1::Approval, CallError> {
-        Caller::approval(self, word).await
+    async fn approval(&self, target: &AnswerTarget) -> Result<v1::Approval, CallError> {
+        Caller::approval(self, target).await
     }
 
     async fn answer(

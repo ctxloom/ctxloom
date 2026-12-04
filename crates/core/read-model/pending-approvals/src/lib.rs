@@ -1,7 +1,7 @@
 //! The pending approvals (step 8 U4): a read model a projector folds from
 //! the approvals streams, one row per ask: what it asks to run, the options
 //! it offers, where it stands (`waiting`, `answered`, `expired`,
-//! `withdrawn`) and when it was asked. `session approvals` lists the asks
+//! `withdrawn`) and when it was asked. `session asks` lists the asks
 //! of a project (under the ROOT's project, Q-A), the approval tool's wait
 //! reads an ask until it is settled, and a `HandleSync` naming
 //! `pending-approvals` is answered the stream's ask as a `ctxloom.v1.Approval`.

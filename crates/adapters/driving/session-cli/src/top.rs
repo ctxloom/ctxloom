@@ -232,38 +232,65 @@ impl Top {
     }
 }
 
-/// The screen: the seam's frames on `out`, or the person's terminal.
-fn screen(
+/// The terminal `top` draws on.
+///
+/// The person's own is always there. The scripted one, a terminal a test
+/// stands in (frames as plain text, keys named a line each on stdin), is
+/// compiled only into a test build: the shipped binary cannot reach it
+/// (`seam_is_compiled_only_for_tests` holds each item of it behind the gate).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TopTerminal {
+    Real,
+    /// Frames as plain text on the output, keys named a line each on stdin.
+    #[cfg(any(test, feature = "test-support"))]
+    Scripted,
+}
+
+/// The scripted terminal: frames as plain text on `out`, keys named a line
+/// each on stdin.
+#[cfg(any(test, feature = "test-support"))]
+fn scripted(
     command: &Top,
     source: &dyn TopSource,
     answers: &dyn crate::screen_run::TopAnswers,
-    (stood_in, look): (bool, crate::tui::Look),
+    look: crate::tui::Look,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{mpsc::channel, Arc};
+    use std::sync::mpsc::channel;
 
     use crate::screen_run::{drive, Frames, Input};
 
-    if stood_in {
-        let (send, keys) = channel();
-        // Keys are named one a line; a thread of its own, since the loop
-        // never waits on them.
-        std::thread::spawn(move || {
-            for line in std::io::stdin().lines().map_while(Result::ok) {
-                if send.send(Input::Line(line)).is_err() {
-                    return;
-                }
+    let (send, keys) = channel();
+    // Keys are named one a line; a thread of its own, since the loop
+    // never waits on them.
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if send.send(Input::Line(line)).is_err() {
+                return;
             }
-        });
-        return drive(
-            command,
-            source,
-            answers,
-            &keys,
-            &mut Frames(out, look.ahead, 0),
-        );
-    }
+        }
+    });
+    drive(
+        command,
+        source,
+        answers,
+        &keys,
+        &mut Frames(out, look.ahead, 0),
+    )
+}
+
+/// The screen on the person's own terminal.
+fn on_terminal(
+    command: &Top,
+    source: &dyn TopSource,
+    answers: &dyn crate::screen_run::TopAnswers,
+    look: crate::tui::Look,
+) -> Result<Done, Failure> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    use crate::screen_run::drive;
+
     let stop = Arc::new(AtomicBool::new(false));
     let keys = crate::tui::keys(&stop);
     let mut terminal = crate::tui::Tui::take(look)?;
@@ -419,21 +446,25 @@ fn said_as_changes(snapshot: v1::TopSnapshot, out: &mut dyn Write) -> Result<(),
 
 /// Run `top` on `source`: its lines to `out`, until the watch ends; at a
 /// terminal, the screen. A person at the screen answers asks through
-/// `answers`; `stood_in` is a terminal a test stands in (frames as plain
-/// text, keys named a line each on stdin); `look` is how a real terminal is drawn
+/// `answers`; `terminal` is the terminal drawn on (a test may stand one in);
+/// `look` is how a real terminal is drawn
 /// (colour, icon; the json stream and the seam never use it).
 pub fn top(
     command: &Top,
     source: &dyn TopSource,
     answers: &dyn crate::screen_run::TopAnswers,
     format: Format,
-    (terminal, stood_in, look): (bool, bool, crate::tui::Look),
+    (at_terminal, terminal, look): (bool, TopTerminal, crate::tui::Look),
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     if format == Format::Text {
-        needs_terminal(format, terminal).map_err(fault)?;
+        needs_terminal(format, at_terminal).map_err(fault)?;
         command.usage()?;
-        return screen(command, source, answers, (stood_in, look), out);
+        return match terminal {
+            TopTerminal::Real => on_terminal(command, source, answers, look),
+            #[cfg(any(test, feature = "test-support"))]
+            TopTerminal::Scripted => scripted(command, source, answers, look, out),
+        };
     }
     command.usage()?;
     let sort = Sort::of(command.sort.as_deref())?;

@@ -102,20 +102,21 @@ When ctxloom sets it, it is a name ctxloom owns: a
 an `engines.claude-code.env` entry for `MCP_TOOL_TIMEOUT` is not applied, and the run says so. A terminal
 session asks at its own terminal and is never given it.
 
-## Answering an ask: `session approvals`
+## Answering an ask: `session asks`
 
 A child or a one-shot has nobody at its terminal, so when its engine's rules
 say "ask", the ask is put to you through the daemon, and the engine waits.
 List the waiting asks, from any terminal in the project:
 
-    ctxloom session approvals [<harp>]
+    ctxloom session asks [--session <harp>]
 
 Each ask is listed under the root of its session tree, with its name
 (`ask-<two words>`), the tool and an excerpt of its input, and the options it
 offers. Answer it by its name, or by the asking session's harp while that
 session has exactly one ask waiting:
 
-    ctxloom session approvals answer <ask|harp> <option> ["<message>"]
+    ctxloom session answer <ask> <option> ["<message>"]
+    ctxloom session answer --session <harp> <option> ["<message>"]
 
 Only you answer: ctxloom gives agents no tool that answers an ask. A claude
 ask offers four options, built by ctxloom from the rule the ask implies, the
@@ -129,7 +130,7 @@ Write, Edit, MultiEdit and NotebookEdit):
   itself stores the rule, in the repo's `.claude/settings.local.json`
   (repo-wide, not per agent), from the answer ctxloom gives it; ctxloom writes
   no config and asks nothing before it answers, in `ctxloom top` (key `3`) or
-  in `session approvals answer`. opencode has no `allow-always`.
+  in `session answer`. opencode has no `allow-always`.
 - `deny`: do not run it. A message, when you give one, is said to the model.
 
 Any other tool's ask offers `allow-once` and `deny` alone. An answer to an

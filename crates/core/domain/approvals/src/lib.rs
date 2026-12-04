@@ -52,9 +52,7 @@ pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;
 pub use rejection::{ApprovalsRejection, EN_US};
-pub use root::{
-    ask_key, ask_name, ask_root, fact_book, is_ask_name, name_root, ApprovalName, ASK_PREFIX,
-};
+pub use root::{ask_key, ask_name, ask_root, fact_book, name_root, ApprovalName, ASK_PREFIX};
 pub use state::{Ask, Status, APPROVALS_DOMAIN, APPROVAL_NAMES_DOMAIN};
 
 #[cfg(test)]

@@ -123,7 +123,15 @@ fn test_removing_a_session_warns_that_its_held_facts_go_with_it() {
     let env = ended();
     let name = name_of(&env, HARP);
     let held = hold(&env, &name, 3);
-    let ran = env.run(&["session", "remove", HARP, "--yes", "--format", "json"]);
+    let ran = env.run(&[
+        "session",
+        "remove",
+        "--session",
+        HARP,
+        "--yes",
+        "--format",
+        "json",
+    ]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     let warning = warned(&ran, "sessions-application-destroys-held")
         .unwrap_or_else(|| panic!("no held-facts warning: {}", ran.said()));
@@ -141,7 +149,7 @@ fn test_a_removal_report_warns_of_the_held_facts_and_keeps_them() {
     let env = ended();
     let name = name_of(&env, HARP);
     let held = hold(&env, &name, 2);
-    let ran = env.run(&["session", "remove", HARP, "--format", "json"]);
+    let ran = env.run(&["session", "remove", "--session", HARP, "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert!(
         warned(&ran, "sessions-application-destroys-held").is_some(),

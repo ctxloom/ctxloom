@@ -54,6 +54,23 @@ pub fn stood_in(_: &EnvSnapshot) -> bool {
     false
 }
 
+/// The terminal `top` draws on: the tests' stand-in where one is asked for,
+/// else the person's own.
+#[cfg(feature = "test-support")]
+pub fn top_terminal(env: &EnvSnapshot) -> session_cli::TopTerminal {
+    if stood_in(env) {
+        session_cli::TopTerminal::Scripted
+    } else {
+        session_cli::TopTerminal::Real
+    }
+}
+
+/// The shipped binary draws on the person's own terminal only.
+#[cfg(not(feature = "test-support"))]
+pub fn top_terminal(_: &EnvSnapshot) -> session_cli::TopTerminal {
+    session_cli::TopTerminal::Real
+}
+
 impl StdTerminal {
     // Reads the process's own terminal, which a unit test cannot be given;
     // the acceptance tests stand one in and answer on standard input.

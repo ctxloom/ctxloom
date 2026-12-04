@@ -14,7 +14,7 @@ session-cli-top-needs-terminal-fix = Use --format json for a stream of JSON line
 session-cli-top-session-unknown = { $name }: this project has no such session
 session-cli-already-closed = { $harp } was already closed: the close changed nothing
 
-# What `session approvals` and `trust` say in text (step 8, texts.md §6):
+# What `session asks` and `trust` say in text (step 8, texts.md §6):
 # accepted verbatim (owner, 2026-11-16; reviewed before release).
 session-cli-approvals-label-allow-once = Allow once
 session-cli-approvals-label-allow-session = Allow { $rule } for the rest of this session
@@ -24,7 +24,7 @@ session-cli-approvals-none-waiting = no ask is waiting
 session-cli-approvals-asks = { $child } asks to run { $tool }: { $input }
 session-cli-approvals-ask-under = ask { $ask }, under { $root }
 session-cli-approvals-ask-under-until = ask { $ask }, under { $root }, denied at { $when } unless answered
-session-cli-approvals-answer-with = answer: ctxloom session approvals answer { $ask } <option> ["<message>"]
+session-cli-approvals-answer-with = answer: ctxloom session answer { $ask } <option> ["<message>"]
 session-cli-approvals-answered = { $ask }: answered { $option }
 session-cli-trust-trusted = { $name }: trusted
 session-cli-trust-not-trusted = { $name }: not trusted

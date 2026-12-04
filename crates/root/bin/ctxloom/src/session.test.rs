@@ -444,7 +444,7 @@ fn test_keep_marks_the_listing_and_undo_releases_it() {
     assert_eq!(kept.code, 0, "{}", kept.said());
     let listed = rows(&home.run(&["session", "list", "--ended", "--all", "--format", "json"]));
     assert_eq!(row(&listed, HARP)["kept"], true);
-    let removal = home.run(&["session", "remove", HARP, "--yes"]);
+    let removal = home.run(&["session", "remove", "--session", HARP, "--yes"]);
     assert_ne!(removal.code, 0, "{}", removal.said());
     assert!(
         said(&removal).contains("ctxloom session keep amber-swift-owl --undo"),
@@ -455,7 +455,7 @@ fn test_keep_marks_the_listing_and_undo_releases_it() {
     assert_eq!(home.run(&["session", "keep", HARP, "--undo"]).code, 0);
     let listed = rows(&home.run(&["session", "list", "--ended", "--all", "--format", "json"]));
     assert!(row(&listed, HARP).get("kept").is_none());
-    let removal = home.run(&["session", "remove", HARP, "--yes"]);
+    let removal = home.run(&["session", "remove", "--session", HARP, "--yes"]);
     assert_eq!(removal.code, 0, "{}", removal.said());
     assert!(!files::exists(home.native_file(HARP)));
 }
@@ -478,12 +478,12 @@ fn test_remove_reports_before_it_removes() {
     }
     let home = Home::new();
     home.finished(HARP);
-    let ran = home.run(&["session", "remove", HARP]);
+    let ran = home.run(&["session", "remove", "--session", HARP]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     let all = said(&ran);
     assert!(all.contains("removed nothing"), "{all}");
     assert!(
-        all.contains("ctxloom session remove amber-swift-owl --yes"),
+        all.contains("ctxloom session remove --session amber-swift-owl --yes"),
         "{all}"
     );
     assert!(files::exists(home.native_file(HARP)));
@@ -501,7 +501,7 @@ fn test_remove_yes_takes_the_index_entry_and_the_transcript_and_leaves_the_outpu
     let home = Home::new();
     home.finished(HARP);
     let essence = home.leave_summary(HARP);
-    let ran = home.run(&["session", "remove", HARP, "--yes"]);
+    let ran = home.run(&["session", "remove", "--session", HARP, "--yes"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert!(!files::exists(home.native_file(HARP)));
     assert!(files::exists(&essence), "the output dir is the human's");
@@ -532,7 +532,7 @@ fn test_remove_yes_destroys_the_whole_session_its_directory_lock_and_events() {
         ],
     );
     files::put(home.session_dir(HARP).join("notes.md"), "authored\n");
-    let ran = home.run(&["session", "remove", HARP, "--yes"]);
+    let ran = home.run(&["session", "remove", "--session", HARP, "--yes"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert!(
         !files::exists(home.session_dir(HARP)),
@@ -590,7 +590,13 @@ fn test_remove_within_the_retention_is_refused() {
             "native/history.jsonl",
         ],
     );
-    let ran = home.run(&["session", "remove", "brisk-copper-moth", "--yes"]);
+    let ran = home.run(&[
+        "session",
+        "remove",
+        "--session",
+        "brisk-copper-moth",
+        "--yes",
+    ]);
     assert_ne!(ran.code, 0, "{}", ran.said());
     assert!(said(&ran).contains("retention"), "{}", ran.said());
     assert!(files::exists(home.native_file("brisk-copper-moth")));
@@ -616,7 +622,7 @@ fn test_remove_of_a_session_the_lock_cannot_prove_dead_is_refused_and_the_escape
             "native/history.jsonl",
         ],
     );
-    let ran = home.run(&["session", "remove", HARP, "--yes"]);
+    let ran = home.run(&["session", "remove", "--session", HARP, "--yes"]);
     assert_ne!(ran.code, 0, "{}", ran.said());
     assert!(
         said(&ran).contains("cannot be proven dead"),
@@ -624,12 +630,20 @@ fn test_remove_of_a_session_the_lock_cannot_prove_dead_is_refused_and_the_escape
         ran.said()
     );
     assert!(
-        said(&ran).contains("ctxloom session remove amber-swift-owl --yes --even-if-live"),
+        said(&ran)
+            .contains("ctxloom session remove --session amber-swift-owl --yes --even-if-live"),
         "{}",
         ran.said()
     );
     assert!(files::exists(home.native_file(HARP)));
-    let anyway = home.run(&["session", "remove", HARP, "--yes", "--even-if-live"]);
+    let anyway = home.run(&[
+        "session",
+        "remove",
+        "--session",
+        HARP,
+        "--yes",
+        "--even-if-live",
+    ]);
     assert_eq!(anyway.code, 0, "{}", anyway.said());
     assert!(!files::exists(home.native_file(HARP)));
 }
@@ -661,7 +675,7 @@ fn test_a_session_with_no_captured_transcript_is_still_named() {
 #[test]
 fn test_the_transcript_listing_of_an_unknown_harp_fails() {
     let home = Home::new();
-    let ran = home.run(&["session", "transcript", "list", "no-such-harp"]);
+    let ran = home.run(&["session", "transcript", "list", "--session", "no-such-harp"]);
     assert_ne!(ran.code, 0, "{}", ran.said());
     assert!(said(&ran).contains("no-such-harp"), "{}", ran.said());
 }

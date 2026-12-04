@@ -29,7 +29,7 @@ fn the_listing_and_the_trust_lines_are_said_as_before() {
             ask: t("ask-tidy-wren")
         }
         .said(),
-        r#"answer: ctxloom session approvals answer ask-tidy-wren <option> ["<message>"]"#
+        r#"answer: ctxloom session answer ask-tidy-wren <option> ["<message>"]"#
     );
     assert_eq!(
         Text::LabelAllowAlways {

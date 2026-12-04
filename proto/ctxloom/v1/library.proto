@@ -2009,9 +2009,11 @@ message Profile {
   repeated string bundles = 5 [(google.api.field_behavior) = OPTIONAL];
   // FULL.
   map<string, string> variables = 6 [(google.api.field_behavior) = OPTIONAL];
-  // Fragment names it leaves out of what its bundles give (`--mask`).
+  // The fragments it leaves out of what its bundles give (`--mask`), each
+  // `<bundle>#fragments/<name>`; a bare name leaves that name out of every bundle.
   repeated string exclude_fragments = 7 [(google.api.field_behavior) = OPTIONAL];
-  // was: exclude_mcp.
+  // The MCP servers it leaves out, each `<bundle>#mcp/<name>`; a bare name leaves
+  // that name out of every bundle. was: exclude_mcp.
   repeated string exclude_mcp_servers = 8 [(google.api.field_behavior) = OPTIONAL];
   // OUTPUT_ONLY: a default profile, printed true or false (OQ-7).
   optional bool default = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -2217,13 +2219,15 @@ message UpdateProfileRequest {
   repeated string add_bundles = 5 [(google.api.field_behavior) = OPTIONAL];
   // The bundles taken out (`--remove-bundle`).
   repeated string remove_bundles = 6 [(google.api.field_behavior) = OPTIONAL];
-  // The fragments it leaves out (`--mask`).
+  // The fragments it leaves out (`--mask`), each `<bundle>#fragments/<name>`;
+  // the bundle must exist, or the update is refused.
   repeated string exclude_fragments = 7 [(google.api.field_behavior) = OPTIONAL];
-  // The fragments no longer left out (`--unmask`).
+  // The fragments no longer left out (`--unmask`), as `--mask` names them.
   repeated string include_fragments = 8 [(google.api.field_behavior) = OPTIONAL];
-  // The MCP servers it leaves out (`--exclude-mcp`).
+  // The MCP servers it leaves out (`--mask`), each `<bundle>#mcp/<name>`; the
+  // bundle must exist, or the update is refused.
   repeated string exclude_mcp_servers = 9 [(google.api.field_behavior) = OPTIONAL];
-  // The MCP servers no longer left out (`--include-mcp`).
+  // The MCP servers no longer left out (`--unmask`), as `--mask` names them.
   repeated string include_mcp_servers = 10 [(google.api.field_behavior) = OPTIONAL];
   // The client's id for this write (AIP-155), sent again unchanged on the one
   // retry (API Q13).

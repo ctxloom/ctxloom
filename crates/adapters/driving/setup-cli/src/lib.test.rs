@@ -2106,7 +2106,7 @@ fn init_prompt_says_what_reading_it_noticed_with_its_remedy() {
         assert_eq!(String::from_utf8(out).unwrap(), format!("{INTERVIEW}\n"));
         assert!(r.err.contains("a-notice has no ask waiting"), "{}", r.err);
         assert!(
-            r.err.contains("ctxloom session approvals"),
+            r.err.contains("ctxloom session asks"),
             "the remedy: {}",
             r.err
         );

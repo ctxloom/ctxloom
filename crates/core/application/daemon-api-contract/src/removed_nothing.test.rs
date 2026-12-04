@@ -7,11 +7,11 @@ use super::RemovedNothing;
 #[test]
 fn test_removed_nothing_is_a_daemon_api_contract_diagnostic_naming_the_command() {
     let nothing = RemovedNothing {
-        command: "ctxloom session remove h --yes".to_string(),
+        command: "ctxloom session remove --session h --yes".to_string(),
     };
     assert_eq!(nothing.code(), "daemon-api-contract-removed-nothing");
     assert_eq!(
         nothing.to_string(),
-        "daemon-api-contract-removed-nothing command=\"ctxloom session remove h --yes\""
+        "daemon-api-contract-removed-nothing command=\"ctxloom session remove --session h --yes\""
     );
 }

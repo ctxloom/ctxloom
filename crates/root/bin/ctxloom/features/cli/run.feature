@@ -286,7 +286,7 @@ Feature: run — assembling a project's context and handing it to an engine
     runs on it, so the distiller sees the item and nothing of the project's
     guidance. With no server it has no approval prompt either (owner,
     2026-11-16): an ask its engine's permissions make is never routed to
-    `session approvals`, and claude's headless default denies it.
+    `session asks`, and claude's headless default denies it.
 
     Scenario: A dry run with no context composes nothing the profile would have given
       # new: owner OD-38 (2026-11-13)

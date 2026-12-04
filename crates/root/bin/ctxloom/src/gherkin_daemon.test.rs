@@ -4118,6 +4118,7 @@ fn child_cleared(w: &mut World) {
         &[
             "session",
             "send",
+            "--session",
             "brisk-copper-moth",
             "wake",
             "after the clear",
@@ -4380,7 +4381,7 @@ fn session_write(w: &World) -> Written {
     } else if let Some(rest) = line.split("session remove ").nth(1) {
         Written::Removal(
             rest.split_whitespace()
-                .next()
+                .find(|word| *word != "--session")
                 .unwrap_or_default()
                 .to_string(),
         )
@@ -7448,10 +7449,12 @@ fn ask_input(tool: &str, text: &str) -> Value {
     }
 }
 
-/// The waiting asks `session approvals [<root>]` lists now.
+/// The waiting asks `session asks [--session <root>]` lists now.
 fn waiting_asks(w: &World, root: Option<&str>) -> Vec<Value> {
-    let mut args = vec!["session", "approvals"];
-    args.extend(root);
+    let mut args = vec!["session", "asks"];
+    if let Some(root) = root {
+        args.extend(["--session", root]);
+    }
     args.extend(["--format", "json"]);
     let ran = run_now(w, &args);
     assert_eq!(ran.code, 0, "{}", ran.said());
@@ -7481,7 +7484,7 @@ fn ask_of_session(w: &mut World, me: &str, beside: Option<&str>, tool: &str, tex
     let waiting = |w: &World| match beside {
         None => waiting_asks(w, None).len(),
         Some(name) => {
-            let ran = run_in_beside(w, name, &["session", "approvals", "--format", "json"]);
+            let ran = run_in_beside(w, name, &["session", "asks", "--format", "json"]);
             assert_eq!(ran.code, 0, "{}", ran.said());
             ran.json()["approvals"].as_array().map_or(0, Vec::len)
         }
@@ -9137,7 +9140,14 @@ fn write_at_once(w: &mut World, first: String, second: String, file: String) {
     for child in [&first, &second] {
         let sent = run_now(
             w,
-            &["session", "send", child, "wake", &format!("write {file}")],
+            &[
+                "session",
+                "send",
+                "--session",
+                child,
+                "wake",
+                &format!("write {file}"),
+            ],
         );
         assert_eq!(sent.code, 0, "{}", sent.said());
     }
@@ -9222,7 +9232,19 @@ fn session_sent_a_wake(w: &mut World, harp: String, id: String, text: String) {
     w.seed();
     run_now(w, &["session", "show", &harp]);
     watch_session(w, &harp);
-    let ran = run_now(w, &["session", "send", &harp, "wake", &text, "--id", &id]);
+    let ran = run_now(
+        w,
+        &[
+            "session",
+            "send",
+            "--session",
+            &harp,
+            "wake",
+            &text,
+            "--id",
+            &id,
+        ],
+    );
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 
@@ -9433,8 +9455,7 @@ fn no_daemon_serving(w: &mut World) {
 fn terminal_shown_no_line(w: &mut World) {
     let session = session_ran(w);
     assert!(
-        !session.stderr.contains("session approvals answer")
-            && !session.stderr.contains("asks to run"),
+        !session.stderr.contains("session answer") && !session.stderr.contains("asks to run"),
         "{}",
         session.said()
     );

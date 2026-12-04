@@ -33,7 +33,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
   already done, so the caller retries the whole sequence after a failure and
   it converges at the first step not done. It is one mechanism, used by:
 
-    session remove <harp>              the session's directory
+    session remove --session <harp>              the session's directory
                                        (`projects/<id>/sessions/<harp>` in the
                                        home; its lock is beside it, in
                                        `locks/`) renamed to trash, then the purge, then
@@ -366,7 +366,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
 
       Examples:
         | command                                                      |
-        | ctxloom session remove amber-swift-owl --yes --even-if-live |
+        | ctxloom session remove --session amber-swift-owl --yes --even-if-live |
 
     Scenario: A write killed after staging leaves nothing staged once the next daemon starts
       # new: S50, staging is swept at a daemon's start; the trash is not.
@@ -414,7 +414,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
 
       Examples:
         | between                                          | command                                                    | outcome                                                                         |
-        | after the session's directory moved to trash, before the purge | ctxloom session remove amber-swift-owl --yes --even-if-live | nothing lists "amber-swift-owl", its streams are purged and no trash is left    |
+        | after the session's directory moved to trash, before the purge | ctxloom session remove --session amber-swift-owl --yes --even-if-live | nothing lists "amber-swift-owl", its streams are purged and no trash is left    |
 
     Scenario Outline: Another tool's files are written in steps that converge, whichever step is killed
       # new: the foreign-file writers (step 10 U10).

@@ -42,7 +42,7 @@ syntax = "proto3";
 //                                         (new with the rework: harps are
 //                                         permanent, S42; RenameSession goes)
 //   session keep <harp> [--undo]          sessions.SetKept          session-index
-//   session send <harp> <delivery> <text>  SendMessage (RPC, below)  sessions.SendMessage, served
+//   session send --session <harp> <delivery> <text>  SendMessage (RPC, below)  sessions.SendMessage, served
 //   session clear <harp>                  sessions.ClearChild       session-index
 //   session close <harp>                  CloseSession (RPC, below) sessions.CloseSession, served
 //   session stop <harp>                   StopSession (RPC, below)  runs.RequestStop, served
@@ -50,7 +50,7 @@ syntax = "proto3";
 //                                         latch, owner 2026-11-15)
 //   session launch <owner> ...            sessions.LaunchChild      session-index
 //                                         (after CreateHandOff)
-//   session approvals answer <ask> <opt>  AnswerApproval (RPC, below) approvals.AnswerApproval, served
+//   session answer <ask> <opt>  AnswerApproval (RPC, below) approvals.AnswerApproval, served
 //   trust                                 trust.GrantTrust          trust-index
 //   trust --undo                          trust.RevokeTrust         trust-index
 //   a one-shot's signal (API Q11)         runs.RequestStop          (Handle)
@@ -313,7 +313,7 @@ service Ctxloom {
   rpc GetApproval(GetApprovalRequest) returns (Approval) {
     option (google.api.method_signature) = "name";
   }
-  // `session approvals`: the asks under a project's root sessions, oldest
+  // `session asks`: the asks under a project's root sessions, oldest
   // first.
   rpc ListApprovals(ListApprovalsRequest) returns (ListApprovalsResponse) {
     option (google.api.method_signature) = "parent";
@@ -323,7 +323,7 @@ service Ctxloom {
   // the approval's `expire_time` plus a margin, never `within`'s read
   // deadline.
   rpc WaitApproval(WaitApprovalRequest) returns (Approval);
-  // `session approvals answer`, `top`'s digits: an ask answered with one of
+  // `session answer`, `top`'s digits: an ask answered with one of
   // its options. A settled ask, or an option it does not offer, is refused by
   // the approvals domain. Additive proto extension, owner ruling 2026-11-30.
   rpc AnswerApproval(AnswerApprovalRequest) returns (AnswerApprovalResponse) {
@@ -1281,7 +1281,7 @@ message Session {
   SessionGrant grant = 20;
   // `GetSession` only: how its latest run's last turn failed, or how the run
   // failed to start (step 9, owner ruling 2026-11-17); unset when neither
-  // did. Nothing tries such a turn again: `session send <harp> wake` does.
+  // did. Nothing tries such a turn again: `session send --session <harp> wake` does.
   SessionFailure last_failure = 21;
   // `GetSession` only: how its latest run's last turn was cut on purpose,
   // when that is how it ended: one line, who and why. Unset otherwise.
@@ -1596,9 +1596,9 @@ message SessionRunIsEnded {
   string harp = 1;
 }
 
-// `session remove <harp> [--even-if-live] [--yes]`.
+// `session remove --session <harp> [--even-if-live] [--yes]`.
 message DeleteSessionRequest {
-  // One session (`session remove <harp>`); the age form is `SweepSessions`.
+  // One session (`session remove --session <harp>`); the age form is `SweepSessions`.
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Session"];
   // Destroy a session whose lock does not prove it ended (`--even-if-live`):
   // the daemon judges by the session's lock. It reaches no worktree.
@@ -2714,7 +2714,7 @@ message RunEvent {
 
 // One choice an approval offers (approvals.v1.ApprovalOption, rendered).
 message ApprovalOption {
-  // The word `session approvals answer` takes: `allow-once`,
+  // The word `session answer` takes: `allow-once`,
   // `allow-session`, `allow-always`, `deny`, `deny-always` (Q2).
   string id = 1;
   // `allow_once`, `allow_session`, `allow_always`, `reject_once`,
@@ -2778,7 +2778,7 @@ message Approval {
   reserved "agent";
 }
 
-// `session approvals answer`.
+// `session answer`.
 message AnswerApprovalRequest {
   // The ask, `projects/{project}/approvals/{approval}`.
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Approval"];
@@ -2825,7 +2825,7 @@ message GetApprovalRequest {
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Approval"];
 }
 
-// `session approvals [--waiting]`.
+// `session asks [--waiting]`.
 message ListApprovalsRequest {
   // The parent whose Approval resources to list.
   string parent = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).child_type = "ctxloom.dev/Approval"];

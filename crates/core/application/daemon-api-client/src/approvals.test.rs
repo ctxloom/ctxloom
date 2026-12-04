@@ -224,15 +224,53 @@ async fn the_listing_is_this_projects_waiting_asks_under_a_root_named_by_its_har
     );
 }
 
+fn ask(word: &str) -> AnswerTarget {
+    AnswerTarget::Ask(word.to_string())
+}
+
+fn session(harp: &str) -> AnswerTarget {
+    AnswerTarget::Session(harp.to_string())
+}
+
+// An ask target is an ask id and a session target is a harp, whatever the text looks like: the
+// kind is the caller's, never read from the text's shape.
+#[tokio::test]
+async fn a_target_kind_is_taken_as_given_not_guessed_from_the_text() {
+    let (caller, seen) = user();
+    // A harp-shaped word given as an ASK is asked for as an ask (the daemon refuses it), and
+    // never looked up as a session.
+    caller.approval(&ask("brisk-copper-moth")).await.unwrap();
+    assert_eq!(
+        seen.lock().unwrap().asked,
+        ["get projects/calm-quiet-heron/approvals/brisk-copper-moth"]
+    );
+    // An ask-shaped word given as a SESSION is looked up as a session: it never reaches `get`.
+    seen.lock().unwrap().asked.clear();
+    let _ = caller.approval(&session("ask-tidy-wren")).await;
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .asked
+            .iter()
+            .any(|call| call.starts_with("get ")),
+        "{:?}",
+        seen.lock().unwrap().asked
+    );
+}
+
 #[tokio::test]
 async fn an_ask_is_named_by_its_name_or_by_its_harp_while_one_waits() {
     let (caller, seen) = user();
-    caller.approval("ask-tidy-wren").await.unwrap();
+    caller.approval(&ask("ask-tidy-wren")).await.unwrap();
     assert_eq!(
         seen.lock().unwrap().asked,
         ["get projects/calm-quiet-heron/approvals/ask-tidy-wren"]
     );
-    let none = caller.approval("brisk-copper-moth").await.unwrap_err();
+    let none = caller
+        .approval(&session("brisk-copper-moth"))
+        .await
+        .unwrap_err();
     assert_eq!(
         api_refusal(none),
         ApiRejection::ApprovalNoneWaiting {
@@ -243,13 +281,19 @@ async fn an_ask_is_named_by_its_name_or_by_its_harp_while_one_waits() {
         waiting("ask-a-b", CHILD_NAME),
         waiting("ask-c-d", ROOT_NAME),
     ];
-    let one = caller.approval("brisk-copper-moth").await.unwrap();
+    let one = caller
+        .approval(&session("brisk-copper-moth"))
+        .await
+        .unwrap();
     assert_eq!(one.name, "projects/calm-quiet-heron/approvals/ask-a-b");
     seen.lock()
         .unwrap()
         .listed
         .push(waiting("ask-e-f", CHILD_NAME));
-    let two = caller.approval("brisk-copper-moth").await.unwrap_err();
+    let two = caller
+        .approval(&session("brisk-copper-moth"))
+        .await
+        .unwrap_err();
     assert_eq!(
         api_refusal(two),
         ApiRejection::ApprovalAmbiguous {
@@ -440,7 +484,7 @@ async fn the_answers_port_reads_through_the_daemon() {
     ApprovalAnswers::list_approvals(&caller, None)
         .await
         .unwrap();
-    let got = ApprovalAnswers::approval(&caller, "ask-tidy-wren")
+    let got = ApprovalAnswers::approval(&caller, &ask("ask-tidy-wren"))
         .await
         .unwrap();
     assert_eq!(
@@ -473,12 +517,9 @@ const OTHER: &str = "projects/stipulate-unmade-pedicure";
 async fn an_ask_of_another_project_is_named_by_its_full_name_and_read_there() {
     let (caller, seen) = user();
     let name = format!("{OTHER}/approvals/ask-broken-pursuit");
-    let got = caller.approval(&name).await.unwrap();
+    let got = caller.approval(&ask(&name)).await.unwrap();
     assert_eq!(got.name, name);
     assert_eq!(seen.lock().unwrap().asked, [format!("get {name}")]);
-    // A name of no shape is still refused as one.
-    let bad = caller.approval("projects/x/approvals").await.unwrap_err();
-    assert!(matches!(api_refusal(bad), ApiRejection::NameInvalid { .. }));
 }
 
 fn anywhere() -> (Caller<Reached>, Arc<Mutex<Seen>>) {
@@ -491,7 +532,7 @@ fn anywhere() -> (Caller<Reached>, Arc<Mutex<Seen>>) {
 async fn an_ask_is_named_in_full_from_a_directory_in_no_project() {
     let (caller, seen) = anywhere();
     let name = format!("{OTHER}/approvals/ask-broken-pursuit");
-    let got = caller.approval(&name).await.unwrap();
+    let got = caller.approval(&ask(&name)).await.unwrap();
     assert_eq!(got.name, name);
     assert_eq!(seen.lock().unwrap().asked, [format!("get {name}")]);
 }
@@ -499,8 +540,9 @@ async fn an_ask_is_named_in_full_from_a_directory_in_no_project() {
 #[tokio::test]
 async fn a_bare_ask_name_or_a_harp_outside_a_project_is_refused_naming_the_full_name() {
     let (caller, seen) = anywhere();
-    for word in ["ask-broken-pursuit", "brisk-copper-moth"] {
-        let refused = caller.approval(word).await.unwrap_err();
+    for target in [ask("ask-broken-pursuit"), session("brisk-copper-moth")] {
+        let (AnswerTarget::Ask(word) | AnswerTarget::Session(word)) = &target;
+        let refused = caller.approval(&target).await.unwrap_err();
         assert!(
             matches!(
                 api_refusal(refused),

@@ -7,7 +7,7 @@
 #   Left out: the `session remove` Rule (retired: `session remove`
 #   is the one destroyer, cli/session_purge.feature) and the `session adopt`
 #   Rule (dropped: it repaired transcripts a Go defect orphaned).
-#   Left out: the `session approvals` Rule (Go's coordinator's, readable
+#   Left out: the `session asks` Rule (Go's coordinator's, readable
 #   only): the contract is cli/session_approvals.feature.
 # Ported from journeys/j001200_recall.feature (its empty search, the last scenario of the reading Rule)
 
@@ -42,15 +42,15 @@ Feature: session — the record of what your assistant did, and the tools to pru
     ctxloom session title <harp> <title>
     ctxloom session keep <harp> [--undo]
     ctxloom session pause|resume|stop <harp>
-    ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>"
+    ctxloom session send --session <harp> {wake|steer|urgent|interrupt} "<text>"
     ctxloom session list <word>... [--state live|ended|unknown] [--ended] [--oneshots]
     ctxloom session transcript              (bare: lists)
-    ctxloom session transcript list [<harp>]
+    ctxloom session transcript list [--session <harp>]
     ctxloom session transcript show <harp>
     ctxloom session transcript watch <harp>
     ctxloom session worktrees               (bare: lists)
-    ctxloom session worktrees list [<harp>]
-    ctxloom session remove <harp> | --older-than <age> [--yes]
+    ctxloom session worktrees list [--session <harp>]
+    ctxloom session remove --session <harp> | --older-than <age> [--yes]
 
   Rule: Reading the record touches nothing
 
@@ -270,7 +270,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
 
     Scenario: The harp is a positional, and an unknown one fails
       Given an initialized ctxloom project
-      When I run "ctxloom session transcript list no-such-harp"
+      When I run "ctxloom session transcript list --session no-such-harp"
       Then the command fails
       And the output contains "no-such-harp"
 
@@ -394,7 +394,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
       And a session "amber-swift-owl" that is running
       When Alice asks it a question:
         """
-        ctxloom session send amber-swift-owl wake "which migration path?"
+        ctxloom session send --session amber-swift-owl wake "which migration path?"
         """
       Then the command succeeds without waiting for the answer
       And the session's answer, when it comes, quotes "which migration path?"

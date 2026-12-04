@@ -124,6 +124,24 @@ impl Project {
         Ok(())
     }
 
+    /// A mask is a bundle and an item (`<bundle>#fragments/<name>` or
+    /// `<bundle>#mcp/<name>`); the bundle is one the catalog holds.
+    fn require_mask_bundle(&self, mask: &str) -> Result<(), AppError> {
+        let bundle = mask
+            .split_once('#')
+            .filter(|(bundle, selector)| {
+                !bundle.is_empty()
+                    && ["fragments/", "mcp/"]
+                        .iter()
+                        .any(|kind| selector.strip_prefix(kind).is_some_and(|n| !n.is_empty()))
+            })
+            .map(|(bundle, _)| bundle)
+            .ok_or_else(|| WriteError::MaskReference {
+                got: mask.to_string(),
+            })?;
+        self.bundle(bundle).map(|_| ())
+    }
+
     /// The plan over a bundle that may not be there yet: the project's own is
     /// made the first time. Whether it has to be claimed.
     fn plan_for_profile(&self, bundle: &str) -> Result<(Plan, bool), AppError> {
@@ -223,6 +241,15 @@ impl Project {
         let found = self.find_profile(name)?;
         for parent in &edit.add_parents {
             self.require_parent(parent)?;
+        }
+        for mask in edit
+            .exclude_fragments
+            .iter()
+            .chain(&edit.include_fragments)
+            .chain(&edit.exclude_mcp)
+            .chain(&edit.include_mcp)
+        {
+            self.require_mask_bundle(mask)?;
         }
         let mut plan = self.plan_of(&found.bundle)?;
         let path = profile_path(&found.name);

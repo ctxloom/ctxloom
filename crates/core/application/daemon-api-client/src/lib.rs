@@ -32,7 +32,7 @@ mod trust;
 mod waker;
 
 pub use ::runs::{LaunchFinding, RunRejection};
-pub use approvals::{ask_of, settled_of, Answered, ApprovalAnswers};
+pub use approvals::{ask_of, settled_of, AnswerTarget, Answered, ApprovalAnswers};
 pub use backoff::Backoff;
 pub use caller::{
     delivery_of, launch_lock_name, AgentDescriptions, Caller, ChildWrites, Launch, ProjectResolver,

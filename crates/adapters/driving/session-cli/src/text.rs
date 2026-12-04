@@ -1,4 +1,4 @@
-//! The words `session approvals` and `trust` say in text (step 8, the owner's
+//! The words `session asks` and `trust` say in text (step 8, the owner's
 //! ruling after U4): each a message of this crate's en-US catalog, its id the
 //! full code, filled from its args. The layout around them (an option's
 //! padded id, a setting's `path: value` line) stays the code's; every word a
@@ -30,7 +30,7 @@ pub enum Text {
     LabelAllowAlways { rule: String },
     /// A claude ask's `deny`.
     LabelDeny,
-    /// `session approvals` with nothing waiting.
+    /// `session asks` with nothing waiting.
     NoneWaiting,
     /// An ask's first line: who asks to run what.
     Asks {

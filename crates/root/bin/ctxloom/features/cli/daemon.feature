@@ -179,7 +179,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom session list                |
         | ctxloom session show amber-swift-owl |
         | ctxloom session transcript list     |
-        | ctxloom session transcript list amber-swift-owl |
+        | ctxloom session transcript list --session amber-swift-owl |
         | ctxloom bundle list                 |
         | ctxloom bundle fragment list               |
         | ctxloom context assemble            |
@@ -252,7 +252,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
 
       Examples:
         | write                                                          |
-        | ctxloom session remove amber-swift-owl --yes                   |
+        | ctxloom session remove --session amber-swift-owl --yes                   |
         | ctxloom deps upgrade --yes                                     |
         | ctxloom init --bare                                                   |
         | ctxloom project materialize --to out --yes                         |
@@ -653,7 +653,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
 
       Examples:
         | write                                                       |
-        | ctxloom session send brisk-copper-moth wake "check the tests" |
+        | ctxloom session send --session brisk-copper-moth wake "check the tests" |
         | ctxloom session close brisk-copper-moth                     |
         | ctxloom session keep brisk-copper-moth                      |
         | ctxloom session title brisk-copper-moth "the auth refactor" |
@@ -774,9 +774,9 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
 
       Examples:
         | command                                                 | code |
-        | ctxloom session remove amber-swift-owl                  | 0    |
-        | ctxloom session remove amber-swift-owl --detailed-exitcode | 17 |
-        | ctxloom session remove nobody-ever-ran --detailed-exitcode | 48 |
+        | ctxloom session remove --session amber-swift-owl                  | 0    |
+        | ctxloom session remove --session amber-swift-owl --detailed-exitcode | 17 |
+        | ctxloom session remove --session nobody-ever-ran --detailed-exitcode | 48 |
 
     @purge
     Scenario: At her terminal, the CLI asks Alice the preview's confirmation, and applies her answer
@@ -785,7 +785,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       And a finished session "amber-swift-owl" whose transcript retention has passed
       When Alice removes it at her terminal, and answers yes when asked:
         """
-        ctxloom session remove amber-swift-owl
+        ctxloom session remove --session amber-swift-owl
         """
       Then the daemon's confirmation was asked at her terminal, and the session is gone
       And the removal was previewed first, and applied with her answer and the preview's tag

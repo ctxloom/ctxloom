@@ -35,11 +35,6 @@ pub fn ask_name(words: &str) -> String {
     format!("{ASK_PREFIX}{words}")
 }
 
-/// Whether `word` names an ask (it begins `ask-`), not a session.
-pub fn is_ask_name(word: &str) -> bool {
-    word.starts_with(ASK_PREFIX)
-}
-
 /// An approval's resource name, `projects/{project}/approvals/{ask}`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ApprovalName {

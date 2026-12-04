@@ -90,10 +90,7 @@ fn test_help_long_form_works_at_noun_verb_and_nested_depth_hidden_verbs_included
         (&["daemon", "--help"], "ctxloom daemon"),
         // `daemon resolve` is hidden.
         (&["daemon", "resolve", "--help"], "ctxloom daemon resolve"),
-        (
-            &["session", "approvals", "answer", "--help"],
-            "ctxloom session approvals answer",
-        ),
+        (&["session", "answer", "--help"], "ctxloom session answer"),
         (&["test", "sample", "--help"], "ctxloom test sample"),
     ] {
         let ran = run(args);

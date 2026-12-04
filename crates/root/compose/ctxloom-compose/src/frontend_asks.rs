@@ -11,7 +11,7 @@ use daemon_proto::v1;
 
 /// The listing of every waiting ask of the project of the session `session`
 /// (`projects/{project}/sessions/{harp}`), whatever its root: the ones a
-/// bare `session approvals` lists. A one-shot is its own root and a
+/// bare `session asks` lists. A one-shot is its own root and a
 /// sibling session's children have another, and a TUI's human answers
 /// them all. None for a name of another shape.
 pub fn project_listing(session: &str) -> Option<v1::ListApprovalsRequest> {

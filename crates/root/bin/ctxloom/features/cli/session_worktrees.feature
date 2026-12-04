@@ -27,7 +27,7 @@ Feature: session worktrees - the scratch checkouts a session left behind
       Then the command succeeds
       When I run "ctxloom session worktrees list"
       Then the command succeeds
-      When I run "ctxloom session worktrees list amber-swift-owl"
+      When I run "ctxloom session worktrees list --session amber-swift-owl"
       Then the command succeeds
 
     Scenario: The scratch worktrees are listed before anything is removed
@@ -50,7 +50,7 @@ Feature: session worktrees - the scratch checkouts a session left behind
       And session "teal-running-wren" left a scratch worktree of its own
       And a session "slate-unproven-vole" nothing can prove the liveness of
       And session "slate-unproven-vole" left a scratch worktree of its own
-      When I run "ctxloom session remove amber-quiet-heron --yes"
+      When I run "ctxloom session remove --session amber-quiet-heron --yes"
       Then the command succeeds
       And the machine-written bulk of "amber-quiet-heron" is gone
       And the machine-written bulk of "teal-running-wren" is still there
@@ -66,7 +66,7 @@ Feature: session worktrees - the scratch checkouts a session left behind
       Given a finished session "amber-quiet-heron" whose transcript retention has passed
       And session "amber-quiet-heron" left a clean scratch worktree
       And session "amber-quiet-heron" left a scratch worktree holding uncommitted work
-      When I run "ctxloom session remove amber-quiet-heron --yes"
+      When I run "ctxloom session remove --session amber-quiet-heron --yes"
       Then the command fails
       And the output reports "worktrees.worktrees[worktree=wip].verdict" as "spared"
       And the uncommitted work is still there, spared in place
@@ -79,7 +79,7 @@ Feature: session worktrees - the scratch checkouts a session left behind
       # substitution: the verb is `session remove` (`session worktrees purge` is retired).
       Given a session "teal-running-wren" that is still running
       And session "teal-running-wren" left a clean scratch worktree
-      When I run "ctxloom session remove teal-running-wren --yes"
+      When I run "ctxloom session remove --session teal-running-wren --yes"
       Then no worktree of "teal-running-wren" is removed, and ctxloom says it could prove nothing safe
 
     # A missing lock never reads as a free one.
@@ -88,7 +88,7 @@ Feature: session worktrees - the scratch checkouts a session left behind
       # substitution: the verb is `session remove` (`session worktrees purge` is retired).
       Given a session "slate-unproven-vole" nothing can prove the liveness of
       And session "slate-unproven-vole" left a clean scratch worktree
-      When I run "ctxloom session remove slate-unproven-vole --yes"
+      When I run "ctxloom session remove --session slate-unproven-vole --yes"
       Then no worktree of "slate-unproven-vole" is removed, and ctxloom says it could prove nothing safe
 
     # Worktrees outside the sessions root are never listed and never purged.
@@ -98,5 +98,5 @@ Feature: session worktrees - the scratch checkouts a session left behind
       Given a finished session "amber-quiet-heron" whose transcript retention has passed
       And session "amber-quiet-heron" left a clean scratch worktree
       And a long-lived worktree "stale-feature" of her own, outside the sessions root, with unmerged work
-      When I run "ctxloom session remove amber-quiet-heron --yes"
+      When I run "ctxloom session remove --session amber-quiet-heron --yes"
       Then her own long-lived worktree is untouched and was never listed

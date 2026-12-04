@@ -109,7 +109,7 @@ pub enum Removed {
 /// an age: the `purge` build's verb).
 #[allow(async_fn_in_trait)]
 pub trait SessionRemovals {
-    /// `session remove <harp>`: this project's session removed whole or not
+    /// `session remove --session <harp>`: this project's session removed whole or not
     /// at all; without `yes` its plan.
     async fn delete_session(
         &self,
@@ -118,7 +118,7 @@ pub trait SessionRemovals {
         even_if_live: bool,
     ) -> Result<Removed, CallError>;
 
-    /// `session remove <harp>` at a terminal (step 10c U11): the apply of
+    /// `session remove --session <harp>` at a terminal (step 10c U11): the apply of
     /// the preview tagged `etag`, with the person's `answers` to its needs.
     async fn apply_removal(
         &self,

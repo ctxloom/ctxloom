@@ -487,7 +487,16 @@ mod writes_asked {
                 patch.exclude_mcp_servers,
                 patch.include_mcp_servers,
             ],
-            [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"], ["h"]]
+            [
+                ["a"],
+                ["b"],
+                ["c"],
+                ["d"],
+                ["demo#fragments/e"],
+                ["demo#fragments/f"],
+                ["demo#mcp/g"],
+                ["demo#mcp/h"],
+            ]
         );
     }
 

@@ -769,7 +769,7 @@ fn run() -> Command {
             Arg::new("agent")
                 .long("agent")
                 .value_name("NAME")
-                .help("Run a named local agent binding (excludes -p/-f/-t)"),
+                .help("Run a named local agent binding (excludes --profile, --fragment and --tag)"),
         )
         .arg(
             Arg::new("workspace")
@@ -781,7 +781,7 @@ fn run() -> Command {
             Arg::new("no-context")
                 .long("no-context")
                 .action(ArgAction::SetTrue)
-                .help("Hand the engine no context and no MCP server (its hooks stay); excludes -p/-f/-t"),
+                .help("Hand the engine no context and no MCP server (its hooks stay); excludes --profile, --fragment and --tag"),
         )
         .arg(
             Arg::new("title")

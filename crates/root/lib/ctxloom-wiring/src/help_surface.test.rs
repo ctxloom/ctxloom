@@ -1,7 +1,9 @@
 //! The help surface: the names the November vocabulary rulings and the
-//! 2026-12-03 CLI rulings give the command line, and the absence of every
-//! name they replace. Each test walks the whole command tree the binary
-//! serves, so a flag spelled the old way anywhere fails it.
+//! 2026-12-03 CLI rulings give the command line, and the absence of the names
+//! they replace on the commands each test lists (`assert_flags`). Three tests
+//! walk the whole command tree: the one alias of `remove`, and the help words
+//! `backend` and `-p/-f/-t`. A retired name on a command no test lists is not
+//! caught here.
 
 use super::*;
 
@@ -347,6 +349,18 @@ fn test_no_help_text_says_backend() {
         assert!(
             !text.to_lowercase().contains("backend"),
             "`ctxloom {at}` says backend: {text}"
+        );
+    }
+}
+
+/// `run` takes `-p` and `-t` and no short for `--fragment`: a help text that
+/// speaks of "-p/-f/-t" names a flag that is not there.
+#[test]
+fn test_no_help_text_cites_a_short_flag_run_does_not_take() {
+    for (at, text) in words(&tree()) {
+        assert!(
+            !text.contains("-p/-f/-t"),
+            "`ctxloom {at}` cites short flags that are not all there: {text}"
         );
     }
 }

@@ -352,7 +352,8 @@ service Ctxloom {
 
   // (-- region bundles: `projects/{project}/bundles/{bundle}` and the other
   // Bundle patterns (origin is in the name, OQ-4) --)
-  // `bundle show` (FULL) and `bundle view` (CONTENT).
+  // `bundle show` (FULL) and `bundle show <bundle>#<path>` of a path no item
+  // kind serves (CONTENT).
   rpc GetBundle(GetBundleRequest) returns (Bundle) {
     option (google.api.method_signature) = "name";
   }

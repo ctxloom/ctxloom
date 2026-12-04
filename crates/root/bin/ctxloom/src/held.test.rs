@@ -19,7 +19,7 @@ use crate::tests::files;
 
 const HARP: &str = "amber-swift-owl";
 const NEWER: &str = "v99.0.0-abcdef0";
-const MARKER: &str = "held-facts";
+const CHECK: &str = "held-facts";
 
 /// A home with an ended session, its lock free, past its retention.
 fn ended() -> Env {
@@ -108,8 +108,8 @@ fn held_row(env: &Env) -> Value {
         .as_array()
         .expect("checks")
         .iter()
-        .find(|c| c["check"] == MARKER)
-        .unwrap_or_else(|| panic!("no {MARKER} row: {}", ran.said()))
+        .find(|c| c["check"] == CHECK)
+        .unwrap_or_else(|| panic!("no {CHECK} row: {}", ran.said()))
         .clone()
 }
 

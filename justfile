@@ -210,9 +210,9 @@ _extract-plain-binary log rc:
 # Idempotent: a file already as it should be is left alone and said so. One
 # line per action. One ctxloom version runs at a time (owner, OD-62): the
 # changed binary is put BESIDE the installed one, the NEW binary stops the
-# home's daemon with a PLAIN `ctxloom daemon stop` (it ends nothing the daemon
-# hosts and leaves every frontend, a live session, running: the next daemon
-# adopts their leases), the old daemon's process is confirmed exited, and
+# home's daemon with a PLAIN `ctxloom daemon stop` (refused while the daemon
+# hosts runs, and it leaves every frontend, a live session, running: the next
+# daemon adopts their leases), the old daemon's process is confirmed exited, and
 # only then is the new binary renamed into place (atomic) and its own
 # daemon started (`daemon ensure`: it replaces an idle older daemon that a
 # surviving session started in between). A daemon that

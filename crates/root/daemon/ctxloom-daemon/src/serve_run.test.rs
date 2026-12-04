@@ -289,6 +289,61 @@ fn a_second_drain_asking_none_shortens_the_hand_over_and_the_log_says_so() {
     });
 }
 
+/// A one-shot host whose runs are threads that live until the test says
+/// (`release`), standing in for a hosted run the loop cannot end by itself.
+struct ParkedRuns {
+    release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+}
+
+impl daemon_application::OneShotHost for ParkedRuns {
+    fn host(
+        &self,
+        _: daemon_application::HostRequest,
+        _: daemon_application::Told,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        let release = self.release.lock().unwrap().take()?;
+        Some(std::thread::spawn(move || {
+            let _ = release.recv();
+        }))
+    }
+}
+
+// A plain stop is accepted while the daemon hosts nothing, but a run can be
+// hosted between that check and the loop taking the stop. The loop must then
+// end what it hosts and exit, not outlive an answered stop for as long as the
+// run lives: here the run is hosted, then the plain stop (`--even-if-live`
+// not asked) is taken, and the run ends only when the loop says it is ending
+// what it hosts.
+#[test]
+fn a_run_hosted_when_a_plain_stop_is_taken_is_ended_and_the_daemon_exits_in_time() {
+    runtime().block_on(async {
+        let (kept, _) = lines();
+        let (ended, run_ended) = std::sync::mpsc::channel();
+        let sink = Arc::clone(&kept);
+        let say: Say = Arc::new(Mutex::new(Box::new(move |line: &str| {
+            sink.lock().unwrap().push(line.to_string());
+            if line == "asked to stop even if live: ending what it hosts" {
+                let _ = ended.send(());
+            }
+        })));
+        let pace = pace(Duration::from_secs(3600));
+        let mut world = Loop::new(pace, say).await;
+        let one_shots = Arc::new(daemon_application::OneShots::new(Box::new(ParkedRuns {
+            release: Mutex::new(Some(run_ended)),
+        })));
+        world.launcher = world.launcher.hosting_one_shots(Arc::clone(&one_shots));
+        one_shots.start(daemon_application::HostRequest::default());
+        assert_eq!(world.launcher.hosting(), 1, "a run is hosted");
+        world.shared.stop(false);
+        world.run(pace, &no_lifeline()).await.expect("exited");
+        assert!(
+            said(&kept, "asked to stop even if live: ending what it hosts"),
+            "{:?}",
+            kept.lock().unwrap()
+        );
+    });
+}
+
 // A daemon whose test is gone (its lifeline file missing) ends what it hosts
 // and exits at once, whatever its idle time.
 #[test]

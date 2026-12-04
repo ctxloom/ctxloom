@@ -87,6 +87,9 @@ run "$daemon_pid" 48
 grep -q "^FAIL install: " "$tmp/err" || fail "a refused stop said FAIL: $(cat "$tmp/err")"
 grep -q "not replaced" "$tmp/err" || fail "the binary kept said: $(cat "$tmp/err")"
 grep -q "hosts runs (children or one-shots)" "$tmp/err" || fail "the runs said: $(cat "$tmp/err")"
+# The same exit is a STALLED daemon's refusal (it holds the store and does not
+# answer its health check), so the fix names both causes, not only the runs.
+grep -q "does not answer its health check" "$tmp/err" || fail "the stalled daemon said: $(cat "$tmp/err")"
 kill -0 "$daemon_pid" 2>/dev/null || fail "a refused stop ended the daemon"
 
 # Any other failed stop refuses the install too.

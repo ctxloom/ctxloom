@@ -55,7 +55,7 @@ impl Calls for Scripted {
     fn admit(&self, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
         self.admitted.lock().unwrap().push(caller.cloned());
         match &self.version {
-            Some(version) => daemon_api::admit(version, caller),
+            Some(version) => daemon_api::admit(version, caller).map(|_| ()),
             None => Ok(()),
         }
     }
@@ -665,6 +665,44 @@ async fn a_client_of_another_version_is_refused_before_its_use_case() {
         .into_inner();
     assert_eq!(answered.context, "a");
     assert_eq!(*calls.assembled.lock().unwrap(), 1);
+}
+
+// A session's MCP server of an OLDER version than the daemon's (one that
+// outlived a reinstall and restart) is answered over the wire, its use case
+// run; a NEWER one is refused with the typed `ClientVersionMismatch`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_older_sessions_mcp_server_is_answered_and_a_newer_one_refused() {
+    let calls = Arc::new(Scripted {
+        version: Some("v0.2.0-abc".to_string()),
+        ..Scripted::default()
+    });
+    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    let assemble = |version: &str| {
+        with_bearer(
+            v1::AssembleContextRequest {
+                fragments: vec!["a".to_string()],
+                caller: Some(caller_of(version)),
+                ..v1::AssembleContextRequest::default()
+            },
+            BEARER,
+        )
+    };
+    let answered = client
+        .assemble_context(assemble("v0.1.0-old"))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(answered.context, "a");
+    let status = client
+        .assemble_context(assemble("v0.3.0-new"))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), Code::FailedPrecondition);
+    assert_eq!(
+        *calls.assembled.lock().unwrap(),
+        1,
+        "only the older one ran"
+    );
 }
 
 // A read by name carries no caller, and the edge asks nothing of its

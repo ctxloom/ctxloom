@@ -136,7 +136,7 @@ pub enum Effect {
         delivery: String,
         text: String,
     },
-    /// `session rename`: `session` (its full name) given `title`.
+    /// `session title`: `session` (its full name) given `title`.
     Title {
         session: String,
         title: String,
@@ -148,7 +148,7 @@ pub enum Effect {
         agent: String,
         description: String,
     },
-    /// `session retitle`: the titler writes `session`'s title again.
+    /// `session title`: the titler writes `session`'s title again.
     Retitle {
         session: String,
     },

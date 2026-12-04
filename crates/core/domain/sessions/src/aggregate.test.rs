@@ -678,7 +678,7 @@ fn title(text: &str) -> crate::SetSessionTitle {
     }
 }
 
-// S55 (owner, 2026-11-12, slice 2): `session rename` sets the title; the
+// S55 (owner, 2026-11-12, slice 2): `session title` sets the title; the
 // harp, the name and every place keyed by them stay as they were.
 #[test]
 fn a_title_is_recorded_and_the_harp_and_places_are_untouched() {

@@ -82,7 +82,7 @@ impl Failure {
 pub fn is_read(session: &Session) -> bool {
     matches!(
         &session.verb,
-        None | Some(SessionVerb::List(_) | SessionVerb::Search(_) | SessionVerb::Show(_))
+        None | Some(SessionVerb::List(_) | SessionVerb::Show(_))
     ) || matches!(&session.verb, Some(SessionVerb::Transcript(_)))
 }
 
@@ -155,8 +155,7 @@ pub fn is_child(session: &Session) -> bool {
                 | SessionVerb::Stop(_)
                 | SessionVerb::Restart(_)
                 | SessionVerb::Keep(_)
-                | SessionVerb::Rename(_)
-                | SessionVerb::Retitle(_)
+                | SessionVerb::Title(_)
         )
     )
 }
@@ -305,28 +304,27 @@ fn own_write<W: ChildWrites>(
             })?;
             Ok(Some(Done::default()))
         }
-        Some(SessionVerb::Retitle(args)) => {
+        Some(SessionVerb::Title(args)) => {
             let harp = harp_of(&args.harp);
-            runtime
-                .block_on(writes.retitle(&args.harp))
-                .map_err(call_failure)?;
-            wrote(match format {
-                Format::Text => writeln!(
-                    out,
-                    "{harp}: retitle requested; the titler's answer replaces its title"
-                ),
-                _ => write_json(out, &RetitleDoc::new(harp)),
-            })?;
-            Ok(Some(Done::default()))
-        }
-        Some(SessionVerb::Rename(args)) => {
+            let Some(title) = &args.text else {
+                runtime
+                    .block_on(writes.retitle(&args.harp))
+                    .map_err(call_failure)?;
+                wrote(match format {
+                    Format::Text => writeln!(
+                        out,
+                        "{harp}: retitle requested; the titler's answer replaces its title"
+                    ),
+                    _ => write_json(out, &RetitleDoc::new(harp)),
+                })?;
+                return Ok(Some(Done::default()));
+            };
             let written = runtime
-                .block_on(writes.title(&args.harp, &args.title))
+                .block_on(writes.title(&args.harp, title))
                 .map_err(call_failure)?;
-            let harp = harp_of(&args.harp);
             wrote(match format {
-                Format::Text => writeln!(out, "{harp}: titled {:?}", args.title),
-                _ => write_json(out, &TitleDoc::new(harp, &args.title, written.applied)),
+                Format::Text => writeln!(out, "{harp}: titled {title:?}"),
+                _ => write_json(out, &TitleDoc::new(harp, title, written.applied)),
             })?;
             Ok(Some(Done::default()))
         }
@@ -382,20 +380,6 @@ pub fn read<R: SessionReads>(
     runtime.block_on(async {
         match &session.verb {
             Some(SessionVerb::List(args)) => list(reads, args, format, out).await,
-            Some(SessionVerb::Search(args)) => {
-                let state = api_state(args.state.as_ref())?;
-                let found = reads
-                    .search_sessions(
-                        args.words.clone(),
-                        args.all,
-                        state,
-                        args.oneshots,
-                        args.ended,
-                    )
-                    .await
-                    .map_err(call_failure)?;
-                listing(&found, format, out)
-            }
             Some(SessionVerb::Show(args)) => {
                 let shown = reads
                     .get_session(&args.harp, args.verbose)
@@ -531,7 +515,7 @@ async fn execute<S: WorktreeUse>(
 ) -> Result<Done, Failure> {
     match &session.verb {
         // The daemon's: `read` runs them.
-        None | Some(SessionVerb::List(_) | SessionVerb::Search(_) | SessionVerb::Show(_)) => {
+        None | Some(SessionVerb::List(_) | SessionVerb::Show(_)) => {
             unreachable!("a read is the daemon's: session_cli::read")
         }
         // The daemon's: `destroy` runs them.
@@ -553,8 +537,7 @@ async fn execute<S: WorktreeUse>(
             | SessionVerb::Stop(_)
             | SessionVerb::Restart(_)
             | SessionVerb::Keep(_)
-            | SessionVerb::Rename(_)
-            | SessionVerb::Retitle(_),
+            | SessionVerb::Title(_),
         ) => unreachable!("a child verb is the daemon's: session_cli::child"),
         Some(SessionVerb::Approvals(_)) => {
             unreachable!("the asks are the daemon's: session_cli::approvals")
@@ -596,10 +579,23 @@ async fn list<R: SessionReads>(
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     let state = api_state(args.state.as_ref())?;
-    let listed = reads
-        .list_sessions(args.all, state, args.oneshots, args.ended)
-        .await
-        .map_err(call_failure)?;
+    // Words ask for the sessions that match them all; none, every session.
+    let listed = if args.query.is_empty() {
+        reads
+            .list_sessions(args.all, state, args.oneshots, args.ended)
+            .await
+    } else {
+        reads
+            .search_sessions(
+                args.query.clone(),
+                args.all,
+                state,
+                args.oneshots,
+                args.ended,
+            )
+            .await
+    }
+    .map_err(call_failure)?;
     listing(&listed, format, out)
 }
 

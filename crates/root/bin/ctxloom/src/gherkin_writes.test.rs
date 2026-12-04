@@ -103,7 +103,7 @@ fn words(line: &str) -> Vec<String> {
 
 /// The verbs that write.
 const WRITE_VERBS: [&str; 10] = [
-    "create", "remove", "edit", "set", "export", "import", "move", "add", "distill", "rename",
+    "create", "remove", "edit", "set", "export", "import", "move", "add", "distill", "title",
 ];
 
 /// Whether `line` is a write: a verb that writes, or `project clean`.
@@ -134,7 +134,7 @@ fn is_setup_write(line: &str) -> bool {
     (first("deps") && (second("pull") || second("upgrade")))
         || first("init") && !second("prompt")
         || first("project") && second("materialize")
-        || first("session") && (second("keep") || second("rename"))
+        || first("session") && (second("keep") || second("title"))
 }
 
 /// Whether `line` takes something out of, or changes a file in, the tree:

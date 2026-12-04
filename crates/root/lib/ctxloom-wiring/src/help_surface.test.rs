@@ -228,6 +228,24 @@ fn test_session_worktrees_lists_and_purges_nothing() {
     assert_eq!(verbs, ["list"]);
 }
 
+// cli-ux-review F2 (accepted): one list and one title verb. `session list`
+// takes the words `search` took, and `session title <harp> [TEXT]` sets the
+// title (with text) or has the titler write it again (without).
+#[test]
+fn test_sessions_have_one_list_and_one_title_verb() {
+    let root = tree();
+    for gone in ["session search", "session rename", "session retitle"] {
+        assert!(at(&root, gone).is_none(), "`ctxloom {gone}` still exists");
+    }
+    assert_flags(
+        &root,
+        "session list",
+        &["query", "all", "state", "oneshots", "ended"],
+        &[],
+    );
+    assert_flags(&root, "session title", &["harp", "text"], &[]);
+}
+
 // cli-ux-review F2 (accepted): one destroyer. `session remove` takes `--older-than`
 // and `--all` and, with neither a session nor an age, the configured age;
 // `session sweep` is gone. A plain build has no `remove` at all.

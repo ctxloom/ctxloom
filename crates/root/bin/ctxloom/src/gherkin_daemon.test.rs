@@ -4375,7 +4375,7 @@ fn session_write(w: &World) -> Written {
         Written::Session("SessionClosed")
     } else if line.contains("session keep") {
         Written::Session("KeptChanged")
-    } else if line.contains("session rename") {
+    } else if line.contains("session title") {
         Written::Session("TitleSet")
     } else if let Some(rest) = line.split("session remove ").nth(1) {
         Written::Removal(

@@ -4,10 +4,9 @@
 //!
 //! ```text
 //! ctxloom session                          (bare: lists)
-//! ctxloom session list [--all] [--state live|ended|unknown]
-//! ctxloom session search <word>... [--all] [--state ...]
+//! ctxloom session list [<query>...] [--all] [--state live|ended|unknown]
 //! ctxloom session show <harp>
-//! ctxloom session rename <harp> <title>
+//! ctxloom session title <harp> [<text>]
 //! ctxloom session keep <harp> [--undo]
 //! ctxloom session remove <harp> [--yes] [--even-if-live]  (purge)
 //! ctxloom session remove [--older-than <age>] [--all] [--yes]  (purge)
@@ -80,7 +79,7 @@ pub use tui::{colour_wanted, utf8_wanted, Look};
 pub fn noun() -> Command {
     Session::augment_args(Command::new("session"))
         .about("Browse and manage your recorded sessions")
-        .after_help("Examples:\n  ctxloom session list\n  ctxloom session search lockfile")
+        .after_help("Examples:\n  ctxloom session list\n  ctxloom session list lockfile")
 }
 
 /// The `session` group.
@@ -92,29 +91,21 @@ pub struct Session {
 
 #[derive(Subcommand, Debug)]
 pub enum SessionVerb {
-    /// List recorded sessions (default: current project; --all for everything)
+    /// List recorded sessions, those matching the words given (default: current project; --all for everything)
     #[command(
-        after_help = "Examples:\n  ctxloom session list\n  ctxloom session list --all\n  ctxloom session list --state live"
+        after_help = "Examples:\n  ctxloom session list\n  ctxloom session list --all\n  ctxloom session list --state live\n  ctxloom session list lockfile migration\n  ctxloom session list --state ended lockfile"
     )]
     List(ListArgs),
-    /// Search sessions by name, title and times (default: current project; --all for everything)
-    #[command(
-        after_help = "Examples:\n  ctxloom session search lockfile migration\n  ctxloom session search --state ended lockfile"
-    )]
-    Search(SearchArgs),
     /// Show a named session: its title, state, engine and times
     #[command(
         after_help = "Examples:\n  ctxloom session show amber-swift-owl\n  ctxloom session show amber-swift-owl --verbose"
     )]
     Show(ShowArgs),
-    /// Set a recorded session's title; its name never changes
+    /// Set a recorded session's title, or have the titler write it again; its name never changes
     #[command(
-        after_help = "Examples:\n  ctxloom session rename amber-swift-owl \"the auth refactor\""
+        after_help = "Examples:\n  ctxloom session title amber-swift-owl \"the auth refactor\"\n  ctxloom session title amber-swift-owl"
     )]
-    Rename(RenameArgs),
-    /// Have the titler write a session's title again, replacing the one it has (unless you rename it first)
-    #[command(after_help = "Examples:\n  ctxloom session retitle amber-swift-owl")]
-    Retitle(RetitleArgs),
+    Title(TitleArgs),
     /// Keep a session's transcript at any age (--undo releases it)
     #[command(
         after_help = "Examples:\n  ctxloom session keep amber-swift-owl\n  ctxloom session keep amber-swift-owl --undo"
@@ -256,26 +247,10 @@ pub struct SendArgs {
 
 #[derive(Args, Debug, Default)]
 pub struct ListArgs {
+    /// Words that must all match, case-insensitively, the session's name, title or times (default: every session)
+    #[arg(value_name = "QUERY")]
+    pub query: Vec<String>,
     /// Include sessions from every project (default: filter to the current one)
-    #[arg(long)]
-    pub all: bool,
-    /// Only sessions in this state, from the session's liveness lock: live, ended, unknown
-    #[arg(long, value_name = "STATE")]
-    pub state: Option<String>,
-    /// Include the internal one-shots' sessions (titlers, distills), left out by default
-    #[arg(long)]
-    pub oneshots: bool,
-    /// Include the ended sessions, left out by default (`--state ended` names them too)
-    #[arg(long)]
-    pub ended: bool,
-}
-
-#[derive(Args, Debug)]
-pub struct SearchArgs {
-    /// Words that must all match, case-insensitively, the session's name, title or times
-    #[arg(required = true, value_name = "WORD")]
-    pub words: Vec<String>,
-    /// Search sessions from every project (default: the current one)
     #[arg(long)]
     pub all: bool,
     /// Only sessions in this state, from the session's liveness lock: live, ended, unknown
@@ -317,20 +292,13 @@ pub struct RestartArgs {
 }
 
 #[derive(Args, Debug)]
-pub struct RenameArgs {
+pub struct TitleArgs {
     /// The session's name
-    #[arg(value_name = "SESSION-NAME")]
+    #[arg(value_name = "HARP")]
     pub harp: String,
-    /// The title, free text (empty clears it)
-    #[arg(value_name = "TITLE")]
-    pub title: String,
-}
-
-#[derive(Args, Debug)]
-pub struct RetitleArgs {
-    /// The session's name
-    #[arg(value_name = "SESSION-NAME")]
-    pub harp: String,
+    /// The title, free text (empty clears it); without it the titler writes the title again
+    #[arg(value_name = "TEXT")]
+    pub text: Option<String>,
 }
 
 #[derive(Args, Debug)]

@@ -933,7 +933,7 @@ const WATCHED_STUB: &str = r#"here="$(dirname "$0")"
 harp="${CTXLOOM_SESSION##*/}"
 echo "$harp" > "$here/watched-harp"
 ctxloom session list --ended --format json > "$here/live-list" 2> "$here/live-list.err"
-ctxloom session rename "$harp" "titled while live" --format json > "$here/live-rename" 2>&1
+ctxloom session title "$harp" "titled while live" --format json > "$here/live-rename" 2>&1
 echo "$?" > "$here/live-rename.code"
 ctxloom session remove "$harp" --yes --format json > "$here/live-remove" 2>&1
 echo "$?" > "$here/live-remove.code"

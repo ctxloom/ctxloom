@@ -397,7 +397,7 @@ fn a_list_asks_for_the_ended_sessions_only_with_the_flag() {
 #[test]
 fn a_search_asks_for_the_ended_sessions_only_with_the_flag() {
     let reads = Reads::default();
-    read_go(&reads, Format::Json, &["search", "x", "--ended"]);
+    read_go(&reads, Format::Json, &["list", "x", "--ended"]);
     assert_eq!(
         *reads.asked.borrow(),
         ["search x false STATE_UNSPECIFIED false true"]
@@ -410,7 +410,7 @@ fn a_state_that_is_not_one_is_refused_naming_the_states() {
     let reads = Reads::default();
     for words in [
         &["list", "--state", "running"][..],
-        &["search", "x", "--state", "running"],
+        &["list", "x", "--state", "running"],
     ] {
         let ran = read_go(&reads, Format::Json, words);
         let failure = ran.result.unwrap_err();
@@ -442,14 +442,7 @@ fn a_search_carries_its_words_and_scope() {
     let ran = read_go(
         &reads,
         Format::Json,
-        &[
-            "search",
-            "lockfile",
-            "migration",
-            "--all",
-            "--state",
-            "live",
-        ],
+        &["list", "lockfile", "migration", "--all", "--state", "live"],
     );
     assert_eq!(
         json_of(&ran)["sessions"][0]["name"],
@@ -466,8 +459,8 @@ fn a_search_carries_its_words_and_scope() {
 #[test]
 fn a_search_asks_for_the_internal_oneshots_only_with_the_flag() {
     let reads = Reads::default();
-    read_go(&reads, Format::Json, &["search", "x"]);
-    read_go(&reads, Format::Json, &["search", "x", "--oneshots"]);
+    read_go(&reads, Format::Json, &["list", "x"]);
+    read_go(&reads, Format::Json, &["list", "x", "--oneshots"]);
     assert_eq!(
         *reads.asked.borrow(),
         [
@@ -485,11 +478,11 @@ fn a_search_that_matches_nothing_says_so() {
     let ran = read_go(
         &reads,
         Format::Text,
-        &["search", "J001200-MATCHES-ABSOLUTELY-NOTHING"],
+        &["list", "J001200-MATCHES-ABSOLUTELY-NOTHING"],
     );
     assert!(ran.result.is_ok());
     assert_eq!(ran.out.trim(), "(no sessions)");
-    let ran = read_go(&reads, Format::Json, &["search", "nothing"]);
+    let ran = read_go(&reads, Format::Json, &["list", "nothing"]);
     assert_eq!(ran.out.trim(), "{}");
 }
 
@@ -742,7 +735,7 @@ fn session_import_is_not_a_verb() {
 // read reaches the daemon, so its flush runs first).
 #[test]
 fn only_list_search_show_and_transcript_show_are_the_daemons_reads() {
-    for words in [&["keep", "a"][..], &["rename", "a", "b"]] {
+    for words in [&["keep", "a"][..], &["title", "a", "b"]] {
         assert!(!crate::is_read(&parsed(words)), "{words:?}");
     }
     for words in [
@@ -809,7 +802,7 @@ fn keep_and_undo_say_where_the_mark_stands() {
 
 // ---------------------------------------------------------------------- rename
 
-// S55 (owner, 2026-11-12, slice 2): `session rename <harp> <title>` sets the
+// S55 (owner, 2026-11-12, slice 2): `session title <harp> <title>` sets the
 // title; the harp is permanent. ONE WRITER: the command goes to the daemon.
 #[test]
 fn rename_sets_the_title_and_says_so() {
@@ -817,7 +810,7 @@ fn rename_sets_the_title_and_says_so() {
     let ran = child_go(
         &writes,
         Format::Json,
-        &["rename", "amber-swift-owl", "the auth refactor"],
+        &["title", "amber-swift-owl", "the auth refactor"],
     );
     assert_eq!(
         serde_json::from_str::<Value>(&ran.out).unwrap(),
@@ -826,7 +819,7 @@ fn rename_sets_the_title_and_says_so() {
     let ran = child_go(
         &writes,
         Format::Text,
-        &["rename", "amber-swift-owl", "the auth refactor"],
+        &["title", "amber-swift-owl", "the auth refactor"],
     );
     assert_eq!(ran.out, "amber-swift-owl: titled \"the auth refactor\"\n");
     assert_eq!(
@@ -850,8 +843,8 @@ fn keep_and_rename_answer_a_full_name_as_they_answer_its_harp() {
         let full = child_go(&writes, format, &["keep", FULL]);
         assert!(short.result.is_ok() && full.result.is_ok());
         assert_eq!(short.out, full.out);
-        let short = child_go(&writes, format, &["rename", "amber-swift-owl", "a title"]);
-        let full = child_go(&writes, format, &["rename", FULL, "a title"]);
+        let short = child_go(&writes, format, &["title", "amber-swift-owl", "a title"]);
+        let full = child_go(&writes, format, &["title", FULL, "a title"]);
         assert!(short.result.is_ok() && full.result.is_ok());
         assert_eq!(short.out, full.out);
     }
@@ -864,23 +857,23 @@ fn retitle_answers_a_full_name_as_it_answers_its_harp() {
     const FULL: &str = "projects/calm-otter/sessions/amber-swift-owl";
     for format in [Format::Json, Format::Text] {
         let writes = Writes::default();
-        let short = child_go(&writes, format, &["retitle", "amber-swift-owl"]);
-        let full = child_go(&writes, format, &["retitle", FULL]);
+        let short = child_go(&writes, format, &["title", "amber-swift-owl"]);
+        let full = child_go(&writes, format, &["title", FULL]);
         assert!(short.result.is_ok() && full.result.is_ok());
         assert_eq!(short.out, full.out);
     }
 }
 
-// `session retitle <harp>` is the shared client's `retitle`, nothing more.
+// `session title <harp>` is the shared client's `retitle`, nothing more.
 #[test]
 fn retitle_asks_the_shared_client_and_says_so() {
     let writes = Writes::default();
-    let ran = child_go(&writes, Format::Text, &["retitle", "amber-swift-owl"]);
+    let ran = child_go(&writes, Format::Text, &["title", "amber-swift-owl"]);
     assert_eq!(
         ran.out,
         "amber-swift-owl: retitle requested; the titler's answer replaces its title\n"
     );
-    let ran = child_go(&writes, Format::Json, &["retitle", "amber-swift-owl"]);
+    let ran = child_go(&writes, Format::Json, &["title", "amber-swift-owl"]);
     assert_eq!(
         serde_json::from_str::<Value>(&ran.out).unwrap(),
         json!({"harp": "amber-swift-owl", "requested": true})
@@ -1685,7 +1678,9 @@ fn transcript_show_in_text_joins_a_messages_deltas() {
 #[test]
 fn the_retired_verbs_are_not_commands() {
     let command = Session::augment_args(Command::new("session")).no_binary_name(true);
-    for retired in ["rename", "watch", "distill", "forget"] {
+    for retired in [
+        "rename", "retitle", "search", "sweep", "watch", "distill", "forget",
+    ] {
         assert!(
             command
                 .clone()

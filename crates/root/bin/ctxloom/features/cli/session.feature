@@ -39,11 +39,11 @@ Feature: session — the record of what your assistant did, and the tools to pru
     ctxloom session                     (bare: lists)
     ctxloom session list [--state live|ended|unknown] [--ended] [--oneshots]
     ctxloom session show <harp>
-    ctxloom session rename <harp> <title>
+    ctxloom session title <harp> <title>
     ctxloom session keep <harp> [--undo]
     ctxloom session pause|resume|stop <harp>
     ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>"
-    ctxloom session search <word>... [--state live|ended|unknown] [--ended] [--oneshots]
+    ctxloom session list <word>... [--state live|ended|unknown] [--ended] [--oneshots]
     ctxloom session transcript              (bare: lists)
     ctxloom session transcript list [<harp>]
     ctxloom session transcript show <harp>
@@ -156,15 +156,15 @@ Feature: session — the record of what your assistant did, and the tools to pru
       And the output reports no "sessions[name=projects/{project}/sessions/<dropped1>]"
       And the output reports no "sessions[name=projects/{project}/sessions/<dropped2>]"
 
-      Examples: both listings filter the same way
+      Examples: both forms of the listing filter the same way
         | leaf           | state   | shown   | kept              | dropped1          | dropped2          |
         | list           | live    | LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
         | list           | ended   | ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
         | list           | unknown | UNKNOWN | calm-dusty-wren   | amber-swift-owl   | brisk-copper-moth |
-        | search seeded  | live    | LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
-        | search seeded  | ended   | ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
+        | list seeded    | live    | LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
+        | list seeded    | ended   | ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
 
-    # One rule across `session list`, `session search`, the MCP `session_list`
+    # One rule across `session list` (with or without words), the MCP `session_list`
     # and `ctxloom top` (cli/top.feature): a session whose lock proves it
     # ended is left out unless `--ended` asks for it; `--state ended` names it
     # too. `--ended` and `--oneshots` are independent filters. `session
@@ -187,7 +187,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
       Examples: both listings leave the ended out
         | leaf          |
         | list          |
-        | search seeded |
+        | list seeded   |
 
     Scenario: --state refuses a word that is not a state
       Given an initialized ctxloom project
@@ -201,7 +201,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
       # substitution: a recorded session the query does not match stands in for the journey's March fixture.
       Given an initialized ctxloom project
       And a recorded session "amber-swift-owl"
-      When I run "ctxloom session search J001200-MATCHES-ABSOLUTELY-NOTHING --ended"
+      When I run "ctxloom session list J001200-MATCHES-ABSOLUTELY-NOTHING --ended"
       Then the command succeeds
       And ctxloom says plainly that nothing matched
 
@@ -222,7 +222,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
       # new: S55, a harp is permanent; replaces "--name renames the harp and moves its output folder".
       Given an initialized ctxloom project
       And a finished session "amber-swift-owl" with a transcript and a summary an older ctxloom left
-      When I run 'ctxloom session rename amber-swift-owl "the auth refactor"'
+      When I run 'ctxloom session title amber-swift-owl "the auth refactor"'
       Then the command succeeds
       And the output contains "the auth refactor"
       And the output file "essence.md" of session "amber-swift-owl" exists
@@ -240,7 +240,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
     Scenario: Renaming a session nobody recorded fails
       # new: S55; replaces "Editing a session nobody recorded fails".
       Given an initialized ctxloom project
-      When I run 'ctxloom session rename no-such-harp "a title"'
+      When I run 'ctxloom session title no-such-harp "a title"'
       Then the command fails
       And the output contains "no-such-harp"
 

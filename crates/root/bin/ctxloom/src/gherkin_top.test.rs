@@ -106,7 +106,7 @@ fn alice_has_launched(w: &mut World, owner: String, child: String, agent: String
     let ran = w
         .common
         .project
-        .run_with(&env, &["session", "rename", &owner, "orchestrator"]);
+        .run_with(&env, &["session", "title", &owner, "orchestrator"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 
@@ -1132,7 +1132,7 @@ fn session_titled(w: &mut World, harp: String, title: String) {
     let ran = w
         .common
         .project
-        .run_with(&env, &["session", "rename", &harp, &title]);
+        .run_with(&env, &["session", "title", &harp, &title]);
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 

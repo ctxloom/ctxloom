@@ -232,7 +232,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom project clean --yes                                            |
         | ctxloom session keep amber-swift-owl                           |
         | ctxloom session keep amber-swift-owl --undo                    |
-        | ctxloom session rename amber-swift-owl "the auth refactor"     |
+        | ctxloom session title amber-swift-owl "the auth refactor"     |
         | ctxloom remote create origin file:///tmp/acceptance-remote.git --forge git |
         | ctxloom deps pull                                              |
 
@@ -656,7 +656,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom session send brisk-copper-moth wake "check the tests" |
         | ctxloom session close brisk-copper-moth                     |
         | ctxloom session keep brisk-copper-moth                      |
-        | ctxloom session rename brisk-copper-moth "the auth refactor" |
+        | ctxloom session title brisk-copper-moth "the auth refactor" |
         | ctxloom bundle create notes --description "my notes"        |
         | ctxloom config set engines.claude-code.command claude-beta  |
 
@@ -675,7 +675,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
 
     ONE WRITER (owner ruling 2026-11-25). The daemon is the only process that
     writes the user's store, and the only one that opens it. `session keep`,
-    `session rename` and the naming of a project are its
+    `session title` and the naming of a project are its
     clients as `session launch` and `session close` are: the command reaches
     the daemon (started if none serves), sends the session domain's command
     through the coordinator as the user, under an id it minted for the call
@@ -703,12 +703,12 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Examples:
         | write                                                      | command         |
         | ctxloom session keep amber-swift-owl                       | SetKept         |
-        | ctxloom session rename amber-swift-owl "the auth refactor" | SetSessionTitle |
+        | ctxloom session title amber-swift-owl "the auth refactor" | SetSessionTitle |
 
     Scenario: A refusal of the session domain is said in its own words, as the daemon answered it
       # new: ONE WRITER; the refusal crosses as its type, never as the CLI's own check.
       Given an initialized ctxloom project
-      When I run 'ctxloom session rename no-such-harp "a title"'
+      When I run 'ctxloom session title no-such-harp "a title"'
       Then the command exits with code 48
       And the output contains "there is no session named no-such-harp"
       And the daemon's log says it handled the command "SetSessionTitle" once
@@ -815,7 +815,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       # new: harps never change.
       Given an initialized ctxloom project
       And a finished session "amber-swift-owl" with a transcript
-      When I run 'ctxloom session rename amber-swift-owl "the auth refactor"'
+      When I run 'ctxloom session title amber-swift-owl "the auth refactor"'
       Then the command succeeds
       When I run "ctxloom session show amber-swift-owl --format json"
       Then the command succeeds

@@ -467,6 +467,14 @@ pub enum Notice {
         line: u64,
         suggestion: String,
     },
+    /// A hook of a profile that does not read as a hook: left out of what
+    /// the profile shows, and said here with where it stands (`at`, as
+    /// `hooks.unified.pre_tool[1]`) and why.
+    ProfileHookUnread {
+        profile: String,
+        at: String,
+        detail: String,
+    },
     /// An agent's runtime that replaces another layer's: never silent.
     /// `replaced_key` is the key that would have stood.
     RuntimeOverride {
@@ -583,6 +591,7 @@ impl Diagnostic for Notice {
             Notice::LoadoutProbeFailed { .. } => code!("loadout-probe-failed"),
             Notice::LoadoutUnparseable { .. } => code!("loadout-unparseable"),
             Notice::LoadoutUnknownKey { .. } => code!("loadout-unknown-key"),
+            Notice::ProfileHookUnread { .. } => code!("profile-hook-unread"),
             Notice::DefaultEngineBlock { .. } => code!("notice-default-engine-block"),
             Notice::UserSettingsLeftOut { .. } => code!("notice-user-settings-left-out"),
             Notice::NoEditor { template, .. } => {
@@ -651,6 +660,15 @@ impl Diagnostic for Notice {
                 line,
                 suggestion,
             } => unknown_key_args(name, key, (site, *line), suggestion),
+            Notice::ProfileHookUnread {
+                profile,
+                at,
+                detail,
+            } => vec![
+                ("profile", profile.as_str().into()),
+                ("at", at.as_str().into()),
+                ("detail", detail.as_str().into()),
+            ],
             Notice::LoadoutUnparseable { name, cause } => vec![
                 ("name", name.as_str().into()),
                 ("cause", Arg::Nested(Box::new(cause.clone()))),
@@ -994,6 +1012,11 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             site: s("init"),
             line: 4,
             suggestion: s("tooling"),
+        }),
+        Box::new(Notice::ProfileHookUnread {
+            profile: s("dev"),
+            at: s("hooks.unified.pre_tool[1]"),
+            detail: s("tool \"nope\" is not a tool class"),
         }),
         Box::new(Notice::LoadoutUnparseable {
             name: s("reprise"),

@@ -8,7 +8,7 @@ use library::findings::Finding;
 use library::profile::{self, LoadError, Profile, ProfileSource, ResolvedProfile};
 use library::ProfileError;
 
-use crate::error::AppError;
+use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
 use crate::views::{ProfileList, ProfileRow, ProfileShow};
 use crate::write::views::{Dependent, DependentKind};
@@ -185,7 +185,7 @@ impl Project {
         }
     }
 
-    fn profile_show(&self, ask: &str) -> Result<ProfileShow, AppError> {
+    fn profile_show(&mut self, ask: &str) -> Result<ProfileShow, AppError> {
         let profiles = self.profiles();
         let key = profile::canonical_key(&self.spelled_out(ask)).map_err(AppError::cause)?;
         let Some((found, path)) = profiles.by_key.get(&key) else {
@@ -195,6 +195,13 @@ impl Project {
         };
         if let Some(url) = profiles.sources.get(&key) {
             found.check_own_repo(url).map_err(AppError::cause)?;
+        }
+        for unread in found.hooks.unread() {
+            self.notices.push(Notice::ProfileHookUnread {
+                profile: ask_name(&key),
+                at: unread.at,
+                detail: unread.detail,
+            });
         }
         let defaults = self.default_keys(&profiles);
         Ok(ProfileShow {

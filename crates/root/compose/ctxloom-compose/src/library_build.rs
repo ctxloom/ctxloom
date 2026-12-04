@@ -50,29 +50,29 @@ impl Executables for PathSearch {
     }
 }
 
-/// The program's words for a library read's diagnostics: the wiring's
-/// catalogs and the library's own, read once, at the first diagnostic said;
-/// a catalog that does not read says each by its code and args.
+/// The catalog a library read's diagnostics are said from: the wiring's
+/// sources, which already hold the library's and the dependency use cases'.
+fn words_catalog() -> Result<presentation::Catalog, presentation::CatalogError> {
+    presentation::Catalog::en_us(&crate::catalog_sources())
+}
+
+/// The program's words for a library read's diagnostics, read once, at the
+/// first diagnostic said. A catalog that does not build is a programming
+/// error that `words_catalog`'s test refuses; here each diagnostic is then
+/// said by its code and args rather than lost.
 fn words() -> library_application::Words {
     static CATALOG: std::sync::OnceLock<Option<presentation::Catalog>> = std::sync::OnceLock::new();
     Arc::new(|d: &dyn coded_diagnostic::Diagnostic| {
-        let catalog = CATALOG.get_or_init(|| {
-            let mut sources = crate::catalog_sources();
-            sources.extend([
-                angzarr_yaml::EN_US,
-                library::EN_US,
-                library_application::EN_US,
-                deps::EN_US,
-                deps_application::EN_US,
-            ]);
-            presentation::Catalog::en_us(&sources).ok()
-        });
-        match catalog {
+        match CATALOG.get_or_init(|| words_catalog().ok()) {
             Some(catalog) => catalog.message(d),
             None => d.to_string(),
         }
     })
 }
+
+#[cfg(test)]
+#[path = "library_build.test.rs"]
+mod tests;
 
 /// The library as a run reads it: over the dependency use cases of `wiring`'s
 /// project, so a bundle installed from a remote resolves (owner ruling

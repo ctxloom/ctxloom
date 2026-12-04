@@ -144,6 +144,10 @@ pub trait TopSource {
     /// Wait a little for a daemon to serve.
     fn wait(&self);
 
+    /// The delays between the screen's looks for a daemon to serve, computed
+    /// from the most this command waits for one.
+    fn backoff(&self) -> daemon_api_client::Backoff;
+
     /// The command was asked to stop (a signal heard): how it ends.
     fn stopped(&self) -> Option<Failure> {
         None

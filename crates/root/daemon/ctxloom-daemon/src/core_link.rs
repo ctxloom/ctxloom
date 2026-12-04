@@ -191,7 +191,8 @@ impl Projectors {
     where
         S: Store + Send + Sync + 'static,
     {
-        let fill = || -> Arc<dyn held_projection::Fill> { Arc::new(StoreFill(Arc::clone(store))) };
+        let fill =
+            || -> Arc<dyn held_projection::Fill> { Arc::new(StoreFill::new(Arc::clone(store))) };
         Projectors {
             board: Some(daemon_board::Boards::filled(fill())),
             pending: Some(pending_messages::PendingMessages::filled(fill())),
@@ -282,8 +283,29 @@ impl Projectors {
     }
 }
 
-/// A read model's gaps, read from the core's store.
-struct StoreFill<S>(Arc<S>);
+/// The code of the cause a gap's upcast failure is reported under.
+const FILL_UPCAST_FAILED: &str = "fill-upcast-failed";
+
+/// A read model's gaps, read from the core's store and upcast as every other
+/// reader of a stored stream is handed it: a gap fill is a main read path, so
+/// an old-shape payload must reach the fold in its current shape.
+struct StoreFill<S> {
+    store: Arc<S>,
+    /// The sessions domain's rules, the same `session_upcaster` the core
+    /// registers in [`InProcessCore::begin`]: the fill runs while the kernel
+    /// resumes, before the registry's catalog can be reached, so it holds
+    /// the rules rather than the catalog. A new upcaster belongs in both.
+    sessions: angzarr_embedded::Upcaster,
+}
+
+impl<S> StoreFill<S> {
+    fn new(store: Arc<S>) -> Self {
+        StoreFill {
+            store,
+            sessions: session_upcaster(),
+        }
+    }
+}
 
 impl<S: Store + Send + Sync> held_projection::Fill for StoreFill<S> {
     fn pages<'a>(
@@ -297,7 +319,28 @@ impl<S: Store + Send + Sync> held_projection::Fill for StoreFill<S> {
     > {
         Box::pin(async move {
             let stream = angzarr_embedded::StreamRef::try_from(cover)?;
-            Ok(self.0.read(stream, from, Some(to)).await?.pages)
+            let pages = self.store.read(stream, from, Some(to)).await?.pages;
+            if cover.domain != self.sessions.domain() {
+                return Ok(pages);
+            }
+            pages
+                .iter()
+                .map(|page| {
+                    self.sessions.upcast_page(page).map_err(|error| {
+                        StoreError::unreadable(
+                            cover.clone(),
+                            page.sequence,
+                            angzarr_embedded::angzarr_ports::Cause::new(
+                                FILL_UPCAST_FAILED,
+                                [(
+                                    "error",
+                                    angzarr_embedded::angzarr_ports::Arg::Str(error.to_string()),
+                                )],
+                            ),
+                        )
+                    })
+                })
+                .collect()
         })
     }
 }

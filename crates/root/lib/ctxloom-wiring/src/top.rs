@@ -1,18 +1,15 @@
 //! `ctxloom top`'s source (DRAFT): the user's daemon, reached if it serves,
 //! never started, and its `WatchTop` followed.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use daemon_api_client::Backoff;
 use daemon_ports::{DaemonApi as _, Daemons as _, TopEvents};
 use daemon_proto::v1;
 
 use crate::daemon::Reach;
 use crate::Wiring;
-
-/// How long `top` waits between looks for a daemon to serve. Nothing can be
-/// pushed before one exists, so this is the one thing looked for on a timer.
-const DAEMON_LOOK: Duration = Duration::from_millis(500);
 
 /// The daemon `top` watches through.
 pub struct DaemonTop<'a> {
@@ -22,6 +19,10 @@ pub struct DaemonTop<'a> {
     /// The signals heard for the command's whole life (ruling 114): none
     /// ends it by its default, and the first stops it.
     stops: crate::signals::CommandStops,
+    /// How long `top` waits between looks for a daemon to serve: nothing can
+    /// be pushed before one exists, so this is the one thing looked for on a
+    /// timer. The shared backoff, restarted by each daemon found.
+    looks: Mutex<Backoff>,
 }
 
 impl<'a> DaemonTop<'a> {
@@ -45,6 +46,7 @@ impl<'a> DaemonTop<'a> {
             stamp: stamp.to_string(),
             runtime: Arc::new(runtime),
             stops,
+            looks: Mutex::new(Reach::new(wiring, stamp).backoff()),
         })
     }
 }
@@ -96,6 +98,10 @@ impl session_cli::TopSource for DaemonTop<'_> {
         let Ok(Some(api)) = self.runtime.block_on(reach.serving()) else {
             return Ok(None);
         };
+        self.looks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .restart();
         // The project the command is in, which a session named by its harp
         // alone (`--log`, a session to watch) is of, whatever the scope.
         let here = match self.wiring.registration() {
@@ -135,10 +141,19 @@ impl session_cli::TopSource for DaemonTop<'_> {
         })
     }
 
+    fn backoff(&self) -> Backoff {
+        Reach::new(self.wiring, &self.stamp).backoff()
+    }
+
     // A timer: the only thing `top` looks for rather than is told.
     #[cfg_attr(test, mutants::skip)]
     fn wait(&self) {
-        std::thread::sleep(DAEMON_LOOK);
+        let look = self
+            .looks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .next_delay();
+        std::thread::sleep(look);
     }
 }
 

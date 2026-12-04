@@ -286,6 +286,8 @@ impl Extension for Commands {
                 over.cwd_repository.display()
             );
         }
+        // The note of a wait for the daemon follows the command's format.
+        crate::daemon::note_in(call.format());
         let ran = self.run_noun(noun, call, catalog, out, err);
         // What the flush on the way in set aside (s4-Q14, H3), said once
         // a session as the command ends.

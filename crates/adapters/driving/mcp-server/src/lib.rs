@@ -312,10 +312,9 @@ where
     feed.shutdown().await
 }
 
-/// Serve `server` over this process's stdin, writing to `out` (its stdout,
-/// which the command line holds locked for the whole command: the server's
-/// lines reach it through a channel, written and flushed here, on this
-/// thread), until its input ends.
+/// Serve `server` over this process's stdin, writing to `out` (its stdout:
+/// the server's lines reach it through a channel, written and flushed here,
+/// on this thread), until its input ends.
 // The process's own stdio: an acceptance test drives it (mcp_serve.test.rs).
 #[cfg_attr(test, mutants::skip)]
 pub fn serve<D>(mut server: Server<D>, out: &mut dyn std::io::Write) -> Result<(), McpError>

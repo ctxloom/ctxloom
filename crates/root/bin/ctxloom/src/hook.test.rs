@@ -156,7 +156,7 @@ fn test_session_start_warning_is_an_envelope_under_json() {
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(ran.stdout, "");
-    assert_eq!(ran.err_json()["code"], "hook-cli-no-usable-harp");
+    assert_eq!(ran.envelope()["code"], "hook-cli-no-usable-harp");
 }
 
 // session_hooks.feature: "The retired turn-changed callback is not a command".
@@ -242,7 +242,7 @@ fn test_execute_under_an_unknown_engine_is_refused_listing_the_known_ones() {
     );
     assert_eq!(ran.code, 48, "{}", ran.said());
     assert_eq!(ran.stdout, "");
-    let err = ran.err_json();
+    let err = ran.envelope();
     assert_eq!(err["code"], "setup-application-unknown-hook-engine");
     assert_eq!(err["args"]["engine"], "no-such-engine");
     assert!(
@@ -606,7 +606,7 @@ fn test_a_hook_process_with_no_home_at_all_is_refused_naming_both_variables() {
         &[],
     );
     assert_eq!(ran.code, 32, "{}", ran.said());
-    let err = ran.err_json();
+    let err = ran.envelope();
     assert_eq!(err["code"], "ctxloom-compose-no-home");
     assert!(
         err["message"].as_str().unwrap().contains("CTXLOOM_HOME"),

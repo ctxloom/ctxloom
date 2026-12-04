@@ -20,6 +20,8 @@ struct Seen {
     commands: Vec<String>,
     /// Each line posted.
     posted: Vec<String>,
+    /// When each watch of the session was asked for.
+    watches: Vec<tokio::time::Instant>,
 }
 
 #[derive(Clone)]
@@ -82,6 +84,11 @@ impl daemon_api_client::DaemonApi for Daemon {
         request: v1::WatchSessionRequest,
     ) -> Result<Box<dyn daemon_api_client::SessionSignals>, Called> {
         assert_eq!(request.name, ME, "its own session");
+        self.seen
+            .lock()
+            .unwrap()
+            .watches
+            .push(tokio::time::Instant::now());
         match self.feed.lock().unwrap().take() {
             Some(feed) => Ok(Box::new(Fed(feed))),
             None => Err(Called::Unreachable {
@@ -184,6 +191,7 @@ fn started(refusing: bool, failing: bool) -> World {
             failing,
         }),
         mint: Box::new(|| N1.to_string()),
+        backoff: daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT),
     };
     tokio::spawn(keep_awake(Arc::new(caller), wakes));
     World { seen, feed }
@@ -252,4 +260,27 @@ async fn a_wake_whose_post_fails_is_disarmed_at_once() {
     world.signal(&["m1"], "");
     settle().await;
     assert_eq!(world.commands(), ["IssueWake", "DisarmWake"]);
+}
+
+// A watch that ends (the daemon gone) is opened again after the shared
+// backoff: a short wait first, each following wait twice the last, none
+// longer than the cap; not a fixed second.
+#[tokio::test(start_paused = true)]
+async fn a_watch_that_ends_is_opened_again_at_growing_delays_to_the_cap() {
+    let world = started(false, false);
+    // The feed's end is the watch's: the daemon is gone.
+    drop(world.feed);
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    let passes = {
+        let mut watches = world.seen.lock().unwrap().watches.clone();
+        watches.dedup();
+        watches
+    };
+    let gaps: Vec<Duration> = passes.windows(2).map(|w| w[1] - w[0]).collect();
+    let ms = Duration::from_millis;
+    assert_eq!(
+        gaps[..8],
+        [50, 100, 200, 400, 800, 1600, 2000, 2000].map(ms),
+        "first {passes:?}"
+    );
 }

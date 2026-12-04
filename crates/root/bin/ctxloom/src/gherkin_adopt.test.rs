@@ -532,11 +532,7 @@ fn an_assistant(w: &mut World) {
 /// The error's json envelope: the last json document on the error stream
 /// (the warnings a run said before it, one json line each, come first).
 pub(super) fn envelope_of(w: &World) -> serde_json::Value {
-    serde_json::Deserializer::from_str(&w.ran().stderr)
-        .into_iter::<serde_json::Value>()
-        .map(|value| value.expect("the error stream is json documents"))
-        .last()
-        .unwrap_or_else(|| panic!("a json envelope on the error stream: {}", w.ran().said()))
+    w.ran().envelope()
 }
 
 /// A refusal is a typed message: its code is the envelope's `code`.

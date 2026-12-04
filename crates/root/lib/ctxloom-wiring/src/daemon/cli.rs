@@ -323,11 +323,11 @@ fn ensured(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensur
     )?;
     let died = ensure(wiring, env);
     let Some(found) = serving(wiring, &files)? else {
-        if let Some(NotServing::Hung { pid, lock }) = died {
-            return Err(Failure::new(
-                LibError::DaemonHung { pid, lock },
-                Exit::REFUSED,
-            ));
+        if let Some(NotServing::TimedOut { phase, waited }) = died {
+            return Err(failed(LibError::DaemonWaitExpired {
+                phase: phase.key().to_string(),
+                seconds: waited.as_secs(),
+            }));
         }
         let detail = match died {
             Some(NotServing::Died(Died { status, tail })) => format!(
@@ -361,11 +361,11 @@ fn resolve(
     )?;
     let died = ensure(wiring, env);
     let Some(found) = serving(wiring, &files)? else {
-        if let Some(NotServing::Hung { pid, lock }) = died {
-            return Err(Failure::new(
-                LibError::DaemonHung { pid, lock },
-                Exit::REFUSED,
-            ));
+        if let Some(NotServing::TimedOut { phase, waited }) = died {
+            return Err(failed(LibError::DaemonWaitExpired {
+                phase: phase.key().to_string(),
+                seconds: waited.as_secs(),
+            }));
         }
         let detail = match died {
             Some(NotServing::Died(Died { status, tail })) => format!(

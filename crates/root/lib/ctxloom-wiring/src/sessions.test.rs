@@ -170,9 +170,10 @@ fn test_the_hud_hook_writes_its_statusline_to_stdout_only() {
 
 #[test]
 fn test_each_session_hook_answers_through_the_engines_codec() {
+    let world = World::new("hook-codec");
     for native in ["PostToolUse", "Stop"] {
         let line = ["hook", "claude-code", "execute", native];
-        let (code, out, _) = run_with(&mut commands(), r#"{"skill":"x"}"#, &line)
+        let (code, out, _) = run_with(&mut world.commands(), r#"{"skill":"x"}"#, &line)
             .ok()
             .unwrap();
         assert_eq!((code, out.as_str()), (16, "{}\n"), "{native}");
@@ -196,9 +197,13 @@ fn test_a_session_start_with_no_harp_is_silent() {
 
 #[test]
 fn test_a_hook_for_an_engine_nobody_knows_is_refused_with_exit_20() {
-    let failure = run(&mut commands(), &["hook", "nosuch", "execute", "Stop"])
-        .err()
-        .unwrap();
+    let world = World::new("hook-unknown-engine");
+    let failure = run(
+        &mut world.commands(),
+        &["hook", "nosuch", "execute", "Stop"],
+    )
+    .err()
+    .unwrap();
     assert_eq!(failure.exit, Exit::REFUSED);
 }
 

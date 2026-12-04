@@ -43,6 +43,14 @@ pub(crate) fn temp_root() -> std::path::PathBuf {
 /// spawns (the wiring's `LIFELINE_VARIABLE`, test-support only).
 pub(crate) const LIFELINE: &str = "CTXLOOM_TEST_LIFELINE";
 
+/// The most a `ctxloom` a test spawns waits for the daemon, in seconds
+/// (`CTXLOOM_DAEMON_WAIT`, five minutes unset): a scenario where no daemon
+/// serves gives up in seconds, never at the shipped default. Handed to every
+/// spawn by the two shared places that make one, `Project::process`
+/// (library.test.rs) and `run_in` here; a test that wants another passes it
+/// as one of its own variables, which comes after.
+pub(crate) const DAEMON_WAIT: (&str, &str) = ("CTXLOOM_DAEMON_WAIT", "10");
+
 /// This test process's LIFELINE: a lock file it holds for its life, taken
 /// once, handed to every `ctxloom` it spawns ([`LIFELINE`]). A daemon a test
 /// starts (or that its command starts) that can take the lock has outlived
@@ -277,9 +285,22 @@ impl Ran {
         parse_one(&self.stdout)
     }
 
-    /// stderr as one JSON document.
-    pub(crate) fn err_json(&self) -> Value {
-        parse_one(&self.stderr)
+    /// The JSON documents on stderr, in order. Under `--format json` stderr
+    /// is a sequence of them: warnings and notices first, the refusal's
+    /// envelope last. Text
+    /// on stderr (`--format text`) holds none.
+    pub(crate) fn documents(&self) -> Vec<Value> {
+        serde_json::Deserializer::from_str(&self.stderr)
+            .into_iter::<Value>()
+            .map_while(Result::ok)
+            .collect()
+    }
+
+    /// The refusal's envelope: the last JSON document on stderr.
+    pub(crate) fn envelope(&self) -> Value {
+        self.documents()
+            .pop()
+            .unwrap_or_else(|| panic!("a JSON envelope on stderr: {}", self.said()))
     }
 
     /// A description of the run, for an assertion message.
@@ -338,6 +359,7 @@ impl Env {
             .env("USERPROFILE", self.home())
             .env("TMPDIR", crate::tests::temp_root())
             .env(crate::tests::LIFELINE, crate::tests::lifeline())
+            .env(crate::tests::DAEMON_WAIT.0, crate::tests::DAEMON_WAIT.1)
             .current_dir(cwd);
         for name in ["PATH", "SystemRoot"] {
             if let Some(value) = crate::tests::host_var(name) {

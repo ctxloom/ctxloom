@@ -8,7 +8,7 @@ tags:
 
 ctxloom ships TWO builds from one source tree, and so does every member of the family that can destroy data (angzarr's Purge API, taskloom's `prune`). Owner rulings, 2026-11-26 and 2026-11-27.
 
-- **The non-destructive build** (the default, `ctxloom`) cannot delete or destroy.
+- **The non-destructive build** (the default, `ctxloom`) cannot destroy event-store history.
   - The code that would is REMOVED AT COMPILE TIME, behind the cargo feature `purge`. It is absent, not merely disabled: no verb, no handler, no store call.
   - Its CLI does not know the destroy verbs (`session remove`, `session sweep`), so they are unknown commands.
   - Its daemon answers the destroy RPCs (`DeleteSession`, `SweepSessions`) with the generated UNIMPLEMENTED, meaning "unsupported here".
@@ -17,7 +17,11 @@ ctxloom ships TWO builds from one source tree, and so does every member of the f
   - `scripts/purge-present-check.sh` holds the purge binary to having them.
 - **Both are built, tested and released.**
 
-When you add anything that deletes or destroys (a verb, an RPC, a store purge, a file removal that loses recorded history), it goes behind `purge` in every crate it touches. The default build must still compile and pass without it. Never add a runtime switch that turns destruction on.
+## What counts as destruction
+
+The purge build is about destroying EVENT STORES (owner ruling, 2026-12-03): purging a stream or a store, tombstoning streams, and removing anything whose only record is the event store. Library deletes are NOT destruction: bundle remove, trash purge and the library `Delete*` RPCs act on content tracked in git, so no recorded history is lost, and they belong in the default build. The test is "does this destroy event-store history?", not "does this delete a file?".
+
+When you add anything that destroys event-store history (a verb, an RPC, a store purge), it goes behind `purge` in every crate it touches. The default build must still compile and pass without it. Never add a runtime switch that turns destruction on.
 
 ## Documentation is unified
 

@@ -13,6 +13,14 @@
 //!   CLI command, the frontend: any of an up-to-date version) exactly one
 //!   gets the batch, the others `None`, and nothing cuts the hold twice.
 //!
+//! The two lock files do not outlive the hold: whichever call finds a root's
+//! hold gone (a settle that empties it, a discard, a take or an emptiness
+//! check of a root that holds nothing) removes them, each only while holding
+//! its lock; a flush lock another holds is left to its holder. Every lock is
+//! taken through `file-lock`, which re-checks, once granted, that the path
+//! still names the file locked and takes the lock again if not, so a taker
+//! that raced the removal locks the file made anew, never an orphan.
+//!
 //! A settle rewrites the hold (a 0600 temporary renamed over it) to the
 //! records kept, then whatever was appended after the snapshot, and only
 //! when the hold still begins with the bytes snapshotted: a hold discarded
@@ -179,6 +187,47 @@ impl Spool {
         }
     }
 
+    /// Reaps the session's lock files once its hold is gone, so they do not
+    /// pile up one pair per root forever. The caller holds `append` and has
+    /// found (or made) the hold absent; no hold can appear before it lets go.
+    ///
+    /// A lock file is removed only while its lock is held, and every taker
+    /// re-checks, once granted, that the path still names the file it locked
+    /// and takes the lock again if not (`file-lock`'s LOCK_PROTOCOL 2), so a
+    /// taker that opened the removed file meanwhile locks the file made
+    /// anew, not an orphan. The flush lock is the caller's (`flush`) or taken
+    /// at once here; one another holds is left, and its holder reaps it.
+    fn reap(
+        &self,
+        session: &Uuid,
+        _append: &Locked,
+        flush: Option<&Locked>,
+    ) -> Result<(), HoldError> {
+        remove(&*self.fs, &self.append_lock_path(session))?;
+        let flush_path = self.flush_lock_path(session);
+        if flush.is_some() || self.flush_lock(session)?.is_some() {
+            remove(&*self.fs, &flush_path)?;
+        }
+        Ok(())
+    }
+
+    /// [`Spool::reap`] when the session's hold is not there.
+    fn reap_unheld(
+        &self,
+        session: &Uuid,
+        append: &Locked,
+        flush: Option<&Locked>,
+    ) -> Result<(), HoldError> {
+        let held = self
+            .fs
+            .exists(&self.hold_path(session))
+            .map_err(|e| io_error(&self.hold_path(session), &e))?;
+        if held {
+            return Ok(());
+        }
+        self.reap(session, append, flush)
+    }
+
     /// The hold's bytes; none when there is none. An existing hold is
     /// tightened 0600 first.
     fn read(&self, path: &Path) -> Result<Option<Vec<u8>>, HoldError> {
@@ -290,7 +339,7 @@ impl Spool {
 impl HeldFacts for Spool {
     fn hold(&self, session: &Uuid, fact: HeldFact) -> Result<Held, HoldError> {
         self.private_dir()?;
-        let _append = self.append_lock(session)?;
+        let append = self.append_lock(session)?;
         let path = self.hold_path(session);
         let held = self.repaired(session)?.map_or(0, |(bytes, _)| bytes.len());
         let framed = frame::frame(&HeldEntry::Fact(fact.clone()));
@@ -316,15 +365,19 @@ impl HeldFacts for Spool {
         if room {
             self.append(&path, held, &gap)?;
         }
+        self.reap_unheld(session, &append, None)?;
         Ok(Held::Full { bound, gap: room })
     }
 
     fn is_empty(&self, session: &Uuid) -> Result<bool, HoldError> {
         self.private_dir()?;
-        let _append = self.append_lock(session)?;
+        let append = self.append_lock(session)?;
         let path = self.hold_path(session);
         match self.read(&path)? {
-            None => Ok(true),
+            None => {
+                self.reap(session, &append, None)?;
+                Ok(true)
+            }
             Some(bytes) => Ok(self.scan(&path, &bytes)?.entries.is_empty()),
         }
     }
@@ -348,17 +401,20 @@ impl HeldFacts for Spool {
             return Ok(None);
         };
         let (snapshot, scan) = {
-            let _append = self.append_lock(session)?;
+            let append = self.append_lock(session)?;
             match self.repaired(session)? {
                 Some((bytes, scan)) => (bytes, scan),
-                None => (
-                    Vec::new(),
-                    Scan {
-                        entries: Vec::new(),
-                        valid_end: 0,
-                        tail: Tail::Clean,
-                    },
-                ),
+                None => {
+                    self.reap(session, &append, Some(&flush))?;
+                    (
+                        Vec::new(),
+                        Scan {
+                            entries: Vec::new(),
+                            valid_end: 0,
+                            tail: Tail::Clean,
+                        },
+                    )
+                }
             }
         };
         let (entries, frames) = scan.entries.into_iter().unzip();
@@ -376,7 +432,7 @@ impl HeldFacts for Spool {
 
     fn discard(&self, session: &Uuid) -> Result<u64, HoldError> {
         self.private_dir()?;
-        let _append = self.append_lock(session)?;
+        let append = self.append_lock(session)?;
         let path = self.hold_path(session);
         let facts = match self.read(&path)? {
             None => 0,
@@ -393,6 +449,7 @@ impl HeldFacts for Spool {
             }
         }
         remove(&*self.fs, &path)?;
+        self.reap(session, &append, None)?;
         Ok(facts)
     }
 
@@ -473,9 +530,10 @@ struct Settling {
 impl Settle for Settling {
     fn settle(self: Box<Self>, fates: &[Fate]) -> Result<Settled, HoldError> {
         let spool = &self.spool;
-        let _append = spool.append_lock(&self.session)?;
+        let append = spool.append_lock(&self.session)?;
         let path = spool.hold_path(&self.session);
         let Some(now) = spool.read(&path)? else {
+            spool.reap(&self.session, &append, Some(&self._flush))?;
             return Ok(if self.snapshot.is_empty() {
                 Settled::Emptied
             } else {
@@ -506,6 +564,7 @@ impl Settle for Settling {
         rewritten.extend_from_slice(&now[self.snapshot.len()..]);
         if rewritten.len() == MAGIC.len() {
             remove(&*spool.fs, &path)?;
+            spool.reap(&self.session, &append, Some(&self._flush))?;
             return Ok(Settled::Emptied);
         }
         spool.write(&path, &rewritten)?;

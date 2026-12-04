@@ -539,15 +539,16 @@ pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, PROJECTS_DOMAIN];
 
 impl SessionIndex {
     /// The resource name of `record` (S42): its project's harp and its own,
-    /// `projects/{project}/sessions/{session}`; empty while its project has
-    /// no harp.
+    /// `projects/{project}/sessions/{session}`; while its project has no harp
+    /// the project's id stands in for it, so the name is never empty.
     pub fn name_of(&self, record: &SessionRecord) -> String {
         self.name_in(&record.project_id, &record.harp)
     }
 
-    /// The resource name of the session `harp` of the project `project_id`.
+    /// The resource name of the session `harp` of the project `project_id`:
+    /// the project's harp where it is named, else its id.
     fn name_in(&self, project_id: &str, harp: &str) -> String {
-        self.project_harp(project_id)
+        Some(self.project_harp(project_id).unwrap_or(project_id))
             .and_then(|project| sessions::SessionName::new(project, harp).ok())
             .map(|name| name.to_string())
             .unwrap_or_default()

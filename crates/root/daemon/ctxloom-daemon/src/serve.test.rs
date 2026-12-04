@@ -423,16 +423,14 @@ fn a_drains_period_is_the_requests_else_the_configs_else_the_default() {
             }),
         },
     );
-    assert_eq!(shared.drain_period(), Duration::from_secs(300));
+    let t0 = Instant::now();
+    let secs = Duration::from_secs;
+    assert_eq!(shared.drain_period(t0), secs(300), "the default");
     said.store(60, Ordering::SeqCst);
-    assert_eq!(
-        shared.drain_period(),
-        Duration::from_secs(60),
-        "the config's"
-    );
-    shared.drain(None);
+    assert_eq!(shared.drain_period(t0), secs(60), "the config's");
+    shared.drain_at(None, t0);
     said.store(5, Ordering::SeqCst);
-    assert_eq!(shared.drain_period(), Duration::from_secs(5), "read again");
+    assert_eq!(shared.drain_period(t0), secs(5), "read again");
     assert_eq!(shared.hand_over_seconds(), 5);
     let asked = super::Shared::new(
         session_index::SessionIndexes::default(),
@@ -443,14 +441,103 @@ fn a_drains_period_is_the_requests_else_the_configs_else_the_default() {
         },
     );
     assert!(!asked.draining());
-    asked.drain(Some(Duration::from_secs(900)));
-    asked.drain(Some(Duration::from_secs(1)));
-    assert_eq!(
-        asked.drain_period(),
-        Duration::from_secs(900),
-        "the first ask's"
-    );
+    asked.drain_at(Some(secs(900)), t0);
+    assert_eq!(asked.drain_period(t0), secs(900), "the request's");
     assert!(asked.draining());
+}
+
+// Owner, 2026-12-03 (unsafe-pelvis): a drain request is a deadline from when
+// it is made, "by now + DURATION"; the drain ends at the earliest. A drain of
+// 5m, asked 30s at 4m, ends at 4m30s, not at once.
+#[test]
+fn a_later_drain_ends_at_its_own_deadline_when_that_is_sooner() {
+    let (shared, t0) = (unsaid_shared(), Instant::now());
+    let secs = Duration::from_secs;
+    shared.drain_at(Some(secs(300)), t0);
+    shared.drain_at(Some(secs(30)), t0 + secs(240));
+    assert_eq!(shared.drain_period(t0), secs(270));
+}
+
+// What status reports is the time LEFT until the drain ends (owner,
+// 2026-12-03), not the drain's whole period from its start.
+#[test]
+fn the_hand_over_time_reported_is_what_is_left_of_the_drain() {
+    let (shared, t0) = (unsaid_shared(), Instant::now());
+    let secs = Duration::from_secs;
+    shared.drain_at(Some(secs(300)), t0);
+    assert_eq!(shared.hand_over_left(t0 + secs(60)), secs(240));
+    shared.drain_at(Some(secs(30)), t0 + secs(240));
+    assert_eq!(shared.hand_over_left(t0 + secs(240)), secs(30));
+    assert_eq!(
+        shared.hand_over_left(t0 + secs(400)),
+        Duration::ZERO,
+        "past its end"
+    );
+}
+
+// At 10s, a request of 4m ends at 4m10s: still before 5m, so it shortens.
+#[test]
+fn a_later_drain_still_shortens_when_its_deadline_is_before_the_running_ones() {
+    let (shared, t0) = (unsaid_shared(), Instant::now());
+    let secs = Duration::from_secs;
+    shared.drain_at(Some(secs(300)), t0);
+    shared.drain_at(Some(secs(240)), t0 + secs(10));
+    assert_eq!(shared.drain_period(t0), secs(250));
+}
+
+// A request of 10m at 1m ends at 11m: it never lengthens the 5m drain; nor
+// does a request with no period (the 5m default, from 1m: 6m).
+#[test]
+fn a_later_drain_never_lengthens_the_running_one() {
+    let (shared, t0) = (unsaid_shared(), Instant::now());
+    let secs = Duration::from_secs;
+    shared.drain_at(Some(secs(300)), t0);
+    shared.drain_at(Some(secs(600)), t0 + secs(60));
+    shared.drain_at(None, t0 + secs(60));
+    assert_eq!(shared.drain_period(t0), secs(300));
+}
+
+// A drain with no period, then `now` at 1m (`ctxloom shutdown now`, a stop's
+// drain(ZERO)): ends at that moment, and a later longer ask brings nothing
+// back.
+#[test]
+fn a_drain_asked_to_end_now_ends_at_the_moment_it_is_asked() {
+    let (shared, t0) = (unsaid_shared(), Instant::now());
+    let secs = Duration::from_secs;
+    let now = unsaid_shared();
+    now.drain_at(Some(Duration::ZERO), t0);
+    assert_eq!(now.drain_period(t0), Duration::ZERO, "now ends at once");
+    shared.drain_at(None, t0);
+    assert_eq!(shared.drain_period(t0), secs(300), "the default");
+    shared.drain_at(Some(Duration::ZERO), t0 + secs(60));
+    shared.drain_at(Some(secs(900)), t0 + secs(61));
+    assert_eq!(shared.drain_period(t0), secs(60), "ends at the 1m asked");
+    assert_eq!(
+        shared.drain_period(t0 + secs(60)),
+        Duration::ZERO,
+        "nothing is left from 1m on"
+    );
+}
+
+// The drain's period for what it hosts is counted from the moment it was
+// asked, not from when the loop first saw it: a drain asked for 1s hands a
+// busy child over after 1s, and says so ("still busy after 1s").
+#[test]
+fn a_drains_start_is_the_moment_it_was_asked() {
+    let (shared, t0) = (unsaid_shared(), Instant::now());
+    assert_eq!(shared.drain_began(), None, "no drain asked yet");
+    shared.drain_at(Some(Duration::from_secs(1)), t0);
+    let began = shared.drain_began().expect("the drain was asked");
+    assert_eq!(began, t0);
+    assert_eq!(shared.drain_period(began), Duration::from_secs(1));
+}
+
+fn unsaid_shared() -> super::Shared {
+    super::Shared::new(
+        session_index::SessionIndexes::default(),
+        daemon_board::Boards::default(),
+        unsaid(),
+    )
 }
 
 // The drain begins once: when asked, not yet handing over, and not deaf to

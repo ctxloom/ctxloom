@@ -678,6 +678,7 @@ impl Project {
             .env("USERPROFILE", &self.home)
             .env("TMPDIR", crate::tests::temp_root())
             .env(crate::tests::LIFELINE, crate::tests::lifeline())
+            .env(crate::tests::DAEMON_WAIT.0, crate::tests::DAEMON_WAIT.1)
             .current_dir(cwd);
         // The user's login passes as it is, so what ctxloom records as her
         // (a trust's actor, step 8 U1) is the account running the test.
@@ -843,14 +844,15 @@ impl Ran {
     /// text is its `message` (and `fix`), decoded, so the quotes read as the
     /// person reads them.
     pub(crate) fn output(&self) -> String {
-        let said = serde_json::from_str::<Value>(&self.stderr)
-            .ok()
-            .and_then(|doc| {
-                let message = doc.get("message")?.as_str()?.to_string();
+        let said: String = self
+            .documents()
+            .iter()
+            .filter_map(|doc| {
+                let message = doc.get("message")?.as_str()?;
                 let fix = doc.get("fix").and_then(Value::as_str).unwrap_or_default();
                 Some(format!("{message}\n{fix}\n"))
             })
-            .unwrap_or_else(|| self.stderr.clone());
+            .collect();
         format!("{}{}{}", self.stdout, self.stderr, said)
     }
 

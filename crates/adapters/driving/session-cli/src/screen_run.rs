@@ -14,6 +14,7 @@ use std::io::Write;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
+use daemon_api_client::Backoff;
 use daemon_proto::v1;
 
 use crate::error::CliFault;
@@ -27,8 +28,40 @@ pub(crate) const TICK: Duration = Duration::from_millis(50);
 /// already holds (every session's log, after the snapshot) is one frame, and
 /// one that never runs dry cannot keep the keys waiting.
 pub(crate) const BATCH: usize = 256;
-/// How long between looks for a daemon to serve.
-const LOOK: Duration = Duration::from_millis(500);
+
+/// When the screen next looks for a daemon to serve: after the shared
+/// [`Backoff`], which a daemon found starts over.
+struct Looks {
+    backoff: Backoff,
+    /// When the next look is due; none: now.
+    at: Option<Instant>,
+}
+
+impl Looks {
+    fn new(backoff: Backoff) -> Looks {
+        Looks { backoff, at: None }
+    }
+
+    /// Whether a look is due at `now`.
+    fn due(&self, now: Instant) -> bool {
+        self.at.is_none_or(|at| now >= at)
+    }
+
+    /// A look was made at `now`: the next is one delay on.
+    fn took(&mut self, now: Instant) {
+        self.at = Some(now + self.backoff.next_delay());
+    }
+
+    /// A daemon was found: the delays begin again.
+    fn found(&mut self) {
+        self.backoff.restart();
+    }
+
+    /// The next look is due now (a person asked for it).
+    fn at_once(&mut self) {
+        self.at = None;
+    }
+}
 
 /// What the person typed, before the screen has read it.
 #[derive(Debug)]
@@ -190,7 +223,7 @@ pub fn drive(
         screen.resize(width, height);
     }
     let mut feed: Option<Box<dyn TopFeed>> = None;
-    let mut looked: Option<Instant> = None;
+    let mut looks = Looks::new(source.backoff());
     let mut idle = 0;
     let mut drawn = String::new();
     let mut taken = 0usize;
@@ -208,7 +241,7 @@ pub fn drive(
             let effect = screen.key(key);
             if matches!(effect, Some(Effect::Reopen)) {
                 feed = None;
-                looked = None;
+                looks.at_once();
                 continue;
             }
             let Some(answered) = acted(effect, &mut screen, answers) else {
@@ -227,7 +260,7 @@ pub fn drive(
                 Drained::Open => {}
                 Drained::Reopen => {
                     feed = None;
-                    looked = None;
+                    looks.at_once();
                 }
                 Drained::Broke => {
                     feed = None;
@@ -236,8 +269,8 @@ pub fn drive(
                 Drained::Ended => return Ok(Done::default()),
             },
             None => {
-                if looked.is_none_or(|at| at.elapsed() >= LOOK) {
-                    looked = Some(Instant::now());
+                if looks.due(Instant::now()) {
+                    looks.took(Instant::now());
                     // One watch carries every session's log, so the person
                     // moves between sessions without it being opened again.
                     let ended = screen.shows_ended();
@@ -248,7 +281,10 @@ pub fn drive(
                         Ok(request)
                     };
                     match source.open(command.every(), &make)? {
-                        Some(open) => feed = Some(open),
+                        Some(open) => {
+                            looks.found();
+                            feed = Some(open);
+                        }
                         None => screen.wait(),
                     }
                 } else {

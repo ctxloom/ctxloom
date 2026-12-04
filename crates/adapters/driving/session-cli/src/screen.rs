@@ -659,8 +659,17 @@ impl Screen {
             }
         }
         roots.sort_by_key(|root| projects.iter().position(|p| *p == project_of(&root.name)));
+        let mut seen: std::collections::HashSet<*const v1::Session> =
+            std::collections::HashSet::new();
         for root in roots {
-            Self::descend(&in_view, root, 0, &mut rows);
+            Self::descend(&in_view, root, 0, &mut rows, &mut seen);
+        }
+        // A session no root reaches sits in an ownership cycle (itself, or
+        // each other): shown as a root rather than dropped from the screen.
+        for orphan in &in_view {
+            if !seen.contains(&std::ptr::from_ref(*orphan)) {
+                Self::descend(&in_view, orphan, 0, &mut rows, &mut seen);
+            }
         }
         rows
     }
@@ -670,12 +679,20 @@ impl Screen {
         at: &'s v1::Session,
         depth: usize,
         rows: &mut Vec<(usize, &'s v1::Session)>,
+        seen: &mut std::collections::HashSet<*const v1::Session>,
     ) {
+        if !seen.insert(std::ptr::from_ref(at)) {
+            return;
+        }
         rows.push((depth, at));
-        let mut kids: Vec<&&v1::Session> = all.iter().filter(|s| s.owner == at.name).collect();
+        // An empty owner means no parent: it never matches a name.
+        let mut kids: Vec<&&v1::Session> = all
+            .iter()
+            .filter(|s| !s.owner.is_empty() && s.owner == at.name)
+            .collect();
         kids.sort_by_key(|s| s.start_time.as_ref().map_or(0, |t| t.seconds));
         for kid in kids {
-            Self::descend(all, kid, depth + 1, rows);
+            Self::descend(all, kid, depth + 1, rows, seen);
         }
     }
 

@@ -246,6 +246,10 @@ impl TopSource for Source {
     fn wait(&self) {
         *self.waits.borrow_mut() += 1;
     }
+
+    fn backoff(&self) -> daemon_api_client::Backoff {
+        daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT)
+    }
 }
 
 fn snapshot(sessions: Vec<v1::Session>) -> v1::TopEvent {
@@ -415,6 +419,9 @@ impl TopSource for Silent {
     }
 
     fn wait(&self) {}
+    fn backoff(&self) -> daemon_api_client::Backoff {
+        daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT)
+    }
 
     fn stopped(&self) -> Option<Failure> {
         self.asked.borrow().then(|| {
@@ -475,6 +482,9 @@ impl TopSource for Counting {
     }
 
     fn wait(&self) {}
+    fn backoff(&self) -> daemon_api_client::Backoff {
+        daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT)
+    }
 
     fn stopped(&self) -> Option<Failure> {
         (*self.ticks.borrow() >= self.after).then(|| {

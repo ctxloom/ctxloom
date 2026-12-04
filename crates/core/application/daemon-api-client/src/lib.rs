@@ -8,7 +8,8 @@
 //!   the session reads ([`SessionReads`]), the removals ([`SessionRemovals`])
 //!   and the library's reads and writes ([`LibraryReads`], [`LibraryWrites`]),
 //!   each reaching a daemon, resolving its project and sending its
-//!   environment, retried once on a new daemon (S8);
+//!   environment, retried once on a new daemon (S8), which is reached by the
+//!   one wait of [`Backoff`];
 //! - [`reconcile`]: the client's version-skew rule (M3) over the
 //!   `daemon-ports` API;
 //! - [`Caller`]: a SESSION as the daemon's client (slice 3, ctxloom's MCP
@@ -21,6 +22,7 @@
 //! the contract's.
 
 mod approvals;
+pub mod backoff;
 mod caller;
 mod caller_wake;
 mod client;
@@ -31,6 +33,7 @@ mod waker;
 
 pub use ::runs::{LaunchFinding, RunRejection};
 pub use approvals::{ask_of, settled_of, Answered, ApprovalAnswers};
+pub use backoff::Backoff;
 pub use caller::{
     delivery_of, launch_lock_name, AgentDescriptions, Caller, ChildWrites, Launch, ProjectResolver,
     Written, DELEGATION_LIMIT,

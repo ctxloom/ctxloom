@@ -109,7 +109,7 @@ pub fn noun() -> Command {
         .arg(
             ClapArg::new("when")
                 .value_name("DURATION")
-                .help("How long the drain waits (15m, 1h30m, now); default the config's daemon.drain_timeout, else 5m"),
+                .help("How long from now the drain waits (15m, 1h30m, now); default the config's daemon.drain_timeout, else 5m. Asked of a drain already running, it ends at the sooner deadline, never later"),
         )
 }
 
@@ -457,9 +457,9 @@ impl Shutdown<'_> {
 
     /// Give the live frontends of a daemon that died the chance to reach
     /// their own: with none serving but its advertisement left behind, wait
-    /// at most [`FRONTENDS_RECONNECT`] for one to serve (each frontend's
-    /// follow loop reaches a daemon, started as the frontend's own version,
-    /// every 250 ms). The shutdown never starts a daemon itself: the
+    /// at most [`FRONTENDS_RECONNECT`] for one to serve (a frontend's watch
+    /// only looks for a daemon; the one that starts it, as the frontend's own
+    /// version, is its next lease renewal). The shutdown never starts a daemon itself: the
     /// installer runs the NEW binary's shutdown, and a daemon of the new
     /// version would receive old holds. With no advertisement nothing ran
     /// and nothing is waited for.

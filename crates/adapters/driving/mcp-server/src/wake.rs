@@ -6,23 +6,23 @@
 //! and timed; one not answered in [`daemon_api_client::DISARM_AFTER`] is disarmed;
 //! one whose post fails is disarmed at once; one not issued is tried again
 //! at the next signal. A watch that ends (the daemon
-//! gone) is opened again after [`WATCH_AGAIN`], the poster's state kept.
+//! gone) is opened again after the shared backoff ([`Backoff`]), restarted by
+//! each watch that opens, the poster's state kept.
 //! Nothing here is a message: what the wake is for, the session's next
 //! prompt's hook delivers.
 
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
 
-use daemon_api_client::{wake_line, Caller, Daemons, WakeAct, WakePost, Waker};
-
-/// How long after a watch ended it is opened again.
-pub const WATCH_AGAIN: Duration = Duration::from_secs(1);
+use daemon_api_client::{wake_line, Backoff, Caller, Daemons, WakeAct, WakePost, Waker};
 
 /// What the poster posts on, and how it mints a wake's nonce.
 pub struct Wakes {
     pub post: Arc<dyn WakePost>,
     pub mint: Box<dyn Fn() -> String + Send + Sync>,
+    /// The delays between looks for a daemon to watch through, once a watch
+    /// is lost.
+    pub backoff: Backoff,
 }
 
 /// The armed wake's timer: its nonce, and when its time runs out.
@@ -44,8 +44,11 @@ where
 {
     let mut waker = Waker::new();
     let mut timer: Timer = None;
+    let mut backoff = wakes.backoff;
     loop {
-        if let Ok(mut signals) = caller.watch_own().await {
+        if let Ok(Some(mut signals)) = caller.watch_own().await {
+            // A watch opened: the next one lost is looked for quickly again.
+            backoff.restart();
             loop {
                 tokio::select! {
                     next = signals.next() => {
@@ -57,7 +60,7 @@ where
                 }
             }
         }
-        let again = tokio::time::sleep(WATCH_AGAIN);
+        let again = tokio::time::sleep(backoff.next_delay());
         tokio::pin!(again);
         loop {
             tokio::select! {

@@ -1098,3 +1098,111 @@ fn a_spools_debug_names_its_directory_alone() {
     let shown = format!("{spool:?}");
     assert_eq!(shown, format!("Spool {{ dir: {:?}, .. }}", spool.dir()));
 }
+
+/// The directory's files, the session roots' locks among them.
+fn locks(fs: &Rooted, spool: &Spool) -> Vec<String> {
+    if !fs.exists(spool.dir()).unwrap() {
+        return Vec::new();
+    }
+    names(fs, spool.dir())
+        .into_iter()
+        .filter(|name| name.ends_with(".lock"))
+        .collect()
+}
+
+// A hold fully flushed leaves neither lock behind, however it ended.
+#[test]
+fn a_hold_fully_flushed_leaves_no_lock_files() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    hold_all(&spool, &s, &["a", "b"]);
+    assert_eq!(locks(&fs, &spool), [format!("{s}.lock")], "a live hold");
+    let batch = spool.take(&s).unwrap().unwrap();
+    assert_eq!(locks(&fs, &spool).len(), 2, "a take holds both");
+    assert_eq!(batch.cut(2).unwrap(), Settled::Emptied);
+    assert!(!fs.exists(&spool.hold_path(&s)).unwrap());
+    assert_eq!(locks(&fs, &spool), Vec::<String>::new());
+}
+
+// Asking after, taking or discarding a root that holds nothing makes no
+// lock to be left (the daemon's and every command's flush attempt).
+#[test]
+fn a_root_that_holds_nothing_leaves_no_lock_files() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    assert!(spool.is_empty(&s).unwrap());
+    assert_eq!(locks(&fs, &spool), Vec::<String>::new());
+    let batch = spool.take(&s).unwrap().unwrap();
+    assert!(batch.entries().is_empty());
+    assert_eq!(batch.cut(0).unwrap(), Settled::Emptied);
+    assert_eq!(locks(&fs, &spool), Vec::<String>::new());
+    assert_eq!(spool.discard(&s).unwrap(), 0);
+    assert_eq!(locks(&fs, &spool), Vec::<String>::new());
+    hold_all(&spool, &s, &["a"]);
+    assert_eq!(spool.discard(&s).unwrap(), 1);
+    assert_eq!(locks(&fs, &spool), Vec::<String>::new());
+}
+
+// Only the root whose hold is gone loses its locks; another's stay.
+#[test]
+fn another_roots_locks_are_left_alone() {
+    let (fs, spool) = spool();
+    hold_all(&spool, &root(1), &["a"]);
+    hold_all(&spool, &root(2), &["b"]);
+    assert_eq!(spool.discard(&root(1)).unwrap(), 1);
+    assert_eq!(locks(&fs, &spool), [format!("{}.lock", root(2))]);
+}
+
+// A flusher holding the flush lock keeps it: a discard cannot reap what it
+// cannot lock, and the flusher's settle reaps both once it is done.
+#[test]
+fn a_flush_lock_held_by_another_is_not_reaped_by_a_discard() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    hold_all(&spool, &s, &["a"]);
+    let batch = spool.take(&s).unwrap().unwrap();
+    spool.discard(&s).unwrap();
+    assert_eq!(locks(&fs, &spool), [format!("{s}.flush.lock")]);
+    assert_eq!(batch.cut(1).unwrap(), Settled::Replaced);
+    assert_eq!(locks(&fs, &spool), Vec::<String>::new());
+}
+
+// A locker granted a lock whose file was unlinked meanwhile (a reaper's
+// removal, while it held the lock) takes the lock again, on the file now at
+// the path, and does its work under that one.
+#[test]
+fn a_lock_granted_on_an_unlinked_file_is_taken_again() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    hold_all(&spool, &s, &["a"]);
+    let path = spool.append_lock_path(&s);
+    let reaper = Arc::new(std::sync::Mutex::new(Some(
+        file_lock::lock(&*fs, &path, &mut || Ok(())).unwrap(),
+    )));
+    let pauses = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let spool = spool.pausing({
+        let (fs, reaper, pauses) = (fs.clone(), reaper.clone(), pauses.clone());
+        move |path| {
+            let (fs, reaper, pauses, path) = (
+                fs.clone(),
+                reaper.clone(),
+                pauses.clone(),
+                path.to_path_buf(),
+            );
+            Box::new(move || {
+                pauses.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let held = reaper.lock().unwrap().take().expect("paused once");
+                fs.remove_file(&path).unwrap();
+                drop(held);
+                Ok(())
+            })
+        }
+    });
+    assert_eq!(spool.hold(&s, fact("b")).unwrap(), Held::Kept);
+    assert_eq!(pauses.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(
+        fs.exists(&path).unwrap(),
+        "the lock was taken anew, on a file made at the path"
+    );
+    assert_eq!(held(&spool, &s), ["a", "b"]);
+}

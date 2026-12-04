@@ -384,7 +384,7 @@ fn test_mcp_serve_without_a_session_name_is_refused() {
     let ran = project.run(&["mcp", "serve", "--format", "json"]);
     assert_eq!(ran.code, 48, "{}", ran.said());
     assert_eq!(
-        ran.err_json()["code"],
+        ran.envelope()["code"],
         "mcp-server-no-session",
         "{}",
         ran.said()
@@ -426,6 +426,21 @@ fn test_mcp_serve_offers_its_tools_without_reaching_a_daemon() {
         !super::files::exists(project.home().join(".ctxloom/daemon/daemon.discovery")),
         "no daemon was reached to list the tools"
     );
+}
+
+// A call that has to start the daemon waits for it on a worker thread and
+// says on stderr what it waits for: the process holds no lock on stderr
+// that thread could wait on, so the call is answered and the note is said.
+#[test]
+fn test_a_call_that_starts_the_daemon_says_its_wait_and_is_answered() {
+    let world = World::new();
+    let session = "projects/amber-quiet-heron/sessions/brisk-copper-moth";
+    let mut mcp = Mcp::for_session(&world.project, session, &[("CTXLOOM_DAEMON_WAIT", "1")]);
+    let answered = mcp.call("session_list", json!({}));
+    assert!(answered.get("content").is_some(), "{answered}");
+    let (code, err) = mcp.finish();
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("ctxloom-compose-daemon-waiting"), "{err}");
 }
 
 // S46: `session_list` and `session_show` answer the daemon's `ListSessions`

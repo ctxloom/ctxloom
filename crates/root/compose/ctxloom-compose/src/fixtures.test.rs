@@ -190,7 +190,42 @@ pub fn enclosing_session(name: &OsStr) -> bool {
 /// `Env` has unset those variables.
 pub fn host_snapshot() -> EnvSnapshot {
     let _held = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    without_enclosing_session(&EnvSnapshot::from_process())
+    without_real_home(&without_enclosing_session(&EnvSnapshot::from_process()))
+}
+
+/// The null device: a file nothing can be created under, so a home that
+/// is it fails (ENOTDIR) where it is written, as the nextest guard's
+/// `CTXLOOM_HOME` does (`scripts/nextest-guard-homes.sh`).
+pub fn unwritable_home(flavor: os::Flavor) -> &'static str {
+    match flavor {
+        os::Flavor::Unix => "/dev/null",
+        os::Flavor::Windows => "NUL",
+    }
+}
+
+/// `process` with its home variable (`HOME`, `USERPROFILE`) pointing at
+/// [`unwritable_home`]. `without_enclosing_session` drops the guard's
+/// `CTXLOOM_HOME`, so the wiring would fall back to `<real home>/.ctxloom`
+/// (the developer's, with a running daemon's discovery file in it). A test
+/// that wants a home sets its own (`World`).
+pub fn without_real_home(process: &EnvSnapshot) -> EnvSnapshot {
+    let flavor = process.flavor();
+    let home = flavor.env_key(home_var());
+    let mut vars: Vec<(OsString, OsString)> = process
+        .vars()
+        .filter(|(name, _)| {
+            name.to_str()
+                .is_none_or(|name| flavor.env_key(name) != home)
+        })
+        .map(|(name, value)| (name.to_os_string(), value.to_os_string()))
+        .collect();
+    vars.push((home_var().into(), unwritable_home(flavor).into()));
+    EnvSnapshot::from_parts(
+        flavor,
+        process.cwd(),
+        process.temp_dir().to_path_buf(),
+        vars,
+    )
 }
 
 /// `process` without the variables of an enclosing ctxloom session.

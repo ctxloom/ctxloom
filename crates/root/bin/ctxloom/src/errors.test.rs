@@ -41,7 +41,7 @@ fn test_a_refusal_under_json_is_an_envelope_on_stderr() {
     let ran = run(&["--format", "json", "test", "refuse"]);
     assert_eq!(ran.code, 48, "{}", ran.said());
     assert_eq!(ran.stdout, "", "stdout holds answers only");
-    assert_envelope(&ran.err_json(), "a refusal");
+    assert_envelope(&ran.envelope(), "a refusal");
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn test_a_usage_error_under_json_is_an_envelope_on_stderr() {
         let ran = run(args);
         assert_eq!(ran.code, 48, "{args:?}: {}", ran.said());
         assert_eq!(ran.stdout, "", "{args:?}");
-        assert_envelope(&ran.err_json(), "a usage error");
+        assert_envelope(&ran.envelope(), "a usage error");
     }
 }
 
@@ -61,7 +61,7 @@ fn test_a_usage_error_under_json_is_an_envelope_on_stderr() {
 fn test_the_envelope_s_message_is_the_text_error_s() {
     let json = run(&["--format", "json", "test", "refuse"]);
     let text = run(&["--format", "text", "test", "refuse"]);
-    let message = json.err_json()["message"]
+    let message = json.envelope()["message"]
         .as_str()
         .expect("a message")
         .to_string();
@@ -92,7 +92,7 @@ fn test_a_refusal_under_text_is_the_message_then_its_fix() {
 fn test_the_envelope_s_fix_is_the_text_error_s_fix_line() {
     let json = run(&["--format", "json", "test", "refuse"]);
     let text = run(&["--format", "text", "test", "refuse"]);
-    let fix = json.err_json()["fix"]
+    let fix = json.envelope()["fix"]
         .as_str()
         .expect("a fix in the envelope")
         .to_string();
@@ -107,7 +107,7 @@ fn test_the_envelope_s_fix_is_the_text_error_s_fix_line() {
 #[test]
 fn test_an_error_without_a_remedy_has_no_fix_key() {
     let ran = run(&["--format", "json", "test", "findings"]);
-    let envelope = ran.err_json();
+    let envelope = ran.envelope();
     assert_envelope(&envelope, "an error without a remedy");
     assert!(envelope.get("fix").is_none(), "{}", ran.said());
 }
@@ -119,6 +119,6 @@ fn test_off_a_terminal_an_error_is_the_envelope_with_no_explicit_format() {
         let ran = run(args);
         assert_eq!(ran.code, 48, "{args:?}: {}", ran.said());
         assert_eq!(ran.stdout, "", "{args:?}");
-        assert_envelope(&ran.err_json(), "an error off a terminal");
+        assert_envelope(&ran.envelope(), "an error off a terminal");
     }
 }

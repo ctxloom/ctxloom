@@ -623,7 +623,7 @@ impl Daemons for Reached {
     type Api = Fake;
 
     async fn serving(&self) -> Result<Option<Fake>, Unreached> {
-        unreachable!()
+        self.reach().await.map(Some)
     }
 
     async fn reach(&self) -> Result<Fake, Unreached> {
@@ -1719,7 +1719,12 @@ fn the_command(world: &World) -> prost_types::Any {
 #[tokio::test]
 async fn a_session_watches_its_own_session() {
     let world = World::new();
-    let mut signals = world.caller(false).watch_own().await.unwrap();
+    let mut signals = world
+        .caller(false)
+        .watch_own()
+        .await
+        .unwrap()
+        .expect("a daemon serves");
     assert_eq!(signals.next().await.unwrap().unwrap().wakes, ["m1"]);
     assert!(world
         .seen

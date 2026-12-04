@@ -77,13 +77,15 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
             "ctxloom-compose-project-root-needed",
             "ctxloom-compose-project-unnamed",
             "ctxloom-compose-daemon-instance-held",
-            "ctxloom-compose-daemon-hung",
+            "ctxloom-compose-daemon-wait-expired",
+            "ctxloom-compose-daemon-wait-invalid",
             "ctxloom-compose-checkout",
             "ctxloom-compose-scan",
             "ctxloom-compose-devcontainer-ambiguous",
             "ctxloom-compose-devcontainer-unreadable",
             "ctxloom-compose-hook-input-too-large",
             "ctxloom-compose-held-set-aside",
+            "ctxloom-compose-daemon-waiting",
         ]
     );
 }
@@ -118,4 +120,20 @@ fn an_ambiguous_devcontainer_is_a_decline_and_an_unreadable_one_a_failure() {
         detail: "why".to_string(),
     };
     assert_eq!(unreadable.exit(), Exit::FAILED);
+}
+
+// Giving up on the daemon is a failure (32), not a decline: a retry may find
+// it. It names the phase the daemon was last seen in, and how long was given.
+#[test]
+fn giving_up_on_the_daemon_is_a_failure_that_names_the_phase_and_the_time_given() {
+    use cli_support::{Exit, ExitClass};
+    for phase in ["not-started", "warming", "stalled"] {
+        let expired = LibError::DaemonWaitExpired {
+            phase: phase.to_string(),
+            seconds: 300,
+        };
+        assert_eq!(expired.exit(), Exit::FAILED);
+        let args = text(expired.args());
+        assert!(args.contains(phase) && args.contains("300"), "{args}");
+    }
 }

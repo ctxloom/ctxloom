@@ -1232,3 +1232,43 @@ mod resume_at_start {
         drop(core);
     }
 }
+
+// A gap fill reads a stream the way every other reader does, through the
+// sessions domain's upcaster: a held read model filled for a session stream a
+// past build recorded with a message sent as an inform is handed a wake, not
+// the retired inform it would refuse.
+#[tokio::test]
+async fn a_gap_fill_reads_an_old_inform_as_a_wake() {
+    use angzarr_embedded::{EventStore, Payload, Write};
+    use held_projection::Fill;
+    let store = Arc::new(MemoryStore::default());
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(Uuid::from_bytes(
+            *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
+        )),
+        edition: None,
+    };
+    let stream = StreamRef::try_from(&cover).unwrap();
+    store
+        .write(Write::append(
+            stream,
+            0,
+            &[sessions::recorded_inform(0, "old", "the tests pass")],
+        ))
+        .await
+        .unwrap();
+    let read = super::StoreFill::new(Arc::clone(&store))
+        .pages(&cover, 0, 1)
+        .await
+        .unwrap();
+    let Some(angzarr_embedded::v1::event_page::Body::Event(event)) = &read[0].body else {
+        panic!("{read:?}");
+    };
+    let sessions::SessionEvent::MessageSent(sent) =
+        sessions::SessionEvent::from_any(event).unwrap()
+    else {
+        panic!("{event:?}");
+    };
+    assert_eq!(sent.delivery, sessions::Delivery::Wake);
+}

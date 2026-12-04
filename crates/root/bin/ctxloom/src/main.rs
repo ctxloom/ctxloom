@@ -154,14 +154,16 @@ fn main() -> ExitCode {
         lock_protocol: file_lock::LOCK_PROTOCOL,
         stdout_is_terminal: io::stdout().is_terminal(),
     };
-    let (stdout, stderr) = (io::stdout(), io::stderr());
+    // The handles, never their locks: a lock held for the whole command would
+    // deadlock any other thread's write (a wait's note, said from a worker).
+    let (mut stdout, mut stderr) = (io::stdout(), io::stderr());
     ExitCode::from(ctxloom_cli::run(
         std::env::args_os(),
         &context,
         &catalog,
         &mut Wired::new(env, version),
-        &mut stdout.lock(),
-        &mut stderr.lock(),
+        &mut stdout,
+        &mut stderr,
     ))
 }
 

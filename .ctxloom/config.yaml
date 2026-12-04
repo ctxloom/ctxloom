@@ -13,7 +13,48 @@ agents:
     engine: claude-code
     engines:
       claude-code:
+        model: claude-sonnet-5-5
+        permissions:
+          defaultMode: bypassPermissions
+          allow:
+            - Bash(git:*)
+            - Bash(just:*)
+            - Bash(wc:*)
+            - Bash(find:*)
+            - Bash(grep:*)
+            - Bash(cat:*)
+            - Bash(sed:*)
+            - Bash(head:*)
+            - Bash(tail:*)
+            - Bash(ls:*)
+    profiles:
+      - default
+    runtime: host
+  developer-opus:
+    engine: claude-code
+    engines:
+      claude-code:
         model: opus
+        permissions:
+          defaultMode: bypassPermissions
+    profiles:
+      - default
+    runtime: host
+  developer-container:
+    engine: claude-code
+    engines:
+      claude-code:
+        model: claude-sonnet-5-5
+        permissions:
+          defaultMode: bypassPermissions
+    profiles:
+      - default
+    runtime: container-rootless
+  opencode-container:
+    engine: opencode
+    engines:
+      opencode:
+        model: ollama/qwen3.5:9b-16k-nothink
     profiles:
       - default
     runtime: container-rootless
@@ -30,9 +71,52 @@ agents:
     engines:
       claude-code:
         model: haiku
+        permissions:
+          defaultMode: bypassPermissions
+          allow:
+            - "Bash(cd /home/babbitt/workspace/worktrees/ctxloom--feat-message-delivery-modes && git status --short | head -5; echo ---; grep -rnE 'reserved 1|INFORM|Urgency|Delivery' proto/ctxloom/sessions/v1/daemon.proto | head -60)"
+            - |-
+              Bash(ls -la ~/.ctxloom/ 2>/dev/null; python3 -I -c "
+              import sqlite3,os
+              p=os.path.expanduser('~/.ctxloom/ctxloom.db')
+              c=sqlite3.connect('file:'+p+'?mode=ro',uri=True)
+              for (n,s) in c.execute(\"select name,sql from sqlite_master where type='table'\"): print(n); print(s); print()
+              ")
+            - Bash(ls -d /home/babbitt/.cargo/git/checkouts/angzarr* 2>/dev/null; ls /home/babbitt/workspace; ls -la /home/babbitt/.ctxloom/ 2>/dev/null | head -20)
+            - Bash(cd /home/babbitt/workspace/worktrees/ctxloom--feat-message-delivery-modes && sed -n 25,40p proto/ctxloom/sessions/v1/daemon.proto; echo ---; sed -n 95,105p proto/ctxloom/sessions/v1/daemon.proto; echo ---; sed -n 360,375p proto/ctxloom/sessions/v1/daemon.proto)
+            - "Bash(cd /home/babbitt/workspace/worktrees/ctxloom--feat-message-delivery-modes && grep -rnE 'Urgency|urgency|\\.delivery\\(\\)|Delivery::|from_i32|try_from|DELIVERY_' --include=*.rs --include=*.proto crates proto | grep -v '\\.test\\.rs' | head -80)"
+            - |-
+              Bash(python3 -I -c "
+              import sqlite3
+              p='/home/babbitt/.ctxloom/ctxloom.db'
+              c=sqlite3.connect('file:'+p+'?mode=ro',uri=True)
+              for (n,s) in c.execute(\"select name,sql from sqlite_master where type='table'\"): print(n); print(s); print()
+              " 2>&1 | head -80)
+            - "Bash(cd /home/babbitt/.cargo/git/checkouts && grep -rniE 'upcast|migrat|schema_version|purge|wire_version' --include='*.rs' --include='*.md' . 2>/dev/null | grep -v '/target/' | head -70)"
+            - "Bash(cd /home/babbitt/workspace/worktrees/ctxloom--feat-message-delivery-modes && grep -rnE 'Urgency|urgency|delivery\\(\\)|Delivery::|from_i32|try_from|DELIVERY_' --include='*.rs' crates | grep -v '\\.test\\.rs' | head -90)"
+            - |-
+              Bash(python3 -I -c "
+              import sqlite3
+              p='/home/babbitt/.ctxloom/ctxloom.db'
+              c=sqlite3.connect('file:'+p+'?mode=ro',uri=True)
+              print('wire counts events:', c.execute('select wire,count(*) from events group by wire').fetchall())
+              print('wire counts snapshots:', c.execute('select wire,count(*) from snapshots group by wire').fetchall())
+              print('events by domain:', c.execute('select domain,count(*) from events group by domain').fetchall())
+              print('sqlx:', c.execute('select version,description,success,installed_on from _sqlx_migrations').fetchall())
+              print('backfills:', c.execute('select * from backfills').fetchall())
+              for t in ['MessageSent','MessagesQueued','TurnQueued','MessageQueued','Delivered']:
+                  print(t, c.execute('select domain,count(*) from events where instr(page,?)>0 group by domain',(t,)).fetchall())
+              " 2>&1 | head -60)
+            - "Bash(cd /home/babbitt/.cargo/git/checkouts && for d in angzarr-*/; do grep -rniE 'upcast|purge|schema_version|migrat|wire_version' --include='*.rs' \"$d\" 2>/dev/null | grep -v /target/ | head -12 | sed \"s|^|$d|\"; done 2>/dev/null | head -90; echo ---WS; ls /home/babbitt/workspace/angzarr | head -30)"
     profiles:
       - finder
-    runtime: container-rootless
+    runtime: host
+  haiku:
+    engine: claude-code
+    engines:
+      claude-code:
+        model: haiku
+    runtime: host
   orchestrator:
     engine: claude-code
     engines:
@@ -49,8 +133,16 @@ agents:
     engines:
       claude-code:
         model: opus
+        permissions:
+          defaultMode: bypassPermissions
     profiles:
       - reviewer-rust
+    runtime: host
+  titler:
+    engine: opencode
+    engines:
+      opencode:
+        model: ollama/qwen3.5:9b-16k-nothink
     runtime: host
   triage:
     engine: claude-code
@@ -60,5 +152,16 @@ agents:
     profiles:
       - domain
     runtime: host
+  worker:
+    engine: claude-code
+    engines:
+      claude-code:
+        model: sonnet
+        permissions:
+          defaultMode: bypassPermissions
+    profiles:
+      - orchestrator
+      - captain
+    runtime: host
 default_agent: orchestrator
-schema_version: 9
+schema_version: 10

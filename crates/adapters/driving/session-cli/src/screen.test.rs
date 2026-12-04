@@ -2530,3 +2530,52 @@ fn test_the_focus_leaves_the_asks_when_the_last_ask_is_gone() {
     let frame = screen.frame();
     assert!(!frame.asks_focused && !frame.asks_waiting, "{frame:?}");
 }
+
+fn named(name: &str, owner: &str, started: i64) -> v1::Session {
+    v1::Session {
+        name: name.to_string(),
+        owner: owner.to_string(),
+        start_time: Some(daemon_proto::google::protobuf::Timestamp {
+            seconds: started,
+            nanos: 0,
+        }),
+        ..v1::Session::default()
+    }
+}
+
+fn row_names(sessions: Vec<v1::Session>) -> Vec<(usize, String)> {
+    let mut screen = Screen::new("this project", None);
+    screen.apply(snapshot(sessions, vec![]));
+    screen
+        .rows()
+        .into_iter()
+        .map(|(depth, s)| (depth, s.name.clone()))
+        .collect()
+}
+
+#[test]
+fn an_unnamed_ownerless_session_is_a_root_and_not_its_own_child() {
+    let rows = row_names(vec![
+        named("", "", 10),
+        named("projects/p/sessions/other", "", 20),
+    ]);
+    assert_eq!(rows.len(), 2, "each session once: {rows:?}");
+    assert!(rows.iter().all(|(depth, _)| *depth == 0), "{rows:?}");
+}
+
+#[test]
+fn sessions_that_own_each_other_are_each_shown_once() {
+    let a = "projects/p/sessions/a";
+    let b = "projects/p/sessions/b";
+    let rows = row_names(vec![named(a, b, 10), named(b, a, 20)]);
+    let mut names: Vec<&str> = rows.iter().map(|(_, n)| n.as_str()).collect();
+    names.sort();
+    assert_eq!(names, vec![a, b], "{rows:?}");
+}
+
+#[test]
+fn a_session_that_owns_itself_is_shown_once_as_a_root() {
+    let a = "projects/p/sessions/a";
+    let rows = row_names(vec![named(a, a, 10)]);
+    assert_eq!(rows, vec![(0, a.to_string())]);
+}

@@ -28,24 +28,13 @@ fn project(config: &str) -> Project {
     project
 }
 
-/// The error envelope on `stderr`: the json document that has `code` and
-/// `message`, whatever warnings are said beside it.
-fn envelope(stderr: &str) -> Value {
-    let mut documents = serde_json::Deserializer::from_str(stderr).into_iter::<Value>();
-    documents
-        .by_ref()
-        .map_while(Result::ok)
-        .find(|v| v.get("code").is_some() && v.get("message").is_some())
-        .unwrap_or_else(|| panic!("an envelope on stderr: {stderr}"))
-}
-
 /// `run` and `init` at a terminal on `config`: their exit codes, and the
 /// codes of the errors they said.
 fn both(config: &str) -> [(i32, Value); 2] {
     let project = project(config);
     let run = project.run_with(&TERMINAL, &["run"]);
     let init = project.run_input(&["init", "--bare"], "y\n", &TERMINAL);
-    [run, init].map(|ran| (ran.code, envelope(&ran.stderr)))
+    [run, init].map(|ran| (ran.code, ran.envelope()))
 }
 
 #[test]

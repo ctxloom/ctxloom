@@ -24,12 +24,22 @@ impl<D: Daemons> Caller<D> {
         })
     }
 
-    /// `WatchSession` of this caller's own session.
-    pub async fn watch_own(&self) -> Result<Box<dyn SessionSignals>, CallError> {
+    /// `WatchSession` of this caller's own session, on the daemon serving
+    /// now: none when none serves. It starts none and waits for none: the
+    /// watch is a background one, kept for the server's life, which looks
+    /// again after the shared [`Backoff`](crate::Backoff) and leaves starting
+    /// a daemon to the session's own calls.
+    pub async fn watch_own(&self) -> Result<Option<Box<dyn SessionSignals>>, CallError> {
         let request = v1::WatchSessionRequest {
             name: self.own()?.to_string(),
         };
-        on_daemon!(self, |api| api.watch_session(request.clone()).await)
+        let Some(api) = self.daemons.serving().await.map_err(CallError::Unreached)? else {
+            return Ok(None);
+        };
+        api.watch_session(request)
+            .await
+            .map(Some)
+            .map_err(CallError::from)
     }
 
     /// Its wake `nonce` issued, keyed `wake:<session>:<nonce>`; whether

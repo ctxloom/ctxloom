@@ -6,6 +6,7 @@
 //! version is a typed refusal of the call, never stopped under the
 //! sessions it hosts).
 
+use std::future::Future;
 use std::sync::Arc;
 
 use cli_support::Exit;
@@ -44,6 +45,7 @@ pub fn serve(
     let session = session.to_string_lossy().into_owned();
     let wiring = Wiring::new(Arc::clone(env)).map_err(|e| Failure::new(e, Exit::FAILED))?;
     let locks = crate::daemon::launch_locks(&wiring);
+    let backoff = crate::daemon::Reach::new(&wiring, stamp).backoff();
     // `child_launch`'s `project`: relative to the session's own project
     // root, `CTXLOOM_ROOT` (step 8 Q-C), never the engine's working
     // directory, which may be a scratch checkout; none set, the server's.
@@ -103,6 +105,7 @@ pub fn serve(
         Some(socket) => server.waking(mcp_server::wake::Wakes {
             post: Arc::new(socket),
             mint: Box::new(nonce),
+            backoff,
         }),
         None => server,
     };
@@ -131,20 +134,40 @@ struct SessionReach {
     stamp: String,
 }
 
+impl SessionReach {
+    /// `call` over this reach, run on the runtime's blocking pool: the
+    /// reach's waits (a health probe, the pause between looks for a daemon
+    /// that is starting, up to `CTXLOOM_DAEMON_WAIT`) block their thread,
+    /// and the server's runtime has two workers, which a wait would hold
+    /// for its whole length. Its awaits are driven from the pool's thread,
+    /// on the runtime's own drivers.
+    async fn off_the_workers<T: Send + 'static>(
+        &self,
+        call: impl FnOnce(crate::daemon::Reach<'_>) -> std::pin::Pin<Box<dyn Future<Output = T> + '_>>
+            + Send
+            + 'static,
+    ) -> T {
+        let (wiring, stamp) = (Arc::clone(&self.wiring), self.stamp.clone());
+        let runtime = tokio::runtime::Handle::current();
+        tokio::task::spawn_blocking(move || {
+            let reach = crate::daemon::Reach::new(&wiring, &stamp).never_stopping();
+            runtime.block_on(call(reach))
+        })
+        .await
+        .unwrap_or_else(|gone| std::panic::resume_unwind(gone.into_panic()))
+    }
+}
+
 impl Daemons for SessionReach {
     type Api = daemon_client::DaemonClient;
 
     async fn serving(&self) -> Result<Option<daemon_client::DaemonClient>, Unreached> {
-        crate::daemon::Reach::new(&self.wiring, &self.stamp)
-            .never_stopping()
-            .serving()
+        self.off_the_workers(|reach| Box::pin(async move { reach.serving().await }))
             .await
     }
 
     async fn reach(&self) -> Result<daemon_client::DaemonClient, Unreached> {
-        crate::daemon::Reach::new(&self.wiring, &self.stamp)
-            .never_stopping()
-            .reach()
+        self.off_the_workers(|reach| Box::pin(async move { reach.reach().await }))
             .await
     }
 }

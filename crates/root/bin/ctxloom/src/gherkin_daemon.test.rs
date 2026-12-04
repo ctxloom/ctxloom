@@ -6811,8 +6811,7 @@ fn preview_only(w: &mut World) {
     let ran = w.common.ran();
     match ran.code {
         48 => {
-            let refused: Value = serde_json::from_str(ran.stderr.trim())
-                .unwrap_or_else(|e| panic!("a refusal's envelope: {e}: {}", ran.said()));
+            let refused = ran.envelope();
             let code = refused["code"].as_str().unwrap_or_default();
             assert!(code.ends_with("not-found"), "{}", ran.said());
         }

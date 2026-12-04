@@ -1543,26 +1543,12 @@ async fn run<E: run_ports::Edge + 'static>(
             launcher.hand_over();
             handing_over = true;
             stopping = true;
-            staying.began = Some(Instant::now());
+            // From the moment it was asked, the period its deadline gives is
+            // exactly what was asked, however late the loop saw it.
+            staying.began = Some(shared.drain_began().unwrap_or_else(Instant::now));
         }
-        // The drain's timeout, read again each round (owner, 2026-11-15): a
-        // `daemon.drain_timeout` changed while it drains is the drain's.
         if handing_over {
-            let period = shared.drain_period();
-            if period != launcher.hand_over_period() {
-                said(
-                    say,
-                    &format!(
-                        "the drain waits {} from its start",
-                        duration_text::format_exact(period)
-                    ),
-                );
-                launcher.hand_over_within(period);
-            }
-            // A drain tells each live frontend, as a command on its run's
-            // stream, when it will be stopped (told again when the timeout
-            // changes), and asks it to stop once the drain's time has passed.
-            staying.tell_and_stop(launcher, period, say).await;
+            staying.drain_round(shared, launcher, say).await;
         }
         let draining = stopping;
         // A drain's daemon stays for the live frontends of its home (owner
@@ -1575,7 +1561,12 @@ async fn run<E: run_ports::Edge + 'static>(
             // its store would close under a holder.
             let prepared = terminals.hosting() > 0 && !staying.plain;
             if launcher.hosting() == 0
-                && !staying.stays(handing_over, shared.drain_period(), live, say)
+                && !staying.stays(
+                    handing_over,
+                    shared.drain_period(staying.start()),
+                    live,
+                    say,
+                )
                 && !prepared
             {
                 return Ok(());
@@ -1676,6 +1667,37 @@ impl Staying {
             told: None,
             stopped: false,
         }
+    }
+
+    /// When its drain began (now, if it has not).
+    fn start(&self) -> Instant {
+        self.began.unwrap_or_else(Instant::now)
+    }
+
+    /// A draining round: the drain's period, read again each round (owner,
+    /// 2026-11-15: a `daemon.drain_timeout` changed while it drains is the
+    /// drain's; and a later request's deadline, 2026-12-03), is said and
+    /// given the launcher when it changed; each live frontend is told when
+    /// it will be stopped, and asked to stop once the drain's time has passed.
+    async fn drain_round<E: run_ports::Edge + 'static>(
+        &mut self,
+        shared: &Shared,
+        launcher: &mut Daemon<E>,
+        say: &Say,
+    ) {
+        let began = self.start();
+        let period = shared.drain_period(began);
+        if period != launcher.hand_over_period() {
+            let left = Duration::from_secs(
+                period.saturating_sub(began.elapsed()).as_secs_f64().round() as u64,
+            );
+            said(
+                say,
+                &format!("the drain ends in {}", duration_text::format_exact(left)),
+            );
+            launcher.hand_over_within(period);
+        }
+        self.tell_and_stop(launcher, period, say).await;
     }
 
     /// Tell each live frontend how long it has (again when the timeout
@@ -1821,9 +1843,12 @@ struct Round {
     stop: Option<bool>,
     /// Asked to drain (OD-54).
     drain: bool,
-    /// The timeout the drain was asked with (`ctxloom shutdown <duration>`),
-    /// none for the configured one.
-    drain_within: Option<Duration>,
+    /// When the drain was first asked.
+    drain_at: Option<Instant>,
+    /// The drain's deadline: the earliest of the "now + DURATION" its
+    /// requests made (`ctxloom shutdown <duration>`, owner 2026-12-03). None
+    /// while no request named one: the configured period from its start.
+    drain_ends: Option<Instant>,
 }
 
 /// Reads the home config's drain timeout afresh.
@@ -1919,13 +1944,57 @@ impl Shared {
         self.round().stop.take()
     }
 
-    /// How long the drain waits for what it hosts: as it was asked, else
-    /// as the home config says now, else the default.
-    fn drain_period(&self) -> Duration {
-        let asked = self.round().drain_within;
-        asked
-            .or_else(|| (self.period.configured)())
-            .unwrap_or(self.period.default)
+    /// How long the drain waits for what it hosts, counted from `began`:
+    /// up to its deadline, as the requests made it; with none named, as the
+    /// home config says now, else the default.
+    fn drain_period(&self, began: Instant) -> Duration {
+        let ends = self.round().drain_ends;
+        match ends {
+            Some(ends) => ends.saturating_duration_since(began),
+            None => self.configured_period(),
+        }
+    }
+
+    /// When the drain was first asked, none before.
+    fn drain_began(&self) -> Option<Instant> {
+        self.round().drain_at
+    }
+
+    /// What is left of the drain at `now`: up to its end, zero once past
+    /// (no drain yet counts from `now`).
+    fn hand_over_left(&self, now: Instant) -> Duration {
+        let began = self.round().drain_at.unwrap_or(now);
+        (began + self.drain_period(began)).saturating_duration_since(now)
+    }
+
+    /// The home config's drain period now, else the default.
+    fn configured_period(&self) -> Duration {
+        (self.period.configured)().unwrap_or(self.period.default)
+    }
+
+    /// A drain asked at `now` for `within` (none: the configured period):
+    /// it ends at "now + within", or at its running deadline if that is
+    /// sooner. A later request never lengthens a drain (owner, 2026-12-03,
+    /// unsafe-pelvis). The loop reads the period each round and says it.
+    fn drain_at(&self, within: Option<Duration>, now: Instant) {
+        let configured = self.configured_period();
+        let mut round = self.round();
+        let asks = now + within.unwrap_or(configured);
+        match round.drain_at {
+            None => {
+                round.drain_at = Some(now);
+                round.drain_ends = within.map(|within| now + within);
+            }
+            Some(began) => {
+                let running = round.drain_ends.unwrap_or(began + configured);
+                if asks < running {
+                    round.drain_ends = Some(asks);
+                }
+            }
+        }
+        round.drain = true;
+        drop(round);
+        self.wake.notify_one();
     }
 }
 
@@ -1981,17 +2050,11 @@ impl daemon_api::Hosting for Shared {
     }
 
     fn drain(&self, within: Option<Duration>) {
-        let mut round = self.round();
-        if !round.drain {
-            round.drain = true;
-            round.drain_within = within;
-        }
-        drop(round);
-        self.wake.notify_one();
+        self.drain_at(within, Instant::now());
     }
 
     fn hand_over_seconds(&self) -> u64 {
-        self.drain_period().as_secs()
+        self.hand_over_left(Instant::now()).as_secs_f64().round() as u64
     }
 
     fn draining(&self) -> bool {

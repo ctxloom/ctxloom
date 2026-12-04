@@ -25,8 +25,11 @@ use std::time::{Duration, Instant};
 
 use cli_support::Failure;
 use cli_support::{Exit, ExitClass};
+use coded_diagnostic::{code, Arg, Diagnostic};
+use daemon_api_client::Backoff;
 use daemon_ports::{Daemons, Unreached};
 use file_system::Open;
+use hook_sink_grpc::Health;
 use os::Mode;
 use process_env::EnvSnapshot;
 use sessions::ProjectName;
@@ -487,15 +490,19 @@ pub fn serving(
     serving_here(wiring, files).map_err(|refused| Failure::new(refused, Exit::REFUSED))
 }
 
-/// [`serving`]'s answer, its refusal the wiring's own.
+/// [`serving`]'s answer, its refusal the wiring's own: the daemon is READY,
+/// the one a call may be made to.
 pub fn serving_here(
     wiring: &Wiring,
     files: &DaemonFiles,
 ) -> Result<Option<run_ports::Discovery>, LibError> {
-    serving_by(wiring, files, live)
+    serving_by(wiring, files, ready)
 }
 
-/// [`serving_here`] asking a daemon's health as [`live_patiently`] does.
+/// The daemon the discovery file names while it is ALIVE, warming or ready,
+/// asking its health as [`live_patiently`] does: what a client that never
+/// starts a daemon (`daemon stop`, `status`, `shutdown`) needs, for a daemon
+/// still warming holds the store open and is to be stopped like any other.
 fn serving_patiently(
     wiring: &Wiring,
     files: &DaemonFiles,
@@ -503,7 +510,7 @@ fn serving_patiently(
     serving_by(wiring, files, |found| {
         live_patiently(
             found,
-            |found, within| hook_sink_grpc::serving(&found.endpoint, &found.cert, within),
+            |found, within| health_within(found, within).is_alive(),
             listens,
         )
     })
@@ -560,6 +567,13 @@ impl<'a> Reach<'a> {
             flushes: true,
             hears: true,
         }
+    }
+
+    /// The delays this client waits between looks for a daemon that is not
+    /// there (a watch lost, a screen with none to show), computed from the
+    /// most it waits ([`Wiring::daemon_wait`]).
+    pub fn backoff(&self) -> Backoff {
+        Backoff::for_deadline(self.wiring.daemon_wait())
     }
 
     /// The stamp this client compares with the daemon's (M3).
@@ -696,8 +710,11 @@ impl Daemons for Reach<'_> {
         match serving_here(self.wiring, &files).map_err(declined)? {
             Some(found) => Ok(self.reached(&found)),
             None => Err(match died {
-                Some(NotServing::Hung { pid, lock }) => {
-                    declined(LibError::DaemonHung { pid, lock })
+                Some(NotServing::TimedOut { phase, waited }) => {
+                    declined(LibError::DaemonWaitExpired {
+                        phase: phase.key().to_string(),
+                        seconds: waited.as_secs(),
+                    })
                 }
                 Some(NotServing::Died(Died { status, tail })) => Unreached::Exited {
                     log: self.log(&files),
@@ -1160,11 +1177,36 @@ pub fn request_id() -> String {
     uuid::Uuid::now_v7().to_string()
 }
 
-/// Whether the daemon `found` names is live (T16, M11): it answers the
-/// standard health check over the certificate it advertised, pinned, within
-/// [`HEALTH_WAIT`]. The single-instance lock says nothing of it.
+/// The health of the daemon `found` names (T16, M11), within
+/// [`HEALTH_WAIT`]: its liveness and readiness over the certificate it
+/// advertised, pinned. The single-instance lock says nothing of it.
+pub fn health(found: &run_ports::Discovery) -> Health {
+    health_within(found, HEALTH_WAIT)
+}
+
+/// [`health`], asked for `within`.
+fn health_within(found: &run_ports::Discovery, within: Duration) -> Health {
+    // Readiness is the daemon API's own health service, named by the
+    // generated service's constant. A daemon that registers no readiness
+    // service answers the check of it as an unknown service, which the probe
+    // reads as ready when liveness is serving: such a daemon is ready once it
+    // is bound.
+    hook_sink_grpc::health(
+        &found.endpoint,
+        &found.cert,
+        within,
+        daemon_proto::service::ctxloom_server::SERVICE_NAME,
+    )
+}
+
+/// Whether the daemon `found` names is alive, warming or ready.
 pub fn live(found: &run_ports::Discovery) -> bool {
-    hook_sink_grpc::serving(&found.endpoint, &found.cert, HEALTH_WAIT)
+    health(found).is_alive()
+}
+
+/// Whether the daemon `found` names is ready: alive, and past its start-up.
+pub fn ready(found: &run_ports::Discovery) -> bool {
+    health(found) == Health::Ready
 }
 
 /// How many more times, and for how long each, a daemon that is advertised
@@ -1240,6 +1282,30 @@ pub fn hook_daemon_serving(env: &Arc<EnvSnapshot>) -> Option<run_ports::Discover
 #[cfg(feature = "test-support")]
 pub const HARNESS_VARIABLE: &str = "CTXLOOM_TEST_HARNESS";
 
+/// The variable that sets the most a client waits for the daemon, in whole
+/// seconds above zero, read from the environment the wiring carries. Unset
+/// or empty, a command waits [`daemon_api_client::backoff::DEFAULT_WAIT`]
+/// (five minutes). The delays between its looks and when it says what it
+/// waits for are computed from it ([`daemon_api_client::Backoff::for_deadline`]).
+pub const WAIT_VARIABLE: &str = "CTXLOOM_DAEMON_WAIT";
+
+/// The most a client waits for the daemon, as `env` sets it
+/// ([`WAIT_VARIABLE`]); a value that is not whole seconds above zero is
+/// [`LibError::DaemonWaitInvalid`].
+pub fn wait_of(env: &EnvSnapshot) -> Result<Duration, LibError> {
+    let Some(value) = env.non_empty(WAIT_VARIABLE) else {
+        return Ok(daemon_api_client::backoff::DEFAULT_WAIT);
+    };
+    let text = value.to_string_lossy();
+    match text.parse::<u64>() {
+        Ok(seconds) if seconds > 0 => Ok(Duration::from_secs(seconds)),
+        _ => Err(LibError::DaemonWaitInvalid {
+            variable: WAIT_VARIABLE.to_string(),
+            value: text.into_owned(),
+        }),
+    }
+}
+
 /// Whether a harness declared itself: a `test-support` build, and `value`
 /// (the variable's) non-empty.
 pub fn declared_harness(test_support: bool, value: Option<&std::ffi::OsStr>) -> bool {
@@ -1276,26 +1342,82 @@ fn harness_declared() -> bool {
     declared_harness(false, None)
 }
 
-/// Make sure the user's daemon serves: spawn one when none is live, and
-/// wait, within [`SPAWN_WAIT`], for a live one to advertise itself (the one
-/// spawned, or another client's, whichever took the single-instance lock). A stale file
-/// is left for the new daemon to publish over. A daemon that cannot be
-/// spawned is not this command's failure (what it recorded stands; the next
-/// client spawns one).
+/// Make sure the user's daemon serves: spawn one when none is alive, and
+/// wait, under [`Patience::standard`], for a ready one to advertise itself
+/// (the one spawned, or another client's, whichever took the single-instance
+/// lock). One that is alive and warming is waited for, never spawned over. A
+/// stale file is left for the new daemon to publish over. A daemon that
+/// cannot be spawned is not this command's failure (what it recorded stands;
+/// the next client spawns one).
 pub fn ensure(wiring: &Wiring, env: &EnvSnapshot) -> Option<NotServing> {
-    ensure_within(wiring, env, SPAWN_WAIT)
+    ensure_by(wiring, env, Patience::standard(wiring.daemon_wait()))
 }
 
-/// [`ensure`], waiting at most `wait` for a live daemon (a hook's is what
+/// [`ensure`], waiting at most `wait` and saying nothing (a hook's is what
 /// its bound leaves); how the daemon it spawned died, when it exited before
-/// it served and no other is coming.
+/// it served and no other is coming; or the phase it was last seen in, when
+/// `wait` ran out.
 pub fn ensure_within(wiring: &Wiring, env: &EnvSnapshot, wait: Duration) -> Option<NotServing> {
+    ensure_by(wiring, env, Patience::quiet(wait, wiring.daemon_wait()))
+}
+
+fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<NotServing> {
     let files = files_of(wiring);
-    // A live daemon, this home's or (refused before the command ran)
+    // A ready daemon, this home's or (refused before the command ran)
     // another's: never a second.
-    if files.discovery().is_some_and(|found| live(&found)) {
+    let first = files
+        .discovery()
+        .map_or(Health::Down, |found| health(&found));
+    if first == Health::Ready {
         return None;
     }
+    // One that is alive holds the lock: it is waited for, not spawned over.
+    let mut spawned = match first {
+        Health::Down => Some(spawn_daemon(wiring, env, &files)?),
+        Health::Stalled | Health::Warming | Health::Ready => None,
+    };
+    let log = files.log_path();
+    let waited = wait_for_daemon(
+        patience,
+        || {
+            files
+                .discovery()
+                .map_or(Health::Down, |found| health(&found))
+        },
+        || {
+            spawned
+                .as_mut()?
+                .try_wait()
+                .ok()
+                .flatten()
+                .map(|s| (s.code(), s.to_string()))
+        },
+        |status| {
+            let text = wiring.fs().read(&log).unwrap_or_default();
+            Died {
+                status,
+                tail: tail_of(&String::from_utf8_lossy(&text), DIED_TAIL),
+            }
+        },
+        std::thread::sleep,
+        say_waiting,
+    );
+    match waited {
+        Waited::Serving => None,
+        Waited::Died(died) => Some(NotServing::Died(died)),
+        Waited::TimedOut(phase) => Some(NotServing::TimedOut {
+            phase,
+            waited: patience.total,
+        }),
+    }
+}
+
+/// The daemon of `wiring`'s home spawned, detached, its stderr its log.
+fn spawn_daemon(
+    wiring: &Wiring,
+    env: &EnvSnapshot,
+    files: &DaemonFiles,
+) -> Option<os::process::Detached> {
     let exe = own_executable()?;
     let mut command = os::process::Detach::new(exe);
     command.args(["daemon", "serve"]);
@@ -1368,61 +1490,143 @@ pub fn ensure_within(wiring: &Wiring, env: &EnvSnapshot, wait: Duration) -> Opti
     // stdio null (the default) and no other handle of this command's
     // inherited, so a reader of this command's output sees its end when the
     // command exits; dropped, not waited for: it outlives this command.
-    let Ok(mut spawned) = os::process::spawn_detached(command) else {
-        return None;
-    };
-    let waited = wait_for_daemon(
-        Instant::now() + wait,
-        HUNG_GRACE,
-        || {
-            let found = files.discovery();
-            let serving = found.as_ref().is_some_and(live);
-            // Advertised only while its endpoint accepts: a stale file is
-            // nobody's.
-            Probe {
-                serving,
-                advertised: found.filter(|f| !serving && listens(f)).map(|f| f.pid),
-            }
-        },
-        || {
-            spawned
-                .try_wait()
-                .ok()
-                .flatten()
-                .map(|s| (s.code(), s.to_string()))
-        },
-        |status| {
-            let text = wiring.fs().read(&log).unwrap_or_default();
-            Died {
-                status,
-                tail: tail_of(&String::from_utf8_lossy(&text), DIED_TAIL),
-            }
-        },
-    );
-    match waited {
-        Waited::Serving | Waited::TimedOut => None,
-        Waited::Died(died) => Some(NotServing::Died(died)),
-        Waited::Hung { pid } => Some(NotServing::Hung {
-            pid,
-            lock: instance_lock(wiring).display().to_string(),
-        }),
+    os::process::spawn_detached(command).ok()
+}
+
+/// How a client waits for the daemon: how long between looks, how long in
+/// all, and when to say what it waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Patience {
+    /// The waits between looks: they grow, and stop at a cap.
+    pub backoff: Backoff,
+    /// How long in all, from when the wait began.
+    pub total: Duration,
+    /// How long into the wait it says on stderr what it waits for; none for
+    /// a hook, whose stderr is not its own to fill.
+    pub note_after: Option<Duration>,
+}
+
+impl Patience {
+    /// A command's: a wait of `max` in all, its backoff and its word on
+    /// stderr computed from it ([`Backoff::for_deadline`],
+    /// [`daemon_api_client::backoff::note_after`]).
+    pub fn standard(max: Duration) -> Patience {
+        Patience {
+            backoff: Backoff::for_deadline(max),
+            total: max,
+            note_after: Some(daemon_api_client::backoff::note_after(max)),
+        }
+    }
+
+    /// A hook's: `budget` at most, or `max` when that is less, its backoff
+    /// computed from what it waits, saying nothing. A hook never waits the
+    /// command's deadline: it holds its facts instead.
+    pub fn quiet(budget: Duration, max: Duration) -> Patience {
+        let total = budget.min(max);
+        Patience {
+            backoff: Backoff::for_deadline(total),
+            total,
+            note_after: None,
+        }
     }
 }
 
-/// How long a holder of the single-instance lock that advertises itself is
-/// given to answer its health check, once the daemon a client spawned has
-/// found the lock held, before it is called hung: the race of another
-/// client's daemon still starting is waited for, a daemon that stays
-/// silent past this is not.
-const HUNG_GRACE: Duration = Duration::from_secs(2);
+/// What the daemon being waited for was last seen doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Nothing answered: no daemon has started, or none answers.
+    NotStarted,
+    /// Alive, its readiness NOT_SERVING: replaying its read models.
+    Warming,
+    /// Answering, its liveness NOT_SERVING: stalled, or going.
+    Stalled,
+}
 
-/// What one look at the daemon a client waits for finds.
-#[derive(Debug, Clone, Copy)]
-struct Probe {
-    /// Its advertised daemon answers the health check.
-    serving: bool,
-    /// The process id the discovery file names, if it is there and reads.
-    advertised: Option<u32>,
+impl Phase {
+    /// The phase a daemon of `health` is in (a ready one is waited for no
+    /// more, and is none).
+    pub fn of(health: Health) -> Phase {
+        match health {
+            Health::Down | Health::Ready => Phase::NotStarted,
+            Health::Warming => Phase::Warming,
+            Health::Stalled => Phase::Stalled,
+        }
+    }
+
+    /// The key a message chooses its words by.
+    pub fn key(self) -> &'static str {
+        match self {
+            Phase::NotStarted => "not-started",
+            Phase::Warming => "warming",
+            Phase::Stalled => "stalled",
+        }
+    }
+}
+
+/// What a client says on stderr after it has waited a while: the phase it
+/// waits in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub phase: Phase,
+}
+
+impl std::fmt::Display for Waiting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for Waiting {}
+
+impl Diagnostic for Waiting {
+    fn code(&self) -> &str {
+        code!("daemon-waiting")
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        vec![("phase", self.phase.key().into())]
+    }
+}
+
+/// The format the note on stderr follows: the command's `--format`, set by
+/// [`note_in`] once its arguments are read (text until then, and for a
+/// process that is no command, a hook's or the daemon's).
+static NOTE_FORMAT: std::sync::Mutex<presentation::Format> =
+    std::sync::Mutex::new(presentation::Format::Text);
+
+/// Have the note of a wait follow `format`: a json document on stderr under
+/// json, text otherwise, as the warnings of the same command are.
+pub fn note_in(format: presentation::Format) {
+    if let Ok(mut held) = NOTE_FORMAT.lock() {
+        *held = format;
+    }
+}
+
+/// The format the note of a wait is said in ([`note_in`]).
+fn noting_in() -> presentation::Format {
+    NOTE_FORMAT
+        .lock()
+        .map_or(presentation::Format::Text, |held| *held)
+}
+
+/// Say on stderr what the client waits for, in this crate's own words (the
+/// catalog of the binary is not in reach of a wait this deep).
+fn say_waiting(phase: Phase) {
+    write_waiting(phase, noting_in(), &mut std::io::stderr());
+}
+
+/// The note of a wait written to `err` in `format`, through the diagnostics
+/// path every other warning takes.
+fn write_waiting(phase: Phase, format: presentation::Format, err: &mut dyn std::io::Write) {
+    if let Ok(catalog) = presentation::Catalog::en_us(&[crate::error::EN_US]) {
+        cli_support::say_warning(
+            &Waiting { phase },
+            surface_ports::CALLBACK_PROGRAM,
+            format,
+            &catalog,
+            err,
+        );
+    }
 }
 
 /// How a wait for a spawned daemon ended.
@@ -1431,45 +1635,48 @@ enum Waited {
     Serving,
     /// The spawned daemon died, and no other is coming.
     Died(Died),
-    /// The spawned daemon lost the lock to a holder that advertises itself
-    /// (`pid`: the discovery file's) and does not answer its health check.
-    Hung {
-        pid: u32,
-    },
-    /// The wait ran out with no daemon serving.
-    TimedOut,
+    /// The wait ran out, the daemon last seen in this phase.
+    TimedOut(Phase),
 }
 
-/// Why no daemon serves after a client's spawn.
+/// Why no daemon serves after a client's wait.
 #[derive(Debug, PartialEq)]
 pub enum NotServing {
     Died(Died),
-    Hung { pid: u32, lock: String },
+    /// It waited `waited` and gave up, the daemon last seen in `phase`.
+    TimedOut {
+        phase: Phase,
+        waited: Duration,
+    },
 }
 
-/// Wait until `deadline` for a daemon to serve (`probe`), the spawned
-/// one's exit (`exited`: its code, a signal's `None`, and its status text,
-/// once it has) deciding what the wait is for: an exit that is not the lost
-/// lock ([`spawn_waits_on`]) ends it at once as [`Waited::Died`]; the lost
-/// lock means another daemon holds it, which is waited for, and one that
-/// advertises itself yet does not answer for `grace` (the same
-/// advertisement all that time) is [`Waited::Hung`]; one never seen is a
-/// plain [`Waited::TimedOut`].
+/// Wait under `patience` for a daemon to be ready (`probe`), looking again
+/// after each of its backoff's delays (`pause` waits one), and saying
+/// (`note`) once, after `patience.note_after`, the phase it waits in. The
+/// spawned one's exit (`exited`: its code, a signal's `None`, and its status
+/// text, once it has) decides what the wait is for: an exit that is not the
+/// lost lock ([`spawn_waits_on`]) ends it at once as [`Waited::Died`]; the
+/// lost lock means another daemon holds it, which is waited for, however long
+/// it warms, until the deadline. Running out names the last phase seen.
 fn wait_for_daemon(
-    deadline: Instant,
-    grace: Duration,
-    mut probe: impl FnMut() -> Probe,
+    patience: Patience,
+    mut probe: impl FnMut() -> Health,
     mut exited: impl FnMut() -> Option<(Option<i32>, String)>,
     died: impl FnOnce(String) -> Died,
+    mut pause: impl FnMut(Duration),
+    mut note: impl FnMut(Phase),
 ) -> Waited {
+    let started = Instant::now();
+    let deadline = started + patience.total;
+    let mut backoff = patience.backoff;
     let mut lost_lock = false;
-    // The advertised holder that has not answered, and since when.
-    let mut silent: Option<(u32, Instant)> = None;
-    while Instant::now() < deadline {
+    let mut noted = false;
+    loop {
         let seen = probe();
-        if seen.serving {
+        if seen == Health::Ready {
             return Waited::Serving;
         }
+        let phase = Phase::of(seen);
         // Looked at once, after the probe, so one that served and exited
         // is seen first.
         if !lost_lock {
@@ -1480,21 +1687,20 @@ fn wait_for_daemon(
                 lost_lock = true;
             }
         }
-        if lost_lock {
-            silent = match (seen.advertised, silent) {
-                (Some(pid), Some((was, since))) if pid == was => {
-                    if since.elapsed() >= grace {
-                        return Waited::Hung { pid };
-                    }
-                    Some((was, since))
-                }
-                (Some(pid), _) => Some((pid, Instant::now())),
-                (None, _) => None,
-            };
+        let now = Instant::now();
+        if now >= deadline {
+            return Waited::TimedOut(phase);
         }
-        std::thread::sleep(Duration::from_millis(20));
+        if !noted
+            && patience
+                .note_after
+                .is_some_and(|after| now - started >= after)
+        {
+            noted = true;
+            note(phase);
+        }
+        pause(backoff.next_delay().min(deadline - now));
     }
-    Waited::TimedOut
 }
 
 /// How a daemon a client spawned died before it served: its exit status,

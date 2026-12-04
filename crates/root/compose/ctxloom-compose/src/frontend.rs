@@ -55,10 +55,6 @@ use crate::Wiring;
 /// notices and its end are waited for.
 const LAST_WORD: Duration = Duration::from_secs(10);
 
-/// How long a broken watch waits before it is opened again on the daemon
-/// that serves then.
-const WATCH_AGAIN: Duration = Duration::from_millis(250);
-
 /// How often a frontend asks the daemon for the permission asks waiting
 /// under its session. An ask waits minutes (`approval_timeout`, five by
 /// default) for a human who is in another program, so a second's lateness
@@ -643,8 +639,12 @@ struct Followed {
 
 /// Follow the run `name` for the TUI's life, and its last word after: a
 /// `stop` asks the TUI to stop (`stop`); a broken watch (its daemon gone) is
-/// opened again on the next daemon; a daemon that does not know the run (a
-/// new one) has nothing more to say of it.
+/// opened again on the next daemon that serves, after the shared [`Backoff`]
+/// that each watch opened restarts; a daemon that does not know the run (a
+/// new one) has nothing more to say of it. It starts no daemon and waits for
+/// none: it is polled in one future with the TUI's own, which a blocking
+/// wait would hold still (the reports and renewals, each bounded, are what
+/// start one).
 async fn follow(
     reach: &Reach<'_>,
     name: &str,
@@ -654,10 +654,11 @@ async fn follow(
 ) {
     let mut until: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.and_last_word());
     let mut pages = client::Pages::default();
+    let mut backoff = reach.backoff();
     loop {
         let from_position = pages.resume();
         let opened = async {
-            let api = reach.reach().await.ok()?;
+            let api = reach.serving().await.ok()??;
             Some(
                 api.watch_run(v1::WatchRunRequest {
                     name: name.to_string(),
@@ -668,7 +669,10 @@ async fn follow(
         };
         let events = match first(Box::pin(opened), &mut until).await {
             First::Right(()) => return,
-            First::Left(Some(Ok(events))) => events,
+            First::Left(Some(Ok(events))) => {
+                backoff.restart();
+                events
+            }
             // Not this daemon's run (a new daemon), or not served: nothing
             // more will be said of it.
             First::Left(Some(Err(Called::Refused { .. } | Called::Unimplemented { .. }))) => return,
@@ -676,7 +680,7 @@ async fn follow(
                 if over.is_set() {
                     return;
                 }
-                tokio::time::sleep(WATCH_AGAIN).await;
+                tokio::time::sleep(backoff.next_delay()).await;
                 continue;
             }
         };
@@ -687,7 +691,7 @@ async fn follow(
             return;
         }
         pages.reconnect();
-        tokio::time::sleep(WATCH_AGAIN).await;
+        tokio::time::sleep(backoff.next_delay()).await;
     }
 }
 

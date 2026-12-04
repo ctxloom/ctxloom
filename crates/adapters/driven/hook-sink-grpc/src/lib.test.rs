@@ -194,9 +194,19 @@ fn serve_as(answer: Answer, serving: Serving<'_>) -> Running {
 /// A fake serving the health check alone, answering `status` (TLS, the
 /// run's certificate).
 fn serve_health(status: ServingStatus) -> (Running, Arc<Mutex<Vec<Option<String>>>>) {
+    serve_health_and(status, None)
+}
+
+/// [`serve_health`], also answering `readiness` for the service [`READINESS`]
+/// (none: the service is not registered, so a check of it is refused).
+fn serve_health_and(
+    status: ServingStatus,
+    readiness: Option<ServingStatus>,
+) -> (Running, Arc<Mutex<Vec<Option<String>>>>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let health = FakeHealth {
         status,
+        readiness,
         seen: Arc::clone(&seen),
     };
     (serve_with(None, Serving::Tls(cert()), Some(health)), seen)
@@ -206,6 +216,7 @@ fn serve_health(status: ServingStatus) -> (Running, Arc<Mutex<Vec<Option<String>
 /// `status`, keeping each call's `authorization` metadata.
 struct FakeHealth {
     status: ServingStatus,
+    readiness: Option<ServingStatus>,
     seen: Arc<Mutex<Vec<Option<String>>>>,
 }
 
@@ -219,6 +230,9 @@ impl FakeHealth {
     > {
         let reporter = HealthReporter::new();
         reporter.set_service_status("", self.status).await;
+        if let Some(readiness) = self.readiness {
+            reporter.set_service_status(READINESS, readiness).await;
+        }
         let seen = self.seen;
         HealthServer::with_interceptor(
             HealthService::from_health_reporter(reporter),
@@ -306,6 +320,14 @@ const BUDGET: Duration = Duration::from_secs(5);
 const SERVING: ServingStatus = ServingStatus::Serving;
 const NOT_SERVING: ServingStatus = ServingStatus::NotServing;
 
+/// The health service name a test's fake registers for readiness: the
+/// caller names it, as the daemon's generated service does.
+const READINESS: &str = "test.v1.Ready";
+
+fn health_of(url: &str) -> Health {
+    health(url, cert().public(), BUDGET, READINESS)
+}
+
 // The health check is tonic-health's (the owner, after step 3/4): its
 // messages and client, never a hand-written copy of them.
 #[test]
@@ -318,58 +340,91 @@ fn the_health_check_is_tonic_healths_not_a_hand_written_one() {
     assert!(lib.contains("tonic_health"), "the client is tonic-health's");
 }
 
-// T16, M11: liveness is the standard health check over the pinned
-// certificate, and presents no bearer.
+// T16, M11: health is the standard health check over the pinned certificate,
+// and presents no bearer. Liveness is the empty service, readiness the one
+// the caller names.
 #[test]
-fn a_listener_answering_serving_over_the_pinned_certificate_serves() {
-    let (server, seen) = serve_health(SERVING);
-    assert!(serving(&server.url, cert().public(), BUDGET));
-    assert_eq!(*seen.lock().unwrap(), vec![None], "no bearer is presented");
+fn a_listener_serving_both_liveness_and_readiness_is_ready_and_hears_no_bearer() {
+    let (server, seen) = serve_health_and(SERVING, Some(SERVING));
+    assert_eq!(health_of(&server.url), Health::Ready);
+    assert!(
+        seen.lock().unwrap().iter().all(Option::is_none),
+        "no bearer is presented"
+    );
 }
 
 #[test]
-fn a_listener_answering_not_serving_does_not_serve() {
+fn a_listener_alive_whose_readiness_is_not_serving_is_warming() {
+    let (server, _) = serve_health_and(SERVING, Some(NOT_SERVING));
+    assert_eq!(health_of(&server.url), Health::Warming);
+}
+
+// A daemon that registers no readiness service refuses the check of it as
+// an unknown service: with liveness serving, that is ready, as such a daemon
+// is ready once it is bound.
+#[test]
+fn a_listener_alive_that_registers_no_readiness_is_ready() {
+    let (server, _) = serve_health(SERVING);
+    assert_eq!(health_of(&server.url), Health::Ready);
+}
+
+// Liveness NOT_SERVING (a stalled loop, a shutdown begun) is a daemon that
+// answers and is not serving: told from one that does not answer at all.
+#[test]
+fn a_listener_answering_liveness_not_serving_is_stalled_whatever_its_readiness() {
+    let (server, _) = serve_health_and(NOT_SERVING, Some(SERVING));
+    assert_eq!(health_of(&server.url), Health::Stalled);
     let (server, _) = serve_health(NOT_SERVING);
-    assert!(!serving(&server.url, cert().public(), BUDGET));
+    assert_eq!(health_of(&server.url), Health::Stalled);
 }
 
 #[test]
-fn a_listener_whose_certificate_is_not_the_pinned_one_does_not_serve_and_hears_nothing() {
-    let (server, seen) = serve_health(SERVING);
-    assert!(!serving(&server.url, own_cert().public(), BUDGET));
+fn a_listener_whose_certificate_is_not_the_pinned_one_is_down_and_hears_nothing() {
+    let (server, seen) = serve_health_and(SERVING, Some(SERVING));
+    assert_eq!(
+        health(&server.url, own_cert().public(), BUDGET, READINESS),
+        Health::Down
+    );
     assert!(seen.lock().unwrap().is_empty(), "no call reached it");
 }
 
 #[test]
-fn a_port_nobody_listens_on_does_not_serve() {
-    assert!(!serving(&closed_url(), own_cert().public(), BUDGET));
+fn a_port_nobody_listens_on_is_down() {
+    assert_eq!(
+        health(&closed_url(), own_cert().public(), BUDGET, READINESS),
+        Health::Down
+    );
 }
 
 #[test]
-fn a_listener_with_no_health_service_does_not_serve() {
+fn a_listener_with_no_health_service_is_down() {
     let server = serve(Answer::Result(DeliveryOutcome::Applied));
-    assert!(!serving(&server.url, cert().public(), BUDGET));
+    assert_eq!(health_of(&server.url), Health::Down);
 }
 
 #[test]
 fn a_plaintext_endpoint_is_never_checked() {
     let (server, seen) = serve_health(SERVING);
     let plain = server.url.replace("https://", "http://");
-    assert!(!serving(&plain, cert().public(), BUDGET));
+    assert_eq!(health_of(&plain), Health::Down);
     assert!(seen.lock().unwrap().is_empty());
 }
 
 #[test]
-fn a_listener_that_never_answers_is_not_serving_once_the_deadline_passes() {
+fn a_listener_that_never_answers_is_down_once_the_deadline_passes() {
     // A TLS port that accepts and never completes a handshake.
     let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("https://127.0.0.1:{}", silent.local_addr().unwrap().port());
     let started = Instant::now();
-    assert!(!serving(
-        &url,
-        own_cert().public(),
-        Duration::from_millis(300)
-    ));
+    assert_eq!(
+        health(
+            &url,
+            own_cert().public(),
+            Duration::from_millis(300),
+            READINESS
+        ),
+        Health::Down
+    );
     assert!(started.elapsed() < Duration::from_secs(3), "bounded");
 }
 

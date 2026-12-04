@@ -77,7 +77,9 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
 
     Scenario: A shutdown that finds no daemon waits for the frontend's own to serve, then records the stop as a command
       # new: P5 (replaces `<pid>.stop`, which a frontend heard with no daemon at all; owner ruling: a shutdown never starts a daemon, the frontend's own old-version daemon serves).
-      Given an interactive session "amber-swift-owl" is running in a terminal
+      # The frontend watches for a daemon and starts none; what starts the daemon of its own version is its next lease renewal (a third of the lease), so the lease is short enough for that to come inside the shutdown's wait.
+      Given the lease of a run lasts 3 seconds
+      And an interactive session "amber-swift-owl" is running in a terminal
       And the daemon is killed
       When I run "ctxloom shutdown now"
       Then the command succeeds

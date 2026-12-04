@@ -9,7 +9,7 @@ use clap::{FromArgMatches, Parser};
 use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
-use super::{drive, Display, Input, TopAnswers, BATCH};
+use super::{drive, Display, Input, Looks, TopAnswers, BATCH};
 use crate::screen::{Frame, Key};
 use crate::top::{Top, TopFeed, TopSource, Within};
 use crate::Failure;
@@ -116,6 +116,9 @@ impl TopSource for Source {
     }
 
     fn wait(&self) {}
+    fn backoff(&self) -> daemon_api_client::Backoff {
+        daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT)
+    }
 }
 
 #[derive(Default)]
@@ -353,6 +356,9 @@ fn a_watch_that_ends_ends_the_screen() {
             Ok(Some(Box::new(Ends)))
         }
         fn wait(&self) {}
+        fn backoff(&self) -> daemon_api_client::Backoff {
+            daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT)
+        }
     }
     let (_send, keys) = channel();
     let mut display = Scripted {
@@ -401,6 +407,9 @@ fn test_a_new_ask_is_drawn_with_the_bell_once_and_no_other_frame_rings() {
             ))))
         }
         fn wait(&self) {}
+        fn backoff(&self) -> daemon_api_client::Backoff {
+            daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT)
+        }
     }
     let (send, keys) = channel();
     let mut display = Scripted {
@@ -475,6 +484,9 @@ impl TopSource for Aged {
     }
 
     fn wait(&self) {}
+    fn backoff(&self) -> daemon_api_client::Backoff {
+        daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT)
+    }
 }
 
 #[test]
@@ -547,6 +559,9 @@ impl TopSource for Backlogged {
     }
 
     fn wait(&self) {}
+    fn backoff(&self) -> daemon_api_client::Backoff {
+        daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT)
+    }
 }
 
 /// Records how many events the watch had given when each frame was drawn,
@@ -1057,6 +1072,9 @@ fn test_with_no_daemon_serving_it_looks_again_only_every_half_second() {
             Ok(None)
         }
         fn wait(&self) {}
+        fn backoff(&self) -> daemon_api_client::Backoff {
+            daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT)
+        }
     }
     let (send, keys) = channel();
     let quitter = std::thread::spawn(move || {
@@ -1082,4 +1100,34 @@ fn test_with_no_daemon_serving_it_looks_again_only_every_half_second() {
     // Looks at about 0, 0.5 and 1.0 seconds; a look on every 50 ms tick
     // would be over twenty.
     assert!((2..=5).contains(&source.0.get()), "{}", source.0.get());
+}
+
+// The screen looks for a daemon after the shared backoff: a short wait, then
+// each wait twice the last up to the cap; a daemon found starts it over, and
+// a person asking to reopen looks at once.
+#[test]
+fn the_screen_looks_for_a_daemon_at_growing_delays_and_starts_over_when_one_is_found() {
+    let t0 = std::time::Instant::now();
+    let ms = Duration::from_millis;
+    let mut looks = Looks::new(daemon_api_client::Backoff::for_deadline(
+        daemon_api_client::backoff::DEFAULT_WAIT,
+    ));
+    assert!(looks.due(t0), "the first look is at once");
+    looks.took(t0);
+    assert!(!looks.due(t0 + ms(49)));
+    assert!(looks.due(t0 + ms(50)));
+    looks.took(t0 + ms(50));
+    assert!(!looks.due(t0 + ms(50 + 99)));
+    assert!(looks.due(t0 + ms(50 + 100)));
+    looks.took(t0 + ms(150));
+    assert!(!looks.due(t0 + ms(150 + 199)));
+    assert!(looks.due(t0 + ms(150 + 200)));
+    // A daemon found: the next one lost is looked for quickly again.
+    looks.found();
+    looks.took(t0 + ms(1000));
+    assert!(looks.due(t0 + ms(1050)));
+    // A person who asks to reopen is not made to wait.
+    looks.took(t0 + ms(2000));
+    looks.at_once();
+    assert!(looks.due(t0 + ms(2000)));
 }

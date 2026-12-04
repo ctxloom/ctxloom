@@ -2,12 +2,17 @@
 
 use std::ffi::OsString;
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+use crate::LibError;
+use daemon_api_client::Backoff;
+use hook_sink_grpc::Health;
 
 use super::{
     account_home, clock_offset, daemon_env, daemon_home, declared_harness, instance_lock,
-    own_executable, request_id, tail_of, under_home, wait_for_daemon, Died, Probe, Waited,
-    ACCOUNT_HOME_VARIABLE, CALL_WAIT, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN, DESTROY_WAIT,
-    HOOK_BOUND, SPAWN_WAIT,
+    own_executable, request_id, tail_of, under_home, wait_for_daemon, wait_of, Died, Patience,
+    Phase, Waited, ACCOUNT_HOME_VARIABLE, CALL_WAIT, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN,
+    DESTROY_WAIT, HOOK_BOUND, SPAWN_WAIT, WAIT_VARIABLE,
 };
 
 fn vars(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
@@ -388,13 +393,6 @@ fn test_this_very_test_binary_is_never_the_executable_spawned_as_the_daemon() {
     assert_eq!(own_executable(), None);
 }
 
-fn unserved(pid: Option<u32>) -> Probe {
-    Probe {
-        serving: false,
-        advertised: pid,
-    }
-}
-
 fn died(status: String) -> Died {
     Died {
         status,
@@ -406,105 +404,313 @@ fn exit(code: i32) -> Option<(Option<i32>, String)> {
     Some((Some(code), format!("exit status: {code}")))
 }
 
-// A daemon holds the single-instance lock and advertises itself, but never
-// answers its health check: the spawned one exits 48, and the wait ends
-// once the holder has had its grace, naming the holder, not after the whole
-// wait.
-#[test]
-fn a_holder_that_advertises_and_never_answers_ends_the_wait_as_hung() {
-    let started = std::time::Instant::now();
-    let waited = wait_for_daemon(
-        started + std::time::Duration::from_secs(30),
-        std::time::Duration::from_millis(100),
-        || unserved(Some(4242)),
-        || exit(48),
-        died,
-    );
-    assert_eq!(waited, Waited::Hung { pid: 4242 });
-    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+const MS: fn(u64) -> Duration = Duration::from_millis;
+
+/// A wait of `total` that looks again after `first`, doubling to `cap`, and
+/// says what it waits for after `note_after` (none: it says nothing, as a
+/// hook's does).
+fn patience(total: u64, first: u64, cap: u64, note_after: Option<u64>) -> Patience {
+    Patience {
+        backoff: Backoff::new(MS(first), MS(cap)),
+        total: MS(total),
+        note_after: note_after.map(MS),
+    }
 }
 
-// The usual race: another client's daemon was still starting and answers
-// within the grace, so it is waited for and served.
+/// How a test's wait pauses: for real, writing down how long.
+fn pausing(delays: &mut Vec<Duration>) -> impl FnMut(Duration) + '_ {
+    move |delay| {
+        delays.push(delay);
+        std::thread::sleep(delay);
+    }
+}
+
+// A daemon that is alive and still warming (its read models replaying) is
+// waiting, not hung: it is waited on however long it takes within the
+// deadline, and reached the moment its readiness flips. The spawned one
+// having lost the lock to it (exit 48) is the usual way to meet one.
 #[test]
-fn a_holder_that_answers_within_its_grace_is_served() {
+fn a_warming_daemon_is_waited_on_not_called_hung_and_reached_once_it_is_ready() {
     let mut looks = 0;
+    let mut delays = Vec::new();
     let waited = wait_for_daemon(
-        std::time::Instant::now() + std::time::Duration::from_secs(30),
-        std::time::Duration::from_secs(5),
+        patience(30_000, 1, 4, None),
         || {
             looks += 1;
-            if looks < 5 {
-                unserved(Some(7))
+            if looks < 12 {
+                Health::Warming
             } else {
-                Probe {
-                    serving: true,
-                    advertised: Some(7),
-                }
+                Health::Ready
             }
         },
         || exit(48),
         died,
+        pausing(&mut delays),
+        |_| panic!("a quiet wait says nothing"),
     );
     assert_eq!(waited, Waited::Serving);
+    assert_eq!(delays.len(), 11, "it looked again after each warming look");
 }
 
-// A holder never seen (nothing advertised) is no proven hung daemon: the
-// wait runs out as it always did.
+// The old rule called a holder that advertised and did not answer for two
+// seconds hung. One that never answers liveness is Down now, and a Down
+// holder is waited for until the deadline, which names the phase.
 #[test]
-fn a_holder_never_visible_is_a_plain_timeout_at_the_end_of_the_wait() {
+fn a_holder_that_never_answers_is_waited_for_until_the_deadline_and_named_not_started() {
+    let started = Instant::now();
     let waited = wait_for_daemon(
-        std::time::Instant::now() + std::time::Duration::from_millis(200),
-        std::time::Duration::from_millis(50),
-        || unserved(None),
+        patience(300, 1, 4, None),
+        || Health::Down,
         || exit(48),
         died,
+        std::thread::sleep,
+        |_| {},
     );
-    assert_eq!(waited, Waited::TimedOut);
+    assert_eq!(waited, Waited::TimedOut(Phase::NotStarted));
+    assert!(started.elapsed() >= MS(300), "all of its time was given");
+    assert!(started.elapsed() < Duration::from_secs(5));
 }
 
-// An advertisement that changes holder restarts the grace: a stale file is
-// not a hung daemon.
 #[test]
-fn a_changing_advertisement_restarts_the_grace() {
-    let mut looks = 0u32;
+fn a_daemon_that_stays_warming_to_the_deadline_is_named_warming() {
     let waited = wait_for_daemon(
-        std::time::Instant::now() + std::time::Duration::from_millis(300),
-        std::time::Duration::from_millis(150),
+        patience(100, 1, 4, None),
+        || Health::Warming,
+        || None,
+        died,
+        std::thread::sleep,
+        |_| {},
+    );
+    assert_eq!(waited, Waited::TimedOut(Phase::Warming));
+}
+
+// Liveness NOT_SERVING after it has served is a third thing: waited on (it
+// may recover, or exit and be replaced), and named so at the deadline.
+#[test]
+fn a_daemon_that_stays_stalled_to_the_deadline_is_named_stalled() {
+    let waited = wait_for_daemon(
+        patience(100, 1, 4, None),
+        || Health::Stalled,
+        || None,
+        died,
+        std::thread::sleep,
+        |_| {},
+    );
+    assert_eq!(waited, Waited::TimedOut(Phase::Stalled));
+}
+
+// The phase is the LAST one seen, not the first or the worst.
+#[test]
+fn the_deadline_names_the_last_phase_seen() {
+    let mut looks = 0;
+    let waited = wait_for_daemon(
+        patience(100, 1, 4, None),
         || {
             looks += 1;
-            unserved(Some(looks))
+            if looks < 3 {
+                Health::Warming
+            } else {
+                Health::Down
+            }
         },
-        || exit(48),
+        || None,
         died,
+        std::thread::sleep,
+        |_| {},
     );
-    assert_eq!(waited, Waited::TimedOut);
+    assert_eq!(waited, Waited::TimedOut(Phase::NotStarted));
+}
+
+// The waits between looks are the backoff's: they grow, and stop at the cap.
+#[test]
+fn the_waits_between_looks_grow_and_stop_at_the_cap() {
+    let mut delays = Vec::new();
+    wait_for_daemon(
+        patience(120, 1, 8, None),
+        || Health::Down,
+        || None,
+        died,
+        pausing(&mut delays),
+        |_| {},
+    );
+    assert_eq!(delays[..5], [MS(1), MS(2), MS(4), MS(8), MS(8)]);
+    // The last may be cut short by the deadline; none exceeds the cap.
+    assert!(delays.iter().all(|delay| *delay <= MS(8)));
+}
+
+// After a while a client that waits of its own accord says what it waits for,
+// once, naming the phase it is in then.
+#[test]
+fn a_long_wait_says_once_what_it_waits_for() {
+    let mut said = Vec::new();
+    let mut looks = 0;
+    wait_for_daemon(
+        patience(300, 5, 10, Some(40)),
+        || {
+            looks += 1;
+            if looks < 4 {
+                Health::Down
+            } else {
+                Health::Warming
+            }
+        },
+        || None,
+        died,
+        std::thread::sleep,
+        |phase| said.push(phase),
+    );
+    assert_eq!(said, [Phase::Warming], "once, in the phase it was in");
+}
+
+#[test]
+fn a_wait_that_ends_before_it_is_long_says_nothing() {
+    let mut said = 0;
+    let waited = wait_for_daemon(
+        patience(300, 1, 4, Some(5_000)),
+        || Health::Ready,
+        || None,
+        died,
+        |_| {},
+        |_| said += 1,
+    );
+    assert_eq!(waited, Waited::Serving);
+    assert_eq!(said, 0);
+}
+
+// A hook's wait is its budget and no more, and says nothing on its stderr.
+#[test]
+fn a_hooks_wait_gives_up_within_its_budget_and_says_nothing() {
+    let budget = MS(200);
+    let started = Instant::now();
+    let waited = wait_for_daemon(
+        Patience::quiet(budget, daemon_api_client::backoff::DEFAULT_WAIT),
+        || Health::Warming,
+        || None,
+        died,
+        std::thread::sleep,
+        |_| panic!("a hook says nothing"),
+    );
+    assert_eq!(waited, Waited::TimedOut(Phase::Warming));
+    assert!(
+        started.elapsed() < budget + Duration::from_secs(1),
+        "it gave up at its budget, not the 5 minutes of a command's"
+    );
+}
+
+// A command waits the longest it is told; a hook never waits longer than its
+// bound, nor than that.
+#[test]
+fn a_commands_wait_is_the_most_it_is_told_and_a_hooks_is_its_bound_or_that_if_less() {
+    let max = daemon_api_client::backoff::DEFAULT_WAIT;
+    let command = Patience::standard(max);
+    assert_eq!(command.total, max);
+    assert_eq!(command.note_after, Some(Duration::from_secs(1)));
+    assert_eq!(command.backoff, Backoff::for_deadline(max));
+    let hook = Patience::quiet(SPAWN_WAIT, max);
+    assert_eq!(hook.total, SPAWN_WAIT);
+    assert_eq!(hook.note_after, None);
+    assert!(hook.total < command.total);
+    // A maximum shorter than the hook's bound is the hook's too.
+    let short = Duration::from_secs(2);
+    assert_eq!(Patience::quiet(SPAWN_WAIT, short).total, short);
+    assert_eq!(
+        Patience::standard(short).backoff,
+        Backoff::for_deadline(short)
+    );
+}
+
+// The variable that sets the most a client waits: unset it is five minutes,
+// otherwise whole seconds above zero, and anything else is refused by name.
+#[test]
+fn the_most_a_client_waits_is_read_from_its_variable_and_a_bad_value_is_refused() {
+    let with = |value: Option<&str>| {
+        let vars: Vec<(std::ffi::OsString, std::ffi::OsString)> = value
+            .map(|v| (WAIT_VARIABLE.into(), v.into()))
+            .into_iter()
+            .collect();
+        wait_of(&process_env::EnvSnapshot::from_parts(
+            os::Flavor::Unix,
+            Ok(std::path::PathBuf::from("/")),
+            std::path::PathBuf::from("/tmp"),
+            vars,
+        ))
+    };
+    assert_eq!(with(None), Ok(daemon_api_client::backoff::DEFAULT_WAIT));
+    assert_eq!(with(Some("")), Ok(daemon_api_client::backoff::DEFAULT_WAIT));
+    assert_eq!(with(Some("2")), Ok(Duration::from_secs(2)));
+    for bad in ["0", "soon", "-3", "1.5", "2s"] {
+        assert_eq!(
+            with(Some(bad)),
+            Err(LibError::DaemonWaitInvalid {
+                variable: WAIT_VARIABLE.to_string(),
+                value: bad.to_string(),
+            }),
+            "{bad}"
+        );
+    }
 }
 
 // A spawn that exited for another reason has no daemon coming: it died.
 #[test]
 fn a_spawn_that_died_otherwise_ends_the_wait_at_once() {
     let waited = wait_for_daemon(
-        std::time::Instant::now() + std::time::Duration::from_secs(30),
-        std::time::Duration::from_secs(1),
-        || unserved(None),
+        patience(30_000, 1, 4, None),
+        || Health::Down,
         || exit(101),
         died,
+        std::thread::sleep,
+        |_| {},
     );
     assert_eq!(waited, Waited::Died(died("exit status: 101".to_string())));
 }
 
-// A spawn still running that never serves is the plain timeout.
+// A spawn that lost the lock to a daemon that then serves is served: the
+// exit is the lost lock, which is waited out.
 #[test]
-fn a_spawn_still_running_that_never_serves_times_out() {
+fn a_spawn_that_lost_the_lock_is_served_by_the_holder() {
+    let mut looks = 0;
     let waited = wait_for_daemon(
-        std::time::Instant::now() + std::time::Duration::from_millis(100),
-        std::time::Duration::from_millis(10),
-        || unserved(Some(1)),
+        patience(30_000, 1, 4, None),
+        || {
+            looks += 1;
+            if looks < 4 {
+                Health::Down
+            } else {
+                Health::Ready
+            }
+        },
+        || exit(48),
+        died,
+        std::thread::sleep,
+        |_| {},
+    );
+    assert_eq!(waited, Waited::Serving);
+}
+
+// A spawn still running that never serves runs out the deadline, naming that
+// no daemon ever answered.
+#[test]
+fn a_spawn_still_running_that_never_serves_times_out_not_started() {
+    let waited = wait_for_daemon(
+        patience(100, 1, 4, None),
+        || Health::Down,
         || None,
         died,
+        std::thread::sleep,
+        |_| {},
     );
-    assert_eq!(waited, Waited::TimedOut);
+    assert_eq!(waited, Waited::TimedOut(Phase::NotStarted));
+}
+
+// A phase says its own name, the argument its messages choose their words by.
+#[test]
+fn a_phase_is_named_by_its_key() {
+    assert_eq!(Phase::NotStarted.key(), "not-started");
+    assert_eq!(Phase::Warming.key(), "warming");
+    assert_eq!(Phase::Stalled.key(), "stalled");
+    assert_eq!(Phase::of(Health::Down), Phase::NotStarted);
+    assert_eq!(Phase::of(Health::Warming), Phase::Warming);
+    assert_eq!(Phase::of(Health::Stalled), Phase::Stalled);
 }
 
 /// A discovery naming `endpoint`, the rest as a daemon's.
@@ -752,4 +958,53 @@ fn a_calls_root_replaces_the_callers_and_none_leaves_it() {
         ["/r"]
     );
     assert_eq!(said(os::Flavor::Unix, Some("/r"), &[("A", "1")]), ["/r"]);
+}
+
+// The note on stderr follows --format: text under text, and under json one
+// document of the diagnostics path, carrying its stable code, its args and
+// the catalog's words.
+#[test]
+fn the_waiting_note_is_text_under_text() {
+    let mut out = Vec::new();
+    super::write_waiting(Phase::Warming, presentation::Format::Text, &mut out);
+    let said = String::from_utf8(out).unwrap();
+    assert!(
+        said.contains("waiting for the ctxloom daemon to warm up"),
+        "{said}"
+    );
+    assert!(
+        serde_json::from_str::<serde_json::Value>(&said).is_err(),
+        "{said}"
+    );
+}
+
+#[test]
+fn the_waiting_note_is_a_json_document_under_json() {
+    let mut out = Vec::new();
+    super::write_waiting(Phase::Warming, presentation::Format::Json, &mut out);
+    let said = String::from_utf8(out).unwrap();
+    let documents: Vec<serde_json::Value> = serde_json::Deserializer::from_str(&said)
+        .into_iter()
+        .collect::<Result<_, _>>()
+        .unwrap_or_else(|why| panic!("json documents ({why}): {said}"));
+    assert_eq!(documents.len(), 1, "{said}");
+    assert_eq!(
+        documents[0]["code"], "ctxloom-compose-daemon-waiting",
+        "{said}"
+    );
+    assert_eq!(documents[0]["args"]["phase"], "warming", "{said}");
+    assert!(
+        documents[0]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("waiting for the ctxloom daemon to warm up")),
+        "{said}"
+    );
+}
+
+#[test]
+fn the_format_a_note_follows_is_the_one_the_command_set() {
+    super::note_in(presentation::Format::Json);
+    assert_eq!(super::noting_in(), presentation::Format::Json);
+    super::note_in(presentation::Format::Text);
+    assert_eq!(super::noting_in(), presentation::Format::Text);
 }

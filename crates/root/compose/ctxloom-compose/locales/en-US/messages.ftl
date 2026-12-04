@@ -19,10 +19,25 @@ ctxloom-compose-daemon-other-home-fix = run the command with the ctxloom home { 
 # The daemon cluster's cap (owner ruling 2026-11-18). DRAFT wording, the
 # owner's to approve: `daemon serve` that lost the single-instance lock.
 ctxloom-compose-daemon-instance-held = another ctxloom daemon holds this account's single-instance lock { $lock }, so this one does not serve
-# DRAFT wording, the owner's to approve: a daemon holds the single-instance
-# lock and does not answer its health check (hung), so none can start.
-ctxloom-compose-daemon-hung = a ctxloom daemon (pid { $pid }) holds the single-instance lock { $lock } but does not answer its health check, so no daemon can serve
-ctxloom-compose-daemon-hung-fix = stop that daemon with `kill -TERM { $pid }`, and `kill -KILL { $pid }` if it remains, then run the command again
+# DRAFT wording, the owner's to approve: a client gave up waiting for the
+# daemon, naming the last state it saw it in.
+ctxloom-compose-daemon-wait-expired = gave up waiting for the ctxloom daemon after { $seconds } seconds: { $phase ->
+    [warming] it was still warming up
+    [stalled] it was alive but stalled
+   *[not-started] no daemon ever answered
+}
+ctxloom-compose-daemon-wait-expired-fix = look at the daemon's log (`ctxloom daemon status` names it), or stop the daemon with `ctxloom daemon stop`, then run the command again
+# DRAFT wording, the owner's to approve: the variable that sets how long a
+# client waits for the daemon holds something other than whole seconds.
+ctxloom-compose-daemon-wait-invalid = { $variable } is "{ $value }", which is not a whole number of seconds above zero
+ctxloom-compose-daemon-wait-invalid-fix = set { $variable } to the most seconds a command may wait for the daemon (for example 300), or unset it for the default of five minutes
+# DRAFT wording, the owner's to approve: said on stderr when a client has
+# waited a while for the daemon.
+ctxloom-compose-daemon-waiting = waiting for the ctxloom daemon { $phase ->
+    [warming] to warm up
+    [stalled] to answer again
+   *[not-started] to start
+}
 ctxloom-compose-seed = the test seed could not plant the session: { $ext_err_txt }
 ctxloom-compose-test-output = a test command's answer could not be written: { $ext_err_txt }
 ctxloom-compose-test-refused = the test command { $verb } refused, as it always does

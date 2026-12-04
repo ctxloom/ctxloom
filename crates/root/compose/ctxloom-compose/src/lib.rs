@@ -42,6 +42,7 @@ pub mod test_error;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ::process_env::EnvSnapshot;
 use config_files::{find_app_dir, AppDir, Surroundings};
@@ -204,6 +205,8 @@ pub struct Wiring {
     env: Arc<EnvSnapshot>,
     /// The user's own home ([`Wiring::user_home`]).
     user_home: Option<PathBuf>,
+    /// The most a client waits for the daemon ([`daemon::WAIT_VARIABLE`]).
+    wait: Duration,
 }
 
 /// Mode of ctxloom's home: it holds the store, the keys and every session, and
@@ -252,7 +255,11 @@ impl Wiring {
             .ok_or_else(|| LibError::NoHome {
                 variable: env.flavor().home_var().to_string(),
             })?;
-        Ok(Wiring::at(env, home))
+        let wait = daemon::wait_of(&env)?;
+        Ok(Wiring {
+            wait,
+            ..Wiring::at(env, home)
+        })
     }
 
     /// The wiring over `env` with ctxloom's home `home`, resolved by the
@@ -268,6 +275,7 @@ impl Wiring {
             fs: Arc::new(fs),
             home,
             user_home: env.home().map(PathBuf::from),
+            wait: daemon_api_client::backoff::DEFAULT_WAIT,
             env,
         }
     }
@@ -277,6 +285,13 @@ impl Wiring {
     /// HOME of its own, M4).
     pub fn with_user_home(self, user_home: Option<PathBuf>) -> Wiring {
         Wiring { user_home, ..self }
+    }
+
+    /// The most a client waits for the daemon: what [`daemon::WAIT_VARIABLE`]
+    /// says where this wiring was opened by [`Wiring::new`], else five
+    /// minutes (the daemon's own wiring, which waits for nothing).
+    pub fn daemon_wait(&self) -> Duration {
+        self.wait
     }
 
     pub fn fs(&self) -> Arc<dyn Fs> {

@@ -22,3 +22,52 @@ fn test_the_hosted_entrys_flag_is_the_servers_no_wake() {
         .expect("the entry's arguments parse");
     assert!(!mcp_server::posts_wakes(&matches));
 }
+
+// A session's call reaches the daemon on a worker of the MCP server's
+// runtime, which has two: the reach's waits (a health probe, a spawn's
+// wait) block, and a blocked worker serves no other call. Reached from a
+// runtime of one thread, with a daemon that accepts and never answers (its
+// probes run their whole second), a task beside the reach still runs.
+#[tokio::test(flavor = "current_thread")]
+async fn test_a_reach_waiting_on_a_daemon_leaves_the_runtime_free_to_run_other_tasks() {
+    use daemon_api_client::Daemons as _;
+    let world = crate::fixtures::World::new("reach-free");
+    let wiring = world.wiring();
+    let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let discovery = run_ports::Discovery {
+        stamp: "v0.1.0-abc1234".to_string(),
+        pid: 7,
+        endpoint: format!("https://127.0.0.1:{}", holder.local_addr().unwrap().port()),
+        cert: run_ports::PublicCert::from_der(vec![0x30, 0x00]).unwrap(),
+        bearer: run_ports::Token::from_bytes([7; 32]),
+        home: wiring.home().display().to_string(),
+    };
+    crate::daemon::files_of(&wiring)
+        .publish(&discovery)
+        .unwrap();
+    let reach = super::SessionReach {
+        wiring: std::sync::Arc::new(wiring),
+        stamp: "v0.1.0-abc1234".to_string(),
+    };
+    let ticks = std::sync::atomic::AtomicUsize::new(0);
+    let ticker = async {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            ticks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    };
+    let reached = tokio::select! {
+        reached = reach.reach() => reached,
+        () = ticker => unreachable!("the ticker never ends"),
+    };
+    assert!(
+        reached.is_err(),
+        "a daemon that never answers is not reached"
+    );
+    let ticked = ticks.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        ticked >= 20,
+        "the runtime ran other tasks while it waited: {ticked} ticks"
+    );
+    drop(holder);
+}

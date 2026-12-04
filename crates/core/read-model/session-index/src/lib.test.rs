@@ -886,8 +886,8 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
 }
 
 // A project stream closed by a purge (its last page a tombstone) takes its
-// harp with it, and a session's name is empty again; a book with no page
-// changes nothing.
+// harp with it, and a session's name is built from its project id again; a
+// book with no page changes nothing.
 #[test]
 fn a_closed_project_stream_takes_its_harp_with_it() {
     let mut index = SessionIndex::new();
@@ -909,7 +909,47 @@ fn a_closed_project_stream_takes_its_harp_with_it() {
         .pages
         .push(angzarr_embedded::angzarr_ports::tombstone::page(1));
     index.project(&closed).unwrap();
-    assert_eq!(index.name_of(&record), "");
+    assert_eq!(
+        index.name_of(&record),
+        "projects/calm-otter/sessions/amber-swift-owl"
+    );
+}
+
+// A session whose project was never named is still named, never empty: the
+// project's id stands where its harp would, in the same shape.
+#[test]
+fn a_session_of_an_unnamed_project_is_named_from_its_project_id() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    let mut leaked = mint("jolly-mute-magma");
+    leaked.project_id = "sinuous-onstage-dullness".to_string();
+    project.run(&mut index, FIRST, leaked);
+    let index = index.projector().index();
+    let record = &index.records()[0];
+    assert_eq!(
+        record.name,
+        "projects/sinuous-onstage-dullness/sessions/jolly-mute-magma"
+    );
+    assert_eq!(index.resource(record).name, record.name);
+}
+
+// Two unnamed projects' sessions do not collapse into one name.
+#[test]
+fn sessions_of_different_unnamed_projects_have_distinct_names() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    let mut first = mint("jolly-mute-magma");
+    first.project_id = "sinuous-onstage-dullness".to_string();
+    let mut second = mint("jolly-mute-magma");
+    second.project_id = "brisk-copper-moth".to_string();
+    project.run(&mut index, FIRST, first);
+    project.run(&mut index, SECOND, second);
+    let index = index.projector().index();
+    let mut names: Vec<String> = index.records().into_iter().map(|r| r.name).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), 2);
+    assert!(names.iter().all(|name| !name.is_empty()));
 }
 
 // Owner, 2026-11-12, slice 2 B3: a record carries its resource name once its
@@ -920,7 +960,11 @@ fn a_record_carries_its_name_and_the_resource_its_title() {
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
     project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    assert_eq!(records(&index)[0].name, "", "no project harp yet");
+    assert_eq!(
+        records(&index)[0].name,
+        "projects/calm-otter/sessions/amber-swift-owl",
+        "no project harp yet: the project id stands in"
+    );
     hand(index.projector(), project_book(Some("calm-quiet-heron"), 1));
     assert_eq!(
         records(&index)[0].name,

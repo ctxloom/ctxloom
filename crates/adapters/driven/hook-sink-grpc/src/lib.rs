@@ -36,7 +36,7 @@
 //! The bearer is a secret: the sink's `Debug` withholds it, and every detail
 //! it produces has the bearer's text scrubbed out.
 //!
-//! [`serving`] is the liveness of a listener (T16): the standard
+//! [`health`] is the liveness and readiness of a listener (T16): the standard
 //! `grpc.health.v1.Health` Check (tonic-health's messages and client, at
 //! the version the lock holds for angzarr's server), over the same pinned
 //! certificate, presenting no bearer (angzarr's server answers it outside
@@ -201,11 +201,13 @@ async fn connect(endpoint: &str, cert: &PublicCert) -> Result<Channel, Failed> {
         .map_err(|e| Failed::Transport(format!("cannot reach the listener: {}", chain(&e))))
 }
 
-/// The health check's answer over `channel`: the server's overall status
-/// (the empty service).
-async fn check(channel: Channel) -> Result<ServingStatus, Failed> {
+/// The health check's answer over `channel` for `service` (the empty name is
+/// the server's overall status).
+async fn check(channel: Channel, service: &str) -> Result<ServingStatus, Failed> {
     HealthClient::new(channel)
-        .check(Request::new(HealthCheckRequest::default()))
+        .check(Request::new(HealthCheckRequest {
+            service: service.to_string(),
+        }))
         .await
         .map(|response| response.into_inner().status())
         .map_err(Failed::Status)
@@ -288,12 +290,43 @@ fn chain(error: &dyn std::error::Error) -> String {
     text
 }
 
-/// Whether the listener at the URL `endpoint` answers the standard health
-/// check SERVING within `within`, over TLS pinning `cert` as its sole root.
-/// No bearer is presented. Anything else (no connection, another
-/// certificate, no health service, NOT_SERVING, the deadline passing) is
-/// not serving.
-pub fn serving(endpoint: &str, cert: &PublicCert, within: Duration) -> bool {
+/// What a daemon's health says: its liveness (the standard health service
+/// named `""`) and its readiness (the service the caller names).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Health {
+    /// Nothing answered: no connection, another certificate, no health
+    /// service, or the deadline passing.
+    Down,
+    /// It answers and its liveness is NOT_SERVING: a loop stalled, or a
+    /// shutdown begun. It may recover, or go.
+    Stalled,
+    /// It lives and its readiness is NOT_SERVING: it is starting (its read
+    /// models replaying) and will serve.
+    Warming,
+    /// It lives and is ready.
+    Ready,
+}
+
+impl Health {
+    /// Whether a daemon answered liveness SERVING: warming or ready.
+    pub fn is_alive(self) -> bool {
+        matches!(self, Health::Warming | Health::Ready)
+    }
+}
+
+/// The health of the listener at the URL `endpoint` within `within`, over TLS
+/// pinning `cert` as its sole root: liveness, the standard `""` check, then
+/// readiness, the check of the health service `readiness` (the daemon API's
+/// generated service name, which the caller knows and this adapter does not).
+/// No bearer is presented.
+///
+/// A daemon that registers no readiness service answers the check of it as
+/// an unknown service, a status the infrastructure tree names no error for
+/// ([`Infrastructure::read`]): with liveness serving it is [`Health::Ready`],
+/// ready once it is bound. [`Health::Warming`] is a readiness service that
+/// answers NOT_SERVING. A status the tree does name (nobody there, a
+/// failure) is [`Health::Down`].
+pub fn health(endpoint: &str, cert: &PublicCert, within: Duration, readiness: &str) -> Health {
     // A thread of its own, as a delivery's: the caller may be inside a
     // runtime's thread, which cannot block on another.
     std::thread::scope(|scope| {
@@ -304,18 +337,35 @@ pub fn serving(endpoint: &str, cert: &PublicCert, within: Duration) -> bool {
                     .enable_io()
                     .build()
                 else {
-                    return false;
+                    return Health::Down;
                 };
                 runtime.block_on(async {
-                    let answered = tokio::time::timeout(within, async {
-                        check(connect(endpoint, cert).await?).await
+                    tokio::time::timeout(within, async {
+                        let Ok(channel) = connect(endpoint, cert).await else {
+                            return Health::Down;
+                        };
+                        match check(channel.clone(), "").await {
+                            Ok(ServingStatus::Serving) => {}
+                            Ok(ServingStatus::NotServing) => return Health::Stalled,
+                            Ok(_) | Err(_) => return Health::Down,
+                        }
+                        match check(channel, readiness).await {
+                            Ok(ServingStatus::Serving) => Health::Ready,
+                            Ok(_) => Health::Warming,
+                            Err(Failed::Status(status))
+                                if Infrastructure::read(status.code() as i32, &[]).is_none() =>
+                            {
+                                Health::Ready
+                            }
+                            Err(_) => Health::Down,
+                        }
                     })
-                    .await;
-                    matches!(answered, Ok(Ok(ServingStatus::Serving)))
+                    .await
+                    .unwrap_or(Health::Down)
                 })
             })
             .join()
-            .unwrap_or(false)
+            .unwrap_or(Health::Down)
     })
 }
 

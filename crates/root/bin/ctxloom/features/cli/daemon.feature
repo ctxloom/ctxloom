@@ -73,11 +73,26 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
   endpoint (`https://127.0.0.1:<port>`), its public certificate, the user
   bearer and its pid, written when it serves (0600, in the 0700 daemon
   directory). Whoever holds `~/.ctxloom/daemon/daemon.lock` serves, and a
-  serving daemon answers the standard gRPC health check; a file whose lock
-  is free, or whose daemon does not answer, is stale. With none serving,
-  the client starts
+  serving daemon answers the standard gRPC health check: LIVENESS is the
+  empty service name, READINESS the `ctxloom.v1.Ctxloom` service's. A file
+  whose lock is free, or whose daemon does not answer, is stale. With none
+  serving, the client starts
   `ctxloom daemon serve` detached, in a session of its own, its output in
   `~/.ctxloom/daemon/daemon.log`, waits for the discovery file, then calls.
+
+  WAITING. A client tells three states apart: no daemon answering, a daemon
+  alive and still warming (liveness serving, readiness not), and a daemon
+  ready. It waits for the daemon to be ready, looking again after a delay
+  that starts at a six-thousandth of the most it waits, doubles and stops at
+  a hundred-and-fiftieth of it. That most is CTXLOOM_DAEMON_WAIT, in whole
+  seconds above zero (anything else is refused by name), five minutes (300)
+  when it is unset, which makes the delays 50 ms to 2 s; a daemon that is
+  warming is waited for, never called hung, however long it takes within
+  that. After a three-hundredth of it (1 s of five minutes) it says on stderr
+  what it waits for (to start, or to warm up). Giving up is exit 32 naming
+  the last state seen (not started, warming or stalled). A hook never waits
+  past its own ten-second bound, or CTXLOOM_DAEMON_WAIT if that is less: it
+  holds its facts instead, and says nothing on stderr.
 
   ONE PRINCIPAL, THE USER. Every caller (a command, a hook, the MCP server)
   presents the user bearer and pins the certificate. Each daemon start mints

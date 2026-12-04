@@ -178,7 +178,7 @@ fn test_the_codes_the_binary_raises_are_among_its_diagnostics() {
         &["--format", "json", "version", "--format", "yaml"],
     ] {
         let ran = run(args);
-        let code = ran.err_json()["code"].as_str().expect("a code").to_string();
+        let code = ran.envelope()["code"].as_str().expect("a code").to_string();
         assert!(known.contains(&code), "{args:?}: {code} has no sample");
     }
 }

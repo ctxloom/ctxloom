@@ -79,6 +79,31 @@ fn test_a_test_starts_from_none_of_an_enclosing_session_s_variables() {
     assert_eq!(names, ["PATH", "LANG", "HOME"]);
 }
 
+// The host snapshot a test starts from reaches no real home: the
+// guard's CTXLOOM_HOME is dropped with the rest of the enclosing session's, so
+// the wiring would fall back to `<HOME>/.ctxloom`; HOME is the null device,
+// never the account's (the passwd entry's, not HOME, names the real one).
+#[test]
+fn test_the_host_snapshot_resolves_no_home_under_the_real_one() {
+    let snapshot = host_snapshot();
+    let real = os::host().user_home().expect("the account has a home");
+    // `Wiring::new` reads CTXLOOM_HOME, else `<home>/.ctxloom`; asked of the
+    // snapshot, not by building a wiring, which would touch the real directory
+    // were the snapshot wrong.
+    assert!(snapshot.non_empty(run_ports::HOME_VARIABLE).is_none());
+    let user = std::path::PathBuf::from(snapshot.home().expect("a home is named"));
+    assert!(
+        !user.starts_with(&real),
+        "{} is under the real home {}",
+        user.display(),
+        real.display()
+    );
+    assert_eq!(
+        snapshot.non_empty(home_var()).unwrap(),
+        crate::fixtures::unwritable_home(snapshot.flavor())
+    );
+}
+
 /// The variables that place ctxloom's home or an engine's state, which a
 /// test run never inherits from the shell it was started in (OD-34).
 const GUARDED_HOMES: [&str; 8] = [

@@ -748,7 +748,7 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
 #[test]
 fn the_base_is_debian_trixie_pinned_by_index_digest_without_node() {
     assert!(BASE.contains(
-        "FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0\n"
+        "FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0\n"
     ));
     let words = BASE.to_lowercase();
     assert!(

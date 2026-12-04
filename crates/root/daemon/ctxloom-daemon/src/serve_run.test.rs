@@ -216,6 +216,35 @@ fn a_drained_daemon_hosting_nothing_hands_over_and_exits_without_waiting_to_idle
     });
 }
 
+// A drain asked with the default period and asked again for none (`ctxloom
+// shutdown now`) hands over with none, and the log says the change; a
+// longer ask after it changes nothing (unsafe-pelvis). Both ends are the
+// deadline of the request: `now`, the period from the drain's start is the moment between the two asks.
+#[test]
+fn a_second_drain_asking_none_shortens_the_hand_over_and_the_log_says_so() {
+    runtime().block_on(async {
+        let (kept, say) = lines();
+        let pace = pace(Duration::from_secs(3600));
+        let world = Loop::new(pace, say).await;
+        world.shared.drain(None);
+        world.shared.drain(Some(Duration::ZERO));
+        world.shared.drain(Some(Duration::from_secs(900)));
+        let (ended, period) = world.run_timed(pace, &no_lifeline()).await;
+        ended.expect("exited");
+        // The period is counted from the first request, and the deadline is
+        // the second's moment: the little between the two, never the 5m.
+        assert!(
+            period < Duration::from_secs(1),
+            "the launcher waits no longer: {period:?}"
+        );
+        let said_lines = kept.lock().unwrap().clone();
+        assert!(
+            said_lines.iter().any(|line| line == "the drain ends in 0s"),
+            "{said_lines:?}"
+        );
+    });
+}
+
 // A daemon whose test is gone (its lifeline file missing) ends what it hosts
 // and exits at once, whatever its idle time.
 #[test]

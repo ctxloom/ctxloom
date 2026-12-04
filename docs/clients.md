@@ -36,7 +36,7 @@ and prints
 
 (text form: `serving at <endpoint> (pid N), ctxloom <version>` and the file's
 path). It never prints the bearer. It exits 32 if no daemon could be started,
-48 if another ctxloom home's daemon serves or the daemon is hung or busy with
+48 if another ctxloom home's daemon serves or the daemon is busy with
 an older version (exit codes: CLAUDE.md, "The command line"). Or read the
 discovery file yourself.
 
@@ -68,6 +68,22 @@ Never log, copy elsewhere or display the bearer.
 **Liveness** is the standard `grpc.health.v1.Health/Check` (service name `""`)
 answering SERVING; it needs no bearer. The pid and a present file prove nothing.
 SERVING means the daemon's loop is making progress.
+
+**Readiness** is the same check for the service name `ctxloom.v1.Ctxloom`. A
+daemon that registers no readiness service answers NOT_FOUND for it, which with
+liveness SERVING is ready: such a daemon is ready once it is bound. A readiness
+service that answers NOT_SERVING is a daemon that is alive and warming.
+
+**Waiting.** A client waits for a ready daemon before it calls, looking again
+after a delay that starts at a six-thousandth of the most it waits, doubles, and
+stops at a hundred-and-fiftieth of it, and says on stderr what it waits for after
+a three-hundredth of it. The most it waits, in all, is set by the environment
+variable `CTXLOOM_DAEMON_WAIT`, in whole seconds above zero; unset or empty, it
+is five minutes (300), which makes the delays 50 ms to 2 s and the word on
+stderr after 1 s. Any other value is refused by name. A hook never waits that
+long: it waits its own bound or `CTXLOOM_DAEMON_WAIT`, whichever is less, and
+holds its facts instead. Giving up is exit 32, naming the last state seen (not
+started, warming or stalled).
 
 ## 2. Connect
 

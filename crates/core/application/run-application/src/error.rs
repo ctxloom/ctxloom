@@ -220,7 +220,7 @@ impl Diagnostic for RunError {
             RunError::Project(report) => vec![("reason", report.code().into())],
             RunError::Lock(error) => vec![("reason", error.report().code().into())],
             RunError::Session(error) => vec![("reason", why(error).into())],
-            RunError::Launch(error) => vec![("reason", error.code().into())],
+            RunError::Launch(error) => vec![("reason", error.to_string().into())],
             RunError::NotStarted { detail } | RunError::Turn { detail, .. } => {
                 vec![("detail", detail.as_str().into())]
             }

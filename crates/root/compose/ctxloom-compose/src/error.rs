@@ -38,11 +38,15 @@ pub enum LibError {
     /// `daemon serve` found another daemon holding the account's
     /// single-instance lock: that one serves, and this one does not.
     DaemonInstanceHeld { lock: String },
-    /// A daemon holds the single-instance lock and does not answer its
-    /// health check (hung): no other can serve until it is stopped. `pid` is
-    /// the discovery file's. A decline (48), as the lock
-    /// held is: the state forbids a daemon, nothing a retry changes.
-    DaemonHung { pid: u32, lock: String },
+    /// A client gave up waiting for the daemon after `seconds`, the phase it
+    /// last saw it in (`not-started`, `warming` or `stalled`, as
+    /// [`crate::daemon::Phase::key`] says it): a failure, for a retry may
+    /// find it.
+    DaemonWaitExpired { phase: String, seconds: u64 },
+    /// The variable that sets how long a client waits for the daemon
+    /// ([`crate::daemon::WAIT_VARIABLE`]) holds `value`, which is not a whole
+    /// number of seconds above zero.
+    DaemonWaitInvalid { variable: String, value: String },
     /// A library tree's checkout harp (`.ctxloom/state/checkout`, L2) could
     /// not be read, minted or written.
     Checkout { path: String, detail: String },
@@ -70,7 +74,6 @@ impl cli_support::ExitClass for LibError {
             LibError::ProjectUnnamed { .. }
             | LibError::ProjectRootNeeded { .. }
             | LibError::DaemonInstanceHeld { .. }
-            | LibError::DaemonHung { .. }
             | LibError::DevcontainerAmbiguous { .. }
             | LibError::HookInputTooLarge { .. } => cli_support::Exit::REFUSED,
             _ => cli_support::Exit::FAILED,
@@ -102,7 +105,8 @@ impl Diagnostic for LibError {
             LibError::DevcontainerAmbiguous { .. } => code!("devcontainer-ambiguous"),
             LibError::DevcontainerUnreadable { .. } => code!("devcontainer-unreadable"),
             LibError::DaemonInstanceHeld { .. } => code!("daemon-instance-held"),
-            LibError::DaemonHung { .. } => code!("daemon-hung"),
+            LibError::DaemonWaitExpired { .. } => code!("daemon-wait-expired"),
+            LibError::DaemonWaitInvalid { .. } => code!("daemon-wait-invalid"),
             LibError::HookInputTooLarge { .. } => code!("hook-input-too-large"),
         }
     }
@@ -132,9 +136,13 @@ impl Diagnostic for LibError {
             ],
             LibError::HookInputTooLarge { limit } => vec![("limit", limit.to_string().into())],
             LibError::DaemonInstanceHeld { lock } => vec![("lock", lock.as_str().into())],
-            LibError::DaemonHung { pid, lock } => vec![
-                ("pid", pid.to_string().into()),
-                ("lock", lock.as_str().into()),
+            LibError::DaemonWaitInvalid { variable, value } => vec![
+                ("variable", variable.as_str().into()),
+                ("value", value.as_str().into()),
+            ],
+            LibError::DaemonWaitExpired { phase, seconds } => vec![
+                ("phase", phase.as_str().into()),
+                ("seconds", seconds.to_string().into()),
             ],
         }
     }
@@ -170,9 +178,13 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(LibError::DaemonInstanceHeld {
             lock: "/home/u/.ctxloom/daemon/daemon.lock".to_string(),
         }),
-        Box::new(LibError::DaemonHung {
-            pid: 4242,
-            lock: "/home/u/.ctxloom/daemon/daemon.lock".to_string(),
+        Box::new(LibError::DaemonWaitExpired {
+            phase: "warming".to_string(),
+            seconds: 300,
+        }),
+        Box::new(LibError::DaemonWaitInvalid {
+            variable: "CTXLOOM_DAEMON_WAIT".to_string(),
+            value: "soon".to_string(),
         }),
         Box::new(LibError::Checkout {
             path: "/work/app/.ctxloom/state/checkout".to_string(),
@@ -195,6 +207,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             session: "brisk-copper-moth".to_string(),
             count: 2,
             why: "the daemon refused it".to_string(),
+        }),
+        Box::new(crate::daemon::Waiting {
+            phase: crate::daemon::Phase::Warming,
         }),
     ];
     samples

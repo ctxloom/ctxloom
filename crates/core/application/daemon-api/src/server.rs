@@ -58,8 +58,8 @@ pub trait Hosting: Send + Sync {
     fn drain(&self, within: Option<std::time::Duration>);
     /// Whether it was asked to drain.
     fn draining(&self) -> bool;
-    /// How long the drain in progress waits for a busy child, in seconds
-    /// (the period the loop last read; OD-54, owner 2026-11-15).
+    /// How long is left of the drain in progress, in seconds: until its
+    /// deadline, zero once past (OD-54; time left, owner 2026-12-03).
     fn hand_over_seconds(&self) -> u64;
     /// Why its start-up catch-up (or its sweep) failed, while no later
     /// catch-up has succeeded (OD-52): it serves anyway, and says so.

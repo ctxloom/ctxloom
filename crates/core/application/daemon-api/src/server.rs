@@ -37,6 +37,12 @@ const TRANSCRIPT: &str = "/transcript";
 /// A `ListSessions` parent naming every project.
 pub(crate) const EVERY_PROJECT: &str = "projects/-";
 
+/// The daemon's log, where the API says what it did that no answer tells.
+pub trait DaemonLog: Send + Sync {
+    /// One line of the log.
+    fn say(&self, line: &str);
+}
+
 /// What the daemon's loop knows of itself.
 pub trait Hosting: Send + Sync {
     /// Where it serves (`https://127.0.0.1:<port>`), once its port is bound.
@@ -490,7 +496,12 @@ impl<E: Edge + 'static> Calls for Api<E> {
     }
 
     fn admit(&self, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
-        crate::admit(&self.parts.about.version, caller)
+        let own = &self.parts.about.version;
+        let admitted = crate::admit(own, caller)?;
+        if let (Some(said), Some(log)) = (admitted.said(own), &self.log) {
+            log.say(&said);
+        }
+        Ok(())
     }
 
     fn get_daemon(&self) -> Answer<'_, v1::Daemon> {
@@ -1236,9 +1247,21 @@ pub struct Api<E> {
     /// The sessions watched for the terminal wake, shared with the daemon's
     /// loop; none, `WatchSession` fails and no session is wakeable.
     pub(crate) watches: Option<Arc<daemon_application::WatchPace>>,
+    /// The daemon's log, which says each older client it admitted; none,
+    /// nothing is said.
+    pub(crate) log: Option<Arc<dyn DaemonLog>>,
 }
 
 impl<E: Edge + 'static> Api<E> {
+    /// The API, saying in `log` (the daemon's) each older client it admits.
+    #[must_use]
+    pub fn logging(self, log: Arc<dyn DaemonLog>) -> Api<E> {
+        Api {
+            log: Some(log),
+            ..self
+        }
+    }
+
     pub fn new(parts: Parts<E>) -> Api<E> {
         Api {
             parts,
@@ -1259,6 +1282,7 @@ impl<E: Edge + 'static> Api<E> {
             write_dies_at: None,
             caches: None,
             watches: None,
+            log: None,
             me: std::sync::OnceLock::new(),
             deliveries: None,
             foreign: None,

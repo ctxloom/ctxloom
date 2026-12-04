@@ -92,7 +92,7 @@ mod trust;
 mod watch;
 
 pub use ::runs::{LaunchFinding, RunRejection};
-pub use admit::{admit, program_of, API_REVISION};
+pub use admit::{admit, program_of, Admission, API_REVISION};
 pub use approvals::{Approving, AskNames};
 pub use as_of::AsOf;
 pub use clean::Caches;
@@ -120,7 +120,9 @@ pub use run_ports::{wake_line, wake_nonce, WakePost};
 /// service, which answers an error that is no refusal through it.
 pub use run_ports::{Infrastructure, DIAGNOSED};
 pub use run_scope::{run_scoped, OutsideRunScope, RUN_SCOPED};
-pub use server::{About, Answer, Api, Calls, Harps, Hosting, Observing, Parts, SessionStates};
+pub use server::{
+    About, Answer, Api, Calls, DaemonLog, Harps, Hosting, Observing, Parts, SessionStates,
+};
 /// The one joiner and placer of a log's words, for the screen and `session
 /// transcript show` alike (`session_index::conversation`).
 pub use session_index::conversation;

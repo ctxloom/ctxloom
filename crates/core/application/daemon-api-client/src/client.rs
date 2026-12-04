@@ -21,6 +21,10 @@ pub use run_ports::newer;
 pub enum Reconciled {
     /// The same stamp: it uses the daemon.
     Same,
+    /// A session's call of an older version than the daemon's: it uses the
+    /// daemon as it is, which admits it (and says so) and is never asked
+    /// anything.
+    Permitted,
     /// Another stamp, hosting nothing: it was asked to stop, and the client
     /// starts its own.
     Stopped,
@@ -33,8 +37,9 @@ pub enum SkewError {
     Call(Called),
     /// Another stamp, that the client may not stop: hosting live runs
     /// (`harps`), or, for a caller that never stops a daemon (OD-3, a
-    /// session's MCP server), not older than it. Its call is refused,
-    /// naming both stamps.
+    /// session's MCP server), neither older nor newer than it (the same
+    /// version built otherwise, or a stamp of no shape). Its call is
+    /// refused, naming both stamps.
     Mismatch {
         own: String,
         daemon: String,
@@ -86,9 +91,12 @@ pub async fn reconcile<A: DaemonApi>(
 /// It never ends what a daemon hosts. Of the same stamp, it is used. Of an
 /// OLDER version ([`newer`]) that hosts nothing, it is asked to stop (never
 /// `even_if_live`), so the caller starts its own and its call goes there.
-/// One that hosts runs (or refuses the stop for them), or one not older (an
-/// older or equal version: two binaries never stop each other's daemon in
-/// turn), refuses the call ([`SkewError::Mismatch`]).
+/// One that hosts runs (or refuses the stop for them) refuses the call
+/// ([`SkewError::Mismatch`]). Meeting a NEWER daemon (the session's MCP
+/// server outlived a reinstall and restart), it is permitted
+/// ([`Reconciled::Permitted`]): the daemon admits it and says so. Neither
+/// (the same version built otherwise: two binaries never stop each other's
+/// daemon in turn) refuses it.
 pub async fn reconcile_session<A: DaemonApi>(
     api: &A,
     own: &str,
@@ -96,6 +104,9 @@ pub async fn reconcile_session<A: DaemonApi>(
 ) -> Result<Reconciled, SkewError> {
     if own == daemon {
         return Ok(Reconciled::Same);
+    }
+    if newer(daemon, own) {
+        return Ok(Reconciled::Permitted);
     }
     if !newer(own, daemon) {
         return Err(SkewError::Mismatch {

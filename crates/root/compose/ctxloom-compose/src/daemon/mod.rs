@@ -423,7 +423,9 @@ pub fn reconciled(
         &found.stamp,
     ))?;
     match outcome {
-        Ok(daemon_api_client::Reconciled::Same) => Ok(()),
+        Ok(daemon_api_client::Reconciled::Same | daemon_api_client::Reconciled::Permitted) => {
+            Ok(())
+        }
         Ok(daemon_api_client::Reconciled::Stopped) => {
             let deadline = Instant::now() + STOPPED_WAIT;
             while Instant::now() < deadline && files.discovery().is_some_and(|d| live(&d)) {
@@ -695,7 +697,9 @@ impl Daemons for Reach<'_> {
                 daemon_api_client::reconcile(&api, &self.stamp, &found.stamp).await
             };
             match reconciled {
-                Ok(daemon_api_client::Reconciled::Same) => return Ok(self.reached(&found)),
+                Ok(
+                    daemon_api_client::Reconciled::Same | daemon_api_client::Reconciled::Permitted,
+                ) => return Ok(self.reached(&found)),
                 Ok(daemon_api_client::Reconciled::Stopped) => {
                     let deadline = Instant::now() + STOPPED_WAIT;
                     while Instant::now() < deadline && files.discovery().is_some_and(|d| live(&d)) {

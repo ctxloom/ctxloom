@@ -68,6 +68,15 @@ pub(crate) struct Place {
 /// The daemon's log, shared by the loop and the launcher.
 type Say = Arc<Mutex<Box<dyn FnMut(&str) + Send>>>;
 
+/// The daemon's log, as the API says into it.
+struct DaemonSays(Say);
+
+impl daemon_api::DaemonLog for DaemonSays {
+    fn say(&self, line: &str) {
+        said(&self.0, line);
+    }
+}
+
 fn said(say: &Say, line: &str) {
     (say.lock().unwrap_or_else(PoisonError::into_inner))(line);
 }
@@ -800,6 +809,8 @@ async fn start(
             .collect(),
     )))
     .watching(watches)
+    // Each older session's MCP server it admits, said in its log.
+    .logging(Arc::new(DaemonSays(Arc::clone(say))))
     .running_containers(super::container_work::workers(home, temp, env));
     #[cfg(feature = "purge")]
     let api = api.destroying(

@@ -3,7 +3,10 @@
 //! `client` says which program asked. The daemon admits a ctxloom program (the
 //! CLI, `mcp serve`, a hook) only of its own version: one ctxloom version
 //! runs at a time (OD-61/OD-62), so a client of another version is refused
-//! `ClientVersionMismatch`, its fix `ctxloom daemon stop`. An EDITOR (a
+//! `ClientVersionMismatch`, its fix `ctxloom daemon stop`. The one exception
+//! is a session's MCP server of an OLDER version ([`run_ports::newer`]): it
+//! outlives a reinstall and restart, holds no run, and is admitted, said in
+//! the daemon's log with both stamps ([`Admission::said`]). An EDITOR (a
 //! separately released extension) is admitted on [`API_REVISION`] instead,
 //! refused `ClientApiRevisionMismatch`.
 //! A launch runs the client's program for its hooks and leads its engine's
@@ -19,17 +22,48 @@ use daemon_api_contract::{ApiError, ApiRefusal};
 /// is admitted when its `Client.api_revision` equals it.
 pub const API_REVISION: u32 = 1;
 
+/// How a request was admitted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Admission {
+    /// Of the daemon's own stamp, or an editor on its API revision.
+    Own,
+    /// A session's MCP server of an older version than the daemon's.
+    Older { client_version: String },
+}
+
+impl Admission {
+    /// What the daemon's log says of this admission; none for a client of
+    /// its own stamp. `own` is the daemon's stamp.
+    pub fn said(&self, own: &str) -> Option<String> {
+        match self {
+            Admission::Own => None,
+            Admission::Older { client_version } => Some(format!(
+                "admitted an older session's MCP server: its version {client_version}, this daemon's {own}"
+            )),
+        }
+    }
+}
+
 /// Admit a request whose caller is `caller` to the daemon whose stamp is
-/// `own`: a client of the same stamp. A request that names no caller, or a
-/// caller no client, names no version, which is not the daemon's.
-pub fn admit(own: &str, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
+/// `own`: a client of the same stamp, or a session's MCP server of an older
+/// version. A request that names no caller, or a caller no client, names no
+/// version, which is not the daemon's. A NEWER client is refused whatever
+/// its kind: its daemon is the older one.
+pub fn admit(own: &str, caller: Option<&v1::Caller>) -> Result<Admission, ApiError> {
     let client = caller.and_then(|caller| caller.client.as_ref());
     if let Some(editor) = client.filter(|client| client.kind == v1::client::Kind::Editor as i32) {
-        return admit_editor(editor);
+        return admit_editor(editor).map(|()| Admission::Own);
     }
     let version = client.map_or("", |client| client.version.as_str());
     if version == own {
-        return Ok(());
+        return Ok(Admission::Own);
+    }
+    if client.is_some_and(|client| client.kind == v1::client::Kind::Mcp as i32)
+        && run_ports::newer(own, version)
+    {
+        return Ok(Admission::Older {
+            client_version: version.to_string(),
+        });
     }
     Err(ApiError::Refused(ApiRefusal::of(
         &v1::ClientVersionMismatch {

@@ -2055,7 +2055,6 @@ dependencies = [
  "os",
  "run-ports",
  "serde_json",
- "similar",
  "surface-ports",
 ]
 
@@ -5406,6 +5405,7 @@ dependencies = [
  "run-ports",
  "serde",
  "serde_json",
+ "similar",
  "surface-ports",
 ]
 

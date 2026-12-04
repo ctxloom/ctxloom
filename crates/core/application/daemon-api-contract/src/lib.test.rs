@@ -14,7 +14,6 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-contract-name-invalid",
             "daemon-api-contract-session-not-found",
             "daemon-api-contract-project-not-found",
-            "daemon-api-contract-per-project-store",
             "daemon-api-contract-run-not-found",
             "daemon-api-contract-unimplemented",
             "daemon-api-contract-transcript-empty",

@@ -195,7 +195,6 @@ impl Commands {
         let uses = setup_cli::UseCases {
             auth: &wired.setup.auth,
             cleaning: &cleaning,
-            fixing: &cleaning,
             reading: &cleaning,
             globals: library_api::reads::globals_of(&call.globals),
             doctor: &wired.setup.doctor,

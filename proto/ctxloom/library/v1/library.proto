@@ -549,7 +549,7 @@ message Intent {
   // The steps done so far.
   uint32 done = 5;
   // 10c (U10, L15): what else the command writes, in its own steps
-  // (materialize, doctor --fix, manage install|uninstall, bundle move --to
+  // (materialize, manage install|uninstall, bundle move --to
   // <remote>). Additive.
   repeated ForeignFile foreign = 6;
 }

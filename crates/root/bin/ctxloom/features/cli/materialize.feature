@@ -59,7 +59,7 @@ Feature: materialize — the profiles' surfaces written at rest, any subset of t
 
         Hand-written notes that stay ours.
         """
-      When I run "ctxloom materialize dev --target out --backend mock --surface context=file:docs/AGENTS.md"
+      When I run "ctxloom materialize dev --target out --backend mock --surface context:docs/AGENTS.md"
       Then the command succeeds
       And the file "out/docs/AGENTS.md" contains "Hand-written notes that stay ours."
       And the file "out/docs/AGENTS.md" contains "FRAGMENT-BODY-testing"

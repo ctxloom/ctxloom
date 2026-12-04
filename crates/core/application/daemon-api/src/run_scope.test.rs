@@ -79,7 +79,6 @@ fn every_rpc_of_the_service_not_on_the_table_is_refused() {
         "StopSession",
         "DeleteSession",
         "SweepSessions",
-        "ImportSessions",
         "ListSessions",
         "SearchSessions",
         "WatchTop",
@@ -228,12 +227,6 @@ impl DaemonApi for Recorder {
     ) -> Result<v1::DeleteSessionResponse, Called> {
         Err(self.rpc("DeleteSession"))
     }
-    async fn import_sessions(
-        &self,
-        _: v1::ImportSessionsRequest,
-    ) -> Result<v1::ImportSessionsResponse, Called> {
-        Err(self.rpc("ImportSessions"))
-    }
     async fn create_hand_off(&self, _: v1::CreateHandOffRequest) -> Result<v1::HandOff, Called> {
         Err(self.rpc("CreateHandOff"))
     }
@@ -345,7 +338,6 @@ fn writers() -> Vec<Writer> {
         writer("keep", false),
         writer("stop", false),
         writer("restart", false),
-        writer("import", false),
         writer("delete_session", false),
         writer("issue_wake", false),
         writer("disarm_wake", false),
@@ -381,7 +373,6 @@ async fn drive(method: &str, caller: &Caller<Reached>) {
         "keep" => drop(caller.keep(CHILD, true).await),
         "stop" => drop(caller.stop(CHILD).await),
         "restart" => drop(caller.restart(CHILD, "note").await),
-        "import" => drop(caller.import().await),
         "delete_session" => drop(
             caller
                 .delete_session("brisk-copper-moth", v1::DeleteSessionRequest::default())

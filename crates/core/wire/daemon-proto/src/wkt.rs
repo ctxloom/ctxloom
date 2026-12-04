@@ -1,7 +1,6 @@
 //! The proto3 JSON of the well-known types the package uses, written by
 //! hand (pbjson-build leaves them to the caller): a `Timestamp` is RFC 3339
-//! in UTC, `Z` and a fraction of 0, 3, 6 or 9 digits (what
-//! `session_cli::proto_json` wrote before, OQ-21); a `Struct` is the object
+//! in UTC, `Z` and a fraction of 0, 3, 6 or 9 digits; a `Struct` is the object
 //! itself, its keys in order (the map is a `BTreeMap`); a `Value` is the
 //! JSON value it holds, a whole number without a fraction; a `FieldMask` is
 //! its paths in lowerCamelCase, joined by commas.

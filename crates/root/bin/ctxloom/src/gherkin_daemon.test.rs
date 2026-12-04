@@ -2270,11 +2270,10 @@ fn old_and_new_notes(w: &mut World) {
 }
 
 /// What a foreign writer's run leaves (step 10c U10), project-relative: a
-/// file holding a text, or a file gone, or a file without a text.
+/// file holding a text, or a file gone.
 #[derive(Clone, Debug)]
 pub(super) enum Leaves {
     Holding(&'static str, &'static str),
-    Without(&'static str, &'static str),
     Gone(&'static str),
 }
 
@@ -2286,29 +2285,10 @@ fn foreign_step(when: &str) -> Option<(usize, String)> {
     Some((n.parse().ok()?, command.strip_suffix('\'')?.to_string()))
 }
 
-/// A Go-era hook entry `doctor --fix` takes out (once Go is retired).
-const STALE_HOOK: &str = "ctxloom hook inject-context abc";
-
-/// What `command` presupposes, planted (a stale hook to take out, claims to
-/// give back), and what its run must leave.
+/// What `command` presupposes, planted (claims to give back), and what its
+/// run must leave.
 fn foreign_presupposed(w: &mut World, command: &str) -> Leaves {
     match command {
-        "ctxloom doctor --fix" => {
-            // Its report passes, so the run's exit is the fix's: an agent
-            // credential is exported (doctor's credentials row).
-            w.common
-                .set_env("CLAUDE_CODE_OAUTH_TOKEN", "not-a-real-token".to_string());
-            let home_config = w.common.project.home().join(".ctxloom/config.yaml");
-            let said = files::read(&home_config).unwrap_or_default();
-            files::put(&home_config, format!("{said}legacy:\n  go: retired\n"));
-            files::put(
-                w.common.project.dir().join(".claude/settings.json"),
-                format!(
-                    r#"{{"hooks":{{"SessionStart":[{{"hooks":[{{"type":"command","command":"{STALE_HOOK}"}}]}}]}}}}"#
-                ),
-            );
-            Leaves::Without(".claude/settings.json", STALE_HOOK)
-        }
         "ctxloom manage uninstall --yes" | "ctxloom manage uninstall" => {
             let ran = run_now(w, &["materialize", "--yes", "--backend", "claude-code"]);
             assert_eq!(ran.code, 0, "the claims to give back: {}", ran.said());
@@ -4549,50 +4529,6 @@ fn recorded_events(w: &mut World, harp: String, count: usize, kind: String) {
     assert_eq!(count_of(&events, &kind), count, "{events:?}");
 }
 
-/// Go's three session sidecars, as Go lays them out (session.test.rs's).
-const GO_SIDECAR: &str = include_str!("../fixtures/go-sidecar/schema1.yaml");
-
-#[given(expr = "Go's ctxloom left a session {string} in its home for this project")]
-fn go_left_a_session(w: &mut World, harp: String) {
-    assert_eq!(harp, "amber-swift-owl", "the fixture is schema 1's session");
-    let work_root = files::canonical(w.common.project.dir());
-    // The project is one the registry holds (its index names the id of the
-    // directory the seed made, for this root): a project with a marker of
-    // its own is bound only when a command binds it.
-    w.before_run();
-    let registry = w.common.project.home().join(".ctxloom/projects");
-    if !files::exists(registry.join("index.yaml")) {
-        let id = files::children(&registry)
-            .into_iter()
-            .filter(|dir| files::is_dir(dir))
-            .find_map(|dir| dir.file_name().map(|n| n.to_string_lossy().to_string()))
-            .unwrap_or_else(|| {
-                panic!(
-                    "the seeded session made its project's directory under {}: {:?}",
-                    registry.display(),
-                    files::children(w.common.project.home().join(".ctxloom"))
-                )
-            });
-        files::put(
-            registry.join("index.yaml"),
-            format!(
-                "schema_version: 1\nprojects:\n  - project_id: {id}\n    path: {}\n    created_at: 2026-01-01T00:00:00Z\n    last_seen_at: 2026-01-01T00:00:00Z\n",
-                work_root.display()
-            ),
-        );
-    }
-    let body = GO_SIDECAR.replace("/work/proj", &work_root.display().to_string());
-    files::put(
-        w.common
-            .project
-            .home()
-            .join(".ctxloom/sessions")
-            .join(&harp)
-            .join("session.yaml"),
-        &body,
-    );
-}
-
 /// The question a session removal's preview asks (step 10c U11), as the
 /// daemon words its Confirm need.
 fn removal_question(harp: &str) -> String {
@@ -6112,50 +6048,6 @@ fn one_store(w: &mut World) {
     }
 }
 
-/// The project id the per-project store step gives the project.
-const OLD_PROJECT: &str = "old-store-project";
-
-/// What the per-project store held when it was planted.
-const OLD_BYTES: &[u8] = b"a store of the project's own, from before the one store";
-
-#[given("the project has a store of its own from before the one store")]
-fn per_project_store(w: &mut World) {
-    let project = &w.common.project;
-    project.write(".ctxloom/project-id", &format!("{OLD_PROJECT}\n"));
-    crate::tests::files::put(
-        project
-            .home()
-            .join(".ctxloom/projects")
-            .join(OLD_PROJECT)
-            .join("ctxloom.db"),
-        OLD_BYTES,
-    );
-}
-
-#[then("nothing was imported from it")]
-fn nothing_imported(w: &mut World) {
-    let home = w.common.project.home();
-    let old = home
-        .join(".ctxloom/projects")
-        .join(OLD_PROJECT)
-        .join("ctxloom.db");
-    assert_eq!(
-        crate::tests::files::read_bytes(&old).expect("still there"),
-        OLD_BYTES,
-        "left as it was"
-    );
-    // The daemon refuses the project at its resolution (ONE WRITER), so the
-    // one store exists (the daemon's own); nothing of the old one is in it.
-    assert!(
-        !crate::tests::files::exists(
-            home.join(".ctxloom/projects")
-                .join(OLD_PROJECT)
-                .join("ctxloom.db-wal")
-        ),
-        "the old store was not opened"
-    );
-}
-
 /// The `IncarnationOwed` events of the child's session in `record`, each
 /// `(incarnation, reason)`.
 fn child_owed(record: &[Value]) -> Vec<(u64, String)> {
@@ -6780,10 +6672,6 @@ fn foreign_converged(w: &mut World) {
         Leaves::Holding(rel, text) => {
             let held = files::read(at(rel)).unwrap_or_else(|_| panic!("{rel} was not written"));
             assert!(held.contains(text), "{rel} holds {held:?}");
-        }
-        Leaves::Without(rel, text) => {
-            let held = files::read(at(rel)).unwrap_or_default();
-            assert!(!held.contains(text), "{rel} still holds {text:?}: {held:?}");
         }
         Leaves::Gone(rel) => assert!(!files::exists(at(rel)), "{rel} is still there"),
     }

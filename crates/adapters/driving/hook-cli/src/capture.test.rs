@@ -150,21 +150,6 @@ fn each_unrecorded_observation_is_one_warning_on_the_diagnostic_channel() {
 }
 
 #[test]
-fn the_statusline_records_nothing() {
-    let recorder = Recorder::default();
-    execute_recording(
-        "claude-code",
-        "statusline",
-        "{}",
-        "brisk-copper-moth",
-        &Service::default(),
-        &recorder,
-    )
-    .unwrap();
-    assert!(recorder.asked.borrow().is_empty());
-}
-
-#[test]
 fn a_refused_hook_records_nothing_and_is_refused_as_before() {
     let service = Service {
         refuse: true,

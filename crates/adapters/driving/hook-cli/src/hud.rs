@@ -97,10 +97,10 @@ pub fn asks_waiting(asks: u32) -> Option<String> {
 }
 
 /// The statusline for `payload`: the model, the context bar, the cost, the
-/// session's `harp`, the `unread` mail, the worktree, then the `asks`
+/// session's `harp`, the worktree, then the `asks`
 /// waiting; `ctxloom` when there is nothing to show, so a sparse payload
 /// never formats to zero bytes.
-pub fn render(payload: &StatusPayload, harp: &str, unread: u32, asks: u32) -> String {
+pub fn render(payload: &StatusPayload, harp: &str, asks: u32) -> String {
     let mut parts: Vec<String> = Vec::new();
     let model = payload.model_name();
     if !model.is_empty() {
@@ -120,9 +120,6 @@ pub fn render(payload: &StatusPayload, harp: &str, unread: u32, asks: u32) -> St
     if !harp.is_empty() {
         parts.push(format!("{DIM}\u{2301} {harp}{RESET}"));
     }
-    if unread > 0 {
-        parts.push(format!("{YELLOW}\u{2709} {unread}{RESET}"));
-    }
     if !payload.worktree.name.is_empty() {
         let branch = match payload.worktree.branch.as_str() {
             "" => &payload.worktree.name,
@@ -140,9 +137,9 @@ pub fn render(payload: &StatusPayload, harp: &str, unread: u32, asks: u32) -> St
 /// The hook: `input` is whatever was read from stdin. A payload that is not
 /// the statusline JSON still gets the `ctxloom` sentinel, never an error: the
 /// statusline must not break the engine's screen.
-pub fn hud(input: &str, harp: &str, unread: u32, asks: u32) -> String {
+pub fn hud(input: &str, harp: &str, asks: u32) -> String {
     match serde_json::from_str::<StatusPayload>(input) {
-        Ok(payload) => render(&payload, harp, unread, asks),
+        Ok(payload) => render(&payload, harp, asks),
         Err(_) => asks_waiting(asks).unwrap_or_else(|| "ctxloom".to_string()),
     }
 }

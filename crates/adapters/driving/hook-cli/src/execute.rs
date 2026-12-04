@@ -53,7 +53,7 @@ pub fn acknowledge(outcome: &Outcome, service: &dyn HookService) -> bool {
 /// its own bound; 0 when it could not): rendering only, nothing recorded.
 pub fn statusline(input: &str, harp: &str, asks: u32) -> Outcome {
     Outcome {
-        stdout: hud(input, harp, 0, asks),
+        stdout: hud(input, harp, asks),
         ..Outcome::default()
     }
 }
@@ -61,10 +61,9 @@ pub fn statusline(input: &str, harp: &str, asks: u32) -> Outcome {
 /// Run the callback. `input` is stdin, `harp` the session the hook runs in
 /// (may be empty).
 ///
-/// - `statusline` renders the statusline and records nothing (the service is
-///   not asked);
-/// - any other name is the service's answer; a session with no usable harp
-///   is the `NoUsableHarp` warning and empty stdout;
+/// - the name is the service's answer (the statusline is [`statusline`]'s,
+///   never the service's); a session with no usable harp is the
+///   `NoUsableHarp` warning and empty stdout;
 /// - the service's refusal (an engine the registry does not know, a payload
 ///   the codec cannot read) is returned as it is.
 pub fn execute(
@@ -78,7 +77,7 @@ pub fn execute(
 }
 
 /// [`execute`], and with the outcome the application's answer when there is
-/// one to act on further (not for the statusline, nor a harp-less session).
+/// one to act on further (not for a harp-less session).
 pub(crate) fn answer(
     engine: &str,
     hook_name: &str,
@@ -86,15 +85,6 @@ pub(crate) fn answer(
     harp: &str,
     service: &dyn HookService,
 ) -> Result<(Outcome, Option<HookAnswer>), Box<dyn Diagnostic>> {
-    if hook_name == STATUSLINE {
-        return Ok((
-            Outcome {
-                stdout: hud(input, harp, 0, 0),
-                ..Outcome::default()
-            },
-            None,
-        ));
-    }
     let answer = service.execute(engine, hook_name, input, harp)?;
     if answer.harp_missing {
         return Ok((

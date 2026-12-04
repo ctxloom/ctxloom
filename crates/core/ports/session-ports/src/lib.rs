@@ -10,8 +10,6 @@
 //!   native history): no transcript file is in it (owner ruling 87a: the
 //!   transcript is read from the session's events).
 //! - [`SessionLock`]: the session's liveness lock, held by its run.
-//! - [`GoSessions`]: Go's `~/.ctxloom/sessions/<harp>/session.yaml`, read by
-//!   `session import` alone.
 
 use std::future::Future;
 
@@ -177,28 +175,6 @@ pub trait SessionFiles {
     /// directory is taken into the ctxloom home's trash,
     /// then purged, never removed here). None there is 0.
     fn size(&mut self, harp: &str) -> Result<u64, Report>;
-}
-
-/// One of Go's session directories, as `session import` reads it.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct GoSession {
-    /// The directory's name: the harp.
-    pub harp: String,
-    /// The sidecar's text (`session.yaml`), or why it could not be read: one
-    /// unreadable session must not hide the others.
-    pub sidecar: Result<String, Report>,
-    /// Whether the directory held a `keep` marker file.
-    pub keep_marker: bool,
-}
-
-/// Go's session directories under a home, read-only. NEVER the real
-/// `~/.ctxloom` in a test.
-pub trait GoSessions {
-    /// Every real directory of the sessions root that carries a regular
-    /// sidecar, by directory name, whatever the name: the reader judges the
-    /// file system's shape, never the name. Whether a name is a usable harp
-    /// is the domain's rule, which the import applies to what this returns.
-    fn go_sessions(&mut self) -> Result<Vec<GoSession>, Report>;
 }
 
 #[cfg(test)]

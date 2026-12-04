@@ -50,14 +50,10 @@
 //! `SweepSessionsResponse`; a refused removal prints the plan its refusal
 //! carries.
 
-mod error;
-mod log_text;
-// The hand-written renderer the generated JSON replaced (OQ-21), kept as
-// the oracle its byte-equality test holds the generated JSON to.
 mod approvals;
 mod bindings;
-#[cfg(test)]
-mod proto_json;
+mod error;
+mod log_text;
 mod render;
 mod run;
 mod screen;
@@ -142,9 +138,6 @@ pub enum SessionVerb {
     Transcript(Transcript),
     /// The scratch git checkouts a session left behind: list them, remove the safe ones
     Worktrees(Worktrees),
-    /// Import Go ctxloom's sessions (~/.ctxloom/sessions) into each project's store, once
-    #[command(after_help = "Examples:\n  ctxloom session import")]
-    Import,
     /// Launch a child of a session: run by your daemon, kept open between tasks until it is closed
     #[command(
         after_help = "Examples:\n  ctxloom session launch amber-quiet-heron \"review the change\"\n  ctxloom session launch amber-quiet-heron --name brisk-copper-moth --agent reviewer"

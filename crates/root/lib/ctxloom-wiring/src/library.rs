@@ -438,18 +438,6 @@ impl setup_cli::SetupReading for DaemonServed {
         crate::daemon::answered(client.get_init_prompt("", request))
     }
 }
-/// `doctor --fix` through the daemon (step 10c U10).
-impl setup_cli::DoctorFixing for DaemonServed {
-    fn fix(
-        &self,
-        request: daemon_proto::v1::RunDoctorRequest,
-    ) -> Result<daemon_proto::v1::RunDoctorResponse, Failure> {
-        use daemon_api_client::LibraryWrites;
-        let wiring = self.wiring()?;
-        let client = crate::daemon::library_client(&wiring, &self.version)?;
-        crate::daemon::answered(client.run_doctor("", request))
-    }
-}
 impl deps_cli::Served for DaemonServed {
     deps_cli::served_reads!(served_read);
     // The remotes' and the dependencies' writes (step 10c U4).

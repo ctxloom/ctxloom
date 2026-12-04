@@ -73,7 +73,7 @@ feature file; it belongs in git history.
   - `--to` is the destination; `--home` writes home (every write defaults to the project).
   - `--container-tool` names the container program. `--runtime` is the agent's.
 - **Doctor checks** have stable, descriptive kebab-case names: `credentials`, `stale-hooks`,
-  `git-identity` and so on. Doctor stores nothing; only `--fix` writes.
+  `git-identity` and so on. Doctor stores nothing and writes nothing.
 - **"Did you mean"**: unknown verbs, flags and names suggest the nearest match.
 
 ### Confirmation and exit codes (vocabulary §6-7)

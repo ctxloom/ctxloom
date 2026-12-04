@@ -362,16 +362,6 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("DeleteSession")) }
     }
 
-    /// `ImportSessions`: Go's sessions of this account, imported by the
-    /// daemon, which sends the commands.
-    fn import_sessions(
-        &self,
-        request: v1::ImportSessionsRequest,
-    ) -> impl Future<Output = Result<v1::ImportSessionsResponse, Called>> + Send {
-        let _ = request;
-        async { Err(unserved("ImportSessions")) }
-    }
-
     /// `ExportSealKey`: a project's seal key written by the daemon to a new
     /// file; the key is in no message.
     fn export_seal_key(

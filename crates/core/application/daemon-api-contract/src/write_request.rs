@@ -97,7 +97,7 @@ write_requests! {
     CleanRequest.project, etag;
     MaterializeRequest.project, etag;
     UninstallManageRequest.project, etag;
-    RunDoctorRequest.project, etag;
+    RunDoctorRequest.project;
     GetAuthStatusRequest.project;
     CheckManageRequest.project;
     GetInitPromptRequest.project;

@@ -1141,17 +1141,12 @@ async fn a_terminal_sessions_exit_records_its_runs_end_and_nothing_of_the_sessio
 
 // Owner ruling 2026-11-27: the engine's environment entries (templates) reach
 // the engine's command under the variable they name, a child's turn and the
-// terminal alike, whatever the engine passed; a retired CTXLOOM_PERMIT_<NAME>
-// reaches nothing, and the value is withheld from a Debug.
+// terminal alike, whatever the engine passed; and the value is withheld from a Debug.
 #[tokio::test]
-async fn an_entry_reaches_the_command_and_a_permit_reaches_nothing() {
+async fn an_entry_reaches_the_command_and_its_value_is_withheld_from_a_debug() {
     for interactive in [false, true] {
         let mut placed = order("fake");
         placed.interactive = interactive;
-        placed.env.insert(
-            "CTXLOOM_PERMIT_SECRET_KEY".to_string(),
-            "retired-value".to_string(),
-        );
         placed
             .env
             .insert("MY_KEY".to_string(), "entry-value".to_string());
@@ -1177,17 +1172,8 @@ async fn an_entry_reaches_the_command_and_a_permit_reaches_nothing() {
             Some("entry-value"),
             "{interactive}"
         );
-        assert!(!command.env.contains_key("CTXLOOM_PERMIT_SECRET_KEY"));
         assert!(!format!("{command:?}").contains("entry-value"));
-        assert!(!format!("{command:?}").contains("retired-value"));
-        assert_eq!(
-            launched[0].ignored,
-            vec![run_ports::Ignored::PermitRetired {
-                permit: "CTXLOOM_PERMIT_SECRET_KEY".to_string(),
-                engine: "fake".to_string(),
-                variable: "SECRET_KEY".to_string(),
-            }]
-        );
+        assert!(launched[0].ignored.is_empty(), "{:?}", launched[0].ignored);
     }
 }
 

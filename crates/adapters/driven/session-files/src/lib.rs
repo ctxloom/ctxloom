@@ -27,7 +27,7 @@ use std::io::Write;
 use file_system::{Fs, Kind, Open, Perms};
 use os::Mode;
 use run_ports::{check_rel, LinkState, LoginLinks, RecordsError, SessionRecords};
-use session_ports::{FileItem, GoSession, GoSessions, SessionFiles, Timestamp};
+use session_ports::{FileItem, SessionFiles, Timestamp};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
@@ -364,75 +364,6 @@ fn timestamp(at: SystemTime) -> Option<Timestamp> {
         seconds: i64::try_from(since.as_secs()).ok()?,
         nanos: i32::try_from(since.subsec_nanos()).ok()?,
     })
-}
-
-/// Go's session directories under one home, read-only: every directory of
-/// `~/.ctxloom/sessions` that Go calls a session (`IsSessionDir`): a real
-/// directory (a symlink is none, "a sweep that followed one would act on
-/// whatever it points at"), carrying a regular
-/// `session.yaml`. A directory without one is not a session: what `session
-/// remove` leaves behind on purpose, or an engine-created directory nobody
-/// recorded.
-pub struct GoDirs {
-    fs: Arc<dyn Fs>,
-    home: PathBuf,
-}
-
-impl GoDirs {
-    /// Go's session directories under `home`, read through `fs`.
-    pub fn new(fs: Arc<dyn Fs>, home: impl Into<PathBuf>) -> GoDirs {
-        GoDirs {
-            fs,
-            home: home.into(),
-        }
-    }
-
-    fn root(&self) -> PathBuf {
-        self.home.join("sessions")
-    }
-}
-
-impl GoSessions for GoDirs {
-    fn go_sessions(&mut self) -> Result<Vec<GoSession>, Report> {
-        let root = self.root();
-        let entries = match self.fs.read_dir(&root) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(Report::of(&FilesError::io("read", &root, &e))),
-        };
-        let mut found = Vec::new();
-        for entry in entries {
-            let Some(harp) = entry.name.to_str().map(str::to_string) else {
-                continue;
-            };
-            if entry.kind != Kind::Dir {
-                continue;
-            }
-            let dir = root.join(&harp);
-            let sidecar = dir.join(SIDECAR);
-            let regular = self
-                .fs
-                .symlink_metadata(&sidecar)
-                .is_ok_and(|meta| meta.kind == Kind::File);
-            if !regular {
-                continue;
-            }
-            let keep_marker = self
-                .fs
-                .symlink_metadata(&dir.join("keep"))
-                .is_ok_and(|meta| meta.kind == Kind::File);
-            found.push(GoSession {
-                harp,
-                sidecar: self
-                    .fs
-                    .read_to_string(&sidecar)
-                    .map_err(|e| Report::of(&FilesError::io("read", &sidecar, &e))),
-                keep_marker,
-            });
-        }
-        found.sort_by(|a, b| a.harp.cmp(&b.harp));
-        Ok(found)
-    }
 }
 
 #[cfg(test)]

@@ -11,19 +11,12 @@ publish.workspace = true
 exit-code.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
-# Go's session.yaml, read through the one reader (versioned, strict).
-angzarr-yaml.workspace = true
 # A session's transcript is its typed log entries.
 # Each command run through the kernel, as every context runs one.
 angzarr-embedded-runner.workspace = true
 ports.workspace = true
 session-index.workspace = true
-serde.workspace = true
-# The destroy's commands to the children and the owner (M3).
-session-ports.workspace = true
 sessions.workspace = true
-# Go's instants are RFC 3339 text.
-time.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
@@ -41,7 +34,7 @@ serde_json.workspace = true
 
 [features]
 # `purge`: a stream's head-guarded destroy. Off by default.
-purge = ["angzarr-embedded/purge", "session-ports/purge"]
+purge = ["angzarr-embedded/purge"]
 # `diagnostic_samples`, for other crates' catalog tests: their dev-dependency
 # turns it on, and no build of a binary does.
 test-support = []

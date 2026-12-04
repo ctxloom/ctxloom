@@ -212,7 +212,7 @@ pub struct Inputs {
     /// The assembled context.
     pub context: String,
     /// A file inside the target the context goes to instead of the engine's
-    /// own (`--surface context=file:<dest>`).
+    /// own (`--surface context:<dest>`).
     pub context_file: Option<String>,
     pub mcp: Vec<McpServer>,
     /// Unified events (`session_start`, ...) to their hooks, in firing order.

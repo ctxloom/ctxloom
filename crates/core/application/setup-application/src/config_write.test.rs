@@ -67,7 +67,7 @@ fn test_a_third_write_replaces_ctxloom_entry_and_keeps_the_vendors() {
     files.write(F, VENDOR.as_bytes()).unwrap();
     let setup = setup(&files);
     for command in ["/first/ctxloom", "/second/ctxloom", "/third/ctxloom"] {
-        let done = setup.config_write(F, None, &patch(command)).unwrap();
+        let done = setup.config_write(F, &patch(command)).unwrap();
         assert!(done.verified && !done.created);
         assert!(text(&files).contains(command));
     }
@@ -96,12 +96,11 @@ fn test_a_write_takes_back_a_key_the_last_write_added() {
     setup
         .config_write(
             F,
-            None,
             r#"{"servers": {"ctxloom": {"command": "a", "env": {"A": "1"}}}}"#,
         )
         .unwrap();
     setup
-        .config_write(F, None, r#"{"servers": {"ctxloom": {"command": "b"}}}"#)
+        .config_write(F, r#"{"servers": {"ctxloom": {"command": "b"}}}"#)
         .unwrap();
     let held = text(&files);
     assert!(held.contains("\"b\"") && !held.contains("\"A\""), "{held}");
@@ -115,9 +114,9 @@ fn test_a_replaced_vendor_value_comes_back_when_the_next_write_leaves_it() {
     let files = Arc::new(Files::default());
     files.write(F, br#"{"a": {"b": 1}, "keep": true}"#).unwrap();
     let setup = setup(&files);
-    setup.config_write(F, None, r#"{"a": {"b": 2}}"#).unwrap();
+    setup.config_write(F, r#"{"a": {"b": 2}}"#).unwrap();
     assert!(text(&files).contains("\"b\": 2"));
-    setup.config_write(F, None, r#"{"c": 3}"#).unwrap();
+    setup.config_write(F, r#"{"c": 3}"#).unwrap();
     let held = text(&files);
     assert!(
         held.contains("\"b\": 1") && held.contains("\"c\": 3") && held.contains("keep"),
@@ -130,13 +129,13 @@ fn test_a_replaced_vendor_value_comes_back_when_the_next_write_leaves_it() {
 fn test_a_missing_file_starts_empty_and_an_unparseable_one_is_never_overwritten() {
     let files = Arc::new(Files::default());
     let setup = setup(&files);
-    let made = setup.config_write(F, None, r#"{"a": {"b": 1}}"#).unwrap();
+    let made = setup.config_write(F, r#"{"a": {"b": 1}}"#).unwrap();
     assert!(made.created);
     assert_eq!(made.merged_keys, vec!["a"]);
     assert!(made.record.starts_with("records/"));
     files.write("/work/bad.json", b"{ no").unwrap();
     let err = setup
-        .config_write("/work/bad.json", None, r#"{"a": 1}"#)
+        .config_write("/work/bad.json", r#"{"a": 1}"#)
         .unwrap_err();
     assert!(matches!(err, SetupError::ConfigWrite { .. }));
     assert_eq!(files.read("/work/bad.json").unwrap().unwrap(), b"{ no");
@@ -148,20 +147,19 @@ fn test_a_missing_file_starts_empty_and_an_unparseable_one_is_never_overwritten(
 fn test_the_path_and_the_patch_are_checked_first() {
     let files = Arc::new(Files::default());
     let setup = setup(&files);
-    for (file, kind, patch) in [
-        ("", None, r#"{"a":1}"#),
-        ("rel.json", None, r#"{"a":1}"#),
-        ("/x/~/a.json", None, r#"{"a":1}"#),
-        ("/x/$HOME.json", None, r#"{"a":1}"#),
-        ("/x/a.toml", None, r#"{"a":1}"#),
-        ("/x/a", None, r#"{"a":1}"#),
-        ("/x/a.json", Some("toml"), r#"{"a":1}"#),
-        ("/x/a.json", None, ""),
-        ("/x/a.json", None, "[1]"),
-        ("/x/a.json", None, "{}"),
-        ("/x/a.json", None, "nope"),
+    for (file, patch) in [
+        ("", r#"{"a":1}"#),
+        ("rel.json", r#"{"a":1}"#),
+        ("/x/~/a.json", r#"{"a":1}"#),
+        ("/x/$HOME.json", r#"{"a":1}"#),
+        ("/x/a.toml", r#"{"a":1}"#),
+        ("/x/a", r#"{"a":1}"#),
+        ("/x/a.json", ""),
+        ("/x/a.json", "[1]"),
+        ("/x/a.json", "{}"),
+        ("/x/a.json", "nope"),
     ] {
-        let err = setup.config_write(file, kind, patch).unwrap_err();
+        let err = setup.config_write(file, patch).unwrap_err();
         assert!(
             matches!(err, SetupError::ConfigWrite { .. }),
             "{file} {patch}"
@@ -177,11 +175,11 @@ fn test_an_absolute_path_on_windows_has_a_drive_or_a_share() {
     let files = Arc::new(Files::default());
     let setup = setup(&files).with_os("windows");
     for good in [r"C:\work\a.json", "C:/work/b.json", r"\\srv\share\c.json"] {
-        setup.config_write(good, None, r#"{"a":1}"#).unwrap();
+        setup.config_write(good, r#"{"a":1}"#).unwrap();
         assert!(files.read(good).unwrap().is_some(), "{good}");
     }
     for bad in ["/work/a.json", r"\work\a.json", "C:a.json", "a.json"] {
-        let err = setup.config_write(bad, None, r#"{"a":1}"#).unwrap_err();
+        let err = setup.config_write(bad, r#"{"a":1}"#).unwrap_err();
         assert!(matches!(err, SetupError::ConfigWrite { .. }), "{bad}");
     }
 }
@@ -191,16 +189,14 @@ fn test_a_record_ctxloom_cannot_read_stops_the_write() {
     let files = Arc::new(Files::default());
     files.write(F, VENDOR.as_bytes()).unwrap();
     files.write_record(F, "garbage").unwrap();
-    let err = setup(&files)
-        .config_write(F, None, &patch("x"))
-        .unwrap_err();
+    let err = setup(&files).config_write(F, &patch("x")).unwrap_err();
     assert!(matches!(err, SetupError::ConfigWrite { .. }));
     assert_eq!(text(&files), VENDOR);
 }
 
 #[test]
 fn test_a_build_without_foreign_files_says_so() {
-    let err = world(CONFIG).setup.config_write(F, None, "{}").unwrap_err();
+    let err = world(CONFIG).setup.config_write(F, "{}").unwrap_err();
     assert!(matches!(err, SetupError::ConfigWrite { .. }));
 }
 
@@ -210,7 +206,7 @@ fn test_a_write_the_file_does_not_hold_fails_verification() {
     let files = Arc::new(Files::default());
     files.lossy.store(true, std::sync::atomic::Ordering::SeqCst);
     let err = setup(&files)
-        .config_write(F, None, r#"{"a": {"b": 1}}"#)
+        .config_write(F, r#"{"a": {"b": 1}}"#)
         .unwrap_err();
     let SetupError::ConfigWrite { .. } = err else {
         panic!("{err:?}")
@@ -223,7 +219,7 @@ fn test_a_write_the_file_does_not_hold_fails_verification() {
 fn test_a_blank_file_is_an_empty_document() {
     let files = Arc::new(Files::default());
     files.write(F, b" \n\t\n").unwrap();
-    let written = setup(&files).config_write(F, None, r#"{"a": 1}"#).unwrap();
+    let written = setup(&files).config_write(F, r#"{"a": 1}"#).unwrap();
     assert!(!written.created);
     assert!(text(&files).contains("\"a\": 1"));
 }

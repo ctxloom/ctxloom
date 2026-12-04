@@ -336,7 +336,6 @@ impl Setup {
                 .iter()
                 .map(|kind| crate::SurfaceSpec {
                     kind: *kind,
-                    mechanism: String::new(),
                     dest: String::new(),
                 })
                 .collect(),

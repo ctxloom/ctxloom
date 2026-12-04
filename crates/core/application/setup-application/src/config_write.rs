@@ -12,8 +12,7 @@
 //!   instead of piling up beside it;
 //! - after writing, the file is read back and the patch confirmed present.
 //!
-//! plan supersedes Go (8.2): JSON targets only. A TOML target is refused by
-//! name until that format is ported. The document is read and written back
+//! JSON targets only: a file that does not end in `.json` is refused. The document is read and written back
 //! (digits and member order kept), not spliced into the file's bytes, so its
 //! whitespace is normalized to two-space indentation.
 
@@ -147,12 +146,7 @@ fn decode(text: &str) -> Option<Vec<Applied>> {
 
 impl Setup {
     /// Merge `patch` (a JSON object) into the foreign config file `file`.
-    pub fn config_write(
-        &self,
-        file: &str,
-        filetype: Option<&str>,
-        patch: &str,
-    ) -> Result<ConfigWritten, SetupError> {
+    pub fn config_write(&self, file: &str, patch: &str) -> Result<ConfigWritten, SetupError> {
         let foreign = self
             .foreign
             .as_ref()
@@ -168,17 +162,9 @@ impl Setup {
                 "--file must not contain an unexpanded ~ or $ reference (got {file:?})"
             )));
         }
-        let kind = match filetype {
-            Some(kind) => kind.to_string(),
-            None => file
-                .rsplit_once('.')
-                .map(|(_, ext)| ext.to_lowercase())
-                .unwrap_or_default(),
-        };
-        if kind != "json" {
+        if !file.to_lowercase().ends_with(".json") {
             return Err(refused(format!(
-                "{file}: only json files can be written to (a {} target is not ported yet); pass --filetype json",
-                if kind.is_empty() { "this" } else { &kind }
+                "{file}: only json files can be written to"
             )));
         }
         if patch.trim().is_empty() {
@@ -246,7 +232,7 @@ impl Setup {
         keys.sort();
         Ok(ConfigWritten {
             file: file.to_string(),
-            filetype: kind,
+            filetype: "json".to_string(),
             created,
             merged_keys: keys,
             verified,

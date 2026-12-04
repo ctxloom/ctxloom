@@ -51,17 +51,6 @@ pub enum OnRun {
     Missing,
 }
 
-/// Whether Go ctxloom still runs on this machine (`legacy.go`, owner ruling
-/// 162), beside this one: doctor leaves its Go-era hooks alone until it is
-/// retired.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LegacyGo {
-    /// Go ctxloom is installed (the default): its hooks are live.
-    Present,
-    /// Go ctxloom is gone: its hooks are stale.
-    Retired,
-}
-
 /// The configuration, read.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -541,15 +530,6 @@ impl Config {
         match self.text("sync.on_run").as_str() {
             "none" => OnRun::None,
             _ => OnRun::Missing,
-        }
-    }
-
-    /// Whether Go ctxloom still runs on this machine: `legacy.go` is
-    /// `present` unless it says `retired` (owner ruling 162).
-    pub fn legacy_go(&self) -> LegacyGo {
-        match self.text("legacy.go").as_str() {
-            "retired" => LegacyGo::Retired,
-            _ => LegacyGo::Present,
         }
     }
 

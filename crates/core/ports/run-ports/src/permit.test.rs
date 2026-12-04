@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::*;
 
@@ -7,49 +7,6 @@ fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect()
-}
-
-// RED (docs/plans/engine-env-templating.plan.md, folic-kennel): CTXLOOM_PERMIT_<NAME>
-// is retired; a permit forwards nothing (its replacement is an `env` entry).
-#[test]
-fn test_a_retired_permit_forwards_nothing() {
-    let caller = env(&[("CTXLOOM_PERMIT_OPENCODE_API_KEY", "v")]);
-    let got = permits(&caller, &BTreeSet::new());
-    assert!(got.forwarded.is_empty(), "{got:?}");
-}
-
-// A retired permit is found, by its name alone, for the run to say; nothing
-// else of the environment is.
-#[test]
-fn a_retired_permit_is_named_and_nothing_else_is() {
-    let caller = env(&[
-        ("CTXLOOM_PERMIT_OPENCODE_API_KEY", "secret-value-not-real"),
-        ("CTXLOOM_PERMIT_ANTHROPIC_AUTH_TOKEN", "t"),
-        ("PATH", "/usr/bin"),
-        ("CTXLOOM_CHILD_X", "carrier"),
-    ]);
-    let got = permits(&caller, &BTreeSet::new());
-    assert_eq!(
-        got.retired,
-        [
-            "CTXLOOM_PERMIT_ANTHROPIC_AUTH_TOKEN",
-            "CTXLOOM_PERMIT_OPENCODE_API_KEY"
-        ]
-    );
-    assert!(permits(&env(&[("PATH", "/usr/bin")]), &BTreeSet::new())
-        .retired
-        .is_empty());
-}
-
-#[test]
-fn a_permits_debug_names_the_variables_and_never_a_value() {
-    let got = permits(
-        &env(&[("CTXLOOM_PERMIT_OPENCODE_API_KEY", "secret-value-not-real")]),
-        &BTreeSet::new(),
-    );
-    let shown = format!("{got:?}");
-    assert!(shown.contains("CTXLOOM_PERMIT_OPENCODE_API_KEY"), "{shown}");
-    assert!(!shown.contains("secret-value-not-real"), "{shown}");
 }
 
 // Ruling 78b: the names ctxloom set for the engine are derived from what was

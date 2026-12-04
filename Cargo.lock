@@ -5348,18 +5348,14 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-runner",
- "angzarr-yaml",
  "coded-diagnostic",
  "exit-code",
  "mutants",
  "ports",
- "serde",
  "serde_json",
  "session-index",
- "session-ports",
  "sessions",
  "sessions-application",
- "time",
  "uuid",
 ]
 

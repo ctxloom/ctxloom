@@ -105,25 +105,6 @@ fn test_a_premised_fragment_loads_on_demand_unless_premised_says_always() {
     );
 }
 
-// legacy.go (owner ruling 162): Go ctxloom is present unless the config says
-// it is retired.
-#[test]
-fn test_go_ctxloom_is_present_unless_legacy_go_says_retired() {
-    use super::LegacyGo;
-    assert_eq!(
-        config("editor:\n  command: vim\n").legacy_go(),
-        LegacyGo::Present
-    );
-    assert_eq!(
-        config("legacy:\n  go: present\n").legacy_go(),
-        LegacyGo::Present
-    );
-    assert_eq!(
-        config("legacy:\n  go: retired\n").legacy_go(),
-        LegacyGo::Retired
-    );
-}
-
 // daemon.drain_timeout (owner, 2026-11-15): the span it says, `now` none
 // at all; unsaid, none (the daemon's own default stands).
 #[test]
@@ -485,62 +466,15 @@ mod loading {
         }
     }
 
-    // Owner ruling 162: `legacy.go` is the home config's alone; a project's
-    // config that says it is refused with the one coded error, naming the key.
+    // The Go-era `legacy.go` is no config key: any layer that says it is
+    // refused as an unknown key, never read and never dropped.
     #[test]
-    fn test_a_project_config_saying_legacy_go_is_refused() {
-        use coded_diagnostic::Diagnostic as _;
-        let project = "schema_version: 9\nlegacy:\n  go: retired\n";
-        let (_, mem) = Setup {
-            layers: &[STAMPED, project],
-            ..Setup::default()
+    fn test_legacy_go_is_an_unknown_key_in_any_layer() {
+        let said = "schema_version: 9\nlegacy:\n  go: retired\n";
+        for layers in [[STAMPED, said], [said, STAMPED]] {
+            let (_, violations) = refused_by(&layers, &Flags::default());
+            assert!(violations.contains("unknown key `legacy`"), "{violations}");
         }
-        .fixture();
-        let files: &dyn ConfigFiles = mem.as_ref();
-        let error = load(files, &[], &Flags::default(), &mut Vec::new()).expect_err("refused");
-        assert_eq!(
-            error.code(),
-            "library-config-home-only-key-in-project-layer"
-        );
-        let args = format!("{:?}", error.args());
-        assert!(args.contains("legacy.go"), "{args}");
-        assert!(args.contains("home config"), "{args}");
-    }
-
-    // The home config may say it, and its words are present and retired.
-    #[test]
-    fn test_the_home_config_says_legacy_go_in_words() {
-        let home = "schema_version: 9\nlegacy:\n  go: retired\n";
-        let (value, _) = loaded(&[home, STAMPED], &[], &Flags::default());
-        assert_eq!(
-            value
-                .get("legacy")
-                .and_then(|l| l.get("go"))
-                .and_then(angzarr_yaml::Value::as_str),
-            Some("retired")
-        );
-        for word in ["true", "yes", "gone"] {
-            let home = format!("schema_version: 9\nlegacy:\n  go: {word}\n");
-            let (_, violations) = refused_by(&[home.as_str(), STAMPED], &Flags::default());
-            assert!(
-                violations.contains("`legacy.go` breaks the schema"),
-                "{word}: {violations}"
-            );
-        }
-    }
-
-    // Under `--degraded` a project's `legacy.go` is said and dropped, never
-    // read: a project cannot retire Go even then.
-    #[test]
-    fn test_degraded_drops_a_projects_legacy_go() {
-        let project = "schema_version: 9\nlegacy:\n  go: retired\n";
-        let flags = Flags {
-            degraded: true,
-            ..Flags::default()
-        };
-        let (value, said) = loaded(&[STAMPED, project], &[], &flags);
-        assert_eq!(value.get("legacy").and_then(|l| l.get("go")), None);
-        assert!(said.iter().any(|s| s.contains("`legacy.go`")), "{said:?}");
     }
 
     // S3, config: a project's layer may say `isolation.base` and no more of the

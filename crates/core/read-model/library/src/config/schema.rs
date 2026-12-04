@@ -350,14 +350,7 @@ fn root() -> Node {
                 "sync",
                 object(vec![("on_run", choice(&["none", "missing"]))]),
             ),
-            // Owner ruling 162: whether Go ctxloom still runs on this
-            // machine, beside this one (`present`, the default) or not
-            // (`retired`); the home config's alone (`take_home_only`).
-            (
-                "legacy",
-                object(vec![("go", choice(&["present", "retired"]))]),
-            ),
-            // Owner, 2026-11-15: how long a drain (`ctxloom daemon stop`, a
+            // Owner, 2026-11-15: how long a drain (`ctxloom daemon stop <DURATION>`, a
             // SIGTERM to the daemon) waits for what it hosts before it
             // stops what remains; the home config's alone.
             (
@@ -622,19 +615,11 @@ impl HomeOnly {
     }
 }
 
-/// The keys only the home config may say: `legacy.go` (owner ruling 162),
-/// whether Go ctxloom runs on this machine, which a checked-out repository
-/// cannot know; `daemon.drain_timeout` (owner, 2026-11-15), the user's one
+/// The keys only the home config may say: `daemon.drain_timeout` (owner, 2026-11-15), the user's one
 /// daemon's, which no project owns; `isolation.projects` and
 /// `isolation.wsl_distro` (design r11 4.6): what a container may see beyond
 /// its project, and a machine fact, neither of which a repository may choose.
 pub const HOME_ONLY: &[HomeOnly] = &[
-    HomeOnly {
-        section: "legacy",
-        key: "go",
-        reason: "only the home config says whether Go ctxloom runs on this machine; a checked-out repository cannot know",
-        advice: "say `retired` only once Go ctxloom no longer runs on this machine",
-    },
     HomeOnly {
         section: "daemon",
         key: "drain_timeout",

@@ -331,17 +331,6 @@ impl DaemonApi for Fake {
         })
     }
 
-    async fn import_sessions(
-        &self,
-        r: v1::ImportSessionsRequest,
-    ) -> Result<v1::ImportSessionsResponse, Called> {
-        self.ask(&format!("import {}", r.request_id));
-        Ok(v1::ImportSessionsResponse {
-            already: vec![r.request_id],
-            ..v1::ImportSessionsResponse::default()
-        })
-    }
-
     async fn export_seal_key(
         &self,
         r: v1::ExportSealKeyRequest,
@@ -2093,15 +2082,6 @@ async fn a_keep_sends_set_kept_and_answers_the_projected_session() {
     let commands = world.commands();
     let kept = wire::SetKept::decode(commands[0].value.as_slice()).unwrap();
     assert!(kept.kept);
-}
-
-// An import is the daemon's, under an id minted for the call.
-#[tokio::test]
-async fn an_import_is_asked_of_the_daemon_under_the_calls_id() {
-    let world = World::new();
-    let imported = world.user(false).import().await.unwrap();
-    assert_eq!(imported.already, ["id-1"]);
-    assert_eq!(world.asked(), ["1:import id-1"]);
 }
 
 // A key export is the daemon's: it is asked the project named, else the

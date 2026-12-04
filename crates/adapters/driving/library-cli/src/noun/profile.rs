@@ -350,8 +350,9 @@ pub(crate) fn imported(
 }
 
 /// What `--mask` or `--unmask` named, by the kind of each ref
-/// (`<bundle>#fragments/<name>`, `<bundle>#mcp/<name>`): the names the
-/// profile's withheld lists carry.
+/// (`<bundle>#fragments/<name>`, `<bundle>#mcp/<name>`): the refs, whole,
+/// the profile's withheld lists carry (a mask is a bundle and an item; the
+/// daemon checks the bundle).
 #[derive(Default)]
 struct Masked {
     fragments: Vec<String>,
@@ -367,8 +368,8 @@ impl Masked {
                 .and_then(|(_, path)| path.split_once('/'))
                 .filter(|(_, name)| !name.is_empty() && !name.contains('/'));
             match named {
-                Some(("fragments", name)) => masked.fragments.push(name.to_string()),
-                Some(("mcp", name)) => masked.mcp_servers.push(name.to_string()),
+                Some(("fragments", _)) => masked.fragments.push(reference),
+                Some(("mcp", _)) => masked.mcp_servers.push(reference),
                 _ => {
                     return Err(
                         AppError::from(WriteError::MaskReference { got: reference }).into_failure()

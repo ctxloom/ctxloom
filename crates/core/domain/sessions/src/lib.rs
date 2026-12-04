@@ -32,6 +32,7 @@ mod ids;
 mod lifeline;
 mod name;
 mod names;
+mod outbox;
 mod projects;
 mod refusal;
 mod rejection;
@@ -191,6 +192,10 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         // A clear is the read side's (the clear policy): no state of the
         // session.
         SessionEvent::ClearRequested(_) => {}
+        // Where its outbox stands: a flusher's draining and flushed facts.
+        SessionEvent::OutboxDraining(_) | SessionEvent::OutboxFlushed(_) => {
+            outbox::apply(state, event, recorded_at);
+        }
         // The terminal wake's journal, and the messages still pending, so a
         // delivery records each once (the lean hook RPC).
         SessionEvent::WakeIssued(_)

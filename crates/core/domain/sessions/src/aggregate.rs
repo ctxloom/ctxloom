@@ -55,6 +55,7 @@ use crate::{ElicitationAsked, RecordElicitationAsked};
 use crate::{EngineSessionEnded, RecordEngineSessionEnded};
 use crate::{InstructionsLoaded, RecordInstructionsLoaded};
 use crate::{Notified, RecordNotified};
+use crate::{OutboxDraining, OutboxFlushed, RecordOutboxDraining, RecordOutboxFlushed};
 use crate::{PromptExpanded, RecordPromptExpanded};
 use crate::{RecordSubagentStarted, SubagentStarted};
 use crate::{RecordSubagentStopped, SubagentStopped};
@@ -949,6 +950,40 @@ impl SessionAggregate {
             dropped_at: fact.dropped_at,
             stamp: fact.stamp,
         }))
+    }
+
+    /// RecordOutboxDraining: a FACT (a flusher took a held batch), so never
+    /// refused; recorded on a live session, nothing on a stream with none.
+    #[handles_fact(RecordOutboxDraining)]
+    fn outbox_draining(
+        &self,
+        fact: RecordOutboxDraining,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(crate::outbox::draining(&self.session, fact))
+    }
+
+    /// RecordOutboxFlushed: a FACT (a flush settled), so never refused;
+    /// recorded on a live session, nothing on a stream with none.
+    #[handles_fact(RecordOutboxFlushed)]
+    fn outbox_flushed(
+        &self,
+        fact: RecordOutboxFlushed,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(crate::outbox::flushed(&self.session, fact))
+    }
+
+    #[applies(OutboxDraining)]
+    fn applied_outboxdraining(&mut self, event: OutboxDraining, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    #[applies(OutboxFlushed)]
+    fn applied_outboxflushed(&mut self, event: OutboxFlushed, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
     }
 
     /// RecordConversationCleared: a FACT (the engine started a new

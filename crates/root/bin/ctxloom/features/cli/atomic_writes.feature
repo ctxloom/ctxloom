@@ -262,6 +262,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
     # Ruling 5 (2026-12-03): a command other than `doctor` says its library's
     # warnings in at most one line, a count and where to see them.
     Scenario: A dry run over several stale distilled forms says so in one line, not one each
+      # new: ruling 5, a command other than doctor says stale distilled forms in one count line.
       Given an initialized ctxloom project
       And a fragment "alpha" in bundle "demo" with a fresh distilled form
       And a fragment "beta" in bundle "demo" with a fresh distilled form
@@ -277,6 +278,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       And the output does not contain "the distilled form of the fragment"
 
     Scenario: A one-shot run over several stale distilled forms says so in one line, not one each
+      # new: ruling 5, a command other than doctor says stale distilled forms in one count line.
       Given an initialized ctxloom project
       And a fragment "alpha" in bundle "demo" with a fresh distilled form
       And a fragment "beta" in bundle "demo" with a fresh distilled form

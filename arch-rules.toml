@@ -24,12 +24,23 @@ presentation = ["presentation", "*-presentation"]
 # (step 10, G9: git-cli, the one git runner of remote-git and
 # worktree-git).
 support = ["git-cli"]
-# The areas' API crates (owner ruling 2026-11-27): the backend's messages and
-# their mapping, and the daemon API's shared vocabulary and client half
-# (daemon-api-contract, daemon-api-client; never the server, daemon-api),
-# which a frontend (a driving adapter) may see; every other
-# application crate it uses is a listed exception below, with its reason.
-api = ["isolation-api", "library-api", "setup-api", "surface-api", "daemon-api-contract", "daemon-api-client"]
+# The client's daemon-API vocabulary (owner ruling 2026-12-03, client
+# boundary): the daemon API's shared contract and its client half, the only
+# application crates a frontend may see without a ledger entry. The areas'
+# `*-api` crates (isolation-api, library-api, setup-api, surface-api) map a
+# use case's result to the API's message AND back, so a frontend that calls
+# them holds the backend's half too; each use is a ledger entry below.
+client = ["daemon-api-contract", "daemon-api-client"]
+# What the CLI's composition may hold besides the client, by name (owner
+# ruling 2026-12-03): the gRPC transport and the trait it implements
+# (daemon-client, daemon-ports: retry, deadlines, reconnect, auto-start), run
+# control on the user's terminal (run-ports: the launch and its terminal
+# run), the hook relay (surface-ports: the hook codec; fact-spool: the hold of
+# facts no daemon took; engine-claude and engine-opencode: the engines'
+# hook codecs and the programs a run starts) and the editor round trip
+# (editor-process: $EDITOR on the user's terminal). Any other driven adapter
+# or port is a ledger entry.
+client_infra = ["daemon-client", "daemon-ports", "run-ports", "surface-ports", "fact-spool", "engine-claude", "engine-opencode", "editor-process"]
 
 [roles."core/wire"]
 allow = ["core/wire"]
@@ -86,8 +97,13 @@ rule = "shared test code sees only ports and wire types, never an adapter; it is
 # core/wire (owner M7, slice 2): the generated types are pure data, what an
 # API edge (the daemon's gRPC service, its client's CLI) renders and takes;
 # they hold no behaviour of the core.
-allow = ["core/wire", "@api", "@presentation"]
-rule = "a frontend sees the areas' API crates (@api), the wire types and the presentation crates, never another adapter and no other application crate but a listed exception"
+#
+# CLIENT BOUNDARY (owner ruling 2026-12-03): a frontend renders (presentation),
+# controls its run, serves the agent's MCP server, relays hooks and speaks the
+# daemon's API; every other application crate is a LEDGER entry below,
+# shrink-only (scripts/client-boundary-check.sh).
+allow = ["core/wire", "@client", "@presentation"]
+rule = "a frontend sees the daemon API's client vocabulary (@client), the wire types and the presentation crates, never another adapter and no other application crate but a ledger entry (client boundary)"
 
 # The backend's own servers (owner ruling 2026-11-27, plan
 # backend-below-frontend step 0): what receives calls at the daemon (its gRPC
@@ -128,8 +144,8 @@ allow = ["core/*", "adapters/driven", "adapters/serving", "adapters/support", "@
 rule = "the shared composition sits below both halves: no frontend (adapters/driving), no store adapter, no kernel host, and neither half's composition"
 
 [roles."root/lib"]
-allow = ["core/*", "adapters/driving", "adapters/serving", "adapters/driven", "adapters/support", "root/compose", "@presentation"]
-rule = "the CLI's composition is a client of the daemon: no store adapter (adapters/store) and no kernel host (adapters/kernel), neither listed here"
+allow = ["core/wire", "adapters/driving", "root/compose", "@client", "@client_infra", "@presentation"]
+rule = "the CLI's composition is a client of the daemon: no store adapter (adapters/store), no kernel host (adapters/kernel), and (client boundary, owner ruling 2026-12-03) no use case, domain, read model or driven adapter but the named client infrastructure (@client_infra) and a ledger entry"
 
 # A known departure, kept as debt: from, to, optionally kind ("normal",
 # "build" or "dev"), and why. One that matches no finding is stale and fails.
@@ -218,99 +234,228 @@ to = "daemon-api-grpc"
 kind = "dev"
 reason = "test-only: the crate's own tests compile the served destroy (M5) through a self dev-dependency, so no feature rule is needed and the plain daemon answers UNIMPLEMENTED"
 
-# A frontend's dependencies on application crates other than the API crates:
-# each a departure from "the CLI is request and render", kept as debt with what
-# it is used for (moved here from the binary's workspace test, owner ruling
-# 2026-11-27); one that matches no finding is stale and fails.
+# THE CLIENT-BOUNDARY LEDGER (owner ruling 2026-12-03; client-boundary-ledger).
+# The ctxloom CLIENT may hold only terminal rendering, run control, the agent's
+# MCP server, the hook relay, daemon lifecycle and the generated gRPC client
+# with its transport. Everything below is a dependency of a frontend
+# (adapters/driving) or of the CLI's composition (root/lib) that the rules
+# above refuse, kept as debt. The ledger is SHRINK-ONLY: each entry is one
+# normal `[[exception]]` whose `from` is a crate under crates/adapters/driving
+# or crates/root/lib and whose reason ends `retires: <the RPC or unit that
+# deletes it>`. arch-lint fails one that matches no real edge (stale) and any
+# edge not listed; scripts/client-boundary-check.sh fails an entry that is not
+# in the merge-base's ledger (no new entry) or has no `retires:`. A unit that
+# removes the dependency deletes its entry in the same change.
+
 [[exception]]
 from = "container-cli"
 to = "container-application"
-reason = "`ContainerUse`, its reports and `ContainerError`, rendered, in process (no proto names containers)"
+reason = "`ContainerUse`, its reports and `ContainerError`, rendered in process (no proto names containers); retires: container verbs served by daemon RPCs (container build/check/scaffold/tooling) answering messages the CLI renders"
 
 [[exception]]
 from = "ctxloom-cli"
 to = "library-application"
-reason = "the global `Flags` it parses"
+reason = "the global `Flags` it parses; retires: move `Flags` (the global flags) into a client-side crate beside the CLI parse; library-application leaves the CLI"
 
 [[exception]]
 from = "deps-cli"
 to = "deps-application"
-reason = "the rows it renders and its catalog"
+reason = "the rows it renders and its catalog; retires: deps reads and writes answered as messages (deps RPCs already served); render from the message; catalog moves to a client crate"
 
 [[exception]]
 from = "hook-cli"
 to = "setup-application"
-reason = "`HookAnswer`, what a hook answers its engine"
+reason = "`HookAnswer`, what a hook answers its engine; retires: move `HookAnswer` into the hook relay's own crate (surface-ports or a new hook-relay crate)"
 
 [[exception]]
 from = "library-cli"
 to = "library-application"
-reason = "`Flags`, `SourcedValue`, `AgentSettings` and hints, rendered"
+reason = "`Flags`, `SourcedValue`, `AgentSettings` and hints, rendered; retires: move `Flags` client-side; render `AgentSettings`/`SourcedValue` from the library RPCs' messages"
 
 [[exception]]
 from = "run-cli"
 to = "library-application"
-reason = "its catalog (`EN_US`)"
+reason = "its catalog (`EN_US`); retires: client-side catalog crate for the messages run-cli says"
 
 [[exception]]
 from = "run-cli"
 to = "run-application"
-reason = "the run's use case, in process"
+reason = "the run's use case, in process; retires: split run-application: the frontend half (run control) becomes a client crate, `Runs` stays in the daemon"
 
 [[exception]]
 from = "session-cli"
 to = "isolation-application"
-reason = "worktree verdicts and rows, rendered"
+reason = "worktree verdicts and rows, rendered; retires: `ListWorktrees` answering messages, render from them"
 
 [[exception]]
 from = "session-cli"
 to = "reclaim-application"
-reason = "holds and `parse_age`"
+reason = "holds and `parse_age`; retires: `parse_age` to the duration crate; the holds read (SessionHolds) moves behind a daemon RPC"
 
 [[exception]]
 from = "session-cli"
 to = "sessions-application"
-reason = "timestamps, urgencies and classes"
+reason = "timestamps, urgencies and classes; retires: render timestamps/urgencies/classes from the session messages"
 
 [[exception]]
 from = "setup-cli"
 to = "auth-application"
-reason = "auth rows and their catalog"
+reason = "auth rows and their catalog; retires: `GetAuthStatus` answered as messages, render from them"
 
 [[exception]]
 from = "setup-cli"
 to = "deps-application"
-reason = "deps' errors and notices"
+reason = "deps' errors and notices; retires: deps errors and notices rendered from the daemon's typed refusals and notices"
 
 [[exception]]
 from = "setup-cli"
 to = "doctor-checks"
-reason = "doctor's `Report`"
+reason = "doctor's `Report`; retires: `RunDoctor` answering messages, render from them (setup-api wire read-back)"
 
 [[exception]]
 from = "setup-cli"
 to = "init-application"
-reason = "init's companions and prompts ports"
+reason = "init's companions and prompts ports; retires: init's questions served by the daemon (InitProject preview) and asked at the terminal"
 
 [[exception]]
 from = "setup-cli"
 to = "reclaim-application"
-reason = "clean's `CleanReport`"
+reason = "clean's `CleanReport`; retires: `Clean` RPC's answer rendered from its message"
 
 [[exception]]
 from = "setup-cli"
 to = "sessions-application"
-reason = "its errors and catalog"
+reason = "its errors and catalog; retires: client-side catalog and typed refusals"
 
 [[exception]]
 from = "surface-cli"
 to = "library-application"
-reason = "the global `Flags`"
+reason = "the global `Flags`; retires: move `Flags` client-side"
 
 [[exception]]
 from = "surface-cli"
 to = "setup-application"
-reason = "materialize's diff and the hooks' status, rendered"
+reason = "materialize's diff and the hooks' status, rendered; retires: `Materialize` and `CheckManage` answering messages, render from them"
+
+[[exception]]
+from = "deps-cli"
+to = "library-api"
+reason = "the daemon-side mapping crate, used for names and the deps wire read-back; retires: split library-api: the read-back/names half to a client crate, the forward mapping stays in the daemon"
+
+[[exception]]
+from = "library-cli"
+to = "isolation-api"
+reason = "the daemon-side mapping crate, used for the read-back of worktree messages; retires: split isolation-api: read-back half to a client crate"
+
+[[exception]]
+from = "library-cli"
+to = "library-api"
+reason = "the daemon-side mapping crate, used for resource names and read-back; retires: split library-api: names and read-back to a client crate"
+
+[[exception]]
+from = "setup-cli"
+to = "isolation-api"
+reason = "the daemon-side mapping crate, used for the read-back of worktree messages; retires: split isolation-api: read-back half to a client crate"
+
+[[exception]]
+from = "setup-cli"
+to = "library-api"
+reason = "the daemon-side mapping crate, used for names and read-back; retires: split library-api: names and read-back to a client crate"
+
+[[exception]]
+from = "setup-cli"
+to = "setup-api"
+reason = "the daemon-side mapping crate, used for the doctor and auth wire read-back; retires: split setup-api: `wire` read-back to a client crate"
+
+[[exception]]
+from = "surface-cli"
+to = "library-api"
+reason = "the daemon-side mapping crate, used for names and read-back; retires: split library-api: names and read-back to a client crate"
+
+[[exception]]
+from = "surface-cli"
+to = "surface-api"
+reason = "the daemon-side mapping crate, used for the surfaces' read-back; retires: split surface-api: read-back half to a client crate"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "content-fs"
+reason = "`isolation.rs` reads library trees in process; retires: isolation/worktree verbs served by daemon RPCs; the client opens no content tree"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "ctxloom-ports"
+reason = "`library.rs` composes the content and config ports in process; retires: in-process library composition leaves the CLI when the last library verb is served (init interview read and `--degraded` reads)"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "daemon-application"
+reason = "`daemon/cli.rs` and `daemon/shutdown.rs` use the daemon loop's types (`HAND_OVER_PERIOD`, ...); retires: move the lifecycle constants and types the client reads into daemon-api-contract"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "deps-application"
+reason = "`commands.rs` composes the deps verbs in process; retires: deps verbs are `Served` clients only; no in-process deps use case"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "deps-ports"
+reason = "`library.rs` names the deps ports it builds in process; retires: in-process library composition leaves the CLI (see ctxloom-ports)"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "init-application"
+reason = "`interview.rs`: init's interview and companion questions; retires: `InitProject` preview carries the questions; the CLI asks them from the message"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "isolation-ports"
+reason = "`isolation.rs` builds the worktree ports in process; retires: `session worktrees` served by a daemon RPC"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "library"
+reason = "`isolation.rs`, `commands.rs`, `interview.rs`: the library read model in process; retires: in-process library composition leaves the CLI (see ctxloom-ports)"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "library-api"
+reason = "`commands.rs` and `interview.rs`: names and read-back; retires: split library-api: names and read-back to a client crate"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "library-application"
+reason = "`library.rs`, `isolation.rs`, `interview.rs`, `daemon/shutdown.rs`: the library use cases in process; retires: in-process library composition leaves the CLI (see ctxloom-ports)"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "reclaim-application"
+reason = "`sessions.rs`: `session worktrees` and the holds in process; retires: `session worktrees` and `destroys_held` behind daemon RPCs"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "run-application"
+reason = "`top.rs`, `interview.rs`, `library.rs`, `daemon/cli.rs`: the run's frontend and client; retires: split run-application: the frontend/client half becomes a client crate"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "runs"
+reason = "`daemon/shutdown.rs` names the runs domain's types for the held-fact survey; retires: `undelivered_in` survey moves behind the hook relay's own crate (fact-spool users)"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "runs-application"
+reason = "`daemon/shutdown.rs`: `undelivered`, the holds' survey and flush types; retires: move the hold survey and flush into the hook relay's crate"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "sessions"
+reason = "`commands.rs`, `library.rs`: the sessions domain's names and validation; retires: session names parsed in the daemon (names are resources); the client sends strings"
+
+[[exception]]
+from = "ctxloom-wiring"
+to = "setup-application"
+reason = "`commands.rs`: the setup use cases composed in process; retires: setup verbs are `Served` clients only"
 
 [[exception]]
 from = "deps-cli"

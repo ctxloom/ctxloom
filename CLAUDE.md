@@ -158,6 +158,16 @@ the architecture; there is no other table of crates.
   forbids `root/daemon` and the core any edge to `adapters/driving` or
   `root/lib`. The plan that removed each edge is
   `.plan/backend-below-frontend.plan.md`.
+- THE CLIENT IS LIGHTWEIGHT (owner ruling 2026-12-03): the CLI (`adapters/driving`
+  and `root/lib`) holds only terminal rendering, run control, the agent's MCP
+  server, the hook relay, daemon lifecycle and the gRPC client with its
+  transport (`@client`, `@client_infra` in `arch-rules.toml`). Every other
+  application crate, domain, read model or driven adapter it depends on is an
+  entry of the CLIENT-BOUNDARY LEDGER in `arch-rules.toml`, each naming the
+  RPC or unit that `retires:` it. The ledger only shrinks: arch-lint fails an
+  unlisted edge and a stale entry, `just lint-client-boundary`
+  (`scripts/client-boundary-check.sh`) fails an entry the merge-base lacks or
+  one with no `retires:`. A unit that removes a dependency deletes its entry.
 - `root/bin`: the `ctxloom` binary, the composition root of both.
 
 Slice S0 made `ctxloom-store-sqlite` (`adapters/store`), `ctxloom-cli` (driving),

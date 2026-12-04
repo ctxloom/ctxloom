@@ -270,6 +270,31 @@ fn current_versions_come_back_byte_identical() {
     });
     sent.value.extend_from_slice(&[0x78, 0x01]);
     assert_eq!(super::message_sent().recast(&sent).unwrap(), sent);
+
+    // SessionMinted is read through version 0 on every read (its stored
+    // payloads carry no stamp), so a field its version 0 does not carry would
+    // be silently dropped. The literal names EVERY field with no `..Default`:
+    // a field added to the event stops this compiling, and the round trip
+    // then proves version 0 carries it.
+    let mut minted = any_of(&sessions_proto::v1::SessionMinted {
+        harp: "s".to_string(),
+        project_id: "p".to_string(),
+        project_dir: "/proj".to_string(),
+        output_dir: "/out".to_string(),
+        engine: "claude".to_string(),
+        origin: 2,
+        started_at: Some(angzarr_embedded::Timestamp {
+            seconds: 100,
+            nanos: 7,
+        }),
+        depth: 3,
+        owner: Some(sessions_proto::v1::SessionRef::default()),
+        workspace: "worktree".to_string(),
+        title: Some("a title".to_string()),
+        runtime: "host".to_string(),
+    });
+    minted.value.extend_from_slice(&[0x78, 0x01]);
+    assert_eq!(super::session_minted().recast(&minted).unwrap(), minted);
 }
 
 // A stamp-less payload of the typed shape keeps what it holds: read as version

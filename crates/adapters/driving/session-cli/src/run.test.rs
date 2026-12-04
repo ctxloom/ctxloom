@@ -2236,6 +2236,8 @@ fn remove_takes_a_session_or_an_age_never_both() {
         "--even-if-live"
     ]));
     assert!(refused(&["remove", "--all", "--even-if-live"]));
+    assert!(refused(&["remove", "--even-if-live"]));
+    assert!(!refused(&["remove", "amber-swift-owl", "--even-if-live"]));
     assert!(!refused(&["remove", "amber-swift-owl"]));
     assert!(!refused(&["remove", "--older-than", "90d"]));
     assert!(!refused(&["remove", "--older-than", "90d", "--all"]));

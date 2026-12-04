@@ -331,7 +331,7 @@ pub struct RemoveArgs {
     #[arg(short = 'y', long)]
     pub yes: bool,
     /// Permit destroying a session whose owner may still be running: its lock is held, or it has none
-    #[arg(long)]
+    #[arg(long, requires = "harp")]
     pub even_if_live: bool,
 }
 

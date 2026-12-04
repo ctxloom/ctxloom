@@ -95,7 +95,13 @@ pub fn run<S: RunService>(
     }
     let request = request_of(run, prompt);
     let done = service.one_shot(&call.globals, &request);
-    say_notices(&done.notices, PROG, format, catalog, err);
+    say_notices(
+        &library_application::Notice::collapse_stale(done.notices),
+        PROG,
+        format,
+        catalog,
+        err,
+    );
     let answer = done.result.map_err(failed)?;
     write_answer(format, call.stdout_is_terminal, &answer, out).map_err(|e| {
         Failure::new(
@@ -156,7 +162,13 @@ pub fn session<S: RunService>(
 ) -> Result<Exit, Failure> {
     let request = request_of(run, prompt_of(run));
     let done = service.interactive(&call.globals, &request);
-    say_notices(&done.notices, PROG, call.format(), catalog, err);
+    say_notices(
+        &library_application::Notice::collapse_stale(done.notices),
+        PROG,
+        call.format(),
+        catalog,
+        err,
+    );
     let ended = done.result.map_err(failed)?;
     Ok(Exit::from_child_status(ended.code, None))
 }

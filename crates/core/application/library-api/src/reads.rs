@@ -21,23 +21,11 @@ pub fn said(notice: &v1::Notice) -> library_application::Notice {
     run_application::client::noticed(notice)
 }
 
-/// A read's notices as a command says them: one line for every stale
-/// distilled form together, a count and where to see them, never a line for
-/// each (`ctxloom doctor` lists them in full).
+/// A read's notices as a command says them: the daemon's, with every stale
+/// distilled form collapsed to one count line
+/// ([`library_application::Notice::collapse_stale`]).
 pub fn said_all(notices: &[v1::Notice]) -> Vec<library_application::Notice> {
-    use coded_diagnostic::Diagnostic;
-    let stale = library_application::Notice::StaleDistilled {
-        kind: String::new(),
-        reference: String::new(),
-    };
-    let (stale, rest): (Vec<_>, Vec<_>) = notices.iter().partition(|n| n.code == stale.code());
-    let mut said: Vec<library_application::Notice> = rest.into_iter().map(self::said).collect();
-    if !stale.is_empty() {
-        said.push(library_application::Notice::StaleDistilledCount {
-            count: stale.len().to_string(),
-        });
-    }
-    said
+    library_application::Notice::collapse_stale(notices.iter().map(said).collect())
 }
 
 /// The diagnostic a daemon's notice said (its code and flattened args,

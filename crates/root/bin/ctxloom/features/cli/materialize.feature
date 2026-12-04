@@ -95,7 +95,7 @@ Feature: materialize — the profiles' surfaces written at rest, any subset of t
       When I run "ctxloom project materialize dev --engine mock"
       Then the command succeeds
       And the output contains "no --to given"
-      And the output contains "Status: planned"
+      And the output reports "status" as "planned"
       And the file "MOCK_CONTEXT.md" does not exist
       When I run "ctxloom project materialize dev --engine mock --yes"
       Then the command succeeds

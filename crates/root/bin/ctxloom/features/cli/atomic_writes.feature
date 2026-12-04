@@ -259,6 +259,38 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       # changed: owner ruling 2026-11-18, presence not position: the notices hold the code, wherever it is.
       And the output reports "notices[code=library-application-stale-distilled].code" as "library-application-stale-distilled"
 
+    # Ruling 5 (2026-12-03): a command other than `doctor` says its library's
+    # warnings in at most one line, a count and where to see them.
+    Scenario: A dry run over several stale distilled forms says so in one line, not one each
+      Given an initialized ctxloom project
+      And a fragment "alpha" in bundle "demo" with a fresh distilled form
+      And a fragment "beta" in bundle "demo" with a fresh distilled form
+      And a fragment "gamma" in bundle "demo" with a fresh distilled form
+      And a profile "dev" with bundle "demo"
+      And the source of "alpha" is edited by hand
+      And the source of "beta" is edited by hand
+      And the source of "gamma" is edited by hand
+      When I run "ctxloom run --dry-run --profile dev --format text hello"
+      Then the command succeeds
+      And the output contains "3 distilled form(s) are stale"
+      And the output contains "ctxloom doctor"
+      And the output does not contain "the distilled form of the fragment"
+
+    Scenario: A one-shot run over several stale distilled forms says so in one line, not one each
+      Given an initialized ctxloom project
+      And a fragment "alpha" in bundle "demo" with a fresh distilled form
+      And a fragment "beta" in bundle "demo" with a fresh distilled form
+      And a fragment "gamma" in bundle "demo" with a fresh distilled form
+      And a profile "dev" with bundle "demo"
+      And the source of "alpha" is edited by hand
+      And the source of "beta" is edited by hand
+      And the source of "gamma" is edited by hand
+      And the mock LLM responds "MOCK-REPLY"
+      When I run "ctxloom run --one-shot --profile dev --format text hello"
+      Then the command succeeds
+      And the output contains "3 distilled form(s) are stale"
+      And the output does not contain "the distilled form of the fragment"
+
     Scenario: A distilled form that records no digest is stale
       # new: an older distilled file.
       Given an initialized ctxloom project

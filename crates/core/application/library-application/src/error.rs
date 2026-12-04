@@ -565,6 +565,29 @@ impl Notice {
             remedy: String::new(),
         }
     }
+
+    /// The notices a command says: every stale distilled form together is
+    /// one [`Notice::StaleDistilledCount`], placed after the others, never a
+    /// line each (`ctxloom doctor` lists them in full). Every command that
+    /// says a library's notices goes through this.
+    pub fn collapse_stale(notices: Vec<Notice>) -> Vec<Notice> {
+        // By code, not by variant: a notice the daemon told arrives as its
+        // code and args (`Notice::Engine`), not as this enum's own variant.
+        let stale_code = Notice::StaleDistilled {
+            kind: String::new(),
+            reference: String::new(),
+        }
+        .code()
+        .to_string();
+        let (stale, mut said): (Vec<_>, Vec<_>) =
+            notices.into_iter().partition(|n| n.code() == stale_code);
+        if !stale.is_empty() {
+            said.push(Notice::StaleDistilledCount {
+                count: stale.len().to_string(),
+            });
+        }
+        said
+    }
 }
 
 impl fmt::Display for Notice {

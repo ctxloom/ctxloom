@@ -287,7 +287,14 @@ pub(crate) struct World {
 /// The use cases over a library of `bundles()` and `config`, with the engines
 /// `claude-code` (every kind) and `mock` (context only).
 pub(crate) fn world(config: &'static str) -> World {
-    let owned = bundles();
+    world_over(config, bundles())
+}
+
+/// `world`, but over `owned` bundles: a test that needs a library of its own.
+pub(crate) fn world_over(
+    config: &'static str,
+    owned: Vec<(&'static str, Vec<(&'static str, &'static str)>)>,
+) -> World {
     let trees: Vec<(&str, Vec<(&str, &str)>)> = owned;
     let slices: Vec<(&str, &[(&str, &str)])> =
         trees.iter().map(|(n, f)| (*n, f.as_slice())).collect();

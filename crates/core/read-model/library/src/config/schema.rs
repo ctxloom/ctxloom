@@ -350,7 +350,7 @@ fn root() -> Node {
                 "sync",
                 object(vec![("on_run", choice(&["none", "missing"]))]),
             ),
-            // Owner, 2026-11-15: how long a drain (`ctxloom shutdown`, a
+            // Owner, 2026-11-15: how long a drain (`ctxloom daemon stop <DURATION>`, a
             // SIGTERM to the daemon) waits for what it hosts before it
             // stops what remains; the home config's alone.
             (

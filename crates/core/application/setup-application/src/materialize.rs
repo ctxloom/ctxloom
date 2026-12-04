@@ -47,7 +47,8 @@ impl SurfaceSpec {
 pub struct MaterializeRequest {
     /// The profile set; none is the default agent's.
     pub profiles: Vec<String>,
-    /// Where; none is the project's directory, which needs `yes`.
+    /// Where; none is the project's directory, which is only previewed
+    /// without `yes`.
     pub target: Option<String>,
     pub yes: bool,
     /// The engines; none is the configured ones.
@@ -134,13 +135,25 @@ impl Setup {
         &self,
         request: &MaterializeRequest,
     ) -> Result<Done<MaterializeResult>, SetupError> {
+        // The project directory is written only when asked for in so many
+        // words: with neither `--to` nor `--yes` the request is a preview.
+        let previewing = request.target.is_none() && !request.yes && !request.dry_run;
+        let previewed;
+        let request = if previewing {
+            previewed = MaterializeRequest {
+                dry_run: true,
+                ..request.clone()
+            };
+            &previewed
+        } else {
+            request
+        };
         if request.release && !request.profiles.is_empty() {
             return Err(SetupError::Request {
                 detail: "--release takes no profiles".to_string(),
             });
         }
         let (kinds, dest) = kinds_of(request)?;
-        let explicit = request.target.is_some();
         let target = match &request.target {
             Some(target) => self.absolute(target),
             None => self.project_dir.clone(),
@@ -154,12 +167,6 @@ impl Setup {
         let notices = outcome.notices;
         let package = outcome.result.map_err(SetupError::classed)?;
         let names = self.engines_of(request, &package.configured_engines)?;
-        if !explicit && !request.yes {
-            return Err(SetupError::NoTarget {
-                engines: names.join(", "),
-                dir: target,
-            });
-        }
         let state = self.store.inspect(&target).map_err(SetupError::cause)?;
         if state == Inspected::Other {
             return Err(SetupError::TargetNotDirectory { path: target });
@@ -176,6 +183,12 @@ impl Setup {
             },
             ..MaterializeResult::default()
         };
+        if previewing {
+            result.warnings.push(format!(
+                "no --to given: this previews writing {}'s files into the project directory {target}; pass --yes to write it, or --to <dir> to write elsewhere",
+                names.join(", ")
+            ));
+        }
         if request.release {
             self.release(request, &names, &kinds, state, &mut result)?;
         } else {

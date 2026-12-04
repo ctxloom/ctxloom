@@ -38,7 +38,7 @@ syntax = "proto3";
 // STAMPS on admission, overwriting whatever the client put there.
 //
 //   the CLI verb                          the command               HandleSync waits for
-//   session rename <harp> <title>         sessions.SetSessionTitle  session-index
+//   session title <harp> [TEXT]           sessions.SetSessionTitle  session-index
 //                                         (new with the rework: harps are
 //                                         permanent, S42; RenameSession goes)
 //   session keep <harp> [--undo]          sessions.SetKept          session-index
@@ -162,7 +162,7 @@ service Ctxloom {
   }
   // `daemon stop`: refused `DaemonHosting` while it hosts live runs, unless
   // `even_if_live`, which ends the hosted engines cleanly first (S12), or
-  // `drain` (`daemon stop --drain`, `ctxloom shutdown`, OD-54): it hands
+  // `drain` (`daemon stop --drain`, `ctxloom daemon stop <duration>`, OD-54): it hands
   // what it hosts over to the next daemon (of its own version: one version
   // runs at a time, OD-62) within `drain_timeout_seconds`
   // (else its configured `daemon.drain_timeout`), refusing every NEW call
@@ -203,7 +203,7 @@ service Ctxloom {
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
     option (google.api.method_signature) = "parent";
   }
-  // `session search <words>`: the sessions whose harp or title holds every
+  // `session list <query>`: the sessions whose harp or title holds every
   // word, case-insensitively.
   rpc SearchSessions(SearchSessionsRequest) returns (ListSessionsResponse);
   // `session remove`: its worktrees classified, the whole refused (with its
@@ -212,7 +212,7 @@ service Ctxloom {
   rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse) {
     option (google.api.method_signature) = "name,etag";
   }
-  // `session sweep`: each session by the fixed table, its purges through
+  // `session remove --older-than`: each session by the fixed table, its purges through
   // the same removal as `DeleteSession`. A `purge` build's (M5).
   rpc SweepSessions(SweepSessionsRequest) returns (SweepSessionsResponse);
   // `key export`: a project's seal key written by the DAEMON to a NEW file
@@ -352,7 +352,8 @@ service Ctxloom {
 
   // (-- region bundles: `projects/{project}/bundles/{bundle}` and the other
   // Bundle patterns (origin is in the name, OQ-4) --)
-  // `bundle show` (FULL) and `bundle view` (CONTENT).
+  // `bundle show` (FULL) and `bundle show <bundle>#<path>` of a path no item
+  // kind serves (CONTENT).
   rpc GetBundle(GetBundleRequest) returns (Bundle) {
     option (google.api.method_signature) = "name";
   }
@@ -817,7 +818,7 @@ message Daemon {
   // (`daemon-api-start-up-incomplete`); cleared once a later catch-up, which
   // the daemon tries again each round, succeeds. Empty while it is whole.
   repeated Notice warnings = 11;
-  // Once it was asked to drain (`daemon stop --drain`, `ctxloom shutdown`,
+  // Once it was asked to drain (`daemon stop --drain`, `ctxloom daemon stop <duration>`,
   // a SIGTERM; OD-54): it takes no new call and exits once it hosts nothing.
   bool draining = 12;
   // NEW (step 10c U13, G5(b)): the rounds its loop has finished, each of
@@ -833,7 +834,7 @@ message Daemon {
   Health health = 14;
   // The process ids of the live interactive frontends of its home: the
   // holders of the open leases of terminal runs (`frontend:<pid>`), which
-  // `ctxloom shutdown` waits on. Additive.
+  // a drain's end asks to stop. Additive.
   repeated uint32 frontends = 15;
   // The API revision the daemon serves: what an EDITOR client's
   // `Client.api_revision` must equal. Bumped on any change that breaks an
@@ -848,7 +849,7 @@ message Daemon {
   }
 }
 
-// `daemon stop [--even-if-live] [--drain]`, `ctxloom shutdown [<duration>]`.
+// `daemon stop [--even-if-live] [--drain]`, `ctxloom daemon stop [<duration>]`.
 message StopDaemonRequest {
   // `daemon`: the singleton; the daemon reads no other, so it may be left
   // empty.
@@ -856,7 +857,7 @@ message StopDaemonRequest {
   // Stop even while it hosts live runs (`--even-if-live`): it ends each
   // hosted engine cleanly first (S12).
   bool even_if_live = 2 [(google.api.field_behavior) = OPTIONAL];
-  // Drain (OD-54; `daemon stop --drain`, `ctxloom shutdown`). It is never
+  // Drain (OD-54; `daemon stop --drain`, `ctxloom daemon stop <duration>`). It is never
   // refused for what the daemon hosts: one-shots finish their turn, each
   // child is ended once it has no turn in flight, its hand-off kept, and the
   // next daemon re-hosts it (cause `drain`). `even_if_live` wins over it.
@@ -867,7 +868,7 @@ message StopDaemonRequest {
   reserved 4;
   reserved "version";
   // How long the drain waits for what it hosts before it stops what remains
-  // (owner, 2026-11-15: `ctxloom shutdown <duration>`); unset, the daemon's
+  // (owner, 2026-11-15: `ctxloom daemon stop <duration>`); unset, the daemon's
   // `daemon.drain_timeout`, read again at each round, else five minutes.
   optional uint64 drain_timeout_seconds = 5 [(google.api.field_behavior) = OPTIONAL];
   // The client's id for this write (AIP-155), sent again unchanged on the one
@@ -1269,7 +1270,7 @@ message Session {
   uint32 incarnation = 13;
   // The session's etag (AIP-154); not filled yet.
   string etag = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The free-text title `session rename` sets (S42); the harp never changes.
+  // The free-text title `session title` sets (S42); the harp never changes.
   string title = 15;
   // The engine's own session id, once bound.
   string native_session = 16;
@@ -1428,7 +1429,7 @@ message ListSessionsResponse {
   string next_page_token = 80;
 }
 
-// `session search <words>`.
+// `session list <query>`.
 message SearchSessionsRequest {
   // `projects/{project}`, or `projects/-` for every project.
   string parent = 1 [(google.api.field_behavior) = REQUIRED];
@@ -1716,7 +1717,7 @@ message DeleteSessionResponse {
   repeated Notice notices = 92;
 }
 
-// `session sweep [--older-than] [--yes]`.
+// `session remove [--older-than] [--all] [--yes]`.
 message SweepSessionsRequest {
   // `projects/{project}`, or `projects/-` for every project's sessions.
   string parent = 1 [(google.api.field_behavior) = REQUIRED];
@@ -1734,7 +1735,7 @@ message SweepSessionsRequest {
   // one is refused `PlanStale`. Empty with `--yes`: the write is planned and
   // applied in one call.
   string etag = 91 [(google.api.field_behavior) = OPTIONAL];
-  // The report alone (`session sweep` without `--yes`).
+  // The report alone (`session remove` without `--yes`).
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
@@ -1784,7 +1785,7 @@ message SweepCounts {
   uint64 failed = 6;
 }
 
-// What `session sweep` did, or would do.
+// What `session remove --older-than` did, or would do.
 message SweepSessionsResponse {
   // Each removal the sweep planned or applied, its file plan whole.
   repeated DeleteSessionResponse sessions = 1;

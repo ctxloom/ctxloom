@@ -87,9 +87,10 @@ impl Library {
         self.run(flags, |p| Ok(p.mcp_list()))
     }
 
-    /// `mcp server show <name>`.
-    pub fn mcp_show(&self, flags: &Flags, name: &str) -> Outcome<McpShow> {
-        self.run(flags, |p| p.mcp_show(name))
+    /// `bundle mcp-server show <name>`, or `<bundle>#mcp/<name>` (`bundle`
+    /// named: that bundle's own server, whether or not the project registers it).
+    pub fn mcp_show(&self, flags: &Flags, name: &str, bundle: &str) -> Outcome<McpShow> {
+        self.run(flags, |p| p.mcp_show(name, bundle))
     }
 }
 
@@ -226,9 +227,17 @@ impl Project {
         McpList { servers }
     }
 
-    fn mcp_show(&self, name: &str) -> Result<McpShow, AppError> {
-        let registered = self.registered();
-        let Some(found) = registered.get(name) else {
+    fn mcp_show(&self, name: &str, bundle: &str) -> Result<McpShow, AppError> {
+        let found = if bundle.is_empty() {
+            self.registered().remove(name)
+        } else {
+            let entry = self.bundle(bundle)?;
+            entry.bundle.mcp.get(name).map(|server| Served {
+                server: server.clone(),
+                source: self.catalog.source_of(entry),
+            })
+        };
+        let Some(found) = found else {
             return Err(AppError::McpNotFound {
                 name: name.to_string(),
             });

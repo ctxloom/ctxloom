@@ -4,7 +4,7 @@
 # a fake `ctxloom` whose `daemon status` says FAKE_PID's daemon serves (or
 # none, FAKE_PID empty) and whose `daemon stop` exits FAKE_STOP_RC, killing
 # that daemon (a real `sleep`) unless FAKE_SURVIVES. The install must
-#   - ask a PLAIN `daemon stop` (never `shutdown`, `--drain`,
+#   - ask a PLAIN `daemon stop` (never a DURATION, `--drain`,
 #     `--even-if-live`: those end the user's frontends),
 #   - go on (exit 0) only once the old daemon's PROCESS exited,
 #   - refuse (exit 1, a FAIL line, the binary kept) when the stop is refused
@@ -86,7 +86,10 @@ run "$daemon_pid" 48
 [ "$got" = 1 ] || fail "a refused stop refuses the install: got $got"
 grep -q "^FAIL install: " "$tmp/err" || fail "a refused stop said FAIL: $(cat "$tmp/err")"
 grep -q "not replaced" "$tmp/err" || fail "the binary kept said: $(cat "$tmp/err")"
-grep -q "hosts children" "$tmp/err" || fail "the children said: $(cat "$tmp/err")"
+grep -q "hosts runs (children or one-shots)" "$tmp/err" || fail "the runs said: $(cat "$tmp/err")"
+# The same exit is a STALLED daemon's refusal (it holds the store and does not
+# answer its health check), so the fix names both causes, not only the runs.
+grep -q "does not answer its health check" "$tmp/err" || fail "the stalled daemon said: $(cat "$tmp/err")"
 kill -0 "$daemon_pid" 2>/dev/null || fail "a refused stop ended the daemon"
 
 # Any other failed stop refuses the install too.
@@ -129,14 +132,34 @@ for r in "^install:" "^install-windows:"; do
     sed -n "/$r/,/install-guard.sh/p" "$here/../justfile" | grep -q 'install-guard.sh' || fail "recipe $r does not call the guard"
     sed -n "/$r/,/install-guard.sh/p" "$here/../justfile" | grep -q 'cargo build\|install-build' && fail "recipe $r builds before the guard"
 done
-# Both recipes put the new binary beside the old one, stop the daemon, and
-# only then rename it into place.
+# Both recipes put the new binary beside the old one, stop the daemon (the
+# new binary kept off the installed path on a refusal: the `.new` copy is
+# removed), only then rename it into place, and finally start the new
+# binary's daemon (`daemon ensure`), which replaces any older idle one a
+# surviving session started between the stop and the rename.
+line_of() { grep -n -- "$1" <<< "$body" | head -n "${2:-1}" | tail -n 1 | cut -d: -f1 || true; }
 for r in "^install:" "^install-windows:"; do
-    body=$(sed -n "/$r/,/^$/p" "$here/../justfile")
-    beside=$(grep -n '\.new"' <<< "$body" | head -n 1 | cut -d: -f1)
-    stop=$(grep -n 'install-shutdown.sh' <<< "$body" | head -n 1 | cut -d: -f1)
+    body=$(sed -n "/$r/,/^    user_var()\|^    text=/p" "$here/../justfile")
+    beside=$(line_of '\.new"')
+    stop=$(line_of 'install-shutdown.sh')
+    refused=$(grep -n 'rm -f "\$program.new"' <<< "$body" | head -n 1 | cut -d: -f1 || true)
+    renamed=$(grep -n 'mv -f "\$program.new" "\$program"' <<< "$body" | head -n 1 | cut -d: -f1 || true)
+    ensured=$(grep -n 'daemon ensure' <<< "$body" | head -n 1 | cut -d: -f1 || true)
     [ -n "$beside" ] && [ -n "$stop" ] || fail "recipe $r: no beside copy or no stop ($beside, $stop)"
+    [ -n "$refused" ] && [ -n "$renamed" ] || fail "recipe $r: no refusal cleanup or no rename ($refused, $renamed)"
+    [ -n "$ensured" ] || fail "recipe $r never starts the new binary's daemon (\`daemon ensure\`)"
     [ "$beside" -lt "$stop" ] || fail "recipe $r stops the daemon before the new binary is beside the old one"
+    [ "$stop" -lt "$refused" ] || fail "recipe $r removes the .new copy before the stop that may refuse"
+    [ "$stop" -lt "$renamed" ] || fail "recipe $r renames the new binary into place before the daemon is stopped"
+    [ "$renamed" -lt "$ensured" ] || fail "recipe $r starts the new daemon before the new binary is in place"
 done
+# On Windows the survivors keep running the moved-aside exe, so the next
+# install cannot move the next one over a fixed `.old` name: each aside is
+# named uniquely, and older asides are swept best-effort.
+body=$(sed -n "/^install-windows:/,/^    user_var()/p" "$here/../justfile")
+grep -q 'aside="\$program.old\.\$(date +%s)"' <<< "$body" || fail "install-windows: the aside is not named uniquely (.old.<epoch>)"
+grep -q 'mv -f "\$program" "\$aside"' <<< "$body" || fail "install-windows: the installed exe is not moved to the unique aside"
+grep -q '"\$program".old.\*' <<< "$body" || fail "install-windows: older asides are not swept"
+grep -q 'mv -f "\$program" "\$program.old"' <<< "$body" && fail "install-windows: a fixed .old name is back"
 
 echo "ok   install-shutdown.selftest"

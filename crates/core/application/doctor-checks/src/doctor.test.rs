@@ -686,7 +686,7 @@ fn a_doctor_reporting_the_holds_has_their_row_before_the_stated_limit() {
         .report(false);
     let markers: Vec<&str> = report.checks.iter().map(|c| c.check.as_str()).collect();
     let n = markers.len();
-    assert_eq!(markers[n - 2], crate::HELD_FACTS_MARKER, "{markers:?}");
+    assert_eq!(markers[n - 2], crate::HELD_FACTS_CHECK, "{markers:?}");
     assert_eq!(markers[n - 1], "engine-ingestion");
     assert_eq!(
         report.checks[n - 2].status,
@@ -698,7 +698,7 @@ fn a_doctor_reporting_the_holds_has_their_row_before_the_stated_limit() {
     assert!(!plain
         .checks
         .iter()
-        .any(|c| c.check == crate::HELD_FACTS_MARKER));
+        .any(|c| c.check == crate::HELD_FACTS_CHECK));
     // Doctor's json says the row as the others are said.
     assert!(!report.failed(), "a warning is advisory");
 }

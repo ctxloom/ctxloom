@@ -656,17 +656,15 @@ fn a_child_launched_with_no_credential_is_refused_and_leaves_nothing() {
 }
 
 #[test]
-fn the_daemon_noun_is_hidden_and_a_stop_with_no_daemon_does_nothing() {
+fn the_daemon_noun_is_listed_and_a_stop_with_no_daemon_does_nothing() {
     if !files::runs_scripts() {
         return;
     }
     let world = World::new();
     let help = world.run(&["--help"]);
-    // The noun is not listed; the global `--data-dir` names the word in
-    // its own line.
+    // The noun is listed (`status` and `stop` are the user's verbs).
     assert!(
-        !help
-            .stdout
+        help.stdout
             .lines()
             .any(|line| line.trim_start().starts_with("daemon ")),
         "{}",
@@ -2063,7 +2061,7 @@ fn a_one_shot_still_running_after_the_period_is_stopped() {
     );
 }
 
-// ------------------------------------------------- `ctxloom shutdown` (OD-62)
+// ------------------------------------------------- the drain (OD-62)
 
 impl World {
     /// The home config, its drain's timeout `timeout` beside the stub.
@@ -2086,28 +2084,10 @@ fn daemon_pid(world: &World) -> Option<u32> {
         .and_then(|pid| u32::try_from(pid).ok())
 }
 
-// Owner, 2026-11-15: with nothing of ctxloom running, `ctxloom shutdown`
-// says so and succeeds, starting nothing.
+// `ctxloom daemon stop now` drains within no time: an idle daemon exits at
+// once, and the command, which only asked, returned.
 #[test]
-fn a_shutdown_with_nothing_running_says_so() {
-    if !files::runs_scripts() {
-        return;
-    }
-    let world = World::new();
-    let shut = world.run(&["shutdown", "now"]);
-    assert_eq!(shut.code, 0, "{}", shut.said());
-    assert!(
-        shut.stdout.contains("nothing of ctxloom is running"),
-        "{}",
-        shut.said()
-    );
-    assert!(!world.serving(), "no daemon was started");
-}
-
-// `ctxloom shutdown now` asks the daemon the plain stop (`--even-if-live`)
-// at once: an idle daemon exits, and the command says nothing runs.
-#[test]
-fn a_shutdown_now_stops_the_daemon_at_once() {
+fn a_daemon_stop_now_stops_an_idle_daemon_at_once() {
     if !files::runs_scripts() {
         return;
     }
@@ -2118,19 +2098,9 @@ fn a_shutdown_now_stops_the_daemon_at_once() {
             .start_with(&ENV, &["daemon", "serve", "--idle-seconds", "60"]),
     );
     world.until("the daemon serving", |w| w.serving().then_some(()));
-    let shut = world.run(&["shutdown", "now"]);
+    let shut = world.run(&["daemon", "stop", "now", "--format", "text"]);
     assert_eq!(shut.code, 0, "{}\n{}", shut.said(), world.log());
-    assert!(
-        shut.stdout.contains("asked the daemon") && shut.stdout.contains("to stop even if live"),
-        "{}",
-        shut.said()
-    );
-    assert!(
-        shut.stdout
-            .contains("stopped: nothing of ctxloom is running"),
-        "{}",
-        shut.said()
-    );
+    assert!(shut.stdout.contains("to drain"), "{}", shut.said());
     assert_eq!(
         exited_within(&mut daemon.0, Duration::from_secs(30)),
         Some(0),
@@ -2139,66 +2109,11 @@ fn a_shutdown_now_stops_the_daemon_at_once() {
     );
 }
 
-// A time that is no span (nor `now`) is refused before anything is asked
-// (exit 48), naming what was given; the daemon serves on.
-#[test]
-fn a_shutdown_time_that_is_no_span_is_refused() {
-    if !files::runs_scripts() {
-        return;
-    }
-    let world = World::new();
-    let refused = world.run(&["shutdown", "soon", "--format", "json"]);
-    assert_eq!(refused.code, 48, "{}", refused.said());
-    assert!(
-        refused.stderr.contains("ctxloom-wiring-shutdown-bad-time")
-            && refused.stderr.contains("soon"),
-        "{}",
-        refused.said()
-    );
-}
-
-// `ctxloom shutdown <span>` drains within that span, overriding the
-// config's: a busy child that does not end its turn is handed over at its
-// end (its turn cut, its hand-off kept), the daemon exits, and the next
-// command's daemon re-hosts it on its own conversation.
-#[test]
-fn a_shutdown_with_a_span_drains_within_it() {
-    if !files::runs_scripts() {
-        return;
-    }
-    let world = World::new();
-    world.drain_timeout("1h");
-    files::put(world.stub_dir.join("deaf"), "");
-    let mut daemon = a_busy_child(&world, None);
-    let shut = world.run(&["shutdown", "2s"]);
-    assert_eq!(shut.code, 0, "{}\n{}", shut.said(), world.log());
-    assert!(
-        shut.stdout.contains("asked the daemon to drain within 2s"),
-        "{}",
-        shut.said()
-    );
-    assert_eq!(
-        exited_within(&mut daemon.0, Duration::from_secs(30)),
-        Some(0),
-        "{}",
-        world.log()
-    );
-    assert!(
-        world.log().contains(&format!(
-            "{CHILD}: still busy after 2s: its turn in flight cut, handed over"
-        )),
-        "{}",
-        world.log()
-    );
-    files::remove(world.stub_dir.join("deaf"));
-    rehosted_resuming(&world);
-}
-
-// Bare `ctxloom shutdown` drains within the home config's
+// `ctxloom daemon stop --drain` drains within the home config's
 // `daemon.drain_timeout` (owner, 2026-11-15: "a missing time string would
 // be the config setting").
 #[test]
-fn a_bare_shutdown_drains_within_the_configured_timeout() {
+fn a_daemon_stop_drain_drains_within_the_configured_timeout() {
     if !files::runs_scripts() {
         return;
     }
@@ -2206,10 +2121,10 @@ fn a_bare_shutdown_drains_within_the_configured_timeout() {
     world.drain_timeout("1s");
     files::put(world.stub_dir.join("deaf"), "");
     let mut daemon = a_busy_child(&world, None);
-    let shut = world.run(&["shutdown"]);
+    let shut = world.run(&["daemon", "stop", "--drain", "--format", "text"]);
     assert_eq!(shut.code, 0, "{}\n{}", shut.said(), world.log());
     assert!(
-        shut.stdout.contains("asked the daemon to drain within 1s"),
+        shut.stdout.contains("to drain") && shut.stdout.contains("configured drain time"),
         "{}",
         shut.said()
     );
@@ -2428,237 +2343,6 @@ fn two_sigterms_stop_a_busy_daemon_whose_home_was_removed() {
     assert!(files::exists(stub_dir.join("exited")), "the child ended");
 }
 
-// `ctxloom shutdown` never kills: a daemon that does not exit when asked
-// (test-support's `test-deaf-to-stop`, its stop wait two seconds by
-// `test-shutdown-stop-wait`) is named, by its pid, and the command fails
-// (exit 32, `ctxloom-wiring-shutdown-incomplete`); the daemon still runs.
-#[test]
-fn a_shutdown_names_a_daemon_that_does_not_exit_and_fails() {
-    if !files::runs_scripts() {
-        return;
-    }
-    let world = World::new();
-    let mut daemon = Killed(
-        world
-            .project
-            .start_with(&ENV, &["daemon", "serve", "--idle-seconds", "60"]),
-    );
-    world.until("the daemon serving", |w| w.serving().then_some(()));
-    let dir = world.project.home().join(".ctxloom/daemon");
-    files::put(dir.join("test-deaf-to-stop"), "");
-    files::put(dir.join("test-shutdown-stop-wait"), "2");
-    let shut = world.run(&["shutdown", "now"]);
-    assert_eq!(shut.code, 32, "{}\n{}", shut.said(), world.log());
-    let pid = daemon.0.id();
-    assert!(
-        shut.stderr.contains("ctxloom-wiring-shutdown-incomplete")
-            || shut.stderr.contains("still runs"),
-        "{}",
-        shut.said()
-    );
-    assert!(shut.stderr.contains(&format!("{pid}")), "{}", shut.said());
-    assert!(
-        exited_within(&mut daemon.0, Duration::from_millis(200)).is_none(),
-        "it was never killed"
-    );
-    files::remove(dir.join("test-deaf-to-stop"));
-}
-
-// ----------------- flush before install (owner ruling, 2026-11-16)
-//
-// `ctxloom shutdown` delivers the home's holds through the daemon before it
-// stops it, or confirms they are empty, before it reports done: a hold an
-// older binary wrote carries type URLs a newer daemon may not know. A hold
-// left undelivered is named, by session and count, and is a decline (48),
-// so an installer does not replace the binary. A hold's set-aside part is
-// never delivered again, and does not block.
-
-const USER_PROMPT_SUBMIT: &str =
-    include_str!("../../../../adapters/driven/engine-claude/src/fixtures/user_prompt_submit.json");
-
-impl World {
-    /// The holds' directory of the home.
-    fn held_dir(&self) -> std::path::PathBuf {
-        self.project.home().join(".ctxloom/held")
-    }
-
-    /// The files of the holds' directory, by name, sorted.
-    fn held_files(&self) -> Vec<String> {
-        let mut names: Vec<String> = files::children(self.held_dir())
-            .iter()
-            .filter_map(|p| p.file_name()?.to_str().map(str::to_string))
-            .filter(|name| name.contains(".held"))
-            .collect();
-        names.sort();
-        names
-    }
-
-    /// The stamp the discovery file advertises, if any.
-    fn advertised(&self) -> Option<String> {
-        let bytes =
-            files::read_bytes(self.project.home().join(".ctxloom/daemon/daemon.discovery")).ok()?;
-        run_ports::Discovery::decode(&bytes).map(|found| found.stamp)
-    }
-
-    /// A session `harp`, ended, its lock free: its resource name, named in
-    /// process (no daemon reached).
-    fn seeded(&self, harp: &str) -> String {
-        let seeded = self.run(&[
-            "test",
-            "seed-session",
-            harp,
-            "--lock",
-            "free",
-            "--transcript",
-        ]);
-        assert_eq!(seeded.code, 0, "{}", seeded.said());
-        crate::tests::await_known_by(|a| self.run(a), harp);
-        let named = self.run(&["test", "session-name", harp]);
-        assert_eq!(named.code, 0, "{}", named.said());
-        named.stdout.trim().to_string()
-    }
-
-    /// `name`'s UserPromptSubmit hook, held: fired while a daemon of an
-    /// older version serves (H-Q1), which then goes.
-    fn prompt_held(&self, name: &str) {
-        let older = [
-            ("CTXLOOM_DAEMON_IDLE_SECONDS", "60"),
-            ("CTXLOOM_TEST_STAMP", OLDER_STAMP),
-        ];
-        let mut daemon = Killed(
-            self.project
-                .start_with(&older, &["daemon", "serve", "--idle-seconds", "60"]),
-        );
-        self.until("the older daemon advertised", |w| {
-            (w.advertised().as_deref() == Some(OLDER_STAMP)).then_some(())
-        });
-        let mut hook = self.project.start_talking(
-            &[
-                ("CTXLOOM_DAEMON_IDLE_SECONDS", "60"),
-                ("CTXLOOM_SESSION", name),
-            ],
-            &["hook", "claude-code", "execute", "UserPromptSubmit"],
-        );
-        crate::tests::feed(hook.stdin.take().expect("stdin"), USER_PROMPT_SUBMIT);
-        let ran = crate::tests::Ran::of(hook.wait_with_output().expect("the hook finishes"));
-        assert_eq!(ran.code, 0, "{}", ran.said());
-        assert!(ran.stderr.contains("hook-cli-held"), "{}", ran.said());
-        // The older daemon goes (it was asked to drain; killed outright
-        // here, so nothing waits on it).
-        let _ = daemon.0.kill();
-        let _ = daemon.0.wait();
-        assert_eq!(self.held_files().len(), 1, "{:?}", self.held_files());
-    }
-
-    /// A daemon of this version serving, idle a minute.
-    fn serving_this(&self) -> Killed {
-        let daemon = Killed(
-            self.project
-                .start_with(&ENV, &["daemon", "serve", "--idle-seconds", "60"]),
-        );
-        self.until("this version's daemon serving", |w| {
-            (w.advertised().is_some_and(|stamp| stamp != OLDER_STAMP) && w.serving()).then_some(())
-        });
-        daemon
-    }
-}
-
-// A shutdown with live held records delivers them through the daemon
-// before it stops it, then reports done (exit 0): nothing is left held,
-// and the session's transcript has the prompt.
-#[test]
-fn a_shutdown_delivers_what_is_held_before_it_stops_the_daemon() {
-    if !files::runs_scripts() {
-        return;
-    }
-    let world = World::new();
-    let name = world.seeded(OWNER);
-    world.prompt_held(&name);
-    let mut daemon = world.serving_this();
-    let shut = world.run(&["shutdown", "now"]);
-    assert_eq!(shut.code, 0, "{}\n{}", shut.said(), world.log());
-    assert!(
-        shut.stdout.contains("delivered 1 held fact"),
-        "{}",
-        shut.said()
-    );
-    assert!(
-        shut.stdout.contains("held: nothing undelivered"),
-        "{}",
-        shut.said()
-    );
-    assert_eq!(
-        world.held_files(),
-        Vec::<String>::new(),
-        "delivered, none set aside"
-    );
-    assert_eq!(
-        exited_within(&mut daemon.0, Duration::from_secs(30)),
-        Some(0),
-        "{}",
-        world.log()
-    );
-    // Its json is a line a record (D27).
-    let transcript = world.run(&["session", "transcript", "show", OWNER, "--format", "json"]);
-    assert_eq!(transcript.code, 0, "{}", transcript.said());
-    assert!(
-        transcript.stdout.contains("Run the shell command: echo hi"),
-        "the held prompt was recorded: {}",
-        transcript.said()
-    );
-}
-
-// Records no daemon can take (none serves to deliver them to, and shutdown
-// starts none) are named, with their session and count, and the shutdown
-// is declined (exit 48): the hold is kept.
-#[test]
-fn a_shutdown_names_what_it_could_not_deliver_and_declines() {
-    if !files::runs_scripts() {
-        return;
-    }
-    let world = World::new();
-    let name = world.seeded(OWNER);
-    world.prompt_held(&name);
-    let shut = world.run(&["shutdown", "now", "--format", "json"]);
-    assert_eq!(shut.code, 48, "{}\n{}", shut.said(), world.log());
-    assert!(
-        shut.stderr.contains("ctxloom-wiring-shutdown-held"),
-        "{}",
-        shut.said()
-    );
-    assert!(
-        shut.stderr.contains(&format!("{OWNER} (1 fact)")),
-        "{}",
-        shut.said()
-    );
-    assert!(!world.serving(), "no daemon was started");
-    assert_eq!(world.held_files().len(), 1, "the hold is kept");
-}
-
-// A hold's set-aside part (never delivered again, so no type URL in it is
-// ever decoded) does not block: nothing running, nothing live held, done.
-#[test]
-fn a_set_aside_hold_does_not_block_a_shutdown() {
-    if !files::runs_scripts() {
-        return;
-    }
-    let world = World::new();
-    files::mkdirs(world.held_dir());
-    files::put(
-        world
-            .held_dir()
-            .join("5f0c7a52-1111-5111-8111-000000000001.held.corrupt-1"),
-        "not a record",
-    );
-    let shut = world.run(&["shutdown", "now"]);
-    assert_eq!(shut.code, 0, "{}", shut.said());
-    assert!(
-        shut.stdout.contains("held: nothing undelivered"),
-        "{}",
-        shut.said()
-    );
-}
-
 /// The project a cross-project child works in (step 8 U2b): `api`, beside
 /// the owner's, initialized with its own id, its default agent on
 /// claude-code, its outputs kept in `notes/`.
@@ -2853,4 +2537,336 @@ fn test_a_prompt_hook_prints_the_contained_message_then_acknowledges_it() {
             .is_none_or(|pending| pending.iter().all(|m| m["message_id"] != "m1"))
             .then_some(())
     });
+}
+
+// ------------------------------------------------ readiness across the lifecycle
+//
+// The daemon advertises itself when it is bound, not when its read models
+// have replayed (a slow start otherwise reads as "could not be started"),
+// and says through the readiness health service (`ctxloom.v1.Ctxloom`) when
+// to wait: NOT_SERVING while warming and again once it starts to leave.
+
+/// What a client's probe reads of the daemon the discovery file names:
+/// whether it is `Alive` (liveness serving) and whether it is `Ready`; none
+/// while none is advertised.
+#[derive(Debug, PartialEq)]
+enum Probed {
+    /// Alive, readiness NOT_SERVING: warming, or leaving.
+    Warming,
+    Ready,
+    Other,
+}
+
+fn health_of(world: &World) -> Option<Probed> {
+    let bytes = files::read_bytes(
+        world
+            .project
+            .home()
+            .join(".ctxloom/daemon/daemon.discovery"),
+    )
+    .ok()?;
+    let found = run_ports::Discovery::decode(&bytes)?;
+    Some(
+        match (
+            ctxloom_compose::daemon::live(&found),
+            ctxloom_compose::daemon::ready(&found),
+        ) {
+            (true, true) => Probed::Ready,
+            (true, false) => Probed::Warming,
+            _ => Probed::Other,
+        },
+    )
+}
+
+// FORCED with `test-hold-at` naming `warming`, the point between the daemon's
+// advertisement and its start-up: while it holds there the discovery file is
+// there and the probe says Warming; once released, Ready.
+#[test]
+fn a_warming_daemon_is_advertised_and_not_ready_until_its_start_up_is_done() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let dir = world.project.home().join(".ctxloom/daemon");
+    files::mkdirs(&dir);
+    let hold = dir.join("test-hold-at");
+    files::put(&hold, "warming\n");
+    let (daemon, _) = served(&world);
+    let mut daemon = Killed(daemon);
+    assert_eq!(
+        health_of(&world),
+        Some(Probed::Warming),
+        "advertised while warming; its log:\n{}",
+        world.log()
+    );
+    files::remove(&hold);
+    world.until("the daemon ready", |w| {
+        (health_of(w) == Some(Probed::Ready)).then_some(())
+    });
+    signal(daemon.0.id(), "-TERM");
+    assert_eq!(
+        exited_within(&mut daemon.0, Duration::from_secs(20)),
+        Some(0)
+    );
+}
+
+// FORCED with `test-hold-at` naming `leaving`, the point just after the
+// daemon's loop takes a stop and says so: held there, the probe says
+// Warming (alive, readiness NOT_SERVING), so a client waits for the next
+// daemon rather than calling this one.
+#[test]
+fn a_daemon_that_takes_a_stop_stops_being_ready_before_it_exits() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let (daemon, _) = served(&world);
+    let mut daemon = Killed(daemon);
+    world.until("the daemon ready", |w| {
+        (health_of(w) == Some(Probed::Ready)).then_some(())
+    });
+    let dir = world.project.home().join(".ctxloom/daemon");
+    let hold = dir.join("test-hold-at");
+    files::put(&hold, "leaving\n");
+    let stop = world.run(&["daemon", "stop"]);
+    assert_eq!(stop.code, 0, "{}", stop.said());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while health_of(&world) != Some(Probed::Warming) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        health_of(&world),
+        Some(Probed::Warming),
+        "a stopping daemon is not ready; its log:\n{}",
+        world.log()
+    );
+    files::remove(&hold);
+    assert_eq!(
+        exited_within(&mut daemon.0, Duration::from_secs(20)),
+        Some(0)
+    );
+}
+
+// FORCED with `test-hold-at` naming `withdrawn`, the point where a stopping
+// daemon has withdrawn its advertisement and still holds the single-instance
+// lock: a client that starts then finds no daemon and spawns one, which
+// gives up on the lock after its wait (`instance-held`). The client must
+// then start another once the old daemon lets go, not wait out its whole
+// deadline for an advertisement that will never come.
+#[test]
+fn a_client_that_starts_while_a_daemon_is_stopping_reaches_a_fresh_daemon_once_the_lock_is_free() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let (old, _) = served(&world);
+    let mut old = Killed(old);
+    let dir = world.project.home().join(".ctxloom/daemon");
+    let hold = dir.join("test-hold-at");
+    files::put(&hold, "withdrawn\n");
+    let stop = world.run(&["daemon", "stop"]);
+    assert_eq!(stop.code, 0, "{}", stop.said());
+    world.until("the advertisement withdrawn", |_| {
+        (!files::exists(dir.join("daemon.discovery"))).then_some(())
+    });
+    let mut ensure = Killed(world.project.start_with(
+        &[
+            ("CTXLOOM_DAEMON_IDLE_SECONDS", "60"),
+            ("CTXLOOM_DAEMON_WAIT", "40"),
+        ],
+        &["daemon", "ensure"],
+    ));
+    // The daemon it spawned lost the lock to the stopping one and said so.
+    world.until("the spawned daemon giving up the lock", |w| {
+        w.log().contains("instance-held").then_some(())
+    });
+    files::remove(&hold);
+    assert_eq!(
+        exited_within(&mut old.0, Duration::from_secs(20)),
+        Some(0),
+        "the stopping daemon exits; its log:\n{}",
+        world.log()
+    );
+    assert_eq!(
+        exited_within(&mut ensure.0, Duration::from_secs(30)),
+        Some(0),
+        "the client reached a fresh daemon without waiting out its deadline; log:\n{}",
+        world.log()
+    );
+}
+
+// FORCED with `test-hold-at` naming `leaving`: the stopping daemon is alive
+// with readiness NOT_SERVING, so a client that arrives now finds it Warming
+// and spawns nothing. The client's own waiting note (stderr, said once it has
+// looked and found a daemon not yet serving) proves it looked before the
+// daemon is released. Once the daemon exits and nothing serves, the client
+// starts the next daemon itself and reaches it, rather than waiting out its
+// whole deadline for an advertisement that never comes.
+#[test]
+fn a_client_that_meets_a_leaving_daemon_starts_a_fresh_one_when_it_has_gone() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let (old, _) = served(&world);
+    let mut old = Killed(old);
+    world.until("the daemon ready", |w| {
+        (health_of(w) == Some(Probed::Ready)).then_some(())
+    });
+    let dir = world.project.home().join(".ctxloom/daemon");
+    let hold = dir.join("test-hold-at");
+    files::put(&hold, "leaving\n");
+    let stop = world.run(&["daemon", "stop"]);
+    assert_eq!(stop.code, 0, "{}", stop.said());
+    world.until("the daemon held leaving", |w| {
+        w.log()
+            .contains("test-hold-at: held at leaving")
+            .then_some(())
+    });
+    let mut ensure = Killed(world.project.start_with(
+        &[
+            ("CTXLOOM_DAEMON_IDLE_SECONDS", "60"),
+            ("CTXLOOM_DAEMON_WAIT", "40"),
+        ],
+        &["daemon", "ensure", "--format", "text"],
+    ));
+    let mut note = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(ensure.0.stderr.take().expect("stderr piped")),
+        &mut note,
+    )
+    .expect("the client's note");
+    assert!(
+        note.contains("waiting for the ctxloom daemon"),
+        "the client looked at the leaving daemon and waits on it: {note:?}"
+    );
+    files::remove(&hold);
+    assert_eq!(
+        exited_within(&mut old.0, Duration::from_secs(20)),
+        Some(0),
+        "the leaving daemon exits; its log:\n{}",
+        world.log()
+    );
+    assert_eq!(
+        exited_within(&mut ensure.0, Duration::from_secs(30)),
+        Some(0),
+        "the client started a fresh daemon without waiting out its deadline; log:\n{}",
+        world.log()
+    );
+    assert_eq!(
+        health_of(&world),
+        Some(Probed::Ready),
+        "a fresh daemon serves"
+    );
+}
+
+// ------------------------------------------------ `daemon stop [DURATION]`
+//
+// `ctxloom daemon stop DURATION` schedules a drain within DURATION and gives
+// the terminal back: it asks the daemon, says when the drain ends, and does
+// nothing else (no waiting for frontends, the drain or the exit; the daemon
+// drains, tells its frontends and stops what remains itself).
+
+// A busy child that will not end its turn, a drain of 2s asked: the command
+// returns at once with the daemon draining, the daemon exits at the drain's
+// deadline, cutting the turn, and the next daemon re-hosts the child.
+#[test]
+fn a_daemon_stop_with_a_span_schedules_the_drain_and_returns_while_it_runs() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    world.drain_timeout("1h");
+    files::put(world.stub_dir.join("deaf"), "");
+    let mut daemon = a_busy_child(&world, None);
+    let stop = world.run(&["daemon", "stop", "2s", "--format", "text"]);
+    assert_eq!(stop.code, 0, "{}\n{}", stop.said(), world.log());
+    assert!(
+        stop.stdout.contains("drain") && stop.stdout.contains("2s"),
+        "it says when the drain ends: {}",
+        stop.said()
+    );
+    let status = world.ok(&["daemon", "status", "--format", "json"]);
+    assert_eq!(
+        status["daemons"][0]["draining"], true,
+        "the command returned with the drain running: {status}"
+    );
+    assert_eq!(
+        exited_within(&mut daemon.0, Duration::from_secs(30)),
+        Some(0),
+        "{}",
+        world.log()
+    );
+    assert!(
+        world.log().contains(&format!(
+            "{CHILD}: still busy after 2s: its turn in flight cut, handed over"
+        )),
+        "{}",
+        world.log()
+    );
+    files::remove(world.stub_dir.join("deaf"));
+    rehosted_resuming(&world);
+}
+
+// A duration that is no span (nor `now`) is refused before anything is
+// asked (exit 48), naming what was given.
+#[test]
+fn a_daemon_stop_duration_that_is_no_span_is_refused() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let refused = world.run(&["daemon", "stop", "soon", "--format", "json"]);
+    assert_eq!(refused.code, 48, "{}", refused.said());
+    assert!(
+        refused
+            .stderr
+            .contains("ctxloom-wiring-daemon-bad-duration")
+            && refused.stderr.contains("soon"),
+        "{}",
+        refused.said()
+    );
+}
+
+// With nothing serving, a stop says so, starts nothing, and succeeds.
+#[test]
+fn a_daemon_stop_with_nothing_running_says_so_and_starts_nothing() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let stop = world.run(&["daemon", "stop", "now", "--format", "text"]);
+    assert_eq!(stop.code, 0, "{}", stop.said());
+    assert!(stop.stdout.contains("nothing to stop"), "{}", stop.said());
+    assert!(!world.serving(), "no daemon was started");
+}
+
+// A daemon whose loop is stalled (its liveness NOT_SERVING; `test-wedge-loop`
+// parks the loop and `test-stale-after-ms` makes it look so at once) still
+// holds the store: a stop never reports it absent, and never succeeds as if
+// nothing ran. It names the daemon by its pid.
+#[test]
+fn a_daemon_stop_never_reports_a_stalled_daemon_absent() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let dir = world.project.home().join(".ctxloom/daemon");
+    files::mkdirs(&dir);
+    files::put(dir.join("test-wedge-loop"), "");
+    files::put(dir.join("test-stale-after-ms"), "200");
+    let (daemon, _) = served(&world);
+    let daemon = Killed(daemon);
+    world.until("the daemon stalled", |w| {
+        (health_of(w) == Some(Probed::Other)).then_some(())
+    });
+    let stop = world.run(&["daemon", "stop"]);
+    assert_ne!(stop.code, 0, "{}\n{}", stop.said(), world.log());
+    assert!(!stop.stdout.contains("nothing to stop"), "{}", stop.said());
+    assert!(
+        stop.stderr.contains("ctxloom-wiring-daemon-stalled")
+            && stop.stderr.contains(&daemon.0.id().to_string()),
+        "{}",
+        stop.said()
+    );
 }

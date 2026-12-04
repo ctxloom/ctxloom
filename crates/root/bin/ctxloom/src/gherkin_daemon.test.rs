@@ -5,8 +5,8 @@
 //! and trust and approvals (ruling 142): `journeys/j002800_trusting_a_project.feature`,
 //! `cli/trust.feature` and `cli/session_approvals.feature`; and the
 //! architecture rulings T13-T30: `cli/mcp_serve.feature` and
-//! `cli/atomic_writes.feature`; and the shutdown (OD-62, OD-63):
-//! `cli/shutdown.feature`; and step 8 (approvals and trust), whose harness
+//! `cli/atomic_writes.feature`; and the drain (OD-62, OD-63):
+//! `cli/daemon_stop.feature`; and step 8 (approvals and trust), whose harness
 //! (notes, started commands, other projects, a terminal acted at) is real.
 //!
 //! RED BY DESIGN. The spec is committed before the daemon is reworked to
@@ -119,7 +119,7 @@ pub(super) struct State {
     /// No daemon can start while the session's assistant starts (OD-59).
     start_blocked: bool,
     /// The home config's `daemon.drain_timeout`, as a step said it
-    /// (shutdown.feature): every home config the steps write carries it.
+    /// (daemon_stop.feature): every home config the steps write carries it.
     drain_timeout: Option<String>,
     /// The stub claude, once one is set: the one the home config names,
     /// or, when [`State::stub_on_path`], the one the default `claude` is.
@@ -696,7 +696,7 @@ pub(super) fn child_on_agent(
 }
 
 /// The home config the steps write: the stub claude's (when one is set),
-/// and the drain timeout a step said (shutdown.feature).
+/// and the drain timeout a step said (daemon_stop.feature).
 fn write_home_config(w: &World) {
     let mut config = "schema_version: 9\neditor:\n  command: \"true\"\n".to_string();
     // The agents a Given wrote into the home config are kept.
@@ -1996,7 +1996,7 @@ fn unstartable(w: &mut World) {
 #[given("a ctxloom daemon is serving for this home")]
 fn serving(w: &mut World) {
     // It outlives the scenario's steps: a later step that says it still
-    // serves must not find it idled out (shutdown.feature).
+    // serves must not find it idled out (daemon_stop.feature).
     start_daemon_idling(w, SPAWNED_IDLE_SECONDS);
 }
 
@@ -2041,7 +2041,7 @@ fn serving_newer(w: &mut World) {
 
 #[given("a ctxloom daemon of this version is serving for this home")]
 fn serving_this(w: &mut World) {
-    // It outlives the scenario's steps: a shutdown must find it serving.
+    // It outlives the scenario's steps: a stop must find it serving.
     start_daemon_idling(w, SPAWNED_IDLE_SECONDS);
     w.common
         .set_env(IDLE_VARIABLE, SPAWNED_IDLE_SECONDS.to_string());
@@ -6998,7 +6998,7 @@ fn listed_says_nothing_of_the_start_up(w: &mut World) {
     assert!(!listed.stderr.contains("start-up"), "{}", listed.said());
 }
 
-// --------------------------------------- `ctxloom shutdown` (OD-62, OD-63)
+// --------------------------------------- `ctxloom daemon stop` (OD-62, OD-63)
 
 #[then("after two seconds the child's turn in flight was cut and the daemon has exited")]
 fn cut_after_two_seconds(w: &mut World) {
@@ -7120,14 +7120,18 @@ fn error_names(w: &mut World, name: String) {
     assert!(ran.stderr.contains(&name), "{name}: {}", ran.said());
 }
 
-#[given("a ctxloom daemon is serving for this home that does not exit when asked")]
-fn serving_deaf_to_stop(w: &mut World) {
-    // It outlives the steps, so the shutdown finds it serving.
+#[given("a ctxloom daemon is serving for this home whose loop is stalled")]
+fn serving_stalled(w: &mut World) {
+    // Its loop parked and its beat judged stale at once (test-support), so
+    // its liveness is NOT_SERVING while it holds the store.
+    files::mkdirs(daemon_dir(w));
+    files::put(daemon_dir(w).join("test-wedge-loop"), "");
+    files::put(daemon_dir(w).join("test-stale-after-ms"), "200");
     start_daemon_idling(w, SPAWNED_IDLE_SECONDS);
-    // It takes a stop and ignores it (test-support), and the shutdown waits
-    // for it two seconds, not thirty.
-    files::put(daemon_dir(w).join("test-deaf-to-stop"), "");
-    files::put(daemon_dir(w).join("test-shutdown-stop-wait"), "2");
+    until(w, "the daemon stalled", DAEMON_WAIT, |w| {
+        let status = run_now(w, &["daemon", "status", "--format", "json"]);
+        (status.json()["daemons"][0]["health"] == "NOT_SERVING").then_some(())
+    });
 }
 
 #[then("the error names the daemon's pid")]
@@ -7139,12 +7143,6 @@ fn error_names_the_pid(w: &mut World) {
         .expect("the scenario started a daemon")
         .id();
     let ran = w.common.ran();
-    assert!(
-        ran.stderr.contains("ctxloom-wiring-shutdown-incomplete")
-            || ran.stderr.contains(&format!("pid {pid}")),
-        "{}",
-        ran.said()
-    );
     assert!(ran.stderr.contains(&format!("pid {pid}")), "{}", ran.said());
 }
 
@@ -7154,7 +7152,7 @@ fn session_in_a_terminal(w: &mut World, harp: String) {
 }
 
 /// What the interactive session's command came to: waited for once (the
-/// shutdown that stopped it has returned).
+/// stop that scheduled its drain has returned).
 fn session_ran(w: &mut World) -> crate::tests::Ran {
     if w.daemon_spec.session_ran.is_none() {
         let child = w.daemon_spec.run.take().expect("the session's command");
@@ -7167,47 +7165,11 @@ fn session_ran(w: &mut World) -> crate::tests::Ran {
 
 #[then(expr = "the session's human was told at once {string}")]
 fn human_told(w: &mut World, text: String) {
-    let ran = w.common.ran().clone();
-    let told = ran
-        .stdout
-        .find(&format!(": {text}"))
-        .filter(|_| ran.stdout.contains("told the frontend pid"))
-        .unwrap_or_else(|| panic!("the frontend was told: {}", ran.said()));
-    let after = ran
-        .stdout
-        .find("after the drain's")
-        .unwrap_or_else(|| panic!("the drain's end said: {}", ran.said()));
-    assert!(told < after, "told at the drain's start: {}", ran.said());
     let session = session_ran(w);
     assert!(
         session.stderr.contains(&format!("ctxloom: {text}")),
         "its terminal showed it: {}",
         session.said()
-    );
-}
-
-#[then(
-    "the output says the session's frontend still ran after the drain's 2s, and was asked to stop"
-)]
-fn frontend_asked_after_the_drain(w: &mut World) {
-    let ran = w.common.ran();
-    let still = ran
-        .stdout
-        .find("after the drain's 2s, still running")
-        .unwrap_or_else(|| panic!("{}", ran.said()));
-    assert!(
-        ran.stdout[still..].contains("frontends pid"),
-        "{}",
-        ran.said()
-    );
-    let asked = ran
-        .stdout
-        .find("asked the frontend pid")
-        .unwrap_or_else(|| panic!("{}", ran.said()));
-    assert!(
-        still < asked,
-        "asked once the drain had ended: {}",
-        ran.said()
     );
 }
 
@@ -7223,7 +7185,7 @@ fn engine_stopped_and_recorded(w: &mut World) {
     assert!(
         session
             .stderr
-            .contains("asked to stop by `ctxloom shutdown`: the session's engine was stopped"),
+            .contains("asked to stop by `ctxloom daemon stop`: the session's engine was stopped"),
         "{}",
         session.said()
     );
@@ -8208,32 +8170,6 @@ fn initialized_after_discover(w: &mut World) {
         Some(11),
         "{listed}"
     );
-}
-
-// ------------------------- a shutdown is done once the holds are empty
-
-#[given(expr = "a session {string} whose prompt its hook held while an older daemon served")]
-fn session_prompt_held_older(w: &mut World, harp: String) {
-    w.plant(&harp, "running");
-    holds_a_prompt(w);
-}
-
-#[given(expr = "a session {string} whose prompt is held")]
-fn session_prompt_held(w: &mut World, harp: String) {
-    // Held as a hook holds it: fired while only an older daemon served.
-    session_prompt_held_older(w, harp);
-}
-
-#[given("a session's hold has only a set-aside part")]
-fn hold_set_aside_only(w: &mut World) {
-    // The set-aside part of a session's hold (never delivered again), and
-    // no live part beside it.
-    files::mkdirs(held_dir(w));
-    files::put(
-        held_dir(w).join("5f0c7a52-1111-5111-8111-000000000001.held.corrupt-1"),
-        "not a record",
-    );
-    assert!(holds(w).is_empty(), "no live part: {:?}", holds(w));
 }
 
 #[then(expr = "the output says {string}")]

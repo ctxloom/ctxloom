@@ -270,6 +270,7 @@ impl Wiring {
             .ok_or_else(|| LibError::NoHome {
                 variable: env.flavor().home_var().to_string(),
             })?;
+        daemon::refuse_real_home(&env, &home)?;
         let wait = daemon::wait_of(&env)?;
         Ok(Wiring {
             wait,
@@ -347,7 +348,7 @@ impl Wiring {
     /// home and the temporary root.
     pub fn surroundings(&self) -> Surroundings {
         Surroundings {
-            root_env: self.env.utf8("CTXLOOM_ROOT").map(String::from),
+            root_env: self.env.utf8(run_ports::ROOT_VARIABLE).map(String::from),
             cwd: self.env.cwd().unwrap_or_else(|_| PathBuf::from(".")),
             home: self.home.clone(),
             user_home: self.user_home.clone(),
@@ -442,7 +443,7 @@ impl Wiring {
     /// home, and the daemon root, are never taken for one.
     pub fn require_project_root(&self) -> Result<(), LibError> {
         let cwd = self.env.cwd().unwrap_or_else(|_| PathBuf::from("."));
-        let named = self.env.non_empty("CTXLOOM_ROOT").is_some();
+        let named = self.env.non_empty(run_ports::ROOT_VARIABLE).is_some();
         if named
             || self.ctxloom_project().is_some()
             || config_files::git_root_above(self.fs.as_ref(), &cwd)
@@ -466,7 +467,7 @@ impl Wiring {
             data_dir: Some(self.home.clone()),
             root: self
                 .env
-                .non_empty("CTXLOOM_ROOT")
+                .non_empty(run_ports::ROOT_VARIABLE)
                 .map(PathBuf::from)
                 .or_else(|| self.ctxloom_project()),
             project_id: self

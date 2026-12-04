@@ -1,5 +1,5 @@
 //! What a drain reads and says, shared by the daemon (which times it and
-//! tells its frontends) and the CLI's `ctxloom shutdown` (which asks for it).
+//! tells its frontends) and the CLI's `ctxloom daemon stop` (which asks for it).
 
 use std::path::Path;
 use std::sync::Arc;

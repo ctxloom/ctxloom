@@ -16,16 +16,26 @@ pub(crate) fn read(
     }
     // The daemon's read (step 10a U2), `show` its listing of one ID (design
     // §3.5), the text from the message (D10).
+    let reference = if name == "show" {
+        text_arg(args, "ref")
+    } else {
+        String::new()
+    };
+    let (bundle, id) = if name == "show" {
+        server_named(&reference)
+    } else {
+        (None, String::new())
+    };
     let request = v1::ListMcpServersRequest {
-        mcp_server_id: if name == "show" {
-            server_named(&text_arg(args, "ref"))
-        } else {
-            String::new()
-        },
+        mcp_server_id: id,
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::ListMcpServersRequest::default()
     };
-    let read = cx.served.list_mcp_servers("", request);
+    let under = match bundle {
+        Some(bundle) => library_api::names::bundle_target(bundle).map_err(refused)?,
+        None => String::new(),
+    };
+    let read = cx.served.list_mcp_servers(&under, request);
     served(cx, read, out, err, false, |listed, out, _| {
         if name == "show" {
             text::mcp_show(out, &crate::read_back::mcp_show(listed))
@@ -35,13 +45,13 @@ pub(crate) fn read(
     })
 }
 
-/// The server a reference names: what follows `#mcp/` in
-/// `<bundle>#mcp/<name>`, a bare name as it is.
-fn server_named(reference: &str) -> String {
-    reference
-        .rsplit_once("#mcp/")
-        .map_or(reference, |(_, name)| name)
-        .to_string()
+/// The bundle (none for a bare name) and the server a reference names:
+/// `<bundle>#mcp/<name>`, or a bare `<name>`.
+fn server_named(reference: &str) -> (Option<&str>, String) {
+    match reference.rsplit_once("#mcp/") {
+        Some((bundle, name)) => (Some(bundle), name.to_string()),
+        None => (None, reference.to_string()),
+    }
 }
 
 pub(crate) fn write(

@@ -191,7 +191,7 @@ mod commands_run {
     use surface_ports::ForeignFiles;
 
     use super::*;
-    use crate::world::{world, World, CONFIG};
+    use crate::world::{bundles, world, world_over, World, CONFIG};
 
     struct Ran {
         exit: Result<Exit, Failure>,
@@ -210,7 +210,15 @@ mod commands_run {
     }
 
     fn go_to(line: &[&str], format: Format, out: &mut dyn Write) -> (Ran, ArgMatches) {
-        let world = world(CONFIG);
+        go_to_in(world(CONFIG), line, format, out)
+    }
+
+    fn go_to_in(
+        world: World,
+        line: &[&str],
+        format: Format,
+        out: &mut dyn Write,
+    ) -> (Ran, ArgMatches) {
         let matches = parse(line);
         let path = path_of(&matches);
         let path: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -354,6 +362,46 @@ mod commands_run {
         assert_eq!(ran.exit.unwrap(), Exit::OK);
         assert!(ran.out.contains("(none)"), "{}", ran.out);
         assert!(!ran.out.contains("Project:"), "{}", ran.out);
+    }
+
+    /// `bundles()` with `n` fragments in `demo` whose distilled form records
+    /// no digest, so each is stale and `Library::package` says so once each.
+    fn bundles_with_stale_fragments(
+        n: usize,
+    ) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
+        const NAMES: [(&str, &str, &str); 3] = [
+            ("fragments/a.md", "fragments/a.distilled.md", "A"),
+            ("fragments/b.md", "fragments/b.distilled.md", "B"),
+            ("fragments/c.md", "fragments/c.distilled.md", "C"),
+        ];
+        let mut all = bundles();
+        let demo = &mut all.iter_mut().find(|(name, _)| *name == "demo").unwrap().1;
+        for (source, distilled, body) in NAMES.iter().take(n) {
+            demo.push((source, body));
+            demo.push((distilled, "short\n"));
+        }
+        all
+    }
+
+    /// Pins that `project hooks` over three stale distilled forms says ONE
+    /// count warning, never a warning per form.
+    #[test]
+    fn project_hooks_over_three_stale_forms_says_one_count_line() {
+        let mut out = Vec::new();
+        let (ran, _) = go_to_in(
+            world_over(CONFIG, bundles_with_stale_fragments(3)),
+            &["project", "hooks"],
+            Format::Text,
+            &mut out,
+        );
+        assert_eq!(ran.exit.unwrap(), Exit::OK);
+        let warnings = ran.err.lines().filter(|l| l.contains("warning:")).count();
+        assert_eq!(warnings, 1, "{}", ran.err);
+        assert!(
+            ran.err.contains("3 distilled form(s) are stale"),
+            "{}",
+            ran.err
+        );
     }
 
     #[test]

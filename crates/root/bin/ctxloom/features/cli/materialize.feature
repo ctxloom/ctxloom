@@ -87,14 +87,15 @@ Feature: materialize — the profiles' surfaces written at rest, any subset of t
 
   Rule: The project directory is written only when asked for in so many words
 
-    Scenario: With no target, materialize warns and refuses unless --yes is given
+    Scenario: With no target, materialize previews and writes only under --yes
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
       And a profile "dev" with bundle "demo"
       When I run "ctxloom project materialize dev --engine mock"
-      Then the command fails
+      Then the command succeeds
       And the output contains "no --to given"
+      And the output reports "status" as "planned"
       And the file "MOCK_CONTEXT.md" does not exist
       When I run "ctxloom project materialize dev --engine mock --yes"
       Then the command succeeds

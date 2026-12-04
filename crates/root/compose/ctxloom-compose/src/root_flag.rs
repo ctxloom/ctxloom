@@ -12,7 +12,7 @@ use process_env::EnvSnapshot;
 
 use crate::LibError;
 
-const VARIABLE: &str = "CTXLOOM_ROOT";
+const VARIABLE: &str = run_ports::ROOT_VARIABLE;
 
 /// Set (to `1`) beside `CTXLOOM_ROOT` when `--root` names it: a root named
 /// on purpose is never given way to the working directory's repository

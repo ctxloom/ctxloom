@@ -49,7 +49,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
 
   HARPS ARE PERMANENT. A session is named by its project's harp and its
   own, `projects/{project}/sessions/{session}`, both minted once and never
-  changed; `session rename <harp> <title>` sets the free-text title shown
+  changed; `session title <harp> <title>` sets the free-text title shown
   beside it.
 
   JSON. `--format json` prints the resource the daemon answered, as its

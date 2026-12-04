@@ -289,7 +289,6 @@ impl Extension for Commands {
         nouns.push(project_noun());
         nouns.extend(sessions::nouns());
         nouns.push(crate::daemon::cli::noun());
-        nouns.push(crate::daemon::shutdown::noun());
         #[cfg(feature = "test-support")]
         nouns.push(crate::test_commands::noun());
         nouns
@@ -396,7 +395,7 @@ impl Commands {
     }
 
     /// The nouns about ctxloom's own process (the test commands, the daemon,
-    /// shutdown, the MCP server), answered before any project is looked at;
+    /// the MCP server), answered before any project is looked at;
     /// `None` for every other noun.
     fn run_host_noun(
         &self,
@@ -426,12 +425,6 @@ impl Commands {
                 catalog,
                 out,
             ));
-        }
-        if noun == crate::daemon::shutdown::NOUN {
-            let ran = Wiring::new(Arc::clone(&self.env))
-                .map_err(|e| Failure::new(e, cli_support::Exit::FAILED))
-                .and_then(|wiring| crate::daemon::shutdown::run(&wiring, &self.version, call, out));
-            return Some(ran);
         }
         let serve = call
             .matches

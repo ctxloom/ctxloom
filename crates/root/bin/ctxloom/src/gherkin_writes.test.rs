@@ -133,7 +133,7 @@ fn is_setup_write(line: &str) -> bool {
     let second = |verb: &str| words.get(1).map(String::as_str) == Some(verb);
     (first("deps") && (second("pull") || second("upgrade")))
         || first("init") && !second("prompt")
-        || first("project") && second("materialize")
+        || first("project") && (second("materialize") || second("statusline"))
         || first("session") && (second("keep") || second("title"))
 }
 
@@ -1016,6 +1016,8 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
         "ctxloom init --bare --format json",
         "ctxloom init --bare --engine claude-code",
         "ctxloom project materialize --to out --yes",
+        "ctxloom project statusline",
+        "ctxloom project statusline --undo --yes",
     ] {
         assert!(is_setup_write(line), "{line}");
         assert!(is_library_write(line), "{line}");

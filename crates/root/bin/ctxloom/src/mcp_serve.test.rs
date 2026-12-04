@@ -709,21 +709,43 @@ fn test_a_newer_sessions_call_stops_an_idle_older_daemon_and_is_answered_by_its_
 }
 
 // A session's MCP server of an OLDER version is served by the newer daemon
-// (stagnant-acid, 2026-12-03, amending OD-3, which refused it): a session
-// already running across an upgrade keeps its tools. The daemon serves on;
-// it is neither replaced nor stopped.
+// (amending OD-3, which refused it): a session already
+// running across an upgrade keeps its tools. The daemon serves on (neither
+// replaced nor stopped) and its log says it admitted an older session's MCP
+// server, naming both stamps. The tool is `context_assemble`: its request
+// carries a Caller, so the daemon's admission sees the older stamp (a
+// `session_list` request carries none and is never admitted by version).
 #[test]
 fn test_an_older_sessions_call_is_served_and_the_daemon_serves_on() {
     let world = World::new();
+    world.project.bundle("demo");
+    world.project.write(
+        ".ctxloom/content/bundles/v2/demo/fragments/golang.md",
+        "---\ndescription: when editing Go code\n---\nGO-RULES-BODY\n",
+    );
     world.seed("amber-quiet-heron", &[]);
     let me = world.session("amber-quiet-heron");
     let old = discovered(&world.project);
     let older = "v0.0.1-abcdef0";
     let mut mcp = Mcp::for_session(&world.project, &me, &[("CTXLOOM_TEST_STAMP", older)]);
-    let served = mcp.call("session_list", json!({}));
+    let served = mcp.call(
+        "context_assemble",
+        json!({"bundles": ["demo#fragments/golang"]}),
+    );
     assert_eq!(served["isError"], false, "{served}");
-    assert!(served.to_string().contains("amber-quiet-heron"), "{served}");
+    assert!(served.to_string().contains("GO-RULES-BODY"), "{served}");
     assert_eq!(discovered(&world.project).pid, old.pid, "the same daemon");
+    let log = super::files::read_bytes(world.project.home().join(".ctxloom/daemon/daemon.log"))
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
+    let said = log
+        .lines()
+        .find(|line| line.contains("admitted an older session's MCP server"))
+        .unwrap_or_else(|| panic!("the daemon's log says no older client was admitted: {log}"));
+    assert!(
+        said.contains(older) && said.contains(&old.stamp),
+        "both stamps are said: {said}"
+    );
     let (code, err) = mcp.finish();
     assert_eq!(code, 0, "{err}");
 }

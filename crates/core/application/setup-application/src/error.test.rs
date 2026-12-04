@@ -90,13 +90,6 @@ fn test_the_exit_ladder_separates_refused_from_failed_from_fatal() {
         Exit::REFUSED
     );
     assert_eq!(
-        of(SetupError::NoTarget {
-            engines: String::new(),
-            dir: String::new()
-        }),
-        Exit::REFUSED
-    );
-    assert_eq!(
         of(SetupError::UnknownEngine {
             engine: String::new(),
             known: String::new()

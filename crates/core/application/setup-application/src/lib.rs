@@ -27,7 +27,7 @@ mod owner_voice;
 
 use std::sync::Arc;
 
-use library_application::{Library, Notice};
+use library_application::Library;
 use surface_ports::{ForeignFiles, Registry, SurfaceStore};
 
 pub use config_write::ConfigWritten;
@@ -40,6 +40,9 @@ pub use error::diagnostic_samples;
 pub use error::{SetupError, EN_US};
 pub use hooks::{harp_marker, hook_skills, HookLibrary, HookSkill};
 pub use hooks_wake::{HookCarried, HookContexts};
+// The notice type `Done` carries, so a client crate can collapse its stale
+// notices without depending on library-application.
+pub use library_application::Notice;
 pub use manage::{
     BackendStatus, CheckReport, HookRow, HooksEvent, HooksList, SurfaceCurrency, UninstallReport,
 };

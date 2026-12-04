@@ -1,6 +1,6 @@
 //! A command as a client of the user's daemon (slice 2 step 6): the
 //! `daemon status|stop`, `session list|show|search` and (owner,
-//! 2026-11-12) `session remove|sweep` use cases over the `daemon-ports`
+//! 2026-11-12) `session remove` use cases over the `daemon-ports`
 //! API, never a transport.
 //!
 //! Each call reaches a daemon first (the one serving, or one started and
@@ -9,7 +9,7 @@
 //! the caller's whole environment with every request (S7). A call whose
 //! daemon could not be reached mid-call is made ONCE more, on the daemon
 //! reached again (a new one, S8); the reads are idempotent, and a write
-//! (`session remove|sweep`) carries one request id, the same on its retry,
+//! (`session remove`) carries one request id, the same on its retry,
 //! so the daemon answers one already applied with its first result.
 
 use daemon_ports::{Called, DaemonApi, Daemons};
@@ -72,7 +72,7 @@ pub trait SessionReads {
     /// project's), each with whether its events hold a transcript and its size.
     async fn list_transcripts(&self, all: bool) -> Result<v1::ListSessionsResponse, CallError>;
 
-    /// `session search`: the sessions whose words match; the internal
+    /// `session list <query>`: the sessions whose words match; the internal
     /// one-shots' too when `oneshots`, the ended too when `ended`.
     async fn search_sessions(
         &self,
@@ -105,8 +105,8 @@ pub enum Removed {
     },
 }
 
-/// The destroys a command asks of its daemon (`session remove`, `session
-/// sweep`: the `purge` build's verbs).
+/// The destroys a command asks of its daemon (`session remove`, one session or
+/// an age: the `purge` build's verb).
 #[allow(async_fn_in_trait)]
 pub trait SessionRemovals {
     /// `session remove <harp>`: this project's session removed whole or not
@@ -128,7 +128,7 @@ pub trait SessionRemovals {
         answers: Vec<v1::Answer>,
     ) -> Result<Removed, CallError>;
 
-    /// `session sweep`: this project's sessions (`all`: every project's)
+    /// `session remove --older-than`: this project's sessions (`all`: every project's)
     /// by the sweep's table, purged before `older_than` (none: the
     /// configured age); without `yes` the report.
     async fn sweep_sessions(
@@ -271,7 +271,7 @@ impl<D: Daemons> Client<D> {
         }
     }
 
-    /// `daemon stop --drain` and `ctxloom shutdown` (OD-54): ask the serving
+    /// `daemon stop --drain` and `ctxloom daemon stop` (OD-54): ask the serving
     /// daemon to hand what it hosts over to the next daemon and exit,
     /// waiting `within` for it (none: its configured `daemon.drain_timeout`);
     /// none serving, nothing. Its answer carries the drain's warning

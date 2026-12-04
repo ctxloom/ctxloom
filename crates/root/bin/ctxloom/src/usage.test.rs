@@ -103,3 +103,46 @@ fn test_help_long_form_works_at_noun_verb_and_nested_depth_hidden_verbs_included
         assert_eq!(ran.stderr, "", "{args:?}");
     }
 }
+
+// UX ruling 6: `ctxloom daemon status|stop [DURATION]` replaces `shutdown`.
+// There is no `shutdown` command; the top-level help lists `daemon`, whose
+// own help lists `status` and `stop` and none of the plumbing (`serve`,
+// `ensure`, `resolve`), which stays callable.
+#[test]
+fn test_shutdown_is_not_a_command_and_daemon_shows_only_status_and_stop() {
+    let gone = run(&["shutdown"]);
+    assert_eq!(gone.code, 48, "{}", gone.said());
+    assert!(gone.stderr.contains("unrecognized") || gone.stderr.contains("Did you mean"));
+    let top = run(&["--help"]);
+    assert_eq!(top.code, 0, "{}", top.said());
+    let verbs = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter_map(|line| line.split_whitespace().next().map(str::to_string))
+            .collect()
+    };
+    let listed = verbs(&top.stdout);
+    assert!(
+        !listed.iter().any(|word| word == "shutdown"),
+        "{}",
+        top.said()
+    );
+    assert!(listed.iter().any(|word| word == "daemon"), "{}", top.said());
+    let daemon = run(&["daemon", "--help"]);
+    assert_eq!(daemon.code, 0, "{}", daemon.said());
+    let listed = verbs(&daemon.stdout);
+    for shown in ["status", "stop"] {
+        assert!(
+            listed.iter().any(|word| word == shown),
+            "{shown}: {}",
+            daemon.said()
+        );
+    }
+    for hidden in ["serve", "ensure", "resolve"] {
+        assert!(
+            !listed.iter().any(|word| word == hidden),
+            "{hidden}: {}",
+            daemon.said()
+        );
+    }
+    assert_eq!(run(&["daemon", "resolve", "--help"]).code, 0);
+}

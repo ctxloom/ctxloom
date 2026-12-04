@@ -273,7 +273,7 @@ message Bundle {
     BASIC = 1;
     // `bundle show`.
     FULL = 2;
-    // `bundle view <bundle>`.
+    // `bundle show <bundle>#<path>` of a path no item kind serves.
     CONTENT = 3;
   }
 
@@ -340,7 +340,7 @@ message Bundle {
   repeated string profiles = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
   // OUTPUT_ONLY, FULL: hook labels.
   repeated string hooks = 25 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // OUTPUT_ONLY, CONTENT: each file of `bundle view`.
+  // OUTPUT_ONLY, CONTENT: each file of the bundle's tree that was read.
   repeated BundleFile files = 26 [(google.api.field_behavior) = OUTPUT_ONLY];
   // OUTPUT_ONLY, CONTENT: the distilled forms were asked.
   optional bool distilled = 27 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -381,7 +381,7 @@ message BundleItem {
   string path = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// One file of `bundle view <bundle>`.
+// One file of a bundle's tree, as the CONTENT read gives it.
 message BundleFile {
   // The file's path in the bundle's tree.
   string path = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -389,7 +389,8 @@ message BundleFile {
   string content = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// `bundle show <bundle>` (FULL) and `bundle view <bundle>` (CONTENT).
+// `bundle show <bundle>` (FULL) and `bundle show <bundle>#<path>` of a path
+// no item kind serves (CONTENT).
 message GetBundleRequest {
   // The Bundle to read, by its resource name.
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Bundle"];
@@ -632,11 +633,10 @@ message ExportBundleRequest {
   // The directory the bundle's tree lands in, as `<destination>/<bundle>`
   // (`DEST-DIR`); relative, below the caller's `cwd`.
   string destination = 2 [(google.api.field_behavior) = OPTIONAL];
-  // The tree's own path instead (`--output`), relative below the caller's
-  // `cwd`: additive proto extension, owner ruling 2026-11-18. Either way the
-  // tree is put in whole, never over what is there (D2's EXCEPTION: staged
-  // beside it, renamed in NOREPLACE; no intent on any stream).
-  string output = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The tree is put in whole, never over what is there (D2's EXCEPTION:
+  // staged beside it, renamed in NOREPLACE; no intent on any stream).
+  reserved 3;
+  reserved "output";
   // The client's id for this write (AIP-155), sent again unchanged on the one
   // retry (API Q13).
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
@@ -2050,8 +2050,7 @@ message Profile {
   repeated string bundles = 5 [(google.api.field_behavior) = OPTIONAL];
   // FULL.
   map<string, string> variables = 6 [(google.api.field_behavior) = OPTIONAL];
-  // Fragment names it leaves out of what its bundles give
-  // (`--exclude-fragment`).
+  // Fragment names it leaves out of what its bundles give (`--mask`).
   repeated string exclude_fragments = 7 [(google.api.field_behavior) = OPTIONAL];
   // was: exclude_mcp.
   repeated string exclude_mcp_servers = 8 [(google.api.field_behavior) = OPTIONAL];
@@ -2259,9 +2258,9 @@ message UpdateProfileRequest {
   repeated string add_bundles = 5 [(google.api.field_behavior) = OPTIONAL];
   // The bundles taken out (`--remove-bundle`).
   repeated string remove_bundles = 6 [(google.api.field_behavior) = OPTIONAL];
-  // The fragments it leaves out (`--exclude-fragment`).
+  // The fragments it leaves out (`--mask`).
   repeated string exclude_fragments = 7 [(google.api.field_behavior) = OPTIONAL];
-  // The fragments no longer left out (`--include-fragment`).
+  // The fragments no longer left out (`--unmask`).
   repeated string include_fragments = 8 [(google.api.field_behavior) = OPTIONAL];
   // The MCP servers it leaves out (`--exclude-mcp`).
   repeated string exclude_mcp_servers = 9 [(google.api.field_behavior) = OPTIONAL];
@@ -4361,10 +4360,11 @@ message MaterializeRequest {
   // The profile set; none, the default agent's.
   repeated string profiles = 2 [(google.api.field_behavior) = OPTIONAL];
   // Where, as the caller named it (relative to its `cwd`); empty, the
-  // project's directory, which needs `yes`.
+  // project's directory, which is written only with `yes` and otherwise
+  // previewed.
   string target = 3 [(google.api.field_behavior) = OPTIONAL];
   bool yes = 4 [(google.api.field_behavior) = OPTIONAL];
-  // The engines (`--backend`); none, the configured ones.
+  // The engines (`--engine`); none, the configured ones.
   repeated string backends = 5 [(google.api.field_behavior) = OPTIONAL];
   // The kinds, each `KIND[:DEST]` as given (`DEST` for context alone); none,
   // every kind.
@@ -4810,14 +4810,14 @@ message LibraryNoBundlesDir {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
-// `library-application-view-path`: A `bundle view` path that is not `<kind>/<name>`.
+// `library-application-view-path`: A `bundle show` path that is not `<kind>/<name>`.
 message LibraryViewPath {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // `cause`, as the diagnostic says it.
   Cause cause = 1;
 }
 
-// `library-application-view-missing`: An item a `bundle view` path names that the bundle lacks.
+// `library-application-view-missing`: An item a `bundle show` path names that the bundle lacks.
 message LibraryViewMissing {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   // `kind`, as the diagnostic says it.

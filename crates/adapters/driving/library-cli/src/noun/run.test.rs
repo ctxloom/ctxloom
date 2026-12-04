@@ -22,10 +22,6 @@ mod read {
             serde_json::json!(["projects/calm-otter/bundles/project/profiles/dev"])
         );
         assert_eq!(
-            json_of(&["run", "--dry-run", "--prompt", "pp", "hello"])["prompt"],
-            "pp"
-        );
-        assert_eq!(
             json_of(&["run", "--dry-run", "--command", "review"])["prompt"],
             "REVIEW-BODY\n"
         );

@@ -403,7 +403,7 @@ fn the_shared_round_says_the_daemons_home_is_gone_once_it_is_removed() {
 }
 
 // Owner, 2026-11-15: a drain's period is the one its request asked
-// (`ctxloom shutdown <duration>`), else the home config's (read again each
+// (`ctxloom daemon stop <duration>`), else the home config's (read again each
 // time, so a change while it drains is the drain's), else the default; the
 // hand-over's warning says the same.
 #[test]
@@ -497,7 +497,7 @@ fn a_later_drain_never_lengthens_the_running_one() {
     assert_eq!(shared.drain_period(t0), secs(300));
 }
 
-// A drain with no period, then `now` at 1m (`ctxloom shutdown now`, a stop's
+// A drain with no period, then `now` at 1m (`ctxloom daemon stop now`, a stop's
 // drain(ZERO)): ends at that moment, and a later longer ask brings nothing
 // back.
 #[test]
@@ -1296,5 +1296,22 @@ fn start_up_removes_orphan_seal_key_temps_and_says_how_many() {
     assert!(
         quiet.lock().unwrap().is_empty(),
         "nothing to sweep, nothing said"
+    );
+}
+
+// A plain stop is accepted only while the daemon hosts nothing, but a run can
+// be hosted between that check and the loop taking the stop (the round's
+// stop is taken before its tick hosts a launch). The loop ends what it then
+// hosts, or the daemon would outlive its stop for as long as that run lives.
+#[test]
+fn a_stop_taken_while_runs_are_hosted_ends_them_whether_or_not_it_asked() {
+    assert!(super::ends_hosted(true, 0), "asked to end what it hosts");
+    assert!(
+        super::ends_hosted(false, 1),
+        "a run admitted after the stop was accepted"
+    );
+    assert!(
+        !super::ends_hosted(false, 0),
+        "nothing hosted, nothing to end"
     );
 }

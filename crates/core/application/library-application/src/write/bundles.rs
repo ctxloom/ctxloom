@@ -53,9 +53,8 @@ impl Library {
         flags: &Flags,
         name: &str,
         dest_dir: &str,
-        output: &str,
     ) -> Outcome<BundleExported> {
-        self.run(flags, |p| p.bundle_export(name, dest_dir, output))
+        self.run(flags, |p| p.bundle_export(name, dest_dir))
     }
 
     /// A local `bundle move <name> --to <dir>` (step 10b U9, QUESTIONS
@@ -291,22 +290,13 @@ impl Project {
         }))
     }
 
-    fn bundle_export(
-        &self,
-        name: &str,
-        dest_dir: &str,
-        output: &str,
-    ) -> Result<BundleExported, AppError> {
-        if output.is_empty() && dest_dir.is_empty() {
+    fn bundle_export(&self, name: &str, dest_dir: &str) -> Result<BundleExported, AppError> {
+        if dest_dir.is_empty() {
             return Err(WriteError::ExportNeedsDest {}.into());
         }
         let ports = self.write_ports()?;
         let entry = self.bundle(name)?;
-        let dest = if output.is_empty() {
-            format!("{}/{}", dest_dir.trim_end_matches('/'), entry.name)
-        } else {
-            output.to_string()
-        };
+        let dest = format!("{}/{}", dest_dir.trim_end_matches('/'), entry.name);
         if ports.user.exists(&dest).map_err(AppError::Cause)? {
             return Err(WriteError::ExportDestinationExists { path: dest }.into());
         }

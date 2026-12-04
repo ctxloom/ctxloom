@@ -4,15 +4,18 @@
 # stops the home's daemon with a PLAIN `ctxloom daemon stop`, and this script
 # confirms the old daemon PROCESS exited before it reports success.
 #
-# A plain stop never ends what the daemon hosts, and it leaves every
+# A plain stop is REFUSED while the daemon hosts runs, and it leaves every
 # frontend (a user's live terminal session) running: the next daemon adopts
 # their leases. So an install never stops a session, and a daemon that hosts
 # children is not stopped at all: the install is refused, naming them, and
-# the installed binary stays.
+# the installed binary stays. (A run hosted between that check and the
+# daemon's loop taking the stop is ended by the loop, so the stop is never
+# outlived; that window is the only way a plain stop ends what is hosted.)
 #
 #   exit 0: install. No daemon served, or it stopped and its process exited;
-#   exit 1: do not install. The daemon hosts children, could not be asked,
-#           or its process outlived the stop; said with a FAIL line.
+#   exit 1: do not install. The daemon hosts runs, does not answer its
+#           health check (stalled), could not be asked, or its process
+#           outlived the stop; said with a FAIL line.
 #
 # Usage: install-shutdown.sh <built binary> <ctxloom home>
 # INSTALL_STOP_WAIT: seconds to wait for the process to exit (default 60).
@@ -44,7 +47,7 @@ ctxloom daemon stop --format text | sed 's/^/ok   daemon stop: /'
 rc=${PIPESTATUS[0]}
 if [ "$rc" != 0 ]; then
     echo "FAIL install: the ctxloom daemon (pid $pid) was not stopped (exit $rc, said above); the installed binary is not replaced" >&2
-    echo "  fix: a daemon that hosts children is never stopped by an install: end or hand over what it hosts (\`ctxloom daemon status\` names it), then install again" >&2
+    echo "  fix: the error above says why. A daemon that hosts runs (children or one-shots) is never stopped by an install: end or hand over what it hosts (\`ctxloom daemon status\` names it). A daemon that does not answer its health check is stopped as that error says. Then install again" >&2
     exit 1
 fi
 

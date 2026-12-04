@@ -707,7 +707,6 @@ mod export_asked {
         ]);
         assert_eq!(under, "/bundles/demo");
         assert_eq!(asked.destination, "exported");
-        assert!(asked.output.is_empty(), "no verb names an exact path");
         assert!(!asked.validate_only);
         assert_eq!(asked.caller_globals().cloned(), degraded());
     }

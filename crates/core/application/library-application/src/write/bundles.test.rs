@@ -476,7 +476,7 @@ fn test_export_copies_the_whole_tree_under_the_bundles_own_name() {
     }
     .fixture();
     let done = library
-        .bundle_export(&plain(), "demo", "exported", "")
+        .bundle_export(&plain(), "demo", "exported")
         .result
         .unwrap();
     assert_eq!(done.status, "exported");
@@ -522,7 +522,7 @@ fn test_an_export_makes_executable_what_the_sidecar_declares_and_nothing_else() 
     }
     .fixture();
     library
-        .bundle_export(&plain(), "demo", "exported", "")
+        .bundle_export(&plain(), "demo", "exported")
         .result
         .unwrap();
     assert!(mem.user_file("exported/demo/skills/s/run.sh").unwrap().1);
@@ -560,28 +560,10 @@ fn test_an_import_makes_executable_what_its_sidecar_declares_and_nothing_else() 
 }
 
 #[test]
-fn test_export_with_an_output_path_names_the_tree_outright() {
-    let (library, mem) = world();
-    let done = library
-        .bundle_export(&plain(), "demo", "", "handoff")
-        .result
-        .unwrap();
-    assert_eq!(done.dest, "handoff");
-    assert!(mem.user_text("handoff/bundle.yaml").is_some());
-    assert!(mem.user_text("handoff/demo/bundle.yaml").is_none());
-    // The output wins over a destination directory.
-    let both = library
-        .bundle_export(&plain(), "demo", "ignored", "handoff2")
-        .result
-        .unwrap();
-    assert_eq!(both.dest, "handoff2");
-}
-
-#[test]
 fn test_export_needs_a_destination_and_a_bundle() {
     let (library, mem) = world();
-    assert!(err(library.bundle_export(&plain(), "demo", "", "")).contains("ExportNeedsDest"));
-    assert!(err(library.bundle_export(&plain(), "nosuch", "out", "")).contains("BundleNotFound"));
+    assert!(err(library.bundle_export(&plain(), "demo", "")).contains("ExportNeedsDest"));
+    assert!(err(library.bundle_export(&plain(), "nosuch", "out")).contains("BundleNotFound"));
     assert!(mem.user_paths().is_empty());
 }
 

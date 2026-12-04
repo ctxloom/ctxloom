@@ -581,7 +581,13 @@ pub(crate) fn answer<T>(
     err: &mut dyn Write,
     write: impl FnOnce(T, &mut dyn Write, &mut Vec<String>) -> io::Result<Exit>,
 ) -> Result<Exit, Failure> {
-    say_notices(&outcome.notices, PROG, cx.format, cx.catalog, err);
+    say_notices(
+        &Notice::collapse_stale(outcome.notices),
+        PROG,
+        cx.format,
+        cx.catalog,
+        err,
+    );
     let value = outcome.result.map_err(failed)?;
     let mut inert = Vec::new();
     let code = write(value, out, &mut inert).map_err(output_failure)?;

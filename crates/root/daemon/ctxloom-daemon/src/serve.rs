@@ -112,7 +112,7 @@ fn instance(files: &DaemonFiles) -> Result<Instance, Unserved> {
 
 #[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
 /// Run the daemon in this process until it exits: the instance held, served,
-/// advertised, swept, then ticking. `say` is its log.
+/// advertised at bind, swept (not ready until then), then ticking. `say` is its log.
 pub(crate) fn serve(
     fs: Arc<dyn Fs>,
     place: Place,
@@ -197,10 +197,9 @@ pub(crate) fn serve(
         };
         let endpoint = own.endpoint.clone();
         said(&say, &format!("serving at {endpoint}"));
-        let health = watching_health(&shared.heartbeat, &listener, pace);
-        // Under test-support, held while `test-hold-at` names `serving`.
-        #[cfg(feature = "test-support")]
-        files.hold_at("serving");
+        let health = watching_health(&shared.heartbeat, &listener, stale_bound(&files, pace));
+        let readiness = Readiness::of(&listener);
+        held_at(&files, "serving", &say);
         let scheduler = scheduler_over(&core, &kept, (pace, &files), &say);
         // A SIGTERM is a drain (owner, 2026-11-15), a second one the plain
         // stop (`--even-if-live`); heard for the daemon's life.
@@ -209,12 +208,17 @@ pub(crate) fn serve(
             &core,
             (&files, &own, &held),
             (pace, &shared, &terminals, lifeline.as_ref()),
-            &say,
+            (&say, &readiness),
         )
         .await;
+        // Whatever ended the loop (an idle exit, its home gone), it is not
+        // ready from here on, before its liveness goes with its listener.
+        readiness.leaving().await;
         stop_watching_health(health).await;
         lifelong_ended(terminated, scheduler, &say).await;
         files.withdraw_own(&own);
+        // The advertisement is gone and the instance lock still held.
+        held_at(&files, "withdrawn", &say);
         // Every holder of the store let go before the close (ruling 131):
         // the launcher (its edge and its folds), the edge, the listener's
         // connection and stream tasks (its stop returns once every copy of
@@ -291,15 +295,77 @@ async fn store_closed(
     }
 }
 
+/// The daemon API's readiness: the health service named by the generated
+/// service's own constant (`ctxloom.v1.Ctxloom`), beside liveness (`""`).
+/// NOT_SERVING from bind until the start-up is done, SERVING after, and
+/// NOT_SERVING again from the moment the daemon takes a plain stop or the
+/// loop ends (its idle exit), so a client always reads NOT_SERVING as "wait
+/// and try again": a daemon that then exits is seen as gone and the client
+/// that waited on it starts the next one, whether or not it spawned the one it
+/// found (owner, 2026-12-03: one readiness signal, no separate "leaving").
+/// A drain does not flip it: see `run`.
+#[derive(Clone)]
+struct Readiness(Arc<dyn Fn(hook_listener::HealthStatus) -> ReportFuture + Send + Sync>);
+
+/// What a [`Readiness`] report returns.
+type ReportFuture = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
+impl Readiness {
+    /// The readiness of `listener`'s health service.
+    fn of(listener: &HookListener) -> Readiness {
+        let health = listener.health();
+        Readiness::reporting(move |status| {
+            let health = health.clone();
+            Box::pin(async move {
+                health
+                    .set(daemon_proto::service::ctxloom_server::SERVICE_NAME, status)
+                    .await;
+            })
+        })
+    }
+
+    /// A readiness that tells `report` each status (the loop driven without a
+    /// listener, by a test, records them).
+    fn reporting(
+        report: impl Fn(hook_listener::HealthStatus) -> ReportFuture + Send + Sync + 'static,
+    ) -> Readiness {
+        Readiness(Arc::new(report))
+    }
+
+    /// The readiness of `listener`, registered NOT_SERVING: made the moment
+    /// it is bound, before the discovery file names it, so no client finds
+    /// it unregistered.
+    async fn registered_on(listener: &HookListener) -> Readiness {
+        let readiness = Readiness::of(listener);
+        readiness.warming().await;
+        readiness
+    }
+
+    async fn warming(&self) {
+        (self.0)(hook_listener::HealthStatus::NotServing).await;
+    }
+
+    async fn ready(&self) {
+        (self.0)(hook_listener::HealthStatus::Serving).await;
+    }
+
+    async fn leaving(&self) {
+        (self.0)(hook_listener::HealthStatus::NotServing).await;
+    }
+}
+
 /// `grpc.health.v1` says SERVING only while the loop makes progress
 /// (heartbeat.rs): watched on the runtime's own workers.
 fn watching_health(
     heartbeat: &Arc<heartbeat::Heartbeat>,
     listener: &HookListener,
-    pace: Pace,
+    bound: Duration,
 ) -> tokio::task::JoinHandle<()> {
     let health = listener.health();
-    tokio::spawn(health_watch(Arc::clone(heartbeat), pace, move |status| {
+    // The heartbeat was made with `Shared`, before a start-up that may outlast
+    // `bound`: beaten here, so the watch's first look is not of a stale beat.
+    heartbeat.beat();
+    tokio::spawn(health_watch(Arc::clone(heartbeat), bound, move |status| {
         let health = health.clone();
         async move { health.set("", status).await }
     }))
@@ -314,18 +380,27 @@ async fn stop_watching_health(watch: tokio::task::JoinHandle<()>) {
 /// Tell `report` (the listener's health service) whether the loop beats:
 /// SERVING while its beat is younger than [`heartbeat::stale_after`] of the
 /// daemon's poll.
-async fn health_watch<F, Fut>(heartbeat: Arc<heartbeat::Heartbeat>, pace: Pace, report: F)
+async fn health_watch<F, Fut>(heartbeat: Arc<heartbeat::Heartbeat>, bound: Duration, report: F)
 where
     F: Fn(hook_listener::HealthStatus) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
-    heartbeat::watch(
-        &heartbeat,
-        heartbeat::stale_after(pace.poll),
-        heartbeat::LOOK_EVERY,
-        report,
-    )
-    .await;
+    heartbeat::watch(&heartbeat, bound, heartbeat::LOOK_EVERY, report).await;
+}
+
+/// How old the loop's beat may grow before liveness is NOT_SERVING: the
+/// heartbeat's bound over the daemon's poll; under test-support, the
+/// switch's while it is there.
+#[cfg(feature = "test-support")]
+fn stale_bound(files: &DaemonFiles, pace: Pace) -> Duration {
+    files
+        .stale_after_override()
+        .unwrap_or_else(|| heartbeat::stale_after(pace.poll))
+}
+
+#[cfg(not(feature = "test-support"))]
+fn stale_bound(_: &DaemonFiles, pace: Pace) -> Duration {
+    heartbeat::stale_after(pace.poll)
 }
 
 /// How long the daemon's exit waits for its runtime's blocking tasks.
@@ -841,13 +916,8 @@ async fn start(
     )
     .await
     .map_err(|e| code(&e))?;
-    let endpoint = match run_ports::endpoint_url("127.0.0.1", listener.local_addr().port()) {
-        Ok(endpoint) => endpoint,
-        Err(e) => {
-            let _ = listener.stop().await;
-            return Err(code(&e));
-        }
-    };
+    let readiness = Readiness::registered_on(&listener).await;
+    let (listener, endpoint) = endpoint_of(listener).await?;
     shared.serving_at(&endpoint);
     let launcher = launcher(
         fs,
@@ -865,12 +935,7 @@ async fn start(
     let launcher = timed(launcher, pace)
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
-        .flushing_at_start(Arc::new(super::flush::StartFlush {
-            fs: Arc::clone(fs),
-            home: home.to_path_buf(),
-            edge: Arc::clone(&edge),
-            stamp: stamp.clone(),
-        }));
+        .flushing_at_start(start_flush(fs, home, &edge, &stamp));
     let own = Discovery {
         stamp,
         pid: std::process::id(),
@@ -879,13 +944,48 @@ async fn start(
         bearer,
         home: home.display().to_string(),
     };
-    match swept_and_advertised(launcher, core, (files, shared.as_ref()), &own, say).await {
+    match advertised_and_swept(
+        launcher,
+        core,
+        (files, shared.as_ref()),
+        (&own, &readiness),
+        say,
+    )
+    .await
+    {
         Ok(launcher) => Ok((listener, launcher, own)),
         Err(detail) => {
             let _ = listener.stop().await;
             Err(detail)
         }
     }
+}
+
+/// `listener` and the URL it is reached at; it is stopped when it has none.
+async fn endpoint_of(listener: HookListener) -> Result<(HookListener, String), String> {
+    match run_ports::endpoint_url("127.0.0.1", listener.local_addr().port()) {
+        Ok(endpoint) => Ok((listener, endpoint)),
+        Err(e) => {
+            let _ = listener.stop().await;
+            Err(coded_diagnostic::Diagnostic::code(&e).to_string())
+        }
+    }
+}
+
+/// The delivery of the holds a judged run's session left, at the daemon's
+/// start.
+fn start_flush(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    edge: &Arc<CoreEdge>,
+    stamp: &str,
+) -> Arc<super::flush::StartFlush<CoreEdge>> {
+    Arc::new(super::flush::StartFlush {
+        fs: Arc::clone(fs),
+        home: home.to_path_buf(),
+        edge: Arc::clone(edge),
+        stamp: stamp.to_string(),
+    })
 }
 
 /// The daemon's engines, as a live session's re-assembled context is
@@ -898,29 +998,34 @@ impl daemon_api::Deliveries for EngineDeliveries {
     }
 }
 
-/// The launcher's first step (T18), before the daemon is advertised: the
-/// runs other processes, and a killed daemon, left are swept (their
-/// checkouts let go, OD-19), so the first command that finds it finds the
-/// record whole; then `own` is published. A start-up that failed (its
-/// catch-up or its sweep) still publishes it (owner ruling OD-52), loud:
-/// the log says so and `shared` keeps why, which `GetDaemon` answers as a
-/// warning and every command that reaches it says. On a failure to
-/// publish, the launcher is let go and why is answered.
-async fn swept_and_advertised(
+/// The daemon advertised the moment it is bound (`own` published, so a
+/// client finds a warming daemon and waits for its readiness instead of
+/// starting another), then the launcher's first step (T18): the runs other
+/// processes, and a killed daemon, left are swept (their checkouts let go,
+/// OD-19) and its read models caught up. A start-up that failed (its
+/// catch-up or its sweep) is still served (owner ruling OD-52), loud: the
+/// log says so and `shared` keeps why, which `GetDaemon` answers as a
+/// warning and every command that reaches it says. On a failure to publish,
+/// the launcher is let go and why is answered.
+async fn advertised_and_swept(
     mut launcher: Daemon<CoreEdge>,
     core: &InProcessCore<SqliteStore>,
     (files, shared): (&DaemonFiles, &Shared),
-    own: &Discovery,
+    (own, readiness): (&Discovery, &Readiness),
     say: &Say,
 ) -> Result<Daemon<CoreEdge>, String> {
-    if let Err(detail) = started_up(&mut launcher, core, files).await {
-        said(say, &incomplete_line(&detail));
-        shared.start_up_failed_with(Some(detail));
-    }
     if let Err(e) = files.publish(own) {
         drop(launcher);
         return Err(format!("the discovery file cannot be written: {e}"));
     }
+    // Under test-support, held while `test-hold-at` names `warming`.
+    #[cfg(feature = "test-support")]
+    files.hold_at("warming");
+    if let Err(detail) = started_up(&mut launcher, core, files).await {
+        said(say, &incomplete_line(&detail));
+        shared.start_up_failed_with(Some(detail));
+    }
+    readiness.ready().await;
     Ok(launcher)
 }
 
@@ -1440,9 +1545,9 @@ fn launcher(
 
 /// How long past its drain's time a draining daemon that hosts nothing
 /// still stays for the live frontends of its home ([`stays_for`]): a
-/// frontend asked to stop then (by `ctxloom shutdown`, or by itself at its
-/// notice's `stop_at`) stops its TUI within its grace and reports its end
-/// (`shutdown`'s `FRONTENDS_WAIT`, 20 s), with a margin.
+/// frontend asked to stop then (by the drain's end, or by itself at its
+/// notice's `stop_at`) stops its TUI within its grace (20 s) and reports its
+/// end, with a margin.
 const FRONTENDS_GRACE: Duration = Duration::from_secs(30);
 
 /// Whether a draining daemon that hosts nothing still stays (owner ruling,
@@ -1460,6 +1565,15 @@ fn stays_for(live: &[u32], within: bool, plain: bool) -> bool {
 /// prepared for a frontend.
 fn keeps_running(busy: bool, children: usize, terminals: usize) -> bool {
     busy || children > 0 || terminals > 0
+}
+
+/// Whether a stop taken ends what the launcher hosts: when it was asked to
+/// (`end_hosted`), or when it hosts anything at all. The plain stop was
+/// accepted because the daemon hosted nothing, but that was read from the
+/// last round's snapshot: a run hosted since would otherwise keep the daemon
+/// alive for as long as it lives, past a stop already answered.
+fn ends_hosted(end_hosted: bool, hosting: usize) -> bool {
+    end_hosted || hosting > 0
 }
 
 /// Whether the loop is to begin handing over now: it was asked to drain
@@ -1483,7 +1597,7 @@ async fn run<E: run_ports::Edge + 'static>(
         &daemon_application::Terminals,
         &Lifeline,
     ),
-    say: &Say,
+    (say, readiness): (&Say, &Readiness),
 ) -> Result<(), String> {
     let mut quiet_since = Instant::now();
     // Asked to stop through its API (`StopDaemon`): drain, its hosted
@@ -1492,6 +1606,7 @@ async fn run<E: run_ports::Edge + 'static>(
     let mut stopping = false;
     let mut handing_over = false;
     let mut staying = Staying::new();
+    let mut leaving = false;
     loop {
         shared.tell(
             launcher.hosted_runs(),
@@ -1511,10 +1626,10 @@ async fn run<E: run_ports::Edge + 'static>(
             }
         }
         // Under test-support, a daemon told to be deaf takes a stop and a
-        // drain and ignores them (`ctxloom shutdown`'s what-will-not-stop).
+        // drain and ignores them (`ctxloom daemon stop`'s what-will-not-stop).
         let deaf = deaf_to_stop(files);
         if let Some(end_hosted) = shared.take_stop().filter(|_| !deaf) {
-            if end_hosted {
+            if ends_hosted(end_hosted, launcher.hosting()) {
                 said(say, "asked to stop even if live: ending what it hosts");
                 launcher.end_all().await;
             }
@@ -1529,8 +1644,8 @@ async fn run<E: run_ports::Edge + 'static>(
             stopping = true;
             staying.plain = true;
         }
-        // Asked to drain (`daemon stop --drain`, `ctxloom shutdown`, a
-        // SIGTERM; OD-54): it hands what it hosts over to the next daemon,
+        // Asked to drain (`daemon stop --drain`, `ctxloom daemon stop <duration>`,
+        // a SIGTERM; OD-54): it hands what it hosts over to the next daemon,
         // and exits once it hosts nothing.
         if drain_begins(
             handing_over,
@@ -1547,6 +1662,16 @@ async fn run<E: run_ports::Edge + 'static>(
         }
         if handing_over {
             staying.drain_round(shared, launcher, say).await;
+        }
+        // From the round that takes a plain stop (or finds its test gone),
+        // it is not ready: clients wait for its successor. A DRAIN does not
+        // flip it yet: a draining daemon stays for its frontends' last
+        // reports (owner, 2026-11-16), which a client that waits for
+        // readiness cannot deliver, so the run would be left orphaned.
+        if staying.plain && !leaving {
+            leaving = true;
+            readiness.leaving().await;
+            held_at(files, "leaving", say);
         }
         let draining = stopping;
         // A drain's daemon stays for the live frontends of its home (owner
@@ -1614,6 +1739,18 @@ async fn run<E: run_ports::Edge + 'static>(
         let _ = tokio::time::timeout(pace.poll, either(commit, shared.wake.notified())).await;
     }
 }
+
+/// Under test-support, held while `test-hold-at` names `point`.
+#[cfg(feature = "test-support")]
+fn held_at(files: &DaemonFiles, point: &str, say: &Say) {
+    if files.is_held_at(point) {
+        said(say, &format!("test-hold-at: held at {point}"));
+    }
+    files.hold_at(point);
+}
+
+#[cfg(not(feature = "test-support"))]
+fn held_at(_: &DaemonFiles, _: &str, _: &Say) {}
 
 /// The idle limit of this round: the pace's; under test-support, the
 /// switch's while it is there (`test-idle-seconds`).
@@ -1844,7 +1981,7 @@ struct Round {
     /// When the drain was first asked.
     drain_at: Option<Instant>,
     /// The drain's deadline: the earliest of the "now + DURATION" its
-    /// requests made (`ctxloom shutdown <duration>`, owner 2026-12-03). None
+    /// requests made (`ctxloom daemon stop <duration>`, owner 2026-12-03). None
     /// while no request named one: the configured period from its start.
     drain_ends: Option<Instant>,
 }

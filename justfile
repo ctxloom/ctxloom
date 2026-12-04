@@ -210,10 +210,12 @@ _extract-plain-binary log rc:
 # Idempotent: a file already as it should be is left alone and said so. One
 # line per action. One ctxloom version runs at a time (owner, OD-62): the
 # changed binary is put BESIDE the installed one, the NEW binary stops the
-# home's daemon with a PLAIN `ctxloom daemon stop` (it ends nothing the daemon
-# hosts and leaves every frontend, a live session, running: the next daemon
-# adopts their leases), the old daemon's process is confirmed exited, and
-# only then is the new binary renamed into place (atomic). A daemon that
+# home's daemon with a PLAIN `ctxloom daemon stop` (refused while the daemon
+# hosts runs, and it leaves every frontend, a live session, running: the next
+# daemon adopts their leases), the old daemon's process is confirmed exited, and
+# only then is the new binary renamed into place (atomic) and its own
+# daemon started (`daemon ensure`: it replaces an idle older daemon that a
+# surviving session started in between). A daemon that
 # hosts children is not stopped: the install is refused, naming them, and the
 # installed binary stays (scripts/install-shutdown.sh, its self-test in
 # `just selftest`).
@@ -253,6 +255,12 @@ install:
         }
         mv -f "$program.new" "$program"
         echo "ok   installed $program"
+        # A session's MCP server that outlived the stop may have started the
+        # OLD binary's daemon since: the new binary's `daemon ensure` replaces
+        # an idle older daemon and starts its own. Not started, the next
+        # ctxloom call starts it.
+        CTXLOOM_DATA_DIR="$HOME/.ctxloom" "$program" daemon ensure --format text | sed 's/^/ok   daemon ensure: /' ||
+            echo "warn the new ctxloom daemon was not started (\`ctxloom daemon ensure\` said above)" >&2
     fi
     text='#!/bin/sh
     export CTXLOOM_DATA_DIR="$HOME/.ctxloom"
@@ -321,11 +329,18 @@ install-windows:
             rm -f "$program.new"
             exit 1
         }
-        rm -f "$program.old" 2>/dev/null || true
-        [ -e "$program" ] && mv -f "$program" "$program.old"
+        # Surviving ctxloom processes keep running the moved-aside exe, so an
+        # aside is named uniquely (the next install cannot move a second exe
+        # over one still in use) and older asides are swept when they can be.
+        aside="$program.old.$(date +%s)"
+        [ -e "$program" ] && mv -f "$program" "$aside"
         mv -f "$program.new" "$program"
-        rm -f "$program.old" 2>/dev/null || true
+        for old in "$program".old.*; do
+            [ "$old" = "$aside" ] || rm -f "$old" 2>/dev/null || true
+        done
         echo "ok   installed $program"
+        CTXLOOM_DATA_DIR="$USERPROFILE\\.ctxloom" "$program" daemon ensure --format text | sed 's/^/ok   daemon ensure: /' ||
+            echo "warn the new ctxloom daemon was not started (\`ctxloom daemon ensure\` said above)" >&2
     fi
     # The user's own variables, as the registry holds them (not this shell's,
     # which an enclosing session may have set). MSYS2_ARG_CONV_EXCL keeps Git

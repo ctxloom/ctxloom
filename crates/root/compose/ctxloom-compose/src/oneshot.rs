@@ -443,6 +443,54 @@ impl RunService for OneShots<'_> {
     }
 }
 
+/// What a run's frontend settles before it starts a runtime of its own (the
+/// resolution blocks on one): the project root required, the project
+/// resolved and named by the daemon, and the request's names made the text
+/// they stand for ([`named_in`]). The parent and the named request.
+pub(crate) fn prepared(
+    wiring: &Wiring,
+    stamp: &str,
+    request: &OneShot,
+) -> Result<(String, OneShot), Box<RunError>> {
+    wiring.require_project_root().map_err(|e| {
+        Box::new(failed(cli_support::Failure::new(
+            e,
+            cli_support::Exit::REFUSED,
+        )))
+    })?;
+    let parent = crate::daemon::library_parent(wiring, stamp, crate::Minting::AtRoot)
+        .map_err(|failure| Box::new(failed(failure)))?;
+    let request = named_in(&parent, request)?;
+    Ok((parent, request))
+}
+
+/// The ask the daemon is given to start a run: where it is asked from, the
+/// environment it is asked in, and what is asked.
+pub(crate) fn asked_of(
+    wiring: &Wiring,
+    stamp: &str,
+    flags: &Flags,
+    (parent, request): (String, OneShot),
+) -> run_application::client::Asked {
+    run_application::client::Asked {
+        parent,
+        cwd: wiring
+            .env()
+            .cwd()
+            .map(|cwd| cwd.display().to_string())
+            .unwrap_or_default(),
+        env: wiring.env().vars_utf8().into_iter().collect(),
+        flags: flags.clone(),
+        request,
+        request_id: crate::daemon::request_id(),
+        client: crate::daemon::calling_client(
+            wiring.env(),
+            daemon_proto::v1::client::Kind::Cli,
+            stamp,
+        ),
+    }
+}
+
 /// `run --one-shot` as the daemon's client (U4, T7): its project resolved
 /// and named by the daemon (its id minted at its root where nothing has),
 /// the daemon reached (started if none serves, S16), the run created and
@@ -459,20 +507,8 @@ pub fn client_one_shot(
         result: Err(error),
         notices: Vec::new(),
     };
-    if let Err(e) = wiring.require_project_root() {
-        return refused(failed(cli_support::Failure::new(
-            e,
-            cli_support::Exit::REFUSED,
-        )));
-    }
-    // Resolved before the run's runtime starts: the resolution blocks on a
-    // runtime of its own.
-    let parent = match crate::daemon::library_parent(wiring, stamp, crate::Minting::AtRoot) {
-        Ok(parent) => parent,
-        Err(failure) => return refused(failed(failure)),
-    };
-    let request = &match named_in(&parent, request) {
-        Ok(request) => request,
+    let prepared = match prepared(wiring, stamp, request) {
+        Ok(prepared) => prepared,
         Err(error) => return refused(*error),
     };
     let runtime = match tokio::runtime::Builder::new_current_thread()
@@ -487,23 +523,7 @@ pub fn client_one_shot(
             Ok(api) => api,
             Err(unreached) => return refused(RunError::Unreached(unreached)),
         };
-        let asked = run_application::client::Asked {
-            parent,
-            cwd: wiring
-                .env()
-                .cwd()
-                .map(|cwd| cwd.display().to_string())
-                .unwrap_or_default(),
-            env: wiring.env().vars_utf8().into_iter().collect(),
-            flags: flags.clone(),
-            request: request.clone(),
-            request_id: crate::daemon::request_id(),
-            client: crate::daemon::calling_client(
-                wiring.env(),
-                daemon_proto::v1::client::Kind::Cli,
-                stamp,
-            ),
-        };
+        let asked = asked_of(wiring, stamp, flags, prepared);
         let (heard, hearing, unheard) = heard_stops(wiring);
         let mut done = run_application::client::one_shot(&api, &asked, heard).await;
         if let Some(hearing) = hearing {

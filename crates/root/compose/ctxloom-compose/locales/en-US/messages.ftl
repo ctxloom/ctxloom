@@ -1,6 +1,8 @@
 # Messages for the crate's errors. Each id is an error's code, which begins
 # with the crate's name; the variables are its args.
 
+ctxloom-compose-real-home-in-test = a test build refuses the real account's ctxloom home { $home }: a test must name a temporary home
+ctxloom-compose-real-home-in-test-fix = point CTXLOOM_DATA_DIR (or HOME) at a temporary directory
 ctxloom-compose-no-home = there is no home directory: { $variable } is not set, nor is CTXLOOM_DATA_DIR
 ctxloom-compose-bare-root = { $flag } names the project's directory: a bare { $flag } names none
 ctxloom-compose-bare-root-fix = pass --root=<dir>, or set CTXLOOM_ROOT; the account's home is a project root only when named

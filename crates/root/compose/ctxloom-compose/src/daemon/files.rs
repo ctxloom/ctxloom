@@ -310,15 +310,18 @@ impl DaemonFiles {
     /// cannot hang the daemon.
     #[cfg(feature = "test-support")]
     pub fn hold_at(&self, point: &str) {
-        let named = || {
-            self.fs
-                .read(&self.path(HOLD_AT))
-                .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).trim() == point)
-        };
         let deadline = std::time::Instant::now() + HOLD_MOST;
-        while named() && std::time::Instant::now() < deadline {
+        while self.is_held_at(point) && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+    }
+
+    /// Whether `test-hold-at` names `point` now.
+    #[cfg(feature = "test-support")]
+    pub fn is_held_at(&self, point: &str) -> bool {
+        self.fs
+            .read(&self.path(HOLD_AT))
+            .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).trim() == point)
     }
 
     /// The instant the test-support switch that holds the scheduler's
@@ -338,7 +341,7 @@ impl DaemonFiles {
 
     /// The test-support switch that makes the daemon deaf to a stop and a
     /// drain (`test-deaf-to-stop`): while it is there, each is taken and
-    /// ignored, so `ctxloom shutdown` finds a daemon that will not exit.
+    /// ignored, so a test sees a daemon that will not exit.
     #[cfg(feature = "test-support")]
     pub fn deaf_to_stop(&self) -> bool {
         self.fs.exists(&self.path(DEAF_TO_STOP)).unwrap_or(false)
@@ -353,16 +356,6 @@ impl DaemonFiles {
         self.fs.exists(&self.path(WEDGE_LOOP)).unwrap_or(false)
     }
 
-    /// The test-support wait `ctxloom shutdown` gives a daemon it asked the
-    /// plain stop (`test-shutdown-stop-wait`, its one line whole seconds);
-    /// none, or one that does not read, is none.
-    #[cfg(feature = "test-support")]
-    pub fn shutdown_stop_wait(&self) -> Option<std::time::Duration> {
-        let bytes = self.fs.read(&self.path(SHUTDOWN_STOP_WAIT)).ok()?;
-        let seconds = String::from_utf8_lossy(&bytes).trim().parse().ok()?;
-        Some(std::time::Duration::from_secs(seconds))
-    }
-
     /// The test-support switch that replaces the daemon's idle limit
     /// (`test-idle-seconds`, its one line whole seconds, `0` allowed), read
     /// again each round: a test that stands for "the idle time passes"
@@ -375,6 +368,18 @@ impl DaemonFiles {
         let bytes = self.fs.read(&self.path(IDLE_SECONDS)).ok()?;
         let seconds = String::from_utf8_lossy(&bytes).trim().parse().ok()?;
         Some(std::time::Duration::from_secs(seconds))
+    }
+
+    /// The test-support switch that replaces how old the loop's beat may
+    /// grow before the daemon's liveness is NOT_SERVING
+    /// (`test-stale-after-ms`, its one line whole milliseconds), read once
+    /// when the daemon starts, so a test of a stalled daemon (a wedged loop)
+    /// sees it stalled in a moment, not after the default's half a minute.
+    #[cfg(feature = "test-support")]
+    pub fn stale_after_override(&self) -> Option<std::time::Duration> {
+        let bytes = self.fs.read(&self.path(STALE_AFTER_MS)).ok()?;
+        let millis = String::from_utf8_lossy(&bytes).trim().parse().ok()?;
+        Some(std::time::Duration::from_millis(millis))
     }
 
     /// The test-support switch that fails the daemon's start-up catch-up
@@ -413,6 +418,10 @@ const HOLD_MOST: std::time::Duration = std::time::Duration::from_secs(30);
 #[cfg(feature = "test-support")]
 const IDLE_SECONDS: &str = "test-idle-seconds";
 
+/// The test-support switch that replaces the loop beat's staleness bound.
+#[cfg(feature = "test-support")]
+const STALE_AFTER_MS: &str = "test-stale-after-ms";
+
 /// The test-support switch that fails a daemon's start-up catch-up (OD-52).
 #[cfg(feature = "test-support")]
 const START_UP_FAILS: &str = "test-start-up-fails";
@@ -424,10 +433,6 @@ const DEAF_TO_STOP: &str = "test-deaf-to-stop";
 /// The test-support switch that wedges the daemon's loop.
 #[cfg(feature = "test-support")]
 const WEDGE_LOOP: &str = "test-wedge-loop";
-
-/// The test-support wait of `ctxloom shutdown` for a daemon it stopped.
-#[cfg(feature = "test-support")]
-const SHUTDOWN_STOP_WAIT: &str = "test-shutdown-stop-wait";
 
 #[cfg(test)]
 #[path = "files.test.rs"]

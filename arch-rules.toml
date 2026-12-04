@@ -381,7 +381,7 @@ reason = "`commands.rs` and `interview.rs`: names and read-back; retires: split 
 [[exception]]
 from = "ctxloom-wiring"
 to = "library-application"
-reason = "`library.rs`, `isolation.rs`, `interview.rs`, `daemon/shutdown.rs`: the library use cases in process; retires: in-process library composition leaves the CLI (see ctxloom-ports)"
+reason = "`library.rs`, `isolation.rs`, `interview.rs`: the library use cases in process; retires: in-process library composition leaves the CLI (see ctxloom-ports)"
 
 [[exception]]
 from = "ctxloom-wiring"

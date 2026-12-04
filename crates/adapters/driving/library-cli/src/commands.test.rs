@@ -231,3 +231,14 @@ fn test_config_set_long_help_lists_every_home_only_key_with_its_advice() {
     }
     assert!(help.contains("--home"), "{help}");
 }
+
+// The prompt is the positional words alone: `run --prompt` is not a flag.
+#[test]
+fn test_run_takes_its_prompt_as_words_never_as_a_flag() {
+    let words = parse(&["run", "--dry-run", "hello", "world"]).unwrap();
+    let run = words.subcommand_matches("run").unwrap();
+    let said: Vec<&String> = run.get_many::<String>("prompt_words").unwrap().collect();
+    assert_eq!(said, ["hello", "world"]);
+    let flagged = parse(&["run", "--dry-run", "--prompt", "pp", "hello"]).unwrap_err();
+    assert_eq!(flagged.kind(), clap::error::ErrorKind::UnknownArgument);
+}

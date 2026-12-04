@@ -10,9 +10,9 @@ use hook_sink_grpc::Health;
 
 use super::{
     account_home, clock_offset, daemon_env, daemon_home, declared_harness, instance_lock,
-    own_executable, request_id, tail_of, under_home, wait_for_daemon, wait_of, Died, Patience,
-    Phase, Waited, ACCOUNT_HOME_VARIABLE, CALL_WAIT, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN,
-    DESTROY_WAIT, HOOK_BOUND, SPAWN_WAIT, WAIT_VARIABLE,
+    own_executable, replaced_at_its_path, request_id, tail_of, under_home, wait_for_daemon,
+    wait_of, Died, Patience, Phase, Waited, ACCOUNT_HOME_VARIABLE, CALL_WAIT,
+    CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN, DESTROY_WAIT, HOOK_BOUND, SPAWN_WAIT, WAIT_VARIABLE,
 };
 
 fn vars(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
@@ -440,7 +440,7 @@ fn a_warming_daemon_is_waited_on_not_called_hung_and_reached_once_it_is_ready() 
     let mut looks = 0;
     let mut delays = Vec::new();
     let waited = wait_for_daemon(
-        patience(30_000, 1, 4, None),
+        (patience(30_000, 1, 4, None), false),
         || {
             looks += 1;
             if looks < 12 {
@@ -450,6 +450,7 @@ fn a_warming_daemon_is_waited_on_not_called_hung_and_reached_once_it_is_ready() 
             }
         },
         || exit(48),
+        || false,
         died,
         pausing(&mut delays),
         |_| panic!("a quiet wait says nothing"),
@@ -465,9 +466,10 @@ fn a_warming_daemon_is_waited_on_not_called_hung_and_reached_once_it_is_ready() 
 fn a_holder_that_never_answers_is_waited_for_until_the_deadline_and_named_not_started() {
     let started = Instant::now();
     let waited = wait_for_daemon(
-        patience(300, 1, 4, None),
+        (patience(300, 1, 4, None), false),
         || Health::Down,
         || exit(48),
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -477,12 +479,42 @@ fn a_holder_that_never_answers_is_waited_for_until_the_deadline_and_named_not_st
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
+// The spawned daemon lost the lock to a holder that was stopping; once the
+// holder lets go with nothing serving, the client starts the replacement
+// itself (once) and waits for that one, not for an advertisement that the
+// holder will never make.
+#[test]
+fn a_spawn_that_lost_the_lock_to_a_holder_that_let_go_is_replaced_and_waited_for() {
+    let replaced = std::cell::Cell::new(0);
+    let waited = wait_for_daemon(
+        (patience(30_000, 1, 4, None), false),
+        || {
+            if replaced.get() > 0 {
+                Health::Ready
+            } else {
+                Health::Down
+            }
+        },
+        || exit(48),
+        || {
+            replaced.set(replaced.get() + 1);
+            true
+        },
+        died,
+        std::thread::sleep,
+        |_| {},
+    );
+    assert_eq!(waited, Waited::Serving);
+    assert_eq!(replaced.get(), 1);
+}
+
 #[test]
 fn a_daemon_that_stays_warming_to_the_deadline_is_named_warming() {
     let waited = wait_for_daemon(
-        patience(100, 1, 4, None),
+        (patience(100, 1, 4, None), false),
         || Health::Warming,
         || None,
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -495,9 +527,10 @@ fn a_daemon_that_stays_warming_to_the_deadline_is_named_warming() {
 #[test]
 fn a_daemon_that_stays_stalled_to_the_deadline_is_named_stalled() {
     let waited = wait_for_daemon(
-        patience(100, 1, 4, None),
+        (patience(100, 1, 4, None), false),
         || Health::Stalled,
         || None,
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -510,7 +543,7 @@ fn a_daemon_that_stays_stalled_to_the_deadline_is_named_stalled() {
 fn the_deadline_names_the_last_phase_seen() {
     let mut looks = 0;
     let waited = wait_for_daemon(
-        patience(100, 1, 4, None),
+        (patience(100, 1, 4, None), false),
         || {
             looks += 1;
             if looks < 3 {
@@ -520,6 +553,7 @@ fn the_deadline_names_the_last_phase_seen() {
             }
         },
         || None,
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -532,9 +566,10 @@ fn the_deadline_names_the_last_phase_seen() {
 fn the_waits_between_looks_grow_and_stop_at_the_cap() {
     let mut delays = Vec::new();
     wait_for_daemon(
-        patience(120, 1, 8, None),
+        (patience(120, 1, 8, None), false),
         || Health::Down,
         || None,
+        || false,
         died,
         pausing(&mut delays),
         |_| {},
@@ -551,7 +586,7 @@ fn a_long_wait_says_once_what_it_waits_for() {
     let mut said = Vec::new();
     let mut looks = 0;
     wait_for_daemon(
-        patience(300, 5, 10, Some(40)),
+        (patience(300, 5, 10, Some(40)), false),
         || {
             looks += 1;
             if looks < 4 {
@@ -561,6 +596,7 @@ fn a_long_wait_says_once_what_it_waits_for() {
             }
         },
         || None,
+        || false,
         died,
         std::thread::sleep,
         |phase| said.push(phase),
@@ -572,9 +608,10 @@ fn a_long_wait_says_once_what_it_waits_for() {
 fn a_wait_that_ends_before_it_is_long_says_nothing() {
     let mut said = 0;
     let waited = wait_for_daemon(
-        patience(300, 1, 4, Some(5_000)),
+        (patience(300, 1, 4, Some(5_000)), false),
         || Health::Ready,
         || None,
+        || false,
         died,
         |_| {},
         |_| said += 1,
@@ -589,9 +626,13 @@ fn a_hooks_wait_gives_up_within_its_budget_and_says_nothing() {
     let budget = MS(200);
     let started = Instant::now();
     let waited = wait_for_daemon(
-        Patience::quiet(budget, daemon_api_client::backoff::DEFAULT_WAIT),
+        (
+            Patience::quiet(budget, daemon_api_client::backoff::DEFAULT_WAIT),
+            false,
+        ),
         || Health::Warming,
         || None,
+        || false,
         died,
         std::thread::sleep,
         |_| panic!("a hook says nothing"),
@@ -660,9 +701,10 @@ fn the_most_a_client_waits_is_read_from_its_variable_and_a_bad_value_is_refused(
 #[test]
 fn a_spawn_that_died_otherwise_ends_the_wait_at_once() {
     let waited = wait_for_daemon(
-        patience(30_000, 1, 4, None),
+        (patience(30_000, 1, 4, None), false),
         || Health::Down,
         || exit(101),
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -676,7 +718,7 @@ fn a_spawn_that_died_otherwise_ends_the_wait_at_once() {
 fn a_spawn_that_lost_the_lock_is_served_by_the_holder() {
     let mut looks = 0;
     let waited = wait_for_daemon(
-        patience(30_000, 1, 4, None),
+        (patience(30_000, 1, 4, None), false),
         || {
             looks += 1;
             if looks < 4 {
@@ -686,6 +728,7 @@ fn a_spawn_that_lost_the_lock_is_served_by_the_holder() {
             }
         },
         || exit(48),
+        || false,
         died,
         std::thread::sleep,
         |_| {},
@@ -698,14 +741,50 @@ fn a_spawn_that_lost_the_lock_is_served_by_the_holder() {
 #[test]
 fn a_spawn_still_running_that_never_serves_times_out_not_started() {
     let waited = wait_for_daemon(
-        patience(100, 1, 4, None),
+        (patience(100, 1, 4, None), false),
         || Health::Down,
         || None,
+        || false,
         died,
         std::thread::sleep,
         |_| {},
     );
     assert_eq!(waited, Waited::TimedOut(Phase::NotStarted));
+}
+
+// A client that spawned nothing (it met a daemon warming or stalled) waits on
+// that daemon as on a lock holder: when it leaves and nothing serves, the
+// replacement is this client's to start, exactly as for a spawn that lost the
+// lock. Without that the client waits out the whole deadline on a daemon that
+// is gone.
+#[test]
+fn a_client_that_spawned_nothing_starts_the_daemon_when_the_one_it_met_leaves() {
+    let mut looks = 0;
+    let mut restarted = 0;
+    let waited = wait_for_daemon(
+        (patience(30_000, 1, 4, None), true),
+        || {
+            looks += 1;
+            match looks {
+                1 => Health::Warming,
+                2 | 3 => Health::Down,
+                _ => Health::Ready,
+            }
+        },
+        || None,
+        || {
+            restarted += 1;
+            true
+        },
+        died,
+        std::thread::sleep,
+        |_| {},
+    );
+    assert_eq!(waited, Waited::Serving);
+    assert_eq!(
+        restarted, 1,
+        "it started the replacement once the holder was gone"
+    );
 }
 
 // A phase says its own name, the argument its messages choose their words by.
@@ -1013,4 +1092,126 @@ fn the_format_a_note_follows_is_the_one_the_command_set() {
     assert_eq!(super::noting_in(), presentation::Format::Json);
     super::note_in(presentation::Format::Text);
     assert_eq!(super::noting_in(), presentation::Format::Text);
+}
+
+// ---------------------------------------------------------------- real-home guard
+//
+// A test that reaches the developer's real ~/.ctxloom writes into their store
+// and talks to their daemon (2026-11-12: 11 fixture sessions seeded into the
+// real store). A test build whose harness declared itself refuses such a home.
+
+fn real_ctxloom_home() -> std::path::PathBuf {
+    os::host()
+        .user_home()
+        .expect("the account has a home")
+        .join(".ctxloom")
+}
+
+fn harnessed(pairs: &[(&str, &str)]) -> process_env::EnvSnapshot {
+    let mut all = vec![(super::HARNESS_VARIABLE, "1")];
+    all.extend_from_slice(pairs);
+    process_env::EnvSnapshot::of(all)
+}
+
+#[test]
+fn test_the_real_ctxloom_home_is_refused_under_a_declared_harness() {
+    let real = real_ctxloom_home();
+    assert_eq!(
+        super::refuse_real_home(&harnessed(&[]), &real),
+        Err(LibError::RealHomeInTest {
+            home: real.display().to_string()
+        })
+    );
+}
+
+#[test]
+fn test_a_home_under_the_real_ctxloom_home_is_refused_under_a_declared_harness() {
+    let under = real_ctxloom_home().join("projects").join("x");
+    assert!(matches!(
+        super::refuse_real_home(&harnessed(&[]), &under),
+        Err(LibError::RealHomeInTest { .. })
+    ));
+}
+
+#[test]
+fn test_a_temporary_home_is_allowed_under_a_declared_harness() {
+    assert_eq!(
+        super::refuse_real_home(&harnessed(&[]), Path::new("/tmp/x/.ctxloom")),
+        Ok(())
+    );
+    // A sibling that merely shares the prefix is not under it.
+    let sibling = format!("{}-other", real_ctxloom_home().display());
+    assert_eq!(
+        super::refuse_real_home(&harnessed(&[]), Path::new(&sibling)),
+        Ok(())
+    );
+}
+
+#[test]
+fn test_the_real_home_is_allowed_when_no_harness_declared_itself() {
+    let none = process_env::EnvSnapshot::of([("HOME", "/tmp")]);
+    assert_eq!(super::refuse_real_home(&none, &real_ctxloom_home()), Ok(()));
+}
+
+// The account's lock and discovery file live under `account_data_dir`: with
+// the process's HOME (or the test's account-home variable) the real account's,
+// a test would put the account's single-instance lock in the developer's own
+// `~/.ctxloom`. The account's home is then none, as the real home is refused
+// for a wiring.
+#[test]
+fn test_the_account_home_is_none_where_it_would_be_the_real_one_under_a_declared_harness() {
+    let real_account = real_ctxloom_home()
+        .parent()
+        .expect("the real ctxloom home has a parent")
+        .to_path_buf();
+    let real = real_account.to_str().unwrap();
+    for pairs in [
+        vec![("HOME", real)],
+        vec![(super::ACCOUNT_HOME_VARIABLE, real), ("HOME", "/tmp")],
+    ] {
+        let env = harnessed(&pairs);
+        assert_eq!(super::account_home(&env), None, "{pairs:?}");
+        assert_eq!(super::account_data_dir(&env), None, "{pairs:?}");
+    }
+    let temp = harnessed(&[("HOME", "/tmp/a-test-home")]);
+    assert_eq!(
+        super::account_data_dir(&temp),
+        Some(std::path::PathBuf::from("/tmp/a-test-home/.ctxloom")),
+        "a test's temporary home is still the account's"
+    );
+}
+
+#[test]
+fn test_opening_a_wiring_over_the_real_home_is_refused_under_a_declared_harness() {
+    let real = real_ctxloom_home();
+    let env = harnessed(&[
+        ("CTXLOOM_DATA_DIR", real.to_str().unwrap()),
+        ("HOME", "/tmp"),
+    ]);
+    let opened = crate::Wiring::new(std::sync::Arc::new(env));
+    assert_eq!(
+        opened.err(),
+        Some(LibError::RealHomeInTest {
+            home: real.display().to_string()
+        })
+    );
+}
+
+// A survivor of an install (an older `mcp serve`, a frontend renewing its
+// lease) spawns the daemon from `current_exe()`, which Linux names
+// "<path> (deleted)" once the installer renamed the new binary over it. It
+// must spawn what stands at <path>: the new binary.
+#[test]
+fn test_a_replaced_executable_is_spawned_at_its_path() {
+    let named = std::path::PathBuf::from("/home/u/.local/lib/ctxloom/ctxloom (deleted)");
+    assert_eq!(
+        replaced_at_its_path(named),
+        std::path::PathBuf::from("/home/u/.local/lib/ctxloom/ctxloom")
+    );
+}
+
+#[test]
+fn test_an_executable_that_was_not_replaced_is_spawned_as_it_is() {
+    let kept = std::path::PathBuf::from("/home/u/.local/lib/ctxloom/ctxloom");
+    assert_eq!(replaced_at_its_path(kept.clone()), kept);
 }

@@ -297,6 +297,27 @@ fn the_diagnostics_display_their_code_and_args() {
     );
 }
 
+// A missing session is said by its harp, read from the resource name the
+// daemon holds it under (`SessionName`). A name that is not a session's is
+// said whole: its last segment is not a harp, and naming it as one misleads.
+#[test]
+fn test_a_missing_session_names_its_harp_only_when_the_name_is_a_session_name() {
+    let said = |name: &str| {
+        ApiRejection::SessionNotFound {
+            name: name.to_string(),
+        }
+        .to_string()
+    };
+    assert_eq!(
+        said("projects/p/sessions/amber-swift-owl"),
+        "daemon-api-contract-session-not-found harp=amber-swift-owl"
+    );
+    assert_eq!(
+        said("projects/p/transcripts/amber-swift-owl"),
+        "daemon-api-contract-session-not-found harp=projects/p/transcripts/amber-swift-owl"
+    );
+}
+
 // Step 10a U2: a library read's refusal is the library domain's own typed
 // refusal, under its message's status, and the client maps it back by its
 // type to the same rejection (PlanRejected: what a read refuses); every

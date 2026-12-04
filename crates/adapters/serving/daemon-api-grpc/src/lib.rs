@@ -534,7 +534,8 @@ impl Served {
     /// case, run on the blocking pool (M10). A request that carries a
     /// `Caller` is first admitted by its client's version
     /// ([`Calls::admit`]): one of another version is refused, and its use
-    /// case never runs.
+    /// case never runs, except a session's MCP server of an older version,
+    /// which is served.
     async fn answer<T, R, F, Fut>(
         &self,
         request: Request<T>,

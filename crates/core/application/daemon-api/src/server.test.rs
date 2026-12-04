@@ -893,7 +893,7 @@ async fn stop_daemon_asked_to_drain_hands_over_what_it_hosts_and_ends_none() {
     );
 }
 
-// Owner, 2026-11-15 (`ctxloom shutdown <duration>`): a drain asked with a
+// Owner, 2026-11-15 (`ctxloom daemon stop <duration>`): a drain asked with a
 // timeout hands it to the loop, which waits that long for what it hosts.
 #[tokio::test]
 async fn a_drain_asked_with_a_timeout_hands_it_to_the_loop() {

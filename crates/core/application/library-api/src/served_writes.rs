@@ -1674,7 +1674,6 @@ pub mod export_bundle {
             flags,
             &bundle,
             &below_cwd(request.caller_cwd(), &request.destination),
-            &below_cwd(request.caller_cwd(), &request.output),
         )
     }
 

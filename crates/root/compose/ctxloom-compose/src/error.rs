@@ -16,6 +16,9 @@ pub const EN_US: (&str, &str) = (
 pub enum LibError {
     /// The home variable is not set (or is empty).
     NoHome { variable: String },
+    /// A test build whose harness declared itself was pointed at the real
+    /// account's ctxloom home.
+    RealHomeInTest { home: String },
     /// A bare `--root`: the flag names a directory (`--root=<dir>`).
     BareRoot { flag: String },
     /// A session id that is not a UUID.
@@ -95,6 +98,7 @@ impl Diagnostic for LibError {
     fn code(&self) -> &str {
         match self {
             LibError::NoHome { .. } => code!("no-home"),
+            LibError::RealHomeInTest { .. } => code!("real-home-in-test"),
             LibError::BareRoot { .. } => code!("bare-root"),
             LibError::BadSession { .. } => code!("bad-session"),
             LibError::NoRuntime { .. } => code!("no-runtime"),
@@ -117,6 +121,7 @@ impl Diagnostic for LibError {
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             LibError::NoHome { variable } => vec![("variable", variable.as_str().into())],
+            LibError::RealHomeInTest { home } => vec![("home", home.as_str().into())],
             LibError::BareRoot { flag } => vec![("flag", flag.as_str().into())],
             LibError::BadSession { session, detail } => vec![
                 ("session", session.as_str().into()),
@@ -158,6 +163,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let samples: Vec<Box<dyn Diagnostic>> = vec![
         Box::new(LibError::NoHome {
             variable: "HOME".to_string(),
+        }),
+        Box::new(LibError::RealHomeInTest {
+            home: "/home/a/.ctxloom".to_string(),
         }),
         Box::new(LibError::BareRoot {
             flag: "--root".to_string(),

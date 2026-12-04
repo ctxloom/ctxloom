@@ -270,6 +270,30 @@ mod asks {
         assert_eq!(list.mcp_server_id, "");
         assert_eq!(list.caller_globals().cloned(), degraded());
     }
+
+    /// Two bundles each carry a server named `tree-sitter`; the read of
+    /// `<bundle>#mcp/tree-sitter` is addressed to that bundle, as the read's
+    /// `parent`, so the daemon can tell the two apart. An empty parent would
+    /// ask both at once.
+    #[test]
+    fn test_showing_a_bundles_server_asks_under_that_bundle() {
+        let under_of = |reference: &str| {
+            let (under, request) = asked_once::<v1::ListMcpServersRequest>(&[
+                "bundle",
+                "mcp-server",
+                "show",
+                reference,
+            ]);
+            assert_eq!(request.mcp_server_id, "tree-sitter");
+            under
+        };
+        let demo = under_of("demo#mcp/tree-sitter");
+        let other = under_of("other#mcp/tree-sitter");
+        assert_eq!(demo, library_api::names::bundle_target("demo").unwrap());
+        assert_eq!(other, library_api::names::bundle_target("other").unwrap());
+        assert!(!demo.is_empty());
+        assert_ne!(demo, other);
+    }
 }
 
 // Step 10b U3: `mcp server set` asks `UpdateMcpServer` with the fields it

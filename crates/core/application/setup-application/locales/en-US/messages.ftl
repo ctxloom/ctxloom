@@ -2,8 +2,6 @@
 # crate's name; the variables are its args. An id ending in -fix is the remedy
 # of the error whose code it follows.
 
-setup-application-no-target = no --to given: this would write { $engines }'s files into the project directory { $dir }
-setup-application-no-target-fix = pass --to <dir> to write elsewhere, or --yes to write the project directory
 setup-application-target-not-directory = materialize: target { $path } exists and is not a directory
 setup-application-request = invalid request: { $detail }
 setup-application-unknown-engine = unknown engine "{ $engine }"; ctxloom knows: { $known }

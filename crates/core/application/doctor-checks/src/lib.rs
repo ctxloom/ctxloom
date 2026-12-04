@@ -44,7 +44,7 @@ pub use ctxloom_ports::{
     GitIdentity, LayerText, Put, Scope, Source, UserFiles,
 };
 pub use doctor::{CompanionsAsked, Doctor, Report};
-pub use held::{MARKER as HELD_FACTS_MARKER, STALE_AFTER_SECONDS};
+pub use held::{CHECK as HELD_FACTS_CHECK, STALE_AFTER_SECONDS};
 
 #[cfg(test)]
 #[path = "checks.test.rs"]

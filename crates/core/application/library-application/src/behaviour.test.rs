@@ -1949,3 +1949,31 @@ fn body(view: &crate::BundleView) -> (String, bool) {
         other => panic!("a body: {other:?}"),
     }
 }
+
+// `bundle mcp-server show <bundle>#mcp/<name>` answers the named bundle's
+// own server: two bundles shipping the same name are two answers, and a
+// bundle the project's profiles lose the name contest to is still shown.
+#[test]
+fn test_mcp_show_resolves_the_server_within_the_named_bundle() {
+    let a: &[(&str, &str)] = &[ENVELOPE, ("mcp/x.yaml", "command: from-a\n")];
+    let b: &[(&str, &str)] = &[ENVELOPE, ("mcp/x.yaml", "command: from-b\n")];
+    let project: &[(&str, &str)] = &[
+        ENVELOPE,
+        ("profiles/p.yaml", "description: p\nbundles: [a, b]\n"),
+    ];
+    let config = "schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    profiles: [p]\ndefault_agent: dev\n";
+    let library = with(&[("a", a), ("b", b), ("project", project)], &[config]).library();
+    let command_in = |bundle: &str| {
+        let shown = ok(library.mcp_show(&plain(), "x", bundle));
+        shown.entries[0].command.clone()
+    };
+    assert_eq!(command_in("a"), "from-a");
+    assert_eq!(command_in("b"), "from-b");
+    // No bundle named: the one the project registers (a, which claimed it first).
+    assert_eq!(command_in(""), "from-a");
+    let missing = library.mcp_show(&plain(), "nope", "b").result;
+    assert!(
+        matches!(missing, Err(AppError::McpNotFound { .. })),
+        "{missing:?}"
+    );
+}

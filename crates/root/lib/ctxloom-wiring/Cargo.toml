@@ -11,7 +11,6 @@ publish.workspace = true
 client-args.workspace = true
 ctxloom-compose.workspace = true
 coded-diagnostic.workspace = true
-angzarr-embedded.workspace = true
 presentation.workspace = true
 clap.workspace = true
 editor-process.workspace = true
@@ -67,9 +66,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-# The runs domain's finding and the run observations, built by the tests.
 runs.workspace = true
-runs-application.workspace = true
 # A projection's view, decoded (S32).
 prost.workspace = true
 fixture-program.workspace = true

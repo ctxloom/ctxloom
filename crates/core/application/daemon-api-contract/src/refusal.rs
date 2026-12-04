@@ -278,9 +278,12 @@ impl Diagnostic for ApiRejection {
                 ("reason", reason.as_str().into()),
             ],
             // The user typed a harp, so the message says the harp, never the
-            // resource name the daemon holds it under.
+            // resource name the daemon holds it under. A name that is not a
+            // session's is said whole.
             ApiRejection::SessionNotFound { name } => {
-                vec![("harp", name.rsplit('/').next().unwrap_or(name).into())]
+                let harp = sessions::SessionName::parse(name)
+                    .map_or_else(|_| name.clone(), |parsed| parsed.harp().to_string());
+                vec![("harp", harp.into())]
             }
             ApiRejection::TranscriptEmpty { name }
             | ApiRejection::ProjectNotFound { name }

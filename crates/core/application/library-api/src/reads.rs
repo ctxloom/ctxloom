@@ -22,23 +22,11 @@ pub fn said(notice: &v1::Notice) -> library_application::Notice {
     run_application::client::noticed(notice)
 }
 
-/// A read's notices as a command says them: one line for every stale
-/// distilled form together, a count and where to see them, never a line for
-/// each (`ctxloom doctor` lists them in full).
+/// A read's notices as a command says them: the daemon's, with every stale
+/// distilled form collapsed to one count line
+/// ([`library_application::Notice::collapse_stale`]).
 pub fn said_all(notices: &[v1::Notice]) -> Vec<library_application::Notice> {
-    use coded_diagnostic::Diagnostic;
-    let stale = library_application::Notice::StaleDistilled {
-        kind: String::new(),
-        reference: String::new(),
-    };
-    let (stale, rest): (Vec<_>, Vec<_>) = notices.iter().partition(|n| n.code == stale.code());
-    let mut said: Vec<library_application::Notice> = rest.into_iter().map(self::said).collect();
-    if !stale.is_empty() {
-        said.push(library_application::Notice::StaleDistilledCount {
-            count: stale.len().to_string(),
-        });
-    }
-    said
+    library_application::Notice::collapse_stale(notices.iter().map(said).collect())
 }
 
 /// The diagnostic a daemon's notice said (its code and flattened args,
@@ -341,9 +329,10 @@ pub fn get_engine(
     })
 }
 
-/// `ListMcpServers`: every server the catalog's bundles ship, or (an
-/// `mcp_server_id` asked, `mcp server show`) every bundle's server of that
-/// ID, whole.
+/// `ListMcpServers`: every server the project registers, or (an
+/// `mcp_server_id` asked, `bundle mcp-server show`) the server of that ID,
+/// whole: the registered one, or the named bundle's own when the request's
+/// parent names one (`.../bundles/{b}`).
 pub fn list_mcp_servers(
     library: &Library,
     flags: &Flags,
@@ -355,9 +344,11 @@ pub fn list_mcp_servers(
             resources::servers_listed(parent, &list)
         });
     }
-    mapped(library.mcp_show(flags, &request.mcp_server_id), |show| {
-        resources::servers_shown(parent, &show)
-    })
+    let bundle = names::bundle_under(parent, &request.parent).unwrap_or_default();
+    mapped(
+        library.mcp_show(flags, &request.mcp_server_id, &bundle),
+        |show| resources::servers_shown(parent, &show),
+    )
 }
 
 /// `GetMcpServer`: one bundle's server, as `bundle show

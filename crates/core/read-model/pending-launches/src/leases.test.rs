@@ -1,6 +1,6 @@
 //! The open leases, by the run events that open and close them. RED: the
 //! fold is a skeleton. Each test names what it replaces: the lock files a
-//! start-up sweep, the adoption and `ctxloom shutdown`'s frontend scan
+//! start-up sweep, the adoption and `ctxloom daemon stop`'s frontend scan
 //! probed (`RunLocks::probe`, `RunLocks::session`, `FrontendLocks::live`).
 
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};

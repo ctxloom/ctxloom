@@ -380,7 +380,7 @@ reason = "`library.rs` composes the content and config ports in process; retires
 [[exception]]
 from = "ctxloom-wiring"
 to = "daemon-application"
-reason = "`daemon/cli.rs` and `daemon/shutdown.rs` use the daemon loop's types (`HAND_OVER_PERIOD`, ...); retires: move the lifecycle constants and types the client reads into daemon-api-contract"
+reason = "`daemon/cli.rs` uses the daemon loop's types (`HAND_OVER_PERIOD`, ...); retires: move the lifecycle constants and types the client reads into daemon-api-contract"
 
 [[exception]]
 from = "ctxloom-wiring"
@@ -410,7 +410,7 @@ reason = "`commands.rs` and `interview.rs`: names and read-back; retires: split 
 [[exception]]
 from = "ctxloom-wiring"
 to = "library-application"
-reason = "`library.rs`, `isolation.rs`, `interview.rs`, `daemon/shutdown.rs`: the library use cases in process; retires: in-process library composition leaves the CLI (see ctxloom-ports)"
+reason = "`library.rs`, `isolation.rs`, `interview.rs`: the library use cases in process; retires: in-process library composition leaves the CLI (see ctxloom-ports)"
 
 [[exception]]
 from = "ctxloom-wiring"
@@ -421,16 +421,6 @@ reason = "`sessions.rs`: `session worktrees` and the holds in process; retires: 
 from = "ctxloom-wiring"
 to = "run-application"
 reason = "`top.rs`, `interview.rs`, `library.rs`, `daemon/cli.rs`: the run's frontend and client; retires: split run-application: the frontend/client half becomes a client crate"
-
-[[exception]]
-from = "ctxloom-wiring"
-to = "runs"
-reason = "`daemon/shutdown.rs` names the runs domain's types for the held-fact survey; retires: `undelivered_in` survey moves behind the hook relay's own crate (fact-spool users)"
-
-[[exception]]
-from = "ctxloom-wiring"
-to = "runs-application"
-reason = "`daemon/shutdown.rs`: `undelivered`, the holds' survey and flush types; retires: move the hold survey and flush into the hook relay's crate"
 
 [[exception]]
 from = "ctxloom-wiring"

@@ -271,7 +271,7 @@ impl<D: Daemons> Client<D> {
         }
     }
 
-    /// `daemon stop --drain` and `ctxloom shutdown` (OD-54): ask the serving
+    /// `daemon stop --drain` and `ctxloom daemon stop` (OD-54): ask the serving
     /// daemon to hand what it hosts over to the next daemon and exit,
     /// waiting `within` for it (none: its configured `daemon.drain_timeout`);
     /// none serving, nothing. Its answer carries the drain's warning

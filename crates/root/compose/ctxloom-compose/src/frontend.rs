@@ -146,7 +146,7 @@ pub fn client_terminal(
 /// Why a frontend stopped its TUI by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum StopCause {
-    /// A stop was recorded for its run (`ctxloom shutdown`, or a drain's
+    /// A stop was recorded for its run (`ctxloom daemon stop`, or a drain's
     /// end).
     Asked,
 }
@@ -156,7 +156,7 @@ impl StopCause {
     fn said(self) -> &'static str {
         match self {
             StopCause::Asked => {
-                "asked to stop by `ctxloom shutdown`: the session's engine was stopped"
+                "asked to stop by `ctxloom daemon stop`: the session's engine was stopped"
             }
         }
     }

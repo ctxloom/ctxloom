@@ -4,7 +4,7 @@
 # a fake `ctxloom` whose `daemon status` says FAKE_PID's daemon serves (or
 # none, FAKE_PID empty) and whose `daemon stop` exits FAKE_STOP_RC, killing
 # that daemon (a real `sleep`) unless FAKE_SURVIVES. The install must
-#   - ask a PLAIN `daemon stop` (never `shutdown`, `--drain`,
+#   - ask a PLAIN `daemon stop` (never a DURATION, `--drain`,
 #     `--even-if-live`: those end the user's frontends),
 #   - go on (exit 0) only once the old daemon's PROCESS exited,
 #   - refuse (exit 1, a FAIL line, the binary kept) when the stop is refused

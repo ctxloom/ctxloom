@@ -503,7 +503,7 @@ pub fn serving_here(
 
 /// The daemon the discovery file names while it is ALIVE, warming or ready,
 /// asking its health as [`live_patiently`] does: what a client that never
-/// starts a daemon (`daemon stop`, `status`, `shutdown`) needs, for a daemon
+/// starts a daemon (`daemon stop`, `status`) needs, for a daemon
 /// still warming holds the store open and is to be stopped like any other.
 fn serving_patiently(
     wiring: &Wiring,
@@ -1216,7 +1216,7 @@ pub fn ready(found: &run_ports::Discovery) -> bool {
 /// How many more times, and for how long each, a daemon that is advertised
 /// and still accepts connections is asked its health when the first check
 /// ([`HEALTH_WAIT`]) misses, before a client that never starts one
-/// ([`Daemons::serving`]: `daemon stop`, `status`, `shutdown`) calls it absent:
+/// ([`Daemons::serving`]: `daemon stop`, `status`) calls it absent:
 /// on a loaded machine the first check's second can be too short for a TLS
 /// handshake, and the daemon would be left running, store open.
 pub const PATIENT_TRIES: u32 = 2;

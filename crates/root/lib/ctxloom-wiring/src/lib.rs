@@ -2,8 +2,8 @@
 //! the daemon. What it shares with the daemon (the [`Wiring`], the ports over
 //! their default adapters, the daemon contract) is `ctxloom-compose`'s, below
 //! both halves and re-exported here, so a path through `ctxloom_wiring` still
-//! names it; what is the command line's (the nouns, their services, `top`,
-//! `shutdown`) is here.
+//! names it; what is the command line's (the nouns, their services,
+//! `top`) is here.
 
 pub mod commands;
 pub mod daemon;
@@ -32,11 +32,11 @@ pub use ctxloom_compose::{
 pub use ctxloom_compose::{store_verb, test_error};
 
 /// One value of every diagnostic of the shared composition and of this
-/// crate's `ctxloom shutdown`.
+/// crate's `ctxloom daemon stop`.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut all = ctxloom_compose::diagnostic_samples();
-    all.extend(daemon::shutdown::samples());
+    all.extend(daemon::stop_error::samples());
     all
 }
 pub use commands::{Commands, Hooks};
@@ -46,7 +46,7 @@ pub use library::LibraryCommands;
 #[cfg(feature = "test-support")]
 pub use test_commands::Samples;
 
-/// This crate's en-US messages (`ctxloom shutdown`'s).
+/// This crate's en-US messages (`ctxloom daemon stop`'s).
 pub const EN_US: (&str, &str) = (
     env!("CARGO_PKG_NAME"),
     include_str!("../locales/en-US/messages.ftl"),

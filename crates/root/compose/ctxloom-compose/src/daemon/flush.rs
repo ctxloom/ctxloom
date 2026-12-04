@@ -80,7 +80,7 @@ pub fn flush_to(wiring: &Wiring, own: &str, found: &run_ports::Discovery) -> Flu
     flush_within(wiring, own, found, FLUSH_BOUND)
 }
 
-/// [`flush_to`] within `bound` in all (`ctxloom shutdown`'s is longer than
+/// [`flush_to`] within `bound` in all (`ctxloom daemon stop`'s is longer than
 /// a command's on its way in).
 pub fn flush_within(
     wiring: &Wiring,

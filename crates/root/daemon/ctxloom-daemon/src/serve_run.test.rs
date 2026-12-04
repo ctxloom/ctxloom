@@ -224,20 +224,29 @@ fn a_drained_daemon_hosting_nothing_hands_over_and_exits_without_waiting_to_idle
     });
 }
 
-// A daemon that begins to leave stops being ready at once: its readiness is
-// told NOT_SERVING when the loop takes the drain, so a client waits for the
-// next daemon instead of calling this one. A loop that ends by idling takes
-// no drain or stop, so it tells nothing here (the exit does, in `serve`).
+// A daemon that takes a plain stop stops being ready at once: its readiness
+// is told NOT_SERVING when the loop takes the stop, so a client waits for the
+// next daemon instead of calling this one. A drain does not flip it (a
+// draining daemon stays for its frontends' last reports, which a client that
+// waits for readiness cannot deliver), and a loop that ends by idling takes
+// neither, so it tells nothing here (the exit does, in `serve`).
 #[test]
-fn a_daemon_that_takes_a_drain_tells_its_readiness_not_serving_and_one_that_idles_does_not() {
+fn a_daemon_that_takes_a_plain_stop_tells_its_readiness_not_serving_and_a_drain_or_idle_does_not() {
     runtime().block_on(async {
         let (_kept, say) = lines();
         let pace = pace(Duration::from_secs(3600));
         let world = Loop::new(pace, say).await;
         let told = Arc::clone(&world.readiness);
-        world.shared.drain(None);
+        world.shared.stop(false);
         world.run(pace, &no_lifeline()).await.expect("exited");
         assert_eq!(*told.lock().unwrap(), [HealthStatus::NotServing]);
+
+        let (_kept, say) = lines();
+        let world = Loop::new(pace, say).await;
+        let told = Arc::clone(&world.readiness);
+        world.shared.drain(None);
+        world.run(pace, &no_lifeline()).await.expect("exited");
+        assert_eq!(*told.lock().unwrap(), []);
 
         let (_kept, say) = lines();
         let pace = super::Pace {
@@ -389,7 +398,7 @@ async fn the_health_watch_says_serving_while_the_loop_beats() {
     let sink = Arc::clone(&said);
     let watch = tokio::spawn(super::health_watch(
         Arc::clone(&beat),
-        pace(Duration::ZERO),
+        heartbeat::stale_after(pace(Duration::ZERO).poll),
         move |status| {
             let sink = Arc::clone(&sink);
             async move { sink.lock().unwrap().push(status) }

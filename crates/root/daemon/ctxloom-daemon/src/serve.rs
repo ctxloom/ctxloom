@@ -197,9 +197,9 @@ pub(crate) fn serve(
         };
         let endpoint = own.endpoint.clone();
         said(&say, &format!("serving at {endpoint}"));
-        let health = watching_health(&shared.heartbeat, &listener, pace);
+        let health = watching_health(&shared.heartbeat, &listener, stale_bound(&files, pace));
         let readiness = Readiness::of(&listener);
-        held_at(&files, "serving");
+        held_at(&files, "serving", &say);
         let scheduler = scheduler_over(&core, &kept, (pace, &files), &say);
         // A SIGTERM is a drain (owner, 2026-11-15), a second one the plain
         // stop (`--even-if-live`); heard for the daemon's life.
@@ -218,7 +218,7 @@ pub(crate) fn serve(
         lifelong_ended(terminated, scheduler, &say).await;
         files.withdraw_own(&own);
         // The advertisement is gone and the instance lock still held.
-        held_at(&files, "withdrawn");
+        held_at(&files, "withdrawn", &say);
         // Every holder of the store let go before the close (ruling 131):
         // the launcher (its edge and its folds), the edge, the listener's
         // connection and stream tasks (its stop returns once every copy of
@@ -298,10 +298,11 @@ async fn store_closed(
 /// The daemon API's readiness: the health service named by the generated
 /// service's own constant (`ctxloom.v1.Ctxloom`), beside liveness (`""`).
 /// NOT_SERVING from bind until the start-up is done, SERVING after, and
-/// NOT_SERVING again from the moment the daemon starts to leave (a stop, a
-/// drain, its idle exit), so a client always reads NOT_SERVING as "wait and
-/// try again": a daemon that then exits is seen as gone and a new one is
+/// NOT_SERVING again from the moment the daemon takes a plain stop or the
+/// loop ends (its idle exit), so a client always reads NOT_SERVING as "wait
+/// and try again": a daemon that then exits is seen as gone and a new one is
 /// started (owner, 2026-12-03: one readiness signal, no separate "leaving").
+/// A drain does not flip it: see `run`.
 #[derive(Clone)]
 struct Readiness(Arc<dyn Fn(hook_listener::HealthStatus) -> ReportFuture + Send + Sync>);
 
@@ -357,10 +358,10 @@ impl Readiness {
 fn watching_health(
     heartbeat: &Arc<heartbeat::Heartbeat>,
     listener: &HookListener,
-    pace: Pace,
+    bound: Duration,
 ) -> tokio::task::JoinHandle<()> {
     let health = listener.health();
-    tokio::spawn(health_watch(Arc::clone(heartbeat), pace, move |status| {
+    tokio::spawn(health_watch(Arc::clone(heartbeat), bound, move |status| {
         let health = health.clone();
         async move { health.set("", status).await }
     }))
@@ -375,18 +376,27 @@ async fn stop_watching_health(watch: tokio::task::JoinHandle<()>) {
 /// Tell `report` (the listener's health service) whether the loop beats:
 /// SERVING while its beat is younger than [`heartbeat::stale_after`] of the
 /// daemon's poll.
-async fn health_watch<F, Fut>(heartbeat: Arc<heartbeat::Heartbeat>, pace: Pace, report: F)
+async fn health_watch<F, Fut>(heartbeat: Arc<heartbeat::Heartbeat>, bound: Duration, report: F)
 where
     F: Fn(hook_listener::HealthStatus) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
-    heartbeat::watch(
-        &heartbeat,
-        heartbeat::stale_after(pace.poll),
-        heartbeat::LOOK_EVERY,
-        report,
-    )
-    .await;
+    heartbeat::watch(&heartbeat, bound, heartbeat::LOOK_EVERY, report).await;
+}
+
+/// How old the loop's beat may grow before liveness is NOT_SERVING: the
+/// heartbeat's bound over the daemon's poll; under test-support, the
+/// switch's while it is there.
+#[cfg(feature = "test-support")]
+fn stale_bound(files: &DaemonFiles, pace: Pace) -> Duration {
+    files
+        .stale_after_override()
+        .unwrap_or_else(|| heartbeat::stale_after(pace.poll))
+}
+
+#[cfg(not(feature = "test-support"))]
+fn stale_bound(_: &DaemonFiles, pace: Pace) -> Duration {
+    heartbeat::stale_after(pace.poll)
 }
 
 /// How long the daemon's exit waits for its runtime's blocking tasks.
@@ -1545,9 +1555,9 @@ fn launcher(
 
 /// How long past its drain's time a draining daemon that hosts nothing
 /// still stays for the live frontends of its home ([`stays_for`]): a
-/// frontend asked to stop then (by `ctxloom shutdown`, or by itself at its
-/// notice's `stop_at`) stops its TUI within its grace and reports its end
-/// (`shutdown`'s `FRONTENDS_WAIT`, 20 s), with a margin.
+/// frontend asked to stop then (by the drain's end, or by itself at its
+/// notice's `stop_at`) stops its TUI within its grace (20 s) and reports its
+/// end, with a margin.
 const FRONTENDS_GRACE: Duration = Duration::from_secs(30);
 
 /// Whether a draining daemon that hosts nothing still stays (owner ruling,
@@ -1565,6 +1575,15 @@ fn stays_for(live: &[u32], within: bool, plain: bool) -> bool {
 /// prepared for a frontend.
 fn keeps_running(busy: bool, children: usize, terminals: usize) -> bool {
     busy || children > 0 || terminals > 0
+}
+
+/// Whether a stop taken ends what the launcher hosts: when it was asked to
+/// (`end_hosted`), or when it hosts anything at all. The plain stop was
+/// accepted because the daemon hosted nothing, but that was read from the
+/// last round's snapshot: a run hosted since would otherwise keep the daemon
+/// alive for as long as it lives, past a stop already answered.
+fn ends_hosted(end_hosted: bool, hosting: usize) -> bool {
+    end_hosted || hosting > 0
 }
 
 /// Whether the loop is to begin handing over now: it was asked to drain
@@ -1617,10 +1636,10 @@ async fn run<E: run_ports::Edge + 'static>(
             }
         }
         // Under test-support, a daemon told to be deaf takes a stop and a
-        // drain and ignores them (`ctxloom shutdown`'s what-will-not-stop).
+        // drain and ignores them (`ctxloom daemon stop`'s what-will-not-stop).
         let deaf = deaf_to_stop(files);
         if let Some(end_hosted) = shared.take_stop().filter(|_| !deaf) {
-            if end_hosted {
+            if ends_hosted(end_hosted, launcher.hosting()) {
                 said(say, "asked to stop even if live: ending what it hosts");
                 launcher.end_all().await;
             }
@@ -1635,7 +1654,7 @@ async fn run<E: run_ports::Edge + 'static>(
             stopping = true;
             staying.plain = true;
         }
-        // Asked to drain (`daemon stop --drain`, `ctxloom shutdown`, a
+        // Asked to drain (`daemon stop --drain`, `ctxloom daemon stop`, a
         // SIGTERM; OD-54): it hands what it hosts over to the next daemon,
         // and exits once it hosts nothing.
         if drain_begins(
@@ -1654,12 +1673,15 @@ async fn run<E: run_ports::Edge + 'static>(
         if handing_over {
             staying.drain_round(shared, launcher, say).await;
         }
-        // From the round that sees a stop or a drain taken, it is not
-        // ready: clients wait for its successor.
-        if stopping && !leaving {
+        // From the round that takes a plain stop (or finds its test gone),
+        // it is not ready: clients wait for its successor. A DRAIN does not
+        // flip it yet: a draining daemon stays for its frontends' last
+        // reports (owner, 2026-11-16), which a client that waits for
+        // readiness cannot deliver, so the run would be left orphaned.
+        if staying.plain && !leaving {
             leaving = true;
             readiness.leaving().await;
-            held_at(files, "leaving");
+            held_at(files, "leaving", say);
         }
         let draining = stopping;
         // A drain's daemon stays for the live frontends of its home (owner
@@ -1730,12 +1752,15 @@ async fn run<E: run_ports::Edge + 'static>(
 
 /// Under test-support, held while `test-hold-at` names `point`.
 #[cfg(feature = "test-support")]
-fn held_at(files: &DaemonFiles, point: &str) {
+fn held_at(files: &DaemonFiles, point: &str, say: &Say) {
+    if files.is_held_at(point) {
+        said(say, &format!("test-hold-at: held at {point}"));
+    }
     files.hold_at(point);
 }
 
 #[cfg(not(feature = "test-support"))]
-fn held_at(_: &DaemonFiles, _: &str) {}
+fn held_at(_: &DaemonFiles, _: &str, _: &Say) {}
 
 /// The idle limit of this round: the pace's; under test-support, the
 /// switch's while it is there (`test-idle-seconds`).
@@ -1966,7 +1991,7 @@ struct Round {
     /// When the drain was first asked.
     drain_at: Option<Instant>,
     /// The drain's deadline: the earliest of the "now + DURATION" its
-    /// requests made (`ctxloom shutdown <duration>`, owner 2026-12-03). None
+    /// requests made (`ctxloom daemon stop <duration>`, owner 2026-12-03). None
     /// while no request named one: the configured period from its start.
     drain_ends: Option<Instant>,
 }

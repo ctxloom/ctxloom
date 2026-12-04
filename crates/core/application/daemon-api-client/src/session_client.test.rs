@@ -601,7 +601,7 @@ async fn status_and_stop_start_no_daemon() {
     assert_eq!(daemons.reaches(), 0);
 }
 
-// OD-54 (3): `daemon stop --drain` (and `ctxloom shutdown`, its timeout
+// OD-54 (3): `daemon stop --drain` (and `ctxloom daemon stop`, its timeout
 // sent) asks the serving daemon to drain (never `even_if_live`), its
 // environment sent; with none
 // serving it does nothing and starts none.

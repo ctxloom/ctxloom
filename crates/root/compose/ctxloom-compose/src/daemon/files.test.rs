@@ -283,7 +283,6 @@ fn the_switch_files_say_what_they_hold_and_nothing_when_absent() {
 
     assert!(!files.deaf_to_stop() && !files.wedge_loop());
     assert!(files.alarms_held_at().is_none());
-    assert!(files.shutdown_stop_wait().is_none());
     assert!(files.idle_override().is_none());
     assert!(files.start_up_fails().is_none());
     assert!(!files.take_die_after_apply());
@@ -297,8 +296,6 @@ fn the_switch_files_say_what_they_hold_and_nothing_when_absent() {
     put("test-hold-alarms", "soon");
     assert_eq!(files.alarms_held_at(), None, "no number holds nothing");
 
-    put("test-shutdown-stop-wait", "7\n");
-    assert_eq!(files.shutdown_stop_wait(), Some(Duration::from_secs(7)));
     put("test-idle-seconds", "0");
     assert_eq!(files.idle_override(), Some(Duration::ZERO));
     put("test-idle-seconds", "42");

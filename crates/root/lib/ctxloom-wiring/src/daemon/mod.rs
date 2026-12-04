@@ -3,7 +3,7 @@
 //! `ctxloom_wiring::daemon::...` the commands name is still one).
 
 pub mod cli;
-pub mod shutdown;
+pub mod stop_error;
 pub mod watch;
 
 pub use ctxloom_compose::daemon::*;

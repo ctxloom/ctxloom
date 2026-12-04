@@ -223,6 +223,10 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
         SessionEvent::IncarnationEnded(_) => {
             state.open_incarnation = None;
             state.incarnation_lost_at = Some(recorded_at);
+            // Only the window `recent_rehosts` counts back from this loss can
+            // matter again, so a long-lived session holds no older re-host.
+            let earliest = recorded_at.seconds - REHOST_WINDOW_SECONDS;
+            state.rehosted_at.retain(|at| at.seconds >= earliest);
         }
         _ => {}
     }

@@ -393,6 +393,30 @@ fn only_rehosts_in_the_hour_before_the_loss_are_counted() {
     assert_eq!(super::recent_rehosts(&held), 3);
 }
 
+// A long-lived session folds one re-host per loss for its whole life; what is
+// kept after a loss is only what the next count can reach: the hour before it,
+// the edge second included. The count over what is kept is the count over all.
+#[test]
+fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
+    let mut held = crate::SessionState {
+        rehosted_at: [100, 6_399, 6_400, 9_999].map(instant).to_vec(),
+        ..crate::SessionState::default()
+    };
+    let ended = SessionEvent::IncarnationEnded(IncarnationEnded {
+        incarnation: 1,
+        cause: "orphaned".to_string(),
+        notice_parent: true,
+    });
+    let counted_over_all = {
+        let mut all = held.clone();
+        all.incarnation_lost_at = Some(instant(10_000));
+        super::recent_rehosts(&all)
+    };
+    super::apply(&mut held, &ended, instant(10_000));
+    assert_eq!(held.rehosted_at, [6_400, 9_999].map(instant).to_vec());
+    assert_eq!(super::recent_rehosts(&held), counted_over_all);
+}
+
 // With no loss recorded there is nothing to count back from.
 #[test]
 fn no_loss_counts_no_rehosts() {

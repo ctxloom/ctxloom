@@ -341,8 +341,8 @@ async fn a_withdrawal_of_an_ask_whose_uid_is_no_uuid_is_refused_and_sends_nothin
         matches!(
             refused,
             crate::CallError::Refused(daemon_api_contract::Rejection::Api(
-                daemon_api_contract::ApiRejection::RequestIdInvalid { ref request_id }
-            )) if request_id == "not a uuid"
+                daemon_api_contract::ApiRejection::StreamIdInvalid { ref id }
+            )) if id == "not a uuid"
         ),
         "{refused:?}"
     );

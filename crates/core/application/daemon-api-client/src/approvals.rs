@@ -230,9 +230,7 @@ impl<D: Daemons> Caller<D> {
         let ask_id = ask_of(approval).to_string();
         let root = sessions::parse_id(&approval.uid).map_err(|invalid| {
             CallError::Refused(daemon_api_contract::Rejection::Api(
-                daemon_api_contract::ApiRejection::RequestIdInvalid {
-                    request_id: invalid.id,
-                },
+                daemon_api_contract::ApiRejection::StreamIdInvalid { id: invalid.id },
             ))
         })?;
         let cover = Cover {

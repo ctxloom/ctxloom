@@ -56,7 +56,9 @@ pub(crate) struct Landing<'a> {
 /// The request id as the command id's bytes: the client's UUID, or (a
 /// client that named none) one minted for this call alone.
 fn request_bytes(request_id: &str) -> Result<[u8; 16], ApiError> {
-    Ok(sessions::request_id(request_id)?.into_bytes())
+    Ok(sessions::request_id(request_id)
+        .map_err(ApiError::request_id_invalid)?
+        .into_bytes())
 }
 
 /// What a write that took paths into the trash to keep says (step 10b

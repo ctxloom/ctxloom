@@ -41,15 +41,8 @@ pub(crate) async fn asking(
     asking_with(f, Some(timeout), words).await
 }
 
-/// As [`asking`], its run recorded only when `timeout` is given.
-async fn asking_with(
-    f: &Fixture,
-    timeout: Option<u64>,
-    words: Vec<&'static str>,
-) -> (Api<crate::server::tests::World>, PendingApprovals) {
-    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
-    f.mint("amber-quiet-heron").await;
-    let root = SessionName::parse(CHILD_NAME).unwrap().root();
+/// The root session's child minted at the stream `root`.
+async fn mint_child(f: &Fixture, root: angzarr_embedded::v1::Uuid) {
     let mint = MintSession {
         harp: "brisk-copper-moth".to_string(),
         project_id: PROJECT.to_string(),
@@ -76,6 +69,17 @@ async fn asking_with(
         .handle(sessions::keyed_book(cover, &mint, "mint:child"))
         .await
         .unwrap();
+}
+
+/// As [`asking`], its run recorded only when `timeout` is given.
+async fn asking_with(
+    f: &Fixture,
+    timeout: Option<u64>,
+    words: Vec<&'static str>,
+) -> (Api<crate::server::tests::World>, PendingApprovals) {
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-quiet-heron").await;
+    mint_child(f, SessionName::parse(CHILD_NAME).unwrap().root()).await;
     if let Some(timeout) = timeout {
         record_run(f, Some(timeout), "default").await;
     }
@@ -91,7 +95,25 @@ async fn asking_with(
 /// recorded when `timeout` is none) and its loadout naming `agent`: what an
 /// ask reads.
 pub(crate) async fn record_run(f: &Fixture, timeout: Option<u64>, agent: &str) {
-    let session = uid(CHILD_NAME);
+    record_run_of(
+        f,
+        &uid(CHILD_NAME),
+        SessionName::parse(CHILD_NAME).unwrap().root(),
+        timeout,
+        agent,
+    )
+    .await;
+}
+
+/// As [`record_run`], of the session `session` (its stream `root`).
+async fn record_run_of(
+    f: &Fixture,
+    session: &str,
+    root: angzarr_embedded::v1::Uuid,
+    timeout: Option<u64>,
+    agent: &str,
+) {
+    let session = session.to_string();
     let spec = runs::LaunchSpec {
         approval_timeout_seconds: timeout.map(|t| u32::try_from(t).unwrap()),
         ..Default::default()
@@ -133,7 +155,7 @@ pub(crate) async fn record_run(f: &Fixture, timeout: Option<u64>, agent: &str) {
     };
     let session_cover = Cover {
         domain: sessions::SESSION_DOMAIN.to_string(),
-        root: Some(SessionName::parse(CHILD_NAME).unwrap().root()),
+        root: Some(root),
         edition: None,
     };
     f.world
@@ -264,6 +286,29 @@ async fn an_ask_of_a_session_not_hosted_or_unknown_is_refused() {
     nobody.session = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b".to_string();
     let (_, found): (_, v1::SessionNotFound) = refused(api.create_approval(nobody).await);
     assert_eq!(found.name, "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b");
+}
+
+// The ask stream is rooted on its session's id, so a session whose id is no
+// UUID (here the nil UUID, which a stream can be minted at and an index can
+// hold) is refused under the stream-id code, never as a request id: the
+// caller sent no request id wrong.
+#[tokio::test]
+async fn an_ask_of_a_session_whose_id_is_no_uuid_is_refused_as_a_stream_id() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-quiet-heron").await;
+    let nil = "00000000-0000-0000-0000-000000000000";
+    let root = angzarr_embedded::v1::Uuid::from_bytes([0; 16]);
+    mint_child(&f, root.clone()).await;
+    record_run_of(&f, nil, root, Some(60), "default").await;
+    let api = f.restarted().await.approving(Approving {
+        index: PendingApprovals::default(),
+        names: Arc::new(Words(vec!["tidy-wren"])),
+    });
+    let mut ask = create("t");
+    ask.session = nil.to_string();
+    let (_, invalid): (_, v1::StreamIdInvalid) = refused(api.create_approval(ask).await);
+    assert_eq!(invalid.id, nil);
 }
 
 #[tokio::test]

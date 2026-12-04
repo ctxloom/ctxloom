@@ -152,7 +152,10 @@ impl<E: Edge + 'static> Api<E> {
         let watcher = format!("mcp:{}", uuid::Uuid::now_v7());
         self.parts
             .edge
-            .handle(sessions::watch_opened_book(&session, &watcher)?)
+            .handle(
+                sessions::watch_opened_book(&session, &watcher)
+                    .map_err(ApiError::stream_id_invalid)?,
+            )
             .await
             .map_err(|failure| ApiError::Failed {
                 detail: format!("the watch was not recorded: {failure:?}"),

@@ -90,14 +90,20 @@ impl ApiError {
     }
 }
 
-/// A request id the shared parse (`sessions::request_id`) refused, as the
-/// refusal the caller is answered: the id as it wrote it.
-impl From<sessions::IdInvalid> for ApiError {
-    fn from(invalid: sessions::IdInvalid) -> ApiError {
+impl ApiError {
+    /// A request id the shared parse (`sessions::request_id`) refused, as the
+    /// refusal the caller is answered: the id as it wrote it.
+    pub fn request_id_invalid(invalid: sessions::IdInvalid) -> ApiError {
         ApiRefusal::of(&v1::RequestIdInvalid {
             request_id: invalid.id,
         })
         .into()
+    }
+
+    /// A session, run or ask id the shared parse (`sessions::parse_id`)
+    /// refused, as the refusal the caller is answered: the id as it wrote it.
+    pub fn stream_id_invalid(invalid: sessions::IdInvalid) -> ApiError {
+        ApiRefusal::of(&v1::StreamIdInvalid { id: invalid.id }).into()
     }
 }
 
@@ -205,6 +211,11 @@ pub enum ApiRejection {
     RequestIdInvalid {
         request_id: String,
     },
+    /// A session, run or ask id that is no UUID (`v1::StreamIdInvalid`): the
+    /// id as it was written. A stream is rooted on it, so it is refused.
+    StreamIdInvalid {
+        id: String,
+    },
     /// An apply whose preview's etag no longer matches what stands now
     /// (`v1::PlanStale`, step 10c U11): `seen` the preview's, `now` the
     /// current one.
@@ -276,6 +287,7 @@ impl Diagnostic for ApiRejection {
             ApiRejection::HomeGone { .. } => code!("home-gone"),
             ApiRejection::AgeInvalid { .. } => code!("age-invalid"),
             ApiRejection::RequestIdInvalid { .. } => code!("request-id-invalid"),
+            ApiRejection::StreamIdInvalid { .. } => code!("stream-id-invalid"),
             ApiRejection::PlanStale { .. } => code!("plan-stale"),
             ApiRejection::NeedsUnanswered { .. } => code!("needs-unanswered"),
             ApiRejection::ConfigUnreadable { .. } => code!("config-unreadable"),
@@ -348,6 +360,7 @@ impl Diagnostic for ApiRejection {
             ApiRejection::RequestIdInvalid { request_id } => {
                 vec![("request_id", request_id.as_str().into())]
             }
+            ApiRejection::StreamIdInvalid { id } => vec![("id", id.as_str().into())],
             ApiRejection::PlanStale { seen, now } => {
                 vec![("seen", seen.as_str().into()), ("now", now.as_str().into())]
             }
@@ -573,6 +586,8 @@ fn write_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
                 request_id: r.request_id,
             })
         }
+        "ctxloom.v1.StreamIdInvalid" => decode::<v1::StreamIdInvalid>(refusal)
+            .map(|r| ApiRejection::StreamIdInvalid { id: r.id }),
         "ctxloom.v1.PlanStale" => {
             decode::<v1::PlanStale>(refusal).map(|r| ApiRejection::PlanStale {
                 seen: r.seen,
@@ -620,6 +635,7 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         | "ctxloom.v1.DaemonHomeGone" => daemon_rejection(name, refusal).map(Rejection::Api),
         "ctxloom.v1.AgeInvalid"
         | "ctxloom.v1.RequestIdInvalid"
+        | "ctxloom.v1.StreamIdInvalid"
         | "ctxloom.v1.PlanStale"
         | "ctxloom.v1.NeedsUnanswered"
         | "ctxloom.v1.ConfigUnreadable" => write_rejection(name, refusal).map(Rejection::Api),
@@ -917,6 +933,9 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ApiRejection::RequestIdInvalid {
             request_id: "r-1".to_string(),
+        }),
+        Box::new(ApiRejection::StreamIdInvalid {
+            id: "s-1".to_string(),
         }),
         Box::new(ApiRejection::PlanStale {
             seen: "5d3c".to_string(),

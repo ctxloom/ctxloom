@@ -302,7 +302,7 @@ impl<E: Edge + 'static> Api<E> {
         let request_id = request.request_id.clone();
         // Refused before anything is made: every write init derives from the
         // id is keyed by it, and a malformed one keys none of them.
-        sessions::request_id(&request_id)?;
+        sessions::request_id(&request_id).map_err(ApiError::request_id_invalid)?;
         let known = (!request_id.is_empty())
             .then(|| observations.known(&request_id))
             .flatten();
@@ -632,7 +632,7 @@ impl<E: Edge + 'static> Api<E> {
             detail: "this daemon makes no library write".to_string(),
         })?;
         let scanner = observers.scanner();
-        let id = sessions::request_id(request_id)?;
+        let id = sessions::request_id(request_id).map_err(ApiError::request_id_invalid)?;
         let request_id = id.to_string();
         let evidence = Evidence {
             tree_reads: true,

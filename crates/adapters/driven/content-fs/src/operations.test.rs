@@ -821,6 +821,44 @@ fn another_tools_file_must_be_named_absolutely() {
     assert!(ops.operate(&tree(), REQUEST, &relative, &|_| {}).is_err());
 }
 
+// A removal is contained to the directory it names to keep: a path that is not
+// below it (or climbs out of it with `..`), or no kept directory at all, is
+// refused and the file stays.
+#[test]
+fn another_tools_file_is_never_removed_from_outside_the_directory_it_keeps() {
+    let (fs, ops) = setup();
+    operate(&fs, &ops, &outside("kept/a.md", Some(b"a")));
+    operate(&fs, &ops, &outside("other/b.md", Some(b"b")));
+    let removal = |path: String, keep: String| Operation::Outside {
+        path,
+        bytes: None,
+        executable: false,
+        keep,
+    };
+    let refused = [
+        (
+            "not below the kept directory",
+            removal(in_project("other/b.md"), in_project("kept")),
+        ),
+        (
+            "climbs out of it",
+            removal(in_project("kept/../other/b.md"), in_project("kept")),
+        ),
+        (
+            "no kept directory",
+            removal(in_project("other/b.md"), String::new()),
+        ),
+    ];
+    for (why, operation) in refused {
+        assert!(
+            ops.operate(&tree(), REQUEST, &operation, &|_| {}).is_err(),
+            "{why}"
+        );
+    }
+    assert!(fs.metadata(Path::new(&in_project("other/b.md"))).is_ok());
+    assert!(fs.metadata(Path::new(&in_project("kept/a.md"))).is_ok());
+}
+
 #[test]
 fn another_tools_file_removed_never_takes_the_directory_it_keeps_though_it_is_left_empty() {
     let (fs, ops) = setup();

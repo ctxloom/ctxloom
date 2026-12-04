@@ -1,0 +1,123 @@
+# THE TRANSITIVE CLIENT LEDGER (owner ruling D20, 2026-12-03). A frontend may
+# reach only client-class crates by ANY path, so every FIRST edge out of the
+# client class (a client-class crate depending on one that is not) is listed
+# here, and what lies past it is implied by it. Each entry is a
+# `[[entry]]` with from, to and a reason ending `retires: <unit>`;
+# scripts/client-boundary-check.sh fails an unlisted edge, a listed one that is
+# not an edge (stale) and, once the base carries this marker, an added entry.
+# Shrink-only, like the ledger above.
+
+[[entry]]
+from = "daemon-api-client"
+to = "approvals"
+reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
+
+[[entry]]
+from = "daemon-api-client"
+to = "library-api"
+reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
+
+[[entry]]
+from = "daemon-api-client"
+to = "runs"
+reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
+
+[[entry]]
+from = "daemon-api-client"
+to = "session-index"
+reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
+
+[[entry]]
+from = "daemon-api-client"
+to = "session-policies"
+reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
+
+[[entry]]
+from = "daemon-api-client"
+to = "session-ports"
+reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
+
+[[entry]]
+from = "daemon-api-client"
+to = "sessions"
+reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
+
+[[entry]]
+from = "daemon-api-client"
+to = "sessions-application"
+reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
+
+[[entry]]
+from = "daemon-api-client"
+to = "trust"
+reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
+
+[[entry]]
+from = "daemon-api-contract"
+to = "approvals"
+reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
+
+[[entry]]
+from = "daemon-api-contract"
+to = "deps-application"
+reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
+
+[[entry]]
+from = "daemon-api-contract"
+to = "library"
+reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
+
+[[entry]]
+from = "daemon-api-contract"
+to = "library-application"
+reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
+
+[[entry]]
+from = "daemon-api-contract"
+to = "library-tree"
+reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
+
+[[entry]]
+from = "daemon-api-contract"
+to = "run-application"
+reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
+
+[[entry]]
+from = "daemon-api-contract"
+to = "runs"
+reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
+
+[[entry]]
+from = "daemon-api-contract"
+to = "sessions"
+reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
+
+[[entry]]
+from = "daemon-api-contract"
+to = "sessions-application"
+reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
+
+[[entry]]
+from = "daemon-api-contract"
+to = "trust"
+reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
+
+[[entry]]
+from = "editor-process"
+to = "ctxloom-ports"
+reason = "the editor round trip names a port of the shared ports crate; retires: the port it implements moves to a client-class crate"
+
+[[entry]]
+from = "engine-claude"
+to = "ctxloom-ports"
+reason = "the engine hook codec names a port of the shared ports crate; retires: the port it implements moves to a client-class crate"
+
+[[entry]]
+from = "run-ports"
+to = "env-template"
+reason = "run control names a daemon-side port or template crate; retires: split run-application (row judicial-entire): run control brings its own ports"
+
+[[entry]]
+from = "run-ports"
+to = "session-ports"
+reason = "run control names a daemon-side port or template crate; retires: split run-application (row judicial-entire): run control brings its own ports"

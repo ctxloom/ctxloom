@@ -38,9 +38,9 @@ impl From<Timestamp> for prost_types::Timestamp {
 
 /// Why a `Timestamp` has no proto3 JSON form.
 pub(crate) mod errmsg {
-    pub const TIMESTAMP_OUT_OF_RANGE: &str =
+    pub const TIMESTAMP_SECONDS_OUTSIDE_PROTO3: &str =
         "a google.protobuf.Timestamp is from 0001-01-01T00:00:00Z to 9999-12-31T23:59:59Z";
-    pub const TIMESTAMP_NANOS_OUT_OF_RANGE: &str =
+    pub const TIMESTAMP_NANOS_OUTSIDE_PROTO3: &str =
         "a google.protobuf.Timestamp's nanos are from 0 to 999999999";
 }
 
@@ -54,14 +54,14 @@ const LAST_SECOND: i64 = 253_402_300_799;
 /// outside a second) has no form.
 pub(crate) fn rfc3339(at: &Timestamp) -> Result<String, &'static str> {
     if !(FIRST_SECOND..=LAST_SECOND).contains(&at.seconds) {
-        return Err(errmsg::TIMESTAMP_OUT_OF_RANGE);
+        return Err(errmsg::TIMESTAMP_SECONDS_OUTSIDE_PROTO3);
     }
     let nanos = u32::try_from(at.nanos)
         .ok()
         .filter(|n| *n < 1_000_000_000)
-        .ok_or(errmsg::TIMESTAMP_NANOS_OUT_OF_RANGE)?;
+        .ok_or(errmsg::TIMESTAMP_NANOS_OUTSIDE_PROTO3)?;
     let whole = OffsetDateTime::from_unix_timestamp(at.seconds)
-        .map_err(|_| errmsg::TIMESTAMP_OUT_OF_RANGE)?;
+        .map_err(|_| errmsg::TIMESTAMP_SECONDS_OUTSIDE_PROTO3)?;
     let date = whole.date();
     let clock = whole.time();
     let fraction = match nanos {

@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use daemon_api_client::{CallError, ChildWrites, Launch, SessionReads, Written};
 #[cfg(feature = "purge")]
 use daemon_api_client::{Removed, SessionRemovals};
+#[cfg(feature = "purge")]
 use daemon_api_contract::RemovedNothing;
 use daemon_proto::v1;
 use isolation_application::{IsolationError, WorktreeUse};

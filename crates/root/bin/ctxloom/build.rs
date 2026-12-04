@@ -1,13 +1,14 @@
 //! The binary's version stamp (`src/stamp.rs`, the shape and its pieces):
-//! versionator's reading of the repository's VERSION and of git, passed to
-//! rustc as `CTXLOOM_VERSION_STAMP`. No versionator, no build: the error
-//! names it and how to install it. It shells out and reads files only; what
-//! it makes of them is `stamp`'s, which the binary's tests hold.
+//! the repository's VERSION and git's HEAD, tag and tracked-file state,
+//! passed to rustc as `CTXLOOM_VERSION_STAMP`. It needs git and nothing else
+//! (no versionator: that tool is the release recipes'). It shells out and
+//! reads files only; what it makes of them is `stamp`'s, which the binary's
+//! tests hold.
 //!
 //! It runs again when a commit, a checkout, a staged change or an edit to a
 //! tracked file could change the stamp (the git directory's HEAD, index, the
-//! branch's ref, the tags and packed-refs, each tracked file, VERSION and
-//! .versionator.yaml); on a dirty tree, at every build, so each build has a
+//! branch's ref, the tags and packed-refs, each tracked file and VERSION); on
+//! a dirty tree, at every build, so each build has a
 //! time of its own.
 
 // A build script runs before any crate, the file-system seam included: it
@@ -16,6 +17,7 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[path = "src/stamp.rs"]
 mod stamp;
@@ -36,24 +38,33 @@ fn stamped() -> Result<(), String> {
         .ok_or("the binary's crate is not at crates/root/bin/ctxloom")?;
     let version = root.join("VERSION");
     watch(&version);
-    watch(&root.join(".versionator.yaml"));
     if !version.is_file() {
         return Err(stamp::no_version_file(&version));
     }
-    let semver = versionator(root, &["output", "version"])?;
-    let fields = versionator(
+    let text = read(&version)?;
+    let commit = run(root, "git", &["rev-parse", "HEAD"])
+        .map_err(|why| format!("`git rev-parse HEAD` failed: {why}"))?;
+    // A tracked file changed, as `git describe --dirty` means it: ctxloom
+    // writes untracked files into its own checkout, which must not make every
+    // build a dirty one.
+    let changed = run(
         root,
-        &[
-            "output",
-            "version",
-            "-t",
-            stamp::FIELDS_TEMPLATE,
-            "--prefix",
-        ],
-    )?;
-    // versionator names no tag; the release's is looked for beside it.
+        "git",
+        &["status", "--porcelain", "--untracked-files=no"],
+    )
+    .map_err(|why| format!("`git status` failed: {why}"))?;
+    // The release's tag is looked for among the commit's.
     let tags = run(root, "git", &["tag", "--points-at", "HEAD"]).unwrap_or_default();
-    let stamp = stamp::compose(&semver, &fields, &String::from_utf8_lossy(&tags))?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| format!("the clock is before 1970: {e}"))?;
+    let stamp = stamp::compose(
+        &text,
+        &stamp::short_hash(&String::from_utf8_lossy(&commit)),
+        &stamp::utc_compact(now.as_secs()),
+        !changed.is_empty(),
+        &String::from_utf8_lossy(&tags),
+    )?;
     if stamp.dirty {
         // Never there, so cargo runs this again at every build.
         watch(&manifest.join("build.rs.dirty-tree-rebuilds-every-time"));
@@ -97,32 +108,13 @@ fn read_if_there(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-/// versionator's answer to `args`, run in the repository.
-fn versionator(root: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("versionator")
-        .args(args)
-        .current_dir(root)
-        // git refreshes the index when it may; a build must not write it.
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .map_err(|e| stamp::versionator_unavailable(&e.to_string()))?;
-    if !output.status.success() {
-        return Err(stamp::versionator_failed(
-            args,
-            &output.status.to_string(),
-            &String::from_utf8_lossy(&output.stderr),
-        ));
-    }
-    String::from_utf8(output.stdout).map_err(|e| format!("versionator's answer is not UTF-8: {e}"))
-}
-
 fn run(root: &Path, program: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     let output = Command::new(program)
         .args(args)
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("cannot run {program}: {e}"))?;
     if output.status.success() {
         Ok(output.stdout)
     } else {

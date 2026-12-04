@@ -87,9 +87,9 @@ ARG RTK_VERSION=0.51.0
 RUN cargo install --locked --git https://github.com/rtk-ai/rtk --tag v${RTK_VERSION} rtk \
     && rm -rf ${CARGO_HOME}/registry ${CARGO_HOME}/git
 
-# versionator: crates/root/bin/ctxloom's build script stamps the version with
-# it, so no ctxloom binary builds without it. The release ctxloom/ci's
-# setup-versionator pins, by the same sha256.
+# versionator: the release recipes (`just bump*`, `set-version`,
+# `show-version`) run it; no build needs it (build.rs stamps from VERSION and
+# git). The release ctxloom/ci's setup-versionator pins, by the same sha256.
 # Set by the builder (docker/podman buildx): amd64 or arm64. Each prebuilt
 # download below names its asset by it, and a build on any other value fails.
 ARG TARGETARCH

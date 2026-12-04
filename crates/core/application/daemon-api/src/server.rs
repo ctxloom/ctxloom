@@ -1196,15 +1196,14 @@ pub struct Api<E> {
     /// (step 10c U13); none, `RedeliverContext` answers nothing.
     pub(crate) deliveries: Option<Arc<dyn crate::reactions::Deliveries>>,
     /// The setup use cases that write other tools' files (step 10c U10);
-    /// none, `Materialize`, `UninstallManage` and `RunDoctor` fail.
+    /// none, `Materialize` and `UninstallManage` fail.
     pub(crate) foreign: Option<Arc<dyn crate::foreign::ForeignPlans>>,
     /// The deps use cases that write the remotes, the lock and the cache
     /// (step 10c U4); none, the remotes' writes, `PullDependencies` and
     /// `UpgradeDependencies` fail.
     pub(crate) deps: Option<Arc<dyn crate::deps_writes::DepsPlans>>,
-    /// The setup use cases that read (step 10c U5); none, `RunDoctor`
-    /// without `--fix`, `GetAuthStatus`, `CheckManage` and `GetInitPrompt`
-    /// fail.
+    /// The setup use cases that read (step 10c U5); none, `RunDoctor`,
+    /// `GetAuthStatus`, `CheckManage` and `GetInitPrompt` fail.
     pub(crate) setup_reads: Option<Arc<dyn crate::setup_reads::SetupReads>>,
     /// The `container` verbs' work, run as the daemon (owner, 2026-12-03);
     /// none, they fail.

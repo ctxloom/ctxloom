@@ -372,7 +372,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Then the command succeeds
       And the output contains "DOCTOR-CHECK-STALE-HOOKS-n5"
       And the output contains "SessionStart runs `ctxloom hook inject-context`"
-      And the output contains "delete the entry from .claude/settings.json by hand"
+      And the output contains "delete the entries from .claude/settings.json, ~/.claude/settings.json by hand"
       And the output does not contain "doctor --fix"
       And the file ".claude/settings.json" contains "inject-context --part 1" exactly 1 times
       And the home file ".claude/settings.json" contains "inject-context"

@@ -158,7 +158,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
         description: in the old place
         """
       When I run "ctxloom bundle show demo"
-      Then the command fails
+      Then the command exits with code 48
       And the output contains "bundle unreadable: demo"
       And the output does not contain "git mv"
       And the file ".ctxloom/content/bundles/v2/demo/<old>" exists

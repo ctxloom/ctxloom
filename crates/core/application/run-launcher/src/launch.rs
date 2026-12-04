@@ -9,7 +9,7 @@
 //!    one-shot, owner ruling s4-Q8), or a child's ([`ChildEngine::command`]);
 //! 3. the engine's environment templates (`engines.<e>.env`, owner ruling
 //!    2026-11-27) are applied over it, never over a name ctxloom set (ruling
-//!    78b), and the retired `CTXLOOM_PERMIT_*` are named and forwarded nowhere;
+//!    78b);
 //! 4. its program is found on its own `PATH` (PATHEXT's on Windows);
 //! 5. a batch file's arguments are checked (std will not hand cmd.exe a line
 //!    break);

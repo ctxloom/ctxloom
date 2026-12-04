@@ -635,9 +635,8 @@ service Ctxloom {
   // 10c U10), every engine's claims given back as `Materialize` writes.
   // Additive proto extension, step 10c U10.
   rpc UninstallManage(UninstallManageRequest) returns (UninstallManageResponse);
-  // `doctor`: `projects/{project}:runDoctor` (AIP-136; step 10c U10 serves
-  // its `--fix`, the stale hook entries taken out as `Materialize` writes;
-  // U5 adds the checks). Additive proto extension, step 10c U10.
+  // `doctor`: `projects/{project}:runDoctor` (AIP-136; step 10c U5): the
+  // checks, read where the caller stands. Additive proto extension.
   rpc RunDoctor(RunDoctorRequest) returns (RunDoctorResponse);
   // `auth status`: `projects/{project}:getAuthStatus` (step 10c U5, D1):
   // each engine's credential as the caller's environment exports it, by

@@ -169,6 +169,32 @@ fn the_stale_hooks_row_names_the_event_the_subcommand_and_the_file_to_edit() {
 }
 
 #[test]
+fn the_stale_hooks_remedy_names_every_file_that_holds_a_stale_entry() {
+    let entry = |file: &str| {
+        (
+            file.to_string(),
+            Stale {
+                event: "SessionStart".to_string(),
+                sub: "inject-context".to_string(),
+            },
+        )
+    };
+    let stale = vec![
+        entry(".claude/settings.json"),
+        entry(".claude/settings.local.json"),
+        entry(".claude/settings.json"),
+    ];
+    let remedy = checks::stale_hooks(&stale).remedy;
+    assert!(remedy.contains(".claude/settings.json"), "{remedy}");
+    assert!(remedy.contains(".claude/settings.local.json"), "{remedy}");
+    assert_eq!(
+        remedy.matches(".claude/settings.json").count(),
+        1,
+        "a file is named once: {remedy}"
+    );
+}
+
+#[test]
 fn the_version_row_says_the_version() {
     assert!(checks::version("1.2.3").detail.contains("1.2.3"));
 }

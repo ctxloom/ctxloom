@@ -15,7 +15,7 @@
 //!
 //! Each hold is named by its session's harp (its first fact's session),
 //! else its root, with its count, size, stamps and oldest instant. Doctor
-//! removes no hold: `--fix` leaves them (owner H-Q7 (a)).
+//! removes no hold (owner H-Q7 (a)).
 
 use run_ports::{up_to_date, HoldError, HoldSummary};
 

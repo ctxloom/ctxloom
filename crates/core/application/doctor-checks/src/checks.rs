@@ -379,6 +379,21 @@ pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
     }
 }
 
+/// "the entry from F" for one file, "the entries from F, G" for several:
+/// each distinct file once, in the order first met.
+fn where_to_delete(stale: &[(String, Stale)]) -> String {
+    let mut files: Vec<&str> = Vec::new();
+    for (file, _) in stale {
+        if !files.contains(&file.as_str()) {
+            files.push(file);
+        }
+    }
+    match files.as_slice() {
+        [one] if stale.len() == 1 => format!("the entry from {one}"),
+        _ => format!("the entries from {}", files.join(", ")),
+    }
+}
+
 /// `STALE-HOOKS-n5`: hook entries running a `ctxloom hook` subcommand this
 /// ctxloom does not have.
 pub fn stale_hooks(stale: &[(String, Stale)]) -> Check {
@@ -405,7 +420,7 @@ pub fn stale_hooks(stale: &[(String, Stale)]) -> Check {
         N,
         Status::Warn,
         &detail,
-        &format!("delete the entry from {file} by hand"),
+        &format!("delete {} by hand", where_to_delete(stale)),
     )
 }
 

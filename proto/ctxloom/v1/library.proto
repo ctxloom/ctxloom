@@ -4366,8 +4366,8 @@ message MaterializeRequest {
   bool yes = 4 [(google.api.field_behavior) = OPTIONAL];
   // The engines (`--backend`); none, the configured ones.
   repeated string backends = 5 [(google.api.field_behavior) = OPTIONAL];
-  // The kinds, each `kind[=mechanism[:destination]]` as given; none, every
-  // kind.
+  // The kinds, each `KIND[:DEST]` as given (`DEST` for context alone); none,
+  // every kind.
   repeated string surfaces = 6 [(google.api.field_behavior) = OPTIONAL];
   // The empty plan for the selected kinds.
   bool release = 7 [(google.api.field_behavior) = OPTIONAL];
@@ -4461,37 +4461,27 @@ message UninstallManageResponse {
   repeated Notice notices = 92;
 }
 
-// `doctor [--deps] [--all] [--fix]` (step 10c U10 serves `--fix`; U5 the
-// checks). Additive proto extension.
+// `doctor [--deps] [--all]` (step 10c U5): the checks, a read. Additive
+// proto extension.
 message RunDoctorRequest {
   // The project, `projects/{project}`; empty, the caller's (its `cwd`).
   string project = 1 [(google.api.field_behavior) = OPTIONAL];
-  // Take every stale hook entry out first (a write).
-  bool fix = 2 [(google.api.field_behavior) = OPTIONAL];
   // Only what this machine needs.
   bool deps = 3 [(google.api.field_behavior) = OPTIONAL];
   // Every check, passing ones too.
   bool all = 4 [(google.api.field_behavior) = OPTIONAL];
-  // The client's id for the fix (AIP-155), sent again on the one retry.
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
-  // Unset: a write of other tools' files alone takes no etag.
-  string etag = 91 [(google.api.field_behavior) = OPTIONAL];
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
+  // 2 and 91 were `doctor --fix` and its etag; the fix is gone, doctor
+  // only reads.
+  reserved 2, 91;
+  reserved "fix", "etag";
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 96, 97;
   reserved "env", "globals", "cwd";
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// One stale hook entry `doctor --fix` took out.
-message RemovedHook {
-  // The settings file, as doctor shows it.
-  string file = 1;
-  string event = 2;
-  // The `ctxloom hook` verb it ran.
-  string sub = 3;
 }
 
 // One row of `doctor`'s report (step 10c U5), as its JSON names it.
@@ -4506,9 +4496,11 @@ message DoctorCheck {
   string remedy = 5;
 }
 
-// What `doctor` did (step 10c U10: the fix's removals; U5 adds the checks).
+// What `doctor` found (step 10c U5).
 message RunDoctorResponse {
-  repeated RemovedHook removed = 1;
+  // 1 was the stale hook entries `doctor --fix` took out.
+  reserved 1;
+  reserved "removed";
   // 2 and 3 were an in-band error and exit (prerelease, step 10c U10), as
   // `MaterializeResponse`'s 9 and 10.
   reserved 2, 3;

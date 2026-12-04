@@ -9,8 +9,8 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
-# A session's pending messages, as `show` lists them (D30).
 hex.workspace = true
+# A session's pending messages, as `show` lists them (D30).
 pending-messages.workspace = true
 # Its view (S32): the session as the daemon's resource message; its fold on
 # the projector port.

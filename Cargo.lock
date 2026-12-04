@@ -3416,6 +3416,7 @@ dependencies = [
  "flate2",
  "hex",
  "isolation-axes",
+ "percent-encoding",
  "presentation",
  "secret-mask",
  "sha2 0.10.9",

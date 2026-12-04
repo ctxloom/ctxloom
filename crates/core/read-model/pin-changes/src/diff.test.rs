@@ -117,32 +117,24 @@ fn test_lines_added_or_removed_before_a_common_end_are_numbered_on_each_side() {
 }
 
 // The work is bounded, because the texts are untrusted (script files of a
-// remote tree): up to four million line pairs between the common start and
-// end the common line between is found; beyond it that middle is replaced
-// whole, so the work does not depend on how different the texts are.
+// remote tree): a pair whose lines are all different and numerous is given up
+// on at the deadline, and the diff still accounts for every line of both texts.
 #[test]
-fn test_the_work_limit_replaces_the_middle_whole_only_beyond_it() {
-    let around = |count: usize| {
-        let mut before = numbered("old", count);
-        let mut after = numbered("new", count);
-        before[count / 2] = "common".to_string();
-        after[count / 2] = "common".to_string();
-        (text(&before), text(&after))
-    };
-    let (before, after) = around(2000);
-    let found = unified_diff("p", &before, &after);
-    assert!(found.contains("\n common\n"), "2000 x 2000 is worked out");
-    let (before, after) = around(2001);
-    let replaced = unified_diff("p", &before, &after);
-    assert!(!replaced.contains("\n common\n"), "2001 x 2001 is replaced");
-    assert!(
-        replaced.contains("\n-common\n"),
-        "the common line is removed"
+fn test_a_pathological_pair_finishes_and_still_rebuilds_both_texts() {
+    let before = numbered("old", 60_000);
+    let after = numbered("new", 60_000);
+    // Sixty thousand lines each side with nothing in common is minutes of
+    // Myers: this returns only because of the deadline.
+    let diff = unified_diff("p", &text(&before), &text(&after));
+    let (b, a): (Vec<&str>, Vec<&str>) = (
+        before.iter().map(String::as_str).collect(),
+        after.iter().map(String::as_str).collect(),
     );
-    assert!(replaced.contains("\n+common\n"), "and added");
+    assert_eq!(apply(&b, &diff, Side::Forward), a);
+    assert_eq!(apply(&a, &diff, Side::Backward), b);
 }
 
-// A middle replaced whole still sits between the common start and end, with
+// A middle with nothing in common still sits between the common start and end, with
 // three lines of each as context and the hunk's ranges counting them.
 #[test]
 fn test_a_replaced_middle_keeps_three_lines_of_context_each_side() {

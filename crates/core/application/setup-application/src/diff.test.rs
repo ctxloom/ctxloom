@@ -146,7 +146,7 @@ fn test_the_edit_script_is_minimal_and_loses_no_line() {
 
 #[test]
 fn test_a_hunk_header_counts_each_side_from_its_own_first_line() {
-    // `similar` 2.7.0's Myers once placed this pair's second side at line 2
+    // An earlier diff routine placed this pair's second side at line 2
     // (`@@ -1,8 +2,3 @@`): the header must start both sides at line 1 and
     // count all four lines of the second.
     let diff = unified("d\nc\nc\nd\nd\nc\na\nb\n", "a\na\nb\nb\n", "theirs", "mine");

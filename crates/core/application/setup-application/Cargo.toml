@@ -17,6 +17,7 @@ library.workspace = true
 library-application.workspace = true
 run-ports.workspace = true
 serde.workspace = true
+similar.workspace = true
 surface-ports.workspace = true
 
 [dev-dependencies]

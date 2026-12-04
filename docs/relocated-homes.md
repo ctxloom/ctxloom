@@ -19,7 +19,7 @@ external client (the VS Code extension) must do. Verified against the code on
    The one exception is `CTXLOOM_PROJECT_ID` (owner ruling 2026-12-01):
    project identity is shared across the family, so taskloom reads it too.
 4. A home variable names the data directory itself (`CARGO_HOME` style), not
-   its parent. `CTXLOOM_HOME` is the `.ctxloom` directory; so is
+   its parent. `CTXLOOM_DATA_DIR` is the `.ctxloom` directory; so is
    `TASKLOOM_HOME`.
 5. A relocated `HOME` is a relocation, not a home to resolve against. A
    process whose `HOME` was moved finds its data only through its home
@@ -34,8 +34,8 @@ external client (the VS Code extension) must do. Verified against the code on
 
 | Question | Flag | Variable | Default |
 |---|---|---|---|
-| Project root | `--root[=<dir>]` (bare `--root`: the user's home directory) | `CTXLOOM_ROOT` | the walk up to the nearest `.ctxloom`, stopping at a git root; else the home config alone |
-| ctxloom home (store, daemon files, user library) | `--home-dir <dir>` | `CTXLOOM_HOME` (the `.ctxloom` directory itself) | `<HOME>/.ctxloom` for a CLI process; the account's `.ctxloom` for the daemon |
+| Project root | `--root[=<dir>]` (a bare `--root` is refused) | `CTXLOOM_ROOT` | the walk up to the nearest `.ctxloom`, stopping at a git root; else the home config alone |
+| ctxloom home (store, daemon files, user library) | `--data-dir <dir>` | `CTXLOOM_DATA_DIR` (the `.ctxloom` directory itself) | `<HOME>/.ctxloom` for a CLI process; the account's `.ctxloom` for the daemon |
 | Project id | `--project` | `CTXLOOM_PROJECT_ID` | the registry entry / `.project-id` marker of the root |
 
 - `--root` is applied by putting `CTXLOOM_ROOT` into the process's environment
@@ -43,29 +43,30 @@ external client (the VS Code extension) must do. Verified against the code on
   so this process and the daemon (which reads the caller's environment) see
   one answer. It also sets `CTXLOOM_ROOT_PINNED=1`
   (`ctxloom_compose::root_flag::PINNED`): a pinned root is never given way.
-  `--home-dir` is `root_flag::home_dir_applied`, the same way, onto
-  `CTXLOOM_HOME`.
+  `--data-dir` is `root_flag::data_dir_applied`, the same way, onto
+  `CTXLOOM_DATA_DIR`.
 - Not pinned: a `CTXLOOM_ROOT` whose directory is in another repository than
   the working directory's is given way to the working directory's
   (`config_files::root_overridden`, `find_app_dir`; the notice says so).
 - `--home` is a different thing: the home CONFIG layer (the `~/.ctxloom`
   `config.yaml` applied beneath the project's). Do not use it to relocate.
-- The CLI's home is `CTXLOOM_HOME`, else `HOME` (`USERPROFILE` on Windows)
+- The CLI's home is `CTXLOOM_DATA_DIR`, else `HOME` (`USERPROFILE` on Windows)
   plus `.ctxloom` (`ctxloom_compose::Wiring::new`). The daemon's home is
-  `CTXLOOM_HOME` if its spawner gave one, else the ACCOUNT's default from the
+  `CTXLOOM_DATA_DIR` if its spawner gave one, else the ACCOUNT's default from the
   system's account database, never its `HOME`
   (`ctxloom_compose::daemon::daemon_home`, `account_home`). There is one
   daemon per OS user; its lock and discovery file are always under the
   account's `.ctxloom/daemon/` (`daemon::files::instance_lock_path`), so
   clients find it whatever home it serves (see `docs/clients.md`).
 - The daemon is spawned with a minimal environment (`PATH`, `TMPDIR`, `LANG`,
-  `LC_ALL`, the Windows startup variables) plus the spawner's `CTXLOOM_HOME`
+  `LC_ALL`, the Windows startup variables) plus the spawner's `CTXLOOM_DATA_DIR`
   when set; never the spawner's `HOME`, profile or XDG variables.
 
-Why `CTXLOOM_HOME` is the directory itself: commit 83bcf2677 ("ctxloom's home
+Why `CTXLOOM_HOME` was the directory itself: commit 83bcf2677 ("ctxloom's home
 is CTXLOOM_HOME, the .ctxloom directory itself; TASKLOOM_HOME is passed back
 to agents") replaced the retired variable that named the directory
 CONTAINING `.ctxloom` with it, as `CARGO_HOME` names `~/.cargo`, with no alias.
+The variable has since been renamed `CTXLOOM_DATA_DIR`, with no alias.
 
 ## taskloom
 
@@ -117,7 +118,7 @@ has its own in `engine_opencode::drive`) plus what the launch sets:
 | Variable | Set by | Purpose |
 |---|---|---|
 | `HOME` | the engine adapter | the session home |
-| `CTXLOOM_HOME` | the launch (`run_ports::HOME_VARIABLE`) | the real ctxloom home, because the engine's `HOME` is not it; hook processes and the agent's own `ctxloom` calls find the store through it |
+| `CTXLOOM_DATA_DIR` | the launch (`run_ports::DATA_DIR_VARIABLE`) | the real ctxloom home, because the engine's `HOME` is not it; hook processes and the agent's own `ctxloom` calls find the store through it |
 | `CTXLOOM_ROOT` | `run_launcher::set_up_launch` (`run_ports::ROOT_VARIABLE`) | the live project's root, whatever the workspace (a scratch checkout holds only the tracked `.ctxloom`); owned, so no config entry replaces it |
 | `CTXLOOM_SESSION` | `run_ports::name_the_run` (`run_ports::SESSION_VARIABLE`) | the run's session resource name, `projects/{p}/sessions/{s}`; the one session variable (`CTXLOOM_SESSION_HARP` is retired) |
 | `CTXLOOM_RUN` | `name_the_run` (`run_ports::RUN_VARIABLE`) | the run's id (UUID), not a secret |
@@ -125,7 +126,7 @@ has its own in `engine_opencode::drive`) plus what the launch sets:
 | `RUSTUP_HOME`, `CARGO_HOME`, `npm_config_cache` | `run_ports::tool_homes` | the user's real toolchain data; owned |
 | engine credential (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, interactive: `ANTHROPIC_AUTH_TOKEN`) | passed from the caller, allowlisted | authenticates the engine |
 
-(Observed in a live session of this repo: `CTXLOOM_HOME`, `CTXLOOM_ROOT`,
+(Observed in a live session of this repo: `CTXLOOM_DATA_DIR`, `CTXLOOM_ROOT`,
 `CTXLOOM_RUN`, `CTXLOOM_SESSION`, `TASKLOOM_HOME` and a credential variable
 are set.)
 
@@ -157,7 +158,7 @@ session terminal inherits all of the above. It is not that session.
   (`CTXLOOM_ENDPOINT`, `CTXLOOM_BEARER`, `CTXLOOM_TLS_CERT`) and any engine
   credential variable: they identify a session or authenticate an engine,
   and the client is neither.
-- Keep `CTXLOOM_HOME` and `TASKLOOM_HOME`: they name the real data directories.
+- Keep `CTXLOOM_DATA_DIR` and `TASKLOOM_HOME`: they name the real data directories.
   A client that scrubs them while keeping a session's relocated `HOME`
   points the tools at an empty home.
 - Restore the account's `HOME` (the account database's, not the inherited
@@ -187,13 +188,13 @@ session terminal inherits all of the above. It is not that session.
    by `init` from a companion's setup guidance, and the built-in row deleted,
    with a test that no companion name remains in launch code. (The row has
    moved from `tool_homes` to `DEFAULT_ENV`; the named gap stands.)
-4. The acceptance harness uses one home for `CTXLOOM_HOME` and `HOME`, so the
-   two-homes path (the wrapper's `CTXLOOM_HOME=~/.ctxloom-rs`) is untested by
+4. The acceptance harness uses one home for `CTXLOOM_DATA_DIR` and `HOME`, so the
+   two-homes path (the justfile's `CTXLOOM_DATA_DIR=~/.ctxloom`) is untested by
    default. Task `little-vertigo` (its text may be stale: it names the
-   retired daemon-root variable, now `CTXLOOM_HOME`; triage marked it unclear).
-5. The CLI and the daemon resolve an unset `CTXLOOM_HOME` differently: the
+   retired daemon-root variable, `CTXLOOM_HOME`; triage marked it unclear).
+5. The CLI and the daemon resolve an unset `CTXLOOM_DATA_DIR` differently: the
    CLI from `HOME` (`Wiring::new`), the daemon from the account database
-   (`daemon_home`). With a relocated `HOME` and no `CTXLOOM_HOME`, the two
+   (`daemon_home`). With a relocated `HOME` and no `CTXLOOM_DATA_DIR`, the two
    can serve different homes. Observed in code only. Standard rule 5
    (adopted by the owner 2026-12-01) says the account database. Task
    `uncounted-snide` (ctxloom store).

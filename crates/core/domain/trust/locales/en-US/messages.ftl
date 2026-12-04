@@ -3,4 +3,4 @@
 
 # Step 8 U1: accepted verbatim (owner, 2026-11-16; reviewed before release).
 trust-plan-stale = what this project's trust would allow has changed since it was shown, so nothing was trusted
-trust-plan-stale-fix = Run `ctxloom trust` again, and look at what it shows now.
+trust-plan-stale-fix = Run `ctxloom project trust` again, and look at what it shows now.

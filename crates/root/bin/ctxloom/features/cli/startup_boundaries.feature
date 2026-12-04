@@ -142,7 +142,7 @@ Feature: What a start writes, and whose pins it reads
             sha: "abc
             pinned: true
         """
-      When I run "ctxloom run --dry-run --agent session-owner -f isolation-axes hello"
+      When I run "ctxloom run --dry-run --agent session-owner --fragment isolation-axes hello"
       Then the startup does not abort on a fatal bundle finding
       And the command succeeds
       # THE CONTROL. The same unparseable bytes, moved to the project layer,
@@ -156,6 +156,6 @@ Feature: What a start writes, and whose pins it reads
             sha: "abc
             pinned: true
         """
-      When I run "ctxloom run --dry-run --agent session-owner -f isolation-axes hello"
+      When I run "ctxloom run --dry-run --agent session-owner --fragment isolation-axes hello"
       Then the startup aborts on a fatal bundle finding
       And the output contains "failed to parse lockfile"

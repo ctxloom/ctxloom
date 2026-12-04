@@ -7,13 +7,13 @@ use library_api::deps_wire::refresh::Skipped;
 /// The note: the directory nothing was written into, per engine the kinds it
 /// would have written or released, each kind it would have been refused with
 /// the reason and its fix, and the two ways to apply it: `rerun`, the
-/// command's own `--yes` form, and the `ctxloom materialize` limited by
+/// command's own `--materialize` form, and the `ctxloom project materialize` limited by
 /// `--surface` to the kinds the refresh touches. With only refusals there is
 /// nothing to apply, so no apply line.
 pub fn text(out: &mut dyn Write, skipped: &Skipped, rerun: &str) -> io::Result<()> {
     writeln!(
         out,
-        "  Project refresh skipped: without --yes nothing was written into {}.",
+        "  Project refresh skipped: without --materialize nothing was written into {}.",
         skipped.target
     )?;
     let mut kinds: Vec<&str> = Vec::new();
@@ -48,7 +48,7 @@ pub fn text(out: &mut dyn Write, skipped: &Skipped, rerun: &str) -> io::Result<(
     let surfaces: String = kinds.iter().map(|k| format!(" --surface {k}")).collect();
     writeln!(
         out,
-        "    Apply it with '{rerun}', or 'ctxloom materialize --yes{surfaces}'."
+        "    Apply it with '{rerun}', or 'ctxloom project materialize --yes{surfaces}'."
     )
 }
 

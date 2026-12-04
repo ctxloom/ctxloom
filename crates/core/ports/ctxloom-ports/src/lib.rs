@@ -143,7 +143,7 @@ pub trait Executables {
 /// The identity git commits with where ctxloom was run: `user.name` and
 /// `user.email` as git resolves them there, in the user's own environment (her
 /// `HOME`, the repository's configuration, includes followed), never in
-/// ctxloom's home, which `CTXLOOM_HOME` may put elsewhere. The identity a
+/// ctxloom's home, which `CTXLOOM_DATA_DIR` may put elsewhere. The identity a
 /// session home is seeded with (owner ruling 112).
 pub trait GitIdentity {
     /// Whether git knows both `user.name` and `user.email` there; false
@@ -401,7 +401,7 @@ pub trait CompanionProbe {
 }
 
 /// The project's regenerable cache (`.ctxloom/cache`): measured and removed
-/// by path below the app dir, nothing else (S12, `ctxloom clean`).
+/// by path below the app dir, nothing else (S12, `ctxloom project clean`).
 pub trait ProjectCache {
     /// The project's `.ctxloom` directory, as the user is shown it.
     fn app_dir(&self) -> String;

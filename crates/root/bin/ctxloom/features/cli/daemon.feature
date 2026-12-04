@@ -49,7 +49,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
 
   HARPS ARE PERMANENT. A session is named by its project's harp and its
   own, `projects/{project}/sessions/{session}`, both minted once and never
-  changed; `session rename <harp> <title>` sets the free-text title shown
+  changed; `session title <harp> <title>` sets the free-text title shown
   beside it.
 
   JSON. `--format json` prints the resource the daemon answered, as its
@@ -181,7 +181,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom session transcript list     |
         | ctxloom session transcript list amber-swift-owl |
         | ctxloom bundle list                 |
-        | ctxloom fragment list               |
+        | ctxloom bundle fragment list               |
         | ctxloom context assemble            |
         | ctxloom deps list                   |
         | ctxloom engine show claude-code     |
@@ -221,18 +221,18 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | write                                                          |
         | ctxloom bundle create notes --description "my notes"           |
         | ctxloom bundle remove demo --yes                               |
-        | ctxloom fragment create demo#fragments/rules --body "be kind"  |
-        | ctxloom command create demo#commands/review                    |
-        | ctxloom skill create demo#skills/review                        |
-        | ctxloom mcp server set demo#mcp/tools --command echo           |
-        | ctxloom profile create dev --include demo                      |
-        | ctxloom agent create reviewer --profiles dev                   |
+        | ctxloom bundle fragment create demo#fragments/rules --body "be kind"  |
+        | ctxloom bundle command create demo#commands/review                    |
+        | ctxloom bundle skill create demo#skills/review                        |
+        | ctxloom bundle mcp-server edit demo#mcp/tools --command echo           |
+        | ctxloom profile create dev --add-bundle demo                      |
+        | ctxloom agent create reviewer --profile dev                   |
         | ctxloom config set engines.claude-code.command claude-beta     |
-        | ctxloom bundle export demo exported                            |
-        | ctxloom clean --yes                                            |
+        | ctxloom bundle export demo --to exported                            |
+        | ctxloom project clean --yes                                            |
         | ctxloom session keep amber-swift-owl                           |
         | ctxloom session keep amber-swift-owl --undo                    |
-        | ctxloom session rename amber-swift-owl "the auth refactor"     |
+        | ctxloom session title amber-swift-owl "the auth refactor"     |
         | ctxloom remote create origin file:///tmp/acceptance-remote.git --forge git |
         | ctxloom deps pull                                              |
 
@@ -255,9 +255,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom session remove amber-swift-owl --yes                   |
         | ctxloom deps upgrade --yes                                     |
         | ctxloom init --bare                                                   |
-        | ctxloom manage install --engine claude-code --no-pull         |
-        | ctxloom manage gitignore install                               |
-        | ctxloom materialize --target out --yes                         |
+        | ctxloom project materialize --to out --yes                         |
 
     Scenario Outline: A setup read that cannot start a daemon fails, and diagnoses nothing in process
       # new: step 10 U5 and D17, the cannot-start rows of the setup nouns' reads.
@@ -271,10 +269,9 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Examples:
         | command                      |
         | ctxloom doctor               |
-        | ctxloom manage check         |
+        | ctxloom doctor --check engine-wiring |
         | ctxloom remote list          |
         | ctxloom deps check           |
-        | ctxloom auth status          |
         | ctxloom init prompt          |
 
   Rule: Only the user can find the daemon, or speak to it as her
@@ -659,7 +656,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom session send brisk-copper-moth wake "check the tests" |
         | ctxloom session close brisk-copper-moth                     |
         | ctxloom session keep brisk-copper-moth                      |
-        | ctxloom session rename brisk-copper-moth "the auth refactor" |
+        | ctxloom session title brisk-copper-moth "the auth refactor" |
         | ctxloom bundle create notes --description "my notes"        |
         | ctxloom config set engines.claude-code.command claude-beta  |
 
@@ -668,7 +665,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Given an initialized ctxloom project
       And a bundle "notes" exists
       And the daemon will be killed outright after the write is applied, before it is answered
-      When I run 'ctxloom bundle export notes exported'
+      When I run 'ctxloom bundle export notes --to exported'
       Then the command succeeds
       And the command started a new daemon and sent the write once more, under the same id
       And the write was applied once, and its second delivery was a duplicate
@@ -678,7 +675,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
 
     ONE WRITER (owner ruling 2026-11-25). The daemon is the only process that
     writes the user's store, and the only one that opens it. `session keep`,
-    `session rename` and the naming of a project are its
+    `session title` and the naming of a project are its
     clients as `session launch` and `session close` are: the command reaches
     the daemon (started if none serves), sends the session domain's command
     through the coordinator as the user, under an id it minted for the call
@@ -706,12 +703,12 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Examples:
         | write                                                      | command         |
         | ctxloom session keep amber-swift-owl                       | SetKept         |
-        | ctxloom session rename amber-swift-owl "the auth refactor" | SetSessionTitle |
+        | ctxloom session title amber-swift-owl "the auth refactor" | SetSessionTitle |
 
     Scenario: A refusal of the session domain is said in its own words, as the daemon answered it
       # new: ONE WRITER; the refusal crosses as its type, never as the CLI's own check.
       Given an initialized ctxloom project
-      When I run 'ctxloom session rename no-such-harp "a title"'
+      When I run 'ctxloom session title no-such-harp "a title"'
       Then the command exits with code 48
       And the output contains "there is no session named no-such-harp"
       And the daemon's log says it handled the command "SetSessionTitle" once
@@ -818,7 +815,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       # new: harps never change.
       Given an initialized ctxloom project
       And a finished session "amber-swift-owl" with a transcript
-      When I run 'ctxloom session rename amber-swift-owl "the auth refactor"'
+      When I run 'ctxloom session title amber-swift-owl "the auth refactor"'
       Then the command succeeds
       When I run "ctxloom session show amber-swift-owl --format json"
       Then the command succeeds

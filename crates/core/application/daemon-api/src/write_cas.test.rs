@@ -225,6 +225,37 @@ async fn test_a_pull_writes_the_lock_and_takes_the_trees_it_read() {
     assert_eq!(disk(&w.operations, OLD_FILE), None, "the tree is taken");
 }
 
+// A pull under a request id that is no UUID is refused with its own code and
+// makes nothing; under a UUID it is made once however often it is sent.
+#[tokio::test]
+async fn test_a_pull_under_a_request_id_that_is_no_uuid_is_refused_and_makes_nothing() {
+    let (w, plan) = pull_write().await;
+    let api = w.api.writing_deps(plan);
+    let (_, invalid): (_, v1::RequestIdInvalid) =
+        crate::server::tests::refused(api.pull_dependencies(pull("r-1")).await);
+    assert_eq!(invalid.request_id, "r-1");
+    assert_eq!(
+        disk(&w.operations, LOCK).as_deref(),
+        Some(&b"lock: 1\n"[..])
+    );
+    assert!(disk(&w.operations, OLD_FILE).is_some(), "nothing taken");
+}
+
+#[tokio::test]
+async fn test_a_pull_retried_under_its_request_id_is_made_once() {
+    let (w, plan) = pull_write().await;
+    let api = w.api.writing_deps(plan);
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789d1";
+    api.pull_dependencies(pull(id)).await.unwrap();
+    let made = w.operations.log.lock().unwrap().len();
+    api.pull_dependencies(pull(id)).await.unwrap();
+    assert_eq!(
+        w.operations.log.lock().unwrap().len(),
+        made,
+        "not made twice"
+    );
+}
+
 #[tokio::test]
 async fn test_a_pull_over_a_lock_changed_since_it_was_read_is_refused_and_the_edit_kept() {
     let (w, plan) = pull_write().await;

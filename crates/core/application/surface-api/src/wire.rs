@@ -5,8 +5,7 @@
 
 use daemon_proto::v1;
 use setup_application::{
-    BackendStatus, CheckReport, GitignoreReport, MaterializeRequest, MaterializeResult, SetupError,
-    SurfaceCurrency, SurfaceSpec, UninstallReport,
+    CheckReport, MaterializeRequest, MaterializeResult, SetupError, SurfaceSpec, UninstallReport,
 };
 
 /// A diagnostic said as the API says a notice: its code, flattened args and
@@ -73,7 +72,7 @@ pub fn uninstalled(report: &UninstallReport) -> v1::UninstallManageResponse {
     }
 }
 
-/// `manage check`'s report as the API says it (step 10c U5).
+/// `doctor --check engine-wiring`'s report as the API says it (step 10c U5).
 pub fn checked(report: &CheckReport) -> v1::CheckManageResponse {
     v1::CheckManageResponse {
         work_dir: report.work_dir.clone(),
@@ -100,58 +99,6 @@ pub fn checked(report: &CheckReport) -> v1::CheckManageResponse {
             })
             .collect(),
         ..v1::CheckManageResponse::default()
-    }
-}
-
-/// The report the API's `manage check` answer says, as it has always
-/// been printed.
-pub fn check_report(answered: &v1::CheckManageResponse) -> CheckReport {
-    CheckReport {
-        work_dir: answered.work_dir.clone(),
-        manage_statusline: answered.manage_statusline,
-        backends: answered
-            .backends
-            .iter()
-            .map(|b| BackendStatus {
-                backend: b.backend.clone(),
-                settings_exists: b.settings_exists,
-                hooks_present: b.hooks_present,
-                hooks_at_launch: b.hooks_at_launch,
-                status_line: b.statusline,
-                mcp_present: b.mcp_present,
-            })
-            .collect(),
-        surfaces: answered
-            .surfaces
-            .iter()
-            .map(|s| SurfaceCurrency {
-                route: s.route.clone(),
-                backend: s.backend.clone(),
-                status: s.status.clone(),
-            })
-            .collect(),
-    }
-}
-
-/// `manage gitignore install`'s report as the API says it (step 10c U5).
-pub fn gitignore_installed(report: &GitignoreReport) -> v1::InstallGitignoreResponse {
-    v1::InstallGitignoreResponse {
-        status: report.status.clone(),
-        path: report.path.clone(),
-        nested_path: report.nested_path.clone(),
-        nested_written: report.nested_written,
-        ..v1::InstallGitignoreResponse::default()
-    }
-}
-
-/// The report the API's `manage gitignore install` answer says, as it has
-/// always been printed.
-pub fn gitignore_report(answered: &v1::InstallGitignoreResponse) -> GitignoreReport {
-    GitignoreReport {
-        status: answered.status.clone(),
-        path: answered.path.clone(),
-        nested_path: answered.nested_path.clone(),
-        nested_written: answered.nested_written,
     }
 }
 

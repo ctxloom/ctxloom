@@ -27,7 +27,7 @@ fn test_a_search_with_neither_a_query_nor_a_tag_is_refused() {
     }
 }
 
-// search.feature: Scenario Outline: A --type nobody recognizes is refused,
+// search.feature: Scenario Outline: A --kind nobody recognizes is refused,
 // and the message names the vocabulary
 #[test]
 fn test_an_unknown_search_type_is_refused_naming_the_vocabulary() {
@@ -35,7 +35,7 @@ fn test_an_unknown_search_type_is_refused_naming_the_vocabulary() {
         let project = demo_with_testing();
         let ran = run_with_flags(
             &project,
-            &["search", "--local", "--type", "fragment", "testing"],
+            &["search", "--local", "--kind", "fragment", "testing"],
             flags,
         );
         ran.succeeds();
@@ -45,7 +45,7 @@ fn test_an_unknown_search_type_is_refused_naming_the_vocabulary() {
             assert_eq!(reports_as(&ran.json(), "count"), "1");
         }
         project
-            .run(&["search", "--local", "--type", "widget", "testing"])
+            .run(&["search", "--local", "--kind", "widget", "testing"])
             .fails()
             .contains("unknown type")
             .contains("valid: fragment, command, skill, profile, bundle, mcp_server");
@@ -100,7 +100,7 @@ fn test_restricting_to_a_kind_drops_the_other_kinds() {
             ),
             "2"
         );
-        let ran = project.run(&["search", "--local", "--type", kind, "testing"]);
+        let ran = project.run(&["search", "--local", "--kind", kind, "testing"]);
         ran.succeeds();
         let doc = ran.json();
         assert_eq!(reports_as(&doc, "count"), "1");
@@ -132,7 +132,7 @@ fn test_restricting_to_profiles_finds_a_composition_and_nothing_else() {
         );
         let ran = run_with_flags(
             &project,
-            &["search", "--local", "--type", "profile", "dev"],
+            &["search", "--local", "--kind", "profile", "dev"],
             flags,
         );
         ran.succeeds();

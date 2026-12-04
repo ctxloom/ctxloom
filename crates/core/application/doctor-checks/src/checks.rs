@@ -6,6 +6,27 @@ use serde::Serialize;
 
 use crate::hooks::Stale;
 
+/// Every check's name, in the order the report lists them: the words
+/// `doctor --check` takes.
+pub const NAMES: [&str; 16] = [
+    "project-config",
+    "git-identity",
+    "agents-resolve",
+    "credentials",
+    "version",
+    "hooks-registered",
+    "gitignore",
+    "stale-hooks",
+    "not-carried",
+    "stale-distilled",
+    "companions",
+    "held-facts",
+    "foreign-worktrees",
+    "container",
+    "engine-wiring",
+    "engine-ingestion",
+];
+
 /// A row's verdict.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -20,7 +41,7 @@ pub enum Status {
 /// One row of the report.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct Check {
-    pub marker: String,
+    pub check: String,
     pub name: String,
     pub status: Status,
     pub detail: String,
@@ -30,14 +51,14 @@ pub struct Check {
 }
 
 fn row(
-    marker: &'static str,
+    check: &'static str,
     name: &'static str,
     status: Status,
     detail: &str,
     remedy: &str,
 ) -> Check {
     Check {
-        marker: marker.to_string(),
+        check: check.to_string(),
         name: name.to_string(),
         status,
         detail: detail.to_string(),
@@ -45,7 +66,7 @@ fn row(
     }
 }
 
-/// `SETUP-MARKER-e5`: the project's `.ctxloom` and the config in it. A config
+/// `project-config`: the project's `.ctxloom` and the config in it. A config
 /// that will not parse is a finding, never a reason to stop the diagnosis.
 ///
 /// `refused` is what every run would refuse the config with (its message and
@@ -55,7 +76,7 @@ pub fn setup_marker(
     config: Option<&str>,
     refused: Option<(&str, &str)>,
 ) -> Check {
-    const M: &str = "DOCTOR-CHECK-SETUP-MARKER-e5";
+    const M: &str = "project-config";
     const N: &str = "setup and config";
     if let Some((message, fix)) = refused {
         return row(M, N, Status::Fail, message, fix);
@@ -75,7 +96,7 @@ pub fn setup_marker(
             N,
             Status::Warn,
             ".ctxloom is there but holds no config.yaml",
-            "ctxloom config create",
+            "ctxloom init",
         ),
         Some(Err(error)) => row(
             M,
@@ -88,13 +109,13 @@ pub fn setup_marker(
     }
 }
 
-/// `DEPS-a1`: what the machine needs whatever the project is: git, and the
+/// `git-identity`: what the machine needs whatever the project is: git, and the
 /// identity it commits with (as git resolves it where ctxloom runs, in her
 /// own environment: `ctxloom_ports::GitIdentity`). The library itself no
 /// longer commits; `bundle push` does, so that is what a missing identity
 /// breaks (the session home's identity is seeded from the same).
 pub fn deps(git_found: bool, identity_known: bool) -> Check {
-    const M: &str = "DOCTOR-CHECK-DEPS-a1";
+    const M: &str = "git-identity";
     const N: &str = "system dependencies";
     if !git_found {
         return row(
@@ -123,13 +144,13 @@ pub fn deps(git_found: bool, identity_known: bool) -> Check {
     )
 }
 
-/// `AGENTS-b2`: every configured agent names the engine it runs, or the
+/// `agents-resolve`: every configured agent names the engine it runs, or the
 /// profiles it is for (an agent bound to neither resolves nothing), and
 /// resolves: one whose run would be refused as planned (`unresolved`, the
 /// library's word: a bundle its profiles include that is not there, a
 /// profile nobody has) is a `fail` naming the agent and why.
 pub fn agents(config: Option<&str>, unresolved: &[library_application::AgentUnresolved]) -> Check {
-    const M: &str = "DOCTOR-CHECK-AGENTS-b2";
+    const M: &str = "agents-resolve";
     const N: &str = "agents";
     if !unresolved.is_empty() {
         let detail: Vec<String> = unresolved
@@ -146,7 +167,7 @@ pub fn agents(config: Option<&str>, unresolved: &[library_application::AgentUnre
             .iter()
             .map(|agent| agent.fix.as_str())
             .find(|fix| !fix.is_empty())
-            .unwrap_or("ctxloom agent edit <name> --profiles <profile>");
+            .unwrap_or("ctxloom agent edit <name> --profile <profile>");
         return row(M, N, Status::Fail, &detail.join("; "), fix);
     }
     let Some(Ok(value)) = config.map(angzarr_yaml::parse) else {
@@ -201,7 +222,7 @@ pub fn agents(config: Option<&str>, unresolved: &[library_application::AgentUnre
     )
 }
 
-/// `CREDENTIALS-m5`: whether the credential every configured engine needs is
+/// `credentials`: whether the credential every configured engine needs is
 /// exported, in the mode the human's session authenticates in. One that is
 /// not is a `fail` when nothing can run on it (a source of variables alone),
 /// and a `warn` naming what a child needs when the primary can still sign in
@@ -211,7 +232,7 @@ pub fn agents(config: Option<&str>, unresolved: &[library_application::AgentUnre
 /// CLI. A source that is a file alone is a `warn`: the primary session may
 /// run on it, no child can.
 pub fn credentials(layers: &[String], auth: &Auth) -> Check {
-    const M: &str = "DOCTOR-CHECK-CREDENTIALS-m5";
+    const M: &str = "credentials";
     const N: &str = "credentials";
     let engines =
         library::config::engines::engines_in_use(&library::config::engines::merged(layers));
@@ -264,7 +285,7 @@ pub fn credentials(layers: &[String], auth: &Auth) -> Check {
         );
     }
     // An engine whose keys are optional and none exported needs none, and
-    // is said so in `auth status`'s words, never as present.
+    // is said so in `doctor --check credentials`'s words, never as present.
     let present: Vec<String> = verdicts
         .iter()
         .filter(|v| !v.keyless)
@@ -287,10 +308,10 @@ pub fn credentials(layers: &[String], auth: &Auth) -> Check {
     row(M, N, Status::Ok, &detail.join("; "), "")
 }
 
-/// `VERSION-c3`.
+/// `version`.
 pub fn version(version: &str) -> Check {
     row(
-        "DOCTOR-CHECK-VERSION-c3",
+        "version",
         "version",
         Status::Ok,
         &format!("ctxloom {version}"),
@@ -298,10 +319,10 @@ pub fn version(version: &str) -> Check {
     )
 }
 
-/// `HOOKS-TRUST-d4`: whether ctxloom's hooks (by `ctxloom` or by `name`, the
+/// `hooks-registered`: whether ctxloom's hooks (by `ctxloom` or by `name`, the
 /// running binary's file name) are registered with the engine.
 pub fn hooks(settings: &[(String, String)], name: &str) -> Check {
-    const M: &str = "DOCTOR-CHECK-HOOKS-TRUST-d4";
+    const M: &str = "hooks-registered";
     const N: &str = "hooks";
     let registered = settings
         .iter()
@@ -320,17 +341,17 @@ pub fn hooks(settings: &[(String, String)], name: &str) -> Check {
         N,
         Status::Info,
         "no ctxloom hook is registered in the engine's settings; a launch carries them in its own session home",
-        "ctxloom materialize",
+        "ctxloom project materialize",
     )
 }
 
-/// `GITIGNORE-f6`: a blanket `.ctxloom` ignore rule predates content moving
+/// `gitignore`: a blanket `.ctxloom` ignore rule predates content moving
 /// into `.ctxloom/`; left in place it un-tracks the project's own content,
 /// a warning (the library is git-free, owner 2026-11-18).
 /// And the other half: ctxloom's private state that git can see
 /// (`unignored`, the patterns no ignore file covers).
 pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
-    const M: &str = "DOCTOR-CHECK-GITIGNORE-f6";
+    const M: &str = "gitignore";
     const N: &str = ".gitignore posture";
     let blanket = text
         .unwrap_or_default()
@@ -357,7 +378,7 @@ pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
             &format!(
                 ".gitignore has the blanket rule `{rule}`: it un-tracks the project's own content under .ctxloom, so `git add` reports nothing and a content repository publishes an empty tree"
             ),
-            "ctxloom manage gitignore install",
+            "ctxloom init",
         ),
         None if !unignored.is_empty() => row(
             M,
@@ -367,7 +388,7 @@ pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
                 "git can see ctxloom's private state under .ctxloom ({}): neither .ctxloom/.gitignore nor .gitignore ignores it, so `git status` lists the cache, the runtime state, the project id and the lock files, which belong to this machine and not to the project",
                 unignored.join(", ")
             ),
-            "ctxloom manage gitignore install",
+            "ctxloom init",
         ),
         None => row(
             M,
@@ -394,10 +415,10 @@ fn where_to_delete(stale: &[(String, Stale)]) -> String {
     }
 }
 
-/// `STALE-HOOKS-n5`: hook entries running a `ctxloom hook` subcommand this
+/// `stale-hooks`: hook entries running a `ctxloom hook` subcommand this
 /// ctxloom does not have.
 pub fn stale_hooks(stale: &[(String, Stale)]) -> Check {
-    const M: &str = "DOCTOR-CHECK-STALE-HOOKS-n5";
+    const M: &str = "stale-hooks";
     const N: &str = "stale hook entries";
     let Some((file, first)) = stale.first() else {
         return row(
@@ -424,12 +445,12 @@ pub fn stale_hooks(stale: &[(String, Stale)]) -> Check {
     )
 }
 
-/// `NOT-CARRIED-r8`: every agent's engine carries what its profiles
+/// `not-carried`: every agent's engine carries what its profiles
 /// configure; one that cannot (a hook on an event it has no form for) is a
 /// warning naming the agent, its engine and each loss. The hook is not run;
 /// nothing else of the agent is.
 pub fn not_carried(losses: &[library_application::AgentLosses]) -> Check {
-    const M: &str = "DOCTOR-CHECK-NOT-CARRIED-r8";
+    const M: &str = "not-carried";
     const N: &str = "what each agent's engine cannot carry";
     if losses.is_empty() {
         return row(
@@ -461,12 +482,12 @@ pub fn not_carried(losses: &[library_application::AgentLosses]) -> Check {
     )
 }
 
-/// `STALE-DISTILLED-t1` (T30, S51): every distilled form matches the source
+/// `stale-distilled` (T30, S51): every distilled form matches the source
 /// it was distilled from; one that does not (its source edited since, or no
 /// digest recorded) is never used, its original is, and it is a warning
 /// naming each, with the command that distills it again.
 pub fn stale_distilled(stale: &[String]) -> Check {
-    const M: &str = "DOCTOR-CHECK-STALE-DISTILLED-t1";
+    const M: &str = "stale-distilled";
     const N: &str = "every distilled form matches its source";
     if stale.is_empty() {
         return row(
@@ -485,18 +506,18 @@ pub fn stale_distilled(stale: &[String]) -> Check {
             "stale distilled forms (their originals are used instead): {}",
             stale.join(", ")
         ),
-        "run `ctxloom fragment distill <ref>` (or `ctxloom command distill <ref>`) for each, or `ctxloom bundle distill <bundle>`",
+        "run `ctxloom bundle fragment distill <ref>` (or `ctxloom bundle command distill <ref>`) for each, or `ctxloom bundle distill <bundle>`",
     )
 }
 
-/// `COMPANIONS-m4`: each enabled registered companion asked for its loadout,
+/// `companions`: each enabled registered companion asked for its loadout,
 /// through the one probe a session's assembly uses (OD-8): the ones that
 /// answered, and why each other one gives nothing. Only a registered name is
 /// ever run (companion.feature).
 pub fn companions(
     asked: &library_application::Outcome<Vec<library_application::CompanionInit>>,
 ) -> Check {
-    const M: &str = "DOCTOR-CHECK-COMPANIONS-m4";
+    const M: &str = "companions";
     const N: &str = "registered companions";
     let answered: Vec<&str> = asked
         .result
@@ -536,7 +557,7 @@ pub fn companions(
     )
 }
 
-/// `FOREIGN-WORKTREES-s9` (j001300): the project's worktrees ctxloom did not
+/// `foreign-worktrees` (j001300): the project's worktrees ctxloom did not
 /// create, each named with the states git measured and the exact commands
 /// that remove it, which only she runs: ctxloom removes no worktree it did
 /// not create. A dirty one's removal is the forced form and an unmerged
@@ -544,7 +565,7 @@ pub fn companions(
 /// measured is said unknown, and its command is the safe form, which git
 /// itself refuses where it would lose work. Go: doctorCheckForeignWorktrees.
 pub fn foreign_worktrees(root: Option<&str>, listing: &ForeignListing) -> Check {
-    const M: &str = "DOCTOR-CHECK-FOREIGN-WORKTREES-s9";
+    const M: &str = "foreign-worktrees";
     const N: &str = "worktrees ctxloom did not create";
     let Some(root) = root else {
         return row(M, N, Status::Info, "no project directory to check", "");
@@ -631,10 +652,159 @@ pub fn foreign_worktrees(root: Option<&str>, listing: &ForeignListing) -> Check 
     )
 }
 
-/// `INGESTION-q7`: the one thing no check can confirm.
+/// One engine's wiring as `engine-wiring` is made of it: what is on its own
+/// files where the caller stands.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct EngineWiring {
+    pub engine: String,
+    pub settings_exists: bool,
+    pub hooks_present: bool,
+    /// A launched session carries the engine's hooks itself, so none at rest
+    /// is not a hook missing.
+    pub hooks_at_launch: bool,
+    /// The engine's settings carry ctxloom's statusline.
+    pub statusline: bool,
+    pub mcp_present: bool,
+}
+
+/// What the container check found where the caller stands: the facts
+/// `container` is made of.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct ContainerFacts {
+    /// A container tool answers.
+    pub reachable: bool,
+    /// The tool a build and a launch use; `none` when none is installed.
+    pub runtime: String,
+    /// The agent image's name; empty when none could be chosen.
+    pub image: String,
+    pub image_present: bool,
+    /// This process runs inside a container.
+    pub in_container: bool,
+    /// `ok`, `mismatch: ...` or `unprobed: ...`.
+    pub shared_fs: String,
+    /// What to do, when it is not reachable.
+    pub guidance: Vec<String>,
+}
+
+/// `container`: whether containerized agents can launch here, from the
+/// container check; `Err` is why the check could not be asked. Not a verdict
+/// on the project (containers are optional), so a machine without them is
+/// `info`, never a warning.
+pub fn container(facts: Result<&ContainerFacts, &str>) -> Check {
+    const M: &str = "container";
+    const N: &str = "container runtime";
+    match facts {
+        Err(reason) => row(
+            M,
+            N,
+            Status::Info,
+            &format!(
+                "containerized agents cannot launch here: the check could not be made: {reason}"
+            ),
+            "",
+        ),
+        Ok(facts) if !facts.reachable => row(
+            M,
+            N,
+            Status::Info,
+            &format!(
+                "containerized agents cannot launch here: {}",
+                facts.guidance.join("; ")
+            ),
+            "",
+        ),
+        Ok(facts) => {
+            let image = if facts.image.is_empty() {
+                "no agent image chosen".to_string()
+            } else if facts.image_present {
+                format!("image {} present", facts.image)
+            } else {
+                format!("image {} not built", facts.image)
+            };
+            let inside = if facts.in_container {
+                "; this process runs in a container"
+            } else {
+                ""
+            };
+            row(
+                M,
+                N,
+                Status::Ok,
+                &format!(
+                    "containerized agents can launch here: {} reachable, {image}, shared filesystem {}{inside}",
+                    facts.runtime, facts.shared_fs
+                ),
+                "",
+            )
+        }
+    }
+}
+
+/// `container`, in a report that did not make the probe: asking a container
+/// runtime and its images takes seconds, so the whole report states it was
+/// not asked, and `doctor --check container` asks.
+pub fn container_unprobed() -> Check {
+    row(
+        "container",
+        "container runtime",
+        Status::Info,
+        "not probed: ask for it with `ctxloom doctor --check container`",
+        "",
+    )
+}
+
+/// `engine-wiring`: what ctxloom has wired into each engine's own files, and
+/// the kinds it delivered at rest (`delivered`: route and engine) whose file
+/// no longer shows them (`stale`: the same pairs), a warning.
+pub fn engine_wiring(engines: &[EngineWiring], stale: &[(String, String)]) -> Check {
+    const M: &str = "engine-wiring";
+    const N: &str = "engine wiring";
+    let present = |on: bool| if on { "present" } else { "absent" };
+    let said: Vec<String> = engines
+        .iter()
+        .map(|e| {
+            let hooks = match (e.hooks_present, e.hooks_at_launch) {
+                (true, _) => "present",
+                (false, true) => "at launch",
+                (false, false) => "absent",
+            };
+            format!(
+                "{}: settings {}, hooks {hooks}, statusline {}, mcp {}",
+                e.engine,
+                present(e.settings_exists),
+                present(e.statusline),
+                present(e.mcp_present)
+            )
+        })
+        .collect();
+    let detail = if said.is_empty() {
+        "no engine is registered".to_string()
+    } else {
+        said.join("; ")
+    };
+    if stale.is_empty() {
+        return row(M, N, Status::Info, &detail, "");
+    }
+    let shown: Vec<String> = stale
+        .iter()
+        .map(|(route, engine)| format!("{route} ({engine})"))
+        .collect();
+    row(
+        M,
+        N,
+        Status::Warn,
+        &format!(
+            "{detail}; delivered, and no longer what a materialize would write: {}",
+            shown.join(", ")
+        ),
+        "ctxloom project materialize --yes",
+    )
+}
+
+/// `engine-ingestion`: the one thing no check can confirm.
 pub fn ingestion() -> Check {
     row(
-        "DOCTOR-CHECK-INGESTION-q7",
+        "engine-ingestion",
         "delivered versus ingested",
         Status::Info,
         "ctxloom writes the context onto the engine's surface, but whether the engine reads it happens in a process ctxloom does not own",

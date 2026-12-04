@@ -2,7 +2,8 @@
 
 use std::io::{self, Write};
 
-use auth_application::Row;
+use daemon_proto::v1;
+
 use doctor_checks::{Report, Status};
 use reclaim_application::CleanReport;
 
@@ -27,37 +28,6 @@ pub(crate) fn human(bytes: u64) -> String {
         unit += 1;
     }
     format!("{value:.1} {}", UNITS[unit])
-}
-
-/// One line per credential row: Go's `auth status`.
-pub(crate) fn auth(rows: &[Row], out: &mut dyn Write) -> io::Result<()> {
-    for row in rows {
-        if !row.usable_by.is_empty() {
-            writeln!(
-                out,
-                "{} {}: usable by the {} session only ({}) \u{2014} {}\n  fix: {}",
-                row.engine, row.mode, row.usable_by, row.via, row.message, row.remedy
-            )?;
-        } else if row.present == Some(false) && row.remedy.is_empty() {
-            // Optional and not exported: needs none, as the message says.
-            writeln!(out, "{} {}: {}", row.engine, row.mode, row.message)?;
-        } else if row.present == Some(true) {
-            writeln!(
-                out,
-                "{} {}: present ({})",
-                row.engine,
-                row.mode,
-                row.vars.join(", ")
-            )?;
-        } else {
-            writeln!(
-                out,
-                "{} {}: missing \u{2014} {}",
-                row.engine, row.mode, row.remedy
-            )?;
-        }
-    }
-    Ok(())
 }
 
 /// Go's cache plan: what would go (or went), and what rebuilds each.
@@ -99,17 +69,16 @@ fn word(status: Status) -> &'static str {
     }
 }
 
-/// The text report: the warnings and failures (every check with `all`), then
-/// one line counting them and naming the first fix.
-pub(crate) fn doctor(report: &Report, all: bool, out: &mut dyn Write) -> io::Result<()> {
+/// The text report: every check, then one line counting the warnings and
+/// failures and naming the first fix.
+pub(crate) fn doctor(report: &Report, out: &mut dyn Write) -> io::Result<()> {
     writeln!(out, "ctxloom doctor")?;
     let (mut warnings, mut failures, mut first_fix) = (0, 0, String::new());
     for check in &report.checks {
         match check.status {
             Status::Fail => failures += 1,
             Status::Warn => warnings += 1,
-            _ if all => {}
-            _ => continue,
+            _ => {}
         }
         if first_fix.is_empty() && matches!(check.status, Status::Fail | Status::Warn) {
             first_fix = check.remedy.clone();
@@ -118,7 +87,7 @@ pub(crate) fn doctor(report: &Report, all: bool, out: &mut dyn Write) -> io::Res
             out,
             "  [{}] {} {}: {}",
             word(check.status),
-            check.marker,
+            check.check,
             check.name,
             check.detail
         )?;
@@ -132,11 +101,63 @@ pub(crate) fn doctor(report: &Report, all: bool, out: &mut dyn Write) -> io::Res
         format!("first fix: {first_fix}")
     };
     match (failures, warnings) {
-        (0, 0) => writeln!(
-            out,
-            "No warnings. `ctxloom doctor --all` lists every check."
-        ),
+        (0, 0) => writeln!(out, "No warnings."),
         (0, w) => writeln!(out, "{w} warning(s); {fix}"),
         (f, w) => writeln!(out, "{f} failure(s), {w} warning(s); {fix}"),
+    }
+}
+
+/// What `init --dry-run` would do, from the preview the daemon answered: the
+/// engine a new project's default agent runs on is `engine`, claude-code where
+/// none was asked.
+pub(crate) fn plan(
+    preview: &v1::InitProjectResponse,
+    engine: &str,
+    no_pull: bool,
+    out: &mut dyn Write,
+) -> io::Result<()> {
+    writeln!(out, "init would:")?;
+    if preview.existed {
+        writeln!(out, "  - reuse existing .ctxloom: {}", preview.app_dir)?;
+        writeln!(
+            out,
+            "  - update .ctxloom/.gitignore: {}/.gitignore",
+            preview.app_dir
+        )?;
+        if !no_pull {
+            writeln!(out, "  - pull the dependencies the project declares")?;
+        }
+    } else {
+        let engine = if engine.is_empty() {
+            "claude-code"
+        } else {
+            engine
+        };
+        writeln!(
+            out,
+            "  - scaffold .ctxloom: {} (engine: {engine})",
+            preview.app_dir
+        )?;
+    }
+    writeln!(out, "  - write no engine file: hooks, MCP and statusline reach an engine through a `ctxloom run` session's own home")
+}
+
+/// What a re-run's dependency pull did: nothing is said of a pull that
+/// installed nothing.
+pub(crate) fn pull(pull: &v1::InitPull, out: &mut dyn Write) -> io::Result<()> {
+    match pull.status.as_str() {
+        "skipped" => writeln!(
+            out,
+            "Dependencies were not pulled (--no-pull); run 'ctxloom deps pull' to install them."
+        ),
+        crate::PULLED if pull.installed > 0 => {
+            writeln!(out, "Pulled {} dependencies", pull.installed)
+        }
+        "failed" => writeln!(
+            out,
+            "The dependency pull failed ({}); 'ctxloom deps pull' retries.",
+            pull.error
+        ),
+        _ => Ok(()),
     }
 }

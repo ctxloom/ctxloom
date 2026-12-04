@@ -188,7 +188,7 @@ fn test_a_failed_tool_part_is_one_call_whose_response_is_its_error() {
 
 // Owner 2026-11-30: a tool part that is running is the START of its call: the
 // part id its call's id (the completed part carries the same), the tool, and the
-// masked summary of its input; no input, no result.
+// summary of its input; no input, no result.
 #[test]
 fn test_a_tool_part_still_running_is_the_start_of_its_call() {
     let event = decode("message.part.updated", fixture("tool_running"));
@@ -398,9 +398,6 @@ fn test_a_tool_that_is_no_file_tool_says_no_path() {
     }
 }
 
-/// A made-up, random-looking token (not a credential).
-const TOKEN: &str = "k3Jf9Zq2LmX8vB1nRt7YwP5dHs0AcE4uGiOb6QxTzVyN2Mw"; // gitleaks:allow
-
 fn extra_of(tool: &str, input: &str) -> std::collections::BTreeMap<String, String> {
     tool_event(tool, input).tool_calls[0].extra.clone()
 }
@@ -473,17 +470,4 @@ fn test_a_result_is_five_lines_and_a_bash_exit_is_kept() {
     let extra = &event.tool_calls[0].extra;
     assert_eq!(extra["opencode.result"], "1\n2\n3\n4\n5");
     assert_eq!(extra["opencode.exit"], "3");
-}
-
-// A result is masked through `secret_mask::mask`, the seam.
-#[test]
-fn test_a_result_is_masked_before_it_is_recorded() {
-    let marker = format!("[masked:{}]", TOKEN.len());
-    let payload = fixture("tool_completed")
-        .replace(r#""output":"hi\n""#, &format!(r#""output":"KEY={TOKEN}""#));
-    let event = Codec.decode("message.part.updated", &payload).unwrap();
-    assert_eq!(
-        event.tool_calls[0].extra["opencode.result"],
-        format!("KEY={marker}")
-    );
 }

@@ -22,7 +22,7 @@ Feature: deps — the verbs that move a pin: check, upgrade
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" advances its bundle
       When Alice asks what could be advanced:
@@ -44,7 +44,7 @@ Feature: deps — the verbs that move a pin: check, upgrade
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" advances its bundle
       When Alice advances her pins to the newest commit:
@@ -62,9 +62,9 @@ Feature: deps — the verbs that move a pin: check, upgrade
       And a git remote "origin" serving a ctxloom bundle
       And a git remote "other" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo --include other/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo --add-bundle other/demo"
       And I run "ctxloom deps pull"
-      And I run "ctxloom profile modify dev --remove-bundle other/demo"
+      And I run "ctxloom profile edit dev --remove-bundle other/demo"
       When Alice advances her pins to the newest commit:
         """
         ctxloom deps upgrade --yes --format text
@@ -80,7 +80,7 @@ Feature: deps — the verbs that move a pin: check, upgrade
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" advances its bundle
       And I run "ctxloom deps upgrade --yes"
@@ -108,7 +108,7 @@ Feature: deps — the verbs that move a pin: check, upgrade
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" ships an MCP server "srv" running "fixture-mcp-one" and a skill script printing "SCRIPT-ONE"
       When Alice asks what an upgrade would do:
@@ -128,7 +128,7 @@ Feature: deps — the verbs that move a pin: check, upgrade
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" ships an MCP server "srv" running "fixture-mcp-one" and a skill script printing "SCRIPT-ONE"
       When Alice applies the upgrade:
@@ -146,7 +146,7 @@ Feature: deps — the verbs that move a pin: check, upgrade
       And a git remote "origin" serving a ctxloom bundle
       And the remote "origin" ships an MCP server "srv" running "fixture-mcp-one" and a skill script printing "SCRIPT-ONE"
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" ships an MCP server "srv" running "fixture-mcp-two" and a skill script printing "SCRIPT-TWO"
       When Alice asks what an upgrade would change:
@@ -167,7 +167,7 @@ Feature: deps — the verbs that move a pin: check, upgrade
       And a git remote "origin" serving a ctxloom bundle
       And the remote "origin" ships an MCP server "srv" running "fixture-mcp-one" and a skill script printing "SCRIPT-ONE"
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       When Alice pulls a bundle for the first time:
         """
         ctxloom deps pull --format text
@@ -186,13 +186,13 @@ Feature: deps — the verbs that move a pin: check, upgrade
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" advances its bundle
-      And I run "ctxloom profile modify dev --remove-bundle origin/demo --add-bundle origin/demo@main"
+      And I run "ctxloom profile edit dev --remove-bundle origin/demo --add-bundle origin/demo@main"
       When Alice pulls after changing the constraint:
         """
-        ctxloom deps pull --force --format text
+        ctxloom deps pull --reinstall --format text
         """
       Then the command succeeds
       And the output contains "the manifest now asks for main; the pin stays at"

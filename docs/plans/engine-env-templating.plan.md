@@ -378,7 +378,7 @@ and rewritten by the implementation.
   launch (a port and an application) both need it, and neither may see the
   other. `run-ports` re-exports it for the adapters. The `ctxloom:` values are
   the five of section 1, with `ctxloom_home` and `taskloom_home` (Q4) defined
-  once in `env_template::World`: the user's own `CTXLOOM_HOME` or
+  once in `env_template::World`: the user's own `CTXLOOM_DATA_DIR` or
   `TASKLOOM_HOME`, else `<user home>/.ctxloom`.
 - Q1 was not probed: a terminal session's child credentials ride the run's
   own `CTXLOOM_CHILD_<NAME>` carriers (the spec's fallback), set only for the

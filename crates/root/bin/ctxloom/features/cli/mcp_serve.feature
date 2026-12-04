@@ -94,7 +94,7 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
       And a second project "api" beside this one, initialized with ctxloom
-      And I run "ctxloom trust --yes" in the project "api"
+      And I run "ctxloom project trust --yes" in the project "api"
       When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with agent "default", project "../api" and task "review the change"
       Then the tool answered with the child's session, named under the project "api"
       And the child "brisk-copper-moth" of "amber-quiet-heron" ran its first turn on "review the change", in the root of "api"

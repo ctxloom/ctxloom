@@ -366,7 +366,7 @@ fn error_is(w: &mut World, code: String) {
 
 // ------------------------------------------------------------ the root flag
 
-/// root.feature: the daemon root (`CTXLOOM_HOME`, as `just install`'s) is
+/// root.feature: the daemon root (`CTXLOOM_DATA_DIR`, as `just install`'s) is
 /// another directory than her home, and her home holds a `.ctxloom` of
 /// her own: the walk up from a directory below her home, outside git, finds
 /// it.
@@ -376,16 +376,16 @@ fn daemon_root_elsewhere(w: &mut World) {
     let elsewhere = home.parent().expect("a parent").join("daemon-root");
     files::mkdirs(&elsewhere);
     w.common
-        .set_env("CTXLOOM_HOME", elsewhere.display().to_string());
+        .set_env("CTXLOOM_DATA_DIR", elsewhere.display().to_string());
     files::put(
         home.join(".ctxloom/config.yaml"),
         "schema_version: 9\neditor:\n  command: \"true\"\n",
     );
 }
 
-/// root.feature: ctxloom reads its own data only through `CTXLOOM_HOME`: a
+/// root.feature: ctxloom reads its own data only through `CTXLOOM_DATA_DIR`: a
 /// process whose HOME is a session home still opens the real data directory.
-#[given("her HOME is a session home and `CTXLOOM_HOME` names her real data directory")]
+#[given("her HOME is a session home and `CTXLOOM_DATA_DIR` names her real data directory")]
 fn home_is_a_session_home(w: &mut World) {
     let parent = w
         .common
@@ -401,7 +401,8 @@ fn home_is_a_session_home(w: &mut World) {
     w.common.set_env("HOME", session.display().to_string());
     w.common
         .set_env("USERPROFILE", session.display().to_string());
-    w.common.set_env("CTXLOOM_HOME", real.display().to_string());
+    w.common
+        .set_env("CTXLOOM_DATA_DIR", real.display().to_string());
 }
 
 #[given(expr = "a directory {string} in her home")]

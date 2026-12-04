@@ -28,6 +28,7 @@ mod context;
 mod daemon;
 mod deliveries;
 mod harp;
+mod ids;
 mod lifeline;
 mod name;
 mod names;
@@ -65,11 +66,12 @@ pub use daemon::{command_id, delivery_word, keyed_book};
 pub use deliveries::{engine_deliveries, takes, told_by_the_daemon};
 pub use generated::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
+pub use ids::{parse_id, request_id, IdInvalid};
 pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
 pub use names::NameClaimAggregate;
 pub use projects::{
-    fold_project, removal_refused, ProjectAggregate, ProjectNameAggregate, REMOVAL_STEPS,
+    fold_project, removal_refused, ProjectAggregate, ProjectNameAggregate, RemovalStep,
 };
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
@@ -179,10 +181,10 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         // RecordEnd: IncarnationEnded supersedes it), at its page's instant.
         SessionEvent::IncarnationEnded(_) => {
             state.ended_at = Some(recorded_at);
-            lifeline::apply(state, event);
+            lifeline::apply(state, event, recorded_at);
         }
         SessionEvent::IncarnationOwed(_) | SessionEvent::RestartOwed(_) => {
-            lifeline::apply(state, event);
+            lifeline::apply(state, event, recorded_at);
         }
         // Retired (owner 2026-11-15: no stop latch): it folds to nothing.
         SessionEvent::StopOrdered(_) => {}
@@ -222,6 +224,15 @@ pub(crate) fn record<E: angzarr_embedded::markup::DomainMessage>(
     })))
 }
 
+/// The workspace axis a mint records: the one asked for, `none` when the
+/// command named none.
+fn minted_workspace(asked: &str) -> String {
+    match asked.is_empty() {
+        true => isolation_axes::Workspace::None.word().to_string(),
+        false => asked.to_string(),
+    }
+}
+
 /// What a mint records: refused when the stream is `taken` (it holds a
 /// session: its id is never reused) or the harp cannot be a
 /// name.
@@ -246,9 +257,7 @@ fn session_minted(
         started_at: mint.started_at,
         depth: mint.depth,
         owner: mint.owner.clone(),
-        // An unnamed workspace reads as none recorded, as it did when the
-        // field was optional.
-        workspace: Some(mint.workspace.clone()).filter(|axis| !axis.is_empty()),
+        workspace: minted_workspace(&mint.workspace),
         title: mint.title.clone(),
         runtime: mint.runtime.clone(),
     })
@@ -580,27 +589,31 @@ pub fn fact_book(
     }
 }
 
-/// The cover of `session`'s (its stable id's text) stream.
-fn session_cover(session: &str) -> angzarr_embedded::v1::Cover {
-    let id = uuid::Uuid::parse_str(session).unwrap_or_default();
-    angzarr_embedded::v1::Cover {
+/// The cover of `session`'s (its stable id's text) stream; [`IdInvalid`]
+/// for an id that names none.
+fn session_cover(session: &str) -> Result<angzarr_embedded::v1::Cover, IdInvalid> {
+    let id = parse_id(session)?;
+    Ok(angzarr_embedded::v1::Cover {
         domain: SESSION_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())),
         edition: None,
-    }
+    })
 }
 
 /// The fact that `watcher` opened a watch of `session`
 /// (`watch:<session>:<watcher>:open`: one watcher's watch is one).
-pub fn watch_opened_book(session: &str, watcher: &str) -> angzarr_embedded::v1::CommandBook {
+pub fn watch_opened_book(
+    session: &str,
+    watcher: &str,
+) -> Result<angzarr_embedded::v1::CommandBook, IdInvalid> {
     let fact = RecordWatchOpened {
         watcher: watcher.to_string(),
     };
-    fact_book(
-        session_cover(session),
+    Ok(fact_book(
+        session_cover(session)?,
         &fact,
         &format!("watch:{session}:{watcher}:open"),
-    )
+    ))
 }
 
 /// The fact that `watcher`'s watch of `session` ended, for `cause` (the log's
@@ -610,16 +623,16 @@ pub fn watch_closed_book(
     session: &str,
     watcher: &str,
     cause: &str,
-) -> angzarr_embedded::v1::CommandBook {
+) -> Result<angzarr_embedded::v1::CommandBook, IdInvalid> {
     let fact = RecordWatchClosed {
         watcher: watcher.to_string(),
         cause: cause.to_string(),
     };
-    fact_book(
-        session_cover(session),
+    Ok(fact_book(
+        session_cover(session)?,
         &fact,
         &format!("watch:{session}:{watcher}:close"),
-    )
+    ))
 }
 
 /// The book that records `bind` on the session stream `cover` names: a Fact

@@ -29,7 +29,7 @@ Feature: A skill you author once, and your assistant simply has
     Given Alice's project has a directory-form bundle "ops"
     When Alice creates the deploy-doctor skill in "ops", with a description, and writes its full body in her editor:
       """
-      ctxloom skill create ops#skills/deploy-doctor -d "Diagnoses a broken deploy"
+      ctxloom bundle skill create ops#skills/deploy-doctor -d "Diagnoses a broken deploy"
       """
     And the skill's front matter, as she writes it, lets her assistant run its precheck on her behalf:
       """

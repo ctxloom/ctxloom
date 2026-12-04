@@ -155,7 +155,7 @@ pub enum AuthError {
     EmptyFile,
 }
 
-/// What `auth status` / doctor find of a source.
+/// What `doctor --check credentials` / doctor find of a source.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum AuthState {
     /// `auth: none`.

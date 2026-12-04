@@ -68,10 +68,11 @@ enum ToolCallStatus {
 }
 
 // One tool call and what became of it. The result's body is never recorded:
-// only its size and the SHA-256 (lowercase hex) of its bytes. The input is
-// recorded as its size and SHA-256 too, never its text (`input` is set on
-// calls recorded before only). Thinking blocks are not observable and not
-// recorded.
+// only its size and the SHA-256 (lowercase hex) of its bytes. The input's
+// text is recorded (`input`), with its size and SHA-256 beside it. A call
+// recorded between the change that dropped the text and the one that
+// restored it carries the size and digest only. Thinking blocks are not
+// observable and not recorded.
 // external_id `hook:tool:<session>:<tool_use_id>`.
 message RecordToolCall {
   option (io.angzarr.v1.fact) = {
@@ -94,10 +95,10 @@ message RecordToolCall {
   // recorded before it reads as none. Carried to the log entry's `extra`,
   // never into a common field.
   map<string, string> extra = 8;
-  // The input's size and SHA-256 (lowercase hex of its bytes), recorded in
-  // its place: a tool's input can hold whole file contents, so a new call's
-  // `input` text is never set. Absent on a call recorded before, which keeps
-  // its `input` and still reads.
+  // The input's size and SHA-256 (lowercase hex of its bytes), recorded
+  // beside the `input` text. A call recorded while the text was not kept
+  // carries these and an empty `input`; a call recorded before these fields
+  // existed has the text and neither.
   optional uint64 input_bytes = 9;
   optional string input_sha256 = 10;
 }
@@ -258,10 +259,10 @@ message ToolCalled {
   // recorded before it reads as none. Carried to the log entry's `extra`,
   // never into a common field.
   map<string, string> extra = 8;
-  // The input's size and SHA-256 (lowercase hex of its bytes), recorded in
-  // its place: a tool's input can hold whole file contents, so a new call's
-  // `input` text is never set. Absent on a call recorded before, which keeps
-  // its `input` and still reads.
+  // The input's size and SHA-256 (lowercase hex of its bytes), recorded
+  // beside the `input` text. A call recorded while the text was not kept
+  // carries these and an empty `input`; a call recorded before these fields
+  // existed has the text and neither.
   optional uint64 input_bytes = 9;
   optional string input_sha256 = 10;
 }
@@ -384,30 +385,6 @@ message TreePosition {
   uint64 sequence = 2;
 }
 
-// 10c (U13 rework, owner 2026-11-18): a library change a live session's
-// loadout draws on, recorded on that session by the daemon's OwedContexts
-// projector as it handles the change's event: the tree, the event's
-// sequence, and the bundles (and `config`) of the loadout it touched,
-// sorted. external_id `owed:<session>:<tree>@<sequence>` (or, at a
-// loadout, `owed-at-load:<session>:<tree>@<sequence>`), so a book handed
-// again is a DUPLICATE. Never refused: a stream with no live session
-// records nothing. The session's next hook collects every change owed
-// past its covered positions in one delivery. Additive.
-message RecordContextOwed {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.ContextOwed"]
-  };
-
-  string tree = 1;
-  uint64 sequence = 2;
-  repeated string bundles = 3;
-  // The paths (relative to the tree) of the change that the loadout draws
-  // on, sorted: what a delivery over the hook's budget gives whole (its
-  // changed fragments). Additive.
-  repeated string paths = 4;
-}
-
 // Owner ruling 2026-11-27: a library change the daemon's OwedContexts runner
 // tells a session that draws on its tree, as the change's event records it:
 // the tree, the event's sequence, every path it changed and the instant it
@@ -415,8 +392,8 @@ message RecordContextOwed {
 // positions (`SessionState.context`), whether it owes the session its
 // context: past the covered position of that tree (or, covering none there,
 // recorded after the loadout), and touching a bundle of the loadout (or the
-// tree's config). It then records `ContextOwed`, as `RecordContextOwed`
-// does; the runner decides nothing and holds no read model. external_id
+// tree's config). It then records `ContextOwed`; the runner decides nothing
+// and holds no read model. external_id
 // `owed:<session>:<tree>@<sequence>` (or, for a change found when a loadout
 // was handled, `owed-at-load:<session>:<tree>@<sequence>`), so a book
 // handed again is a DUPLICATE. Never refused: a stream with no live session,

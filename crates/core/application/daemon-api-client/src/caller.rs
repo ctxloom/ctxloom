@@ -807,7 +807,7 @@ impl<D: Daemons> Caller<D> {
         self.write(api, target, &command, key).await
     }
 
-    /// `session rename <harp> <title>` (ONE WRITER): the command
+    /// `session title <harp> <title>` (ONE WRITER): the command
     /// `SetSessionTitle` sent to the daemon as the user, under an id minted
     /// once for the call.
     pub async fn title(&self, target: &str, title: &str) -> Result<Written, CallError> {
@@ -823,7 +823,7 @@ impl<D: Daemons> Caller<D> {
         })
     }
 
-    /// `session retitle <harp>`, `child_retitle`, top's retitle key (ONE
+    /// `session title <harp>`, `child_retitle`, top's retitle key (ONE
     /// WRITER, the one implementation every frontend calls): the session's
     /// title generated again by the titler, which REPLACES the one held
     /// unless a title is set before its answer. `RequestRetitle` is sent as
@@ -1276,10 +1276,10 @@ pub trait ChildWrites {
     /// `session keep`: `target`'s transcript marked kept, or released.
     async fn keep(&self, target: &str, kept: bool) -> Result<Written, CallError>;
 
-    /// `session rename`: `target`'s title set.
+    /// `session title`: `target`'s title set.
     async fn title(&self, target: &str, title: &str) -> Result<Written, CallError>;
 
-    /// `session retitle`: `target`'s title generated again.
+    /// `session title`: `target`'s title generated again.
     async fn retitle(&self, target: &str) -> Result<Written, CallError>;
 
     /// `session restart`: `target`'s engine restarted with resume, at the end

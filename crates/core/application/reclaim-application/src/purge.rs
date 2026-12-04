@@ -1,4 +1,4 @@
-//! The sweep's purge age: `--purge-older-than`, else `session_purge_age`.
+//! The sweep's purge age: `--older-than`, else `session_purge_age`.
 
 use ctxloom_ports::Failure;
 use sessions_application::Timestamp;
@@ -29,7 +29,7 @@ pub fn purge_cutoff(
     now: Timestamp,
 ) -> Result<Option<Timestamp>, ReclaimError> {
     if let Some(age) = flag {
-        return parse_age("--purge-older-than", age, now).map(Some);
+        return parse_age("--older-than", age, now).map(Some);
     }
     let configured = config.purge_age().map_err(ReclaimError::Config)?;
     configured

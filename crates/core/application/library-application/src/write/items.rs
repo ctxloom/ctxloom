@@ -208,7 +208,7 @@ impl Project {
             return Ok(Removal::Preview(Preview::of(
                 format!("{} \"{name}\" from bundle \"{bundle}\"", kind.word()),
                 Vec::new(),
-                format!("ctxloom {} remove {reference} --yes", kind.word()),
+                format!("ctxloom bundle {} remove {reference} --yes", kind.word()),
             )));
         }
         plan.remove(&path);

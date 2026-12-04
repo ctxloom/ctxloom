@@ -27,7 +27,38 @@ use crate::{
 /// A session removal's steps, in order (O2, step 10b U9): its worktrees
 /// reclaimed, its directory and its lock renamed into the ctxloom home's
 /// trash, its streams purged, its trash slot removed.
-pub const REMOVAL_STEPS: [&str; 4] = ["worktrees", "trash", "purge", "purge_trash"];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemovalStep {
+    /// Its worktrees reclaimed (files).
+    Worktrees,
+    /// Its directory and lock renamed into the trash (files).
+    Trash,
+    /// Its event streams purged: the one step that destroys event-store
+    /// history.
+    PurgeStreams,
+    /// Its trash slot removed (files).
+    PurgeTrash,
+}
+
+impl RemovalStep {
+    /// Every step, in the order a removal runs them.
+    pub const ALL: [RemovalStep; 4] = [
+        RemovalStep::Worktrees,
+        RemovalStep::Trash,
+        RemovalStep::PurgeStreams,
+        RemovalStep::PurgeTrash,
+    ];
+
+    /// The word the removal's intent records the step under.
+    pub const fn word(self) -> &'static str {
+        match self {
+            RemovalStep::Worktrees => "worktrees",
+            RemovalStep::Trash => "trash",
+            RemovalStep::PurgeStreams => "purge",
+            RemovalStep::PurgeTrash => "purge_trash",
+        }
+    }
+}
 
 /// Why a session's removal is refused on `evidence`, if it is: its lock
 /// does not prove its owner ended (unless `even_if_live`), its held lock
@@ -67,7 +98,9 @@ fn intended(request_id: String, harp: String) -> SessionRemovalIntended {
     SessionRemovalIntended {
         request_id,
         harp,
-        steps: REMOVAL_STEPS.map(String::from).to_vec(),
+        steps: RemovalStep::ALL
+            .map(|step| step.word().to_string())
+            .to_vec(),
     }
 }
 
@@ -205,7 +238,7 @@ impl ProjectAggregate {
 
     /// Remove one session (O2): judged on its evidence
     /// ([`removal_refused`]), then intended under the request id, its
-    /// steps listed ([`REMOVAL_STEPS`]).
+    /// steps listed ([`RemovalStep`]).
     #[handles_cmd(
         RemoveSession,
         refuses(

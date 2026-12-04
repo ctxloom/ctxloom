@@ -803,7 +803,7 @@ fn check_with_no_backend_names_no_image_and_probes_nothing() {
     );
 }
 
-// `container build` with no `--runtime` builds under the machine's rootless
+// `container build` with no `--container-tool` builds under the machine's rootless
 // runtime, the one the daemon starts a rootless child under, though another
 // runtime answers first. `--runtime` still overrides. A machine whose
 // answering runtimes are none rootless builds nothing.

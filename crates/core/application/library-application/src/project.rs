@@ -407,7 +407,7 @@ pub const LISTING_HINT: &str =
 
 /// What an empty profile listing says in a project.
 pub const PROFILE_HINT: &str =
-    "Use 'ctxloom profile create <name> --include <bundle>...' to create one.";
+    "Use 'ctxloom profile create <name> --add-bundle <bundle>...' to create one.";
 
 impl Project {
     /// A reference with a registered remote's name spelled out

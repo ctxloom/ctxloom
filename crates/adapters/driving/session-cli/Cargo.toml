@@ -43,7 +43,7 @@ sessions-application = { workspace = true, features = ["test-support"] }
 [features]
 # `diagnostic_samples`, for other crates' catalog tests.
 test-support = []
-# `session remove` and `session sweep`: `remove` DESTROYS a session (owner
+# `session remove`: `remove` DESTROYS a session (owner
 # rulings 94, 94b, 98): its stream, its runs' streams, its directory and lock.
 # Off in a plain build, where both verbs are unknown and nothing deletes a
 # session (scripts/plain-destroy-check.sh, in `just build`).

@@ -6,7 +6,10 @@
 //! edition streams' rows, the `outbox_edition_streams` table with its
 //! trigger, and a backfill of it from the pending outbox; it rewrites no
 //! event row. `fixtures/store/ctxloom-migration-7.record.json` is what
-//! `ctxloom test record` printed of that store before the migration.
+//! `ctxloom test record` printed of that store before the migration, but for
+//! the session's `SessionMinted` workspace: the record is the stored payload
+//! as held (the store holds it without a workspace axis), shown as the empty
+//! text the field now is rather than the absent value it was.
 
 use std::path::{Path, PathBuf};
 

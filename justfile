@@ -203,7 +203,7 @@ _extract-plain-binary log rc:
 # defines no release profile of its own), as
 # ~/.local/lib/ctxloom/ctxloom, and the wrapper ~/.local/bin/ctxloom (ahead of
 # a Go ctxloom in ~/go/bin on PATH) that runs it with the default home,
-# CTXLOOM_HOME=~/.ctxloom (owner, 2026-11-30: Go is retired; its files there
+# CTXLOOM_DATA_DIR=~/.ctxloom (owner, 2026-11-30: Go is retired; its files there
 # were archived and ~/.ctxloom-rs/.ctxloom moved in), named so a stale value
 # inherited from an older install never wins. Its hooks call `ctxloom`,
 # the running binary's file name (ruling 163), which leads the engine's PATH.
@@ -259,11 +259,11 @@ install:
         # OLD binary's daemon since: the new binary's `daemon ensure` replaces
         # an idle older daemon and starts its own. Not started, the next
         # ctxloom call starts it.
-        CTXLOOM_HOME="$HOME/.ctxloom" "$program" daemon ensure --format text | sed 's/^/ok   daemon ensure: /' ||
+        CTXLOOM_DATA_DIR="$HOME/.ctxloom" "$program" daemon ensure --format text | sed 's/^/ok   daemon ensure: /' ||
             echo "warn the new ctxloom daemon was not started (\`ctxloom daemon ensure\` said above)" >&2
     fi
     text='#!/bin/sh
-    export CTXLOOM_HOME="$HOME/.ctxloom"
+    export CTXLOOM_DATA_DIR="$HOME/.ctxloom"
     exec "$HOME/.local/lib/ctxloom/ctxloom" "$@"'
     text=$(sed 's/^    //' <<< "$text")
     if [ -f "$wrapper" ] && [ "$(cat "$wrapper")" = "$text" ] && [ "$(stat -c %a "$wrapper")" = 755 ]; then
@@ -279,12 +279,12 @@ install:
     fi
 
 # Install the Rust ctxloom on Windows (owner ruling: the exe on PATH and a
-# user CTXLOOM_HOME), under Git Bash: the PLAIN binary (`cargo build` of the
+# user CTXLOOM_DATA_DIR), under Git Bash: the PLAIN binary (`cargo build` of the
 # package, no feature named), as %LOCALAPPDATA%\Programs\ctxloom\ctxloom.exe,
-# and the USER variable CTXLOOM_HOME set to %USERPROFILE%\.ctxloom (the default, named) with
+# and the USER variable CTXLOOM_DATA_DIR set to %USERPROFILE%\.ctxloom (the default, named) with
 # `setx`, only when the user's own value (HKCU\Environment) is not that
 # already. There is no wrapper: the home is the variable, which every new
-# terminal and every engine's hook process (ruling 112's CTXLOOM_HOME) sees.
+# terminal and every engine's hook process (ruling 112's CTXLOOM_DATA_DIR) sees.
 # The directory is put on nobody's PATH: when the current PATH lacks it, the
 # recipe says how to add it to the user's Path, and edits no registry key for
 # it. A running ctxloom.exe cannot be overwritten but can be renamed, so the
@@ -294,7 +294,7 @@ install:
 # no USERPROFILE (`just install` and `just build` hold the same build to them
 # on unix). Unverified: written without a Windows machine to run it on.
 [group('install')]
-[doc("On Windows (Git Bash): install ctxloom.exe in %LOCALAPPDATA%\\Programs\\ctxloom, CTXLOOM_HOME a user variable")]
+[doc("On Windows (Git Bash): install ctxloom.exe in %LOCALAPPDATA%\\Programs\\ctxloom, CTXLOOM_DATA_DIR a user variable")]
 [no-exit-message]
 install-windows:
     #!/usr/bin/env bash
@@ -339,7 +339,7 @@ install-windows:
             [ "$old" = "$aside" ] || rm -f "$old" 2>/dev/null || true
         done
         echo "ok   installed $program"
-        CTXLOOM_HOME="$USERPROFILE\\.ctxloom" "$program" daemon ensure --format text | sed 's/^/ok   daemon ensure: /' ||
+        CTXLOOM_DATA_DIR="$USERPROFILE\\.ctxloom" "$program" daemon ensure --format text | sed 's/^/ok   daemon ensure: /' ||
             echo "warn the new ctxloom daemon was not started (\`ctxloom daemon ensure\` said above)" >&2
     fi
     # The user's own variables, as the registry holds them (not this shell's,
@@ -350,11 +350,11 @@ install-windows:
             awk -v name="$1" 'toupper($1) == toupper(name) { $1 = ""; $2 = ""; sub(/^ +/, ""); print }'
     }
     home="$USERPROFILE\\.ctxloom"
-    if [ "$(user_var CTXLOOM_HOME)" = "$home" ]; then
-        echo "ok   unchanged CTXLOOM_HOME=$home (user)"
+    if [ "$(user_var CTXLOOM_DATA_DIR)" = "$home" ]; then
+        echo "ok   unchanged CTXLOOM_DATA_DIR=$home (user)"
     else
-        MSYS2_ARG_CONV_EXCL='*' setx CTXLOOM_HOME "$home" >/dev/null
-        echo "ok   set CTXLOOM_HOME=$home (user; a new terminal sees it)"
+        MSYS2_ARG_CONV_EXCL='*' setx CTXLOOM_DATA_DIR "$home" >/dev/null
+        echo "ok   set CTXLOOM_DATA_DIR=$home (user; a new terminal sees it)"
     fi
     case ":$PATH:" in
         *":$dir:"*) echo "ok   on PATH $win_dir" ;;
@@ -513,7 +513,7 @@ _arch-lint-ready:
 [group('check')]
 [doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
 [no-exit-message]
-lint: lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-one-writer lint-projectors lint-containment
+lint: lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-applier-skips lint-one-writer lint-projectors lint-containment
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -554,6 +554,15 @@ lint: lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handof
 [no-exit-message]
 lint-handoffs:
     @{{TOP}}/scripts/handoff-check.sh
+
+# No `mutants::skip` on an `#[applies]` whose event the domain's `apply` folds
+# into state: a skip claims the applier changes nothing, and on one that does it
+# blinds the mutation gate to that state. Part of `just lint`.
+[group('check')]
+[doc("No mutants::skip on an applier whose event the domain folds into state (scripts/applier-skip-check.sh)")]
+[no-exit-message]
+lint-applier-skips:
+    @{{TOP}}/scripts/applier-skip-check.sh
 
 # The client-boundary ledger (arch-rules.toml, owner ruling 2026-12-03) only
 # shrinks: no entry the merge-base lacks, each naming the RPC or unit that
@@ -902,7 +911,7 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, client-boundary ledger, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, applier-skip check, client-boundary ledger, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -926,6 +935,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/flat-isolation-key-check.selftest.sh
     @{{TOP}}/scripts/static-binary-check.selftest.sh
     @{{TOP}}/scripts/handoff-check.selftest.sh
+    @{{TOP}}/scripts/applier-skip-check.selftest.sh
     @{{TOP}}/scripts/one-writer-check.selftest.sh
     @{{TOP}}/scripts/projector-check.selftest.sh
     @{{TOP}}/scripts/containment-check.selftest.sh

@@ -1,7 +1,7 @@
 [package]
 name = "setup-cli"
 version = "0.1.0"
-description = "The setup commands (auth status, clean, doctor, init, init prompt): arguments in, answers out, no logic"
+description = "The setup commands (doctor --check credentials, clean, doctor, init, init prompt): arguments in, answers out, no logic"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

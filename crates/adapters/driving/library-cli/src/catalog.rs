@@ -47,7 +47,13 @@ pub(crate) fn answer<T, M: Serialize>(
     text: impl FnOnce(&T, &mut dyn Write, &mut Vec<String>) -> io::Result<()>,
     exit: impl FnOnce(&T) -> Exit,
 ) -> Result<Exit, Failure> {
-    say_notices(&outcome.notices, PROG, cx.format, cx.catalog, err);
+    say_notices(
+        &Notice::collapse_stale(outcome.notices),
+        PROG,
+        cx.format,
+        cx.catalog,
+        err,
+    );
     let value = outcome.result.map_err(failed)?;
     let json = cx.format == presentation::Format::Json && (cx.explicit || !explicit_json);
     let mut notes = Vec::new();

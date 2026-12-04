@@ -11,7 +11,7 @@
 # cli/search.feature
 search-name-text	lib	search --local golang --format text
 search-no-query	lib	search --local
-search-bad-type	lib	search --local --type widget testing
+search-bad-type	lib	search --local --kind widget testing
 # ctxloom-project bundle, adapters/content's tree fixtures, a premised bundle
 gold-search-tag-text	gold	search --local --tag golden --format text
 # Nothing there: no content directory at all, and an empty one (empty_listing_hint, cli/agent.feature)

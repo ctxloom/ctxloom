@@ -2,7 +2,7 @@
 # Ported from cli/doctor.feature
 # Ported from journeys/j001300_closeout.feature (rev f36e8dfb2): authored files in a session's directory, the last Rule, tagged @pending
 # NOT ported: the Rule tagged @pending (a doctor check Rust lacks); every other rule is ported, the credentials rule
-#   (DOCTOR-CHECK-CREDENTIALS-m5) included. Plan overrides: the trust-store
+#   (credentials) included. Plan overrides: the trust-store
 #   half of HOOKS-TRUST-d4 is dead since ADR 0037 and the marker is kept for
 #   the hooks half; run-end and runner/MCP-state checks are S6's; the lockstep
 #   check against the installed taskloom is unruled (D15/D3b).
@@ -17,7 +17,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
   validity, required binaries on PATH, whether every configured agent resolves,
   hooks and MCP registration per backend, the trust store, companion detection,
   local-only state a fresh clone cannot know it lacks — and prints one line per
-  check, each prefixed with a DOCTOR-CHECK-* marker. That marker vocabulary is
+  check, each named in kebab-case (`git-identity`). That vocabulary is
   shared with the "ctxloom-doctor" Agent Skill, so a human and an LLM reading
   either surface see one language.
 
@@ -71,7 +71,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         """
       Then the command exits with code 48
       And the output is valid JSON
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-CREDENTIALS-m5" and whose "status" is "fail"
+      And the JSON output array "checks" contains an object whose "check" is "credentials" and whose "status" is "fail"
       And the output contains "export CLAUDE_CODE_OAUTH_TOKEN"
 
     # The built-in source shares claude's own login with her primary session,
@@ -86,7 +86,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         ctxloom --format json doctor
         """
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-CREDENTIALS-m5" and whose "status" is "warn"
+      And the JSON output array "checks" contains an object whose "check" is "credentials" and whose "status" is "warn"
       And the output contains "a child agent run of claude-code needs a credential in the environment"
       And the output contains "the primary interactive session can still sign in with claude-code's own login"
       And the output contains "engines.claude-code.auth.env"
@@ -94,7 +94,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
 
     # A file alone serves her own primary session, so the row is a warning,
     # said in the words a child's run of it is refused with: one wording
-    # everywhere (init, auth status, doctor, run).
+    # everywhere (init, doctor, run).
     Scenario: A credential source that is a file alone is a warn row in the refusal's words
       # new: owner rulings 53 and 81 (2026-11-10).
       Given an initialized ctxloom project
@@ -111,24 +111,24 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         ctxloom --format json doctor
         """
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-CREDENTIALS-m5" and whose "status" is "warn"
+      And the JSON output array "checks" contains an object whose "check" is "credentials" and whose "status" is "warn"
       And the output contains "engines.claude-code.auth names only a file, which serves the primary interactive session alone"
       And the output contains "name one of those variables in engines.claude-code.auth.env and export it"
 
   Rule: The report names every check, in one shared marker vocabulary
 
     @json-default
-    Scenario: Doctor reports every check with the shared DOCTOR-CHECK-* marker vocabulary
+    Scenario: Doctor reports every check with the shared kebab-case check names
       Given an initialized ctxloom project
       When Alice asks ctxloom to check its own setup:
         """
         ctxloom doctor
         """
       Then the command succeeds
-      And the output contains "DOCTOR-CHECK-DEPS-a1"
-      And the output contains "DOCTOR-CHECK-AGENTS-b2"
-      And the output contains "DOCTOR-CHECK-VERSION-c3"
-      And the output contains "DOCTOR-CHECK-HOOKS-TRUST-d4"
+      And the output contains "git-identity"
+      And the output contains "agents-resolve"
+      And the output contains "version"
+      And the output contains "hooks-registered"
 
     # Every marker this could substring-match is in the TEXT rendering too (the
     # scenario above asserts the same one there), so nothing here said the
@@ -145,10 +145,10 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         """
       Then the command succeeds
       And the output is valid JSON
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-DEPS-a1"
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-AGENTS-b2"
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-VERSION-c3"
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-HOOKS-TRUST-d4"
+      And the JSON output array "checks" contains an object whose "check" is "git-identity"
+      And the JSON output array "checks" contains an object whose "check" is "agents-resolve"
+      And the JSON output array "checks" contains an object whose "check" is "version"
+      And the JSON output array "checks" contains an object whose "check" is "hooks-registered"
       And every object in the JSON output array "checks" has a non-empty "status"
       And every object in the JSON output array "checks" has a non-empty "detail"
 
@@ -163,8 +163,8 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         ctxloom doctor
         """
       Then the command succeeds
-      And the output contains "DOCTOR-CHECK-SETUP-MARKER-e5"
-      And the output contains "DOCTOR-CHECK-DEPS-a1"
+      And the output contains "project-config"
+      And the output contains "git-identity"
 
   Rule: --deps narrows to machine capability, for a project not yet set up
 
@@ -184,23 +184,23 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Given an initialized ctxloom project
       When I run "ctxloom doctor"
       Then the command succeeds
-      And the output contains "DOCTOR-CHECK-AGENTS-b2"
-      And the output contains "DOCTOR-CHECK-HOOKS-TRUST-d4"
+      And the output contains "agents-resolve"
+      And the output contains "hooks-registered"
       When Alice asks only whether this machine has what ctxloom needs:
         """
         ctxloom doctor --deps
         """
       Then the command succeeds
-      And the output contains "DOCTOR-CHECK-DEPS-a1"
-      And the output does not contain "DOCTOR-CHECK-AGENTS-b2"
-      And the output does not contain "DOCTOR-CHECK-HOOKS-TRUST-d4"
+      And the output contains "git-identity"
+      And the output does not contain "agents-resolve"
+      And the output does not contain "hooks-registered"
 
     # The identity is the one git commits with in the project, asked of git in
     # her own environment (owner ruling 112's, which a session home is seeded
     # with): her HOME's configuration, not ctxloom's home's, which
-    # CTXLOOM_HOME may put elsewhere.
+    # CTXLOOM_DATA_DIR may put elsewhere.
     Scenario: The git identity is hers, read where git reads it, wherever ctxloom's home is
-      # new: the owner's first use, under CTXLOOM_HOME, was told git had no
+      # new: the owner's first use, under CTXLOOM_DATA_DIR, was told git had no
       # identity because doctor read <ctxloom home>/.gitconfig
       Given an initialized ctxloom project
       And the home already has the file ".gitconfig":
@@ -210,7 +210,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
           email = alice@example.com
         """
       And ctxloom's home is "ctxloom-home" in her home
-      When I run "ctxloom doctor --deps --all --format text"
+      When I run "ctxloom doctor --deps --format text"
       Then the command succeeds
       And the output contains "git is on the PATH and has an identity"
       And the output does not contain "has no identity"
@@ -248,12 +248,12 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         ctxloom doctor
         """
       Then the command succeeds
-      And the output contains "DOCTOR-CHECK-GITIGNORE-f6"
+      And the output contains "gitignore"
       And the output contains "blanket"
-      And the output contains "ctxloom manage gitignore install"
+      And the output contains "ctxloom init"
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-GITIGNORE-f6" and whose "status" is "warn"
+      And the JSON output array "checks" contains an object whose "check" is "gitignore" and whose "status" is "warn"
 
     # THE PAIRED NEGATIVE, and the one that keeps the check honest. The
     # granular `.ctxloom/<subdir>/` patterns are the CURRENT spelling and must
@@ -271,7 +271,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         """
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-GITIGNORE-f6" and whose "status" is "ok"
+      And the JSON output array "checks" contains an object whose "check" is "gitignore" and whose "status" is "ok"
 
     Scenario: A blanket rule spelled as a glob is the same finding
       # new: `.ctxloom/*` hides the project's content as surely as `.ctxloom/`, and doctor names the command that replaces it.
@@ -282,10 +282,10 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         """
       When I run "ctxloom doctor"
       Then the command succeeds
-      And the output contains "ctxloom manage gitignore install"
+      And the output contains "ctxloom init"
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-GITIGNORE-f6" and whose "status" is "warn"
+      And the JSON output array "checks" contains an object whose "check" is "gitignore" and whose "status" is "warn"
 
     # The other half of the posture: ctxloom's private state (the cache, the
     # runtime state, the project id, lock files) must be
@@ -297,14 +297,14 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Given an initialized ctxloom project
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-GITIGNORE-f6" and whose "status" is "warn"
+      And the JSON output array "checks" contains an object whose "check" is "gitignore" and whose "status" is "warn"
       And the output contains "/cache"
-      And the output contains "ctxloom manage gitignore install"
-      When I run "ctxloom manage gitignore install"
+      And the output contains "ctxloom init"
+      When I run "ctxloom init --bare"
       Then the command succeeds
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-GITIGNORE-f6" and whose "status" is "ok"
+      And the JSON output array "checks" contains an object whose "check" is "gitignore" and whose "status" is "ok"
 
   Rule: A config every run refuses is a fail row, and fails doctor
 
@@ -323,13 +323,13 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         """
       When I run "ctxloom --format json doctor"
       Then the command exits with code 48
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-SETUP-MARKER-e5" and whose "status" is "fail"
+      And the JSON output array "checks" contains an object whose "check" is "project-config" and whose "status" is "fail"
       And the output contains "unknown key `sync.auto_sync`"
       And the output contains "remove or rename the key in config.yaml"
 
   Rule: A hook entry an older ctxloom left behind is found
 
-    `ctxloom materialize` (and its `--release`) takes out only the entries
+    `ctxloom project materialize` (and its `--release`) takes out only the entries
     this machine's ctxloom recorded writing. An entry an older release wrote, or one committed with
     the file from another machine, stays, and the engine runs it at every
     session start, where it fails: this ctxloom has no such subcommand. The
@@ -370,7 +370,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         ctxloom doctor
         """
       Then the command succeeds
-      And the output contains "DOCTOR-CHECK-STALE-HOOKS-n5"
+      And the output contains "stale-hooks"
       And the output contains "SessionStart runs `ctxloom hook inject-context`"
       And the output contains "delete the entries from .claude/settings.json, ~/.claude/settings.json by hand"
       And the output does not contain "doctor --fix"
@@ -388,9 +388,9 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         """
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-STALE-HOOKS-n5" and whose "status" is "warn"
+      And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "warn"
       And the output contains "PostToolUse runs `ctxloom hook stamp-plan` (~/.claude/settings.json)"
-      And the output does not contain "DOCTOR-CHECK-GO-ERA-HOOK-n6"
+      And the output does not contain "go-era-hooks"
 
     # The paired negative: a live subcommand, and a foreign program that merely
     # spells the same words, are not ctxloom's leftovers.
@@ -405,11 +405,11 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         """
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-STALE-HOOKS-n5" and whose "status" is "ok"
+      And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "ok"
 
     Scenario: The user's own ~/.claude/settings.json is read in her HOME, wherever ctxloom's home is
       # new: the two-homes defect of the owner's first use (doctor read the
-      # user's files under CTXLOOM_HOME)
+      # user's files under CTXLOOM_DATA_DIR)
       Given an initialized ctxloom project
       And ctxloom's home is "ctxloom-home" in her home
       And the home already has the file ".claude/settings.json":
@@ -418,7 +418,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         """
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-STALE-HOOKS-n5" and whose "status" is "warn"
+      And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "warn"
 
     Scenario: A ~/.claude/settings.json in ctxloom's home is no file of hers
       # new: the converse
@@ -430,7 +430,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         """
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-STALE-HOOKS-n5" and whose "status" is "ok"
+      And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "ok"
 
   Rule: `doctor` has no --fix
 
@@ -473,7 +473,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Given an initialized ctxloom project
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "marker" is "DOCTOR-CHECK-INGESTION-q7" and whose "status" is "info"
+      And the JSON output array "checks" contains an object whose "check" is "engine-ingestion" and whose "status" is "info"
       When I run "ctxloom doctor"
       Then the command succeeds
       And the output contains "a process ctxloom does not own"

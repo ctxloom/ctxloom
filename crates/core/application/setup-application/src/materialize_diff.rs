@@ -60,7 +60,7 @@ impl Setup {
         }
         if request.engines.len() > 1 {
             return Err(bad(
-                "--diff compares one engine's context; name at most one --backend",
+                "--diff compares one engine's context; name at most one --engine",
             ));
         }
         if !request.surfaces.is_empty() && !request.surfaces.iter().any(|s| s.kind == Kind::Context)
@@ -87,7 +87,7 @@ impl Setup {
         if engines.len() != 1 {
             return Err(SetupError::Request {
                 detail: format!(
-                    "--diff compares one engine's context; {} are configured ({}): name one with --backend",
+                    "--diff compares one engine's context; {} are configured ({}): name one with --engine",
                     engines.len(),
                     engines.join(", ")
                 ),

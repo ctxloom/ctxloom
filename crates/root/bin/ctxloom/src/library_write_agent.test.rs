@@ -52,7 +52,7 @@ fn test_creating_a_binding_records_every_axis_and_the_listing_reads_each_one_bac
                 "developer",
                 "--engine",
                 "claude-code",
-                "--profiles",
+                "--profile",
                 "dev",
                 "--runtime",
                 "container-rootless",
@@ -112,7 +112,7 @@ fn test_a_binding_is_written_with_sorted_keys_and_the_rest_of_the_file_is_kept()
             "dev2",
             "--engine",
             "claude-code",
-            "--profiles",
+            "--profile",
             "dev,dev-base",
             "--runtime",
             "container-rootless",
@@ -148,7 +148,7 @@ fn test_a_binding_is_written_with_sorted_keys_and_the_rest_of_the_file_is_kept()
             "agent",
             "create",
             "dev3",
-            "--profiles",
+            "--profile",
             "dev",
             "--format",
             "json",
@@ -194,13 +194,13 @@ fn test_create_refuses_an_existing_name_and_leaves_the_live_binding_untouched() 
                 "developer",
                 "--engine",
                 "claude-code",
-                "--profiles",
+                "--profile",
                 "dev",
             ])
             .succeeds();
         let before = project.read(CONFIG);
         project
-            .run(&["agent", "create", "developer", "--profiles", "ops"])
+            .run(&["agent", "create", "developer", "--profile", "ops"])
             .fails()
             .contains("already exists")
             .contains("ctxloom agent edit developer");
@@ -227,7 +227,7 @@ fn test_edit_refuses_a_name_no_agent_has_and_creates_nothing() {
         let project = with_dev();
         let before = project.read(CONFIG);
         project
-            .run(&["agent", "edit", "nosuchagent", "--profiles", "dev"])
+            .run(&["agent", "edit", "nosuchagent", "--profile", "dev"])
             .fails()
             .contains("no agent named")
             .contains("ctxloom agent create nosuchagent");
@@ -257,7 +257,7 @@ fn test_an_edit_naming_only_runtime_leaves_every_other_axis_intact() {
                 "developer",
                 "--engine",
                 "claude-code",
-                "--profiles",
+                "--profile",
                 "dev,ops",
                 "--runtime",
                 "host",
@@ -324,7 +324,7 @@ fn test_setting_a_surface_delivery_preference_records_it_in_the_binding() {
                 "developer",
                 "--engine",
                 "claude-code",
-                "--profiles",
+                "--profile",
                 "dev",
             ])
             .succeeds();
@@ -361,7 +361,7 @@ fn test_selecting_a_root_for_a_surface_kind_records_it_in_the_binding() {
             "developer",
             "--engine",
             "claude-code",
-            "--profiles",
+            "--profile",
             "dev",
         ])
         .succeeds();
@@ -389,7 +389,7 @@ fn test_a_root_the_engine_does_not_offer_is_refused_and_the_binding_is_left_alon
             "developer",
             "--engine",
             "claude-code",
-            "--profiles",
+            "--profile",
             "dev",
         ])
         .succeeds();
@@ -419,7 +419,7 @@ fn test_there_is_no_flag_that_gives_an_agent_an_auth_mode() {
             "developer",
             "--engine",
             "claude-code",
-            "--profiles",
+            "--profile",
             "dev",
         ])
         .succeeds();
@@ -445,7 +445,7 @@ fn test_an_agent_write_refuses_what_it_cannot_honour_and_writes_nothing() {
             "dev2",
             "--engine",
             "claude-code",
-            "--profiles",
+            "--profile",
             "dev",
         ])
         .succeeds();
@@ -464,7 +464,7 @@ fn test_an_agent_write_refuses_what_it_cannot_honour_and_writes_nothing() {
             "unexpected argument '--permissions' found",
         ),
         (
-            vec!["--engine", "", "--profiles", ""],
+            vec!["--engine", "", "--profile", ""],
             "an agent needs an engine or at least one profile",
         ),
         (vec!["--env", "A=${env:"], "is not a template"),
@@ -498,7 +498,7 @@ fn test_create_records_the_declared_host_environment_and_show_reads_it_back() {
             "developer",
             "--engine",
             "claude-code",
-            "--profiles",
+            "--profile",
             "dev",
             "--env",
             "ALPHA_TOKEN",
@@ -525,7 +525,7 @@ fn test_an_edit_passing_an_empty_env_clears_the_names_and_clears_nothing_else_it
             "developer",
             "--engine",
             "claude-code",
-            "--profiles",
+            "--profile",
             "dev",
             "--env",
             "ALPHA_TOKEN",
@@ -553,7 +553,7 @@ fn test_an_agent_takes_its_session_home_and_no_engine_home() {
             "isolated",
             "--engine-home",
             "session",
-            "--profiles",
+            "--profile",
             "dev",
         ])
         .fails()
@@ -565,7 +565,7 @@ fn test_an_agent_takes_its_session_home_and_no_engine_home() {
             "isolated",
             "--session-home",
             "session",
-            "--profiles",
+            "--profile",
             "dev",
         ])
         .succeeds();
@@ -586,7 +586,7 @@ fn test_with_nothing_bound_the_report_says_so_and_naming_an_agent_binds_it() {
         .succeeds()
         .contains("No default agent set.");
     project
-        .run(&["agent", "create", "developer", "--profiles", "dev"])
+        .run(&["agent", "create", "developer", "--profile", "dev"])
         .succeeds();
     project
         .run(&["agent", "default", "developer", "--format", "text"])
@@ -628,7 +628,7 @@ fn test_bare_agent_remove_reports_and_destroys_nothing() {
     for flags in FORMATS {
         let project = with_dev();
         project
-            .run(&["agent", "create", "developer", "--profiles", "dev"])
+            .run(&["agent", "create", "developer", "--profile", "dev"])
             .succeeds();
         let before = project.read(CONFIG);
         let ran = with_flags(&project, &["agent", "remove", "developer"], flags);
@@ -659,10 +659,10 @@ fn test_yes_takes_the_binding_out_of_the_config_it_was_written_to() {
     for flags in FORMATS {
         let project = with_dev();
         project
-            .run(&["agent", "create", "developer", "--profiles", "dev"])
+            .run(&["agent", "create", "developer", "--profile", "dev"])
             .succeeds();
         project
-            .run(&["agent", "create", "other", "--profiles", "dev"])
+            .run(&["agent", "create", "other", "--profile", "dev"])
             .succeeds();
         project.file_contains(CONFIG, "developer");
         let ran = with_flags(&project, &["agent", "remove", "developer", "--yes"], flags);
@@ -683,7 +683,7 @@ fn test_yes_takes_the_binding_out_of_the_config_it_was_written_to() {
     }
     let project = with_dev();
     project
-        .run(&["agent", "create", "only", "--profiles", "dev"])
+        .run(&["agent", "create", "only", "--profile", "dev"])
         .succeeds();
     project
         .run(&["agent", "remove", "only", "--yes"])
@@ -754,7 +754,7 @@ fn test_a_setting_written_for_an_agent_that_names_no_engine_names_the_block() {
         "agent",
         "create",
         "plain",
-        "--profiles",
+        "--profile",
         "dev",
         "--model",
         "haiku",

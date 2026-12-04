@@ -1,5 +1,5 @@
 //! The setup reads, answered in the daemon where the caller stands (step
-//! 10c U5 and U6, D1): `doctor`, `auth status`, `manage check` and `init
+//! 10c U5 and U6, D1): `doctor`, its `engine-wiring` row's read and `init
 //! prompt`, each its use case run as a process at the caller's directory,
 //! in the caller's environment, would run it, with ctxloom's `home`. The
 //! project's trust is the daemon's (the read's flags), never asked back.
@@ -52,15 +52,6 @@ impl daemon_api::SetupReads for SetupReaders {
                 SetupAnswer::Doctor(v1::RunDoctorResponse {
                     checks: setup_api::wire::checks(&uses.doctor.report(only)),
                     ..v1::RunDoctorResponse::default()
-                })
-            }
-            SetupRead::AuthStatus => {
-                let uses = ctxloom_compose::setup::SetupUseCases::build(&wiring, &self.stamp)
-                    .map_err(|e| failed(&e))?;
-                let rows = uses.auth.status(&uses.doctor.layer_texts());
-                SetupAnswer::AuthStatus(v1::GetAuthStatusResponse {
-                    rows: setup_api::wire::auth_rows(&rows),
-                    ..v1::GetAuthStatusResponse::default()
                 })
             }
             SetupRead::CheckManage => {

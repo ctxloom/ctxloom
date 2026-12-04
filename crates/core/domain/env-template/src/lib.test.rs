@@ -172,7 +172,10 @@ fn test_caller_names_and_dotenv_reach() {
     let moved =
         Template::parse("${ctxloom:taskloom_home}${ctxloom:ctxloom_home}${ctxloom:user_home}")
             .unwrap();
-    assert_eq!(moved.caller_names(), vec!["TASKLOOM_HOME", "CTXLOOM_HOME"]);
+    assert_eq!(
+        moved.caller_names(),
+        vec!["TASKLOOM_HOME", "CTXLOOM_DATA_DIR"]
+    );
     assert!(t.reads_dotenv());
     assert!(!Template::parse("${ctxloom:user_home}")
         .unwrap()
@@ -204,7 +207,7 @@ fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 
 #[test]
 fn test_the_world_provides_the_users_places_and_the_data_directories() {
-    let caller = map(&[("TASKLOOM_HOME", "/data/tl"), ("CTXLOOM_HOME", "")]);
+    let caller = map(&[("TASKLOOM_HOME", "/data/tl"), ("CTXLOOM_DATA_DIR", "")]);
     let dotenv = map(&[("K", "file")]);
     let world = World {
         caller: &caller,
@@ -236,4 +239,39 @@ fn test_the_world_provides_the_users_places_and_the_data_directories() {
         ..world
     };
     assert_eq!(homeless.ctxloom(Ctx::TaskloomHome), None);
+}
+
+/// Each data directory answers to its own program's variable and to no
+/// other: the retired `CTXLOOM_HOME` moves nothing, `CTXLOOM_DATA_DIR` moves
+/// ctxloom's alone, and `TASKLOOM_HOME` moves taskloom's alone.
+#[test]
+fn test_each_data_directory_is_moved_by_its_own_variable_only() {
+    let at = |pairs: &[(&str, &str)]| {
+        let caller = map(pairs);
+        let world = World {
+            caller: &caller,
+            dotenv: None,
+            user_home: Some("/home/a"),
+            project_root: None,
+            session_home: None,
+        };
+        (
+            world.ctxloom(Ctx::CtxloomHome),
+            world.ctxloom(Ctx::TaskloomHome),
+        )
+    };
+    let by = |a: &str, b: &str| (Some(a.to_string()), Some(b.to_string()));
+    assert_eq!(
+        at(&[("CTXLOOM_DATA_DIR", "/d/cl")]),
+        by("/d/cl", "/home/a/.ctxloom")
+    );
+    assert_eq!(
+        at(&[("TASKLOOM_HOME", "/d/tl")]),
+        by("/home/a/.ctxloom", "/d/tl")
+    );
+    assert_eq!(
+        at(&[("CTXLOOM_HOME", "/retired")]),
+        by("/home/a/.ctxloom", "/home/a/.ctxloom"),
+        "the retired variable is read by nothing"
+    );
 }

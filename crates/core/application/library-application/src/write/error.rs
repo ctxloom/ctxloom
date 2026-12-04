@@ -147,6 +147,8 @@ write_errors! {
     McpEditInvalid { detail } = "write-mcp-edit-invalid";
     /// A reference that is not bundle#mcp/name.
     McpReference { got } = "write-mcp-reference";
+    /// A `--mask` or `--unmask` that names no fragment or MCP server by its ref.
+    MaskReference { got } = "write-mask-reference";
     /// A skill that is already there.
     SkillExists { name } = "write-skill-exists";
     /// A skill nobody has.
@@ -157,24 +159,18 @@ write_errors! {
     SkillInvalid { name, detail } = "write-skill-invalid";
     /// A skill reference that is not bundle#skills/name.
     SkillReference { got } = "write-skill-reference";
-    /// A config that is already there.
-    ConfigExists { path } = "write-config-exists";
     /// A config edit with no config.
     ConfigMissing { path } = "write-config-missing";
-    /// A config scaffold of an engine nobody knows.
+    /// A project scaffold of an engine nobody knows.
     ConfigEngine { engine, valid } = "write-config-engine";
     /// A config file that does not parse, and so is not rewritten.
     ConfigCorrupt { path, cause } = "write-config-corrupt";
     /// A config the write would leave breaking its schema.
     ConfigBreaks { violations } = "write-config-breaks";
-    /// A bare `mcp` off a terminal.
-    McpBare { } = "write-mcp-bare";
     /// A `loadout` format ctxloom has no document in.
     LoadoutFormat { format } = "write-loadout-format";
     /// A repeatable flag whose value is not `NAME=value`.
     FlagPair { flag, got } = "write-flag-pair";
-    /// `mcp` asked for json.
-    McpBareJson { } = "write-mcp-bare-json";
 }
 
 impl fmt::Display for WriteError {

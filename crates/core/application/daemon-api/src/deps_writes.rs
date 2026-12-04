@@ -15,7 +15,7 @@
 //!   own tree id, as remote-git reports it); then `lock.yaml` replaced;
 //!   then each tree the pull no longer keeps taken into the sequence's own
 //!   trash, which its last step purges; then, for a consented refresh
-//!   (`deps pull --yes`), each engine file as a foreign step (T26).
+//!   (`deps pull --materialize`), each engine file as a foreign step (T26).
 //!
 //! The lock is written after every tree it names is installed, so a pull
 //! killed between its steps never leaves a lock naming a tree that is not
@@ -46,7 +46,7 @@ const LOCK: &str = "lock.yaml";
 /// What a deps write is asked to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DepsAsk {
-    /// `deps pull [--force] [--lock=false] [--yes]`.
+    /// `deps pull [--reinstall] [--lock=false] [--materialize]`.
     Pull { force: bool, lock: bool, yes: bool },
     /// `deps upgrade [reference] [--yes]`.
     Upgrade {
@@ -68,7 +68,7 @@ pub enum DepsAsk {
     },
     /// `remote remove <remote> [--yes]`.
     RemoveRemote { name: String, apply: bool },
-    /// `remote default <remote>`, or (none) `--clear`.
+    /// `remote default <remote>`, or (none) `--unset`.
     DefaultRemote { name: Option<String> },
 }
 
@@ -114,7 +114,7 @@ pub struct DepsPlanned {
     /// Each installed tree taken away, below the tree's `.ctxloom`, with
     /// every file it held when the plan recorded it taken away.
     pub removed: Vec<(String, Vec<ctxloom_ports::Base>)>,
-    /// The engine files a consented refresh writes (`deps pull --yes`).
+    /// The engine files a consented refresh writes (`deps pull --materialize`).
     pub foreign: Vec<ForeignPut>,
 }
 
@@ -394,7 +394,7 @@ impl<E: Edge + 'static> Api<E> {
         };
         let scanner = observers.scanner();
         let foreign = files_of(&root, &planned.foreign);
-        let id = uuid::Uuid::parse_str(request_id).unwrap_or_else(|_| uuid::Uuid::now_v7());
+        let id = sessions::request_id(request_id).map_err(ApiError::request_id_invalid)?;
         let request_id = id.to_string();
         let (start, steps) = match pending {
             Some(pending) => pending,

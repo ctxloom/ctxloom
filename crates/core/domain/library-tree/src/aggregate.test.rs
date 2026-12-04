@@ -1464,7 +1464,7 @@ fn test_a_bundle_exported_is_recorded_as_made_and_changes_no_resource() {
 fn foreign(path: &str, base_oid: &str) -> ReplaceFile {
     ReplaceFile {
         foreign: true,
-        verb: "materialize".to_string(),
+        verb: "project materialize".to_string(),
         ..replace(path, base_oid)
     }
 }
@@ -1490,7 +1490,7 @@ fn a_foreign_writers_sequence_lists_its_files_in_its_intent_and_judges_no_conten
         ),
         step_of(Some(foreign("CLAUDE.md", "")), None, None),
     ]);
-    cmd.verb = "materialize".to_string();
+    cmd.verb = "project materialize".to_string();
     cmd.foreign = vec![
         foreign_file("/home/a/.ctxloom/records/x.claims.yaml", "r1"),
         foreign_file("CLAUDE.md", "c2"),
@@ -1500,7 +1500,7 @@ fn a_foreign_writers_sequence_lists_its_files_in_its_intent_and_judges_no_conten
         panic!("{events:?}")
     };
     assert_eq!(intended.intent.foreign, cmd.foreign);
-    assert_eq!(intended.intent.verb, "materialize");
+    assert_eq!(intended.intent.verb, "project materialize");
     assert_eq!(intended.intent.steps.len(), 2);
 }
 
@@ -1538,7 +1538,7 @@ fn a_foreign_steps_done_is_folded_apart_from_the_library() {
         step_of(Some(foreign("CLAUDE.md", "")), None, None),
         step_of(Some(replace("lock.yaml", "")), None, None),
     ]);
-    cmd.verb = "materialize".to_string();
+    cmd.verb = "project materialize".to_string();
     cmd.foreign = vec![foreign_file("CLAUDE.md", "c2")];
     let [LibraryEvent::ChangeIntended(intended)] = &tree.command(cmd).unwrap()[..] else {
         panic!("no intent")

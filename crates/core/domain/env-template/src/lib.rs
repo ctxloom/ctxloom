@@ -286,11 +286,11 @@ impl Template {
                 Part::Ref {
                     source: Source::Ctxloom(Ctx::TaskloomHome),
                     ..
-                } => TASKLOOM_HOME,
+                } => DataDir::Taskloom.variable(),
                 Part::Ref {
                     source: Source::Ctxloom(Ctx::CtxloomHome),
                     ..
-                } => CTXLOOM_HOME,
+                } => DataDir::Ctxloom.variable(),
                 _ => continue,
             };
             if !names.contains(&name) {
@@ -436,11 +436,23 @@ fn reference(inner: &str) -> Result<Part, TemplateError> {
     }
 }
 
-/// The variable that moves ctxloom's data directory.
-const CTXLOOM_HOME: &str = "CTXLOOM_HOME";
+/// A data directory a template can name: each program's own, moved by that
+/// program's own variable and by no other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DataDir {
+    Ctxloom,
+    Taskloom,
+}
 
-/// The variable that moves taskloom's data directory.
-const TASKLOOM_HOME: &str = "TASKLOOM_HOME";
+impl DataDir {
+    /// The variable that moves this directory.
+    fn variable(self) -> &'static str {
+        match self {
+            DataDir::Ctxloom => "CTXLOOM_DATA_DIR",
+            DataDir::Taskloom => "TASKLOOM_HOME",
+        }
+    }
+}
 
 /// What ctxloom knows when it resolves a launch's templates: the caller's
 /// real environment, the project's `.env` (when the project is trusted and
@@ -462,11 +474,13 @@ pub struct World<'a> {
 }
 
 impl World<'_> {
-    /// `$HOME`-relative default of a data directory the user's own variable
-    /// can move (as cargo's `CARGO_HOME` moves `~/.cargo`).
-    fn data_dir(&self, variable: &str) -> Option<String> {
+    /// A data directory: where its own variable puts it (as cargo's
+    /// `CARGO_HOME` moves `~/.cargo`), else `<user home>/.ctxloom`, which
+    /// is where both programs keep their stores until moved (taskloom's own
+    /// rule, `docs/relocated-homes.md`).
+    fn data_dir(&self, which: DataDir) -> Option<String> {
         self.caller
-            .get(variable)
+            .get(which.variable())
             .filter(|v| !v.is_empty())
             .cloned()
             .or_else(|| {
@@ -492,8 +506,8 @@ impl Lookup for World<'_> {
             Ctx::UserHome => some(self.user_home),
             Ctx::ProjectRoot => some(self.project_root),
             Ctx::SessionHome => some(self.session_home),
-            Ctx::CtxloomHome => self.data_dir(CTXLOOM_HOME),
-            Ctx::TaskloomHome => self.data_dir(TASKLOOM_HOME),
+            Ctx::CtxloomHome => self.data_dir(DataDir::Ctxloom),
+            Ctx::TaskloomHome => self.data_dir(DataDir::Taskloom),
         }
     }
 }

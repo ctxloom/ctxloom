@@ -898,7 +898,7 @@ pub(crate) fn bundle_show(bundle: &v1::Bundle) -> BundleShow {
     }
 }
 
-/// A `bundle view <bundle>` as its view: its files as one text, each under
+/// A `bundle show <bundle>` as its view: its files as one text, each under
 /// its `==> path <==` line, its manifest first, as they were answered.
 pub(crate) fn bundle_view(bundle: &v1::Bundle) -> BundleView {
     let parent = parent_of(&bundle.name);
@@ -924,7 +924,7 @@ pub(crate) fn bundle_view(bundle: &v1::Bundle) -> BundleView {
     }
 }
 
-/// One item's `bundle view` (`<bundle>#<path>`, as asked), its content
+/// One item's `bundle show` (`<bundle>#<path>`, as asked), its content
 /// as text prints it (step 10a U2, owner ruling 2026-11-17).
 fn item_view(ask: &str, distilled: bool, content: String) -> BundleView {
     let (bundle, path) = ask.split_once('#').unwrap_or((ask, ""));
@@ -938,7 +938,7 @@ fn item_view(ask: &str, distilled: bool, content: String) -> BundleView {
     }
 }
 
-/// A fragment's or a command's `bundle view`: its body from the message,
+/// A fragment's or a command's `bundle show`: its body from the message,
 /// headed `# (distilled version)` where the body is the distilled form.
 pub(crate) fn body_view(ask: &str, body: &str, distilled: bool) -> BundleView {
     let header = if distilled {
@@ -972,7 +972,7 @@ fn fields_view(ask: &str, heading: &str, fields: Vec<(&str, serde_json::Value)>)
     item_view(ask, false, format!("# {heading}\n{yaml}"))
 }
 
-/// A skill's `bundle view`: its bundle's entry for it (path, tags, notes).
+/// A skill's `bundle show`: its bundle's entry for it (path, tags, notes).
 pub(crate) fn skill_view(ask: &str, skill: &v1::Skill) -> BundleView {
     let (_, id) = skill_parts(&skill.name);
     fields_view(
@@ -986,7 +986,7 @@ pub(crate) fn skill_view(ask: &str, skill: &v1::Skill) -> BundleView {
     )
 }
 
-/// An MCP server's `bundle view`: its configuration as the message says it.
+/// An MCP server's `bundle show`: its configuration as the message says it.
 pub(crate) fn mcp_view(ask: &str, server: &v1::McpServer) -> BundleView {
     fields_view(
         ask,
@@ -1003,7 +1003,7 @@ pub(crate) fn mcp_view(ask: &str, server: &v1::McpServer) -> BundleView {
     )
 }
 
-/// A profile's `bundle view`: its composition, its parents, bundles and
+/// A profile's `bundle show`: its composition, its parents, bundles and
 /// fragments by their short references, its fragments and hooks in the
 /// document's shape (a fragment of no priority by its name alone).
 pub(crate) fn profile_view(ask: &str, profile: &v1::Profile) -> BundleView {

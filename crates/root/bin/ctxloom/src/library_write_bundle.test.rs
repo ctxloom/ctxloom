@@ -174,15 +174,15 @@ fn test_the_listing_follows_an_edit_by_version_and_by_what_it_holds() {
 }
 
 // bundle.feature: Scenario: The selector reaches an MCP server's
-// configuration too (the server is attached by `bundle edit --add-mcp`)
+// configuration too (the server is attached by `bundle edit --add-mcp-server`)
 #[test]
 fn test_an_attached_mcp_server_is_reached_by_the_selector() {
     let project = demo();
     project
-        .run(&["bundle", "edit", "demo", "--add-mcp", "tree-sitter"])
+        .run(&["bundle", "edit", "demo", "--add-mcp-server", "tree-sitter"])
         .succeeds();
     project
-        .run(&["bundle", "view", "demo#mcp/tree-sitter", "--format", "text"])
+        .run(&["bundle", "show", "demo#mcp/tree-sitter", "--format", "text"])
         .succeeds()
         .contains("# MCP Server: tree-sitter")
         .contains("command: tree-sitter");
@@ -208,8 +208,8 @@ fn test_items_are_attached_and_detached_by_name_and_the_manifest_follows() {
     let project = demo();
     for (flag, name) in [
         ("--add-fragment", "coding-standards"),
-        ("--add-prompt", "review"),
-        ("--add-mcp", "tree-sitter"),
+        ("--add-command", "review"),
+        ("--add-mcp-server", "tree-sitter"),
         ("--add-tag", "golang"),
     ] {
         project
@@ -247,7 +247,7 @@ fn test_items_are_attached_and_detached_by_name_and_the_manifest_follows() {
     );
     for (flag, name) in [
         ("--remove-fragment", "coding-standards"),
-        ("--remove-mcp", "tree-sitter"),
+        ("--remove-mcp-server", "tree-sitter"),
         ("--remove-tag", "golang"),
     ] {
         project
@@ -291,8 +291,8 @@ fn test_an_edit_names_what_it_changed() {
     );
     for (flag, name, said) in [
         ("--add-fragment", "testing", "set fragment: testing"),
-        ("--add-prompt", "review", "set prompt: review"),
-        ("--add-mcp", "tree-sitter", "set mcp: tree-sitter"),
+        ("--add-command", "review", "set prompt: review"),
+        ("--add-mcp-server", "tree-sitter", "set mcp: tree-sitter"),
     ] {
         let ran = project.run(&["bundle", "edit", "demo", flag, name, "--format", "text"]);
         ran.succeeds();
@@ -375,7 +375,7 @@ fn test_an_edit_restating_what_is_there_changes_nothing_and_a_missing_bundle_is_
 fn test_export_remove_and_re_import_a_bundle() {
     let project = demo();
     project
-        .run(&["bundle", "export", "demo", "exported"])
+        .run(&["bundle", "export", "demo", "--to", "exported"])
         .succeeds();
     project
         .file_contains(
@@ -402,16 +402,6 @@ fn test_export_remove_and_re_import_a_bundle() {
         );
 }
 
-// bundle.feature: Scenario: Export can name the destination file outright
-#[test]
-fn test_export_can_name_the_destination_outright() {
-    let project = demo();
-    project
-        .run(&["bundle", "export", "demo", "-o", "handoff"])
-        .succeeds();
-    project.file_contains("handoff/fragments/example.md", "# Example Fragment");
-}
-
 // operations.ExportBundle / ImportBundle (documented conditions): the answer
 // in each format, the whole tree travels (items, a skill's metadata and
 // dotfiles alike), and an export names a destination or is refused.
@@ -428,7 +418,11 @@ fn test_export_and_import_answer_and_carry_the_whole_tree() {
             "---\nname: s\ndescription: d\n---\n",
         );
         project.write(&format!("{DEMO}/skills/s/.meta.yaml"), "tags: [t]\n");
-        let exported = with_flags(&project, &["bundle", "export", "demo", "out"], flags);
+        let exported = with_flags(
+            &project,
+            &["bundle", "export", "demo", "--to", "out"],
+            flags,
+        );
         exported.succeeds();
         let manifest = project.shown(&format!("{DEMO}/bundle.yaml"));
         if is_text(flags) {
@@ -483,7 +477,7 @@ fn test_export_and_import_answer_and_carry_the_whole_tree() {
         .fails()
         .contains("either an output file or a destination directory must be specified");
     project
-        .run(&["bundle", "export", "nosuch", "out"])
+        .run(&["bundle", "export", "nosuch", "--to", "out"])
         .fails()
         .contains("bundle not found: nosuch");
     project
@@ -498,7 +492,7 @@ fn test_export_and_import_answer_and_carry_the_whole_tree() {
 fn test_importing_over_an_existing_bundle_refuses_and_the_local_edit_survives() {
     let project = demo();
     project
-        .run(&["bundle", "export", "demo", "exported"])
+        .run(&["bundle", "export", "demo", "--to", "exported"])
         .succeeds();
     project
         .run(&["bundle", "edit", "demo", "-d", "LOCAL-EDIT-MARKER"])
@@ -531,8 +525,13 @@ fn test_importing_over_an_existing_bundle_refuses_and_the_local_edit_survives() 
 fn test_an_import_keeps_the_trees_own_name_and_a_forced_one_replaces_the_tree() {
     let project = demo();
     project
-        .run(&["bundle", "export", "demo", "-o", "handoff"])
+        .run(&["bundle", "export", "demo", "--to", "out"])
         .succeeds();
+    // The tree lands at out/demo; its own name is what an import keeps.
+    super::files::rename(
+        project.dir().join("out/demo"),
+        project.dir().join("handoff"),
+    );
     project
         .run(&["bundle", "import", "handoff/bundle.yaml"])
         .succeeds();
@@ -677,7 +676,7 @@ fn test_the_rm_alias_previews_and_destroys_exactly_as_remove_does() {
             assert_eq!(reports_as(&ran.json(), "applied"), "false");
         }
         project.file_contains(&format!("{DEMO}/bundle.yaml"), "acceptance fixture bundle");
-        project.run(&["bundle", "del", "demo", "--yes"]).succeeds();
+        project.run(&["bundle", "rm", "demo", "--yes"]).succeeds();
         project.file_is_absent(&format!("{DEMO}/bundle.yaml"));
     }
 }

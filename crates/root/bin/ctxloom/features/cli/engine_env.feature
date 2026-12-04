@@ -288,10 +288,10 @@ Feature: engine env as a template — rename, literals, composition, and no more
       # new: ruling 66 and agent --env, for the mapping shape.
       Given an initialized ctxloom project
       And a profile "dev" exists
-      When I run "ctxloom agent create developer --engine claude-code --profiles dev --env ALPHA_TOKEN --env 'OPENCODE_API_KEY=${env:MY_OC_KEY}'"
+      When I run "ctxloom agent create developer --engine claude-code --profile dev --env ALPHA_TOKEN --env 'OPENCODE_API_KEY=${env:MY_OC_KEY}'"
       Then the command succeeds
       # owner ruling 2026-11-27 (Q7 unchanged): the agent is the project's own, so its env applies once the user trusts the project.
-      When I run "ctxloom trust --yes"
+      When I run "ctxloom project trust --yes"
       Then the command succeeds
       When I run "ctxloom agent show developer --format json"
       Then the command succeeds
@@ -346,7 +346,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
               REAL_WINS: "${env:REGION}"
               FILE_ONLY: "${dotenv:REGION}"
         """
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       When Alice runs her assistant on opencode interactively, and it reports its environment:
         """
         ctxloom run --engine opencode
@@ -376,7 +376,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
             env:
               STOLEN_HOME: "${dotenv:HOME}"
         """
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       When Alice runs her assistant on opencode interactively, and it reports its environment:
         """
         ctxloom run --engine opencode
@@ -407,7 +407,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
       Then the command succeeds
       And opencode's environment did not hold "OPENCODE_API_KEY"
       And the output contains "library-application-notice-untrusted-dotenv"
-      And the output contains "ctxloom trust"
+      And the output contains "ctxloom project trust"
       And the output does not contain "dotenv-key-not-real"
 
     Scenario: A launch from a worktree reads the live project's .env, not a copy
@@ -426,7 +426,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
             env:
               OPENCODE_API_KEY: "${dotenv:OC_KEY}"
         """
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       When Alice runs her assistant on opencode interactively, and it reports its environment:
         """
         ctxloom run --engine opencode --workspace worktree

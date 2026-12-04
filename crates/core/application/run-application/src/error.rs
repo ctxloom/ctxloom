@@ -11,6 +11,14 @@ use runs::RunRejection;
 use runs_application::AppError as CoreError;
 use sessions::SessionRejection;
 
+/// A session or run id the shared parse refused: the kernel could not be
+/// asked of a stream that is none.
+impl From<sessions::IdInvalid> for RunError {
+    fn from(invalid: sessions::IdInvalid) -> RunError {
+        RunError::IdInvalid(invalid)
+    }
+}
+
 #[derive(Debug)]
 pub enum RunError {
     /// The library would not plan the run: a conflict of flags, an unreadable
@@ -29,6 +37,10 @@ pub enum RunError {
     Lock(LockError),
     /// The kernel refused, or failed, to make the session or enqueue its run.
     Session(CoreError),
+    /// A session or run id that is no UUID: the kernel cannot be asked of a
+    /// stream that is none. The shared parse's own refusal, with its code,
+    /// args and message.
+    IdInvalid(sessions::IdInvalid),
     /// The session asked for cannot be resumed (owner ruling 115): the
     /// session domain's own refusal, with its code, args and message.
     Resume(SessionRejection),
@@ -183,6 +195,7 @@ impl Diagnostic for RunError {
             RunError::Called(called) => called.code(),
             RunError::Refused(rejection) => rejection.code(),
             RunError::Resume(rejection) => rejection.code(),
+            RunError::IdInvalid(invalid) => invalid.code(),
             RunError::TooLong(refusal) => refusal.code(),
             RunError::BatchArguments(refusal) => refusal.code(),
             RunError::ProgramNotFound(missing) => missing.code(),
@@ -213,14 +226,15 @@ impl Diagnostic for RunError {
             RunError::EmptyAnswer => Vec::new(),
             RunError::Refused(rejection) => rejection.args(),
             RunError::Resume(rejection) => rejection.args(),
+            RunError::IdInvalid(invalid) => invalid.args(),
             RunError::TooLong(refusal) => refusal.args(),
             RunError::BatchArguments(refusal) => refusal.args(),
             RunError::ProgramNotFound(missing) => missing.args(),
             RunError::Sealing(error) => error.args(),
-            RunError::Project(report) => vec![("reason", report.code().into())],
-            RunError::Lock(error) => vec![("reason", error.report().code().into())],
+            RunError::Project(report) => vec![("reason", Arg::nested(report))],
+            RunError::Lock(error) => vec![("reason", Arg::nested(error.report()))],
             RunError::Session(error) => vec![("reason", why(error).into())],
-            RunError::Launch(error) => vec![("reason", error.to_string().into())],
+            RunError::Launch(error) => vec![("reason", Arg::nested(error))],
             RunError::NotStarted { detail } | RunError::Turn { detail, .. } => {
                 vec![("detail", detail.as_str().into())]
             }

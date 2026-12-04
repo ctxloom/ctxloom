@@ -366,9 +366,9 @@ impl World {
             self.run_ok(
                 Place::Standards,
                 "ctxloom bundle create standards -d \"How the team works\"\n\
-                 ctxloom fragment create standards#fragments/house-style\n\
-                 ctxloom command create standards#commands/conventional-commits\n\
-                 ctxloom skill create standards#skills/review-checklist -d \"Reviews a change against the team's checklist\"",
+                 ctxloom bundle fragment create standards#fragments/house-style\n\
+                 ctxloom bundle command create standards#commands/conventional-commits\n\
+                 ctxloom bundle skill create standards#skills/review-checklist -d \"Reviews a change against the team's checklist\"",
             );
             let tree = dir.join(TREE);
             files::put(tree.join("skills/review-checklist/SKILL.md"), SKILL_MD);

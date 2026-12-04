@@ -531,14 +531,14 @@ fn home_file(w: &mut World, step: &Step, rel: String) {
         .write_home(&rel, &format!("{}\n", doc(step)));
 }
 
-/// `CTXLOOM_HOME` set to `rel` in her home (made): ctxloom's home is not her
+/// `CTXLOOM_DATA_DIR` set to `rel` in her home (made): ctxloom's home is not her
 /// `HOME`.
 #[given(expr = "ctxloom's home is {string} in her home")]
 fn ctxloom_home(w: &mut World, rel: String) {
     let dir = w.common.project.home().join(rel);
     files::mkdirs(&dir);
     let dir = dir.to_str().expect("utf-8").to_string();
-    w.common.set_env("CTXLOOM_HOME", dir);
+    w.common.set_env("CTXLOOM_DATA_DIR", dir);
 }
 
 #[given("a malformed ctxloom config")]
@@ -1132,7 +1132,7 @@ fn doctor_names_foreign(w: &mut World) {
     let doc = w.json();
     let row = array(&doc, "checks")
         .iter()
-        .find(|c| c["marker"] == "DOCTOR-CHECK-FOREIGN-WORKTREES-s9")
+        .find(|c| c["check"] == "foreign-worktrees")
         .unwrap_or_else(|| panic!("no foreign-worktrees row: {doc}"))
         .clone();
     assert_eq!(row["status"], "warn", "{row}");

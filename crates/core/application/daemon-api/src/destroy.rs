@@ -1,5 +1,5 @@
 //! The daemon's destroy (slice 2 step 6, owner 2026-11-12): `DeleteSession`
-//! (`session remove`) and `SweepSessions` (`session sweep`), run INSIDE the
+//! (`session remove`) and `SweepSessions` (`session remove --older-than`), run INSIDE the
 //! daemon, the one owner of the store (T1, ruling 131), so no client opens
 //! the store to destroy a session.
 //!
@@ -8,7 +8,7 @@
 //! project stream keeps when the session's own is purged), decided on the
 //! evidence gathered here ([`sessions::removal_refused`], the one judgement
 //! a preview shares) and recorded as `SessionRemovalIntended` with its
-//! steps ([`sessions::REMOVAL_STEPS`]); then each step carried out and
+//! steps ([`sessions::RemovalStep`]); then each step carried out and
 //! recorded done (`RecordRemovalStepDone`): the worktrees (reclaim's, made
 //! just before the intent, so recorded done at once), the directory and
 //! its lock beside it renamed into the ctxloom home's `state/trash/<request id>/`
@@ -514,7 +514,7 @@ impl<E: Edge + 'static> Api<E> {
 
 impl<E: Edge + 'static> Api<E> {
     /// The steps of the removal `removed` from `start` (O2,
-    /// [`sessions::REMOVAL_STEPS`]), each recorded done: its worktrees
+    /// [`sessions::RemovalStep`]), each recorded done: its worktrees
     /// (reclaim's, already made when it was intended: made again, WIP-safe,
     /// only by a resume), its directory into its checkout's trash, its
     /// streams purged (`record`'s; none left, nothing to purge), the trash
@@ -542,13 +542,13 @@ impl<E: Edge + 'static> Api<E> {
                 })
         };
         let mut destroyed = 0;
-        for (at, step) in sessions::REMOVAL_STEPS
-            .iter()
+        for (at, step) in sessions::RemovalStep::ALL
+            .into_iter()
             .enumerate()
             .skip(start as usize)
         {
-            match *step {
-                "worktrees" => {
+            match step {
+                sessions::RemovalStep::Worktrees => {
                     // A worktree that holds work is left, as reclaim leaves
                     // it; the removal goes on (it was judged whole).
                     if resumed {
@@ -558,7 +558,7 @@ impl<E: Edge + 'static> Api<E> {
                             .worktrees(Some(&removed.harp), true);
                     }
                 }
-                "trash" => {
+                sessions::RemovalStep::Trash => {
                     for path in [
                         session_dir_rel(&removed.project_id, &removed.harp),
                         lock_rel(&removed.project_id, &removed.harp),
@@ -566,12 +566,12 @@ impl<E: Edge + 'static> Api<E> {
                         operate(ctxloom_ports::Operation::Trash { path, bases: None })?;
                     }
                 }
-                "purge" => {
+                sessions::RemovalStep::PurgeStreams => {
                     if let Some(record) = record {
                         destroyed += removing.purge_streams(record).await?;
                     }
                 }
-                _ => operate(ctxloom_ports::Operation::Purge)?,
+                sessions::RemovalStep::PurgeTrash => operate(ctxloom_ports::Operation::Purge)?,
             }
             let fact = sessions::RecordRemovalStepDone {
                 request_id: removed.request_id.clone(),
@@ -952,7 +952,7 @@ impl<E: Edge + 'static> Api<E> {
         Ok(cutoffs)
     }
 
-    /// `SweepSessions` (`session sweep`, a `purge` build's, M5):
+    /// `SweepSessions` (`session remove --older-than`, a `purge` build's, M5):
     /// every session under `parent` by the sweep's table, its purges through
     /// the same removal as `DeleteSession`; the purge age the request's, else
     /// the `session_purge_age` of its project, read from its registered
@@ -1091,7 +1091,7 @@ fn swept(report: &reclaim_application::SweepReport) -> v1::SweepSessionsResponse
             .iter()
             .map(|row| v1::SweepRow {
                 harp: row.harp.clone(),
-                action: row.action.to_string(),
+                action: row.action.name().to_string(),
                 verdict: verdict_word(row.verdict).to_string(),
                 reason: row.reason.clone(),
                 command: row.command.clone(),

@@ -21,6 +21,13 @@ pub fn said(notice: &v1::Notice) -> library_application::Notice {
     run_application::client::noticed(notice)
 }
 
+/// A read's notices as a command says them: the daemon's, with every stale
+/// distilled form collapsed to one count line
+/// ([`library_application::Notice::collapse_stale`]).
+pub fn said_all(notices: &[v1::Notice]) -> Vec<library_application::Notice> {
+    library_application::Notice::collapse_stale(notices.iter().map(said).collect())
+}
+
 /// The diagnostic a daemon's notice said (its code and flattened args,
 /// rebuilt), for a client to say in its own catalog's words or end a
 /// command with.
@@ -321,9 +328,10 @@ pub fn get_engine(
     })
 }
 
-/// `ListMcpServers`: every server the catalog's bundles ship, or (an
-/// `mcp_server_id` asked, `mcp server show`) every bundle's server of that
-/// ID, whole.
+/// `ListMcpServers`: every server the project registers, or (an
+/// `mcp_server_id` asked, `bundle mcp-server show`) the server of that ID,
+/// whole: the registered one, or the named bundle's own when the request's
+/// parent names one (`.../bundles/{b}`).
 pub fn list_mcp_servers(
     library: &Library,
     flags: &Flags,
@@ -335,12 +343,14 @@ pub fn list_mcp_servers(
             resources::servers_listed(parent, &list)
         });
     }
-    mapped(library.mcp_show(flags, &request.mcp_server_id), |show| {
-        resources::servers_shown(parent, &show)
-    })
+    let bundle = names::bundle_under(parent, &request.parent).unwrap_or_default();
+    mapped(
+        library.mcp_show(flags, &request.mcp_server_id, &bundle),
+        |show| resources::servers_shown(parent, &show),
+    )
 }
 
-/// `GetMcpServer`: one bundle's server, as `bundle view
+/// `GetMcpServer`: one bundle's server, as `bundle show
 /// <bundle>#mcp/<id>` reads it (a bundle of one server answers it
 /// whatever the ID, as Go's view did), named by the server it found. A
 /// name of no bundle is refused as the view refuses it.
@@ -411,7 +421,7 @@ fn only_set(request: &v1::GetConfigRequest) -> bool {
 }
 
 /// `GetBundle`: the bundle its name names, by the text typed: what it
-/// holds (FULL, `bundle show`), or its files (CONTENT, `bundle view`).
+/// holds (FULL, `bundle show`), or its files (CONTENT, which no command-line verb asks for).
 pub fn get_bundle(
     library: &Library,
     flags: &Flags,

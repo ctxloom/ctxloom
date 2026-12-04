@@ -325,17 +325,17 @@ Feature: init — the setup interview, and what it does to a project that alread
       Given an initialized ctxloom project
       When Alice adds a fragment to the bundle ctxloom ships:
         """
-        ctxloom fragment create ctxloom house-rules
+        ctxloom bundle fragment create ctxloom house-rules
         """
       Then the command fails
       And the output contains "bundle \"ctxloom\" is built into ctxloom (ctxloom/builtin) and is read-only"
-      And the output contains "copy it into the project and change that copy: ctxloom bundle export ctxloom "
+      And the output contains "copy it into the project and change that copy: ctxloom bundle export ctxloom --to "
       And the file ".ctxloom/content/bundles/v2/ctxloom" does not exist
-      When I run "ctxloom bundle export ctxloom .ctxloom/content/bundles/v2"
+      When I run "ctxloom bundle export ctxloom --to .ctxloom/content/bundles/v2"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/ctxloom/prompts/setup-interview.md" exists
       And the file ".ctxloom/content/bundles/v2/ctxloom/prompts/distill.md" exists
-      When I run "ctxloom fragment create ctxloom house-rules"
+      When I run "ctxloom bundle fragment create ctxloom house-rules"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/ctxloom/fragments/house-rules.md" exists
       When I run "ctxloom bundle list --format text"
@@ -451,7 +451,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     and exports. ctxloom instructs; it never captures or stores the token.
     With none exported, init says so as a NOTICE and goes on: a `fix:` line in
     text, a notice in json, naming the steps in the engine's own wording, the
-    one `ctxloom auth` and `ctxloom run` show. It never blocks, never asks for
+    one `ctxloom doctor` and `ctxloom run` show. It never blocks, never asks for
     the token and never fails: init exits 0, off a terminal and on one, and
     the config is written whatever the token. Nobody is prompted off a
     terminal. (Owner ruling 2026-11-08, credentials: init guides her toward
@@ -505,7 +505,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     for.
 
     # The absence assertions are the point, so the same fixture proves it CAN
-    # produce those files: `config create` scaffolds them right after, on the
+    # produce those files: `init --bare` scaffolds them right after, on the
     # identical empty directory. Without that, "no config.yaml" would be
     # equally consistent with the guard working and with the fixture never
     # being able to make one.
@@ -521,10 +521,68 @@ Feature: init — the setup interview, and what it does to a project that alread
       And the file ".ctxloom/config.yaml" does not exist
       And the file ".ctxloom/remotes.yaml" does not exist
       And the file ".git" does not exist
-      When I run "ctxloom config create"
+      When I run "ctxloom init --bare"
       Then the command succeeds
       And the file ".ctxloom/config.yaml" exists
       And the file ".ctxloom/remotes.yaml" exists
+
+  Rule: init is the one setup verb: the engine, a dry run, the pull of a re-run
+
+    `init` records the engine of a new project's default agent (`--engine`),
+    says what it would do and writes nothing (`--dry-run`), and, run again in a
+    project that is there, gives its private state its ignore rules and ends
+    with the pull of the dependencies the project declares (`--no-pull` skips
+    it). `manage install`, `config create` and `manage gitignore install` are
+    gone: each was a part of this.
+
+    Scenario: --engine records the engine the new project's default agent runs on
+      # new: the one setup verb (owner rulings 2026-12-03, the review's F2).
+      Given an empty project directory
+      When I run "ctxloom init --bare --engine mock"
+      Then the command succeeds
+      And the file ".ctxloom/config.yaml" contains "engine: mock"
+
+    Scenario: --engine over a project that is there is refused, and nothing changes
+      Given an initialized ctxloom project
+      When I run "ctxloom init --bare --engine mock"
+      Then the command fails
+      And the output contains "cannot be applied"
+      And the file ".ctxloom/config.yaml" does not contain "engine: mock"
+
+    Scenario: --dry-run says what init would create and writes nothing
+      Given an empty project directory
+      When I run "ctxloom --format text init --dry-run --engine mock"
+      Then the command succeeds
+      And the output contains "init would:"
+      And the output contains "scaffold .ctxloom"
+      And the output contains "(engine: mock)"
+      And the file ".ctxloom/config.yaml" does not exist
+
+    Scenario: A misspelled engine is refused by name, and nothing is scaffolded
+      Given an empty project directory
+      When I run "ctxloom init --bare --engine totally-bogus-engine"
+      Then the command fails
+      And the output contains "unknown engine"
+      And the output contains "totally-bogus-engine"
+      And the file ".ctxloom/config.yaml" does not exist
+
+    Scenario: A re-run of init gives the project's private state its ignore rules
+      Given an initialized ctxloom project
+      And the project already has the file ".ctxloom/.gitignore":
+        """
+        # an older ctxloom's
+        /cache
+        """
+      When I run "ctxloom --format text init --bare"
+      Then the command succeeds
+      And the output contains "updated"
+      And the file ".ctxloom/.gitignore" contains "/state"
+
+    Scenario: A re-run of init with --no-pull says the dependencies were not pulled
+      Given an initialized ctxloom project
+      When I run "ctxloom --format text init --bare --no-pull"
+      Then the command succeeds
+      And the output contains "Dependencies were not pulled (--no-pull)"
 
   Rule: The interview body is available on its own, for a shell or a script
 
@@ -561,7 +619,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: A project bundle named ctxloom replaces the interview init opens with
       # new: owner ruling 128, on a project the user trusts (step 8, D4).
       Given an initialized ctxloom project
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       And the project already has the file ".ctxloom/content/bundles/v2/ctxloom/bundle.yaml":
         """
         schema_version: 4
@@ -582,7 +640,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: A project bundle named ctxloom without the interview is refused, naming it
       # new: owner ruling 128, on a project the user trusts (step 8, D4).
       Given an initialized ctxloom project
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       And the project already has the file ".ctxloom/content/bundles/v2/ctxloom/bundle.yaml":
         """
         schema_version: 4
@@ -607,13 +665,13 @@ Feature: init — the setup interview, and what it does to a project that alread
       Given an initialized ctxloom project
       When Alice reads the prompt ctxloom ships for it:
         """
-        ctxloom command show ctxloom#prompts/setup-interview
+        ctxloom bundle command show ctxloom#prompts/setup-interview
         """
       Then the command succeeds
       And the output contains "Step 1 — Open, orient, scan"
       And the output contains "Step 5 — Content, then close"
       # Distill is not built yet; its prompt resolves all the same.
-      When I run "ctxloom command show ctxloom#prompts/distill"
+      When I run "ctxloom bundle command show ctxloom#prompts/distill"
       Then the command succeeds
       And the output contains "You are a text compression assistant."
 

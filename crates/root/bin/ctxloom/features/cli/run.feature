@@ -3,9 +3,11 @@
 # Ported from journeys/j001200_recall.feature (rev f36e8dfb2): the Rule on resuming a session
 # Ported from journeys/j002200_isolation.feature (rev f36e8dfb2): the last three Rules
 # NOT ported: the scenarios tagged @pending, each with its reason (the
-#   launch's findings in the agent's context, the untrusted-repository
-#   refusal, a run on the
-#   mock engine, the containers). Retired (owner, 2026-11-19; rulings 115,
+#   untrusted-repository refusal, a run on the mock engine, the containers).
+#   Deleted: the Rule "What the launch learned about its own environment
+#   reaches the agent": no launch delivers findings into the agent's context
+#   and run has no flag for it, so there was nothing for it to specify; write
+#   the Rule when the feature exists. Retired (owner, 2026-11-19; rulings 115,
 #   87a, Q1): the Rule "Resuming a session folds in its recorded conversation"
 #   (a resume is the engine's own session; the transcript is the session's
 #   events) and the Rule "A worktree run hides its per-agent config from the
@@ -212,7 +214,7 @@ Feature: run — assembling a project's context and handing it to an engine
       And the mock LLM responds "MOCK-REPLY"
       When Alice runs the review prompt her team saved:
         """
-        ctxloom run --one-shot --profile dev -r review
+        ctxloom run --one-shot --profile dev --command review
         """
       Then the command succeeds
       And the output contains "MOCK-REPLY"
@@ -379,112 +381,6 @@ Feature: run — assembling a project's context and handing it to an engine
         """
       Then the command succeeds
       And the mock recorded input contains "WebFetch"
-
-  # Still pending (step 11): not built. No launch delivers its findings into
-  # the agent's context (no DOCTOR-CHECK-STARTUP-FINDINGS or
-  # DOCTOR-CHECK-WITHHELD-ITEMS row), and run has no --no-startup-findings.
-  @pending
-  Rule: What the launch learned about its own environment reaches the agent
-
-    A launch computes findings about the ground the agent is about to stand
-    on — a config key it does not know and therefore IGNORED, an isolation axis
-    that degraded, a companion it expected and withheld. Until now those went
-    to stderr, which the human may not be watching and the agent never sees;
-    an agent whose config half-loaded then works confidently on the wrong
-    premise and reports success. So the findings ride INTO the started agent's
-    context, as doctor's own rows, and a flag opts out for the scripted runs
-    where that is measured waste.
-
-    # Both scenarios assert on the mock's RECORD of what crossed the launch
-    # wire, never on the CLI's own stderr: the claim is that the AGENT received
-    # the finding, and stderr is exactly the surface this rule exists to stop
-    # relying on. Degraded mode is what lets a config finding reach a launch
-    # at all — in strict mode the startup gate aborts on it first, which is
-    # the other, already-covered half of the same doctrine. It is spelled as
-    # the environment switch rather than the flag because the engine is a
-    # child ctxloom process with a startup gate of its own, and only the
-    # environment reaches it.
-    Scenario: A config finding the launch proceeded past is delivered into the agent's context
-      Given an initialized ctxloom project
-      And a bundle "demo" exists
-      And a fragment "testing" in bundle "demo" exists
-      And a profile "dev" with bundle "demo"
-      And the project already has the file ".ctxloom/config.yaml":
-        """
-        schema_version: 8
-        runt1me: host
-        """
-      And the mock LLM responds "MOCK-REPLY"
-      And the environment variable "CTXLOOM_DEGRADED" is set to "1"
-      When I run "ctxloom run --one-shot --profile dev unicorn-prompt"
-      Then the command succeeds
-      And the mock recorded input contains "FRAGMENT-BODY-testing"
-      And the mock recorded input contains "DOCTOR-CHECK-STARTUP-FINDINGS"
-      And the mock recorded input contains "unknown key `runt1me`"
-
-    # A profile that VETOES a server with exclude_mcp means it, and the items
-    # linked to that server — a hook among them — are withheld with it. The
-    # agent is still told, since an item it cannot see otherwise reads as one
-    # never authored; but a withhold is not a fault, so this launch runs in
-    # STRICT mode (no CTXLOOM_DEGRADED) and must start, with the withhold listed.
-    Scenario: A server vetoed with exclude_mcp withholds its linked items, and a strict launch starts and lists them
-      Given an initialized ctxloom project
-      And the project already has the bundle "linked":
-        """
-        version: "1.0"
-        mcp:
-          think:
-            command: think-server
-            tags: [ctxloom:link_id=think]
-        fragments:
-          guide:
-            content: "LINKED-GUIDE"
-            tags: [ctxloom:link_id=think]
-          plain:
-            content: "PLAIN-FRAGMENT"
-        hooks:
-          session_start:
-            - command: think-warmup
-              tags: [ctxloom:link_id=think]
-        """
-      And the project already has the file ".ctxloom/content/bundles/v2/project/profiles/vetoed.yaml":
-        """
-        description: vetoes the think server
-        bundles:
-          - linked
-        exclude_mcp:
-          - think
-        """
-      And the mock LLM responds "MOCK-REPLY"
-      When I run "ctxloom run --one-shot --profile vetoed unicorn-prompt"
-      Then the command succeeds
-      And the mock recorded input contains "PLAIN-FRAGMENT"
-      And the mock recorded input does not contain "LINKED-GUIDE"
-      And the mock recorded input contains "DOCTOR-CHECK-WITHHELD-ITEMS"
-      And the mock recorded input contains "linked#fragments/guide"
-      And the mock recorded input contains "hook ctxloom+local:linked#hooks/session_start/0"
-      And the mock recorded input contains "which this run was not granted"
-
-    # The opt-out, paired with the positive scenario above and with the
-    # assembled context still present in the record — so an absent finding is
-    # evidence of the flag, not of a launch that delivered nothing.
-    Scenario: --no-startup-findings withholds the findings and nothing else
-      Given an initialized ctxloom project
-      And a bundle "demo" exists
-      And a fragment "testing" in bundle "demo" exists
-      And a profile "dev" with bundle "demo"
-      And the project already has the file ".ctxloom/config.yaml":
-        """
-        schema_version: 8
-        runt1me: host
-        """
-      And the mock LLM responds "MOCK-REPLY"
-      And the environment variable "CTXLOOM_DEGRADED" is set to "1"
-      When I run "ctxloom run --one-shot --no-startup-findings --profile dev unicorn-prompt"
-      Then the command succeeds
-      And the mock recorded input contains "FRAGMENT-BODY-testing"
-      And the mock recorded input does not contain "DOCTOR-CHECK-STARTUP-FINDINGS"
-      And the mock recorded input does not contain "unknown key `runt1me`"
 
   # Owner ruling 115 (2026-11-10): `run --session <harp>` resumes a session,
   # a one-shot's or the terminal's: its engine is handed its own session

@@ -90,7 +90,7 @@ pub struct SessionRecord {
     /// The children it holds as an owner (K2): the owner-to-children view,
     /// per owner stream.
     pub children: Vec<Child>,
-    /// The title `session rename` set (S55); empty when none is.
+    /// The title `session title` set (S55); empty when none is.
     pub title: String,
     /// Why its titler failed, when it did; empty when none did.
     pub title_failure: String,
@@ -570,7 +570,7 @@ impl SessionIndex {
     /// The session `record` as its resource message (S32): what a `Get` of
     /// it returns, as far as the store says (its state is its lock's, which
     /// no read model knows, so it is left unspecified), its title the one
-    /// `session rename` set (S55) beside the first-prompt summary.
+    /// `session title` set (S55) beside the first-prompt summary.
     pub fn resource(&self, record: &SessionRecord) -> daemon_proto::v1::Session {
         let summary = self
             .entries_of(&record.id)

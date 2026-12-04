@@ -45,8 +45,8 @@ const PROMPT_ID: &str = "msg_1c39b7ca0001Vu5HlXKcT90BCg";
 /// The tool step's assistant message.
 const TOOL_STEP: &str = "msg_1c39f7419001Rd3mT0pQk8SnLy";
 /// The tool part's id: the call's id.
-/// The file the file tool edited, a word of its input that must never be
-/// recorded, and the part that called it.
+/// The file the file tool edited, a word of its input (recorded with the rest
+/// of the input text), and the part that called it.
 const EDITED: &str = "/work/src/lib.rs";
 const EDIT_SECRET: &str = "OLD-TEXT-THAT-MUST-NOT-BE-KEPT";
 const EDIT_PART: &str = "prt_edit0000000000000000001";
@@ -63,7 +63,7 @@ const TOOL_DIGEST: &str = "f9fc3b8ff40ee1d221c6fceee65a46ef013a24f52d8e8d0a46858
 /// The stub opencode: records its environment, then runs the driver over the
 /// plugin its session home holds.
 const STUB: &str = r#"here="$(dirname "$0")"
-for v in CTXLOOM_RUN CTXLOOM_HOME CTXLOOM_SESSION OPENCODE_CONFIG_DIR; do
+for v in CTXLOOM_RUN CTXLOOM_DATA_DIR CTXLOOM_SESSION OPENCODE_CONFIG_DIR; do
   eval "[ -n \"\${$v:-}\" ]" || echo "$v" >> "$here/opencode-missing"
 done
 env | grep -E '^(CTXLOOM_|OPENCODE_|XDG_|HOME=)' > "$here/opencode-env"
@@ -428,8 +428,10 @@ fn transcript_holds(w: &mut World) {
     assert_eq!(tool["tool_use_id"], TOOL_PART);
     assert_eq!(tool["name"], "bash");
     assert_eq!(tool["status"], "COMPLETED");
-    // The input is its size and digest, never its text.
-    assert!(tool.get("input").is_none(), "{tool}");
+    // The input's text is recorded, with its size and digest beside it.
+    let input = tool["input"].as_str().expect("the input's text");
+    assert_eq!(input.len(), 21, "{tool}");
+    assert!(input.contains("echo hi"), "{tool}");
     assert_eq!(count(&tool["input_bytes"]), 21);
     assert_eq!(
         tool["input_sha256"],
@@ -445,7 +447,13 @@ fn transcript_holds(w: &mut World) {
     assert_eq!(words["is_final"], true);
     assert_eq!(lines[4]["turn_end"]["prompt_id"], PROMPT_ID);
     let whole = serde_json::to_string(&lines).unwrap();
-    assert!(!whole.contains(EDIT_SECRET), "the edit's text was kept");
+    assert!(
+        lines[2]["tool"]["input"]
+            .as_str()
+            .is_some_and(|input| input.contains(EDIT_SECRET)),
+        "the edit's input text is recorded: {:?}",
+        lines[2]
+    );
     assert!(
         !whole.contains("The user wants ok."),
         "the reasoning was kept"

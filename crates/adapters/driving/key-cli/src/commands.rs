@@ -2,16 +2,10 @@
 
 use clap::{Arg, Command};
 
-/// The nouns this adds to the command line.
-pub fn nouns() -> Vec<Command> {
+/// The verbs this adds to the `project` noun, which the program's wiring
+/// assembles from every crate that has one.
+pub fn project_verbs() -> Vec<Command> {
     vec![key()]
-}
-
-fn project() -> Arg {
-    Arg::new("project")
-        .long("project")
-        .value_name("PROJECT")
-        .help("The project whose key this is about (this project when omitted)")
 }
 
 fn file(help: &'static str) -> Arg {
@@ -41,8 +35,7 @@ fn export() -> Command {
              refused, never overwritten. A project with no key is refused; export makes \
              none. The answer names the key by its public id and never shows it.",
         )
-        .after_help("Examples:\n  ctxloom key export ~/backup/demo.key\n  ctxloom key export --project demo ./demo.key")
-        .arg(project())
+        .after_help("Examples:\n  ctxloom project key export ~/backup/demo.key\n  ctxloom --root ~/work/demo project key export ./demo.key")
         .arg(file("The new file the key is written to"))
 }
 
@@ -54,8 +47,7 @@ fn import() -> Command {
              no key. The same key again changes nothing; a different key is refused, and the \
              project's key is kept.",
         )
-        .after_help("Examples:\n  ctxloom key import ~/backup/demo.key\n  ctxloom key import --project demo ./demo.key")
-        .arg(project())
+        .after_help("Examples:\n  ctxloom project key import ~/backup/demo.key\n  ctxloom --root ~/work/demo project key import ./demo.key")
         .arg(file("The file holding the key"));
     replacing(command)
 }

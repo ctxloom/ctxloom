@@ -106,7 +106,7 @@ fn alice_has_launched(w: &mut World, owner: String, child: String, agent: String
     let ran = w
         .common
         .project
-        .run_with(&env, &["session", "rename", &owner, "orchestrator"]);
+        .run_with(&env, &["session", "title", &owner, "orchestrator"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 
@@ -1050,16 +1050,6 @@ fn says_then_ends(w: &mut World, harp: String, text: String) {
     run_ends_of(w, &harp);
 }
 
-/// A made-up, random-looking token (not a credential), which a scenario names
-/// `<a random-looking token>`, and its first characters.
-pub(super) const TOKEN: &str = "k3Jf9Zq2LmX8vB1nRt7YwP5dHs0AcE4uGiOb6QxTzVyN2Mw"; // gitleaks:allow
-
-/// `text` with the scenario's names for the token put as it is.
-pub(super) fn with_token(text: &str) -> String {
-    text.replace("<a random-looking token>", TOKEN)
-        .replace("<the token's first characters>", &TOKEN[..8])
-}
-
 /// `harp` ran the tool `tool` on `command`, which printed `output`: a
 /// PostToolBatch, as its engine fires it.
 #[when(expr = "{string} ran the tool {string} with the command {string} and the output {string}")]
@@ -1073,7 +1063,7 @@ fn ran_the_tool(w: &mut World, harp: String, tool: String, command: String, outp
         |body| {
             let call = &mut body["tool_calls"][0];
             call["tool_name"] = Value::String(tool);
-            call["tool_input"] = serde_json::json!({ "command": with_token(&command) });
+            call["tool_input"] = serde_json::json!({ "command": command });
             call["tool_response"] = Value::String(output.replace("\\n", "\n"));
         },
     );
@@ -1086,7 +1076,7 @@ fn started_the_tool(w: &mut World, harp: String, tool: String, command: String) 
     settle_mark(w);
     hook_of(w, &harp, "PreToolUse", daemon_spec::PRE_TOOL_USE, |body| {
         body["tool_name"] = Value::String(tool);
-        body["tool_input"] = serde_json::json!({ "command": with_token(&command) });
+        body["tool_input"] = serde_json::json!({ "command": command });
     });
 }
 
@@ -1132,7 +1122,7 @@ fn session_titled(w: &mut World, harp: String, title: String) {
     let ran = w
         .common
         .project
-        .run_with(&env, &["session", "rename", &harp, &title]);
+        .run_with(&env, &["session", "title", &harp, &title]);
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 

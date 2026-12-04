@@ -11,13 +11,13 @@ fn test_releasing_a_materialize_over_a_hand_written_settings_file_gives_it_back_
     let project = Project::initialized();
     let theirs = "{\n  \"permissions\": { \"allow\": [\"Read\"] }\n}\n";
     project.write(".claude/settings.json", theirs);
-    project.run(&["materialize", "--yes"]).succeeds();
+    project.run(&["project", "materialize", "--yes"]).succeeds();
     assert_ne!(
         project.read(".claude/settings.json").as_deref(),
         Some(theirs)
     );
     project
-        .run(&["materialize", "--release", "--yes"])
+        .run(&["project", "materialize", "--release", "--yes"])
         .succeeds();
     assert_eq!(
         project.read(".claude/settings.json").as_deref(),

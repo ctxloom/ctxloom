@@ -81,7 +81,7 @@ message GrantTrust {
   Actor actor = 5;
 }
 
-// Take trust back (`ctxloom trust --undo`). Revoking what is not trusted
+// Take trust back (`ctxloom project trust --undo`). Revoking what is not trusted
 // records nothing.
 message RevokeTrust {
   option (io.angzarr.v1.command) = {

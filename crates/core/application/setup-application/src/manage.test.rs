@@ -1,87 +1,13 @@
 //! `manage` over in-memory ports (cli/manage.feature, j000100).
 
-use std::rc::Rc;
-
 use library_application::Flags;
 use surface_ports::Kind;
 
 use super::*;
 use crate::fakes::{world, CONFIG};
 
-struct Pulls(Result<u64, String>);
-
-impl crate::Puller for Pulls {
-    fn pull(&self) -> Result<u64, String> {
-        self.0.clone()
-    }
-}
-
 fn bare() -> crate::fakes::World {
     world(CONFIG)
-}
-
-// manage.feature: Scenario: A misspelled engine is refused by name, and
-// nothing is scaffolded (step 10c U6: refused before the daemon is asked)
-#[test]
-fn test_a_misspelled_engine_is_refused_by_name() {
-    let w = bare();
-    let err = w
-        .setup
-        .check_engine(Some("totally-bogus-engine"))
-        .unwrap_err();
-    assert!(
-        matches!(err, SetupError::UnknownEngine { ref known, .. } if known == "claude-code, mock")
-    );
-    assert!(w.setup.check_engine(Some("mock")).is_ok());
-    assert!(w.setup.check_engine(None).is_ok());
-}
-
-// Go's checkInstallEngineApplies: --engine over a project that has its config
-// is refused (the flag would silently do nothing).
-#[test]
-fn test_an_engine_asked_for_over_an_existing_project_is_refused() {
-    assert!(matches!(
-        engine_applies(Some("claude-code"), true),
-        Err(SetupError::EngineNotApplied { .. })
-    ));
-    assert!(engine_applies(Some("claude-code"), false).is_ok());
-    assert!(engine_applies(None, true).is_ok());
-}
-
-// manage.feature: Scenario: Repeated gitignore installs do not stack comment
-// headers
-#[test]
-fn test_the_gitignore_is_written_wholesale_and_not_twice() {
-    let w = bare();
-    let first = w.setup.gitignore_install().unwrap();
-    assert!(first.nested_written);
-    // The store is where the file is read back from.
-    let text = w.mem.scaffold_text(".gitignore").unwrap();
-    w.store
-        .state()
-        .files
-        .insert("/p/.ctxloom/.gitignore".to_string(), text.into_bytes());
-    let again = w.setup.gitignore_install().unwrap();
-    assert!(!again.nested_written);
-    assert_eq!(again.status, "unchanged");
-}
-
-// manage.feature: install ends with the pull, which warns and stands when it
-// fails (a pull that cannot complete is a warning naming what failed).
-#[test]
-fn test_the_pull_is_reported_and_a_failed_one_does_not_fail_the_install() {
-    let w = bare();
-    let setup = w.setup.with_puller(Rc::new(Pulls(Ok(2))));
-    let pulled = setup.pull_report(false);
-    assert_eq!((pulled.status.as_str(), pulled.installed), ("pulled", 2));
-    let w = bare();
-    let setup = w.setup.with_puller(Rc::new(Pulls(Err("offline".into()))));
-    let failed = setup.pull_report(false);
-    assert_eq!(
-        (failed.status.as_str(), failed.error.as_str()),
-        ("failed", "offline")
-    );
-    assert_eq!(setup.pull_report(true).status, "skipped");
 }
 
 // manage.feature: Scenario: Uninstall strips the harness but keeps the
@@ -241,21 +167,6 @@ fn test_the_statusline_choice_is_written_to_the_projects_config() {
     );
     let config = w.mem.config(ctxloom_ports::Scope::Project).unwrap();
     assert!(config.contains("statusline: none"), "{config}");
-}
-
-// manage.go's `--print`: the steps install would take, without taking them.
-#[test]
-fn test_the_install_plan_names_the_engine_only_when_it_would_scaffold() {
-    let w = bare();
-    let plan = w.setup.install_plan(Some("mock")).unwrap();
-    assert!(!plan.ctxloom_dir_exists);
-    assert_eq!(plan.engine, "mock");
-    assert_eq!(plan.gitignore, "/p/.gitignore");
-    assert!(w.mem.scaffold_text("config.yaml").is_none());
-    w.mem
-        .set_scaffold_for_test("config.yaml", "schema_version: 8\n");
-    let plan = w.setup.install_plan(Some("mock")).unwrap();
-    assert!(plan.ctxloom_dir_exists && plan.engine.is_empty());
 }
 
 // Owner ruling 2026-11-12: an engine whose launch carries its hooks says so,

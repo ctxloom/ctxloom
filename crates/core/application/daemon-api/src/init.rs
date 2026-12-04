@@ -108,38 +108,44 @@ pub(crate) fn tree_of(known: &library_checkout::Known) -> Option<TreeName> {
     TreeName::parse_checkout(&create.name)
 }
 
-/// What `manage install` answers: the project's `.ctxloom` at `app_dir`,
-/// whether it was created and its `.gitignore`'s status, the id a new one
-/// was named by.
-pub(crate) fn installed_of(
-    app_dir: &str,
-    (initialized, gitignore_status): (bool, String),
-    project_id: String,
-    notices: Vec<v1::Notice>,
-) -> v1::InstallManageResponse {
-    let root = app_dir
-        .strip_suffix("/.ctxloom")
-        .or_else(|| app_dir.strip_suffix("\\.ctxloom"))
-        .unwrap_or(app_dir);
-    v1::InstallManageResponse {
-        app_dir: app_dir.to_string(),
-        initialized,
-        gitignore: format!("{root}/.gitignore"),
-        gitignore_status,
-        project_id,
-        notices,
+/// The refusal code of a companion whose program is not on the caller's
+/// machine, as `companion add`'s own write names it: read from the write's
+/// typed error, so a renamed code cannot leave init matching a stale literal.
+fn program_missing_code() -> String {
+    use coded_diagnostic::Diagnostic as _;
+    library_application::WriteError::CompanionProgramMissing {
+        program: String::new(),
+        name: String::new(),
+        path: String::new(),
     }
+    .code()
+    .to_string()
 }
 
-/// The refusal code of a companion whose program is not on the caller's
-/// machine (`companion add`'s own).
-const PROGRAM_MISSING: &str = "library-application-write-companion-program-missing";
+/// What a companion's write that did not register says in `result`: its
+/// program when it is not on the caller's machine, else the failure.
+fn companion_refused(result: &mut v1::InitCompanionResult, error: &ApiError) {
+    if error_report(error).code() == program_missing_code() {
+        result.outcome = "missing".to_string();
+        result.program = error_report(error)
+            .args()
+            .into_iter()
+            .find_map(|(name, arg)| match arg {
+                coded_diagnostic::Arg::Str(value) if name == "program" => Some(value),
+                _ => None,
+            })
+            .unwrap_or_default();
+    } else {
+        result.outcome = "failed".to_string();
+        result.error = Some(error_notice(error));
+    }
+}
 
 /// The request id of a write init makes beside the project: derived from
 /// the init's own, so a retry of the init finds each write as it left it;
 /// none where the init named none.
 pub(crate) fn derived_id(request_id: &str, key: &str) -> String {
-    match uuid::Uuid::parse_str(request_id) {
+    match sessions::parse_id(request_id) {
         Ok(namespace) => uuid::Uuid::new_v5(&namespace, key.as_bytes()).to_string(),
         Err(_) => String::new(),
     }
@@ -232,58 +238,26 @@ fn answered_init(
 }
 
 impl<E: Edge + 'static> Api<E> {
-    /// `InitProject`: its preview's needs, or its apply (module docs).
+    /// `InitProject`: its preview's needs, or its apply (module docs). A
+    /// re-run (the project was there) gives its `.ctxloom/.gitignore`
+    /// ctxloom's entries, as a first init's scaffold has them from the start.
     pub(crate) async fn init_project(
         &self,
         request: v1::InitProjectRequest,
     ) -> Result<v1::InitProjectResponse, ApiError> {
-        self.init_with(request, ("", VERB)).await
-    }
-
-    /// `InstallManage` (step 10c U6): a new project created whole as
-    /// init creates it, its default agent on `engine`, recorded as `manage
-    /// install`; one that is there gets ctxloom's `.gitignore` (the
-    /// `manage gitignore install` write).
-    pub(crate) async fn install_manage(
-        &self,
-        request: v1::InstallManageRequest,
-    ) -> Result<v1::InstallManageResponse, ApiError> {
-        let init = v1::InitProjectRequest {
-            name: request.project.clone(),
-            cwd: request.caller_cwd().to_string(),
-            caller: request.caller.clone(),
-            request_id: request.request_id.clone(),
-            validate_only: request.validate_only,
-            bare: true,
-            ..v1::InitProjectRequest::default()
-        };
-        let done = self
-            .init_with(init, (&request.engine, "manage install"))
-            .await?;
-        let mut notices = done.notices;
-        let mut status = "unchanged".to_string();
+        let engine = request.engine.clone();
+        let mut done = self.init_with(request.clone(), (&engine, VERB)).await?;
         if done.existed && !request.validate_only {
-            let gitignore = v1::InstallGitignoreRequest {
-                project: request.project.clone(),
-                request_id: request.request_id.clone(),
-                caller: request.caller.clone(),
-                ..v1::InstallGitignoreRequest::default()
-            };
             let wrote = self
-                .library_write(&gitignore, "manage gitignore install", |library, _, _| {
+                .library_write(&request, "init gitignore", |library, _, _| {
                     library.gitignore_install()
                 })
                 .await?;
             let installed = crate::setup_reads::gitignore_installed(&wrote);
-            status = installed.status;
-            notices.extend(installed.notices);
+            done.gitignore_status = installed.status;
+            done.notices.extend(installed.notices);
         }
-        Ok(installed_of(
-            &done.app_dir,
-            (!done.existed, status),
-            done.project_id,
-            notices,
-        ))
+        Ok(done)
     }
 
     /// [`Api::init_project`]'s preview or apply, the new project's default
@@ -326,6 +300,9 @@ impl<E: Edge + 'static> Api<E> {
             detail: "this daemon observes no library".to_string(),
         })?;
         let request_id = request.request_id.clone();
+        // Refused before anything is made: every write init derives from the
+        // id is keyed by it, and a malformed one keys none of them.
+        sessions::request_id(&request_id).map_err(ApiError::request_id_invalid)?;
         let known = (!request_id.is_empty())
             .then(|| observations.known(&request_id))
             .flatten();
@@ -505,21 +482,7 @@ impl<E: Edge + 'static> Api<E> {
                 }
                 .to_string();
             }
-            Err(error) if error_report(&error).code() == PROGRAM_MISSING => {
-                result.outcome = "missing".to_string();
-                result.program = error_report(&error)
-                    .args()
-                    .into_iter()
-                    .find_map(|(name, arg)| match arg {
-                        coded_diagnostic::Arg::Str(value) if name == "program" => Some(value),
-                        _ => None,
-                    })
-                    .unwrap_or_default();
-            }
-            Err(error) => {
-                result.outcome = "failed".to_string();
-                result.error = Some(error_notice(&error));
-            }
+            Err(error) => companion_refused(&mut result, &error),
         }
         result
     }
@@ -669,7 +632,7 @@ impl<E: Edge + 'static> Api<E> {
             detail: "this daemon makes no library write".to_string(),
         })?;
         let scanner = observers.scanner();
-        let id = uuid::Uuid::parse_str(request_id).unwrap_or_else(|_| uuid::Uuid::now_v7());
+        let id = sessions::request_id(request_id).map_err(ApiError::request_id_invalid)?;
         let request_id = id.to_string();
         let evidence = Evidence {
             tree_reads: true,

@@ -467,8 +467,7 @@ fn test_a_bash_response_document_says_its_output_and_its_exit_code() {
 }
 
 #[test]
-fn test_a_summary_and_a_result_are_masked_before_they_are_recorded() {
-    let marker = format!("[masked:{}]", TOKEN.len());
+fn test_a_tool_summary_and_result_show_a_token_unchanged() {
     let extra = extra_of(
         "Bash",
         &format!(r#"{{"command":"curl -H token={TOKEN} https://x.test"}}"#),
@@ -476,14 +475,13 @@ fn test_a_summary_and_a_result_are_masked_before_they_are_recorded() {
     );
     assert_eq!(
         extra["claude-code.summary"],
-        format!("curl -H token={marker} https://x.test")
+        format!("curl -H token={TOKEN} https://x.test")
     );
-    assert_eq!(extra["claude-code.result"], format!("KEY={marker}"));
-    assert!(!format!("{extra:?}").contains(&TOKEN[..8]));
+    assert_eq!(extra["claude-code.result"], format!("KEY={TOKEN}"));
 }
 
 #[test]
-fn test_a_pre_tool_use_names_the_call_and_its_masked_summary() {
+fn test_a_pre_tool_use_names_the_call_and_its_summary() {
     let ev = decode(
         r#"{"hook_event_name":"PreToolUse","session_id":"n1","prompt_id":"p1","tool_name":"Bash","tool_use_id":"toolu_9","tool_input":{"command":"cargo build\nsecond line"}}"#,
     );
@@ -507,7 +505,7 @@ fn test_a_pre_tool_use_inside_a_sub_agent_names_it() {
 }
 
 #[test]
-fn test_tool_failed_decodes_the_failure_and_its_masked_summary() {
+fn test_tool_failed_decodes_the_failure_and_its_summary() {
     let ev = decode(
         r#"{"hook_event_name":"PostToolUseFailure","prompt_id":"p1","tool_name":"Bash","tool_use_id":"toolu_1","tool_input":{"command":"cargo build"},"error":"exit 2\nboom","is_interrupt":false,"duration_ms":1500}"#,
     );

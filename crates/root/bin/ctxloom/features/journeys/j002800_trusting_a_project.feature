@@ -30,10 +30,10 @@ Feature: A project Alice cloned runs on its own settings only once she trusts it
       ctxloom run --one-shot "hello"
       """
     Then the command exits with code 48
-    And she is told the project's own "engines.claude-code.command" waits for her trust, and that `ctxloom trust` is how to give it
+    And she is told the project's own "engines.claude-code.command" waits for her trust, and that `ctxloom project trust` is how to give it
     When Alice looks at what trusting the project allows, and says yes at her terminal:
       """
-      ctxloom trust
+      ctxloom project trust
       """
     Then the command succeeds
     And the project is listed as trusted by her, just now
@@ -63,7 +63,7 @@ Feature: A project Alice cloned runs on its own settings only once she trusts it
     Given Alice has trusted the cloned project
     When Alice takes her trust back:
       """
-      ctxloom trust --undo --yes
+      ctxloom project trust --undo --yes
       """
     Then the command succeeds
     When Alice runs her assistant in the cloned project:
@@ -71,4 +71,4 @@ Feature: A project Alice cloned runs on its own settings only once she trusts it
       ctxloom run --one-shot "hello"
       """
     Then the command exits with code 48
-    And she is told the project's own "engines.claude-code.command" waits for her trust, and that `ctxloom trust` is how to give it
+    And she is told the project's own "engines.claude-code.command" waits for her trust, and that `ctxloom project trust` is how to give it

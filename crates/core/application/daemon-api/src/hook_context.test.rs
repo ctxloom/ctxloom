@@ -18,10 +18,13 @@ fn name() -> String {
 /// A watch of the session opened: it can be woken.
 async fn watch(f: &Fixture) {
     f.world
-        .handle(sessions::watch_opened_book(
-            &sessions::SessionName::parse(&name()).unwrap().uid(),
-            "mcp:1",
-        ))
+        .handle(
+            sessions::watch_opened_book(
+                &sessions::SessionName::parse(&name()).unwrap().uid(),
+                "mcp:1",
+            )
+            .unwrap(),
+        )
         .await
         .unwrap();
 }

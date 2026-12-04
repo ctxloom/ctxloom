@@ -157,7 +157,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       And the output contains "library-application-notice-untrusted-setting"
       And the output contains "engines.claude-code.command"
       And the output contains "held back until you trust this project"
-      And the output contains "ctxloom trust"
+      And the output contains "ctxloom project trust"
       And the output does not contain "a project's config cannot set it"
 
     Scenario: An agent's own settings are listed with their sources, unset ones as the engine's own default
@@ -450,7 +450,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
     Scenario: --llm is gone from the agent
       # new: --engine names a program, --llm names nothing
       Given an initialized ctxloom project
-      When I run "ctxloom agent create developer --llm claude-code --profiles dev"
+      When I run "ctxloom agent create developer --llm claude-code --profile dev"
       Then the command fails
       And the output contains "unknown flag"
       And the output contains "--llm"

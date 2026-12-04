@@ -490,7 +490,7 @@ fn answers_packaged(w: &mut World) {
 fn exported(w: &mut World) {
     write_runbook(w.common.project.dir(), OLDER);
     write_profile(&w.common.project, &["runbook"]);
-    w.diagnosis_must("ctxloom materialize --yes");
+    w.diagnosis_must("ctxloom project materialize --yes");
     let exported = w.common.project.read("CLAUDE.md").unwrap_or_default();
     assert!(
         exported.contains(OLDER),
@@ -505,19 +505,27 @@ fn changed_since(w: &mut World) {
 
 #[then("she sees the exported context named as stale")]
 fn named_stale(w: &mut World) {
-    let check = w.diagnosis_ran("ctxloom manage check").succeeds().json();
-    let surfaces = check["surfaces"].as_array().cloned().unwrap_or_default();
+    let doctor = w
+        .diagnosis_ran("ctxloom doctor --check engine-wiring")
+        .succeeds()
+        .json();
+    let row = doctor["checks"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["check"] == "engine-wiring"))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(row["status"], "warn", "{doctor}");
     assert!(
-        surfaces.iter().any(|s| s["route"] == "context"
-            && s["backend"] == "claude-code"
-            && s["status"] == "stale"),
-        "the exported context is not named as stale: {check}"
+        row["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("context (claude-code)")),
+        "the exported context is not named as stale: {doctor}"
     );
 }
 
 #[then("Dave's assistant, opened on the project without ctxloom, has the current deploy process")]
 fn dave_current(w: &mut World) {
-    w.diagnosis_ran("ctxloom materialize").succeeds();
+    w.diagnosis_ran("ctxloom project materialize").succeeds();
     let exported = w.common.project.read("CLAUDE.md").unwrap_or_default();
     assert!(
         exported.contains(NEWER),

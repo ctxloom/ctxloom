@@ -1,4 +1,4 @@
-//! `deps list`, `deps hold` and `deps unhold` over the fakes.
+//! `deps list`, `deps hold` and `deps hold --undo` over the fakes.
 
 use coded_diagnostic::Diagnostic;
 
@@ -130,7 +130,7 @@ fn test_holding_a_bundle_of_this_project_holds_nothing_and_says_so() {
             ("not_tracked", "mine")
         );
         assert_eq!(result.identity, "");
-        let verb = if held { "hold" } else { "unhold" };
+        let verb = if held { "hold" } else { "release" };
         assert!(
             matches!(&notices[..], [Notice::Text { text, .. }] if text.contains(&format!("nothing to {verb}"))),
             "{notices:?}"
@@ -148,7 +148,7 @@ fn test_a_name_that_is_nothing_is_refused_never_reported_held() {
         other => panic!("{other:?}"),
     }
     match fx.deps.hold("typo", false).result.expect_err("refused") {
-        AppError::NothingToHold { verb, .. } => assert_eq!(verb, "unhold"),
+        AppError::NothingToHold { verb, .. } => assert_eq!(verb, "release"),
         other => panic!("{other:?}"),
     }
 }

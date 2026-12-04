@@ -199,7 +199,7 @@ fn test_the_library_preview_cuts_at_seventy_bytes_on_a_character_boundary() {
     );
 }
 
-// bundle view: an unknown mcp server name falls back to the bundle's only
+// bundle show: an unknown mcp server name falls back to the bundle's only
 // server; with several it is missing; a profile, skill and command show.
 #[test]
 fn test_viewing_one_item_of_each_kind() {
@@ -630,7 +630,7 @@ fn test_a_search_finds_each_kind_by_the_fields_that_kind_has() {
     assert!(none.local.is_empty());
 }
 
-// search.feature: --type narrows to one kind.
+// search.feature: --kind narrows to one kind.
 #[test]
 fn test_a_search_by_type_looks_at_that_kind_only() {
     let library = search_library();
@@ -1856,7 +1856,7 @@ fn test_bundle_show_says_which_commands_distilled_form_is_stale() {
     assert!(shown.commands["old"].stale);
 }
 
-// bundle view of a profile gives it as data, every field it wrote.
+// bundle show of a profile gives it as data, every field it wrote.
 #[test]
 fn test_viewing_a_profile_gives_each_of_its_fields() {
     let files: &[(&str, &str)] = &[
@@ -1884,7 +1884,7 @@ fn test_viewing_a_profile_gives_each_of_its_fields() {
     assert_eq!(shown.exclude_mcp, ["em"]);
 }
 
-// bundle view of a whole bundle gives its files as data: the manifest first,
+// bundle show of a whole bundle gives its files as data: the manifest first,
 // then the rest by path, each once.
 #[test]
 fn test_viewing_a_whole_bundle_gives_the_manifest_first_then_each_file() {
@@ -1975,4 +1975,32 @@ fn body(view: &crate::BundleView) -> (String, bool) {
         } => (body.clone(), *distilled),
         other => panic!("a body: {other:?}"),
     }
+}
+
+// `bundle mcp-server show <bundle>#mcp/<name>` answers the named bundle's
+// own server: two bundles shipping the same name are two answers, and a
+// bundle the project's profiles lose the name contest to is still shown.
+#[test]
+fn test_mcp_show_resolves_the_server_within_the_named_bundle() {
+    let a: &[(&str, &str)] = &[ENVELOPE, ("mcp/x.yaml", "command: from-a\n")];
+    let b: &[(&str, &str)] = &[ENVELOPE, ("mcp/x.yaml", "command: from-b\n")];
+    let project: &[(&str, &str)] = &[
+        ENVELOPE,
+        ("profiles/p.yaml", "description: p\nbundles: [a, b]\n"),
+    ];
+    let config = "schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    profiles: [p]\ndefault_agent: dev\n";
+    let library = with(&[("a", a), ("b", b), ("project", project)], &[config]).library();
+    let command_in = |bundle: &str| {
+        let shown = ok(library.mcp_show(&plain(), "x", bundle));
+        shown.entries[0].command.clone()
+    };
+    assert_eq!(command_in("a"), "from-a");
+    assert_eq!(command_in("b"), "from-b");
+    // No bundle named: the one the project registers (a, which claimed it first).
+    assert_eq!(command_in(""), "from-a");
+    let missing = library.mcp_show(&plain(), "nope", "b").result;
+    assert!(
+        matches!(missing, Err(AppError::McpNotFound { .. })),
+        "{missing:?}"
+    );
 }

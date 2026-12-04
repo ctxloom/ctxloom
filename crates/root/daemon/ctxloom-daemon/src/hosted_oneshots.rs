@@ -322,6 +322,7 @@ fn failure_kind(error: &run_application::RunError) -> Option<sessions::TitleFail
         | RunError::Refused(_)
         | RunError::Project(_)
         | RunError::Resume(_)
+        | RunError::IdInvalid(_)
         | RunError::TooLong(_)
         | RunError::BatchArguments(_)
         | RunError::Sealing(_)

@@ -170,7 +170,7 @@ pub fn hosted_engines(wiring: &Wiring, program: &str) -> Vec<daemon_application:
 pub(crate) fn daemon_wiring(env: &Arc<EnvSnapshot>) -> Result<Wiring, Failure> {
     let home = daemon_home(env).ok_or_else(|| {
         failed(LibError::NoHome {
-            variable: run_ports::HOME_VARIABLE.to_string(),
+            variable: run_ports::DATA_DIR_VARIABLE.to_string(),
         })
     })?;
     ctxloom_compose::daemon::refuse_real_home(env, &home).map_err(failed)?;

@@ -98,22 +98,48 @@ fn test_ctxloom_own_server_is_never_registered_at_rest() {
     assert_eq!(claims.len(), 1);
 }
 
-// materialize.feature: Scenario: With no target, materialize warns and refuses
-// unless --yes is given
+// materialize.feature: Scenario: With no target, materialize previews and
+// writes only under --yes. Pins: without --to and without --yes the request
+// is answered as a preview (status planned, a warning naming --yes), and
+// nothing reaches the store; with --yes the project directory is written.
 #[test]
-fn test_the_project_directory_is_written_only_with_yes() {
+fn test_the_project_directory_is_previewed_without_yes_and_written_with_it() {
     let w = world(CONFIG);
     let mut bare = MaterializeRequest {
         engines: vec!["claude-code".to_string()],
         ..MaterializeRequest::default()
     };
-    let err = w.setup.materialize(&bare).unwrap_err();
-    assert!(matches!(err, SetupError::NoTarget { ref dir, .. } if dir == "/p"));
-    assert_eq!(err.exit(), Exit::REFUSED);
-    assert!(w.store.state().log.is_empty());
+    let answered = w.setup.materialize(&bare);
+    assert!(
+        answered.is_ok(),
+        "no --to and no --yes previews rather than refuses: {answered:?}"
+    );
+    let preview = answered.unwrap().value;
+    assert_eq!(preview.status, "planned");
+    assert_eq!(preview.target, "/p");
+    assert!(
+        preview.warnings.iter().any(|m| m.contains("--yes")),
+        "the preview says how to apply it: {:?}",
+        preview.warnings
+    );
+    let log = w.store.state().log.clone();
+    assert!(
+        log.iter().all(|line| line.ends_with("dry=true")),
+        "a preview only plans, it writes nothing: {log:?}"
+    );
     bare.yes = true;
     let done = w.setup.materialize(&bare).unwrap().value;
     assert_eq!(done.target, "/p");
+    assert_eq!(done.status, "applied");
+    assert!(
+        w.store
+            .state()
+            .log
+            .iter()
+            .any(|line| line.ends_with("dry=false")),
+        "--yes writes: {:?}",
+        w.store.state().log
+    );
 }
 
 // materialize.feature: engines default to the configured ones (the labels'

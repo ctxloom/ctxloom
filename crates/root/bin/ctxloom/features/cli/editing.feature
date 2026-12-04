@@ -29,16 +29,16 @@ Feature: Editing content
     And a bundle "demo" exists
     And a fragment "testing" in bundle "demo" with a fresh distilled form
     And a profile "dev" with bundle "demo"
-    When I run "ctxloom fragment edit demo#fragments/testing"
+    When I run "ctxloom bundle fragment edit demo#fragments/testing"
     Then the command succeeds
     And the file ".ctxloom/content/bundles/v2/demo/fragments/testing.md" contains "EDITED-BY-TEST"
-    And "ctxloom fragment show demo#fragments/testing" says its distilled form is stale
+    And "ctxloom bundle fragment show demo#fragments/testing" says its distilled form is stale
 
   Scenario: Editing a prompt lands the change in the bundle
     Given a ctxloom project with a marker editor
     And a bundle "demo" exists
     And a command "review" in bundle "demo" with a fresh distilled form
-    When I run "ctxloom command edit demo#commands/review"
+    When I run "ctxloom bundle command edit demo#commands/review"
     Then the command succeeds
     And the file ".ctxloom/content/bundles/v2/demo/prompts/review.md" contains "EDITED-BY-TEST"
-    And "ctxloom command show demo#commands/review" says its distilled form is stale
+    And "ctxloom bundle command show demo#commands/review" says its distilled form is stale

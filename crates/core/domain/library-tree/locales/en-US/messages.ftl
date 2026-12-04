@@ -14,7 +14,7 @@ library-tree-resource-exists = { $path } already exists, so nothing was created 
 library-tree-resource-exists-fix = choose another name, or remove the one there first
 library-tree-no-such-resource = there is nothing at { $path } to change
 library-tree-builtin-read-only = { $bundle } is ctxloom's built-in bundle, and it is read-only
-library-tree-builtin-read-only-fix = to change it, override it with a bundle of your own: `ctxloom bundle export { $bundle } <bundles dir>`
+library-tree-builtin-read-only-fix = to change it, override it with a bundle of your own: `ctxloom bundle export { $bundle } --to <bundles dir>`
 library-tree-one-change-per-call = this would change { $count } files ({ $paths }); ctxloom makes one change per call
 library-tree-one-change-per-call-fix = run one command for each, one item at a time
 # Step 10b (texts.md §1, the trash; G12): the daemon's own refusals, never a

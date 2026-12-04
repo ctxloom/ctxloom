@@ -1,5 +1,5 @@
-//! The reclaim use cases (S12): `ctxloom clean` (the project's regenerable
-//! cache) and `ctxloom session sweep` (every ended session of a project,
+//! The reclaim use cases (S12): `ctxloom project clean` (the project's regenerable
+//! cache) and `ctxloom session remove --older-than` (every ended session of a project,
 //! decided by a fixed table; nothing is decided by a model). Both report
 //! first and act only on `yes`.
 //!
@@ -33,7 +33,7 @@ pub use purge::{purge_cutoff, SweepConfig};
 pub use remove::{remove, Removals, SessionRemoval};
 /// The hold's port, so a driving adapter names its error without linking it.
 pub use run_ports::{HeldFacts, HoldError};
-pub use sweep::{sweep, SweepReport, SweepRequest, SweepRow, Verdict};
+pub use sweep::{sweep, SweepAction, SweepReport, SweepRequest, SweepRow, Verdict};
 
 #[cfg(test)]
 #[path = "clean.test.rs"]

@@ -48,7 +48,7 @@ Feature: Fault tolerance
   Scenario: An unknown fragment reference fails cleanly
     Given an initialized ctxloom project
     And a bundle "demo" exists
-    When I run "ctxloom fragment show demo#fragments/does-not-exist"
+    When I run "ctxloom bundle fragment show demo#fragments/does-not-exist"
     Then the command fails
     And the output contains "item not found"
     And the output contains "Available fragments: example"
@@ -58,7 +58,7 @@ Feature: Fault tolerance
   Scenario: A garbage reference fails cleanly
     Given an initialized ctxloom project
     And a bundle "demo" exists
-    When I run "ctxloom fragment show not-a-real-reference"
+    When I run "ctxloom bundle fragment show not-a-real-reference"
     Then the command fails
     And the output contains "invalid reference format: expected bundle#fragments/name"
 
@@ -74,7 +74,7 @@ Feature: Fault tolerance
   Scenario: An unreachable remote fails the pull cleanly rather than crashing
     Given an initialized ctxloom project
     And I run "ctxloom remote create broken file:///nonexistent/ctxloom-repo.git --forge git"
-    And I run "ctxloom profile create dev --include broken/demo"
+    And I run "ctxloom profile create dev --add-bundle broken/demo"
     When I run "ctxloom deps pull --format text"
     Then the command fails
     And the output contains "Failed: 1"

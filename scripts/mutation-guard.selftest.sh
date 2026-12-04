@@ -13,8 +13,8 @@ cd "$work"
 # The gate's way of taking the guard, under a shell that carries real homes.
 mapfile -t guard_env < <(
     CARGO_TARGET_DIR="$work/target" "$top/scripts/nextest-guard-homes.sh" --print)
-seen=$(CTXLOOM_HOME=/real TASKLOOM_HOME=/real CLAUDE_CONFIG_DIR=/real XDG_DATA_HOME=/real \
-    env "${guard_env[@]}" bash -c 'for n in CTXLOOM_HOME TASKLOOM_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CTXLOOM_TEST_HARNESS; do echo "$n=${!n-<unset>}"; done')
+seen=$(CTXLOOM_DATA_DIR=/real TASKLOOM_HOME=/real CLAUDE_CONFIG_DIR=/real XDG_DATA_HOME=/real \
+    env "${guard_env[@]}" bash -c 'for n in CTXLOOM_DATA_DIR TASKLOOM_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CTXLOOM_TEST_HARNESS; do echo "$n=${!n-<unset>}"; done')
 guard=$work/target/test-guard/inherited-home
 [ -f "$guard" ] || fail "no guard file at $guard"
 while IFS='=' read -r name value; do

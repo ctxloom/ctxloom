@@ -1,5 +1,5 @@
 //! Which credentials are exported, and what is said of each. Ported from Go's
-//! `auth status` (internal/adapters/cli/auth.go, release/0.7) and
+//! `doctor --check credentials` (internal/adapters/cli/auth.go, release/0.7) and
 //! auth.feature; the doctor's rules are Go's `ConfiguredCredentialChecks`.
 
 use std::sync::{Arc, Mutex};
@@ -209,7 +209,7 @@ fn opencode_is_ready_without_its_optional_key() {
     assert!(verdicts[0].ready);
     assert_eq!(verdicts[0].engine, "opencode");
     // hand-test 2026-11-10: ready, but on no key, and the verdict says so in
-    // the words `auth status` uses.
+    // the words `doctor --check credentials` uses.
     assert!(verdicts[0].keyless);
     assert_eq!(verdicts[0].message, KEYLESS_OPENCODE);
     let keyed = auth(&["OPENAI_API_KEY"]).needed(&["opencode".to_string()], &[]);

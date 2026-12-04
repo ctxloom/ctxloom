@@ -52,7 +52,7 @@ fn nightly_project() -> Project {
             "default",
             "--engine",
             "claude-code",
-            "--profiles",
+            "--profile",
             "ops",
         ])
         .succeeds();

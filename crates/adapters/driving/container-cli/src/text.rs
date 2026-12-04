@@ -6,38 +6,6 @@ use daemon_proto::v1;
 
 use crate::Prune;
 
-/// Go's `renderContainerCheck`.
-pub(crate) fn check(report: &v1::ContainerCapability, out: &mut dyn Write) -> io::Result<()> {
-    writeln!(out, "Container capability (backend: {})", report.backend)?;
-    if report.in_container {
-        writeln!(
-            out,
-            "  in a container:  yes ({})",
-            report.markers.join(", ")
-        )?;
-    } else {
-        writeln!(out, "  in a container:  no")?;
-    }
-    if report.reachable {
-        writeln!(out, "  runtime:         {} (reachable)", report.runtime)?;
-    } else {
-        writeln!(out, "  runtime:         {}", report.runtime)?;
-    }
-    if !report.image.is_empty() {
-        let presence = if report.image_present {
-            "present"
-        } else {
-            "absent"
-        };
-        writeln!(out, "  agent image:     {} ({presence})", report.image)?;
-    }
-    writeln!(out, "  shared fs:       {}", report.shared_fs)?;
-    for line in &report.guidance {
-        writeln!(out, "  -> {line}")?;
-    }
-    Ok(())
-}
-
 /// Go's `renderTooling`.
 pub(crate) fn tooling(
     report: &v1::ListContainerToolingResponse,

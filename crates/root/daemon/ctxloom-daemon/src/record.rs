@@ -326,7 +326,6 @@ where
             body: Some(command_page::Body::Command(Command {
                 payload: Some(
                     sessions::SessionCommand::from(sessions::RehostSession {
-                        recent_rehosts: 0,
                         cause: String::new(),
                         runtime: String::new(),
                     })

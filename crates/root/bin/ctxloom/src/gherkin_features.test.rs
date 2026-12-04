@@ -479,7 +479,7 @@ mod features {
         features!(
             agent,
             atomic_writes,
-            auth,
+            bare_nouns,
             bundle,
             clean,
             command,
@@ -497,6 +497,7 @@ mod features {
             deps_trees,
             deps_upstream,
             doctor,
+            doctor_check,
             editing,
             engine,
             engine_env,
@@ -1145,7 +1146,7 @@ fn the_skill_list_step_finds_a_skill_of_its_bundle_alone() {
     let path = project.dir().join("skills.feature");
     files::put(
         &path,
-        "Feature: f\n  Scenario Outline: listed <case>\n    Given Alice's project has a directory-form bundle \"vault\"\n    And I run \"ctxloom skill create vault reviewer -d d\"\n    When I run \"ctxloom skill list <flags>\"\n    Then the skill list output includes \"<skill>\" from bundle \"<bundle>\"\n\n    Examples:\n      | case         | flags         | skill    | bundle |\n      | json         | --format json | reviewer | vault  |\n      | text         | --format text | reviewer | vault  |\n      | other bundle | --format json | reviewer | other  |\n      | other skill  | --format text | ghost    | vault  |\n",
+        "Feature: f\n  Scenario Outline: listed <case>\n    Given Alice's project has a directory-form bundle \"vault\"\n    And I run \"ctxloom bundle skill create vault reviewer -d d\"\n    When I run \"ctxloom bundle skill list <flags>\"\n    Then the skill list output includes \"<skill>\" from bundle \"<bundle>\"\n\n    Examples:\n      | case         | flags         | skill    | bundle |\n      | json         | --format json | reviewer | vault  |\n      | text         | --format text | reviewer | vault  |\n      | other bundle | --format json | reviewer | other  |\n      | other skill  | --format text | ghost    | vault  |\n",
     );
     let got = outcomes(&path, super::gherkin_surfaces::run(&path));
     let want =

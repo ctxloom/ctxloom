@@ -3,6 +3,8 @@
 use angzarr_yaml::{parse, Value};
 use ctxloom_ports::Source;
 
+use library::config::schema::Violation;
+
 use super::{reduced_when_unreadable, stamp, Config};
 
 fn config(text: &str) -> Config {
@@ -681,4 +683,29 @@ fn test_each_engine_block_is_a_line_that_says_whether_it_holds_permissions() {
     );
     let bare = super::Agent::of("a", &parse("engine: claude-code\n").expect("a document"));
     assert!(bare.row().engine_lines.is_empty());
+}
+
+// The refusal is an unknown key's when its FIRST violation is one, by the
+// violation's kind and never by its text: a file named like the words of
+// an unknown key's message does not make a broken schema one.
+#[test]
+fn test_a_refusal_is_classed_by_its_violations_kind_not_its_text() {
+    let breaks = Violation::Breaks {
+        path: "sync.auto_sync".to_string(),
+        detail: "a bool".to_string(),
+    };
+    let unknown = Violation::UnknownKey {
+        path: "zzz".to_string(),
+        site: "the top level".to_string(),
+        known: Vec::new(),
+    };
+    let lookalike = "unknown key.yaml: `sync.auto_sync` breaks the schema".to_string();
+    assert!(matches!(
+        super::refused(&[(breaks, lookalike)]),
+        crate::error::AppError::ConfigBreaksSchema { .. }
+    ));
+    assert!(matches!(
+        super::refused(&[(unknown, "not words of an unknown key".to_string())]),
+        crate::error::AppError::ConfigUnknownKey { .. }
+    ));
 }

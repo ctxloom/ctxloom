@@ -129,7 +129,7 @@ pub(crate) fn agent_given(sub: &ArgMatches) -> Result<(v1::Agent, Vec<String>), 
     text("description", "description", &mut agent.description);
     text("model", "model", &mut agent.model);
     text("effort", "effort", &mut agent.effort);
-    if let Some(profiles) = given_list(sub, "profiles") {
+    if let Some(profiles) = given_list(sub, "profile") {
         agent.profiles = profiles;
         mask.push("profiles".to_string());
     }

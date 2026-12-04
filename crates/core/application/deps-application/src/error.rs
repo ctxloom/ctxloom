@@ -36,7 +36,7 @@ pub enum AppError {
     Browse { remote: String, detail: String },
     /// A remote preview or removal of one that is not there.
     NoRemoteNamed { name: String },
-    /// `remote default` without a name or `--clear`.
+    /// `remote default` without a name or `--unset`.
     DefaultNeedsName,
     /// A name that is neither a local bundle nor a locked dependency.
     NothingToHold { name: String, verb: String },

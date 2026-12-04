@@ -49,7 +49,7 @@ fn test_alice_creates_a_fragment_and_it_lands_in_the_manifest_and_the_listing() 
         ])
         .succeeds();
     project
-        .run(&["fragment", "create", "demo", "testing"])
+        .run(&["bundle", "fragment", "create", "demo", "testing"])
         .succeeds();
     // Go's placeholder bytes.
     assert_eq!(
@@ -59,7 +59,7 @@ fn test_alice_creates_a_fragment_and_it_lands_in_the_manifest_and_the_listing() 
         Some("# testing\n\nAdd content here.")
     );
     project
-        .run(&["fragment", "list"])
+        .run(&["bundle", "fragment", "list"])
         .succeeds()
         .contains("testing");
 }
@@ -73,12 +73,16 @@ fn test_creating_an_item_answers_and_refuses_what_it_must() {
         let project = Project::initialized().on_gos_catalog();
         demo(&project);
         let manifest = project.shown(&format!("{DEMO}/bundle.yaml"));
-        let ran = with_flags(&project, &["fragment", "create", "demo", "testing"], flags);
+        let ran = with_flags(
+            &project,
+            &["bundle", "fragment", "create", "demo", "testing"],
+            flags,
+        );
         ran.succeeds();
         if is_text(flags) {
             assert_eq!(
                 ran.stdout,
-                "Created fragment \"testing\" in bundle \"demo\"\nEdit with: ctxloom fragment edit demo#fragments/testing\n"
+                "Created fragment \"testing\" in bundle \"demo\"\nEdit with: ctxloom bundle fragment edit demo#fragments/testing\n"
             );
         } else {
             // OD-40: `CreateFragmentResponse`.
@@ -95,14 +99,16 @@ fn test_creating_an_item_answers_and_refuses_what_it_must() {
     demo(&project);
     project.fragment("demo", "kept");
     project
-        .run(&["fragment", "create", "demo", "kept"])
+        .run(&["bundle", "fragment", "create", "demo", "kept"])
         .fails()
         .contains("fragment already exists: kept");
     project.file_contains(&format!("{DEMO}/fragments/kept.md"), "FRAGMENT-BODY-kept");
     let before = project.tree(DEMO);
-    project.run(&["fragment", "create", "demo", "a/b"]).fails();
     project
-        .run(&["fragment", "create", "nobundle", "x"])
+        .run(&["bundle", "fragment", "create", "demo", "a/b"])
+        .fails();
+    project
+        .run(&["bundle", "fragment", "create", "nobundle", "x"])
         .fails()
         .contains("bundle not found: nobundle");
     assert_eq!(project.tree(DEMO), before);
@@ -122,14 +128,14 @@ fn test_bare_fragment_remove_reports_and_destroys_nothing() {
         before.remove("state/checkout");
         let ran = with_flags(
             &project,
-            &["fragment", "remove", "demo#fragments/testing"],
+            &["bundle", "fragment", "remove", "demo#fragments/testing"],
             flags,
         );
         ran.succeeds();
         if is_text(flags) {
             assert_eq!(
                 ran.stdout,
-                "Would remove fragment \"testing\" from bundle \"demo\".\n\nNothing was removed. Re-run with --yes to apply:\n  ctxloom fragment remove demo#fragments/testing --yes\n"
+                "Would remove fragment \"testing\" from bundle \"demo\".\n\nNothing was removed. Re-run with --yes to apply:\n  ctxloom bundle fragment remove demo#fragments/testing --yes\n"
             );
         } else {
             // OD-40: `DeleteFragmentResponse`, the preview's.
@@ -141,7 +147,7 @@ fn test_bare_fragment_remove_reports_and_destroys_nothing() {
             );
             assert_eq!(
                 reports_as(&doc, "apply_command"),
-                "ctxloom fragment remove demo#fragments/testing --yes"
+                "ctxloom bundle fragment remove demo#fragments/testing --yes"
             );
         }
         project.file_contains(
@@ -181,7 +187,13 @@ fn test_removing_a_fragment_removes_exactly_it() {
             .collect();
         let ran = with_flags(
             &project,
-            &["fragment", "remove", "demo#fragments/testing", "--yes"],
+            &[
+                "bundle",
+                "fragment",
+                "remove",
+                "demo#fragments/testing",
+                "--yes",
+            ],
             flags,
         );
         ran.succeeds();
@@ -203,14 +215,14 @@ fn test_removing_a_fragment_removes_exactly_it() {
         let after: Vec<_> = project.tree(DEMO).into_iter().collect();
         assert_eq!(after, others, "more than the target went");
         project
-            .run(&["fragment", "list"])
+            .run(&["bundle", "fragment", "list"])
             .succeeds()
             .lacks("testing");
     }
     let project = Project::initialized().on_gos_catalog();
     demo(&project);
     for yes in [vec![], vec!["--yes"]] {
-        let mut args = vec!["fragment", "remove", "demo#fragments/nope"];
+        let mut args = vec!["bundle", "fragment", "remove", "demo#fragments/nope"];
         args.extend(yes);
         project
             .run(&args)
@@ -228,7 +240,7 @@ fn test_alice_creates_a_command_and_it_is_listed() {
     let project = Project::initialized().on_gos_catalog();
     demo(&project);
     project
-        .run(&["command", "create", "demo", "review"])
+        .run(&["bundle", "command", "create", "demo", "review"])
         .succeeds();
     assert_eq!(
         project
@@ -237,13 +249,15 @@ fn test_alice_creates_a_command_and_it_is_listed() {
         Some("---\ndescription: review\n---\nAdd prompt content here.")
     );
     project
-        .run(&["command", "list"])
+        .run(&["bundle", "command", "list"])
         .succeeds()
         .contains("review");
-    let json = project.run(&["command", "create", "demo", "second", "--format", "text"]);
+    let json = project.run(&[
+        "bundle", "command", "create", "demo", "second", "--format", "text",
+    ]);
     assert_eq!(
         json.stdout,
-        "Created command \"second\" in bundle \"demo\"\nEdit with: ctxloom command edit demo#commands/second\n"
+        "Created command \"second\" in bundle \"demo\"\nEdit with: ctxloom bundle command edit demo#commands/second\n"
     );
 }
 
@@ -261,7 +275,7 @@ fn test_bare_command_remove_reports_and_destroys_nothing() {
         before.remove("state/checkout");
         let ran = with_flags(
             &project,
-            &["command", "remove", "demo#commands/review"],
+            &["bundle", "command", "remove", "demo#commands/review"],
             flags,
         );
         ran.succeeds();
@@ -270,7 +284,7 @@ fn test_bare_command_remove_reports_and_destroys_nothing() {
         } else {
             assert_eq!(reports_as(&ran.json(), "applied"), "false");
         }
-        ran.contains("ctxloom command remove demo#commands/review --yes");
+        ran.contains("ctxloom bundle command remove demo#commands/review --yes");
         project.file_contains(&format!("{DEMO}/prompts/review.md"), "COMMAND-BODY-review");
         // The daemon observes the checkout before it previews (step 10b
         // U3, as a read does): its own state, never the library's.
@@ -291,19 +305,29 @@ fn test_removing_a_command_removes_exactly_it() {
     // Its reference, exactly: a project's random name may hold `review`.
     let listed = "demo#commands/review";
     project
-        .run(&["command", "list"])
+        .run(&["bundle", "command", "list"])
         .succeeds()
         .contains(listed);
     project
-        .run(&["command", "remove", "demo#commands/review", "--yes"])
+        .run(&[
+            "bundle",
+            "command",
+            "remove",
+            "demo#commands/review",
+            "--yes",
+        ])
         .succeeds();
     project.file_is_absent(&format!("{DEMO}/prompts/review.md"));
-    project.run(&["command", "list"]).succeeds().lacks(listed);
+    project
+        .run(&["bundle", "command", "list"])
+        .succeeds()
+        .lacks(listed);
     assert_eq!(project.tree(&format!("{DEMO}/fragments")), others);
     let doc = {
         project.command("demo", "again");
         project
             .run(&[
+                "bundle",
                 "command",
                 "remove",
                 "demo#commands/again",
@@ -330,7 +354,13 @@ fn test_editing_with_no_distill_warns_instead_of_leaving_a_stale_distillation_un
         );
         let ran = with_flags(
             &project,
-            &["command", "edit", "demo#commands/review", "--no-distill"],
+            &[
+                "bundle",
+                "command",
+                "edit",
+                "demo#commands/review",
+                "--no-distill",
+            ],
             flags,
         );
         ran.succeeds();
@@ -366,7 +396,7 @@ fn test_an_editor_that_returns_nothing_is_refused_rather_than_emptying_the_comma
     demo(&project);
     project.command("demo", "review");
     project
-        .run(&["command", "edit", "demo#commands/review"])
+        .run(&["bundle", "command", "edit", "demo#commands/review"])
         .fails()
         .contains("refusing to overwrite");
     project.file_contains(&format!("{DEMO}/prompts/review.md"), "COMMAND-BODY-review");
@@ -382,7 +412,7 @@ fn test_editing_a_fragment_lands_the_change_across_axes() {
     demo(&project);
     project.fragment("demo", "testing");
     project
-        .run(&["fragment", "edit", "demo#fragments/testing"])
+        .run(&["bundle", "fragment", "edit", "demo#fragments/testing"])
         .succeeds();
     project.file_contains(&format!("{DEMO}/fragments/testing.md"), "EDITED-BY-TEST");
     project.file_is_absent(&format!("{DEMO}/fragments/testing.distilled.md"));
@@ -401,7 +431,7 @@ fn test_an_edit_off_a_terminal_launches_no_editor_and_applies_nothing() {
     demo(&project);
     project.fragment("demo", "testing");
     let before = project.read(&format!("{DEMO}/fragments/testing.md"));
-    let ran = project.run(&["fragment", "edit", "demo#fragments/testing"]);
+    let ran = project.run(&["bundle", "fragment", "edit", "demo#fragments/testing"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     let said = ran.json();
     assert_eq!(said["applied"], false, "{said}");
@@ -427,7 +457,7 @@ fn test_an_edit_on_a_real_pty_launches_the_editor() {
     project.off_a_terminal();
     demo(&project);
     project.fragment("demo", "testing");
-    let ran = project.run_on_a_pty(&["fragment", "edit", "demo#fragments/testing"]);
+    let ran = project.run_on_a_pty(&["bundle", "fragment", "edit", "demo#fragments/testing"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     project.file_contains(&format!("{DEMO}/fragments/testing.md"), "EDITED-BY-TEST");
 }
@@ -447,7 +477,7 @@ fn test_editing_a_prompt_lands_the_change_in_the_bundle() {
     demo(&project);
     project.command("demo", "review");
     project
-        .run(&["command", "edit", "demo#commands/review"])
+        .run(&["bundle", "command", "edit", "demo#commands/review"])
         .succeeds();
     project.file_contains(&format!("{DEMO}/prompts/review.md"), "EDITED-BY-TEST");
 }
@@ -466,6 +496,7 @@ fn test_an_edit_keeps_the_front_matter_and_says_when_nothing_changed() {
         "---\ntags:\n  - t\ncontent_hash: sha256:abc\nno_distill: true\n---\nBODY",
     );
     let ran = project.run(&[
+        "bundle",
         "fragment",
         "edit",
         "demo#fragments/withmeta",
@@ -485,6 +516,7 @@ fn test_an_edit_keeps_the_front_matter_and_says_when_nothing_changed() {
     );
     project.fragment("demo", "plain");
     let json = project.run(&[
+        "bundle",
         "fragment",
         "edit",
         "demo#fragments/plain",
@@ -505,15 +537,33 @@ fn test_an_edit_keeps_the_front_matter_and_says_when_nothing_changed() {
         Some("FRAGMENT-BODY-plain\nEDITED-BY-TEST\n")
     );
     project
-        .run(&["fragment", "edit", "demo#fragments/nope", "--no-distill"])
+        .run(&[
+            "bundle",
+            "fragment",
+            "edit",
+            "demo#fragments/nope",
+            "--no-distill",
+        ])
         .fails()
         .contains("fragment \"nope\": item not found");
     project
-        .run(&["fragment", "edit", "demo#commands/x", "--no-distill"])
+        .run(&[
+            "bundle",
+            "fragment",
+            "edit",
+            "demo#commands/x",
+            "--no-distill",
+        ])
         .fails()
         .contains("selects a commands/, not a fragments/");
     project
-        .run(&["fragment", "edit", "nobundle#fragments/x", "--no-distill"])
+        .run(&[
+            "bundle",
+            "fragment",
+            "edit",
+            "nobundle#fragments/x",
+            "--no-distill",
+        ])
         .fails()
         .contains("bundle not found: nobundle");
 }
@@ -530,7 +580,13 @@ fn test_an_editor_that_changes_nothing_says_so() {
         let before = project.tree(DEMO);
         let ran = with_flags(
             &project,
-            &["fragment", "edit", "demo#fragments/testing", "--no-distill"],
+            &[
+                "bundle",
+                "fragment",
+                "edit",
+                "demo#fragments/testing",
+                "--no-distill",
+            ],
             flags,
         );
         ran.succeeds();

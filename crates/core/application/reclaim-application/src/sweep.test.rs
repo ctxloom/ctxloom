@@ -10,7 +10,7 @@ use isolation_application::{IsolationError, Report, Row, Verdict as Worktree};
 use session_index::{Captured, SessionRecord, View};
 use sessions_application::{AppError, FilePlan, Refusal, Removal, RemoveRequest, State, Timestamp};
 
-use crate::{Removals, SweepReport, SweepRequest, Verdict};
+use crate::{Removals, SweepAction, SweepReport, SweepRequest, Verdict};
 
 /// The sweep of the fake's own sessions.
 async fn sweep(
@@ -266,7 +266,7 @@ fn a_session_whose_directory_holds_nothing_is_still_purged() {
     }
 }
 
-// session sweep --help: "Purging has NO default: without --purge-older-than or
+// session sweep --help: "Purging has NO default: without --older-than or
 // session_purge_age the purge rows are reported as held and never acted on."
 #[test]
 fn without_a_purge_age_every_purge_is_held() {
@@ -284,7 +284,7 @@ fn without_a_purge_age_every_purge_is_held() {
     assert_eq!(report.purge_cutoff, None);
 }
 
-// session sweep --help: "older than --purge-older-than".
+// session sweep --help: "older than --older-than".
 #[test]
 fn a_session_active_after_the_purge_age_is_left() {
     let mut fake = Fake {
@@ -436,7 +436,7 @@ fn each_scratch_checkout_is_a_row_with_its_verdict_and_reason() {
     let rows: Vec<_> = report
         .rows
         .iter()
-        .filter(|r| r.action == "worktree")
+        .filter(|r| r.action == SweepAction::Worktree)
         .collect();
     assert_eq!(rows.len(), 3);
     let by = |name: &str| {
@@ -480,7 +480,7 @@ fn a_session_with_a_preserved_worktree_is_spared_from_purge() {
         let spare: Vec<_> = report
             .rows
             .iter()
-            .filter(|r| r.harp == "olive-dirty-finch" && r.action == "spare")
+            .filter(|r| r.harp == "olive-dirty-finch" && r.action == SweepAction::Spare)
             .collect();
         assert_eq!(spare.len(), 1);
         assert_eq!(spare[0].verdict, Verdict::Left);
@@ -489,7 +489,7 @@ fn a_session_with_a_preserved_worktree_is_spared_from_purge() {
         assert!(report
             .rows
             .iter()
-            .all(|r| !(r.harp == "olive-dirty-finch" && r.action == "purge")));
+            .all(|r| !(r.harp == "olive-dirty-finch" && r.action == SweepAction::Purge)));
     }
 }
 
@@ -503,8 +503,8 @@ fn a_reaped_or_reapable_worktree_does_not_spare_its_session() {
             ..Fake::default()
         };
         let report = ready(sweep(&mut fake, &request(false))).unwrap();
-        assert!(report.rows.iter().any(|r| r.action == "purge"));
-        assert!(report.rows.iter().all(|r| r.action != "spare"));
+        assert!(report.rows.iter().any(|r| r.action == SweepAction::Purge));
+        assert!(report.rows.iter().all(|r| r.action != SweepAction::Spare));
     }
 }
 
@@ -522,7 +522,11 @@ fn a_reapable_checkout_is_planned_naming_the_leaf_that_removes_it() {
         ..Fake::default()
     };
     let report = ready(sweep(&mut fake, &request(false))).unwrap();
-    let row = report.rows.iter().find(|r| r.action == "worktree").unwrap();
+    let row = report
+        .rows
+        .iter()
+        .find(|r| r.action == SweepAction::Worktree)
+        .unwrap();
     assert_eq!(row.verdict, Verdict::Planned);
     assert_eq!(
         row.command,
@@ -561,7 +565,7 @@ fn a_session_with_nothing_captured_is_still_decided() {
     };
     let report = ready(sweep(&mut fake, &request(false))).unwrap();
     assert_eq!(report.rows.len(), 1);
-    assert_eq!(report.rows[0].action, "purge");
+    assert_eq!(report.rows[0].action, SweepAction::Purge);
 }
 
 // A session that ended exactly at the purge age is old enough.
@@ -607,7 +611,7 @@ fn a_spared_session_keeps_its_clean_checkout_too() {
         let clean = report
             .rows
             .iter()
-            .find(|r| r.action == "worktree" && r.reason.contains("ctxloom-wt-clean"))
+            .find(|r| r.action == SweepAction::Worktree && r.reason.contains("ctxloom-wt-clean"))
             .unwrap_or_else(|| panic!("no row for the clean checkout: {report:?}"));
         assert_eq!(clean.verdict, Verdict::Held, "{clean:?}");
         assert!(clean.command.is_empty(), "{clean:?}");
@@ -642,7 +646,11 @@ fn an_unspared_session_has_its_clean_checkouts_reaped_on_yes() {
         Some(&(Some("amber-quiet-heron".to_string()), false))
     );
     assert!(fake.worktrees_asked.iter().any(|(_, apply)| *apply));
-    let row = report.rows.iter().find(|r| r.action == "worktree").unwrap();
+    let row = report
+        .rows
+        .iter()
+        .find(|r| r.action == SweepAction::Worktree)
+        .unwrap();
     assert_eq!(row.verdict, Verdict::Done);
     assert_eq!(verdict_of(&report, "amber-quiet-heron"), Verdict::Done);
     assert_eq!(report.rows.last().map(|r| r.verdict), Some(Verdict::Done));
@@ -678,7 +686,7 @@ fn kept_session_keeps_every_checkout(
     let checkouts: Vec<_> = report
         .rows
         .iter()
-        .filter(|r| r.action == "worktree")
+        .filter(|r| r.action == SweepAction::Worktree)
         .collect();
     assert_eq!(checkouts.len(), 2, "{case}: {report:?}");
     for name in ["ctxloom-wt-clean", "ctxloom-wt-tidy"] {
@@ -805,7 +813,11 @@ fn a_checkout_of_a_session_whose_purge_failed_is_held() {
     });
     let views = failing.0.views.clone();
     let report = ready(crate::sweep(&mut failing, &views, &request(true))).unwrap();
-    let checkout = report.rows.iter().find(|r| r.action == "worktree").unwrap();
+    let checkout = report
+        .rows
+        .iter()
+        .find(|r| r.action == SweepAction::Worktree)
+        .unwrap();
     assert_eq!(checkout.verdict, Verdict::Held, "{checkout:?}");
     assert!(checkout.command.is_empty(), "{checkout:?}");
     assert!(
@@ -851,4 +863,20 @@ fn a_purge_the_apply_refuses_is_held_not_done() {
     assert_eq!(row.verdict, Verdict::Held, "{row:?}");
     assert!(row.reason.contains("it ran again"), "{row:?}");
     assert_eq!(report.counts["done"], 0, "{report:?}");
+}
+
+// A row's action is written on the wire under these words; the daemon sends
+// `name()` and a report prints the same.
+#[test]
+fn a_rows_action_is_written_under_its_wire_word() {
+    let words = [
+        (SweepAction::Keep, "keep"),
+        (SweepAction::Skip, "skip"),
+        (SweepAction::Spare, "spare"),
+        (SweepAction::Purge, "purge"),
+        (SweepAction::Worktree, "worktree"),
+    ];
+    for (action, word) in words {
+        assert_eq!(action.name(), word);
+    }
 }

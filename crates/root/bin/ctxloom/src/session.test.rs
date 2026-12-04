@@ -223,7 +223,7 @@ fn test_reading_creates_nothing() {
     for args in [
         &["session", "list", "--ended"][..],
         &["session", "list", "--ended", "--all"],
-        &["session", "search", "x", "--ended"],
+        &["session", "list", "x", "--ended"],
         &["session", "transcript", "list"],
     ] {
         assert_eq!(home.run(args).code, 0, "{args:?}");
@@ -355,8 +355,9 @@ fn test_state_keeps_only_the_sessions_in_that_state() {
             ["amber-swift-owl", "calm-dusty-wren"],
         ),
     ] {
+        let verb = if leaf == "search" { "list" } else { leaf };
         let mut args = vec![
-            "session", leaf, "--all", "--state", state, "--format", "json",
+            "session", verb, "--all", "--state", state, "--format", "json",
         ];
         if leaf == "search" {
             args.insert(2, "seeded");
@@ -398,9 +399,9 @@ fn test_a_phrase_from_the_first_prompt_finds_the_session() {
     let home = Home::new();
     home.seed(HARP, &["--transcript"]);
     home.seed("brisk-copper-moth", &["--transcript"]);
-    let found = rows(&home.run(&["session", "search", "amber-swift-owl.", "--all", "--ended"]));
+    let found = rows(&home.run(&["session", "list", "amber-swift-owl.", "--all", "--ended"]));
     assert_eq!(harps(&found), [HARP]);
-    let by_title = rows(&home.run(&["session", "search", "Seeded", "prompt", "--all", "--ended"]));
+    let by_title = rows(&home.run(&["session", "list", "Seeded", "prompt", "--all", "--ended"]));
     assert_eq!(by_title.len(), 2);
 }
 
@@ -411,7 +412,7 @@ fn test_a_query_that_matches_nothing_says_so() {
     home.seed(HARP, &["--transcript"]);
     let text = home.run(&[
         "session",
-        "search",
+        "list",
         "J001200-MATCHES-ABSOLUTELY-NOTHING",
         "--format",
         "text",
@@ -420,7 +421,7 @@ fn test_a_query_that_matches_nothing_says_so() {
     assert_eq!(text.stdout.trim(), "(no sessions)");
     let json = home.run(&[
         "session",
-        "search",
+        "list",
         "J001200-MATCHES-ABSOLUTELY-NOTHING",
         "--format",
         "json",
@@ -712,7 +713,7 @@ fn test_a_rename_sets_the_title_and_moves_nothing() {
     let home = Home::new();
     home.finished(HARP);
     let essence = home.leave_summary(HARP);
-    let ran = home.run(&["session", "rename", HARP, "the auth refactor"]);
+    let ran = home.run(&["session", "title", HARP, "the auth refactor"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     let shown = home
         .run(&["session", "show", HARP, "--format", "json"])
@@ -733,7 +734,7 @@ fn test_a_rename_sets_the_title_and_moves_nothing() {
 #[test]
 fn test_renaming_a_session_nobody_recorded_fails_naming_it() {
     let home = Home::new();
-    let ran = home.run(&["session", "rename", "no-such-harp", "a title"]);
+    let ran = home.run(&["session", "title", "no-such-harp", "a title"]);
     assert_eq!(ran.code, 48, "{}", ran.said());
     assert!(said(&ran).contains("no-such-harp"), "{}", ran.said());
 }

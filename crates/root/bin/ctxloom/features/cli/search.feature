@@ -79,10 +79,10 @@ Feature: search — finding content by name, tag and type, here and upstream
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
-      When I run "ctxloom search --local --type fragment testing <flags>"
+      When I run "ctxloom search --local --kind fragment testing <flags>"
       Then the command succeeds
       And the output reports "count" as "<result count>"
-      When I run "ctxloom search --local --type widget testing"
+      When I run "ctxloom search --local --kind widget testing"
       Then the command fails
       And the output contains "unknown type"
       And the output contains "valid: fragment, command, skill, profile, bundle, mcp_server"
@@ -126,7 +126,7 @@ Feature: search — finding content by name, tag and type, here and upstream
   Rule: --type narrows to one kind, and that is a claim about exclusion
 
     # RESTRICT is a claim about what is left OUT, and asserting only that the
-    # match appears says nothing about it: a search that ignored --type
+    # match appears says nothing about it: a search that ignored --kind
     # entirely still returns the fragment. The fixture seeds a command whose
     # name the same query matches; the baseline run (fixed, not tabled — the
     # harness derives its own default off a terminal either way) proves the
@@ -142,7 +142,7 @@ Feature: search — finding content by name, tag and type, here and upstream
       And the output reports "count" as "2"
       When Alice narrows the same search to fragments:
         """
-        ctxloom search --local --type fragment testing <flags>
+        ctxloom search --local --kind fragment testing <flags>
         """
       Then the command succeeds
       And the output reports "count" as "<result count>"
@@ -165,7 +165,7 @@ Feature: search — finding content by name, tag and type, here and upstream
       And a command "testing-review" in bundle "demo" exists
       When Alice narrows the same search to commands:
         """
-        ctxloom search --local --type command testing <flags>
+        ctxloom search --local --kind command testing <flags>
         """
       Then the command succeeds
       And the output reports "count" as "<result count>"
@@ -190,7 +190,7 @@ Feature: search — finding content by name, tag and type, here and upstream
       And the output reports "count" as "2"
       When Alice narrows the same search to profiles:
         """
-        ctxloom search --local --type profile dev <flags>
+        ctxloom search --local --kind profile dev <flags>
         """
       Then the command succeeds
       And the output reports "count" as "<result count>"
@@ -293,7 +293,7 @@ Feature: search — finding content by name, tag and type, here and upstream
       And the output reports "count" as "2"
       When Alice narrows the search to distributable bundles:
         """
-        ctxloom search --type bundle demo <flags>
+        ctxloom search --kind bundle demo <flags>
         """
       Then the command succeeds
       And the output reports "count" as "<result count>"

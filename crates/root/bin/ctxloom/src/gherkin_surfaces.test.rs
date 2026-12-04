@@ -34,7 +34,7 @@ const HOOK_COMMAND: &str = "echo J000400-HOOK-COMMAND-4a6f18";
 const HAND_AUTHORED: &str = "# Team conventions\n\n<!-- Alice wrote this by hand; ctxloom must never touch it -->\nJ000400-HAND-AUTHORED-MARKER-6d2e73: always use tabs, never spaces\n\n## House style\n\n- tabs, not spaces\n- no trailing whitespace\n";
 
 /// Go's `steps_j000600_doctor.go`: the skill Alice authors.
-const DOCTOR_SKILL: &str = "---\nname: ctxloom-doctor\ndescription: \"DOCTOR-SKILL-MARKER-7d4e21 - Validate a ctxloom setup: dependencies, agents, version currency, hooks and MCP; run before relying on isolation.\"\n---\n\n# ctxloom doctor\n\n## DOCTOR-CHECK-DEPS-a1: required binaries on PATH\n\n## DOCTOR-CHECK-AGENTS-b2: agents resolve cleanly\n\n## DOCTOR-CHECK-VERSION-c3: version currency\n\n## DOCTOR-CHECK-HOOKS-TRUST-d4: hooks and MCP\n";
+const DOCTOR_SKILL: &str = "---\nname: ctxloom-doctor\ndescription: \"DOCTOR-SKILL-MARKER-7d4e21 - Validate a ctxloom setup: dependencies, agents, version currency, hooks and MCP; run before relying on isolation.\"\n---\n\n# ctxloom doctor\n\n## git-identity: required binaries on PATH\n\n## agents-resolve: agents resolve cleanly\n\n## version: version currency\n\n## hooks-registered: hooks and MCP\n";
 
 /// Go's `steps_turn_transcript.go`: one prompt, one assistant message.
 fn transcript(closing: &str) -> String {
@@ -459,7 +459,7 @@ fn skill_listed(w: &mut World, skill: String, bundle: String) {
 #[given(expr = "Alice starts a ctxloom-doctor skill in {string} described as {string}")]
 fn start_skill(w: &mut World, bundle: String, described: String) {
     w.common.run_lines(
-        &format!("ctxloom skill create {bundle} ctxloom-doctor -d {described}"),
+        &format!("ctxloom bundle skill create {bundle} ctxloom-doctor -d {described}"),
         "",
     );
     w.ran().succeeds();
@@ -594,7 +594,7 @@ fn curate(w: &mut World, name: String, reference: String) {
 fn materialize_team(w: &mut World, engine: String) {
     let target = format!("out-{engine}");
     w.common.run_lines(
-        &format!("ctxloom materialize team --target {target} --backend {engine}"),
+        &format!("ctxloom project materialize team --to {target} --engine {engine}"),
         "",
     );
     w.ran().succeeds();
@@ -605,7 +605,7 @@ fn materialize_team(w: &mut World, engine: String) {
 fn materialize_profile(w: &mut World, profile: String, engine: String) {
     let target = format!("out-{engine}");
     w.common.run_lines(
-        &format!("ctxloom materialize {profile} --target {target} --backend {engine}"),
+        &format!("ctxloom project materialize {profile} --to {target} --engine {engine}"),
         "",
     );
     w.ran().succeeds();
@@ -956,7 +956,7 @@ fn j002000_setup(w: &mut World) {
     );
     // Go's scaffold: a seed bundle and a "default" profile including it.
     w.common.run_lines(
-        "ctxloom bundle create seed -d \"J000200 seed bundle\"\nctxloom profile create default --include seed -d \"J000200 default profile\"\nctxloom profile edit default --add-bundle house",
+        "ctxloom bundle create seed -d \"J000200 seed bundle\"\nctxloom profile create default --add-bundle seed -d \"J000200 default profile\"\nctxloom profile edit default --add-bundle house",
         "",
     );
     w.ran().succeeds();
@@ -971,7 +971,7 @@ const J002000_NEW: &str = "mock-lossy";
 fn j002000_materialize(w: &mut World, engine: &str) -> String {
     let target = format!("out-{engine}");
     w.common.run_lines(
-        &format!("ctxloom materialize default --target {target} --backend {engine}"),
+        &format!("ctxloom project materialize default --to {target} --engine {engine}"),
         "",
     );
     w.ran().succeeds();
@@ -1141,7 +1141,7 @@ fn j000700_project(w: &mut World) {
     git_in(&project, &["init", "-q", "-b", "main"]);
     w.common.run_lines(
         &format!(
-            "ctxloom bundle create {J000700_BUNDLE} -d \"Team standards\"\nctxloom profile create {J000700_PROFILE} --include {J000700_BUNDLE} -d \"Team default profile\""
+            "ctxloom bundle create {J000700_BUNDLE} -d \"Team standards\"\nctxloom profile create {J000700_PROFILE} --add-bundle {J000700_BUNDLE} -d \"Team default profile\""
         ),
         "",
     );
@@ -1224,11 +1224,12 @@ fn j000700_bob_pulls(w: &mut World) {
 #[then("Bob's assistant can invoke the conventional-commits command")]
 fn j000700_can_invoke(w: &mut World) {
     w.run_bob(&[
+        "project",
         "materialize",
         J000700_PROFILE,
-        "--target",
+        "--to",
         "out",
-        "--backend",
+        "--engine",
         "claude-code",
     ]);
     let body = w.bob_command_file();
@@ -1245,11 +1246,12 @@ fn j000700_already(w: &mut World) {
     j000700_commit(w, "author conventional-commits command");
     j000700_pull(w);
     w.run_bob(&[
+        "project",
         "materialize",
         J000700_PROFILE,
-        "--target",
+        "--to",
         "out",
-        "--backend",
+        "--engine",
         "claude-code",
     ]);
 }
@@ -1273,11 +1275,12 @@ fn j000700_bob_pulls_again(w: &mut World) {
 #[then("Bob's assistant has the updated command")]
 fn j000700_updated(w: &mut World) {
     w.run_bob(&[
+        "project",
         "materialize",
         J000700_PROFILE,
-        "--target",
+        "--to",
         "out",
-        "--backend",
+        "--engine",
         "claude-code",
     ]);
     let body = w.bob_command_file();
@@ -1306,7 +1309,7 @@ fn j000200_scaffold(w: &mut World, engine: &str) {
         ),
     );
     w.common.run_lines(
-        "ctxloom bundle create seed -d \"J000200 seed bundle\"\nctxloom profile create default --include seed -d \"J000200 default profile\"",
+        "ctxloom bundle create seed -d \"J000200 seed bundle\"\nctxloom profile create default --add-bundle seed -d \"J000200 default profile\"",
         "",
     );
     w.ran().succeeds();

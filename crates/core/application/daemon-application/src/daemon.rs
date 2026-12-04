@@ -10,6 +10,7 @@ use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use pending_messages::PendingMessages;
 use run_ports::{ChildControl, ChildMessage, Edge, HeldLock, RunnerLauncher};
 
+use crate::lease::root_of;
 use crate::unlaunched::Unlaunched;
 use runs::RunMode;
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Facts, Identity, RunnerFact};
@@ -215,6 +216,22 @@ pub(crate) mod errmsg {
         "its session runs in a container and this daemon starts none";
 }
 
+/// A child that was not started: its words, and the cause as a code and args
+/// when it has one (a launch that prepared nothing), for the run's end.
+struct NotSpawned {
+    detail: String,
+    diagnosis: runs::RunDiagnosis,
+}
+
+impl From<String> for Box<NotSpawned> {
+    fn from(detail: String) -> Self {
+        Box::new(NotSpawned {
+            detail,
+            diagnosis: runs::RunDiagnosis::default(),
+        })
+    }
+}
+
 /// The daemon's launcher over the one store's edge `E`.
 pub struct Daemon<E: Edge> {
     pub(crate) edge: Arc<E>,
@@ -351,12 +368,6 @@ pub(crate) fn child_delivery(message: Delivery) -> run_ports::MessageDelivery {
 /// The id of the owner a child's mint names, if it names one.
 fn owner_of(mint: &sessions::MintSession) -> Option<&str> {
     mint.owner.as_ref().map(|owner| owner.session.as_str())
-}
-
-/// A run root's text as its stream's root.
-fn root_of(text: &str) -> Uuid {
-    let id = uuid::Uuid::parse_str(text).unwrap_or_default();
-    Uuid::from_bytes(*id.as_bytes())
 }
 
 /// What a start-up flush did not deliver, as the log says it.
@@ -1159,9 +1170,13 @@ impl<E: Edge + 'static> Daemon<E> {
         requester: Option<runs::Requester>,
         cause: &str,
     ) {
+        let Ok(root) = root_of(run) else {
+            (self.say)(&format!("{run}: its stop was not recorded: no run id"));
+            return;
+        };
         let cover = angzarr_embedded::v1::Cover {
             domain: runs::RUN_DOMAIN.to_string(),
-            root: Some(root_of(run)),
+            root: Some(root),
             edition: None,
         };
         let command = runs::RequestStop {
@@ -1627,9 +1642,15 @@ impl<E: Edge + 'static> Daemon<E> {
             handed,
             session_lock,
         } = ready;
+        let (Ok(run_root), Ok(session_root)) = (root_of(&run), root_of(&at.session)) else {
+            (self.say)(&format!(
+                "{harp}: not started: its run or session id is no UUID"
+            ));
+            return Taken::Refused;
+        };
         let who = Identity {
-            run: root_of(&run),
-            session: root_of(&at.session),
+            run: run_root,
+            session: session_root,
             incarnation: at.incarnation,
             harp: harp.to_string(),
             depth: 1,
@@ -1659,9 +1680,12 @@ impl<E: Edge + 'static> Daemon<E> {
         );
         let (child, transcripts, placed) = match started {
             Ok(started) => started,
-            Err(detail) => {
+            Err(not_spawned) => {
+                let NotSpawned { detail, diagnosis } = *not_spawned;
                 (self.say)(&format!("{harp}: not started: {detail}"));
-                let _ = facts.launch_failed(&who.run, false, &detail).await;
+                let _ = facts
+                    .launch_failed_as(&who.run, false, &detail, diagnosis)
+                    .await;
                 let _ = facts
                     .incarnation_ended(&at.session, at.incarnation, "launch-failed")
                     .await;
@@ -1737,7 +1761,7 @@ impl<E: Edge + 'static> Daemon<E> {
         let board = self.board.projector().board();
         let recorded = board
             .session(&at.session)
-            .and_then(|session| session.workspace.clone());
+            .map(|session| session.workspace.clone());
         let axis = recorded.unwrap_or_else(|| child.axis.clone());
         let agent = [&handed.agent, &child.agent]
             .into_iter()
@@ -1985,7 +2009,7 @@ impl<E: Edge + 'static> Daemon<E> {
             Option<String>,
             Option<run_launcher::Placement>,
         ),
-        String,
+        Box<NotSpawned>,
     > {
         let Spawn {
             project_id,
@@ -2071,7 +2095,12 @@ impl<E: Edge + 'static> Daemon<E> {
             &request,
             &self.place.os,
         )
-        .map_err(|unprepared| unprepared.why.to_string())?;
+        .map_err(|unprepared| {
+            Box::new(NotSpawned {
+                detail: unprepared.why.to_string(),
+                diagnosis: runs_application::diagnosis_of_cause(unprepared.why.cause()),
+            })
+        })?;
         let spec = made
             .child
             .ok_or_else(|| format!("{harp}: no child was planned"))?;
@@ -2115,7 +2144,7 @@ impl<E: Edge + 'static> Daemon<E> {
     ) -> BTreeMap<String, String> {
         let mut env = sent.clone();
         env.insert(
-            run_ports::HOME_VARIABLE.to_string(),
+            run_ports::DATA_DIR_VARIABLE.to_string(),
             self.place.home.clone(),
         );
         let dir = program

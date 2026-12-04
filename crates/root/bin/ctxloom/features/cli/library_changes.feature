@@ -122,7 +122,7 @@ Feature: library changes — the daemon records what changed in a library, once,
         | command                                  |
         | ctxloom bundle list                      |
         | ctxloom context assemble --format json   |
-        | ctxloom fragment list                    |
+        | ctxloom bundle fragment list                    |
 
     Scenario: A library git ignores is read and recorded as any other
       # new: DRAFT (the library is git-free, owner 2026-11-18): was "refused, naming the rule and its fix" (G1, superseded).
@@ -195,7 +195,7 @@ Feature: library changes — the daemon records what changed in a library, once,
       And the project's changes are committed
       When I run "ctxloom bundle list"
       And I run "ctxloom bundle list"
-      And I run "ctxloom fragment show demo#fragments/example"
+      And I run "ctxloom bundle fragment show demo#fragments/example"
       And I run "ctxloom test library-events --format json"
       Then the command succeeds
       And the file ".ctxloom/state/checkout" exists
@@ -262,7 +262,7 @@ Feature: library changes — the daemon records what changed in a library, once,
         """
         # Edited by hand
         """
-      And I run "ctxloom fragment show demo#fragments/example"
+      And I run "ctxloom bundle fragment show demo#fragments/example"
       Then the command succeeds
       And the output contains "Edited by hand"
       When I run "ctxloom bundle list"
@@ -471,7 +471,7 @@ Feature: library changes — the daemon records what changed in a library, once,
 
     Scenario: A write's own change is attributed to its intent, and the next read records nothing
       # new: step 10 U3, an observation that sees an intent's ids is the intent's.
-      When I run 'ctxloom fragment create demo#fragments/rules --body "be kind"'
+      When I run 'ctxloom bundle fragment create demo#fragments/rules --body "be kind"'
       And I run "ctxloom bundle list"
       And I run "ctxloom test library-events --format json"
       Then the command succeeds
@@ -486,7 +486,7 @@ Feature: library changes — the daemon records what changed in a library, once,
 
     Scenario: A hand edit after a write of ctxloom's is still an outside change
       # new: the paired negative; attribution is by the intent's ids, not by the path.
-      When I run 'ctxloom fragment create demo#fragments/rules --body "be kind"'
+      When I run 'ctxloom bundle fragment create demo#fragments/rules --body "be kind"'
       And the file ".ctxloom/content/bundles/v2/demo/fragments/rules.md" is changed by hand to:
         """
         be kinder, by hand
@@ -517,7 +517,7 @@ Feature: library changes — the daemon records what changed in a library, once,
     Scenario: A write left owed by a killed daemon is finished by its retry, not recorded as outside
       # new: step 10 U3, the kill after the operation; the retry matches the intent's ids.
       Given the daemon will be killed outright after the write is renamed in, before it is recorded done
-      When I run 'ctxloom fragment create demo#fragments/rules --body "be kind"'
+      When I run 'ctxloom bundle fragment create demo#fragments/rules --body "be kind"'
       And I run "ctxloom test library-events --format json"
       Then the output reports "events" having "3" entries
       And the output reports "events[2].type" as "StepApplied"
@@ -540,8 +540,8 @@ Feature: library changes — the daemon records what changed in a library, once,
       Examples:
         | write                                                         | path                                         |
         | ctxloom bundle create notes --description "my notes"          | content/bundles/v2/notes/bundle.yaml         |
-        | ctxloom fragment create demo#fragments/rules --body "be kind" | content/bundles/v2/demo/fragments/rules.md   |
-        | ctxloom profile create dev --include demo                     | content/bundles/v2/project/profiles/dev.yaml |
+        | ctxloom bundle fragment create demo#fragments/rules --body "be kind" | content/bundles/v2/demo/fragments/rules.md   |
+        | ctxloom profile create dev --add-bundle demo                     | content/bundles/v2/project/profiles/dev.yaml |
 
     Scenario: A write where git ignores the library is made
       # new: DRAFT (the library is git-free, owner 2026-11-18): was "refused, naming the rule" (G1, superseded).
@@ -561,7 +561,7 @@ Feature: library changes — the daemon records what changed in a library, once,
       And the project's changes are committed
       And I run "ctxloom bundle list"
       And git in the project is in the middle of a merge stopped on a conflict on ".ctxloom/content/bundles/v2/demo/fragments/example.md"
-      When I run 'ctxloom fragment create demo#fragments/rules --body "be kind"'
+      When I run 'ctxloom bundle fragment create demo#fragments/rules --body "be kind"'
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/fragments/rules.md" exists
 
@@ -737,7 +737,7 @@ Feature: library changes — the daemon records what changed in a library, once,
         """
         changed by hand meanwhile
         """
-      When I run 'ctxloom fragment edit demo#fragments/example --body "be kinder"'
+      When I run 'ctxloom bundle fragment edit demo#fragments/example --body "be kinder"'
       Then the command exits with code 48
       And the refusal is "library-tree-plan-stale"
       And the file ".ctxloom/content/bundles/v2/demo/fragments/example.md" contains "changed by hand meanwhile"
@@ -773,7 +773,7 @@ Feature: library changes — the daemon records what changed in a library, once,
       And the project's changes are committed
       And I run "ctxloom bundle list"
       And "ctxloom test watch-library --count 1 --format json" is running
-      When I run 'ctxloom fragment create demo#fragments/rules --body "be kind"'
+      When I run 'ctxloom bundle fragment create demo#fragments/rules --body "be kind"'
       Then the watcher exits 0, having printed
         | field           | value                                       |
         | cause           | intended                                    |
@@ -789,10 +789,10 @@ Feature: library changes — the daemon records what changed in a library, once,
       And a profile "dev" with bundle "demo"
       And the project's changes are committed
       And I run "ctxloom bundle list"
-      When I run "ctxloom materialize dev --target . --backend claude-code --yes"
+      When I run "ctxloom project materialize dev --to . --engine claude-code --yes"
       And I run "ctxloom bundle list"
       And I run "ctxloom test library-events --format json"
       Then the command succeeds
-      And the output reports "events[1].verb" as "materialize"
+      And the output reports "events[1].verb" as "project materialize"
       And the output reports "events[1].foreign[path=CLAUDE.md].path" as "CLAUDE.md"
       And the output reports "events[type=TreeObserved]" having "1" entries

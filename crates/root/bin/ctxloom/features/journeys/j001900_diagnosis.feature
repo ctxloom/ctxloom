@@ -18,7 +18,7 @@ Feature: The day the assistant goes blind
   again.
 
   Materializing is not on that path: a session ctxloom starts never reads a
-  materialized file. `ctxloom materialize` is an export, for a teammate who
+  materialized file. `ctxloom project materialize` is an export, for a teammate who
   does not use ctxloom: it writes the team's context out as the engine's own
   files, a snapshot that goes stale as soon as the team's context moves on.
 
@@ -91,7 +91,7 @@ Feature: The day the assistant goes blind
     Then she sees that nothing packaged carries the deploy process
     When Alice writes the deploy notes up as a fragment, adds it to her profile, and asks her assistant how to deploy:
       """
-      ctxloom fragment create runbook#fragments/deploy
+      ctxloom bundle fragment create runbook#fragments/deploy
       ctxloom profile edit default --add-bundle runbook
       ctxloom run --one-shot "how do we deploy?"
       """
@@ -106,12 +106,12 @@ Feature: The day the assistant goes blind
     And the team's deploy process has changed since
     When Alice checks what ctxloom has written into the project:
       """
-      ctxloom manage check
+      ctxloom doctor --check engine-wiring
       """
     Then she sees the exported context named as stale
     When Alice exports the team's context for Dave again:
       """
-      ctxloom materialize --yes
+      ctxloom project materialize --yes
       """
     Then Dave's assistant, opened on the project without ctxloom, has the current deploy process
     And Alice's own sessions are handed the team's context as before, not the exported files

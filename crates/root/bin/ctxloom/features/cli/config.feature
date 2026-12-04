@@ -8,7 +8,7 @@
 @doc
 Feature: config — the project's one configuration document, read and scaffolded
 
-  Covers: `ctxloom config show [section]`, `config create`, `config edit`,
+  Covers: `ctxloom config show [section]`, `config edit`,
   and the bare `ctxloom config` form.
 
   Configuration is a SINGLETON, not a collection. A project has exactly one
@@ -18,7 +18,7 @@ Feature: config — the project's one configuration document, read and scaffolde
   one document, one place, addressable in whole or by section.
 
   THE DOCUMENT IS SHARED, WHICH IS WHY THE SECTION VIEW MATTERS. `agent set`,
-  `manage install` and the init interview all write into the same file, and `config show <section>` is how a person reads
+  `init` and the init interview all write into the same file, and `config show <section>` is how a person reads
   back what another command just wrote. A section view that silently rendered
   the whole document would look right and answer the wrong question, so every
   scenario here pins the narrowing by what must be ABSENT as well as present.
@@ -27,9 +27,9 @@ Feature: config — the project's one configuration document, read and scaffolde
   ctxloom project — config.yaml, remotes.yaml, the seeded default profile — and
   refuses to overwrite a config that already exists. It is deliberately NOT the
   setup interview: `ctxloom init` owns that (see cli/init.feature), reaches the
-  network on a fresh project, and wires engine hooks; `config create` writes
+  network on a fresh project, and wires engine hooks; `init` writes
   files and stops. Which ENGINE the scaffold records is asserted per engine in
-  cli/manage.feature, beside `manage install`, because that is where the
+  cli/manage.feature, beside `init`, because that is where the
   engine-axis matrix lives; this file asserts what create writes and what it
   refuses.
 
@@ -245,61 +245,6 @@ Feature: config — the project's one configuration document, read and scaffolde
       And the output contains "unknown command"
       And the output contains "shwo"
 
-  Rule: Create writes the scaffold, and never over an existing config
-
-    `config create` materializes what a project needs to BE a ctxloom project
-    and nothing that belongs to an engine: config.yaml, the default remotes
-    registry, and the seeded default profile. Every one of those is asserted by
-    its content, because a scaffold that exits 0 having written empty files is
-    indistinguishable from a working one by exit code alone.
-
-    # The scaffold keeps ctxloom's private state (cache, the
-    # project id) out of git from the start: the nested `.ctxloom/.gitignore`
-    # `manage gitignore install` writes (hand-test 2026-11-10).
-    Scenario: Create scaffolds the config, the remotes registry and the seeded profile
-      # substitution: the nested .gitignore is asserted too; Go's init wrote it, and the port's scaffold does.
-      Given an empty project directory
-      When Alice turns a bare directory into a ctxloom project:
-        """
-        ctxloom config create
-        """
-      Then the command succeeds
-      # DRAFT (the library is git-free, owner 2026-11-18): was "the scaffold makes the directory a git repository, as init does" (G1, QUESTIONS.md E, superseded).
-      And the output does not contain "git repository"
-      And the file ".git" does not exist
-      And the file ".ctxloom/config.yaml" is valid YAML
-      And the file ".ctxloom/config.yaml" contains "engine: claude-code"
-      And the file ".ctxloom/remotes.yaml" contains "schema_version: 1"
-      # Owner rulings 111, 117: the scaffold seeds no remote, and its default profile is bare.
-      And the file ".ctxloom/remotes.yaml" does not contain "ctxloom-default"
-      And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" exists
-      And the file ".ctxloom/.gitignore" contains "/state"
-      And the file ".ctxloom/.gitignore" contains "/cache"
-      And the file ".ctxloom/.gitignore" contains "/project-id"
-      When I run "ctxloom config show"
-      Then the command succeeds
-      And the output contains "claude-code"
-
-    # THE REFUSAL IS ABOUT THE BYTES, NOT THE EXIT CODE. A create that
-    # reported "already exists" and had nonetheless rewritten the file would
-    # pass a message-only assertion while having destroyed the project's
-    # configuration. The existing document is read back to prove it survived
-    # verbatim: `schema_version: 8` is the fixture's own content (it tracks
-    # config.CurrentConfigVersion — bump both together), and `engine:` is a
-    # key only the scaffold writes — its absence is what says no scaffold ran.
-    Scenario: Create refuses an existing config and leaves it byte-for-byte alone
-      # changed: step 11 (draft, owner's standing ruling "accept draft text verbatim"): the fixture's config is the current generation, config::CURRENT = 9, which this scenario's note says it tracks ("bump both together"): 8 -> 9.
-      Given an initialized ctxloom project
-      And the file ".ctxloom/config.yaml" contains "schema_version: 9"
-      When Alice scaffolds over a project that already has a configuration:
-        """
-        ctxloom config create
-        """
-      Then the command fails
-      And the output contains "config already exists"
-      And the file ".ctxloom/config.yaml" contains "schema_version: 9"
-      And the file ".ctxloom/config.yaml" does not contain "engine:"
-
   Rule: Edit refuses to open an editor on a config that is not there
 
     `config edit` hands the file to $EDITOR, which is why its success path has
@@ -326,7 +271,7 @@ Feature: config — the project's one configuration document, read and scaffolde
         """
       Then the command fails
       And the output contains "no config at"
-      And the output contains "ctxloom config create"
+      And the output contains "ctxloom init"
       And the file ".ctxloom/config.yaml" does not exist
 
   Rule: --raw shows only what the configuration's layers set

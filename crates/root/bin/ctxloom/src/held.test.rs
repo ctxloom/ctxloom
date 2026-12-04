@@ -1,6 +1,6 @@
 //! Acceptance: what reclaims a session's HOLD (s4-Q14, unit H4), through the
 //! real binary: `session remove` warns of the held facts it discards (owner
-//! H-Q8 (a)), doctor reports what is held (`DOCTOR-CHECK-HELD-FACTS-h1`),
+//! H-Q8 (a)), doctor reports what is held (`held-facts`),
 //! and `clean` never takes a hold (it is no cache).
 //!
 //! The hold is written as a hook writes it, through fact-spool, under the
@@ -19,7 +19,7 @@ use crate::tests::files;
 
 const HARP: &str = "amber-swift-owl";
 const NEWER: &str = "v99.0.0-abcdef0";
-const MARKER: &str = "DOCTOR-CHECK-HELD-FACTS-h1";
+const CHECK: &str = "held-facts";
 
 /// A home with an ended session, its lock free, past its retention.
 fn ended() -> Env {
@@ -108,8 +108,8 @@ fn held_row(env: &Env) -> Value {
         .as_array()
         .expect("checks")
         .iter()
-        .find(|c| c["marker"] == MARKER)
-        .unwrap_or_else(|| panic!("no {MARKER} row: {}", ran.said()))
+        .find(|c| c["check"] == CHECK)
+        .unwrap_or_else(|| panic!("no {CHECK} row: {}", ran.said()))
         .clone()
 }
 
@@ -191,14 +191,14 @@ fn test_doctor_says_nothing_is_held_where_nothing_is() {
     assert_eq!(row["status"], "ok", "{row}");
 }
 
-// Design §6: `ctxloom clean` takes the project's regenerable cache, never a
+// Design §6: `ctxloom project clean` takes the project's regenerable cache, never a
 // hold, which is no cache (the record not yet recorded).
 #[test]
 fn test_clean_never_takes_a_hold() {
     let env = ended();
     let name = name_of(&env, HARP);
     let held = hold(&env, &name, 1);
-    let ran = env.run(&["clean", "--yes", "--format", "json"]);
+    let ran = env.run(&["project", "clean", "--yes", "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert!(files::exists(&held), "clean left the hold: {}", ran.said());
 }

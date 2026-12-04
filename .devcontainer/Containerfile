@@ -7,7 +7,7 @@
 # everything an agent needs to build, lint, test and commit ctxloom lives here,
 # and nothing engine-specific does. `ctxloom container scaffold` seeds a
 # .devcontainer/ for a project that has none (from assets/base.Containerfile);
-# `ctxloom container check` shows what a run would mount.
+# `ctxloom doctor --check container` shows whether a run could launch here.
 #
 # The image is multi-arch: every prebuilt binary is picked by TARGETARCH
 # (amd64, arm64), so one file builds on both.

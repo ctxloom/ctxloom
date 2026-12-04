@@ -9,7 +9,7 @@ use ctxloom_ports::{ConfigFiles, Failure};
 use library_application::{load_config as load, Flags};
 use reclaim_application::SweepConfig;
 
-/// The configuration a sweep consults when `--purge-older-than` is not given.
+/// The configuration a sweep consults when `--older-than` is not given.
 pub struct SweepSettings {
     files: Arc<dyn ConfigFiles + Send + Sync>,
     environ: Vec<(String, String)>,

@@ -41,6 +41,7 @@ const CURRENT: u32 = 1;
 
 const MESSAGE_SENT: &str = "ctxloom.sessions.v1.MessageSent";
 const TITLE_FAILED: &str = "ctxloom.sessions.v1.TitleFailed";
+const SESSION_MINTED: &str = "ctxloom.sessions.v1.SessionMinted";
 
 /// A stored event type's registry, with what loads a payload through it: the
 /// one adapter between an angzarr rule (a payload in, a payload out) and
@@ -87,9 +88,11 @@ impl<C: StdAny + Message + Default + PartialEq> Versions<C> {
 pub fn session_upcaster() -> Upcaster {
     let sent = message_sent();
     let failed = title_failed();
+    let minted = session_minted();
     Upcaster::new("sessions-upcaster", SESSION_DOMAIN)
         .on_event(MESSAGE_SENT, move |stored| sent.recast(stored))
         .on_event(TITLE_FAILED, move |stored| failed.recast(stored))
+        .on_event(SESSION_MINTED, move |stored| minted.recast(stored))
 }
 
 /// `MessageSent` version 0: everything written before payloads were stamped,
@@ -197,6 +200,73 @@ fn title_failed() -> Versions<sessions_proto::v1::TitleFailed> {
             .at::<TitleFailedV0>(FROM)
             .at::<sessions_proto::v1::TitleFailed>(CURRENT),
         rule: TITLE_FAILED,
+    }
+}
+
+/// `SessionMinted` version 0: everything written before payloads were
+/// stamped, its workspace axis optional (a session minted before the axis was
+/// recorded holds none). A frozen version never changes.
+#[derive(Clone, PartialEq, prost::Message)]
+struct SessionMintedV0 {
+    #[prost(string, tag = "1")]
+    harp: String,
+    #[prost(string, tag = "2")]
+    project_id: String,
+    #[prost(string, tag = "3")]
+    project_dir: String,
+    #[prost(string, tag = "4")]
+    output_dir: String,
+    #[prost(string, tag = "5")]
+    engine: String,
+    #[prost(int32, tag = "6")]
+    origin: i32,
+    #[prost(message, optional, tag = "7")]
+    started_at: Option<angzarr_embedded::Timestamp>,
+    #[prost(uint32, tag = "8")]
+    depth: u32,
+    #[prost(message, optional, tag = "9")]
+    owner: Option<sessions_proto::v1::SessionRef>,
+    #[prost(string, optional, tag = "10")]
+    workspace: Option<String>,
+    #[prost(string, optional, tag = "11")]
+    title: Option<String>,
+    #[prost(string, tag = "12")]
+    runtime: String,
+}
+
+/// 0 to 1: a session with no recorded workspace axis was minted on `none`.
+impl From<SessionMintedV0> for sessions_proto::v1::SessionMinted {
+    fn from(old: SessionMintedV0) -> Self {
+        Self {
+            harp: old.harp,
+            project_id: old.project_id,
+            project_dir: old.project_dir,
+            output_dir: old.output_dir,
+            engine: old.engine,
+            origin: old.origin,
+            started_at: old.started_at,
+            depth: old.depth,
+            owner: old.owner,
+            workspace: old
+                .workspace
+                .filter(|axis| !axis.is_empty())
+                .unwrap_or_else(|| isolation_axes::Workspace::None.word().to_string()),
+            title: old.title,
+            runtime: old.runtime,
+        }
+    }
+}
+
+fn session_minted() -> Versions<sessions_proto::v1::SessionMinted> {
+    Versions {
+        registry: Registry::builder(FROM, CURRENT)
+            .forward::<SessionMintedV0, sessions_proto::v1::SessionMinted>(FROM)
+            .build()
+            .unwrap_or_else(|e| panic!("the SessionMinted versions do not chain: {e}")),
+        decoders: Decoders::new()
+            .at::<SessionMintedV0>(FROM)
+            .at::<sessions_proto::v1::SessionMinted>(CURRENT),
+        rule: SESSION_MINTED,
     }
 }
 

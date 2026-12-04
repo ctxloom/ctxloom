@@ -253,7 +253,7 @@ fn test_remove_without_yes_says_what_would_go_and_writes_nothing() {
     assert!(p.detail.is_empty());
     assert_eq!(
         p.apply,
-        "ctxloom fragment remove demo#fragments/testing --yes"
+        "ctxloom bundle fragment remove demo#fragments/testing --yes"
     );
     let Removal::Preview(c) = library
         .item_remove(&plain(), Kind::Command, "demo#commands/review", false)
@@ -262,7 +262,10 @@ fn test_remove_without_yes_says_what_would_go_and_writes_nothing() {
     else {
         panic!("a preview");
     };
-    assert_eq!(c.apply, "ctxloom command remove demo#commands/review --yes");
+    assert_eq!(
+        c.apply,
+        "ctxloom bundle command remove demo#commands/review --yes"
+    );
     assert_eq!(mem.writes(), 0);
 }
 

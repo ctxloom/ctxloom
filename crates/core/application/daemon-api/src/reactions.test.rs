@@ -106,12 +106,15 @@ async fn on_session<F: angzarr_embedded::markup::DomainMessage>(
         .unwrap();
 }
 
-fn owed_at(sequence: u64) -> sessions::RecordContextOwed {
-    sessions::RecordContextOwed {
+fn owed_at(sequence: u64) -> sessions::RecordLibraryChanged {
+    sessions::RecordLibraryChanged {
         tree: TREE.to_string(),
         sequence,
-        bundles: vec!["demo".to_string()],
         paths: vec!["content/bundles/v2/demo/fragments/a.md".to_string()],
+        recorded: angzarr_embedded::Timestamp {
+            seconds: 1_000_000,
+            nanos: 0,
+        },
     }
 }
 

@@ -1,11 +1,11 @@
 //! Go's acceptance scenarios for the config noun's write side (S2),
 //! `tests/acceptance/features/cli/config.feature` at release/0.7 ca14d6046,
-//! ported: each test names its scenario. The bytes `config create` writes are
+//! ported: each test names its scenario. The bytes `init` scaffolds are
 //! Go's own (captured from a Go ctxloom run, and Go's `resources/`: the
 //! default remotes registry and the seeded default profile).
 //!
-//! `config create` and `config edit` answer in text only (Go's format debt):
-//! an explicit `--format json` is refused before anything is written.
+//! `config edit` answers in text only (Go's format debt): an explicit
+//! `--format json` is refused before anything is written.
 //!
 //! A config write is a section merge with sorted keys and never heals a
 //! corrupt file: the section a command owns is replaced whole, with its keys
@@ -13,7 +13,7 @@
 //! author left them; a file that does not parse is refused and left as it
 //! was.
 
-use super::library::{Project, MINIMAL_CONFIG};
+use super::library::Project;
 use crate::tests::files;
 
 const CONFIG: &str = ".ctxloom/config.yaml";
@@ -28,17 +28,12 @@ const SEED_PROFILE: &str = library::write::scaffold::SEED_PROFILE;
 
 const CLAUDE_CONFIG: &str = "agents:\n  default:\n    engine: claude-code\n    profiles:\n      - default\n    runtime: host\ndefault_agent: default\nschema_version: 10\n";
 
-// config.feature: Scenario: Create scaffolds the config, the remotes registry
-// and the seeded profile
+// config.feature: what a project starts with: the config, the remotes
+// registry and the seeded profile, written by `init --bare`.
 #[test]
-fn test_create_scaffolds_the_config_the_remotes_registry_and_the_seeded_profile() {
+fn test_init_scaffolds_the_config_the_remotes_registry_and_the_seeded_profile() {
     let project = Project::bare();
-    let ran = project.run(&["config", "create"]);
-    ran.succeeds();
-    assert_eq!(
-        ran.stdout,
-        format!("Wrote {}\n", project.dir().join(CONFIG).display())
-    );
+    project.run(&["init", "--bare"]).succeeds();
     project.file_contains(CONFIG, "engine: claude-code");
     // Go's bytes.
     assert_eq!(project.read(CONFIG).as_deref(), Some(CLAUDE_CONFIG));
@@ -62,8 +57,6 @@ fn test_create_scaffolds_the_config_the_remotes_registry_and_the_seeded_profile(
         Some(SEED_PROFILE)
     );
     // What it wrote reads: the seeded profile and the default agent resolve.
-    // Read as text: `config create` mints no project id, and a text read
-    // names none, so none is minted (owner ruling 2026-11-14).
     project
         .run(&["config", "show", "--format", "text"])
         .succeeds()
@@ -78,14 +71,14 @@ fn test_create_scaffolds_the_config_the_remotes_registry_and_the_seeded_profile(
         .contains("default");
 }
 
-// cli/config.go create (documented condition): the engine the scaffold
-// records; one nobody knows is refused and nothing is written.
+// cli/config.go create (documented condition), now `init --engine`: the engine
+// the scaffold records; one nobody knows is refused and nothing is written.
 #[test]
-fn test_create_records_the_engine_it_is_given_and_refuses_one_nobody_knows() {
+fn test_init_records_the_engine_it_is_given_and_refuses_one_nobody_knows() {
     for engine in ["mock", "opencode", "mock-launch"] {
         let project = Project::bare();
         project
-            .run(&["config", "create", "--engine", engine])
+            .run(&["init", "--bare", "--engine", engine])
             .succeeds();
         let written = project.read(CONFIG).expect("the config");
         let expected = format!(
@@ -95,33 +88,10 @@ fn test_create_records_the_engine_it_is_given_and_refuses_one_nobody_knows() {
     }
     let project = Project::bare();
     project
-        .run(&["config", "create", "--engine", "nosuch"])
+        .run(&["init", "--bare", "--engine", "nosuch"])
         .fails()
-        .contains("unknown engine \"nosuch\"; valid engines: claude-code, mock, mock-launch, mock-lossy, mock-noskills, opencode");
+        .contains("unknown engine \"nosuch\"; ctxloom knows: claude-code, mock, mock-launch, mock-lossy, mock-noskills, opencode");
     project.file_is_absent(".ctxloom");
-    project
-        .run(&["config", "create", "--format", "json"])
-        .fails()
-        .contains("does not support it yet");
-    project.file_is_absent(".ctxloom");
-}
-
-// config.feature: Scenario: Create refuses an existing config and leaves it
-// byte-for-byte alone
-#[test]
-fn test_create_refuses_an_existing_config_and_leaves_it_byte_for_byte_alone() {
-    let project = Project::initialized();
-    project.file_contains(CONFIG, "schema_version: 9");
-    let before = project.tree(".ctxloom");
-    project
-        .run(&["config", "create"])
-        .fails()
-        .contains("config already exists");
-    project
-        .file_contains(CONFIG, "schema_version: 9")
-        .file_lacks(CONFIG, "engine:");
-    assert_eq!(project.read(CONFIG).as_deref(), Some(MINIMAL_CONFIG));
-    assert_eq!(project.tree(".ctxloom"), before);
 }
 
 // config.feature: Scenario: Editing a project with no config says so and names
@@ -136,7 +106,7 @@ fn test_editing_a_project_with_no_config_says_so_and_names_the_fix() {
             .run(&["config", "edit"])
             .fails()
             .contains("no config at")
-            .contains("ctxloom config create");
+            .contains("ctxloom init");
         project.file_is_absent(CONFIG);
     }
 }
@@ -219,7 +189,7 @@ fn test_a_config_write_is_a_section_merge_with_sorted_keys() {
             "mid",
             "--engine",
             "mock",
-            "--profiles",
+            "--profile",
             "p",
         ])
         .succeeds();
@@ -256,7 +226,7 @@ fn test_a_config_write_never_heals_a_corrupt_file() {
                 "big",
                 "--engine",
                 "mock",
-                "--profiles",
+                "--profile",
                 "p",
             ],
             vec!["agent", "default", "x"],

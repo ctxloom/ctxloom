@@ -53,23 +53,33 @@ fn engine_data_names_what_is_said_under_the_engine() {
     assert!(engine_data("claude-code", "", "", None).is_empty());
 }
 
-// The masking seam is `secret_mask::mask`: a recorded text goes through it.
+// A tool's summary and result show as captured: a token-like string is NOT masked.
 #[test]
-fn a_token_in_a_summary_or_a_result_is_masked_before_it_is_kept() {
+fn a_token_in_a_tool_summary_or_result_shows_unchanged() {
+    let command = format!("curl -H token={TOKEN} https://x.test");
+    assert_eq!(summary_line(&command), command);
+    let output = format!("ok\nAPI_KEY={TOKEN}");
+    assert_eq!(result_lines(&output), output);
+}
+
+// Text that is not a tool's own input or output (a notification, a task
+// subject, a failure's reason) is still masked before it is recorded.
+#[test]
+fn a_token_in_a_notification_or_a_reason_is_masked_before_it_is_kept() {
     let marker = format!("[masked:{}]", TOKEN.len());
     assert_eq!(
-        summary_line(&format!("curl -H token={TOKEN} https://x.test")),
-        format!("curl -H token={marker} https://x.test")
+        masked_summary_line(&format!("see token={TOKEN} now")),
+        format!("see token={marker} now")
     );
     assert_eq!(
-        result_lines(&format!("ok\nAPI_KEY={TOKEN}")),
+        masked_result_lines(&format!("ok\nAPI_KEY={TOKEN}")),
         format!("ok\nAPI_KEY={marker}")
     );
 }
 
 #[test]
-fn a_token_is_masked_whole_before_the_cut_never_kept_in_part() {
+fn a_masked_token_is_masked_whole_before_the_cut_never_kept_in_part() {
     let line = format!("{} {TOKEN}", "x".repeat(110));
-    let said = summary_line(&line);
+    let said = masked_summary_line(&line);
     assert!(!said.contains(&TOKEN[..8]), "{said}");
 }

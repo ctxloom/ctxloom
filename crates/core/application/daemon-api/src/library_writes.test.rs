@@ -59,11 +59,14 @@ fn test_content_lands_in_the_checkout_else_the_home_and_a_layer_in_its_scope() {
 fn test_the_command_id_is_the_requests_own_uuid() {
     let id = "0190a4c2-7d1e-7c3a-9b5f-0123456789ab";
     assert_eq!(
-        uuid::Uuid::from_bytes(request_bytes(id)).to_string(),
+        uuid::Uuid::from_bytes(request_bytes(id).unwrap()).to_string(),
         id,
         "a retry under the same id is a duplicate"
     );
-    assert_ne!(request_bytes("not a uuid"), request_bytes("not a uuid"));
+    assert!(
+        request_bytes("not a uuid").is_err(),
+        "an id that is no UUID is refused, never minted over"
+    );
 }
 
 #[test]
@@ -706,6 +709,58 @@ async fn test_a_config_write_is_intended_made_recorded_and_answered() {
     );
 }
 
+// A write is keyed by its request id: the same UUID sent again is the same
+// command, answered and not made a second time.
+#[tokio::test]
+async fn test_a_config_write_retried_under_its_request_id_is_made_once() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789d0";
+    let first = w
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .unwrap();
+    let retried = w
+        .api
+        .update_config(config_set(id, false, ""))
+        .await
+        .unwrap();
+    assert_eq!(retried.applied, Some(true), "{retried:?}");
+    assert_eq!(retried.etag, first.etag);
+    assert_eq!(w.operations.log.lock().unwrap().len(), 1, "made once");
+}
+
+// A request id that is no UUID is refused with its own code, as written; it
+// is not replaced by a fresh id (a retry would then be a second command), and
+// nothing is intended or made.
+#[tokio::test]
+async fn test_a_config_write_under_a_request_id_that_is_no_uuid_is_refused_and_makes_nothing() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    for id in ["r-1", "00000000-0000-0000-0000-000000000000"] {
+        let (_, invalid): (_, daemon_proto::v1::RequestIdInvalid) =
+            crate::server::tests::refused(w.api.update_config(config_set(id, false, "")).await);
+        assert_eq!(invalid.request_id, id);
+    }
+    assert!(w.operations.log.lock().unwrap().is_empty(), "nothing made");
+    assert!(w.points.lock().unwrap().is_empty(), "nothing intended");
+}
+
+// No request id is "none given": the daemon mints one and the write is made.
+#[tokio::test]
+async fn test_a_config_write_with_no_request_id_is_made_under_a_minted_one() {
+    use crate::Calls;
+    let w = super::harness::writing().await;
+    let answered = w
+        .api
+        .update_config(config_set("", false, ""))
+        .await
+        .unwrap();
+    assert_eq!(answered.applied, Some(true));
+    assert_eq!(w.operations.log.lock().unwrap().len(), 1);
+}
+
 // A preview intends and makes nothing and answers the etag of what its plan
 // read at the path.
 #[tokio::test]
@@ -973,7 +1028,6 @@ async fn test_an_export_previewed_is_not_recorded_as_made() {
             cwd: crate::server::tests::ROOT.to_string(),
             ..daemon_proto::v1::Caller::default()
         }),
-        ..daemon_proto::v1::ExportBundleRequest::default()
     };
     let previewed = w.api.export_bundle(export(true)).await.unwrap();
     assert_eq!(previewed.applied, Some(false));

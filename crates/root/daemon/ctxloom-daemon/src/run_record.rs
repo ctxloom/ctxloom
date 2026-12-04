@@ -8,14 +8,15 @@ use angzarr_embedded::v1::{Cover, Uuid};
 use daemon_application::RunRecord;
 use run_ports::Edge;
 
-/// The run's cover: its stream is rooted on its id.
-fn cover(run: &str) -> Cover {
-    let root = uuid::Uuid::parse_str(run).unwrap_or_default();
-    Cover {
+/// The run's cover: its stream is rooted on its id; [`sessions::IdInvalid`]
+/// for a run id that names none.
+fn cover(run: &str) -> Result<Cover, sessions::IdInvalid> {
+    let root = sessions::parse_id(run)?;
+    Ok(Cover {
         domain: runs::RUN_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(*root.as_bytes())),
         edition: None,
-    }
+    })
 }
 
 /// Records through `edge`, driven on `runtime` (the hosting thread waits for
@@ -41,11 +42,8 @@ impl<E: Edge + 'static> RunRecord for EdgeRunRecord<E> {
         let fact = runs::RecordRunNoticed {
             notices: run_application::client::diagnosis_of(None, notices.iter().copied()).notices,
         };
-        self.send(sessions::fact_book(
-            cover(run),
-            &fact,
-            &format!("noticed:{run}"),
-        ));
+        let Ok(cover) = cover(run) else { return };
+        self.send(sessions::fact_book(cover, &fact, &format!("noticed:{run}")));
     }
 
     fn stop(&self, run: &str, reason: &str) {
@@ -54,10 +52,15 @@ impl<E: Edge + 'static> RunRecord for EdgeRunRecord<E> {
             requester: None,
             cause: String::new(),
         };
+        let Ok(cover) = cover(run) else { return };
         self.send(sessions::keyed_book(
-            cover(run),
+            cover,
             &command,
             &format!("stop:{run}"),
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "run_record.test.rs"]
+mod tests;

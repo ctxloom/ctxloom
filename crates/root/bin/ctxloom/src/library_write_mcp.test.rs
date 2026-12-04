@@ -31,7 +31,7 @@ fn demo_with_tools(project: &Project, description: &str) {
 fn test_editing_a_bundles_mcp_server_writes_the_editors_result_back() {
     let project = Project::with_editor(Editor::Command);
     demo_with_tools(&project, "mcp edit fixture");
-    let ran = project.run(&["mcp", "server", "edit", "demo#mcp/tools"]);
+    let ran = project.run(&["bundle", "mcp-server", "edit", "demo#mcp/tools"]);
     ran.succeeds().contains("Updated MCP server");
     assert_eq!(
         ran.stdout,
@@ -49,13 +49,13 @@ fn test_editing_a_bundles_mcp_server_writes_the_editors_result_back() {
 fn test_editing_an_mcp_server_that_does_not_exist_fails_instead_of_creating_one() {
     let project = Project::with_editor(Editor::Command);
     project
-        .run(&["mcp", "server", "edit", "demo#mcp/absent"])
+        .run(&["bundle", "mcp-server", "edit", "demo#mcp/absent"])
         .fails()
         .contains("not found");
     demo_with_tools(&project, "x");
     let before = project.tree(DEMO);
     project
-        .run(&["mcp", "server", "edit", "demo#mcp/absent"])
+        .run(&["bundle", "mcp-server", "edit", "demo#mcp/absent"])
         .fails()
         .contains("MCP server not found: absent");
     assert_eq!(project.tree(DEMO), before);
@@ -72,15 +72,15 @@ fn test_an_mcp_edit_that_changes_nothing_or_breaks_the_server_leaves_it_alone() 
     let before = project.tree(DEMO);
     assert_eq!(
         project
-            .run(&["mcp", "server", "edit", "demo#mcp/tools"])
+            .run(&["bundle", "mcp-server", "edit", "demo#mcp/tools"])
             .stdout,
         "No changes made.\n"
     );
     assert_eq!(project.tree(DEMO), before);
     project
         .run(&[
-            "mcp",
-            "server",
+            "bundle",
+            "mcp-server",
             "edit",
             "demo#mcp/tools",
             "--format",
@@ -92,7 +92,7 @@ fn test_an_mcp_edit_that_changes_nothing_or_breaks_the_server_leaves_it_alone() 
     demo_with_tools(&empties, "x");
     let before = empties.tree(DEMO);
     empties
-        .run(&["mcp", "server", "edit", "demo#mcp/tools"])
+        .run(&["bundle", "mcp-server", "edit", "demo#mcp/tools"])
         .fails()
         .contains("aborted: the edited MCP config is empty; bundle \"demo\" was not changed");
     assert_eq!(empties.tree(DEMO), before);
@@ -100,7 +100,7 @@ fn test_an_mcp_edit_that_changes_nothing_or_breaks_the_server_leaves_it_alone() 
     demo_with_tools(&marker, "x");
     let before = marker.tree(DEMO);
     marker
-        .run(&["mcp", "server", "edit", "demo#mcp/tools"])
+        .run(&["bundle", "mcp-server", "edit", "demo#mcp/tools"])
         .fails();
     assert_eq!(marker.tree(DEMO), before);
 }
@@ -113,9 +113,9 @@ fn test_a_name_the_bundle_lacks_is_created_as_a_remote_server() {
     demo_with_tools(&project, "mcp set fixture");
     let manifest = project.shown(&format!("{DEMO}/bundle.yaml"));
     let ran = project.run(&[
-        "mcp",
-        "server",
-        "set",
+        "bundle",
+        "mcp-server",
+        "edit",
         "demo#mcp/search",
         "--url",
         "https://mcp.example.com/v1",
@@ -152,9 +152,9 @@ fn test_updating_an_existing_server_replaces_its_arguments_and_keeps_what_was_no
     let project = Project::initialized();
     demo_with_tools(&project, "mcp set fixture");
     let ran = project.run(&[
-        "mcp",
-        "server",
-        "set",
+        "bundle",
+        "mcp-server",
+        "edit",
         "demo#mcp/tools",
         "--command",
         "search-mcp",
@@ -172,9 +172,9 @@ fn test_updating_an_existing_server_replaces_its_arguments_and_keeps_what_was_no
         .file_lacks(&format!("{DEMO}/mcp/tools.yaml"), "KEEP-THIS-ARGUMENT")
         .file_contains(&format!("{DEMO}/mcp/tools.yaml"), "KEEP-THESE-NOTES");
     let text = project.run(&[
-        "mcp",
-        "server",
-        "set",
+        "bundle",
+        "mcp-server",
+        "edit",
         "demo#mcp/tools",
         "--notes",
         "n",
@@ -192,9 +192,9 @@ fn test_clearing_the_old_target_in_the_same_call_moves_a_server_to_a_remote_endp
     demo_with_tools(&project, "mcp set fixture");
     project
         .run(&[
-            "mcp",
-            "server",
-            "set",
+            "bundle",
+            "mcp-server",
+            "edit",
             "demo#mcp/tools",
             "--command=",
             "--arg=",
@@ -218,9 +218,9 @@ fn test_a_set_that_would_leave_two_targets_is_refused_and_saves_nothing() {
     let before = project.tree(DEMO);
     project
         .run(&[
-            "mcp",
-            "server",
-            "set",
+            "bundle",
+            "mcp-server",
+            "edit",
             "demo#mcp/tools",
             "--url",
             "https://mcp.example.com/v1",
@@ -232,29 +232,33 @@ fn test_a_set_that_would_leave_two_targets_is_refused_and_saves_nothing() {
         .file_contains(&format!("{DEMO}/mcp/tools.yaml"), "command: echo");
     assert_eq!(project.tree(DEMO), before);
     project
-        .run(&["mcp", "server", "set", "nodemo#mcp/tools", "--command", "x"])
+        .run(&[
+            "bundle",
+            "mcp-server",
+            "edit",
+            "nodemo#mcp/tools",
+            "--command",
+            "x",
+        ])
         .fails()
         .contains("bundle not found: nodemo");
 }
 
-// mcp.feature: Scenario: A client pointed at the bare noun is told there is no
-// stdio server to point at
+// mcp.feature: Scenario Outline: The bare noun lists the servers a project
+// registers
 #[test]
-fn test_a_client_pointed_at_the_bare_noun_is_told_there_is_no_stdio_server_to_point_at() {
-    let project = Project::initialized();
-    let ran = project.run(&["mcp"]);
-    ran.fails()
-        .contains("no stdio MCP server")
-        .contains("session's endpoint");
-}
-
-// mcp.feature: Scenario: Asking the bare noun for JSON is refused and points
-// at the listing leaf
-#[test]
-fn test_asking_the_bare_noun_for_json_is_refused_and_points_at_the_listing_leaf() {
-    let project = Project::initialized();
+fn test_the_bare_noun_lists_what_mcp_server_list_lists() {
+    let project = Project::initialized().on_gos_catalog();
+    project.bundle("demo");
     project
-        .run(&["--format", "json", "mcp"])
-        .fails()
-        .contains("ctxloom mcp server list");
+        .run(&["bundle", "edit", "demo", "--add-mcp-server", "tree-sitter"])
+        .succeeds();
+    let bare = project.run(&["bundle", "mcp-server", "--format", "json"]);
+    let listed = project.run(&["bundle", "mcp-server", "list", "--format", "json"]);
+    assert_eq!(bare.succeeds().stdout, listed.succeeds().stdout);
+    for format in ["json", "text"] {
+        let bare = project.run(&["bundle", "mcp-server", "--format", format]);
+        let listed = project.run(&["bundle", "mcp-server", "list", "--format", format]);
+        assert_eq!(bare.succeeds().stdout, listed.succeeds().stdout, "{format}");
+    }
 }

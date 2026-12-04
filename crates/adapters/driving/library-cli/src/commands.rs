@@ -30,6 +30,15 @@ fn distilled(help: &'static str) -> Arg {
         .help(help)
 }
 
+/// `--to <path>`: where an export or a delivery lands.
+fn to(help: &'static str, required: bool) -> Arg {
+    Arg::new("to")
+        .long("to")
+        .value_name("PATH")
+        .required(required)
+        .help(help)
+}
+
 fn one(name: &'static str, help: &'static str) -> Arg {
     Arg::new(name)
         .value_name(name.to_uppercase())
@@ -52,7 +61,7 @@ fn yes() -> Arg {
 
 fn remove(about: &'static str) -> Command {
     Command::new("remove")
-        .visible_aliases(["rm", "del"])
+        .visible_alias("rm")
         .about(about)
         .arg(yes())
 }
@@ -69,6 +78,13 @@ fn force(help: &'static str) -> Arg {
     Arg::new("force")
         .short('f')
         .long("force")
+        .action(ArgAction::SetTrue)
+        .help(help)
+}
+
+fn again(help: &'static str) -> Arg {
+    Arg::new("again")
+        .long("again")
         .action(ArgAction::SetTrue)
         .help(help)
 }
@@ -106,13 +122,9 @@ pub fn nouns() -> Vec<Command> {
     vec![
         config(),
         bundle(),
-        fragment(),
-        command(),
-        skill(),
         profile(),
         agent(),
         engine(),
-        mcp(),
         companion(),
         search(),
         context(),
@@ -140,7 +152,7 @@ fn home_only_help() -> String {
 }
 
 fn config() -> Command {
-    noun("config", "Show ctxloom configuration")
+    noun("config", "Show and change ctxloom configuration")
         .subcommand(Command::new("edit").about("Open config.yaml in $EDITOR"))
         .subcommand(
             Command::new("set")
@@ -156,16 +168,6 @@ fn config() -> Command {
                 .after_long_help(home_only_help()),
         )
         .subcommand(
-            Command::new("create")
-                .about("Scaffold a default config.yaml (and remotes.yaml)")
-                .arg(
-                    Arg::new("engine")
-                        .long("engine")
-                        .value_name("ENGINE")
-                        .help("AI engine to record in the scaffolded config"),
-                ),
-        )
-        .subcommand(
         Command::new("show")
             .about("Show the effective configuration, or one section")
             .arg(Arg::new("section").value_name("SECTION"))
@@ -179,18 +181,13 @@ fn config() -> Command {
 }
 
 fn bundle() -> Command {
-    noun("bundle", "Inspect ctxloom bundles")
+    noun("bundle", "Manage ctxloom bundles")
         .subcommand(list("List installed bundles"))
         .subcommand(
             Command::new("show")
-                .about("Show bundle contents")
-                .arg(one("name", "The bundle")),
-        )
-        .subcommand(
-            Command::new("view")
-                .about("View bundle content, optionally one item")
-                .arg(one("name", "The bundle, or bundle#kind/name"))
-                .arg(distilled("Show the distilled version if there is one")),
+                .about("Show a bundle's contents, or one item of it")
+                .arg(one("name", "The bundle, or one item's ref (bundle#kind/name)"))
+                .arg(distilled("Show the item's distilled version if there is one")),
         )
         .subcommand(
             Command::new("create")
@@ -208,28 +205,17 @@ fn bundle() -> Command {
                 .arg(list_flag("remove-tag", "Tag(s) to remove"))
                 .arg(list_flag("add-fragment", "Fragment(s) to add"))
                 .arg(list_flag("remove-fragment", "Fragment(s) to remove"))
-                .arg(list_flag("add-prompt", "Prompt(s) to add"))
-                .arg(list_flag("remove-prompt", "Prompt(s) to remove"))
-                .arg(list_flag("add-mcp", "MCP server(s) to add"))
-                .arg(list_flag("remove-mcp", "MCP server(s) to remove")),
+                .arg(list_flag("add-command", "Command(s) to add"))
+                .arg(list_flag("remove-command", "Command(s) to remove"))
+                .arg(list_flag("add-mcp-server", "MCP server(s) to add"))
+                .arg(list_flag("remove-mcp-server", "MCP server(s) to remove")),
         )
         .subcommand(remove("Remove a bundle").arg(one("name", "The bundle")))
         .subcommand(
             Command::new("export")
                 .about("Export a bundle to a directory")
                 .arg(one("name", "The bundle"))
-                .arg(
-                    Arg::new("dest")
-                        .value_name("DEST-DIR")
-                        .help("Where the bundle's directory lands"),
-                )
-                .arg(
-                    Arg::new("output")
-                        .short('o')
-                        .long("output")
-                        .value_name("PATH")
-                        .help("Destination path of the exported tree"),
-                ),
+                .arg(to("The directory the bundle's own directory lands in", false)),
         )
         .subcommand(
             Command::new("import")
@@ -251,8 +237,13 @@ fn bundle() -> Command {
             Command::new("distill")
                 .about("Distill every fragment and command of a bundle (each stored beside its source)")
                 .arg(one("name", "The bundle"))
-                .arg(force("Distill each again even where its distilled form matches its source")),
+                .arg(again("Distill each again even where its distilled form matches its source")),
         )
+        // What a bundle holds, one noun to a kind, each with its own verbs.
+        .subcommand(fragment())
+        .subcommand(command())
+        .subcommand(skill())
+        .subcommand(mcp_server())
 }
 
 /// `create`, `remove` and `edit` of an item noun.
@@ -305,7 +296,7 @@ fn item_writes(noun: Command, word: &'static str, dir: &'static str) -> Command 
                     _ => "bundle#commands/name",
                 },
             ))
-            .arg(force("Distill it again even where its distilled form matches its source")),
+            .arg(again("Distill it again even where its distilled form matches its source")),
     )
     .subcommand(
         Command::new("edit")
@@ -341,7 +332,7 @@ fn fragment() -> Command {
 }
 
 fn fragment_reads() -> Command {
-    noun("fragment", "Inspect context fragments")
+    noun("fragment", "Manage context fragments")
         .subcommand(list("List all fragments").arg(bundle_filter()))
         .subcommand(
             Command::new("show")
@@ -360,7 +351,7 @@ fn command() -> Command {
 }
 
 fn command_reads() -> Command {
-    noun("command", "Inspect commands")
+    noun("command", "Manage commands")
         .subcommand(list("List all commands").arg(bundle_filter()))
         .subcommand(
             Command::new("show")
@@ -371,7 +362,7 @@ fn command_reads() -> Command {
 }
 
 fn skill() -> Command {
-    noun("skill", "Inspect Agent Skills (SKILL.md packages)")
+    noun("skill", "Manage Agent Skills (SKILL.md packages)")
         .subcommand(list("List all Agent Skill packages").arg(bundle_filter()))
         .subcommand(
             Command::new("show")
@@ -397,13 +388,7 @@ fn skill() -> Command {
             Command::new("export")
                 .about("Pack a skill into a .zip")
                 .arg(one("ref", "bundle#skills/name"))
-                .arg(
-                    Arg::new("output")
-                        .short('o')
-                        .long("output")
-                        .value_name("PATH")
-                        .help("Output .zip path (default: <name>.zip)"),
-                ),
+                .arg(to("Output .zip path (default: <name>.zip)", false)),
         )
         .subcommand(
             Command::new("import")
@@ -426,7 +411,7 @@ fn skill() -> Command {
 }
 
 fn profile() -> Command {
-    noun("profile", "Inspect profiles (named fragment collections)")
+    noun("profile", "Manage profiles (named fragment collections)")
         .subcommand(list("List all profiles"))
         .subcommand(
             Command::new("show")
@@ -437,15 +422,7 @@ fn profile() -> Command {
             Command::new("create")
                 .about("Create a new profile with included bundles and/or parents")
                 .arg(one("name", "The new profile"))
-                .arg(list_flag("parent", "Parent profile(s) to inherit from"))
-                .arg(
-                    Arg::new("include")
-                        .short('i')
-                        .long("include")
-                        .value_delimiter(',')
-                        .action(ArgAction::Append)
-                        .help("Bundle(s) the profile includes"),
-                )
+                .arg(list_flag("add-parent", "Parent profile(s) to inherit from"))
                 .arg(list_flag("add-bundle", "Bundle(s) the profile includes"))
                 .arg(list_flag(
                     "add-skill",
@@ -457,9 +434,6 @@ fn profile() -> Command {
                     "Local bundle to create the profile in (default: the project bundle)",
                 )),
         )
-        .subcommand(profile_patch(
-            Command::new("modify").about("Modify an existing profile (use `edit`)"),
-        ))
         .subcommand(profile_patch(Command::new("edit").about(
             "Edit a profile: flags patch it, none opens it in your editor",
         )))
@@ -467,7 +441,7 @@ fn profile() -> Command {
             Command::new("export")
                 .about("Export a profile to a directory")
                 .arg(one("name", "The profile"))
-                .arg(one("dest", "The directory")),
+                .arg(to("The directory the profile lands in", true)),
         )
         .subcommand(
             Command::new("import")
@@ -491,20 +465,15 @@ fn profile_patch(command: Command) -> Command {
         .arg(list_flag("add-bundle", "Bundle(s) to add"))
         .arg(list_flag("remove-bundle", "Bundle(s) to remove"))
         .arg(description("New description for the profile"))
-        .arg(list_flag("exclude-fragment", "Fragment name(s) to exclude"))
         .arg(list_flag(
-            "include-fragment",
-            "Fragment name(s) to stop excluding",
+            "mask",
+            "Withhold a fragment or an MCP server from what the profile assembles (<bundle>#fragments/<name> or <bundle>#mcp/<name>)",
         ))
-        .arg(list_flag("exclude-mcp", "MCP server name(s) to exclude"))
-        .arg(list_flag(
-            "include-mcp",
-            "MCP server name(s) to stop excluding",
-        ))
+        .arg(list_flag("unmask", "Stop withholding it (the same refs)"))
 }
 
 fn agent() -> Command {
-    noun("agent", "Inspect local agents (engine-profile bindings)")
+    noun("agent", "Manage local agents (engine-profile bindings)")
         .subcommand(list("List all local agents"))
         .subcommand(
             Command::new("show")
@@ -554,13 +523,14 @@ fn agent_write(name: &'static str, about: &'static str) -> Command {
             "Effort level to pass the engine (empty = the engine's own default)",
         ))
         .arg(
-            Arg::new("profiles")
-                .long("profiles")
-                .value_name("PROFILES")
+            Arg::new("profile")
+                .long("profile")
+                .value_name("PROFILE")
                 .value_delimiter(',')
+                .action(ArgAction::Append)
                 .allow_hyphen_values(true)
                 .num_args(1)
-                .help("Comma-separated profile name(s)/ref(s) to compose"),
+                .help("A profile name or ref to compose (repeatable; commas separate too)"),
         )
         .arg(named(
             "description",
@@ -609,49 +579,47 @@ fn engine() -> Command {
     )
 }
 
-fn mcp() -> Command {
-    noun("mcp", "List the MCP servers this project registers").subcommand(
-        noun(
-            "server",
-            "List and show the MCP servers this project registers",
-        )
-        .subcommand(list("List configured MCP servers"))
-        .subcommand(
-            Command::new("show")
-                .about("Show details of an MCP server configuration")
-                .arg(one("name", "The server")),
-        )
-        .subcommand(
-            Command::new("edit")
-                .about("Edit an MCP server configuration in $EDITOR")
-                .arg(one("ref", "<bundle>#mcp/<name>")),
-        )
-        .subcommand(
-            Command::new("set")
-                .about("Set fields of a bundle's MCP server from flags")
-                .arg(one("ref", "<bundle>#mcp/<name>"))
-                .arg(named(
-                    "command",
-                    "Command that launches a stdio server (empty clears it)",
-                ))
-                .arg(each(
-                    "arg",
-                    "Command argument (repeatable; replaces the list)",
-                ))
-                .arg(each(
-                    "env",
-                    "Environment variable as NAME=value (repeatable; replaces the map)",
-                ))
-                .arg(named(
-                    "url",
-                    "Endpoint of a remote server, http or https (empty clears it)",
-                ))
-                .arg(named("notes", "Human-readable notes (empty clears them)"))
-                .arg(named(
-                    "installation",
-                    "Setup instructions shown to the user (empty clears them)",
-                )),
-        ),
+/// `bundle mcp-server`: the MCP servers a bundle holds. One `edit`: given
+/// flags it patches the server's fields, given none it opens the editor.
+fn mcp_server() -> Command {
+    noun(
+        "mcp-server",
+        "List, show and change the MCP servers this project's bundles register",
+    )
+    .subcommand(list("List configured MCP servers"))
+    .subcommand(
+        Command::new("show")
+            .about("Show details of an MCP server configuration")
+            .arg(one(
+                "ref",
+                "<bundle>#mcp/<name> (the server's name alone is understood)",
+            )),
+    )
+    .subcommand(
+        Command::new("edit")
+            .about("Change a bundle's MCP server: from flags when given, else in $EDITOR")
+            .arg(one("ref", "<bundle>#mcp/<name>"))
+            .arg(named(
+                "command",
+                "Command that launches a stdio server (empty clears it)",
+            ))
+            .arg(each(
+                "arg",
+                "Command argument (repeatable; replaces the list)",
+            ))
+            .arg(each(
+                "env",
+                "Environment variable as NAME=value (repeatable; replaces the map)",
+            ))
+            .arg(named(
+                "url",
+                "Endpoint of a remote server, http or https (empty clears it)",
+            ))
+            .arg(named("notes", "Human-readable notes (empty clears them)"))
+            .arg(named(
+                "installation",
+                "Setup instructions shown to the user (empty clears them)",
+            )),
     )
 }
 
@@ -706,8 +674,8 @@ fn search() -> Command {
                 .action(ArgAction::Append)
                 .help("Filter by tags (comma-separated; matches any)"),
         )
-        .arg(Arg::new("type").long("type").value_name("TYPE").help(
-            "Filter by type: fragment, command, skill, profile, bundle, mcp_server (default: all)",
+        .arg(Arg::new("kind").long("kind").value_name("KIND").help(
+            "Filter by kind: fragment, command, skill, profile, bundle, mcp_server (default: all)",
         ))
         .arg(
             Arg::new("local")
@@ -734,9 +702,10 @@ fn many(name: &'static str, short: char, help: &'static str) -> Arg {
 
 fn context() -> Command {
     noun("context", "Assemble context")
-        .subcommand(Command::new("refresh").about(
-            "Forget what the daemon has seen of the library and observe it now (a DRAFT, step 10c)",
-        ))
+        .subcommand(
+            Command::new("refresh")
+                .about("Forget what the daemon has seen of the library and observe it now"),
+        )
         .subcommand(
             Command::new("assemble")
                 .about("Assemble the context of a profile set, fragments and tags")
@@ -769,19 +738,18 @@ fn run() -> Command {
                 .help("Drive this engine instead of the agent's"),
         )
         .arg(
-            Arg::new("prompt")
-                .long("prompt")
-                .value_name("PROMPT")
-                .help("Prompt to send to the AI (alternative to positional args)"),
-        )
-        .arg(
             Arg::new("command")
-                .short('r')
                 .long("command")
                 .value_name("NAME")
                 .help("Run a saved command by name"),
         )
-        .arg(many("fragment", 'f', "Context fragment(s) to include (can be repeated)"))
+        .arg(
+            Arg::new("fragment")
+                .long("fragment")
+                .value_delimiter(',')
+                .action(ArgAction::Append)
+                .help("Context fragment(s) to include (can be repeated)"),
+        )
         .arg(many("tag", 't', "Include fragments with this tag (can be repeated)"))
         .arg(
             Arg::new("profile")
@@ -795,7 +763,7 @@ fn run() -> Command {
             Arg::new("agent")
                 .long("agent")
                 .value_name("NAME")
-                .help("Run a named local agent binding (excludes -p/-f/-t)"),
+                .help("Run a named local agent binding (excludes --profile, --fragment and --tag)"),
         )
         .arg(
             Arg::new("workspace")
@@ -807,7 +775,7 @@ fn run() -> Command {
             Arg::new("no-context")
                 .long("no-context")
                 .action(ArgAction::SetTrue)
-                .help("Hand the engine no context and no MCP server (its hooks stay); excludes -p/-f/-t"),
+                .help("Hand the engine no context and no MCP server (its hooks stay); excludes --profile, --fragment and --tag"),
         )
         .arg(
             Arg::new("title")

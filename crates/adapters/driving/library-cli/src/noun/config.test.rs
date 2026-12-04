@@ -54,7 +54,7 @@ mod write {
 
     // config.feature
     #[test]
-    fn test_config_create_and_edit() {
+    fn test_config_edit() {
         let (library, mem) = Setup::default().fixture();
         assert!(refused_code(&library, &["config", "edit"], TEXT).contains("config-missing"));
         assert!(mem.edits().is_empty(), "no editor before a config");
@@ -74,9 +74,6 @@ mod write {
                 .unwrap(),
             "schema_version: 9\n# mended\n"
         );
-        let (library, _) = Setup::default().fixture();
-        let said = text(&library, &["config", "create", "--engine", "mock"]);
-        assert!(said.starts_with("Wrote "), "{said}");
     }
 }
 

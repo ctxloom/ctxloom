@@ -31,6 +31,24 @@ Feature: session remove — the one destroyer, and a removed session is gone
     # new: Rust's own Background, stating the Given each scenario shares.
     Given an initialized ctxloom project
 
+  Rule: With no session named, remove sweeps by an age
+
+    # new: cli-ux-review F2 (accepted): `session sweep` was the same destroy by
+    # rule. `session remove --older-than <age>` is that sweep, `--all` takes
+    # every project's, and with neither a session nor an age the configured
+    # `session_purge_age` is the age; none configured, nothing is purged.
+    Scenario: With no age configured, a bare remove reports and purges nothing
+      Given an initialized ctxloom project
+      When I run "ctxloom session remove --format text"
+      Then the command succeeds
+      And the output contains "purges are held"
+
+    Scenario: session sweep is no verb
+      Given an initialized ctxloom project
+      When I run "ctxloom session sweep"
+      Then the command fails
+      And the output contains "unknown command"
+
   Rule: Remove reports first, and with --yes the session is gone
 
     Scenario: Remove reports before it destroys

@@ -169,3 +169,17 @@ fn a_pass_reads_only_what_the_streams_gained_since_the_last() {
     );
     assert!(reports.seen(&at).closed);
 }
+
+// A stream is the one its id names: an id that is no UUID names none, and is
+// refused rather than followed or written as the nil UUID's stream.
+#[test]
+fn a_stream_id_that_is_no_uuid_has_no_cover() {
+    for id in ["not a uuid", "", "00000000-0000-0000-0000-000000000000"] {
+        assert!(super::cover(runs::RUN_DOMAIN, id).is_err(), "{id:?}");
+    }
+    assert!(super::cover(
+        sessions::SESSION_DOMAIN,
+        "0195f0a4-7b1e-7000-8000-000000000001"
+    )
+    .is_ok());
+}

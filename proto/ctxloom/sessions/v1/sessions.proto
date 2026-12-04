@@ -5,7 +5,7 @@ syntax = "proto3";
 // store. The harp is only its name. Go's session sidecar
 // (`~/.ctxloom/sessions/<harp>/session.yaml`) is folded here event by
 // event: the mint, the engine binding and its rotations, keep and adopt.
-// A harp never changes (S42); `session rename` sets the title (S55), and
+// A harp never changes (S42); `session title` sets the title (S55), and
 // the harp-changing RenameSession, RenamedTo, SessionLive, HarpTooLong and
 // LockEvidence are gone (hard migrate, owner 2026-11-12 slice 2). Lineage, the lifeline and grants
 // arrive with the slices that need them (S5 to S10).
@@ -19,7 +19,7 @@ import "io/angzarr/v1/options.proto";
 // The session, folded from its events. Derived values (its summary, its
 // state now) are computed when read, never stored: the summary is the first
 // prompt of its transcript, and the state is `Liveness`'s. Its title is the
-// one `session rename` set (S55).
+// one `session title` set (S55).
 message SessionState {
   option (io.angzarr.v1.component) = {
     component_name: "session"
@@ -76,11 +76,11 @@ message SessionState {
   // not closed.
   optional SessionRef closed_by = 44;
   repeated Child children = 25;
-  // The free-text title `session rename` sets (S55); empty when none is.
+  // The free-text title `session title` sets (S55); empty when none is.
   string title = 26;
-  // The workspace axis it was minted on (`SessionMinted.workspace`); absent:
-  // none was recorded, read as `none`.
-  optional string workspace = 27;
+  // The workspace axis it was minted on (`SessionMinted.workspace`): `none`
+  // or `worktree`.
+  string workspace = 27;
   // The terminal wake's outstanding nonce; empty when none is.
   string wake_outstanding = 28;
   // The nonce of the last wake, when it was disarmed unanswered and no
@@ -131,6 +131,12 @@ message SessionState {
   // The runtime axis it was minted on (`SessionMinted.runtime`); empty: none
   // was recorded. Every incarnation owed records it.
   string runtime = 43;
+  // When each re-host of the session was recorded (`IncarnationOwed` with
+  // reason `rehost`), oldest first: what the re-host budget counts.
+  repeated google.protobuf.Timestamp rehosted_at = 45;
+  // When the last incarnation ended (the loss a re-host answers); absent
+  // until one has. The budget's hour ends here.
+  optional google.protobuf.Timestamp incarnation_lost_at = 46;
 }
 
 // What a titler failure says about trying again.
@@ -381,9 +387,9 @@ message SessionMinted {
   optional SessionRef owner = 9;
   // The workspace axis the session was minted on (`none`, `worktree`; a
   // session trait, owner ruling 2026-11-12): a resume works in the same
-  // place. Absent on a session from before it was recorded, which reads as
-  // `none`.
-  optional string workspace = 10;
+  // place. Never empty: a stream from before the axis was recorded is read
+  // through `sessions::upcast` as `none`.
+  string workspace = 10;
   // The launch title (`MintSession.title`).
   optional string title = 11;
   // The runtime axis the session was minted on (`MintSession.runtime`).
@@ -523,11 +529,11 @@ message ResumeSession {
 // incarnation once the run its last incarnation had was lost (a killed
 // daemon's child, ended `orphaned` by the next start's sweep), so the
 // daemon starts it again resuming its engine's own session. Keyed
-// `rehost:<session>:<n+1>`, so a second daemon's is a DUPLICATE. The
-// evidence, `recent_rehosts`, is the daemon's count of this session's
-// `IncarnationOwed{reason: rehost}` recorded in the hour before the loss it
-// answers, by their recorded instants (decide reads no clock); at
-// `REHOST_BUDGET` (60) or more it is refused, and the child stays ended. A
+// `rehost:<session>:<n+1>`, so a second daemon's is a DUPLICATE. The session
+// decides the budget on its own history: the `IncarnationOwed{reason: rehost}`
+// it folded, by their recorded instants, in the hour before the loss it
+// answers (decide reads no clock); at `REHOST_BUDGET` (60) or more it is
+// refused, and the child stays ended. A
 // drain's hand-over (`cause: drain`, s4-Q5) is not counted and never
 // refused for the budget. Refused, too, for a stream holding no session, a
 // closed one, one whose incarnation is still open, and one whose engine
@@ -543,9 +549,7 @@ message RehostSession {
     refuses: "ctxloom.sessions.v1.RehostBudgetSpent"
   };
 
-  // How many times the session was re-hosted in the hour before the loss
-  // this re-host answers.
-  uint32 recent_rehosts = 1;
+  reserved 1;
   // Why it is re-hosted: `rehost` (empty: the same), after its host was
   // lost; `drain`, handed over by a draining daemon (not counted);
   // `restart`, a restart owed (`RestartOwed`, Stage 2a; not counted).

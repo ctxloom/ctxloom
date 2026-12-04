@@ -77,7 +77,7 @@ fn test_context_assemble_on_demand_ends_with_the_index_of_what_it_held_back() {
     }
 }
 
-// The index tells the agent to run `ctxloom fragment show <name>` for each
+// The index tells the agent to run `ctxloom bundle fragment show <name>` for each
 // name it chose (owner ruling of 2026-11-12): each name it gives is one that
 // command shows.
 #[test]
@@ -87,7 +87,7 @@ fn test_each_name_in_the_index_is_one_fragment_show_shows() {
     ran.succeeds();
     let context = ran.json()["context"].as_str().unwrap().to_string();
     assert!(
-        context.contains("`ctxloom fragment show <name>`"),
+        context.contains("`ctxloom bundle fragment show <name>`"),
         "{context}"
     );
     let names: Vec<&str> = context
@@ -97,7 +97,7 @@ fn test_each_name_in_the_index_is_one_fragment_show_shows() {
         .collect();
     assert_eq!(names, ["ctxloom+local:demo#fragments/golang"], "{context}");
     for name in names {
-        let shown = project.run(&["fragment", "show", name]);
+        let shown = project.run(&["bundle", "fragment", "show", name]);
         shown.succeeds();
         assert!(shown.stdout.contains("GO-RULES-BODY"), "{}", shown.said());
     }

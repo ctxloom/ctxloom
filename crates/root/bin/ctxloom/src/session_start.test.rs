@@ -52,7 +52,7 @@ fn test_the_session_start_hook_is_silent_once_an_agent_exists() {
             "default",
             "--engine",
             "claude-code",
-            "--profiles",
+            "--profile",
             "dev",
         ])
         .succeeds();

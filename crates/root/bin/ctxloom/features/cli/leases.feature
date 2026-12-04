@@ -39,6 +39,7 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
       Given the lease of a run lasts 3 seconds
       And an interactive session "amber-swift-owl" whose assistant is running on its terminal
       And the session's run records a lease taken by its frontend
+      And the session's run records its runner started
       When the session's frontend is frozen, its file locks still held
       Then within 30 seconds the session's run is ended for runner loss, its detail saying the lease expired
       And the run's stream records no lease released

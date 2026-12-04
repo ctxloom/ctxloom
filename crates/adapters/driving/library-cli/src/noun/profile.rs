@@ -47,7 +47,7 @@ pub(crate) fn write(
 ) -> Result<Option<Exit>, Failure> {
     let code = match verb {
         "create" => create(cx, sub, out, err)?,
-        "modify" | "edit" if verb == "modify" || patch_asked(sub) => modify(cx, sub, out, err)?,
+        "edit" if patch_asked(sub) => modify(cx, sub, out, err)?,
         "edit" => edit_in_editor(cx, sub, out, err)?,
         "export" => export(cx, sub, out, err)?,
         "import" => import(cx, sub, out, err)?,
@@ -77,9 +77,8 @@ fn create(
         profile_id: text_arg(sub, "name"),
         profile: Some(v1::Profile {
             description: text_arg(sub, "description"),
-            parents: many(sub, "parent"),
-            // `--include`, and the vocabulary's `--add-bundle`, in that order.
-            bundles: [many(sub, "include"), many(sub, "add-bundle")].concat(),
+            parents: many(sub, "add-parent"),
+            bundles: many(sub, "add-bundle"),
             skills: many(sub, "add-skill"),
             ..<v1::Profile as Default>::default()
         }),
@@ -127,7 +126,7 @@ fn text_unless_asked<'a>(cx: &'a Context<'a>) -> Context<'a> {
     })
 }
 
-/// `profile modify|edit <name> <flags>`: the daemon's `UpdateProfile` as a
+/// `profile edit|edit <name> <flags>`: the daemon's `UpdateProfile` as a
 /// patch (step 10b U3), one call: its lists as given, `description` named
 /// by its mask (a mask sent even when it names none, so nothing given is
 /// a patch of nothing, never the editor).
@@ -144,6 +143,8 @@ fn modify(
         profile.description = description;
         paths.push("description".to_string());
     }
+    let masked = Masked::of(sub, "mask")?;
+    let unmasked = Masked::of(sub, "unmask")?;
     let request = v1::UpdateProfileRequest {
         profile: Some(profile),
         update_mask: Some(daemon_proto::google::protobuf::FieldMask { paths }),
@@ -151,10 +152,10 @@ fn modify(
         remove_parents: many(sub, "remove-parent"),
         add_bundles: many(sub, "add-bundle"),
         remove_bundles: many(sub, "remove-bundle"),
-        exclude_fragments: many(sub, "exclude-fragment"),
-        include_fragments: many(sub, "include-fragment"),
-        exclude_mcp_servers: many(sub, "exclude-mcp"),
-        include_mcp_servers: many(sub, "include-mcp"),
+        exclude_fragments: masked.fragments,
+        include_fragments: unmasked.fragments,
+        exclude_mcp_servers: masked.mcp_servers,
+        include_mcp_servers: unmasked.mcp_servers,
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::UpdateProfileRequest::default()
     };
@@ -241,7 +242,7 @@ fn export(
     let name = text_arg(sub, "name");
     let outcome = cx
         .library
-        .profile_export(&cx.flags, &name, &text_arg(sub, "dest"));
+        .profile_export(&cx.flags, &name, &text_arg(sub, "to"));
     catalog::answer(
         cx,
         outcome,
@@ -348,6 +349,37 @@ pub(crate) fn imported(
     }
 }
 
+/// What `--mask` or `--unmask` named, by the kind of each ref
+/// (`<bundle>#fragments/<name>`, `<bundle>#mcp/<name>`): the names the
+/// profile's withheld lists carry.
+#[derive(Default)]
+struct Masked {
+    fragments: Vec<String>,
+    mcp_servers: Vec<String>,
+}
+
+impl Masked {
+    fn of(sub: &ArgMatches, flag: &str) -> Result<Masked, Failure> {
+        let mut masked = Masked::default();
+        for reference in many(sub, flag) {
+            let named = reference
+                .split_once('#')
+                .and_then(|(_, path)| path.split_once('/'))
+                .filter(|(_, name)| !name.is_empty() && !name.contains('/'));
+            match named {
+                Some(("fragments", name)) => masked.fragments.push(name.to_string()),
+                Some(("mcp", name)) => masked.mcp_servers.push(name.to_string()),
+                _ => {
+                    return Err(
+                        AppError::from(WriteError::MaskReference { got: reference }).into_failure()
+                    )
+                }
+            }
+        }
+        Ok(masked)
+    }
+}
+
 /// Whether `profile edit` was given a flag to patch with (else it opens the
 /// editor).
 fn patch_asked(sub: &ArgMatches) -> bool {
@@ -357,10 +389,8 @@ fn patch_asked(sub: &ArgMatches) -> bool {
         "remove-parent",
         "add-bundle",
         "remove-bundle",
-        "exclude-fragment",
-        "include-fragment",
-        "exclude-mcp",
-        "include-mcp",
+        "mask",
+        "unmask",
     ]
     .iter()
     .any(|name| sub.value_source(name) == Some(clap::parser::ValueSource::CommandLine))

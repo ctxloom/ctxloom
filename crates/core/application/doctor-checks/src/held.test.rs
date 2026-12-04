@@ -1,11 +1,11 @@
-//! `HELD-FACTS-h1` (s4-Q14, H4): what doctor says of this home's holds.
+//! `held-facts` (s4-Q14, H4): what doctor says of this home's holds.
 
 use daemon_proto::google::protobuf::Timestamp;
 use run_ports::{HoldError, HoldSummary};
 use sessions::SessionName;
 
 use crate::checks::Status;
-use crate::held::{held_facts, MARKER, STALE_AFTER_SECONDS};
+use crate::held::{held_facts, CHECK, STALE_AFTER_SECONDS};
 
 const OWN: &str = "v0.4.0-abc1234";
 // 2026-11-15T00:00:00Z.
@@ -36,7 +36,7 @@ fn hold(name: &str, facts: u64, stamps: &[&str], ago: i64) -> HoldSummary {
 #[test]
 fn nothing_held_is_ok() {
     let row = held_facts(&Ok(Vec::new()), OWN, NOW);
-    assert_eq!(row.marker, MARKER);
+    assert_eq!(row.check, CHECK);
     assert_eq!(row.status, Status::Ok);
     assert!(row.detail.contains("no fact is held"), "{}", row.detail);
     assert!(row.remedy.is_empty());

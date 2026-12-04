@@ -133,6 +133,28 @@ fn a_configurations_refusals_are_the_daemons() {
             value: "soon".to_string(),
         }))
     );
+    let bad_id = Any::from_msg(&v1::RequestIdInvalid {
+        request_id: "r-1".to_string(),
+    })
+    .unwrap();
+    assert_eq!(
+        rejection_of(&bad_id),
+        Some(Rejection::Api(ApiRejection::RequestIdInvalid {
+            request_id: "r-1".to_string(),
+        })),
+        "a request id that is no UUID is refused under its own code, as the caller wrote it"
+    );
+    let bad_stream = Any::from_msg(&v1::StreamIdInvalid {
+        id: "s-1".to_string(),
+    })
+    .unwrap();
+    assert_eq!(
+        rejection_of(&bad_stream),
+        Some(Rejection::Api(ApiRejection::StreamIdInvalid {
+            id: "s-1".to_string(),
+        })),
+        "a session, run or ask id that is no UUID is refused under its own code, not as a request id"
+    );
     let unreadable = Any::from_msg(&v1::ConfigUnreadable {
         root: "/work/calm".to_string(),
         detail: "it does not parse".to_string(),
@@ -195,6 +217,32 @@ fn a_refused_removal_names_its_session() {
     assert_eq!(rejection_of(&kept("")), removal("amber-swift-owl"));
 }
 
+// A refused request id says which id it refused, under its own code.
+#[test]
+fn a_refused_request_id_displays_its_code_and_the_id() {
+    let refused = ApiRejection::RequestIdInvalid {
+        request_id: "r-1".to_string(),
+    };
+    assert_eq!(refused.code(), "daemon-api-contract-request-id-invalid");
+    assert_eq!(
+        refused.to_string(),
+        "daemon-api-contract-request-id-invalid request_id=r-1"
+    );
+}
+
+// A refused stream id says which id it refused, under its own code.
+#[test]
+fn a_refused_stream_id_displays_its_code_and_the_id() {
+    let refused = ApiRejection::StreamIdInvalid {
+        id: "s-1".to_string(),
+    };
+    assert_eq!(refused.code(), "daemon-api-contract-stream-id-invalid");
+    assert_eq!(
+        refused.to_string(),
+        "daemon-api-contract-stream-id-invalid id=s-1"
+    );
+}
+
 // Each diagnostic displays as its code and its args.
 #[test]
 fn the_diagnostics_display_their_code_and_args() {
@@ -221,9 +269,9 @@ fn the_diagnostics_display_their_code_and_args() {
         ),
         (
             ApiRejection::SessionNotFound {
-                name: "s".to_string(),
+                name: "projects/p/sessions/s".to_string(),
             },
-            "daemon-api-contract-session-not-found name=s",
+            "daemon-api-contract-session-not-found harp=s",
         ),
         (
             ApiRejection::ProjectNotFound {
@@ -294,6 +342,27 @@ fn the_diagnostics_display_their_code_and_args() {
     assert_eq!(
         said(&keeps),
         "isolation-application-keeps-session harp=amber spared=1 skipped=2"
+    );
+}
+
+// A missing session is said by its harp, read from the resource name the
+// daemon holds it under (`SessionName`). A name that is not a session's is
+// said whole: its last segment is not a harp, and naming it as one misleads.
+#[test]
+fn test_a_missing_session_names_its_harp_only_when_the_name_is_a_session_name() {
+    let said = |name: &str| {
+        ApiRejection::SessionNotFound {
+            name: name.to_string(),
+        }
+        .to_string()
+    };
+    assert_eq!(
+        said("projects/p/sessions/amber-swift-owl"),
+        "daemon-api-contract-session-not-found harp=amber-swift-owl"
+    );
+    assert_eq!(
+        said("projects/p/transcripts/amber-swift-owl"),
+        "daemon-api-contract-session-not-found harp=projects/p/transcripts/amber-swift-owl"
     );
 }
 

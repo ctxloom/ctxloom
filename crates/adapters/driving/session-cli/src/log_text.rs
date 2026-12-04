@@ -252,6 +252,17 @@ fn tool_text(
             )
         }
     };
+    // The input's text, where the call recorded it: the history kept, each
+    // line indented under the call.
+    let first = if tool.input.is_empty() {
+        first
+    } else {
+        tool.input
+            .lines()
+            .fold(format!("{first}\n  input:"), |said, line| {
+                format!("{said}\n    {line}")
+            })
+    };
     // The first lines of its result, each a line of the log of its own.
     data("result")
         .map(|result| {

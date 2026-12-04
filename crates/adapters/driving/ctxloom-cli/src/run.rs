@@ -73,6 +73,13 @@ fn answer(
         .subcommand_name()
         .filter(|name| names.iter().any(|n| n == name))
     {
+        // A bare group that has no verb to run prints its usage, whatever
+        // global flag came with it: clap's own help-when-empty fires only
+        // for a line with no argument at all.
+        if let Some(usage) = bare_group_usage(command, matches) {
+            let _ = write!(out, "{usage}");
+            return Exit::OK;
+        }
         return extended(noun, matches, args, context, catalog, services, out, err);
     }
     let Ok(cli) = Cli::from_arg_matches(matches) else {
@@ -82,7 +89,6 @@ fn answer(
         Ok(format) => format,
         Err(e) => return report(&e, asked_format(args, context), catalog, err),
     };
-    let _ = cli.globals.verbose;
     let answered = match cli.command {
         Some(Verb::Version) => version(context, format, out),
         Some(Verb::Completion(args)) => {
@@ -96,6 +102,25 @@ fn answer(
         Ok(()) => Exit::OK,
         Err(e) => report(&e, format, catalog, err),
     }
+}
+
+/// The usage of the group `matches` names, when it names a group and no verb
+/// of it, and the group has no default verb to run (it asks for its help when
+/// bare: see [`crate::shaped`]).
+fn bare_group_usage(root: &Command, matches: &clap::ArgMatches) -> Option<String> {
+    let mut at = root;
+    let mut path = Vec::new();
+    let mut current = matches;
+    while let Some((name, below)) = current.subcommand() {
+        at = at.find_subcommand(name)?;
+        path.push(name.to_string());
+        current = below;
+    }
+    if !at.is_arg_required_else_help_set() || at.get_subcommands().next().is_none() {
+        return None;
+    }
+    let mut group = at.clone().bin_name(format!("{PROG} {}", path.join(" ")));
+    Some(group.render_help().to_string())
 }
 
 /// Run a command an extension owns.

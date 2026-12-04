@@ -103,11 +103,7 @@ pub(crate) const JSON_EXPLICIT: How = JSON;
 #[test]
 fn test_the_text_only_verbs_refuse_json_and_write_nothing() {
     let (library, mem) = world();
-    for line in [
-        vec!["config", "create"],
-        vec!["config", "edit"],
-        vec!["agent", "default"],
-    ] {
+    for line in [vec!["config", "edit"], vec!["agent", "default"]] {
         let before = mem.writes();
         let refused = refused_code(&library, &line, JSON);
         assert!(
@@ -132,7 +128,7 @@ fn test_profile_create_and_agent_default_answer_json_off_a_terminal() {
     let (library, _) = world();
     let created = run_on(
         &library,
-        &["profile", "create", "base", "-i", "demo"],
+        &["profile", "create", "base", "--add-bundle", "demo"],
         DERIVED,
     );
     assert_eq!(created.code(), 16, "{}", created.err);

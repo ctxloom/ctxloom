@@ -22,7 +22,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" stops publishing bundle "demo"
       When Alice pulls after upstream deleted the bundle:
@@ -50,7 +50,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" becomes unreachable
       When Alice pulls while the remote is unreachable:
@@ -60,7 +60,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Then the output contains "could not be reached"
       And the output does not contain "no longer published"
       And the file ".ctxloom/lock.yaml" contains "//bundles/demo"
-      When I run "ctxloom materialize dev --target out --backend claude-code"
+      When I run "ctxloom project materialize dev --to out --engine claude-code"
       Then the file "out/CLAUDE.md" contains "Demo fragment content."
 
     # The lockfile surviving is not enough on its own: a pull that pruned the
@@ -72,7 +72,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" becomes unreachable
       And I run "ctxloom deps pull"
@@ -91,7 +91,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
       And I run "ctxloom remote create gone file:///nonexistent/nonexistent-ctxloom-remote --forge git"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And the project already has the file ".ctxloom/content/bundles/v2/project/profiles/orphan.yaml":
         """
         parents:
@@ -113,7 +113,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" becomes unreachable
       When Alice checks for updates while the remote is unreachable:
@@ -127,7 +127,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" becomes unreachable
       When Alice upgrades while the remote is unreachable:
@@ -149,7 +149,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And a ctxloom daemon is serving for this home
       And a git that records each call is first on the PATH of the next command alone
       When I run "ctxloom deps pull"
@@ -162,7 +162,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       When I run "ctxloom deps pull"
       And I run "ctxloom test library-events --format json"
       Then the output reports "events[verb=deps pull].type" as "ChangeIntended"
@@ -185,16 +185,16 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
-      And I run "ctxloom materialize dev --target before --backend claude-code"
+      And I run "ctxloom project materialize dev --to before --engine claude-code"
       Then the file "before/CLAUDE.md" contains "Demo fragment content."
       When the remote "origin" changes fragment "demo-frag" to "MARKER-BRAVO-second-edition"
       And Alice advances the pin to the revised content:
         """
         ctxloom deps upgrade --yes
         """
-      And I run "ctxloom materialize dev --target after --backend claude-code"
+      And I run "ctxloom project materialize dev --to after --engine claude-code"
       Then the command succeeds
       And the file "after/CLAUDE.md" contains "MARKER-BRAVO-second-edition"
       And the file "after/CLAUDE.md" does not contain "Demo fragment content."
@@ -206,14 +206,14 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Given an initialized ctxloom project
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
-      And I run "ctxloom profile create dev --include origin/demo"
+      And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
       And the remote "origin" changes fragment "demo-frag" to "MARKER-STALE-CHECKOUT-current"
       And I run "ctxloom deps upgrade --yes"
       And the remote "origin"'s cached clone is forced back to its first commit
       When Alice materializes after the local checkout went stale:
         """
-        ctxloom materialize dev --target out --backend claude-code
+        ctxloom project materialize dev --to out --engine claude-code
         """
       Then the command succeeds
       And the file "out/CLAUDE.md" contains "MARKER-STALE-CHECKOUT-current"

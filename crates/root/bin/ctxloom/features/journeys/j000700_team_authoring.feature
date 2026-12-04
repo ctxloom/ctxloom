@@ -50,9 +50,9 @@ Feature: A team's standards, authored once in a repository of their own, reach e
     When Carol authors the team's standards in "team-standards":
       """
       ctxloom bundle create standards -d "How the team works"
-      ctxloom fragment create standards#fragments/house-style
-      ctxloom command create standards#commands/conventional-commits
-      ctxloom skill create standards#skills/review-checklist -d "Reviews a change against the team's checklist"
+      ctxloom bundle fragment create standards#fragments/house-style
+      ctxloom bundle command create standards#commands/conventional-commits
+      ctxloom bundle skill create standards#skills/review-checklist -d "Reviews a change against the team's checklist"
       """
     And she pushes "team-standards"
     Then Carol sees the house-style fragment, the conventional-commits command and the review-checklist skill in the "standards" bundle
@@ -108,7 +108,7 @@ Feature: A team's standards, authored once in a repository of their own, reach e
     And Bob's session already offers Carol's conventional-commits command
     When Carol edits the command in "team-standards":
       """
-      ctxloom command edit standards#commands/conventional-commits
+      ctxloom bundle command edit standards#commands/conventional-commits
       """
     And she pushes "team-standards"
     And Carol moves the team's project onto the new version:
@@ -133,7 +133,7 @@ Feature: A team's standards, authored once in a repository of their own, reach e
     And Carol has authored a verbose house-style fragment in "team-standards"
     When Carol distills the fragment:
       """
-      ctxloom fragment distill standards#fragments/house-style
+      ctxloom bundle fragment distill standards#fragments/house-style
       """
     And she pushes both forms
     And Bob pulls the project with distilled context enabled

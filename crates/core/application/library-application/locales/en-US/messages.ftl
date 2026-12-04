@@ -40,13 +40,13 @@ library-application-search-remote = search --remote reads the remote registry, w
 library-application-search-remote-fix = search the project's own content with --local
 library-application-agent-not-found = agent "{ $name }" not found
 library-application-launch-no-agent = launch: the named agent is not found: "{ $name }" (agents defined: { $known })
-library-application-launch-no-agent-fix = create it with `ctxloom agent create <name> --profiles <profile>` (`ctxloom profile list` names the profiles)
+library-application-launch-no-agent-fix = create it with `ctxloom agent create <name> --profile <profile>` (`ctxloom profile list` names the profiles)
 library-application-launch-no-project = launch: the named agent is not found: no project here, so no default agent
 library-application-launch-no-project-fix = run `ctxloom init` here to set up a project and its default agent
 library-application-launch-no-default = launch: the named agent is not found: no default agent is set
 library-application-launch-no-default-fix = choose one with `ctxloom agent default <name>` (`ctxloom agent list` names them)
 library-application-launch-no-agents = launch: the named agent is not found: no agents are configured
-library-application-launch-no-agents-fix = create it with `ctxloom agent create <name> --profiles <profile>` (`ctxloom profile list` names the profiles)
+library-application-launch-no-agents-fix = create it with `ctxloom agent create <name> --profile <profile>` (`ctxloom profile list` names the profiles)
 library-application-mcp-not-found = MCP server "{ $name }" not found
 library-application-unknown-engine = unknown engine "{ $engine }"; ctxloom drives: { $known }
 library-application-engine-auth = engines.{ $engine }.auth: { $why }
@@ -114,9 +114,9 @@ library-application-notice-mcp-server-shadowed = the launch carries an MCP serve
 library-application-notice-mcp-server-shadowed-fix = give your server another name in its bundle (mcp/<name>.yaml)
 # Step 8 texts.md §3 (D14): accepted verbatim (owner, 2026-11-16; reviewed before release).
 library-application-notice-prompt-untrusted = This project's own `ctxloom` bundle replaces ctxloom's { $prompt } prompt, but you have not trusted this project, so ctxloom used its built-in { $prompt } prompt.
-library-application-notice-prompt-untrusted-fix = Look at what trusting the project allows with `ctxloom trust`, then say yes to use the project's own prompts.
+library-application-notice-prompt-untrusted-fix = Look at what trusting the project allows with `ctxloom project trust`, then say yes to use the project's own prompts.
 library-application-notice-untrusted-setting = { $path } in { $file } is held back until you trust this project, so this answer is as if it were not set
-library-application-notice-untrusted-setting-fix = see what trusting the project allows with `ctxloom trust`, then say yes; or set it in your home config ({ $home_file })
+library-application-notice-untrusted-setting-fix = see what trusting the project allows with `ctxloom project trust`, then say yes; or set it in your home config ({ $home_file })
 library-application-notice-checkout-left = the session's checkout { $path } (branch { $branch }) was left in place: { $reason }
 library-application-notice-checkout-left-fix = commit or discard its work; the session's next run re-enters it, and `ctxloom session remove` takes it once it is clean
 # A DRAFT wording, the owner's to approve: said once an interactive session's
@@ -130,19 +130,21 @@ library-application-notice-env-unset-fix = set { $reference } in your environmen
 library-application-notice-env-not-passed = env { $variable } was not passed on: ctxloom sets it for the engine
 library-application-notice-env-not-passed-fix = remove the entry; the launch owns this name
 library-application-notice-untrusted-dotenv = the project's .env is held back until you trust this project, so the env entries that read it were left out
-library-application-notice-untrusted-dotenv-fix = see what trusting the project allows with `ctxloom trust`, then say yes
+library-application-notice-untrusted-dotenv-fix = see what trusting the project allows with `ctxloom project trust`, then say yes
 library-application-stale-distilled = the distilled form of the { $kind } { $reference } is stale: it does not match its source as it is now, or records no digest of it, so the original was used
-library-application-stale-distilled-fix = run `ctxloom { $kind } distill { $reference }` to distill it again
+library-application-stale-distilled-fix = run `ctxloom bundle { $kind } distill { $reference }` to distill it again
+library-application-stale-distilled-count = { $count } distilled form(s) are stale, so their originals were used
+library-application-stale-distilled-count-fix = run `ctxloom doctor` to list them
 library-application-notice-root-ignored = CTXLOOM_ROOT={ $root } is not a directory; ignoring it
 
 ## Writes (S2). A refused write has written nothing.
 
 library-application-write-not-wired = this build was composed without the write side's ports
 library-application-write-no-project = no .ctxloom directory configured: there is no project here to write into
-library-application-write-no-project-fix = run `ctxloom config create` here to make one
+library-application-write-no-project-fix = run `ctxloom init` here to make one
 library-application-write-bundle-exists = bundle already exists: { $path }
 library-application-write-builtin-read-only = bundle "{ $bundle }" is built into ctxloom ({ $origin }) and is read-only; a project bundle of its name, in { $dir }, overrides it
-library-application-write-builtin-read-only-fix = copy it into the project and change that copy: ctxloom bundle export { $bundle } { $dir }
+library-application-write-builtin-read-only-fix = copy it into the project and change that copy: ctxloom bundle export { $bundle } --to { $dir }
 library-application-write-bad-bundle-name = invalid bundle name: path traversal not allowed
 library-application-write-item-exists = { $kind } already exists: { $name }
 library-application-write-bad-item-name = { $kind } name "{ $name }" must be a single path segment
@@ -194,19 +196,16 @@ library-application-write-mcp-invalid = mcp "{ $name }": { $detail }
 library-application-write-mcp-edit-empty = aborted: the edited MCP config is empty; bundle "{ $bundle }" was not changed
 library-application-write-mcp-edit-invalid = { $detail }
 library-application-write-mcp-reference = invalid reference format: expected <bundle>#mcp/<name> (got "{ $got }")
+library-application-write-mask-reference = invalid mask: expected <bundle>#fragments/<name> or <bundle>#mcp/<name> (got "{ $got }")
 library-application-write-skill-exists = skill "{ $name }": item already exists
 library-application-write-skill-not-found = skill "{ $name }": item not found
 library-application-write-bad-skill-name = skill name "{ $name }" must be a single path segment
 library-application-write-skill-invalid = skill "{ $name }": { $detail }
 library-application-write-skill-reference = invalid reference format: expected <bundle>#skills/<name> (got "{ $got }")
-library-application-write-config-exists = config already exists: { $path }
-library-application-write-config-missing = no config at { $path } — run 'ctxloom config create' first
+library-application-write-config-missing = no config at { $path } — run 'ctxloom init' first
 library-application-write-config-engine = unknown engine "{ $engine }"; valid engines: { $valid }
 library-application-write-config-corrupt = refusing to write over { $path }: it does not parse as YAML, and saving would replace it with a truncated file — fix or move it first: { $cause }
 library-application-write-config-breaks = the change would leave the config breaking its schema, so nothing was written:{ $violations }
-library-application-write-mcp-bare = ctxloom mcp: there is no stdio MCP server to point a client at — ctxloom's own MCP server is served by the running session's endpoint, and no ctxloom command speaks the protocol
-library-application-write-mcp-bare-fix = list the servers a project registers with `ctxloom mcp server list`
-library-application-write-mcp-bare-json = ctxloom mcp does not answer in json; list the servers a project registers with `ctxloom mcp server list`
 library-application-write-loadout-format = unknown format "{ $format }" (supported: yaml)
 library-application-write-flag-pair = { $flag }: expected NAME=value, got "{ $got }"
 

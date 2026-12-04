@@ -516,7 +516,7 @@ async fn test_a_signal_during_the_turn_asks_the_daemon_to_stop_the_run_once() {
     assert_eq!(stops.len(), 1, "asked once: {stops:?}");
     assert_eq!(stops[0].0, "SIGINT");
     let keyed = sessions::keyed_book(
-        run_cover(RUN),
+        run_cover(RUN).unwrap(),
         &runs::RequestStop {
             reason: "SIGINT".to_string(),
             requester: None,
@@ -656,4 +656,16 @@ fn test_a_stream_cut_between_pages_resumes_after_the_last_complete_one() {
     pages.reconnect();
     assert!(!pages.admit(2), "page 2's one event was taken");
     assert!(pages.admit(3), "what follows is new");
+}
+
+// A stop addresses the run's own stream or none: a run named by something
+// that is no UUID gets no stop sent (it would be recorded on the nil
+// UUID's stream), and the caller is told the stop did not go.
+#[tokio::test]
+async fn a_stop_of_a_run_that_is_no_uuid_is_not_sent_and_says_so() {
+    let fake = Fake::new(Ok(v1::Run::default()), Vec::new());
+    let notice = request_stop(&fake, "projects/calm-otter/runs/not-a-uuid", "SIGINT").await;
+    assert!(notice.is_some(), "the stop was not delivered: say so");
+    assert!(fake.stops.lock().unwrap().is_empty(), "nothing was sent");
+    assert!(run_cover("projects/calm-otter/runs/not-a-uuid").is_err());
 }

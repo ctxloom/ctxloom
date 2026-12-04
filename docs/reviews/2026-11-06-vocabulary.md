@@ -47,7 +47,7 @@ alias, and no spec asserts that a retired name is gone.
 | `create <x> [--field …]` | make a new thing; refuses an existing name and names `edit` | With no content given, opens `$EDITOR` on a template and stores the result (owner ruling). An empty result is refused. |
 | `edit <x> [--field …]` | change a thing: flags patch; no flags opens `$EDITOR` on its document | Replaces `profile modify`, `mcp server set`. Where there is no document, no flags is refused, naming the fields (`session edit`'s behaviour). |
 | `remove <x>` (alias `rm`) | destroy what was authored | One alias rule for every noun (drop `del`). |
-| `purge <harp>` / `purge --older-than <age>` | sessions only: the session is gone, from disk and the listing | Replaces `session remove` and `session sweep` (§8). |
+| `session remove <harp>` / `session remove --older-than <age>` | the session is gone, from disk and the listing | The one session destroyer, built only into the destructive `ctxloom-purge` build; `session purge` exists in no build (§8). |
 | `companion enable <name>` / `companion disable <name>` | a disabled companion stays registered, and its guidance reaches nothing until enabled | Writes the user's home, as `companion add` / `remove` do. |
 | `session pause` / `resume` / `stop <harp>`, `session send <harp> {wake\|steer\|urgent\|interrupt} "<text>"` | control a running session, by harp: hold it, let it go again, end it, send it a message | `agent` stays the definition; a running session is steered on `session`. `send` replaces `ask`; its urgency is a required word (owner ruling S19). |
 | `top [<harp> [--tree]]` | DRAFT: watch what the daemon hosts, live: a table of sessions with the selected one's waiting permission asks (answerable) and log; `<harp>` scopes it to one session, `--tree` to that session and its descendants; `--format json` (the default off a terminal) is a stream of JSON lines, one message each | New (owner ruling). Read-only plus answering asks as the user; not a session control. Not `watch`: a watch is named under the thing it watches (`session transcript watch`), and `top` watches the daemon. `--tag` there names the bundles a session's profiles loaded, `--sort <column>`, `--log <harp>`, `--state` as `session list`. |
@@ -78,7 +78,7 @@ Profiles take `--add-bundle` / `--remove-bundle` and `--add-parent` / `--remove-
 | Flag | Meaning, everywhere | Retired spellings / collisions |
 |---|---|---|
 | `--yes`, `-y` | Apply what the preview showed. Never means anything else. | `deps pull --yes` "also write engine files": give that its own `--materialize` |
-| `--force`, `-f` | Override a named safety refusal (overwrite, unprovable liveness). The refusal names the guard it overrides. Retention has no override: `keep --undo` and time release it. Replaces `--even-if-live` (owner ruling). | `--even-if-live`; `-f` as "fragment" on run and "re-distill" on distill (`distill --again`) |
+| `--force` | Overwrite what is there, and nothing else (`bundle`, `skill` and `profile import`, `bundle move`). Retention has no override: `keep --undo` and time release it. `session remove`'s one override of an unprovable liveness stays `--even-if-live`. | `-f` as "fragment" on run and "re-distill" on distill (`distill --again`), "reinstall" on `deps pull` (`--reinstall`), "write the user-global scope" on `materialize` (`--global`) |
 | `--dry-run` | Do everything except the effect; **writes nothing**, scaffolding included | |
 | `--format json\|text` | Output encoding; `text` is the en-US catalog's rendering | Default: JSON when stdout is not a terminal, text on a terminal (owner ruling) |
 | `--engine <engine>` | Name a program: claude-code, opencode, mock | `--llm`, `--backend`, `--type` |
@@ -123,42 +123,33 @@ check.
   preview is the engine-swap loss report).
 - **Without `--yes` on a TTY:** show the preview, then prompt.
 - **Without `--yes` off a TTY:** show the preview (JSON: `applied:false`, `apply:<exact command>`),
-  change nothing, and exit **4** (owner ruling), so a script that forgot `--yes` does not pass
-  silently.
+  change nothing, and exit 17 under `--detailed-exitcode` (a success that would change something),
+  so a script that forgot `--yes` can tell.
 
-## 7. Exit codes (to be exercised in features)
-Codes 1-3 are D28's, already published in `ctxloom-cli/src/error.rs`. Codes 4-6 are proposed
-extensions.
+## 7. Exit codes
+The codes are rust-support's `exit_code::Exit` bands, and features name the outcome, not the number.
 
 | Code | Meaning |
 |---|---|
-| 0 | succeeded |
-| 1 | failed: the operation was attempted and did not succeed (D28) |
-| 2 | refused before any state was read: unknown verb/flag, bad value, missing argument (clap's default) (D28) |
-| 3 | fatal findings: refused at start (`--degraded` overrides where allowed); doctor's fail row (D28) |
-| 4 | not applied: confirmation required (a preview off a TTY, no `--yes`) (owner ruling) |
-| 5 | succeeded, a side effect degraded (saved but not distilled) |
-| 6 | check found something: `doctor --strict` warnings, `deps check --strict` updates |
+| 0 | succeeded (with `--detailed-exitcode`: 16 for a success that changes nothing, 17 for one that would change something) |
+| 32 | failed: the operation was attempted and did not succeed |
+| 47 | broken: ctxloom itself is at fault |
+| 48 | refused before any state was read: unknown verb or flag, bad value, missing argument |
+| 49 | fatal findings: refused at start (`--degraded` overrides where allowed); doctor's fail row |
 
-Features name the outcome, not the number: `Then it is refused as a usage error`. The step maps
-outcome to code from this one table, so the table is pinned once.
-
-## 8. Session destroyers (owner ruling 2026-11-06)
-**`session purge <harp>`** or **`session purge --older-than <age>`**: the session is gone. Its
+## 8. Session destroyers (owner rulings 98 and 104)
+**`session remove <harp>`** or **`session remove --older-than <age>`**: the session is gone. Its
 index entry, its transcript and its scratch worktrees go, from disk and from `session list`.
+It exists only in the destructive build (`ctxloom-purge`): the default build has no such verb.
+`session purge` exists in no build.
 
-- **Replaces** `session remove` (retired) and `session sweep` (now `--older-than`).
-  `--older-than` replaces `--purge-older-than`; the configured `session_purge_age` stands where
-  no flag is given, and with neither, nothing is purged.
-- **Kept from today:**
-  - previews without `--yes` (exit 4 off a TTY);
-  - refuses a transcript within retention (30 days) or marked keep, with no override;
-  - refuses a session whose lock cannot prove it ended, unless `--force` (replaces
-    `--even-if-live`, owner ruling).
+- **One override:** `--even-if-live` for a session whose lock cannot prove it ended.
+- **Previews** without `--yes`, as §6 says.
+- **Refuses** a transcript within retention (30 days) or marked keep, with no override.
 - **All or nothing:** a session holding anything the human wrote (uncommitted work in a
   worktree, unfiled notes) is refused whole, naming each thing. The output dir (plans, summaries)
   is never touched.
+- **The configured `session_purge_age`** stands where no flag is given.
 - **Single-population purges retired** (owner ruling): `session transcript purge` and
-  `session worktrees purge` are gone. `session worktrees [list]` stays as a read-only listing.
-- **Elsewhere,** `remove` keeps its meaning (delete an authored thing now). `purge` means "gone
-  for good" and is used only for sessions.
+  `session worktrees purge` are gone. `session worktrees` stays as a read-only listing.
+- **Elsewhere,** `remove` keeps its meaning (delete an authored thing now).

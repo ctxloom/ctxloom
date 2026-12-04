@@ -245,3 +245,46 @@ fn the_config_version_refusals_have_samples() {
         );
     }
 }
+
+fn stale(reference: &str) -> Notice {
+    Notice::StaleDistilled {
+        kind: "fragment".to_string(),
+        reference: reference.to_string(),
+    }
+}
+
+fn codes(notices: &[Notice]) -> Vec<String> {
+    notices.iter().map(|n| n.code().to_string()).collect()
+}
+
+// Ruling 5 (2026-12-03): a command other than `doctor` says its library's
+// stale distilled forms in one line, a count, never a line each. The other
+// notices are said as they were, in order, ahead of the count.
+#[test]
+fn test_collapse_stale_turns_every_stale_distilled_notice_into_one_count() {
+    let said = Notice::collapse_stale(vec![
+        stale("demo#fragments/a"),
+        Notice::text("something else"),
+        stale("demo#fragments/b"),
+        stale("demo#fragments/c"),
+    ]);
+    assert_eq!(
+        codes(&said),
+        [
+            Notice::text("").code(),
+            "library-application-stale-distilled-count"
+        ]
+    );
+    let count = format!("{:?}", said[1].args());
+    assert!(count.contains('3'), "the count says how many: {count}");
+}
+
+#[test]
+fn test_collapse_stale_leaves_notices_with_none_stale_as_they_were() {
+    let said = Notice::collapse_stale(vec![Notice::text("one"), Notice::text("two")]);
+    assert_eq!(
+        codes(&said),
+        [Notice::text("").code(), Notice::text("").code()]
+    );
+    assert!(Notice::collapse_stale(Vec::new()).is_empty());
+}

@@ -19,10 +19,10 @@
 # .config/nextest.toml's recommended nextest, the justfile's arch-lint rev,
 # cargo_sweep_version and cargo_machete_version),
 # else the version the gates are run with locally (just 1.40.0, cargo-deny
-# 0.20.2, protoc 3.21.12, node 22, ltk at f36e8df of go-final, versionator
-# v0.3.0). versionator (build.rs's version stamp: no versionator, no build)
-# is its release binary by checksum, so no job sets up Go; ltk (Linux only,
-# for selftest's ltk-rules-check.sh) is go-installed on a cache miss only.
+# 0.20.2, protoc 3.21.12, node 22, ltk at f36e8df of go-final). No job
+# installs versionator: build.rs stamps the version from VERSION and git, so
+# a build here proves it needs none. ltk (Linux only, for selftest's
+# ltk-rules-check.sh) is go-installed on a cache miss only.
 #
 # Both flavours (owner ruling 2026-11-26): every test step runs twice, the
 # purge flavour (the full suite) and the plain one (`CTXLOOM_TEST_FLAVOUR=
@@ -79,7 +79,6 @@ jobs:
           tools: just@1.40.0,cargo-nextest@0.9.146,cargo-deny@0.20.2,cargo-sweep@0.8.0,cargo-machete@0.9.1
           targets: x86_64-pc-windows-gnu
       - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
-      - uses: ctxloom/ci/.github/actions/setup-versionator@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
       - uses: ctxloom/ci/.github/actions/setup-ltk@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
       # The opencode plugin's tests run it under node.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -89,7 +88,6 @@ jobs:
         run: |
           just --version; cargo nextest --version; cargo deny --version; cargo-machete --version
           protoc --version; node --version; jq --version; ltk --version
-          command -v versionator
       # The arch-lint binary `just lint-arch` installs at the justfile's
       # arch_lint_rev (`_arch-lint-ready`), outside cargo's target.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -154,13 +152,12 @@ jobs:
         with:
           tools: just@1.40.0,cargo-nextest@0.9.146
       - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
-      - uses: ctxloom/ci/.github/actions/setup-versionator@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
       # The opencode plugin's tests run it under node.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
       - name: Tool versions
-        run: just --version; cargo nextest --version; protoc --version; node --version; jq --version; command -v versionator; echo "nextest profile $NEXTEST_PROFILE"
+        run: just --version; cargo nextest --version; protoc --version; node --version; jq --version; echo "nextest profile $NEXTEST_PROFILE"
       # The purge flavour is `just build`'s (owner ruling 2026-11-27); the plain
       # one, held to no destroy, is built here (`just build-plain`).
       - run: just build
@@ -201,11 +198,10 @@ jobs:
         with:
           tools: just@1.40.0,cargo-nextest@0.9.146
       - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
-      - uses: ctxloom/ci/.github/actions/setup-versionator@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
       # jq: the build's engine and flavour checks and nextest's setup script read
       # cargo's JSON with it (the runner image has it).
       - name: Tool versions
-        run: just --version; cargo nextest --version; protoc --version; jq --version; sh --version | head -n 1; command -v versionator; echo "nextest profile $NEXTEST_PROFILE"
+        run: just --version; cargo nextest --version; protoc --version; jq --version; sh --version | head -n 1; echo "nextest profile $NEXTEST_PROFILE"
       # The purge flavour is `just build`'s (owner ruling 2026-11-27); the plain
       # one, held to no destroy, is built here (`just build-plain`).
       - run: just build

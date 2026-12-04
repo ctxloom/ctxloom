@@ -43,7 +43,7 @@ fn stamped() -> Result<(), String> {
     }
     let text = read(&version)?;
     let commit = run(root, "git", &["rev-parse", "HEAD"])
-        .map_err(|why| format!("`git rev-parse HEAD` failed (no commit yet?): {why}"))?;
+        .map_err(|why| format!("`git rev-parse HEAD` failed: {why}"))?;
     // A tracked file changed, as `git describe --dirty` means it: ctxloom
     // writes untracked files into its own checkout, which must not make every
     // build a dirty one.
@@ -114,7 +114,7 @@ fn run(root: &Path, program: &str, args: &[&str]) -> Result<Vec<u8>, String> {
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("cannot run {program}: {e}"))?;
     if output.status.success() {
         Ok(output.stdout)
     } else {

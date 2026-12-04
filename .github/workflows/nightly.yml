@@ -130,7 +130,6 @@ jobs:
         with:
           tools: just@1.40.0,cargo-nextest@0.9.146
       - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
-      - uses: ctxloom/ci/.github/actions/setup-versionator@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
       - if: runner.os != 'Windows'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -178,7 +177,6 @@ jobs:
           tools: just@1.40.0,cargo-nextest@0.9.146
           cache-key: mutants
       - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
-      - uses: ctxloom/ci/.github/actions/setup-versionator@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
       - uses: ctxloom/ci/.github/actions/setup-cherenkov@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

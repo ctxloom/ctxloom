@@ -25,4 +25,4 @@ test_workspace = false
 # run's, so a test that needs a process of its own to pass can fail the
 # baseline here). A crate with no tests catches nothing: its mutants are
 # `not-called` and count as missed. The checkout's `.git` is there as the
-# throwaway tree has it (the binary's build script stamps with versionator).
+# throwaway tree has it (the binary's build script stamps from VERSION and git).

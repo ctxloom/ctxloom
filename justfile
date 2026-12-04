@@ -342,7 +342,7 @@ install-windows when="":
     esac
 
 # Build the binary that ships (owner ruling 2026-11-12): no test-support,
-# versionator-stamped by build.rs, in `profile`: `release` (the default;
+# stamped by build.rs from VERSION and git, in `profile`: `release` (the default;
 # Cargo.toml's release profile, fat LTO with line tables, which
 # `release-package` splits and strips) or `ci-artifact` (CI's per-push
 # artifact on main: cargo's release defaults, no LTO, unstripped). `flavour`

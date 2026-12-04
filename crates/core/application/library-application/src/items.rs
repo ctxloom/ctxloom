@@ -47,6 +47,15 @@ impl Kind {
         }
     }
 
+    /// What `create` seeds: the kind's own placeholder, so a command is a
+    /// command (front matter naming it) and a fragment a fragment.
+    pub(crate) fn placeholder(self, name: &str) -> String {
+        match self {
+            Kind::Fragment => library::write::item::placeholder_fragment(name),
+            Kind::Command => library::write::item::placeholder_prompt(name),
+        }
+    }
+
     fn item(self) -> ItemKind {
         match self {
             Kind::Fragment => ItemKind::Fragment,

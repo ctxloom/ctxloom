@@ -74,9 +74,11 @@ fn test_create_writes_go_s_placeholder_and_answers_the_manifest_path() {
         .result
         .unwrap();
     assert_eq!(command.kind, "command");
+    // A command seeds a command (front matter naming it, a prompt body), not
+    // the fragment placeholder.
     assert_eq!(
         mem.text("demo", "prompts/go.md").unwrap(),
-        "# go\n\nAdd content here."
+        "---\ndescription: go\n---\nAdd prompt content here."
     );
     assert_eq!(mem.log(), ["apply demo", "apply demo"]);
 }

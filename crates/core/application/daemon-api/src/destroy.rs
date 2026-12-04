@@ -1,5 +1,5 @@
 //! The daemon's destroy (slice 2 step 6, owner 2026-11-12): `DeleteSession`
-//! (`session remove`) and `SweepSessions` (`session sweep`), run INSIDE the
+//! (`session remove`) and `SweepSessions` (`session remove --older-than`), run INSIDE the
 //! daemon, the one owner of the store (T1, ruling 131), so no client opens
 //! the store to destroy a session.
 //!
@@ -952,7 +952,7 @@ impl<E: Edge + 'static> Api<E> {
         Ok(cutoffs)
     }
 
-    /// `SweepSessions` (`session sweep`, a `purge` build's, M5):
+    /// `SweepSessions` (`session remove --older-than`, a `purge` build's, M5):
     /// every session under `parent` by the sweep's table, its purges through
     /// the same removal as `DeleteSession`; the purge age the request's, else
     /// the `session_purge_age` of its project, read from its registered

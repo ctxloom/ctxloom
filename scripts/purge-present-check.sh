@@ -6,7 +6,7 @@
 # subcommand, or whose `session --help` does not name it, or whose `project key
 # import --help` does not name `--replace`. `session purge` exists in no build
 # (owner ruling 98) and `session sweep` was folded into `session remove`
-# (`--older-than`, `--all`): both are held unknown here too.
+# (`--older-than`, `--all`), and `session worktrees purge` was deleted: all three are held unknown here too.
 #
 # A check that cannot probe FAILS: no binary, or one that cannot list its own
 # sessions, is no pass.
@@ -61,3 +61,11 @@ for verb in purge sweep; do
         exit 1
     fi
 done
+# `session worktrees purge` was deleted from every build (owner ruling 2026-12-03).
+rc=0
+said=$(ctxloom session worktrees purge amber-swift-owl --yes --format text 2>&1) || rc=$?
+if [ "$rc" -ne 48 ] || ! grep -qi "unrecognized subcommand\|unknown verb\|did you mean\|unexpected argument" <<< "$said"; then
+    echo "purge build: session worktrees purge is not an unknown verb (exit $rc)"
+    echo "$said"
+    exit 1
+fi

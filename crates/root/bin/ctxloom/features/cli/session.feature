@@ -209,7 +209,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
 
     A session's harp is minted once and never changes (S42), so its name,
     `projects/{project}/sessions/{session}`, never does either (owner S55,
-    2026-11-12). `session rename <harp> <title>` sets the free-text title
+    2026-11-12). `session title <harp> <title>` sets the free-text title
     shown in its place of the first prompt; the harp, the session's
     directory, its lock and its output folder (`<project>/<output.dir>/<harp>`)
     stay where they were. The harp-changing `session edit --name` is gone.

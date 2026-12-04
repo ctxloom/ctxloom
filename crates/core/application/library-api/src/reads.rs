@@ -328,9 +328,10 @@ pub fn get_engine(
     })
 }
 
-/// `ListMcpServers`: every server the catalog's bundles ship, or (an
-/// `mcp_server_id` asked, `mcp server show`) every bundle's server of that
-/// ID, whole.
+/// `ListMcpServers`: every server the project registers, or (an
+/// `mcp_server_id` asked, `bundle mcp-server show`) the server of that ID,
+/// whole: the registered one, or the named bundle's own when the request's
+/// parent names one (`.../bundles/{b}`).
 pub fn list_mcp_servers(
     library: &Library,
     flags: &Flags,
@@ -342,9 +343,11 @@ pub fn list_mcp_servers(
             resources::servers_listed(parent, &list)
         });
     }
-    mapped(library.mcp_show(flags, &request.mcp_server_id), |show| {
-        resources::servers_shown(parent, &show)
-    })
+    let bundle = names::bundle_under(parent, &request.parent).unwrap_or_default();
+    mapped(
+        library.mcp_show(flags, &request.mcp_server_id, &bundle),
+        |show| resources::servers_shown(parent, &show),
+    )
 }
 
 /// `GetMcpServer`: one bundle's server, as `bundle show

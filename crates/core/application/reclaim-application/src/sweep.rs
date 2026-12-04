@@ -1,4 +1,4 @@
-//! `ctxloom session sweep`: every session of a project, turned into a row by
+//! `ctxloom session remove --older-than`: every session of a project, turned into a row by
 //! a fixed table, in order:
 //!
 //! | the session                                   | the row                     |

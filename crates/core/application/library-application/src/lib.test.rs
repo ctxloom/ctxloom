@@ -470,7 +470,7 @@ fn test_the_registered_servers_follow_the_default_agents_profiles_and_their_excl
     assert_eq!(list.servers.len(), 1);
     assert_eq!(list.servers[0].name, "tree-sitter");
     assert_eq!(list.servers[0].source, "ctxloom+local:demo");
-    assert!(library.mcp_show(&plain(), "remote").result.is_err());
+    assert!(library.mcp_show(&plain(), "remote", "").result.is_err());
     // With no default agent there is no scope, so no server.
     let none = ok(setup(&[CONFIG]).library().mcp_list(&plain()));
     assert!(none.servers.is_empty());

@@ -38,7 +38,7 @@ syntax = "proto3";
 // STAMPS on admission, overwriting whatever the client put there.
 //
 //   the CLI verb                          the command               HandleSync waits for
-//   session rename <harp> <title>         sessions.SetSessionTitle  session-index
+//   session title <harp> [TEXT]           sessions.SetSessionTitle  session-index
 //                                         (new with the rework: harps are
 //                                         permanent, S42; RenameSession goes)
 //   session keep <harp> [--undo]          sessions.SetKept          session-index
@@ -203,7 +203,7 @@ service Ctxloom {
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
     option (google.api.method_signature) = "parent";
   }
-  // `session search <words>`: the sessions whose harp or title holds every
+  // `session list <query>`: the sessions whose harp or title holds every
   // word, case-insensitively.
   rpc SearchSessions(SearchSessionsRequest) returns (ListSessionsResponse);
   // `session remove`: its worktrees classified, the whole refused (with its
@@ -212,7 +212,7 @@ service Ctxloom {
   rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse) {
     option (google.api.method_signature) = "name,etag";
   }
-  // `session sweep`: each session by the fixed table, its purges through
+  // `session remove --older-than`: each session by the fixed table, its purges through
   // the same removal as `DeleteSession`. A `purge` build's (M5).
   rpc SweepSessions(SweepSessionsRequest) returns (SweepSessionsResponse);
   // `key export`: a project's seal key written by the DAEMON to a NEW file
@@ -1270,7 +1270,7 @@ message Session {
   uint32 incarnation = 13;
   // The session's etag (AIP-154); not filled yet.
   string etag = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The free-text title `session rename` sets (S42); the harp never changes.
+  // The free-text title `session title` sets (S42); the harp never changes.
   string title = 15;
   // The engine's own session id, once bound.
   string native_session = 16;
@@ -1429,7 +1429,7 @@ message ListSessionsResponse {
   string next_page_token = 80;
 }
 
-// `session search <words>`.
+// `session list <query>`.
 message SearchSessionsRequest {
   // `projects/{project}`, or `projects/-` for every project.
   string parent = 1 [(google.api.field_behavior) = REQUIRED];
@@ -1717,7 +1717,7 @@ message DeleteSessionResponse {
   repeated Notice notices = 92;
 }
 
-// `session sweep [--older-than] [--yes]`.
+// `session remove [--older-than] [--all] [--yes]`.
 message SweepSessionsRequest {
   // `projects/{project}`, or `projects/-` for every project's sessions.
   string parent = 1 [(google.api.field_behavior) = REQUIRED];
@@ -1735,7 +1735,7 @@ message SweepSessionsRequest {
   // one is refused `PlanStale`. Empty with `--yes`: the write is planned and
   // applied in one call.
   string etag = 91 [(google.api.field_behavior) = OPTIONAL];
-  // The report alone (`session sweep` without `--yes`).
+  // The report alone (`session remove` without `--yes`).
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
@@ -1785,7 +1785,7 @@ message SweepCounts {
   uint64 failed = 6;
 }
 
-// What `session sweep` did, or would do.
+// What `session remove --older-than` did, or would do.
 message SweepSessionsResponse {
   // Each removal the sweep planned or applied, its file plan whole.
   repeated DeleteSessionResponse sessions = 1;

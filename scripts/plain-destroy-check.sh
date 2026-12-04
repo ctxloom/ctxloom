@@ -3,7 +3,7 @@
 # rulings 94, 94b, 98): `session remove`, which destroys a session (its
 # stream, its runs' streams, its directory and lock) and, with no session
 # named, sweeps by age, is compiled only under the `purge` feature, and
-# `session purge` and `session sweep` exist in no build. This runs the binary a
+# `session purge`, `session sweep` and `session worktrees purge` exist in no build. This runs the binary a
 # plain `cargo build` made, in a temporary home, and refuses one where any of
 # `session remove`, `session purge` or `session sweep` is anything but clap's
 # unknown subcommand, or whose `session --help` names one.
@@ -71,6 +71,15 @@ for verb in remove purge sweep; do
         exit 1
     fi
 done
+
+# `session worktrees purge` exists in no build (owner ruling 2026-12-03).
+rc=0
+said=$(ctxloom session worktrees purge amber-swift-owl --yes --format text 2>&1) || rc=$?
+if [ "$rc" -ne 48 ] || ! grep -qi "unrecognized subcommand\|unknown verb\|did you mean\|unexpected argument" <<< "$said"; then
+    echo "plain build: session worktrees purge is not an unknown verb (exit $rc)"
+    echo "$said"
+    exit 1
+fi
 
 # `project key import --replace` installs a key over a project's own, so what the old
 # key sealed no longer opens: it is compiled only under `purge`. The plain

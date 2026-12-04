@@ -10,9 +10,9 @@ use hook_sink_grpc::Health;
 
 use super::{
     account_home, clock_offset, daemon_env, daemon_home, declared_harness, instance_lock,
-    own_executable, request_id, tail_of, under_home, wait_for_daemon, wait_of, Died, Patience,
-    Phase, Waited, ACCOUNT_HOME_VARIABLE, CALL_WAIT, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN,
-    DESTROY_WAIT, HOOK_BOUND, SPAWN_WAIT, WAIT_VARIABLE,
+    own_executable, replaced_at_its_path, request_id, tail_of, under_home, wait_for_daemon,
+    wait_of, Died, Patience, Phase, Waited, ACCOUNT_HOME_VARIABLE, CALL_WAIT,
+    CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN, DESTROY_WAIT, HOOK_BOUND, SPAWN_WAIT, WAIT_VARIABLE,
 };
 
 fn vars(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
@@ -1007,4 +1007,23 @@ fn the_format_a_note_follows_is_the_one_the_command_set() {
     assert_eq!(super::noting_in(), presentation::Format::Json);
     super::note_in(presentation::Format::Text);
     assert_eq!(super::noting_in(), presentation::Format::Text);
+}
+
+// A survivor of an install (an older `mcp serve`, a frontend renewing its
+// lease) spawns the daemon from `current_exe()`, which Linux names
+// "<path> (deleted)" once the installer renamed the new binary over it. It
+// must spawn what stands at <path>: the new binary.
+#[test]
+fn test_a_replaced_executable_is_spawned_at_its_path() {
+    let named = std::path::PathBuf::from("/home/u/.local/lib/ctxloom/ctxloom (deleted)");
+    assert_eq!(
+        replaced_at_its_path(named),
+        std::path::PathBuf::from("/home/u/.local/lib/ctxloom/ctxloom")
+    );
+}
+
+#[test]
+fn test_an_executable_that_was_not_replaced_is_spawned_as_it_is() {
+    let kept = std::path::PathBuf::from("/home/u/.local/lib/ctxloom/ctxloom");
+    assert_eq!(replaced_at_its_path(kept.clone()), kept);
 }

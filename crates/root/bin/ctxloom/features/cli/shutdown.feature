@@ -1,7 +1,7 @@
 # world: base
 # NOT ported: nothing; the noun is new (owner, 2026-11-15, OD-62), and Go had no daemon.
 
-Feature: shutdown — stop every running ctxloom of this user, as an installer must before it replaces the binary
+Feature: shutdown — stop every running ctxloom of this user (an install stops only the daemon, with a plain `daemon stop`)
 
   One ctxloom version runs at a time. `ctxloom shutdown` drains the user's
   daemon within a time, then asks what still runs to stop: each live

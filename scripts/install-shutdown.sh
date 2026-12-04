@@ -44,7 +44,7 @@ ctxloom daemon stop --format text | sed 's/^/ok   daemon stop: /'
 rc=${PIPESTATUS[0]}
 if [ "$rc" != 0 ]; then
     echo "FAIL install: the ctxloom daemon (pid $pid) was not stopped (exit $rc, said above); the installed binary is not replaced" >&2
-    echo "  fix: a daemon that hosts children is never stopped by an install: end or hand over what it hosts (\`ctxloom daemon status\` names it), then install again" >&2
+    echo "  fix: a daemon that hosts runs (children or one-shots) is never stopped by an install: end or hand over what it hosts (\`ctxloom daemon status\` names it), then install again" >&2
     exit 1
 fi
 

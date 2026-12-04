@@ -17,7 +17,7 @@ use std::io::{self, Read, Write};
 use clap::ArgMatches;
 use cli_support::{flag, many, one, say_notices};
 use daemon_proto::v1;
-use library_application::Flags;
+use library_application::{Flags, Notice};
 use presentation::{Catalog, Format};
 use serde::Serialize;
 use setup_application::{
@@ -204,7 +204,13 @@ fn hooks(
             &cx.flags,
         )
         .map_err(failed)?;
-    say_notices(&done.notices, PROG, cx.format, cx.catalog, err);
+    say_notices(
+        &Notice::collapse_stale(done.notices),
+        PROG,
+        cx.format,
+        cx.catalog,
+        err,
+    );
     emit(cx, out, &done.value, |w| text::hooks(w, &done.value))?;
     Ok(Exit::OK)
 }
@@ -231,7 +237,13 @@ fn statusline(
         return Ok(Exit::OK);
     }
     let done = cx.setup.set_statusline(!undo, &cx.flags).map_err(failed)?;
-    say_notices(&done.notices, PROG, cx.format, cx.catalog, err);
+    say_notices(
+        &Notice::collapse_stale(done.notices),
+        PROG,
+        cx.format,
+        cx.catalog,
+        err,
+    );
     let state = if done.value { "enabled" } else { "disabled" };
     let doc = StatuslineAnswer {
         status: state,
@@ -286,7 +298,13 @@ fn materialize(
             flags: cx.flags.clone(),
         };
         let done = cx.setup.materialize_diff(&request).map_err(failed)?;
-        say_notices(&done.notices, PROG, cx.format, cx.catalog, err);
+        say_notices(
+            &Notice::collapse_stale(done.notices),
+            PROG,
+            cx.format,
+            cx.catalog,
+            err,
+        );
         emit(cx, out, &done.value, |w| {
             text::materialize_diff(w, &done.value)
         })?;

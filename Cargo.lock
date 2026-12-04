@@ -5859,7 +5859,6 @@ dependencies = [
  "client-args",
  "coded-diagnostic",
  "daemon-proto",
- "library-application",
  "setup-application",
 ]
 

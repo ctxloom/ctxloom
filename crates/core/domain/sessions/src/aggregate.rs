@@ -55,7 +55,10 @@ use crate::{ElicitationAsked, RecordElicitationAsked};
 use crate::{EngineSessionEnded, RecordEngineSessionEnded};
 use crate::{InstructionsLoaded, RecordInstructionsLoaded};
 use crate::{Notified, RecordNotified};
-use crate::{OutboxDraining, OutboxFlushed, RecordOutboxDraining, RecordOutboxFlushed};
+use crate::{
+    OutboxDraining, OutboxFlushed, OutboxNoticeSaid, RecordOutboxDraining, RecordOutboxFlushed,
+    RecordOutboxNoticeSaid,
+};
 use crate::{PromptExpanded, RecordPromptExpanded};
 use crate::{RecordSubagentStarted, SubagentStarted};
 use crate::{RecordSubagentStopped, SubagentStopped};
@@ -974,6 +977,24 @@ impl SessionAggregate {
     ) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
         record(crate::outbox::flushed(&self.session, fact))
+    }
+
+    /// RecordOutboxNoticeSaid: a FACT (the agent was handed the line that its
+    /// outbox is clear), so never refused; recorded on a live session,
+    /// nothing on a stream with none.
+    #[handles_fact(RecordOutboxNoticeSaid)]
+    fn outbox_notice_said(
+        &self,
+        fact: RecordOutboxNoticeSaid,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(crate::outbox::notice_said(&self.session, fact))
+    }
+
+    #[applies(OutboxNoticeSaid)]
+    fn applied_outboxnoticesaid(&mut self, event: OutboxNoticeSaid, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
     }
 
     #[applies(OutboxDraining)]

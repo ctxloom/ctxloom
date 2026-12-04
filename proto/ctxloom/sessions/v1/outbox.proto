@@ -44,6 +44,9 @@ message OutboxState {
   uint32 delivered = 6;
   uint32 duplicate = 7;
   uint32 set_aside = 8;
+  // The `flushed_key` whose clear was said to the agent, or empty: the fold
+  // of `OutboxNoticeSaid`. A clear whose key is not this one is not yet said.
+  string said_key = 9;
 }
 
 // A flush took a held batch and is about to deliver it. Sent live, never
@@ -100,4 +103,25 @@ message OutboxFlushed {
   uint32 remaining = 4;
   optional google.protobuf.Timestamp oldest_remaining = 5;
   string last_key = 6;
+}
+
+// The agent was handed the line that its outbox is clear (rule 6: replay
+// never feeds an LLM). Recorded BEFORE the line is handed, so a hook that
+// dies between the record and the print loses the line, never says it twice;
+// a DUPLICATE answer means it was said. external_id
+// `outbox-said:<session>:<flushed key>`.
+message RecordOutboxNoticeSaid {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.OutboxNoticeSaid"]
+  };
+
+  // The `OutboxFlushed.last_key` of the clear it says.
+  string flushed_key = 1;
+}
+
+message OutboxNoticeSaid {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string flushed_key = 1;
 }

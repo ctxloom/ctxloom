@@ -12,8 +12,8 @@
 use angzarr_embedded::Timestamp;
 
 use crate::{
-    live, OutboxDraining, OutboxFlushed, OutboxPhase, OutboxState, RecordOutboxDraining,
-    RecordOutboxFlushed, SessionEvent, SessionState,
+    live, OutboxDraining, OutboxFlushed, OutboxNoticeSaid, OutboxPhase, OutboxState,
+    RecordOutboxDraining, RecordOutboxFlushed, RecordOutboxNoticeSaid, SessionEvent, SessionState,
 };
 
 /// What a drain's fact records: its event, on a live session.
@@ -35,6 +35,23 @@ pub(crate) fn flushed(held: &SessionState, fact: RecordOutboxFlushed) -> Option<
         remaining: fact.remaining,
         oldest_remaining: fact.oldest_remaining,
         last_key: fact.last_key,
+    })
+}
+
+/// The external id of the fact that the clear flushed under `flushed_key` was
+/// said to `session`'s agent: `outbox-said:<session>:<flushed key>`.
+pub fn outbox_said_key(session: &str, flushed_key: &str) -> String {
+    format!("outbox-said:{session}:{flushed_key}")
+}
+
+/// What a notice-said fact records: its event, on a live session.
+pub(crate) fn notice_said(
+    held: &SessionState,
+    fact: RecordOutboxNoticeSaid,
+) -> Option<OutboxNoticeSaid> {
+    live(held).ok()?;
+    Some(OutboxNoticeSaid {
+        flushed_key: fact.flushed_key,
     })
 }
 
@@ -62,6 +79,12 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
                 recorded_at,
             ));
         }
+        // Which clear was said; an outbox no fact touched has none to say.
+        SessionEvent::OutboxNoticeSaid(said) => {
+            if let Some(outbox) = state.outbox.as_mut() {
+                outbox.said_key.clone_from(&said.flushed_key);
+            }
+        }
         _ => {}
     }
 }
@@ -88,5 +111,6 @@ fn settled(
         delivered,
         duplicate,
         set_aside,
+        said_key: String::new(),
     }
 }

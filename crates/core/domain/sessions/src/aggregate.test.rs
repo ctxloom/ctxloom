@@ -1013,10 +1013,10 @@ fn event_any(page: &angzarr_embedded::v1::EventPage) -> &angzarr_embedded::Any {
 
 use crate::{
     AssistantTextShown, CaptureGapped, Compacted, CompactionPhase, ConversationCleared,
-    OutboxDraining, OutboxFlushed, OutboxPhase, PromptSubmitted, RecordAssistantText,
-    RecordCaptureGap, RecordCompaction, RecordConversationCleared, RecordOutboxDraining,
-    RecordOutboxFlushed, RecordPromptSubmitted, RecordToolCall, RecordTurnEnded, SessionEnded,
-    ToolCallStatus, ToolCalled, TurnEnded,
+    OutboxDraining, OutboxFlushed, OutboxNoticeSaid, OutboxPhase, PromptSubmitted,
+    RecordAssistantText, RecordCaptureGap, RecordCompaction, RecordConversationCleared,
+    RecordOutboxDraining, RecordOutboxFlushed, RecordOutboxNoticeSaid, RecordPromptSubmitted,
+    RecordToolCall, RecordTurnEnded, SessionEnded, ToolCallStatus, ToolCalled, TurnEnded,
 };
 
 fn cleared_fact() -> RecordConversationCleared {
@@ -1214,6 +1214,48 @@ fn outbox_facts_fold_into_the_sessions_outbox_phase() {
     assert_eq!(clear.entries, 0);
     assert_eq!(clear.oldest, None);
     assert_eq!(clear.flushed_key, "k3");
+}
+
+// The agent was handed the line that its outbox is clear: recorded on a live
+// session once (a redelivery is a DUPLICATE: the gate of rule 6), nothing on a
+// stream with no session; the fold keeps WHICH clear was said, and a later
+// flush, being a new clear, is not yet said.
+#[test]
+fn an_outbox_notice_said_is_recorded_once_and_folds_which_clear_was_said() {
+    let said = || RecordOutboxNoticeSaid {
+        flushed_key: "k3".to_string(),
+    };
+    let key = "outbox-said:s:k3";
+    let flushed = |last: &str| RecordOutboxFlushed {
+        delivered: 1,
+        duplicate: 0,
+        set_aside: 0,
+        remaining: 0,
+        oldest_remaining: None,
+        last_key: last.to_string(),
+    };
+    let mut session = Session::minted();
+    session.fact(flushed("k3"), "outbox-flushed:r:k3");
+    assert_eq!(session.state().outbox.unwrap().said_key, "");
+    assert_eq!(
+        session.fact(said(), key),
+        [SessionEvent::OutboxNoticeSaid(OutboxNoticeSaid {
+            flushed_key: "k3".to_string(),
+        })]
+    );
+    assert!(session.fact(said(), key).is_empty(), "said once");
+    let outbox = session.state().outbox.unwrap();
+    assert_eq!(
+        (outbox.flushed_key.as_str(), outbox.said_key.as_str()),
+        ("k3", "k3")
+    );
+    session.fact(flushed("k4"), "outbox-flushed:r:k4");
+    let next = session.state().outbox.unwrap();
+    assert_eq!(
+        (next.flushed_key.as_str(), next.said_key.as_str()),
+        ("k4", "")
+    );
+    assert!(Session::new().fact(said(), key).is_empty());
 }
 
 fn prompt_fact() -> RecordPromptSubmitted {

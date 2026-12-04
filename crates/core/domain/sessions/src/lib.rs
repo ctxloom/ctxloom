@@ -71,6 +71,7 @@ pub use ids::{parse_id, request_id, IdInvalid};
 pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
 pub use names::NameClaimAggregate;
+pub use outbox::outbox_said_key;
 pub use projects::{
     fold_project, removal_refused, ProjectAggregate, ProjectNameAggregate, RemovalStep,
 };
@@ -193,7 +194,9 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         // session.
         SessionEvent::ClearRequested(_) => {}
         // Where its outbox stands: a flusher's draining and flushed facts.
-        SessionEvent::OutboxDraining(_) | SessionEvent::OutboxFlushed(_) => {
+        SessionEvent::OutboxDraining(_)
+        | SessionEvent::OutboxFlushed(_)
+        | SessionEvent::OutboxNoticeSaid(_) => {
             outbox::apply(state, event, recorded_at);
         }
         // The terminal wake's journal, and the messages still pending, so a

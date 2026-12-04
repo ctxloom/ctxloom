@@ -414,3 +414,125 @@ async fn test_a_projector_reads_an_old_inform_as_a_marked_wake_the_hook_offers()
     );
     assert!(read.context.contains("delivery=\"wake\""), "{read:?}");
 }
+
+// ------------------------------------------------ the outbox's clear line
+
+/// The session's outbox flushed to `remaining`, as a flusher's fact says it,
+/// every projection caught up.
+async fn flushed(f: &Fixture, remaining: u32) {
+    let root = sessions::SessionName::parse(&name()).unwrap().root();
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(root),
+        edition: None,
+    };
+    let fact = sessions::RecordOutboxFlushed {
+        delivered: 2,
+        duplicate: 1,
+        set_aside: 0,
+        remaining,
+        oldest_remaining: None,
+        last_key: "k9".to_string(),
+    };
+    f.world
+        .handle(sessions::fact_book(cover, &fact, "outbox-flushed:r:k9"))
+        .await
+        .unwrap();
+    f.catch_up().await;
+    f.catch_up_pending().await;
+}
+
+fn clear_line() -> String {
+    setup_application::outbox_clear_line(2, 1, 0)
+}
+
+/// A tool call's hook: delivers no message.
+fn at_a_tool() -> v1::DeliverHookContextRequest {
+    v1::DeliverHookContextRequest {
+        name: name(),
+        carried_by: "PostToolUse".to_string(),
+        ..v1::DeliverHookContextRequest::default()
+    }
+}
+
+// Q-N6: the agent learns its outbox is clear ONCE, at its next prompt,
+// through the hook context. A hook that carries no message (a tool call's)
+// does not say it, and a prompt after it still does.
+#[tokio::test]
+async fn test_a_clear_outbox_is_said_to_the_agent_once_at_its_next_prompt() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    flushed(&f, 0).await;
+    let tool = f.api.deliver_hook_context(at_a_tool()).await.unwrap();
+    assert!(tool.context.is_empty(), "{tool:?}");
+    let first = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(first.context, clear_line());
+    assert!(first.offered.is_empty(), "no message offered, no wake");
+    f.catch_up().await;
+    let second = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert!(second.context.is_empty(), "said once: {second:?}");
+}
+
+// Only CLEAR is said to the agent: records still held are the user's and the
+// CLI's to know, not a line for the agent.
+#[tokio::test]
+async fn test_a_queued_outbox_says_nothing_to_the_agent() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    flushed(&f, 3).await;
+    let said = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert!(said.context.is_empty(), "{said:?}");
+}
+
+// Rule 6: a restart of the daemon (its index rebuilt from the store, a
+// catch-up that replays every event) never says the clear again: the record
+// of it having been said is on the session's stream.
+#[tokio::test]
+async fn test_a_restart_replaying_the_stream_does_not_say_the_clear_again() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    flushed(&f, 0).await;
+    let first = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(first.context, clear_line());
+    let restarted = f.restarted().await;
+    let replayed = restarted
+        .deliver_hook_context(at_a_prompt(""))
+        .await
+        .unwrap();
+    assert!(
+        replayed.context.is_empty(),
+        "a replay feeds the LLM nothing: {replayed:?}"
+    );
+}
+
+// Rule 6, the gate itself: a second hook that asks while the projection has
+// not folded the first one's record (no catch-up between) is answered
+// DUPLICATE by the stream and hands nothing, so the line is handed once.
+#[tokio::test]
+async fn test_a_stale_projection_cannot_hand_the_clear_line_twice() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    flushed(&f, 0).await;
+    let first = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(first.context, clear_line());
+    let stale = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert!(stale.context.is_empty(), "{stale:?}");
+}
+
+// The line rides with the messages and what the session is owed, and only
+// when the budget holds it: a budget it does not fit leaves it unsaid and
+// unrecorded, to be said at the next prompt.
+#[tokio::test]
+async fn test_a_budget_with_no_room_leaves_the_clear_line_unsaid_and_unrecorded() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    flushed(&f, 0).await;
+    let squeezed = v1::DeliverHookContextRequest {
+        budget: 5,
+        ..at_a_prompt("")
+    };
+    let none = f.api.deliver_hook_context(squeezed).await.unwrap();
+    assert!(none.context.is_empty(), "{none:?}");
+    let later = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(later.context, clear_line(), "still to be said");
+}

@@ -28,9 +28,9 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
 
   A renewal is delivered to the daemon serving or dropped, never held in the
   fact-spool (a held renewal flushed late would extend a lease on stale
-  evidence). With no daemon serving, `ctxloom daemon stop` starts none (the
-  installer runs the new binary's, and a daemon it started would receive old
-  holds), so there is nothing to ask.
+  evidence). With no daemon serving, `ctxloom daemon stop` starts none (a
+  daemon it started would be the running binary's and receive old holds), so
+  there is nothing to ask.
 
   Rule: A run whose holder stopped renewing is ended by its lease's alarm
 

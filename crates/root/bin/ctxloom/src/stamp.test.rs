@@ -2,22 +2,30 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
-const CLEAN: &str = "v|abc1234|20261111000000|";
+const TIME: &str = "20261111043015";
+
+fn clean(version: &str, tags: &str) -> Result<Stamp, String> {
+    compose(version, "abc1234", TIME, false, tags)
+}
+
+fn dirty(version: &str, tags: &str) -> Result<Stamp, String> {
+    compose(version, "abc1234", TIME, true, tags)
+}
 
 #[test]
 fn test_a_clean_untagged_tree_is_the_version_and_the_short_hash() {
-    let stamp = compose("0.1.0", "v|abc1234|20261111043015|", "").unwrap();
+    let stamp = clean("0.1.0", "").unwrap();
     assert_eq!(stamp.text, "v0.1.0-abc1234");
     assert!(!stamp.dirty);
 }
 
 #[test]
 fn test_a_clean_tree_at_the_versions_tag_is_the_bare_version() {
-    let stamp = compose("0.1.0", "v|abc1234|20261111043015|", "v0.1.0\n").unwrap();
+    let stamp = clean("0.1.0", "v0.1.0\n").unwrap();
     assert_eq!(stamp.text, "v0.1.0");
     assert!(!stamp.dirty);
     // Other tags on the commit do not matter; this one does.
-    let stamp = compose("0.1.0", CLEAN, "nightly\nv0.1.0\nv0.0.9\n").unwrap();
+    let stamp = clean("0.1.0", "nightly\nv0.1.0\nv0.0.9\n").unwrap();
     assert_eq!(stamp.text, "v0.1.0");
 }
 
@@ -30,83 +38,84 @@ fn test_a_tag_that_is_not_the_versions_does_not_make_a_release() {
         "xv0.1.0\n",
         "v0.1.00\n",
     ] {
-        let stamp = compose("0.1.0", CLEAN, tags).unwrap();
+        let stamp = clean("0.1.0", tags).unwrap();
         assert_eq!(stamp.text, "v0.1.0-abc1234", "{tags:?}");
     }
 }
 
 #[test]
 fn test_a_dirty_tree_is_the_hash_then_the_build_time_and_no_dirty_word() {
-    let stamp = compose("0.1.0", "v|abc1234|20261111043015|dirty", "").unwrap();
+    let stamp = dirty("0.1.0", "").unwrap();
     assert_eq!(stamp.text, "v0.1.0-abc1234-20261111T043015");
     assert!(stamp.dirty);
 }
 
 #[test]
 fn test_a_dirty_tree_at_the_tag_is_still_dirty() {
-    let stamp = compose("0.1.0", "v|abc1234|20261111043015|dirty", "v0.1.0\n").unwrap();
+    let stamp = dirty("0.1.0", "v0.1.0\n").unwrap();
     assert_eq!(stamp.text, "v0.1.0-abc1234-20261111T043015");
     assert!(stamp.dirty);
 }
 
 #[test]
 fn test_a_pre_release_stays_between_the_version_and_the_hash() {
-    let clean = compose("1.2.3-pre1", "v|0f0f0f0|20261111043015|", "").unwrap();
-    assert_eq!(clean.text, "v1.2.3-pre1-0f0f0f0");
-    let dirty = compose("1.2.3-rc.1", "v|0f0f0f0|20261111043015|dirty", "").unwrap();
-    assert_eq!(dirty.text, "v1.2.3-rc.1-0f0f0f0-20261111T043015");
-    let tagged = compose("1.2.3-rc.1", "v|0f0f0f0|20261111043015|", "v1.2.3-rc.1").unwrap();
+    let c = compose("1.2.3-pre1", "0f0f0f0", TIME, false, "").unwrap();
+    assert_eq!(c.text, "v1.2.3-pre1-0f0f0f0");
+    let d = compose("1.2.3-rc.1", "0f0f0f0", TIME, true, "").unwrap();
+    assert_eq!(d.text, "v1.2.3-rc.1-0f0f0f0-20261111T043015");
+    let tagged = compose("1.2.3-rc.1", "0f0f0f0", TIME, false, "v1.2.3-rc.1").unwrap();
     assert_eq!(tagged.text, "v1.2.3-rc.1");
 }
 
 #[test]
-fn test_the_versionator_lines_are_trimmed() {
-    let stamp = compose(" 0.1.0\n", "v|abc1234|20261111043015|\n", "").unwrap();
+fn test_the_version_files_text_is_trimmed() {
+    let stamp = clean(" 0.1.0\n", "").unwrap();
     assert_eq!(stamp.text, "v0.1.0-abc1234");
 }
 
 #[test]
 fn test_a_build_time_not_fourteen_digits_is_refused() {
     for time in ["2026111104301", "202611110430155", "2026111104301x", ""] {
-        let fields = format!("v|abc1234|{time}|dirty");
-        let refused = compose("0.1.0", &fields, "").unwrap_err();
-        assert!(refused.contains(&fields), "{refused}");
-        assert!(refused.contains("versionator"), "{refused}");
+        let refused = compose("0.1.0", "abc1234", time, true, "").unwrap_err();
+        assert!(refused.contains(&format!("`{time}`")), "{refused}");
     }
-}
-
-#[test]
-fn test_a_clean_tree_needs_no_build_time_but_a_garbled_one_is_refused() {
-    assert!(compose("0.1.0", "v|abc1234|garbage|", "").is_err());
-}
-
-#[test]
-fn test_fields_not_four_are_refused() {
-    for fields in [
-        "v|abc1234|20261111043015",
-        "v|abc1234|20261111043015||x",
-        "",
-    ] {
-        let refused = compose("0.1.0", fields, "").unwrap_err();
-        assert!(refused.contains("4 fields"), "{refused}");
-    }
-}
-
-#[test]
-fn test_a_dirty_word_not_dirty_or_empty_is_refused() {
-    let refused = compose("0.1.0", "v|abc1234|20261111043015|clean", "").unwrap_err();
-    assert!(refused.contains("clean"), "{refused}");
 }
 
 #[test]
 fn test_a_composed_stamp_not_of_the_shape_is_refused() {
-    // No commit (an unborn branch): versionator gives no hash.
-    let refused = compose("0.1.0", "v||20261111043015|", "").unwrap_err();
+    // No commit (an unborn branch): there is no hash.
+    let refused = compose("0.1.0", "", TIME, false, "").unwrap_err();
     assert!(refused.contains("v0.1.0-"), "{refused}");
-    assert!(refused.contains(INSTALL), "{refused}");
-    assert!(compose("0.1.0", "|abc1234|20261111043015|", "").is_err());
-    assert!(compose("0.1", CLEAN, "").is_err());
-    assert!(compose("0.1.0+build.5", CLEAN, "").is_err());
+    assert!(refused.contains("no commit"), "{refused}");
+    assert!(compose("0.1", "abc1234", TIME, false, "").is_err());
+    assert!(compose("0.1.0+build.5", "abc1234", TIME, false, "").is_err());
+}
+
+#[test]
+fn test_the_short_hash_is_the_first_seven_hex_digits_of_the_commit() {
+    let full = "ca0574969f3c1f0e5b0f1d6a0c2d6a52b3f5f6a7\n";
+    assert_eq!(short_hash(full), "ca05749");
+    assert_eq!(short_hash("abc"), "abc");
+    assert_eq!(short_hash(""), "");
+}
+
+#[test]
+fn test_a_unix_time_is_utc_year_to_second() {
+    assert_eq!(utc_compact(0), "19700101000000");
+    // 2026-11-11 04:30:15 UTC.
+    assert_eq!(utc_compact(1_794_371_415), "20261111043015");
+    // A leap day, and the second before the next day.
+    assert_eq!(utc_compact(951_782_400), "20000229000000");
+    assert_eq!(utc_compact(951_868_799), "20000229235959");
+    // The turn of a non-leap century is not a leap year.
+    assert_eq!(utc_compact(4_107_542_400), "21000301000000");
+}
+
+#[test]
+fn test_a_stamp_needs_no_versionator() {
+    // The build reads VERSION and git itself; no message tells anyone to install a tool.
+    let refused = compose("0.1", "abc1234", TIME, false, "").unwrap_err();
+    assert!(!refused.contains("versionator"), "{refused}");
 }
 
 #[test]
@@ -155,31 +164,9 @@ fn test_the_shape_refuses_what_is_not_a_stamp() {
 }
 
 #[test]
-fn test_the_missing_versionator_message_names_it_and_its_install() {
-    let said = versionator_unavailable("No such file or directory (os error 2)");
-    assert!(said.contains("versionator"), "{said}");
-    assert!(said.contains(INSTALL), "{said}");
-    assert!(
-        said.contains("No such file or directory (os error 2)"),
-        "{said}"
-    );
-    assert!(INSTALL.contains("go install github.com/benjaminabbitt/versionator@v0.3.0"));
-}
-
-#[test]
-fn test_a_failed_versionator_names_its_arguments_status_and_stderr() {
-    let said = versionator_failed(&["output", "version"], "exit status: 1", "  boom\n");
-    assert!(said.contains("versionator output version"), "{said}");
-    assert!(said.contains("exit status: 1"), "{said}");
-    assert!(said.contains("boom"), "{said}");
-    assert!(said.contains(INSTALL), "{said}");
-}
-
-#[test]
 fn test_a_missing_version_file_is_named() {
     let said = no_version_file(Path::new("/repo/VERSION"));
     assert!(said.contains("/repo/VERSION"), "{said}");
-    assert!(said.contains("versionator"), "{said}");
 }
 
 #[test]

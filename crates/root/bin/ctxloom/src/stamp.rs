@@ -5,27 +5,18 @@
 //!   `v<MAJOR.MINOR.PATCH[-pre]>`, no hash, no time;
 //! - an untagged CLEAN tree: that, then `-<short hash>`, so clean builds of
 //!   one commit are the same binary and cache;
-//! - a DIRTY tree (a TRACKED file changed; `.versionator.yaml` sets
-//!   `dirty.ignoreUntracked`): that, then `-<YYYYMMDDTHHMMSS>`, the build's
-//!   UTC time, so the builds before a commit are told apart. There is no
+//! - a DIRTY tree (a TRACKED file changed; untracked files do not count):
+//!   that, then `-<YYYYMMDDTHHMMSS>`, the build's UTC time, so the builds before a commit are told apart. There is no
 //!   `-dirty` word: the time says it.
 //!
-//! The build script (`build.rs`) runs versionator and composes the stamp
-//! here; the program checks it with [`valid`] before it runs anything.
+//! The build script (`build.rs`) reads VERSION and git, with no tool beyond
+//! git itself, and composes the stamp here; the program checks it with
+//! [`valid`] before it runs anything.
 //! Comparisons of versions read the `MAJOR.MINOR.PATCH[-pre]` alone
 //! (`run_ports::newer`), which holds the same grammar. The file is std
 //! alone, because the build script includes it too.
 
 use std::path::{Path, PathBuf};
-
-/// How to install versionator, said whenever the build cannot run it.
-pub const INSTALL: &str =
-    "install it with `go install github.com/benjaminabbitt/versionator@v0.3.0` \
-     (or from its repository, github.com/benjaminabbitt/versionator) and put it on PATH";
-
-/// What the build asks versionator for besides the version itself: the
-/// prefix, the short hash, the build's UTC time and whether the tree is dirty.
-pub const FIELDS_TEMPLATE: &str = "{{Prefix}}|{{ShortHash}}|{{BuildDateTimeCompact}}|{{Dirty}}";
 
 /// A composed stamp, and whether the tree it names was dirty.
 #[derive(Debug, PartialEq, Eq)]
@@ -34,29 +25,20 @@ pub struct Stamp {
     pub dirty: bool,
 }
 
-/// The stamp of `semver` (`versionator output version`), `fields`
-/// ([`FIELDS_TEMPLATE`] rendered) and `tags` (`git tag --points-at HEAD`, a
-/// tag a line), or why there is none. versionator names no tag, only how far
-/// HEAD is from the last one, so the release's tag is looked for among `tags`.
-pub fn compose(semver: &str, fields: &str, tags: &str) -> Result<Stamp, String> {
-    let (semver, fields) = (semver.trim(), fields.trim());
-    let parts: Vec<&str> = fields.split('|').collect();
-    let [prefix, hash, time, dirty] = parts[..] else {
-        return Err(format!(
-            "versionator's fields `{fields}` are not the 4 fields of `{FIELDS_TEMPLATE}`"
-        ));
-    };
-    let dirty = match dirty {
-        "" => false,
-        "dirty" => true,
-        other => {
-            return Err(format!(
-                "versionator said the tree is `{other}`, neither `dirty` nor nothing"
-            ))
-        }
-    };
-    let time = build_time(time, fields)?;
-    let release = format!("{prefix}{semver}");
+/// The stamp of `version` (the VERSION file's text), `hash` ([`short_hash`] of
+/// HEAD), `time` (the build's [`utc_compact`]), whether the tracked tree is
+/// `dirty`, and `tags` (`git tag --points-at HEAD`, a tag a line), or why
+/// there is none. The release's tag is looked for among `tags`.
+pub fn compose(
+    version: &str,
+    hash: &str,
+    time: &str,
+    dirty: bool,
+    tags: &str,
+) -> Result<Stamp, String> {
+    let version = version.trim();
+    let time = build_time(time)?;
+    let release = format!("v{version}");
     let text = if dirty {
         format!("{release}-{hash}-{time}")
     } else if tags.lines().any(|tag| tag.trim() == release) {
@@ -68,18 +50,46 @@ pub fn compose(semver: &str, fields: &str, tags: &str) -> Result<Stamp, String> 
         return Err(format!(
             "the version stamp `{text}` is not of the shape \
              v<MAJOR.MINOR.PATCH[-pre]>[-<short hash>[-<YYYYMMDDTHHMMSS>]] \
-             (no hash: no commit yet, or a versionator older than v0.3.0, \
-             which finds none in a git worktree; {INSTALL})"
+             (no hash: no commit yet in this git checkout)"
         ));
     }
     Ok(Stamp { text, dirty })
 }
 
+/// The first seven characters of `commit` (`git rev-parse HEAD`): the short
+/// hash of the stamp, fixed at seven so a clean build of one commit is one
+/// stamp whatever the repository's abbreviation length.
+pub fn short_hash(commit: &str) -> String {
+    commit.trim().chars().take(7).collect()
+}
+
+/// `unix_secs` (seconds since the epoch) as UTC `YYYYMMDDHHMMSS`.
+pub fn utc_compact(unix_secs: u64) -> String {
+    let (days, rest) = (unix_secs / 86_400, unix_secs % 86_400);
+    // Howard Hinnant's civil-from-days, over 0000-03-01-based eras.
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let day_of_era = z % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    let (hour, minute, second) = (rest / 3_600, rest % 3_600 / 60, rest % 60);
+    format!("{year:04}{month:02}{day:02}{hour:02}{minute:02}{second:02}")
+}
+
 /// `YYYYMMDDHHMMSS` as `YYYYMMDDTHHMMSS`.
-fn build_time(compact: &str, fields: &str) -> Result<String, String> {
+fn build_time(compact: &str) -> Result<String, String> {
     if compact.len() != 14 || !digits(compact) {
         return Err(format!(
-            "versionator's build time in `{fields}` is not 14 digits (YYYYMMDDHHMMSS)"
+            "the build time `{compact}` is not 14 digits (YYYYMMDDHHMMSS)"
         ));
     }
     Ok(format!("{}T{}", &compact[..8], &compact[8..]))
@@ -137,25 +147,10 @@ fn is_version(text: &str) -> bool {
         })
 }
 
-/// Why the build cannot run versionator at all.
-pub fn versionator_unavailable(why: &str) -> String {
-    format!("ctxloom's version stamp needs versionator, which could not be run ({why}): {INSTALL}")
-}
-
-/// Why versionator, run with `args`, did not answer.
-pub fn versionator_failed(args: &[&str], status: &str, stderr: &str) -> String {
-    format!(
-        "`versionator {}` failed ({status}): {}; ctxloom's version stamp needs it: {INSTALL}",
-        args.join(" "),
-        stderr.trim()
-    )
-}
-
-/// Why there is no version to stamp: the VERSION file is missing (and
-/// versionator would write one rather than say so).
+/// Why there is no version to stamp: the VERSION file is missing.
 pub fn no_version_file(path: &Path) -> String {
     format!(
-        "{} is missing: ctxloom's version stamp is versionator's reading of it",
+        "{} is missing: ctxloom's version stamp is its VERSION file's text",
         path.display()
     )
 }

@@ -11,7 +11,9 @@ Feature: daemon stop — ask the user's daemon to stop, or to drain within a tim
   asks the daemon, says when the drain ends, and returns. It waits for no
   frontend, no drain and no exit, and it flushes nothing: held facts are
   delivered by their session's next hook, by every command on its way in,
-  and by a starting daemon. Nothing is killed.
+  and by a starting daemon. Nothing is killed. An install asks only the
+  daemon, a plain `ctxloom daemon stop`, which ends no frontend
+  (`scripts/install-shutdown.sh`).
 
     ctxloom daemon stop [<duration> | now | --drain | --even-if-live]
 

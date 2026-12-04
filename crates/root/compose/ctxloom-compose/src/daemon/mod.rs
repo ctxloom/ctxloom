@@ -546,7 +546,8 @@ pub struct Reach<'a> {
     stamp: String,
     /// Whether this reach never ends what a daemon hosts (OD-3: a session's
     /// MCP server's calls): an idle daemon of an older version is asked to
-    /// stop, and any other of another stamp refuses the call.
+    /// stop, a newer one is used, and any other of another stamp refuses the
+    /// call.
     never_stops: bool,
     /// Whether reaching the daemon delivers the home's holds first, once a
     /// process (s4-Q14, H3): every command's but the `daemon` noun's own,
@@ -627,8 +628,9 @@ impl<'a> Reach<'a> {
 
     /// This reach as a session's call makes it (OD-3,
     /// [`daemon_api_client::reconcile_session`]): an idle daemon of an older
-    /// version stopped and replaced by this binary's, any other daemon of
-    /// another stamp a typed mismatch, and nothing a daemon hosts ended.
+    /// version stopped and replaced by this binary's, a NEWER daemon used as
+    /// it is (it admits this older session's MCP server), any other daemon
+    /// of another stamp a typed mismatch, and nothing a daemon hosts ended.
     pub fn never_stopping(self) -> Reach<'a> {
         Reach {
             never_stops: true,
@@ -689,8 +691,8 @@ impl Daemons for Reach<'_> {
         if let Some(found) = serving_here(self.wiring, &files).map_err(declined)? {
             // Its answers' warnings heard (OD-55).
             let api = self.client(&found);
-            // OD-3: a session's call stops an idle older daemon, and is
-            // refused by any other of another stamp.
+            // OD-3: a session's call stops an idle older daemon, is served
+            // by a newer one, and is refused by any other of another stamp.
             let reconciled = if self.never_stops {
                 daemon_api_client::reconcile_session(&api, &self.stamp, &found.stamp).await
             } else {
@@ -1353,7 +1355,23 @@ pub fn own_executable() -> Option<PathBuf> {
     if harness_declared() {
         return None;
     }
-    std::env::current_exe().ok()
+    std::env::current_exe().ok().map(replaced_at_its_path)
+}
+
+/// The path an executable a reinstall replaced is at. Linux names a running
+/// program whose file was renamed over `<path> (deleted)`; a survivor that
+/// spawns the daemon from that name finds no file. What now stands at `<path>`
+/// is the new binary, which is what is to be spawned.
+pub fn replaced_at_its_path(exe: PathBuf) -> PathBuf {
+    // The kernel's own suffix (proc(5), /proc/<pid>/exe), not a message. No
+    // other OS names a path so; a path of no UTF-8 is left as it is.
+    match exe
+        .to_str()
+        .and_then(|path| path.strip_suffix(" (deleted)"))
+    {
+        Some(path) => PathBuf::from(path),
+        None => exe,
+    }
 }
 
 /// Whether this process is a declared test harness: only a `test-support`
@@ -1491,9 +1509,9 @@ fn spawn_daemon(
         ));
     }
     // A test's stamp is the daemon its client starts (M3's skew on demand):
-    // the daemon admits only a client of its own version (owner,
-    // 2026-11-18), so the daemon a client of a test's version starts is of
-    // that version too.
+    // the daemon admits a client of its own version (owner, 2026-11-18; a
+    // session's MCP server of an older one besides), so the daemon a client
+    // of a test's version starts is of that version too.
     #[cfg(feature = "test-support")]
     if let Some(stamp) = env.non_empty(STAMP_VARIABLE) {
         kept.push((STAMP_VARIABLE.into(), stamp.to_os_string()));

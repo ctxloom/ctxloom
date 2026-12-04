@@ -212,7 +212,8 @@ macro_rules! library_writes {
 /// of a need, and which client it is). Implemented for every top-level
 /// message of the package, generated from the protos: `CALLER` says whether
 /// the message has the field. The daemon's edge admits a request that
-/// carries it only from a client of its own version.
+/// carries it from a client of its own version, or a session's MCP server
+/// of an older one (`daemon-api`'s `admit`).
 pub trait Carries {
     /// Whether the message has a `caller` field.
     const CALLER: bool;

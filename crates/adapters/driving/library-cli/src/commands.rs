@@ -738,12 +738,6 @@ fn run() -> Command {
                 .help("Drive this engine instead of the agent's"),
         )
         .arg(
-            Arg::new("prompt")
-                .long("prompt")
-                .value_name("PROMPT")
-                .help("Prompt to send to the AI (alternative to positional args)"),
-        )
-        .arg(
             Arg::new("command")
                 .long("command")
                 .value_name("NAME")

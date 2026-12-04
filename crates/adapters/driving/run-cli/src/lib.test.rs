@@ -14,7 +14,6 @@ use super::{is_one_shot, run, session, with_one_shot, Call, Exit};
 fn library_run() -> Command {
     Command::new("run")
         .arg(Arg::new("prompt_words").num_args(0..))
-        .arg(Arg::new("prompt").long("prompt"))
         .arg(Arg::new("command").short('r').long("command"))
         .arg(Arg::new("agent").long("agent"))
         .arg(Arg::new("profile").short('p').long("profile"))
@@ -207,18 +206,6 @@ fn the_reply_as_json_names_the_session_that_made_it() {
             "answer": "THE-REPLY",
         })
     );
-}
-
-#[test]
-fn the_flag_and_the_words_both_give_a_prompt_and_the_flag_wins() {
-    let mut service = Double::answering("A");
-    go(
-        &["--one-shot", "--prompt", "from the flag", "from", "words"],
-        Some(Format::Text),
-        None,
-        &mut service,
-    );
-    assert_eq!(service.asked[0].1.run.prompt, "from the flag");
 }
 
 #[test]

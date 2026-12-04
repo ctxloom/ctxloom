@@ -18,10 +18,7 @@ pub(crate) fn read(
     if !flag(sub, "dry-run") {
         return Err(AppError::RunNeedsDryRun.into_failure());
     }
-    let mut prompt = text_arg(sub, "prompt");
-    if prompt.is_empty() {
-        prompt = many(sub, "prompt_words").join(" ");
-    }
+    let prompt = many(sub, "prompt_words").join(" ");
     let profile = text_arg(sub, "profile");
     let request = v1::CreateRunRequest {
         mode: v1::run::Mode::Terminal as i32,

@@ -34,30 +34,30 @@ Feature: skill — authoring an Agent Skill package, curating it, and shipping i
 
     Scenario Outline: Removing a skill drops its on-disk directory
       Given Alice's project has a directory-form bundle "vault"
-      And I run "ctxloom skill create vault reviewer -d SKILL-MARKER-reviewer-9f3c21"
-      When I run "ctxloom skill remove vault#skills/reviewer <flags>"
+      And I run "ctxloom bundle skill create vault reviewer -d SKILL-MARKER-reviewer-9f3c21"
+      When I run "ctxloom bundle skill remove vault#skills/reviewer <flags>"
       Then the command succeeds
       And the output reports "applied" as "<reports nothing removed>"
       And the output reports "apply_command" as "<names the apply command>"
-      When I run "ctxloom skill list"
+      When I run "ctxloom bundle skill list"
       Then the skill list output includes "reviewer" from bundle "vault"
-      When I run "ctxloom skill remove vault#skills/reviewer --yes"
+      When I run "ctxloom bundle skill remove vault#skills/reviewer --yes"
       Then the command succeeds
       And the output reports "skill.name" as "projects/{project}/bundles/vault/skills/reviewer"
       And the file ".ctxloom/content/bundles/v2/vault/skills/reviewer" does not exist
-      When I run "ctxloom skill list"
+      When I run "ctxloom bundle skill list"
       Then the output does not contain "reviewer"
 
     @json-default
     Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
       | flags         | reports nothing removed | names the apply command                          |
-      |               | false                   | ctxloom skill remove vault#skills/reviewer --yes |
-      | --format json | false                   | ctxloom skill remove vault#skills/reviewer --yes |
-      | --format text | Nothing was removed     | ctxloom skill remove vault#skills/reviewer --yes |
+      |               | false                   | ctxloom bundle skill remove vault#skills/reviewer --yes |
+      | --format json | false                   | ctxloom bundle skill remove vault#skills/reviewer --yes |
+      | --format text | Nothing was removed     | ctxloom bundle skill remove vault#skills/reviewer --yes |
 
     Scenario: Removing a skill nobody created is refused, not silently reported as done
       Given Alice's project has a directory-form bundle "vault"
-      When I run "ctxloom skill remove vault#skills/never-created --yes"
+      When I run "ctxloom bundle skill remove vault#skills/never-created --yes"
       Then the command fails
 
   Rule: A profile exports only the skills it curates
@@ -67,8 +67,8 @@ Feature: skill — authoring an Agent Skill package, curating it, and shipping i
 
     Scenario: Profile skill curation exports only the curated skill, not the bundle's other one
       Given Alice's project has a directory-form bundle "vault"
-      And I run "ctxloom skill create vault reviewer -d SKILL-MARKER-reviewer-9f3c21"
-      And I run "ctxloom skill create vault planner -d SKILL-MARKER-planner-1a2b3c"
+      And I run "ctxloom bundle skill create vault reviewer -d SKILL-MARKER-reviewer-9f3c21"
+      And I run "ctxloom bundle skill create vault planner -d SKILL-MARKER-planner-1a2b3c"
       And a profile "studio" with bundle "vault"
       And profile "studio" curates skill "vault#skills/reviewer"
       When I run "ctxloom project materialize studio --to out-curated --engine claude-code"
@@ -82,11 +82,11 @@ Feature: skill — authoring an Agent Skill package, curating it, and shipping i
 
     Scenario: A skill's files survive export and import byte-for-byte
       Given Alice's project has a directory-form bundle "vault"
-      And I run "ctxloom skill create vault reviewer -d SKILL-MARKER-reviewer-9f3c21"
+      And I run "ctxloom bundle skill create vault reviewer -d SKILL-MARKER-reviewer-9f3c21"
       And Alice adds an executable scripts/run.sh carrying the marker "SCRIPT-MARKER-reviewer-2b7e40" to the skill "vault#skills/reviewer"
       And a directory-form bundle "landed" exists
-      When I run "ctxloom skill export vault#skills/reviewer --to reviewer.zip"
-      And I run "ctxloom skill import reviewer.zip --bundle landed --format json"
+      When I run "ctxloom bundle skill export vault#skills/reviewer --to reviewer.zip"
+      And I run "ctxloom bundle skill import reviewer.zip --bundle landed --format json"
       Then the command succeeds
       And the imported files under "landed#skills/reviewer" match the originally-authored "vault#skills/reviewer", byte for byte
 

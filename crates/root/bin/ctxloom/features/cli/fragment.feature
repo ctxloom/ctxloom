@@ -43,12 +43,12 @@ Feature: fragment — reusable context units, and the engine surface each one re
       And a bundle "demo" exists
       When Alice adds a fragment to the team's shared guidance:
         """
-        ctxloom fragment create demo testing
+        ctxloom bundle fragment create demo testing
         """
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/fragments/testing.md" exists
       And the file ".ctxloom/content/bundles/v2/demo/fragments/testing.md" contains "Add content here."
-      When I run "ctxloom fragment list"
+      When I run "ctxloom bundle fragment list"
       Then the output contains "testing"
 
   Rule: A fragment is findable by name
@@ -71,7 +71,7 @@ Feature: fragment — reusable context units, and the engine surface each one re
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
-      When I run "ctxloom fragment remove demo#fragments/testing <flags>"
+      When I run "ctxloom bundle fragment remove demo#fragments/testing <flags>"
       Then the command succeeds
       And the output reports "applied" as "<reports nothing removed>"
       And the output reports "apply_command" as "<names the apply command>"
@@ -80,9 +80,9 @@ Feature: fragment — reusable context units, and the engine surface each one re
     @json-default
     Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
       | flags         | reports nothing removed | names the apply command |
-      |               | false                   | ctxloom fragment remove demo#fragments/testing --yes |
-      | --format json | false                   | ctxloom fragment remove demo#fragments/testing --yes |
-      | --format text | Nothing was removed     | ctxloom fragment remove demo#fragments/testing --yes |
+      |               | false                   | ctxloom bundle fragment remove demo#fragments/testing --yes |
+      | --format json | false                   | ctxloom bundle fragment remove demo#fragments/testing --yes |
+      | --format text | Nothing was removed     | ctxloom bundle fragment remove demo#fragments/testing --yes |
 
 
     # Both halves are asserted on payload, separately: a remove that only
@@ -95,11 +95,11 @@ Feature: fragment — reusable context units, and the engine surface each one re
       And a fragment "testing" in bundle "demo" exists
       When Alice removes it:
         """
-        ctxloom fragment remove demo#fragments/testing --yes
+        ctxloom bundle fragment remove demo#fragments/testing --yes
         """
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/fragments/testing.md" does not exist
-      When I run "ctxloom fragment list"
+      When I run "ctxloom bundle fragment list"
       Then the output does not contain "testing"
 
   Rule: A fragment authored once reaches every engine's own native context surface

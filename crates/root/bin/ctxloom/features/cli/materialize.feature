@@ -31,7 +31,7 @@ Feature: materialize — the profiles' surfaces written at rest, any subset of t
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And a fragment "testing" in bundle "demo" exists
-      And I run "ctxloom skill create demo reviewer -d SKILL-MARKER-reviewer"
+      And I run "ctxloom bundle skill create demo reviewer -d SKILL-MARKER-reviewer"
       And a profile "dev" with bundle "demo"
       When I run "ctxloom project materialize dev --to out --engine mock"
       Then the command succeeds

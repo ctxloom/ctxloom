@@ -506,7 +506,7 @@ pub fn stale_distilled(stale: &[String]) -> Check {
             "stale distilled forms (their originals are used instead): {}",
             stale.join(", ")
         ),
-        "run `ctxloom fragment distill <ref>` (or `ctxloom command distill <ref>`) for each, or `ctxloom bundle distill <bundle>`",
+        "run `ctxloom bundle fragment distill <ref>` (or `ctxloom bundle command distill <ref>`) for each, or `ctxloom bundle distill <bundle>`",
     )
 }
 

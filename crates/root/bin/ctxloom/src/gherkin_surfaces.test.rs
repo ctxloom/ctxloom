@@ -459,7 +459,7 @@ fn skill_listed(w: &mut World, skill: String, bundle: String) {
 #[given(expr = "Alice starts a ctxloom-doctor skill in {string} described as {string}")]
 fn start_skill(w: &mut World, bundle: String, described: String) {
     w.common.run_lines(
-        &format!("ctxloom skill create {bundle} ctxloom-doctor -d {described}"),
+        &format!("ctxloom bundle skill create {bundle} ctxloom-doctor -d {described}"),
         "",
     );
     w.ran().succeeds();

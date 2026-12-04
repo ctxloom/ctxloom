@@ -158,7 +158,7 @@ Feature: trust — the user's verdict on a project's own settings
         """
       And the mock LLM responds "DISTILLED-BY-THE-CONFIGURED-LLM: retries, tokens, tenants"
       And a bundle "lore" with a long fragment "rules"
-      When I run "ctxloom fragment distill lore#fragments/rules --again"
+      When I run "ctxloom bundle fragment distill lore#fragments/rules --again"
       Then the command succeeds
       And the mock recorded input contains "You are a text compression assistant"
       And the mock recorded input does not contain "OUR-OWN-DISTILL-PROMPT"

@@ -10,7 +10,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
   BUNDLE: composing a bundle that declares an `mcp:` server is what registers
   it, and that one registration is what every backend's own MCP configuration
   is generated from, and what an agent sees listed as a resource inside the
-  running session. `ctxloom mcp server` reads that roster; its writes, `edit`
+  running session. `ctxloom bundle mcp-server` reads that roster; its writes, `edit`
   and `set`, change the bundle the server lives in.
 
   This is the comprehensive per-noun spec: what the noun DOES, leaf by leaf,
@@ -27,7 +27,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
       Given Carol's team profile carries a shared fragment, command, MCP server, and hook
       And I run "ctxloom agent create dev --profile team"
       And I run "ctxloom agent default dev"
-      When I run "ctxloom mcp server list"
+      When I run "ctxloom bundle mcp-server list"
       Then the command succeeds
       And the output reports "mcp_servers[name$=/mcpServers/toolserver].command" as "j000400-mcp-tool-9e1b52"
 
@@ -46,7 +46,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
     # implementation that hard-coded the entry back into the writers.
     Scenario: A project that configures nothing still registers ctxloom's own server
       Given an initialized ctxloom project
-      When I run "ctxloom mcp server list"
+      When I run "ctxloom bundle mcp-server list"
       Then the command succeeds
       And the output contains "ctxloom"
       And the output contains "ctxloom+companion:ctxloom"
@@ -75,7 +75,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
       Given an initialized ctxloom project
       When Alice inspects the server's configuration:
         """
-        ctxloom <flags> mcp server show ctxloom
+        ctxloom <flags> bundle mcp-server show ctxloom
         """
       Then the command succeeds
       And the output reports "mcp_servers.0.name" as "<names the bundle>"
@@ -97,7 +97,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
     # one with a profile's exclude_mcp.
     Scenario Outline: The config-level write leaves do not exist
       Given an initialized ctxloom project
-      When I run "ctxloom mcp server <leaf> tools"
+      When I run "ctxloom bundle mcp-server <leaf> tools"
       Then the command fails
       And the output contains "unknown command"
 
@@ -110,7 +110,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
     # it. Withholding the bundle is the replacement, so the toggles go too.
     Scenario Outline: The auto-registration toggles do not exist
       Given an initialized ctxloom project
-      When I run "ctxloom mcp <leaf>"
+      When I run "ctxloom bundle mcp-server <leaf>"
       Then the command fails
       And the output contains "unknown command"
 
@@ -137,7 +137,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
                 tools:
                     command: echo
         """
-      When I run "ctxloom mcp server list"
+      When I run "ctxloom bundle mcp-server list"
       Then the command fails
       And the output contains "unknown key `mcp`"
 
@@ -164,7 +164,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
         """
       When Alice edits a bundle-scoped MCP server:
         """
-        ctxloom mcp server edit demo#mcp/tools
+        ctxloom bundle mcp-server edit demo#mcp/tools
         """
       Then the command succeeds
       And the output contains "Updated MCP server"
@@ -179,7 +179,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
     # from it — which is how a typo'd ref becomes a silently created server.
     Scenario: Editing an MCP server that does not exist fails instead of creating one
       Given a ctxloom project with a command-rewriting editor
-      When I run "ctxloom mcp server edit demo#mcp/absent"
+      When I run "ctxloom bundle mcp-server edit demo#mcp/absent"
       Then the command fails
       And the output contains "not found"
 
@@ -213,7 +213,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
     @json-default
     Scenario: A name the bundle lacks is created as a remote server
       # changed: owner ruling 2026-11-18 (the dropped --header and --tag): the flags that remain.
-      When I run "ctxloom mcp server set demo#mcp/search --url https://mcp.example.com/v1 --notes 'Team search index' --installation 'Ask core for a seat'"
+      When I run "ctxloom bundle mcp-server edit demo#mcp/search --url https://mcp.example.com/v1 --notes 'Team search index' --installation 'Ask core for a seat'"
       Then the command succeeds
       And the output reports "applied" as "true"
       And the output reports "created" as "true"
@@ -228,7 +228,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
     # argument is gone, the notes nobody passed are not.
     @json-default
     Scenario: Updating an existing server replaces its arguments and keeps what was not passed
-      When I run "ctxloom mcp server set demo#mcp/tools --command search-mcp --arg=--stdio --env LOG_LEVEL=debug"
+      When I run "ctxloom bundle mcp-server edit demo#mcp/tools --command search-mcp --arg=--stdio --env LOG_LEVEL=debug"
       Then the command succeeds
       And the output reports "applied" as "true"
       And the output reports "created" as "false"
@@ -243,7 +243,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
     # an empty value is a clear, not an absence.
     Scenario: Clearing the old target in the same call moves a server to a remote endpoint
       # changed: owner ruling 2026-11-18 (the dropped --served-by): the server moves to the target that remains.
-      When I run "ctxloom mcp server set demo#mcp/tools --command= --arg= --url https://mcp.example.com/v1"
+      When I run "ctxloom bundle mcp-server edit demo#mcp/tools --command= --arg= --url https://mcp.example.com/v1"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/mcp/tools.yaml" contains "url: https://mcp.example.com/v1"
       And the file ".ctxloom/content/bundles/v2/demo/mcp/tools.yaml" does not contain "echo"
@@ -252,7 +252,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
     # A server has exactly one target. A set that would leave two is refused
     # and nothing is saved — the stored command is still the only target.
     Scenario: A set that would leave two targets is refused and saves nothing
-      When I run "ctxloom mcp server set demo#mcp/tools --url https://mcp.example.com/v1"
+      When I run "ctxloom bundle mcp-server edit demo#mcp/tools --url https://mcp.example.com/v1"
       Then the command fails
       And the file ".ctxloom/content/bundles/v2/demo/mcp/tools.yaml" does not contain "mcp.example.com"
       And the file ".ctxloom/content/bundles/v2/demo/mcp/tools.yaml" contains "command: echo"
@@ -284,7 +284,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
   Rule: The bare noun lists, as every bare noun does
 
     `ctxloom mcp` on its own lists the MCP servers this project registers,
-    exactly what `ctxloom mcp server list` lists. ctxloom has no stdio MCP
+    exactly what `ctxloom bundle mcp-server list` lists. ctxloom has no stdio MCP
     server to point a client at (its own server is the running session's
     endpoint), so nothing here answers a protocol client: the bare noun is a
     listing for a person or a script, in either format.
@@ -293,7 +293,7 @@ Feature: mcp — the MCP servers ctxloom hands to every engine
       Given Carol's team profile carries a shared fragment, command, MCP server, and hook
       And I run "ctxloom agent create dev --profile team"
       And I run "ctxloom agent default dev"
-      When I run "ctxloom mcp <flags>"
+      When I run "ctxloom bundle mcp-server <flags>"
       Then the command succeeds
       And the output reports "mcp_servers[name$=/mcpServers/toolserver].command" as "j000400-mcp-tool-9e1b52"
 

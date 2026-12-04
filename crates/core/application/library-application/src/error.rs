@@ -824,7 +824,7 @@ fn error_samples() -> Vec<Box<dyn Diagnostic>> {
             expected: s("bundle#fragments/name"),
         }),
         Box::new(AppError::UnsupportedFormat {
-            command: s("fragment show"),
+            command: s("bundle fragment show"),
             format: s("json"),
         }),
         Box::new(AppError::SkillNotFound {
@@ -939,12 +939,12 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             path: s("/home/u/.claude/settings.json"),
         }),
         Box::new(Notice::NoEditor {
-            verb: s("fragment edit"),
+            verb: s("bundle fragment edit"),
             instead: s("give the content with --body"),
             template: false,
         }),
         Box::new(Notice::NoEditor {
-            verb: s("fragment create"),
+            verb: s("bundle fragment create"),
             instead: s("give the content with --body"),
             template: true,
         }),

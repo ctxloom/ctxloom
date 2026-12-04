@@ -1,4 +1,4 @@
-//! `mcp server`: list and show, and its writes (B1), each json answer its
+//! `bundle mcp-server`: list and show, and its writes (B1), each json answer its
 //! AIP resource or method response (OD-40, design §5.4).
 
 use crate::prelude::*;
@@ -9,11 +9,8 @@ pub(crate) fn read(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    // A bare `mcp` lists, as every bare noun does.
-    let (name, args) = match sub.subcommand() {
-        Some(("server", server)) => verb(server, "list"),
-        _ => ("list", sub),
-    };
+    // A bare `mcp-server` lists, as every bare noun does.
+    let (name, args) = verb(sub, "list");
     if let Some(code) = write(cx, (name, args), out, err)? {
         return Ok(code);
     }
@@ -21,7 +18,7 @@ pub(crate) fn read(
     // §3.5), the text from the message (D10).
     let request = v1::ListMcpServersRequest {
         mcp_server_id: if name == "show" {
-            text_arg(args, "name")
+            server_named(&text_arg(args, "ref"))
         } else {
             String::new()
         },
@@ -38,6 +35,15 @@ pub(crate) fn read(
     })
 }
 
+/// The server a reference names: what follows `#mcp/` in
+/// `<bundle>#mcp/<name>`, a bare name as it is.
+fn server_named(reference: &str) -> String {
+    reference
+        .rsplit_once("#mcp/")
+        .map_or(reference, |(_, name)| name)
+        .to_string()
+}
+
 pub(crate) fn write(
     cx: &Context<'_>,
     (verb, sub): (&str, &ArgMatches),
@@ -46,13 +52,21 @@ pub(crate) fn write(
 ) -> Result<Option<Exit>, Failure> {
     let reference = text_arg(sub, "ref");
     match verb {
+        // Flags patch the server; none opens the editor on it.
+        "edit" if server_flags_given(sub) => set_served(cx, &reference, sub, out, err).map(Some),
         "edit" => edit_served(cx, &reference, out, err).map(Some),
-        "set" => set_served(cx, &reference, sub, out, err).map(Some),
         _ => Ok(None),
     }
 }
 
-/// The fields `mcp server set` was given, as a server and the mask naming
+/// Whether `edit` was given a field to set: any of the flags that patch.
+fn server_flags_given(sub: &ArgMatches) -> bool {
+    ["command", "arg", "env", "url", "notes", "installation"]
+        .iter()
+        .any(|name| sub.value_source(name) == Some(clap::parser::ValueSource::CommandLine))
+}
+
+/// The fields `mcp-server edit` was given, as a server and the mask naming
 /// them (a field given empty is named, and cleared).
 pub(crate) fn server_set(sub: &ArgMatches) -> Result<(v1::McpServer, Vec<String>), Failure> {
     let mut server = v1::McpServer::default();
@@ -93,7 +107,7 @@ fn bundle_and_server(name: &str) -> (String, String) {
     (bundle, server)
 }
 
-/// `mcp server set <bundle>#mcp/<name> [flags]`: the daemon's
+/// `bundle mcp-server edit <bundle>#mcp/<name> [flags]`: the daemon's
 /// `UpdateMcpServer` (step 10b U3), the fields given named by its mask; a
 /// name the bundle lacks is created (`allow_missing`).
 fn set_served(
@@ -127,7 +141,7 @@ fn set_served(
     )
 }
 
-/// `mcp server edit <bundle>#mcp/<name>`: the daemon's `UpdateMcpServer`
+/// `bundle mcp-server edit <bundle>#mcp/<name>` with no flag: the daemon's `UpdateMcpServer`
 /// with no mask, the whole server through the editor (step 10b U3): its
 /// preview's Edit need presented (the editor launched here), the apply
 /// sent with what it left and the preview's etag. It answers in text unless
@@ -154,8 +168,8 @@ fn edit_served(
         cx,
         &preview.needs,
         library_application::Notice::NoEditor {
-            verb: "mcp edit".to_string(),
-            instead: "change it with `ctxloom mcp set`".to_string(),
+            verb: "bundle mcp-server edit".to_string(),
+            instead: "change it with flags: `ctxloom bundle mcp-server edit <ref> --command ...`, see --help".to_string(),
             template: false,
         },
         err,

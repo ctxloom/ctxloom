@@ -160,7 +160,7 @@ impl Project {
             return Ok(Removal::Preview(Preview::of(
                 format!("skill \"{name}\" from bundle \"{bundle}\""),
                 Vec::new(),
-                format!("ctxloom skill remove {reference} --yes"),
+                format!("ctxloom bundle skill remove {reference} --yes"),
             )));
         }
         plan.remove_dir(&dir);

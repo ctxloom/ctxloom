@@ -2,7 +2,7 @@
 //! (860336c4e), and the D24 pin: the index's text is the owner's, byte for
 //! byte from Go ctxloom's `PremiseSelectionInstruction()` at release/0.7,
 //! but for the clause that says how to load what was chosen (owner ruling of
-//! 2026-11-12: the CLI, `ctxloom fragment show`, until the MCP tool, T20).
+//! 2026-11-12: the CLI, `ctxloom bundle fragment show`, until the MCP tool, T20).
 
 use super::*;
 use crate::compose::{assemble, select, Options, SelectRequest};
@@ -14,7 +14,7 @@ use crate::testdata::catalog_of;
 /// after someone edited the owner's words. Its last clause is the owner's of
 /// 2026-11-12 (Go's called the `assemble_context` MCP tool, which is not
 /// built: T20).
-const GO_INSTRUCTION: &str = "# Conditional guidance\n\nSome of this project's guidance applies CONDITIONALLY. Each entry gives a\nfragment's NAME and the PREMISE under which it applies. Load any your\ncontext does not already carry.\n\nMatch against WHAT YOU ARE ABOUT TO DO -- the next action, not the whole\nconversation behind you. Take each premise ON ITS OWN and ask whether it\ndescribes that action; you are not picking the single best match, and\nseveral premises often apply at once.\n\nWhen it is a BORDERLINE call, include it. An unnecessary fragment costs a\nlittle context; one you withhold is never learned to exist and cannot be\nasked for.\n\nSelect on the premise, not on the name. Then run\n`ctxloom fragment show <name>` for each name you chose and follow what it\nreturns.\n";
+const GO_INSTRUCTION: &str = "# Conditional guidance\n\nSome of this project's guidance applies CONDITIONALLY. Each entry gives a\nfragment's NAME and the PREMISE under which it applies. Load any your\ncontext does not already carry.\n\nMatch against WHAT YOU ARE ABOUT TO DO -- the next action, not the whole\nconversation behind you. Take each premise ON ITS OWN and ask whether it\ndescribes that action; you are not picking the single best match, and\nseveral premises often apply at once.\n\nWhen it is a BORDERLINE call, include it. An unnecessary fragment costs a\nlittle context; one you withhold is never learned to exist and cannot be\nasked for.\n\nSelect on the premise, not on the name. Then run\n`ctxloom bundle fragment show <name>` for each name you chose and follow what it\nreturns.\n";
 
 /// A bundle shipping three fragments and a profile composing it; `premised`
 /// decides whether the third carries a premise. Everything else is identical,
@@ -190,7 +190,10 @@ fn test_a_row_carries_the_name_and_the_premise_only() {
 #[test]
 fn test_the_instruction_names_the_cli_and_no_mcp_tool() {
     let said = selection_instruction();
-    assert!(said.contains("ctxloom fragment show <name>"), "{said}");
+    assert!(
+        said.contains("ctxloom bundle fragment show <name>"),
+        "{said}"
+    );
     assert!(!said.contains("assemble_context"), "{said}");
     assert!(!said.contains("`bundles`"), "{said}");
 }
@@ -303,7 +306,7 @@ fn test_the_index_keeps_the_three_measured_properties() {
         "never learned to exist",
         "ABOUT TO DO",
         "not the whole",
-        "`ctxloom fragment show <name>` for each name you chose",
+        "`ctxloom bundle fragment show <name>` for each name you chose",
         "alpha: You are about to do a thing.",
     ] {
         assert!(got.contains(phrase), "{phrase}");

@@ -671,7 +671,9 @@ fn test_a_stale_distilled_form_is_a_warning_naming_each() {
         warned.detail,
         "stale distilled forms (their originals are used instead): demo#fragments/rules, demo#commands/review"
     );
-    assert!(warned.remedy.contains("ctxloom fragment distill <ref>"));
+    assert!(warned
+        .remedy
+        .contains("ctxloom bundle fragment distill <ref>"));
 }
 
 // Smoke 2026-11-19: an agent whose profile includes a bundle that is gone

@@ -8,24 +8,30 @@ mod read {
     fn test_mcp_server_list_and_show_and_the_bare_noun_lists() {
         // OD-40: `ListMcpServersResponse`, each server below its bundle; a
         // show is the list filtered by the ID (design §3.5).
-        let servers = json_of(&["mcp", "server", "list"]);
+        let servers = json_of(&["bundle", "mcp-server", "list"]);
         assert_eq!(
             servers["mcp_servers"][0]["name"],
             "projects/calm-otter/bundles/demo/mcpServers/tree-sitter"
         );
         assert_eq!(servers["mcp_servers"][0]["command"], "tree-sitter");
-        assert_eq!(json_of(&["mcp", "server"]), servers);
-        let shown = json_of(&["mcp", "server", "show", "tree-sitter"]);
+        assert_eq!(json_of(&["bundle", "mcp-server"]), servers);
+        let shown = json_of(&["bundle", "mcp-server", "show", "tree-sitter"]);
         assert_eq!(
             shown["mcp_servers"][0]["name"],
             "projects/calm-otter/bundles/demo/mcpServers/tree-sitter"
         );
         assert_eq!(shown["mcp_servers"][0]["args"][0], "--stdio");
         assert!(shown.get("found").is_none());
-        assert!(text_of(&["mcp", "server", "show", "tree-sitter"])
+        assert!(text_of(&["bundle", "mcp-server", "show", "tree-sitter"])
             .starts_with("MCP Server: tree-sitter\n"));
-        // A bare `mcp` lists, as every bare noun does.
-        assert_eq!(json_of(&["mcp"]), servers);
+        // Every item is shown by its reference, as `edit` takes it: the
+        // server's name after `#mcp/` is the ID the listing is filtered by.
+        assert_eq!(
+            json_of(&["bundle", "mcp-server", "show", "demo#mcp/tree-sitter"]),
+            shown
+        );
+        // A bare `mcp-server` lists, as every bare noun does.
+        assert_eq!(json_of(&["bundle", "mcp-server"]), servers);
     }
 }
 
@@ -41,9 +47,9 @@ mod write {
             text(
                 &library,
                 &[
-                    "mcp",
-                    "server",
-                    "set",
+                    "bundle",
+                    "mcp-server",
+                    "edit",
                     "demo#mcp/tools",
                     "--command",
                     "run",
@@ -73,9 +79,9 @@ mod write {
         let doc = json(
             &library,
             &[
-                "mcp",
-                "server",
-                "set",
+                "bundle",
+                "mcp-server",
+                "edit",
                 "demo#mcp/tools",
                 "--command",
                 "",
@@ -96,7 +102,14 @@ mod write {
         assert!(doc.get("created").is_none(), "{doc}");
         let made = json(
             &library,
-            &["mcp", "server", "set", "demo#mcp/fresh", "--command", "f"],
+            &[
+                "bundle",
+                "mcp-server",
+                "edit",
+                "demo#mcp/fresh",
+                "--command",
+                "f",
+            ],
         );
         assert_eq!(made["created"], true, "{made}");
         let file = mem.text("demo", "mcp/tools.yaml").unwrap();
@@ -114,32 +127,45 @@ mod write {
             &["--command", "run"][..],
             &["--command", "", "--url", "https://x.example/v1"],
         ] {
-            let mut line = vec!["mcp", "server", "set", "demo#mcp/tools"];
+            let mut line = vec!["bundle", "mcp-server", "edit", "demo#mcp/tools"];
             line.extend(flags);
             let _ = text(&library, &line);
         }
         let bad = refused_code(
             &library,
-            &["mcp", "server", "set", "demo#mcp/tools", "--env", "nope"],
+            &[
+                "bundle",
+                "mcp-server",
+                "edit",
+                "demo#mcp/tools",
+                "--env",
+                "nope",
+            ],
             TEXT,
         );
         assert!(bad.contains("flag-pair"), "{bad}");
         assert_eq!(
-            text(&library, &["mcp", "server", "edit", "demo#mcp/tools"]),
+            text(
+                &library,
+                &["bundle", "mcp-server", "edit", "demo#mcp/tools"]
+            ),
             "No changes made.\n"
         );
         mem.set_editor(|_, content| {
             Ok(content.replace("https://x.example/v1", "https://y.example/v1"))
         });
         assert_eq!(
-            text(&library, &["mcp", "server", "edit", "demo#mcp/tools"]),
+            text(
+                &library,
+                &["bundle", "mcp-server", "edit", "demo#mcp/tools"]
+            ),
             "Updated MCP server \"tools\" in bundle \"demo\"\n"
         );
         // Asked for by name, the edit answers `UpdateMcpServerResponse`.
         mem.set_editor(|_, content| Ok(content.to_string()));
         let ran = run_on(
             &library,
-            &["mcp", "server", "edit", "demo#mcp/tools"],
+            &["bundle", "mcp-server", "edit", "demo#mcp/tools"],
             JSON_EXPLICIT,
         );
         let edited = ran.json();
@@ -232,11 +258,15 @@ mod asks {
 
     #[test]
     fn test_mcp_server_reads_ask_their_id_with_the_globals() {
-        let (_, show) =
-            asked_once::<v1::ListMcpServersRequest>(&["mcp", "server", "show", "tree-sitter"]);
+        let (_, show) = asked_once::<v1::ListMcpServersRequest>(&[
+            "bundle",
+            "mcp-server",
+            "show",
+            "tree-sitter",
+        ]);
         assert_eq!(show.mcp_server_id, "tree-sitter");
         assert_eq!(show.caller_globals().cloned(), degraded());
-        let (_, list) = asked_once::<v1::ListMcpServersRequest>(&["mcp", "server", "list"]);
+        let (_, list) = asked_once::<v1::ListMcpServersRequest>(&["bundle", "mcp-server", "list"]);
         assert_eq!(list.mcp_server_id, "");
         assert_eq!(list.caller_globals().cloned(), degraded());
     }
@@ -255,9 +285,9 @@ mod writes_asked {
     #[test]
     fn test_mcp_server_set_asks_its_given_fields_by_mask() {
         let (under, set) = asked_once::<v1::UpdateMcpServerRequest>(&[
-            "mcp",
-            "server",
-            "set",
+            "bundle",
+            "mcp-server",
+            "edit",
             "demo#mcp/tools",
             "--command",
             "run",
@@ -289,8 +319,12 @@ mod writes_asked {
 
     #[test]
     fn test_mcp_server_edit_previews_then_applies_with_no_mask() {
-        let sent =
-            asked::<v1::UpdateMcpServerRequest>(&["mcp", "server", "edit", "demo#mcp/tools"]);
+        let sent = asked::<v1::UpdateMcpServerRequest>(&[
+            "bundle",
+            "mcp-server",
+            "edit",
+            "demo#mcp/tools",
+        ]);
         assert!(!sent.is_empty());
         let (_, preview) = &sent[0];
         assert!(preview.validate_only);

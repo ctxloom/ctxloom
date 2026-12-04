@@ -130,7 +130,7 @@ library-application-notice-env-not-passed-fix = remove the entry; the launch own
 library-application-notice-untrusted-dotenv = the project's .env is held back until you trust this project, so the env entries that read it were left out
 library-application-notice-untrusted-dotenv-fix = see what trusting the project allows with `ctxloom project trust`, then say yes
 library-application-stale-distilled = the distilled form of the { $kind } { $reference } is stale: it does not match its source as it is now, or records no digest of it, so the original was used
-library-application-stale-distilled-fix = run `ctxloom { $kind } distill { $reference }` to distill it again
+library-application-stale-distilled-fix = run `ctxloom bundle { $kind } distill { $reference }` to distill it again
 library-application-stale-distilled-count = { $count } distilled form(s) are stale, so their originals were used
 library-application-stale-distilled-count-fix = run `ctxloom doctor` to list them
 library-application-notice-root-ignored = CTXLOOM_ROOT={ $root } is not a directory; ignoring it

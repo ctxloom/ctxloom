@@ -266,11 +266,6 @@ impl Extension for Commands {
                 if noun.get_name() == "run" {
                     return run_cli::with_one_shot(noun);
                 }
-                // ctxloom's own MCP server, hidden, beside the library's
-                // `mcp server` listing (slice 3, T20).
-                if noun.get_name() == crate::mcp::NOUN {
-                    return noun.subcommand(mcp_server::verb());
-                }
                 if noun.get_name() != "bundle" {
                     return noun;
                 }
@@ -279,6 +274,14 @@ impl Extension for Commands {
                     .fold(noun, |noun, verb| noun.subcommand(verb))
             })
             .collect();
+        // ctxloom's own MCP server, hidden plumbing an engine starts (slice 3,
+        // T20): the one verb of `mcp`.
+        nouns.push(ctxloom_cli::shaped(
+            Command::new(crate::mcp::NOUN)
+                .about("ctxloom's own MCP server (an engine starts it)")
+                .hide(true)
+                .subcommand(mcp_server::verb()),
+        ));
         nouns.extend(deps_cli::nouns());
         nouns.extend(surface_cli::nouns());
         nouns.extend(setup_cli::nouns());

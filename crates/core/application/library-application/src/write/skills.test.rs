@@ -157,7 +157,10 @@ fn test_remove_previews_then_takes_the_package_whole_its_metadata_with_it() {
         panic!("a preview")
     };
     assert_eq!(p.target, "skill \"reviewer\" from bundle \"vault\"");
-    assert_eq!(p.apply, "ctxloom skill remove vault#skills/reviewer --yes");
+    assert_eq!(
+        p.apply,
+        "ctxloom bundle skill remove vault#skills/reviewer --yes"
+    );
     assert_eq!(mem.writes(), 0);
     let Removal::Done(done) = library
         .skill_remove(&plain(), "vault#skills/reviewer", true)

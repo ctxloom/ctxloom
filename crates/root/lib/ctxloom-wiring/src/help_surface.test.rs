@@ -127,7 +127,7 @@ fn test_an_agent_names_its_profiles_with_a_repeatable_profile() {
 fn test_every_export_and_target_names_its_destination_with_to() {
     let root = tree();
     assert_flags(&root, "bundle export", &["to"], &["output", "dest"]);
-    assert_flags(&root, "skill export", &["to"], &["output"]);
+    assert_flags(&root, "bundle skill export", &["to"], &["output"]);
     assert_flags(&root, "profile export", &["to"], &["dest"]);
     assert_flags(&root, "project materialize", &["to"], &["target"]);
 }
@@ -156,6 +156,64 @@ fn test_a_default_is_cleared_with_unset_and_a_hold_released_with_undo() {
 #[test]
 fn test_deps_pull_writes_engine_files_with_materialize_and_yes_means_nothing_there() {
     assert_flags(&tree(), "deps pull", &["materialize"], &["yes"]);
+}
+
+#[test]
+fn test_the_item_nouns_are_sub_nouns_of_bundle_each_with_its_own_verbs() {
+    let root = tree();
+    for gone in ["fragment", "command", "skill"] {
+        assert!(
+            at(&root, gone).is_none(),
+            "`ctxloom {gone}` is still a top-level command"
+        );
+    }
+    // `mcp` is plumbing now: its one verb is the server an engine starts.
+    let mcp = must(&root, "mcp");
+    assert!(mcp.is_hide_set(), "`ctxloom mcp` is shown");
+    let verbs: Vec<&str> = mcp.get_subcommands().map(Command::get_name).collect();
+    assert_eq!(verbs, ["serve"]);
+    let verbs_of = |path: &str| -> Vec<&str> {
+        must(&root, path)
+            .get_subcommands()
+            .map(Command::get_name)
+            .collect()
+    };
+    assert_eq!(
+        verbs_of("bundle fragment"),
+        ["list", "show", "premises", "create", "remove", "distill", "edit"]
+    );
+    assert_eq!(
+        verbs_of("bundle command"),
+        ["list", "show", "create", "remove", "distill", "edit"]
+    );
+    assert_eq!(
+        verbs_of("bundle skill"),
+        ["list", "show", "create", "remove", "export", "import"]
+    );
+    // One `edit`: flags patch it, none opens the editor; `set` is gone.
+    assert_eq!(verbs_of("bundle mcp-server"), ["list", "show", "edit"]);
+    assert_flags(
+        &root,
+        "bundle mcp-server edit",
+        &[
+            "ref",
+            "command",
+            "arg",
+            "env",
+            "url",
+            "notes",
+            "installation",
+        ],
+        &[],
+    );
+    assert_flags(&root, "bundle mcp-server show", &["ref"], &["name"]);
+    for sub_noun in ["fragment", "command", "skill", "mcp-server"] {
+        let bundle = must(&root, "bundle");
+        assert!(
+            bundle.find_subcommand(sub_noun).is_some(),
+            "`ctxloom bundle {sub_noun}` is no command"
+        );
+    }
 }
 
 #[test]
@@ -308,7 +366,11 @@ fn test_one_flag_means_overwrite_and_one_means_every_project() {
     // nothing, so it is gone rather than renamed.
     assert_flags(&root, "project materialize", &[], &["force", "global"]);
     assert_flags(&root, "deps pull", &["reinstall"], &["force"]);
-    for path in ["fragment distill", "command distill", "bundle distill"] {
+    for path in [
+        "bundle fragment distill",
+        "bundle command distill",
+        "bundle distill",
+    ] {
         assert_flags(&root, path, &["again"], &["force"]);
     }
     assert_flags(&root, "doctor", &[], &["fix", "all", "force"]);

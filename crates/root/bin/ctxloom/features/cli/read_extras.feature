@@ -11,7 +11,7 @@ Feature: Additional read and configuration commands
     Given an initialized ctxloom project
     And a bundle "demo" exists
     And a fragment "testing" in bundle "demo" exists
-    When I run "ctxloom fragment show demo#fragments/testing"
+    When I run "ctxloom bundle fragment show demo#fragments/testing"
     Then the command succeeds
     And the output contains "testing"
     And the output contains "FRAGMENT-BODY-testing"
@@ -20,7 +20,7 @@ Feature: Additional read and configuration commands
     Given an initialized ctxloom project
     And a bundle "demo" exists
     And a command "review" in bundle "demo" exists
-    When I run "ctxloom command show demo#commands/review"
+    When I run "ctxloom bundle command show demo#commands/review"
     Then the command succeeds
     And the output contains "review"
     And the output contains "COMMAND-BODY-review"

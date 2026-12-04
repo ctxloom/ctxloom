@@ -22,7 +22,7 @@ fn test_the_nouns_are_the_librarys_and_the_dependency_ones() {
     )
     .nouns();
     let names: Vec<&str> = nouns.iter().map(Command::get_name).collect();
-    for noun in ["bundle", "fragment", "profile", "search", "remote", "deps"] {
+    for noun in ["bundle", "profile", "search", "remote", "deps"] {
         assert!(names.contains(&noun), "{noun} in {names:?}");
     }
     assert_eq!(names.iter().filter(|n| **n == "bundle").count(), 1);
@@ -42,7 +42,7 @@ fn test_only_the_bundle_noun_gains_the_publishing_verbs() {
         bundle.contains(&"list".to_string()),
         "the library's verbs stay: {bundle:?}"
     );
-    for other in ["fragment", "profile"] {
+    for other in ["profile", "agent"] {
         let verbs = verbs(find(other));
         assert!(
             !verbs.contains(&"push".to_string()) && !verbs.contains(&"move".to_string()),

@@ -316,7 +316,7 @@ pub fn item_show(out: &mut dyn Write, notes: &mut Notes, show: &ItemShow) -> io:
     // S51: a distilled form that no longer matches its source is said.
     if show.state == library_application::DistilledState::Stale {
         notes.0.push(format!(
-            "distilled: stale (run `ctxloom {} distill {}`)",
+            "distilled: stale (run `ctxloom bundle {} distill {}`)",
             if show.reference.contains("#commands/") {
                 "command"
             } else {
@@ -351,11 +351,14 @@ pub fn skill_list(out: &mut dyn Write, list: &SkillList) -> io::Result<()> {
             writeln!(out, "No skills found in bundle {:?}.", list.bundle_filter)?;
             return writeln!(
                 out,
-                "Skills exist in other bundles \u{2014} run `ctxloom skill list` without --bundle to see them all."
+                "Skills exist in other bundles \u{2014} run `ctxloom bundle skill list` without --bundle to see them all."
             );
         }
         writeln!(out, "No skills found.")?;
-        return writeln!(out, "Create one with: ctxloom skill create <bundle> <name>");
+        return writeln!(
+            out,
+            "Create one with: ctxloom bundle skill create <bundle> <name>"
+        );
     }
     writeln!(out, "Skills ({}):\n", list.rows.len())?;
     let mut current = "";

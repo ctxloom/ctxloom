@@ -118,14 +118,22 @@ fn test_an_agent_takes_no_env_host() {
     }
 }
 
+/// The item noun `bundle <noun>`: a sub-noun of bundle.
+fn item_noun(noun: &str) -> Command {
+    nouns()
+        .into_iter()
+        .find(|n| n.get_name() == "bundle")
+        .expect("the bundle noun")
+        .find_subcommand(noun)
+        .unwrap_or_else(|| panic!("the {noun} sub-noun of bundle"))
+        .clone()
+}
+
 // Each item noun's create names the reference form of its own kind.
 #[test]
 fn test_each_item_create_names_its_own_reference_form() {
     let help = |noun: &str| -> String {
-        let noun = nouns()
-            .into_iter()
-            .find(|n| n.get_name() == noun)
-            .expect("the noun");
+        let noun = item_noun(noun);
         let create = noun.find_subcommand("create").expect("create").clone();
         let text = create
             .get_arguments()
@@ -150,10 +158,7 @@ fn test_each_item_create_names_its_own_reference_form() {
 #[test]
 fn test_each_item_nouns_create_and_remove_name_its_own_kind() {
     let about = |noun: &str, verb: &str| {
-        nouns()
-            .into_iter()
-            .find(|n| n.get_name() == noun)
-            .unwrap_or_else(|| panic!("the {noun} noun"))
+        item_noun(noun)
             .find_subcommand(verb)
             .unwrap_or_else(|| panic!("{noun} {verb}"))
             .get_about()
@@ -171,10 +176,7 @@ fn test_each_item_nouns_create_and_remove_name_its_own_kind() {
 #[test]
 fn test_each_item_nouns_distill_names_its_own_kind() {
     let distill = |noun: &str| {
-        nouns()
-            .into_iter()
-            .find(|n| n.get_name() == noun)
-            .unwrap_or_else(|| panic!("the {noun} noun"))
+        item_noun(noun)
             .find_subcommand("distill")
             .unwrap_or_else(|| panic!("{noun} distill"))
             .clone()

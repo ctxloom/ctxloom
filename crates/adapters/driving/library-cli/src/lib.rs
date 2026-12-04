@@ -417,7 +417,19 @@ pub fn run(
         .subcommand()
         .filter(|(name, _)| *name == noun)
         .ok_or_else(|| failed(AppError::SearchNothing))?;
+    let (noun, sub) = item_noun(noun, sub);
     dispatch(&cx, noun, sub, out, err)
+}
+
+/// The kind noun and its matches that `bundle fragment|command|skill|mcp-server
+/// <verb>` names, each with the verbs it always had; any other command as it
+/// is. The MCP servers' kind noun is `mcp`.
+pub(crate) fn item_noun<'a>(noun: &'a str, sub: &'a ArgMatches) -> (&'a str, &'a ArgMatches) {
+    match (noun, sub.subcommand()) {
+        ("bundle", Some((kind @ ("fragment" | "command" | "skill"), below))) => (kind, below),
+        ("bundle", Some(("mcp-server", below))) => ("mcp", below),
+        _ => (noun, sub),
+    }
 }
 
 /// The verb of a noun's matches, or its default.
@@ -449,12 +461,9 @@ pub const SERVED_VERBS: &[(&str, &[&str])] = &[
 /// (step 10a U2): a verb of [`SERVED_VERBS`] (a bare noun its default's),
 /// `mcp server list|show`, `search`, `loadout`, and `run --dry-run`.
 pub fn is_served_read(noun: &str, sub: &ArgMatches) -> bool {
+    let (noun, sub) = item_noun(noun, sub);
     match noun {
-        "mcp" => match sub.subcommand() {
-            Some(("server", server)) => matches!(verb(server, "list").0, "list" | "show"),
-            Some(_) => false,
-            None => true,
-        },
+        "mcp" => matches!(verb(sub, "list").0, "list" | "show"),
         "search" | "loadout" => true,
         "run" => cli_support::flag(sub, "dry-run"),
         _ => {
@@ -486,22 +495,15 @@ pub const SERVED_WRITES: &[(&str, &[&str])] = &[
     ("profile", &["create", "edit", "remove"]),
     ("agent", &["create", "edit", "remove"]),
     ("companion", &["add", "enable", "disable", "remove"]),
-    ("mcp server", &["set", "edit"]),
+    ("mcp", &["edit"]),
 ];
 
 /// Whether `noun`, given its matches `sub`, is a write the daemon serves
-/// (a verb of [`SERVED_WRITES`]; `mcp`'s are its `server`'s, the table's
-/// `mcp server`).
+/// (a verb of [`SERVED_WRITES`]; a kind noun's are under `bundle`).
 pub fn is_served_write(noun: &str, sub: &ArgMatches) -> bool {
-    let Some((asked, matches)) = sub.subcommand() else {
+    let (noun, sub) = item_noun(noun, sub);
+    let Some((asked, _)) = sub.subcommand() else {
         return false;
-    };
-    let (noun, asked) = match (noun, asked) {
-        ("mcp", "server") => match matches.subcommand() {
-            Some((verb, _)) => ("mcp server", verb),
-            None => return false,
-        },
-        other => other,
     };
     SERVED_WRITES
         .iter()

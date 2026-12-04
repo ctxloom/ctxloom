@@ -56,6 +56,7 @@ fn add_script(project: &Project, marker: &str, declared: bool) {
 fn create_reviewer(project: &Project) {
     project
         .run(&[
+            "bundle",
             "skill",
             "create",
             "vault",
@@ -77,6 +78,7 @@ fn test_alice_authors_a_skill_package_and_its_listing_and_show_reflect_the_real_
         let ran = with_flags(
             &project,
             &[
+                "bundle",
                 "skill",
                 "create",
                 "vault",
@@ -114,7 +116,14 @@ fn test_alice_authors_a_skill_package_and_its_listing_and_show_reflect_the_real_
     let project = project_with_bundles();
     create_reviewer(&project);
     add_script(&project, "SCRIPT-MARKER-reviewer-2b7e40", true);
-    let shown = project.run(&["skill", "show", "vault#skills/reviewer", "--format", "json"]);
+    let shown = project.run(&[
+        "bundle",
+        "skill",
+        "show",
+        "vault#skills/reviewer",
+        "--format",
+        "json",
+    ]);
     shown.succeeds();
     let files = shown.json()["files"].clone();
     let paths: Vec<&str> = files
@@ -126,7 +135,7 @@ fn test_alice_authors_a_skill_package_and_its_listing_and_show_reflect_the_real_
     // Its metadata is a file of the directory (owner T27).
     assert_eq!(paths, [".meta.yaml", "SKILL.md", "scripts/run.sh"]);
     project
-        .run(&["skill", "list"])
+        .run(&["bundle", "skill", "list"])
         .succeeds()
         .contains("reviewer")
         .contains("vault");
@@ -140,7 +149,7 @@ fn test_alice_authors_a_skill_package_and_its_listing_and_show_reflect_the_real_
 fn test_creating_a_skill_refuses_what_it_must_and_writes_nothing() {
     let project = project_with_bundles();
     project
-        .run(&["skill", "create", "vault", "plain"])
+        .run(&["bundle", "skill", "create", "vault", "plain"])
         .succeeds();
     project
         .file_contains(
@@ -150,18 +159,20 @@ fn test_creating_a_skill_refuses_what_it_must_and_writes_nothing() {
         .file_contains(&format!("{VAULT}/skills/plain/SKILL.md"), "name: plain");
     let before = project.tree(VAULT);
     project
-        .run(&["skill", "create", "vault", "plain", "-d", "other"])
+        .run(&["bundle", "skill", "create", "vault", "plain", "-d", "other"])
         .fails()
         .contains("item already exists");
     for bad in ["a/b", ".hidden", "..", ""] {
-        project.run(&["skill", "create", "vault", bad]).fails();
+        project
+            .run(&["bundle", "skill", "create", "vault", bad])
+            .fails();
     }
     project
-        .run(&["skill", "create", "nobundle", "x"])
+        .run(&["bundle", "skill", "create", "nobundle", "x"])
         .fails()
         .contains("bundle not found: nobundle");
     assert_eq!(project.tree(VAULT), before);
-    project.run(&["skill", "list"]).succeeds();
+    project.run(&["bundle", "skill", "list"]).succeeds();
 }
 
 // skill.feature: Scenario Outline: Removing a skill drops its on-disk
@@ -172,13 +183,13 @@ fn test_removing_a_skill_drops_its_on_disk_directory() {
         let project = project_with_bundles();
         create_reviewer(&project);
         project
-            .run(&["skill", "create", "vault", "planner"])
+            .run(&["bundle", "skill", "create", "vault", "planner"])
             .succeeds();
         add_script(&project, "SCRIPT-MARKER-reviewer-2b7e40", true);
         let before = project.tree(&format!("{VAULT}/skills"));
         let ran = with_flags(
             &project,
-            &["skill", "remove", "vault#skills/reviewer"],
+            &["bundle", "skill", "remove", "vault#skills/reviewer"],
             flags,
         );
         ran.succeeds();
@@ -189,20 +200,21 @@ fn test_removing_a_skill_drops_its_on_disk_directory() {
             assert_eq!(reports_as(&doc, "applied"), "false");
             assert_eq!(
                 reports_as(&doc, "apply_command"),
-                "ctxloom skill remove vault#skills/reviewer --yes"
+                "ctxloom bundle skill remove vault#skills/reviewer --yes"
             );
         }
-        ran.contains("ctxloom skill remove vault#skills/reviewer --yes");
+        ran.contains("ctxloom bundle skill remove vault#skills/reviewer --yes");
         assert_eq!(
             project.tree(&format!("{VAULT}/skills")),
             before,
             "a preview destroyed something"
         );
         project
-            .run(&["skill", "list"])
+            .run(&["bundle", "skill", "list"])
             .succeeds()
             .contains("reviewer");
         let applied = project.run(&[
+            "bundle",
             "skill",
             "remove",
             "vault#skills/reviewer",
@@ -220,7 +232,10 @@ fn test_removing_a_skill_drops_its_on_disk_directory() {
         project.file_is_absent(&format!("{VAULT}/skills/reviewer"));
         // Exactly the target, its metadata with it; the neighbour stays.
         project.file_contains(&format!("{VAULT}/skills/planner/SKILL.md"), "name: planner");
-        project.run(&["skill", "list"]).succeeds().lacks("reviewer");
+        project
+            .run(&["bundle", "skill", "list"])
+            .succeeds()
+            .lacks("reviewer");
     }
 }
 
@@ -230,7 +245,13 @@ fn test_removing_a_skill_drops_its_on_disk_directory() {
 fn test_removing_a_skill_nobody_created_is_refused_not_silently_reported_as_done() {
     let project = project_with_bundles();
     project
-        .run(&["skill", "remove", "vault#skills/never-created", "--yes"])
+        .run(&[
+            "bundle",
+            "skill",
+            "remove",
+            "vault#skills/never-created",
+            "--yes",
+        ])
         .fails()
         .contains("never-created");
 }
@@ -250,6 +271,7 @@ fn test_a_skills_files_survive_export_and_import_byte_for_byte() {
         let exported = with_flags(
             &project,
             &[
+                "bundle",
                 "skill",
                 "export",
                 "vault#skills/reviewer",
@@ -275,7 +297,14 @@ fn test_a_skills_files_survive_export_and_import_byte_for_byte() {
         }
         let imported = with_flags(
             &project,
-            &["skill", "import", "reviewer.zip", "--bundle", "landed"],
+            &[
+                "bundle",
+                "skill",
+                "import",
+                "reviewer.zip",
+                "--bundle",
+                "landed",
+            ],
             flags,
         );
         imported.succeeds();
@@ -336,6 +365,7 @@ fn test_an_exec_bit_on_disk_but_not_in_the_sidecar_does_not_travel() {
     assert!(project.is_executable(&format!("{VAULT}/skills/reviewer/scripts/run.sh")));
     project
         .run(&[
+            "bundle",
             "skill",
             "export",
             "vault#skills/reviewer",
@@ -344,7 +374,14 @@ fn test_an_exec_bit_on_disk_but_not_in_the_sidecar_does_not_travel() {
         ])
         .succeeds();
     project
-        .run(&["skill", "import", "reviewer.zip", "--bundle", "landed"])
+        .run(&[
+            "bundle",
+            "skill",
+            "import",
+            "reviewer.zip",
+            "--bundle",
+            "landed",
+        ])
         .succeeds();
     assert!(!project.is_executable(&format!("{LANDED}/skills/reviewer/scripts/run.sh")));
     // Its metadata declares nothing executable (owner T27: every skill has it).
@@ -362,6 +399,7 @@ fn test_importing_over_an_existing_skill_refuses_and_the_local_edit_survives() {
     create_reviewer(&project);
     project
         .run(&[
+            "bundle",
             "skill",
             "export",
             "vault#skills/reviewer",
@@ -370,7 +408,14 @@ fn test_importing_over_an_existing_skill_refuses_and_the_local_edit_survives() {
         ])
         .succeeds();
     project
-        .run(&["skill", "import", "reviewer.zip", "--bundle", "landed"])
+        .run(&[
+            "bundle",
+            "skill",
+            "import",
+            "reviewer.zip",
+            "--bundle",
+            "landed",
+        ])
         .succeeds();
     project.write(
         &format!("{LANDED}/skills/reviewer/notes.md"),
@@ -378,13 +423,21 @@ fn test_importing_over_an_existing_skill_refuses_and_the_local_edit_survives() {
     );
     let before = project.tree(LANDED);
     project
-        .run(&["skill", "import", "reviewer.zip", "--bundle", "landed"])
+        .run(&[
+            "bundle",
+            "skill",
+            "import",
+            "reviewer.zip",
+            "--bundle",
+            "landed",
+        ])
         .fails()
         .contains("skill already exists")
         .contains("use --force to overwrite");
     assert_eq!(project.tree(LANDED), before);
     project
         .run(&[
+            "bundle",
             "skill",
             "import",
             "reviewer.zip",
@@ -405,30 +458,53 @@ fn test_export_and_import_refuse_what_they_must_and_write_nothing() {
     let project = project_with_bundles();
     create_reviewer(&project);
     project
-        .run(&["skill", "export", "vault#skills/never", "--to", "never.zip"])
+        .run(&[
+            "bundle",
+            "skill",
+            "export",
+            "vault#skills/never",
+            "--to",
+            "never.zip",
+        ])
         .fails()
         .contains("never");
     project.file_is_absent("never.zip");
     project
-        .run(&["skill", "export", "vault#skills/reviewer"])
+        .run(&["bundle", "skill", "export", "vault#skills/reviewer"])
         .succeeds();
     assert!(project.exists("reviewer.zip"), "the default is <name>.zip");
     project
-        .run(&["skill", "export", "vault#skills/reviewer"])
+        .run(&["bundle", "skill", "export", "vault#skills/reviewer"])
         .fails()
         .contains("already exists");
     project.write("junk.zip", "this is not an archive");
     let before = project.tree(LANDED);
     project
-        .run(&["skill", "import", "junk.zip", "--bundle", "landed"])
+        .run(&[
+            "bundle", "skill", "import", "junk.zip", "--bundle", "landed",
+        ])
         .fails()
         .contains("unrecognized format");
     project
-        .run(&["skill", "import", "nosuch.zip", "--bundle", "landed"])
+        .run(&[
+            "bundle",
+            "skill",
+            "import",
+            "nosuch.zip",
+            "--bundle",
+            "landed",
+        ])
         .fails()
         .contains("nosuch.zip");
     project
-        .run(&["skill", "import", "reviewer.zip", "--bundle", "nobundle"])
+        .run(&[
+            "bundle",
+            "skill",
+            "import",
+            "reviewer.zip",
+            "--bundle",
+            "nobundle",
+        ])
         .fails()
         .contains("bundle not found: nobundle");
     assert_eq!(project.tree(LANDED), before);

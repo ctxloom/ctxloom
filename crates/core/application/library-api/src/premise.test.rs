@@ -20,7 +20,10 @@ fn an_index_held_back_as_data_is_rendered_after_the_context_at_rest() {
     let (body, index) = assembled.context.split_once("\n\n---\n\n").unwrap();
     assert_eq!(body, "BODY");
     assert!(index.starts_with("# Conditional guidance"), "{index}");
-    assert!(index.contains("`ctxloom fragment show <name>`"), "{index}");
+    assert!(
+        index.contains("`ctxloom bundle fragment show <name>`"),
+        "{index}"
+    );
     assert!(index.ends_with("\n- demo#fragments/golang: You are about to write Go."));
 }
 

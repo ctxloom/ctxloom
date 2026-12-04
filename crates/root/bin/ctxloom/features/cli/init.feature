@@ -325,7 +325,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Given an initialized ctxloom project
       When Alice adds a fragment to the bundle ctxloom ships:
         """
-        ctxloom fragment create ctxloom house-rules
+        ctxloom bundle fragment create ctxloom house-rules
         """
       Then the command fails
       And the output contains "bundle \"ctxloom\" is built into ctxloom (ctxloom/builtin) and is read-only"
@@ -335,7 +335,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/ctxloom/prompts/setup-interview.md" exists
       And the file ".ctxloom/content/bundles/v2/ctxloom/prompts/distill.md" exists
-      When I run "ctxloom fragment create ctxloom house-rules"
+      When I run "ctxloom bundle fragment create ctxloom house-rules"
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/ctxloom/fragments/house-rules.md" exists
       When I run "ctxloom bundle list --format text"
@@ -665,13 +665,13 @@ Feature: init — the setup interview, and what it does to a project that alread
       Given an initialized ctxloom project
       When Alice reads the prompt ctxloom ships for it:
         """
-        ctxloom command show ctxloom#prompts/setup-interview
+        ctxloom bundle command show ctxloom#prompts/setup-interview
         """
       Then the command succeeds
       And the output contains "Step 1 — Open, orient, scan"
       And the output contains "Step 5 — Content, then close"
       # Distill is not built yet; its prompt resolves all the same.
-      When I run "ctxloom command show ctxloom#prompts/distill"
+      When I run "ctxloom bundle command show ctxloom#prompts/distill"
       Then the command succeeds
       And the output contains "You are a text compression assistant."
 

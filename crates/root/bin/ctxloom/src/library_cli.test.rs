@@ -96,7 +96,12 @@ fn test_an_unknown_fragment_reference_fails_cleanly() {
     let project = Project::initialized().on_gos_catalog();
     project.bundle("demo");
     project
-        .run(&["fragment", "show", "demo#fragments/does-not-exist"])
+        .run(&[
+            "bundle",
+            "fragment",
+            "show",
+            "demo#fragments/does-not-exist",
+        ])
         .fails()
         .contains("item not found")
         .contains("Available fragments: example");
@@ -108,7 +113,7 @@ fn test_a_garbage_reference_fails_cleanly() {
     let project = Project::initialized().on_gos_catalog();
     project.bundle("demo");
     project
-        .run(&["fragment", "show", "not-a-real-reference"])
+        .run(&["bundle", "fragment", "show", "not-a-real-reference"])
         .fails()
         .contains("invalid reference format: expected bundle#fragments/name");
 }

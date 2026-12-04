@@ -1919,7 +1919,7 @@ fn a_preview() -> library_application::Removal<library_application::ItemRemoved>
         applied: false,
         target: "golang".to_string(),
         detail: Vec::new(),
-        apply: "ctxloom fragment remove demo#fragments/golang --yes".to_string(),
+        apply: "ctxloom bundle fragment remove demo#fragments/golang --yes".to_string(),
         dependents: Vec::new(),
     })
 }

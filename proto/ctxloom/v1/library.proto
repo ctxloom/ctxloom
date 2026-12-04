@@ -1564,7 +1564,7 @@ message PremiseIndex {
   // `projects/{project}/premiseIndex`.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
   // The instruction the index opens with, telling the agent to load a
-  // fragment it chooses with `ctxloom fragment show <name>`.
+  // fragment it chooses with `ctxloom bundle fragment show <name>`.
   string instruction = 2;
   // Each fragment with a premise, by name, sorted, each once.
   repeated PremiseEntry fragments = 3;

@@ -181,7 +181,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom session transcript list     |
         | ctxloom session transcript list amber-swift-owl |
         | ctxloom bundle list                 |
-        | ctxloom fragment list               |
+        | ctxloom bundle fragment list               |
         | ctxloom context assemble            |
         | ctxloom deps list                   |
         | ctxloom engine show claude-code     |
@@ -221,10 +221,10 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | write                                                          |
         | ctxloom bundle create notes --description "my notes"           |
         | ctxloom bundle remove demo --yes                               |
-        | ctxloom fragment create demo#fragments/rules --body "be kind"  |
-        | ctxloom command create demo#commands/review                    |
-        | ctxloom skill create demo#skills/review                        |
-        | ctxloom mcp server set demo#mcp/tools --command echo           |
+        | ctxloom bundle fragment create demo#fragments/rules --body "be kind"  |
+        | ctxloom bundle command create demo#commands/review                    |
+        | ctxloom bundle skill create demo#skills/review                        |
+        | ctxloom bundle mcp-server edit demo#mcp/tools --command echo           |
         | ctxloom profile create dev --add-bundle demo                      |
         | ctxloom agent create reviewer --profile dev                   |
         | ctxloom config set engines.claude-code.command claude-beta     |

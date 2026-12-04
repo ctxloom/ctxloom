@@ -154,8 +154,34 @@ pub(super) fn verb_of(line: &str) -> String {
     let words = words(line);
     // `init` is one word: what follows it is a flag, or `prompt`, which
     // writes nothing.
+    // The kinds of a bundle's content are named `bundle <kind> <verb>`; the
+    // write is recorded as `<kind> <verb>`, the operation's own name.
+    let words = match words.as_slice() {
+        [bundle, kind, rest @ ..]
+            if bundle == "bundle" && matches!(kind.as_str(), "fragment" | "command" | "skill") =>
+        {
+            [vec![kind.clone()], rest.to_vec()].concat()
+        }
+        // `bundle mcp-server edit` patches from flags (recorded `mcp server
+        // set`) or opens the editor (`mcp server edit`).
+        [bundle, kind, _, ..] if bundle == "bundle" && kind == "mcp-server" => {
+            let patches = words.iter().any(|w| {
+                [
+                    "--command",
+                    "--arg",
+                    "--env",
+                    "--url",
+                    "--notes",
+                    "--installation",
+                ]
+                .contains(&w.as_str())
+            });
+            let verb = if patches { "set" } else { "edit" };
+            return format!("mcp server {verb}");
+        }
+        _ => words,
+    };
     let take = match words.first().map(String::as_str) {
-        Some("mcp") => 3,
         Some("init") => 1,
         _ => 2,
     };
@@ -655,7 +681,7 @@ fn written(line: &str) -> (String, String) {
         ["bundle", "create", name, "--description", description, ..] => {
             (format!("{v2}/{name}/bundle.yaml"), description.to_string())
         }
-        ["fragment", "create", item, "--body", body, ..] => {
+        ["bundle", "fragment", "create", item, "--body", body, ..] => {
             let (bundle, name) = item
                 .split_once("#fragments/")
                 .expect("bundle#fragments/name");
@@ -664,7 +690,7 @@ fn written(line: &str) -> (String, String) {
                 body.to_string(),
             )
         }
-        ["skill", "create", item, ..] => {
+        ["bundle", "skill", "create", item, ..] => {
             let (bundle, name) = item.split_once("#skills/").expect("bundle#skills/name");
             (
                 format!("{v2}/{bundle}/skills/{name}/SKILL.md"),

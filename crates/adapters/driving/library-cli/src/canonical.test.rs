@@ -50,8 +50,9 @@ fn test_engine_show_takes_the_name_engine_list_prints() {
 #[test]
 fn test_fragment_and_bundle_show_take_the_names_their_lists_print() {
     alike(
-        &["fragment", "show", "demo#fragments/golang"],
+        &["bundle", "fragment", "show", "demo#fragments/golang"],
         &[
+            "bundle",
             "fragment",
             "show",
             &format!("{P}/bundles/demo/fragments/golang"),
@@ -91,6 +92,7 @@ fn test_a_name_in_another_project_is_refused_not_read_there() {
         vec!["agent", "show", &format!("{OTHER}/agents/dev")],
         vec!["engine", "show", &format!("{OTHER}/engines/claude-code")],
         vec![
+            "bundle",
             "fragment",
             "show",
             &format!("{OTHER}/bundles/demo/fragments/golang"),

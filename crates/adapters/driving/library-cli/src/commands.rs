@@ -122,13 +122,9 @@ pub fn nouns() -> Vec<Command> {
     vec![
         config(),
         bundle(),
-        fragment(),
-        command(),
-        skill(),
         profile(),
         agent(),
         engine(),
-        mcp(),
         companion(),
         search(),
         context(),
@@ -243,6 +239,11 @@ fn bundle() -> Command {
                 .arg(one("name", "The bundle"))
                 .arg(again("Distill each again even where its distilled form matches its source")),
         )
+        // What a bundle holds, one noun to a kind, each with its own verbs.
+        .subcommand(fragment())
+        .subcommand(command())
+        .subcommand(skill())
+        .subcommand(mcp_server())
 }
 
 /// `create`, `remove` and `edit` of an item noun.
@@ -578,49 +579,47 @@ fn engine() -> Command {
     )
 }
 
-fn mcp() -> Command {
-    noun("mcp", "Manage the MCP servers this project registers").subcommand(
-        noun(
-            "server",
-            "List, show and change the MCP servers this project registers",
-        )
-        .subcommand(list("List configured MCP servers"))
-        .subcommand(
-            Command::new("show")
-                .about("Show details of an MCP server configuration")
-                .arg(one("name", "The server")),
-        )
-        .subcommand(
-            Command::new("edit")
-                .about("Edit an MCP server configuration in $EDITOR")
-                .arg(one("ref", "<bundle>#mcp/<name>")),
-        )
-        .subcommand(
-            Command::new("set")
-                .about("Set fields of a bundle's MCP server from flags")
-                .arg(one("ref", "<bundle>#mcp/<name>"))
-                .arg(named(
-                    "command",
-                    "Command that launches a stdio server (empty clears it)",
-                ))
-                .arg(each(
-                    "arg",
-                    "Command argument (repeatable; replaces the list)",
-                ))
-                .arg(each(
-                    "env",
-                    "Environment variable as NAME=value (repeatable; replaces the map)",
-                ))
-                .arg(named(
-                    "url",
-                    "Endpoint of a remote server, http or https (empty clears it)",
-                ))
-                .arg(named("notes", "Human-readable notes (empty clears them)"))
-                .arg(named(
-                    "installation",
-                    "Setup instructions shown to the user (empty clears them)",
-                )),
-        ),
+/// `bundle mcp-server`: the MCP servers a bundle holds. One `edit`: given
+/// flags it patches the server's fields, given none it opens the editor.
+fn mcp_server() -> Command {
+    noun(
+        "mcp-server",
+        "List, show and change the MCP servers this project's bundles register",
+    )
+    .subcommand(list("List configured MCP servers"))
+    .subcommand(
+        Command::new("show")
+            .about("Show details of an MCP server configuration")
+            .arg(one(
+                "ref",
+                "<bundle>#mcp/<name> (the server's name alone is understood)",
+            )),
+    )
+    .subcommand(
+        Command::new("edit")
+            .about("Change a bundle's MCP server: from flags when given, else in $EDITOR")
+            .arg(one("ref", "<bundle>#mcp/<name>"))
+            .arg(named(
+                "command",
+                "Command that launches a stdio server (empty clears it)",
+            ))
+            .arg(each(
+                "arg",
+                "Command argument (repeatable; replaces the list)",
+            ))
+            .arg(each(
+                "env",
+                "Environment variable as NAME=value (repeatable; replaces the map)",
+            ))
+            .arg(named(
+                "url",
+                "Endpoint of a remote server, http or https (empty clears it)",
+            ))
+            .arg(named("notes", "Human-readable notes (empty clears them)"))
+            .arg(named(
+                "installation",
+                "Setup instructions shown to the user (empty clears them)",
+            )),
     )
 }
 

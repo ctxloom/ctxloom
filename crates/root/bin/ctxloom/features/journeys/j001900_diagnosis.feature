@@ -91,7 +91,7 @@ Feature: The day the assistant goes blind
     Then she sees that nothing packaged carries the deploy process
     When Alice writes the deploy notes up as a fragment, adds it to her profile, and asks her assistant how to deploy:
       """
-      ctxloom fragment create runbook#fragments/deploy
+      ctxloom bundle fragment create runbook#fragments/deploy
       ctxloom profile edit default --add-bundle runbook
       ctxloom run --one-shot "how do we deploy?"
       """

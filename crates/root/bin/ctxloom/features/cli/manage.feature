@@ -574,7 +574,7 @@ Feature: project — wiring ctxloom into a project, and taking it back out
       # A run delivers a kind only when it has items (engine.Base.Delegate), and
       # the record step requires every surface to be named; the skill is what
       # puts the skills surface on the record.
-      And I run "ctxloom skill create demo reviewer -d SKILL-MARKER-reviewer"
+      And I run "ctxloom bundle skill create demo reviewer -d SKILL-MARKER-reviewer"
       And a profile "dev" with bundle "demo"
       And the mock LLM responds "MOCK-REPLY"
       When Alice wires the mock in, takes it back out, and runs:

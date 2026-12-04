@@ -398,10 +398,7 @@ fn util(
         })
     })?;
     let file = one(args, "file").unwrap_or_default();
-    let done = cx
-        .setup
-        .config_write(&file, one(args, "filetype").as_deref(), &patch)
-        .map_err(failed)?;
+    let done = cx.setup.config_write(&file, &patch).map_err(failed)?;
     emit(cx, out, &done, |w| {
         writeln!(
             w,

@@ -1,4 +1,4 @@
-//! `HELD-FACTS-h1` (s4-Q14, unit H4): the capture facts this home's holds
+//! `held-facts` (s4-Q14, unit H4): the capture facts this home's holds
 //! keep, which no daemon has recorded yet, read through the holds' port
 //! (never the store, never the daemon).
 //!
@@ -15,7 +15,7 @@
 //!
 //! Each hold is named by its session's harp (its first fact's session),
 //! else its root, with its count, size, stamps and oldest instant. Doctor
-//! removes no hold: `--fix` leaves them (owner H-Q7 (a)).
+//! removes no hold (owner H-Q7 (a)).
 
 use run_ports::{up_to_date, HoldError, HoldSummary};
 

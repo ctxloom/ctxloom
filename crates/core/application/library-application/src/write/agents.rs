@@ -48,10 +48,15 @@ impl Library {
         self.run(flags, |p| p.agent_edit(name, request, yes))
     }
 
-    /// `agent default [name]`: the agent a bare run binds, or bind one (one
-    /// not defined yet is bound, and said).
-    pub fn agent_default(&self, flags: &Flags, name: Option<&str>) -> Outcome<DefaultAgent> {
-        self.run(flags, |p| p.agent_default(name))
+    /// `agent default`: the agent a bare run binds, empty when none.
+    pub fn default_agent(&self, flags: &Flags) -> Outcome<String> {
+        self.run(flags, |p| Ok(p.config.default_agent()))
+    }
+
+    /// `agent default <name>`: bind an agent (one not defined yet is bound,
+    /// and said).
+    pub fn set_default_agent(&self, flags: &Flags, name: &str) -> Outcome<DefaultAgent> {
+        self.run(flags, |p| p.set_default_agent(name))
     }
 
     /// `agent remove <name> [--yes]`.
@@ -651,14 +656,11 @@ impl Project {
         Ok(())
     }
 
-    fn agent_default(&self, name: Option<&str>) -> Result<DefaultAgent, AppError> {
-        let Some(name) = name else {
-            return Ok(DefaultAgent::Current(self.config.default_agent()));
-        };
+    fn set_default_agent(&self, name: &str) -> Result<DefaultAgent, AppError> {
         self.require_project()?;
         let defined = self.config.agent(name).is_some();
         self.update_config(Scope::Project, "default_agent", |_| Ok(Some(text(name))))?;
-        Ok(DefaultAgent::Set {
+        Ok(DefaultAgent {
             name: name.to_string(),
             defined,
         })

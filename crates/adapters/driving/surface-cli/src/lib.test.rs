@@ -99,14 +99,7 @@ fn test_manage_has_its_verbs_and_hooks_list_takes_an_event_and_profiles() {
         &["manage", "statusline", "install"],
         &["manage", "statusline", "uninstall"],
         &["manage", "gitignore", "install"],
-        &[
-            "util",
-            "config-write",
-            "--file",
-            "/x.json",
-            "--filetype",
-            "json",
-        ],
+        &["util", "config-write", "--file", "/x.json"],
     ] {
         parse(line);
     }

@@ -789,8 +789,7 @@ Feature: run — assembling a project's context and handing it to an engine
     An engine's environment is curated: its allowlist, the credential source,
     and the entries of `engines.<e>.env` (a mapping of variable to template,
     engine_env.feature), applied in the one launch over what the engine built.
-    `CTXLOOM_PERMIT_<NAME>` is retired: nothing of it reaches an engine, and
-    the run says it is no longer honoured. A name ctxloom sets for the engine
+    A name ctxloom sets for the engine
     is never replaced: the session home it relocates the engine into, its HOME,
     which is that session home (owner ruling 112), the PATH it builds for the
     hooks, and the run's own `CTXLOOM_*` variables. The primary's

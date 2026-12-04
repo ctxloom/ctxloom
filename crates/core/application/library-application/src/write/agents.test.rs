@@ -549,17 +549,11 @@ fn test_an_unknown_engine_is_refused_naming_the_engines_and_the_file_is_as_it_wa
 #[test]
 fn test_default_reports_the_bound_agent_and_binds_a_named_one() {
     let (library, mem) = world();
-    assert_eq!(
-        library.agent_default(&plain(), None).result.unwrap(),
-        DefaultAgent::Current(String::new())
-    );
-    let set = library
-        .agent_default(&plain(), Some("ghost"))
-        .result
-        .unwrap();
+    assert_eq!(library.default_agent(&plain()).result.unwrap(), "");
+    let set = library.set_default_agent(&plain(), "ghost").result.unwrap();
     assert_eq!(
         set,
-        DefaultAgent::Set {
+        DefaultAgent {
             name: "ghost".to_string(),
             defined: false
         }
@@ -568,15 +562,12 @@ fn test_default_reports_the_bound_agent_and_binds_a_named_one() {
         mem.config(Scope::Project).unwrap(),
         "schema_version: 9\ndefault_agent: ghost\n"
     );
-    assert_eq!(
-        library.agent_default(&plain(), None).result.unwrap(),
-        DefaultAgent::Current("ghost".to_string())
-    );
+    assert_eq!(library.default_agent(&plain()).result.unwrap(), "ghost");
     write(&library, "dev", &dev(), false).result.unwrap();
-    let set = library.agent_default(&plain(), Some("dev")).result.unwrap();
+    let set = library.set_default_agent(&plain(), "dev").result.unwrap();
     assert_eq!(
         set,
-        DefaultAgent::Set {
+        DefaultAgent {
             name: "dev".to_string(),
             defined: true
         }

@@ -17,7 +17,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
   validity, required binaries on PATH, whether every configured agent resolves,
   hooks and MCP registration per backend, the trust store, companion detection,
   local-only state a fresh clone cannot know it lacks — and prints one line per
-  check, each prefixed with a DOCTOR-CHECK-* marker. That marker vocabulary is
+  check, each named in kebab-case (`git-identity`). That vocabulary is
   shared with the "ctxloom-doctor" Agent Skill, so a human and an LLM reading
   either surface see one language.
 
@@ -118,7 +118,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
   Rule: The report names every check, in one shared marker vocabulary
 
     @json-default
-    Scenario: Doctor reports every check with the shared DOCTOR-CHECK-* marker vocabulary
+    Scenario: Doctor reports every check with the shared kebab-case check names
       Given an initialized ctxloom project
       When Alice asks ctxloom to check its own setup:
         """
@@ -306,21 +306,6 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "check" is "gitignore" and whose "status" is "ok"
 
-  Rule: A bundle's layout is a row
-
-    Scenario: A bundle in the old metadata layout is a warning naming the git mv
-      # new: step 10 D15 (T27): the bundle is refused until its metadata moves.
-      Given an initialized ctxloom project
-      And a bundle "demo" exists
-      And the project already has the file ".ctxloom/content/bundles/v2/demo/skills/.review.meta.yaml":
-        """
-        description: in the old place
-        """
-      When I run "ctxloom --format json doctor"
-      Then the command succeeds
-      And the JSON output array "checks" contains an object whose "check" is "sidecars" and whose "status" is "warn"
-      And the output contains "git mv .ctxloom/content/bundles/v2/demo/skills/.review.meta.yaml .ctxloom/content/bundles/v2/demo/skills/review/.meta.yaml"
-
   Rule: A config every run refuses is a fail row, and fails doctor
 
     Doctor reads the config as a run does. A key the schema does not know is
@@ -342,91 +327,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       And the output contains "unknown key `sync.auto_sync`"
       And the output contains "remove or rename the key in config.yaml"
 
-  Rule: The one broken state nothing else can see
-
-    A settings file that LAUNCHES ctxloom as an MCP server is invisible
-    everywhere else: the entry is PRESENT, so every wiring check reports it
-    healthy, and the engine starts fine. ctxloom ships no stdio MCP server —
-    its tools are served by the running session's endpoint, injected into the
-    session's own registry at start — so what fails is silent: the client
-    waits on a handshake that never arrives, the session comes up with none
-    of ctxloom's tools, and nothing says why. Reading what the entry launches
-    is the only way to tell a rendered endpoint from that one.
-
-    Scenario: Doctor names a settings file whose ctxloom entry launches a server that does not exist
-      Given an initialized ctxloom project
-      And the project already has the file ".mcp.json":
-        """
-        {
-          "mcpServers": {
-            "ctxloom": {"command": "/usr/local/bin/ctxloom", "args": ["mcp", "serve"]}
-          }
-        }
-        """
-      When Alice checks a project whose MCP entry will never handshake:
-        """
-        ctxloom doctor
-        """
-      Then the command succeeds
-      And the output contains "mcp-invocation"
-      And the output contains ".mcp.json"
-      # Written by hand, so this machine holds no record of it: a release
-      # could not remove it, and the remedy says to delete it instead.
-      And the output contains "entry from"
-      And the output contains "by hand"
-      And the output does not contain "ctxloom materialize --release --surface mcp"
-
-    # The paired negative: a report that warned on every project would be
-    # indistinguishable from one that works, and would teach a user to skip the
-    # line. A registry that names ctxloom's endpoint by URL — a session's own
-    # rendering — launches nothing and is healthy.
-    Scenario: Doctor stays quiet about a settings file that names the session's endpoint
-      Given an initialized ctxloom project
-      And the project already has the file ".mcp.json":
-        """
-        {
-          "mcpServers": {
-            "ctxloom": {"type": "http", "url": "http://127.0.0.1:4242/mcp", "headers": {"Authorization": "Bearer x"}}
-          }
-        }
-        """
-      When I run "ctxloom --format json doctor"
-      Then the command succeeds
-      And the JSON output array "checks" contains an object whose "check" is "mcp-invocation" and whose "status" is "ok"
-
-    # The user's ~/.claude.json is hers: read in her HOME, never in ctxloom's
-    # home, which CTXLOOM_DATA_DIR may put elsewhere.
-    Scenario: The user's own ~/.claude.json is read in her HOME, wherever ctxloom's home is
-      # new: the two-homes defect of the owner's first use (doctor read the
-      # user's files under CTXLOOM_DATA_DIR)
-      Given an initialized ctxloom project
-      And ctxloom's home is "ctxloom-home" in her home
-      And the home already has the file ".claude.json":
-        """
-        {"mcpServers": {"ctxloom": {"command": "ctxloom", "args": ["mcp", "serve"]}}}
-        """
-      And the home already has the file "ctxloom-home/.claude.json":
-        """
-        {"mcpServers": {"ctxloom": {"command": "decoy-ctxloom", "args": ["mcp", "serve"]}}}
-        """
-      When I run "ctxloom --format json doctor"
-      Then the command succeeds
-      And the JSON output array "checks" contains an object whose "check" is "mcp-invocation" and whose "status" is "warn"
-      And the output contains "~/.claude.json"
-
-    Scenario: A ~/.claude.json in ctxloom's home is no file of hers
-      # new: the converse
-      Given an initialized ctxloom project
-      And ctxloom's home is "ctxloom-home" in her home
-      And the home already has the file "ctxloom-home/.claude.json":
-        """
-        {"mcpServers": {"ctxloom": {"command": "ctxloom", "args": ["mcp", "serve"]}}}
-        """
-      When I run "ctxloom --format json doctor"
-      Then the command succeeds
-      And the JSON output array "checks" contains an object whose "check" is "mcp-invocation" and whose "status" is "ok"
-
-  Rule: A hook entry an older ctxloom left behind is found, and --fix removes only it
+  Rule: A hook entry an older ctxloom left behind is found
 
     `ctxloom materialize` (and its `--release`) takes out only the entries
     this machine's ctxloom recorded writing. An entry an older release wrote, or one committed with
@@ -436,25 +337,13 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
     `ctxloom hook` subcommand the binary does not have is ctxloom's own
     leftover, in the project's settings and in the user's.
 
-    Owner ruling 162: Go ctxloom and this one coexist, and both write hook
-    entries into the user's shared `~/.claude/settings.json`. The one form
-    this ctxloom writes is `ctxloom hook <engine> execute <Event>` (the
-    Rust-era entry); every other `ctxloom hook ...` entry is Go-era, and may
-    be a LIVE hook of a Go ctxloom still installed (`ctxloom hook
-    stamp-plan`). So the home config's `legacy.go` decides: `present` (the
-    default) reports each Go-era entry as an `info` row, left alone, and
-    `--fix` never touches it; `retired` makes a Go-era entry stale, and
-    `--fix` removes it. A Rust-era entry is managed the same either way.
-    These scenarios name Go-era entries stale, so they retire Go first.
+    The one form this ctxloom writes is `ctxloom hook <engine> execute
+    <Event>`; every other `ctxloom hook ...` entry, including a Go ctxloom's
+    (`ctxloom hook stamp-plan`), is stale. Doctor names it and edits no file:
+    the remedy is to delete the entry by hand.
 
-    Scenario: Doctor names a stale ctxloom hook entry and --fix removes exactly it
+    Scenario: Doctor names a stale ctxloom hook entry and edits nothing
       Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
-        """
-        schema_version: 9
-        legacy:
-          go: retired
-        """
       And the project already has the file ".claude/settings.json":
         """
         {
@@ -483,17 +372,25 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Then the command succeeds
       And the output contains "stale-hooks"
       And the output contains "SessionStart runs `ctxloom hook inject-context`"
-      And the output contains "ctxloom doctor --fix"
-      When I run "ctxloom doctor --fix"
-      Then the command succeeds
-      And the file ".claude/settings.json" registers no SessionStart hook whose command contains "inject-context"
-      And the file ".claude/settings.json" registers a SessionStart hook whose command contains "hook claude-code execute SessionStart"
-      And the file ".claude/settings.json" contains "my-tool hook inject-context" exactly 1 times
-      And the file ".claude/settings.json" contains "Bash(ls)" exactly 1 times
-      And the home file ".claude/settings.json" does not contain "inject-context"
+      And the output contains "delete the entries from .claude/settings.json, ~/.claude/settings.json by hand"
+      And the output does not contain "doctor --fix"
+      And the file ".claude/settings.json" contains "inject-context --part 1" exactly 1 times
+      And the home file ".claude/settings.json" contains "inject-context"
+
+    Scenario: A Go-era hook entry in the user's settings is a stale hook
+      Given an initialized ctxloom project
+      And the home already has the file ".claude/settings.json":
+        """
+        {"hooks": {
+          "PostToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "ctxloom hook stamp-plan"}]}],
+          "SessionStart": [{"hooks": [{"type": "command", "command": "ctxloom hook claude-code execute SessionStart"}]}]
+        }}
+        """
       When I run "ctxloom --format json doctor"
       Then the command succeeds
-      And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "ok"
+      And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "warn"
+      And the output contains "PostToolUse runs `ctxloom hook stamp-plan` (~/.claude/settings.json)"
+      And the output does not contain "go-era-hooks"
 
     # The paired negative: a live subcommand, and a foreign program that merely
     # spells the same words, are not ctxloom's leftovers.
@@ -510,17 +407,11 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "ok"
 
-    Scenario: The user's own ~/.claude/settings.json is read and fixed in her HOME, wherever ctxloom's home is
-      # new: the two-homes defect of the owner's first use (doctor read and
-      # fixed the user's files under CTXLOOM_DATA_DIR)
+    Scenario: The user's own ~/.claude/settings.json is read in her HOME, wherever ctxloom's home is
+      # new: the two-homes defect of the owner's first use (doctor read the
+      # user's files under CTXLOOM_DATA_DIR)
       Given an initialized ctxloom project
       And ctxloom's home is "ctxloom-home" in her home
-      And the home already has the file "ctxloom-home/config.yaml":
-        """
-        schema_version: 9
-        legacy:
-          go: retired
-        """
       And the home already has the file ".claude/settings.json":
         """
         {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "ctxloom hook inject-context abc123"}]}]}}
@@ -528,12 +419,9 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       When I run "ctxloom --format json doctor"
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "warn"
-      When I run "ctxloom doctor --fix"
-      Then the command succeeds
-      And the home file ".claude/settings.json" does not contain "inject-context"
 
     Scenario: A ~/.claude/settings.json in ctxloom's home is no file of hers
-      # new: the converse; --fix leaves it as it is
+      # new: the converse
       Given an initialized ctxloom project
       And ctxloom's home is "ctxloom-home" in her home
       And the home already has the file "ctxloom-home/.claude/settings.json":
@@ -543,41 +431,20 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       When I run "ctxloom --format json doctor"
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "ok"
-      When I run "ctxloom doctor --fix"
-      Then the command succeeds
-      And the home file "ctxloom-home/.claude/settings.json" contains "inject-context"
 
-  Rule: A Go-era hook is Go ctxloom's while legacy.go says it is present
+  Rule: `doctor` has no --fix
 
-    # new: owner ruling 162. Go ctxloom's live hook in the user's shared
-    # settings is not this ctxloom's leftover; deleting it breaks Go.
-    Scenario: A Go-era hook entry is reported and --fix leaves it while Go ctxloom is present
+    The stripper that removed stale hook entries is gone, with the Go-era
+    coexistence it served: `legacy.go` is no config key (a config that says it
+    is refused as an unknown key), and `doctor --fix` is no flag.
+
+    Scenario: doctor --fix is refused as an unknown flag
       Given an initialized ctxloom project
-      And the home already has the file ".claude/settings.json":
-        """
-        {"hooks": {
-          "PostToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "ctxloom hook stamp-plan"}]}],
-          "SessionStart": [{"hooks": [{"type": "command", "command": "ctxloom hook claude-code execute SessionStart"}]}]
-        }}
-        """
-      When Alice checks her setup while Go ctxloom still runs beside this one:
-        """
-        ctxloom doctor
-        """
-      Then the command succeeds
-      And the output contains "go-era-hooks"
-      And the output contains "Go-era hook, left alone"
-      And the output contains "PostToolUse runs `ctxloom hook stamp-plan` (~/.claude/settings.json)"
-      When I run "ctxloom --format json doctor"
-      Then the command succeeds
-      And the JSON output array "checks" contains an object whose "check" is "go-era-hooks" and whose "status" is "info"
-      And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "ok"
       When I run "ctxloom doctor --fix"
-      Then the command succeeds
-      And the home file ".claude/settings.json" contains "ctxloom hook stamp-plan"
-      And the home file ".claude/settings.json" contains "ctxloom hook claude-code execute SessionStart"
+      Then the command fails
+      And the output contains "unknown flag: --fix"
 
-    Scenario: Once Go ctxloom is retired, a Go-era hook entry is stale and --fix removes it
+    Scenario: A home config that still says legacy.go is refused as an unknown key
       Given an initialized ctxloom project
       And the home already has the file ".ctxloom/config.yaml":
         """
@@ -585,102 +452,9 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         legacy:
           go: retired
         """
-      And the home already has the file ".claude/settings.json":
-        """
-        {"hooks": {
-          "PostToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "ctxloom hook stamp-plan"}]}],
-          "SessionStart": [{"hooks": [{"type": "command", "command": "ctxloom hook claude-code execute SessionStart"}]}]
-        }}
-        """
-      When I run "ctxloom --format json doctor"
-      Then the command succeeds
-      And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "warn"
-      And the output does not contain "go-era-hooks"
-      When I run "ctxloom doctor --fix"
-      Then the command succeeds
-      And the home file ".claude/settings.json" does not contain "stamp-plan"
-      And the home file ".claude/settings.json" contains "ctxloom hook claude-code execute SessionStart"
-
-    Scenario Outline: A Rust-era hook entry is managed alike whatever legacy.go says
-      Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
-        """
-        schema_version: 9
-        legacy:
-          go: <legacy>
-        """
-      And the home already has the file ".claude/settings.json":
-        """
-        {"hooks": {
-          "SessionStart": [{"hooks": [{"type": "command", "command": "ctxloom hook claude-code execute SessionStart"}]}],
-          "Stop": [{"hooks": [{"type": "command", "command": "ctxloom", "args": ["hook", "claude-code", "execute", "Stop"]}]}]
-        }}
-        """
-      When I run "ctxloom --format json doctor"
-      Then the command succeeds
-      And the JSON output array "checks" contains an object whose "check" is "stale-hooks" and whose "status" is "ok"
-      And the JSON output array "checks" contains an object whose "check" is "hooks-registered" and whose "status" is "ok"
-      And the output does not contain "go-era-hooks"
-      When I run "ctxloom doctor --fix"
-      Then the command succeeds
-      And the home file ".claude/settings.json" contains "ctxloom hook claude-code execute SessionStart"
-      And the home file ".claude/settings.json" contains '"args": ["hook", "claude-code", "execute", "Stop"]'
-
-      Examples:
-        | legacy  |
-        | present |
-        | retired |
-
-  Rule: legacy.go is a word of the home config alone
-
-    Whether Go ctxloom still runs is a fact of this machine, not of a
-    checked-out repository: a project's config that says it is refused (a
-    project could otherwise retire Go and have `doctor --fix` delete the
-    user's live Go hooks). Its values are words, never a boolean.
-
-    # new: owner ruling 162
-    Scenario: The home config says legacy.go, and a run reads it
-      Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
-        """
-        schema_version: 9
-        legacy:
-          go: present
-        """
-      When I run "ctxloom engine list"
-      Then the command succeeds
-
-    Scenario: A project's config cannot say legacy.go
-      Given an initialized ctxloom project
-      And the project already has the file ".ctxloom/config.yaml":
-        """
-        schema_version: 9
-        legacy:
-          go: retired
-        """
       When I run "ctxloom engine list"
       Then the command exits with code 48
-      And the output contains "legacy.go"
-      And the output contains "home config"
-
-    Scenario Outline: legacy.go takes present or retired, nothing else
-      Given an initialized ctxloom project
-      And the home already has the file ".ctxloom/config.yaml":
-        """
-        schema_version: 9
-        legacy:
-          go: <value>
-        """
-      When I run "ctxloom engine list"
-      Then the command exits with code 48
-      And the output contains "legacy.go"
-      And the output contains '"present", "retired"'
-
-      Examples:
-        | value |
-        | true  |
-        | yes   |
-        | gone  |
+      And the output contains "unknown key `legacy`"
 
   Rule: The report ends on a stated limit rather than going quiet
 

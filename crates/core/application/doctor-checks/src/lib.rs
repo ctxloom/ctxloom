@@ -12,9 +12,7 @@
 //! | `version` | the binary's version |
 //! | `hooks-registered` | ctxloom's hooks registered with the engine (the trust store half is dead since ADR 0037) |
 //! | `gitignore` | no blanket `.ctxloom` ignore rule |
-//! | `mcp-invocation` | no settings file launches a ctxloom MCP server that does not exist |
-//! | `stale-hooks` | no hook entry runs a `ctxloom hook` subcommand this ctxloom lacks (a Go-era one only once `legacy.go: retired`) |
-//! | `go-era-hooks` | one `info` row per Go-era hook entry, left alone while `legacy.go: present` (owner ruling 162) |
+//! | `stale-hooks` | no hook entry runs a `ctxloom hook` subcommand this ctxloom lacks |
 //! | `not-carried` | every agent's engine carries the hooks its profiles configure; one it cannot is a `warn` naming the agent, the engine and each (the capability-loss report `agent show` gives too) |
 //! | `stale-distilled` | every distilled form matches its source (T30, S51); a stale one is a `warn` naming each (asked only where the library's listing is wired) |
 //! | `foreign-worktrees` | the project's worktrees ctxloom did not create (j001300), each with its merge and dirty state and the commands that remove it; ctxloom removes none (asked only where a worktrees port is wired) |
@@ -40,7 +38,7 @@ pub use ctxloom_ports::{
     ConfigFiles, Executables, Failure, ForeignListing, ForeignWorktree, ForeignWorktrees,
     GitIdentity, LayerText, Put, Scope, Source, UserFiles,
 };
-pub use doctor::{CompanionsAsked, Doctor, Removed, Report};
+pub use doctor::{CompanionsAsked, Doctor, Report};
 pub use held::{MARKER as HELD_FACTS_MARKER, STALE_AFTER_SECONDS};
 
 #[cfg(test)]

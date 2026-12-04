@@ -2262,42 +2262,12 @@ async fn a_users_settings_file_left_out_of_the_home_is_said_by_its_path() {
     }
 }
 
-// Owner ruling 2026-11-27: a retired permit is said by its name and never its
-// value, for a child and the primary alike, and forwards nothing.
-#[tokio::test]
-async fn a_retired_permit_is_said_by_name_and_its_value_never_shown() {
-    for interactive in [false, true] {
-        let mut script = Script::answering();
-        script.env = vec![
-            ("PATH", "/bin"),
-            ("HOME", "/home/u"),
-            ("CTXLOOM_PERMIT_CTXLOOM_BEARER", "forged-bearer"),
-        ];
-        let mut rig = rig(script);
-        let (ok, notices) = if interactive {
-            let done = rig.runs.interactive(&Flags::default(), &ask()).await;
-            (done.result.is_ok(), done.notices)
-        } else {
-            let done = rig.runs.one_shot(&Flags::default(), &ask()).await;
-            (done.result.is_ok(), done.notices)
-        };
-        assert!(ok, "{interactive}");
-        assert!(
-            notices.iter().any(|n| matches!(n,
-                Notice::PermitRetired { permit, variable, .. }
-                if permit == "CTXLOOM_PERMIT_CTXLOOM_BEARER" && variable == "CTXLOOM_BEARER")),
-            "{notices:?}"
-        );
-        assert!(!format!("{notices:?}").contains("forged-bearer"));
-    }
-}
-
 // Ruling 78b: the PATH the run builds (its program's directory first, for the
 // hooks) and HOME (ctxloom's own home, which its hook processes read) are the
-// run's: a permit forwards nothing, the engine is given ctxloom's, and each
-// retired permit is said by name.
+// run's: a `CTXLOOM_PERMIT_<NAME>` variable is no setting, the engine is given
+// ctxloom's.
 #[tokio::test]
-async fn a_retired_permit_for_the_path_the_run_builds_or_for_home_changes_nothing() {
+async fn a_permit_spelling_for_the_path_the_run_builds_or_for_home_changes_nothing() {
     for interactive in [false, true] {
         let mut script = Script::answering();
         script.env = vec![
@@ -2308,22 +2278,14 @@ async fn a_retired_permit_for_the_path_the_run_builds_or_for_home_changes_nothin
             ("CTXLOOM_PERMIT_OPENCODE_API_KEY", "oc-key"),
         ];
         let mut rig = rig(script);
-        let notices = if interactive {
-            rig.runs
-                .interactive(&Flags::default(), &ask())
-                .await
-                .notices
+        let (ok, notices) = if interactive {
+            let done = rig.runs.interactive(&Flags::default(), &ask()).await;
+            (done.result.is_ok(), done.notices)
         } else {
-            rig.runs.one_shot(&Flags::default(), &ask()).await.notices
+            let done = rig.runs.one_shot(&Flags::default(), &ask()).await;
+            (done.result.is_ok(), done.notices)
         };
-        for name in ["PATH", "HOME", "OPENCODE_API_KEY"] {
-            assert!(
-                notices.iter().any(|n| matches!(n,
-                    Notice::PermitRetired { permit, variable, .. }
-                    if *permit == format!("CTXLOOM_PERMIT_{name}") && variable == name)),
-                "{name}: {notices:?}"
-            );
-        }
+        assert!(ok, "{interactive}");
         let command = if interactive {
             rig.runner.seen_terminal.lock().unwrap()[0].clone()
         } else {

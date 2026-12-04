@@ -18,10 +18,6 @@ pub enum StoreOpenError {
     UnsafeProject(ProjectDirError),
     /// The opener refused or failed.
     Open(OpenError),
-    /// The project still has a store of its own, at `path`, from before the
-    /// one store (T17, S48): refused, nothing imported; the fix is to remove
-    /// it.
-    PerProjectStore { path: String },
     /// The project's directory, which lists it, could not be made.
     ProjectDirUnmade { path: String, detail: String },
 }
@@ -45,7 +41,6 @@ impl Diagnostic for StoreOpenError {
         match self {
             StoreOpenError::UnsafeProject(unsafe_id) => unsafe_id.static_code(),
             StoreOpenError::Open(error) => error.code(),
-            StoreOpenError::PerProjectStore { .. } => code!("per-project-store"),
             StoreOpenError::ProjectDirUnmade { .. } => code!("project-dir-unmade"),
         }
     }
@@ -54,7 +49,6 @@ impl Diagnostic for StoreOpenError {
         match self {
             StoreOpenError::UnsafeProject(unsafe_id) => unsafe_id.args(),
             StoreOpenError::Open(error) => error.args(),
-            StoreOpenError::PerProjectStore { path } => vec![("path", path.as_str().into())],
             StoreOpenError::ProjectDirUnmade { path, detail } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", detail.as_str().into()),
@@ -75,10 +69,6 @@ impl StoreOpenError {
                     .map(|id| ("id", PortArg::Str(id.to_string()))),
             )),
             StoreOpenError::Open(error) => error.into_store_error(),
-            StoreOpenError::PerProjectStore { path } => StoreError::Unavailable(Cause::new(
-                code!("per-project-store"),
-                [("path", PortArg::Str(path))],
-            )),
             StoreOpenError::ProjectDirUnmade { path, detail } => {
                 StoreError::Unavailable(Cause::new(
                     code!("project-dir-unmade"),
@@ -96,9 +86,6 @@ impl StoreOpenError {
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let mut all = sqlite_store_opener::diagnostic_samples();
-    all.push(Box::new(StoreOpenError::PerProjectStore {
-        path: "/home/u/.ctxloom/projects/p/ctxloom.db".to_string(),
-    }));
     all.push(Box::new(StoreOpenError::ProjectDirUnmade {
         path: "/home/u/.ctxloom/projects/p".to_string(),
         detail: "permission denied".to_string(),

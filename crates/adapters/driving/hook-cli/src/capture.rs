@@ -27,8 +27,8 @@ impl From<Unrecorded> for HookWarning {
     }
 }
 
-/// [`crate::execute`], then record the observation. `statusline` and an
-/// answer that failed record nothing.
+/// [`crate::execute`], then record the observation. An answer that failed
+/// records nothing.
 pub fn execute_recording(
     engine: &str,
     hook_name: &str,

@@ -93,10 +93,7 @@ pub use lease::{
     lease_seconds, renew_every, LEASE_SECONDS, RENEWALS_PER_LEASE, TEST_LEASE_VARIABLE,
 };
 pub use login::{LinkState, LoginLinks};
-pub use permit::{
-    carried, carriers_for, credential_set, owned_names, permits, Permits, CARRIER_PREFIX,
-    PERMIT_PREFIX,
-};
+pub use permit::{carried, carriers_for, credential_set, owned_names, CARRIER_PREFIX};
 #[cfg(any(test, feature = "test-support"))]
 pub use process::NeverStarted;
 pub use process::{PipedProcess, ProcessControl, ProcessError, Waited};

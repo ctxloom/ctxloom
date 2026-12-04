@@ -37,13 +37,23 @@ fn clean_takes_yes_long_or_short() {
 }
 
 #[test]
-fn doctor_takes_deps_and_fix_as_switches() {
+fn doctor_takes_deps_as_a_switch_and_no_fix_or_all() {
     let none = parse(&["doctor"]);
     let none = none.subcommand_matches("doctor").unwrap();
-    assert!(!none.get_flag("deps") && !none.get_flag("fix"));
-    let m = parse(&["doctor", "--deps", "--fix"]);
+    assert!(!none.get_flag("deps"));
+    let m = parse(&["doctor", "--deps"]);
     let m = m.subcommand_matches("doctor").unwrap();
-    assert!(m.get_flag("deps") && m.get_flag("fix"));
+    assert!(m.get_flag("deps"));
+    // `--fix` removed the stale hook entries and `--all` listed every check;
+    // with the stripper gone and every check always listed, neither is a flag.
+    for gone in ["--fix", "--all"] {
+        let refused = nouns()
+            .into_iter()
+            .fold(Command::new("ctxloom"), Command::subcommand)
+            .try_get_matches_from(["ctxloom", "doctor", gone])
+            .expect_err("a removed flag is refused");
+        assert_eq!(refused.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
 }
 
 #[test]

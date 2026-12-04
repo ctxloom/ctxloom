@@ -65,8 +65,8 @@ Feature: library changes — the daemon records what changed in a library, once,
   TUI and the ACP engines are given their context through the same
   interface when slice 10d returns; no scenario here is theirs.
 
-  OTHER TOOLS' FILES ARE NOT THE LIBRARY (L15). What materialize, `doctor
-  --fix` and `manage` write (an engine's own files, at rest) is listed in
+  OTHER TOOLS' FILES ARE NOT THE LIBRARY (L15). What materialize and `manage`
+  write (an engine's own files, at rest) is listed in
   their command's intent, paths and content ids, in any directory, and
   never observed as the library.
 

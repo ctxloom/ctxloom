@@ -664,7 +664,6 @@ const CALLERLESS_RPCS: &[&str] = &[
     "WatchSession",
     "WatchTop",
     "ListWorktrees",
-    "ImportSessions",
     "GetRun",
     "WatchRun",
     "CreateApproval",

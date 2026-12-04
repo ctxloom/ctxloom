@@ -15,12 +15,10 @@ use surface_ports::{EngineSurfaces, Inputs, Inspected, Kind, SurfaceError};
 use crate::owner_voice::with_own_fragment;
 use crate::{Done, Setup, SetupError};
 
-/// One `--surface KIND[=MECHANISM][:DEST]`.
+/// One `--surface KIND[:DEST]`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SurfaceSpec {
     pub kind: Kind,
-    /// The only mechanism at rest is the native file.
-    pub mechanism: String,
     /// For context only: a file inside the target the context goes to.
     pub dest: String,
 }
@@ -32,13 +30,11 @@ impl SurfaceSpec {
             Some((head, dest)) => (head, dest),
             None => (text, ""),
         };
-        let (name, mechanism) = head.split_once('=').unwrap_or((head, ""));
-        let kind = Kind::parse(name).ok_or_else(|| SetupError::Request {
-            detail: format!("{name} is not a surface kind"),
+        let kind = Kind::parse(head).ok_or_else(|| SetupError::Request {
+            detail: format!("{head} is not a surface kind"),
         })?;
         Ok(SurfaceSpec {
             kind,
-            mechanism: mechanism.to_string(),
             dest: dest.to_string(),
         })
     }
@@ -497,13 +493,6 @@ fn kinds_of(request: &MaterializeRequest) -> Result<(Vec<Kind>, String), SetupEr
     let mut dest = String::new();
     for spec in &request.surfaces {
         let bad = |detail: String| SetupError::Request { detail };
-        if !spec.mechanism.is_empty() && spec.mechanism != "file" {
-            return Err(bad(format!(
-                "{}={}: at rest the only mechanism is \"file\"",
-                spec.kind.name(),
-                spec.mechanism
-            )));
-        }
         if !spec.dest.is_empty() && spec.kind != Kind::Context {
             return Err(bad(format!(
                 "{} takes no destination; only context does",

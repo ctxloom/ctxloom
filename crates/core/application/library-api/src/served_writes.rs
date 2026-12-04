@@ -716,7 +716,7 @@ pub mod set_default_agent {
         request: &v1::SetDefaultAgentRequest,
         _apply: bool,
     ) -> Outcome<DefaultAgent> {
-        library.agent_default(flags, Some(&agent_in(&request.agent)))
+        library.set_default_agent(flags, &agent_in(&request.agent))
     }
 
     pub fn respond(
@@ -724,8 +724,7 @@ pub mod set_default_agent {
         wrote: Wrote<DefaultAgent>,
     ) -> v1::SetDefaultAgentResponse {
         let (agent, defined) = match &wrote.answer {
-            Some(DefaultAgent::Set { name, defined }) => (name.clone(), *defined),
-            Some(DefaultAgent::Current(name)) => (name.clone(), true),
+            Some(DefaultAgent { name, defined }) => (name.clone(), *defined),
             None => (agent_in(&request.agent), true),
         };
         v1::SetDefaultAgentResponse {
@@ -792,10 +791,7 @@ fn agent_request(
 
 /// The agent a bare run binds, empty when none (OQ-7).
 fn default_agent(library: &Library, flags: &Flags) -> String {
-    match library.agent_default(flags, None).result {
-        Ok(library_application::DefaultAgent::Current(name)) => name,
-        _ => String::new(),
-    }
+    library.default_agent(flags).result.unwrap_or_default()
 }
 
 /// An agent write's outcome, with the default agent beside it.

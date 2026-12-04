@@ -45,7 +45,7 @@ fn row(
     }
 }
 
-/// `SETUP-MARKER-e5`: the project's `.ctxloom` and the config in it. A config
+/// `project-config`: the project's `.ctxloom` and the config in it. A config
 /// that will not parse is a finding, never a reason to stop the diagnosis.
 ///
 /// `refused` is what every run would refuse the config with (its message and
@@ -88,7 +88,7 @@ pub fn setup_marker(
     }
 }
 
-/// `DEPS-a1`: what the machine needs whatever the project is: git, and the
+/// `git-identity`: what the machine needs whatever the project is: git, and the
 /// identity it commits with (as git resolves it where ctxloom runs, in her
 /// own environment: `ctxloom_ports::GitIdentity`). The library itself no
 /// longer commits; `bundle push` does, so that is what a missing identity
@@ -123,7 +123,7 @@ pub fn deps(git_found: bool, identity_known: bool) -> Check {
     )
 }
 
-/// `AGENTS-b2`: every configured agent names the engine it runs, or the
+/// `agents-resolve`: every configured agent names the engine it runs, or the
 /// profiles it is for (an agent bound to neither resolves nothing), and
 /// resolves: one whose run would be refused as planned (`unresolved`, the
 /// library's word: a bundle its profiles include that is not there, a
@@ -201,7 +201,7 @@ pub fn agents(config: Option<&str>, unresolved: &[library_application::AgentUnre
     )
 }
 
-/// `CREDENTIALS-m5`: whether the credential every configured engine needs is
+/// `credentials`: whether the credential every configured engine needs is
 /// exported, in the mode the human's session authenticates in. One that is
 /// not is a `fail` when nothing can run on it (a source of variables alone),
 /// and a `warn` naming what a child needs when the primary can still sign in
@@ -287,7 +287,7 @@ pub fn credentials(layers: &[String], auth: &Auth) -> Check {
     row(M, N, Status::Ok, &detail.join("; "), "")
 }
 
-/// `VERSION-c3`.
+/// `version`.
 pub fn version(version: &str) -> Check {
     row(
         "version",
@@ -298,7 +298,7 @@ pub fn version(version: &str) -> Check {
     )
 }
 
-/// `HOOKS-TRUST-d4`: whether ctxloom's hooks (by `ctxloom` or by `name`, the
+/// `hooks-registered`: whether ctxloom's hooks (by `ctxloom` or by `name`, the
 /// running binary's file name) are registered with the engine.
 pub fn hooks(settings: &[(String, String)], name: &str) -> Check {
     const M: &str = "hooks-registered";
@@ -324,7 +324,7 @@ pub fn hooks(settings: &[(String, String)], name: &str) -> Check {
     )
 }
 
-/// `GITIGNORE-f6`: a blanket `.ctxloom` ignore rule predates content moving
+/// `gitignore`: a blanket `.ctxloom` ignore rule predates content moving
 /// into `.ctxloom/`; left in place it un-tracks the project's own content,
 /// a warning (the library is git-free, owner 2026-11-18).
 /// And the other half: ctxloom's private state that git can see
@@ -379,43 +379,23 @@ pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
     }
 }
 
-/// `MCP-INVOCATION-g7`: a settings file whose ctxloom entry LAUNCHES a
-/// server. ctxloom ships no stdio MCP server, so the engine waits on a
-/// handshake that never arrives. No record of this machine writing the entry
-/// is read yet (S9 ports the records): the remedy is the by-hand one.
-/// ctxloom is `ctxloom` or `name`, the running binary's file name.
-pub fn mcp_invocation(files: &[(String, String)], name: &str) -> Check {
-    const M: &str = "mcp-invocation";
-    const N: &str = "MCP invocation";
-    let bad: Vec<&str> = files
-        .iter()
-        .filter(|(_, text)| crate::hooks::launches_ctxloom_mcp(text, name))
-        .map(|(path, _)| path.as_str())
-        .collect();
-    let Some(first) = bad.first() else {
-        return row(
-            M,
-            N,
-            Status::Ok,
-            "no settings file launches a ctxloom MCP server",
-            "",
-        );
-    };
-    row(
-        M,
-        N,
-        Status::Warn,
-        &format!(
-            "the ctxloom entry from {first} launches `ctxloom mcp serve`, which does not exist: the session comes up without ctxloom's tools and nothing says why"
-        ),
-        &format!(
-            "this machine holds no record of writing that entry, so delete it from {first} by hand; a session renders its own endpoint"
-        ),
-    )
+/// "the entry from F" for one file, "the entries from F, G" for several:
+/// each distinct file once, in the order first met.
+fn where_to_delete(stale: &[(String, Stale)]) -> String {
+    let mut files: Vec<&str> = Vec::new();
+    for (file, _) in stale {
+        if !files.contains(&file.as_str()) {
+            files.push(file);
+        }
+    }
+    match files.as_slice() {
+        [one] if stale.len() == 1 => format!("the entry from {one}"),
+        _ => format!("the entries from {}", files.join(", ")),
+    }
 }
 
-/// `STALE-HOOKS-n5`: hook entries running a `ctxloom hook` subcommand this
-/// ctxloom does not have: the Go-era ones, once Go ctxloom is retired.
+/// `stale-hooks`: hook entries running a `ctxloom hook` subcommand this
+/// ctxloom does not have.
 pub fn stale_hooks(stale: &[(String, Stale)]) -> Check {
     const M: &str = "stale-hooks";
     const N: &str = "stale hook entries";
@@ -435,31 +415,16 @@ pub fn stale_hooks(stale: &[(String, Stale)]) -> Check {
     if stale.len() > 1 {
         detail.push_str(&format!("; {} entries in all", stale.len()));
     }
-    row(M, N, Status::Warn, &detail, "ctxloom doctor --fix")
+    row(
+        M,
+        N,
+        Status::Warn,
+        &detail,
+        &format!("delete {} by hand", where_to_delete(stale)),
+    )
 }
 
-/// `GO-ERA-HOOK-n6` (owner ruling 162): while Go ctxloom is present
-/// (`legacy.go`), each Go-era hook entry is its own `info` row, left alone:
-/// it may be a live hook of the Go ctxloom that shares the user's settings.
-pub fn go_era_hooks(entries: &[(String, Stale)]) -> Vec<Check> {
-    entries
-        .iter()
-        .map(|(file, entry)| {
-            row(
-                "go-era-hooks",
-                "Go-era hook",
-                Status::Info,
-                &format!(
-                    "Go-era hook, left alone: {} runs `ctxloom hook {}` ({file}); Go ctxloom is present (legacy.go), and the hook is its own",
-                    entry.event, entry.sub
-                ),
-                "once Go ctxloom is gone, set `legacy.go: retired` in the home config; then `ctxloom doctor --fix` removes it",
-            )
-        })
-        .collect()
-}
-
-/// `NOT-CARRIED-r8`: every agent's engine carries what its profiles
+/// `not-carried`: every agent's engine carries what its profiles
 /// configure; one that cannot (a hook on an event it has no form for) is a
 /// warning naming the agent, its engine and each loss. The hook is not run;
 /// nothing else of the agent is.
@@ -496,7 +461,7 @@ pub fn not_carried(losses: &[library_application::AgentLosses]) -> Check {
     )
 }
 
-/// `STALE-DISTILLED-t1` (T30, S51): every distilled form matches the source
+/// `stale-distilled` (T30, S51): every distilled form matches the source
 /// it was distilled from; one that does not (its source edited since, or no
 /// digest recorded) is never used, its original is, and it is a warning
 /// naming each, with the command that distills it again.
@@ -524,34 +489,7 @@ pub fn stale_distilled(stale: &[String]) -> Check {
     )
 }
 
-/// `SIDECARS-u4` (step 10c U5, owner T27, D15): each bundle whose metadata
-/// is in the old layout, where it is no longer read, so the bundle is
-/// refused whole; `found` is each one's message and the move that migrates
-/// it, as the library says them. A warning: every other bundle still runs.
-pub fn sidecars(found: &[(String, String)]) -> Check {
-    const M: &str = "sidecars";
-    const N: &str = "every bundle's metadata is where ctxloom reads it";
-    if found.is_empty() {
-        return row(
-            M,
-            N,
-            Status::Ok,
-            "no bundle keeps its metadata in the old layout",
-            "",
-        );
-    }
-    let said =
-        |pick: fn(&(String, String)) -> &str| found.iter().map(pick).collect::<Vec<_>>().join("; ");
-    row(
-        M,
-        N,
-        Status::Warn,
-        &said(|(message, _)| message),
-        &said(|(_, fix)| fix),
-    )
-}
-
-/// `COMPANIONS-m4`: each enabled registered companion asked for its loadout,
+/// `companions`: each enabled registered companion asked for its loadout,
 /// through the one probe a session's assembly uses (OD-8): the ones that
 /// answered, and why each other one gives nothing. Only a registered name is
 /// ever run (companion.feature).
@@ -598,7 +536,7 @@ pub fn companions(
     )
 }
 
-/// `FOREIGN-WORKTREES-s9` (j001300): the project's worktrees ctxloom did not
+/// `foreign-worktrees` (j001300): the project's worktrees ctxloom did not
 /// create, each named with the states git measured and the exact commands
 /// that remove it, which only she runs: ctxloom removes no worktree it did
 /// not create. A dirty one's removal is the forced form and an unmerged
@@ -693,7 +631,7 @@ pub fn foreign_worktrees(root: Option<&str>, listing: &ForeignListing) -> Check 
     )
 }
 
-/// `INGESTION-q7`: the one thing no check can confirm.
+/// `engine-ingestion`: the one thing no check can confirm.
 pub fn ingestion() -> Check {
     row(
         "engine-ingestion",

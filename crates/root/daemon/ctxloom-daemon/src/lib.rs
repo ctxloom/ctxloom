@@ -11,17 +11,17 @@ pub use core_link::{
     ALARM_CONSUMERS,
 };
 mod deps;
+mod edge_dispatch;
+pub use edge_dispatch::EdgeDispatch;
 mod foreign;
 mod heartbeat;
 mod hosted_oneshots;
 mod hosted_terminals;
-mod imports;
 mod key_files;
 mod launch_plans;
+mod places;
 mod project_secrets;
 mod run_record;
-pub use imports::EdgeDispatch;
-mod places;
 mod scheduling;
 pub use scheduling::SchedulerDues;
 mod container_work;
@@ -69,7 +69,7 @@ use ctxloom_compose::fixtures;
 use ctxloom_compose::run_id;
 #[cfg(feature = "test-support")]
 use ctxloom_compose::{checkout_harp, checkout_tree, Minting, SeedArgs, TestError};
-use ctxloom_compose::{fresh_project_harps, registry, session_name, LibError, Wiring};
+use ctxloom_compose::{fresh_project_harps, session_name, LibError, Wiring};
 
 /// The daemon's composition as the command line takes it (handed in by the
 /// binary): `daemon serve` and, under `test-support`, the hidden commands that read or write the store.
@@ -104,21 +104,6 @@ pub fn serve(env: &Arc<EnvSnapshot>, stamp: &str, pace: Pace) -> Result<Exit, Fa
     let wiring = daemon_wiring(env)?;
     let files = files_of(&wiring);
     be_the_daemon(&wiring, env, stamp, &files, pace)
-}
-
-/// A project's store from before the one store (T17, S48), as the daemon's
-/// resolution of the project refuses it: nothing is read from it or imported.
-pub(crate) struct LegacyStores {
-    pub(crate) stores: ctxloom_store_sqlite::Stores,
-}
-
-impl daemon_api::LegacyStores for LegacyStores {
-    fn held(&self, project_id: &str) -> Option<String> {
-        match self.stores.refuse_per_project(project_id) {
-            Err(ctxloom_store_sqlite::StoreOpenError::PerProjectStore { path }) => Some(path),
-            _ => None,
-        }
-    }
 }
 
 /// The engines the daemon hosts a child on (T18), each its `Engine` beside

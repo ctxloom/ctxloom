@@ -826,7 +826,6 @@ async fn start(
         (fs, files, trash_clock(env)?),
         (home, temp, &stamp),
         (&engines, terminals, kept, sealing),
-        &edge,
     );
     let distilling = Arc::clone(&calls);
     let titling = Arc::clone(&calls);
@@ -1054,7 +1053,6 @@ fn served(
         &Projectors,
         &Arc<dyn run_ports::Sealing>,
     ),
-    edge: &Arc<CoreEdge>,
 ) -> Arc<dyn daemon_api::Calls> {
     // Shared, so what follows from a run it hosts (a distill's write, step
     // 10b) reaches it once the call that started the run has answered.
@@ -1069,13 +1067,6 @@ fn served(
                 home: home.to_path_buf(),
                 temp: temp.to_path_buf(),
             }))
-            // Go's sessions imported by commands sent through the core's own
-            // edge (ONE WRITER).
-            .importing(Arc::new(super::imports::Importing {
-                fs: Arc::clone(fs),
-                home: home.to_path_buf(),
-                edge: Arc::clone(edge),
-            }))
             // A project's seal key moved to and from a file by the daemon
             // (ONE WRITER): the keys are the daemon's alone.
             .keying(Arc::new(super::key_files::KeyFiles {
@@ -1084,11 +1075,6 @@ fn served(
                 facts: Arc::new(super::project_secrets::Registered {
                     index: kept.index.clone().unwrap_or_default(),
                 }),
-            }))
-            // A project with a store of its own from before the one store is
-            // refused at its resolution (T17).
-            .refusing_legacy_stores(Arc::new(crate::LegacyStores {
-                stores: Stores::new(Arc::clone(fs), home.to_path_buf()),
             }))
             .handing_off(
                 crate::launch_plans::launch_plans((home, temp), engines),

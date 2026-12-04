@@ -56,41 +56,6 @@ fn private_state_git_can_see_warns_naming_it() {
     assert!(blanket.detail.contains("blanket"), "{}", blanket.detail);
 }
 
-// doctor.feature: "Doctor names a settings file whose ctxloom entry launches a
-// server that does not exist" (written by hand: no record, so by hand).
-#[test]
-fn a_launched_ctxloom_mcp_server_is_named_with_the_by_hand_remedy() {
-    let bad =
-        r#"{"mcpServers":{"ctxloom":{"command":"/usr/local/bin/ctxloom","args":["mcp","serve"]}}}"#;
-    let check = checks::mcp_invocation(&files(".mcp.json", bad), "ctxloom");
-    assert_eq!(check.status, Status::Warn);
-    assert!(check.detail.contains(".mcp.json") && check.detail.contains("entry from"));
-    assert!(check.remedy.contains("by hand"));
-    assert!(!check
-        .remedy
-        .contains("ctxloom materialize --release --surface mcp"));
-}
-
-// doctor.feature: "Doctor stays quiet about a settings file that names the
-// session's endpoint".
-#[test]
-fn an_endpoint_url_launches_nothing() {
-    let good = r#"{"mcpServers":{"ctxloom":{"type":"http","url":"http://127.0.0.1:4242/mcp"}}}"#;
-    assert_eq!(
-        checks::mcp_invocation(&files(".mcp.json", good), "ctxloom").status,
-        Status::Ok
-    );
-    let other = r#"{"mcpServers":{"ctxloom":{"command":"other","args":["mcp","serve"]}}}"#;
-    assert_eq!(
-        checks::mcp_invocation(&files(".mcp.json", other), "ctxloom").status,
-        Status::Ok
-    );
-    assert_eq!(
-        checks::mcp_invocation(&files(".mcp.json", "not json"), "ctxloom").status,
-        Status::Ok
-    );
-}
-
 // doctor.feature: "The delivered-versus-ingested boundary is stated, not
 // claimed as checked": info, never ok.
 #[test]
@@ -131,7 +96,7 @@ fn a_config_every_run_refuses_is_a_fail_row_with_its_fix() {
 
 // hand-test 2 2026-11-11: an unknown config key was filed under "setup
 // marker"; the check reads the config too, and is named for both (its marker
-// stays `SETUP-MARKER-e5`, which the doctor skill and doctor.feature name).
+// stays `project-config`, which the doctor skill and doctor.feature name).
 #[test]
 fn the_setup_check_is_named_for_the_config_it_reads() {
     let refused = checks::setup_marker(true, None, Some(("failed to load config: no", "")));
@@ -175,7 +140,7 @@ fn an_agent_with_neither_an_engine_nor_profiles_resolves_to_nothing() {
 }
 
 #[test]
-fn the_stale_hooks_row_names_the_event_the_subcommand_and_the_fix() {
+fn the_stale_hooks_row_names_the_event_the_subcommand_and_the_file_to_edit() {
     let stale = vec![(
         ".claude/settings.json".to_string(),
         Stale {
@@ -188,7 +153,11 @@ fn the_stale_hooks_row_names_the_event_the_subcommand_and_the_fix() {
     assert!(check
         .detail
         .contains("SessionStart runs `ctxloom hook inject-context`"));
-    assert_eq!(check.remedy, "ctxloom doctor --fix");
+    assert_eq!(
+        check.remedy,
+        "delete the entry from .claude/settings.json by hand"
+    );
+    assert!(!check.remedy.contains("--fix"), "{}", check.remedy);
     assert_eq!(checks::stale_hooks(&[]).status, Status::Ok);
     assert!(!check.detail.contains("entries in all"), "{}", check.detail);
     for count in [2, 3] {
@@ -199,43 +168,30 @@ fn the_stale_hooks_row_names_the_event_the_subcommand_and_the_fix() {
     }
 }
 
-// Owner ruling 162: under `legacy.go: present` each Go-era entry is an info
-// row of its own, naming its event, its subcommand and its file.
 #[test]
-fn each_go_era_entry_is_an_info_row_left_alone() {
-    let entry = |event: &str, sub: &str| Stale {
-        event: event.to_string(),
-        sub: sub.to_string(),
+fn the_stale_hooks_remedy_names_every_file_that_holds_a_stale_entry() {
+    let entry = |file: &str| {
+        (
+            file.to_string(),
+            Stale {
+                event: "SessionStart".to_string(),
+                sub: "inject-context".to_string(),
+            },
+        )
     };
-    let entries = vec![
-        (
-            "~/.claude/settings.json".to_string(),
-            entry("PostToolUse", "stamp-plan"),
-        ),
-        (
-            ".claude/settings.json".to_string(),
-            entry("SessionStart", "session-bind"),
-        ),
+    let stale = vec![
+        entry(".claude/settings.json"),
+        entry(".claude/settings.local.json"),
+        entry(".claude/settings.json"),
     ];
-    let rows = checks::go_era_hooks(&entries);
-    assert_eq!(rows.len(), 2);
-    for row in &rows {
-        assert_eq!(row.check, "go-era-hooks");
-        assert_eq!(row.status, Status::Info);
-        assert!(
-            row.detail.starts_with("Go-era hook, left alone: "),
-            "{}",
-            row.detail
-        );
-        assert!(row.remedy.contains("legacy.go: retired"), "{}", row.remedy);
-    }
-    assert!(rows[0]
-        .detail
-        .contains("PostToolUse runs `ctxloom hook stamp-plan` (~/.claude/settings.json)"));
-    assert!(rows[1]
-        .detail
-        .contains("SessionStart runs `ctxloom hook session-bind` (.claude/settings.json)"));
-    assert!(checks::go_era_hooks(&[]).is_empty());
+    let remedy = checks::stale_hooks(&stale).remedy;
+    assert!(remedy.contains(".claude/settings.json"), "{remedy}");
+    assert!(remedy.contains(".claude/settings.local.json"), "{remedy}");
+    assert_eq!(
+        remedy.matches(".claude/settings.json").count(),
+        1,
+        "a file is named once: {remedy}"
+    );
 }
 
 #[test]
@@ -716,34 +672,6 @@ fn test_a_stale_distilled_form_is_a_warning_naming_each() {
         "stale distilled forms (their originals are used instead): demo#fragments/rules, demo#commands/review"
     );
     assert!(warned.remedy.contains("ctxloom fragment distill <ref>"));
-}
-
-// doctor.feature: "A bundle in the old metadata layout is a warning naming
-// the git mv" (step 10c U5, D15): each bundle in the old layout is said,
-// with the move that migrates it; none is quiet.
-#[test]
-fn a_bundle_in_the_old_layout_warns_naming_its_move() {
-    let quiet = checks::sidecars(&[]);
-    assert_eq!(
-        (quiet.check.as_str(), quiet.status),
-        ("sidecars", Status::Ok)
-    );
-    let found = checks::sidecars(&[
-        ("demo keeps it at a".to_string(), "git mv a b".to_string()),
-        ("kit keeps it at c".to_string(), "git mv c d".to_string()),
-    ]);
-    assert_eq!(found.status, Status::Warn);
-    assert!(
-        found.detail.contains("demo keeps it at a"),
-        "{}",
-        found.detail
-    );
-    assert!(
-        found.detail.contains("kit keeps it at c"),
-        "{}",
-        found.detail
-    );
-    assert_eq!(found.remedy, "git mv a b; git mv c d");
 }
 
 // Smoke 2026-11-19: an agent whose profile includes a bundle that is gone

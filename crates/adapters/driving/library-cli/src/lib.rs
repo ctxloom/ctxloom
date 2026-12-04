@@ -26,9 +26,7 @@ mod prelude {
 
     pub(crate) use clap::ArgMatches;
     pub(crate) use cli_support::{flag, many, say_notices, Exit};
-    pub(crate) use library_application::{
-        AgentRow, AppError, DefaultAgent, ItemKind, SwapPreview, WriteError,
-    };
+    pub(crate) use library_application::{AgentRow, AppError, ItemKind, SwapPreview, WriteError};
     pub(crate) use presentation::Format;
 
     pub(crate) use crate::write::{

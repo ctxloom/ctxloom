@@ -40,9 +40,9 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
                                        the trash removed
     bundle import --force              the old bundle renamed to trash, then the
                                        new one renamed in, then the trash removed
-    materialize, doctor --fix,         other tools' files: each step ordered so a
-    manage uninstall,                  re-run converges (materialize writes its
-    bundle move --to <remote>          record first)
+    materialize, manage uninstall,     other tools' files: each step ordered so a
+    bundle move --to <remote>          re-run converges (materialize writes its
+                                       record first)
 
   A local `bundle move` is one move. A writer of other tools' files lists
   them, with git's ids for what it will write, in its intent (L15), so a
@@ -149,8 +149,8 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Then the command succeeds
       And the skill "review" is the one directory "skills/review" of the bundle "demo", holding its ".meta.yaml"
 
-    Scenario Outline: A bundle whose metadata is in the old layout is refused, naming the git mv that moves it
-      # new: step 10 D15, T27's hard migrate: refused with a fix, never read or moved by ctxloom.
+    Scenario Outline: A bundle with metadata beside an item is refused as any unexplained file is, and the file is left
+      # new: the old layout (step 10 D15, T27) has no diagnosis of its own; the bundle is unreadable, never read or moved by ctxloom.
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And the project already has the file ".ctxloom/content/bundles/v2/demo/<old>":
@@ -159,14 +159,14 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
         """
       When I run "ctxloom bundle show demo"
       Then the command exits with code 48
-      And the refusal is "library-sidecar-old-layout"
-      And the output contains "git mv .ctxloom/content/bundles/v2/demo/<old> .ctxloom/content/bundles/v2/demo/<new>"
+      And the output contains "bundle unreadable: demo"
+      And the output does not contain "git mv"
       And the file ".ctxloom/content/bundles/v2/demo/<old>" exists
 
       Examples:
-        | old                      | new                      |
-        | skills/.review.meta.yaml | skills/review/.meta.yaml |
-        | mcp/.tools.meta.yaml     | mcp/tools.yaml           |
+        | old                      |
+        | skills/.review.meta.yaml |
+        | mcp/.tools.meta.yaml     |
 
   Rule: A write is applied only to what it was planned against
 
@@ -395,7 +395,6 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
         | command                                | step |
         | ctxloom materialize --to out --yes | 1    |
         | ctxloom materialize --to out --yes | 2    |
-        | ctxloom doctor --fix                   | 1    |
         | ctxloom manage uninstall               | 1    |
 
     Scenario: Another tool's files are recorded as their command's intent in a project outside git too

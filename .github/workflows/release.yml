@@ -1,7 +1,7 @@
 # The release (owner rulings 2026-11-12), on a pushed `v*` tag: ctxloom/ci's
 # reusable binaries workflow builds the PLAIN binary (no test-support, no
-# purge, Cargo.toml's release profile, versionator-stamped by
-# build.rs) for linux-x86_64, windows-x86_64, macos-arm64 and macos-x86_64,
+# purge, Cargo.toml's release profile, stamped by
+# build.rs from VERSION and git) for linux-x86_64, windows-x86_64, macos-arm64 and macos-x86_64,
 # each stripped NEXT TO its debug file (`just release-package <os>`: linux
 # `<name>.debug`, macOS `<name>.dSYM.zip`, Windows `<name>.pdb`), the binary
 # archived as `<name>.tar.gz` (`<name>.zip` on Windows). Its reusable release

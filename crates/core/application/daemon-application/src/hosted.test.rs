@@ -984,7 +984,6 @@ async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() 
     world.inputs = Inputs::of(BTreeMap::from([
         ("PATH".to_string(), "/usr/bin".to_string()),
         ("ACME_SOURCE".to_string(), "acme".to_string()),
-        ("CTXLOOM_PERMIT_PATH".to_string(), "/evil".to_string()),
     ]));
     world.daemon = Daemon::new(Ports {
         edge: Arc::clone(&world.edge),
@@ -1031,7 +1030,6 @@ async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() 
         launch.env.get("PATH").map(String::as_str),
         Some("/opt/ctx:/usr/bin")
     );
-    assert!(launch.env.keys().all(|n| !n.starts_with("CTXLOOM_PERMIT_")));
     assert_eq!(
         launch.session_home,
         "/home/u/.ctxloom/projects/calm-otter/sessions/kid/home"

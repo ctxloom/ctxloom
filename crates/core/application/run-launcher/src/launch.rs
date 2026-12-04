@@ -9,7 +9,7 @@
 //!    one-shot, owner ruling s4-Q8), or a child's ([`ChildEngine::command`]);
 //! 3. the engine's environment templates (`engines.<e>.env`, owner ruling
 //!    2026-11-27) are applied over it, never over a name ctxloom set (ruling
-//!    78b), and the retired `CTXLOOM_PERMIT_*` are named and forwarded nowhere;
+//!    78b);
 //! 4. its program is found on its own `PATH` (PATHEXT's on Windows);
 //! 5. a batch file's arguments are checked (std will not hand cmd.exe a line
 //!    break);
@@ -131,7 +131,7 @@ impl fmt::Display for NotLaunched {
 
 /// A launch that started nothing: why, and what its steps before the
 /// refusal said (the placement its run still releases, the settings left
-/// out, the permits ignored).
+/// out, the env entries ignored).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unprepared {
     pub why: NotLaunched,
@@ -152,7 +152,7 @@ impl Unprepared {
 }
 
 /// Make `request` into its launch on `engines`, in the one order (the
-/// module's): set up, the engine's command, the permits, the program found
+/// module's): set up, the engine's command, the env entries, the program found
 /// by `find`, the batch check and the length check for `os` (an empty `os`
 /// measures nothing). Its error is why nothing can start.
 pub fn launch_of(
@@ -222,8 +222,7 @@ pub fn launch_of(
 
 /// Steps 3 and 3b: the command's environment `env`, as the engine built it,
 /// made the launch's: its templates applied over it (never over a name ctxloom
-/// set), the retired permits named, and the credentials a session carried
-/// given. What it said of it, by names.
+/// set), and the credentials a session carried given. What it said of it, by names.
 fn environment_of(
     engines: LaunchEngines<'_>,
     request: &LaunchRequest,
@@ -233,11 +232,8 @@ fn environment_of(
     // 3. The engine's environment templates are applied over what the
     // engine chose, never over a name ctxloom set for it (ruling 78b): the
     // adapter's computed names, derived from the command, and the run's own.
-    // A `CTXLOOM_PERMIT_*` is retired: nothing of it is forwarded, and the
-    // run says so by name.
     let caller = &request.setup.env;
     let owned = run_ports::owned_names(caller, env, &set_up.owned);
-    env.retain(|name, _| !name.starts_with(run_ports::PERMIT_PREFIX));
     // A name the run owns is never taken from the project's file, the
     // `CTXLOOM_*` names included (a reference to one is unset).
     let dotenv: Option<BTreeMap<String, String>> = request.dotenv.entries().map(|file| {
@@ -255,27 +251,12 @@ fn environment_of(
         project_root: set_up.env.get(run_ports::ROOT_VARIABLE).map(String::as_str),
         session_home,
     };
-    let mut said = run_ports::apply_env(
+    let said = run_ports::apply_env(
         &request.settings.env,
         &world,
         request.dotenv.view(),
         env,
         &owned,
-    );
-    said.extend(
-        run_ports::permits(caller, &owned)
-            .retired
-            .into_iter()
-            .map(|permit| {
-                let variable = permit
-                    .trim_start_matches(run_ports::PERMIT_PREFIX)
-                    .to_string();
-                Ignored::PermitRetired {
-                    permit,
-                    engine: engines.engine.name().to_string(),
-                    variable,
-                }
-            }),
     );
     // 3b. A child's launch is given the credential its terminal session
     // carried to it (`CTXLOOM_CHILD_<NAME>`, the run's own spelling, set only

@@ -36,9 +36,8 @@ fn copies_on(credentials: &CredentialPolicy, os: &str) -> bool {
 
 /// What a run says of the environment its launch made: an entry left out
 /// because its reference is unset, a name ctxloom sets for the engine that an
-/// entry did not replace, the project's `.env` held back, a retired
-/// `CTXLOOM_PERMIT_*`. By names alone, never a value (owner rulings 78b and
-/// 2026-11-27).
+/// entry did not replace, the project's `.env` held back. By names alone,
+/// never a value (owner rulings 78b and 2026-11-27).
 pub fn ignored_notice(ignored: &Ignored) -> Notice {
     match ignored {
         Ignored::Owned { variable } => Notice::EnvNotPassed {
@@ -52,15 +51,6 @@ pub fn ignored_notice(ignored: &Ignored) -> Notice {
             reference: reference.clone(),
         },
         Ignored::UntrustedDotenv => Notice::UntrustedDotenv,
-        Ignored::PermitRetired {
-            permit,
-            engine,
-            variable,
-        } => Notice::PermitRetired {
-            permit: permit.clone(),
-            engine: engine.clone(),
-            variable: variable.clone(),
-        },
     }
 }
 

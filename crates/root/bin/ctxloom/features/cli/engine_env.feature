@@ -3,9 +3,7 @@
 # RED (awaiting review): committed red on spec/engine-env-templating. The spec is
 #   docs/plans/engine-env-templating.plan.md (task folic-kennel, owner ruling 2026-11-27);
 #   its wording (notices, the `from` field) is a DRAFT until the owner reviews it.
-# Supersedes run.feature's Rule "A CTXLOOM_PERMIT_<NAME> variable reaches the agent as
-#   <NAME>" (the implementation deletes or rewrites those scenarios) and moves
-#   config.feature's `schema_version: 9` stamps to 10.
+# Moves config.feature's `schema_version: 9` stamps to 10.
 @doc
 Feature: engine env as a template — rename, literals, composition, and no more permits
 
@@ -20,8 +18,8 @@ Feature: engine env as a template — rename, literals, composition, and no more
   An entry whose references are unset is left out and the name removed, and the
   run says so. A name ctxloom itself sets for the engine (HOME, PATH, the config
   directories, the tool homes) is never replaced (ruling 78b). A value is never
-  shown: a dry run names the variable and where it comes from. `CTXLOOM_PERMIT_<NAME>`
-  is retired; the config entry replaces it. A schema 9 list migrates in memory.
+  shown: a dry run names the variable and where it comes from. A schema 9 list
+  migrates in memory.
 
   Rule: An entry passes a variable through, renames it, sets a literal or composes one
 
@@ -224,38 +222,6 @@ Feature: engine env as a template — rename, literals, composition, and no more
       When I run "ctxloom engine show opencode --format text"
       Then the command succeeds
       And the output contains "OPENCODE_API_KEY (from env:MY_OC_KEY)"
-
-  Rule: CTXLOOM_PERMIT_<NAME> is no longer honoured, and says what replaces it
-
-    Scenario: A permit reaches no engine, and the run names the entry that replaces it
-      # new: retired by owner ruling 2026-11-27 (supersedes rulings 78, 78a).
-      Given Alice has a project that has never used ctxloom
-      And Alice has set ctxloom up in her project
-      And the environment variable "CTXLOOM_PERMIT_OPENCODE_API_KEY" is set to "oc-fixture-not-real"
-      When Alice runs her assistant on opencode interactively, and it reports its environment:
-        """
-        ctxloom run --engine opencode
-        """
-      Then the command succeeds
-      And opencode's environment did not hold "OPENCODE_API_KEY"
-      And opencode's environment did not hold "CTXLOOM_PERMIT_OPENCODE_API_KEY"
-      And the output contains "CTXLOOM_PERMIT_OPENCODE_API_KEY is no longer honoured"
-      And the output contains "engines.opencode.env"
-      And the output does not contain "oc-fixture-not-real"
-
-    Scenario: A permit for the primary's token no longer reaches a child
-      # new: ruling 78a's replacement is an explicit entry.
-      Given Alice has a project that has never used ctxloom
-      And Alice has set ctxloom up in her project
-      And Alice has exported only the credential "CLAUDE_CODE_OAUTH_TOKEN"
-      And the environment variable "CTXLOOM_PERMIT_ANTHROPIC_AUTH_TOKEN" is set to "primary-token-not-real"
-      When Alice runs a child agent with a retired permit for the primary's token:
-        """
-        ctxloom run --one-shot "hello"
-        """
-      Then the command succeeds
-      And the assistant's environment did not hold "ANTHROPIC_AUTH_TOKEN"
-      And the output contains "CTXLOOM_PERMIT_ANTHROPIC_AUTH_TOKEN is no longer honoured"
 
   Rule: A schema 9 list of names migrates in memory to pass-through entries
 

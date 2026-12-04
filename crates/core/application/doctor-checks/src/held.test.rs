@@ -1,4 +1,4 @@
-//! `HELD-FACTS-h1` (s4-Q14, H4): what doctor says of this home's holds.
+//! `held-facts` (s4-Q14, H4): what doctor says of this home's holds.
 
 use daemon_proto::google::protobuf::Timestamp;
 use run_ports::{HoldError, HoldSummary};

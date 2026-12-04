@@ -328,13 +328,12 @@ pub struct ProfileRemoved {
     pub profile: String,
 }
 
-/// `agent default`: what it said (text only).
+/// `agent default <name>`: the agent now bound, and whether it is defined
+/// yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DefaultAgent {
-    /// No argument: the agent a bare run binds, or none.
-    Current(String),
-    /// An argument: the agent now bound; whether it is defined yet.
-    Set { name: String, defined: bool },
+pub struct DefaultAgent {
+    pub name: String,
+    pub defined: bool,
 }
 
 /// `agent remove --yes`.

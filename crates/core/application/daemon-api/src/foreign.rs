@@ -1,5 +1,5 @@
 //! Other tools' files, written by the daemon (step 10c U10; L15, T26,
-//! protos.md §1.1). `materialize`, `manage uninstall` and `doctor --fix`
+//! protos.md §1.1). `materialize` and `manage uninstall`
 //! write files that are not the library's: an engine's own context file,
 //! settings and hooks, at rest. Such a write is planned where the caller
 //! stands (its directory, its environment), writing nothing, then made as
@@ -43,7 +43,6 @@ pub struct ForeignPut {
 pub enum ForeignAsk<'a> {
     Materialize(&'a v1::MaterializeRequest),
     Uninstall,
-    DoctorFix,
 }
 
 /// A foreign writer's answer, as the API says it.
@@ -51,7 +50,6 @@ pub enum ForeignAsk<'a> {
 pub enum ForeignAnswer {
     Materialized(v1::MaterializeResponse),
     Uninstalled(v1::UninstallManageResponse),
-    Fixed(v1::RunDoctorResponse),
 }
 
 impl ForeignAnswer {
@@ -71,10 +69,6 @@ impl ForeignAnswer {
                     ..answer
                 })
             }
-            ForeignAnswer::Fixed(answer) => ForeignAnswer::Fixed(v1::RunDoctorResponse {
-                notices: said(answer.notices.clone()),
-                ..answer
-            }),
         }
     }
 }

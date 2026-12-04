@@ -132,10 +132,10 @@ fn test_an_installed_remote_bundle_is_reachable_by_its_canonical_reference() {
     assert!(by_name.content.contains("KIT-RULES"));
 }
 
-// owner T27 (QUESTIONS 2(a)): an installed bundle in the old layout is
-// refused like a project's, its fix naming the remote to migrate it in.
+// An installed bundle with metadata beside an item is skipped and said, as any
+// unreadable installed bundle is.
 #[test]
-fn test_an_installed_bundle_in_the_old_layout_is_refused_naming_its_remote() {
+fn test_an_installed_bundle_with_a_sidecar_beside_an_item_is_skipped_and_said() {
     let mut old = kit();
     old.files
         .insert("mcp/.tools.meta.yaml".to_string(), b"notes: n\n".to_vec());
@@ -147,16 +147,11 @@ fn test_an_installed_bundle_in_the_old_layout_is_refused_naming_its_remote() {
     assert!(
         matches!(
             &list.notices[..],
-            [Notice::BundleSkipped { cause: library::BundleError::OldLayout { remote, old, .. }, .. }]
-                if remote == URL && old == ".ctxloom/cache/bundles/kit/mcp/.tools.meta.yaml"
+            [Notice::BundleSkipped { cause: library::BundleError::UnexplainedMeta { path, .. }, .. }]
+                if path == "mcp/.tools.meta.yaml"
         ),
         "{:?}",
         list.notices
-    );
-    let refused = lib.bundle_show(&plain(), "origin/kit").result.unwrap_err();
-    assert_eq!(
-        coded_diagnostic::Diagnostic::code(&refused),
-        "library-sidecar-old-layout"
     );
 }
 

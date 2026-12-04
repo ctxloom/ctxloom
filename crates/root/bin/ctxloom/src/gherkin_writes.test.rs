@@ -129,8 +129,7 @@ fn is_setup_write(line: &str) -> bool {
         || first("init") && !second("prompt")
         || first("manage") && words.iter().any(|w| w == "install")
         || first("materialize")
-        || first("session") && (second("keep") || second("rename") || second("import"))
-        || first("doctor") && words.iter().any(|w| w == "--fix")
+        || first("session") && (second("keep") || second("rename"))
 }
 
 /// Whether `line` takes something out of, or changes a file in, the tree:
@@ -987,7 +986,6 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
         "ctxloom manage install --engine claude-code --no-pull",
         "ctxloom manage gitignore install",
         "ctxloom materialize --to out --yes",
-        "ctxloom doctor --fix",
     ] {
         assert!(is_setup_write(line), "{line}");
         assert!(is_library_write(line), "{line}");

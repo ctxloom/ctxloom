@@ -244,17 +244,6 @@ impl Ctxloom for Fake {
         }))
     }
 
-    async fn import_sessions(
-        &self,
-        request: Request<v1::ImportSessionsRequest>,
-    ) -> Result<Response<v1::ImportSessionsResponse>, Status> {
-        self.admit(&request)?;
-        Ok(Response::new(v1::ImportSessionsResponse {
-            already: vec![request.into_inner().request_id],
-            ..v1::ImportSessionsResponse::default()
-        }))
-    }
-
     async fn stop_daemon(
         &self,
         request: Request<v1::StopDaemonRequest>,
@@ -1327,13 +1316,6 @@ async fn a_trusts_listing_a_close_a_stop_and_an_import_are_answered() {
         .unwrap();
     assert_eq!(stopped.applied, Some(true));
     assert_eq!(stopped.session.unwrap().name, "projects/p/sessions/t");
-    let imported = client
-        .import_sessions(v1::ImportSessionsRequest {
-            request_id: "req-9".to_string(),
-        })
-        .await
-        .unwrap();
-    assert_eq!(imported.already, ["req-9"]);
 }
 
 // A handle is applied unless the coordinator found it a DUPLICATE.

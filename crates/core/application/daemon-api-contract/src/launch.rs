@@ -2,7 +2,7 @@
 //! value, as `ctxloom.v1.Launch` and back. The value is the core's
 //! (`run-ports`); only this layer sees the wire type.
 //!
-//! What the launch said (its ignored permits, the settings it left out) and
+//! What the launch said (its ignored env entries, the settings it left out) and
 //! its input (a one-shot turn's prompt) are never on the wire: a launch read
 //! from it says nothing and feeds nothing. A one-shot's piped stdio has no
 //! wire value of its own (`STDIO_UNSPECIFIED`): its launch is the daemon's

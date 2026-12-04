@@ -181,14 +181,6 @@ pub trait Calls: Send + Sync {
         &self,
         request: v1::SweepSessionsRequest,
     ) -> Answer<'_, v1::SweepSessionsResponse>;
-    /// `ImportSessions` (ONE WRITER): an edge that serves none fails it.
-    fn import_sessions(
-        &self,
-        request: v1::ImportSessionsRequest,
-    ) -> Answer<'_, v1::ImportSessionsResponse> {
-        let _ = request;
-        Box::pin(async { Err(not_served("ImportSessions")) })
-    }
     /// `ExportSealKey` (ONE WRITER): an edge that serves none fails it.
     fn export_seal_key(
         &self,
@@ -572,16 +564,6 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
-    fn import_sessions(
-        &self,
-        request: v1::ImportSessionsRequest,
-    ) -> Answer<'_, v1::ImportSessionsResponse> {
-        Box::pin(async move {
-            self.open()?;
-            Api::import_sessions(self, request).await
-        })
-    }
-
     fn export_seal_key(
         &self,
         request: v1::ExportSealKeyRequest,
@@ -850,26 +832,14 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
-    /// `RunDoctor` (step 10c U10 serves its `--fix`; U5 the checks).
+    /// `RunDoctor` (step 10c U5): the checks, read where the caller stands.
     fn run_doctor(&self, request: v1::RunDoctorRequest) -> Answer<'_, v1::RunDoctorResponse> {
         Box::pin(async move {
-            if !request.fix {
-                let ask = crate::setup_reads::SetupRead::Doctor { deps: request.deps };
-                return match self.setup_read(&request, ask).await? {
-                    crate::setup_reads::SetupAnswer::Doctor(answer) => Ok(answer),
-                    other => Err(ApiError::Failed {
-                        detail: format!("doctor answered {other:?}"),
-                    }),
-                };
-            }
-            let ask = crate::foreign::ForeignAsk::DoctorFix;
-            match self
-                .foreign_write(&request, "doctor --fix", ask, false)
-                .await?
-            {
-                crate::foreign::ForeignAnswer::Fixed(answer) => Ok(answer),
+            let ask = crate::setup_reads::SetupRead::Doctor { deps: request.deps };
+            match self.setup_read(&request, ask).await? {
+                crate::setup_reads::SetupAnswer::Doctor(answer) => Ok(answer),
                 other => Err(ApiError::Failed {
-                    detail: format!("doctor --fix answered {other:?}"),
+                    detail: format!("doctor answered {other:?}"),
                 }),
             }
         })
@@ -1188,14 +1158,9 @@ pub struct Api<E> {
     /// Seals what a launch's inputs hold that may be a secret, to the
     /// daemon's own key.
     pub(crate) sealing: Option<Arc<dyn run_ports::Sealing>>,
-    /// What imports Go's sessions (ONE WRITER); none, `ImportSessions` fails.
-    pub(crate) imports: Option<Arc<dyn crate::Imports>>,
     /// What moves a project's seal key to and from a file (ONE WRITER); none,
     /// the key RPCs fail.
     pub(crate) keys: Option<Arc<dyn crate::Keys>>,
-    /// What refuses a project with a store of its own from before the one
-    /// store; none, no project is refused.
-    pub(crate) legacy_stores: Option<Arc<dyn crate::LegacyStores>>,
     /// The interactive sessions the daemon prepares (U5); none, a TERMINAL
     /// `CreateRun` fails.
     pub(crate) terminals: Option<Arc<daemon_application::Terminals>>,
@@ -1231,15 +1196,14 @@ pub struct Api<E> {
     /// (step 10c U13); none, `RedeliverContext` answers nothing.
     pub(crate) deliveries: Option<Arc<dyn crate::reactions::Deliveries>>,
     /// The setup use cases that write other tools' files (step 10c U10);
-    /// none, `Materialize`, `UninstallManage` and `RunDoctor` fail.
+    /// none, `Materialize` and `UninstallManage` fail.
     pub(crate) foreign: Option<Arc<dyn crate::foreign::ForeignPlans>>,
     /// The deps use cases that write the remotes, the lock and the cache
     /// (step 10c U4); none, the remotes' writes, `PullDependencies` and
     /// `UpgradeDependencies` fail.
     pub(crate) deps: Option<Arc<dyn crate::deps_writes::DepsPlans>>,
-    /// The setup use cases that read (step 10c U5); none, `RunDoctor`
-    /// without `--fix`, `GetAuthStatus`, `CheckManage` and `GetInitPrompt`
-    /// fail.
+    /// The setup use cases that read (step 10c U5); none, `RunDoctor`,
+    /// `GetAuthStatus`, `CheckManage` and `GetInitPrompt` fail.
     pub(crate) setup_reads: Option<Arc<dyn crate::setup_reads::SetupReads>>,
     /// The `container` verbs' work, run as the daemon (owner, 2026-12-03);
     /// none, they fail.
@@ -1270,9 +1234,7 @@ impl<E: Edge + 'static> Api<E> {
             one_shots: None,
             launch_plans: None,
             sealing: None,
-            imports: None,
             keys: None,
-            legacy_stores: None,
             terminals: None,
             trusting: None,
             approving: None,
@@ -1732,13 +1694,6 @@ impl<E: Edge + 'static> Api<E> {
                 .to_string(),
         };
         let id = request.project_id.as_str();
-        if let Some(path) = self
-            .legacy_stores
-            .as_ref()
-            .and_then(|legacy| legacy.held(id))
-        {
-            return Err(ApiRefusal::of(&v1::PerProjectStore { path }).into());
-        }
         let before = self.project(id).await?;
         if before.harp.is_empty() {
             self.name(id).await?;

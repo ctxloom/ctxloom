@@ -848,15 +848,6 @@ impl<D: Daemons> Caller<D> {
         })
     }
 
-    /// `session import` (ONE WRITER): Go's sessions imported by the daemon,
-    /// under an id minted for the call.
-    pub async fn import(&self) -> Result<v1::ImportSessionsResponse, CallError> {
-        let request = v1::ImportSessionsRequest {
-            request_id: (self.ids)(),
-        };
-        on_daemon!(self, |api| api.import_sessions(request.clone()).await)
-    }
-
     /// `session stop` (S19, OD-57): the run `target` is on now asked to
     /// stop, the daemon keying it by that run; the session stays open.
     pub async fn stop(&self, target: &str) -> Result<Written, CallError> {
@@ -1282,9 +1273,6 @@ pub trait ChildWrites {
     /// `session stop`: `target`'s current run stopped, `target` left open.
     async fn stop(&self, target: &str) -> Result<Written, CallError>;
 
-    /// `session import`: Go's sessions imported by the daemon.
-    async fn import(&self) -> Result<v1::ImportSessionsResponse, CallError>;
-
     /// `session keep`: `target`'s transcript marked kept, or released.
     async fn keep(&self, target: &str, kept: bool) -> Result<Written, CallError>;
 
@@ -1324,10 +1312,6 @@ impl<D: Daemons> ChildWrites for Caller<D> {
 
     async fn stop(&self, target: &str) -> Result<Written, CallError> {
         Caller::stop(self, target).await
-    }
-
-    async fn import(&self) -> Result<v1::ImportSessionsResponse, CallError> {
-        Caller::import(self).await
     }
 
     async fn keep(&self, target: &str, kept: bool) -> Result<Written, CallError> {

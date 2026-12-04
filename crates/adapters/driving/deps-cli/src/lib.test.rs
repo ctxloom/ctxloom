@@ -1172,12 +1172,7 @@ fn test_deps_check_in_its_five_voices() {
     assert_eq!(row["commit"], sha);
     assert_eq!(row["latest_commit"], later);
     assert_eq!(row["selector"], "BRANCH");
-    for gone in [
-        "updates",
-        "unchecked",
-        "entries",
-        "missing_default_profiles",
-    ] {
+    for gone in ["updates", "unchecked", "entries"] {
         assert!(json.get(gone).is_none(), "{gone}: {json}");
     }
     fx.remotes.set_unreachable(URL, true);
@@ -1703,8 +1698,6 @@ fn report() -> deps_application::CheckReport {
         unchecked: Vec::new(),
         refresh_failures: Vec::new(),
         skipped_empty: 0,
-        missing_default_profiles: Vec::new(),
-        missing_defaults_error: String::new(),
     }
 }
 

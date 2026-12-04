@@ -729,12 +729,22 @@ fn a_failed_call_is_the_commands_failure_with_its_exit_code() {
     }
 }
 
+// The Go-era importer is gone: `session import` is not a verb.
+#[test]
+fn session_import_is_not_a_verb() {
+    let command = Session::augment_args(Command::new("session")).no_binary_name(true);
+    let refused = command
+        .try_get_matches_from(["import".to_string()])
+        .expect_err("`import` must not parse as a session verb");
+    assert_eq!(refused.kind(), clap::error::ErrorKind::InvalidSubcommand);
+}
+
 // Every verb but the reads runs on the sessions use cases; the reads are
 // list, search, show and `transcript show` (owner, H3 follow-up: a session
 // read reaches the daemon, so its flush runs first).
 #[test]
 fn only_list_search_show_and_transcript_show_are_the_daemons_reads() {
-    for words in [&["keep", "a"][..], &["rename", "a", "b"], &["import"]] {
+    for words in [&["keep", "a"][..], &["rename", "a", "b"]] {
         assert!(!crate::is_read(&parsed(words)), "{words:?}");
     }
     for words in [
@@ -1688,68 +1698,6 @@ fn the_retired_verbs_are_not_commands() {
     }
 }
 
-// ---------------------------------------------------------------------- import
-
-fn report() -> v1::ImportSessionsResponse {
-    v1::ImportSessionsResponse {
-        imported: vec![v1::import_sessions_response::Imported {
-            harp: "amber-swift-owl".to_string(),
-            project: "jolly-mute-magma".to_string(),
-            id: "5f0c7a52-1111-5111-8111-000000000001".to_string(),
-        }],
-        already: vec!["brisk-copper-moth".to_string()],
-        left: vec![v1::import_sessions_response::Left {
-            harp: "calm-dusty-wren".to_string(),
-            code: "sessions-application-left-no-project".to_string(),
-            args: [("project_dir".to_string(), "/work/elsewhere".to_string())].into(),
-        }],
-    }
-}
-
-#[test]
-fn an_import_reports_what_it_imported_what_it_held_and_what_it_left() {
-    let writes = Writes {
-        report: report(),
-        ..Writes::default()
-    };
-    let doc = json_of(&child_go(&writes, Format::Json, &["import"]));
-    assert_eq!(
-        doc,
-        json!({
-            "imported": [{"harp": "amber-swift-owl", "project": "jolly-mute-magma", "id": "5f0c7a52-1111-5111-8111-000000000001"}],
-            "already": ["brisk-copper-moth"],
-            "left": [{"harp": "calm-dusty-wren", "code": "sessions-application-left-no-project", "args": {"project_dir": "/work/elsewhere"}}],
-        })
-    );
-    assert_eq!(*writes.asked.lock().unwrap(), ["import"]);
-}
-
-#[test]
-fn an_import_in_text_counts_and_names_each_left_session() {
-    let writes = Writes {
-        report: report(),
-        ..Writes::default()
-    };
-    let ran = child_go(&writes, Format::Text, &["import"]);
-    let lines: Vec<&str> = ran.out.lines().collect();
-    assert_eq!(lines[0], "imported 1, already held 1, left 1");
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.contains("calm-dusty-wren") && l.contains("left-no-project")),
-        "{lines:?}"
-    );
-}
-
-#[test]
-fn an_import_of_nothing_says_so() {
-    let writes = Writes::default();
-    assert_eq!(
-        child_go(&writes, Format::Text, &["import"]).out,
-        "imported 0, already held 0, left 0\n"
-    );
-}
-
 /// A writer that refuses everything.
 struct Broken;
 
@@ -2572,8 +2520,6 @@ fn only_remove_and_sweep_are_destroys() {
 struct Writes {
     asked: std::sync::Mutex<Vec<String>>,
     duplicate: bool,
-    /// What an import answers.
-    report: v1::ImportSessionsResponse,
 }
 
 impl Writes {
@@ -2643,11 +2589,6 @@ impl daemon_api_client::ChildWrites for Writes {
             .unwrap()
             .push(format!("restart {target} {note:?}"));
         Ok(self.written(target, "uid"))
-    }
-
-    async fn import(&self) -> Result<v1::ImportSessionsResponse, daemon_api_client::CallError> {
-        self.asked.lock().unwrap().push("import".to_string());
-        Ok(self.report.clone())
     }
 
     async fn keep(
@@ -2891,9 +2832,6 @@ fn a_refused_child_verb_fails_as_its_refusal_says() {
             _: &str,
             _: &str,
         ) -> Result<daemon_api_client::Written, daemon_api_client::CallError> {
-            unreachable!()
-        }
-        async fn import(&self) -> Result<v1::ImportSessionsResponse, daemon_api_client::CallError> {
             unreachable!()
         }
         async fn keep(

@@ -105,7 +105,7 @@ fn materialize() -> Command {
         .arg(
             Arg::new("surface")
                 .long("surface")
-                .value_name("KIND[=MECHANISM][:DEST]")
+                .value_name("KIND[:DEST]")
                 .action(ArgAction::Append)
                 .help("Deliver only this kind: context, mcp, settings, hooks, commands, skills (repeatable)"),
         )
@@ -154,13 +154,7 @@ fn util() -> Command {
                         .long("file")
                         .value_name("PATH")
                         .required(true)
-                        .help("Absolute, already-resolved path to the target config file"),
-                )
-                .arg(
-                    Arg::new("filetype")
-                        .long("filetype")
-                        .value_name("TYPE")
-                        .help("The file's content format: json (inferred from --file's extension if omitted)"),
+                        .help("Absolute, already-resolved path to the target .json config file"),
                 ),
         )
 }

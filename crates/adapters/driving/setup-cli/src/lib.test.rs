@@ -559,30 +559,6 @@ fn go_with(
 /// `clean` as the daemon makes it, in process over the test's world.
 struct CleaningIn(Cleaner);
 
-/// `doctor --fix` as the daemon makes it: the doctor's own fix, its
-/// removals said as the API says them.
-struct FixingIn<'a>(&'a Doctor);
-
-impl super::DoctorFixing for FixingIn<'_> {
-    fn fix(
-        &self,
-        _: daemon_proto::v1::RunDoctorRequest,
-    ) -> Result<daemon_proto::v1::RunDoctorResponse, Failure> {
-        let removed = self.0.fix().map_err(|e| Failure::boxed(e, Exit::FAILED))?;
-        Ok(daemon_proto::v1::RunDoctorResponse {
-            removed: removed
-                .into_iter()
-                .map(|r| daemon_proto::v1::RemovedHook {
-                    file: r.file,
-                    event: r.event,
-                    sub: r.sub,
-                })
-                .collect(),
-            ..daemon_proto::v1::RunDoctorResponse::default()
-        })
-    }
-}
-
 /// The setup reads answered in process, as the daemon answers them where
 /// the caller stands (step 10c U5, U6).
 struct ReadingIn<'a> {
@@ -708,7 +684,6 @@ fn go_with_companions(
     let uses = UseCases {
         auth: &auth,
         cleaning: &CleaningIn(cleaner),
-        fixing: &FixingIn(&doctor),
         reading: &ReadingIn {
             doctor: &doctor,
             auth: &auth,
@@ -869,34 +844,6 @@ fn doctor_deps_checks_only_the_machine_and_json_lists_the_checks() {
     assert_eq!(r.exit.unwrap(), Exit::OK);
     assert!(r.out.contains("git-identity"), "{}", r.out);
     assert!(!r.out.contains("project-config"), "{}", r.out);
-}
-
-#[test]
-fn doctor_fix_removes_a_stale_entry_and_names_it_on_the_error_stream() {
-    let stale =
-        r#"{"hooks":{"SessionStart":[{"hooks":[{"command":"ctxloom hook inject-context abc"}]}]}}"#;
-    let r = go(&["doctor", "--fix"], Format::Text, |w, f| {
-        token(w, f);
-        // Ruling 162: a Go-era entry is stale once Go ctxloom is retired.
-        w.config
-            .lock()
-            .unwrap()
-            .push("schema_version: 9\nlegacy:\n  go: retired\n".to_string());
-        w.files
-            .lock()
-            .unwrap()
-            .insert("/work/.claude/settings.json".to_string(), stale.to_string());
-    });
-    assert_eq!(r.exit.unwrap(), Exit::OK);
-    assert_eq!(
-        r.err,
-        "removed stale hook entry: SessionStart runs `ctxloom hook inject-context` in .claude/settings.json\n"
-    );
-    assert!(
-        !r.world.files.lock().unwrap()["/work/.claude/settings.json"].contains("inject-context")
-    );
-    let untouched = go(&["doctor"], Format::Text, token);
-    assert_eq!(untouched.err, "");
 }
 
 #[test]
@@ -1910,7 +1857,6 @@ fn a_noun_the_line_does_not_carry_is_a_usage_failure() {
     let uses = UseCases {
         auth: &auth,
         cleaning: &CleaningIn(cleaner),
-        fixing: &FixingIn(&doctor),
         reading: &ReadingIn {
             doctor: &doctor,
             auth: &auth,

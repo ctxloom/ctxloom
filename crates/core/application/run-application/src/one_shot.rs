@@ -126,7 +126,7 @@ fn ours(launched: Vec<Launched>, session: &str) -> Option<Launched> {
 }
 
 /// What a launch said of itself: the environment it made (entries left out,
-/// names not replaced, the `.env` held back, retired permits) and the user
+/// names not replaced, the `.env` held back) and the user
 /// settings its home was not started from.
 pub fn launch_notices(
     ignored: &[run_ports::Ignored],
@@ -141,13 +141,6 @@ pub fn launch_notices(
         path: left_out.path.clone(),
     }));
     notices
-}
-
-/// What the launcher said of the environment it made, by names (owner rulings
-/// 78b, 2026-11-27), the user's own settings files the session home was not
-/// started from, by path (owner ruling 169).
-fn said_permits(launched: &Launched, notices: &mut Vec<Notice>) {
-    notices.extend(launch_notices(&launched.ignored, &launched.left_out));
 }
 
 /// The error of a session whose launch a step did not make.
@@ -848,7 +841,7 @@ where
             .ready(previewed, request, resume, true, notices)
             .await?;
         let launched = self.drive(&started, notices).await?;
-        said_permits(&launched, notices);
+        notices.extend(launch_notices(&launched.ignored, &launched.left_out));
         let Started {
             session,
             harp,
@@ -1276,7 +1269,7 @@ where
             .ready(previewed, request, resume, false, notices)
             .await?;
         let ours = self.drive(&started, notices).await?;
-        said_permits(&ours, notices);
+        notices.extend(launch_notices(&ours.ignored, &ours.left_out));
         let end = ours.end.clone();
         let outcome = ours.outcome;
         let Started {

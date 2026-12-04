@@ -4,7 +4,6 @@
 
 use crate::fakes::{plain, Setup, CONFIG, ENVELOPE};
 use crate::{AppError, AssembleRequest, ItemKind, Notice, RunRequest, SearchRequest};
-use coded_diagnostic::Diagnostic;
 use exit_code::{Exit, ExitClass};
 
 const DEMO: &[(&str, &str)] = &[
@@ -103,35 +102,6 @@ fn test_a_malformed_bundle_is_skipped_with_a_notice_and_the_listing_goes_on() {
     );
 }
 
-// doctor.feature: "A bundle in the old metadata layout is a warning naming
-// the git mv" (step 10c U5, D15): the bundles whose metadata is in the old
-// layout, each its refusal, and no bundle unreadable for another reason.
-#[test]
-fn test_old_layouts_are_the_bundles_in_the_old_layout_alone() {
-    let old: &[(&str, &str)] = &[
-        ENVELOPE,
-        (
-            "skills/.review.meta.yaml",
-            "description: in the old place\n",
-        ),
-    ];
-    let bad: &[(&str, &str)] = &[("bundle.yaml", "")];
-    let library = Setup {
-        bundles: &[("good", DEMO), ("demo", old), ("empty", bad)],
-        layers: &[CONFIG],
-        ..Setup::default()
-    }
-    .library();
-    let found = library.old_layouts(&plain()).result.unwrap();
-    assert!(
-        matches!(
-            &found[..],
-            [library::BundleError::OldLayout { bundle, .. }] if bundle == "demo"
-        ),
-        "{found:?}"
-    );
-}
-
 // bundle show of a bundle that is there and cannot be read says so; of one
 // that is not there, "bundle not found" (golden bad-show-*).
 #[test]
@@ -151,12 +121,11 @@ fn test_showing_an_unreadable_bundle_names_the_fault_and_a_missing_one_is_not_fo
     assert_eq!(missing.exit(), Exit::REFUSED);
 }
 
-// atomic_writes.feature (owner T27, D15, QUESTIONS 2(a)): a bundle whose
-// metadata is in the old layout is refused by its own code, the paths named
-// from the project's root as the `git mv` is typed; a listing lists the rest
-// and names it with the skipped-bundle notice.
+// A bundle with metadata beside an item (the old layout, no diagnosis of its
+// own now) is skipped as any unreadable bundle is: a show names the fault, a
+// listing lists the rest and names it with the skipped-bundle notice.
 #[test]
-fn test_a_bundle_in_the_old_layout_is_refused_naming_the_move_from_the_projects_root() {
+fn test_a_bundle_with_a_sidecar_beside_an_item_is_unreadable_like_any_other() {
     let old: &[(&str, &str)] = &[
         ENVELOPE,
         (
@@ -171,42 +140,21 @@ fn test_a_bundle_in_the_old_layout_is_refused_naming_the_move_from_the_projects_
     }
     .library();
     let refused = library.bundle_show(&plain(), "demo").result.unwrap_err();
-    assert_eq!(refused.code(), "library-sidecar-old-layout");
-    assert_eq!(refused.exit(), Exit::REFUSED);
-    let args: Vec<(String, String)> = refused
-        .args()
-        .into_iter()
-        .filter_map(|(k, v)| match v {
-            coded_diagnostic::Arg::Str(s) => Some((k.to_string(), s)),
-            _ => None,
-        })
-        .collect();
     assert!(
-        args.contains(&(
-            "old".to_string(),
-            ".ctxloom/content/bundles/v2/demo/skills/.review.meta.yaml".to_string()
-        )) && args.contains(&(
-            "new".to_string(),
-            ".ctxloom/content/bundles/v2/demo/skills/review/.meta.yaml".to_string()
-        )),
-        "{args:?}"
+        matches!(refused, AppError::BundleUnreadable { .. }),
+        "{refused:?}"
     );
     let list = library.bundle_list(&plain());
     assert!(
         matches!(
             &list.notices[..],
             [Notice::BundleSkipped {
-                cause: library::BundleError::OldLayout { .. },
+                cause: library::BundleError::Unclaimed { .. },
                 ..
             }]
         ),
         "{:?}",
         list.notices
-    );
-    let rows = list.result.unwrap().rows;
-    assert_eq!(
-        rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
-        ["good"]
     );
 }
 

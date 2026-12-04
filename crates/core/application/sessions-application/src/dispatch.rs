@@ -59,12 +59,6 @@ pub fn refused(rejected: &Rejected) -> Refusal<SessionRejection> {
     Refusal { rejection, report }
 }
 
-/// [`failed`] for a caller that retried nothing (a test's, one attempt).
-#[cfg(test)]
-pub(crate) fn failed_unrun(failure: &Failure<Rejected>) -> Unrun {
-    failed(failure, 1)
-}
-
 /// What a failed send is: a retryable one the owner has already retried is
 /// given up on, any other is a failure.
 pub fn failed(failure: &Failure<Rejected>, attempts: u32) -> Unrun {

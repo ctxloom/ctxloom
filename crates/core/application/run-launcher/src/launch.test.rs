@@ -1,4 +1,4 @@
-//! The one launch's order (T10): set up, the engine's command, the permits,
+//! The one launch's order (T10): set up, the engine's command, the env entries,
 //! the program found, the batch check, the length check; one test a step,
 //! each refusing at its step and proving the step before it was taken.
 
@@ -13,8 +13,6 @@ use run_ports::{
 use crate::fakes::{worktree_checkout, MemoryRecords, ScriptedEngine, ScriptedWorkspaces, HARP};
 use crate::launch::{launch_of, LaunchEngines, LaunchRequest, NotLaunched};
 use crate::{Axis, HomeSetup, LaunchSetup, Workspace};
-
-const PERMIT: &str = "CTXLOOM_PERMIT_ACME_TOKEN";
 
 /// An entry of an engine's environment: the variable and its template.
 fn entry(variable: &str, template: &str) -> env_template::Entry {
@@ -43,11 +41,7 @@ fn request(kind: LaunchKind) -> LaunchRequest {
                 ..HomeSetup::default()
             },
             workspace: Workspace::default(),
-            env: BTreeMap::from([
-                ("PATH".to_string(), "/bin".to_string()),
-                (PERMIT.to_string(), "acme".to_string()),
-                ("CTXLOOM_PERMIT_PATH".to_string(), "/evil".to_string()),
-            ]),
+            env: BTreeMap::from([("PATH".to_string(), "/bin".to_string())]),
             owned: vec!["PATH".to_string()],
         },
         prompt: "THE-PROMPT".to_string(),
@@ -289,8 +283,7 @@ fn a_turn_is_offered_the_approval_prompt_unless_it_carries_no_context() {
 
 // 3. The engine's environment templates, over its command and before the
 // program is looked for: the finder is asked for the command with the entries
-// applied; a name the run set is not replaced and said, and the retired
-// permits reach nothing and are said by name.
+// applied; a name the run set is not replaced and said.
 #[test]
 fn the_templates_are_applied_before_the_program_is_looked_for() {
     let engine = ScriptedEngine::answering("", None);
@@ -315,26 +308,13 @@ fn the_templates_are_applied_before_the_program_is_looked_for() {
     .unwrap();
     let [seen] = finder.asked().try_into().unwrap();
     assert_eq!(seen.env.get("ACME_TOKEN").map(String::as_str), Some("acme"));
-    assert!(!seen.env.contains_key(PERMIT));
     assert_eq!(seen.env.get("PATH").map(String::as_str), Some("/bin"));
     assert_eq!(made.launch.env, seen.env);
     assert_eq!(
         made.launch.ignored,
-        vec![
-            Ignored::Owned {
-                variable: "PATH".to_string()
-            },
-            Ignored::PermitRetired {
-                permit: PERMIT.to_string(),
-                engine: "fake".to_string(),
-                variable: "ACME_TOKEN".to_string(),
-            },
-            Ignored::PermitRetired {
-                permit: "CTXLOOM_PERMIT_PATH".to_string(),
-                engine: "fake".to_string(),
-                variable: "PATH".to_string(),
-            },
-        ]
+        vec![Ignored::Owned {
+            variable: "PATH".to_string()
+        },]
     );
 }
 
@@ -484,6 +464,7 @@ fn a_batch_file_found_is_checked_before_the_commands_length() {
     let engine = ScriptedEngine::answering("", None);
     let mut asked = request(LaunchKind::Terminal);
     asked.prompt = format!("a\nb{}", "x".repeat(40_000));
+    asked.settings.env = vec![entry("PATH", "/evil")];
     let finder = Finder::finding(r"C:\npm\fake-terminal.cmd");
     let refused = launch_of(
         engines(&engine),
@@ -498,7 +479,7 @@ fn a_batch_file_found_is_checked_before_the_commands_length() {
         panic!("{refused:?}");
     };
     assert_eq!(refusal.program, r"C:\npm\fake-terminal.cmd");
-    assert_eq!(refused.ignored.len(), 2, "the retired permits were named");
+    assert_eq!(refused.ignored.len(), 1, "the name the run owns was said");
 }
 
 // 6. The length, last, of the COMPLETE command: an entry's value (applied at
@@ -511,7 +492,7 @@ fn the_complete_command_is_measured_last() {
         .setup
         .env
         .insert("HUGE".to_string(), "x".repeat(run_ports::MAX_ARG_STRLEN));
-    asked.settings.env = vec![entry("BIG", "${env:HUGE}")];
+    asked.settings.env = vec![entry("BIG", "${env:HUGE}"), entry("PATH", "/evil")];
     let finder = Finder::finding("/found/fake");
     let refused = launch_of(
         engines(&engine),
@@ -528,7 +509,7 @@ fn the_complete_command_is_measured_last() {
     );
     assert_eq!(finder.asked().len(), 1, "found before it was measured");
     assert_eq!(refused.left_out.len(), 1);
-    assert_eq!(refused.ignored.len(), 2);
+    assert_eq!(refused.ignored.len(), 1);
     // Nothing is measured for an OS with no limit of its own.
     assert!(launch_of(
         engines(&engine),
@@ -570,8 +551,7 @@ fn a_childs_launch_has_its_program_found_and_its_templates_applied() {
         Some("acme")
     );
     assert_eq!(launch.env.get("PATH").map(String::as_str), Some("/bin"));
-    assert!(launch.env.keys().all(|n| !n.starts_with("CTXLOOM_PERMIT_")));
-    assert_eq!(launch.ignored.len(), 2, "the retired permits are named");
+    assert!(launch.ignored.is_empty(), "{:?}", launch.ignored);
     assert!(launch.stop.close_stdin_first);
     assert_eq!(
         launch.env.get(run_ports::ROOT_VARIABLE).map(String::as_str),
@@ -690,7 +670,6 @@ fn a_childs_launch_is_given_the_credential_its_session_carried() {
             &[
                 ("CTXLOOM_CHILD_CHILD_TOKEN", "tok"),
                 ("CTXLOOM_CHILD_PRIMARY_ONLY", "primary"),
-                ("CTXLOOM_PERMIT_CHILD_TOKEN", "retired"),
             ],
         );
         assert_eq!(

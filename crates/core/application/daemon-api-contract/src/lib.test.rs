@@ -24,6 +24,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-contract-client-api-revision",
             "daemon-api-contract-home-gone",
             "daemon-api-contract-age-invalid",
+            "daemon-api-contract-request-id-invalid",
             "daemon-api-contract-plan-stale",
             "daemon-api-contract-needs-unanswered",
             "daemon-api-contract-config-unreadable",

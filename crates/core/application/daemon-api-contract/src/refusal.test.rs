@@ -133,6 +133,17 @@ fn a_configurations_refusals_are_the_daemons() {
             value: "soon".to_string(),
         }))
     );
+    let bad_id = Any::from_msg(&v1::RequestIdInvalid {
+        request_id: "r-1".to_string(),
+    })
+    .unwrap();
+    assert_eq!(
+        rejection_of(&bad_id),
+        Some(Rejection::Api(ApiRejection::RequestIdInvalid {
+            request_id: "r-1".to_string(),
+        })),
+        "a request id that is no UUID is refused under its own code, as the caller wrote it"
+    );
     let unreadable = Any::from_msg(&v1::ConfigUnreadable {
         root: "/work/calm".to_string(),
         detail: "it does not parse".to_string(),
@@ -193,6 +204,19 @@ fn a_refused_removal_names_its_session() {
         removal("brisk-copper-moth")
     );
     assert_eq!(rejection_of(&kept("")), removal("amber-swift-owl"));
+}
+
+// A refused request id says which id it refused, under its own code.
+#[test]
+fn a_refused_request_id_displays_its_code_and_the_id() {
+    let refused = ApiRejection::RequestIdInvalid {
+        request_id: "r-1".to_string(),
+    };
+    assert_eq!(refused.code(), "daemon-api-contract-request-id-invalid");
+    assert_eq!(
+        refused.to_string(),
+        "daemon-api-contract-request-id-invalid request_id=r-1"
+    );
 }
 
 // Each diagnostic displays as its code and its args.

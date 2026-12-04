@@ -188,6 +188,12 @@ pub enum ApiRejection {
         key: String,
         value: String,
     },
+    /// A write whose request id is no UUID (`v1::RequestIdInvalid`): the id
+    /// as the caller wrote it. A write is keyed by it, so it is refused, not
+    /// replaced by a fresh one.
+    RequestIdInvalid {
+        request_id: String,
+    },
     /// An apply whose preview's etag no longer matches what stands now
     /// (`v1::PlanStale`, step 10c U11): `seen` the preview's, `now` the
     /// current one.
@@ -258,6 +264,7 @@ impl Diagnostic for ApiRejection {
             ApiRejection::ClientApiRevision { .. } => code!("client-api-revision"),
             ApiRejection::HomeGone { .. } => code!("home-gone"),
             ApiRejection::AgeInvalid { .. } => code!("age-invalid"),
+            ApiRejection::RequestIdInvalid { .. } => code!("request-id-invalid"),
             ApiRejection::PlanStale { .. } => code!("plan-stale"),
             ApiRejection::NeedsUnanswered { .. } => code!("needs-unanswered"),
             ApiRejection::ConfigUnreadable { .. } => code!("config-unreadable"),
@@ -326,6 +333,9 @@ impl Diagnostic for ApiRejection {
                     ("key", key.as_str().into()),
                     ("value", value.as_str().into()),
                 ]
+            }
+            ApiRejection::RequestIdInvalid { request_id } => {
+                vec![("request_id", request_id.as_str().into())]
             }
             ApiRejection::PlanStale { seen, now } => {
                 vec![("seen", seen.as_str().into()), ("now", now.as_str().into())]
@@ -547,6 +557,11 @@ fn write_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
                 value: r.value,
             })
         }
+        "ctxloom.v1.RequestIdInvalid" => {
+            decode::<v1::RequestIdInvalid>(refusal).map(|r| ApiRejection::RequestIdInvalid {
+                request_id: r.request_id,
+            })
+        }
         "ctxloom.v1.PlanStale" => {
             decode::<v1::PlanStale>(refusal).map(|r| ApiRejection::PlanStale {
                 seen: r.seen,
@@ -593,6 +608,7 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         | "ctxloom.v1.ClientApiRevisionMismatch"
         | "ctxloom.v1.DaemonHomeGone" => daemon_rejection(name, refusal).map(Rejection::Api),
         "ctxloom.v1.AgeInvalid"
+        | "ctxloom.v1.RequestIdInvalid"
         | "ctxloom.v1.PlanStale"
         | "ctxloom.v1.NeedsUnanswered"
         | "ctxloom.v1.ConfigUnreadable" => write_rejection(name, refusal).map(Rejection::Api),
@@ -887,6 +903,9 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(ApiRejection::AgeInvalid {
             key: "session_purge_age".to_string(),
             value: "soon".to_string(),
+        }),
+        Box::new(ApiRejection::RequestIdInvalid {
+            request_id: "r-1".to_string(),
         }),
         Box::new(ApiRejection::PlanStale {
             seen: "5d3c".to_string(),

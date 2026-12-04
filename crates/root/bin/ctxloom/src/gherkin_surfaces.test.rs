@@ -594,7 +594,7 @@ fn curate(w: &mut World, name: String, reference: String) {
 fn materialize_team(w: &mut World, engine: String) {
     let target = format!("out-{engine}");
     w.common.run_lines(
-        &format!("ctxloom materialize team --to {target} --engine {engine}"),
+        &format!("ctxloom project materialize team --to {target} --engine {engine}"),
         "",
     );
     w.ran().succeeds();
@@ -605,7 +605,7 @@ fn materialize_team(w: &mut World, engine: String) {
 fn materialize_profile(w: &mut World, profile: String, engine: String) {
     let target = format!("out-{engine}");
     w.common.run_lines(
-        &format!("ctxloom materialize {profile} --to {target} --engine {engine}"),
+        &format!("ctxloom project materialize {profile} --to {target} --engine {engine}"),
         "",
     );
     w.ran().succeeds();
@@ -971,7 +971,7 @@ const J002000_NEW: &str = "mock-lossy";
 fn j002000_materialize(w: &mut World, engine: &str) -> String {
     let target = format!("out-{engine}");
     w.common.run_lines(
-        &format!("ctxloom materialize default --to {target} --engine {engine}"),
+        &format!("ctxloom project materialize default --to {target} --engine {engine}"),
         "",
     );
     w.ran().succeeds();
@@ -1224,6 +1224,7 @@ fn j000700_bob_pulls(w: &mut World) {
 #[then("Bob's assistant can invoke the conventional-commits command")]
 fn j000700_can_invoke(w: &mut World) {
     w.run_bob(&[
+        "project",
         "materialize",
         J000700_PROFILE,
         "--to",
@@ -1245,6 +1246,7 @@ fn j000700_already(w: &mut World) {
     j000700_commit(w, "author conventional-commits command");
     j000700_pull(w);
     w.run_bob(&[
+        "project",
         "materialize",
         J000700_PROFILE,
         "--to",
@@ -1273,6 +1275,7 @@ fn j000700_bob_pulls_again(w: &mut World) {
 #[then("Bob's assistant has the updated command")]
 fn j000700_updated(w: &mut World) {
     w.run_bob(&[
+        "project",
         "materialize",
         J000700_PROFILE,
         "--to",

@@ -490,7 +490,7 @@ fn answers_packaged(w: &mut World) {
 fn exported(w: &mut World) {
     write_runbook(w.common.project.dir(), OLDER);
     write_profile(&w.common.project, &["runbook"]);
-    w.diagnosis_must("ctxloom materialize --yes");
+    w.diagnosis_must("ctxloom project materialize --yes");
     let exported = w.common.project.read("CLAUDE.md").unwrap_or_default();
     assert!(
         exported.contains(OLDER),
@@ -525,7 +525,7 @@ fn named_stale(w: &mut World) {
 
 #[then("Dave's assistant, opened on the project without ctxloom, has the current deploy process")]
 fn dave_current(w: &mut World) {
-    w.diagnosis_ran("ctxloom materialize").succeeds();
+    w.diagnosis_ran("ctxloom project materialize").succeeds();
     let exported = w.common.project.read("CLAUDE.md").unwrap_or_default();
     assert!(
         exported.contains(NEWER),

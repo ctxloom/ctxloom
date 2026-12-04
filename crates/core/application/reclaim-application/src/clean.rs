@@ -1,4 +1,4 @@
-//! `ctxloom clean`: the project's regenerable cache, and nothing else.
+//! `ctxloom project clean`: the project's regenerable cache, and nothing else.
 //!
 //! The selection is the cache directory's three trees (Go's `paths.Layout`
 //! narrowed to `.ctxloom/cache`): `lock.yaml` is derived too, but committed,

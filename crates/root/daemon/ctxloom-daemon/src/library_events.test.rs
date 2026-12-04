@@ -225,7 +225,7 @@ fn a_foreign_writers_files_and_an_installed_tree_print_what_they_name() {
     let intended = LibraryEvent::ChangeIntended(ChangeIntended {
         intent: Intent {
             request_id: "r-1".to_string(),
-            verb: "materialize".to_string(),
+            verb: "project materialize".to_string(),
             steps: Vec::new(),
             base_cause: String::new(),
             done: 0,
@@ -252,7 +252,7 @@ fn a_foreign_writers_files_and_an_installed_tree_print_what_they_name() {
     assert_eq!(
         doc["events"],
         json!([
-            {"type": "ChangeIntended", "sequence": 1, "request_id": "r-1", "verb": "materialize",
+            {"type": "ChangeIntended", "sequence": 1, "request_id": "r-1", "verb": "project materialize",
              "steps": [], "foreign": [{"path": "CLAUDE.md"}, {"path": ".mcp.json"}]},
             {"type": "TreeInstalled", "sequence": 2, "request_id": "r-2", "step": 1,
              "identity": "ctxloom+git://h/r//bundles/demo", "sha": "0123", "tree": "t1"},

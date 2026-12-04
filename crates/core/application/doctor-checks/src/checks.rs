@@ -341,7 +341,7 @@ pub fn hooks(settings: &[(String, String)], name: &str) -> Check {
         N,
         Status::Info,
         "no ctxloom hook is registered in the engine's settings; a launch carries them in its own session home",
-        "ctxloom materialize",
+        "ctxloom project materialize",
     )
 }
 
@@ -797,7 +797,7 @@ pub fn engine_wiring(engines: &[EngineWiring], stale: &[(String, String)]) -> Ch
             "{detail}; delivered, and no longer what a materialize would write: {}",
             shown.join(", ")
         ),
-        "ctxloom materialize --yes",
+        "ctxloom project materialize --yes",
     )
 }
 

@@ -304,7 +304,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
         | removal                                       | path                                  |
         | ctxloom bundle remove demo --yes              | content/bundles/v2/demo               |
         | ctxloom skill remove demo#skills/review --yes | content/bundles/v2/demo/skills/review |
-        | ctxloom clean --yes                           | cache/context                         |
+        | ctxloom project clean --yes                           | cache/context                         |
 
     Scenario Outline: A sequence that takes something to the trash leaves no trash once it ends
       # new: step 10 G12(a), a sequence's own trash is purged by its last step.
@@ -393,18 +393,18 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
 
       Examples:
         | command                                | step |
-        | ctxloom materialize --to out --yes | 1    |
-        | ctxloom materialize --to out --yes | 2    |
-        | ctxloom manage uninstall               | 1    |
+        | ctxloom project materialize --to out --yes | 1    |
+        | ctxloom project materialize --to out --yes | 2    |
+        | ctxloom project uninstall --yes               | 1    |
 
     Scenario: Another tool's files are recorded as their command's intent in a project outside git too
       # new: DRAFT (the library is git-free, owner 2026-11-18): U10's unrecorded outside-git fallback is gone; a foreign write is recorded in any directory.
       Given an initialized ctxloom project outside git
-      When I run 'ctxloom materialize --to out --yes'
+      When I run 'ctxloom project materialize --to out --yes'
       Then the command succeeds
       When I run "ctxloom test library-events --format json"
       Then the output reports "events[1].type" as "ChangeIntended"
-      And the output reports "events[1].verb" as "materialize"
+      And the output reports "events[1].verb" as "project materialize"
       And the output reports "events[2].type" as "StepApplied"
 
   Rule: A pull is a sequence of whole trees, then the lock, and a killed pull converges

@@ -802,7 +802,7 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             let ask = crate::foreign::ForeignAsk::Materialize(&request);
             match self
-                .foreign_write(&request, "materialize", ask, request.dry_run)
+                .foreign_write(&request, "project materialize", ask, request.dry_run)
                 .await?
             {
                 crate::foreign::ForeignAnswer::Materialized(answer) => Ok(answer),
@@ -821,12 +821,12 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             let ask = crate::foreign::ForeignAsk::Uninstall;
             match self
-                .foreign_write(&request, "manage uninstall", ask, false)
+                .foreign_write(&request, "project uninstall", ask, false)
                 .await?
             {
                 crate::foreign::ForeignAnswer::Uninstalled(answer) => Ok(answer),
                 other => Err(ApiError::Failed {
-                    detail: format!("manage uninstall answered {other:?}"),
+                    detail: format!("project uninstall answered {other:?}"),
                 }),
             }
         })

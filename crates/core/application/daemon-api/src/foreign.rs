@@ -1,5 +1,5 @@
 //! Other tools' files, written by the daemon (step 10c U10; L15, T26,
-//! protos.md §1.1). `materialize` and `manage uninstall`
+//! protos.md §1.1). `project materialize` and `project uninstall`
 //! write files that are not the library's: an engine's own context file,
 //! settings and hooks, at rest. Such a write is planned where the caller
 //! stands (its directory, its environment), writing nothing, then made as

@@ -329,7 +329,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
 
   Rule: A hook entry an older ctxloom left behind is found
 
-    `ctxloom materialize` (and its `--release`) takes out only the entries
+    `ctxloom project materialize` (and its `--release`) takes out only the entries
     this machine's ctxloom recorded writing. An entry an older release wrote, or one committed with
     the file from another machine, stays, and the engine runs it at every
     session start, where it fails: this ctxloom has no such subcommand. The

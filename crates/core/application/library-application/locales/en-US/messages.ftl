@@ -112,9 +112,9 @@ library-application-notice-mcp-server-shadowed = the launch carries an MCP serve
 library-application-notice-mcp-server-shadowed-fix = give your server another name in its bundle (mcp/<name>.yaml)
 # Step 8 texts.md §3 (D14): accepted verbatim (owner, 2026-11-16; reviewed before release).
 library-application-notice-prompt-untrusted = This project's own `ctxloom` bundle replaces ctxloom's { $prompt } prompt, but you have not trusted this project, so ctxloom used its built-in { $prompt } prompt.
-library-application-notice-prompt-untrusted-fix = Look at what trusting the project allows with `ctxloom trust`, then say yes to use the project's own prompts.
+library-application-notice-prompt-untrusted-fix = Look at what trusting the project allows with `ctxloom project trust`, then say yes to use the project's own prompts.
 library-application-notice-untrusted-setting = { $path } in { $file } is held back until you trust this project, so this answer is as if it were not set
-library-application-notice-untrusted-setting-fix = see what trusting the project allows with `ctxloom trust`, then say yes; or set it in your home config ({ $home_file })
+library-application-notice-untrusted-setting-fix = see what trusting the project allows with `ctxloom project trust`, then say yes; or set it in your home config ({ $home_file })
 library-application-notice-checkout-left = the session's checkout { $path } (branch { $branch }) was left in place: { $reason }
 library-application-notice-checkout-left-fix = commit or discard its work; the session's next run re-enters it, and `ctxloom session remove` takes it once it is clean
 # A DRAFT wording, the owner's to approve: said once an interactive session's
@@ -128,7 +128,7 @@ library-application-notice-env-unset-fix = set { $reference } in your environmen
 library-application-notice-env-not-passed = env { $variable } was not passed on: ctxloom sets it for the engine
 library-application-notice-env-not-passed-fix = remove the entry; the launch owns this name
 library-application-notice-untrusted-dotenv = the project's .env is held back until you trust this project, so the env entries that read it were left out
-library-application-notice-untrusted-dotenv-fix = see what trusting the project allows with `ctxloom trust`, then say yes
+library-application-notice-untrusted-dotenv-fix = see what trusting the project allows with `ctxloom project trust`, then say yes
 library-application-stale-distilled = the distilled form of the { $kind } { $reference } is stale: it does not match its source as it is now, or records no digest of it, so the original was used
 library-application-stale-distilled-fix = run `ctxloom { $kind } distill { $reference }` to distill it again
 library-application-stale-distilled-count = { $count } distilled form(s) are stale, so their originals were used

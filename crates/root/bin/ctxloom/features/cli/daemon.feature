@@ -229,7 +229,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom agent create reviewer --profile dev                   |
         | ctxloom config set engines.claude-code.command claude-beta     |
         | ctxloom bundle export demo --to exported                            |
-        | ctxloom clean --yes                                            |
+        | ctxloom project clean --yes                                            |
         | ctxloom session keep amber-swift-owl                           |
         | ctxloom session keep amber-swift-owl --undo                    |
         | ctxloom session rename amber-swift-owl "the auth refactor"     |
@@ -255,7 +255,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom session remove amber-swift-owl --yes                   |
         | ctxloom deps upgrade --yes                                     |
         | ctxloom init --bare                                                   |
-        | ctxloom materialize --to out --yes                         |
+        | ctxloom project materialize --to out --yes                         |
 
     Scenario Outline: A setup read that cannot start a daemon fails, and diagnoses nothing in process
       # new: step 10 U5 and D17, the cannot-start rows of the setup nouns' reads.

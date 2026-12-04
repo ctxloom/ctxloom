@@ -540,7 +540,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
               claude-code:
                 model: sonnet
         """
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       When I run "ctxloom run --dry-run --agent dev hello --format text"
       Then the command succeeds
       And the output contains "=== Settings ==="
@@ -843,7 +843,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
             engine: claude-code
             env: [ALPHA_TOKEN]
         """
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       When I run "ctxloom agent show narrow --format json"
       Then the command succeeds
       And the output reports "resolved.env.value" containing "ALPHA_TOKEN"

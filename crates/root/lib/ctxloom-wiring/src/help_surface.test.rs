@@ -129,13 +129,13 @@ fn test_every_export_and_target_names_its_destination_with_to() {
     assert_flags(&root, "bundle export", &["to"], &["output", "dest"]);
     assert_flags(&root, "skill export", &["to"], &["output"]);
     assert_flags(&root, "profile export", &["to"], &["dest"]);
-    assert_flags(&root, "materialize", &["to"], &["target"]);
+    assert_flags(&root, "project materialize", &["to"], &["target"]);
 }
 
 #[test]
 fn test_what_names_a_program_is_engine_and_the_container_program_is_container_tool() {
     let root = tree();
-    assert_flags(&root, "materialize", &["engine"], &["backend"]);
+    assert_flags(&root, "project materialize", &["engine"], &["backend"]);
     assert_flags(&root, "container build", &["engine"], &["backend"]);
     assert_flags(&root, "container build", &["container-tool"], &["runtime"]);
     assert_flags(&root, "container prune", &["container-tool"], &["runtime"]);
@@ -156,6 +156,56 @@ fn test_a_default_is_cleared_with_unset_and_a_hold_released_with_undo() {
 #[test]
 fn test_deps_pull_writes_engine_files_with_materialize_and_yes_means_nothing_there() {
     assert_flags(&tree(), "deps pull", &["materialize"], &["yes"]);
+}
+
+#[test]
+fn test_project_is_the_noun_manage_materialize_clean_trust_and_key_moved_under() {
+    let root = tree();
+    for gone in ["manage", "materialize", "clean", "trust", "key"] {
+        assert!(
+            at(&root, gone).is_none(),
+            "`ctxloom {gone}` is still a top-level command"
+        );
+    }
+    for path in [
+        "project list",
+        "project trust",
+        "project materialize",
+        "project clean",
+        "project uninstall",
+        "project hooks",
+        "project statusline",
+        "project key export",
+        "project key import",
+    ] {
+        assert!(at(&root, path).is_some(), "`ctxloom {path}` is no command");
+    }
+    let verbs: Vec<&str> = must(&root, "project")
+        .get_subcommands()
+        .map(Command::get_name)
+        .collect();
+    assert_eq!(
+        verbs,
+        [
+            "list",
+            "trust",
+            "materialize",
+            "clean",
+            "uninstall",
+            "hooks",
+            "statusline",
+            "key"
+        ]
+    );
+    // What each took where it was, and what the review's fix lines add: a
+    // verb that removes confirms, and a project selector is the global `--root`.
+    assert_flags(&root, "project trust", &["undo", "yes"], &[]);
+    assert_flags(&root, "project uninstall", &["yes"], &[]);
+    assert_flags(&root, "project statusline", &["undo", "yes"], &[]);
+    assert_flags(&root, "project hooks", &["event", "profile"], &[]);
+    assert_flags(&root, "project materialize", &["to", "engine"], &["target"]);
+    assert_flags(&root, "project key export", &["file"], &["project"]);
+    assert_flags(&root, "project key import", &["file"], &["project"]);
 }
 
 /// Every word a command, a flag or a positional says of itself.
@@ -256,7 +306,7 @@ fn test_one_flag_means_overwrite_and_one_means_every_project() {
     let root = tree();
     // `materialize --force` ("write the user-global scope too") was read by
     // nothing, so it is gone rather than renamed.
-    assert_flags(&root, "materialize", &[], &["force", "global"]);
+    assert_flags(&root, "project materialize", &[], &["force", "global"]);
     assert_flags(&root, "deps pull", &["reinstall"], &["force"]);
     for path in ["fragment distill", "command distill", "bundle distill"] {
         assert_flags(&root, path, &["again"], &["force"]);

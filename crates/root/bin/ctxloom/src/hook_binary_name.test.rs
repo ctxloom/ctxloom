@@ -157,7 +157,7 @@ fn commands_of(doc: &Value, event: &str) -> Vec<String> {
 fn test_a_renamed_binary_materializes_hooks_and_a_statusline_that_call_it_and_checks_them_as_its_own(
 ) {
     let project = project();
-    project.run(&["materialize", "--yes"]).succeeds();
+    project.run(&["project", "materialize", "--yes"]).succeeds();
     let text = project.read(".claude/settings.json").expect("settings");
     let doc: Value = serde_json::from_str(&text).expect("json");
     let session_start = commands_of(&doc, "SessionStart");

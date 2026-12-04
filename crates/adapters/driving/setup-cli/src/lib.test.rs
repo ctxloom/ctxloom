@@ -17,6 +17,17 @@ use reclaim_application::{Cleaner, ProjectCache};
 
 use super::*;
 
+/// The program's line as these crates give it: their nouns, and the verbs
+/// they add to `project`.
+fn root() -> Command {
+    nouns()
+        .into_iter()
+        .chain(std::iter::once(
+            Command::new("project").subcommands(project_verbs()),
+        ))
+        .fold(Command::new("ctxloom"), Command::subcommand)
+}
+
 /// One in-memory world behind every port.
 #[derive(Default)]
 struct World {
@@ -751,12 +762,12 @@ fn go_with_companions(
     };
     let mut full = vec!["ctxloom"];
     full.extend(line);
-    let matches = nouns()
-        .into_iter()
-        .fold(Command::new("ctxloom"), Command::subcommand)
-        .try_get_matches_from(full)
-        .expect("parses");
-    let noun = matches.subcommand_name().expect("a noun").to_string();
+    let matches = root().try_get_matches_from(full).expect("parses");
+    let path: Vec<&str> = match line {
+        ["project", verb, ..] => vec!["project", verb],
+        [noun, ..] => vec![noun],
+        [] => unreachable!("a line"),
+    };
     let call = Call::new(&matches, Some(format), Format::Text);
     let catalog = Catalog::en_us(&[
         sessions_application::EN_US,
@@ -766,7 +777,7 @@ fn go_with_companions(
     ])
     .expect("catalog");
     let mut err = Vec::new();
-    let exit = run(&uses, &noun, &call, &catalog, out, &mut err);
+    let exit = run(&uses, &path, &call, &catalog, out, &mut err);
     let bound = initializing.bound.lock().unwrap().clone();
     let requests = initializing.requests.lock().unwrap().clone();
     let pulled = *pulls.calls.lock().unwrap();
@@ -802,24 +813,24 @@ fn cached(world: &World, _: &Fixture) {
 
 #[test]
 fn clean_without_yes_reports_removes_nothing_and_says_so_on_the_error_stream() {
-    let r = go(&["clean"], Format::Text, cached);
+    let r = go(&["project", "clean"], Format::Text, cached);
     // Ruling 153: a target `--yes` would remove: it would change something.
     assert_eq!(r.exit.unwrap(), Exit::WOULD_CHANGE);
     assert!(r.out.contains("would remove 2.0 KB"), "{}", r.out);
     assert!(r.err.starts_with("ctxloom: removed nothing"), "{}", r.err);
-    assert!(r.err.contains("ctxloom clean --yes"), "{}", r.err);
+    assert!(r.err.contains("ctxloom project clean --yes"), "{}", r.err);
     assert_eq!(r.world.trees.lock().unwrap().len(), 1);
 }
 
 #[test]
 fn clean_without_yes_with_nothing_cached_is_ok() {
-    let r = go(&["clean"], Format::Text, |_, _| {});
+    let r = go(&["project", "clean"], Format::Text, |_, _| {});
     assert_eq!(r.exit.unwrap(), Exit::OK);
 }
 
 #[test]
 fn clean_with_yes_removes_and_is_quiet_on_the_error_stream() {
-    let r = go(&["clean", "--yes"], Format::Text, cached);
+    let r = go(&["project", "clean", "--yes"], Format::Text, cached);
     assert_eq!(r.exit.unwrap(), Exit::OK);
     assert!(r.out.contains("ctxloom removed 2.0 KB"), "{}", r.out);
     assert_eq!(r.err, "");
@@ -828,7 +839,7 @@ fn clean_with_yes_removes_and_is_quiet_on_the_error_stream() {
 
 #[test]
 fn clean_in_json_writes_the_report_and_a_json_warning() {
-    let r = go(&["clean"], Format::Json, cached);
+    let r = go(&["project", "clean"], Format::Json, cached);
     assert_eq!(r.exit.unwrap(), Exit::WOULD_CHANGE);
     assert!(r.out.contains("\"applied\": false"), "{}", r.out);
     assert!(
@@ -2180,16 +2191,14 @@ fn a_noun_the_line_does_not_carry_is_a_usage_failure() {
         sessions: &Launches::default(),
         prompts: &Launches::default(),
     };
-    let matches = nouns()
-        .into_iter()
-        .fold(Command::new("ctxloom"), Command::subcommand)
-        .try_get_matches_from(["ctxloom", "clean"])
+    let matches = root()
+        .try_get_matches_from(["ctxloom", "project", "clean"])
         .unwrap();
     let call = Call::new(&matches, None, Format::Text);
     let catalog = Catalog::en_us(&[EN_US]).unwrap();
     let failure = run(
         &uses,
-        "doctor",
+        &["doctor"],
         &call,
         &catalog,
         &mut Vec::new(),
@@ -2211,7 +2220,12 @@ fn an_unwritable_answer_is_an_output_failure_with_exit_one() {
             Ok(())
         }
     }
-    for line in [&["init", "prompt"][..], &["init"], &["clean"], &["doctor"]] {
+    for line in [
+        &["init", "prompt"][..],
+        &["init"],
+        &["project", "clean"],
+        &["doctor"],
+    ] {
         let failure = go_to(line, Format::Text, cached, &mut Broken)
             .exit
             .expect_err("fails");
@@ -2282,9 +2296,7 @@ fn init_in_json_at_a_terminal_that_declines_the_restart_writes_the_one_message_a
 // with the one `--forge`.
 #[test]
 fn the_remotes_of_the_command_line_are_named_and_carry_the_forge() {
-    let matches = nouns()
-        .into_iter()
-        .fold(Command::new("ctxloom"), Command::subcommand)
+    let matches = root()
         .try_get_matches_from([
             "ctxloom",
             "init",
@@ -2308,9 +2320,7 @@ fn the_remotes_of_the_command_line_are_named_and_carry_the_forge() {
             ("personal-2".into(), "https://b/y.git".into(), "git".into()),
         ]
     );
-    let bare = nouns()
-        .into_iter()
-        .fold(Command::new("ctxloom"), Command::subcommand)
+    let bare = root()
         .try_get_matches_from(["ctxloom", "init"])
         .expect("parses");
     assert!(super::remotes_of(bare.subcommand().unwrap().1).is_empty());

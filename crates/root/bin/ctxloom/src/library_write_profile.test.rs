@@ -3,7 +3,7 @@
 //! ported: each test names its scenario. The bytes and answers are Go's own
 //! (captured from a Go ctxloom run in a scratch project).
 //!
-//! `ctxloom materialize` is S9's: where a scenario reads the assembled
+//! `ctxloom project materialize` is S9's: where a scenario reads the assembled
 //! context out of a materialized file, the assembled context is read from
 //! `context assemble` instead (the same composition, S1's command), and the
 //! scenario's title says so. Go's create, modify, edit, export and import

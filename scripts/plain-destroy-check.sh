@@ -72,19 +72,19 @@ for verb in remove purge sweep; do
     fi
 done
 
-# `key import --replace` installs a key over a project's own, so what the old
+# `project key import --replace` installs a key over a project's own, so what the old
 # key sealed no longer opens: it is compiled only under `purge`. The plain
 # binary knows no such flag, and its help names none.
 rc=0
-said=$(ctxloom key import --replace /nonexistent/key --format text 2>&1) || rc=$?
+said=$(ctxloom project key import --replace /nonexistent/key --format text 2>&1) || rc=$?
 if [ "$rc" -ne 48 ] || ! grep -qi "unexpected argument" <<< "$said"; then
-    echo "plain build: key import --replace is not an unknown flag (exit $rc)"
+    echo "plain build: project key import --replace is not an unknown flag (exit $rc)"
     echo "$said"
     exit 1
 fi
-help=$(ctxloom key import --help 2>&1) || true
+help=$(ctxloom project key import --help 2>&1) || true
 if grep -q -- "--replace" <<< "$help"; then
-    echo "plain build: key import --help names --replace"
+    echo "plain build: project key import --help names --replace"
     echo "$help"
     exit 1
 fi

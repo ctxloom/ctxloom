@@ -619,7 +619,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: A project bundle named ctxloom replaces the interview init opens with
       # new: owner ruling 128, on a project the user trusts (step 8, D4).
       Given an initialized ctxloom project
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       And the project already has the file ".ctxloom/content/bundles/v2/ctxloom/bundle.yaml":
         """
         schema_version: 4
@@ -640,7 +640,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: A project bundle named ctxloom without the interview is refused, naming it
       # new: owner ruling 128, on a project the user trusts (step 8, D4).
       Given an initialized ctxloom project
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       And the project already has the file ".ctxloom/content/bundles/v2/ctxloom/bundle.yaml":
         """
         schema_version: 4

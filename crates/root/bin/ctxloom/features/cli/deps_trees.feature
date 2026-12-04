@@ -51,7 +51,7 @@ Feature: deps — holds, and the tree a pull keeps
         """
       Then the command succeeds
       And the file ".ctxloom/lock.yaml" contains "held: true"
-      When I run "ctxloom materialize dev --to out --engine claude-code"
+      When I run "ctxloom project materialize dev --to out --engine claude-code"
       Then the file "out/CLAUDE.md" contains "Demo fragment content."
       And the file "out/CLAUDE.md" does not contain "version two"
 

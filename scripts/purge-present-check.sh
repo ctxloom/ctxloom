@@ -4,7 +4,7 @@
 # beside the plain one). This runs the binary a `--features purge` build made,
 # in a temporary home, and refuses one where `session remove` or `session
 # sweep` is an unknown subcommand, or whose `session --help` does not name
-# them, or whose `key import --help` does not name `--replace`. `session
+# them, or whose `project key import --help` does not name `--replace`. `session
 # purge` exists in no build (owner ruling 98) and is held unknown here too.
 #
 # A check that cannot probe FAILS: no binary, or one that cannot list its own
@@ -44,10 +44,10 @@ for verb in remove sweep; do
         exit 1
     fi
 done
-# `key import --replace` is the purge build's: its help names the flag.
-help=$(ctxloom key import --help 2>&1) || true
+# `project key import --replace` is the purge build's: its help names the flag.
+help=$(ctxloom project key import --help 2>&1) || true
 if ! grep -q -- "--replace" <<< "$help"; then
-    echo "purge build: key import --help does not name --replace"
+    echo "purge build: project key import --help does not name --replace"
     echo "$help"
     exit 1
 fi

@@ -126,7 +126,11 @@ fn test_clean_asks_the_daemon_and_takes_nothing_without_one() {
     let cached = world.dir.join("home/.ctxloom/cache/bundles/kept.txt");
     crate::fixtures::mkdirs(cached.parent().expect("a directory"));
     crate::fixtures::put_mode(&cached, "cached", 0o644);
-    let failed = try_line(&mut world.commands(), Format::Json, &["clean", "--yes"]);
+    let failed = try_line(
+        &mut world.commands(),
+        Format::Json,
+        &["project", "clean", "--yes"],
+    );
     let Err(failure) = failed else {
         panic!("clean ran in process")
     };

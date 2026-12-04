@@ -4,21 +4,31 @@ use clap::Command;
 
 use super::*;
 
+/// The program's line as these crates give it: their nouns, and the verbs
+/// they add to `project`.
+fn root() -> Command {
+    nouns()
+        .into_iter()
+        .chain(std::iter::once(
+            Command::new("project").subcommands(project_verbs()),
+        ))
+        .fold(Command::new("ctxloom"), Command::subcommand)
+}
+
 fn parse(args: &[&str]) -> clap::ArgMatches {
     let mut line = vec!["ctxloom"];
     line.extend(args);
-    nouns()
-        .into_iter()
-        .fold(Command::new("ctxloom"), Command::subcommand)
-        .try_get_matches_from(line)
-        .expect("parses")
+    root().try_get_matches_from(line).expect("parses")
 }
 
 #[test]
-fn the_nouns_are_clean_doctor_and_init() {
+fn the_nouns_are_doctor_and_init_and_clean_is_a_project_verb() {
     let nouns = nouns();
     let names: Vec<&str> = nouns.iter().map(Command::get_name).collect();
-    assert_eq!(names, vec!["clean", "doctor", "init"]);
+    assert_eq!(names, vec!["doctor", "init"]);
+    let verbs = project_verbs();
+    let names: Vec<&str> = verbs.iter().map(Command::get_name).collect();
+    assert_eq!(names, vec!["clean"]);
     for noun in &nouns {
         assert!(noun.get_about().is_some(), "{} has help", noun.get_name());
     }
@@ -27,11 +37,16 @@ fn the_nouns_are_clean_doctor_and_init() {
 #[test]
 fn clean_takes_yes_long_or_short() {
     for form in ["--yes", "-y"] {
-        let m = parse(&["clean", form]);
-        assert!(m.subcommand_matches("clean").unwrap().get_flag("yes"));
+        let m = parse(&["project", "clean", form]);
+        assert!(m
+            .subcommand_matches("project")
+            .and_then(|m| m.subcommand_matches("clean"))
+            .unwrap()
+            .get_flag("yes"));
     }
-    assert!(!parse(&["clean"])
-        .subcommand_matches("clean")
+    assert!(!parse(&["project", "clean"])
+        .subcommand_matches("project")
+        .and_then(|m| m.subcommand_matches("clean"))
         .unwrap()
         .get_flag("yes"));
 }
@@ -47,9 +62,7 @@ fn doctor_takes_deps_as_a_switch_and_no_fix_or_all() {
     // `--fix` removed the stale hook entries and `--all` listed every check;
     // with the stripper gone and every check always listed, neither is a flag.
     for gone in ["--fix", "--all"] {
-        let refused = nouns()
-            .into_iter()
-            .fold(Command::new("ctxloom"), Command::subcommand)
+        let refused = root()
             .try_get_matches_from(["ctxloom", "doctor", gone])
             .expect_err("a removed flag is refused");
         assert_eq!(refused.kind(), clap::error::ErrorKind::UnknownArgument);
@@ -88,10 +101,7 @@ fn there_is_no_auth_command_and_none_takes_a_credential() {
     ] {
         let mut full = vec!["ctxloom"];
         full.extend(line.clone());
-        let parsed = nouns()
-            .into_iter()
-            .fold(Command::new("ctxloom"), Command::subcommand)
-            .try_get_matches_from(full);
+        let parsed = root().try_get_matches_from(full);
         assert!(parsed.is_err(), "{line:?} parsed");
     }
 }
@@ -106,9 +116,7 @@ fn doctor_takes_a_check_by_name_and_refuses_one_that_is_none() {
         Some("container")
     );
     assert!(m.get_flag("strict"));
-    let refused = nouns()
-        .into_iter()
-        .fold(Command::new("ctxloom"), Command::subcommand)
+    let refused = root()
         .try_get_matches_from(["ctxloom", "doctor", "--check", "nope"])
         .expect_err("not a check");
     assert_eq!(refused.kind(), clap::error::ErrorKind::InvalidValue);
@@ -132,10 +140,7 @@ fn init_takes_bare_and_a_runtime_and_no_longer_no_default_remote() {
     let init = |args: &[&str]| {
         let mut line = vec!["ctxloom", "init"];
         line.extend(args);
-        nouns()
-            .into_iter()
-            .fold(Command::new("ctxloom"), Command::subcommand)
-            .try_get_matches_from(line)
+        root().try_get_matches_from(line)
     };
     let m = init(&["--bare"]).expect("parses");
     assert!(m.subcommand_matches("init").unwrap().get_flag("bare"));
@@ -173,9 +178,6 @@ fn init_runtime_accepts_each_runtime_word_and_no_other() {
             Some(word)
         );
     }
-    let refused = nouns()
-        .into_iter()
-        .fold(Command::new("ctxloom"), Command::subcommand)
-        .try_get_matches_from(["ctxloom", "init", "--runtime", "rkt"]);
+    let refused = root().try_get_matches_from(["ctxloom", "init", "--runtime", "rkt"]);
     assert!(refused.is_err());
 }

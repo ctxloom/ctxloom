@@ -2289,13 +2289,16 @@ fn foreign_step(when: &str) -> Option<(usize, String)> {
 /// run must leave.
 fn foreign_presupposed(w: &mut World, command: &str) -> Leaves {
     match command {
-        "ctxloom manage uninstall --yes" | "ctxloom manage uninstall" => {
-            let ran = run_now(w, &["materialize", "--yes", "--engine", "claude-code"]);
+        "ctxloom project uninstall --yes --yes" | "ctxloom project uninstall --yes" => {
+            let ran = run_now(
+                w,
+                &["project", "materialize", "--yes", "--engine", "claude-code"],
+            );
             assert_eq!(ran.code, 0, "the claims to give back: {}", ran.said());
             assert!(files::exists(w.common.project.dir().join("CLAUDE.md")));
             Leaves::Gone("CLAUDE.md")
         }
-        "ctxloom materialize --to out --yes" => Leaves::Holding("out/CLAUDE.md", "ctxloom"),
+        "ctxloom project materialize --to out --yes" => Leaves::Holding("out/CLAUDE.md", "ctxloom"),
         other => panic!("no foreign writer the harness knows: {other}"),
     }
 }
@@ -4825,7 +4828,7 @@ fn cloned_project(w: &mut World) {
 }
 
 #[then(
-    regex = r#"^she is told the project's own "([^"]+)" waits for her trust, and that `ctxloom trust` is how to give it$"#
+    regex = r#"^she is told the project's own "([^"]+)" waits for her trust, and that `ctxloom project trust` is how to give it$"#
 )]
 fn told_untrusted(w: &mut World, path: String) {
     let ran = w.ran().clone();
@@ -4838,12 +4841,16 @@ fn told_untrusted(w: &mut World, path: String) {
         ran.said()
     );
     assert!(ran.said().contains(&path), "{}", ran.said());
-    assert!(ran.said().contains("ctxloom trust"), "{}", ran.said());
+    assert!(
+        ran.said().contains("ctxloom project trust"),
+        "{}",
+        ran.said()
+    );
 }
 
 #[then("the project is listed as trusted by her, just now")]
 fn trusted_by_her(w: &mut World) {
-    let listed = run_now(w, &["trust", "list", "--format", "json"]);
+    let listed = run_now(w, &["project", "list", "--format", "json"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
     let trusts = listed.json()["trusts"].clone();
     assert_eq!(
@@ -4911,7 +4918,7 @@ fn has_trusted(w: &mut World) {
     let ran = w
         .common
         .project
-        .run_with(&env_pairs(&env), &["trust", "--yes"]);
+        .run_with(&env_pairs(&env), &["project", "trust", "--yes"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 
@@ -5284,7 +5291,7 @@ fn child_of_idle_beside(w: &mut World, child: String, owner: String, name: Strin
         w.common.project = crate::tests::library::Project::initialized();
     }
     second_project_beside(w, name.clone());
-    let trusted = run_in_beside(w, &name, &["trust", "--yes"]);
+    let trusted = run_in_beside(w, &name, &["project", "trust", "--yes"]);
     assert_eq!(trusted.code, 0, "{}", trusted.said());
     w.common
         .set_env(IDLE_VARIABLE, SPAWNED_IDLE_SECONDS.to_string());
@@ -5769,7 +5776,11 @@ fn tool_refusal_names_requester(w: &mut World, harp: String) {
 fn tool_answered_in_project(w: &mut World, project: String) {
     let session = tool_session(w);
     // The project's name, as its trust's preview names it there.
-    let previewed = run_in_dir(w, &beside(w, &project), &["trust", "--format", "json"]);
+    let previewed = run_in_dir(
+        w,
+        &beside(w, &project),
+        &["project", "trust", "--format", "json"],
+    );
     let trust = previewed.json()["name"]
         .as_str()
         .unwrap_or_else(|| panic!("a trust's name: {}", previewed.said()))

@@ -9,7 +9,7 @@
 //! create`, `profile edit`), the file it writes is put in place directly,
 //! as the S1 harness does (`Project::profile`).
 //!
-//! plan supersedes Go: `ctxloom materialize` is S9 (plan 8.2), so the
+//! plan supersedes Go: `ctxloom project materialize` is S9 (plan 8.2), so the
 //! scenarios that read what an assembly carries after a pull read it through
 //! `context assemble` (the same claim: what reaches the agent is the pinned
 //! content). The four scenarios of "Pull writes the project's engine files

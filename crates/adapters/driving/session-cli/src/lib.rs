@@ -22,7 +22,7 @@
 //! ctxloom session send <harp> {wake|steer|urgent|interrupt} "<text>" [--id <id>]
 //! ctxloom session clear <harp>
 //! ctxloom session close <harp>
-//! ctxloom trust [--yes] | trust --undo [--yes] | trust list   (the second noun, step 8 U1)
+//! ctxloom project trust [--yes] | project trust --undo [--yes] | project list   (step 8 U1)
 //! ctxloom session approvals [<harp>] | approvals answer <ask|harp> <option> [msg]   (step 8 U4)
 //! ```
 //!
@@ -75,7 +75,7 @@ pub use run::{child, is_child, is_destroy, is_read, read, run, Done, Failure};
 pub use screen::{Effect, Frame, Key, Screen};
 pub use screen_run::{drive, Display, Frames, Input, TopAnswers};
 pub use top::{needs_terminal, top, top_noun, Sort, Top, TopFeed, TopSource, Within};
-pub use trust::{trust, trust_noun, Asking, Trust, TrustVerb};
+pub use trust::{project_verbs, trust, trusted, Asking, Trust};
 pub use tui::{colour_wanted, utf8_wanted, Look};
 
 /// The `session` noun, shaped for mounting on the command line.

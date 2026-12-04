@@ -18,7 +18,7 @@ Feature: skill — authoring an Agent Skill package, curating it, and shipping i
 
   # WHERE THE BOUNDARY FALLS, and it is not where it first looks. MATERIALIZING
   # a skill into an engine's native directory is not a `skill` verb at all — it
-  # is `ctxloom materialize`, and the per-engine matrix that proves it lives in
+  # is `ctxloom project materialize`, and the per-engine matrix that proves it lives in
   # j000600_agent_skill.feature across all five engines. A claude-only copy of that
   # matrix used to sit in this file (D6 in the suite-unification plan); it was
   # strictly weaker than j000600's, asserted nothing j000600 does not, and is gone. What
@@ -71,7 +71,7 @@ Feature: skill — authoring an Agent Skill package, curating it, and shipping i
       And I run "ctxloom skill create vault planner -d SKILL-MARKER-planner-1a2b3c"
       And a profile "studio" with bundle "vault"
       And profile "studio" curates skill "vault#skills/reviewer"
-      When I run "ctxloom materialize studio --to out-curated --engine claude-code"
+      When I run "ctxloom project materialize studio --to out-curated --engine claude-code"
       Then "out-curated/.claude/skills/reviewer/SKILL.md" carries the marker "SKILL-MARKER-reviewer-9f3c21"
       And "out-curated/.claude/skills/planner" does not exist
 

@@ -18,10 +18,6 @@ use crate::{Commands, HoldingRecording, HookRecording, HookSink, RunIds, Session
 /// The nouns these commands own.
 pub const NOUNS: [&str; 2] = ["session", "hook"];
 
-/// The trust noun (step 8 U1), session-cli's second: a client of the
-/// daemon, as the child verbs are.
-pub const TRUST_NOUN: &str = "trust";
-
 /// The top noun (DRAFT): a client of the daemon's `WatchTop`.
 pub const TOP_NOUN: &str = "top";
 
@@ -30,7 +26,6 @@ pub fn nouns() -> Vec<Command> {
     vec![
         shaped(session_cli::noun()),
         shaped(hook_cli::noun()),
-        shaped(session_cli::trust_noun()),
         shaped(session_cli::top_noun()),
     ]
 }
@@ -258,16 +253,17 @@ impl Commands {
         self.session_on_use_cases(call, catalog, out, err)
     }
 
-    /// `trust ...` (step 8 U1): the user's verdict on this project's own
+    /// `project trust ...` (step 8 U1): the user's verdict on this project's own
     /// settings, through her daemon, asked at her terminal.
     pub fn trust(
         &mut self,
+        project: &ArgMatches,
         call: &Call<'_>,
         catalog: &Catalog,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
-        let command = session_cli::Trust::from_arg_matches(matches_of(call, TRUST_NOUN))
+        let command = session_cli::Trust::from_arg_matches(project)
             .unwrap_or_else(|e| unreachable!("clap parsed it: {e}"));
         let format = call.format();
         let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
@@ -277,6 +273,21 @@ impl Commands {
         };
         let user = user_login(&self.env);
         let ran = session_cli::trust(&command, &caller, &user, &asking, format, out);
+        said(ran, format, catalog, err)
+    }
+
+    /// `project list`: the projects the user trusts now, through her daemon.
+    pub fn trusted(
+        &mut self,
+        call: &Call<'_>,
+        catalog: &Catalog,
+        out: &mut dyn Write,
+        err: &mut dyn Write,
+    ) -> Result<Exit, Failure> {
+        let format = call.format();
+        let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
+        let caller = crate::daemon::child_caller(&wiring, &self.version)?;
+        let ran = session_cli::trusted(&caller, format, out);
         said(ran, format, catalog, err)
     }
 

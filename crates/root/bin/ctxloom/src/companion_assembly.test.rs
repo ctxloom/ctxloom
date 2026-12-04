@@ -83,6 +83,7 @@ fn a_registered_companions_fragment_reaches_materialize_and_run() {
     let (project, _stub, _dir) = world(LOADOUT);
     project
         .run(&[
+            "project",
             "materialize",
             "dev",
             "--to",
@@ -104,6 +105,7 @@ const ITEMS: &str = "run:\n  version: 1.0.0\n  hooks:\n    pre_tool:\n      - co
 fn materialized(project: &Project, flags: &[&str]) {
     let mut args: Vec<&str> = flags.to_vec();
     args.extend([
+        "project",
         "materialize",
         "dev",
         "--to",

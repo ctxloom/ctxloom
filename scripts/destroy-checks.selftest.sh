@@ -29,8 +29,8 @@ no_flag='echo "error: unexpected argument '"'--replace'"'" >&2; exit 48'
 # daemon that serves.
 plain_ok='"session --help") printf "Commands:\n  list  List\n"; exit 0 ;;
 "session remove "*|"session purge "*|"session sweep "*) '"$unknown"' ;;
-"key import --replace "*) '"$no_flag"' ;;
-"key import --help") echo "Usage: ctxloom key import"; exit 0 ;;
+"project key import --replace "*) '"$no_flag"' ;;
+"project key import --help") echo "Usage: ctxloom project key import"; exit 0 ;;
 "daemon stop") exit 0 ;;
 "daemon serve "*) exit 1 ;;'
 good_plain=$(fake good-plain "$plain_ok")
@@ -40,7 +40,7 @@ blind=$(fake blind '*) '"$unknown"' ;;')
 leaky=$(fake leaky '"session remove "*) echo removed; exit 0 ;;
 '"$plain_ok")
 # A plain build that accepts `key import --replace`.
-leaky_key=$(fake leaky-key '"key import --replace "*) exit 0 ;;
+leaky_key=$(fake leaky-key '"project key import --replace "*) exit 0 ;;
 '"$plain_ok")
 
 bins="$work/bins"
@@ -83,13 +83,13 @@ if grep -qiE '(^|[^a-z])ok([^a-z]|$)' <<< "$local_out"; then echo "selftest FAIL
 # plain-destroy-check: a destroy verb
 expect 1 "session remove is not an unknown verb" "plain: a build with session remove" \
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky"
-expect 1 "key import --replace is not an unknown flag" "plain: a build with key import --replace" \
+expect 1 "key import --replace is not an unknown flag" "plain: a build with project key import --replace" \
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky_key"
 
 # purge-present-check
 purge_ok='"session --help") printf "Commands:\n  list  L\n  remove  R\n  sweep  S\n"; exit 0 ;;
 "session remove --help"|"session sweep --help") exit 0 ;;
-"key import --help") printf "  --replace  Replace\n"; exit 0 ;;
+"project key import --help") printf "  --replace  Replace\n"; exit 0 ;;
 "session purge "*) '"$unknown"' ;;'
 good_purge=$(fake good-purge "$purge_ok")
 no_sweep=$(fake no-sweep '"session --help") printf "Commands:\n  list  L\n  remove  R\n"; exit 0 ;;

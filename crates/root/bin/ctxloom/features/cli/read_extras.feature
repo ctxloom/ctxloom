@@ -29,6 +29,6 @@ Feature: Additional read and configuration commands
   # written into the SESSION's registry at start; nothing at rest carries it.
   Scenario: An explicit materialize registers no ctxloom MCP server at rest
       Given an initialized ctxloom project
-      When I run "ctxloom materialize --yes"
+      When I run "ctxloom project materialize --yes"
       Then the command succeeds
       And the file ".mcp.json" registers no MCP server named "ctxloom"

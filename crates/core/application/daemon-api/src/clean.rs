@@ -25,10 +25,10 @@ pub trait Caches: Send + Sync {
 }
 
 /// The command a clean's preview names.
-pub(crate) const APPLY_COMMAND: &str = "ctxloom clean --yes";
+pub(crate) const APPLY_COMMAND: &str = "ctxloom project clean --yes";
 
 /// The verb a clean's intent is recorded under.
-const VERB: &str = "clean";
+const VERB: &str = "project clean";
 
 /// What a clean of `report`'s present targets is, each relative to its
 /// tree: none present, nothing; one, a lone trash; several, the sequence of

@@ -18,7 +18,7 @@ Feature: The day the assistant goes blind
   again.
 
   Materializing is not on that path: a session ctxloom starts never reads a
-  materialized file. `ctxloom materialize` is an export, for a teammate who
+  materialized file. `ctxloom project materialize` is an export, for a teammate who
   does not use ctxloom: it writes the team's context out as the engine's own
   files, a snapshot that goes stale as soon as the team's context moves on.
 
@@ -111,7 +111,7 @@ Feature: The day the assistant goes blind
     Then she sees the exported context named as stale
     When Alice exports the team's context for Dave again:
       """
-      ctxloom materialize --yes
+      ctxloom project materialize --yes
       """
     Then Dave's assistant, opened on the project without ctxloom, has the current deploy process
     And Alice's own sessions are handed the team's context as before, not the exported files

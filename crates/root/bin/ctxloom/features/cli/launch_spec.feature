@@ -162,7 +162,7 @@ Feature: launch spec — what a plan decided is on the event that records it, so
         """
         KEY_OF_THE_PROJECT=not-a-key-at-all
         """
-      And I run "ctxloom trust --yes"
+      And I run "ctxloom project trust --yes"
       When I run "ctxloom run --one-shot unicorn-prompt"
       Then the command succeeds
       And the output does not contain "not-a-key-at-all"

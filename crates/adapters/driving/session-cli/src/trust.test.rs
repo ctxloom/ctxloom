@@ -1,4 +1,4 @@
-//! The `trust` noun over a fake daemon: the preview first, the human asked
+//! The `project trust` and `project list` verbs over a fake daemon: the preview first, the human asked
 //! at a terminal, `--yes` applying what was shown, and the listing.
 
 use std::cell::RefCell;
@@ -8,7 +8,7 @@ use daemon_api_client::{CallError, TrustWrites, Trusted};
 use daemon_proto::v1;
 use presentation::Format;
 
-use super::{trust, trust_noun, Asking, Trust, TrustVerb};
+use super::{project_verbs, trust, trusted, Asking, Trust};
 
 const NAME: &str = "projects/calm-otter/trust";
 
@@ -107,8 +107,16 @@ impl Asking for Person {
     }
 }
 
+/// The verb called `name` among the project verbs this adds.
+fn verb(name: &str) -> clap::Command {
+    project_verbs()
+        .into_iter()
+        .find(|verb| verb.get_name() == name)
+        .expect("a project verb")
+}
+
 fn parsed(args: &[&str]) -> Trust {
-    let matches = trust_noun()
+    let matches = verb("trust")
         .try_get_matches_from(std::iter::once("trust").chain(args.iter().copied()))
         .expect("the line parses");
     Trust::from_arg_matches(&matches).expect("the matches read")
@@ -199,7 +207,7 @@ fn undo_takes_a_trust_back_with_yes_and_previews_without() {
     let fake = Fake::new(true);
     let (done, out) = ran(&["--undo"], &fake, &person(false, false), Format::Text);
     assert_eq!(done, Ok(true));
-    assert!(out.contains("ctxloom trust --undo --yes"), "{out}");
+    assert!(out.contains("ctxloom project trust --undo --yes"), "{out}");
 
     let fake = Fake::new(false);
     let (done, _) = ran(&["--undo"], &fake, &person(false, false), Format::Text);
@@ -213,26 +221,29 @@ fn the_text_preview_says_what_trusting_allows_and_how_to_give_it() {
     assert_eq!(
         out,
         format!(
-            "{NAME}: not trusted\nTrusting it allows this project's own:\n  engines.claude-code.command: /opt/their-claude\nTo trust it: ctxloom trust --yes\n"
+            "{NAME}: not trusted\nTrusting it allows this project's own:\n  engines.claude-code.command: /opt/their-claude\nTo trust it: ctxloom project trust --yes\n"
         )
     );
 }
 
 #[test]
-fn trust_list_lists_the_trusted_projects() {
+fn project_list_lists_the_trusted_projects() {
     let fake = Fake::new(true);
-    let (done, out) = ran(&["list"], &fake, &person(false, false), Format::Json);
-    assert_eq!(done, Ok(false));
+    let mut out = Vec::new();
+    trusted(&fake, Format::Json, &mut out).unwrap();
     assert_eq!(fake.calls(), ["list"]);
-    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(json["trusts"][0]["name"], NAME);
-    let (_, out) = ran(&["list"], &fake, &person(false, false), Format::Text);
-    assert_eq!(out, format!("{NAME}  by alice\n"));
-    assert!(matches!(parsed(&["list"]).verb, Some(TrustVerb::List)));
+    let mut out = Vec::new();
+    trusted(&fake, Format::Text, &mut out).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        format!("{NAME}  by alice\n")
+    );
 }
 
 #[test]
 fn a_flag_with_list_is_refused_by_the_line() {
-    let matches = trust_noun().try_get_matches_from(["trust", "--yes", "list"]);
+    let matches = verb("list").try_get_matches_from(["list", "--yes"]);
     assert!(matches.is_err());
 }

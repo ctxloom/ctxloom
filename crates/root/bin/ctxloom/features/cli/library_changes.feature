@@ -789,10 +789,10 @@ Feature: library changes — the daemon records what changed in a library, once,
       And a profile "dev" with bundle "demo"
       And the project's changes are committed
       And I run "ctxloom bundle list"
-      When I run "ctxloom materialize dev --to . --engine claude-code --yes"
+      When I run "ctxloom project materialize dev --to . --engine claude-code --yes"
       And I run "ctxloom bundle list"
       And I run "ctxloom test library-events --format json"
       Then the command succeeds
-      And the output reports "events[1].verb" as "materialize"
+      And the output reports "events[1].verb" as "project materialize"
       And the output reports "events[1].foreign[path=CLAUDE.md].path" as "CLAUDE.md"
       And the output reports "events[type=TreeObserved]" having "1" entries

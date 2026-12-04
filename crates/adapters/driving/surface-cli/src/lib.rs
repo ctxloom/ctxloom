@@ -25,7 +25,7 @@ use setup_application::{
     UninstallReport,
 };
 
-pub use commands::nouns;
+pub use commands::{nouns, project_verbs};
 
 /// The program's name, for the warnings.
 const PROG: &str = "ctxloom";
@@ -106,11 +106,12 @@ struct Context<'a> {
     catalog: &'a Catalog,
 }
 
-/// Run `noun` (given the matches of the whole line).
+/// Run the command at `path` (`["project", "uninstall"]`, `["util"]`), given
+/// the matches of the whole line.
 pub fn run(
     setup: &Setup,
     foreign: &dyn Foreign,
-    noun: &str,
+    path: &[&str],
     call: &Call<'_>,
     catalog: &Catalog,
     out: &mut dyn Write,
@@ -128,18 +129,19 @@ pub fn run(
         format,
         catalog,
     };
-    let (_, sub) = call
-        .matches
-        .subcommand()
-        .filter(|(name, _)| *name == noun)
+    let sub = path
+        .iter()
+        .try_fold(call.matches, |at, name| at.subcommand_matches(name))
         .ok_or_else(|| {
             failed(SetupError::Request {
-                detail: format!("no {noun} command"),
+                detail: format!("no {} command", path.join(" ")),
             })
         })?;
-    match noun {
-        "manage" => manage(&cx, sub, out, err),
+    match path.last().copied().unwrap_or_default() {
         "materialize" => materialize(&cx, sub, out, err),
+        "uninstall" => uninstall(&cx, sub, out, err),
+        "hooks" => hooks(&cx, sub, out, err),
+        "statusline" => statusline(&cx, sub, out, err),
         _ => util(&cx, sub, &mut io::stdin(), out),
     }
 }
@@ -157,74 +159,91 @@ fn emit<T: Serialize>(
     })
 }
 
-fn manage(
+/// `project uninstall`: what an at-rest delivery wrote into the project, for
+/// every engine, given back; without `--yes` it only says what it would.
+fn uninstall(
     cx: &Context<'_>,
-    sub: &ArgMatches,
+    args: &ArgMatches,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let Some((verb, args)) = sub.subcommand() else {
-        return Ok(Exit::OK);
+    let applied = flag(args, "yes");
+    let answered = cx.foreign.uninstall(v1::UninstallManageRequest {
+        validate_only: !applied,
+        caller: v1::Caller::of(Some(library_api::reads::globals_of(&cx.flags)), None),
+        ..v1::UninstallManageRequest::default()
+    })?;
+    say_v1(cx, &answered.notices, err);
+    let report = UninstallReport {
+        status: answered.status,
+        backends: answered.backends,
+        errors: answered.errors,
+        note: answered.note,
     };
-    match verb {
-        "uninstall" => {
-            let answered = cx.foreign.uninstall(v1::UninstallManageRequest {
-                caller: v1::Caller::of(Some(library_api::reads::globals_of(&cx.flags)), None),
-                ..v1::UninstallManageRequest::default()
-            })?;
-            say_v1(cx, &answered.notices, err);
-            let report = UninstallReport {
-                status: answered.status,
-                backends: answered.backends,
-                errors: answered.errors,
-                note: answered.note,
-            };
-            emit(cx, out, &report, |w| text::uninstall(w, &report))?;
-            if let Some(first) = report.errors.first() {
-                return Err(failed(SetupError::Request {
-                    detail: first.clone(),
-                }));
-            }
-        }
-        "hooks" => {
-            if let Some(("list", list)) = args.subcommand() {
-                let done = cx
-                    .setup
-                    .hooks_list(
-                        one(list, "event").as_deref(),
-                        &many(list, "profile"),
-                        &cx.flags,
-                    )
-                    .map_err(failed)?;
-                say_notices(&done.notices, PROG, cx.format, cx.catalog, err);
-                emit(cx, out, &done.value, |w| text::hooks(w, &done.value))?;
-            }
-        }
-        "statusline" => {
-            let enabled = matches!(args.subcommand_name(), Some("install"));
-            if args.subcommand_name().is_none() {
-                return Ok(Exit::OK);
-            }
-            let done = cx
-                .setup
-                .set_statusline(enabled, &cx.flags)
-                .map_err(failed)?;
-            say_notices(&done.notices, PROG, cx.format, cx.catalog, err);
-            let state = if done.value { "enabled" } else { "disabled" };
-            let doc = StatuslineAnswer {
-                status: state,
-                statusline: done.value,
-            };
-            emit(cx, out, &doc, |w| {
-                writeln!(w, "ctxloom HUD statusline: {state}")?;
-                writeln!(
-                    w,
-                    "Run 'ctxloom run' or 'ctxloom materialize' to apply the change."
-                )
-            })?;
-        }
-        _ => {}
+    emit(cx, out, &report, |w| text::uninstall(w, &report, applied))?;
+    if let Some(first) = report.errors.first() {
+        return Err(failed(SetupError::Request {
+            detail: first.clone(),
+        }));
     }
+    Ok(Exit::OK)
+}
+
+/// `project hooks`: the hooks that will fire, per event, in their order.
+fn hooks(
+    cx: &Context<'_>,
+    args: &ArgMatches,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Exit, Failure> {
+    let done = cx
+        .setup
+        .hooks_list(
+            one(args, "event").as_deref(),
+            &many(args, "profile"),
+            &cx.flags,
+        )
+        .map_err(failed)?;
+    say_notices(&done.notices, PROG, cx.format, cx.catalog, err);
+    emit(cx, out, &done.value, |w| text::hooks(w, &done.value))?;
+    Ok(Exit::OK)
+}
+
+/// `project statusline [--undo [--yes]]`: whether ctxloom manages the HUD
+/// statusline; taking it back without `--yes` only says that it would.
+fn statusline(
+    cx: &Context<'_>,
+    args: &ArgMatches,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Exit, Failure> {
+    let undo = flag(args, "undo");
+    if undo && !flag(args, "yes") {
+        let doc = StatuslinePreview {
+            status: "would-disable",
+        };
+        emit(cx, out, &doc, |w| {
+            writeln!(
+                w,
+                "ctxloom would stop managing the HUD statusline; nothing was changed. Pass --yes to do it."
+            )
+        })?;
+        return Ok(Exit::OK);
+    }
+    let done = cx.setup.set_statusline(!undo, &cx.flags).map_err(failed)?;
+    say_notices(&done.notices, PROG, cx.format, cx.catalog, err);
+    let state = if done.value { "enabled" } else { "disabled" };
+    let doc = StatuslineAnswer {
+        status: state,
+        statusline: done.value,
+    };
+    emit(cx, out, &doc, |w| {
+        writeln!(w, "ctxloom HUD statusline: {state}")?;
+        writeln!(
+            w,
+            "Run 'ctxloom run' or 'ctxloom project materialize' to apply the change."
+        )
+    })?;
     Ok(Exit::OK)
 }
 
@@ -232,6 +251,12 @@ fn manage(
 fn say_v1(cx: &Context<'_>, notices: &[v1::Notice], err: &mut dyn Write) {
     let said: Vec<_> = library_api::reads::said_all(notices);
     say_notices(&said, PROG, cx.format, cx.catalog, err);
+}
+
+/// What `project statusline --undo` says without `--yes`.
+#[derive(Serialize)]
+struct StatuslinePreview {
+    status: &'static str,
 }
 
 #[derive(Serialize)]

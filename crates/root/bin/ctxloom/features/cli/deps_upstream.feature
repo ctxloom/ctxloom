@@ -60,7 +60,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       Then the output contains "could not be reached"
       And the output does not contain "no longer published"
       And the file ".ctxloom/lock.yaml" contains "//bundles/demo"
-      When I run "ctxloom materialize dev --to out --engine claude-code"
+      When I run "ctxloom project materialize dev --to out --engine claude-code"
       Then the file "out/CLAUDE.md" contains "Demo fragment content."
 
     # The lockfile surviving is not enough on its own: a pull that pruned the
@@ -187,14 +187,14 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       And I run "ctxloom remote default origin"
       And I run "ctxloom profile create dev --add-bundle origin/demo"
       And I run "ctxloom deps pull"
-      And I run "ctxloom materialize dev --to before --engine claude-code"
+      And I run "ctxloom project materialize dev --to before --engine claude-code"
       Then the file "before/CLAUDE.md" contains "Demo fragment content."
       When the remote "origin" changes fragment "demo-frag" to "MARKER-BRAVO-second-edition"
       And Alice advances the pin to the revised content:
         """
         ctxloom deps upgrade --yes
         """
-      And I run "ctxloom materialize dev --to after --engine claude-code"
+      And I run "ctxloom project materialize dev --to after --engine claude-code"
       Then the command succeeds
       And the file "after/CLAUDE.md" contains "MARKER-BRAVO-second-edition"
       And the file "after/CLAUDE.md" does not contain "Demo fragment content."
@@ -213,7 +213,7 @@ Feature: deps — what upstream changing, or being unreachable, does to the inst
       And the remote "origin"'s cached clone is forced back to its first commit
       When Alice materializes after the local checkout went stale:
         """
-        ctxloom materialize dev --to out --engine claude-code
+        ctxloom project materialize dev --to out --engine claude-code
         """
       Then the command succeeds
       And the file "out/CLAUDE.md" contains "MARKER-STALE-CHECKOUT-current"

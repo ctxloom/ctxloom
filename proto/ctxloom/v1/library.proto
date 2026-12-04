@@ -4342,7 +4342,7 @@ message CleanResponse {
   // (`.ctxloom/cache/context`).
   repeated string targets = 1;
   bool applied = 2;
-  // `ctxloom clean --yes` on a preview.
+  // `ctxloom project clean --yes` on a preview.
   string apply_command = 3;
   // Additive: every target, present or not, as the report says it.
   repeated CleanTarget items = 4;

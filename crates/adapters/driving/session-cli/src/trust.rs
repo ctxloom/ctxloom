@@ -1,10 +1,10 @@
-//! The `trust` noun (step 8 U1, ruling 142): the user's verdict on this
-//! project's own settings, previewed first.
+//! The `project trust` and `project list` verbs (step 8 U1, ruling 142): the
+//! user's verdict on this project's own settings, previewed first.
 //!
 //! ```text
-//! ctxloom trust [--yes]           (preview, then trust what was shown)
-//! ctxloom trust --undo [--yes]
-//! ctxloom trust list
+//! ctxloom project trust [--yes]           (preview, then trust what was shown)
+//! ctxloom project trust --undo [--yes]
+//! ctxloom project list
 //! ```
 //!
 //! Each is a client of the user's daemon ([`daemon_api_client::TrustWrites`]). The
@@ -17,7 +17,7 @@
 
 use std::io::Write;
 
-use clap::{Args, Command, Subcommand};
+use clap::{Args, Command};
 use daemon_api_client::{TrustWrites, Trusted};
 use daemon_proto::v1;
 use presentation::{write_json, Format};
@@ -26,34 +26,32 @@ use crate::error::CliFault;
 use crate::run::{call_failure, fault, wrote, Done, Failure};
 use crate::text::Text;
 
-/// The `trust` noun, shaped for mounting on the command line.
-pub fn trust_noun() -> Command {
-    Trust::augment_args(Command::new("trust"))
-        .about("Trust this project's own settings that reach past it, once you have looked at them")
-        .after_help(
-            "Examples:\n  ctxloom trust\n  ctxloom trust --yes\n  ctxloom trust --undo --yes\n  ctxloom trust list",
-        )
+/// The verbs this adds to the `project` noun, which the program's wiring
+/// assembles from every crate that has one: `list`, then `trust`.
+pub fn project_verbs() -> Vec<Command> {
+    vec![
+        Command::new("list")
+            .about("List the projects you trust now")
+            .after_help("Examples:\n  ctxloom project list"),
+        Trust::augment_args(Command::new("trust"))
+            .about(
+                "Trust this project's own settings that reach past it, once you have looked at them",
+            )
+            .after_help(
+                "Examples:\n  ctxloom project trust\n  ctxloom project trust --yes\n  ctxloom project trust --undo --yes",
+            ),
+    ]
 }
 
-/// The `trust` group: bare, the project's trust previewed and given.
-#[derive(Args, Debug)]
-#[command(args_conflicts_with_subcommands = true)]
+/// `project trust`: the project's trust previewed and given.
+#[derive(Args, Debug, Default)]
 pub struct Trust {
-    #[command(subcommand)]
-    pub verb: Option<TrustVerb>,
     /// Take the trust back: the project's own settings are held back again
     #[arg(long)]
     pub undo: bool,
     /// Apply what this invocation shows, without asking
     #[arg(short = 'y', long)]
     pub yes: bool,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum TrustVerb {
-    /// List the projects you trust now
-    #[command(after_help = "Examples:\n  ctxloom trust list")]
-    List,
 }
 
 /// The person at the terminal, when there is one: asked yes or no.
@@ -84,14 +82,6 @@ pub fn trust<W: TrustWrites>(
             })
         })?;
     runtime.block_on(async {
-        if let Some(TrustVerb::List) = command.verb {
-            let listed = writes.list_trusts().await.map_err(call_failure)?;
-            wrote(match format {
-                Format::Text => listed_text(&listed, out),
-                _ => write_json(out, &listed),
-            })?;
-            return Ok(Done::default());
-        }
         let shown = writes.get_trust().await.map_err(call_failure)?;
         // What the apply would change: a grant of what is not trusted, or a
         // revoke of what is.
@@ -121,6 +111,31 @@ pub fn trust<W: TrustWrites>(
         wrote(match format {
             Format::Text => applied_text(&applied, out),
             _ => write_json(out, &applied.trust),
+        })?;
+        Ok(Done::default())
+    })
+}
+
+/// `project list` on the user's `writes`: the projects trusted now.
+pub fn trusted<W: TrustWrites>(
+    writes: &W,
+    format: Format,
+    out: &mut dyn Write,
+) -> Result<Done, Failure> {
+    // Time and I/O: the daemon is called over the network.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| {
+            fault(CliFault::Runtime {
+                ext_err_txt: e.to_string(),
+            })
+        })?;
+    runtime.block_on(async {
+        let listed = writes.list_trusts().await.map_err(call_failure)?;
+        wrote(match format {
+            Format::Text => listed_text(&listed, out),
+            _ => write_json(out, &listed),
         })?;
         Ok(Done::default())
     })
@@ -162,7 +177,7 @@ fn applied_text(applied: &Trusted, out: &mut dyn Write) -> std::io::Result<()> {
     writeln!(out, "{}", said.said())
 }
 
-/// `trust list` in text: each project trusted, by whom and since when.
+/// `project list` in text: each project trusted, by whom and since when.
 fn listed_text(listed: &v1::ListTrustsResponse, out: &mut dyn Write) -> std::io::Result<()> {
     if listed.trusts.is_empty() {
         return writeln!(out, "{}", Text::NoneTrusted.said());

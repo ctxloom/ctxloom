@@ -1,11 +1,11 @@
 //! The setup commands as a driving adapter (S12): arguments in, answers out,
-//! no logic. `clean`, `doctor` and `init` (with `init prompt`).
+//! no logic. `project clean`, `doctor` and `init` (with `init prompt`).
 //!
 //! The whole command line is parsed by the program's own (one behaviour for
 //! help, usage errors and the exit ladder); this crate gives it these nouns
 //! and, given the matches of one, runs it on the use cases.
 //!
-//! - `clean [--yes]`: reports the cache it would remove and says outright
+//! - `project clean [--yes]`: reports the cache it would remove and says outright
 //!   that it removed nothing, until `--yes`.
 //! - `doctor [--deps] [--check NAME] [--strict]`: one row per check, each
 //!   with its check name; json is `{checks: [...]}`. Exit 48 when a row
@@ -35,7 +35,7 @@ use presentation::{write_json, Catalog, Format};
 use reclaim_application::{CleanReport, CleanTarget};
 use sessions_application::RemovedNothing;
 
-pub use commands::nouns;
+pub use commands::{nouns, project_verbs};
 
 /// The program's name, for the warnings.
 const PROG: &str = "ctxloom";
@@ -170,25 +170,29 @@ mod fault;
 pub use fault::diagnostic_samples;
 pub use fault::{CliFault, EN_US};
 
-/// Run `noun` (given the matches of the whole line).
+/// Run the command at `path` (`["doctor"]`, `["project", "clean"]`), given the
+/// matches of the whole line.
 pub fn run<G>(
     uses: &UseCases<'_>,
-    noun: &str,
+    path: &[&str],
     call: &Call<'_, G>,
     catalog: &Catalog,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let format = call.explicit_format.unwrap_or(call.default_format);
-    let sub = call.matches.subcommand_matches(noun).ok_or_else(|| {
-        failure(
-            CliFault::NoSuchCommand {
-                noun: noun.to_string(),
-            },
-            Exit::REFUSED,
-        )
-    })?;
-    match noun {
+    let sub = path
+        .iter()
+        .try_fold(call.matches, |at, name| at.subcommand_matches(name))
+        .ok_or_else(|| {
+            failure(
+                CliFault::NoSuchCommand {
+                    noun: path.join(" "),
+                },
+                Exit::REFUSED,
+            )
+        })?;
+    match path.last().copied().unwrap_or_default() {
         "clean" => clean(uses, sub, format, catalog, out, err),
         "doctor" => doctor(uses, sub, format, catalog, out, err),
         _ => init(uses, sub, format, catalog, out, err),
@@ -225,7 +229,7 @@ fn clean(
     if !yes {
         say_warning(
             &RemovedNothing {
-                command: "ctxloom clean --yes".to_string(),
+                command: "ctxloom project clean --yes".to_string(),
             },
             PROG,
             format,
@@ -644,7 +648,7 @@ fn say_setup(
 
 /// `init prompt`: the daemon's (step 10c U6), read through the caller's
 /// catalog under the project's trust. Said with their remedy: a passed-over
-/// prompt names `ctxloom trust`.
+/// prompt names `ctxloom project trust`.
 fn init_prompt(
     uses: &UseCases<'_>,
     format: Format,

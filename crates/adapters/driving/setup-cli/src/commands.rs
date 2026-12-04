@@ -11,7 +11,13 @@ fn flag(name: &'static str, help: &'static str) -> Arg {
 
 /// The nouns this adds to the command line.
 pub fn nouns() -> Vec<Command> {
-    vec![clean(), doctor(), init()]
+    vec![doctor(), init()]
+}
+
+/// The verbs this adds to the `project` noun, which the program's wiring
+/// assembles from every crate that has one.
+pub fn project_verbs() -> Vec<Command> {
+    vec![clean()]
 }
 
 fn clean() -> Command {
@@ -24,7 +30,7 @@ fn clean() -> Command {
              its output dir. Without --yes this only reports. \
              What it removes is kept in .ctxloom/state/trash for 7 days.",
         )
-        .after_help("Examples:\n  ctxloom clean            # report what would be removed\n  ctxloom clean --yes")
+        .after_help("Examples:\n  ctxloom project clean            # report what would be removed\n  ctxloom project clean --yes")
         .arg(
             Arg::new("yes")
                 .short('y')

@@ -4,9 +4,18 @@ use std::io::{self, Write};
 
 use setup_application::{HooksList, MaterializeDiff, MaterializeResult, UninstallReport};
 
-pub(crate) fn uninstall(w: &mut dyn Write, report: &UninstallReport) -> io::Result<()> {
-    writeln!(w, "Removed ctxloom harness from: {:?}", report.backends)?;
-    writeln!(w, "{}", report.note)
+pub(crate) fn uninstall(
+    w: &mut dyn Write,
+    report: &UninstallReport,
+    applied: bool,
+) -> io::Result<()> {
+    let verb = if applied { "Removed" } else { "Would remove" };
+    writeln!(w, "{verb} ctxloom harness from: {:?}", report.backends)?;
+    writeln!(w, "{}", report.note)?;
+    if !applied {
+        writeln!(w, "Nothing was removed. Pass --yes to remove it.")?;
+    }
+    Ok(())
 }
 
 pub(crate) fn hooks(w: &mut dyn Write, list: &HooksList) -> io::Result<()> {

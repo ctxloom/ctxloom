@@ -106,17 +106,23 @@ const WRITE_VERBS: [&str; 10] = [
     "create", "remove", "edit", "set", "export", "import", "move", "add", "distill", "rename",
 ];
 
-/// Whether `line` is a write: a verb that writes, or `clean`.
+/// Whether `line` is a write: a verb that writes, or `project clean`.
 fn is_write(line: &str) -> bool {
     let words = words(line);
     if words.first().map(String::as_str) == Some("test") {
         return false;
     }
-    words.first().map(String::as_str) == Some("clean")
+    is_clean(&words)
         || words
             .iter()
             .take(3)
             .any(|word| WRITE_VERBS.contains(&word.as_str()))
+}
+
+/// Whether the words are `project clean`.
+fn is_clean(words: &[String]) -> bool {
+    let at = |i: usize| words.get(i).map(String::as_str);
+    at(0) == Some("project") && at(1) == Some("clean")
 }
 
 /// Whether `line` is one of the setup nouns' writes (step 10c U4-U6),
@@ -127,8 +133,7 @@ fn is_setup_write(line: &str) -> bool {
     let second = |verb: &str| words.get(1).map(String::as_str) == Some(verb);
     (first("deps") && (second("pull") || second("upgrade")))
         || first("init") && !second("prompt")
-        || first("manage") && words.iter().any(|w| w == "install")
-        || first("materialize")
+        || first("project") && second("materialize")
         || first("session") && (second("keep") || second("rename"))
 }
 
@@ -136,7 +141,7 @@ fn is_setup_write(line: &str) -> bool {
 /// what the trash and an edit's one file are checked against.
 fn takes_or_edits(line: &str) -> bool {
     let words = words(line);
-    words.first().map(String::as_str) == Some("clean")
+    is_clean(&words)
         || words
             .iter()
             .take(3)
@@ -984,7 +989,7 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
         "ctxloom init",
         "ctxloom init --bare --format json",
         "ctxloom init --bare --engine claude-code",
-        "ctxloom materialize --to out --yes",
+        "ctxloom project materialize --to out --yes",
     ] {
         assert!(is_setup_write(line), "{line}");
         assert!(is_library_write(line), "{line}");
@@ -1010,4 +1015,10 @@ fn an_init_with_flags_is_the_verb_init() {
     assert_eq!(verb_of("ctxloom init --bare --format json"), "init");
     assert_eq!(verb_of("ctxloom init"), "init");
     assert_eq!(verb_of("ctxloom bundle create x"), "bundle create");
+    // The recorded verb of a project's write is its path.
+    assert_eq!(
+        verb_of("ctxloom project materialize --yes"),
+        "project materialize"
+    );
+    assert_eq!(verb_of("ctxloom project clean --yes"), "project clean");
 }

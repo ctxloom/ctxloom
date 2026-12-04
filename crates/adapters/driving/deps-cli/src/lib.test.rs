@@ -1783,7 +1783,7 @@ fn test_a_pull_without_yes_says_what_the_refresh_would_have_written() {
         ran.out
     );
     assert!(
-        ran.out.contains("Apply it with 'ctxloom deps pull --materialize', or 'ctxloom materialize --yes --surface hooks'."),
+        ran.out.contains("Apply it with 'ctxloom deps pull --materialize', or 'ctxloom project materialize --yes --surface hooks'."),
         "{}",
         ran.out
     );

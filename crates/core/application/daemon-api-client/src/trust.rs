@@ -22,7 +22,7 @@ pub struct Trusted {
     pub applied: bool,
 }
 
-/// The user's trust verbs (`ctxloom trust`, `trust --undo`, `trust list`),
+/// The user's trust verbs (`ctxloom project trust`, `trust --undo`, `trust list`),
 /// as the CLI calls them.
 #[allow(async_fn_in_trait)]
 pub trait TrustWrites {

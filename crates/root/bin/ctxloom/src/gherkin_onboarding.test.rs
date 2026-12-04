@@ -166,6 +166,7 @@ impl World {
     /// `CLAUDE.md` it wrote.
     fn bob_materialized(&mut self) -> String {
         self.bob_runs(&[
+            "project",
             "materialize",
             J000700_PROFILE,
             "--to",
@@ -345,6 +346,7 @@ fn fetches_forced(w: &mut World) {
 #[when("Bob starts a session")]
 fn starts(w: &mut World) {
     w.bob_runs(&[
+        "project",
         "materialize",
         J000700_PROFILE,
         "--to",
@@ -418,6 +420,7 @@ fn nothing_fails(w: &mut World) {
 fn starts_on(w: &mut World, engine: String) {
     let target = format!("out-{engine}");
     w.bob_runs(&[
+        "project",
         "materialize",
         J000700_PROFILE,
         "--to",

@@ -2673,7 +2673,9 @@ impl World {
             dir.join(super::library::PROJECT_MARKER),
             "api-fixture-project\n",
         );
-        let trusted = self.project.run_in_with(&dir, &ENV, &["trust", "--yes"]);
+        let trusted = self
+            .project
+            .run_in_with(&dir, &ENV, &["project", "trust", "--yes"]);
         assert_eq!(trusted.code, 0, "{}\n{}", trusted.said(), self.log());
         dir
     }

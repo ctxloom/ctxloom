@@ -12,51 +12,73 @@ fn group(name: &'static str, about: &'static str) -> Command {
 
 /// The nouns this adds to the command line.
 pub fn nouns() -> Vec<Command> {
-    vec![manage(), materialize(), util()]
+    vec![util()]
 }
 
-fn manage() -> Command {
-    group("manage", "Manage the ctxloom harness in this project: uninstall, hooks, statusline")
-        .subcommand(
-            Command::new("uninstall")
-                .about("Remove what ctxloom delivered into the project, for every engine"),
+/// The verbs this adds to the `project` noun, which the program's wiring
+/// assembles from every crate that has one.
+pub fn project_verbs() -> Vec<Command> {
+    vec![materialize(), uninstall(), hooks(), statusline()]
+}
+
+fn yes(help: &'static str) -> Arg {
+    Arg::new("yes")
+        .short('y')
+        .long("yes")
+        .action(ArgAction::SetTrue)
+        .help(help)
+}
+
+fn uninstall() -> Command {
+    Command::new("uninstall")
+        .about("Remove what ctxloom delivered into the project, for every engine")
+        .long_about(
+            "Take back exactly what an at-rest delivery wrote into the project, for every \
+             engine: the empty plan over the ownership record. Without --yes this only \
+             reports what it would remove.",
         )
-        .subcommand(
-            group("hooks", "Show the ctxloom hooks wired into each engine")
-                .subcommand(
-                    Command::new("list")
-                        .about("List the hooks that will fire, per event, in their resolved order")
-                        .arg(
-                            Arg::new("event")
-                                .long("event")
-                                .value_name("EVENT")
-                                .help("Report only this lifecycle event"),
-                        )
-                        .arg(
-                            Arg::new("profile")
-                                .long("profile")
-                                .value_name("PROFILE")
-                                .action(ArgAction::Append)
-                                .help("Resolve against these profiles instead of the configured defaults (repeatable)"),
-                        ),
-                ),
+        .after_help("Examples:\n  ctxloom project uninstall\n  ctxloom project uninstall --yes")
+        .arg(yes("remove what the report shows"))
+}
+
+fn hooks() -> Command {
+    Command::new("hooks")
+        .about("List the hooks that will fire, per event, in their resolved order")
+        .after_help("Examples:\n  ctxloom project hooks\n  ctxloom project hooks --event pre_tool")
+        .arg(
+            Arg::new("event")
+                .long("event")
+                .value_name("EVENT")
+                .help("Report only this lifecycle event"),
         )
-        .subcommand(
-            group("statusline", "Enable or disable ctxloom's HUD statusline")
-                .subcommand(
-                    Command::new("install").about("Let ctxloom manage the HUD statusline (default)"),
-                )
-                .subcommand(
-                    Command::new("uninstall")
-                        .about("Stop managing the HUD statusline; keep your own"),
-                ),
+        .arg(
+            Arg::new("profile")
+                .long("profile")
+                .value_name("PROFILE")
+                .action(ArgAction::Append)
+                .help("Resolve against these profiles instead of the configured defaults (repeatable)"),
         )
+}
+
+fn statusline() -> Command {
+    Command::new("statusline")
+        .about("Let ctxloom manage the HUD statusline (--undo: stop, keeping your own)")
+        .after_help(
+            "Examples:\n  ctxloom project statusline\n  ctxloom project statusline --undo --yes",
+        )
+        .arg(
+            Arg::new("undo")
+                .long("undo")
+                .action(ArgAction::SetTrue)
+                .help("stop managing the HUD statusline; keep your own"),
+        )
+        .arg(yes("apply the removal --undo reports"))
 }
 
 fn materialize() -> Command {
     Command::new("materialize")
         .about("Write the profiles' surfaces at rest, as each engine's native files")
-        .after_help("Examples:\n  ctxloom materialize dev --to out --engine claude-code\n  ctxloom materialize --release --surface commands --to out --engine mock")
+        .after_help("Examples:\n  ctxloom project materialize dev --to out --engine claude-code\n  ctxloom project materialize --release --surface commands --to out --engine mock")
         .arg(
             Arg::new("profiles")
                 .value_name("PROFILE")

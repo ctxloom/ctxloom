@@ -24,9 +24,9 @@ Feature: trust — the user's verdict on a project's own settings
 
   Surfaces covered here:
 
-    ctxloom trust [--yes]           (preview, then trust what was shown)
-    ctxloom trust --undo [--yes]
-    ctxloom trust list
+    ctxloom project trust [--yes]           (preview, then trust what was shown)
+    ctxloom project trust --undo [--yes]
+    ctxloom project list
 
   A project's trust is `projects/<harp>/trust`, under the project's harp.
   It is recorded with the user's name and the time; a trust already given
@@ -62,7 +62,7 @@ Feature: trust — the user's verdict on a project's own settings
       Then the command exits with code 48
       And the refusal is "runs-untrusted-project-settings"
       And the output contains "<path>"
-      And the output contains "ctxloom trust"
+      And the output contains "ctxloom project trust"
 
       Examples:
         | setting                                        | path                             |
@@ -95,14 +95,14 @@ Feature: trust — the user's verdict on a project's own settings
       And the output reports "command.value" as "claude"
       And the output reports "command.source" as "default"
       And the output contains "library-application-notice-untrusted-setting"
-      And the output contains "ctxloom trust"
-      When I run "ctxloom trust --yes"
+      And the output contains "ctxloom project trust"
+      When I run "ctxloom project trust --yes"
       And I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
       And the output reports "command.value" as "/opt/their-claude"
       And the output reports "command.source" as "engine"
       And the output does not contain "library-application-notice-untrusted-setting"
-      When I run "ctxloom trust --undo --yes"
+      When I run "ctxloom project trust --undo --yes"
       And I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
       And the output reports "command.value" as "claude"
@@ -142,7 +142,7 @@ Feature: trust — the user's verdict on a project's own settings
       And the output contains "Step 1 — Open, orient, scan"
       And the output does not contain "OUR-OWN-SETUP-INTERVIEW"
       And the output contains "library-application-notice-prompt-untrusted"
-      And the output contains "ctxloom trust"
+      And the output contains "ctxloom project trust"
 
     Scenario: An untrusted project bundle named ctxloom is passed over for the built-in distill prompt
       # new: the pass-over covers every operational prompt.
@@ -162,27 +162,27 @@ Feature: trust — the user's verdict on a project's own settings
       Then the command succeeds
       And the mock recorded input contains "You are a text compression assistant"
       And the mock recorded input does not contain "OUR-OWN-DISTILL-PROMPT"
-      And the output contains "ctxloom trust"
+      And the output contains "ctxloom project trust"
 
   Rule: Trust is previewed, given by the user alone, and covers what was shown
 
     Scenario: Off a terminal, trust previews what it would allow and changes nothing
       # new: trust confirms.
       Given an initialized ctxloom project whose project config says "engines.claude-code.command: /opt/their-claude"
-      When I run "ctxloom trust --format json --detailed-exitcode"
+      When I run "ctxloom project trust --format json --detailed-exitcode"
       Then the command exits with code 17
       And the output reports "settings[0].path" as "engines.claude-code.command"
       And the output reports "name" as the project's harp under "projects/", then "/trust"
-      When I run "ctxloom trust list --format json"
+      When I run "ctxloom project list --format json"
       Then the command succeeds
       And the output reports "trusts" having "0" entries
 
     Scenario: Trust with --yes is recorded with the user and the time, and listed
       # new: trust is the user's act.
       Given an initialized ctxloom project whose project config says "engines.claude-code.command: /opt/their-claude"
-      When I run "ctxloom trust --yes --format json"
+      When I run "ctxloom project trust --yes --format json"
       Then the command succeeds
-      When I run "ctxloom trust list --format json"
+      When I run "ctxloom project list --format json"
       Then the command succeeds
       And the output reports "trusts[0].name" containing "/trust"
       And the project is listed as trusted by the user running ctxloom, with the time it was given
@@ -190,20 +190,20 @@ Feature: trust — the user's verdict on a project's own settings
     Scenario: A trust whose settings changed between the preview and the yes is refused
       # new: what was seen is what is trusted.
       Given an initialized ctxloom project whose project config says "engines.claude-code.command: /opt/their-claude"
-      When I run "ctxloom trust" at a terminal, and before I answer the project config is changed to say "engines.claude-code.command: /opt/another-claude", then I answer "yes"
+      When I run "ctxloom project trust" at a terminal, and before I answer the project config is changed to say "engines.claude-code.command: /opt/another-claude", then I answer "yes"
       Then the command exits with code 48
       And the refusal is "trust-plan-stale"
-      When I run "ctxloom trust list --format json"
+      When I run "ctxloom project list --format json"
       Then the command succeeds
       And the output reports "trusts" having "0" entries
 
     Scenario: Undoing trust holds the project's settings back again
       # new: trust --undo.
       Given an initialized ctxloom project whose project config says "engines.claude-code.command: /opt/their-claude"
-      And I run "ctxloom trust --yes"
-      When I run "ctxloom trust --undo --yes"
+      And I run "ctxloom project trust --yes"
+      When I run "ctxloom project trust --undo --yes"
       Then the command succeeds
-      When I run "ctxloom trust list --format json"
+      When I run "ctxloom project list --format json"
       Then the command succeeds
       And the output reports "trusts" having "0" entries
 
@@ -236,7 +236,7 @@ Feature: trust — the user's verdict on a project's own settings
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
       And a second project "api" beside this one, initialized with ctxloom
-      And I run "ctxloom trust --yes" in the project "api"
+      And I run "ctxloom project trust --yes" in the project "api"
       When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --project ../api "review the change"'
       Then the command succeeds
       When I run "ctxloom session show brisk-copper-moth --format json" in the project "api"

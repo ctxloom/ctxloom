@@ -227,7 +227,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       And the output contains "ctxloom deps check"
       And the output does not contain "ctxloom deps upgrade"
       And the output does not contain "already installed"
-      When I run "ctxloom materialize dev --to out --engine claude-code"
+      When I run "ctxloom project materialize dev --to out --engine claude-code"
       Then the command succeeds
       And the file "out/CLAUDE.md" contains "Demo fragment content."
       And the file "out/CLAUDE.md" does not contain "MARKER-SKIPPED-PULL-never-seen"
@@ -239,7 +239,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
     carries itself (claude's hooks, MCP servers, settings, commands and skills,
     owner ruling 2026-11-12) is given back, and the rest re-delivered. That directory is shared by every
     session and person using the checkout, so the refresh asks the same
-    consent `ctxloom materialize` asks before writing there: `--yes`. Without
+    consent `ctxloom project materialize` asks before writing there: `--yes`. Without
     it the PULL STILL SUCCEEDS. It installs and locks the closure, writes no
     engine file, and names what the refresh would have changed and the two
     ways to apply it. The note compares against the project as it stands: a
@@ -251,7 +251,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
       And I run "ctxloom profile create dev --add-bundle origin/demo"
-      And I run "ctxloom materialize --yes"
+      And I run "ctxloom project materialize --yes"
       When Alice pulls without consenting to the project refresh:
         """
         ctxloom deps pull --format text
@@ -261,7 +261,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       And the file ".claude/settings.json" contains "SessionStart"
       And the output contains "Project refresh skipped"
       And the output contains "ctxloom deps pull --materialize"
-      And the output contains "ctxloom materialize --yes"
+      And the output contains "ctxloom project materialize --yes"
 
     Scenario: A pull right after a --materialize pull has no refresh to skip
       Given an initialized ctxloom project
@@ -284,7 +284,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
       And I run "ctxloom profile create dev --add-bundle origin/demo"
-      And I run "ctxloom materialize --yes"
+      And I run "ctxloom project materialize --yes"
       And the project already has the file ".claude/settings.json":
         """
         { this is not json
@@ -304,7 +304,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       And a git remote "origin" serving a ctxloom bundle
       And I run "ctxloom remote default origin"
       And I run "ctxloom profile create dev --add-bundle origin/demo"
-      And I run "ctxloom materialize --yes"
+      And I run "ctxloom project materialize --yes"
       When Alice pulls and lets the refresh write the project:
         """
         ctxloom deps pull --materialize --format text

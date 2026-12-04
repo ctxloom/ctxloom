@@ -21,8 +21,12 @@ fn uninstall_names_the_backends_and_the_note() {
         note: "the note".into(),
     };
     assert_eq!(
-        words(|w| uninstall(w, &report)),
+        words(|w| uninstall(w, &report, true)),
         "Removed ctxloom harness from: [\"claude-code\"]\nthe note\n"
+    );
+    assert_eq!(
+        words(|w| uninstall(w, &report, false)),
+        "Would remove ctxloom harness from: [\"claude-code\"]\nthe note\nNothing was removed. Pass --yes to remove it.\n"
     );
 }
 

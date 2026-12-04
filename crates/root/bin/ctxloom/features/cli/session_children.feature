@@ -70,7 +70,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
       And a second project "api" beside this one, initialized with ctxloom
-      And I run "ctxloom trust --yes" in the project "api"
+      And I run "ctxloom project trust --yes" in the project "api"
       When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --project ../api --format json "review the change"'
       Then the command succeeds
       And the child "brisk-copper-moth" of "amber-quiet-heron" ran its first turn on "review the change", in the root of "api"
@@ -150,7 +150,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
       And a second project "api" beside this one, initialized with ctxloom, whose config says "output.dir: notes"
-      And I run "ctxloom trust --yes" in the project "api"
+      And I run "ctxloom project trust --yes" in the project "api"
       When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --project ../api "review the change"'
       And I run "ctxloom session show brisk-copper-moth --format json" in the project "api"
       Then the output reports "output_dir" as "notes/brisk-copper-moth" in the project "api"

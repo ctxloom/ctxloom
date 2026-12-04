@@ -42,7 +42,7 @@ fn test_writes_and_releases_are_named_and_the_apply_line_limits_materialize_to_t
         said(&refresh(&["hooks", "mcp"], &["skills"], &[])),
         "  Project refresh skipped: without --materialize nothing was written into /p.\n    \
          claude-code: would write hooks, mcp; would release skills\n    \
-         Apply it with 'rerun --yes', or 'ctxloom materialize --yes --surface hooks --surface mcp --surface skills'.\n"
+         Apply it with 'rerun --yes', or 'ctxloom project materialize --yes --surface hooks --surface mcp --surface skills'.\n"
     );
 }
 

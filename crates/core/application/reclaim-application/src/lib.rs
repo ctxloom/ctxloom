@@ -1,4 +1,4 @@
-//! The reclaim use cases (S12): `ctxloom clean` (the project's regenerable
+//! The reclaim use cases (S12): `ctxloom project clean` (the project's regenerable
 //! cache) and `ctxloom session sweep` (every ended session of a project,
 //! decided by a fixed table; nothing is decided by a model). Both report
 //! first and act only on `yes`.

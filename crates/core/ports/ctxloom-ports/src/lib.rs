@@ -401,7 +401,7 @@ pub trait CompanionProbe {
 }
 
 /// The project's regenerable cache (`.ctxloom/cache`): measured and removed
-/// by path below the app dir, nothing else (S12, `ctxloom clean`).
+/// by path below the app dir, nothing else (S12, `ctxloom project clean`).
 pub trait ProjectCache {
     /// The project's `.ctxloom` directory, as the user is shown it.
     fn app_dir(&self) -> String;

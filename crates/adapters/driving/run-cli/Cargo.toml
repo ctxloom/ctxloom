@@ -8,11 +8,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+client-args.workspace = true
 coded-diagnostic.workspace = true
 presentation.workspace = true
 cli-support.workspace = true
 clap.workspace = true
-library-application.workspace = true
 run-application.workspace = true
 serde.workspace = true
 
@@ -22,6 +22,7 @@ test-support = []
 
 [dev-dependencies]
 presentation = { workspace = true, features = ["test-support"] }
+library-application.workspace = true
 runs.workspace = true
 serde_json.workspace = true
 

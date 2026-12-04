@@ -11,7 +11,7 @@
 //! stdout and never the exit code.
 
 use coded_diagnostic::Diagnostic;
-use setup_application::{NotRecorded, Recording, Unrecorded};
+use hook_relay::{NotRecorded, Recording, Unrecorded};
 
 use crate::{HookService, HookWarning, Outcome};
 

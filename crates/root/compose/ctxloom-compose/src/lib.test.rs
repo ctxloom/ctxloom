@@ -685,14 +685,14 @@ fn test_a_config_override_in_the_environment_reaches_the_library() {
     let library = wired_library().ok().unwrap();
     assert_eq!(
         library
-            .preferred_format(&library_application::Flags::default())
+            .preferred_format(&client_args::Flags::default())
             .as_deref(),
         Some("text")
     );
     env.unset("CTXLOOM_CONFIG_NON_TTY_FORMAT");
     let library = wired_library().ok().unwrap();
     assert_eq!(
-        library.preferred_format(&library_application::Flags::default()),
+        library.preferred_format(&client_args::Flags::default()),
         None
     );
 }
@@ -713,7 +713,7 @@ fn test_a_variable_that_is_not_utf_8_does_not_stop_the_library_being_wired() {
     assert!(library.degraded_by_environment(), "the others are read");
     assert_eq!(
         library
-            .preferred_format(&library_application::Flags::default())
+            .preferred_format(&client_args::Flags::default())
             .as_deref(),
         Some("text")
     );

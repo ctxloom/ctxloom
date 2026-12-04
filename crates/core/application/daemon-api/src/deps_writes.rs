@@ -127,7 +127,7 @@ pub trait DepsPlans: Send + Sync {
     fn plan(
         &self,
         place: (&str, &[(String, String)]),
-        flags: &library_application::Flags,
+        flags: &client_args::Flags,
         parent: &str,
         ask: &DepsAsk,
     ) -> Result<DepsPlanned, ApiError>;

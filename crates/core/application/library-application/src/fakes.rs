@@ -17,7 +17,9 @@ use ctxloom_ports::{
 /// The scope `Mem::config` is asked for.
 pub use ctxloom_ports::Scope as ConfigScope;
 
-use crate::{Flags, Library, WritePorts};
+use client_args::Flags;
+
+use crate::{Library, WritePorts};
 
 /// A failure of a fake port.
 #[derive(Debug)]

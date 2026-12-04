@@ -5,8 +5,9 @@
 
 use std::sync::Arc;
 
+use client_args::Flags;
 use ctxloom_ports::{ConfigFiles, Failure};
-use library_application::{load_config as load, Flags};
+use library_application::load_config as load;
 use reclaim_application::SweepConfig;
 
 /// The configuration a sweep consults when `--older-than` is not given.

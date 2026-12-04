@@ -74,7 +74,7 @@ impl ProjectImages for ChildProjectImages {
         ctxloom_compose::containers::image_settings(
             &*self.fs,
             &library,
-            &library_application::Flags::default(),
+            &client_args::Flags::default(),
             Some(project),
         )
         .map_err(|e| e.to_string())

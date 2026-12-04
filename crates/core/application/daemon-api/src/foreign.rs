@@ -90,7 +90,7 @@ pub trait ForeignPlans: Send + Sync {
         &self,
         dir: &str,
         env: &[(String, String)],
-        flags: &library_application::Flags,
+        flags: &client_args::Flags,
         ask: ForeignAsk<'_>,
     ) -> Result<ForeignPlanned, ApiError>;
 }

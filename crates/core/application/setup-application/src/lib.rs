@@ -24,11 +24,10 @@ mod manage;
 mod materialize;
 mod materialize_diff;
 mod owner_voice;
-mod recording;
 
 use std::sync::Arc;
 
-use library_application::{Library, Notice};
+use library_application::Library;
 use surface_ports::{ForeignFiles, Registry, SurfaceStore};
 
 pub use config_write::ConfigWritten;
@@ -39,8 +38,11 @@ pub use delivery::{
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{SetupError, EN_US};
-pub use hooks::{harp_marker, hook_skills, HookAnswer, HookLibrary, HookSkill};
-pub use hooks_wake::{HookCarried, HookContexts, Offered};
+pub use hooks::{harp_marker, hook_skills, HookLibrary, HookSkill};
+pub use hooks_wake::{HookCarried, HookContexts};
+// The notice type `Done` carries, so a client crate can collapse its stale
+// notices without depending on library-application.
+pub use library_application::Notice;
 pub use manage::{
     BackendStatus, CheckReport, HookRow, HooksEvent, HooksList, SurfaceCurrency, UninstallReport,
 };
@@ -48,7 +50,6 @@ pub use materialize::{
     EngineOutcome, MaterializeRequest, MaterializeResult, NotCarried, SurfaceSpec,
 };
 pub use materialize_diff::{DiffRequest, MaterializeDiff};
-pub use recording::{NotRecorded, Recording, Unrecorded};
 
 /// What a command came to besides its answer: the notices it raised.
 #[derive(Debug)]

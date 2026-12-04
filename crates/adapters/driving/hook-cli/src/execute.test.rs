@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use setup_application::{HookAnswer, Offered};
+use hook_relay::{HookAnswer, Offered};
 
 use super::*;
 use crate::{HookError, HookWarning};

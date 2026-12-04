@@ -194,29 +194,6 @@ impl Diagnostic for Refusal {
     }
 }
 
-/// What a report-only run ends with: the plan was not applied, and the exact
-/// command that would apply it (Go: `reportPlanOnly`).
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct RemovedNothing {
-    pub command: String,
-}
-
-impl fmt::Display for RemovedNothing {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        coded_diagnostic::display(self, f)
-    }
-}
-
-impl Diagnostic for RemovedNothing {
-    fn code(&self) -> &str {
-        code!("removed-nothing")
-    }
-
-    fn args(&self) -> Vec<(&str, Arg)> {
-        vec![("command", self.command.as_str().into())]
-    }
-}
-
 /// A removal that destroys files a person wrote (owner ruling 104): a
 /// notice, never a refusal, naming each, said whether the removal was
 /// applied or only reported.
@@ -320,9 +297,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(Refusal::LockHeld {
             harp: harp(),
             lock: "C:/home/u/.ctxloom/projects/p-1/locks/amber-swift-owl.lock".to_string(),
-        }),
-        Box::new(RemovedNothing {
-            command: "ctxloom session remove amber-swift-owl --yes".to_string(),
         }),
         Box::new(DestroysAuthored {
             harp: harp(),

@@ -10,6 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use daemon_api_client::{CallError, ChildWrites, Launch, SessionReads, Written};
 #[cfg(feature = "purge")]
 use daemon_api_client::{Removed, SessionRemovals};
+#[cfg(feature = "purge")]
+use daemon_api_contract::RemovedNothing;
 use daemon_proto::v1;
 use isolation_application::{IsolationError, WorktreeUse};
 use presentation::{write_json, Format};
@@ -19,7 +21,7 @@ use reclaim_application::{destroys_held, ReclaimError, SessionHolds};
 use sessions_application::Timestamp;
 use sessions_application::{Delivery, State, TranscriptRow, STATES};
 #[cfg(feature = "purge")]
-use sessions_application::{DestroysAuthored, DestroysHeld, RemovedNothing, REMOVE_VERB};
+use sessions_application::{DestroysAuthored, DestroysHeld, REMOVE_VERB};
 
 use crate::render::{
     conversation_text, listing_text, session_text, transcripts_text, worktrees_text, KeepDoc,

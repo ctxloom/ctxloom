@@ -30,7 +30,7 @@ use serde::Serialize;
 use crate::agents::engine_error;
 use crate::error::AppError;
 use crate::project::{Library, Outcome, Project};
-use crate::Flags;
+use client_args::Flags;
 
 /// A value and the layer that said it: `agent`, `engine`, `project` or
 /// `default`.

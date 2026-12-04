@@ -149,10 +149,11 @@ impl init_application::Prompts for Launches {
         }
         let mut read = init_application::PromptRead::from(INTERVIEW.to_string());
         if self.noticed {
-            read.notices
-                .push(Box::new(sessions_application::AppError::NoSession {
+            read.notices.push(Box::new(
+                daemon_api_contract::ApiRejection::ApprovalNoneWaiting {
                     harp: "a-notice".to_string(),
-                }));
+                },
+            ));
         }
         Ok(read)
     }
@@ -770,7 +771,7 @@ fn go_with_companions(
     };
     let call = Call::new(&matches, Some(format), Format::Text);
     let catalog = Catalog::en_us(&[
-        sessions_application::EN_US,
+        daemon_api_contract::EN_US,
         deps_application::EN_US,
         auth_application::RUNS_EN_US,
         EN_US,
@@ -844,7 +845,7 @@ fn clean_in_json_writes_the_report_and_a_json_warning() {
     assert!(r.out.contains("\"applied\": false"), "{}", r.out);
     assert!(
         r.err
-            .contains("\"code\": \"sessions-application-removed-nothing\""),
+            .contains("\"code\": \"daemon-api-contract-removed-nothing\""),
         "{}",
         r.err
     );
@@ -2103,9 +2104,9 @@ fn init_prompt_says_what_reading_it_noticed_with_its_remedy() {
         );
         assert_eq!(r.exit.unwrap(), Exit::OK);
         assert_eq!(String::from_utf8(out).unwrap(), format!("{INTERVIEW}\n"));
-        assert!(r.err.contains("no session named a-notice"), "{}", r.err);
+        assert!(r.err.contains("a-notice has no ask waiting"), "{}", r.err);
         assert!(
-            r.err.contains("ctxloom session list --all"),
+            r.err.contains("ctxloom session approvals"),
             "the remedy: {}",
             r.err
         );
@@ -2120,7 +2121,8 @@ fn init_prompt_says_what_reading_it_noticed_with_its_remedy() {
         &sessions,
     );
     assert!(
-        json.err.contains("sessions-application-no-session"),
+        json.err
+            .contains("daemon-api-contract-approval-none-waiting"),
         "{}",
         json.err
     );

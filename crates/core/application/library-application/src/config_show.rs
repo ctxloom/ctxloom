@@ -5,7 +5,7 @@ use library::config::typed::{to_yaml, typed, Order, Typed};
 
 use crate::error::AppError;
 use crate::project::{Library, Outcome, Project};
-use crate::Flags;
+use client_args::Flags;
 
 /// A configuration, or a section of it: as JSON (keys sorted) and as the
 /// YAML text (sorted for the whole document, in the order of its record's

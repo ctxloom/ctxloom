@@ -957,8 +957,8 @@ fn a_plan() -> library_application::DryRun {
     .library();
     let previewed = library
         .dry_run(
-            &library_application::Flags::default(),
-            &library_application::RunRequest::default(),
+            &client_args::Flags::default(),
+            &client_args::RunRequest::default(),
         )
         .result
         .expect("a dry run");

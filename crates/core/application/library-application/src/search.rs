@@ -4,7 +4,7 @@ use crate::agents::Served;
 use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
 use crate::views::{Located, RemoteFound, SearchHit, SearchResults};
-use crate::Flags;
+use client_args::Flags;
 
 /// The most local results a search answers.
 const LOCAL_LIMIT: usize = 100;

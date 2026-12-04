@@ -26,11 +26,12 @@ presentation = ["presentation", "*-presentation"]
 support = ["git-cli"]
 # The client's daemon-API vocabulary (owner ruling 2026-12-03, client
 # boundary): the daemon API's shared contract and its client half, the only
-# application crates a frontend may see without a ledger entry. The areas'
+# application crates a frontend may see without a ledger entry (hook-relay: what
+# the hook relay carries between an engine's hook, its frontend and the daemon). The areas'
 # `*-api` crates (isolation-api, library-api, setup-api, surface-api) map a
 # use case's result to the API's message AND back, so a frontend that calls
 # them holds the backend's half too; each use is a ledger entry below.
-client = ["daemon-api-contract", "daemon-api-client"]
+client = ["daemon-api-contract", "daemon-api-client", "client-args", "hook-relay"]
 # What the CLI's composition may hold besides the client, by name (owner
 # ruling 2026-12-03): the gRPC transport and the trait it implements
 # (daemon-client, daemon-ports: retry, deadlines, reconnect, auto-start), run
@@ -248,29 +249,14 @@ reason = "test-only: the crate's own tests compile the served destroy (M5) throu
 # removes the dependency deletes its entry in the same change.
 
 [[exception]]
-from = "ctxloom-cli"
-to = "library-application"
-reason = "the global `Flags` it parses; retires: move `Flags` (the global flags) into a client-side crate beside the CLI parse; library-application leaves the CLI"
-
-[[exception]]
 from = "deps-cli"
 to = "deps-application"
 reason = "the rows it renders and its catalog; retires: deps reads and writes answered as messages (deps RPCs already served); render from the message; catalog moves to a client crate"
 
 [[exception]]
-from = "hook-cli"
-to = "setup-application"
-reason = "`HookAnswer`, what a hook answers its engine; retires: move `HookAnswer` into the hook relay's own crate (surface-ports or a new hook-relay crate)"
-
-[[exception]]
 from = "library-cli"
 to = "library-application"
 reason = "`Flags`, `SourcedValue`, `AgentSettings` and hints, rendered; retires: move `Flags` client-side; render `AgentSettings`/`SourcedValue` from the library RPCs' messages"
-
-[[exception]]
-from = "run-cli"
-to = "library-application"
-reason = "its catalog (`EN_US`); retires: client-side catalog crate for the messages run-cli says"
 
 [[exception]]
 from = "run-cli"
@@ -316,16 +302,6 @@ reason = "init's companions and prompts ports; retires: init's questions served 
 from = "setup-cli"
 to = "reclaim-application"
 reason = "clean's `CleanReport`; retires: `Clean` RPC's answer rendered from its message"
-
-[[exception]]
-from = "setup-cli"
-to = "sessions-application"
-reason = "its errors and catalog; retires: client-side catalog and typed refusals"
-
-[[exception]]
-from = "surface-cli"
-to = "library-application"
-reason = "the global `Flags`; retires: move `Flags` client-side"
 
 [[exception]]
 from = "surface-cli"
@@ -376,11 +352,6 @@ reason = "the daemon-side mapping crate, used for the surfaces' read-back; retir
 from = "ctxloom-wiring"
 to = "ctxloom-ports"
 reason = "`library.rs` composes the content and config ports in process; retires: in-process library composition leaves the CLI when the last library verb is served (init interview read and `--degraded` reads)"
-
-[[exception]]
-from = "ctxloom-wiring"
-to = "daemon-application"
-reason = "`daemon/cli.rs` uses the daemon loop's types (`HAND_OVER_PERIOD`, ...); retires: move the lifecycle constants and types the client reads into daemon-api-contract"
 
 [[exception]]
 from = "ctxloom-wiring"

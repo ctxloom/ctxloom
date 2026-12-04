@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+client-args.workspace = true
 coded-diagnostic.workspace = true
 angzarr-yaml.workspace = true
 auth-application.workspace = true

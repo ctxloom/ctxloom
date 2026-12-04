@@ -11,9 +11,10 @@ use library::model::Bundle;
 use library::tree;
 use library::BundleError;
 
-use crate::config::{self, Config, Flags};
+use crate::config::{self, Config};
 use crate::error::{AppError, Notice};
 use crate::write::WritePorts;
+use client_args::Flags;
 
 /// What a command came to: its answer or its error, and what it noticed.
 pub struct Outcome<T> {

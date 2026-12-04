@@ -18,10 +18,11 @@
 //! What the root composes is [`Libraries`]: the library as a process at a
 //! directory, in an environment, opens it.
 
+use client_args::Flags;
 use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use deps_application::Deps;
-use library_application::{AppError, Flags, Library, Outcome};
+use library_application::{AppError, Library, Outcome};
 use run_ports::Edge;
 use sessions::ProjectName;
 

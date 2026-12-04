@@ -13,12 +13,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use client_args::Flags;
 use coded_diagnostic::Report;
 use daemon_ports::Daemons;
 use file_system::Fs;
 use harp_names::HarpNames;
 use host_launcher::HostLauncher;
-use library_application::{Flags, Library};
+use library_application::Library;
 use ports::{Names, Project, ProjectIdentity};
 use process_env::EnvSnapshot;
 use project_registry::Environment;

@@ -39,7 +39,7 @@ pub fn try_line(
         &matches,
         Some(format),
         format,
-        library_application::Flags::default(),
+        client_args::Flags::default(),
     );
     let catalog =
         presentation::Catalog::en_us(&[ctxloom_compose::EN_US, crate::EN_US, ctxloom_cli::EN_US])

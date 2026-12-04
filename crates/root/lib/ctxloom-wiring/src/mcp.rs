@@ -122,7 +122,7 @@ fn nonce() -> String {
 /// The messages a tool's error is said in: the wiring's sources, which hold
 /// every crate a call can come to (the daemon's client and its refusals,
 /// the sessions domain's, the server's own).
-fn tool_catalog() -> Result<Catalog, presentation::CatalogError> {
+pub fn tool_catalog() -> Result<Catalog, presentation::CatalogError> {
     Catalog::en_us(&crate::catalog_sources())
 }
 

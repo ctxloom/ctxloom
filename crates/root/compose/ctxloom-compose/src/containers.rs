@@ -4,13 +4,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use client_args::Flags;
 use container_application::Containers;
 pub use container_application::ImageSettings;
 use container_runtime::{HostImages, HostRuntimes, ImageLayers, ProbeSite};
 use content_fs::UserFilesFs;
 use ctxloom_ports::UserFiles;
 use isolation_ports::{Backends, Companions, Failure as PortFailure, Tooling};
-use library_application::{Flags, Library};
+use library_application::Library;
 use process_env::EnvSnapshot;
 
 use crate::{LibError, Wiring};
@@ -130,7 +131,7 @@ pub fn on_host<B: Backends, C: Companions, U: UserFiles>(
 pub fn image_settings(
     fs: &dyn file_system::Fs,
     library: &library_application::Library,
-    flags: &library_application::Flags,
+    flags: &client_args::Flags,
     project: Option<&std::path::Path>,
 ) -> Result<ImageSettings, crate::LibError> {
     let base = library.image_base(flags).result.ok().flatten();

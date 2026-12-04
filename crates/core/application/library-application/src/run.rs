@@ -16,32 +16,8 @@ use crate::config::Agent;
 use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
 use crate::views::{Assembled, DryRun, FindingRow, UsedFragment};
-use crate::Flags;
-
-/// What `run --dry-run` is asked.
-#[derive(Clone, Debug, Default)]
-pub struct RunRequest {
-    pub agent: String,
-    pub profile: String,
-    pub fragments: Vec<String>,
-    pub tags: Vec<String>,
-    /// `--engine`: the engine to drive instead of the agent's.
-    pub engine: String,
-    /// An `--engine` was named though `engine` is empty: one this build
-    /// does not drive, planned on the agent's own engine (ruling 73d). With
-    /// no agent configured, as for `engine`, none is bound.
-    pub engine_named: bool,
-    pub prompt: String,
-    /// `--command <name>`: the saved command whose body is the prompt.
-    pub saved_command: String,
-    pub workspace: String,
-    /// `--no-context` (owner OD-38): nothing ctxloom assembles reaches the
-    /// engine (no profile, fragment, premise index or companion guidance)
-    /// and no MCP server, ctxloom's own included; the run's hooks, and the
-    /// engine's own setup (its session home, credential and the agent's
-    /// permissions), stay.
-    pub no_context: bool,
-}
+use client_args::Flags;
+use client_args::RunRequest;
 
 /// What `context assemble` is asked.
 #[derive(Clone, Debug)]

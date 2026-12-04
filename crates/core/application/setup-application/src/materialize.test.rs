@@ -1,8 +1,8 @@
 //! `materialize` over in-memory ports. Each test names the Go scenario it
 //! holds the use case to (cli/materialize.feature, cli/manage.feature).
 
+use client_args::Flags;
 use exit_code::{Exit, ExitClass};
-use library_application::Flags;
 use surface_ports::{Inspected, Kind};
 
 use super::*;

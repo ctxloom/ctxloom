@@ -7,7 +7,7 @@
 use std::io::Write;
 
 use clap::Command;
-use library_application::Flags;
+use client_args::Flags;
 use presentation::Catalog;
 
 pub use cli_support::{Exit, Failure};

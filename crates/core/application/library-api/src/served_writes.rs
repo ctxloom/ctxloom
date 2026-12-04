@@ -12,11 +12,12 @@
 
 use std::sync::{Arc, Mutex};
 
+use client_args::Flags;
 use ctxloom_ports::{Editor, EditorCommand, Failure};
 use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use library_application::{
-    BundleCreated, Flags, ItemCreated, ItemEdited, ItemKind, ItemRemoved, Library, Outcome, Removal,
+    BundleCreated, ItemCreated, ItemEdited, ItemKind, ItemRemoved, Library, Outcome, Removal,
 };
 
 use crate::names;

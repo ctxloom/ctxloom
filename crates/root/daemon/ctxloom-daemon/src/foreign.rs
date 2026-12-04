@@ -48,7 +48,7 @@ impl daemon_api::ForeignPlans for ForeignWriters {
         &self,
         dir: &str,
         env: &[(String, String)],
-        flags: &library_application::Flags,
+        flags: &client_args::Flags,
         ask: ForeignAsk<'_>,
     ) -> Result<ForeignPlanned, ApiError> {
         let at = if dir.is_empty() {

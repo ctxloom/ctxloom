@@ -15,7 +15,7 @@ use crate::write::editor::editor_command;
 use crate::write::plan::Plan;
 use crate::write::views::{ItemCreated, ItemEdited, ItemRemoved, Preview, Removal};
 use crate::write::WriteError;
-use crate::Flags;
+use client_args::Flags;
 
 impl Library {
     /// `fragment create <bundle> <name>`, `command create`: a placeholder in

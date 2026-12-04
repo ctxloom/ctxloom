@@ -7,8 +7,9 @@
 
 use std::collections::BTreeMap;
 
+use client_args::Flags;
 use coded_diagnostic::Diagnostic;
-use library_application::{EnginePackage, Flags, PackageRequest};
+use library_application::{EnginePackage, PackageRequest};
 use serde::Serialize;
 use surface_ports::{EngineSurfaces, Inputs, Inspected, Kind, SurfaceError};
 

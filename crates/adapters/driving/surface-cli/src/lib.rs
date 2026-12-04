@@ -16,13 +16,13 @@ use std::io::{self, Read, Write};
 
 use clap::ArgMatches;
 use cli_support::{flag, many, one, say_notices};
+use client_args::Flags;
 use daemon_proto::v1;
-use library_application::{Flags, Notice};
 use presentation::{Catalog, Format};
 use serde::Serialize;
 use setup_application::{
-    DiffRequest, EngineOutcome, MaterializeResult, NotCarried, Setup, SetupError, SurfaceSpec,
-    UninstallReport,
+    DiffRequest, EngineOutcome, MaterializeResult, NotCarried, Notice, Setup, SetupError,
+    SurfaceSpec, UninstallReport,
 };
 
 pub use commands::{nouns, project_verbs};

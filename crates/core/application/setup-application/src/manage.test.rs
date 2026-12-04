@@ -1,6 +1,6 @@
 //! `manage` over in-memory ports (cli/manage.feature, j000100).
 
-use library_application::Flags;
+use client_args::Flags;
 use surface_ports::Kind;
 
 use super::*;

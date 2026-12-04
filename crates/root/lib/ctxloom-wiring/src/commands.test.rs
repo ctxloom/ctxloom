@@ -204,7 +204,7 @@ fn test_a_refresh_without_consent_previews_the_project_and_writes_nothing() {
     let wired = commands.wired().ok().unwrap();
     let refresh = SetupRefresh {
         setup: &wired.surface,
-        flags: library_application::Flags::default(),
+        flags: client_args::Flags::default(),
     };
     let preview = refresh.refresh(false).ok().unwrap();
     assert_eq!(preview.target, here);
@@ -225,9 +225,9 @@ fn test_a_refresh_is_asked_for_the_flags_of_the_command() {
     let wired = commands.wired().ok().unwrap();
     let refresh = SetupRefresh {
         setup: &wired.surface,
-        flags: library_application::Flags {
+        flags: client_args::Flags {
             config_set: vec!["agents.m.engine=mock".to_string()],
-            ..library_application::Flags::default()
+            ..client_args::Flags::default()
         },
     };
     let preview = refresh.refresh(false).ok().unwrap();
@@ -243,7 +243,7 @@ fn test_a_consented_refresh_writes_the_project_and_answers_its_target() {
     let wired = commands.wired().ok().unwrap();
     let refresh = SetupRefresh {
         setup: &wired.surface,
-        flags: library_application::Flags::default(),
+        flags: client_args::Flags::default(),
     };
     // What an earlier materialize wrote at rest, which the launch carries
     // now: the refresh gives it back.
@@ -329,7 +329,7 @@ fn test_a_bundle_publishing_verb_is_run_by_the_dependency_commands() {
         &matches,
         Some(presentation::Format::Json),
         presentation::Format::Json,
-        library_application::Flags::default(),
+        client_args::Flags::default(),
     );
     let catalog = Catalog::en_us(&[crate::EN_US]).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());

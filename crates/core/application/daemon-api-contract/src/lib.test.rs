@@ -36,6 +36,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-contract-approval-ambiguous",
             "daemon-api-contract-approval-none-waiting",
             "daemon-api-contract-approval-needs-project",
+            "daemon-api-contract-removed-nothing",
         ]
     );
 }

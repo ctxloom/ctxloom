@@ -12,7 +12,7 @@ use crate::error::AppError;
 use crate::project::{Library, Outcome, Project};
 use crate::views::{ProfileList, ProfileRow, ProfileShow};
 use crate::write::views::{Dependent, DependentKind};
-use crate::Flags;
+use client_args::Flags;
 
 /// The bundle every project's own profiles are items of.
 const PROJECT_BUNDLE: &str = "ctxloom+local:project";

@@ -48,7 +48,7 @@ pub(crate) fn run_on(library: &Library, line: &[&str], how: How) -> Ran {
         explicit_format: how.explicit,
         default_format: Format::Json,
         stdout_is_terminal: how.terminal,
-        globals: library_application::Flags {
+        globals: client_args::Flags {
             degraded: how.degraded,
             no_companions: false,
             config_set: Vec::new(),

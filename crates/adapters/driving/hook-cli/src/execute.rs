@@ -5,7 +5,7 @@
 //! the registry's engine codec.
 
 use coded_diagnostic::Diagnostic;
-use setup_application::{HookAnswer, Offered};
+use hook_relay::{HookAnswer, Offered};
 
 use crate::{hud, HookService, HookWarning};
 

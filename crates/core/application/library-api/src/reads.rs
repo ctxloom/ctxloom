@@ -10,8 +10,9 @@
 //! [`served!`](crate::served), lists what the daemon serves, and each layer
 //! generates its part from it (D12).
 
+use client_args::Flags;
 use daemon_proto::v1;
-use library_application::{AssembleRequest, Flags, ItemKind, Library, Outcome, SearchRequest};
+use library_application::{AssembleRequest, ItemKind, Library, Outcome, SearchRequest};
 
 use crate::{names, resources};
 

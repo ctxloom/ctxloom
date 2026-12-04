@@ -71,3 +71,21 @@ async fn test_a_reach_waiting_on_a_daemon_leaves_the_runtime_free_to_run_other_t
     );
     drop(holder);
 }
+
+// ONE catalog serves every edge: a diagnostic a tool call raises through the
+// MCP server reads as the message the CLI says, never as its bare code. The
+// library use cases' diagnostics are the ones the CLI's catalog held and the
+// MCP server's lacked.
+#[test]
+fn test_the_mcp_servers_catalog_says_every_library_diagnostic_in_english() {
+    let catalog = super::tool_catalog().expect("the catalog composes");
+    for sample in library_application::diagnostic_samples() {
+        let said = catalog.message(sample.as_ref());
+        assert_ne!(
+            said,
+            sample.code(),
+            "{} is said as its bare code",
+            sample.code()
+        );
+    }
+}

@@ -44,7 +44,7 @@ fn asking(pending: Option<Vec<HookMessage>>, refusing: bool) -> (crate::Setup, D
     )
 }
 
-fn answer(setup: &crate::Setup, text: &str) -> crate::HookAnswer {
+fn answer(setup: &crate::Setup, text: &str) -> hook_relay::HookAnswer {
     let payload = serde_json::json!({ "prompt": text }).to_string();
     setup
         .execute_hook("claude-code", "UserPromptSubmit", &payload, HARP)
@@ -94,7 +94,7 @@ fn a_prompt_offers_the_informs_and_wakes_and_records_them_only_when_acknowledged
     );
     assert_eq!(
         answered.offered,
-        crate::Offered {
+        hook_relay::Offered {
             ids: vec!["m1".to_string(), "m3".to_string()],
             wake: String::new(),
         }
@@ -170,9 +170,9 @@ fn an_ack_not_recorded_is_reported_and_the_messages_are_offered_again() {
 fn an_empty_offer_is_acknowledged_without_asking_the_daemon() {
     // A daemon that refuses every ack: an empty offer never reaches it.
     let (setup, delivered) = hooked(Some(Vec::new()), true);
-    assert!(setup.acknowledge(&crate::Offered::default()));
+    assert!(setup.acknowledge(&hook_relay::Offered::default()));
     assert!(delivered.lock().unwrap().is_empty());
-    let offer = crate::Offered {
+    let offer = hook_relay::Offered {
         ids: vec!["m1".to_string()],
         wake: String::new(),
     };

@@ -323,10 +323,10 @@ pub(crate) struct DaemonReads(pub library_application::Library);
 
 const PARENT: &str = "projects/calm-otter";
 
-fn degraded() -> library_application::Flags {
-    library_application::Flags {
+fn degraded() -> client_args::Flags {
+    client_args::Flags {
         degraded: true,
-        ..library_application::Flags::default()
+        ..client_args::Flags::default()
     }
 }
 
@@ -453,7 +453,7 @@ impl crate::HookContexts for Inbox {
         })
     }
 
-    fn acknowledge(&self, offered: &crate::Offered) -> bool {
+    fn acknowledge(&self, offered: &hook_relay::Offered) -> bool {
         if self.refusing {
             return false;
         }

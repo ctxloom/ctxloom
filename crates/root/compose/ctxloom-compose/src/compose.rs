@@ -99,7 +99,7 @@ impl Puller for RunStartPuller {
 /// only what would change.
 pub struct SetupRefresh<'a> {
     pub setup: &'a Setup,
-    pub flags: library_application::Flags,
+    pub flags: client_args::Flags,
 }
 
 impl ProjectRefresh for SetupRefresh<'_> {

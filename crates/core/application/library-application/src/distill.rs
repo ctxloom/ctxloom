@@ -25,7 +25,7 @@ use library::write::item;
 use crate::error::AppError;
 use crate::items::Kind;
 use crate::project::{Library, Outcome, Project};
-use crate::Flags;
+use client_args::Flags;
 
 /// What one item's distillation came to.
 #[derive(Clone, Debug, PartialEq, Eq)]

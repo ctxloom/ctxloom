@@ -462,7 +462,8 @@ mod companions {
     use ctxloom_ports::CompanionLoadout::{self, Loaded};
 
     use crate::fakes::{plain, Setup};
-    use crate::{EnginePackage, Flags, PackageRequest};
+    use crate::{EnginePackage, PackageRequest};
+    use client_args::Flags;
 
     use super::{CONFIG, DEMO, PROJECT};
 
@@ -766,9 +767,9 @@ fn surfaces_of(agent: &str) -> surface_ports::Inputs {
         layers: &[TWO_AGENTS],
         ..Setup::default()
     };
-    let request = crate::RunRequest {
+    let request = client_args::RunRequest {
         agent: agent.to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
     setup
         .library()

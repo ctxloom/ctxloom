@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+daemon-api-contract.workspace = true
+client-args.workspace = true
 duration-text.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true

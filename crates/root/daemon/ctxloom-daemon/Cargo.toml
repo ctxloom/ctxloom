@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+client-args.workspace = true
 ctxloom-compose.workspace = true
 ctxloom-sealing.workspace = true
 sealing-application.workspace = true
@@ -110,6 +111,7 @@ fact-spool.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+hook-relay.workspace = true
 # The recorded inform the core's upcast test reads.
 sessions = { workspace = true, features = ["test-support"] }
 # `purge`: the destroy's places and purges are tested here, as session-cli's are.

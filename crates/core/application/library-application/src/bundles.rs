@@ -15,7 +15,7 @@ use crate::views::{
     BundleList, BundleRow, BundleShow, BundleView, ProfileShow, ShownCommand, ShownFragment,
     ShownMcp, ShownSkill, Viewed,
 };
-use crate::Flags;
+use client_args::Flags;
 
 impl Library {
     /// `bundle list`.

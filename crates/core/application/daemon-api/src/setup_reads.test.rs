@@ -51,7 +51,7 @@ impl SetupReads for Told {
         &self,
         dir: &str,
         env: &[(String, String)],
-        _: &library_application::Flags,
+        _: &client_args::Flags,
         ask: SetupRead,
     ) -> Result<SetupAnswer, ApiError> {
         self.0

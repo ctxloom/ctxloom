@@ -16,6 +16,7 @@ presentation.workspace = true
 cli-support.workspace = true
 clap.workspace = true
 daemon-api-client.workspace = true
+daemon-api-contract.workspace = true
 daemon-proto.workspace = true
 isolation-application.workspace = true
 serde.workspace = true

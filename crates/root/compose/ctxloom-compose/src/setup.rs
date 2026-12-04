@@ -71,7 +71,7 @@ impl SetupUseCases {
             let library = crate::library_build::build(wiring)?;
             Box::new(move || {
                 library
-                    .agents_losses(&library_application::Flags::default())
+                    .agents_losses(&client_args::Flags::default())
                     .result
                     .unwrap_or_default()
             })
@@ -82,7 +82,7 @@ impl SetupUseCases {
             let library = crate::library_build::build(wiring)?;
             Box::new(move || {
                 library
-                    .agents_unresolved(&library_application::Flags::default())
+                    .agents_unresolved(&client_args::Flags::default())
                     .result
                     .unwrap_or_default()
             })
@@ -92,7 +92,7 @@ impl SetupUseCases {
             let library = crate::library_build::build(wiring)?;
             Box::new(move || {
                 library
-                    .stale_distilled(&library_application::Flags::default())
+                    .stale_distilled(&client_args::Flags::default())
                     .result
                     .unwrap_or_default()
             })
@@ -101,7 +101,7 @@ impl SetupUseCases {
         // library's one probe (OD-8), as a session's assembly asks them.
         .reporting_companions({
             let library = crate::library_build::build(wiring)?;
-            Box::new(move || library.companion_inits(&library_application::Flags::default()))
+            Box::new(move || library.companion_inits(&client_args::Flags::default()))
         })
         // This home's holds (s4-Q14, H4), judged as this binary's commands
         // flush them: by its own stamp (a test's under test-support).

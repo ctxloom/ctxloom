@@ -2,87 +2,144 @@
 //! cli/container.feature (release/0.7, f36e8dfb21); the plan's override is
 //! named where one applies.
 
+use std::cell::RefCell;
+
 use cli_support::Exit;
-use container_application::{
-    BuildReport, CheckReport, ContainerError, ContainerUse, Declaration, PruneReport,
-    ScaffoldReport, ToolingReport,
-};
+use daemon_proto::v1;
 use presentation::Format;
 
-use super::{commands, run, Call, Failure};
+use super::{commands, run, Call, Failure, Served};
 
+/// The daemon, as the command asks it: what it was asked and what it
+/// answers. A backend named `bogus` is refused, as the daemon refuses it.
 struct Fake {
-    tooling: Vec<Declaration>,
+    tooling: Vec<v1::ContainerToolingDeclaration>,
+    asked: RefCell<Vec<String>>,
 }
 
-fn report(backend: &str) -> CheckReport {
-    CheckReport {
-        backend: backend.to_string(),
-        in_container: false,
-        markers: Vec::new(),
-        runtime: "none".to_string(),
-        reachable: false,
-        image: String::new(),
-        image_present: false,
-        shared_fs: "unprobed: no runtime".to_string(),
-        guidance: vec!["no container runtime is reachable".to_string()],
+/// A refusal the daemon answered, said in its own code.
+#[derive(Debug)]
+struct Declined(&'static str);
+
+impl std::fmt::Display for Declined {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        coded_diagnostic::display(self, f)
     }
 }
 
-impl ContainerUse for Fake {
-    fn check(&self, backend: Option<&str>) -> Result<CheckReport, ContainerError> {
-        match backend {
-            Some("bogus") => Err(ContainerError::UnknownBackend {
-                backend: "bogus".to_string(),
-                available: "claude-code, mock".to_string(),
-            }),
-            other => Ok(report(other.unwrap_or("claude-code"))),
+impl coded_diagnostic::Diagnostic for Declined {
+    fn code(&self) -> &str {
+        self.0
+    }
+
+    fn args(&self) -> Vec<(&str, coded_diagnostic::Arg)> {
+        Vec::new()
+    }
+}
+
+fn refused(code: &'static str) -> Failure {
+    Failure::new(Declined(code), Exit::REFUSED)
+}
+
+fn report(backend: &str) -> v1::ContainerCapability {
+    v1::ContainerCapability {
+        backend: backend.to_string(),
+        runtime: "none".to_string(),
+        shared_fs: "unprobed: no runtime".to_string(),
+        guidance: vec!["no container runtime is reachable".to_string()],
+        ..v1::ContainerCapability::default()
+    }
+}
+
+impl Served for Fake {
+    fn check(
+        &self,
+        request: v1::CheckContainerRequest,
+    ) -> Result<v1::ContainerCapability, Failure> {
+        match request.backend.as_str() {
+            "bogus" => Err(refused("container-application-unknown-backend")),
+            "" => Ok(report("claude-code")),
+            other => Ok(report(other)),
         }
     }
 
-    fn build(&self, backend: Option<&str>, _: Option<&str>) -> Result<BuildReport, ContainerError> {
-        match backend {
-            Some("bogus") => Err(ContainerError::UnknownBackend {
-                backend: "bogus".to_string(),
-                available: "claude-code, mock".to_string(),
-            }),
-            _ => Err(ContainerError::NoBuildRuntime),
+    fn build(
+        &self,
+        request: v1::BuildContainerImageRequest,
+        on_event: &mut dyn FnMut(v1::ImageBuildEvent) -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
+        self.asked
+            .borrow_mut()
+            .push(format!("build {}", request.runtime));
+        match request.backend.as_str() {
+            "bogus" => Err(refused("container-application-unknown-backend")),
+            "none" => Err(refused("container-application-no-build-runtime")),
+            _ => {
+                on_event(v1::ImageBuildEvent {
+                    event: Some(v1::image_build_event::Event::OutputLine(
+                        "STEP 1/2".to_string(),
+                    )),
+                })?;
+                on_event(v1::ImageBuildEvent {
+                    event: Some(v1::image_build_event::Event::Built(v1::ImageBuilt {
+                        image: "img:1".to_string(),
+                        runtime: "podman".to_string(),
+                        outcome: if request.backend == "present" {
+                            v1::image_built::Outcome::AlreadyPresent
+                        } else {
+                            v1::image_built::Outcome::Built
+                        } as i32,
+                    })),
+                })
+            }
         }
     }
 
     fn prune(
         &self,
-        runtime: Option<&str>,
-        yes: bool,
-        min_age: Option<&str>,
-    ) -> Result<PruneReport, ContainerError> {
-        match (runtime, min_age) {
-            (Some("rkt"), _) => Err(ContainerError::UnknownRuntime {
-                runtime: "rkt".to_string(),
-                known: "docker|podman".to_string(),
-            }),
-            (Some("docker"), age) => Ok(PruneReport {
-                runtime: "docker".to_string(),
-                dry_run: !yes,
-                images: vec!["old-a".to_string(), format!("old-{}", age.unwrap_or("any"))],
-                failed: if yes {
-                    vec!["old-a".to_string()]
-                } else {
-                    Vec::new()
-                },
-            }),
-            _ => Err(ContainerError::NoPruneRuntime),
+        request: v1::PruneContainerImagesRequest,
+        on_event: &mut dyn FnMut(v1::ImagePruneEvent) -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
+        match request.runtime.as_str() {
+            "rkt" => Err(refused("container-application-unknown-runtime")),
+            "docker" => {
+                for (image, kept) in [("old-a", request.apply), ("old-b", false)] {
+                    let event = if kept {
+                        v1::image_prune_event::Event::Kept(v1::ImageKept {
+                            image: image.to_string(),
+                            runtime: "docker".to_string(),
+                            reason: v1::image_kept::Reason::RemovalFailed as i32,
+                        })
+                    } else {
+                        v1::image_prune_event::Event::Removed(v1::ImageRemoved {
+                            image: image.to_string(),
+                            runtime: "docker".to_string(),
+                            applied: request.apply,
+                        })
+                    };
+                    on_event(v1::ImagePruneEvent { event: Some(event) })?;
+                }
+                Ok(())
+            }
+            "empty" => Ok(()),
+            _ => Err(refused("container-application-no-prune-runtime")),
         }
     }
 
-    fn scaffold(&self) -> Result<ScaffoldReport, ContainerError> {
-        Ok(ScaffoldReport {
+    fn scaffold(
+        &self,
+        _: v1::ScaffoldDevcontainerRequest,
+    ) -> Result<v1::ScaffoldDevcontainerResponse, Failure> {
+        Ok(v1::ScaffoldDevcontainerResponse {
             dir: ".devcontainer".to_string(),
         })
     }
 
-    fn tooling(&self) -> Result<ToolingReport, ContainerError> {
-        Ok(ToolingReport {
+    fn tooling(
+        &self,
+        _: v1::ListContainerToolingRequest,
+    ) -> Result<v1::ListContainerToolingResponse, Failure> {
+        Ok(v1::ListContainerToolingResponse {
             instructions: "INSTRUCTIONS FOR THE LLM".to_string(),
             declarations: self.tooling.clone(),
         })
@@ -92,6 +149,7 @@ impl ContainerUse for Fake {
 fn fake() -> Fake {
     Fake {
         tooling: Vec::new(),
+        asked: RefCell::default(),
     }
 }
 
@@ -132,10 +190,9 @@ fn check_in_json_reports_every_axis() {
     let (result, out) = go(&fake(), &["container", "check", "mock"], None);
     assert_eq!(result.unwrap(), Exit::OK);
     let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(doc["in_container"], false);
+    // proto3 JSON: a default (false, empty) is left out.
+    assert!(doc.get("in_container").is_none(), "{doc}");
     assert_eq!(doc["runtime"], "none");
-    assert_eq!(doc["reachable"], false);
-    assert_eq!(doc["image_present"], false);
     assert!(doc["shared_fs"].as_str().unwrap().starts_with("unprobed"));
 }
 
@@ -221,8 +278,8 @@ fn the_deleted_keys_and_flags_are_rejected_as_unknown() {
     );
 }
 
-// prune plans before it removes, says what it removed, and exits failed when a
-// removal did not happen; `--min-age` reaches the use case.
+// prune says what it would remove, then what it removed and what it could
+// not, and exits failed when a removal did not happen.
 #[test]
 fn prune_prints_the_plan_then_the_removals_and_fails_on_a_kept_image() {
     let (result, out) = go(
@@ -239,7 +296,7 @@ fn prune_prints_the_plan_then_the_removals_and_fails_on_a_kept_image() {
     );
     assert_eq!(result.unwrap(), Exit::OK);
     assert!(out.contains("Would remove old-a"), "{out}");
-    assert!(out.contains("Would remove old-72h"), "{out}");
+    assert!(out.contains("Would remove old-b"), "{out}");
     assert!(out.contains("--yes"), "{out}");
     let (result, out) = go(
         &fake(),
@@ -248,10 +305,39 @@ fn prune_prints_the_plan_then_the_removals_and_fails_on_a_kept_image() {
     );
     assert_eq!(result.unwrap(), Exit::FAILED);
     assert!(out.contains("Could not remove old-a"), "{out}");
-    assert!(out.contains("Removed old-any"), "{out}");
+    assert!(out.contains("Removed old-b"), "{out}");
+    assert!(!out.contains("run again with --yes"), "{out}");
 }
 
-// "With no container runtime on this machine, prune exits 3".
+#[test]
+fn prune_with_nothing_superseded_says_so() {
+    let (result, out) = go(
+        &fake(),
+        &["container", "prune", "--runtime", "empty"],
+        Some(Format::Text),
+    );
+    assert_eq!(result.unwrap(), Exit::OK);
+    assert!(out.contains("No superseded agent images"), "{out}");
+}
+
+#[test]
+fn prune_in_json_is_one_event_a_line() {
+    let (result, out) = go(
+        &fake(),
+        &["container", "prune", "--runtime", "docker"],
+        Some(Format::Json),
+    );
+    assert_eq!(result.unwrap(), Exit::OK);
+    let lines: Vec<serde_json::Value> = out
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    assert_eq!(lines[0]["removed"]["image"], "old-a");
+}
+
+// "With no container runtime on this machine, prune exits 3": the daemon's
+// refusal is the command's, class and all.
 #[test]
 fn prune_refusals_carry_their_exit_codes() {
     let (result, out) = go(&fake(), &["container", "prune"], None);
@@ -266,9 +352,55 @@ fn prune_refusals_carry_their_exit_codes() {
     assert_eq!(result.unwrap_err().exit, Exit::REFUSED);
 }
 
+// A build says what the runtime printed as it comes, then what it built.
+#[test]
+fn build_says_the_runtimes_output_then_the_image() {
+    let (result, out) = go(
+        &fake(),
+        &["container", "build", "--runtime", "podman"],
+        Some(Format::Text),
+    );
+    assert_eq!(result.unwrap(), Exit::OK);
+    let output = out.find("STEP 1/2").expect("the output");
+    let built = out.find("Built img:1 under podman.").expect("the result");
+    assert!(output < built, "{out}");
+}
+
+#[test]
+fn a_build_of_an_image_already_there_says_nothing_was_built() {
+    let (result, out) = go(
+        &fake(),
+        &["container", "build", "present"],
+        Some(Format::Text),
+    );
+    assert_eq!(result.unwrap(), Exit::OK);
+    assert!(
+        out.contains("img:1 is already present under podman; nothing built."),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_build_in_json_is_one_event_a_line_and_asks_what_was_typed() {
+    let uses = fake();
+    let (result, out) = go(
+        &uses,
+        &["container", "build", "--runtime", "podman"],
+        Some(Format::Json),
+    );
+    assert_eq!(result.unwrap(), Exit::OK);
+    let lines: Vec<serde_json::Value> = out
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines[0]["output_line"], "STEP 1/2");
+    assert_eq!(lines[1]["built"]["image"], "img:1");
+    assert_eq!(*uses.asked.borrow(), vec!["build podman".to_string()]);
+}
+
 #[test]
 fn scaffold_says_where_it_wrote_and_what_to_do_next() {
-    let (result, out) = go(&fake(), &["container", "scaffold"], None);
+    let (result, out) = go(&fake(), &["container", "scaffold"], Some(Format::Text));
     assert_eq!(result.unwrap(), Exit::OK);
     assert!(out.contains("Devcontainer: .devcontainer"), "{out}");
     assert!(out.contains("ctxloom container build"), "{out}");
@@ -278,7 +410,8 @@ fn scaffold_says_where_it_wrote_and_what_to_do_next() {
 #[test]
 fn tooling_in_json_carries_the_instructions_and_the_declarations() {
     let uses = Fake {
-        tooling: vec![Declaration {
+        asked: RefCell::default(),
+        tooling: vec![v1::ContainerToolingDeclaration {
             source: "tooled".to_string(),
             content: "TOOLING-DECL-TOOLED".to_string(),
         }],
@@ -294,7 +427,8 @@ fn tooling_in_json_carries_the_instructions_and_the_declarations() {
 #[test]
 fn bare_tooling_lists_and_the_text_form_attributes_each_declaration() {
     let uses = Fake {
-        tooling: vec![Declaration {
+        asked: RefCell::default(),
+        tooling: vec![v1::ContainerToolingDeclaration {
             source: "tooled".to_string(),
             content: "TOOLING-DECL-TOOLED".to_string(),
         }],
@@ -328,5 +462,8 @@ fn tooling_with_nothing_declared_says_so() {
     );
     assert_eq!(result.unwrap(), Exit::OK);
     let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(doc["declarations"], serde_json::json!([]));
+    assert!(
+        doc.get("declarations").is_none(),
+        "an empty list is left out: {doc}"
+    );
 }

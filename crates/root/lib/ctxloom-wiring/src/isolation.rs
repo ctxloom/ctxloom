@@ -1,157 +1,178 @@
-//! The isolation commands wired (S11): the worktree commands over the
-//! sessions' locks and git, and `container` over the machine's runtimes, the
-//! engines, the registered companions and the project's files.
+//! The `container` commands wired (S11, owner 2026-12-03): each is a call of
+//! the daemon, which runs the use case as itself over its own container
+//! runtime and image storage (`ctxloom_compose::containers::for_project`,
+//! the construction a container child's launch shares). This process holds
+//! no runtime, no use case and no engine: it asks and renders.
 
 use cli_support::Exit;
-use std::rc::Rc;
-use std::sync::Arc;
-
-use content_fs::UserFilesFs;
 use ctxloom_cli::{Call, Failure};
-use ctxloom_compose::containers::{self, ImageSettings};
-use isolation_ports::{Backends, Companions, Failure as PortFailure, Tooling};
-use library_application::{Flags, Library};
+use daemon_api_client::ContainerCalls;
+use daemon_proto::v1;
+use library_application::Flags;
 use presentation::Catalog;
 use process_env::EnvSnapshot;
+use std::sync::Arc;
 
-use crate::{LibError, Wiring};
+use crate::library::DaemonServed;
 
-/// The engines `container` may be asked about, and the one a bare command
-/// means: the configured default when it is an engine, else the first.
-struct Engines {
-    names: Vec<String>,
-    library: Rc<Library>,
-    flags: Flags,
+/// The daemon's container verbs for a command of the binary `version`, run
+/// in `env`, under the global flags `flags` (they ride each request as its
+/// caller's).
+pub struct ContainerServed<'a> {
+    served: DaemonServed,
+    flags: &'a Flags,
 }
 
-impl Backends for Engines {
-    fn names(&self) -> Vec<String> {
-        self.names.clone()
+impl<'a> ContainerServed<'a> {
+    pub fn new(env: &Arc<EnvSnapshot>, version: &str, flags: &'a Flags) -> ContainerServed<'a> {
+        ContainerServed {
+            served: DaemonServed::new(Arc::clone(env), version.to_string()),
+            flags,
+        }
     }
 
-    fn default_backend(&self) -> Option<String> {
-        let configured = self
-            .library
-            .default_engine(&self.flags)
-            .result
-            .ok()
-            .filter(|engine| self.names.contains(engine));
-        configured.or_else(|| self.names.first().cloned())
+    fn caller(&self) -> Option<v1::Caller> {
+        Some(v1::Caller {
+            globals: Some(library_api::reads::globals_of(self.flags)),
+            ..v1::Caller::default()
+        })
+    }
+
+    /// A client of the daemon that mints nothing: `container check` runs
+    /// from `init` before the project exists.
+    fn client<'w>(
+        &self,
+        wiring: &'w crate::Wiring,
+    ) -> Result<daemon_api_client::Client<crate::daemon::Reach<'w>>, Failure> {
+        crate::daemon::preview_client(wiring, &self.served.version)
+    }
+
+    fn wiring(&self) -> Result<crate::Wiring, Failure> {
+        crate::Wiring::new(Arc::clone(&self.served.env)).map_err(|e| Failure::new(e, Exit::FAILED))
     }
 }
 
-/// The registered companions' declarations: only a REGISTERED, enabled
-/// companion is ever run, through the library's one probe (OD-8); one on the
-/// PATH nobody registered declares nothing.
-struct Registered {
-    library: Rc<Library>,
-    flags: Flags,
-}
-
-impl Companions for Registered {
-    fn tooling(&self) -> Result<Vec<Tooling>, PortFailure> {
-        let Ok(inits) = self.library.companion_inits(&self.flags).result else {
-            return Ok(Vec::new());
+impl container_cli::Served for ContainerServed<'_> {
+    fn check(
+        &self,
+        request: v1::CheckContainerRequest,
+    ) -> Result<v1::ContainerCapability, Failure> {
+        let wiring = self.wiring()?;
+        let client = self.client(&wiring)?;
+        let request = v1::CheckContainerRequest {
+            caller: self.caller(),
+            ..request
         };
-        Ok(inits
-            .into_iter()
-            .filter(|c| !c.init.tooling.is_empty())
-            .map(|c| Tooling {
-                source: c.name,
-                content: c.init.tooling,
-            })
-            .collect())
+        crate::daemon::answered(client.check_container("", request))
     }
-}
 
-/// What `containers::on_host` composes over besides the machine: the
-/// library's engines, the registered companions and the project's files.
-/// The use cases themselves are built only by `on_host`, at each caller.
-struct HostInputs {
-    fs: Arc<dyn file_system::Fs>,
-    engines: Engines,
-    registered: Registered,
-    files: UserFilesFs,
-    settings: ImageSettings,
-    home: std::path::PathBuf,
-}
+    fn build(
+        &self,
+        request: v1::BuildContainerImageRequest,
+        on_event: &mut dyn FnMut(v1::ImageBuildEvent) -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
+        let wiring = self.wiring()?;
+        let client = self.client(&wiring)?;
+        let request = v1::BuildContainerImageRequest {
+            caller: self.caller(),
+            ..request
+        };
+        let mut stopped = None;
+        crate::daemon::answered(async {
+            let mut events = client.build_container_image("", request).await?;
+            while let Some(next) = events.next().await {
+                if let Err(failure) = on_event(next?) {
+                    stopped = Some(failure);
+                    break;
+                }
+            }
+            Ok(())
+        })?;
+        stopped.map_or(Ok(()), Err)
+    }
 
-/// `with_devcontainer`: whether the project's devcontainer is looked for. It
-/// is a refusal where it is ambiguous or unreadable, and only a `container`
-/// command that chooses an image has any use for it.
-fn host_inputs(
-    env: &Arc<EnvSnapshot>,
-    flags: &Flags,
-    with_devcontainer: bool,
-) -> Result<HostInputs, LibError> {
-    let wiring = Wiring::new(Arc::clone(env))?;
-    let library = Rc::new(crate::library::build(&wiring)?);
-    let project = wiring.ctxloom_project().filter(|_| with_devcontainer);
-    let settings = containers::image_settings(&*wiring.fs(), &library, flags, project.as_deref())?;
-    Ok(HostInputs {
-        fs: wiring.fs(),
-        engines: Engines {
-            names: crate::compose::engines().names(),
-            library: Rc::clone(&library),
-            flags: flags.clone(),
-        },
-        registered: Registered {
-            library: Rc::clone(&library),
-            flags: flags.clone(),
-        },
-        files: UserFilesFs::new(wiring.fs()),
-        settings,
-        home: wiring.home().to_path_buf(),
-    })
+    fn prune(
+        &self,
+        request: v1::PruneContainerImagesRequest,
+        on_event: &mut dyn FnMut(v1::ImagePruneEvent) -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
+        let wiring = self.wiring()?;
+        let client = self.client(&wiring)?;
+        let request = v1::PruneContainerImagesRequest {
+            caller: self.caller(),
+            ..request
+        };
+        let mut stopped = None;
+        crate::daemon::answered(async {
+            let mut events = client.prune_container_images("", request).await?;
+            while let Some(next) = events.next().await {
+                if let Err(failure) = on_event(next?) {
+                    stopped = Some(failure);
+                    break;
+                }
+            }
+            Ok(())
+        })?;
+        stopped.map_or(Ok(()), Err)
+    }
+
+    fn scaffold(
+        &self,
+        request: v1::ScaffoldDevcontainerRequest,
+    ) -> Result<v1::ScaffoldDevcontainerResponse, Failure> {
+        let wiring = self.wiring()?;
+        let client = self.client(&wiring)?;
+        let request = v1::ScaffoldDevcontainerRequest {
+            caller: self.caller(),
+            ..request
+        };
+        crate::daemon::answered(client.scaffold_devcontainer("", request))
+    }
+
+    fn tooling(
+        &self,
+        request: v1::ListContainerToolingRequest,
+    ) -> Result<v1::ListContainerToolingResponse, Failure> {
+        let wiring = self.wiring()?;
+        let client = self.client(&wiring)?;
+        let request = v1::ListContainerToolingRequest {
+            caller: self.caller(),
+            ..request
+        };
+        crate::daemon::answered(client.list_container_tooling("", request))
+    }
 }
 
 /// Run `ctxloom container ...`.
 pub fn container(
     env: &Arc<EnvSnapshot>,
+    version: &str,
     call: &Call<'_>,
     _catalog: &Catalog,
     out: &mut dyn std::io::Write,
 ) -> Result<Exit, Failure> {
-    let host = host_inputs(env, &call.globals, true)
-        .map_err(|e| Failure::boxed(Box::new(e), Exit::FAILED))?;
-    let containers = containers::on_host(
-        host.fs,
-        Arc::clone(env),
-        host.engines,
-        host.registered,
-        host.files,
-        host.settings,
-        &host.home,
-    );
-    container_cli::run(&containers, call, out)
+    container_cli::run(
+        &ContainerServed::new(env, version, &call.globals),
+        call,
+        out,
+    )
 }
 
 /// `container check`'s verdict for `init`: a container runtime is offered
-/// only where its report says one answers.
+/// only where the daemon's check says one answers.
 pub struct ContainerCheck<'a> {
     pub env: &'a Arc<EnvSnapshot>,
+    pub version: &'a str,
     pub flags: &'a Flags,
 }
 
 impl setup_cli::ContainerReach for ContainerCheck<'_> {
     fn unavailable(&self) -> Option<String> {
-        let report = match host_inputs(self.env, self.flags, false)
-            .map_err(|e| e.to_string())
-            .and_then(|host| {
-                containers::on_host(
-                    host.fs,
-                    Arc::clone(self.env),
-                    host.engines,
-                    host.registered,
-                    host.files,
-                    host.settings,
-                    &host.home,
-                )
-                .check(None)
-                .map_err(|e| e.to_string())
-            }) {
+        use container_cli::Served as _;
+        let served = ContainerServed::new(self.env, self.version, self.flags);
+        let report = match served.check(v1::CheckContainerRequest::default()) {
             Ok(report) => report,
-            Err(unreadable) => return Some(unreadable),
+            Err(unreadable) => return Some(unreadable.cause.to_string()),
         };
         if report.reachable {
             return None;
@@ -159,7 +180,3 @@ impl setup_cli::ContainerReach for ContainerCheck<'_> {
         Some(report.guidance.join("; "))
     }
 }
-
-#[cfg(test)]
-#[path = "isolation.test.rs"]
-mod tests;

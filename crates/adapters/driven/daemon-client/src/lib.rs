@@ -721,6 +721,58 @@ impl DaemonApi for DaemonClient {
     // the destroys' deadline: a write observes its trees, and its intent,
     // operation and record are the daemon's to finish.
     daemon_proto::library_writes!(library_write_calls);
+
+    // The `container` verbs' unary calls, under the same deadline: a check
+    // probes the runtime and a build is the runtime's.
+    daemon_proto::container_calls!(library_write_calls);
+
+    async fn build_container_image(
+        &self,
+        request: v1::BuildContainerImageRequest,
+    ) -> Result<Box<dyn daemon_ports::EventStream<v1::ImageBuildEvent>>, Called> {
+        // Answered once the build has begun; its output comes as it goes,
+        // under no deadline of ours (an image build has its own).
+        let streaming = call!(self, build_container_image, "BuildContainerImage", request)?;
+        Ok(Box::new(Streaming {
+            inner: streaming,
+            rpc: "BuildContainerImage",
+        }))
+    }
+
+    async fn prune_container_images(
+        &self,
+        request: v1::PruneContainerImagesRequest,
+    ) -> Result<Box<dyn daemon_ports::EventStream<v1::ImagePruneEvent>>, Called> {
+        let streaming = call!(
+            self,
+            prune_container_images,
+            "PruneContainerImages",
+            request
+        )?;
+        Ok(Box::new(Streaming {
+            inner: streaming,
+            rpc: "PruneContainerImages",
+        }))
+    }
+}
+
+/// A server stream of `T` as the client reads it: a status that ends it
+/// early (the daemon gone) is what it came to.
+struct Streaming<T> {
+    inner: tonic::codec::Streaming<T>,
+    rpc: &'static str,
+}
+
+impl<T: Send + prost::Message + Default + 'static> daemon_ports::EventStream<T> for Streaming<T> {
+    fn next(&mut self) -> daemon_ports::NextOf<'_, T> {
+        Box::pin(async move {
+            match self.inner.message().await {
+                Ok(Some(event)) => Some(Ok(event)),
+                Ok(None) => None,
+                Err(status) => Some(Err(came_to(self.rpc, &status))),
+            }
+        })
+    }
 }
 
 /// [`DaemonClient`]'s library writes, from `daemon_proto::library_writes!`.

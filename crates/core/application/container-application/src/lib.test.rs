@@ -19,8 +19,8 @@ use isolation_ports::{
 use isolation_axes::Runtime;
 
 use super::{
-    diagnostic_samples, ContainerError, ContainerUse, Containers, ImageSettings, BASE,
-    CLAUDE_CODE_LAYER, DEVCONTAINER_JSON, EN_US, OPENCODE_LAYER, TOOLING_INSTRUCTIONS,
+    diagnostic_samples, ContainerError, Containers, ImageSettings, BASE, CLAUDE_CODE_LAYER,
+    DEVCONTAINER_JSON, EN_US, OPENCODE_LAYER, TOOLING_INSTRUCTIONS,
 };
 
 struct Machine {
@@ -86,7 +86,13 @@ impl Images for &FakeImages {
             .any(|(r, i)| r == runtime && *i == choice.image)
     }
 
-    fn build(&self, runtime: &str, choice: &ImageChoice) -> Result<(), IsolationFailure> {
+    fn build(
+        &self,
+        runtime: &str,
+        choice: &ImageChoice,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<(), IsolationFailure> {
+        log(&format!("building {}", choice.image));
         self.built
             .borrow_mut()
             .push(format!("{runtime} {}", choice.image));
@@ -331,7 +337,7 @@ fn check_reports_the_runtime_the_markers_and_the_image() {
 fn build_of_an_unknown_backend_is_refused_before_any_daemon_is_touched() {
     let files = Files::default();
     let error = containers(no_machine(), engines(), &files)
-        .build(Some("totally-bogus-engine"), None)
+        .build(Some("totally-bogus-engine"), None, &mut |_| {})
         .unwrap_err();
     assert!(matches!(error, ContainerError::UnknownBackend { .. }));
 }
@@ -485,7 +491,7 @@ fn beta() -> Machine {
 fn build_with_no_runtime_is_refused() {
     let files = Files::default();
     let error = containers(no_machine(), engines(), &files)
-        .build(Some("mock"), None)
+        .build(Some("mock"), None, &mut |_| {})
         .unwrap_err();
     assert!(matches!(error, ContainerError::NoBuildRuntime));
     assert_eq!(error.exit(), Exit::REFUSED);
@@ -498,7 +504,7 @@ fn build_builds_the_missing_image_and_leaves_a_present_one_alone() {
     let files = Files::default();
     let images = FakeImages::default();
     let report = with_images(beta(), engines(), &files, &images, ImageSettings::default())
-        .build(Some("mock"), None)
+        .build(Some("mock"), None, &mut |_| {})
         .unwrap();
     assert_eq!(
         (report.image.as_str(), report.runtime.as_str(), report.built),
@@ -511,7 +517,7 @@ fn build_builds_the_missing_image_and_leaves_a_present_one_alone() {
         ..FakeImages::default()
     };
     let report = with_images(beta(), engines(), &files, &there, ImageSettings::default())
-        .build(Some("mock"), None)
+        .build(Some("mock"), None, &mut |_| {})
         .unwrap();
     assert!(!report.built);
     assert!(there.built.borrow().is_empty());
@@ -533,7 +539,7 @@ fn build_passes_the_projects_base_settings_to_the_choice() {
         }),
     };
     let error = with_images(beta(), engines(), &files, &images, settings)
-        .build(Some("mock"), None)
+        .build(Some("mock"), None, &mut |_| {})
         .unwrap_err();
     assert!(matches!(&error, ContainerError::Adapter(cause)
         if cause.code() == "isolation-ports-compose-devcontainer"));
@@ -605,7 +611,7 @@ fn build_with_no_default_engine_is_refused() {
         default: None,
     };
     let error = containers(beta(), none, &files)
-        .build(None, None)
+        .build(None, None, &mut |_| {})
         .unwrap_err();
     assert!(matches!(error, ContainerError::NoBackend));
     assert_eq!(error.exit(), Exit::REFUSED);
@@ -639,7 +645,7 @@ fn build_considers_only_reachable_runtimes_narrowed_by_name() {
     let files = Files::default();
     let build = |runtimes: &[(&str, bool)], only: Option<&str>| {
         containers(machine_of(runtimes), engines(), &files)
-            .build(Some("mock"), only)
+            .build(Some("mock"), only, &mut |_| {})
             .map(|report| report.runtime)
     };
     let down = [("alpha", false)];
@@ -694,14 +700,15 @@ fn check_of_a_reachable_runtime_without_the_image_says_how_to_get_it() {
     );
 }
 
-// The use-case trait the `container` frontend calls delegates to the real
-// operations.
+// What the runtime said while it built reaches the caller's log, line by line.
 #[test]
-fn the_container_use_trait_delegates() {
+fn build_tells_the_log_what_the_runtime_said() {
     let files = Files::default();
-    let c = containers(beta(), engines(), &files);
-    assert!(ContainerUse::build(&c, Some("mock"), None).is_ok());
-    assert!(ContainerUse::prune(&c, None, false, None).is_ok());
+    let mut lines = Vec::new();
+    containers(beta(), engines(), &files)
+        .build(Some("mock"), None, &mut |line| lines.push(line.to_string()))
+        .unwrap();
+    assert_eq!(lines, vec!["building img-mock".to_string()]);
 }
 
 // Every sample says its code under this crate's prefix (Display is the code
@@ -748,7 +755,7 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
 #[test]
 fn the_base_is_debian_trixie_pinned_by_index_digest_without_node() {
     assert!(BASE.contains(
-        "FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0\n"
+        "FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0\n"
     ));
     let words = BASE.to_lowercase();
     assert!(
@@ -806,7 +813,7 @@ fn build_with_no_runtime_builds_under_the_rootless_selection_not_the_first_to_an
     let both = [("alpha", true), ("beta", true)];
     let build = |rootless: Option<&str>, only: Option<&str>| {
         containers(machine_rooted(&both, rootless), engines(), &files)
-            .build(Some("mock"), only)
+            .build(Some("mock"), only, &mut |_| {})
             .map(|report| report.runtime)
     };
     assert_eq!(build(Some("beta"), None).unwrap(), "beta");
@@ -815,4 +822,74 @@ fn build_with_no_runtime_builds_under_the_rootless_selection_not_the_first_to_an
         build(None, None),
         Err(ContainerError::NoBuildRuntime)
     ));
+}
+
+// check reports about the runtime build and the launcher use: the machine's
+// rootless selection, not the first runtime that answers.
+#[test]
+fn check_reports_the_runtime_build_uses_when_two_answer() {
+    let files = Files::default();
+    let machine = || Machine {
+        markers: Vec::new(),
+        runtimes: vec![
+            RuntimeFacts {
+                name: "alpha".to_string(),
+                reachable: true,
+            },
+            RuntimeFacts {
+                name: "beta".to_string(),
+                reachable: true,
+            },
+        ],
+        rootless: Some("beta".to_string()),
+    };
+    let images = FakeImages {
+        present: vec![("beta".to_string(), "img-mock".to_string())],
+        ..FakeImages::default()
+    };
+    let c = Containers::new(
+        machine(),
+        engines(),
+        Registered(Vec::new()),
+        &files,
+        &images,
+        ImageSettings::default(),
+    );
+    let report = c.check(Some("mock")).unwrap();
+    assert_eq!(report.runtime, "beta");
+    assert!(report.image_present, "{report:?}");
+    let built = c.build(Some("mock"), None, &mut |_| {}).unwrap();
+    assert_eq!(built.runtime, report.runtime);
+}
+
+// With no rootless runtime answering, check still reports the one that
+// answers, and says build and launch will refuse.
+#[test]
+fn check_says_when_no_rootless_runtime_answers_though_another_does() {
+    let files = Files::default();
+    let machine = Machine {
+        markers: Vec::new(),
+        runtimes: vec![RuntimeFacts {
+            name: "alpha".to_string(),
+            reachable: true,
+        }],
+        rootless: None,
+    };
+    let images = FakeImages::default();
+    let report = Containers::new(
+        machine,
+        engines(),
+        Registered(Vec::new()),
+        &files,
+        &images,
+        ImageSettings::default(),
+    )
+    .check(Some("mock"))
+    .unwrap();
+    assert_eq!(report.runtime, "alpha");
+    assert!(
+        report.guidance.iter().any(|g| g.contains("rootless")),
+        "{:?}",
+        report.guidance
+    );
 }

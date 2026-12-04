@@ -396,6 +396,27 @@ pub trait Calls: Send + Sync {
 
     // The library's writes (step 10b U3, D12), from their one table.
     daemon_proto::library_writes!(library_write_calls);
+
+    // The `container` verbs' unary calls (owner, 2026-12-03).
+    daemon_proto::container_calls!(library_write_calls);
+
+    /// `BuildContainerImage`: the output and result, a stream the edge pumps.
+    fn build_container_image(
+        &self,
+        request: v1::BuildContainerImageRequest,
+    ) -> Answer<'_, crate::ContainerStream<v1::ImageBuildEvent>> {
+        let _ = request;
+        Box::pin(async { Err(not_served("BuildContainerImage")) })
+    }
+
+    /// `PruneContainerImages`: each image's fate, a stream the edge pumps.
+    fn prune_container_images(
+        &self,
+        request: v1::PruneContainerImagesRequest,
+    ) -> Answer<'_, crate::ContainerStream<v1::ImagePruneEvent>> {
+        let _ = request;
+        Box::pin(async { Err(not_served("PruneContainerImages")) })
+    }
 }
 
 /// [`Calls`]'s library writes, from `daemon_proto::library_writes!`.
@@ -670,6 +691,41 @@ impl<E: Edge + 'static> Calls for Api<E> {
 
     fn watch_run(&self, request: v1::WatchRunRequest) -> Answer<'_, crate::RunStream> {
         Box::pin(Api::watch_run(self, request))
+    }
+
+    fn check_container(
+        &self,
+        request: v1::CheckContainerRequest,
+    ) -> Answer<'_, v1::ContainerCapability> {
+        Box::pin(Api::check_container(self, request))
+    }
+
+    fn scaffold_devcontainer(
+        &self,
+        request: v1::ScaffoldDevcontainerRequest,
+    ) -> Answer<'_, v1::ScaffoldDevcontainerResponse> {
+        Box::pin(Api::scaffold_devcontainer(self, request))
+    }
+
+    fn list_container_tooling(
+        &self,
+        request: v1::ListContainerToolingRequest,
+    ) -> Answer<'_, v1::ListContainerToolingResponse> {
+        Box::pin(Api::list_container_tooling(self, request))
+    }
+
+    fn build_container_image(
+        &self,
+        request: v1::BuildContainerImageRequest,
+    ) -> Answer<'_, crate::ContainerStream<v1::ImageBuildEvent>> {
+        Box::pin(Api::build_container_image(self, request))
+    }
+
+    fn prune_container_images(
+        &self,
+        request: v1::PruneContainerImagesRequest,
+    ) -> Answer<'_, crate::ContainerStream<v1::ImagePruneEvent>> {
+        Box::pin(Api::prune_container_images(self, request))
     }
 
     fn write_distilled(&self, due: daemon_board::DistillDue) -> Answer<'_, ()> {
@@ -1174,6 +1230,9 @@ pub struct Api<E> {
     /// without `--fix`, `GetAuthStatus`, `CheckManage` and `GetInitPrompt`
     /// fail.
     pub(crate) setup_reads: Option<Arc<dyn crate::setup_reads::SetupReads>>,
+    /// The `container` verbs' work, run as the daemon (owner, 2026-12-03);
+    /// none, they fail.
+    pub(crate) containers: Option<Arc<dyn crate::containers::ContainerWork>>,
     /// The sessions watched for the terminal wake, shared with the daemon's
     /// loop; none, `WatchSession` fails and no session is wakeable.
     pub(crate) watches: Option<Arc<daemon_application::WatchPace>>,
@@ -1204,6 +1263,7 @@ impl<E: Edge + 'static> Api<E> {
             deliveries: None,
             foreign: None,
             setup_reads: None,
+            containers: None,
             deps: None,
         }
     }
@@ -1214,6 +1274,15 @@ impl<E: Edge + 'static> Api<E> {
     pub fn writing_deps(self, plans: Arc<dyn crate::deps_writes::DepsPlans>) -> Api<E> {
         Api {
             deps: Some(plans),
+            ..self
+        }
+    }
+
+    /// The API running the `container` verbs through `work`.
+    #[must_use]
+    pub fn running_containers(self, work: Arc<dyn crate::containers::ContainerWork>) -> Api<E> {
+        Api {
+            containers: Some(work),
             ..self
         }
     }

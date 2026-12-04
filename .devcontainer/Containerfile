@@ -30,7 +30,7 @@
 # python3 (the system one, which the pre-commit lint gates run as `python3 -I`:
 # scripts/path-deps-check.sh, containment-check.sh, one-writer-check.sh; serena's
 # own Python is a uv-managed one that is not on PATH).
-FROM node:22-slim
+FROM docker.io/library/node:22-slim
 
 # Default TERM so interactive agent runs get color/ANSI. The runtime starts
 # processes with a bare environment, leaving TERM=dumb, which makes every CLI

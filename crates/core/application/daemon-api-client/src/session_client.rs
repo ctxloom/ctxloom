@@ -752,6 +752,68 @@ macro_rules! library_write_requests {
 }
 use library_write_requests;
 
+/// The `container` verbs (owner, 2026-12-03), each run by the daemon as the
+/// daemon: the unary ones as a library write is sent (the same request id on
+/// the one retry), the two streams started once and never sent again (a
+/// build or a prune is not idempotent).
+#[allow(async_fn_in_trait)]
+pub trait ContainerCalls {
+    daemon_proto::container_calls!(library_write_declarations);
+
+    /// `BuildContainerImage`, under this client's parent.
+    async fn build_container_image(
+        &self,
+        under: &str,
+        request: v1::BuildContainerImageRequest,
+    ) -> Result<Box<dyn daemon_ports::EventStream<v1::ImageBuildEvent>>, CallError>;
+
+    /// `PruneContainerImages`, under this client's parent.
+    async fn prune_container_images(
+        &self,
+        under: &str,
+        request: v1::PruneContainerImagesRequest,
+    ) -> Result<Box<dyn daemon_ports::EventStream<v1::ImagePruneEvent>>, CallError>;
+}
+
+impl<D: Daemons> ContainerCalls for Client<D> {
+    daemon_proto::container_calls!(library_write_requests);
+
+    async fn build_container_image(
+        &self,
+        under: &str,
+        request: v1::BuildContainerImageRequest,
+    ) -> Result<Box<dyn daemon_ports::EventStream<v1::ImageBuildEvent>>, CallError> {
+        use daemon_api_contract::LibraryWriteRequest as _;
+        let mut request = request;
+        if request.request_id().is_empty() {
+            request.set_request_id((self.ids)());
+        }
+        request.fill_caller(&self.caller);
+        // Reached once and called once: no retry on a new daemon.
+        let api = self.daemons.reach().await.map_err(CallError::Unreached)?;
+        let parent = self.library_parent_on(&api).await?;
+        request.set_target(crate::client::joined(&parent, under)?);
+        Ok(api.build_container_image(request).await?)
+    }
+
+    async fn prune_container_images(
+        &self,
+        under: &str,
+        request: v1::PruneContainerImagesRequest,
+    ) -> Result<Box<dyn daemon_ports::EventStream<v1::ImagePruneEvent>>, CallError> {
+        use daemon_api_contract::LibraryWriteRequest as _;
+        let mut request = request;
+        if request.request_id().is_empty() {
+            request.set_request_id((self.ids)());
+        }
+        request.fill_caller(&self.caller);
+        let api = self.daemons.reach().await.map_err(CallError::Unreached)?;
+        let parent = self.library_parent_on(&api).await?;
+        request.set_target(crate::client::joined(&parent, under)?);
+        Ok(api.prune_container_images(request).await?)
+    }
+}
+
 #[cfg(test)]
 #[path = "session_client.test.rs"]
 mod tests;

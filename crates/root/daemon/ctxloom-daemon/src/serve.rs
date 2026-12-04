@@ -799,7 +799,8 @@ async fn start(
             .map(|hosted| Arc::clone(&hosted.engine))
             .collect(),
     )))
-    .watching(watches);
+    .watching(watches)
+    .running_containers(super::container_work::workers(home, temp, env));
     #[cfg(feature = "purge")]
     let api = api.destroying(
         Arc::new(super::places::ProjectPlaces {

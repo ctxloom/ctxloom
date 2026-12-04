@@ -59,6 +59,7 @@ mod admit;
 mod approvals;
 mod as_of;
 mod clean;
+mod containers;
 mod deps_writes;
 #[cfg(feature = "purge")]
 mod destroy;
@@ -95,6 +96,7 @@ pub use admit::{admit, program_of, API_REVISION};
 pub use approvals::{Approving, AskNames};
 pub use as_of::AsOf;
 pub use clean::Caches;
+pub use containers::{ContainerSite, ContainerStream, ContainerWork};
 pub use daemon_api_contract::{
     app_error, deps_error, launch, library_refusal, rejection_of, setup_error, ApiError,
     ApiRefusal, ApiRejection, Rejection, RemovalRejection, TRUST_INDEX,

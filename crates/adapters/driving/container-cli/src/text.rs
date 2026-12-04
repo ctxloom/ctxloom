@@ -2,10 +2,12 @@
 
 use std::io::{self, Write};
 
-use container_application::{BuildReport, CheckReport, PruneReport, ToolingReport};
+use daemon_proto::v1;
+
+use crate::Prune;
 
 /// Go's `renderContainerCheck`.
-pub(crate) fn check(report: &CheckReport, out: &mut dyn Write) -> io::Result<()> {
+pub(crate) fn check(report: &v1::ContainerCapability, out: &mut dyn Write) -> io::Result<()> {
     writeln!(out, "Container capability (backend: {})", report.backend)?;
     if report.in_container {
         writeln!(
@@ -37,7 +39,10 @@ pub(crate) fn check(report: &CheckReport, out: &mut dyn Write) -> io::Result<()>
 }
 
 /// Go's `renderTooling`.
-pub(crate) fn tooling(report: &ToolingReport, out: &mut dyn Write) -> io::Result<()> {
+pub(crate) fn tooling(
+    report: &v1::ListContainerToolingResponse,
+    out: &mut dyn Write,
+) -> io::Result<()> {
     if report.declarations.is_empty() {
         writeln!(
             out,
@@ -59,41 +64,64 @@ pub(crate) fn tooling(report: &ToolingReport, out: &mut dyn Write) -> io::Result
     Ok(())
 }
 
-/// `container build`: what was built, or that it was already there.
-pub(crate) fn build(report: &BuildReport, out: &mut dyn Write) -> io::Result<()> {
-    if report.built {
-        writeln!(out, "Built {} under {}.", report.image, report.runtime)
-    } else {
-        writeln!(
-            out,
-            "{} is already present under {}; nothing built.",
-            report.image, report.runtime
-        )
+/// `container build`: each line the runtime said as it comes, then what was
+/// built, or that it was already there.
+pub(crate) fn build_event(event: &v1::ImageBuildEvent, out: &mut dyn Write) -> io::Result<()> {
+    match &event.event {
+        Some(v1::image_build_event::Event::OutputLine(line)) => writeln!(out, "{line}"),
+        Some(v1::image_build_event::Event::Built(built)) => {
+            if built.outcome == v1::image_built::Outcome::AlreadyPresent as i32 {
+                writeln!(
+                    out,
+                    "{} is already present under {}; nothing built.",
+                    built.image, built.runtime
+                )
+            } else {
+                writeln!(out, "Built {} under {}.", built.image, built.runtime)
+            }
+        }
+        None => Ok(()),
     }
 }
 
-/// `container prune`: the plan, or what was removed and what was not.
-pub(crate) fn prune(report: &PruneReport, out: &mut dyn Write) -> io::Result<()> {
-    if report.images.is_empty() {
-        return writeln!(out, "No superseded agent images under {}.", report.runtime);
-    }
-    let verb = if report.dry_run {
-        "Would remove"
-    } else {
-        "Removed"
-    };
-    for image in &report.images {
-        let kept = report.failed.contains(image);
-        match (report.dry_run, kept) {
-            (_, true) => writeln!(out, "Could not remove {image}")?,
-            _ => writeln!(out, "{verb} {image}")?,
+/// `container prune`: each image, as the daemon says what became of it.
+pub(crate) fn prune_event(event: &v1::ImagePruneEvent, out: &mut dyn Write) -> io::Result<()> {
+    match &event.event {
+        Some(v1::image_prune_event::Event::Removed(removed)) if removed.applied => {
+            writeln!(out, "Removed {}", removed.image)
         }
+        Some(v1::image_prune_event::Event::Removed(removed)) => {
+            writeln!(out, "Would remove {}", removed.image)
+        }
+        Some(v1::image_prune_event::Event::Kept(kept)) => {
+            writeln!(out, "Could not remove {}", kept.image)
+        }
+        None => Ok(()),
     }
-    if report.dry_run {
+}
+
+/// What closes a prune: nothing to remove, or that a plan removed nothing.
+pub(crate) fn prune_end(seen: &Prune, apply: bool, out: &mut dyn Write) -> io::Result<()> {
+    if seen.removed + seen.kept == 0 {
+        return writeln!(out, "No superseded agent images.");
+    }
+    if !apply {
         writeln!(
             out,
             "Nothing was removed; run again with --yes to remove them."
         )?;
     }
     Ok(())
+}
+
+/// `container scaffold`: where it wrote and what to do next.
+pub(crate) fn scaffold(
+    report: &v1::ScaffoldDevcontainerResponse,
+    out: &mut dyn Write,
+) -> io::Result<()> {
+    writeln!(out, "Devcontainer: {}", report.dir)?;
+    writeln!(
+        out,
+        "Edit its Dockerfile (the engine's agent stage layers on top), then run `ctxloom container build`."
+    )
 }

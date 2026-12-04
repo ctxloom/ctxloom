@@ -20,7 +20,7 @@
 # opencode installer), unzip (installer archives), jq (ubiquitous in hook scripts),
 # strace (the acceptance harness's read-observation probe wraps the engine exec
 # in it; inert under the default seccomp profile, which denies ptrace).
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # Default TERM so interactive agent runs get color/ANSI. The runtime starts
 # processes with a bare environment, leaving TERM=dumb, which makes every CLI

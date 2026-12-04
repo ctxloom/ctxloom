@@ -156,6 +156,8 @@ library-cli = { path = "crates/adapters/driving/library-cli" }
 stub-companion = { path = "crates/root/bin/stub-companion" }
 ctxloom-compose = { path = "crates/root/compose/ctxloom-compose" }
 daemon-api-contract = { path = "crates/core/application/daemon-api-contract" }
+hook-relay = { path = "crates/core/application/hook-relay" }
+client-args = { path = "crates/core/application/client-args" }
 daemon-api-client = { path = "crates/core/application/daemon-api-client" }
 ctxloom-wiring = { path = "crates/root/lib/ctxloom-wiring" }
 ctxloom-daemon = { path = "crates/root/daemon/ctxloom-daemon" }
@@ -246,6 +248,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 hex = "0.4"
+# The unified diff (owner ruling, 2026-12-04): Myers, with a deadline for
+# untrusted input. Pinned exactly: 2.7.0 mis-indexed a hunk's second side, and
+# the diff tests hold the output byte for byte.
+similar = "=3.2.1"
 # Gherkin features run in the binary's tests (owner approved, 2026-11-04): Go's
 # .feature text with new Rust steps.
 cucumber = "0.21"

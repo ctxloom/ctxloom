@@ -3,7 +3,8 @@
 //! `crates/root/bin/ctxloom/fixtures/golden`) it holds the application to.
 
 use crate::fakes::{plain, Setup, CONFIG, ENVELOPE};
-use crate::{AppError, AssembleRequest, ItemKind, Notice, RunRequest, SearchRequest};
+use crate::{AppError, AssembleRequest, ItemKind, Notice, SearchRequest};
+use client_args::RunRequest;
 use exit_code::{Exit, ExitClass};
 
 const DEMO: &[(&str, &str)] = &[
@@ -181,7 +182,7 @@ fn test_an_unknown_config_key_is_refused_and_degraded_drops_it_with_a_warning() 
         }
         other => panic!("{:?}", other.err()),
     }
-    let degraded = crate::Flags {
+    let degraded = client_args::Flags {
         degraded: true,
         ..plain()
     };
@@ -274,7 +275,7 @@ fn test_the_infrastructure_agent_is_the_one_named_for_the_function() {
     let layers = ["schema_version: 10\nagents:\n  distiller:\n    engine: claude-code\n  small:\n    engine: opencode\n    env: {A: '${env:A}'}\ninfrastructure:\n  titling: small\n"];
     let library = setup(&layers).library();
     // A project's `env` is held back until it is trusted.
-    let trusted = crate::Flags {
+    let trusted = client_args::Flags {
         trusted: true,
         ..plain()
     };
@@ -310,7 +311,7 @@ fn test_overrides_beat_the_files_and_a_malformed_flag_is_a_notice() {
     .library();
     let from_env = ok(library.config_show(&plain(), Some("editor"), false));
     assert_eq!(from_env.json["command"], "nano");
-    let flags = crate::Flags {
+    let flags = client_args::Flags {
         config_set: vec!["editor.command=code".to_string(), "noequals".to_string()],
         ..plain()
     };
@@ -644,7 +645,7 @@ fn test_fatal_findings_are_fatal_unless_degraded() {
     assert_eq!(strict.fatal.len(), 1);
     assert_eq!(strict.fatal[0].kind, "bundle");
     assert!(strict.plan.findings[0].fatal);
-    let degraded = crate::Flags {
+    let degraded = client_args::Flags {
         degraded: true,
         ..plain()
     };
@@ -677,7 +678,7 @@ fn test_a_missing_bundle_is_reported_once() {
     let strict = library.dry_run(&plain(), &broken);
     assert!(naming(&strict.notices).is_empty(), "{:?}", strict.notices);
     assert_eq!(ok(strict).fatal.len(), 1);
-    let degraded = crate::Flags {
+    let degraded = client_args::Flags {
         degraded: true,
         ..plain()
     };

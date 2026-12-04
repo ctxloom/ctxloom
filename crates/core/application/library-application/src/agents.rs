@@ -15,7 +15,7 @@ use crate::views::{
     AgentRow, AgentShow, CompanionRow, McpList, McpListRow, McpRow, McpShow, Requirement,
     RequirementSource, ResolvedAgent,
 };
-use crate::Flags;
+use client_args::Flags;
 
 /// The engines this build knows by name.
 pub const ENGINES: &[&str] = library::config::schema::ENGINES;

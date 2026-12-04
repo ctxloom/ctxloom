@@ -228,9 +228,9 @@ fn test_an_assembly_uses_a_stale_distilled_form_s_original_and_says_so() {
 #[test]
 fn test_a_dry_run_says_a_stale_distilled_form_and_the_original_preferred_says_nothing() {
     let edited = || library_with(&[("fragments/dist.md", "long form, edited by hand\n")]);
-    let request = crate::RunRequest {
+    let request = client_args::RunRequest {
         fragments: vec!["demo#fragments/dist".to_string()],
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
     let planned = edited().dry_run(&plain(), &request);
     let plan = &planned.result.as_ref().unwrap().plan;
@@ -243,7 +243,7 @@ fn test_a_dry_run_says_a_stale_distilled_form_and_the_original_preferred_says_no
         "{:?}",
         planned.notices
     );
-    let original = crate::Flags {
+    let original = client_args::Flags {
         config_set: vec!["config.content_form=original".to_string()],
         ..plain()
     };

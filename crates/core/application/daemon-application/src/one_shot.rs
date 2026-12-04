@@ -27,8 +27,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
+use client_args::Flags;
 use daemon_proto::v1;
-use library_application::Flags;
 use run_application::{Answer, Done, OneShot, Placement};
 
 use crate::reports::events_of;

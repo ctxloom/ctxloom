@@ -193,9 +193,10 @@ fn test_the_loaded_document_is_stamped_with_the_current_generation() {
 // overrides it was given, in which words, and which of them stop it.
 
 mod loading {
-    use super::super::{load, Flags};
+    use super::super::load;
     use crate::error::Notice;
     use crate::fakes::Setup;
+    use client_args::Flags;
     use ctxloom_ports::ConfigFiles;
 
     const STAMPED: &str = "schema_version: 10\neditor:\n  command: vim\n";

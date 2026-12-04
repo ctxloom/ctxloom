@@ -1,9 +1,10 @@
 //! Each function of ctxloom's own runs the agent the config names for it:
 //! titling and distilling, here, different ones.
 
+use client_args::Flags;
 use daemon_api_contract::ApiError;
 use daemon_application::HostRequest;
-use library_application::{Flags, Function};
+use library_application::Function;
 
 use crate::titles::tests::api;
 

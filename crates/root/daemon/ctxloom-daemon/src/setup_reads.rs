@@ -27,7 +27,7 @@ impl daemon_api::SetupReads for SetupReaders {
         &self,
         dir: &str,
         env: &[(String, String)],
-        flags: &library_application::Flags,
+        flags: &client_args::Flags,
         ask: SetupRead,
     ) -> Result<SetupAnswer, ApiError> {
         use cli_support::ExitClass;
@@ -80,7 +80,7 @@ impl daemon_api::SetupReads for SetupReaders {
 /// project is trusted, `flags.trusted`, D4), with what reading it noticed.
 fn init_prompt(
     wiring: &crate::Wiring,
-    flags: &library_application::Flags,
+    flags: &client_args::Flags,
 ) -> Result<SetupAnswer, ApiError> {
     use cli_support::ExitClass;
     let library =

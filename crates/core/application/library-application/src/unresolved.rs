@@ -5,8 +5,8 @@
 //! own refusal (a profile nobody has).
 
 use crate::project::{Library, Outcome};
-use crate::run::RunRequest;
-use crate::Flags;
+use client_args::Flags;
+use client_args::RunRequest;
 
 /// An agent whose run would be refused, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]

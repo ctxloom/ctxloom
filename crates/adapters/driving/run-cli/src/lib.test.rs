@@ -3,7 +3,8 @@
 //! remembers what it was asked.
 
 use clap::{Arg, ArgAction, Command};
-use library_application::{AppError, Flags, Notice};
+use client_args::Flags;
+use library_application::{AppError, Notice};
 use presentation::{Catalog, Format};
 use run_application::{Answer, Done, Ended, OneShot, RunError, RunService};
 use runs::RunRejection;

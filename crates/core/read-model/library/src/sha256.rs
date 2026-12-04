@@ -10,7 +10,7 @@ pub fn digest(data: &[u8]) -> [u8; 32] {
 
 /// The digest of `data` as lowercase hex.
 pub fn hex(data: &[u8]) -> String {
-    digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    hex::encode(digest(data))
 }
 
 #[cfg(test)]

@@ -42,7 +42,7 @@ fn run_with(
         &matches,
         Some(Format::Text),
         Format::Text,
-        library_application::Flags::default(),
+        client_args::Flags::default(),
     );
     let catalog = Catalog::en_us(&[crate::EN_US]).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());

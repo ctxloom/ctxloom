@@ -73,7 +73,7 @@ impl ServedBy<'_> {
         globals: Option<&v1::Globals>,
     ) -> Result<(library_application::ItemDistilled, String, Vec<v1::Notice>), Failure> {
         let globals = globals.cloned().unwrap_or_default();
-        let flags = library_application::Flags {
+        let flags = client_args::Flags {
             degraded: globals.degraded,
             no_companions: globals.no_companions,
             config_set: globals.config_set.clone(),
@@ -175,14 +175,14 @@ impl Served for ServedBy<'_> {
     fn preview_run(&self, request: v1::CreateRunRequest) -> Result<v1::Run, Failure> {
         let parent = self.names.named_parent()?;
         let globals = request.caller_globals().cloned().unwrap_or_default();
-        let flags = library_application::Flags {
+        let flags = client_args::Flags {
             degraded: globals.degraded,
             no_companions: globals.no_companions,
             config_set: globals.config_set.clone(),
             trusted: false,
         };
         let named = parent.as_deref().unwrap_or("users/me");
-        let asked = library_application::RunRequest {
+        let asked = client_args::RunRequest {
             agent: library_api::names::agent_text(named, &request.agent).map_err(crate::refused)?,
             profile: library_api::names::profile_text(
                 named,
@@ -218,7 +218,7 @@ impl Served for ServedBy<'_> {
     ) -> Result<(v1::Loadout, Vec<v1::Notice>), Failure> {
         let outcome = library_api::reads::get_loadout(
             self.library,
-            &library_application::Flags::default(),
+            &client_args::Flags::default(),
             "users/me",
             &request,
         );
@@ -236,7 +236,7 @@ impl Served for ServedBy<'_> {
     ) -> Result<v1::AssembledContext, Failure> {
         let parent = self.names.parent()?;
         let globals = request.caller_globals().cloned().unwrap_or_default();
-        let flags = library_application::Flags {
+        let flags = client_args::Flags {
             degraded: globals.degraded,
             no_companions: globals.no_companions,
             config_set: globals.config_set.clone(),
@@ -274,7 +274,7 @@ macro_rules! served_by_library_api {
                     ..request
                 };
                 let globals = request.caller_globals().cloned().unwrap_or_default();
-                let flags = library_application::Flags {
+                let flags = client_args::Flags {
                     degraded: globals.degraded,
                     no_companions: globals.no_companions,
                     config_set: globals.config_set.clone(),
@@ -311,7 +311,7 @@ macro_rules! written_by_library_api {
                     library_api::names::join(&parent, under).map_err(crate::refused)?,
                 );
                 let globals = request.caller_globals().cloned().unwrap_or_default();
-                let flags = library_application::Flags {
+                let flags = client_args::Flags {
                     degraded: globals.degraded,
                     no_companions: globals.no_companions,
                     config_set: globals.config_set.clone(),
@@ -768,7 +768,7 @@ pub(crate) fn go_served(
         explicit_format: how.explicit,
         default_format: Format::Json,
         stdout_is_terminal: how.terminal,
-        globals: library_application::Flags {
+        globals: client_args::Flags {
             degraded: how.degraded,
             no_companions: false,
             config_set: Vec::new(),
@@ -920,7 +920,7 @@ fn test_running_a_noun_the_line_does_not_name_is_refused() {
         explicit_format: None,
         default_format: Format::Json,
         stdout_is_terminal: false,
-        globals: library_application::Flags {
+        globals: client_args::Flags {
             degraded: false,
             no_companions: false,
             config_set: Vec::new(),
@@ -965,7 +965,7 @@ fn test_an_answer_that_cannot_be_written_fails_with_its_cause() {
         explicit_format: Some(Format::Json),
         default_format: Format::Json,
         stdout_is_terminal: false,
-        globals: library_application::Flags {
+        globals: client_args::Flags {
             degraded: false,
             no_companions: false,
             config_set: Vec::new(),

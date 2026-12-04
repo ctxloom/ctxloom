@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use client_args::Flags;
 use isolation_ports::Companions;
-use library_application::Flags;
 use process_env::EnvSnapshot;
 
 use isolation_ports::Backends;

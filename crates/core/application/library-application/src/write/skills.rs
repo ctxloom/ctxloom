@@ -16,7 +16,7 @@ use crate::write::views::{
     Preview, Removal, SkillCreated, SkillExported, SkillImported, SkillRemoved,
 };
 use crate::write::WriteError;
-use crate::Flags;
+use client_args::Flags;
 
 impl Library {
     /// `skill create <bundle> <name> [-d description]`.

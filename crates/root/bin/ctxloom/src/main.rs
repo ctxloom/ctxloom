@@ -27,30 +27,12 @@ const EN_US: (&str, &str) = (
     include_str!("../locales/en-US/messages.ftl"),
 );
 
-/// The binary's en-US catalog: every crate's own.
+/// The binary's en-US catalog: the wiring's one composition (the MCP server
+/// renders from the same), the daemon's, and the binary's own.
 fn catalog() -> Result<Catalog, presentation::CatalogError> {
     let mut sources = ctxloom_wiring::catalog_sources();
     sources.extend(ctxloom_daemon::catalog_sources());
-    sources.extend([
-        ctxloom_cli::EN_US,
-        session_cli::EN_US,
-        hook_cli::EN_US,
-        angzarr_yaml::EN_US,
-        library::EN_US,
-        library_application::EN_US,
-        deps::EN_US,
-        deps_application::EN_US,
-        content_fs::EN_US,
-        config_files::EN_US,
-        editor_process::EN_US,
-        surface_ports::EN_US,
-        setup_application::EN_US,
-        cache_files::EN_US,
-        reclaim_application::EN_US,
-        held_projection::EN_US,
-        setup_cli::EN_US,
-        EN_US,
-    ]);
+    sources.push(EN_US);
     Catalog::en_us(&sources)
 }
 

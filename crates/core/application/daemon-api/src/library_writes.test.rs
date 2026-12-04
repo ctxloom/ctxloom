@@ -573,7 +573,7 @@ impl crate::deps_writes::DepsPlans for NoPlans {
     fn plan(
         &self,
         _: (&str, &[(String, String)]),
-        _: &library_application::Flags,
+        _: &client_args::Flags,
         _: &str,
         _: &crate::deps_writes::DepsAsk,
     ) -> Result<crate::deps_writes::DepsPlanned, crate::ApiError> {
@@ -590,7 +590,7 @@ impl crate::foreign::ForeignPlans for NoForeign {
         &self,
         _: &str,
         _: &[(String, String)],
-        _: &library_application::Flags,
+        _: &client_args::Flags,
         _: crate::foreign::ForeignAsk<'_>,
     ) -> Result<crate::foreign::ForeignPlanned, crate::ApiError> {
         Err(crate::ApiError::Failed {

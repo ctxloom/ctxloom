@@ -127,3 +127,38 @@ fn test_a_value_reads_back_any_json_value_it_wrote() {
         assert_eq!(json(&read), written);
     }
 }
+
+// serde_json under `arbitrary_precision` (as the binary builds it) hands a
+// number to a visitor as a one-entry map holding its digits. A `Value` must
+// read that as a number, and an object whose only key merely resembles it
+// stays an object.
+#[test]
+fn test_a_value_reads_serde_jsons_arbitrary_precision_number_map_as_a_number() {
+    use serde::Deserialize;
+    let from_json = |document: serde_json::Value| Value::deserialize(document).expect("reads");
+    assert_eq!(from_json(serde_json::json!(7)), number(7.0));
+    assert_eq!(from_json(serde_json::json!(-2.5)), number(-2.5));
+    let huge: Value = serde_json::from_str("12345678901234567890").expect("reads");
+    assert_eq!(huge, number(12_345_678_901_234_567_890.0));
+    let object: Value = serde_json::from_str(r#"{"n":1}"#).expect("reads");
+    assert!(matches!(object.kind, Some(Kind::StructValue(_))));
+}
+
+// proto3 requires a Timestamp outside 0001-01-01T00:00:00Z ..
+// 9999-12-31T23:59:59Z, or with nanos outside 0..=999_999_999, to be an
+// error rather than a wrong date.
+#[test]
+fn test_a_timestamp_outside_the_proto3_range_does_not_serialize() {
+    let refused = |seconds, nanos| serde_json::to_string(&Timestamp { seconds, nanos }).is_err();
+    assert!(refused(i64::MAX, 0), "seconds beyond any calendar");
+    assert!(refused(i64::MIN, 0), "seconds before any calendar");
+    assert!(refused(253_402_300_800, 0), "year 10000");
+    assert!(refused(-62_135_596_801, 0), "the second before year 1");
+    assert!(refused(1_784_309_252, -1), "negative nanos");
+    assert!(
+        refused(1_784_309_252, 1_000_000_000),
+        "nanos of a whole second"
+    );
+    assert!(!refused(253_402_300_799, 999_999_999), "the last instant");
+    assert!(!refused(-62_135_596_800, 0), "the first instant");
+}

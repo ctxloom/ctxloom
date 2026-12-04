@@ -17,7 +17,7 @@ use angzarr_yaml::Value;
 use crate::document::{self, parse_document};
 use crate::error::BundleError;
 use crate::model::Bundle;
-use crate::profile::PROFILE_KEYS;
+use crate::profile::{HOOKS_CONFIG_KEYS, PROFILE_KEYS};
 use crate::yamlx::{self, key_line, nearest};
 
 /// The sections a loadout may declare.
@@ -223,7 +223,7 @@ impl Known<'_> {
                         }
                         "mcp" => self.keep_items(&value, &key, &document::MCP_KEYS, ignored),
                         "skills" => self.keep_items(&value, &key, &document::SKILL_KEYS, ignored),
-                        "profiles" => self.keep_items(&value, &key, &PROFILE_KEYS, ignored),
+                        "profiles" => self.prune_profiles(&value, ignored),
                         "requires" => self.keep(
                             &value,
                             &["run", "requires"],
@@ -235,6 +235,39 @@ impl Known<'_> {
                         _ => value,
                     };
                     (key, value)
+                })
+                .collect(),
+        )
+    }
+
+    /// The profiles each held to the profile keys, and each one's own `hooks`
+    /// mapping held to `ext` and `unified`.
+    fn prune_profiles(&self, profiles: &Value, ignored: &mut Vec<IgnoredKey>) -> Value {
+        let kept = self.keep_items(profiles, "profiles", &PROFILE_KEYS, ignored);
+        let Value::Map(entries) = kept else {
+            return kept;
+        };
+        Value::Map(
+            entries
+                .into_iter()
+                .map(|(name, profile)| {
+                    let Value::Map(fields) = profile else {
+                        return (name, profile);
+                    };
+                    let fields = fields
+                        .into_iter()
+                        .map(|(key, value)| {
+                            if key != "hooks" {
+                                return (key, value);
+                            }
+                            let site = format!("run.profiles.{name}.hooks");
+                            let path = ["run", "profiles", name.as_str(), "hooks"];
+                            let value =
+                                self.keep(&value, &path, &site, &HOOKS_CONFIG_KEYS, ignored);
+                            (key, value)
+                        })
+                        .collect();
+                    (name, Value::Map(fields))
                 })
                 .collect(),
         )

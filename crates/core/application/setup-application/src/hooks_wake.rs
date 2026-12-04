@@ -15,6 +15,8 @@
 //!   and a primary is offered none (a child's messages are its turns). It
 //!   carries what the session is owed alone.
 
+use hook_relay::Offered;
+
 use crate::Setup;
 
 /// Why a stale wake line was blocked. DRAFT (2026-11-18).
@@ -33,27 +35,6 @@ pub struct HookCarried {
     /// not delivered (the daemon marked nothing). The hook acknowledges them
     /// ([`HookContexts::acknowledge`]) after it printed the context.
     pub offered: Vec<String>,
-}
-
-/// What a hook has to acknowledge once its answer is printed and flushed
-/// (message delivery, owner 2026-11-19: at-least-once, never marked
-/// delivered before it has been). The engine gives no acknowledgement of
-/// its own, so "printed and flushed" is the best proof of delivery there
-/// is; a hook that dies before the ack leaves the messages pending, offered
-/// again.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct Offered {
-    /// The ids the printed context carries.
-    pub ids: Vec<String>,
-    /// The wake the prompt was; empty: none.
-    pub wake: String,
-}
-
-impl Offered {
-    /// Whether there is nothing to acknowledge.
-    pub fn is_empty(&self) -> bool {
-        self.ids.is_empty() && self.wake.is_empty()
-    }
 }
 
 /// What a live session's hooks carry, THROUGH THE DAEMON, within the

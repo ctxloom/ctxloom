@@ -25,7 +25,7 @@ fn layered(home: &'static str, project: &'static str) -> Library {
 fn show(config: &'static str, engine: &str) -> EngineRow {
     library(config, &[])
         .engine_show(
-            &crate::Flags {
+            &client_args::Flags {
                 trusted: true,
                 ..plain()
             },
@@ -62,7 +62,7 @@ fn test_each_shared_setting_carries_the_layer_that_said_it() {
         "schema_version: 9\nruntime: host\nengines:\n  claude-code:\n    env: [HTTPS_PROXY]\n",
     )
     .engine_show(
-        &crate::Flags {
+        &client_args::Flags {
             trusted: true,
             ..plain()
         },

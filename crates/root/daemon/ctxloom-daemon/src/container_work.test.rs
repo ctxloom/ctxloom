@@ -68,7 +68,7 @@ impl Lab {
         ContainerSite {
             at: project.display().to_string(),
             env: vec![("PATH".to_string(), caller_path.to_string())],
-            flags: library_application::Flags::default(),
+            flags: client_args::Flags::default(),
         }
     }
 }

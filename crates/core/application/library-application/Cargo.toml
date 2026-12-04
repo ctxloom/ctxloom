@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+client-args.workspace = true
 exit-code.workspace = true
 coded-diagnostic.workspace = true
 # The axes' words and the order of the runtimes: their one home.

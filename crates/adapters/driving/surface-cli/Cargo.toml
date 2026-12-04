@@ -8,13 +8,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+client-args.workspace = true
 coded-diagnostic.workspace = true
 presentation.workspace = true
 cli-support.workspace = true
 clap.workspace = true
 daemon-proto.workspace = true
 library-api.workspace = true
-library-application.workspace = true
 serde.workspace = true
 setup-application.workspace = true
 surface-api.workspace = true

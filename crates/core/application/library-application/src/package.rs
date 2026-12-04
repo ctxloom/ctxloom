@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use angzarr_yaml::Value;
 use ctxloom_ports::Scope;
 use library::catalog::{item_tags, Catalog, Entry};
-use library::document;
 use library::findings::{Class, Finding};
 use library::frontmatter::split_front_matter;
 use library::model::Hook;
@@ -18,7 +17,7 @@ use library::refs;
 use crate::agents::ENGINES;
 use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
-use crate::Flags;
+use client_args::Flags;
 
 /// A profile set to package.
 #[derive(Clone, Debug, Default)]
@@ -296,7 +295,9 @@ impl Project {
             });
         }
         self.items_of(&catalog, selection, &mut package);
-        package.hooks = self.hooks_of(&catalog, set, selection);
+        let mut unread = Vec::new();
+        package.hooks = self.hooks_of(&catalog, set, selection, &mut unread);
+        self.notices.extend(unread);
         package
     }
 
@@ -327,7 +328,7 @@ impl Project {
         };
         let assembled = self.assemble_set(&set, &[], &[], Some(Surface::AtRest), &mut findings);
         let catalog = self.catalog_with_companions();
-        self.hooks_of(&catalog, &set, &assembled.selection)
+        self.hooks_of(&catalog, &set, &assembled.selection, &mut Vec::new())
     }
 
     /// The commands and skills the profiles curate by reference when they
@@ -434,12 +435,14 @@ impl Project {
     /// profiles' own, then the companions' (by name), then the profiles'
     /// bundles' (each bundle's `order:` sequencing only its own), then
     /// ctxloom's callbacks (Go's `ResolveBundleHooksFor`). Merging is by pure
-    /// append.
+    /// append. A profile hook that does not read as a hook is left out and
+    /// pushed to `unread` as a notice naming it.
     fn hooks_of(
         &self,
         catalog: &Catalog,
         set: &[library::profile::ResolvedProfile],
         selection: &library::compose::Selection,
+        unread: &mut Vec<Notice>,
     ) -> Vec<PackagedHook> {
         let mut by_event: BTreeMap<String, Vec<PackagedHook>> = BTreeMap::new();
         let mut add = |event: &str, hook: Hook, kind: &str, source: &str| {
@@ -455,14 +458,22 @@ impl Project {
                 });
         };
         for profile in set {
-            for (event, hooks) in &profile.hooks.unified {
-                for (i, value) in hooks.iter().enumerate() {
-                    let at = format!("profiles.{}.hooks.{event}[{i}]", profile.name);
-                    if let Ok(hook) = document::hook(value, event, &i.to_string(), &at) {
-                        add(event, hook, "profile-directory", &profile.name);
-                    }
+            for (event, hooks) in profile.hooks.read().unified {
+                for hook in hooks {
+                    add(&event, hook, "profile-directory", &profile.name);
                 }
             }
+            unread.extend(
+                profile
+                    .hooks
+                    .unread()
+                    .into_iter()
+                    .map(|u| Notice::ProfileHookUnread {
+                        profile: profile.name.clone(),
+                        at: u.at,
+                        detail: u.detail,
+                    }),
+            );
         }
         let companions = catalog.companion_entries().into_iter().map(|(_, e)| e);
         let bundles = selection

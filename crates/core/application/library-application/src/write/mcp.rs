@@ -12,7 +12,7 @@ use crate::write::editor::editor_command;
 use crate::write::plan::Plan;
 use crate::write::views::{McpEdited, McpSet};
 use crate::write::WriteError;
-use crate::Flags;
+use client_args::Flags;
 
 impl Library {
     /// `mcp server set <bundle>#mcp/<name> ...`: the fields passed change, the

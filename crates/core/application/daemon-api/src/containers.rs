@@ -20,7 +20,7 @@ use daemon_api_contract::{ApiError, LibraryWriteRequest};
 pub struct ContainerSite {
     pub at: String,
     pub env: Vec<(String, String)>,
-    pub flags: library_application::Flags,
+    pub flags: client_args::Flags,
 }
 
 /// The container use cases, run in the daemon over its runtimes, each in

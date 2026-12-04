@@ -7,7 +7,7 @@ use coded_diagnostic::{Diagnostic, Report};
 use exit_code::{Exit, ExitClass};
 use sessions::SessionRejection;
 
-use super::{diagnostic_samples, AppError, Refusal, RemovedNothing, EN_US};
+use super::{diagnostic_samples, AppError, Refusal, EN_US};
 
 #[test]
 fn the_codes_are_prefixed_with_the_crates_name() {
@@ -100,10 +100,6 @@ fn the_refusals_have_codes_and_the_arg_their_fix_needs() {
         lock: "C:/p/.ctxloom/sessions/h/session.lock".to_string(),
     };
     assert_eq!(held.code(), "sessions-application-refused-lock-held");
-    let nothing = RemovedNothing {
-        command: "ctxloom session remove --session h --yes".to_string(),
-    };
-    assert_eq!(nothing.code(), "sessions-application-removed-nothing");
 }
 
 // Every sample says its code (Display is the code then the args, never

@@ -11,8 +11,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use daemon_api_client::Caller;
+use hook_relay::Offered;
 use process_env::EnvSnapshot;
-use setup_application::{HookCarried, HookContexts, Offered};
+use setup_application::{HookCarried, HookContexts};
 
 use crate::hook_library::HookDaemons;
 

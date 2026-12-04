@@ -31,10 +31,7 @@ const END_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 /// (S19's `session stop`): told to its owner as the run's end.
 const STOPPED: &str = "stopped";
 
-/// How long a draining daemon waits for a busy child, steered to end its
-/// turn, before it hands the child over anyway, its turn in flight cut
-/// (owner ruling OD-54: five minutes).
-pub const HAND_OVER_PERIOD: std::time::Duration = std::time::Duration::from_secs(300);
+use daemon_api_contract::HAND_OVER_PERIOD;
 
 /// Where the daemon is, as a child it hosts is told: ctxloom's home, the
 /// directory of the running program (its engine's `PATH` leads with it, so
@@ -835,7 +832,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 false => lost.push(LostRun::started(run)),
             }
         }
-        let swept = self.reaped(&lost).await?;
+        let swept = self.reaped(&lost).await?.swept;
         let facts = Facts::new(Arc::clone(&self.edge));
         for run in &graced {
             let book = runs_application::lease_graced_book(run, &self.start_id);

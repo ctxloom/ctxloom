@@ -25,7 +25,7 @@ const CHECKOUT: &str = "/home/u/.ctxloom/worktrees/calm-otter/tui/dev";
 /// The project's workspaces: what each was asked to remove, and why it
 /// leaves one (work in it), when it does.
 #[derive(Default)]
-struct Checkouts(Mutex<Vec<String>>, Option<String>);
+pub(crate) struct Checkouts(pub(crate) Mutex<Vec<String>>, pub(crate) Option<String>);
 
 impl isolation_ports::Workspaces for Checkouts {
     fn prepare(
@@ -69,7 +69,7 @@ impl isolation_ports::Workspaces for Checkouts {
     }
 }
 
-struct AllCheckouts(Arc<Checkouts>);
+pub(crate) struct AllCheckouts(pub(crate) Arc<Checkouts>);
 
 impl crate::ChildWorkspaces for AllCheckouts {
     fn of(

@@ -44,9 +44,10 @@ use std::io::{self, Write};
 
 use clap::ArgMatches;
 use cli_support::{one, say_notices};
+use client_args::Flags;
 use coded_diagnostic::Diagnostic;
 use daemon_proto::v1;
-use library_application::{AppError, Flags, ItemKind, Library, Notice};
+use library_application::{AppError, ItemKind, Library, Notice};
 use presentation::{Catalog, Format};
 use serde::Serialize;
 

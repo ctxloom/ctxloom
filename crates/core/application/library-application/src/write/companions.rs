@@ -17,7 +17,7 @@ use crate::error::AppError;
 use crate::project::{Library, Outcome, Project};
 use crate::write::views::{CompanionAdded, CompanionRemoved, CompanionStateSet, Preview, Removal};
 use crate::write::WriteError;
-use crate::Flags;
+use client_args::Flags;
 
 impl Library {
     /// `companion add <name>`: its program is found on the `PATH` and asked

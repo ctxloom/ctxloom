@@ -5,7 +5,7 @@ use std::io::Write;
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Command, FromArgMatches};
-use library_application::Flags;
+use client_args::Flags;
 use presentation::{write_json, Catalog, Format};
 use serde::Serialize;
 

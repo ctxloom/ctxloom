@@ -13,6 +13,5 @@ sessions-application-refused-kept = refusing to remove { $harp }: it is marked k
 sessions-application-refused-retained = refusing to destroy { $harp }'s transcript, its record: the session ended within the transcript retention period ({ $detail }). Nothing was removed. It becomes reclaimable once the session ended more than session_transcript_retention ago.
 sessions-application-refused-lock-held = refusing to remove { $harp }: its lock { $lock } is held, and on Windows a directory holding an open file cannot be moved, so not even --even-if-live can remove it. Nothing was removed.
 sessions-application-refused-lock-held-fix = end the session first (exit its engine, or let its run finish), then: ctxloom session remove --session { $harp } --yes
-sessions-application-removed-nothing = removed nothing: this was a report, not a removal. To apply exactly this plan: { $command }
 sessions-application-destroys-authored = session { $harp } holds files a person wrote, and removing it destroys them with it: { $files }
 sessions-application-destroys-held = session { $harp } holds captured facts no daemon has recorded yet ({ $facts } held, { $set_aside } set-aside parts), and removing it discards them with it

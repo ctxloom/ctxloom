@@ -118,7 +118,7 @@ impl super::ForeignPlans for Leaves {
         &self,
         _: &str,
         _: &[(String, String)],
-        _: &library_application::Flags,
+        _: &client_args::Flags,
         _: super::ForeignAsk<'_>,
     ) -> Result<super::ForeignPlanned, crate::ApiError> {
         Ok(super::ForeignPlanned {

@@ -29,11 +29,12 @@ use std::pin::Pin;
 use std::task::Poll;
 
 use angzarr_embedded::v1::Cover;
+use client_args::Flags;
 use coded_diagnostic::{Arg, Diagnostic, Report};
 use daemon_ports::{Called, DaemonApi};
 use daemon_proto::v1;
 use exit_code::{Exit, ExitClass};
-use library_application::{Flags, Notice};
+use library_application::Notice;
 use sessions::SessionName;
 
 use crate::error::{HostedEnd, RunError};
@@ -116,7 +117,7 @@ pub fn asked_of(request: &v1::CreateRunRequest) -> (OneShot, Flags) {
         .and_then(|caller| caller.globals.clone())
         .unwrap_or_default();
     let one_shot = OneShot {
-        run: library_application::RunRequest {
+        run: client_args::RunRequest {
             agent: request.agent.clone(),
             profile: request.profiles.first().cloned().unwrap_or_default(),
             fragments: request.fragments.clone(),

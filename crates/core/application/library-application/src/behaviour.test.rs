@@ -415,6 +415,33 @@ fn test_profiles_of_other_bundles_are_named_by_their_full_reference() {
     assert_eq!(shown.bundle, "ctxloom+local:other");
 }
 
+// A hook of a profile that does not read as a hook is left out of what
+// `profile show` gives and is SAID, with where it stands and why: it is never
+// dropped silently.
+#[test]
+fn test_profile_show_says_a_hook_it_leaves_out() {
+    let project: &[(&str, &str)] = &[
+        ENVELOPE,
+        (
+            "profiles/hooked.yaml",
+            "hooks:\n  unified:\n    pre_tool:\n      - command: ok\n      - command: bad\n        tool: nope\n",
+        ),
+    ];
+    let library = with(&[("project", project)], &[CONFIG]).library();
+    let out = library.profile_show(&plain(), "hooked");
+    let said: Vec<(&str, &str)> = out
+        .notices
+        .iter()
+        .filter_map(|n| match n {
+            Notice::ProfileHookUnread { profile, at, .. } => Some((profile.as_str(), at.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, [("hooked", "hooks.unified.pre_tool[1]")]);
+    let shown = ok(out);
+    assert_eq!(shown.hooks.unified["pre_tool"].len(), 1);
+}
+
 // profile.go: a parent that does not exist is skipped with a finding that
 // says whether it is missing here or not installed, and suggests the one
 // other bundle that has a profile of that name.
@@ -431,9 +458,9 @@ fn test_a_missing_parent_is_said_with_the_right_remedy() {
     let other: &[(&str, &str)] = &[ENVELOPE, ("profiles/ghost.yaml", "description: g\n")];
     let library = with(&[("project", project), ("other", other)], &[CONFIG]).library();
     let run = |profile: &str| {
-        let request = crate::RunRequest {
+        let request = client_args::RunRequest {
             profile: profile.to_string(),
-            ..crate::RunRequest::default()
+            ..client_args::RunRequest::default()
         };
         ok(library.dry_run(&plain(), &request)).plan.findings
     };
@@ -762,9 +789,9 @@ fn test_a_server_name_claimed_by_two_bundles_is_a_finding_but_one_bundle_twice_i
     ];
     let layers = ["schema_version: 9\nagents:\n  twice:\n    engine: claude-code\n    profiles: [twice-a, twice-b]\n"];
     let library = with(&[("project", project), ("x", &x), ("y", &y)], &layers).library();
-    let clash = crate::RunRequest {
+    let clash = client_args::RunRequest {
         profile: "clash".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
     let plan = ok(library.dry_run(&plain(), &clash)).plan;
     assert_eq!(plan.findings.len(), 1);
@@ -772,9 +799,9 @@ fn test_a_server_name_claimed_by_two_bundles_is_a_finding_but_one_bundle_twice_i
         .text
         .starts_with("MCP server name \"srv\" is claimed by two different sources"));
     assert!(plan.findings[0].fatal);
-    let twice = crate::RunRequest {
+    let twice = client_args::RunRequest {
         agent: "twice".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
     assert!(ok(library.dry_run(&plain(), &twice))
         .plan
@@ -918,20 +945,20 @@ fn test_the_permissions_follow_the_block_of_the_engine_run_on_then_the_default()
 #[test]
 fn test_a_dry_run_settles_the_workspace_and_runtime_axes() {
     let agent = "agents:\n  dev:\n    engine: claude-code\n    runtime: container-rootless\n  plain:\n    engine: claude-code\n";
-    let run = |layers: &str, request: crate::RunRequest| {
+    let run = |layers: &str, request: client_args::RunRequest| {
         let layers = [layers];
         ok(with(&[], &layers).library().dry_run(&plain(), &request))
             .plan
             .axes
     };
     let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
-    let dev = crate::RunRequest {
+    let dev = client_args::RunRequest {
         agent: "dev".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
-    let plain_agent = crate::RunRequest {
+    let plain_agent = client_args::RunRequest {
         agent: "plain".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
     let bare = format!("schema_version: 9\n{agent}");
     assert_eq!(run(&bare, dev.clone()), pair("none", "container-rootless"));
@@ -946,7 +973,7 @@ fn test_a_dry_run_settles_the_workspace_and_runtime_axes() {
         run(&configured, plain_agent.clone()),
         pair("worktree", "container-rootful")
     );
-    let flagged = crate::RunRequest {
+    let flagged = client_args::RunRequest {
         workspace: "none".to_string(),
         ..plain_agent
     };
@@ -963,10 +990,10 @@ fn test_the_prompt_is_given_or_the_saved_commands_body() {
         library
             .dry_run(
                 &plain(),
-                &crate::RunRequest {
+                &client_args::RunRequest {
                     prompt: given.to_string(),
                     saved_command: saved.to_string(),
-                    ..crate::RunRequest::default()
+                    ..client_args::RunRequest::default()
                 },
             )
             .result
@@ -986,22 +1013,22 @@ fn test_the_prompt_is_given_or_the_saved_commands_body() {
 // and the run goes on with nothing; any other missing agent is still named.
 #[test]
 fn test_degraded_tolerates_a_missing_default_agent_only() {
-    let degraded = crate::Flags {
+    let degraded = client_args::Flags {
         degraded: true,
         ..plain()
     };
     let nothing = with(&[], &[CONFIG]).library();
-    let plan = ok(nothing.dry_run(&degraded, &crate::RunRequest::default())).plan;
+    let plan = ok(nothing.dry_run(&degraded, &client_args::RunRequest::default())).plan;
     assert!(plan.profiles.is_empty());
     assert!(matches!(
         nothing
-            .dry_run(&plain(), &crate::RunRequest::default())
+            .dry_run(&plain(), &client_args::RunRequest::default())
             .result,
         Err(AppError::LaunchNoAgents)
     ));
-    let named = crate::RunRequest {
+    let named = client_args::RunRequest {
         agent: "nosuch".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
     assert!(matches!(
         nothing.dry_run(&degraded, &named).result,
@@ -1009,12 +1036,12 @@ fn test_degraded_tolerates_a_missing_default_agent_only() {
     ));
     let ghost = with(&[], &["schema_version: 9\ndefault_agent: ghost\n"]).library();
     assert!(ghost
-        .dry_run(&degraded, &crate::RunRequest::default())
+        .dry_run(&degraded, &client_args::RunRequest::default())
         .result
         .is_ok());
     assert!(matches!(
         ghost
-            .dry_run(&plain(), &crate::RunRequest::default())
+            .dry_run(&plain(), &client_args::RunRequest::default())
             .result,
         Err(AppError::LaunchNoAgent { .. })
     ));
@@ -1026,9 +1053,9 @@ fn test_degraded_tolerates_a_missing_default_agent_only() {
 fn test_only_failing_findings_are_the_plans_findings() {
     let files: &[(&str, &str)] = &[ENVELOPE, ("fragments/f.md", "hello {{unset}}\n")];
     let library = with(&[("b", files)], &[CONFIG]).library();
-    let request = crate::RunRequest {
+    let request = client_args::RunRequest {
         fragments: vec!["f".to_string()],
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
     let out = library.dry_run(&plain(), &request);
     assert_eq!(out.notices.len(), 1, "the warning is said");
@@ -1075,8 +1102,8 @@ fn test_assembling_with_no_ask_takes_the_default_agents_profiles() {
     assert_eq!(named.profiles, ["dev"]);
 }
 
-fn degraded() -> crate::Flags {
-    crate::Flags {
+fn degraded() -> client_args::Flags {
+    client_args::Flags {
         degraded: true,
         ..plain()
     }
@@ -1170,9 +1197,9 @@ fn test_a_dry_run_carries_the_agent_s_model_and_effort() {
     let plan = |agent: &str| {
         ok(library.dry_run(
             &plain(),
-            &crate::RunRequest {
+            &client_args::RunRequest {
                 agent: agent.to_string(),
-                ..crate::RunRequest::default()
+                ..client_args::RunRequest::default()
             },
         ))
         .plan
@@ -1197,9 +1224,9 @@ fn test_a_dry_run_carries_the_agent_s_permissions_document_in_its_order() {
     let plan = |agent: &str| {
         ok(library.dry_run(
             &plain(),
-            &crate::RunRequest {
+            &client_args::RunRequest {
                 agent: agent.to_string(),
-                ..crate::RunRequest::default()
+                ..client_args::RunRequest::default()
             },
         ))
         .plan
@@ -1232,9 +1259,9 @@ fn test_a_dry_run_checks_nothing_in_an_engine_s_permissions_document() {
         let layers: Vec<&str> = layers.iter().map(String::as_str).collect();
         with(&[], &layers).library().dry_run(
             &plain(),
-            &crate::RunRequest {
+            &client_args::RunRequest {
                 agent: "dev".to_string(),
-                ..crate::RunRequest::default()
+                ..client_args::RunRequest::default()
             },
         )
     };
@@ -1259,7 +1286,7 @@ fn test_a_dry_run_on_another_engine_takes_the_agent_s_block_for_it() {
     let plan = |agent: &str, engine: &str| {
         ok(library.dry_run(
             &trusted(),
-            &crate::RunRequest {
+            &client_args::RunRequest {
                 agent: agent.to_string(),
                 engine: engine.to_string(),
                 // no agent: a selection by hand
@@ -1268,7 +1295,7 @@ fn test_a_dry_run_on_another_engine_takes_the_agent_s_block_for_it() {
                 } else {
                     String::new()
                 },
-                ..crate::RunRequest::default()
+                ..client_args::RunRequest::default()
             },
         ))
         .plan
@@ -1360,9 +1387,9 @@ fn test_a_dry_run_settles_the_runtime_agent_then_engine_then_project() {
     let axes = |agent: &str| {
         ok(library.dry_run(
             &plain(),
-            &crate::RunRequest {
+            &client_args::RunRequest {
                 agent: agent.to_string(),
-                ..crate::RunRequest::default()
+                ..client_args::RunRequest::default()
             },
         ))
         .plan
@@ -1378,7 +1405,7 @@ fn test_a_dry_run_settles_the_runtime_agent_then_engine_then_project() {
 
 const DRIVEN_HOME: &str = "schema_version: 9\nengines:\n  claude-code:\n    command: /h/bin/claude\n    session_home: host\n    auth:\n      env: [ACME_TOKEN]\n      file: ~/.acme/c.json\n    env: [E1]\nagents:\n  dev:\n    engine: claude-code\n  own:\n    engine: claude-code\n    env: [E2]\n";
 
-fn drive_of(request: crate::RunRequest) -> library::config::engines::Drive {
+fn drive_of(request: client_args::RunRequest) -> library::config::engines::Drive {
     use library::config::engines::Drive;
     let files: &[(&str, &str)] = &[ENVELOPE, ("profiles/p.yaml", "description: p\n")];
     let library = with(&[("project", files)], &[DRIVEN_HOME, "schema_version: 9\n"]).library();
@@ -1389,9 +1416,9 @@ fn drive_of(request: crate::RunRequest) -> library::config::engines::Drive {
 #[test]
 fn test_a_dry_run_carries_the_engine_block_and_the_agent_s_passthrough() {
     use library::config::engines::{AuthSource, Source};
-    let dev = drive_of(crate::RunRequest {
+    let dev = drive_of(client_args::RunRequest {
         agent: "dev".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     });
     assert_eq!(dev.command, "/h/bin/claude");
     assert_eq!(dev.session_home, "host");
@@ -1405,18 +1432,18 @@ fn test_a_dry_run_carries_the_engine_block_and_the_agent_s_passthrough() {
     );
     assert_eq!(vars(&dev.env), ["TASKLOOM_HOME", "E1"]);
     // ruling 66: an agent's own env is added to the engine's
-    let own = drive_of(crate::RunRequest {
+    let own = drive_of(client_args::RunRequest {
         agent: "own".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     });
     assert_eq!(vars(&own.env), ["TASKLOOM_HOME", "E1", "E2"]);
 }
 
 #[test]
 fn test_a_launch_with_no_agent_takes_the_default_engine_s_block() {
-    let by_hand = drive_of(crate::RunRequest {
+    let by_hand = drive_of(client_args::RunRequest {
         profile: "p".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     });
     assert_eq!(by_hand.command, "/h/bin/claude");
     assert_eq!(by_hand.session_home, "host");
@@ -1427,19 +1454,19 @@ fn test_a_launch_with_no_agent_takes_the_default_engine_s_block() {
 // agent's engine's command, home or credential (the one-shot path trusts it)
 #[test]
 fn test_an_engine_override_carries_the_overriding_engine_s_drive_not_the_agent_s() {
-    let other = drive_of(crate::RunRequest {
+    let other = drive_of(client_args::RunRequest {
         agent: "dev".to_string(),
         engine: "opencode".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     });
     assert_eq!(other.command, "opencode");
     assert_eq!(other.session_home, "session");
     assert_eq!(vars(&other.env), ["TASKLOOM_HOME"], "{:?}", other.env);
     // naming the agent's own engine changes nothing
-    let same = drive_of(crate::RunRequest {
+    let same = drive_of(client_args::RunRequest {
         agent: "dev".to_string(),
         engine: "claude-code".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     });
     assert_eq!(same.command, "/h/bin/claude");
 }
@@ -1451,9 +1478,9 @@ fn notices_of(layers: &str, agent: &str) -> Vec<String> {
     library
         .dry_run(
             &plain(),
-            &crate::RunRequest {
+            &client_args::RunRequest {
                 agent: agent.to_string(),
-                ..crate::RunRequest::default()
+                ..client_args::RunRequest::default()
             },
         )
         .notices
@@ -1503,7 +1530,7 @@ fn host_notices(layers: &[&str], agent: &str, engine: &str) -> Vec<Notice> {
         .library()
         .dry_run(
             &plain(),
-            &crate::RunRequest {
+            &client_args::RunRequest {
                 agent: agent.to_string(),
                 engine: engine.to_string(),
                 // no agent: a selection by hand
@@ -1512,7 +1539,7 @@ fn host_notices(layers: &[&str], agent: &str, engine: &str) -> Vec<Notice> {
                 } else {
                     String::new()
                 },
-                ..crate::RunRequest::default()
+                ..client_args::RunRequest::default()
             },
         )
         .notices
@@ -1568,9 +1595,9 @@ fn test_an_agent_s_own_session_home_drives_the_launch_and_its_notice() {
     let drive = |agent: &str| {
         ok(with(&[("project", files)], &layers).library().dry_run(
             &plain(),
-            &crate::RunRequest {
+            &client_args::RunRequest {
                 agent: agent.to_string(),
-                ..crate::RunRequest::default()
+                ..client_args::RunRequest::default()
             },
         ))
         .plan
@@ -1637,8 +1664,8 @@ fn test_a_run_reads_its_output_directory_and_start_sync_from_the_config() {
 
 // The user daemon starts a child with its engine's block alone (no agent).
 /// Flags of a trusted project: its own `env` entries apply.
-fn trusted() -> crate::Flags {
-    crate::Flags {
+fn trusted() -> client_args::Flags {
+    client_args::Flags {
         trusted: true,
         ..plain()
     }
@@ -1734,10 +1761,10 @@ fn advised(layers: &str, agent: &str, engine: &str) -> Vec<String> {
     library
         .dry_run(
             &plain(),
-            &crate::RunRequest {
+            &client_args::RunRequest {
                 agent: agent.to_string(),
                 engine: engine.to_string(),
-                ..crate::RunRequest::default()
+                ..client_args::RunRequest::default()
             },
         )
         .notices
@@ -1784,9 +1811,9 @@ fn test_a_carried_server_named_ctxloom_is_said_shadowed() {
             .library()
             .dry_run(
                 &plain(),
-                &crate::RunRequest {
+                &client_args::RunRequest {
                     profile: "p".to_string(),
-                    ..crate::RunRequest::default()
+                    ..client_args::RunRequest::default()
                 },
             )
             .notices
@@ -1891,9 +1918,9 @@ fn test_a_dry_run_carries_the_engines_approval_timeout_with_its_layer() {
     let plan = |layers: &[&'static str], agent: &str| {
         ok(with(&[("project", files)], layers).library().dry_run(
             &plain(),
-            &crate::RunRequest {
+            &client_args::RunRequest {
                 agent: agent.to_string(),
-                ..crate::RunRequest::default()
+                ..client_args::RunRequest::default()
             },
         ))
         .plan

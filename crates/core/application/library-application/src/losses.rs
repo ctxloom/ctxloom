@@ -17,7 +17,7 @@ use library::config::engines::DEFAULT_ENGINE;
 use serde::Serialize;
 
 use crate::project::{Library, Outcome, Project};
-use crate::Flags;
+use client_args::Flags;
 
 /// Each engine's hook events it cannot carry, by engine name: `(unified
 /// event, reason)`, in event order.

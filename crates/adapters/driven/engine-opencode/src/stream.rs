@@ -139,11 +139,7 @@ fn detail_of(error: &Json) -> String {
 
 /// `text`, cut to [`STDERR_DETAIL`] bytes at a character boundary.
 pub(crate) fn bounded(text: &str) -> &str {
-    let mut end = text.len().min(STDERR_DETAIL);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
+    &text[..text.floor_char_boundary(STDERR_DETAIL)]
 }
 
 #[cfg(test)]

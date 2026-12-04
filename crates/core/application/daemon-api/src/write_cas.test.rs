@@ -32,7 +32,7 @@ impl DepsPlans for Planned {
     fn plan(
         &self,
         _: (&str, &[(String, String)]),
-        _: &library_application::Flags,
+        _: &client_args::Flags,
         _: &str,
         _: &DepsAsk,
     ) -> Result<DepsPlanned, ApiError> {

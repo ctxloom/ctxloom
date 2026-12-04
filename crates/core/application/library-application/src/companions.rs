@@ -18,7 +18,7 @@ use library::model::Bundle;
 
 use crate::error::Notice;
 use crate::project::{Library, Outcome, Project};
-use crate::Flags;
+use client_args::Flags;
 
 /// Whether the environment's switch `name` is on: `1`, `t`, `true`, `y`,
 /// `yes` or `on`, in any case, around any space (Go's `envswitch.On`). Any

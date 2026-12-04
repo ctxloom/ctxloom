@@ -32,7 +32,7 @@ fn the_composed_library_has_the_built_in_bundles_unless_the_tests_withhold_them(
         let wiring = crate::Wiring::new(env).unwrap();
         let library = super::build(&wiring).unwrap();
         library
-            .bundle_list(&library_application::Flags::default())
+            .bundle_list(&client_args::Flags::default())
             .result
             .unwrap()
             .rows
@@ -79,7 +79,7 @@ fn a_library_built_with_no_ceremony_reads_the_bundles_installed_from_remotes() {
     );
     let library = super::build(&wiring).expect("builds");
     let listed: Vec<String> = library
-        .bundle_list(&library_application::Flags::default())
+        .bundle_list(&client_args::Flags::default())
         .result
         .expect("lists")
         .rows

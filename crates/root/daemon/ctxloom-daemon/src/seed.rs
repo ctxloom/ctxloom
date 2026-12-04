@@ -420,7 +420,7 @@ impl Harness<'_> {
     fn seed_output_dir(&self, harp: &str) -> Result<std::path::PathBuf, TestError> {
         let library = ctxloom_compose::library_build::build(self).map_err(seed_error)?;
         let written = library
-            .run_settings(&library_application::Flags::default())
+            .run_settings(&client_args::Flags::default())
             .map_or_else(
                 || library_application::OUTPUT_DIR_DEFAULT.to_string(),
                 |s| s.output_dir,

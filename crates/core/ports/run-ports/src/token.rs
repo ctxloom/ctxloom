@@ -32,7 +32,7 @@ impl Token {
 
     /// As 64 lowercase hexadecimal characters: how the 0600 token file holds it.
     pub fn to_text(&self) -> String {
-        self.0.iter().map(|b| format!("{b:02x}")).collect()
+        hex::encode(self.0)
     }
 
     /// The token a text holds, or why it holds none.

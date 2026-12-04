@@ -50,7 +50,7 @@ fn doctor_is_diagnosed_at_the_callers_directory() {
         .read(
             &cwd(&world),
             &pairs(&world),
-            &library_application::Flags::default(),
+            &client_args::Flags::default(),
             SetupRead::Doctor { deps: false },
         )
         .unwrap();
@@ -64,7 +64,7 @@ fn doctor_is_diagnosed_at_the_callers_directory() {
         .read(
             &cwd(&world),
             &pairs(&world),
-            &library_application::Flags::default(),
+            &client_args::Flags::default(),
             SetupRead::Doctor { deps: true },
         )
         .unwrap();
@@ -83,7 +83,7 @@ fn init_prompt_is_the_callers_interview() {
         .read(
             &cwd(&world),
             &pairs(&world),
-            &library_application::Flags::default(),
+            &client_args::Flags::default(),
             SetupRead::InitPrompt,
         )
         .unwrap();
@@ -106,7 +106,7 @@ fn doctors_credentials_row_reads_the_callers_environment() {
         .read(
             &cwd(&world),
             env,
-            &library_application::Flags::default(),
+            &client_args::Flags::default(),
             SetupRead::Doctor { deps: false },
         )
         .unwrap()
@@ -134,7 +134,7 @@ fn manage_check_reads_the_callers_project() {
         .read(
             &cwd(&world),
             &pairs(&world),
-            &library_application::Flags::default(),
+            &client_args::Flags::default(),
             SetupRead::CheckManage,
         )
         .unwrap();

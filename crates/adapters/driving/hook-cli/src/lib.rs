@@ -10,7 +10,7 @@
 //! rendered here and records nothing. Every other name is answered by the
 //! application ([`HookService`]) through the engine's own codec; what the
 //! event observed (a session start's bind among it) is recorded through
-//! [`Recording`]. This crate holds no engine knowledge.
+//! [`hook_relay::Recording`]. This crate holds no engine knowledge.
 //!
 //! `mail-drain`, `mail-peek` and `permission` arrive with the slices that need
 //! them (S10). The retired `turn-changed` is not a command; `stamp-plan` is
@@ -33,7 +33,6 @@ pub use hud::{
     asks_waiting, bar_color, context_bar, hud, render, StatusPayload, CYAN, DIM, GREEN, RED, RESET,
     YELLOW,
 };
-pub use setup_application::{NotRecorded, Recording, Unrecorded};
 
 /// The `hook` noun, shaped for mounting on the command line: hidden.
 pub fn noun() -> Command {
@@ -75,12 +74,12 @@ pub trait HookService {
         native: &str,
         payload: &str,
         harp: &str,
-    ) -> Result<setup_application::HookAnswer, Box<dyn Diagnostic>>;
+    ) -> Result<hook_relay::HookAnswer, Box<dyn Diagnostic>>;
 
     /// The ack of what an answer offered, after it was printed and flushed
     /// ([`acknowledge`]). Whether it was recorded. The default has nothing
     /// to acknowledge.
-    fn acknowledge(&self, offered: &setup_application::Offered) -> bool {
+    fn acknowledge(&self, offered: &hook_relay::Offered) -> bool {
         let _ = offered;
         true
     }

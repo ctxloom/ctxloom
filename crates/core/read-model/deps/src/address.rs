@@ -25,10 +25,27 @@ pub fn stored_url(raw: &str) -> Result<String, DepsError> {
             refused("write owner/repo, or an https, http or file URL")
         }
     })?;
+    let names_a_path = match web(&stored) {
+        Some(parsed) => parsed.path() != "/",
+        None => !is_web(&stored),
+    };
     match repository_key(&stored) {
-        Some(_) => Ok(stored),
-        None => Err(refused("it names no host and path")),
+        Some(_) if names_a_path => Ok(stored),
+        _ => Err(refused("it names no host and path")),
     }
+}
+
+/// Whether `address` is an http(s) address, however well it is formed.
+fn is_web(address: &str) -> bool {
+    address.starts_with("https://") || address.starts_with("http://")
+}
+
+/// An http(s) address as a URL parser reads it: its host, port and path apart
+/// from any query or fragment; none for another scheme or an address that
+/// does not parse.
+fn web(address: &str) -> Option<url::Url> {
+    let parsed = url::Url::parse(address).ok()?;
+    (is_web(address) && parsed.host_str().is_some()).then_some(parsed)
 }
 
 /// The address `raw` stands for, in the spellings a remote may be written in.
@@ -90,14 +107,12 @@ pub fn cache_segments(url: &str) -> Option<Vec<String>> {
 }
 
 /// The owner and repository an http(s) address names (`https://host/owner/
-/// repo`, with or without `.git` or a trailing slash): a forge API's path
-/// segments. None for any other address, or a path of other than two segments.
+/// repo`, with or without `.git` or a trailing slash; a query, a fragment and
+/// dot segments are not part of the path): a forge API's path segments. None
+/// for any other address, or a path of other than two segments.
 pub fn owner_repo(url: &str) -> Option<(String, String)> {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))?;
-    let (_, path) = rest.split_once('/')?;
-    let path = path.trim_end_matches('/');
+    let parsed = web(url)?;
+    let path = parsed.path().strip_prefix('/')?.trim_end_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
     let mut segments = path.split('/');
     let (owner, repo) = (segments.next()?, segments.next()?);

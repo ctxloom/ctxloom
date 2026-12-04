@@ -378,7 +378,7 @@ impl<M: Model> Held<M> {
             .map(|((domain, root, edition), &(from, to))| Behind {
                 projector: M::NAME,
                 domain: domain.clone(),
-                root: hex(root),
+                root: hex::encode(root),
                 from,
                 to,
                 as_of: guarded
@@ -463,7 +463,7 @@ impl<M: Model> ProjectorHandler for Held<M> {
                     return Err(GapUnfilled {
                         projector: M::NAME,
                         domain: cover.domain.clone(),
-                        root: hex(cover.root.as_ref().map_or(&[][..], |root| &root.value)),
+                        root: hex::encode(cover.root.as_ref().map_or(&[][..], |root| &root.value)),
                         from,
                         to,
                         ext_err_txt: error.to_string(),
@@ -546,14 +546,6 @@ impl GapUnfilled {
         });
         CodedError::bug(self.code(), args)
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::new(), |mut text, byte| {
-        let _ = write!(text, "{byte:02x}");
-        text
-    })
 }
 
 impl std::fmt::Display for GapUnfilled {

@@ -20,7 +20,7 @@ use crate::write::views::{
     ProfileRemoved, Removal,
 };
 use crate::write::WriteError;
-use crate::Flags;
+use client_args::Flags;
 
 impl Library {
     /// `profile create <name> [--add-parent P]... [--add-bundle B]... [-d D]

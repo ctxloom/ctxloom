@@ -16,7 +16,7 @@ use crate::write::views::{
     Preview, Removal,
 };
 use crate::write::WriteError;
-use crate::Flags;
+use client_args::Flags;
 
 impl Library {
     /// `bundle create <name> [-d description]`: the envelope, an example

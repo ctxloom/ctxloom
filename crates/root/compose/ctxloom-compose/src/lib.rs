@@ -195,6 +195,21 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
     sources.push(hook_tls::EN_US);
     sources.push(engine_claude::EN_US);
     sources.push(engine_opencode::EN_US);
+    sources.extend([
+        angzarr_yaml::EN_US,
+        library::EN_US,
+        library_application::EN_US,
+        deps::EN_US,
+        deps_application::EN_US,
+        content_fs::EN_US,
+        config_files::EN_US,
+        editor_process::EN_US,
+        surface_ports::EN_US,
+        setup_application::EN_US,
+        cache_files::EN_US,
+        reclaim_application::EN_US,
+        held_projection::EN_US,
+    ]);
     sources
 }
 

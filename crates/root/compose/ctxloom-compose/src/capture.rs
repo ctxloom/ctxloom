@@ -26,7 +26,7 @@
 //!   minted at random (it is not derived from the harp); the run tells its
 //!   engine it, `CTXLOOM_SESSION` (review finding 6, ruling 87), so a hook
 //!   addresses its facts to its run's session and reads nothing on disk.
-//! - [`HookRecording`]: [`setup_application::Recording`] over a sink and the ids (the
+//! - [`HookRecording`]: [`hook_relay::Recording`] over a sink and the ids (the
 //!   environment's endpoint).
 
 use std::sync::Arc;
@@ -35,6 +35,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use angzarr_embedded::v1::{DeliveryOutcome, Uuid};
 use angzarr_embedded::{Failure, KernelError};
 use coded_diagnostic::Diagnostic;
+use hook_relay::HookAnswer;
+use hook_relay::{NotRecorded, Recording, Unrecorded};
 use hook_sink_grpc::GrpcSink;
 use run_ports::{
     Arrival, Bearer, Bound, CertError, Delivery, Edge, FactSink, HeldFacts, PublicCert, Unserved,
@@ -42,8 +44,6 @@ use run_ports::{
 use runs_application::{
     delivery_budget, Capture, HoldReport, Holding, HookClock, Kept, NotHeld, Outcome, Serving, Why,
 };
-use setup_application::HookAnswer;
-use setup_application::{NotRecorded, Recording, Unrecorded};
 
 /// A sink over an in-process edge.
 pub struct EdgeSink<E: Edge + 'static> {

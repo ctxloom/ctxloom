@@ -65,7 +65,7 @@ impl daemon_api::DepsPlans for DepsWriters {
     fn plan(
         &self,
         (dir, env): (&str, &[(String, String)]),
-        flags: &library_application::Flags,
+        flags: &client_args::Flags,
         parent: &str,
         ask: &DepsAsk,
     ) -> Result<DepsPlanned, ApiError> {
@@ -158,11 +158,7 @@ impl daemon_api::DepsPlans for DepsWriters {
 /// says: the pull itself applies).
 fn pull(
     wiring: &crate::Wiring,
-    (deps, flags, parent): (
-        &Rc<deps_application::Deps>,
-        &library_application::Flags,
-        &str,
-    ),
+    (deps, flags, parent): (&Rc<deps_application::Deps>, &client_args::Flags, &str),
     (force, lock, yes): (bool, bool, bool),
 ) -> Result<(DepsAnswer, Vec<daemon_api::ForeignPut>), ApiError> {
     let surfaces = Arc::new(SurfaceFiles::recording(

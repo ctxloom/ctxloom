@@ -14,7 +14,7 @@ use crate::project::{Library, Outcome, Project};
 use crate::views::{
     ItemList, ItemRow, ItemShow, PremiseRow, Premises, SkillFileRow, SkillList, SkillRow, SkillShow,
 };
-use crate::Flags;
+use client_args::Flags;
 
 /// A kind of item the listing and show commands serve.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -44,6 +44,15 @@ impl Kind {
         match self {
             Kind::Fragment => library::write::item::FRAGMENTS,
             Kind::Command => library::write::item::PROMPTS,
+        }
+    }
+
+    /// What `create` seeds: the kind's own placeholder, so a command is a
+    /// command (front matter naming it) and a fragment a fragment.
+    pub(crate) fn placeholder(self, name: &str) -> String {
+        match self {
+            Kind::Fragment => library::write::item::placeholder_fragment(name),
+            Kind::Command => library::write::item::placeholder_prompt(name),
         }
     }
 

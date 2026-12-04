@@ -101,7 +101,7 @@ fn an_answer_that_cannot_be_written_is_a_failure_with_exit_10() {
         &matches,
         Some(Format::Json),
         Format::Json,
-        library_application::Flags::default(),
+        client_args::Flags::default(),
     );
     let catalog = Catalog::en_us(&[crate::EN_US, ctxloom_cli::EN_US]).unwrap();
     let failed = run(

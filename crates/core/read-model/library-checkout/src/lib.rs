@@ -48,7 +48,7 @@ pub struct LibraryCheckout {
 }
 
 /// How many recorded changes the model keeps for a watch to read from its
-/// cursor; a watch that fell further behind is told what is left.
+/// cursor; a watch that fell further behind is told so ([`LibraryCheckout::gapped`]).
 pub const LOG_KEPT: usize = 4096;
 
 /// One recorded change of a tree (step 10c U13, G7; protos.md §4.1): a
@@ -313,6 +313,13 @@ impl LibraryCheckout {
     /// The place of the last change recorded: a watch from now on starts here.
     pub fn last(&self) -> u64 {
         self.last
+    }
+
+    /// Whether the log has dropped changes recorded after place `at`: a
+    /// watch from `at` can no longer be told everything that happened, and
+    /// must resync (read the trees afresh) rather than trust `since`.
+    pub fn gapped(&self, at: u64) -> bool {
+        self.log.front().is_some_and(|oldest| oldest.at > at + 1)
     }
 
     /// The changes recorded after place `at`, oldest first.

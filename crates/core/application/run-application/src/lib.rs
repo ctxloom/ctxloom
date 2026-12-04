@@ -29,6 +29,9 @@ pub use credential::{credential_evidence, links_on, share_login};
 pub use error::diagnostic_samples;
 pub use error::{HostedEnd, RunError, EN_US};
 pub use hosted::{hosted_child, HostedChild};
+// The notice type `Done` carries, so a client crate can collapse its stale
+// notices without depending on library-application.
+pub use library_application::Notice;
 pub use loadout::loadout_of_plan;
 pub use one_shot::{
     launch_notices, Answer, Core, Done, Ended, OneShot, Parts, Place, Placement, Planner,

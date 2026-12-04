@@ -18,7 +18,7 @@ impl super::Foreign for InProcess<'_> {
         &self,
         request: v1::MaterializeRequest,
     ) -> Result<v1::MaterializeResponse, Failure> {
-        let flags = library_application::Flags::default();
+        let flags = client_args::Flags::default();
         let done =
             materialize_request(&request, &flags).and_then(|asked| self.setup.materialize(&asked));
         // A use case's error is the call's, of its own class.

@@ -1,6 +1,7 @@
 //! Variable substitution in a fragment (Go's `composite/substitute.go`, over
-//! `cbroglie/mustache`): `{{name}}` (HTML-escaped), `{{{name}}}` and
-//! `{{&name}}` (raw), sections `{{#x}}..{{/x}}` and `{{^x}}..{{/x}}`,
+//! `cbroglie/mustache`): `{{name}}`, its spellings `{{{name}}}` and
+//! `{{&name}}` (all substitute the value as it is: the output is Markdown, never
+//! HTML), sections `{{#x}}..{{/x}}` and `{{^x}}..{{/x}}`,
 //! comments `{{! }}`, and the Set Delimiter escape `{{=<% %>=}}`.
 //!
 //! An undefined PLAIN variable renders verbatim, as the author wrote it
@@ -45,7 +46,6 @@ enum Elem {
     Text(String),
     Var {
         name: String,
-        raw: bool,
     },
     Section {
         name: String,
@@ -234,18 +234,13 @@ impl<'a> Parser<'a> {
                     if tag.ends_with('}') {
                         elems.push(Elem::Var {
                             name: tag[1..tag.len() - 1].trim().to_string(),
-                            raw: true,
                         });
                     }
                 }
                 b'&' => elems.push(Elem::Var {
                     name: tag[1..].trim().to_string(),
-                    raw: true,
                 }),
-                _ => elems.push(Elem::Var {
-                    name: tag,
-                    raw: false,
-                }),
+                _ => elems.push(Elem::Var { name: tag }),
             }
         }
     }
@@ -254,7 +249,6 @@ impl<'a> Parser<'a> {
         if tag.len() < 3 || !tag.ends_with('=') {
             elems.push(Elem::Var {
                 name: tag.to_string(),
-                raw: false,
             });
             return;
         }
@@ -266,7 +260,6 @@ impl<'a> Parser<'a> {
             }
             None => elems.push(Elem::Var {
                 name: tag.to_string(),
-                raw: false,
             }),
         }
     }
@@ -334,13 +327,8 @@ fn render(elems: &[Elem], data: &BTreeMap<String, String>, inner: &[&str], out: 
     for elem in elems {
         match elem {
             Elem::Text(text) => out.push_str(text),
-            Elem::Var { name, raw } => {
-                let value = lookup(name, data, inner).unwrap_or_default();
-                if *raw {
-                    out.push_str(&value);
-                } else {
-                    escape_into(&value, out);
-                }
+            Elem::Var { name } => {
+                out.push_str(&lookup(name, data, inner).unwrap_or_default());
             }
             Elem::Section {
                 name,
@@ -373,21 +361,6 @@ fn lookup(name: &str, data: &BTreeMap<String, String>, inner: &[&str]) -> Option
         return None;
     }
     data.get(name).cloned()
-}
-
-/// Go's `html/template.HTMLEscape`.
-fn escape_into(value: &str, out: &mut String) {
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("&#34;"),
-            '\'' => out.push_str("&#39;"),
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '\0' => out.push('\u{fffd}'),
-            other => out.push(other),
-        }
-    }
 }
 
 #[cfg(test)]

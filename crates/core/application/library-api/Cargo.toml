@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+client-args.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
 # What git sees of a tree (U12's port).

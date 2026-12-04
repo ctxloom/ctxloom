@@ -24,9 +24,7 @@ pub use angzarr_embedded::{dead_letter_line, DeadLetter};
 pub use dispatch::{failed as dispatch_failed, refused, Dispatch, Sending, Sent};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
-pub use error::{
-    AppError, DestroysAuthored, DestroysHeld, Refusal, RemovedNothing, CATALOGS, EN_US,
-};
+pub use error::{AppError, DestroysAuthored, DestroysHeld, Refusal, CATALOGS, EN_US};
 pub use ports::{Project, Timestamp};
 pub use projects::{name_through, ProjectHarp};
 #[cfg(feature = "purge")]

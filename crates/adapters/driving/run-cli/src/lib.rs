@@ -12,9 +12,10 @@ use std::io::{self, Write};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use cli_support::{flag, many, one, say_notices};
-use library_application::{Flags, RunRequest};
+use client_args::Flags;
+use client_args::RunRequest;
 use presentation::{Catalog, Format};
-use run_application::{Answer, OneShot, RunError, RunService};
+use run_application::{Answer, Notice, OneShot, RunError, RunService};
 use serde::Serialize;
 
 pub use cli_support::Failure;
@@ -96,7 +97,7 @@ pub fn run<S: RunService>(
     let request = request_of(run, prompt);
     let done = service.one_shot(&call.globals, &request);
     say_notices(
-        &library_application::Notice::collapse_stale(done.notices),
+        &Notice::collapse_stale(done.notices),
         PROG,
         format,
         catalog,
@@ -158,7 +159,7 @@ pub fn session<S: RunService>(
     let request = request_of(run, prompt_of(run));
     let done = service.interactive(&call.globals, &request);
     say_notices(
-        &library_application::Notice::collapse_stale(done.notices),
+        &Notice::collapse_stale(done.notices),
         PROG,
         call.format(),
         catalog,

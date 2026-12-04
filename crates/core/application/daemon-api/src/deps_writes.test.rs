@@ -135,7 +135,7 @@ impl DepsPlans for std::sync::Arc<Asked> {
     fn plan(
         &self,
         _: (&str, &[(String, String)]),
-        _: &library_application::Flags,
+        _: &client_args::Flags,
         _: &str,
         ask: &DepsAsk,
     ) -> Result<DepsPlanned, ApiError> {

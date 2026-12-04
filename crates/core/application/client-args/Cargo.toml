@@ -1,0 +1,11 @@
+[package]
+name = "client-args"
+version = "0.1.0"
+description = "What the client's parse hands the use cases: the global flags and the run request. Plain data, so a frontend holds it without holding a use case"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

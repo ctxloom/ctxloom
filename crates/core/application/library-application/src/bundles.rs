@@ -15,7 +15,7 @@ use crate::views::{
     BundleList, BundleRow, BundleShow, BundleView, ProfileShow, ShownCommand, ShownFragment,
     ShownMcp, ShownSkill, Viewed,
 };
-use crate::Flags;
+use client_args::Flags;
 
 impl Library {
     /// `bundle list`.
@@ -244,10 +244,7 @@ pub(crate) fn library_preview(content: &str) -> String {
     if first.len() <= 70 {
         return first.to_string();
     }
-    let mut end = 70 - '\u{2026}'.len_utf8();
-    while !first.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = first.floor_char_boundary(70 - '\u{2026}'.len_utf8());
     format!("{}\u{2026}", &first[..end])
 }
 

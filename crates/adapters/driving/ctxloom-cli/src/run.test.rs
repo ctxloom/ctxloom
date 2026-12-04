@@ -213,7 +213,7 @@ fn test_a_format_that_is_neither_json_nor_text_is_refused() {
 // What an extension is handed: its noun, the format asked for and the
 // terminal's, and the global flags.
 #[test]
-fn test_an_extension_is_handed_its_noun_and_the_global_flags() {
+fn test_an_extension_is_handed_its_noun_and_the_client_args() {
     let ran = go(&[
         "demo",
         "list",
@@ -356,12 +356,7 @@ fn test_no_extension_adds_no_nouns_and_answers_success() {
     let mut none = NoExtension;
     assert!(none.nouns().is_empty());
     let matches = Command::new("x").get_matches_from(["x"]);
-    let call = Call::with_globals(
-        &matches,
-        None,
-        Format::Json,
-        library_application::Flags::default(),
-    );
+    let call = Call::with_globals(&matches, None, Format::Json, client_args::Flags::default());
     let catalog = Catalog::en_us(&[crate::EN_US]).unwrap();
     let ran = none.run("x", &call, &catalog, &mut Vec::new(), &mut Vec::new());
     assert!(matches!(ran, Ok(Exit::OK)));

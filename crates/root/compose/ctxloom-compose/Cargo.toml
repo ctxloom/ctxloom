@@ -8,6 +8,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+cache-files.workspace = true
+held-projection.workspace = true
+client-args.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded = { workspace = true, features = ["sqlite"] }
 presentation.workspace = true

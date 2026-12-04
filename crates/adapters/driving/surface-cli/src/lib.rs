@@ -16,8 +16,8 @@ use std::io::{self, Read, Write};
 
 use clap::ArgMatches;
 use cli_support::{flag, many, one, say_notices};
+use client_args::Flags;
 use daemon_proto::v1;
-use library_application::Flags;
 use presentation::{Catalog, Format};
 use serde::Serialize;
 use setup_application::{

@@ -2,9 +2,10 @@
 //! journeys/j001900_diagnosis.feature, "His assistant has the guidance and
 //! hers does not, and something compares the two".
 
+use client_args::Flags;
 use coded_diagnostic::Diagnostic;
 use exit_code::{Exit, ExitClass};
-use library_application::{Flags, PackageRequest};
+use library_application::PackageRequest;
 
 use super::*;
 use crate::fakes::{world, World, CONFIG};

@@ -2657,7 +2657,7 @@ async fn a_child_idle_before_its_guidance_was_delivered_is_given_it_before_it_is
 #[test]
 fn the_hand_over_period_is_five_minutes() {
     assert_eq!(
-        crate::HAND_OVER_PERIOD,
+        daemon_api_contract::HAND_OVER_PERIOD,
         std::time::Duration::from_secs(5 * 60)
     );
 }
@@ -2676,7 +2676,7 @@ async fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut() {
     }
     world
         .clock
-        .pass(crate::HAND_OVER_PERIOD - std::time::Duration::from_millis(1));
+        .pass(daemon_api_contract::HAND_OVER_PERIOD - std::time::Duration::from_millis(1));
     world.tick().await;
     assert_eq!(world.engine.asked.lock().unwrap().ends, 0, "within it");
     world.clock.pass(std::time::Duration::from_millis(1));
@@ -2738,7 +2738,7 @@ async fn a_period_changed_during_the_drain_is_the_drains() {
     world.tick().await;
     world.clock.pass(Duration::from_secs(10));
     world.daemon.hand_over_within(Duration::from_secs(600));
-    world.clock.pass(crate::HAND_OVER_PERIOD);
+    world.clock.pass(daemon_api_contract::HAND_OVER_PERIOD);
     world.tick().await;
     assert_eq!(
         world.engine.asked.lock().unwrap().ends,
@@ -3911,7 +3911,7 @@ impl crate::TitleHosting for Titling {
                 request: Box::new(crate::HostRequest {
                     env: handed.env.clone(),
                     request: run_application::OneShot {
-                        run: library_application::RunRequest {
+                        run: client_args::RunRequest {
                             prompt: owed.prompt.clone(),
                             ..Default::default()
                         },

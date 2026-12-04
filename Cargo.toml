@@ -156,6 +156,7 @@ library-cli = { path = "crates/adapters/driving/library-cli" }
 stub-companion = { path = "crates/root/bin/stub-companion" }
 ctxloom-compose = { path = "crates/root/compose/ctxloom-compose" }
 daemon-api-contract = { path = "crates/core/application/daemon-api-contract" }
+client-args = { path = "crates/core/application/client-args" }
 daemon-api-client = { path = "crates/core/application/daemon-api-client" }
 ctxloom-wiring = { path = "crates/root/lib/ctxloom-wiring" }
 ctxloom-daemon = { path = "crates/root/daemon/ctxloom-daemon" }

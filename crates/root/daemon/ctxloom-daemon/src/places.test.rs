@@ -185,7 +185,7 @@ fn an_assembly_answers_what_its_premises_held_back_as_data() {
     let mut answered = None;
     libraries
         .read(&project.display().to_string(), &[], &mut |library| {
-            let flags = library_application::Flags::default();
+            let flags = client_args::Flags::default();
             let read = library_api::reads::assemble_context(library, &flags, "users/me", &request);
             answered = Some(read.result.expect("assembled"));
         })
@@ -282,7 +282,7 @@ fn a_reads_library_is_the_one_its_callers_directory_finds() {
     libraries
         .read(&deep, &[], &mut |library| {
             let listed = library
-                .profile_list(&library_application::Flags::default())
+                .profile_list(&client_args::Flags::default())
                 .result
                 .unwrap();
             profiles = listed.rows.iter().map(|r| r.display_name.clone()).collect();

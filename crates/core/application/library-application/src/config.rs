@@ -12,28 +12,11 @@ use library::config::schema::{self, Violation};
 use library::config::CURRENT;
 use library::ConfigError;
 
+use client_args::Flags;
+
 use crate::error::{AppError, Notice};
 use crate::views::{AgentRow, McpRow};
 use library::companion::State as CompanionState;
-
-/// The flags and variables that bear on the configuration.
-#[derive(Clone, Debug, Default)]
-pub struct Flags {
-    /// `--degraded` (or `CTXLOOM_DEGRADED=1`).
-    pub degraded: bool,
-    /// Every `--config-set <path>=<value>`.
-    pub config_set: Vec<String>,
-    /// `--no-companions`.
-    pub no_companions: bool,
-    /// Whether the user trusts the project (step 8 U2, ruling 142): the
-    /// daemon's verdict, from its trust index, for a launch it makes and
-    /// every library read it serves (step 10a U7, D7). Only
-    /// then does the project layer's own project-only settings (ruling 46's
-    /// keys) apply; otherwise they are held back, said, and named in
-    /// [`Config::held_back`]. Never the client's to say: no flag or variable
-    /// sets it, and every in-process verb holds them back (until T13).
-    pub trusted: bool,
-}
 
 /// Where a session's outputs go when `output.dir` names nowhere: `ctxloom/`
 /// in the project root (ruling 106), not gitignored, so they can be

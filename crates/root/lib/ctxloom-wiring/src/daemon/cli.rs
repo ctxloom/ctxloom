@@ -30,7 +30,7 @@ enum DaemonVerb {
         poll_ms: u64,
         /// How long a drain waits for a busy child, in seconds, before it
         /// hands it over anyway, its turn cut
-        #[arg(long, default_value_t = daemon_application::HAND_OVER_PERIOD.as_secs())]
+        #[arg(long, default_value_t = daemon_api_contract::HAND_OVER_PERIOD.as_secs())]
         hand_over_seconds: u64,
     },
     /// Say whether a daemon serves, and where

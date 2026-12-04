@@ -2,7 +2,9 @@
 //! profiles, compared with a file already delivered (Go's
 //! `runMaterializeDiff`). A read: no command is issued and nothing is written.
 
-use library_application::{Flags, PackageRequest};
+use client_args::Flags;
+
+use library_application::PackageRequest;
 use serde::Serialize;
 use surface_ports::Kind;
 

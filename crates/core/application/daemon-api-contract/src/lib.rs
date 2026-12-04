@@ -26,6 +26,11 @@ pub use refusal::{
 };
 pub use write_request::LibraryWriteRequest;
 
+/// How long a draining daemon waits for a busy child, steered to end its
+/// turn, before it hands the child over anyway, its turn in flight cut
+/// (owner ruling OD-54: five minutes).
+pub const HAND_OVER_PERIOD: std::time::Duration = std::time::Duration::from_secs(300);
+
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (
     env!("CARGO_PKG_NAME"),

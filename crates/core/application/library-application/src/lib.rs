@@ -39,9 +39,7 @@ pub mod write;
 
 pub use agents::ENGINES;
 pub use companions::CompanionInit;
-pub use config::{
-    load as load_config, Flags, Function, OnRun, RegisteredCompanion, OUTPUT_DIR_DEFAULT,
-};
+pub use config::{load as load_config, Function, OnRun, RegisteredCompanion, OUTPUT_DIR_DEFAULT};
 pub use config_show::{config_yaml, ConfigShown};
 pub use distill::{DistillAsk, ItemDistilled, ModelAsk};
 pub use engine_noun::{
@@ -80,7 +78,7 @@ pub use package::{
 pub use project::{
     Library, Outcome, RunSettings, TrustAsk, Words, LISTING_HINT, NO_PROJECT_HINT, PROFILE_HINT,
 };
-pub use run::{AssembleRequest, Previewed, RunRequest};
+pub use run::{AssembleRequest, Previewed};
 pub use search::SearchRequest;
 pub use trust::{HeldBack, CTXLOOM_BUNDLE_PATH};
 pub use unresolved::AgentUnresolved;

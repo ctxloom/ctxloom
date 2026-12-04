@@ -1,7 +1,8 @@
 //! `run --no-context` at the application port (owner OD-38, 2026-11-13).
 
 use crate::fakes::{plain, Setup, ENVELOPE};
-use crate::{AppError, RunRequest};
+use crate::AppError;
+use client_args::RunRequest;
 
 const DEMO: &[(&str, &str)] = &[
     ENVELOPE,
@@ -202,7 +203,7 @@ fn dotenv_plan_of(
         ..Setup::default()
     }
     .library();
-    let flags = crate::Flags { trusted, ..plain() };
+    let flags = client_args::Flags { trusted, ..plain() };
     let previewed = library
         .dry_run(
             &flags,

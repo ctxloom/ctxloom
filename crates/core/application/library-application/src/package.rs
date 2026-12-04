@@ -18,7 +18,7 @@ use library::refs;
 use crate::agents::ENGINES;
 use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
-use crate::Flags;
+use client_args::Flags;
 
 /// A profile set to package.
 #[derive(Clone, Debug, Default)]

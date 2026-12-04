@@ -319,7 +319,7 @@ impl Doctor {
         let error = match library_application::load_config(
             self.config.as_ref(),
             &[],
-            &library_application::Flags::default(),
+            &client_args::Flags::default(),
             &mut Vec::new(),
         ) {
             Ok(_) | Err(library_application::AppError::ConfigUnparsable { .. }) => return None,

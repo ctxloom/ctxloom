@@ -425,14 +425,14 @@ pub(crate) fn child_plan_typed(
 ) -> Result<library_application::Previewed, ChildPlanError> {
     let library =
         child_library(home, temp, project_dir, env).map_err(ChildPlanError::Unreadable)?;
-    let request = library_application::RunRequest {
+    let request = client_args::RunRequest {
         agent: agent.to_string(),
         engine: engine.to_string(),
-        ..library_application::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
-    let flags = library_application::Flags {
+    let flags = client_args::Flags {
         trusted,
-        ..library_application::Flags::default()
+        ..client_args::Flags::default()
     };
     library
         .dry_run(&flags, &request)
@@ -452,7 +452,7 @@ pub(crate) fn child_output_root(
 ) -> Result<String, String> {
     let library = child_library(home, temp, project_dir, env)?;
     let written = library
-        .run_settings(&library_application::Flags::default())
+        .run_settings(&client_args::Flags::default())
         .map_or_else(
             || library_application::OUTPUT_DIR_DEFAULT.to_string(),
             |settings| settings.output_dir,

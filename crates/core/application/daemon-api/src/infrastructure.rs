@@ -3,9 +3,10 @@
 //! agent's name. A function the config names no agent for is OFF, and that is
 //! said (a typed refusal), never skipped.
 
+use client_args::Flags;
 use daemon_application::HostRequest;
 use daemon_proto::v1;
-use library_application::{AgentRow, Flags, Function};
+use library_application::{AgentRow, Function};
 use run_ports::Edge;
 
 use crate::server::Api;

@@ -12,7 +12,7 @@ use library::ConfigError;
 use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
 use crate::write::WriteError;
-use crate::Flags;
+use client_args::Flags;
 
 /// What `config set` did.
 #[derive(Clone, Debug, PartialEq, Eq)]

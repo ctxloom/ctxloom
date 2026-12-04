@@ -758,6 +758,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "client-args"
+version = "0.1.0"
+
+[[package]]
 name = "coded-diagnostic"
 version = "0.1.0"
 source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=b8044aae760620f3ee55af6205c74507abf960d4#b8044aae760620f3ee55af6205c74507abf960d4"
@@ -1119,8 +1123,8 @@ dependencies = [
  "clap",
  "clap_complete",
  "cli-support",
+ "client-args",
  "coded-diagnostic",
- "library-application",
  "presentation",
  "serde",
  "serde_json",
@@ -1133,8 +1137,10 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
  "auth-application",
+ "cache-files",
  "clap",
  "cli-support",
+ "client-args",
  "coded-diagnostic",
  "companion-probe",
  "config-files",
@@ -1167,6 +1173,7 @@ dependencies = [
  "forge-github",
  "harp-core",
  "harp-names",
+ "held-projection",
  "hook-listener",
  "hook-sink-grpc",
  "hook-tls",
@@ -1219,6 +1226,7 @@ dependencies = [
  "approvals",
  "cache-files",
  "cli-support",
+ "client-args",
  "coded-diagnostic",
  "config-files",
  "container-application",
@@ -1350,6 +1358,7 @@ dependencies = [
  "angzarr-embedded",
  "clap",
  "cli-support",
+ "client-args",
  "coded-diagnostic",
  "container-cli",
  "ctxloom-cli",
@@ -1357,7 +1366,7 @@ dependencies = [
  "ctxloom-ports",
  "ctxloom-wiring",
  "daemon-api-client",
- "daemon-application",
+ "daemon-api-contract",
  "daemon-client",
  "daemon-ports",
  "daemon-proto",
@@ -1497,6 +1506,7 @@ dependencies = [
  "angzarr-yaml",
  "approvals",
  "approvals-proto",
+ "client-args",
  "coded-diagnostic",
  "ctxloom-ports",
  "daemon-api",
@@ -1634,7 +1644,9 @@ name = "daemon-application"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
+ "client-args",
  "coded-diagnostic",
+ "daemon-api-contract",
  "daemon-board",
  "daemon-proto",
  "duration-text",
@@ -1952,6 +1964,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-yaml",
  "auth-application",
+ "client-args",
  "coded-diagnostic",
  "ctxloom-ports",
  "daemon-proto",
@@ -3426,6 +3439,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
  "cli-support",
+ "client-args",
  "coded-diagnostic",
  "ctxloom-ports",
  "daemon-proto",
@@ -3451,6 +3465,7 @@ name = "library-application"
 version = "0.1.0"
 dependencies = [
  "angzarr-yaml",
+ "client-args",
  "coded-diagnostic",
  "ctxloom-ports",
  "deps-ports",
@@ -3485,6 +3500,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "cli-support",
+ "client-args",
  "coded-diagnostic",
  "daemon-proto",
  "isolation-api",
@@ -4666,6 +4682,7 @@ name = "run-application"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
+ "client-args",
  "coded-diagnostic",
  "daemon-ports",
  "daemon-proto",
@@ -4697,6 +4714,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "cli-support",
+ "client-args",
  "coded-diagnostic",
  "library-application",
  "presentation",
@@ -5382,6 +5400,7 @@ dependencies = [
 name = "setup-application"
 version = "0.1.0"
 dependencies = [
+ "client-args",
  "coded-diagnostic",
  "ctxloom-ports",
  "daemon-proto",
@@ -5837,6 +5856,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 name = "surface-api"
 version = "0.1.0"
 dependencies = [
+ "client-args",
  "coded-diagnostic",
  "daemon-proto",
  "library-application",
@@ -5849,6 +5869,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "cli-support",
+ "client-args",
  "coded-diagnostic",
  "daemon-proto",
  "library-api",

@@ -17,7 +17,7 @@ use crate::write::views::{
     AgentRemoved, AgentWritten, DefaultAgent, Preview, Removal, SwapPreview,
 };
 use crate::write::WriteError;
-use crate::Flags;
+use client_args::Flags;
 use library::config::engines::{self as config_engines, Override, Source};
 
 impl Library {

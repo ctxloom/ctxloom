@@ -323,10 +323,10 @@ pub(crate) struct DaemonReads(pub library_application::Library);
 
 const PARENT: &str = "projects/calm-otter";
 
-fn degraded() -> library_application::Flags {
-    library_application::Flags {
+fn degraded() -> client_args::Flags {
+    client_args::Flags {
         degraded: true,
-        ..library_application::Flags::default()
+        ..client_args::Flags::default()
     }
 }
 

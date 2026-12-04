@@ -171,9 +171,9 @@ fn test_the_seeded_profile_assembles_nothing_and_no_operational_prompt() {
     assert!(!notices.contains("not installed"), "{notices}");
     assert!(!notices.contains("does not exist"), "{notices}");
     assert_eq!(mem.writes(), 0);
-    let request = crate::RunRequest {
+    let request = client_args::RunRequest {
         profile: "default".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
     let plan = ok(library.dry_run(&plain(), &request)).plan;
     assert!(plan.fragments.is_empty(), "{:?}", plan.fragments);
@@ -326,8 +326,8 @@ fn test_an_operational_prompt_outside_a_project_is_the_built_in_one() {
 }
 
 /// The flags of a project the user trusts (step 8 U2).
-fn trusted() -> crate::Flags {
-    crate::Flags {
+fn trusted() -> client_args::Flags {
+    client_args::Flags {
         trusted: true,
         ..plain()
     }

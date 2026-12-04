@@ -103,9 +103,9 @@ fn says_all() -> crate::Library {
     .library()
 }
 
-fn planned(library: &crate::Library, flags: &crate::Flags) -> crate::DryRun {
+fn planned(library: &crate::Library, flags: &client_args::Flags) -> crate::DryRun {
     library
-        .dry_run(flags, &crate::RunRequest::default())
+        .dry_run(flags, &client_args::RunRequest::default())
         .result
         .unwrap()
         .plan
@@ -138,9 +138,9 @@ fn an_untrusted_plan_names_the_held_back_settings_its_launch_reads() {
 // Owner Q8: a launch on the other engine reads that engine's block alone.
 #[test]
 fn a_launch_on_another_engine_reads_that_engines_block() {
-    let request = crate::RunRequest {
+    let request = client_args::RunRequest {
         engine: "opencode".to_string(),
-        ..crate::RunRequest::default()
+        ..client_args::RunRequest::default()
     };
     let plan = says_all()
         .dry_run(&crate::fakes::plain(), &request)
@@ -158,11 +158,11 @@ fn a_launch_on_another_engine_reads_that_engines_block() {
 #[test]
 fn a_trusted_project_keeps_its_own_settings() {
     let library = says_all();
-    let flags = crate::Flags {
+    let flags = client_args::Flags {
         trusted: true,
         ..crate::fakes::plain()
     };
-    let previewed = library.dry_run(&flags, &crate::RunRequest::default());
+    let previewed = library.dry_run(&flags, &client_args::RunRequest::default());
     assert!(
         previewed
             .notices
@@ -244,7 +244,7 @@ fn an_untrusted_read_says_each_held_back_setting_as_its_typed_notice() {
 // Trusted, nothing is held back, so nothing is said.
 #[test]
 fn a_trusted_read_says_no_setting_held_back() {
-    let flags = crate::Flags {
+    let flags = client_args::Flags {
         trusted: true,
         ..crate::fakes::plain()
     };

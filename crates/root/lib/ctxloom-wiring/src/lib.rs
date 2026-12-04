@@ -63,6 +63,10 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         container_cli::EN_US,
         key_cli::EN_US,
         run_cli::EN_US,
+        ctxloom_cli::EN_US,
+        session_cli::EN_US,
+        hook_cli::EN_US,
+        setup_cli::EN_US,
     ]);
     sources
 }

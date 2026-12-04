@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+client-args.workspace = true
 ctxloom-compose.workspace = true
 ctxloom-sealing.workspace = true
 sealing-application.workspace = true

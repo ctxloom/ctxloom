@@ -14,7 +14,7 @@ use crate::project::{Library, Outcome, Project};
 use crate::views::{
     ItemList, ItemRow, ItemShow, PremiseRow, Premises, SkillFileRow, SkillList, SkillRow, SkillShow,
 };
-use crate::Flags;
+use client_args::Flags;
 
 /// A kind of item the listing and show commands serve.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

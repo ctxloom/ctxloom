@@ -108,7 +108,7 @@ pub fn checked(report: &CheckReport) -> v1::CheckManageResponse {
 /// A surface that does not parse.
 pub fn materialize_request(
     asked: &v1::MaterializeRequest,
-    flags: &library_application::Flags,
+    flags: &client_args::Flags,
 ) -> Result<MaterializeRequest, SetupError> {
     Ok(MaterializeRequest {
         profiles: asked.profiles.clone(),

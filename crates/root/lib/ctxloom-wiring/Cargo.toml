@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+client-args.workspace = true
 ctxloom-compose.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
@@ -54,7 +55,7 @@ run-cli.workspace = true
 # The read models the daemon registers in its kernel (S32), sharing one fold
 # with its catch-ups, their gaps filled from the store.
 # The daemon's one launcher (T18), which the root only composes.
-daemon-application.workspace = true
+daemon-api-contract.workspace = true
 daemon-api-client.workspace = true
 daemon-client.workspace = true
 daemon-ports.workspace = true

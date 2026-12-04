@@ -5,8 +5,9 @@
 //! the project's directory for every registered engine; only what the
 //! ownership record says ctxloom wrote is removed.
 
+use client_args::Flags;
 use library::model::HOOK_EVENTS;
-use library_application::{Flags, PackageRequest};
+use library_application::PackageRequest;
 use serde::Serialize;
 use surface_ports::Kind;
 

@@ -49,7 +49,7 @@ mod terminal;
 mod unlaunched;
 mod watches;
 
-pub use daemon::{Daemon, Folds, Place, Ports, Taken, HAND_OVER_PERIOD};
+pub use daemon::{Daemon, Folds, Place, Ports, Taken};
 pub(crate) use lease::FRONTEND_HOLDERS;
 pub use one_shot::{
     Created, HostProject, HostRequest, OneShotHost, OneShots, Told, STOP_GRACE_MS, STOP_SIGNAL,

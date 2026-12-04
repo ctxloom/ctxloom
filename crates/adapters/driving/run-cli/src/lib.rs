@@ -12,7 +12,8 @@ use std::io::{self, Write};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use cli_support::{flag, many, one, say_notices};
-use library_application::{Flags, RunRequest};
+use client_args::Flags;
+use client_args::RunRequest;
 use presentation::{Catalog, Format};
 use run_application::{Answer, OneShot, RunError, RunService};
 use serde::Serialize;

@@ -5,7 +5,7 @@
 //!
 //! `<when>` is a span of the one grammar (rust-support's `duration-text`: `15m`,
 //! `1h30m`, `now`); none given, the home config's `daemon.drain_timeout`,
-//! else [`daemon_application::HAND_OVER_PERIOD`]. A span that is not `now`
+//! else [`daemon_api_contract::HAND_OVER_PERIOD`]. A span that is not `now`
 //! DRAINS the daemon within it (`daemon stop --drain`'s request, its
 //! timeout this one); the draining daemon TELLS each live frontend at once
 //! that it will be stopped then (a `NotifyHolder` command, which the
@@ -61,7 +61,7 @@ use super::{
 use crate::Wiring;
 
 /// The command with the library's global flags.
-type Call<'a> = cli_support::Call<'a, library_application::Flags>;
+type Call<'a> = cli_support::Call<'a, client_args::Flags>;
 
 /// The answer written, or why it was not.
 fn output(written: std::io::Result<()>) -> Result<(), Failure> {
@@ -401,7 +401,7 @@ pub fn run(
             )
         })?,
         None => configured_drain_timeout(&wiring.fs(), wiring.home())
-            .unwrap_or(daemon_application::HAND_OVER_PERIOD),
+            .unwrap_or(daemon_api_contract::HAND_OVER_PERIOD),
     };
     let format = call.format();
     let mut report = Report {

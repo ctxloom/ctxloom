@@ -5,7 +5,8 @@
 use ctxloom_ports::CompanionLoadout::{self, Absent, Loaded, NoLoadout, ProbeFailed};
 
 use crate::fakes::{plain, Mem, Setup, ENVELOPE};
-use crate::{AppError, AssembleRequest, Assembled, Flags, Library, Notice, Outcome};
+use crate::{AppError, AssembleRequest, Assembled, Library, Notice, Outcome};
+use client_args::Flags;
 
 const BUNDLE: &[(&str, &str)] = &[ENVELOPE, ("fragments/own.md", "OWN-BODY\n")];
 
@@ -401,7 +402,7 @@ fn companions_are_assembled_even_when_nothing_else_is_selected() {
 // (the daemon, for the tool itself); `--no-context` carries no index at all.
 #[test]
 fn the_premise_index_is_worded_for_the_surface_its_context_rides() {
-    use crate::RunRequest;
+    use client_args::RunRequest;
     use library::premise::Surface;
     const AGENT: &str = "schema_version: 9\ncompanions:\n  reprise: {}\nagents:\n  dev:\n    engine: claude-code\ndefault_agent: dev\n";
     let companions = only_reprise(Loaded(LOADOUT.to_string()));

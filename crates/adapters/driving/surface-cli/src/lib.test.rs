@@ -219,7 +219,7 @@ mod commands_run {
             explicit_format: Some(format),
             default_format: Format::Json,
             stdout_is_terminal: false,
-            globals: library_application::Flags {
+            globals: client_args::Flags {
                 degraded: false,
                 no_companions: false,
                 config_set: Vec::new(),
@@ -265,7 +265,7 @@ mod commands_run {
             explicit_format: None,
             default_format: Format::Text,
             stdout_is_terminal: false,
-            globals: library_application::Flags {
+            globals: client_args::Flags {
                 degraded: false,
                 no_companions: false,
                 config_set: Vec::new(),
@@ -306,7 +306,7 @@ mod commands_run {
             explicit_format: None,
             default_format: Format::Json,
             stdout_is_terminal: true,
-            globals: library_application::Flags {
+            globals: client_args::Flags {
                 degraded: false,
                 no_companions: false,
                 config_set: Vec::new(),
@@ -498,7 +498,7 @@ mod commands_run {
             explicit_format: Some(format),
             default_format: Format::Json,
             stdout_is_terminal: false,
-            globals: library_application::Flags::default(),
+            globals: client_args::Flags::default(),
         };
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let exit = run(
@@ -658,7 +658,7 @@ mod commands_run {
             explicit_format: Some(Format::Text),
             default_format: Format::Text,
             stdout_is_terminal: false,
-            globals: library_application::Flags {
+            globals: client_args::Flags {
                 degraded: false,
                 no_companions: false,
                 config_set: Vec::new(),

@@ -375,7 +375,7 @@ fn kinds(
 /// A drain's period with no config saying one: the default, five minutes.
 fn unsaid() -> super::Period {
     super::Period {
-        default: daemon_application::HAND_OVER_PERIOD,
+        default: daemon_api_contract::HAND_OVER_PERIOD,
         configured: Box::new(|| None),
     }
 }

@@ -1008,3 +1008,75 @@ fn the_format_a_note_follows_is_the_one_the_command_set() {
     super::note_in(presentation::Format::Text);
     assert_eq!(super::noting_in(), presentation::Format::Text);
 }
+
+// ---------------------------------------------------------------- real-home guard
+//
+// A test that reaches the developer's real ~/.ctxloom writes into their store
+// and talks to their daemon (2026-11-12: 11 fixture sessions seeded into the
+// real store). A test build whose harness declared itself refuses such a home.
+
+fn real_ctxloom_home() -> std::path::PathBuf {
+    os::host()
+        .user_home()
+        .expect("the account has a home")
+        .join(".ctxloom")
+}
+
+fn harnessed(pairs: &[(&str, &str)]) -> process_env::EnvSnapshot {
+    let mut all = vec![(super::HARNESS_VARIABLE, "1")];
+    all.extend_from_slice(pairs);
+    process_env::EnvSnapshot::of(all)
+}
+
+#[test]
+fn test_the_real_ctxloom_home_is_refused_under_a_declared_harness() {
+    let real = real_ctxloom_home();
+    assert_eq!(
+        super::refuse_real_home(&harnessed(&[]), &real),
+        Err(LibError::RealHomeInTest {
+            home: real.display().to_string()
+        })
+    );
+}
+
+#[test]
+fn test_a_home_under_the_real_ctxloom_home_is_refused_under_a_declared_harness() {
+    let under = real_ctxloom_home().join("projects").join("x");
+    assert!(matches!(
+        super::refuse_real_home(&harnessed(&[]), &under),
+        Err(LibError::RealHomeInTest { .. })
+    ));
+}
+
+#[test]
+fn test_a_temporary_home_is_allowed_under_a_declared_harness() {
+    assert_eq!(
+        super::refuse_real_home(&harnessed(&[]), Path::new("/tmp/x/.ctxloom")),
+        Ok(())
+    );
+    // A sibling that merely shares the prefix is not under it.
+    let sibling = format!("{}-other", real_ctxloom_home().display());
+    assert_eq!(
+        super::refuse_real_home(&harnessed(&[]), Path::new(&sibling)),
+        Ok(())
+    );
+}
+
+#[test]
+fn test_the_real_home_is_allowed_when_no_harness_declared_itself() {
+    let none = process_env::EnvSnapshot::of([("HOME", "/tmp")]);
+    assert_eq!(super::refuse_real_home(&none, &real_ctxloom_home()), Ok(()));
+}
+
+#[test]
+fn test_opening_a_wiring_over_the_real_home_is_refused_under_a_declared_harness() {
+    let real = real_ctxloom_home();
+    let env = harnessed(&[("CTXLOOM_HOME", real.to_str().unwrap()), ("HOME", "/tmp")]);
+    let opened = crate::Wiring::new(std::sync::Arc::new(env));
+    assert_eq!(
+        opened.err(),
+        Some(LibError::RealHomeInTest {
+            home: real.display().to_string()
+        })
+    );
+}

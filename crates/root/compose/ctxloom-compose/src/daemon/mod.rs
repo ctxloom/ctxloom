@@ -1286,6 +1286,32 @@ pub fn hook_daemon_serving(env: &Arc<EnvSnapshot>) -> Option<run_ports::Discover
 #[cfg(feature = "test-support")]
 pub const HARNESS_VARIABLE: &str = "CTXLOOM_TEST_HARNESS";
 
+/// Refuse `home` when it is at or under the real account's ctxloom home
+/// (`<passwd home>/.ctxloom`), in a `test-support` build whose harness
+/// declared itself ([`HARNESS_VARIABLE`]): a test that reaches the real home
+/// writes into the developer's store and talks to their daemon. A plain
+/// build never refuses.
+#[cfg(feature = "test-support")]
+pub fn refuse_real_home(env: &EnvSnapshot, home: &Path) -> Result<(), LibError> {
+    if !declared_harness(true, env.non_empty(HARNESS_VARIABLE).map(OsStr::new)) {
+        return Ok(());
+    }
+    match os::host().user_home() {
+        Ok(account) if home.starts_with(account.join(config_files::APP_DIR_NAME)) => {
+            Err(LibError::RealHomeInTest {
+                home: home.display().to_string(),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A plain build has no harness to declare, so nothing is refused.
+#[cfg(not(feature = "test-support"))]
+pub fn refuse_real_home(_: &EnvSnapshot, _: &Path) -> Result<(), LibError> {
+    Ok(())
+}
+
 /// The variable that sets the most a client waits for the daemon, in whole
 /// seconds above zero, read from the environment the wiring carries. Unset
 /// or empty, a command waits [`daemon_api_client::backoff::DEFAULT_WAIT`]

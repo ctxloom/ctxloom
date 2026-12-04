@@ -255,6 +255,7 @@ impl Wiring {
             .ok_or_else(|| LibError::NoHome {
                 variable: env.flavor().home_var().to_string(),
             })?;
+        daemon::refuse_real_home(&env, &home)?;
         let wait = daemon::wait_of(&env)?;
         Ok(Wiring {
             wait,

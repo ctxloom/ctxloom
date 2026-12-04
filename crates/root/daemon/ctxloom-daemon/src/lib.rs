@@ -188,6 +188,7 @@ pub(crate) fn daemon_wiring(env: &Arc<EnvSnapshot>) -> Result<Wiring, Failure> {
             variable: run_ports::HOME_VARIABLE.to_string(),
         })
     })?;
+    ctxloom_compose::daemon::refuse_real_home(env, &home).map_err(failed)?;
     Ok(Wiring::at(Arc::clone(env), home).with_user_home(account_home(env)))
 }
 /// `serve`: this process is the daemon until it exits.

@@ -265,7 +265,7 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
         };
         let Some(runtime) = chosen else {
             report.guidance.push(format!(
-                "no container runtime is reachable, and container runtimes are not enforced yet: an agent declaring {} currently runs on the host, unsandboxed - declare `runtime: {}` to say so plainly",
+                "no container runtime is reachable, so an agent declaring {} is refused rather than started on the host - declare `runtime: {}` for an agent that should run unsandboxed",
                 demanded_words(),
                 Runtime::HOST_WORD
             ));
@@ -276,7 +276,7 @@ impl<R: ContainerRuntimes, B: Backends, C: Companions, U: UserFiles, I: Images>
         if !runtime.reachable {
             report.shared_fs = format!("unprobed: the {} daemon did not answer", runtime.name);
             report.guidance.push(format!(
-                "{} is installed but its daemon did not answer; container runtimes are not enforced yet, so an agent declaring {} currently runs on the host, unsandboxed",
+                "{} is installed but its daemon did not answer, so an agent declaring {} is refused rather than started on the host",
                 runtime.name,
                 demanded_words()
             ));

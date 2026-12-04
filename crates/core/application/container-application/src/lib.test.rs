@@ -456,22 +456,54 @@ fn tooling_with_nothing_declared_has_no_declarations() {
     assert!(!report.instructions.is_empty());
 }
 
-// Nothing enforces a container runtime yet, so the guidance says what is
-// true: such an agent runs on the host, unsandboxed. It claims no refusal.
+// strung-faucet (the check-message half): a container demand IS enforced. A
+// child demanding a container starts through the daemon with no host
+// fallback, so with no runtime the guidance says the agent is refused rather
+// than started on the host (what `isolation-axes-no-runtime` says), never that
+// runtimes are "not enforced yet" or that the agent "runs on the host".
 #[test]
-fn the_guidance_says_container_runtimes_are_not_enforced_and_the_agent_runs_on_the_host() {
+fn the_guidance_says_a_container_demand_is_refused_not_run_on_the_host() {
     let files = Files::default();
     let report = containers(no_machine(), engines(), &files)
         .check(None)
         .unwrap();
     let said = report.guidance.join(" ");
-    assert!(said.contains("not enforced yet"), "{said}");
-    assert!(said.contains("runs on the host, unsandboxed"), "{said}");
-    for false_claim in ["exit 49", "exit 21", "is refused", "never run on the host"] {
-        assert!(!said.contains(false_claim), "{false_claim}: {said}");
+    assert!(
+        said.contains("refused rather than started on the host"),
+        "{said}"
+    );
+    for stale in ["not enforced yet", "runs on the host", "currently runs"] {
+        assert!(!said.contains(stale), "{stale}: {said}");
     }
     for word in Runtime::CONTAINER_WORDS {
         assert!(said.contains(word), "{said}");
+    }
+}
+
+// The same when a runtime is installed and its daemon does not answer.
+#[test]
+fn the_guidance_for_an_unanswering_runtime_says_the_demand_is_refused() {
+    let files = Files::default();
+    let silent = Machine {
+        markers: Vec::new(),
+        runtimes: vec![RuntimeFacts {
+            name: "beta".to_string(),
+            reachable: false,
+        }],
+        rootless: None,
+    };
+    let report = containers(silent, engines(), &files).check(None).unwrap();
+    let said = report.guidance.join(" ");
+    assert!(
+        said.contains("beta is installed but its daemon did not answer"),
+        "{said}"
+    );
+    assert!(
+        said.contains("refused rather than started on the host"),
+        "{said}"
+    );
+    for stale in ["not enforced yet", "runs on the host"] {
+        assert!(!said.contains(stale), "{stale}: {said}");
     }
 }
 

@@ -949,6 +949,11 @@ pub struct Skipped {
     pub session: String,
     /// Why the session id names no stream.
     pub why: String,
+    /// What became of its checkout: the run is ended, so it is let go like a
+    /// swept run's.
+    pub released: Released,
+    /// What became of the containers it left.
+    pub container: isolation_ports::ContainerReleased,
 }
 
 /// What a sweep did: the runs it followed up, and the ones it could only end.
@@ -1022,11 +1027,25 @@ impl<E: Edge> Reaper<E> {
             };
             match self.orphaned(&lost).await? {
                 None => {}
-                Some(Followed::Skipped(why)) => skipped.push(Skipped {
-                    run: run.run.clone(),
-                    session: run.session.clone(),
-                    why,
-                }),
+                Some(Followed::Skipped { why, workspace }) => {
+                    let released = self.released(Swept {
+                        run: run.run.clone(),
+                        session: run.session.clone(),
+                        incarnation: run.incarnation,
+                        started: run.started,
+                        project_dir: run.project_dir.clone(),
+                        workspace,
+                        released: Released::Nothing,
+                        container: isolation_ports::ContainerReleased::Nothing,
+                    });
+                    skipped.push(Skipped {
+                        run: run.run.clone(),
+                        session: run.session.clone(),
+                        why,
+                        released: released.released,
+                        container: released.container,
+                    });
+                }
                 Some(Followed::Swept(workspace)) => swept.push(self.released(Swept {
                     run: run.run.clone(),
                     session: run.session.clone(),
@@ -1109,19 +1128,22 @@ impl<E: Edge> Reaper<E> {
             };
             ended.map_err(failed)?;
         }
+        let workspace = state
+            .runner_started
+            .as_ref()
+            .map(|started| started.workspace.clone())
+            .unwrap_or_default();
         if let Err(invalid) = session {
-            return Ok(Some(Followed::Skipped(invalid.to_string())));
+            return Ok(Some(Followed::Skipped {
+                why: invalid.to_string(),
+                workspace,
+            }));
         }
         self.facts
             .incarnation_ended(lost.session, lost.incarnation, ORPHANED)
             .await
             .map_err(failed)?;
-        Ok(Some(Followed::Swept(
-            state
-                .runner_started
-                .map(|started| started.workspace)
-                .unwrap_or_default(),
-        )))
+        Ok(Some(Followed::Swept(workspace)))
     }
 
     /// Each turn `state` holds open, ended failed for runner loss, keyed as
@@ -1160,8 +1182,9 @@ impl<E: Edge> Reaper<E> {
 enum Followed {
     /// Followed up whole: the run's workspace, as its runner started it.
     Swept(String),
-    /// Ended, but its session id names no stream; why.
-    Skipped(String),
+    /// Ended, but its session id names no stream: why, and the workspace its
+    /// runner started in (released all the same).
+    Skipped { why: String, workspace: String },
 }
 
 /// What a turn its run's host lost is failed with.

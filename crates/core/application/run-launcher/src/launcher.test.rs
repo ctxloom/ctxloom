@@ -1411,6 +1411,52 @@ async fn a_bad_session_id_lost_run_comes_back_skipped() {
     assert!(!reaped.skipped[0].why.is_empty());
 }
 
+// A skipped run is ENDED, so what it held is let go like a swept run's: its
+// checkout through the reaper's releases (told where it worked) and its
+// containers through the container leg (by its run). Owner ruling 2026-12-04.
+#[tokio::test]
+async fn a_skipped_runs_checkout_and_container_are_released() {
+    let edge = Arc::new(TestEdge::new());
+    let lost = a_bad_id_run_then_a_good_one(&edge).await;
+    let left = crate::Released::Left {
+        path: "/work/proj".to_string(),
+        why: "it holds work".to_string(),
+    };
+    let releases = Arc::new(Releasing(std::sync::Mutex::default(), left.clone()));
+    let legs = Arc::new(RemovesContainers(
+        std::sync::Mutex::default(),
+        isolation_ports::ContainerReleased::Removed,
+    ));
+    let reaped = reaper(&edge)
+        .releasing(Arc::clone(&releases) as Arc<dyn crate::Releases>)
+        .removing(Arc::clone(&legs) as Arc<dyn isolation_ports::ContainerReleases>)
+        .reap(&lost)
+        .await
+        .unwrap();
+    assert_eq!(reaped.skipped.len(), 1, "one run skipped: {reaped:?}");
+    assert_eq!(reaped.skipped[0].released, left);
+    assert_eq!(
+        reaped.skipped[0].container,
+        isolation_ports::ContainerReleased::Removed
+    );
+    let bad_run = uuid::Uuid::from_slice(&lost[0].run.value)
+        .unwrap()
+        .hyphenated()
+        .to_string();
+    assert!(
+        releases
+            .0
+            .lock()
+            .unwrap()
+            .contains(&(lost[0].project_dir.clone(), "/work/proj".to_string())),
+        "the skipped run's checkout was asked to be released"
+    );
+    assert!(
+        legs.0.lock().unwrap().contains(&bad_run),
+        "the skipped run's container was asked to be released"
+    );
+}
+
 // Ruling 95: a STARTED run whose holder is proven gone is ended
 // `RecordRunnerLost`, for runner loss, and its incarnation closed.
 #[tokio::test]

@@ -354,11 +354,7 @@ fn tail_of(stderr: &str) -> String {
     if kept.len() <= STDERR_TAIL_BYTES {
         return kept;
     }
-    let mut start = kept.len() - STDERR_TAIL_BYTES;
-    while !kept.is_char_boundary(start) {
-        start += 1;
-    }
-    kept[start..].to_string()
+    kept[kept.ceil_char_boundary(kept.len() - STDERR_TAIL_BYTES)..].to_string()
 }
 
 /// A duration the runtimes read: digits and one unit of `h m s`, repeated

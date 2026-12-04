@@ -230,11 +230,7 @@ pub fn run_text(session: &str, incarnation: u32) -> String {
 
 /// `prompt` cut to [`TITLE_EXCERPT_BYTES`], never splitting a character.
 fn excerpt(prompt: &str) -> String {
-    let mut end = prompt.len().min(TITLE_EXCERPT_BYTES);
-    while !prompt.is_char_boundary(end) {
-        end -= 1;
-    }
-    prompt[..end].to_string()
+    prompt[..prompt.floor_char_boundary(TITLE_EXCERPT_BYTES)].to_string()
 }
 
 impl Board {

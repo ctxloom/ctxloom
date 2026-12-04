@@ -106,11 +106,7 @@ pub struct Bounded {
 
 /// `text` cut to its first [`EXCERPT_BYTES`], on a character's boundary.
 fn cut(text: &str) -> &str {
-    let mut end = text.len().min(EXCERPT_BYTES);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
+    &text[..text.floor_char_boundary(EXCERPT_BYTES)]
 }
 
 /// `text` as free text is journaled: masked (a block that looks like a random

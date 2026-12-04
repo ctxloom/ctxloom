@@ -450,13 +450,36 @@ async fn a_daemon_gone_before_it_is_asked_is_a_failed_call() {
     assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
 }
 
-// A session's call of an OLDER version, or of the same version built
-// otherwise, never stops the daemon (no ping-pong between two binaries):
-// it is refused, typed, and the daemon asked nothing.
+// A session's call of an OLDER version meeting a NEWER daemon (an MCP server
+// that kept running across a reinstall and restart) keeps working: the
+// daemon is used as it is, never asked to stop, never asked anything.
 #[tokio::test]
-async fn a_sessions_call_not_newer_than_the_daemon_asks_it_nothing() {
+async fn an_older_sessions_call_uses_a_newer_daemon_and_asks_it_nothing() {
+    for busy in [false, true] {
+        let daemon = Daemon {
+            hosted: if busy {
+                vec!["brisk-copper-moth"]
+            } else {
+                vec![]
+            },
+            ..Daemon::default()
+        };
+        assert_eq!(
+            reconcile_session(&daemon, OLD, NEW).await,
+            Ok(Reconciled::Permitted),
+            "busy: {busy}"
+        );
+        assert!(daemon.asked.lock().unwrap().is_empty(), "busy: {busy}");
+    }
+}
+
+// A session's call of the same version built otherwise (or of no stamp's
+// shape) is no older than the daemon: it never stops the daemon (no
+// ping-pong between two binaries) and is not permitted either, but refused,
+// typed, the daemon asked nothing.
+#[tokio::test]
+async fn a_sessions_call_not_older_than_the_daemon_asks_it_nothing() {
     for (own, daemon_stamp) in [
-        (OLD, NEW),
         ("v0.2.0-aaaaaaa", "v0.2.0-bbbbbbb"),
         ("v0.2.0-aaaaaaa-20261114T101010", "v0.2.0-aaaaaaa"),
         ("v0.2.0", "v0.2.0-aaaaaaa"),

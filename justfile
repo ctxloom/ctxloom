@@ -208,21 +208,19 @@ _extract-plain-binary log rc:
 # inherited from an older install never wins. Its hooks call `ctxloom`,
 # the running binary's file name (ruling 163), which leads the engine's PATH.
 # Idempotent: a file already as it should be is left alone and said so. One
-# line per action. One ctxloom version runs at a time (owner, OD-62): before
-# a changed binary replaces the installed one, the NEW binary asks every
-# running ctxloom of the home to stop, `ctxloom shutdown [when]` (the daemon
-# drained within `when`, else the home config's `daemon.drain_timeout`,
-# else five minutes; then each live TUI frontend and the daemon asked the
-# plain stop): `just install` drains, `just install now` stops everything at
-# once. What will not stop is said, and the install goes on. Shutdown
-# delivers the home's holds first (owner ruling 2026-11-16, "flush before
-# install"): one it could not deliver is a decline, and the installed
-# binary is NOT replaced (scripts/install-shutdown.sh, its self-test in
+# line per action. One ctxloom version runs at a time (owner, OD-62): the
+# changed binary is put BESIDE the installed one, the NEW binary stops the
+# home's daemon with a PLAIN `ctxloom daemon stop` (it ends nothing the daemon
+# hosts and leaves every frontend, a live session, running: the next daemon
+# adopts their leases), the old daemon's process is confirmed exited, and
+# only then is the new binary renamed into place (atomic). A daemon that
+# hosts children is not stopped: the install is refused, naming them, and the
+# installed binary stays (scripts/install-shutdown.sh, its self-test in
 # `just selftest`).
 [group('install')]
-[doc("Build the purge-flavour binary and install it as ~/.local/bin/ctxloom (home ~/.ctxloom): install [when], when a duration or now")]
+[doc("Build the purge-flavour binary and install it as ~/.local/bin/ctxloom (home ~/.ctxloom)")]
 [no-exit-message]
-install when="":
+install:
     #!/usr/bin/env bash
     set -euo pipefail
     "{{TOP}}/scripts/install-guard.sh"
@@ -244,12 +242,15 @@ install when="":
     if cmp -s "$built" "$program"; then
         echo "ok   unchanged $program"
     else
-        # Every running ctxloom of the home asked to stop first, by the new
-        # binary (an older one may know no `shutdown`); a decline (held
-        # facts no daemon took) leaves the installed binary as it is.
-        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$HOME/.ctxloom" {{quote(when)}}
-        # Beside it, then renamed over it: a running ctxloom keeps its file.
+        # Beside it first; then the daemon is stopped by the new binary
+        # (refused, the installed binary kept, while it hosts children), its
+        # process confirmed exited; then renamed over it: a running ctxloom
+        # keeps its file.
         install -m 0755 "$built" "$program.new"
+        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$HOME/.ctxloom" || {
+            rm -f "$program.new"
+            exit 1
+        }
         mv -f "$program.new" "$program"
         echo "ok   installed $program"
     fi
@@ -285,9 +286,9 @@ install when="":
 # no USERPROFILE (`just install` and `just build` hold the same build to them
 # on unix). Unverified: written without a Windows machine to run it on.
 [group('install')]
-[doc("On Windows (Git Bash): install ctxloom.exe in %LOCALAPPDATA%\\Programs\\ctxloom, CTXLOOM_HOME a user variable: install-windows [when]")]
+[doc("On Windows (Git Bash): install ctxloom.exe in %LOCALAPPDATA%\\Programs\\ctxloom, CTXLOOM_HOME a user variable")]
 [no-exit-message]
-install-windows when="":
+install-windows:
     #!/usr/bin/env bash
     set -euo pipefail
     "{{TOP}}/scripts/install-guard.sh"
@@ -311,13 +312,17 @@ install-windows when="":
     if cmp -s "$built" "$program"; then
         echo "ok   unchanged $program"
     else
-        # Every running ctxloom of the home asked to stop first, by the new
-        # binary, as `just install` does (OD-62), and not replaced on a
-        # decline.
-        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$USERPROFILE\\.ctxloom" {{quote(when)}}
+        # Beside it first; the daemon stopped by the new binary and its
+        # process confirmed exited, as `just install` does (OD-62), the
+        # installed file kept on a refusal; then the old exe moved aside (a
+        # running exe can be renamed, not overwritten) and the new renamed in.
+        cp "$built" "$program.new"
+        "{{TOP}}/scripts/install-shutdown.sh" "$built" "$USERPROFILE\\.ctxloom" || {
+            rm -f "$program.new"
+            exit 1
+        }
         rm -f "$program.old" 2>/dev/null || true
         [ -e "$program" ] && mv -f "$program" "$program.old"
-        cp "$built" "$program.new"
         mv -f "$program.new" "$program"
         rm -f "$program.old" 2>/dev/null || true
         echo "ok   installed $program"

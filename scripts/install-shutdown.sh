@@ -1,32 +1,60 @@
 #!/usr/bin/env bash
-# Before `just install` or `install-windows` replaces the installed binary
-# (OD-62: one ctxloom version runs at a time), the NEW binary asks every
-# running ctxloom of the home to stop: `ctxloom shutdown [when]`, its stdout
-# said as `ok   shutdown: ...` lines, its stderr (an error and its fix) as
-# it is.
+# Before `just install` or `install-windows` renames the new binary over the
+# installed one (OD-62: one ctxloom version runs at a time), the NEW binary
+# stops the home's daemon with a PLAIN `ctxloom daemon stop`, and this script
+# confirms the old daemon PROCESS exited before it reports success.
 #
-# Owner ruling 2026-11-16 ("flush before install"): shutdown delivers the
-# home's holds through the daemon, or confirms they are empty, and a hold it
-# could not deliver is a decline; the binary is then NOT replaced (a hold
-# an older binary wrote carries type URLs a newer daemon may not know; the
-# accepted cost, a stuck hold blocks an install).
+# A plain stop never ends what the daemon hosts, and it leaves every
+# frontend (a user's live terminal session) running: the next daemon adopts
+# their leases. So an install never stops a session, and a daemon that hosts
+# children is not stopped at all: the install is refused, naming them, and
+# the installed binary stays.
 #
-#   exit 0: install. Everything stopped (shutdown's 0), or something still
-#           runs (any other code, say 32): said, and the install goes on;
-#   exit 1: do not install. Shutdown declined (48-63): held facts no daemon
-#           took, or a time that is no span; said with a FAIL line.
+#   exit 0: install. No daemon served, or it stopped and its process exited;
+#   exit 1: do not install. The daemon hosts children, could not be asked,
+#           or its process outlived the stop; said with a FAIL line.
 #
-# Usage: install-shutdown.sh <built binary> <ctxloom home> [when]
+# Usage: install-shutdown.sh <built binary> <ctxloom home>
+# INSTALL_STOP_WAIT: seconds to wait for the process to exit (default 60).
 set -uo pipefail
-built=$1 home=$2 when=${3:-}
-CTXLOOM_HOME="$home" "$built" shutdown ${when:+"$when"} --format text | sed 's/^/ok   shutdown: /'
+built=$1 home=$2
+wait_seconds=${INSTALL_STOP_WAIT:-60}
+ctxloom() { CTXLOOM_HOME="$home" "$built" "$@"; }
+
+# Whether process `$1` runs (a Windows pid, under Git Bash, is the OS's, not
+# the shell's).
+runs() {
+    case "$(uname -s)" in
+        MINGW* | MSYS* | CYGWIN*) tasklist //FI "PID eq $1" //NH 2>/dev/null | grep -q "[[:space:]]$1[[:space:]]" ;;
+        *) kill -0 "$1" 2>/dev/null ;;
+    esac
+}
+
+status=$(ctxloom daemon status --format json) || {
+    echo "FAIL install: \`ctxloom daemon status\` failed (said above); the installed binary is not replaced" >&2
+    exit 1
+}
+pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' <<< "$status" | head -n 1)
+if [ -z "$pid" ]; then
+    echo "ok   no ctxloom daemon is serving"
+    exit 0
+fi
+
+ctxloom daemon stop --format text | sed 's/^/ok   daemon stop: /'
 rc=${PIPESTATUS[0]}
-case "$rc" in
-    0) echo "ok   nothing of ctxloom runs" ;;
-    4[89]|5[0-9]|6[0-3])
-        echo "FAIL install: \`ctxloom shutdown\` declined (said above, with its fix); the installed binary is not replaced" >&2
-        echo "  fix: deliver what is held (\`ctxloom doctor\` names it), or give a time that is a span, then install again" >&2
-        exit 1
-        ;;
-    *) echo "note some of ctxloom still runs (said above); installing anyway" ;;
-esac
+if [ "$rc" != 0 ]; then
+    echo "FAIL install: the ctxloom daemon (pid $pid) was not stopped (exit $rc, said above); the installed binary is not replaced" >&2
+    echo "  fix: a daemon that hosts children is never stopped by an install: end or hand over what it hosts (\`ctxloom daemon status\` names it), then install again" >&2
+    exit 1
+fi
+
+for ((waited = 0; waited < wait_seconds; waited++)); do
+    runs "$pid" || {
+        echo "ok   the old ctxloom daemon (pid $pid) exited"
+        exit 0
+    }
+    sleep 1
+done
+echo "FAIL install: the old ctxloom daemon (pid $pid) was asked to stop but still runs after ${wait_seconds}s; the installed binary is not replaced" >&2
+echo "  fix: look at its log (\`ctxloom daemon status\`), stop it, then install again" >&2
+exit 1

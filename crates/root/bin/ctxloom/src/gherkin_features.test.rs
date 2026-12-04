@@ -273,10 +273,7 @@ fn failures_file(failures: &[Failure]) -> String {
         .map(|failed| {
             let mut message = failed.message.clone();
             if message.len() > FAILURE_MESSAGE_MAX {
-                let mut cut = FAILURE_MESSAGE_MAX;
-                while !message.is_char_boundary(cut) {
-                    cut -= 1;
-                }
+                let cut = message.floor_char_boundary(FAILURE_MESSAGE_MAX);
                 let more = message.len() - cut;
                 message.truncate(cut);
                 message.push_str(&format!(" [+{more} bytes]"));

@@ -1444,3 +1444,13 @@ fn a_run_that_ended_with_its_answer_is_not_lost() {
         .unwrap();
     assert!(board.titles_owed(NOW).is_empty());
 }
+
+#[test]
+fn the_excerpt_never_splits_a_character_at_the_bound() {
+    // One ASCII byte shifts every two-byte character, so the bound falls
+    // inside one.
+    let long = format!("a{}", "\u{e9}".repeat(crate::TITLE_EXCERPT_BYTES));
+    let cut = crate::excerpt(&long);
+    assert_eq!(cut.len(), crate::TITLE_EXCERPT_BYTES - 1);
+    assert!(cut.starts_with("a\u{e9}"));
+}

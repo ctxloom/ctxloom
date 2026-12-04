@@ -106,21 +106,6 @@ pub fn serve(env: &Arc<EnvSnapshot>, stamp: &str, pace: Pace) -> Result<Exit, Fa
     be_the_daemon(&wiring, env, stamp, &files, pace)
 }
 
-/// A project's store from before the one store (T17, S48), as the daemon's
-/// resolution of the project refuses it: nothing is read from it or imported.
-pub(crate) struct LegacyStores {
-    pub(crate) stores: ctxloom_store_sqlite::Stores,
-}
-
-impl daemon_api::LegacyStores for LegacyStores {
-    fn held(&self, project_id: &str) -> Option<String> {
-        match self.stores.refuse_per_project(project_id) {
-            Err(ctxloom_store_sqlite::StoreOpenError::PerProjectStore { path }) => Some(path),
-            _ => None,
-        }
-    }
-}
-
 /// The engines the daemon hosts a child on (T18), each its `Engine` beside
 /// its `ChildEngine`, by name: claude, then opencode (its ACP child). The
 /// launcher resolves a child's engine here, never by naming an adapter.

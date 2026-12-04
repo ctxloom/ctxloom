@@ -149,8 +149,8 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Then the command succeeds
       And the skill "review" is the one directory "skills/review" of the bundle "demo", holding its ".meta.yaml"
 
-    Scenario Outline: A bundle whose metadata is in the old layout is refused, naming the git mv that moves it
-      # new: step 10 D15, T27's hard migrate: refused with a fix, never read or moved by ctxloom.
+    Scenario Outline: A bundle with metadata beside an item is refused as any unexplained file is, and the file is left
+      # new: the old layout (step 10 D15, T27) has no diagnosis of its own; the bundle is unreadable, never read or moved by ctxloom.
       Given an initialized ctxloom project
       And a bundle "demo" exists
       And the project already has the file ".ctxloom/content/bundles/v2/demo/<old>":
@@ -158,15 +158,15 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
         description: in the old place
         """
       When I run "ctxloom bundle show demo"
-      Then the command exits with code 48
-      And the refusal is "library-sidecar-old-layout"
-      And the output contains "git mv .ctxloom/content/bundles/v2/demo/<old> .ctxloom/content/bundles/v2/demo/<new>"
+      Then the command fails
+      And the output contains "bundle unreadable: demo"
+      And the output does not contain "git mv"
       And the file ".ctxloom/content/bundles/v2/demo/<old>" exists
 
       Examples:
-        | old                      | new                      |
-        | skills/.review.meta.yaml | skills/review/.meta.yaml |
-        | mcp/.tools.meta.yaml     | mcp/tools.yaml           |
+        | old                      |
+        | skills/.review.meta.yaml |
+        | mcp/.tools.meta.yaml     |
 
   Rule: A write is applied only to what it was planned against
 

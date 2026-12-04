@@ -844,13 +844,3 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       And the output reports "sessions[0].name" containing "/sessions/amber-swift-owl"
       And the output does not contain "brisk-copper-moth"
       And both sessions are in the one store under ctxloom's home, and no project has a store of its own
-
-    Scenario: A store of one project's own, from before, is refused with the fix to remove it
-      # new: no import of the per-project stores.
-      Given an initialized ctxloom project
-      And the project has a store of its own from before the one store
-      When I run "ctxloom session list --ended"
-      Then the command exits with code 48
-      And the output contains "projects/"
-      And the output contains "remove"
-      And nothing was imported from it

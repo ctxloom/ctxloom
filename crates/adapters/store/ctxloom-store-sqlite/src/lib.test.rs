@@ -113,7 +113,6 @@ async fn test_every_project_is_served_by_the_one_store() {
             .is_some()
     );
     stores.close().await.unwrap();
-    assert!(!fs.exists(&per_project("jolly-mute-magma")).unwrap());
     assert!(
         fs.exists(Path::new("/home/u/.ctxloom/projects/jolly-mute-magma"))
             .unwrap(),
@@ -234,88 +233,7 @@ async fn test_the_port_places_the_store_under_the_home_not_by_the_projects_store
     assert!(!fs.exists(Path::new("/elsewhere")).unwrap());
 }
 
-// ------------------------------------------------ a store of one project's own, from before (T17)
-//
-// S48: a project that still has `~/.ctxloom/projects/<id>/ctxloom.db` is
-// refused, its fix naming the file to remove; nothing is imported from it,
-// and it is left exactly as it was.
-
-/// Where `project`'s own store was, before the one store.
-fn per_project(project: &str) -> std::path::PathBuf {
-    Path::new(&at("/home/u/.ctxloom/projects"))
-        .join(project)
-        .join("ctxloom.db")
-}
-
-fn old_store(fs: &Rooted, project: &str) -> Vec<u8> {
-    let path = per_project(project);
-    fs.create_dir_all(path.parent().unwrap(), Mode::from_bits(0o755))
-        .unwrap();
-    fs.write_atomic(
-        &path,
-        b"an old store",
-        file_system::Perms::Exact(Mode::from_bits(0o644)),
-    )
-    .unwrap();
-    fs.read(&path).unwrap()
-}
-
-#[test]
-fn test_a_per_project_store_is_found_where_it_was_and_named_in_the_refusal() {
-    let fs = Arc::new(Rooted::temp().unwrap());
-    let before = old_store(&fs, "jolly-mute-magma");
-    let stores = Stores::new(fs.clone(), at("/home/u/.ctxloom"));
-    let error = stores
-        .refuse_per_project("jolly-mute-magma")
-        .expect_err("refused");
-    assert!(matches!(error, StoreOpenError::PerProjectStore { .. }));
-    assert_eq!(error.code(), "ctxloom-store-sqlite-per-project-store");
-    let shown = format!("{:?}", error.args());
-    assert!(
-        shown.contains(&format!(
-            "{:?}",
-            at("/home/u/.ctxloom/projects/jolly-mute-magma/ctxloom.db")
-        )),
-        "{shown}"
-    );
-    assert!(stores.refuse_per_project("brisk-tall-oak").is_ok());
-    assert_eq!(fs.read(&per_project("jolly-mute-magma")).unwrap(), before);
-}
-
-#[tokio::test]
-async fn test_the_port_refuses_a_project_with_a_store_of_its_own_and_makes_nothing() {
-    let fs = Arc::new(Rooted::temp().unwrap());
-    let before = old_store(&fs, "jolly-mute-magma");
-    let mut stores = super::SqliteStores::new(fs.clone(), at("/home/u/.ctxloom"));
-    let wanted = project("jolly-mute-magma");
-    for error in [
-        ProjectStores::open(&mut stores, &wanted).await.err(),
-        ProjectStores::open_existing(&mut stores, &wanted)
-            .await
-            .err(),
-    ] {
-        let Some(StoreError::Unavailable(cause)) = error else {
-            panic!("not refused: {error:?}");
-        };
-        assert_eq!(cause.code, "ctxloom-store-sqlite-per-project-store");
-        assert_eq!(
-            cause.args,
-            [(
-                "path",
-                PortArg::Str(per_project("jolly-mute-magma").display().to_string())
-            )]
-        );
-    }
-    assert!(!fs.exists(Path::new(DB)).unwrap(), "the one store not made");
-    assert_eq!(fs.read(&per_project("jolly-mute-magma")).unwrap(), before);
-    // Another project, with none of its own, is served.
-    ProjectStores::open(&mut stores, &project("brisk-tall-oak"))
-        .await
-        .unwrap();
-    stores.close().await.unwrap();
-}
-
-/// An unsafe id names no per-project path: refused as before.
+/// An unsafe id names no path: refused with a coded diagnostic.
 #[test]
 fn test_an_unsafe_project_id_is_refused_with_a_coded_diagnostic() {
     let stores = Stores::new(Arc::new(Rooted::temp().unwrap()), at("/h/.ctxloom"));
@@ -329,7 +247,7 @@ fn test_an_unsafe_project_id_is_refused_with_a_coded_diagnostic() {
         ("a\0b", "project-dir-id-nul"),
     ];
     for (id, code) in cases {
-        let error = stores.refuse_per_project(id).expect_err(id);
+        let error = stores.check_project(id).expect_err(id);
         assert_eq!(error.code(), code, "{id:?}");
         assert!(matches!(error, StoreOpenError::UnsafeProject(_)), "{id:?}");
     }
@@ -676,7 +594,6 @@ fn test_the_samples_carry_this_crates_errors_and_the_openers() {
         .map(|sample| sample.code().to_string())
         .collect();
     for code in [
-        "ctxloom-store-sqlite-per-project-store",
         "ctxloom-store-sqlite-project-dir-unmade",
         "sqlite-store-opener-predates-embedded",
     ] {

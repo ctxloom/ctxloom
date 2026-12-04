@@ -72,7 +72,6 @@ mod infrastructure;
 mod init;
 mod init_setup;
 mod keys;
-mod legacy_stores;
 mod library_reads;
 pub mod library_writes;
 mod projection_behind;
@@ -107,7 +106,6 @@ pub use foreign::{ForeignAnswer, ForeignAsk, ForeignPlanned, ForeignPlans, Forei
 pub use hand_off::{FatalFinding, HandOffContent, HandingOff, LaunchPlans, Planned};
 pub use hand_over::HandingOver;
 pub use keys::Keys;
-pub use legacy_stores::LegacyStores;
 pub use library_api::premise::{render_premise_index, Shown};
 pub use library_reads::{Libraries, LibraryRequest};
 pub use projection_behind::ProjectionBehind;

@@ -6,29 +6,8 @@
 
 use super::*;
 use crate::testdata::{code_quality, files};
-use coded_diagnostic::Diagnostic;
 
 presentation::english_for!(&[crate::EN_US.1]);
-
-/// The `<code>-fix` text of `error`, rendered from the catalog.
-fn fix_of(error: &BundleError) -> String {
-    #[derive(Debug)]
-    struct Fix<'a>(&'a BundleError, String);
-    impl std::fmt::Display for Fix<'_> {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str(&self.1)
-        }
-    }
-    impl Diagnostic for Fix<'_> {
-        fn code(&self) -> &str {
-            &self.1
-        }
-        fn args(&self) -> Vec<(&str, coded_diagnostic::Arg)> {
-            self.0.args()
-        }
-    }
-    Fix(error, format!("{}-fix", error.code())).english()
-}
 
 fn read(files: &Files) -> Bundle {
     read_tree("code-quality", files).unwrap_or_else(|e| panic!("{}", e.english()))
@@ -547,121 +526,37 @@ fn test_a_blank_skill_meta_is_the_empty_document() {
     assert!(skill.tags.is_empty() && skill.files.iter().all(|f| !f.executable));
 }
 
-// owner T27 (D15, QUESTIONS 2(a)): a bundle whose metadata is still beside
-// the item (`skills/.<n>.meta.yaml`, `mcp/.<n>.meta.yaml`) is refused whole,
-// naming where it is and where it belongs, never read or moved; with its
-// package or server there or not.
+// The old metadata layout is no diagnosis of its own: a sidecar beside an item
+// (`skills/.<n>.meta.yaml`, `mcp/.<n>.meta.yaml`) is a file no kind explains,
+// and the bundle is refused for it as for any other, never read or moved.
 #[test]
-fn test_metadata_in_the_old_layout_refuses_the_bundle_naming_where_it_belongs() {
-    for (old, new, kind, drop) in [
-        (
-            "skills/.code-reviewer.meta.yaml",
-            "skills/code-reviewer/.meta.yaml",
-            "skill",
-            None,
-        ),
-        (
-            "skills/.gone.meta.yaml",
-            "skills/gone/.meta.yaml",
-            "skill",
-            None,
-        ),
-        ("mcp/.postgres.meta.yaml", "mcp/postgres.yaml", "mcp", None),
-        (
-            "mcp/.postgres.meta.yaml",
-            "mcp/postgres.yaml",
-            "mcp",
-            Some("mcp/postgres.yaml"),
-        ),
-    ] {
-        let mut tree = code_quality();
-        if let Some(path) = drop {
-            tree.remove(path);
-        }
-        tree.insert(old.to_string(), b"notes: in the old place\n".to_vec());
-        let refused = read_tree("code-quality", &tree).unwrap_err();
-        assert_eq!(
-            refused,
-            BundleError::OldLayout {
-                bundle: "code-quality".to_string(),
-                kind: kind.to_string(),
-                old: old.to_string(),
-                new: new.to_string(),
-                remote: String::new(),
-            },
-            "{old}"
-        );
-        assert_eq!(refused.code(), "library-sidecar-old-layout");
-    }
-}
-
-// owner T27: the refusal names the paths as the person reaches them (from
-// the project's root), and for an installed bundle the remote to migrate.
-#[test]
-fn test_an_old_layout_refusal_is_located_below_its_bundle_and_names_an_installed_ones_remote() {
-    let refused = BundleError::OldLayout {
-        bundle: "demo".to_string(),
-        kind: "skill".to_string(),
-        old: "skills/.r.meta.yaml".to_string(),
-        new: "skills/r/.meta.yaml".to_string(),
-        remote: String::new(),
-    };
+fn test_a_sidecar_beside_an_item_refuses_the_bundle_as_any_unexplained_file() {
+    let mut tree = code_quality();
+    tree.insert(
+        "skills/.code-reviewer.meta.yaml".to_string(),
+        b"notes: beside the item\n".to_vec(),
+    );
+    let refused = read_tree("code-quality", &tree).unwrap_err();
     assert_eq!(
-        refused
-            .clone()
-            .located(".ctxloom/content/bundles/v2/demo", ""),
-        BundleError::OldLayout {
-            bundle: "demo".to_string(),
-            kind: "skill".to_string(),
-            old: ".ctxloom/content/bundles/v2/demo/skills/.r.meta.yaml".to_string(),
-            new: ".ctxloom/content/bundles/v2/demo/skills/r/.meta.yaml".to_string(),
-            remote: String::new(),
+        refused,
+        BundleError::Unclaimed {
+            bundle: "code-quality".to_string(),
+            path: "skills/.code-reviewer.meta.yaml".to_string(),
         }
     );
-    assert_eq!(
-        refused.clone().located(r"C:\p\.ctxloom\b", ""),
-        BundleError::OldLayout {
-            bundle: "demo".to_string(),
-            kind: "skill".to_string(),
-            old: r"C:\p\.ctxloom\b\skills\.r.meta.yaml".to_string(),
-            new: r"C:\p\.ctxloom\b\skills\r\.meta.yaml".to_string(),
-            remote: String::new(),
-        },
-        "spelled as the directory is"
+    let mut tree = code_quality();
+    tree.insert(
+        "mcp/.postgres.meta.yaml".to_string(),
+        b"notes: beside the item\n".to_vec(),
     );
-    // A relative directory is spelled as it is typed from the project's
-    // root, with `/`, whatever the host joined it with (CI on Windows,
-    // 2026-11-19: `.ctxloom\content\...\demo/skills/...`, half and half).
+    let refused = read_tree("code-quality", &tree).unwrap_err();
     assert_eq!(
-        refused
-            .clone()
-            .located(r".ctxloom\content\bundles\v2\demo", ""),
-        BundleError::OldLayout {
-            bundle: "demo".to_string(),
-            kind: "skill".to_string(),
-            old: ".ctxloom/content/bundles/v2/demo/skills/.r.meta.yaml".to_string(),
-            new: ".ctxloom/content/bundles/v2/demo/skills/r/.meta.yaml".to_string(),
-            remote: String::new(),
-        },
-        "a relative directory, with `/`"
-    );
-    let installed = refused.located("/c/b", "https://git.example/x.git");
-    let said = installed.english();
-    assert!(said.contains("/c/b/skills/.r.meta.yaml"), "{said}");
-    let fix = fix_of(&installed);
-    assert!(fix.contains("https://git.example/x.git"), "{fix}");
-    assert!(!fix.contains("git mv"), "{fix}");
-    // A project bundle's fix is the move itself.
-    let local = BundleError::OldLayout {
-        bundle: "demo".to_string(),
-        kind: "skill".to_string(),
-        old: "a/skills/.r.meta.yaml".to_string(),
-        new: "a/skills/r/.meta.yaml".to_string(),
-        remote: String::new(),
-    };
-    assert_eq!(
-        fix_of(&local),
-        "git mv a/skills/.r.meta.yaml a/skills/r/.meta.yaml"
+        refused,
+        BundleError::UnexplainedMeta {
+            kind: "mcp".to_string(),
+            item: "postgres".to_string(),
+            path: "mcp/.postgres.meta.yaml".to_string(),
+        }
     );
 }
 

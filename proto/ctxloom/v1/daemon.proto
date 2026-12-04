@@ -2973,15 +2973,6 @@ message ProjectUnknown {
   string cwd = 1;
 }
 
-// A per-project store from before the one store (T17): refused, its fix
-// naming the file to remove; nothing is imported.
-message PerProjectStore {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  // The old store's file, to remove.
-  string path = 1;
-}
-
 // A resource name that is not one (`projects/{p}` or
 // `projects/{p}/sessions/{s}`, each segment a harp); `reason` is `shape`
 // or the harp grammar's.

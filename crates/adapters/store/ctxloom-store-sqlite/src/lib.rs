@@ -17,10 +17,6 @@
 //!   On Windows the seam sets no mode (ruling M8: the profile's ACL holds
 //!   it). A mode that cannot be set fails the open ([`OpenError::Restrict`]),
 //!   the store closed.
-//! - A project that still has a store of its OWN, from before the one store
-//!   (`<home>/projects/<id>/ctxloom.db`), is refused
-//!   ([`StoreOpenError::PerProjectStore`], owner T17 and S48): nothing is
-//!   imported from it, and its fix names the file to remove.
 //! - A store is closed, never dropped, where its file matters after (ruling
 //!   131): [`SqliteStore::close`] waits for the connection's close, so when
 //!   it returns the file holds every commit with no log beside it. A store
@@ -170,6 +166,12 @@ impl Stores {
         }
     }
 
+    /// The project's id checked as one plain name, so it names no path
+    /// outside the projects directory.
+    pub fn check_project(&self, project: &str) -> Result<(), StoreOpenError> {
+        project_dir::check_id(project).map_err(StoreOpenError::UnsafeProject)
+    }
+
     /// `<home>/projects/<project>`, the project's id checked as one plain name.
     fn project_dir(&self, project: &str) -> Result<PathBuf, project_dir::ProjectDirError> {
         project_dir::check_id(project)?;
@@ -179,31 +181,6 @@ impl Stores {
     /// Where the one database is: `<home>/ctxloom.db`.
     pub fn path(&self) -> PathBuf {
         self.opener.file_in(&self.home)
-    }
-
-    /// Where `project`'s own store was, before the one store:
-    /// `<home>/projects/<project>/ctxloom.db`. Refused where
-    /// `project` is not one plain name (the shared `project-dir` crate's
-    /// check), so an id names no path outside the projects directory.
-    pub fn per_project(&self, project: &str) -> Result<PathBuf, StoreOpenError> {
-        self.project_dir(project)
-            .map(|dir| self.opener.file_in(&dir))
-            .map_err(StoreOpenError::UnsafeProject)
-    }
-
-    /// Refused ([`StoreOpenError::PerProjectStore`]) where `project` still
-    /// has a store of its own from before the one store (T17): nothing is
-    /// read from it or imported, and it is left as it is. An unsafe id is
-    /// refused as [`Stores::per_project`] refuses it.
-    pub fn refuse_per_project(&self, project: &str) -> Result<(), StoreOpenError> {
-        let path = self.per_project(project)?;
-        match self.fs.exists(&path) {
-            Ok(true) => Err(StoreOpenError::PerProjectStore {
-                path: path.display().to_string(),
-            }),
-            // Unreadable is no proof of a store: the open says what is wrong.
-            Ok(false) | Err(_) => Ok(()),
-        }
     }
 
     /// The store, read-only: `None` where there is no database, and nothing
@@ -232,11 +209,9 @@ impl Stores {
             })
     }
 
-    /// The store, opened to write for `project`: refused where the project
-    /// has a store of its own ([`Stores::refuse_per_project`]), the project
-    /// listed ([`Stores::list_project`]), then [`Stores::open`].
+    /// The store, opened to write for `project`: the project listed
+    /// ([`Stores::list_project`]), then [`Stores::open`].
     pub async fn open_for(&self, project: &str) -> Result<SqliteStore, StoreOpenError> {
-        self.refuse_per_project(project)?;
         self.list_project(project)?;
         self.open().await
     }
@@ -293,11 +268,11 @@ impl SqliteStores {
         }
     }
 
-    /// `project` refused if it has a store of its own (T17), as the port's
+    /// `project` refused if its id is not one plain name, as the port's
     /// error.
     fn admit(&self, project: &Project) -> Result<(), StoreError> {
         self.stores
-            .refuse_per_project(&project.id)
+            .check_project(&project.id)
             .map_err(StoreOpenError::into_store_error)
     }
 }

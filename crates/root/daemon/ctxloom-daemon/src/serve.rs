@@ -1065,11 +1065,6 @@ fn served(
                     index: kept.index.clone().unwrap_or_default(),
                 }),
             }))
-            // A project with a store of its own from before the one store is
-            // refused at its resolution (T17).
-            .refusing_legacy_stores(Arc::new(crate::LegacyStores {
-                stores: Stores::new(Arc::clone(fs), home.to_path_buf()),
-            }))
             .handing_off(
                 crate::launch_plans::launch_plans((home, temp), engines),
                 Arc::clone(sealing),

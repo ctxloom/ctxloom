@@ -1150,9 +1150,6 @@ pub struct Api<E> {
     /// What moves a project's seal key to and from a file (ONE WRITER); none,
     /// the key RPCs fail.
     pub(crate) keys: Option<Arc<dyn crate::Keys>>,
-    /// What refuses a project with a store of its own from before the one
-    /// store; none, no project is refused.
-    pub(crate) legacy_stores: Option<Arc<dyn crate::LegacyStores>>,
     /// The interactive sessions the daemon prepares (U5); none, a TERMINAL
     /// `CreateRun` fails.
     pub(crate) terminals: Option<Arc<daemon_application::Terminals>>,
@@ -1216,7 +1213,6 @@ impl<E: Edge + 'static> Api<E> {
             launch_plans: None,
             sealing: None,
             keys: None,
-            legacy_stores: None,
             terminals: None,
             trusting: None,
             approving: None,
@@ -1675,13 +1671,6 @@ impl<E: Edge + 'static> Api<E> {
                 .to_string(),
         };
         let id = request.project_id.as_str();
-        if let Some(path) = self
-            .legacy_stores
-            .as_ref()
-            .and_then(|legacy| legacy.held(id))
-        {
-            return Err(ApiRefusal::of(&v1::PerProjectStore { path }).into());
-        }
         let before = self.project(id).await?;
         if before.harp.is_empty() {
             self.name(id).await?;

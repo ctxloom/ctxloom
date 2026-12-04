@@ -116,8 +116,8 @@ fn test_a_bundles_executables_are_what_its_skills_metadata_declares() {
         // Only a skill's metadata says: a fragment's sidecar says nothing.
         ("fragments/.f.meta.yaml", "executable:\n  - x\n"),
         ("fragments/x", "x"),
-        // The old layout's sidecar beside the package declares nothing
-        // (reading refuses the bundle).
+        // A sidecar beside the package declares nothing (reading refuses the
+        // bundle).
         ("skills/.old.meta.yaml", "executable:\n  - run.sh\n"),
         ("skills/old/run.sh", "echo\n"),
         // A `.meta.yaml` deeper in a package is no skill's metadata.

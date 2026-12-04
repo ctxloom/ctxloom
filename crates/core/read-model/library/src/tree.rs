@@ -4,9 +4,7 @@
 //! `mcp/<n>.yaml` (what it says of itself too), `skills/<n>/...` (its
 //! metadata `skills/<n>/.meta.yaml` inside the package, a file of it),
 //! `hooks/<event>/<n>.yaml` (+ a sidecar with `order` and `tags`) and
-//! `profiles/<n>.yaml`. Metadata in the old layout, beside a skill or a
-//! server (`skills/.<n>.meta.yaml`, `mcp/.<n>.meta.yaml`), refuses the
-//! bundle (owner T27, D15): it is never read, and never moved by ctxloom.
+//! `profiles/<n>.yaml`.
 
 use std::collections::BTreeMap;
 
@@ -55,16 +53,6 @@ pub fn read_tree(name: &str, files: &Files) -> Result<Bundle, BundleError> {
 
 /// A skill's metadata, inside its package: `skills/<n>/.meta.yaml`.
 pub const SKILL_META: &str = ".meta.yaml";
-
-/// What a flat kind does with a dot-prefixed `.<n>.meta.yaml` beside an item.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Beside {
-    /// A kind that never kept one: refused as unexplained.
-    Unexplained,
-    /// A kind whose metadata moved into the item's own file (an MCP
-    /// server, owner T27): refused as the old layout.
-    OldLayout,
-}
 
 /// The file every tree holds at its root.
 pub const MANIFEST: &str = "bundle.yaml";
@@ -137,12 +125,11 @@ impl<'a> Reader<'a> {
 
     /// A flat kind directory: `<stem><ext>` items and (for markdown kinds)
     /// `<stem>.distilled.md` forms. Anything else is unclaimed; a
-    /// `.<stem>.meta.yaml` beside an item is refused, as `beside` says.
+    /// `.<stem>.meta.yaml` beside an item is refused as unexplained.
     fn flat(
         &self,
         dir: &str,
         ext: &str,
-        beside: Beside,
         distilled_form: bool,
     ) -> Result<BTreeMap<String, FlatItem<'a>>, BundleError> {
         let mut items: BTreeMap<String, FlatItem<'a>> = BTreeMap::new();
@@ -154,17 +141,10 @@ impl<'a> Reader<'a> {
             }
             if is_meta_path(rest) {
                 let stem = stem_of(rest);
-                return Err(match beside {
-                    Beside::Unexplained => BundleError::UnexplainedMeta {
-                        kind: dir.to_string(),
-                        item: stem,
-                        path: format!("{dir}/{rest}"),
-                    },
-                    Beside::OldLayout => self.old_layout(
-                        "mcp",
-                        &format!("{dir}/{rest}"),
-                        &format!("{dir}/{stem}{ext}"),
-                    ),
+                return Err(BundleError::UnexplainedMeta {
+                    kind: dir.to_string(),
+                    item: stem,
+                    path: format!("{dir}/{rest}"),
                 });
             }
             let Some(base) = rest.strip_suffix(ext) else {
@@ -188,7 +168,7 @@ impl<'a> Reader<'a> {
     }
 
     fn fragments(&self, bundle: &mut Bundle) -> Result<(), BundleError> {
-        for (name, item) in self.flat("fragments", ".md", Beside::Unexplained, true)? {
+        for (name, item) in self.flat("fragments", ".md", true)? {
             let doc = MdItem::read(self, &format!("fragments/{name}"), &item)?;
             bundle.fragments.insert(
                 name,
@@ -202,7 +182,7 @@ impl<'a> Reader<'a> {
     }
 
     fn commands(&self, bundle: &mut Bundle) -> Result<(), BundleError> {
-        for (name, item) in self.flat("prompts", ".md", Beside::Unexplained, true)? {
+        for (name, item) in self.flat("prompts", ".md", true)? {
             let doc = MdItem::read(self, &format!("prompts/{name}"), &item)?;
             bundle.commands.insert(
                 name,
@@ -217,7 +197,7 @@ impl<'a> Reader<'a> {
     }
 
     fn mcp(&self, bundle: &mut Bundle) -> Result<(), BundleError> {
-        for (name, item) in self.flat("mcp", ".yaml", Beside::OldLayout, false)? {
+        for (name, item) in self.flat("mcp", ".yaml", false)? {
             let at = format!("mcp/{name}");
             let content = self.yaml(item.raw)?;
             bundle.mcp.insert(name, mcp_server(&content, &at)?);
@@ -226,7 +206,7 @@ impl<'a> Reader<'a> {
     }
 
     fn profiles(&self, bundle: &mut Bundle) -> Result<(), BundleError> {
-        for (name, item) in self.flat("profiles", ".yaml", Beside::Unexplained, false)? {
+        for (name, item) in self.flat("profiles", ".yaml", false)? {
             let source = text(item.raw.unwrap_or_default());
             let mut profile = Profile::decode(&source).map_err(|cause| BundleError::Profile {
                 name: name.clone(),
@@ -247,18 +227,6 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The refusal of metadata in the old layout, at `old`, that belongs at
-    /// `new` (both below the bundle).
-    fn old_layout(&self, kind: &str, old: &str, new: &str) -> BundleError {
-        BundleError::OldLayout {
-            bundle: self.bundle.to_string(),
-            kind: kind.to_string(),
-            old: old.to_string(),
-            new: new.to_string(),
-            remote: String::new(),
-        }
-    }
-
     fn skills(&self, bundle: &mut Bundle) -> Result<(), BundleError> {
         // Packages: `skills/<name>/<file...>`, the metadata one of them
         // (`skills/<name>/.meta.yaml`).
@@ -274,13 +242,6 @@ impl<'a> Reader<'a> {
                         .or_default()
                         .push((inner, bytes));
                 }
-            } else if is_meta_path(rest) {
-                let name = stem_of(rest);
-                return Err(self.old_layout(
-                    "skill",
-                    &format!("skills/{rest}"),
-                    &format!("skills/{name}/{SKILL_META}"),
-                ));
             } else {
                 unclaimed.push(rest.to_string());
             }

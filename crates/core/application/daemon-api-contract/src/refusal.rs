@@ -146,11 +146,6 @@ pub enum ApiRejection {
     ProjectNotFound {
         name: String,
     },
-    /// A project that still has a store of its own from before the one store
-    /// (T17): refused at its resolution, nothing imported.
-    PerProjectStore {
-        path: String,
-    },
     /// A run the daemon hosts no run under (U4).
     RunNotFound {
         name: String,
@@ -255,7 +250,6 @@ impl Diagnostic for ApiRejection {
             ApiRejection::SessionNotFound { .. } => code!("session-not-found"),
             ApiRejection::TranscriptEmpty { .. } => code!("transcript-empty"),
             ApiRejection::ProjectNotFound { .. } => code!("project-not-found"),
-            ApiRejection::PerProjectStore { .. } => code!("per-project-store"),
             ApiRejection::RunNotFound { .. } => code!("run-not-found"),
             ApiRejection::ProjectUnknown { .. } => code!("project-unknown"),
             ApiRejection::DaemonHosting { .. } => code!("daemon-hosting"),
@@ -298,7 +292,6 @@ impl Diagnostic for ApiRejection {
             ApiRejection::ApprovalNoneWaiting { harp } => vec![("harp", harp.as_str().into())],
             ApiRejection::ApprovalNeedsProject { word } => vec![("word", word.as_str().into())],
             ApiRejection::ProjectUnknown { cwd } => vec![("cwd", cwd.as_str().into())],
-            ApiRejection::PerProjectStore { path } => vec![("path", path.as_str().into())],
             ApiRejection::LaunchInProgress { harp }
             | ApiRejection::PrimaryNotHosted { harp }
             | ApiRejection::RunEnded { harp } => {
@@ -503,8 +496,7 @@ fn project_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
             .map(|r| ApiRejection::ProjectNotFound { name: r.name }),
         "ctxloom.v1.ProjectUnknown" => decode::<v1::ProjectUnknown>(refusal)
             .map(|r| ApiRejection::ProjectUnknown { cwd: r.cwd }),
-        _ => decode::<v1::PerProjectStore>(refusal)
-            .map(|r| ApiRejection::PerProjectStore { path: r.path }),
+        _ => None,
     }
 }
 
@@ -584,9 +576,9 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
             .and_then(|r| api(ApiRejection::SessionNotFound { name: r.name })),
         "ctxloom.v1.TranscriptEmpty" => decode::<v1::TranscriptEmpty>(refusal)
             .and_then(|r| api(ApiRejection::TranscriptEmpty { name: r.name })),
-        "ctxloom.v1.ProjectNotFound"
-        | "ctxloom.v1.PerProjectStore"
-        | "ctxloom.v1.ProjectUnknown" => project_rejection(name, refusal).map(Rejection::Api),
+        "ctxloom.v1.ProjectNotFound" | "ctxloom.v1.ProjectUnknown" => {
+            project_rejection(name, refusal).map(Rejection::Api)
+        }
         "ctxloom.v1.PrimaryIsNotHosted"
         | "ctxloom.v1.SessionRunIsEnded"
         | "ctxloom.v1.SessionNotHosted"
@@ -858,9 +850,6 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(ApiRejection::ProjectNotFound {
             name: "projects/calm-otter".to_string(),
-        }),
-        Box::new(ApiRejection::PerProjectStore {
-            path: "/home/.ctxloom/projects/calm-otter/ctxloom.db".to_string(),
         }),
         Box::new(ApiRejection::RunNotFound {
             name: "projects/calm-otter/runs/0195f0a4-7b1e-7000-8000-000000000001".to_string(),

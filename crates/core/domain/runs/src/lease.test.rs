@@ -347,6 +347,32 @@ fn a_lapsed_lease_ends_a_run_still_owed_a_runner_orphaned() {
     );
 }
 
+// The end cause of a lapse is decided by what the run's stream holds when the
+// alarm is reached: the same lapse is RunnerLoss when the runner's start was
+// recorded first and LaunchOrphaned when it was not, and a start reported
+// after the end changes nothing. (A frontend frozen between spawning its TUI
+// and reporting the start lapses as LaunchOrphaned; a scenario that wants
+// RunnerLoss waits for the start before it freezes.)
+#[test]
+fn a_lapses_cause_is_the_start_recorded_before_the_alarm_not_after() {
+    let mut reported = held(30);
+    reported.fact(started(), "started:r");
+    let alarm = reached(&reported);
+    assert_eq!(reported.fact(alarm, "alarm:r"), ended(EndCause::RunnerLoss));
+
+    let mut unreported = held(30);
+    let alarm = reached(&unreported);
+    assert_eq!(
+        unreported.fact(alarm, "alarm:r"),
+        ended(EndCause::LaunchOrphaned)
+    );
+    assert!(
+        unreported.fact(started(), "started:r").is_empty(),
+        "a start reported after the end records nothing"
+    );
+    assert_eq!(unreported.state().ended, Some(EndCause::LaunchOrphaned));
+}
+
 // A lease the DAEMON holds is judged by `daemon.lock` at the next daemon's
 // start, never by its alarm: the alarm fires on the scheduler's wall clock,
 // and a jump of that clock (a suspend, a test's clock moved a day on) would

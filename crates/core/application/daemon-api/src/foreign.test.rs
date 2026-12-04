@@ -109,3 +109,65 @@ fn a_removal_resumed_from_its_intent_alone_empties_nothing_above_its_root() {
         ("CLAUDE.md".to_string(), String::new())
     );
 }
+
+/// A foreign writer that plans to leave the one file `/p/CLAUDE.md`.
+struct Leaves;
+
+impl super::ForeignPlans for Leaves {
+    fn plan(
+        &self,
+        _: &str,
+        _: &[(String, String)],
+        _: &client_args::Flags,
+        _: super::ForeignAsk<'_>,
+    ) -> Result<super::ForeignPlanned, crate::ApiError> {
+        Ok(super::ForeignPlanned {
+            answer: ForeignAnswer::Uninstalled(v1::UninstallManageResponse::default()),
+            files: vec![super::ForeignPut {
+                path: "/p/CLAUDE.md".to_string(),
+                bytes: Some(b"claimed\n".to_vec()),
+                executable: false,
+                keep: String::new(),
+            }],
+        })
+    }
+}
+
+fn uninstall(id: &str) -> v1::UninstallManageRequest {
+    v1::UninstallManageRequest {
+        project: "projects/calm-quiet-heron".to_string(),
+        request_id: id.to_string(),
+        caller: Some(v1::Caller {
+            cwd: crate::server::tests::ROOT.to_string(),
+            ..v1::Caller::default()
+        }),
+        ..v1::UninstallManageRequest::default()
+    }
+}
+
+// A foreign write is keyed by its request id: one that is no UUID is refused
+// as written, not replaced by a fresh id, and nothing is made; the same UUID
+// sent twice is made once.
+#[tokio::test]
+async fn a_foreign_write_under_a_request_id_that_is_no_uuid_is_refused_and_makes_nothing() {
+    use crate::Calls;
+    let w = crate::library_writes::harness::writing().await;
+    let api = w.api.writing_foreign(std::sync::Arc::new(Leaves));
+    let (_, invalid): (_, v1::RequestIdInvalid) =
+        crate::server::tests::refused(api.uninstall_manage(uninstall("r-1")).await);
+    assert_eq!(invalid.request_id, "r-1");
+    assert!(w.operations.log.lock().unwrap().is_empty(), "nothing made");
+}
+
+#[tokio::test]
+async fn a_foreign_write_retried_under_its_request_id_is_made_once() {
+    use crate::Calls;
+    let w = crate::library_writes::harness::writing().await;
+    let api = w.api.writing_foreign(std::sync::Arc::new(Leaves));
+    let id = "7a1f3c52-0d4e-4b6a-9f10-0123456789d2";
+    api.uninstall_manage(uninstall(id)).await.unwrap();
+    let made = w.operations.log.lock().unwrap().len();
+    assert!(made > 0, "the first is made");
+    api.uninstall_manage(uninstall(id)).await.unwrap();
+    assert_eq!(w.operations.log.lock().unwrap().len(), made, "not twice");
+}

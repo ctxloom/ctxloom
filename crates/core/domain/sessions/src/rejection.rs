@@ -333,6 +333,16 @@ pub const EN_US: (&str, &str) = (
 /// One value of every rejection, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
+    let mut samples = rejection_samples();
+    samples.push(Box::new(crate::IdInvalid {
+        id: "r-1".to_string(),
+    }));
+    samples
+}
+
+/// The samples of the session and name-claim rejections.
+#[cfg(any(test, feature = "test-support"))]
+fn rejection_samples() -> Vec<Box<dyn Diagnostic>> {
     let harp = || "amber-swift-owl".to_string();
     vec![
         Box::new(SessionRejection::SessionExists { harp: harp() }),

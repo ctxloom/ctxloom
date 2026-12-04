@@ -133,6 +133,28 @@ fn a_configurations_refusals_are_the_daemons() {
             value: "soon".to_string(),
         }))
     );
+    let bad_id = Any::from_msg(&v1::RequestIdInvalid {
+        request_id: "r-1".to_string(),
+    })
+    .unwrap();
+    assert_eq!(
+        rejection_of(&bad_id),
+        Some(Rejection::Api(ApiRejection::RequestIdInvalid {
+            request_id: "r-1".to_string(),
+        })),
+        "a request id that is no UUID is refused under its own code, as the caller wrote it"
+    );
+    let bad_stream = Any::from_msg(&v1::StreamIdInvalid {
+        id: "s-1".to_string(),
+    })
+    .unwrap();
+    assert_eq!(
+        rejection_of(&bad_stream),
+        Some(Rejection::Api(ApiRejection::StreamIdInvalid {
+            id: "s-1".to_string(),
+        })),
+        "a session, run or ask id that is no UUID is refused under its own code, not as a request id"
+    );
     let unreadable = Any::from_msg(&v1::ConfigUnreadable {
         root: "/work/calm".to_string(),
         detail: "it does not parse".to_string(),
@@ -193,6 +215,32 @@ fn a_refused_removal_names_its_session() {
         removal("brisk-copper-moth")
     );
     assert_eq!(rejection_of(&kept("")), removal("amber-swift-owl"));
+}
+
+// A refused request id says which id it refused, under its own code.
+#[test]
+fn a_refused_request_id_displays_its_code_and_the_id() {
+    let refused = ApiRejection::RequestIdInvalid {
+        request_id: "r-1".to_string(),
+    };
+    assert_eq!(refused.code(), "daemon-api-contract-request-id-invalid");
+    assert_eq!(
+        refused.to_string(),
+        "daemon-api-contract-request-id-invalid request_id=r-1"
+    );
+}
+
+// A refused stream id says which id it refused, under its own code.
+#[test]
+fn a_refused_stream_id_displays_its_code_and_the_id() {
+    let refused = ApiRejection::StreamIdInvalid {
+        id: "s-1".to_string(),
+    };
+    assert_eq!(refused.code(), "daemon-api-contract-stream-id-invalid");
+    assert_eq!(
+        refused.to_string(),
+        "daemon-api-contract-stream-id-invalid id=s-1"
+    );
 }
 
 // Each diagnostic displays as its code and its args.

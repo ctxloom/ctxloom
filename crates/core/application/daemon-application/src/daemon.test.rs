@@ -872,7 +872,7 @@ async fn a_refused_step_is_retried_once_the_store_changed() {
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert_eq!(refusals(&said), 1);
     // A new event on a session the board folds: a watch of it opened.
-    edge.handle(sessions::watch_opened_book(CHILD, "mcp:1"))
+    edge.handle(sessions::watch_opened_book(CHILD, "mcp:1").unwrap())
         .await
         .unwrap();
     assert!(daemon.tick(&edge.store, edge.catalog(), false).await);
@@ -1071,7 +1071,7 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
     edge.serve(prompt, run_ports::Arrival::Loopback)
         .await
         .unwrap();
-    edge.handle(sessions::watch_opened_book(CHILD, "mcp:1"))
+    edge.handle(sessions::watch_opened_book(CHILD, "mcp:1").unwrap())
         .await
         .unwrap();
     command(
@@ -1131,5 +1131,21 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
         folds.trusts.index().trusted_now().len(),
         1,
         "the trust a previous daemon recorded is listed at the start"
+    );
+}
+
+// A run's stream is the one its id names: an id that is no UUID names none, and
+// is refused rather than addressed as the nil UUID's stream, where the lease,
+// the stop and the holder's notice of every such run would meet.
+#[test]
+fn a_run_id_that_is_no_uuid_has_no_stream_root() {
+    use crate::lease::root_of;
+    for text in ["not a uuid", "", "00000000-0000-0000-0000-000000000000"] {
+        assert!(root_of(text).is_err(), "{text:?}");
+    }
+    let id = "0195f0a4-7b1e-7000-8000-000000000001";
+    assert_eq!(
+        root_of(id).unwrap().value,
+        uuid::Uuid::parse_str(id).unwrap().as_bytes().to_vec()
     );
 }

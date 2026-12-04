@@ -241,8 +241,8 @@ fn a_mint_records_the_sessions_workspace() {
         })
         .unwrap();
     assert!(matches!(&events[0],
-        SessionEvent::SessionMinted(minted) if minted.workspace.as_deref() == Some("worktree")));
-    assert_eq!(session.state().workspace.as_deref(), Some("worktree"));
+        SessionEvent::SessionMinted(minted) if minted.workspace == "worktree"));
+    assert_eq!(session.state().workspace, "worktree");
 }
 
 fn resume_in(workspace: &str) -> crate::ResumeSession {
@@ -284,9 +284,8 @@ fn a_session_with_no_workspace_recorded_resumes_as_one_in_the_project() {
     assert_eq!(args["workspace"], "none");
 }
 
-fn rehost(recent: u32, cause: &str) -> crate::RehostSession {
+fn rehost(cause: &str) -> crate::RehostSession {
     crate::RehostSession {
-        recent_rehosts: recent,
         cause: cause.to_string(),
         runtime: String::new(),
     }
@@ -313,7 +312,7 @@ fn lost_child() -> Session {
 #[test]
 fn a_rehost_owes_the_lost_childs_next_incarnation() {
     let mut session = lost_child();
-    let events = session.run(rehost(0, "")).unwrap();
+    let events = session.run(rehost("")).unwrap();
     assert_eq!(
         events,
         vec![SessionEvent::IncarnationOwed(IncarnationOwed {
@@ -325,49 +324,128 @@ fn a_rehost_owes_the_lost_childs_next_incarnation() {
     assert_eq!(session.state().open_incarnation, Some(2));
 }
 
-// S47: at 60 recent re-hosts it is refused, naming the budget, and nothing
-// is owed; at 59 it is not.
-#[test]
-fn a_rehost_past_its_budget_is_refused_and_owes_nothing() {
+/// `lost_child` re-hosted and lost again, `times` over: every re-host the
+/// session records, and every loss after it, on its own stream.
+fn lost_after_rehosts(times: u32) -> Session {
     let mut session = lost_child();
-    let (code, args) = session.run(rehost(60, "rehost")).unwrap_err();
-    assert_eq!(code, "sessions-rehost-budget-spent");
-    assert_eq!(args["limit"], "60");
-    assert_eq!(args["recent"], "60");
-    assert_eq!(args["harp"], crate::aggregate::tests::HARP);
-    assert_eq!(session.state().open_incarnation, None);
-    assert!(session.run(rehost(59, "")).is_ok());
+    for incarnation in 1..=times {
+        session.run(rehost("")).unwrap();
+        session.fact(
+            ended(incarnation + 1, "orphaned"),
+            &format!("end:s:{}", incarnation + 1),
+        );
+    }
+    session
 }
 
-// s4-Q5: a drain's hand-over re-hosts with cause `drain`, never refused for
-// the budget.
+// The command carries no count: the session decides the 61st on the 60
+// re-hosts it folded itself.
 #[test]
-fn a_drains_rehost_is_never_refused_for_the_budget() {
-    let mut session = lost_child();
-    let events = session.run(rehost(600, "drain")).unwrap();
-    assert!(matches!(&events[..],
-        [SessionEvent::IncarnationOwed(o)] if o.reason == "drain" && o.incarnation == 2));
+fn a_rehost_is_refused_on_the_sessions_own_history() {
+    let mut session = lost_after_rehosts(60);
+    let refused = session.run(rehost(""));
+    let (code, args) = refused.expect_err("60 re-hosts in the hour spend the budget");
+    assert_eq!(code, "sessions-rehost-budget-spent");
+    assert_eq!(args["recent"], "60");
+    assert_eq!(args["limit"], "60");
+}
+
+// One short of the budget is allowed.
+#[test]
+fn a_rehost_after_fifty_nine_of_its_own_is_allowed() {
+    let mut session = lost_after_rehosts(59);
+    assert!(session.run(rehost("")).is_ok());
+}
+
+// A drain's or a restart's hand-over is never counted against the budget, and
+// is never refused for it, however many re-hosts the session holds.
+#[test]
+fn a_drain_and_a_restart_pass_a_spent_budget() {
+    for cause in ["drain", "restart"] {
+        let mut session = lost_after_rehosts(60);
+        assert!(session.run(rehost(cause)).is_ok(), "{cause}");
+    }
+}
+
+// A drain's hand-over is no re-host: 59 re-hosts and a drain leave the budget
+// one short, so the next re-host is allowed.
+#[test]
+fn a_drain_is_not_counted_among_the_rehosts() {
+    let mut session = lost_after_rehosts(59);
+    session.run(rehost("drain")).unwrap();
+    session.fact(ended(61, "orphaned"), "end:s:61");
+    assert!(session.run(rehost("")).is_ok());
+}
+
+fn instant(seconds: i64) -> angzarr_embedded::Timestamp {
+    angzarr_embedded::Timestamp { seconds, nanos: 0 }
+}
+
+// The count: the re-hosts recorded in the hour up to and including the loss's
+// own second; one a second before the hour, and one after the loss, are not.
+#[test]
+fn only_rehosts_in_the_hour_before_the_loss_are_counted() {
+    let held = crate::SessionState {
+        incarnation_lost_at: Some(instant(10_000)),
+        rehosted_at: [6_399, 6_400, 9_999, 10_000, 10_001].map(instant).to_vec(),
+        ..crate::SessionState::default()
+    };
+    assert_eq!(super::recent_rehosts(&held), 3);
+}
+
+// A long-lived session folds one re-host per loss for its whole life; what is
+// kept after a loss is only what the next count can reach: the hour before it,
+// the edge second included. The count over what is kept is the count over all.
+#[test]
+fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
+    let mut held = crate::SessionState {
+        rehosted_at: [100, 6_399, 6_400, 9_999].map(instant).to_vec(),
+        ..crate::SessionState::default()
+    };
+    let ended = SessionEvent::IncarnationEnded(IncarnationEnded {
+        incarnation: 1,
+        cause: "orphaned".to_string(),
+        notice_parent: true,
+    });
+    let counted_over_all = {
+        let mut all = held.clone();
+        all.incarnation_lost_at = Some(instant(10_000));
+        super::recent_rehosts(&all)
+    };
+    super::apply(&mut held, &ended, instant(10_000));
+    assert_eq!(held.rehosted_at, [6_400, 9_999].map(instant).to_vec());
+    assert_eq!(super::recent_rehosts(&held), counted_over_all);
+}
+
+// With no loss recorded there is nothing to count back from.
+#[test]
+fn no_loss_counts_no_rehosts() {
+    let held = crate::SessionState {
+        rehosted_at: vec![instant(10)],
+        ..crate::SessionState::default()
+    };
+    assert_eq!(super::recent_rehosts(&held), 0);
 }
 
 #[test]
 fn a_rehost_while_an_incarnation_is_open_is_refused_as_running() {
     let mut session = lost_child();
-    session.run(rehost(0, "")).unwrap();
-    let (code, _) = session.run(rehost(0, "")).unwrap_err();
+    session.run(rehost("")).unwrap();
+    let (code, _) = session.run(rehost("")).unwrap_err();
     assert_eq!(code, "sessions-session-running");
 }
 
 #[test]
 fn a_rehost_of_a_child_with_no_native_session_is_refused() {
     let mut session = first_run_ended("orphaned");
-    let (code, _) = session.run(rehost(0, "")).unwrap_err();
+    let (code, _) = session.run(rehost("")).unwrap_err();
     assert_eq!(code, "sessions-no-native-session");
 }
 
 #[test]
 fn a_rehost_of_no_session_is_refused() {
     let mut session = Session::new();
-    let (code, _) = session.run(rehost(0, "")).unwrap_err();
+    let (code, _) = session.run(rehost("")).unwrap_err();
     assert_eq!(code, "sessions-no-session");
 }
 
@@ -380,7 +458,7 @@ fn a_rehost_of_a_closed_child_is_refused() {
             cause: "closed".to_string(),
         })
         .unwrap();
-    let (code, _) = session.run(rehost(0, "")).unwrap_err();
+    let (code, _) = session.run(rehost("")).unwrap_err();
     assert_eq!(code, "sessions-session-closed");
 }
 
@@ -575,7 +653,7 @@ fn an_owed_restart_survives_the_end_and_the_next_incarnation_closes_it() {
         session.state().restart_owed.is_some(),
         "owed until it is hosted again"
     );
-    let events = session.run(rehost(600, "restart")).unwrap();
+    let events = session.run(rehost("restart")).unwrap();
     assert!(
         matches!(&events[..],
         [SessionEvent::IncarnationOwed(o)] if o.reason == "restart" && o.incarnation == 2),

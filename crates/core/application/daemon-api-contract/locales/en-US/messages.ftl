@@ -22,6 +22,10 @@ daemon-api-contract-home-gone = the daemon's home { $home } is gone, so it creat
 daemon-api-contract-home-gone-fix = run the command again: it starts a fresh daemon
 daemon-api-contract-age-invalid = { $key } { $value } is neither an age nor a date
 daemon-api-contract-age-invalid-fix = give an age such as 90d, 1h30m or 1.5d, or a date such as 2026-01-01
+daemon-api-contract-request-id-invalid = the request id { $request_id } is not a UUID, so the request is refused rather than sent under another id
+daemon-api-contract-request-id-invalid-fix = send no request id, or a UUID such as 0190a4c2-7d1e-7c3a-9b5f-0123456789ab
+daemon-api-contract-stream-id-invalid = the id { $id } is no UUID, so it names no session, run or ask
+daemon-api-contract-stream-id-invalid-fix = give the session's, run's or ask's id as a UUID such as 0190a4c2-7d1e-7c3a-9b5f-0123456789ab
 # step 10c U11: DRAFT wording, the owner's to approve.
 daemon-api-contract-plan-stale = what the preview showed has changed since (it was { $seen }, it is { $now } now), so nothing was applied
 daemon-api-contract-plan-stale-fix = look again: run the command without --yes, and answer what it shows now

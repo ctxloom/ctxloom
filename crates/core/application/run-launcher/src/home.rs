@@ -223,9 +223,9 @@ fn place(
     };
     let Some(workspaces) = workspaces else {
         if asked.axis == Axis::Worktree {
-            return Err(Report::of(
-                crate::workspace::unavailable(project, crate::workspace::NO_WORKSPACES).as_ref(),
-            ));
+            return Err(Report::of(&crate::LaunchError::NoWorkspaces {
+                project: project.to_string(),
+            }));
         }
         return Ok(Some(Placement {
             cwd: project.to_string(),

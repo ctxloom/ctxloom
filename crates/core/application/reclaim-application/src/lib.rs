@@ -33,7 +33,7 @@ pub use purge::{purge_cutoff, SweepConfig};
 pub use remove::{remove, Removals, SessionRemoval};
 /// The hold's port, so a driving adapter names its error without linking it.
 pub use run_ports::{HeldFacts, HoldError};
-pub use sweep::{sweep, SweepReport, SweepRequest, SweepRow, Verdict};
+pub use sweep::{sweep, SweepAction, SweepReport, SweepRequest, SweepRow, Verdict};
 
 #[cfg(test)]
 #[path = "clean.test.rs"]

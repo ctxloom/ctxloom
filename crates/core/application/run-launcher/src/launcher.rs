@@ -51,7 +51,7 @@ use run_ports::{
     Edge, Engine, FailureClass, Launch, LaunchAt, LaunchKind, Limits, RunnerLauncher,
     SessionRecords, TurnOutcome,
 };
-use runs_application::{Facts, Identity, RunnerFact};
+use runs_application::{diagnosis_of_cause, Facts, Identity, RunnerFact};
 
 use crate::error::LaunchError;
 use crate::launch::{LaunchEngines, LaunchRequest, NotLaunched, Unprepared};
@@ -392,7 +392,12 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         error: LaunchError,
     ) -> Result<(), LaunchError> {
         self.facts
-            .launch_failed(&launch.run, true, &error.to_string())
+            .launch_failed_as(
+                &launch.run,
+                true,
+                &error.to_string(),
+                diagnosis_of_cause(&error),
+            )
             .await
             .map(drop)
             .map_err(|e| LaunchError::Fact {
@@ -614,6 +619,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         unprepared: NotLaunched,
         deferred: bool,
     ) -> Result<(Outcome, Option<PendingEnd>), LaunchError> {
+        let diagnosis = diagnosis_of_cause(unprepared.cause());
         let (detail, outcome) = match unprepared {
             NotLaunched::Failed(report) => {
                 let detail = report.to_string();
@@ -627,7 +633,9 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 (missing.to_string(), Outcome::ProgramNotFound(missing))
             }
         };
-        let end = self.not_started(who, true, &detail, deferred).await?;
+        let end = self
+            .not_started(who, true, &detail, diagnosis, deferred)
+            .await?;
         Ok((outcome, end))
     }
 
@@ -640,7 +648,13 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         done: impl Fn(Outcome) -> Launched,
     ) -> Result<Launched, LaunchError> {
         let end = self
-            .not_started(who, failure.deterministic, &failure.detail, deferred)
+            .not_started(
+                who,
+                failure.deterministic,
+                &failure.detail,
+                runs::RunDiagnosis::default(),
+                deferred,
+            )
             .await?;
         Ok(Launched {
             end,
@@ -668,9 +682,13 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         placed: &mut Option<Placement>,
     ) -> Result<(Arc<dyn Engine>, Launch), NotLaunched> {
         let engine = self.engine(&order.engine).ok_or_else(|| {
-            NotLaunched::Failed(coded_diagnostic::Report::of(&LaunchError::NoEngine {
-                engine: order.engine.clone(),
-            }))
+            let known: Vec<&str> = self.engines.iter().map(|e| e.name()).collect();
+            NotLaunched::Failed(coded_diagnostic::Report::of(
+                &runs::RunRejection::UnknownEngine {
+                    name: order.engine.clone(),
+                    known: known.join(", "),
+                },
+            ))
         })?;
         let request = LaunchRequest {
             at,
@@ -757,7 +775,12 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 workspaces.remove_files(&checkout.path, files);
                 workspaces.remove(&checkout.repo_dir, &checkout.path)
             }
-            None => isolation_ports::Removal::Left(crate::workspace::NO_WORKSPACES.to_string()),
+            None => isolation_ports::Removal::Left(
+                LaunchError::NoWorkspaces {
+                    project: checkout.repo_dir.clone(),
+                }
+                .to_string(),
+            ),
         }
     }
 
@@ -776,6 +799,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         who: &Identity,
         deterministic: bool,
         detail: &str,
+        diagnosis: runs::RunDiagnosis,
         deferred: bool,
     ) -> Result<Option<PendingEnd>, LaunchError> {
         if deferred {
@@ -785,7 +809,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             }));
         }
         self.facts
-            .launch_failed(&who.run, deterministic, detail)
+            .launch_failed_as(&who.run, deterministic, detail, diagnosis)
             .await
             .map(|_| None)
             .map_err(|e| LaunchError::Fact {
@@ -1072,7 +1096,11 @@ impl<E: Edge> Reaper<E> {
         lost: &Lost<'_>,
         state: &runs::RunState,
     ) -> Result<(), runs_application::AppError> {
-        let session = uuid::Uuid::parse_str(lost.session).unwrap_or_default();
+        let session = sessions::parse_id(lost.session).map_err(|invalid| {
+            runs_application::AppError::Failed {
+                reason: invalid.to_string(),
+            }
+        })?;
         let who = Identity {
             run: lost.run.clone(),
             session: Uuid::from_bytes(*session.as_bytes()),

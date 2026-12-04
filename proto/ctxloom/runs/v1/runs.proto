@@ -46,7 +46,8 @@ enum EndCause {
   // the runner's observation (RecordRunExited and the like).
   reserved 8;
   // A run owed a runner whose launcher died before it started one (its run
-  // lock free, ruling 100): no launch failed, nothing was launched.
+  // lock free, ruling 100): no launch failed, and no runner start was
+  // recorded before the lease lapsed (the TUI may still have been spawned).
   END_CAUSE_LAUNCH_ORPHANED = 9;
   reserved "END_CAUSE_FINAL_REPORTED";
 }

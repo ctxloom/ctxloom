@@ -12,6 +12,7 @@
 //! session, the daemon's design).
 
 use angzarr_embedded::markup::{pack_message, Bug, FactEmit};
+use angzarr_embedded::Timestamp;
 
 use crate::{
     live, IncarnationEnded, IncarnationOwed, RecordIncarnationEnded, RehostSession, RequestRestart,
@@ -38,7 +39,7 @@ pub(crate) const RESUMED: &str = "resume";
 /// sessions, not the engine's conversation). Refused for a stream holding no session (a destroyed one: the
 /// caller asks only for a claimed name), while an incarnation is open, before
 /// the engine bound a native session, for another engine, and for another
-/// workspace axis than the one it was minted on (none recorded: `none`).
+/// workspace axis than the one it was minted on.
 pub(crate) fn resumed(
     held: &SessionState,
     resume: &ResumeSession,
@@ -58,7 +59,7 @@ pub(crate) fn resumed(
         });
     }
     // A session from before its axis was recorded worked in the project.
-    let workspace = held.workspace.as_deref().unwrap_or("none");
+    let workspace = held.workspace.as_str();
     if !resume.workspace.is_empty() && resume.workspace != workspace {
         return Err(SessionRejection::WorkspaceMismatch {
             harp: harp(),
@@ -98,6 +99,24 @@ pub const RESTARTED: &str = "restart";
 /// How many re-hosts a child may have in the hour before a loss (S47).
 pub const REHOST_BUDGET: u32 = 60;
 
+/// The hour before a loss the re-host budget counts over, in seconds.
+const REHOST_WINDOW_SECONDS: i64 = 3_600;
+
+/// How many of the session's own re-hosts fall in the hour before its last
+/// loss, both edges included; none before a first loss.
+pub(crate) fn recent_rehosts(held: &SessionState) -> u32 {
+    let Some(lost) = held.incarnation_lost_at else {
+        return 0;
+    };
+    let window = (lost.seconds - REHOST_WINDOW_SECONDS)..=lost.seconds;
+    let counted = held
+        .rehosted_at
+        .iter()
+        .filter(|at| window.contains(&at.seconds))
+        .count();
+    u32::try_from(counted).unwrap_or(u32::MAX)
+}
+
 /// What a re-host records (T19, s4-Q9): the child's next incarnation owed,
 /// for the cause it gives (`rehost`, the default, or `drain`). Refused for a
 /// stream holding no session, a closed one, one whose incarnation is open,
@@ -122,11 +141,12 @@ pub(crate) fn rehosted(
         "" => REHOSTED,
         cause => cause,
     };
-    if ![DRAINED, RESTARTED].contains(&cause) && rehost.recent_rehosts >= REHOST_BUDGET {
+    let recent = recent_rehosts(held);
+    if ![DRAINED, RESTARTED].contains(&cause) && recent >= REHOST_BUDGET {
         return Err(SessionRejection::RehostBudgetSpent {
             harp: harp(),
             limit: REHOST_BUDGET,
-            recent: rehost.recent_rehosts,
+            recent,
         });
     }
     Ok(IncarnationOwed {
@@ -188,16 +208,26 @@ pub(crate) fn ended(
 }
 
 /// Fold a lifeline event: the incarnation owed, and its end.
-pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
+pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timestamp) {
     match event {
         // The next incarnation owed closes a restart owed.
         SessionEvent::IncarnationOwed(owed) => {
             state.incarnation = owed.incarnation;
             state.open_incarnation = Some(owed.incarnation);
             state.restart_owed = None;
+            if owed.reason == REHOSTED {
+                state.rehosted_at.push(recorded_at);
+            }
         }
         SessionEvent::RestartOwed(owed) => state.restart_owed = Some(owed.clone()),
-        SessionEvent::IncarnationEnded(_) => state.open_incarnation = None,
+        SessionEvent::IncarnationEnded(_) => {
+            state.open_incarnation = None;
+            state.incarnation_lost_at = Some(recorded_at);
+            // Only the window `recent_rehosts` counts back from this loss can
+            // matter again, so a long-lived session holds no older re-host.
+            let earliest = recorded_at.seconds - REHOST_WINDOW_SECONDS;
+            state.rehosted_at.retain(|at| at.seconds >= earliest);
+        }
         _ => {}
     }
 }

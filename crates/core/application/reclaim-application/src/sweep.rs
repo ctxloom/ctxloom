@@ -46,6 +46,31 @@ pub struct SweepRequest {
     pub yes: bool,
 }
 
+/// What a sweep row is about: the session's keeping, its skipping, its
+/// sparing, its purge, or one of its checkouts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SweepAction {
+    Keep,
+    Skip,
+    Spare,
+    Purge,
+    Worktree,
+}
+
+impl SweepAction {
+    /// The word the row carries on the wire and in a report.
+    pub fn name(self) -> &'static str {
+        match self {
+            SweepAction::Keep => "keep",
+            SweepAction::Skip => "skip",
+            SweepAction::Spare => "spare",
+            SweepAction::Purge => "purge",
+            SweepAction::Worktree => "worktree",
+        }
+    }
+}
+
 /// What became of a session.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -75,7 +100,7 @@ impl Verdict {
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct SweepRow {
     pub harp: String,
-    pub action: &'static str,
+    pub action: SweepAction,
     pub verdict: Verdict,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub reason: String,
@@ -109,7 +134,7 @@ pub struct SweepReport {
 
 fn row(
     harp: &str,
-    action: &'static str,
+    action: SweepAction,
     verdict: Verdict,
     reason: &str,
     command: String,
@@ -154,7 +179,7 @@ pub async fn sweep<S: Removals + Send>(
             // What is left after a purge that failed part way.
             Outcome::Failed => worktree_rows(service, project, harp).unwrap_or(checkouts),
         };
-        let destroyed = decided.action == "purge"
+        let destroyed = decided.action == SweepAction::Purge
             && matches!(decided.verdict, Verdict::Planned | Verdict::Done);
         let why = match &preserved {
             Some(worktree) => format!(
@@ -210,7 +235,7 @@ async fn decide<S: Removals + Send>(
         State::Live => {
             return kept(row(
                 harp,
-                "skip",
+                SweepAction::Skip,
                 Verdict::Skipped,
                 "it is running",
                 String::new(),
@@ -219,7 +244,7 @@ async fn decide<S: Removals + Send>(
         State::Unknown => {
             return kept(row(
                 harp,
-                "skip",
+                SweepAction::Skip,
                 Verdict::Skipped,
                 "its liveness cannot be proven",
                 format!("ctxloom session remove {harp} --even-if-live"),
@@ -228,7 +253,7 @@ async fn decide<S: Removals + Send>(
         State::Ended if view.record.kept => {
             return kept(row(
                 harp,
-                "keep",
+                SweepAction::Keep,
                 Verdict::Held,
                 "it is marked keep: its transcript is kept at any age",
                 format!("ctxloom session keep {harp} --undo"),
@@ -241,7 +266,7 @@ async fn decide<S: Removals + Send>(
     if let Some(worktree) = preserved {
         return kept(row(
             harp,
-            "spare",
+            SweepAction::Spare,
             Verdict::Left,
             &format!(
                 "its scratch worktree {worktree} must be preserved, so the session is spared from reclaim and purge and the work stays where it is"
@@ -252,7 +277,7 @@ async fn decide<S: Removals + Send>(
     let Some(cutoff) = request.purge_cutoff else {
         return kept(row(
             harp,
-            "purge",
+            SweepAction::Purge,
             Verdict::Held,
             "no --older-than or session_purge_age is set, so nothing is purged",
             String::new(),
@@ -262,7 +287,7 @@ async fn decide<S: Removals + Send>(
     if (active.seconds, active.nanos) > (cutoff.seconds, cutoff.nanos) {
         return kept(row(
             harp,
-            "purge",
+            SweepAction::Purge,
             Verdict::Left,
             "it was active after the purge age",
             String::new(),
@@ -307,7 +332,7 @@ struct Checkout {
 fn kept_whole(harp: &str, clean: &str, why: &str) -> SweepRow {
     row(
         harp,
-        "worktree",
+        SweepAction::Worktree,
         Verdict::Held,
         &format!("{clean} kept: its session is kept whole, every checkout with it: {why}"),
         String::new(),
@@ -371,7 +396,12 @@ fn worktree_row(harp: &str, checkout: &Row) -> SweepRow {
         (_, true) => checkout.worktree.clone(),
         (_, false) => format!("{}: {}", checkout.worktree, checkout.reason),
     };
-    row(harp, "worktree", verdict, &reason, command)
+    row(harp, SweepAction::Worktree, verdict, &reason, command)
+}
+
+/// A row of the session's purge.
+fn purging(harp: &str, verdict: Verdict, reason: &str, command: String) -> SweepRow {
+    row(harp, SweepAction::Purge, verdict, reason, command)
 }
 
 /// The purge of one session, planned and, on `yes`, applied, through
@@ -421,13 +451,13 @@ async fn purge_row<S: Removals + Send>(
             ),
         };
         return (
-            row(harp, "purge", verdict, &reason, command),
+            purging(harp, verdict, &reason, command),
             Outcome::Classified,
         );
     }
     if let Some(kept) = kept {
         return (
-            row(harp, "purge", Verdict::Held, &kept, String::new()),
+            purging(harp, Verdict::Held, &kept, String::new()),
             Outcome::Classified,
         );
     }
@@ -435,7 +465,7 @@ async fn purge_row<S: Removals + Send>(
     // its stream (ruling 87a), which the destroy takes.
     let bytes: u64 = removal.files.destroy.iter().map(|i| i.bytes).sum();
     if !yes {
-        let mut r = row(harp, "purge", Verdict::Planned, "", command.to_string());
+        let mut r = purging(harp, Verdict::Planned, "", command.to_string());
         r.bytes = bytes;
         r.authored = removal.authored();
         r.removal = Some(removal);
@@ -447,7 +477,7 @@ async fn purge_row<S: Removals + Send>(
     };
     let r = match &done {
         done if done.removal.applied => {
-            let mut r = row(harp, "purge", Verdict::Done, "", String::new());
+            let mut r = purging(harp, Verdict::Done, "", String::new());
             r.bytes = done.removal.files.bytes_freed;
             r.authored = done.removal.authored();
             r.removal = Some(done.removal.clone());
@@ -455,38 +485,16 @@ async fn purge_row<S: Removals + Send>(
         }
         // Something changed between the plan and the apply: what it says.
         done => match (&done.kept, &done.removal.refusal) {
-            (Some(kept), _) => row(
-                harp,
-                "purge",
-                Verdict::Held,
-                &kept.to_string(),
-                String::new(),
-            ),
-            (None, Some(refusal)) => row(
-                harp,
-                "purge",
-                Verdict::Held,
-                &refusal.to_string(),
-                String::new(),
-            ),
-            (None, None) => row(
-                harp,
-                "purge",
-                Verdict::Left,
-                "nothing to purge",
-                String::new(),
-            ),
+            (Some(kept), _) => purging(harp, Verdict::Held, &kept.to_string(), String::new()),
+            (None, Some(refusal)) => {
+                purging(harp, Verdict::Held, &refusal.to_string(), String::new())
+            }
+            (None, None) => purging(harp, Verdict::Left, "nothing to purge", String::new()),
         },
     };
     (r, Outcome::Applied(done.worktrees))
 }
 
 fn failed(harp: &str, error: &ReclaimError) -> SweepRow {
-    row(
-        harp,
-        "purge",
-        Verdict::Failed,
-        &error.to_string(),
-        String::new(),
-    )
+    purging(harp, Verdict::Failed, &error.to_string(), String::new())
 }

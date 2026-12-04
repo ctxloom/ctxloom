@@ -8,8 +8,8 @@ use library_api::writes::Shape;
 use library_tree::TreeName;
 
 use super::{
-    companion_answers, derived_id, error_notice, given_of, need_of, project_of, tree_of,
-    with_checkout,
+    companion_answers, companion_refused, derived_id, error_notice, given_of, need_of, project_of,
+    tree_of, with_checkout,
 };
 use daemon_api_contract::{ApiError, ApiRefusal};
 
@@ -195,13 +195,43 @@ fn test_the_companion_answers_are_read_as_init_application_reads_them() {
     );
 }
 
+// A companion whose program is not on the caller's machine is `missing`,
+// naming the program: the write's own typed code is what init matches, not a
+// string of its own.
+#[test]
+fn test_a_companion_whose_program_is_missing_is_reported_missing_with_its_program() {
+    use coded_diagnostic::Diagnostic as _;
+    let refusal = library_application::WriteError::CompanionProgramMissing {
+        program: "ctxloom-companion-x".to_string(),
+        name: "x".to_string(),
+        path: "/bin".to_string(),
+    };
+    let declined = ApiError::Refused(ApiRefusal::of(&v1::LibraryDeclined {
+        cause: Some(v1::Cause {
+            code: refusal.code().to_string(),
+            args: run_application::client::flat_args(&refusal),
+        }),
+    }));
+    let mut result = v1::InitCompanionResult::default();
+    companion_refused(&mut result, &declined);
+    assert_eq!(result.outcome, "missing");
+    assert_eq!(result.program, "ctxloom-companion-x");
+    assert_eq!(result.error, None);
+}
+
 // A write that would not register is said in its own words: a declined
 // write by its cause's code and args, a failure by the daemon's.
 #[test]
 fn test_a_write_init_could_not_make_is_said_in_its_own_words() {
+    use coded_diagnostic::Diagnostic as _;
+    let refusal = library_application::WriteError::CompanionProgramMissing {
+        program: "ctxloom-companion-x".to_string(),
+        name: "x".to_string(),
+        path: "/bin".to_string(),
+    };
     let declined = ApiError::Refused(ApiRefusal::of(&v1::LibraryDeclined {
         cause: Some(v1::Cause {
-            code: "library-application-write-companion-program-missing".to_string(),
+            code: refusal.code().to_string(),
             args: vec![v1::NeedArg {
                 name: "program".to_string(),
                 value: "ctxloom-companion-x".to_string(),
@@ -209,10 +239,7 @@ fn test_a_write_init_could_not_make_is_said_in_its_own_words() {
         }),
     }));
     let notice = error_notice(&declined);
-    assert_eq!(
-        notice.code,
-        "library-application-write-companion-program-missing"
-    );
+    assert_eq!(notice.code, refusal.code());
     assert_eq!(notice.args.len(), 1, "{notice:?}");
     assert_eq!(notice.args[0].value, "ctxloom-companion-x");
     let failed = error_notice(&ApiError::Failed {

@@ -23,7 +23,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use coded_diagnostic::Report;
+use coded_diagnostic::{Diagnostic, Report};
 use isolation_ports::Workspaces;
 use run_ports::{
     ChildEngine, ChildPermissions, ChildSpec, Engine, EngineSettings, Ignored, Launch, LaunchAt,
@@ -118,6 +118,19 @@ pub enum NotLaunched {
     BatchArguments(run_ports::BatchArguments),
     /// The command is too long for the platform.
     TooLong(run_ports::CommandTooLong),
+}
+
+impl NotLaunched {
+    /// The refusal as the diagnostic it is, for the end that records its
+    /// code and args.
+    pub fn cause(&self) -> &dyn Diagnostic {
+        match self {
+            NotLaunched::Failed(report) => report,
+            NotLaunched::ProgramNotFound(missing) => missing,
+            NotLaunched::BatchArguments(refusal) => refusal,
+            NotLaunched::TooLong(refusal) => refusal,
+        }
+    }
 }
 
 impl fmt::Display for NotLaunched {

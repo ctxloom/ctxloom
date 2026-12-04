@@ -92,6 +92,22 @@ fn what_cannot_be_run_is_refused_and_what_went_wrong_in_a_run_failed() {
     }
 }
 
+// A session or run id that is no UUID is a typed error of its own, in the
+// shared parse's code and args, so a caller matches the variant and not a
+// string.
+#[test]
+fn an_id_that_is_no_uuid_is_a_typed_error_in_the_parses_own_code() {
+    let error = RunError::from(sessions::IdInvalid {
+        id: "not a uuid".to_string(),
+    });
+    assert!(
+        matches!(&error, RunError::IdInvalid(invalid) if invalid.id == "not a uuid"),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), "sessions-id-invalid");
+    assert!(matches!(&error.args()[0].1, Arg::Str(id) if id == "not a uuid"));
+}
+
 // A run a signal stopped (ruling 114) exits as a shell reports a process that
 // signal ended, and says which signal it was.
 #[test]
@@ -250,13 +266,15 @@ fn said(error: &RunError) -> String {
 // string (the store's text was once lost here).
 #[test]
 fn a_launch_failure_carries_its_cause_as_a_nested_diagnostic() {
-    let error = RunError::Launch(run_launcher::LaunchError::CatchUp {
+    let cause = run_launcher::LaunchError::CatchUp {
         ext_err_txt: "the store is locked".to_string(),
-    });
+    };
+    let cause_code = cause.code().to_string();
+    let error = RunError::Launch(cause);
     let args = error.args();
     let (_, reason) = args.iter().find(|(name, _)| *name == "reason").unwrap();
     match reason {
-        Arg::Nested(cause) => assert_eq!(cause.code(), "run-launcher-catch-up"),
+        Arg::Nested(cause) => assert_eq!(cause.code(), cause_code),
         other => panic!("the cause is not nested: {other:?}"),
     }
     assert!(said(&error).contains("ext_err_txt=\"the store is locked\""));

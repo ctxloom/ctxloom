@@ -126,9 +126,9 @@ pub fn observe(event: &HookEvent) -> Vec<Observation> {
                     prompt_id: event.prompt_id.clone(),
                     tool_use_id: call.tool_use_id.clone(),
                     tool: call.tool.clone(),
-                    // A tool's input can hold whole files: its size and
-                    // digest are recorded, as its result's are, never its text.
-                    input: String::new(),
+                    // The input's text is history worth keeping: recorded
+                    // whole, with its size and digest beside it.
+                    input: call.input.clone(),
                     input_bytes: Some(call.input.len() as u64),
                     input_sha256: Some(format!("{:x}", Sha256::digest(call.input.as_bytes()))),
                     response_bytes: call.response.len() as u64,
@@ -217,7 +217,7 @@ fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
             vec![Observation::Notified(sessions::RecordNotified {
                 prompt_id: event.prompt_id.clone(),
                 notification_type: detail(event, "notification_type").to_string(),
-                title: tool_view::summary_line(detail(event, "title")),
+                title: tool_view::masked_summary_line(detail(event, "title")),
                 message_bytes: message.len() as u64,
                 message_sha256: digest(message),
                 extra: event.extra.clone(),
@@ -228,7 +228,7 @@ fn observe_recorded(event: &HookEvent) -> Vec<Observation> {
                 prompt_id: event.prompt_id.clone(),
                 tool_use_id: event.tool_use_id.clone(),
                 tool: event.tool.clone(),
-                reason: tool_view::summary_line(&event.reason),
+                reason: tool_view::masked_summary_line(&event.reason),
                 extra: event.extra.clone(),
             })]
         }
@@ -308,7 +308,7 @@ fn observe_more(event: &HookEvent) -> Vec<Observation> {
             vec![Observation::TaskCreated(sessions::RecordTaskCreated {
                 prompt_id: event.prompt_id.clone(),
                 task_id: detail(event, "task_id").to_string(),
-                subject: tool_view::summary_line(detail(event, "task_subject")),
+                subject: tool_view::masked_summary_line(detail(event, "task_subject")),
                 teammate_name: detail(event, "teammate_name").to_string(),
                 extra: event.extra.clone(),
             })]
@@ -317,7 +317,7 @@ fn observe_more(event: &HookEvent) -> Vec<Observation> {
             vec![Observation::TaskCompleted(sessions::RecordTaskCompleted {
                 prompt_id: event.prompt_id.clone(),
                 task_id: detail(event, "task_id").to_string(),
-                subject: tool_view::summary_line(detail(event, "task_subject")),
+                subject: tool_view::masked_summary_line(detail(event, "task_subject")),
                 teammate_name: detail(event, "teammate_name").to_string(),
                 extra: event.extra.clone(),
             })]

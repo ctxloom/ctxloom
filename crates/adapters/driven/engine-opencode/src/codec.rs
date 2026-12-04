@@ -139,8 +139,7 @@ fn field(input: Option<&Json>, key: &str) -> String {
     text(input, key)
 }
 
-/// The ONE meaningful field of a tool's input, masked and cut (owner ruling
-/// 2026-11-25). Empty for any other tool, and for the file tools, which say
+/// The ONE meaningful field of a tool's input, cut. Empty for any other tool, and for the file tools, which say
 /// their path alone.
 fn summary_of(tool: &str, input: Option<&Json>) -> String {
     match tool {
@@ -156,8 +155,8 @@ fn summary_of(tool: &str, input: Option<&Json>) -> String {
 
 /// The engine data of one call (`opencode.<name>`): the path a file tool
 /// touched, the input's summary, the response's first lines and a command's
-/// exit code (`state.metadata.exit`). The summary and the result are masked
-/// before they are kept.
+/// exit code (`state.metadata.exit`). The summary and the result are kept as
+/// captured, cut.
 fn engine_data(tool: &str, state: Option<&Json>, response: &str) -> BTreeMap<String, String> {
     let input = state.and_then(|s| s.get("input"));
     let exit = (tool == "bash")

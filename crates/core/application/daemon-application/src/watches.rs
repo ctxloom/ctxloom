@@ -75,7 +75,13 @@ impl<E: Edge + 'static> Daemon<E> {
             })
             .collect();
         for (session, watcher) in &stale {
-            let book = sessions::watch_closed_book(session, watcher, "daemon-start");
+            let book = match sessions::watch_closed_book(session, watcher, "daemon-start") {
+                Ok(book) => book,
+                Err(invalid) => {
+                    (self.say)(&format!("{session}: a stale watch not closed: {invalid}"));
+                    continue;
+                }
+            };
             if let Err(error) = self.edge.handle(book).await {
                 (self.say)(&format!("{session}: a stale watch not closed: {error:?}"));
             }

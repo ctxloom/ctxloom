@@ -344,7 +344,16 @@ impl Reports for DaemonReports {
             self.home.clone(),
         );
         let (own, session) = (self.own.clone(), self.session.clone());
-        let book = report_book(launch, report);
+        let book = match report_book(launch, report) {
+            Ok(book) => book,
+            Err(invalid) => {
+                return Box::pin(async move {
+                    Reported::Lost {
+                        why: format!("the report was not made: {invalid}"),
+                    }
+                })
+            }
+        };
         let (root, incarnation) = (launch.at.session.clone(), launch.at.incarnation);
         // A take or a renewal is delivered to the daemon serving, or dropped: held in
         // the session's hold and flushed late it would extend a lease on
@@ -417,7 +426,14 @@ impl<H: run_ports::HeldFacts> ReportAt<'_, H> {
             book,
             incarnation,
         };
-        let root = uuid::Uuid::parse_str(self.root).unwrap_or_default();
+        let root = match sessions::parse_id(self.root) {
+            Ok(root) => root,
+            Err(invalid) => {
+                return Reported::Lost {
+                    why: format!("the report was not made: {invalid}"),
+                }
+            }
+        };
         let session = Uuid::from_bytes(*root.as_bytes());
         let holding = runs_application::Holding::new(self.held, &clock, self.own, self.session);
         let report = match &found {
@@ -529,19 +545,19 @@ fn wait_at_the_gate(wiring: &Wiring) {
 /// The fact a report is, on the run's stream, keyed by its run as the
 /// launcher keys its own (`started:<run>`, `exit:<run>`,
 /// `launch-failed:<run>`): a report the daemon also records is one fact.
-fn report_book(launch: &Launch, report: &Report) -> CommandBook {
+fn report_book(launch: &Launch, report: &Report) -> Result<CommandBook, sessions::IdInvalid> {
     let id = |text: &str| {
-        let id = uuid::Uuid::parse_str(text).unwrap_or_default();
-        Uuid::from_bytes(*id.as_bytes())
+        let id = sessions::parse_id(text)?;
+        Ok::<_, sessions::IdInvalid>(Uuid::from_bytes(*id.as_bytes()))
     };
     let who = runs_application::Identity {
-        run: id(&launch.at.run),
-        session: id(&launch.at.session),
+        run: id(&launch.at.run)?,
+        session: id(&launch.at.session)?,
         incarnation: launch.at.incarnation,
         harp: launch.at.harp.clone(),
         depth: 0,
     };
-    match report {
+    Ok(match report {
         Report::Started { pid } => {
             runs_application::RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
                 runtime: launch.engine.clone(),
@@ -568,7 +584,7 @@ fn report_book(launch: &Launch, report: &Report) -> CommandBook {
         Report::LeaseRenewed { holder, n } => {
             runs_application::lease_renewed_book(&who.run, holder, n)
         }
-    }
+    })
 }
 
 /// Whether the TUI is over, once it is.

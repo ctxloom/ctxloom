@@ -575,7 +575,7 @@ where
         let pages = self
             .core
             .edge()
-            .events(&session_cover(session), 0)
+            .events(&session_cover(session)?, 0)
             .await
             .map_err(|e| failed(&e))?;
         let mut state = SessionState::default();
@@ -609,7 +609,7 @@ where
         self.core
             .edge()
             .handle(angzarr_embedded::v1::CommandBook::command_of(
-                session_cover(&resume.session),
+                session_cover(&resume.session)?,
                 &command,
             ))
             .await
@@ -1366,7 +1366,7 @@ where
         let diagnosis = crate::client::diagnosis_of(result.as_ref().err(), notices);
         let recorded = match end {
             run_launcher::PendingEnd::Exited { code, signal } => {
-                let session = uuid::Uuid::parse_str(who.session).unwrap_or_default();
+                let session = sessions::parse_id(who.session)?;
                 let identity = runs_application::Identity {
                     run: who.run.clone(),
                     session: Uuid::from_bytes(*session.as_bytes()),
@@ -1482,15 +1482,7 @@ where
             title: minting.title.map(str::to_string),
         }
         .into();
-        let root = uuid::Uuid::parse_str(session).map_or_else(
-            |_| Uuid::from_bytes([0; 16]),
-            |id| Uuid::from_bytes(*id.as_bytes()),
-        );
-        let cover = Cover {
-            domain: SESSION_DOMAIN.to_string(),
-            root: Some(root),
-            edition: None,
-        };
+        let cover = session_cover(session)?;
         self.core
             .edge()
             .handle(angzarr_embedded::v1::CommandBook::command_of(cover, &mint))
@@ -1509,16 +1501,7 @@ where
         incarnation: u32,
         plan: &library_application::DryRun,
     ) -> Result<(), RunError> {
-        let id = uuid::Uuid::parse_str(session).map_err(|e| {
-            RunError::Session(CoreError::Failed {
-                reason: e.to_string(),
-            })
-        })?;
-        let cover = Cover {
-            domain: SESSION_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes(*id.as_bytes())),
-            edition: None,
-        };
+        let cover = session_cover(session)?;
         let agent = planned_agent(plan);
         let fact = sessions::RecordLoadout {
             loadout: crate::loadout_of_plan(&agent, &plan.profiles, &plan.fragments),
@@ -1627,16 +1610,13 @@ fn event_bodies(pages: &[angzarr_embedded::v1::EventPage]) -> Vec<&angzarr_embed
 }
 
 /// The stream of the session `session` (its id's text).
-fn session_cover(session: &str) -> Cover {
-    let root = uuid::Uuid::parse_str(session).map_or_else(
-        |_| Uuid::from_bytes([0; 16]),
-        |id| Uuid::from_bytes(*id.as_bytes()),
-    );
-    Cover {
+fn session_cover(session: &str) -> Result<Cover, sessions::IdInvalid> {
+    let id = sessions::parse_id(session)?;
+    Ok(Cover {
         domain: SESSION_DOMAIN.to_string(),
-        root: Some(root),
+        root: Some(Uuid::from_bytes(*id.as_bytes())),
         edition: None,
-    }
+    })
 }
 
 /// A name that is no session's (its project's harp, or its own, no harp),

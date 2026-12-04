@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use coded_diagnostic::Diagnostic;
 use run_ports::{
     ChildEngine, ChildError, ChildSpec, Ignored, LaunchAt, LaunchKind, ProgramNotFound,
     StartedChild, Stdio, TurnCommand,
@@ -159,7 +160,7 @@ fn setup_is_first_and_a_home_that_cannot_be_written_asks_the_engine_nothing() {
     let NotLaunched::Failed(detail) = &refused.why else {
         panic!("{refused:?}");
     };
-    assert!(detail.contains("permission denied"), "{detail}");
+    assert!(detail.to_string().contains("permission denied"), "{detail}");
     assert!(finder.asked().is_empty());
 }
 
@@ -185,7 +186,7 @@ fn the_engines_command_follows_setup_and_one_it_will_not_build_is_looked_for_now
     let NotLaunched::Failed(detail) = &refused.why else {
         panic!("{refused:?}");
     };
-    assert!(detail.contains("drive_turn"), "{detail}");
+    assert!(detail.to_string().contains("drive_turn"), "{detail}");
     assert_eq!(
         records.text(HARP, "home/ctx.md").as_deref(),
         Some("THE-CONTEXT"),
@@ -813,4 +814,116 @@ fn test_under_session_home_host_the_launch_adds_no_tool_home() {
     for name in ["RUSTUP_HOME", "CARGO_HOME", "npm_config_cache"] {
         assert!(!launch.env.contains_key(name), "{name}");
     }
+}
+
+/// The coded cause a failed launch holds, as the launcher's own report of it.
+fn refusal_cause(refused: &crate::launch::Unprepared) -> coded_diagnostic::Report {
+    let NotLaunched::Failed(cause) = &refused.why else {
+        panic!("{refused:?}");
+    };
+    cause.clone()
+}
+
+// A home the store would not write fails the launch with the store's OWN
+// coded error (its code and args), not its text: the cause survives to the
+// edge.
+#[test]
+fn a_setup_failure_keeps_the_codes_and_args_of_its_cause() {
+    let mut records = MemoryRecords::default();
+    *records.refuses.lock().unwrap() = Some("home/".to_string());
+    let engine = ScriptedEngine::answering("", None);
+    let finder = Finder::finding("/found/fake");
+    let refused = launch_of(
+        engines(&engine),
+        &|c| finder.find(c),
+        &mut records,
+        None,
+        &request(LaunchKind::OneShot),
+        "linux",
+    )
+    .unwrap_err();
+    let denied = run_ports::RecordsError::Io {
+        harp: HARP.to_string(),
+        rel: "home/ctx.md".to_string(),
+        ext_err_txt: "permission denied".to_string(),
+    };
+    let cause = refusal_cause(&refused);
+    assert_eq!(cause.code(), denied.code());
+    let args = cause.args();
+    let (_, text) = args
+        .iter()
+        .find(|(name, _)| *name == "ext_err_txt")
+        .expect("the store's own text is an arg");
+    assert!(matches!(text, coded_diagnostic::Arg::Str(t) if t == "permission denied"));
+}
+
+// An engine that will not build its command fails the launch with the
+// engine's own coded error.
+#[test]
+fn a_command_the_engine_will_not_build_keeps_the_engines_code() {
+    let mut records = MemoryRecords::default();
+    let engine = ScriptedEngine {
+        refuses_to_drive: true,
+        ..ScriptedEngine::answering("", None)
+    };
+    let finder = Finder::finding("/found/fake");
+    let refused = launch_of(
+        engines(&engine),
+        &|c| finder.find(c),
+        &mut records,
+        None,
+        &request(LaunchKind::OneShot),
+        "linux",
+    )
+    .unwrap_err();
+    let refusal = run_ports::EngineError::NotYet {
+        engine: "fake".to_string(),
+        operation: "drive_turn".to_string(),
+    };
+    assert_eq!(
+        refusal_cause(&refused),
+        coded_diagnostic::Report::of(&refusal)
+    );
+}
+
+// An engine that hosts no child, or launches no editor, refuses with a coded
+// error of this crate naming it, never an English sentence.
+#[test]
+fn an_engine_that_hosts_no_child_or_no_editor_refuses_with_a_coded_error() {
+    use crate::LaunchError;
+    let engine = ScriptedEngine::answering("", None);
+    let finder = Finder::finding("/found/fake");
+    let editor = launch_of(
+        engines(&engine),
+        &|c| finder.find(c),
+        &mut MemoryRecords::default(),
+        None,
+        &request(LaunchKind::Editor),
+        "linux",
+    )
+    .unwrap_err();
+    assert_eq!(
+        refusal_cause(&editor),
+        coded_diagnostic::Report::of(&LaunchError::NoEditor {
+            engine: "fake".to_string()
+        })
+    );
+    let no_child = launch_of(
+        LaunchEngines {
+            engine: &engine,
+            child: None,
+        },
+        &|c| finder.find(c),
+        &mut MemoryRecords::default(),
+        None,
+        &request(LaunchKind::Child),
+        "linux",
+    )
+    .unwrap_err();
+    assert_eq!(
+        refusal_cause(&no_child),
+        coded_diagnostic::Report::of(&LaunchError::NoChildHost {
+            engine: "fake".to_string()
+        })
+    );
 }

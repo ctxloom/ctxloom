@@ -143,34 +143,7 @@ pub fn asked_of(request: &v1::CreateRunRequest) -> (OneShot, Flags) {
     (one_shot, flags)
 }
 
-/// `d`'s args as the wire carries them: each in order, an integer as its
-/// digits, a wrapped cause as its code under the arg's name and each of
-/// its own args under `<name>.<arg>` (angzarr's flattening, decision 14.37).
-pub fn flat_args(d: &dyn Diagnostic) -> Vec<v1::NeedArg> {
-    let mut flat = Vec::new();
-    flatten(d, "", &mut flat);
-    flat
-}
-
-fn flatten(d: &dyn Diagnostic, prefix: &str, flat: &mut Vec<v1::NeedArg>) {
-    for (name, arg) in d.args() {
-        let name = format!("{prefix}{name}");
-        let value = match arg {
-            Arg::Int(n) => n.to_string(),
-            Arg::Uint(n) => n.to_string(),
-            Arg::Str(text) => text,
-            Arg::Nested(cause) => {
-                flat.push(v1::NeedArg {
-                    name: name.clone(),
-                    value: cause.code().to_string(),
-                });
-                flatten(cause.as_ref(), &format!("{name}."), flat);
-                continue;
-            }
-        };
-        flat.push(v1::NeedArg { name, value });
-    }
-}
+pub use runs_application::flat_args;
 
 /// The diagnostic `code` with the flattened `args` ([`flat_args`]), rebuilt:
 /// an arg that reads back as an integer is one, and an arg whose name
@@ -266,35 +239,25 @@ pub fn diagnosis_of<'a>(
     error: Option<&RunError>,
     notices: impl IntoIterator<Item = &'a Notice>,
 ) -> runs::RunDiagnosis {
-    let said = |code: &str, args: Vec<v1::NeedArg>| runs::RunDiagnostic {
-        code: code.to_string(),
-        args: args.into_iter().map(arg_of).collect(),
-    };
     let mut diagnosis = runs::RunDiagnosis {
         notices: notices
             .into_iter()
-            .map(|notice| said(notice.code(), flat_args(notice)))
+            .map(|notice| runs_application::run_diagnostic(notice))
             .collect(),
         ..runs::RunDiagnosis::default()
     };
     if let Some(error) = error {
         diagnosis.exit_status = i32::from(error.exit().code(true));
-        diagnosis.code = error.code().to_string();
-        diagnosis.args = flat_args(error).into_iter().map(arg_of).collect();
+        let cause = runs_application::run_diagnostic(error);
+        diagnosis.code = cause.code;
+        diagnosis.args = cause.args;
         diagnosis.refusals = error
             .refusals()
             .iter()
-            .map(|refusal| said(refusal.code(), flat_args(refusal.as_ref())))
+            .map(|refusal| runs_application::run_diagnostic(refusal.as_ref()))
             .collect();
     }
     diagnosis
-}
-
-fn arg_of(arg: v1::NeedArg) -> runs::DiagnosticArg {
-    runs::DiagnosticArg {
-        name: arg.name,
-        text: arg.value,
-    }
 }
 
 /// The end of a run that answered.
@@ -434,14 +397,14 @@ async fn first<A, B>(
 }
 
 /// The run's stream named by `run` (`projects/{p}/runs/{root}`).
-fn run_cover(run: &str) -> Cover {
+fn run_cover(run: &str) -> Result<Cover, sessions::IdInvalid> {
     let root = run.rsplit('/').next().unwrap_or_default();
-    let id = uuid::Uuid::parse_str(root).unwrap_or_default();
-    Cover {
+    let id = sessions::parse_id(root)?;
+    Ok(Cover {
         domain: runs::RUN_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())),
         edition: None,
-    }
+    })
 }
 
 /// Ask the daemon to stop the run `run` for `signal` (API Q11: the run's
@@ -455,7 +418,15 @@ async fn request_stop<A: DaemonApi>(api: &A, run: &str, signal: &str) -> Option<
         requester: None,
         cause: String::new(),
     };
-    let book = sessions::keyed_book(run_cover(run), &command, &format!("stop:{run}"));
+    let cover = match run_cover(run) {
+        Ok(cover) => cover,
+        Err(invalid) => {
+            return Some(Notice::text(format!(
+                "the stop ({signal}) was not sent: {invalid}; the run goes on under the daemon until its turn ends"
+            )))
+        }
+    };
+    let book = sessions::keyed_book(cover, &command, &format!("stop:{run}"));
     match api.handle(book).await {
         Ok(_) => None,
         Err(called) => Some(Notice::text(format!(

@@ -112,7 +112,9 @@ impl<E: Edge + 'static> Drop for Recorded<E> {
             return;
         };
         let edge = Arc::clone(&self.edge);
-        let book = sessions::watch_closed_book(&self.session, &self.watcher, "dropped");
+        let Ok(book) = sessions::watch_closed_book(&self.session, &self.watcher, "dropped") else {
+            return;
+        };
         runtime.spawn(async move {
             let _ = edge.handle(book).await;
         });
@@ -150,7 +152,10 @@ impl<E: Edge + 'static> Api<E> {
         let watcher = format!("mcp:{}", uuid::Uuid::now_v7());
         self.parts
             .edge
-            .handle(sessions::watch_opened_book(&session, &watcher))
+            .handle(
+                sessions::watch_opened_book(&session, &watcher)
+                    .map_err(ApiError::stream_id_invalid)?,
+            )
             .await
             .map_err(|failure| ApiError::Failed {
                 detail: format!("the watch was not recorded: {failure:?}"),

@@ -3146,6 +3146,26 @@ message AgeInvalid {
   string value = 2;
 }
 
+// A request id that is no UUID: a write is keyed by its request id, so an id
+// that does not parse cannot make a retry a DUPLICATE and is refused rather
+// than replaced. An empty id is no id: the daemon mints one.
+message RequestIdInvalid {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+
+  // The request id as the caller wrote it.
+  string request_id = 1;
+}
+
+// A session, run or ask id that is no UUID (or is the nil UUID): a stream is
+// rooted on its id, so one that does not parse names no stream and is refused
+// rather than replaced.
+message StreamIdInvalid {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+
+  // The id as it was written.
+  string id = 1;
+}
+
 // A project's configuration, read from its registered root, that does not
 // read.
 message ConfigUnreadable {

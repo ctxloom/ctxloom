@@ -16,10 +16,17 @@ pub fn ask_key(run: &str, request_id: &str) -> String {
 }
 
 /// The ask stream's root: UUIDv5(the asking session's stable id, its key).
-/// A session id that is no UUID roots under the nil namespace.
-pub fn ask_root(session: &str, run: &str, request_id: &str) -> uuid::Uuid {
-    let namespace = uuid::Uuid::parse_str(session).unwrap_or(uuid::Uuid::nil());
-    uuid::Uuid::new_v5(&namespace, ask_key(run, request_id).as_bytes())
+/// A session id that is no UUID names no namespace: [`sessions::IdInvalid`].
+pub fn ask_root(
+    session: &str,
+    run: &str,
+    request_id: &str,
+) -> Result<uuid::Uuid, sessions::IdInvalid> {
+    let namespace = sessions::parse_id(session)?;
+    Ok(uuid::Uuid::new_v5(
+        &namespace,
+        ask_key(run, request_id).as_bytes(),
+    ))
 }
 
 /// The ask's name from a two-word harp-names mint (`tidy-wren`):

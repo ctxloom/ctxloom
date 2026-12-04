@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use coded_diagnostic::Diagnostic;
 use run_ports::{FailureClass, LaunchFailure, TurnLaunch, TurnOutcome};
 use runs::{EndCause, RunEvent};
 use sessions::SessionEvent;
@@ -701,6 +702,14 @@ async fn an_interactive_runner_start_carries_the_pid_of_the_spawn() {
     assert_eq!(pid, Some(777));
 }
 
+/// The refusal a launch of an engine this build does not drive ends with.
+fn unknown_engine() -> runs::RunRejection {
+    runs::RunRejection::UnknownEngine {
+        name: String::new(),
+        known: String::new(),
+    }
+}
+
 // Nothing was started when there is no engine of that name, or it will not
 // drive, or the home cannot be written: no sign of life is recorded and the
 // command is never run.
@@ -714,7 +723,7 @@ async fn an_engine_that_is_not_there_starts_nothing() {
     enqueued(&rig.edge, SESSION, HARP).await;
     let launched = rig.step().await;
     assert!(
-        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains("bogus"))
+        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains(unknown_engine().code()) && detail.contains("bogus"))
     );
     assert_eq!(
         names(&run_events(&rig.edge, SESSION).await),
@@ -1328,6 +1337,18 @@ async fn a_run_proven_lost_before_its_runner_started_is_ended_orphaned_once() {
     assert_eq!(ends(&edge).await.len(), 1);
 }
 
+// A lost run whose session id is no UUID names no session stream: the reap
+// fails, and ends nothing (its open turns are not failed on the nil UUID's).
+#[tokio::test]
+async fn a_lost_run_whose_session_id_is_no_uuid_is_not_reaped() {
+    let edge = Arc::new(TestEdge::new());
+    started_run(&edge).await;
+    let mut lost = lost_runs(&edge).await;
+    lost[0].session = "not a uuid".to_string();
+    assert!(reaper(&edge).reap(&lost).await.is_err());
+    assert!(ends(&edge).await.is_empty(), "no end was recorded");
+}
+
 // Ruling 95: a STARTED run whose holder is proven gone is ended
 // `RecordRunnerLost`, for runner loss, and its incarnation closed.
 #[tokio::test]
@@ -1756,7 +1777,7 @@ async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_pr
     enqueued(&rig.edge, SESSION, HARP).await;
     let launched = rig.step().await;
     assert!(
-        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains("isolation-ports-worktree-unavailable")),
+        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains(isolation_ports::WorktreeUnavailable { project: String::new(), why: String::new() }.code())),
         "{:?}",
         launched[0].outcome
     );
@@ -1764,6 +1785,39 @@ async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_pr
     assert!(
         rig.runner.seen.lock().unwrap().is_empty(),
         "nothing spawned"
+    );
+}
+
+// The end a launch that prepared nothing records carries the cause as its
+// code and args, not only as the English `detail` of the same end.
+#[tokio::test]
+async fn a_launch_that_prepares_nothing_records_the_cause_as_a_code_and_args() {
+    use crate::fakes::{worktree_order, worktree_unavailable, ScriptedWorkspaces};
+    let workspaces = Arc::new(ScriptedWorkspaces::new(worktree_unavailable));
+    let mut rig = rig_placing(worktree_order("fake", "reviewer"), workspaces);
+    enqueued(&rig.edge, SESSION, HARP).await;
+    rig.step().await;
+    let cause = isolation_ports::WorktreeUnavailable {
+        project: String::new(),
+        why: String::new(),
+    };
+    let ended = run_events(&rig.edge, SESSION)
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            RunEvent::RunEnded(ended) => Some(ended),
+            _ => None,
+        })
+        .expect("the run ended");
+    assert_eq!(ended.code, cause.code());
+    let args: Vec<(&str, &str)> = ended
+        .args
+        .iter()
+        .map(|a| (a.name.as_str(), a.text.as_str()))
+        .collect();
+    assert!(
+        args.contains(&("why", "it is not a git repository")),
+        "{args:?}"
     );
 }
 
@@ -1801,8 +1855,11 @@ async fn a_worktree_run_with_no_workspaces_port_is_refused() {
     );
     enqueued(&rig.edge, SESSION, HARP).await;
     let launched = rig.step().await;
+    let refusal = crate::LaunchError::NoWorkspaces {
+        project: String::new(),
+    };
     assert!(
-        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains("isolation-ports-worktree-unavailable")),
+        matches!(&launched[0].outcome, Outcome::NotStarted { detail } if detail.contains(refusal.code())),
         "{:?}",
         launched[0].outcome
     );

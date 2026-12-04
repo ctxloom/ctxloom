@@ -142,6 +142,13 @@ fn a_titlers_failure_kind_is_taken_from_the_variant_of_its_error() {
         findings: Vec::new(),
     });
     assert_eq!(kind(refused), Some(NeedsChange));
+    assert_eq!(
+        kind(RunError::IdInvalid(sessions::IdInvalid {
+            id: "not a uuid".to_string()
+        })),
+        Some(NeedsChange),
+        "an id that is no UUID is no UUID on the next try either"
+    );
     assert_eq!(kind(RunError::EmptyAnswer), Some(Retryable));
     assert_eq!(
         kind(RunError::NotStarted {

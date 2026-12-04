@@ -10,17 +10,27 @@ fn an_asks_root_is_the_uuidv5_of_its_session_and_its_key() {
     let session = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
     let namespace = uuid::Uuid::parse_str(session).unwrap();
     assert_eq!(
-        ask_root(session, "r-1", "toolu_1"),
+        ask_root(session, "r-1", "toolu_1").unwrap(),
         uuid::Uuid::new_v5(&namespace, b"approval:r-1:toolu_1")
     );
     assert_ne!(
-        ask_root(session, "r-1", "toolu_1"),
-        ask_root(session, "r-1", "toolu_2")
+        ask_root(session, "r-1", "toolu_1").unwrap(),
+        ask_root(session, "r-1", "toolu_2").unwrap()
     );
-    assert_eq!(
-        ask_root("not a uuid", "r", "q"),
-        uuid::Uuid::new_v5(&uuid::Uuid::nil(), b"approval:r:q")
-    );
+}
+
+// A session id that is no UUID names no namespace: the ask is refused, not
+// rooted under the nil namespace where every such session's asks would meet.
+#[test]
+fn an_ask_of_a_session_id_that_is_no_uuid_is_refused_not_rooted_under_the_nil_namespace() {
+    for session in ["not a uuid", "", "00000000-0000-0000-0000-000000000000"] {
+        assert_eq!(
+            ask_root(session, "r", "q"),
+            Err(sessions::IdInvalid {
+                id: session.to_string()
+            })
+        );
+    }
 }
 
 #[test]

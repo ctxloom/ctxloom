@@ -233,3 +233,63 @@ fn a_lock_held_elsewhere_is_refused_and_one_that_cannot_be_made_failed() {
     assert_eq!(failed.exit(), Exit::FAILED);
     assert_eq!(held.code(), failed.code(), "one diagnostic, two kinds");
 }
+
+/// `error` as the en-US catalog says it.
+fn said(error: &RunError) -> String {
+    struct Said<'a>(&'a RunError);
+    impl std::fmt::Display for Said<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            coded_diagnostic::catalog::render(EN_US.1, self.0, f)
+        }
+    }
+    Said(error).to_string()
+}
+
+// A launch failure's cause is the launcher's own coded error, kept whole as a
+// nested diagnostic: its code and args reach the message, not a flattened
+// string (the store's text was once lost here).
+#[test]
+fn a_launch_failure_carries_its_cause_as_a_nested_diagnostic() {
+    let error = RunError::Launch(run_launcher::LaunchError::CatchUp {
+        ext_err_txt: "the store is locked".to_string(),
+    });
+    let args = error.args();
+    let (_, reason) = args.iter().find(|(name, _)| *name == "reason").unwrap();
+    match reason {
+        Arg::Nested(cause) => assert_eq!(cause.code(), "run-launcher-catch-up"),
+        other => panic!("the cause is not nested: {other:?}"),
+    }
+    assert!(said(&error).contains("ext_err_txt=\"the store is locked\""));
+}
+
+// The project's failure is a report with its own args; they reach the message.
+#[test]
+fn a_project_failure_carries_its_causes_args() {
+    let error = RunError::Project(
+        coded_diagnostic::Report::new("ports-registry").arg("path", "/no/such/registry"),
+    );
+    assert!(
+        said(&error).contains("path=/no/such/registry"),
+        "{}",
+        said(&error)
+    );
+}
+
+// A lock failure's report keeps its args too, for either kind of lock error.
+#[test]
+fn a_lock_failure_carries_its_causes_args() {
+    use coded_diagnostic::Report;
+    use run_ports::LockError;
+    let held = RunError::Lock(LockError::Held(
+        Report::new("file-lock-timeout").arg("path", "/run/x.lock"),
+    ));
+    assert!(said(&held).contains("path=/run/x.lock"), "{}", said(&held));
+    let failed = RunError::Lock(LockError::Failed(
+        Report::new("file-lock-io").arg("path", "/run/y.lock"),
+    ));
+    assert!(
+        said(&failed).contains("path=/run/y.lock"),
+        "{}",
+        said(&failed)
+    );
+}

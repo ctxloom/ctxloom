@@ -217,10 +217,10 @@ impl Diagnostic for RunError {
             RunError::BatchArguments(refusal) => refusal.args(),
             RunError::ProgramNotFound(missing) => missing.args(),
             RunError::Sealing(error) => error.args(),
-            RunError::Project(report) => vec![("reason", report.code().into())],
-            RunError::Lock(error) => vec![("reason", error.report().code().into())],
+            RunError::Project(report) => vec![("reason", Arg::nested(report))],
+            RunError::Lock(error) => vec![("reason", Arg::nested(error.report()))],
             RunError::Session(error) => vec![("reason", why(error).into())],
-            RunError::Launch(error) => vec![("reason", error.to_string().into())],
+            RunError::Launch(error) => vec![("reason", Arg::nested(error))],
             RunError::NotStarted { detail } | RunError::Turn { detail, .. } => {
                 vec![("detail", detail.as_str().into())]
             }

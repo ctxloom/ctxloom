@@ -1,7 +1,8 @@
 //! `ctxloom shutdown [<when>]` (owner, 2026-11-15: one ctxloom version runs
-//! at a time, and an installer asks every running ctxloom of this user to
-//! stop before it replaces the binary): the daemon and the live
-//! interactive frontends, which outlive their daemon (U5's adoption).
+//! at a time): the daemon and the live interactive frontends, which outlive
+//! their daemon (U5's adoption), asked to stop. An install does not run it:
+//! it asks the daemon a plain `daemon stop`, which ends no frontend
+//! (`scripts/install-shutdown.sh`).
 //!
 //! `<when>` is a span of the one grammar (rust-support's `duration-text`: `15m`,
 //! `1h30m`, `now`); none given, the home config's `daemon.drain_timeout`,
@@ -22,8 +23,8 @@
 //!
 //! The live frontends are the holders of the open leases of terminal runs,
 //! which the daemon says (`Daemon.frontends`). The shutdown never starts a
-//! daemon: the installer runs the NEW binary's, and a daemon it started
-//! would be the new version and receive old holds. With none serving but
+//! daemon: one it started would be the running binary's and receive old
+//! holds. With none serving but
 //! the advertisement of a dead one left behind, it waits a bounded time
 //! ([`FRONTENDS_RECONNECT`]) for the live frontends to reach a daemon of
 //! their own, then drains and stops through whatever serves.

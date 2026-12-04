@@ -189,6 +189,32 @@ fn unknown_keys_are_skipped_at_every_level_of_the_run_section() {
     assert_eq!(lines, [3, 7, 11, 15, 19, 23, 26, 31, 30]);
 }
 
+// The one level that was still strict: a profile's own `hooks` mapping takes
+// `ext` and `unified`; any other key is skipped and said, the rest read.
+#[test]
+fn an_unknown_key_in_a_profiles_hooks_mapping_is_skipped_and_said() {
+    let text = "run:
+  version: 1.0.0
+  profiles:
+    p:
+      description: d
+      hooks:
+        unified:
+          pre_tool:
+            - command: guard
+        on_fire:
+          pre_tool: []
+";
+    let lo = parse(text);
+    let said: Vec<(&str, &str, u64)> = lo
+        .ignored
+        .iter()
+        .map(|i| (i.site.as_str(), i.key.as_str(), i.line))
+        .collect();
+    assert_eq!(said, [("run.profiles.p.hooks", "on_fire", 10)]);
+    assert_eq!(lo.run.profiles["p"].hooks.unified["pre_tool"].len(), 1);
+}
+
 #[test]
 fn a_loadout_with_nothing_unknown_says_nothing() {
     assert!(parse("run:\n  version: 1\ninit:\n  tooling: jq\n")
@@ -269,7 +295,7 @@ fn sorted(keys: &[&str]) -> Vec<String> {
 #[test]
 fn the_spec_lists_exactly_the_keys_the_parser_accepts() {
     use crate::{document, loadout, profile};
-    let held: [(&str, &[&str]); 12] = [
+    let held: [(&str, &[&str]); 13] = [
         ("top", &loadout::TOP_KEYS),
         ("init", &loadout::INIT_KEYS),
         ("question", &loadout::QUESTION_KEYS),
@@ -282,6 +308,7 @@ fn the_spec_lists_exactly_the_keys_the_parser_accepts() {
         ("hook", &document::HOOK_KEYS),
         ("requires", &document::REQUIRES_KEYS),
         ("profile", &profile::PROFILE_KEYS),
+        ("profile-hooks", &profile::HOOKS_CONFIG_KEYS),
     ];
     for (table, parser) in held {
         assert_eq!(
@@ -296,7 +323,7 @@ fn the_spec_lists_exactly_the_keys_the_parser_accepts() {
 fn every_spec_table_is_held_to_the_parser() {
     let marked = SPEC.matches("<!-- keys: ").count();
     assert_eq!(
-        marked, 12,
+        marked, 13,
         "a table was added to the spec and not held here"
     );
 }

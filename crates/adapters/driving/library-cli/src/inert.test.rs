@@ -215,3 +215,14 @@ fn test_a_body_is_cut_only_beyond_its_limit() {
     assert!(over.notice.contains("truncated to 262144 of 262145 bytes"));
     assert_eq!(over.text.len(), (256 << 10) + 1);
 }
+
+#[test]
+fn test_truncate_bytes_backs_off_to_a_character_boundary() {
+    assert_eq!(truncate_bytes("abc", 3), "abc");
+    assert_eq!(truncate_bytes("abcdef", 4), "abcd");
+    // U+4E16 is three bytes: a cut inside it backs off to before it.
+    assert_eq!(truncate_bytes("a\u{4e16}b", 2), "a");
+    assert_eq!(truncate_bytes("a\u{4e16}b", 3), "a");
+    assert_eq!(truncate_bytes("a\u{4e16}b", 4), "a\u{4e16}");
+    assert_eq!(truncate_bytes("\u{4e16}", 0), "");
+}

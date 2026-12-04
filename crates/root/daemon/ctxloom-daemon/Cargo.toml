@@ -11,6 +11,7 @@ publish.workspace = true
 client-args.workspace = true
 ctxloom-compose.workspace = true
 ctxloom-sealing.workspace = true
+hex.workspace = true
 sealing-application.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true

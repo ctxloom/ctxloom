@@ -76,25 +76,60 @@ pub struct ProfileHooks {
     pub ext: BTreeMap<String, BTreeMap<String, Vec<Hook>>>,
 }
 
+/// A hook of a profile the library cannot read as a hook: where it stands
+/// (`hooks.unified.pre_tool[1]`) and why.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct UnreadHook {
+    pub at: String,
+    pub detail: String,
+}
+
+/// Each hook of `events` read as a hook, or why not, with where it stands:
+/// the one reading both [`HooksConfig::read`] and [`HooksConfig::unread`] make.
+fn each_hook<'a>(
+    events: &'a BTreeMap<String, Vec<Value>>,
+    at: &'a str,
+) -> impl Iterator<Item = (&'a str, Result<Hook, UnreadHook>)> {
+    events.iter().flat_map(move |(event, hooks)| {
+        hooks.iter().enumerate().map(move |(i, value)| {
+            let path = format!("{at}.{event}[{i}]");
+            let read =
+                crate::document::hook(value, event, &i.to_string(), &path).map_err(|cause| {
+                    UnreadHook {
+                        at: path.clone(),
+                        detail: cause.to_string(),
+                    }
+                });
+            (event.as_str(), read)
+        })
+    })
+}
+
 /// `events`' hooks read as hooks, those with none left out.
 fn read_events(events: &BTreeMap<String, Vec<Value>>, at: &str) -> BTreeMap<String, Vec<Hook>> {
-    events
-        .iter()
-        .filter_map(|(event, hooks)| {
-            let read: Vec<Hook> = hooks
-                .iter()
-                .enumerate()
-                .filter_map(|(i, value)| {
-                    let path = format!("{at}.{event}[{i}]");
-                    crate::document::hook(value, event, &i.to_string(), &path).ok()
-                })
-                .collect();
-            (!read.is_empty()).then(|| (event.clone(), read))
-        })
-        .collect()
+    let mut out: BTreeMap<String, Vec<Hook>> = BTreeMap::new();
+    for (event, read) in each_hook(events, at) {
+        if let Ok(hook) = read {
+            out.entry(event.to_string()).or_default().push(hook);
+        }
+    }
+    out
 }
 
 impl HooksConfig {
+    /// The hooks [`HooksConfig::read`] leaves out, each with why: the caller
+    /// says them, so an entry that does not read is never dropped silently.
+    pub fn unread(&self) -> Vec<UnreadHook> {
+        let mut out: Vec<UnreadHook> = each_hook(&self.unified, "hooks.unified")
+            .filter_map(|(_, read)| read.err())
+            .collect();
+        for (engine, events) in &self.ext {
+            let at = format!("hooks.ext.{engine}");
+            out.extend(each_hook(events, &at).filter_map(|(_, read)| read.err()));
+        }
+        out
+    }
+
     /// Its hooks read as hooks ([`ProfileHooks`]).
     pub fn read(&self) -> ProfileHooks {
         ProfileHooks {
@@ -260,6 +295,10 @@ fn fragment_refs(
     Ok(out)
 }
 
+/// The keys of a profile's own `hooks` mapping: the one list the profile
+/// file's parser and a loadout's pruning both hold it to.
+pub const HOOKS_CONFIG_KEYS: [&str; 2] = ["ext", "unified"];
+
 fn hooks_config(value: &Value, at: &Located<'_>) -> Result<HooksConfig, ProfileError> {
     let mut out = HooksConfig::default();
     let Value::Map(entries) = value else {
@@ -288,8 +327,8 @@ fn hooks_config(value: &Value, at: &Located<'_>) -> Result<HooksConfig, ProfileE
                 return Err(ProfileError::UnknownKey {
                     key: other.to_string(),
                     line: at.line(&["hooks", other]),
-                    suggestion: yamlx::nearest(other, &["ext", "unified"]),
-                    valid: "ext, unified".to_string(),
+                    suggestion: yamlx::nearest(other, &HOOKS_CONFIG_KEYS),
+                    valid: HOOKS_CONFIG_KEYS.join(", "),
                 })
             }
         }

@@ -22,7 +22,7 @@
 //! the operation (D4), exit 32.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use ctxloom_ports::{
@@ -518,6 +518,17 @@ impl TreeOperations {
             }));
         }
         let Some(bytes) = bytes else {
+            // A removal reaches only what is below the directory it keeps:
+            // that directory named, absolute, and the path lexically inside
+            // it with no `..` to climb out.
+            let contained = keep.is_absolute()
+                && path.starts_with(keep)
+                && !path.components().any(|c| c == Component::ParentDir);
+            if !contained {
+                return Err(Box::new(ContentError::BadPath {
+                    path: path.display().to_string(),
+                }));
+            }
             match self.fs.remove_file(path) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => {
                     return Err(failed_at(ContentError::write_file, path, &e))

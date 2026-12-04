@@ -429,6 +429,7 @@ dependencies = [
  "angzarr-embedded-macros",
  "approvals-proto",
  "coded-diagnostic",
+ "hex",
  "mutants",
  "scheduler",
  "secret-mask",
@@ -646,6 +647,7 @@ dependencies = [
  "coded-diagnostic",
  "ctxloom-ports",
  "file-system",
+ "hex",
  "mutants",
  "os",
  "sha2 0.10.9",
@@ -1257,6 +1259,7 @@ dependencies = [
  "fixture-program",
  "harp-names",
  "held-projection",
+ "hex",
  "hook-listener",
  "hook-relay",
  "hook-tls",
@@ -2654,6 +2657,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
+ "hex",
  "mutants",
 ]
 
@@ -3253,6 +3257,7 @@ version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
  "file-system",
+ "hex",
  "sha2 0.10.9",
 ]
 
@@ -3434,7 +3439,9 @@ dependencies = [
  "duration-text",
  "env-template",
  "flate2",
+ "hex",
  "isolation-axes",
+ "percent-encoding",
  "presentation",
  "secret-mask",
  "sha2 0.10.9",
@@ -4063,8 +4070,10 @@ name = "pin-changes"
 version = "0.1.0"
 dependencies = [
  "deps",
+ "hex",
  "library",
  "serde",
+ "similar",
 ]
 
 [[package]]
@@ -4768,6 +4777,7 @@ dependencies = [
  "coded-diagnostic",
  "daemon-proto",
  "env-template",
+ "hex",
  "mutants",
  "prost",
  "session-ports",
@@ -4951,6 +4961,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-macros",
  "coded-diagnostic",
+ "hex",
  "mutants",
  "scheduler-proto",
  "time",
@@ -5309,6 +5320,7 @@ dependencies = [
  "angzarr-embedded",
  "daemon-proto",
  "held-projection",
+ "hex",
  "mutants",
  "pending-messages",
  "prost",
@@ -5426,6 +5438,7 @@ dependencies = [
  "run-ports",
  "serde",
  "serde_json",
+ "similar",
  "surface-ports",
 ]
 
@@ -5542,6 +5555,15 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "similar"
+version = "3.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2f8bec09ae8fae0f4f265a4559a9334be3929d8504e9b536df0a41302bd1733"
+dependencies = [
+ "bstr",
+]
 
 [[package]]
 name = "slab"

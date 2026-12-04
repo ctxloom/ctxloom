@@ -415,6 +415,33 @@ fn test_profiles_of_other_bundles_are_named_by_their_full_reference() {
     assert_eq!(shown.bundle, "ctxloom+local:other");
 }
 
+// A hook of a profile that does not read as a hook is left out of what
+// `profile show` gives and is SAID, with where it stands and why: it is never
+// dropped silently.
+#[test]
+fn test_profile_show_says_a_hook_it_leaves_out() {
+    let project: &[(&str, &str)] = &[
+        ENVELOPE,
+        (
+            "profiles/hooked.yaml",
+            "hooks:\n  unified:\n    pre_tool:\n      - command: ok\n      - command: bad\n        tool: nope\n",
+        ),
+    ];
+    let library = with(&[("project", project)], &[CONFIG]).library();
+    let out = library.profile_show(&plain(), "hooked");
+    let said: Vec<(&str, &str)> = out
+        .notices
+        .iter()
+        .filter_map(|n| match n {
+            Notice::ProfileHookUnread { profile, at, .. } => Some((profile.as_str(), at.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, [("hooked", "hooks.unified.pre_tool[1]")]);
+    let shown = ok(out);
+    assert_eq!(shown.hooks.unified["pre_tool"].len(), 1);
+}
+
 // profile.go: a parent that does not exist is skipped with a finding that
 // says whether it is missing here or not installed, and suggests the one
 // other bundle that has a profile of that name.

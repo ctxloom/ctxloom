@@ -216,6 +216,46 @@ fn test_hooks_merge_by_append_each_bundle_ordered_by_its_own_order() {
     assert_eq!(source("echo FROM-PROFILE"), "dev");
 }
 
+// A profile hook that does not read as a hook (a misspelled tool class) is
+// left out of the package that installs the profile's hooks into a session,
+// and the install SAYS which hook it left out: it is never dropped silently.
+#[test]
+fn test_a_profile_hook_the_install_leaves_out_is_said() {
+    let project: &[(&str, &str)] = &[
+        ENVELOPE,
+        (
+            "profiles/dev.yaml",
+            "hooks:\n  unified:\n    pre_tool:\n      - command: ok\n      - command: bad\n        tool: nope\n",
+        ),
+    ];
+    let out = Setup {
+        bundles: &[("project", project)],
+        layers: &[CONFIG],
+        ..Setup::default()
+    }
+    .library()
+    .package(&plain(), &PackageRequest::default());
+    let said: Vec<(&str, &str)> = out
+        .notices
+        .iter()
+        .filter_map(|n| match n {
+            crate::Notice::ProfileHookUnread { profile, at, .. } => {
+                Some((profile.as_str(), at.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, [("dev", "hooks.unified.pre_tool[1]")]);
+    let package = out.result.expect("a package");
+    let installed: Vec<&str> = package
+        .hooks
+        .iter()
+        .filter(|h| h.source_kind == "profile-directory")
+        .map(|h| h.hook.command.as_str())
+        .collect();
+    assert_eq!(installed, ["ok"]);
+}
+
 // 8.4: ctxloom's own session-start and skill-mates callbacks ride every
 // package; skill-mates is narrowed to the skill tool class.
 #[test]

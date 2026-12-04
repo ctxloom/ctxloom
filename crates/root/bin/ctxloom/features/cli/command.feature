@@ -51,7 +51,7 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
     # argument the command line passed, and it is the YAML key and the listed
     # name alike — so `Content: ""` in cli.createItem
     # stored no body at all and every axis stayed green regardless.
-    # "Add content here." is the placeholder body create actually writes, and
+    # "Add prompt content here." is the placeholder body create actually writes, and
     # it is the only string here that proves real bytes landed rather than a
     # name being echoed back.
     Scenario: Alice creates a command and it is listed
@@ -63,7 +63,7 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
         """
       Then the command succeeds
       And the file ".ctxloom/content/bundles/v2/demo/prompts/review.md" exists
-      And the file ".ctxloom/content/bundles/v2/demo/prompts/review.md" contains "Add content here."
+      And the file ".ctxloom/content/bundles/v2/demo/prompts/review.md" contains "Add prompt content here."
       When I run "ctxloom bundle command list"
       Then the output contains "review"
 

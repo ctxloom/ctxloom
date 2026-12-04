@@ -94,7 +94,7 @@ impl Project {
             .into());
         }
         super::require_id(kind.word(), name)?;
-        plan.write(&path, item::placeholder_fragment(name));
+        plan.write(&path, kind.placeholder(name));
         self.commit(&entry.name, plan)?;
         Ok(ItemCreated {
             status: "created".to_string(),
@@ -149,7 +149,7 @@ impl Project {
                 (plan, self.content.manifest_path(&bundle))
             }
         };
-        let template = item::placeholder_fragment(&name);
+        let template = kind.placeholder(&name);
         let ports = self.write_ports()?;
         let command = editor_command(&self.config, &self.environ);
         let edited = ports

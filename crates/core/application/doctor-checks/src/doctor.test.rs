@@ -203,6 +203,20 @@ fn the_report_carries_every_marker_and_none_fails_on_a_plain_project() {
     assert!(!report.failed());
 }
 
+// `doctor --check` takes a name from `NAMES`: every row a doctor makes is one,
+// and no name is listed twice.
+#[test]
+fn every_row_a_report_makes_is_a_name_check_takes() {
+    let report = doctor(&project(), true).report(false);
+    for row in &report.checks {
+        assert!(crate::NAMES.contains(&row.check.as_str()), "{}", row.check);
+    }
+    let mut names = crate::NAMES.to_vec();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), crate::NAMES.len());
+}
+
 // doctor.feature: "The scoped report keeps the capability probes and drops
 // the setup checks".
 #[test]
@@ -396,7 +410,7 @@ fn a_home_config_every_run_refuses_fails_the_setup_marker() {
 
 // Hand-test 2026-11-10: a project whose private state git can see (no
 // nested `.ctxloom/.gitignore`, nothing in the root one) is a warning naming
-// what is exposed; the nested rules `manage gitignore install` writes, or
+// what is exposed; the nested rules `init` writes, or
 // the same rules in the root `.gitignore`, keep it quiet.
 #[test]
 fn private_state_git_can_see_is_a_gitignore_warning() {
@@ -408,7 +422,7 @@ fn private_state_git_can_see_is_a_gitignore_warning() {
         "{}",
         check.detail
     );
-    assert_eq!(check.remedy, "ctxloom manage gitignore install");
+    assert_eq!(check.remedy, "ctxloom init");
     // No session home is under the project: the message names what is.
     assert!(!check.detail.contains("session homes"), "{}", check.detail);
     assert!(check.detail.contains("lock"), "{}", check.detail);

@@ -1,5 +1,5 @@
 //! The setup commands as a driving adapter (S9): arguments in, answers out, no
-//! logic. `manage install|uninstall|check|hooks|statusline|gitignore`,
+//! logic. `manage uninstall|hooks|statusline`,
 //! `materialize` and the hidden `util config-write`.
 //!
 //! The whole command line is parsed by the program's own command line (one
@@ -62,25 +62,6 @@ pub trait Foreign {
         &self,
         request: v1::UninstallManageRequest,
     ) -> Result<v1::UninstallManageResponse, Failure>;
-    /// `manage check`, the daemon's read (step 10c U5): each engine's
-    /// wiring read off its files where the caller stands.
-    fn check(&self, request: v1::CheckManageRequest) -> Result<v1::CheckManageResponse, Failure>;
-    /// `manage gitignore install`, the daemon's write (step 10c U5):
-    /// `.ctxloom/.gitignore`, one file of the project's library.
-    fn install_gitignore(
-        &self,
-        request: v1::InstallGitignoreRequest,
-    ) -> Result<v1::InstallGitignoreResponse, Failure>;
-    /// `manage install`, the daemon's write (step 10c U6): a new project
-    /// created whole as init creates it, or one there given its
-    /// `.gitignore`.
-    fn install_manage(
-        &self,
-        request: v1::InstallManageRequest,
-    ) -> Result<v1::InstallManageResponse, Failure>;
-    /// The project the daemon named `project_id` bound at its root; empty,
-    /// the one there, named as found.
-    fn bind_project(&self, project_id: &str) -> Result<(), Failure>;
 }
 
 /// The report a materialize's answer says, as it has always been printed.
@@ -176,41 +157,6 @@ fn emit<T: Serialize>(
     })
 }
 
-/// `manage install`, the daemon's (step 10c U6): the engine refused by
-/// name first, and asked of a project there refused from the preview, so
-/// nothing is written either way.
-fn install(
-    cx: &Context<'_>,
-    args: &ArgMatches,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<(), Failure> {
-    let engine = one(args, "engine");
-    cx.setup.check_engine(engine.as_deref()).map_err(failed)?;
-    let request = v1::InstallManageRequest {
-        engine: engine.clone().unwrap_or_default(),
-        caller: v1::Caller::of(Some(library_api::reads::globals_of(&cx.flags)), None),
-        ..v1::InstallManageRequest::default()
-    };
-    let preview = cx.foreign.install_manage(v1::InstallManageRequest {
-        validate_only: true,
-        ..request.clone()
-    })?;
-    setup_application::engine_applies(engine.as_deref(), !preview.initialized).map_err(failed)?;
-    let answered = cx.foreign.install_manage(request)?;
-    cx.foreign.bind_project(&answered.project_id)?;
-    say_v1(cx, &answered.notices, err);
-    let report = setup_application::InstallReport {
-        app_dir: answered.app_dir,
-        initialized: answered.initialized,
-        gitignore: answered.gitignore,
-        gitignore_status: answered.gitignore_status,
-        pull: cx.setup.pull_report(flag(args, "no-pull")),
-    };
-    emit(cx, out, &report, |w| text::install(w, &report))?;
-    Ok(())
-}
-
 fn manage(
     cx: &Context<'_>,
     sub: &ArgMatches,
@@ -221,14 +167,6 @@ fn manage(
         return Ok(Exit::OK);
     };
     match verb {
-        "install" if flag(args, "print") => {
-            let plan = cx
-                .setup
-                .install_plan(one(args, "engine").as_deref())
-                .map_err(failed)?;
-            emit(cx, out, &plan, |w| text::plan(w, &plan))?;
-        }
-        "install" => install(cx, args, out, err)?,
         "uninstall" => {
             let answered = cx.foreign.uninstall(v1::UninstallManageRequest {
                 caller: v1::Caller::of(Some(library_api::reads::globals_of(&cx.flags)), None),
@@ -248,9 +186,8 @@ fn manage(
                 }));
             }
         }
-        "check" => check(cx, out, err)?,
-        "hooks" => match args.subcommand() {
-            Some(("list", list)) => {
+        "hooks" => {
+            if let Some(("list", list)) = args.subcommand() {
                 let done = cx
                     .setup
                     .hooks_list(
@@ -262,8 +199,7 @@ fn manage(
                 say_notices(&done.notices, PROG, cx.format, cx.catalog, err);
                 emit(cx, out, &done.value, |w| text::hooks(w, &done.value))?;
             }
-            _ => check(cx, out, err)?,
-        },
+        }
         "statusline" => {
             let enabled = matches!(args.subcommand_name(), Some("install"));
             if args.subcommand_name().is_none() {
@@ -287,17 +223,7 @@ fn manage(
                 )
             })?;
         }
-        _ => {
-            if args.subcommand_name() == Some("install") {
-                let answered = cx.foreign.install_gitignore(v1::InstallGitignoreRequest {
-                    caller: v1::Caller::of(Some(library_api::reads::globals_of(&cx.flags)), None),
-                    ..v1::InstallGitignoreRequest::default()
-                })?;
-                say_v1(cx, &answered.notices, err);
-                let report = surface_api::wire::gitignore_report(&answered);
-                emit(cx, out, &report, |w| text::gitignore(w, &report))?;
-            }
-        }
+        _ => {}
     }
     Ok(Exit::OK)
 }
@@ -312,16 +238,6 @@ fn say_v1(cx: &Context<'_>, notices: &[v1::Notice], err: &mut dyn Write) {
 struct StatuslineAnswer {
     status: &'static str,
     statusline: bool,
-}
-
-fn check(cx: &Context<'_>, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), Failure> {
-    let answered = cx.foreign.check(v1::CheckManageRequest {
-        caller: v1::Caller::of(Some(library_api::reads::globals_of(&cx.flags)), None),
-        ..v1::CheckManageRequest::default()
-    })?;
-    say_v1(cx, &answered.notices, err);
-    let report = surface_api::wire::check_report(&answered);
-    emit(cx, out, &report, |w| text::check(w, &report))
 }
 
 fn materialize(

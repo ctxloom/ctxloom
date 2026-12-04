@@ -72,7 +72,7 @@ fn test_a_layer_is_its_config_file_replaced_in_its_tree() {
 }
 
 // Step 10c U5: a file the scaffold writes below the tree's `.ctxloom`
-// (`manage gitignore install`'s) is that one file replaced in the content
+// (`init`'s) is that one file replaced in the content
 // tree; several are more than one change.
 #[test]
 fn test_a_scaffold_file_is_that_file_replaced_in_the_content_tree() {

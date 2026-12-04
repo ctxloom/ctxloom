@@ -1,9 +1,8 @@
-//! The setup reads as the API says them (step 10c U5): doctor's report and
-//! `auth status`'s rows as their messages, and back. The daemon says its
+//! The setup reads as the API says them (step 10c U5): doctor's report as
+//! its messages, and back. The daemon says its
 //! answers in these; the CLI reads them back into the reports it has
 //! always printed, so the JSON and the text are unchanged.
 
-use auth_application::Row;
 use daemon_proto::v1;
 use doctor_checks::{Check, Report, Status};
 
@@ -57,38 +56,6 @@ pub fn report(checks: &[v1::DoctorCheck]) -> Report {
             })
             .collect(),
     }
-}
-
-/// `auth status`'s rows as the API says them.
-pub fn auth_rows(rows: &[Row]) -> Vec<v1::AuthStatusRow> {
-    rows.iter()
-        .map(|row| v1::AuthStatusRow {
-            engine: row.engine.clone(),
-            mode: row.mode.clone(),
-            present: row.present,
-            vars: row.vars.clone(),
-            via: row.via.clone(),
-            message: row.message.clone(),
-            remedy: row.remedy.clone(),
-            usable_by: row.usable_by.clone(),
-        })
-        .collect()
-}
-
-/// The rows the API's `rows` say.
-pub fn rows_of(rows: &[v1::AuthStatusRow]) -> Vec<Row> {
-    rows.iter()
-        .map(|row| Row {
-            engine: row.engine.clone(),
-            mode: row.mode.clone(),
-            present: row.present,
-            vars: row.vars.clone(),
-            via: row.via.clone(),
-            message: row.message.clone(),
-            remedy: row.remedy.clone(),
-            usable_by: row.usable_by.clone(),
-        })
-        .collect()
 }
 
 #[cfg(test)]

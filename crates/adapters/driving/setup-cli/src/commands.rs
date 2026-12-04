@@ -11,24 +11,7 @@ fn flag(name: &'static str, help: &'static str) -> Arg {
 
 /// The nouns this adds to the command line.
 pub fn nouns() -> Vec<Command> {
-    vec![auth(), clean(), doctor(), init()]
-}
-
-fn auth() -> Command {
-    Command::new("auth")
-        .about("Show how engines authenticate and whether each credential is exported")
-        .long_about(
-            "Every agent ctxloom spawns uses one long-lived token you mint and export: for \
-             claude, run 'claude setup-token' and export CLAUDE_CODE_OAUTH_TOKEN, or export it \
-             from your secret manager.\n\n\
-             ctxloom never collects, stores or mints a credential. It reads the token from the \
-             environment it is launched in, so this reports whether each is exported and never \
-             its value, and there is no command that takes one.",
-        )
-        .after_help("Examples:\n  ctxloom auth\n  ctxloom auth status")
-        .subcommand(Command::new("status").about(
-            "Show whether each engine's credential is present in the environment (never its value)",
-        ))
+    vec![clean(), doctor(), init()]
 }
 
 fn clean() -> Command {
@@ -53,13 +36,24 @@ fn clean() -> Command {
 
 fn doctor() -> Command {
     Command::new("doctor")
-        .about("Run deterministic setup checks (deps, agents, hooks, gitignore)")
+        .about("Run deterministic setup checks (deps, agents, credentials, hooks, gitignore, containers, engine wiring)")
         .after_help(
-            "Examples:\n  ctxloom doctor            # every check, and the first fix\n  ctxloom doctor --deps     # only what this machine needs",
+            "Examples:\n  ctxloom doctor                       # every check, and the first fix\n  ctxloom doctor --deps                # only what this machine needs\n  ctxloom doctor --check credentials   # one check\n  ctxloom doctor --strict              # a warning fails too",
         )
         .arg(flag(
             "deps",
             "check ONLY machine-capability dependencies (git and its identity), for use before a project is set up",
+        ))
+        .arg(
+            Arg::new("check")
+                .long("check")
+                .value_name("CHECK")
+                .value_parser(doctor_checks::NAMES)
+                .help("report only this check (by its name in the report)"),
+        )
+        .arg(flag(
+            "strict",
+            "exit refused (48) on a warning too, not only on a failed check",
         ))
 }
 
@@ -85,7 +79,7 @@ fn init() -> Command {
              repositories were asked for.",
             runtimes = runtime_phrase(),
         ))
-        .after_help("Examples:\n  ctxloom init\n  ctxloom init --remote owner/repo\n  ctxloom init --bare\n  ctxloom init prompt")
+        .after_help("Examples:\n  ctxloom init\n  ctxloom init --remote owner/repo\n  ctxloom init --bare --engine claude-code\n  ctxloom init --dry-run\n  ctxloom init prompt")
         .arg(
             Arg::new("remote")
                 .long("remote")
@@ -93,6 +87,20 @@ fn init() -> Command {
                 .value_name("REPO")
                 .help("Personal ctxloom repo to add as a trusted remote (owner/repo or URL); repeatable"),
         )
+        .arg(
+            Arg::new("engine")
+                .long("engine")
+                .value_name("ENGINE")
+                .help("the engine the new project's default agent runs on (claude-code when none); a project that is there already keeps its own"),
+        )
+        .arg(flag(
+            "no-pull",
+            "skip the dependency pull init ends with; declared dependencies stay uninstalled until 'ctxloom deps pull' runs",
+        ))
+        .arg(flag(
+            "dry-run",
+            "say what init would create, and write nothing",
+        ))
         .arg(flag(
             "bare",
             "a first init only scaffolds: no ctxloom-default remote, and no default profiles or agents",
@@ -102,7 +110,7 @@ fn init() -> Command {
                 .long("runtime")
                 .value_name("RUNTIME")
                 .value_parser(isolation_api::runtime_words().to_vec())
-                .help("where the default agents run, written into every agent a first init creates (asked at a terminal, Enter keeps host; off one, without it no agents are created). A container runtime is offered and accepted only where `ctxloom container check` passes; host is not isolated: the agent runs as you, with your files"),
+                .help("where the default agents run, written into every agent a first init creates (asked at a terminal, Enter keeps host; off one, without it no agents are created). A container runtime is offered and accepted only where `ctxloom doctor --check container` passes; host is not isolated: the agent runs as you, with your files"),
         )
         .arg(
             Arg::new("forge")

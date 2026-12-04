@@ -33,8 +33,6 @@ pub enum SetupError {
     Request { detail: String },
     /// An engine ctxloom does not know.
     UnknownEngine { engine: String, known: String },
-    /// `manage install --engine` over a project that already has its config.
-    EngineNotApplied { engine: String },
     /// A selection that assembles to nothing.
     EmptyContext { profiles: String, engine: String },
     /// Findings a strict run refuses over; nothing was written.
@@ -81,7 +79,6 @@ impl ExitClass for SetupError {
             | SetupError::TargetNotDirectory { .. }
             | SetupError::Request { .. }
             | SetupError::UnknownEngine { .. }
-            | SetupError::EngineNotApplied { .. }
             | SetupError::EmptyContext { .. }
             | SetupError::UnknownHookEngine { .. }
             | SetupError::UnknownEvent { .. }
@@ -107,7 +104,6 @@ impl Diagnostic for SetupError {
             SetupError::TargetNotDirectory { .. } => code!("target-not-directory"),
             SetupError::Request { .. } => code!("request"),
             SetupError::UnknownEngine { .. } => code!("unknown-engine"),
-            SetupError::EngineNotApplied { .. } => code!("engine-not-applied"),
             SetupError::EmptyContext { .. } => code!("empty-context"),
             SetupError::Refused { .. } => code!("refused"),
             SetupError::UnknownHookEngine { .. } => code!("unknown-hook-engine"),
@@ -141,7 +137,6 @@ impl Diagnostic for SetupError {
                 ("path", path.as_str().into()),
                 ("detail", detail.as_str().into()),
             ],
-            SetupError::EngineNotApplied { engine } => vec![("engine", engine.as_str().into())],
             SetupError::EmptyContext { profiles, engine } => vec![
                 ("profiles", profiles.as_str().into()),
                 ("engine", engine.as_str().into()),
@@ -172,9 +167,6 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(SetupError::UnknownEngine {
             engine: "bogus".into(),
             known: "claude-code, mock".into(),
-        }),
-        Box::new(SetupError::EngineNotApplied {
-            engine: "mock".into(),
         }),
         Box::new(SetupError::EmptyContext {
             profiles: "dev".into(),

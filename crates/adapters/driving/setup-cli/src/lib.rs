@@ -1,20 +1,21 @@
 //! The setup commands as a driving adapter (S12): arguments in, answers out,
-//! no logic. `auth status`, `clean`, `doctor` and `init` (with `init prompt`).
+//! no logic. `clean`, `doctor` and `init` (with `init prompt`).
 //!
 //! The whole command line is parsed by the program's own (one behaviour for
 //! help, usage errors and the exit ladder); this crate gives it these nouns
 //! and, given the matches of one, runs it on the use cases.
 //!
-//! - `auth [status]`: per engine, whether its credential is exported, by
-//!   variable name and never its value; the only verb, so no command here
-//!   takes a credential.
 //! - `clean [--yes]`: reports the cache it would remove and says outright
 //!   that it removed nothing, until `--yes`.
-//! - `doctor [--deps]`: one row per check, each with its
-//!   check name; json is `{checks: [...]}`. Exit 20 when a row
-//!   failed, after the whole report. The text report lists every check.
-//! - `init` and `init prompt` print text whatever the format: the prompt is
-//!   the body an engine is handed.
+//! - `doctor [--deps] [--check NAME] [--strict]`: one row per check, each
+//!   with its check name; json is `{checks: [...]}`. Exit 48 when a row
+//!   failed (a warning too under `--strict`), after the whole report. The
+//!   text report lists every check. No command here takes a credential: the
+//!   `credentials` row says whether each engine's is exported, by variable
+//!   name and never its value.
+//! - `init [--engine E] [--no-pull] [--dry-run]` is the one setup verb; and
+//!   `init prompt` prints text whatever the format: the prompt is the body
+//!   an engine is handed.
 
 mod commands;
 mod text;
@@ -52,10 +53,12 @@ pub trait Cleaning {
 /// answered where the caller stands, none in process.
 pub trait SetupReading {
     fn doctor(&self, request: v1::RunDoctorRequest) -> Result<v1::RunDoctorResponse, Failure>;
-    fn auth_status(
+    /// What ctxloom has wired into each engine's own files where the caller
+    /// stands: the `engine-wiring` row's facts.
+    fn engine_wiring(
         &self,
-        request: v1::GetAuthStatusRequest,
-    ) -> Result<v1::GetAuthStatusResponse, Failure>;
+        request: v1::CheckManageRequest,
+    ) -> Result<v1::CheckManageResponse, Failure>;
     fn init_prompt(
         &self,
         request: v1::GetInitPromptRequest,
@@ -99,27 +102,47 @@ pub fn report_of(answered: &v1::CleanResponse) -> CleanReport {
 }
 
 /// Whether this machine can run an agent in a container: the container
-/// check (`ctxloom container check`), asked once by `init`.
+/// check (`ctxloom doctor --check container`), asked once by `init`.
 pub trait ContainerReach {
+    /// What the container check found, or why it could not be asked.
+    fn capability(&self) -> Result<v1::ContainerCapability, String>;
+
     /// None when the check passes; else the check's own diagnostic, one line.
-    fn unavailable(&self) -> Option<String>;
+    fn unavailable(&self) -> Option<String> {
+        match self.capability() {
+            Ok(found) if found.reachable => None,
+            Ok(found) => Some(found.guidance.join("; ")),
+            Err(unreadable) => Some(unreadable),
+        }
+    }
+}
+
+/// The dependency pull `init` ends with (unless `--no-pull`).
+pub trait Pulling {
+    /// The number of dependencies installed, or why the pull failed.
+    fn pull(&self) -> Result<u64, String>;
 }
 
 pub struct UseCases<'a> {
     pub auth: &'a Auth,
     /// `clean`, the daemon's (step 10b U9).
     pub cleaning: &'a dyn Cleaning,
-    /// `doctor`, `auth status` and `init prompt`, the daemon's (step 10c
-    /// U5, U6).
+    /// `doctor`, its `engine-wiring` row and `init prompt`, the daemon's
+    /// (step 10c U5, U6).
     pub reading: &'a dyn SetupReading,
     /// The call's global flags, as each request carries them.
     pub globals: v1::Globals,
     pub doctor: &'a Doctor,
+    /// The pull `init` ends with.
+    pub pulling: &'a dyn Pulling,
+    /// The engines this build knows, which `init --engine` is judged against
+    /// before any daemon is asked.
+    pub engines: &'a [&'a str],
     /// `init`, the daemon's (step 10c U6).
     pub initializing: &'a dyn Initializing,
     /// Whether a person is there, and her answer.
     pub terminal: &'a dyn Terminal,
-    /// Whether this machine passes the container check; `init` offers and
+    /// Whether this machine passes the doctor --check container; `init` offers and
     /// accepts a container runtime only when it does.
     pub containers: &'a dyn ContainerReach,
     /// The interactive sessions the interview launches.
@@ -166,7 +189,6 @@ pub fn run<G>(
         )
     })?;
     match noun {
-        "auth" => auth(uses, format, catalog, out, err),
         "clean" => clean(uses, sub, format, catalog, out, err),
         "doctor" => doctor(uses, sub, format, catalog, out, err),
         _ => init(uses, sub, format, catalog, out, err),
@@ -177,28 +199,6 @@ pub fn run<G>(
 fn say_v1(notices: &[v1::Notice], format: Format, catalog: &Catalog, err: &mut dyn Write) {
     let said: Vec<_> = library_api::reads::said_all(notices);
     say_notices(&said, PROG, format, catalog, err);
-}
-
-/// `auth` and `auth status`: the credential report, the daemon's.
-fn auth(
-    uses: &UseCases<'_>,
-    format: Format,
-    catalog: &Catalog,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<Exit, Failure> {
-    let answered = uses.reading.auth_status(v1::GetAuthStatusRequest {
-        caller: v1::Caller::of(Some(uses.globals.clone()), None),
-        ..v1::GetAuthStatusRequest::default()
-    })?;
-    say_v1(&answered.notices, format, catalog, err);
-    let rows = setup_api::wire::rows_of(&answered.rows);
-    match format {
-        Format::Text => text::auth(&rows, out),
-        _ => write_json(out, &rows),
-    }
-    .map_err(output)?;
-    Ok(Exit::OK)
 }
 
 fn clean(
@@ -249,30 +249,116 @@ fn doctor(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
+    let only = sub.get_one::<String>("check").map(String::as_str);
+    let deps = sub.get_flag("deps");
     // The checks, the daemon's (step 10c U5): diagnosed where the caller
-    // stands, never in process.
-    let answered = uses.reading.doctor(v1::RunDoctorRequest {
-        deps: sub.get_flag("deps"),
-        caller: v1::Caller::of(Some(uses.globals.clone()), None),
-        ..v1::RunDoctorRequest::default()
-    })?;
-    say_v1(&answered.notices, format, catalog, err);
-    let report = setup_api::wire::report(&answered.checks);
+    // stands, never in process. The two rows about this machine and the
+    // engines' own files are read beside them, and not at all for the one
+    // check that asks for neither; the container probe takes seconds, so
+    // only `--check container` makes it.
+    let wants = |name: &str| only.is_none() || only == Some(name);
+    let mut report = doctor_checks::Report { checks: Vec::new() };
+    let daemon_rows = only.is_none_or(|name| name != "container" && name != "engine-wiring");
+    if daemon_rows {
+        let answered = uses.reading.doctor(v1::RunDoctorRequest {
+            deps,
+            caller: v1::Caller::of(Some(uses.globals.clone()), None),
+            ..v1::RunDoctorRequest::default()
+        })?;
+        say_v1(&answered.notices, format, catalog, err);
+        report = setup_api::wire::report(&answered.checks);
+    }
+    if !deps {
+        let mut beside = Vec::new();
+        if only == Some("container") {
+            let found = uses
+                .containers
+                .capability()
+                .map(|found| doctor_checks::ContainerFacts {
+                    reachable: found.reachable,
+                    runtime: found.runtime,
+                    image: found.image,
+                    image_present: found.image_present,
+                    in_container: found.in_container,
+                    shared_fs: found.shared_fs,
+                    guidance: found.guidance,
+                });
+            beside.push(doctor_checks::container(
+                found.as_ref().map_err(String::as_str),
+            ));
+        } else if only.is_none() {
+            beside.push(doctor_checks::container_unprobed());
+        }
+        if wants("engine-wiring") {
+            beside.push(engine_wiring(uses, format, catalog, err)?);
+        }
+        // Before the stated limit that ends the report, where it is there.
+        let at = match report.checks.last() {
+            Some(last) if last.check == "engine-ingestion" => report.checks.len() - 1,
+            _ => report.checks.len(),
+        };
+        report.checks.splice(at..at, beside);
+    }
+    if let Some(name) = only {
+        report.checks.retain(|check| check.check == name);
+    }
     match format {
         Format::Text => text::doctor(&report, out),
         _ => write_json(out, &report),
     }
     .map_err(output)?;
     // A failing row ends the run with run's own status for a fatal finding,
-    // after the whole report is written.
-    Ok(exit_of(&report))
+    // after the whole report is written; under `--strict` a warning does too.
+    Ok(exit_of(&report, sub.get_flag("strict")))
 }
+
+/// The `engine-wiring` row: what ctxloom has wired into each engine's own
+/// files, read where the caller stands.
+fn engine_wiring(
+    uses: &UseCases<'_>,
+    format: Format,
+    catalog: &Catalog,
+    err: &mut dyn Write,
+) -> Result<doctor_checks::Check, Failure> {
+    let answered = uses.reading.engine_wiring(v1::CheckManageRequest {
+        caller: v1::Caller::of(Some(uses.globals.clone()), None),
+        ..v1::CheckManageRequest::default()
+    })?;
+    say_v1(&answered.notices, format, catalog, err);
+    let engines: Vec<doctor_checks::EngineWiring> = answered
+        .backends
+        .iter()
+        .map(|backend| doctor_checks::EngineWiring {
+            engine: backend.backend.clone(),
+            settings_exists: backend.settings_exists,
+            hooks_present: backend.hooks_present,
+            hooks_at_launch: backend.hooks_at_launch,
+            statusline: backend.statusline,
+            mcp_present: backend.mcp_present,
+        })
+        .collect();
+    // `materialized` or `stale`: the daemon's two words for a delivery.
+    let stale: Vec<(String, String)> = answered
+        .surfaces
+        .iter()
+        .filter(|surface| surface.status == STALE)
+        .map(|surface| (surface.route.clone(), surface.backend.clone()))
+        .collect();
+    Ok(doctor_checks::engine_wiring(&engines, &stale))
+}
+
+/// The word a delivery whose file no longer shows it is answered with.
+const STALE: &str = "stale";
 
 /// The exit a report ends the run with: refused (48) when a row failed, the
 /// status of the run's refusal that row guarantees (ruling 152: 21 is the run
-/// plan's fatal findings alone).
-fn exit_of(report: &doctor_checks::Report) -> Exit {
-    if report.failed() {
+/// plan's fatal findings alone), and under `--strict` when one warned.
+fn exit_of(report: &doctor_checks::Report, strict: bool) -> Exit {
+    let warned = report
+        .checks
+        .iter()
+        .any(|c| c.status == doctor_checks::Status::Warn);
+    if report.failed() || (strict && warned) {
         Exit::REFUSED
     } else {
         Exit::OK
@@ -336,7 +422,7 @@ fn answered(
 }
 
 /// The runtime question as this machine can answer it: the daemon's three
-/// runtimes where the container check passes, host alone (the first, the
+/// runtimes where the doctor --check container passes, host alone (the first, the
 /// suggestion) where it does not, with one line saying why. Either way the
 /// question says host is not isolated.
 fn runtime_choose(
@@ -377,7 +463,7 @@ fn runtime_choose(
     }
 }
 
-/// `--runtime` names a container runtime and the container check fails here:
+/// `--runtime` names a container runtime and the doctor --check container fails here:
 /// refused before anything is written. `host` needs no check.
 fn refuse_unavailable_runtime(uses: &UseCases<'_>, runtime: &str) -> Result<(), Failure> {
     if runtime.is_empty() || runtime == init_application::RUNTIME_CHOICES[0] {
@@ -556,6 +642,55 @@ fn say_setup(
     Ok(())
 }
 
+/// `init prompt`: the daemon's (step 10c U6), read through the caller's
+/// catalog under the project's trust. Said with their remedy: a passed-over
+/// prompt names `ctxloom trust`.
+fn init_prompt(
+    uses: &UseCases<'_>,
+    format: Format,
+    catalog: &Catalog,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Exit, Failure> {
+    let read = uses.reading.init_prompt(v1::GetInitPromptRequest {
+        caller: v1::Caller::of(Some(uses.globals.clone()), None),
+        ..v1::GetInitPromptRequest::default()
+    })?;
+    say_v1(&read.notices, format, catalog, err);
+    write!(out, "{}", read.text).map_err(output)?;
+    Ok(Exit::OK)
+}
+
+/// What the apply answered, said: one json message, or the text lines.
+fn say_init(
+    done: &mut v1::InitProjectResponse,
+    format: Format,
+    catalog: &Catalog,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), Failure> {
+    if format == Format::Json {
+        // ONE message (ruling 146): what the apply answered, its notices
+        // (and each remote's) said, so not in it.
+        for remote in &mut done.remotes {
+            say_v1(&std::mem::take(&mut remote.notices), format, catalog, err);
+        }
+        done.notices.clear();
+        done.etag.clear();
+        return write_json(out, &*done).map_err(output);
+    }
+    say_created(done, out)?;
+    if let Some(pull) = &done.pull {
+        text::pull(pull, out).map_err(output)?;
+    }
+    say_registered(done, catalog, out, err)?;
+    say_setup(done, out, err, catalog)?;
+    if !done.additional_remotes_note.is_empty() {
+        writeln!(out, "{}", done.additional_remotes_note).map_err(output)?;
+    }
+    Ok(())
+}
+
 fn init(
     uses: &UseCases<'_>,
     sub: &ArgMatches,
@@ -565,16 +700,7 @@ fn init(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     if sub.subcommand_matches("prompt").is_some() {
-        // The daemon's (step 10c U6): read through the caller's catalog
-        // under the project's trust. Said with their remedy: a passed-over
-        // prompt names `ctxloom trust`.
-        let read = uses.reading.init_prompt(v1::GetInitPromptRequest {
-            caller: v1::Caller::of(Some(uses.globals.clone()), None),
-            ..v1::GetInitPromptRequest::default()
-        })?;
-        say_v1(&read.notices, format, catalog, err);
-        write!(out, "{}", read.text).map_err(output)?;
-        return Ok(Exit::OK);
+        return init_prompt(uses, format, catalog, out, err);
     }
     // The daemon's (step 10c U6): its preview asks; at a terminal she
     // answers, off one nobody does and each question keeps its suggestion
@@ -585,11 +711,22 @@ fn init(
         .get_one::<String>("runtime")
         .cloned()
         .unwrap_or_default();
+    let engine = sub.get_one::<String>("engine").cloned().unwrap_or_default();
+    if !engine.is_empty() && !uses.engines.contains(&engine.as_str()) {
+        return Err(failure(
+            CliFault::UnknownEngine {
+                engine,
+                known: uses.engines.join(", "),
+            },
+            Exit::REFUSED,
+        ));
+    }
     refuse_unavailable_runtime(uses, &runtime)?;
     let preview = uses.initializing.init_project(v1::InitProjectRequest {
         validate_only: true,
         bare,
         runtime: runtime.clone(),
+        engine: engine.clone(),
         caller: v1::Caller::of(
             Some(uses.globals.clone()),
             Some(v1::Presentable {
@@ -599,6 +736,23 @@ fn init(
         ),
         ..v1::InitProjectRequest::default()
     })?;
+    // The engine is recorded only while scaffolding a project.
+    if !engine.is_empty() && preview.existed {
+        return Err(failure(
+            CliFault::EngineNotApplied { engine },
+            Exit::REFUSED,
+        ));
+    }
+    let no_pull = sub.get_flag("no-pull");
+    if sub.get_flag("dry-run") {
+        // Only the preview was asked: what the apply would do, written.
+        match format {
+            Format::Text => text::plan(&preview, &engine, no_pull, out),
+            _ => write_json(out, &preview),
+        }
+        .map_err(output)?;
+        return Ok(Exit::OK);
+    }
     let answers = if at_terminal {
         answered(uses, catalog, err, &preview.needs)
     } else {
@@ -621,6 +775,7 @@ fn init(
         remotes: remotes.list,
         bare,
         runtime,
+        engine,
         caller: v1::Caller::of(Some(uses.globals.clone()), None),
         ..v1::InitProjectRequest::default()
     })?;
@@ -629,34 +784,38 @@ fn init(
     if !remotes.asked {
         done.additional_remotes_note = init_application::NO_ADDITIONAL_REMOTES_ASKED.to_string();
     }
-    if format == Format::Json {
-        // ONE message (ruling 146): what the apply answered, its notices
-        // (and each remote's) said, so not in it.
-        for remote in &mut done.remotes {
-            say_v1(&std::mem::take(&mut remote.notices), format, catalog, err);
-        }
-        done.notices.clear();
-        done.etag.clear();
-        write_json(out, &done).map_err(output)?;
-    } else {
-        say_created(&done, out)?;
-        say_registered(&done, catalog, out, err)?;
-        say_setup(&done, out, err, catalog)?;
-        if !done.additional_remotes_note.is_empty() {
-            writeln!(out, "{}", done.additional_remotes_note).map_err(output)?;
-        }
-    }
-    // Delegated agents authenticate with a token the human mints and
-    // exports; init guides her to it, and never blocks on it or asks for it.
+    // A first init pulls nothing (its default content is built in); a
+    // re-run ends with the pull of the dependencies the project declares.
+    done.pull = done
+        .existed
+        .then(|| pulled(uses.pulling, no_pull))
+        .filter(|pull| pull.status != PULLED || pull.installed > 0);
+    say_init(&mut done, format, catalog, out, err)?;
+    say_token_guides(uses, format, catalog, err);
+    interviewed(uses, format, catalog, out, err)
+}
+
+/// Delegated agents authenticate with a token the human mints and exports;
+/// init guides her to it, and never blocks on it or asks for it. An engine
+/// whose source is a file alone authenticates no child (owner ruling 64):
+/// said as its children's runs are refused.
+fn say_token_guides(uses: &UseCases<'_>, format: Format, catalog: &Catalog, err: &mut dyn Write) {
     let layers = uses.doctor.layer_texts();
     if !uses.auth.agent_token_exported(&layers) {
         say_notices(&[token_guide()], PROG, format, catalog, err);
     }
-    // An engine whose source is a file alone authenticates no child (owner
-    // ruling 64): said as its children's runs are refused.
     say_notices(&uses.auth.file_only(&layers), PROG, format, catalog, err);
-    // On a terminal, the setup interview, and the offer to restart into the
-    // session it configured. Off one, nothing is launched and nothing asked.
+}
+
+/// On a terminal, the setup interview, and the offer to restart into the
+/// session it configured. Off one, nothing is launched and nothing asked.
+fn interviewed(
+    uses: &UseCases<'_>,
+    format: Format,
+    catalog: &Catalog,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Exit, Failure> {
     let interviewed = interview(uses.terminal, uses.sessions, uses.prompts)
         .map_err(|launch| Failure::boxed(launch.cause, launch.exit))?;
     for notice in &interviewed.notices {
@@ -681,6 +840,26 @@ fn init(
     })
 }
 
+/// The status of a pull that ran and did not fail.
+const PULLED: &str = "pulled";
+
+/// The pull, run unless `no_pull`; a failed one is said and the init stands.
+/// A pull that installed nothing is said by neither the text nor the json.
+fn pulled(pulling: &dyn Pulling, no_pull: bool) -> v1::InitPull {
+    let said = |status: &str, installed: u64, error: String| v1::InitPull {
+        status: status.to_string(),
+        installed,
+        error,
+    };
+    if no_pull {
+        return said("skipped", 0, String::new());
+    }
+    match pulling.pull() {
+        Ok(installed) => said(PULLED, installed, String::new()),
+        Err(error) => said("failed", 0, error),
+    }
+}
+
 /// What a text init says of the directory it made or kept.
 fn say_created(done: &v1::InitProjectResponse, out: &mut dyn Write) -> Result<(), Failure> {
     if done.existed {
@@ -692,6 +871,14 @@ fn say_created(done: &v1::InitProjectResponse, out: &mut dyn Write) -> Result<()
             done.app_dir
         )
         .map_err(output)?;
+        if !done.gitignore_status.is_empty() {
+            writeln!(
+                out,
+                "{}: {}/.gitignore",
+                done.gitignore_status, done.app_dir
+            )
+            .map_err(output)?;
+        }
     } else {
         writeln!(out, "Created ctxloom directory: {}", done.app_dir).map_err(output)?;
         if !done.output_dir.is_empty() {

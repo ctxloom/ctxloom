@@ -28,6 +28,10 @@ struct World {
     fresh: std::sync::atomic::AtomicBool,
     /// The config layers' texts, lowest first.
     config: Mutex<Vec<String>>,
+    /// The delivered kinds the engines' files no longer show.
+    stale_surfaces: Mutex<Vec<daemon_proto::v1::ManagedSurface>>,
+    /// How many dependencies a pull installs.
+    pull_installs: std::sync::atomic::AtomicU64,
 }
 
 /// Her terminal: there or not, and what she answers.
@@ -46,8 +50,19 @@ struct Person {
 }
 
 impl ContainerReach for Person {
-    fn unavailable(&self) -> Option<String> {
-        self.no_containers.map(ToString::to_string)
+    fn capability(&self) -> Result<daemon_proto::v1::ContainerCapability, String> {
+        Ok(match self.no_containers {
+            Some(reason) => daemon_proto::v1::ContainerCapability {
+                guidance: vec![reason.to_string()],
+                ..daemon_proto::v1::ContainerCapability::default()
+            },
+            None => daemon_proto::v1::ContainerCapability {
+                reachable: true,
+                runtime: "podman".to_string(),
+                shared_fs: "ok".to_string(),
+                ..daemon_proto::v1::ContainerCapability::default()
+            },
+        })
     }
 }
 
@@ -176,6 +191,8 @@ struct InitIn<'a> {
     companions: &'a dyn Companions,
     deps: Rc<deps_application::Deps>,
     bound: Mutex<Vec<String>>,
+    /// Every request made, in order.
+    requests: Mutex<Vec<daemon_proto::v1::InitProjectRequest>>,
 }
 
 impl super::Initializing for InitIn<'_> {
@@ -184,6 +201,7 @@ impl super::Initializing for InitIn<'_> {
         request: daemon_proto::v1::InitProjectRequest,
     ) -> Result<daemon_proto::v1::InitProjectResponse, Failure> {
         use daemon_proto::v1;
+        self.requests.lock().unwrap().push(request.clone());
         use init_application::needs;
         let fresh = &self.world.fresh;
         let existed = !fresh.load(std::sync::atomic::Ordering::SeqCst);
@@ -512,6 +530,24 @@ struct Run {
     world: Arc<World>,
     /// The project ids init bound at its root.
     bound: Vec<String>,
+    /// Every request init made of the daemon, previews first.
+    requests: Vec<daemon_proto::v1::InitProjectRequest>,
+    /// How many times init pulled the dependencies.
+    pulled: u32,
+}
+
+/// The dependency pull, counted: it installs what the world says.
+#[derive(Default)]
+struct Pulls {
+    calls: Mutex<u32>,
+    installs: u64,
+}
+
+impl super::Pulling for Pulls {
+    fn pull(&self) -> Result<u64, String> {
+        *self.calls.lock().unwrap() += 1;
+        Ok(self.installs)
+    }
 }
 
 fn go(line: &[&str], format: Format, configure: impl FnOnce(&World, &Fixture)) -> Run {
@@ -563,8 +599,9 @@ struct CleaningIn(Cleaner);
 /// the caller stands (step 10c U5, U6).
 struct ReadingIn<'a> {
     doctor: &'a Doctor,
-    auth: &'a Auth,
     prompts: &'a dyn init_application::Prompts,
+    /// The delivered kinds its engines' files no longer show.
+    stale_surfaces: Vec<daemon_proto::v1::ManagedSurface>,
 }
 
 impl super::SetupReading for ReadingIn<'_> {
@@ -578,14 +615,20 @@ impl super::SetupReading for ReadingIn<'_> {
         })
     }
 
-    fn auth_status(
+    fn engine_wiring(
         &self,
-        _: daemon_proto::v1::GetAuthStatusRequest,
-    ) -> Result<daemon_proto::v1::GetAuthStatusResponse, Failure> {
-        let rows = self.auth.status(&self.doctor.layer_texts());
-        Ok(daemon_proto::v1::GetAuthStatusResponse {
-            rows: setup_api::wire::auth_rows(&rows),
-            ..daemon_proto::v1::GetAuthStatusResponse::default()
+        _: daemon_proto::v1::CheckManageRequest,
+    ) -> Result<daemon_proto::v1::CheckManageResponse, Failure> {
+        Ok(daemon_proto::v1::CheckManageResponse {
+            work_dir: "/work".to_string(),
+            backends: vec![daemon_proto::v1::ManagedBackend {
+                backend: "claude-code".to_string(),
+                settings_exists: true,
+                hooks_at_launch: true,
+                ..daemon_proto::v1::ManagedBackend::default()
+            }],
+            surfaces: self.stale_surfaces.clone(),
+            ..daemon_proto::v1::CheckManageResponse::default()
         })
     }
 
@@ -674,21 +717,30 @@ fn go_with_companions(
         Some("/home/u"),
         "0.1.0",
     );
+    let pulls = Pulls {
+        installs: world
+            .pull_installs
+            .load(std::sync::atomic::Ordering::SeqCst),
+        ..Pulls::default()
+    };
     let initializing = InitIn {
         world: &world,
         shipped: shipped.iter().map(ToString::to_string).collect(),
         companions,
         deps: Rc::new(fixture.deps),
         bound: Mutex::default(),
+        requests: Mutex::default(),
     };
     let uses = UseCases {
         auth: &auth,
         cleaning: &CleaningIn(cleaner),
         reading: &ReadingIn {
             doctor: &doctor,
-            auth: &auth,
             prompts: sessions,
+            stale_surfaces: world.stale_surfaces.lock().unwrap().clone(),
         },
+        pulling: &pulls,
+        engines: &["claude-code", "mock"],
         globals: daemon_proto::v1::Globals::default(),
         doctor: &doctor,
         initializing: &initializing,
@@ -716,12 +768,16 @@ fn go_with_companions(
     let mut err = Vec::new();
     let exit = run(&uses, &noun, &call, &catalog, out, &mut err);
     let bound = initializing.bound.lock().unwrap().clone();
+    let requests = initializing.requests.lock().unwrap().clone();
+    let pulled = *pulls.calls.lock().unwrap();
     Run {
         exit,
         out: String::new(),
         err: String::from_utf8(err).unwrap(),
         world,
         bound,
+        requests,
+        pulled,
     }
 }
 
@@ -846,6 +902,130 @@ fn doctor_deps_checks_only_the_machine_and_json_lists_the_checks() {
     assert!(!r.out.contains("project-config"), "{}", r.out);
 }
 
+// doctor.feature: `container` and `engine-wiring` are rows of the one health
+// report, listed before the stated limit that ends it. The container probe
+// takes seconds (a runtime and its images are asked), so the report says it
+// was not made and `--check container` makes it.
+#[test]
+fn doctor_reports_the_container_and_the_engine_wiring_rows_before_the_stated_limit() {
+    let person = Person {
+        no_containers: Some("no container runtime is reachable"),
+        ..Person::default()
+    };
+    let mut out = Vec::new();
+    let r = go_with(
+        &["doctor"],
+        Format::Text,
+        none,
+        &mut out,
+        &person,
+        &Launches::default(),
+    );
+    r.exit.unwrap();
+    let said = String::from_utf8(out).unwrap();
+    assert!(
+        said.contains("[info] container container runtime: not probed: ask for it with `ctxloom doctor --check container`"),
+        "{said}"
+    );
+    assert!(
+        said.contains("[info] engine-wiring engine wiring: claude-code: settings present, hooks at launch, statusline absent, mcp absent"),
+        "{said}"
+    );
+    let rows: Vec<&str> = said.lines().filter(|l| l.starts_with("  [")).collect();
+    assert!(rows.last().unwrap().contains("engine-ingestion"), "{said}");
+}
+
+// doctor.feature: `--check container` makes the probe, and says what it found.
+#[test]
+fn doctor_check_container_probes_the_runtime_and_says_what_it_found() {
+    let person = Person {
+        no_containers: Some("no container runtime is reachable"),
+        ..Person::default()
+    };
+    let mut out = Vec::new();
+    go_with(
+        &["doctor", "--check", "container"],
+        Format::Text,
+        none,
+        &mut out,
+        &person,
+        &Launches::default(),
+    )
+    .exit
+    .unwrap();
+    let said = String::from_utf8(out).unwrap();
+    assert!(
+        said.contains("[info] container container runtime: containerized agents cannot launch here: no container runtime is reachable"),
+        "{said}"
+    );
+}
+
+// doctor.feature: `--check NAME` reports that one check and no other.
+#[test]
+fn doctor_check_reports_that_check_alone() {
+    let rows = |name: &str| -> Vec<String> {
+        let r = go(&["doctor", "--check", name], Format::Json, none);
+        r.exit.unwrap();
+        let said: serde_json::Value = serde_json::from_str(&r.out).unwrap();
+        said["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["check"].as_str().unwrap().to_string())
+            .collect()
+    };
+    for name in [
+        "credentials",
+        "container",
+        "engine-wiring",
+        "engine-ingestion",
+    ] {
+        assert_eq!(rows(name), [name], "--check {name}");
+    }
+}
+
+// doctor.feature: a delivered kind its file no longer shows is the
+// `engine-wiring` row's warning, and still exit 0 without `--strict`.
+#[test]
+fn doctor_engine_wiring_warns_of_a_stale_delivery_and_still_exits_zero() {
+    let r = go(
+        &["doctor", "--check", "engine-wiring"],
+        Format::Text,
+        |world, _| {
+            world
+                .stale_surfaces
+                .lock()
+                .unwrap()
+                .push(daemon_proto::v1::ManagedSurface {
+                    route: "hooks".to_string(),
+                    backend: "claude-code".to_string(),
+                    status: "stale".to_string(),
+                });
+        },
+    );
+    assert_eq!(r.exit.unwrap(), Exit::OK);
+    assert!(r.out.contains("[warn] engine-wiring"), "{}", r.out);
+    assert!(r.out.contains("hooks (claude-code)"), "{}", r.out);
+}
+
+// doctor.feature: `--strict` makes a warning refuse as a failure does, after
+// the whole report; without it a warning is advisory.
+#[test]
+fn doctor_strict_exits_refused_on_a_warning_and_without_it_exits_zero() {
+    let relaxed = go(&["doctor"], Format::Text, none);
+    assert_eq!(relaxed.exit.unwrap(), Exit::OK);
+    assert!(relaxed.out.contains("[warn] "), "{}", relaxed.out);
+    let strict = go(&["doctor", "--strict"], Format::Text, none);
+    assert_eq!(strict.exit.unwrap(), Exit::REFUSED);
+    assert!(strict.out.contains("engine-ingestion"), "{}", strict.out);
+    let clean = go(
+        &["doctor", "--strict", "--check", "version"],
+        Format::Text,
+        none,
+    );
+    assert_eq!(clean.exit.unwrap(), Exit::OK);
+}
+
 #[test]
 fn the_exit_of_a_report_is_three_only_when_a_row_failed() {
     use doctor_checks::{Check, Report, Status};
@@ -857,15 +1037,21 @@ fn the_exit_of_a_report_is_three_only_when_a_row_failed() {
         remedy: String::new(),
     };
     assert_eq!(
-        exit_of(&Report {
-            checks: vec![row(Status::Warn)]
-        }),
+        exit_of(
+            &Report {
+                checks: vec![row(Status::Warn)]
+            },
+            false
+        ),
         Exit::OK
     );
     assert_eq!(
-        exit_of(&Report {
-            checks: vec![row(Status::Ok), row(Status::Fail)]
-        }),
+        exit_of(
+            &Report {
+                checks: vec![row(Status::Ok), row(Status::Fail)]
+            },
+            false
+        ),
         Exit::REFUSED
     );
 }
@@ -1011,6 +1197,127 @@ fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
 fn init_prompt_does_not_guide() {
     let r = go(&["init", "prompt"], Format::Text, none);
     assert_eq!(r.err, "");
+}
+
+fn two_installs(world: &World, _: &Fixture) {
+    world
+        .pull_installs
+        .store(2, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn a_fresh_project(world: &World, _: &Fixture) {
+    world.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+// init.feature: `--engine` is the engine the new project's default agent runs
+// on; the daemon is asked it, preview and apply alike.
+#[test]
+fn init_engine_is_sent_to_the_daemon() {
+    let r = go(&["init", "--engine", "mock"], Format::Text, a_fresh_project);
+    r.exit.unwrap();
+    assert!(!r.requests.is_empty());
+    assert!(
+        r.requests.iter().all(|request| request.engine == "mock"),
+        "{:?}",
+        r.requests
+    );
+}
+
+// init.feature: an engine this build does not know is refused by name before
+// any daemon is asked.
+#[test]
+fn init_engine_nobody_knows_is_refused_before_the_daemon_is_asked() {
+    let r = go(
+        &["init", "--engine", "bogus"],
+        Format::Text,
+        a_fresh_project,
+    );
+    let failure = r.exit.expect_err("refused");
+    assert_eq!(failure.exit, Exit::REFUSED);
+    assert_eq!(failure.cause.code(), "setup-cli-unknown-engine");
+    assert!(r.requests.is_empty(), "{:?}", r.requests);
+}
+
+// init.feature: the engine is recorded only while scaffolding; over a project
+// that is there already it is refused, and nothing is applied.
+#[test]
+fn init_engine_over_a_project_that_is_there_is_refused() {
+    let r = go(&["init", "--engine", "mock"], Format::Text, none);
+    let failure = r.exit.expect_err("refused");
+    assert_eq!(failure.exit, Exit::REFUSED);
+    assert_eq!(failure.cause.code(), "setup-cli-engine-not-applied");
+    assert!(r.requests.iter().all(|request| request.validate_only));
+}
+
+// init.feature: `--dry-run` says what init would create and writes nothing:
+// only the preview reaches the daemon, and nothing is bound.
+#[test]
+fn init_dry_run_says_what_it_would_create_and_applies_nothing() {
+    let r = go(
+        &["init", "--dry-run", "--engine", "mock"],
+        Format::Text,
+        a_fresh_project,
+    );
+    assert_eq!(r.exit.unwrap(), Exit::OK);
+    assert!(
+        r.out
+            .contains("init would:\n  - scaffold .ctxloom: /work/.ctxloom (engine: mock)\n"),
+        "{}",
+        r.out
+    );
+    assert!(!r.requests.is_empty());
+    assert!(r.requests.iter().all(|request| request.validate_only));
+    assert!(r.bound.is_empty());
+    let existing = go(&["init", "--dry-run"], Format::Text, none);
+    assert!(
+        existing
+            .out
+            .contains("  - reuse existing .ctxloom: /work/.ctxloom\n"),
+        "{}",
+        existing.out
+    );
+}
+
+#[test]
+fn init_dry_run_in_json_is_the_preview_the_daemon_answered() {
+    let r = go(&["init", "--dry-run"], Format::Json, a_fresh_project);
+    r.exit.unwrap();
+    let plan: serde_json::Value = serde_json::from_str(&r.out).unwrap();
+    assert_eq!(plan["app_dir"], "/work/.ctxloom");
+    // A false is left out of the json, as everywhere.
+    assert!(plan.get("existed").is_none(), "{plan}");
+}
+
+// init.feature: a re-run of init ends with the dependency pull a first init
+// has nothing to do for (its content is built in); `--no-pull` skips it.
+#[test]
+fn a_re_run_of_init_pulls_the_dependencies_and_no_pull_skips_it() {
+    let two = two_installs;
+    let pulled = go(&["init"], Format::Text, two);
+    pulled.exit.unwrap();
+    assert_eq!(pulled.pulled, 1);
+    assert!(
+        pulled.out.contains("Pulled 2 dependencies\n"),
+        "{}",
+        pulled.out
+    );
+    let skipped = go(&["init", "--no-pull"], Format::Text, two);
+    skipped.exit.unwrap();
+    assert_eq!(skipped.pulled, 0);
+    assert!(
+        skipped
+            .out
+            .contains("Dependencies were not pulled (--no-pull)"),
+        "{}",
+        skipped.out
+    );
+    let first = go(&["init"], Format::Text, |world, f| {
+        a_fresh_project(world, f);
+        two_installs(world, f);
+    });
+    first.exit.unwrap();
+    assert_eq!(first.pulled, 0);
+    assert!(!first.out.contains("ull"), "{}", first.out);
 }
 
 // Owner rulings 110, 111: a new project's default content is built in, so
@@ -1853,15 +2160,18 @@ fn a_noun_the_line_does_not_carry_is_a_usage_failure() {
         companions: &NoCompanions,
         deps: Rc::new(fixture.deps),
         bound: Mutex::default(),
+        requests: Mutex::default(),
     };
     let uses = UseCases {
         auth: &auth,
         cleaning: &CleaningIn(cleaner),
         reading: &ReadingIn {
             doctor: &doctor,
-            auth: &auth,
             prompts: &Launches::default(),
+            stale_surfaces: Vec::new(),
         },
+        pulling: &Pulls::default(),
+        engines: &[],
         globals: daemon_proto::v1::Globals::default(),
         doctor: &doctor,
         initializing: &initializing,
@@ -1908,58 +2218,6 @@ fn an_unwritable_answer_is_an_output_failure_with_exit_one() {
         assert_eq!(failure.exit, Exit::FAILED, "{line:?}");
         assert_eq!(failure.cause.code(), "setup-cli-output", "{line:?}");
     }
-}
-
-// auth.feature, Go's `auth status` (internal/adapters/cli/auth.go).
-#[test]
-fn auth_status_reports_an_exported_token_present_and_never_prints_a_value() {
-    let r = go(&["auth", "status"], Format::Text, token);
-    assert_eq!(r.exit.unwrap(), Exit::OK);
-    assert_eq!(
-        r.out,
-        concat!(
-            "claude-code token: present (CLAUDE_CODE_OAUTH_TOKEN)\n",
-            // opencode's keys are optional (rulings 69, 79): it needs none.
-            "opencode token: not needed: none of ANTHROPIC_API_KEY, OPENAI_API_KEY is exported, so opencode runs keyless on its free models; export one for a provider's models\n",
-        )
-    );
-    assert_eq!(r.err, "");
-}
-
-#[test]
-fn auth_status_names_how_to_mint_and_export_a_missing_token() {
-    let r = go(&["auth", "status"], Format::Text, none);
-    assert_eq!(r.exit.unwrap(), Exit::OK);
-    assert_eq!(
-        r.out,
-        concat!(
-            "claude-code token: missing \u{2014} run `claude setup-token` and export CLAUDE_CODE_OAUTH_TOKEN (or store it in your secret manager)\n",
-            "opencode token: not needed: none of ANTHROPIC_API_KEY, OPENAI_API_KEY is exported, so opencode runs keyless on its free models; export one for a provider's models\n",
-        )
-    );
-}
-
-#[test]
-fn auth_status_in_json_is_the_rows_by_variable_name() {
-    let r = go(&["auth", "status"], Format::Json, token);
-    assert_eq!(r.exit.unwrap(), Exit::OK);
-    let rows: serde_json::Value = serde_json::from_str(&r.out).unwrap();
-    assert_eq!(rows[0]["engine"], "claude-code");
-    assert_eq!(rows[0]["mode"], "token");
-    assert_eq!(rows[0]["present"], true);
-    assert_eq!(
-        rows[0]["vars"],
-        serde_json::json!(["CLAUDE_CODE_OAUTH_TOKEN"])
-    );
-}
-
-// Go: `auth` alone is `auth status` (a group's default).
-#[test]
-fn a_bare_auth_is_auth_status() {
-    let bare = go(&["auth"], Format::Text, token);
-    let status = go(&["auth", "status"], Format::Text, token);
-    assert_eq!(bare.exit.unwrap(), Exit::OK);
-    assert_eq!(bare.out, status.out);
 }
 
 fn at_a_terminal(

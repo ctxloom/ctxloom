@@ -11,7 +11,7 @@ use doctor_checks::{Doctor, GitIdentity};
 use crate::{LibError, ProcessEnv, Wiring};
 
 /// The nouns these commands own.
-pub const NOUNS: [&str; 4] = ["auth", "clean", "doctor", "init"];
+pub const NOUNS: [&str; 3] = ["clean", "doctor", "init"];
 
 /// The identity git commits with in the directory ctxloom was run in, asked
 /// of git as a session home's is (`oneshot::identity_git`: her environment,

@@ -159,11 +159,9 @@ write_errors! {
     SkillInvalid { name, detail } = "write-skill-invalid";
     /// A skill reference that is not bundle#skills/name.
     SkillReference { got } = "write-skill-reference";
-    /// A config that is already there.
-    ConfigExists { path } = "write-config-exists";
     /// A config edit with no config.
     ConfigMissing { path } = "write-config-missing";
-    /// A config scaffold of an engine nobody knows.
+    /// A project scaffold of an engine nobody knows.
     ConfigEngine { engine, valid } = "write-config-engine";
     /// A config file that does not parse, and so is not rewritten.
     ConfigCorrupt { path, cause } = "write-config-corrupt";

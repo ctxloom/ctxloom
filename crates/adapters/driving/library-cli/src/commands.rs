@@ -172,16 +172,6 @@ fn config() -> Command {
                 .after_long_help(home_only_help()),
         )
         .subcommand(
-            Command::new("create")
-                .about("Scaffold a default config.yaml (and remotes.yaml)")
-                .arg(
-                    Arg::new("engine")
-                        .long("engine")
-                        .value_name("ENGINE")
-                        .help("AI engine to record in the scaffolded config"),
-                ),
-        )
-        .subcommand(
         Command::new("show")
             .about("Show the effective configuration, or one section")
             .arg(Arg::new("section").value_name("SECTION"))

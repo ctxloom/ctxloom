@@ -3,7 +3,6 @@
 //!
 //! ```text
 //! ctxloom container                    (bare: help, which is no payload)
-//! ctxloom container check [engine]     diagnostic only
 //! ctxloom container build [engine] [--container-tool ...]
 //! ctxloom container prune [--yes] [--container-tool ...] [--min-age ...]
 //! ctxloom container scaffold
@@ -50,9 +49,6 @@ fn output(error: std::io::Error) -> Failure {
 /// A refusal or failure is the daemon's own, in the [`Failure`] it ends the
 /// command with.
 pub trait Served {
-    fn check(&self, request: v1::CheckContainerRequest)
-        -> Result<v1::ContainerCapability, Failure>;
-
     /// Build, told each event as the daemon streams it.
     fn build(
         &self,
@@ -108,17 +104,6 @@ pub fn run<G>(
         })?;
     match sub.subcommand() {
         None => return bare(call, out),
-        Some(("check", m)) => {
-            let report = served.check(v1::CheckContainerRequest {
-                backend: named(m, "engine"),
-                ..v1::CheckContainerRequest::default()
-            })?;
-            match format {
-                Format::Text => text::check(&report, out),
-                _ => write_json(out, &report),
-            }
-            .map_err(output)?;
-        }
         Some(("build", m)) => {
             let json = format != Format::Text;
             served.build(

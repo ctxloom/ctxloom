@@ -108,29 +108,6 @@ pub(crate) fn tree_of(known: &library_checkout::Known) -> Option<TreeName> {
     TreeName::parse_checkout(&create.name)
 }
 
-/// What `manage install` answers: the project's `.ctxloom` at `app_dir`,
-/// whether it was created and its `.gitignore`'s status, the id a new one
-/// was named by.
-pub(crate) fn installed_of(
-    app_dir: &str,
-    (initialized, gitignore_status): (bool, String),
-    project_id: String,
-    notices: Vec<v1::Notice>,
-) -> v1::InstallManageResponse {
-    let root = app_dir
-        .strip_suffix("/.ctxloom")
-        .or_else(|| app_dir.strip_suffix("\\.ctxloom"))
-        .unwrap_or(app_dir);
-    v1::InstallManageResponse {
-        app_dir: app_dir.to_string(),
-        initialized,
-        gitignore: format!("{root}/.gitignore"),
-        gitignore_status,
-        project_id,
-        notices,
-    }
-}
-
 /// The refusal code of a companion whose program is not on the caller's
 /// machine (`companion add`'s own).
 const PROGRAM_MISSING: &str = "library-application-write-companion-program-missing";
@@ -232,58 +209,26 @@ fn answered_init(
 }
 
 impl<E: Edge + 'static> Api<E> {
-    /// `InitProject`: its preview's needs, or its apply (module docs).
+    /// `InitProject`: its preview's needs, or its apply (module docs). A
+    /// re-run (the project was there) gives its `.ctxloom/.gitignore`
+    /// ctxloom's entries, as a first init's scaffold has them from the start.
     pub(crate) async fn init_project(
         &self,
         request: v1::InitProjectRequest,
     ) -> Result<v1::InitProjectResponse, ApiError> {
-        self.init_with(request, ("", VERB)).await
-    }
-
-    /// `InstallManage` (step 10c U6): a new project created whole as
-    /// init creates it, its default agent on `engine`, recorded as `manage
-    /// install`; one that is there gets ctxloom's `.gitignore` (the
-    /// `manage gitignore install` write).
-    pub(crate) async fn install_manage(
-        &self,
-        request: v1::InstallManageRequest,
-    ) -> Result<v1::InstallManageResponse, ApiError> {
-        let init = v1::InitProjectRequest {
-            name: request.project.clone(),
-            cwd: request.caller_cwd().to_string(),
-            caller: request.caller.clone(),
-            request_id: request.request_id.clone(),
-            validate_only: request.validate_only,
-            bare: true,
-            ..v1::InitProjectRequest::default()
-        };
-        let done = self
-            .init_with(init, (&request.engine, "manage install"))
-            .await?;
-        let mut notices = done.notices;
-        let mut status = "unchanged".to_string();
+        let engine = request.engine.clone();
+        let mut done = self.init_with(request.clone(), (&engine, VERB)).await?;
         if done.existed && !request.validate_only {
-            let gitignore = v1::InstallGitignoreRequest {
-                project: request.project.clone(),
-                request_id: request.request_id.clone(),
-                caller: request.caller.clone(),
-                ..v1::InstallGitignoreRequest::default()
-            };
             let wrote = self
-                .library_write(&gitignore, "manage gitignore install", |library, _, _| {
+                .library_write(&request, "init gitignore", |library, _, _| {
                     library.gitignore_install()
                 })
                 .await?;
             let installed = crate::setup_reads::gitignore_installed(&wrote);
-            status = installed.status;
-            notices.extend(installed.notices);
+            done.gitignore_status = installed.status;
+            done.notices.extend(installed.notices);
         }
-        Ok(installed_of(
-            &done.app_dir,
-            (!done.existed, status),
-            done.project_id,
-            notices,
-        ))
+        Ok(done)
     }
 
     /// [`Api::init_project`]'s preview or apply, the new project's default

@@ -122,5 +122,5 @@ fn the_no_runtime_remedy_names_no_engine_and_points_at_the_container_check() {
         !lower.contains("docker") && !lower.contains("podman"),
         "{line}"
     );
-    assert!(line.contains("ctxloom container check"), "{line}");
+    assert!(line.contains("ctxloom doctor --check container"), "{line}");
 }

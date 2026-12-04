@@ -176,18 +176,19 @@ fn test_a_renamed_binary_materializes_hooks_and_a_statusline_that_call_it_and_ch
         format!("{OTHER} hook claude-code execute statusline"),
         "{text}"
     );
-    let check = project.run(&["manage", "hooks", "check", "--format", "json"]);
+    // Doctor checks them as its own: the wiring row finds the hooks.
+    let check = project.run(&["doctor", "--check", "engine-wiring", "--format", "json"]);
     assert_eq!(check.code, 0, "{}", check.said());
-    let claude = check.json()["backends"]
+    let row = check.json()["checks"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(|row| row["backend"] == "claude-code")
+        .find(|row| row["check"] == "engine-wiring")
         .cloned()
-        .unwrap_or_else(|| panic!("a claude-code row: {}", check.said()));
-    assert_eq!(
-        (&claude["hooks_present"], &claude["statusline"]),
-        (&Value::Bool(true), &Value::Bool(true)),
-        "the renamed binary's hooks are its wiring: {claude}"
+        .unwrap_or_else(|| panic!("an engine-wiring row: {}", check.said()));
+    let detail = row["detail"].as_str().unwrap_or_default();
+    assert!(
+        detail.contains("claude-code: settings present, hooks present, statusline present"),
+        "the renamed binary's hooks are its wiring: {detail}"
     );
 }

@@ -1,5 +1,5 @@
-//! The setup reads, served (step 10c U5 and U6, D1): `doctor`, `auth
-//! status`, `manage check` and `init prompt`. Each is answered by the setup
+//! The setup reads, served (step 10c U5 and U6, D1): `doctor`, its
+//! `engine-wiring` row's read and `init prompt`. Each is answered by the setup
 //! use cases run where the caller stands (its directory, its environment,
 //! its flags under the project's trust), as a process there would run
 //! them: the wiring's [`SetupReads`]. No CLI answers one in process, so a
@@ -19,7 +19,6 @@ pub enum SetupRead {
     Doctor {
         deps: bool,
     },
-    AuthStatus,
     CheckManage,
     InitPrompt,
 }
@@ -28,7 +27,6 @@ pub enum SetupRead {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SetupAnswer {
     Doctor(v1::RunDoctorResponse),
-    AuthStatus(v1::GetAuthStatusResponse),
     CheckManage(v1::CheckManageResponse),
     InitPrompt(v1::GetInitPromptResponse),
 }
@@ -76,33 +74,24 @@ impl<E: Edge + 'static> Api<E> {
     }
 }
 
-/// `manage gitignore install`'s answer (step 10c U5) from its write: the
-/// `.ctxloom` the use case wrote in, else (a retry of a write applied
-/// before) the one the file written is in.
+/// What a re-run of `init` says of the project's `.ctxloom/.gitignore` (step
+/// 10c U5): `updated` or `unchanged` and its notices, from the write: the
+/// `.ctxloom` the use case wrote in, else (a retry of a write applied before)
+/// whether the write was applied.
+pub(crate) struct GitignoreInstalled {
+    pub(crate) status: String,
+    pub(crate) notices: Vec<v1::Notice>,
+}
+
 pub(crate) fn gitignore_installed(
     wrote: &library_api::served_writes::Wrote<library_application::GitignoreInstalled>,
-) -> v1::InstallGitignoreResponse {
-    let (app_dir, written) = match &wrote.answer {
-        Some(installed) => (installed.app_dir.clone(), installed.written),
-        None => (
-            wrote
-                .at
-                .strip_suffix("/.gitignore")
-                .unwrap_or(&wrote.at)
-                .to_string(),
-            wrote.applied,
-        ),
+) -> GitignoreInstalled {
+    let written = match &wrote.answer {
+        Some(installed) => installed.written,
+        None => wrote.applied,
     };
-    let root = app_dir
-        .strip_suffix("/.ctxloom")
-        .or_else(|| app_dir.strip_suffix("\\.ctxloom"))
-        .unwrap_or(&app_dir);
-    v1::InstallGitignoreResponse {
+    GitignoreInstalled {
         status: if written { "updated" } else { "unchanged" }.to_string(),
-        path: format!("{root}/.gitignore"),
-        nested_path: format!("{app_dir}/.gitignore"),
-        nested_written: written,
-        etag: wrote.etag.clone(),
         notices: wrote.notices.clone(),
     }
 }

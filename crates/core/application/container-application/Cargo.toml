@@ -1,7 +1,7 @@
 [package]
 name = "container-application"
 version = "0.1.0"
-description = "The container use cases (container check, build, prune, scaffold and tooling) over the isolation ports: the only application code that may name the container engines"
+description = "The container use cases (the capability check, build, prune, scaffold and tooling) over the isolation ports: the only application code that may name the container engines"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

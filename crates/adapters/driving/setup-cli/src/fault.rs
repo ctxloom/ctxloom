@@ -19,9 +19,14 @@ pub enum CliFault {
     /// The runtime question when only host is offered.
     RuntimeQuestionHostOnly,
     /// A notice, not a failure: why the container runtimes are not offered
-    /// (the container check's own diagnostic).
+    /// (the doctor --check container's own diagnostic).
     RuntimeContainersAbsent { reason: String },
-    /// `--runtime` asked for a container runtime and the container check
+    /// `--engine` names an engine this build does not know.
+    UnknownEngine { engine: String, known: String },
+    /// `--engine` asked of a project that is there already: the engine is
+    /// recorded only while scaffolding it.
+    EngineNotApplied { engine: String },
+    /// `--runtime` asked for a container runtime and the doctor --check container
     /// fails on this machine: refused.
     RuntimeContainerUnavailable { runtime: String, reason: String },
 }
@@ -37,6 +42,8 @@ impl Diagnostic for CliFault {
         match self {
             CliFault::Output { .. } => code!("output"),
             CliFault::NoSuchCommand { .. } => code!("no-such-command"),
+            CliFault::UnknownEngine { .. } => code!("unknown-engine"),
+            CliFault::EngineNotApplied { .. } => code!("engine-not-applied"),
             CliFault::TokenNotExported => code!("token-not-exported"),
             CliFault::RuntimeQuestion { .. } => code!("runtime-question"),
             CliFault::RuntimeQuestionHostOnly => code!("runtime-question-host-only"),
@@ -51,6 +58,11 @@ impl Diagnostic for CliFault {
         match self {
             CliFault::Output { ext_err_txt } => vec![("ext_err_txt", ext_err_txt.as_str().into())],
             CliFault::NoSuchCommand { noun } => vec![("noun", noun.as_str().into())],
+            CliFault::UnknownEngine { engine, known } => vec![
+                ("engine", engine.as_str().into()),
+                ("known", known.as_str().into()),
+            ],
+            CliFault::EngineNotApplied { engine } => vec![("engine", engine.as_str().into())],
             CliFault::TokenNotExported => vec![
                 (
                     "variables",
@@ -87,6 +99,13 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(CliFault::NoSuchCommand {
             noun: "doctor".to_string(),
+        }),
+        Box::new(CliFault::UnknownEngine {
+            engine: "bogus".to_string(),
+            known: "claude-code, mock".to_string(),
+        }),
+        Box::new(CliFault::EngineNotApplied {
+            engine: "mock".to_string(),
         }),
         Box::new(CliFault::TokenNotExported),
         Box::new(CliFault::RuntimeQuestion {

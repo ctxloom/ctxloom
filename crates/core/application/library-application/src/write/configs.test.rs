@@ -1,7 +1,8 @@
-//! `config.feature`'s write scenarios at the application port.
+//! `init`'s scaffold and `config.feature`'s edit scenarios at the application port.
 
 use crate::fakes::{Mem, Setup};
 use crate::Library;
+use library::write::scaffold::Answered;
 use std::sync::Arc;
 
 fn world() -> (Library, Arc<Mem>) {
@@ -12,12 +13,17 @@ fn err<T>(out: crate::Outcome<T>) -> String {
     format!("{:?}", out.result.err().expect("an error"))
 }
 
-// config.feature: Create scaffolds the config, the remotes registry and the seeded profile
+// init scaffolds the config, the remotes registry and the seeded profile
 #[test]
-fn test_create_writes_the_four_files_go_writes() {
+fn test_init_writes_the_files_a_project_starts_with() {
     let (library, mem) = world();
-    let done = library.config_create("").result.unwrap();
-    assert_eq!(done.path, "/work/.ctxloom/config.yaml");
+    mem.set_fresh_for_test();
+    let done = library
+        .project_init("", &Answered::default())
+        .result
+        .unwrap();
+    assert!(!done.existed);
+    assert_eq!(done.app_dir, "/work/.ctxloom");
     assert_eq!(
         mem.scaffold_paths(),
         [
@@ -57,35 +63,23 @@ fn test_create_writes_the_four_files_go_writes() {
     assert_eq!(mem.log(), ["scaffold"], "one write");
 }
 
+// A re-run of init (the directory is there) writes nothing and leaves the
+// config byte-for-byte alone.
 #[test]
-fn test_create_records_the_engine_it_is_given() {
+fn test_a_re_run_of_init_leaves_the_project_alone() {
     let (library, mem) = world();
-    library.config_create("mock").result.unwrap();
-    assert_eq!(
-        mem.scaffold_text("config.yaml").unwrap(),
-        library::write::scaffold::initial_config("mock")
-    );
-}
-
-#[test]
-fn test_create_refuses_an_engine_nobody_knows_and_writes_nothing() {
-    let (library, mem) = world();
-    let said = err(library.config_create("nosuch"));
-    assert!(
-        said.contains("ConfigEngine") && said.contains("nosuch"),
-        "{said}"
-    );
-    assert_eq!(mem.writes(), 0);
-}
-
-// config.feature: Create refuses an existing config and leaves it byte-for-byte alone
-#[test]
-fn test_create_refuses_an_existing_config() {
-    let (library, mem) = world();
-    library.config_create("").result.unwrap();
+    mem.set_fresh_for_test();
+    library
+        .project_init("", &Answered::default())
+        .result
+        .unwrap();
     let before = mem.scaffold_paths();
     let text = mem.scaffold_text("config.yaml");
-    assert!(err(library.config_create("")).contains("ConfigExists"));
+    let again = library
+        .project_init("mock", &Answered::default())
+        .result
+        .unwrap();
+    assert!(again.existed);
     assert_eq!(mem.scaffold_paths(), before);
     assert_eq!(mem.scaffold_text("config.yaml"), text);
     assert_eq!(mem.log(), ["scaffold"]);
@@ -93,14 +87,18 @@ fn test_create_refuses_an_existing_config() {
 
 // operations.scaffoldSeedProfile: the project bundle and its seed profile are kept if there
 #[test]
-fn test_create_does_not_replace_a_project_bundle_or_seed_profile_that_is_there() {
+fn test_init_does_not_replace_a_project_bundle_or_seed_profile_that_is_there() {
     let (library, mem) = world();
+    mem.set_fresh_for_test();
     mem.set_scaffold_for_test("content/bundles/v2/project/bundle.yaml", "MINE");
     mem.set_scaffold_for_test(
         "content/bundles/v2/project/profiles/default.yaml",
         "MY SEED",
     );
-    library.config_create("").result.unwrap();
+    library
+        .project_init("", &Answered::default())
+        .result
+        .unwrap();
     assert_eq!(
         mem.scaffold_text("content/bundles/v2/project/bundle.yaml")
             .unwrap(),

@@ -27,27 +27,10 @@ fn container() -> Command {
             "Manage the per-engine agent images a containerized engine runs in \
              (agents with a container runtime, or a project 'runtime:' default that is one; `ctxloom agent create --help` lists the runtime words).",
         )
-        .subcommand(check())
         .subcommand(build())
         .subcommand(prune())
         .subcommand(scaffold())
         .subcommand(tooling())
-}
-
-fn check() -> Command {
-    Command::new("check")
-        .about("Diagnose container capability (container tool, image, shared filesystem)")
-        .long_about(
-            "Report whether containerized agents (those with a container runtime) can \
-             launch here: whether THIS process runs inside a \
-             container, which container tool is reachable, whether the engine's agent image \
-             is present locally, and whether the tool's daemon shares this filesystem.\n\n\
-             Diagnostic only: no probe outcome fails the command, and nothing is built or \
-             changed - read the report, not the exit code. A usage error is still an error \
-             (an unknown engine argument, or a --format this build cannot render).",
-        )
-        .after_help("Examples:\n  ctxloom container check")
-        .arg(engine())
 }
 
 fn build() -> Command {

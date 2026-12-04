@@ -86,19 +86,9 @@ fn test_manage_has_its_verbs_and_hooks_list_takes_an_event_and_profiles() {
     assert_eq!(one(list, "event").as_deref(), Some("pre_tool"));
     assert_eq!(many(list, "profile"), vec!["a", "b"]);
     for line in [
-        &[
-            "manage",
-            "install",
-            "--engine",
-            "mock",
-            "--no-pull",
-            "--print",
-        ][..],
-        &["manage", "uninstall"],
-        &["manage", "check"],
+        &["manage", "uninstall"][..],
         &["manage", "statusline", "install"],
         &["manage", "statusline", "uninstall"],
-        &["manage", "gitignore", "install"],
         &["util", "config-write", "--file", "/x.json"],
     ] {
         parse(line);
@@ -130,55 +120,6 @@ fn words(f: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> String {
     let mut out = Vec::new();
     f(&mut out).expect("written");
     String::from_utf8(out).expect("text")
-}
-
-#[test]
-fn test_the_check_report_reads_as_go_prints_it() {
-    let report = setup_application::CheckReport {
-        work_dir: "/p".into(),
-        manage_statusline: true,
-        backends: vec![
-            setup_application::BackendStatus {
-                backend: "claude-code".into(),
-                settings_exists: true,
-                hooks_present: true,
-                hooks_at_launch: true,
-                status_line: true,
-                mcp_present: false,
-            },
-            setup_application::BackendStatus {
-                backend: "mock".into(),
-                settings_exists: false,
-                hooks_present: false,
-                hooks_at_launch: false,
-                status_line: false,
-                mcp_present: false,
-            },
-        ],
-        surfaces: vec![setup_application::SurfaceCurrency {
-            route: "context".into(),
-            backend: "claude-code".into(),
-            status: "materialized".into(),
-        }],
-    };
-    let text = words(|w| text::check(w, &report));
-    // The config's word (rulings 59, 60), never a boolean.
-    assert!(
-        text.starts_with("Project: /p\nStatusline (HUD): ctxloom\n\n"),
-        "{text}"
-    );
-    assert!(text.contains("  claude-code: hooks=true statusline=true mcp=false\n"));
-    assert!(text.contains("  mock: not configured\n"));
-    assert!(text.contains("Materialized surfaces:\n  context (claude-code): materialized\n"));
-    let off = setup_application::CheckReport {
-        manage_statusline: false,
-        ..report.clone()
-    };
-    let text = words(|w| text::check(w, &off));
-    assert!(
-        text.starts_with("Project: /p\nStatusline (HUD): none\n\n"),
-        "{text}"
-    );
 }
 
 #[test]
@@ -286,7 +227,7 @@ mod commands_run {
     #[test]
     fn a_noun_the_line_does_not_carry_is_refused_with_exit_two() {
         let world = world(CONFIG);
-        let matches = parse(&["manage", "check"]);
+        let matches = parse(&["manage", "uninstall"]);
         let call = Call {
             matches: &matches,
             explicit_format: None,
@@ -327,7 +268,7 @@ mod commands_run {
     #[test]
     fn the_format_is_the_terminals_text_unless_one_was_asked_for() {
         let world = world(CONFIG);
-        let matches = parse(&["manage", "check"]);
+        let matches = parse(&["manage", "uninstall"]);
         let mut call = Call {
             matches: &matches,
             explicit_format: None,
@@ -354,7 +295,9 @@ mod commands_run {
             &mut Vec::new(),
         )
         .unwrap();
-        assert!(String::from_utf8(out).unwrap().starts_with("Project: "));
+        assert!(String::from_utf8(out)
+            .unwrap()
+            .starts_with("Removed ctxloom harness from: "));
         call.stdout_is_terminal = false;
         let mut out = Vec::new();
         run(
@@ -374,46 +317,11 @@ mod commands_run {
     }
 
     #[test]
-    fn manage_check_and_a_bare_hooks_report_the_project() {
-        for line in [&["manage", "check"][..], &["manage", "hooks"]] {
-            let ran = go(line, Format::Text);
-            assert_eq!(ran.exit.unwrap(), Exit::OK, "{line:?}");
-            assert!(
-                ran.out.starts_with("Project: /p\n"),
-                "{line:?}: {}",
-                ran.out
-            );
-        }
-        let json = go(&["manage", "check"], Format::Json);
-        assert!(json.out.contains("\"work_dir\": \"/p\""), "{}", json.out);
-    }
-
-    #[test]
     fn manage_hooks_list_lists_the_events() {
         let ran = go(&["manage", "hooks", "list"], Format::Text);
         assert_eq!(ran.exit.unwrap(), Exit::OK);
         assert!(ran.out.contains("(none)"), "{}", ran.out);
         assert!(!ran.out.contains("Project:"), "{}", ran.out);
-    }
-
-    #[test]
-    fn manage_install_print_plans_and_a_plain_install_installs() {
-        let plan = go(&["manage", "install", "--print"], Format::Text);
-        assert_eq!(plan.exit.unwrap(), Exit::OK);
-        assert!(
-            plan.out.starts_with("manage install would:\n"),
-            "{}",
-            plan.out
-        );
-        assert!(plan.world.mem.scaffold_paths().is_empty());
-        let done = go(&["manage", "install", "--no-pull"], Format::Text);
-        assert_eq!(done.exit.unwrap(), Exit::OK);
-        assert!(
-            done.out.contains("Initialized ctxloom directory: "),
-            "{}",
-            done.out
-        );
-        assert!(!done.out.contains("would:"), "{}", done.out);
     }
 
     #[test]
@@ -446,17 +354,6 @@ mod commands_run {
         assert!(json.out.contains("\"statusline\": true"), "{}", json.out);
         let bare = go(&["manage", "statusline"], Format::Text);
         assert_eq!((bare.exit.unwrap(), bare.out.as_str()), (Exit::OK, ""));
-    }
-
-    #[test]
-    fn manage_gitignore_install_writes_the_rules_and_a_bare_gitignore_does_nothing() {
-        let ran = go(&["manage", "gitignore", "install"], Format::Text);
-        assert_eq!(ran.exit.unwrap(), Exit::OK);
-        assert!(ran.out.starts_with("Wrote "), "{}", ran.out);
-        assert!(ran.world.mem.scaffold_text(".gitignore").is_some());
-        let bare = go(&["manage", "gitignore"], Format::Text);
-        assert_eq!((bare.exit.unwrap(), bare.out.as_str()), (Exit::OK, ""));
-        assert!(bare.world.mem.scaffold_text(".gitignore").is_none());
     }
 
     #[test]
@@ -672,10 +569,10 @@ mod commands_run {
                 Ok(())
             }
         }
-        let (ran, _) = go_to(&["manage", "check"], Format::Text, &mut Broken);
+        let (ran, _) = go_to(&["manage", "uninstall"], Format::Text, &mut Broken);
         let failure = ran.exit.expect_err("fails");
         assert_eq!(failure.exit, Exit::REFUSED);
-        let (ran, _) = go_to(&["manage", "check"], Format::Json, &mut Broken);
+        let (ran, _) = go_to(&["manage", "uninstall"], Format::Json, &mut Broken);
         assert!(ran.exit.is_err());
     }
 

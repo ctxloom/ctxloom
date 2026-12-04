@@ -50,6 +50,8 @@ fn the_samples_cover_every_fault_with_distinct_codes() {
         vec![
             "setup-cli-output",
             "setup-cli-no-such-command",
+            "setup-cli-unknown-engine",
+            "setup-cli-engine-not-applied",
             "setup-cli-token-not-exported",
             "setup-cli-runtime-question",
             "setup-cli-runtime-question-host-only",

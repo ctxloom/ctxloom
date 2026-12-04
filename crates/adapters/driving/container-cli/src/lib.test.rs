@@ -41,28 +41,7 @@ fn refused(code: &'static str) -> Failure {
     Failure::new(Declined(code), Exit::REFUSED)
 }
 
-fn report(backend: &str) -> v1::ContainerCapability {
-    v1::ContainerCapability {
-        backend: backend.to_string(),
-        runtime: "none".to_string(),
-        shared_fs: "unprobed: no runtime".to_string(),
-        guidance: vec!["no container runtime is reachable".to_string()],
-        ..v1::ContainerCapability::default()
-    }
-}
-
 impl Served for Fake {
-    fn check(
-        &self,
-        request: v1::CheckContainerRequest,
-    ) -> Result<v1::ContainerCapability, Failure> {
-        match request.backend.as_str() {
-            "bogus" => Err(refused("container-application-unknown-backend")),
-            "" => Ok(report("claude-code")),
-            other => Ok(report(other)),
-        }
-    }
-
     fn build(
         &self,
         request: v1::BuildContainerImageRequest,
@@ -169,7 +148,7 @@ fn go(uses: &Fake, args: &[&str], explicit: Option<Format>) -> (Result<Exit, Fai
 fn the_bare_noun_prints_help_naming_what_it_holds() {
     let (result, out) = go(&fake(), &["container"], Some(Format::Text));
     assert_eq!(result.unwrap(), Exit::OK);
-    for verb in ["scaffold", "tooling", "check", "build", "prune"] {
+    for verb in ["scaffold", "tooling", "build", "prune"] {
         assert!(out.contains(verb), "{verb} in {out}");
     }
 }
@@ -184,71 +163,16 @@ fn a_machine_readable_format_aimed_at_the_bare_noun_is_refused() {
     assert!(out.is_empty(), "no help is printed: {out}");
 }
 
-// "The capability check is diagnostic-only": json carries every axis.
+// "An unknown engine is a usage error".
 #[test]
-fn check_in_json_reports_every_axis() {
-    let (result, out) = go(&fake(), &["container", "check", "mock"], None);
-    assert_eq!(result.unwrap(), Exit::OK);
-    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
-    // proto3 JSON: a default (false, empty) is left out.
-    assert!(doc.get("in_container").is_none(), "{doc}");
-    assert_eq!(doc["runtime"], "none");
-    assert!(doc["shared_fs"].as_str().unwrap().starts_with("unprobed"));
-}
-
-// "The text report labels every axis, and writes nothing".
-#[test]
-fn check_in_text_labels_every_axis() {
-    let (result, out) = go(&fake(), &["container", "check", "mock"], Some(Format::Text));
-    assert_eq!(result.unwrap(), Exit::OK);
-    assert!(
-        out.contains("Container capability (backend: mock)"),
-        "{out}"
+fn an_unknown_engine_fails_build() {
+    let (result, _) = go(&fake(), &["container", "build", "bogus"], None);
+    let failure = result.unwrap_err();
+    assert_eq!(
+        failure.cause.code(),
+        "container-application-unknown-backend"
     );
-    assert!(out.contains("in a container:"), "{out}");
-    assert!(out.contains("runtime:"), "{out}");
-    assert!(out.contains("shared fs:"), "{out}");
-    assert!(
-        out.contains("-> no container runtime is reachable"),
-        "{out}"
-    );
-}
-
-#[test]
-fn check_in_text_names_the_container_the_image_and_the_fault() {
-    let mut full = report("mock");
-    full.in_container = true;
-    full.markers = vec!["/.dockerenv".to_string(), "$CODESPACES".to_string()];
-    full.runtime = "docker".to_string();
-    full.reachable = true;
-    full.image = "ctxloom-agent-mock".to_string();
-    full.image_present = true;
-    let mut out = Vec::new();
-    super::text::check(&full, &mut out).unwrap();
-    let out = String::from_utf8(out).unwrap();
-    assert!(
-        out.contains("in a container:  yes (/.dockerenv, $CODESPACES)"),
-        "{out}"
-    );
-    assert!(out.contains("runtime:         docker (reachable)"), "{out}");
-    assert!(
-        out.contains("agent image:     ctxloom-agent-mock (present)"),
-        "{out}"
-    );
-}
-
-// "An unknown backend is a usage error".
-#[test]
-fn an_unknown_backend_fails_check_and_build_alike() {
-    for verb in ["check", "build"] {
-        let (result, _) = go(&fake(), &["container", verb, "bogus"], None);
-        let failure = result.unwrap_err();
-        assert_eq!(
-            failure.cause.code(),
-            "container-application-unknown-backend"
-        );
-        assert_eq!(failure.exit, Exit::REFUSED);
-    }
+    assert_eq!(failure.exit, Exit::REFUSED);
 }
 
 // The flags nothing read are not accepted: the parser names each as unknown.

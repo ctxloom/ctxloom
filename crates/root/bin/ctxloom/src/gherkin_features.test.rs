@@ -479,7 +479,6 @@ mod features {
         features!(
             agent,
             atomic_writes,
-            auth,
             bundle,
             clean,
             command,
@@ -496,6 +495,7 @@ mod features {
             deps_trees,
             deps_upstream,
             doctor,
+            doctor_check,
             editing,
             engine,
             engine_env,

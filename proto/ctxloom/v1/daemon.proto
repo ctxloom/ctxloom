@@ -618,8 +618,6 @@ service Ctxloom {
   // `config edit`: the config through the editor, one file written whole.
   // Additive proto extension, owner ruling 2026-11-18.
   rpc EditConfig(EditConfigRequest) returns (EditConfigResponse);
-  // `config create` (AIP-156 forbids Create on a singleton).
-  rpc ScaffoldConfig(ScaffoldConfigRequest) returns (ScaffoldConfigResponse);
   // `clean`: `projects/{project}:clean` (AIP-136; step 10b protos.md §3,
   // U9). validate_only previews what it would take; the apply renames each
   // cache tree there into the trash (each a TrashPath of one sequence,
@@ -638,16 +636,8 @@ service Ctxloom {
   // `doctor`: `projects/{project}:runDoctor` (AIP-136; step 10c U5): the
   // checks, read where the caller stands. Additive proto extension.
   rpc RunDoctor(RunDoctorRequest) returns (RunDoctorResponse);
-  // `auth status`: `projects/{project}:getAuthStatus` (step 10c U5, D1):
-  // each engine's credential as the caller's environment exports it, by
-  // variable name and never its value. Additive proto extension, step 10c
-  // U5.
-  // (-- api-linter: core::0131::request-name-required=disabled
-  //     aip.dev/not-precedent: a read of the caller's place, its cwd. --)
-  rpc GetAuthStatus(GetAuthStatusRequest) returns (GetAuthStatusResponse);
-  // `manage check`: `projects/{project}:checkManage` (step 10c U5): each
+  // `doctor`'s `engine-wiring` row: `projects/{project}:checkManage`: each
   // engine's wiring read off its own files where the caller stands.
-  // Additive proto extension, step 10c U5.
   rpc CheckManage(CheckManageRequest) returns (CheckManageResponse);
   // `init prompt`: `projects/{project}:getInitPrompt` (step 10c U6): the
   // setup interview as the caller's catalog holds it (owner ruling 128).
@@ -655,15 +645,6 @@ service Ctxloom {
   // (-- api-linter: core::0131::request-name-required=disabled
   //     aip.dev/not-precedent: a read of the caller's place, its cwd. --)
   rpc GetInitPrompt(GetInitPromptRequest) returns (GetInitPromptResponse);
-  // `manage gitignore install`: `projects/{project}:installGitignore` (step
-  // 10c U5): `.ctxloom/.gitignore` written whole, one `ReplaceFile` of the
-  // project's library, when it is not what ctxloom writes. Additive proto
-  // extension, step 10c U5.
-  rpc InstallGitignore(InstallGitignoreRequest) returns (InstallGitignoreResponse);
-  // `manage install` (step 10c U6): a new project's `.ctxloom` created whole,
-  // as init creates it, for the engine asked; one there gets ctxloom's
-  // `.gitignore`. Additive.
-  rpc InstallManage(InstallManageRequest) returns (InstallManageResponse);
   // (-- endregion --)
 
   // `search`: `projects/{project}:searchLibrary` (AIP-136, stateless).
@@ -720,14 +701,13 @@ service Ctxloom {
   // dependencies' PullDependencies, UpgradeDependencies, CheckDependencies,
   // ExplainDependency (B4's, their shapes on a ruling: library.proto's
   // closing note); PushBundle (T26
-  // sequences; its response B4's); InstallManage, UninstallManage, CheckManage;
-  // Materialize (T26, its record written first); Clean; RunDoctor;
-  // GetAuthStatus.
+  // sequences; its response B4's); UninstallManage, CheckManage;
+  // Materialize (T26, its record written first); Clean; RunDoctor.
   //
   // (-- region containers --)
   // The `container` verbs, run in the daemon (owner, 2026-12-03): the
   // images a container child starts from are the daemon's runtime's, so
-  // what `container check` and `build` say is about the machine the
+  // what `doctor`'s `container` row and `build` say is about the machine the
   // launcher uses, never the caller's own HOME and its own image storage.
   // `projects/{project}:checkContainer`: whether containerized agents can
   // launch here, by the runtime a build and a launch use. Diagnostic only.
@@ -1004,6 +984,9 @@ message InitProjectRequest {
   // `container-rootless`, `container-rootful`; written into every agent. The
   // `runtime` need's answer says the same; with neither, no agents are made.
   string runtime = 5 [(google.api.field_behavior) = OPTIONAL];
+  // `--engine` (additive): the new project's default agent's engine; empty,
+  // claude-code. Refused for a project that is there already.
+  string engine = 6 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // One `--remote` of `init`, as `CreateRemote` takes it (additive, 2026-11-20).
@@ -1097,6 +1080,23 @@ message InitProjectResponse {
   // Additive: the runtime written into every agent a first init made, else
   // empty.
   string setup_runtime = 13;
+  // Additive: a re-run of init gives the project's `.ctxloom/.gitignore`
+  // ctxloom's entries: `updated` or `unchanged`; empty for a first init.
+  string gitignore_status = 14;
+  // Additive: what the dependency pull a re-run ends with did (`--no-pull`
+  // skips it); unset for a first init, which pulls nothing. Set by the
+  // client, which makes the pull.
+  InitPull pull = 15;
+}
+
+// What the dependency pull a re-run of `init` ends with did.
+message InitPull {
+  // `pulled`, `failed` or `skipped`.
+  string status = 1;
+  // The dependencies newly installed.
+  uint64 installed = 2;
+  // Why, for `failed`.
+  string error = 3;
 }
 
 // What came of one default profile, agent, or the default agent's binding.

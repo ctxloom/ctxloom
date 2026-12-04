@@ -793,7 +793,7 @@ const DAEMON_LIBRARY_OPENS: &[(&str, usize, &str)] = &[
     (
         "crates/root/daemon/ctxloom-daemon/src/setup_reads.rs",
         2,
-        "a setup read's (doctor, auth status, init prompt), once `setup_read` observed its trees",
+        "a setup read's (doctor, doctor --check credentials, init prompt), once `setup_read` observed its trees",
     ),
     (
         "crates/root/daemon/ctxloom-daemon/src/foreign.rs",

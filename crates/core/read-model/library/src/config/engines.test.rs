@@ -565,7 +565,7 @@ fn test_the_built_in_sources_per_engine() {
     assert_eq!(AuthSource::builtin("mock"), AuthSource::None);
 }
 
-// fixes `auth status` / doctor requiring CLAUDE_CODE_OAUTH_TOKEN alone: any
+// fixes `doctor --check credentials` / doctor requiring CLAUDE_CODE_OAUTH_TOKEN alone: any
 // one of the source's variables satisfies it
 #[test]
 fn test_any_one_exported_variable_of_the_source_satisfies_it() {

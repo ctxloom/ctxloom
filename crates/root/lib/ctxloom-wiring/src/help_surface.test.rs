@@ -136,9 +136,7 @@ fn test_every_export_and_target_names_its_destination_with_to() {
 fn test_what_names_a_program_is_engine_and_the_container_program_is_container_tool() {
     let root = tree();
     assert_flags(&root, "materialize", &["engine"], &["backend"]);
-    for path in ["container check", "container build"] {
-        assert_flags(&root, path, &["engine"], &["backend"]);
-    }
+    assert_flags(&root, "container build", &["engine"], &["backend"]);
     assert_flags(&root, "container build", &["container-tool"], &["runtime"]);
     assert_flags(&root, "container prune", &["container-tool"], &["runtime"]);
 }
@@ -263,7 +261,25 @@ fn test_one_flag_means_overwrite_and_one_means_every_project() {
     for path in ["fragment distill", "command distill", "bundle distill"] {
         assert_flags(&root, path, &["again"], &["force"]);
     }
-    assert_flags(&root, "doctor", &["fix"], &["all"]);
+    assert_flags(&root, "doctor", &[], &["fix", "all", "force"]);
+}
+
+#[test]
+fn test_init_is_the_one_setup_verb_and_doctor_the_one_health_verb() {
+    let root = tree();
+    for path in [
+        "manage install",
+        "manage check",
+        "manage hooks check",
+        "manage gitignore",
+        "config create",
+        "auth",
+        "container check",
+    ] {
+        assert!(at(&root, path).is_none(), "`ctxloom {path}` still exists");
+    }
+    assert_flags(&root, "init", &["engine", "no-pull", "dry-run"], &["print"]);
+    assert_flags(&root, "doctor", &["check", "strict", "deps"], &[]);
 }
 
 #[test]

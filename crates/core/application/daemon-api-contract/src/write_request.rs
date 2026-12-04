@@ -98,12 +98,9 @@ write_requests! {
     MaterializeRequest.project, etag;
     UninstallManageRequest.project, etag;
     RunDoctorRequest.project;
-    GetAuthStatusRequest.project;
     CheckManageRequest.project;
     GetInitPromptRequest.project;
-    InstallGitignoreRequest.project, etag;
     InitProjectRequest.name, etag;
-    InstallManageRequest.project, etag;
     DistillFragmentRequest.name;
     DistillCommandRequest.name;
     CreateRemoteRequest.parent;

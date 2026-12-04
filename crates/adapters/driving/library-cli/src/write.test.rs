@@ -103,11 +103,7 @@ pub(crate) const JSON_EXPLICIT: How = JSON;
 #[test]
 fn test_the_text_only_verbs_refuse_json_and_write_nothing() {
     let (library, mem) = world();
-    for line in [
-        vec!["config", "create"],
-        vec!["config", "edit"],
-        vec!["agent", "default"],
-    ] {
+    for line in [vec!["config", "edit"], vec!["agent", "default"]] {
         let before = mem.writes();
         let refused = refused_code(&library, &line, JSON);
         assert!(

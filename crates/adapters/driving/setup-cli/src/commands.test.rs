@@ -15,10 +15,10 @@ fn parse(args: &[&str]) -> clap::ArgMatches {
 }
 
 #[test]
-fn the_nouns_are_auth_clean_doctor_and_init() {
+fn the_nouns_are_clean_doctor_and_init() {
     let nouns = nouns();
     let names: Vec<&str> = nouns.iter().map(Command::get_name).collect();
-    assert_eq!(names, vec!["auth", "clean", "doctor", "init"]);
+    assert_eq!(names, vec!["clean", "doctor", "init"]);
     for noun in &nouns {
         assert!(noun.get_about().is_some(), "{} has help", noun.get_name());
     }
@@ -76,21 +76,15 @@ fn init_takes_repeatable_remotes_a_forge_and_a_prompt() {
         .is_some());
 }
 
-// auth.feature: "There is no command that stores a credential": the only verb
-// of `auth` reports, and nothing else parses.
+// auth.feature: "There is no command that stores a credential": `auth` is
+// no command, and nothing that parses takes one.
 #[test]
-fn auth_has_status_and_nothing_that_takes_a_credential() {
-    let auth = nouns()
-        .into_iter()
-        .find(|n| n.get_name() == "auth")
-        .unwrap();
-    let verbs: Vec<&str> = auth.get_subcommands().map(Command::get_name).collect();
-    assert_eq!(verbs, ["status"]);
-    assert!(auth.get_arguments().all(|a| a.get_id() == "help"));
+fn there_is_no_auth_command_and_none_takes_a_credential() {
     for line in [
+        vec!["auth"],
+        vec!["auth", "status"],
         vec!["auth", "set", "--engine", "claude-code", "--mode", "token"],
-        vec!["auth", "login"],
-        vec!["auth", "status", "--token", "x"],
+        vec!["doctor", "--token", "x"],
     ] {
         let mut full = vec!["ctxloom"];
         full.extend(line.clone());
@@ -102,12 +96,35 @@ fn auth_has_status_and_nothing_that_takes_a_credential() {
     }
 }
 
+// doctor.feature: `--check` takes the name of a check, and only those.
 #[test]
-fn auth_status_and_a_bare_auth_parse() {
-    assert!(parse(&["auth", "status"])
-        .subcommand_matches("auth")
-        .is_some());
-    assert!(parse(&["auth"]).subcommand_matches("auth").is_some());
+fn doctor_takes_a_check_by_name_and_refuses_one_that_is_none() {
+    let m = parse(&["doctor", "--check", "container", "--strict"]);
+    let m = m.subcommand_matches("doctor").unwrap();
+    assert_eq!(
+        m.get_one::<String>("check").map(String::as_str),
+        Some("container")
+    );
+    assert!(m.get_flag("strict"));
+    let refused = nouns()
+        .into_iter()
+        .fold(Command::new("ctxloom"), Command::subcommand)
+        .try_get_matches_from(["ctxloom", "doctor", "--check", "nope"])
+        .expect_err("not a check");
+    assert_eq!(refused.kind(), clap::error::ErrorKind::InvalidValue);
+}
+
+// init.feature: init is the one setup verb: it takes the engine, `--no-pull`
+// and `--dry-run` that `manage install` took.
+#[test]
+fn init_takes_the_engine_no_pull_and_dry_run() {
+    let m = parse(&["init", "--engine", "mock", "--no-pull", "--dry-run"]);
+    let init = m.subcommand_matches("init").unwrap();
+    assert_eq!(
+        init.get_one::<String>("engine").map(String::as_str),
+        Some("mock")
+    );
+    assert!(init.get_flag("no-pull") && init.get_flag("dry-run"));
 }
 
 #[test]

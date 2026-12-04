@@ -273,7 +273,7 @@ fn test_a_bundle_move_onto_a_bundle_there_or_onto_itself_is_refused() {
     assert!(recorder.take().is_empty());
 }
 
-// Step 10c U5: `manage gitignore install` writes `.ctxloom/.gitignore`
+// Step 10c U5: `init` writes `.ctxloom/.gitignore`
 // through the scaffold: planned as that one file of the tree, writing
 // nothing; one already as ctxloom writes it plans nothing.
 #[test]
@@ -374,7 +374,7 @@ fn test_init_of_a_project_there_plans_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
-// `manage install --engine` (step 10c U6): the new tree's default agent
+// `init --engine` (step 10c U6): the new tree's default agent
 // runs that engine; one this build does not know is refused, nothing
 // planned.
 #[test]

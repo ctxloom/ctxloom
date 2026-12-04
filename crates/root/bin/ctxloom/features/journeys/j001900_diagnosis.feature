@@ -106,7 +106,7 @@ Feature: The day the assistant goes blind
     And the team's deploy process has changed since
     When Alice checks what ctxloom has written into the project:
       """
-      ctxloom manage check
+      ctxloom doctor --check engine-wiring
       """
     Then she sees the exported context named as stale
     When Alice exports the team's context for Dave again:

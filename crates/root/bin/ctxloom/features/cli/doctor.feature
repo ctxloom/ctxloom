@@ -94,7 +94,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
 
     # A file alone serves her own primary session, so the row is a warning,
     # said in the words a child's run of it is refused with: one wording
-    # everywhere (init, auth status, doctor, run).
+    # everywhere (init, doctor, run).
     Scenario: A credential source that is a file alone is a warn row in the refusal's words
       # new: owner rulings 53 and 81 (2026-11-10).
       Given an initialized ctxloom project
@@ -250,7 +250,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Then the command succeeds
       And the output contains "gitignore"
       And the output contains "blanket"
-      And the output contains "ctxloom manage gitignore install"
+      And the output contains "ctxloom init"
       When I run "ctxloom --format json doctor"
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "check" is "gitignore" and whose "status" is "warn"
@@ -282,7 +282,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
         """
       When I run "ctxloom doctor"
       Then the command succeeds
-      And the output contains "ctxloom manage gitignore install"
+      And the output contains "ctxloom init"
       When I run "ctxloom --format json doctor"
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "check" is "gitignore" and whose "status" is "warn"
@@ -299,8 +299,8 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "check" is "gitignore" and whose "status" is "warn"
       And the output contains "/cache"
-      And the output contains "ctxloom manage gitignore install"
-      When I run "ctxloom manage gitignore install"
+      And the output contains "ctxloom init"
+      When I run "ctxloom init --bare"
       Then the command succeeds
       When I run "ctxloom --format json doctor"
       Then the command succeeds

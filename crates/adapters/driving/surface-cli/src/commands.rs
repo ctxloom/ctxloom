@@ -16,40 +16,13 @@ pub fn nouns() -> Vec<Command> {
 }
 
 fn manage() -> Command {
-    group("manage", "Install and manage ctxloom's project harness")
-        .subcommand(
-            Command::new("install")
-                .about("Scaffold .ctxloom and git-ignore its private state")
-                .after_help("Examples:\n  ctxloom manage install --engine claude-code")
-                .arg(
-                    Arg::new("engine")
-                        .long("engine")
-                        .value_name("ENGINE")
-                        .help("AI engine to record when scaffolding"),
-                )
-                .arg(
-                    Arg::new("print")
-                        .long("print")
-                        .action(ArgAction::SetTrue)
-                        .help("Print the steps that would run, without executing"),
-                )
-                .arg(
-                    Arg::new("no-pull")
-                        .long("no-pull")
-                        .action(ArgAction::SetTrue)
-                        .help("Skip the dependency pull install ends with; declared dependencies stay uninstalled until 'ctxloom deps pull' runs"),
-                ),
-        )
+    group("manage", "Manage the ctxloom harness in this project: uninstall, hooks, statusline")
         .subcommand(
             Command::new("uninstall")
                 .about("Remove what ctxloom delivered into the project, for every engine"),
         )
-        .subcommand(Command::new("check").about("Show what ctxloom has wired into this project"))
         .subcommand(
             group("hooks", "Show the ctxloom hooks wired into each engine")
-                .subcommand(
-                    Command::new("check").about("Show which engines have ctxloom hooks wired in"),
-                )
                 .subcommand(
                     Command::new("list")
                         .about("List the hooks that will fire, per event, in their resolved order")
@@ -77,11 +50,6 @@ fn manage() -> Command {
                     Command::new("uninstall")
                         .about("Stop managing the HUD statusline; keep your own"),
                 ),
-        )
-        .subcommand(
-            group("gitignore", "Maintain ctxloom's .gitignore entries").subcommand(
-                Command::new("install").about("Add ctxloom's private-state and transient-artifact ignores"),
-            ),
         )
 }
 

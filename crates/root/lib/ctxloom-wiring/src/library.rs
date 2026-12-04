@@ -324,21 +324,6 @@ impl setup_cli::Cleaning for DaemonServed {
 /// The setup writes of other tools' files through the daemon (step 10c
 /// U10), as a library write is sent.
 impl surface_cli::Foreign for DaemonServed {
-    fn install_manage(
-        &self,
-        request: daemon_proto::v1::InstallManageRequest,
-    ) -> Result<daemon_proto::v1::InstallManageResponse, Failure> {
-        use daemon_api_client::LibraryWrites;
-        let wiring = self.wiring()?;
-        // Never minted here, as init's (step 10c U6).
-        let client = crate::daemon::preview_client(&wiring, &self.version)?;
-        crate::daemon::answered(client.install_manage("", request))
-    }
-
-    fn bind_project(&self, project_id: &str) -> Result<(), Failure> {
-        setup_cli::Initializing::bind_project(self, project_id)
-    }
-
     fn materialize(
         &self,
         request: daemon_proto::v1::MaterializeRequest,
@@ -357,26 +342,6 @@ impl surface_cli::Foreign for DaemonServed {
         let wiring = self.wiring()?;
         let client = crate::daemon::library_client(&wiring, &self.version)?;
         crate::daemon::answered(client.uninstall_manage("", request))
-    }
-
-    fn check(
-        &self,
-        request: daemon_proto::v1::CheckManageRequest,
-    ) -> Result<daemon_proto::v1::CheckManageResponse, Failure> {
-        use daemon_api_client::LibraryWrites;
-        let wiring = self.wiring()?;
-        let client = crate::daemon::library_client(&wiring, &self.version)?;
-        crate::daemon::answered(client.check_manage("", request))
-    }
-
-    fn install_gitignore(
-        &self,
-        request: daemon_proto::v1::InstallGitignoreRequest,
-    ) -> Result<daemon_proto::v1::InstallGitignoreResponse, Failure> {
-        use daemon_api_client::LibraryWrites;
-        let wiring = self.wiring()?;
-        let client = crate::daemon::library_client(&wiring, &self.version)?;
-        crate::daemon::answered(client.install_gitignore("", request))
     }
 }
 /// `init` through the daemon (step 10c U6): its preview and apply where this
@@ -410,8 +375,8 @@ impl setup_cli::Initializing for DaemonServed {
             .map_err(|e| Failure::new(e, cli_support::Exit::FAILED))
     }
 }
-/// `doctor`, `auth status` and `init prompt` through the daemon (step 10c
-/// U5, U6), each answered where this process stands.
+/// `doctor`, its `engine-wiring` row and `init prompt` through the daemon
+/// (step 10c U5, U6), each answered where this process stands.
 impl setup_cli::SetupReading for DaemonServed {
     fn doctor(
         &self,
@@ -423,14 +388,14 @@ impl setup_cli::SetupReading for DaemonServed {
         crate::daemon::answered(client.run_doctor("", request))
     }
 
-    fn auth_status(
+    fn engine_wiring(
         &self,
-        request: daemon_proto::v1::GetAuthStatusRequest,
-    ) -> Result<daemon_proto::v1::GetAuthStatusResponse, Failure> {
+        request: daemon_proto::v1::CheckManageRequest,
+    ) -> Result<daemon_proto::v1::CheckManageResponse, Failure> {
         use daemon_api_client::LibraryWrites;
         let wiring = self.wiring()?;
         let client = crate::daemon::library_client(&wiring, &self.version)?;
-        crate::daemon::answered(client.get_auth_status("", request))
+        crate::daemon::answered(client.check_manage("", request))
     }
 
     fn init_prompt(

@@ -6,6 +6,27 @@ use serde::Serialize;
 
 use crate::hooks::Stale;
 
+/// Every check's name, in the order the report lists them: the words
+/// `doctor --check` takes.
+pub const NAMES: [&str; 16] = [
+    "project-config",
+    "git-identity",
+    "agents-resolve",
+    "credentials",
+    "version",
+    "hooks-registered",
+    "gitignore",
+    "stale-hooks",
+    "not-carried",
+    "stale-distilled",
+    "companions",
+    "held-facts",
+    "foreign-worktrees",
+    "container",
+    "engine-wiring",
+    "engine-ingestion",
+];
+
 /// A row's verdict.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -75,7 +96,7 @@ pub fn setup_marker(
             N,
             Status::Warn,
             ".ctxloom is there but holds no config.yaml",
-            "ctxloom config create",
+            "ctxloom init",
         ),
         Some(Err(error)) => row(
             M,
@@ -264,7 +285,7 @@ pub fn credentials(layers: &[String], auth: &Auth) -> Check {
         );
     }
     // An engine whose keys are optional and none exported needs none, and
-    // is said so in `auth status`'s words, never as present.
+    // is said so in `doctor --check credentials`'s words, never as present.
     let present: Vec<String> = verdicts
         .iter()
         .filter(|v| !v.keyless)
@@ -357,7 +378,7 @@ pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
             &format!(
                 ".gitignore has the blanket rule `{rule}`: it un-tracks the project's own content under .ctxloom, so `git add` reports nothing and a content repository publishes an empty tree"
             ),
-            "ctxloom manage gitignore install",
+            "ctxloom init",
         ),
         None if !unignored.is_empty() => row(
             M,
@@ -367,7 +388,7 @@ pub fn gitignore(text: Option<&str>, unignored: &[&str]) -> Check {
                 "git can see ctxloom's private state under .ctxloom ({}): neither .ctxloom/.gitignore nor .gitignore ignores it, so `git status` lists the cache, the runtime state, the project id and the lock files, which belong to this machine and not to the project",
                 unignored.join(", ")
             ),
-            "ctxloom manage gitignore install",
+            "ctxloom init",
         ),
         None => row(
             M,
@@ -628,6 +649,155 @@ pub fn foreign_worktrees(root: Option<&str>, listing: &ForeignListing) -> Check 
             "to remove them yourself, once nothing in them is wanted: {}",
             commands.join("; ")
         ),
+    )
+}
+
+/// One engine's wiring as `engine-wiring` is made of it: what is on its own
+/// files where the caller stands.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct EngineWiring {
+    pub engine: String,
+    pub settings_exists: bool,
+    pub hooks_present: bool,
+    /// A launched session carries the engine's hooks itself, so none at rest
+    /// is not a hook missing.
+    pub hooks_at_launch: bool,
+    /// The engine's settings carry ctxloom's statusline.
+    pub statusline: bool,
+    pub mcp_present: bool,
+}
+
+/// What the container check found where the caller stands: the facts
+/// `container` is made of.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct ContainerFacts {
+    /// A container tool answers.
+    pub reachable: bool,
+    /// The tool a build and a launch use; `none` when none is installed.
+    pub runtime: String,
+    /// The agent image's name; empty when none could be chosen.
+    pub image: String,
+    pub image_present: bool,
+    /// This process runs inside a container.
+    pub in_container: bool,
+    /// `ok`, `mismatch: ...` or `unprobed: ...`.
+    pub shared_fs: String,
+    /// What to do, when it is not reachable.
+    pub guidance: Vec<String>,
+}
+
+/// `container`: whether containerized agents can launch here, from the
+/// container check; `Err` is why the check could not be asked. Not a verdict
+/// on the project (containers are optional), so a machine without them is
+/// `info`, never a warning.
+pub fn container(facts: Result<&ContainerFacts, &str>) -> Check {
+    const M: &str = "container";
+    const N: &str = "container runtime";
+    match facts {
+        Err(reason) => row(
+            M,
+            N,
+            Status::Info,
+            &format!(
+                "containerized agents cannot launch here: the check could not be made: {reason}"
+            ),
+            "",
+        ),
+        Ok(facts) if !facts.reachable => row(
+            M,
+            N,
+            Status::Info,
+            &format!(
+                "containerized agents cannot launch here: {}",
+                facts.guidance.join("; ")
+            ),
+            "",
+        ),
+        Ok(facts) => {
+            let image = if facts.image.is_empty() {
+                "no agent image chosen".to_string()
+            } else if facts.image_present {
+                format!("image {} present", facts.image)
+            } else {
+                format!("image {} not built", facts.image)
+            };
+            let inside = if facts.in_container {
+                "; this process runs in a container"
+            } else {
+                ""
+            };
+            row(
+                M,
+                N,
+                Status::Ok,
+                &format!(
+                    "containerized agents can launch here: {} reachable, {image}, shared filesystem {}{inside}",
+                    facts.runtime, facts.shared_fs
+                ),
+                "",
+            )
+        }
+    }
+}
+
+/// `container`, in a report that did not make the probe: asking a container
+/// runtime and its images takes seconds, so the whole report states it was
+/// not asked, and `doctor --check container` asks.
+pub fn container_unprobed() -> Check {
+    row(
+        "container",
+        "container runtime",
+        Status::Info,
+        "not probed: ask for it with `ctxloom doctor --check container`",
+        "",
+    )
+}
+
+/// `engine-wiring`: what ctxloom has wired into each engine's own files, and
+/// the kinds it delivered at rest (`delivered`: route and engine) whose file
+/// no longer shows them (`stale`: the same pairs), a warning.
+pub fn engine_wiring(engines: &[EngineWiring], stale: &[(String, String)]) -> Check {
+    const M: &str = "engine-wiring";
+    const N: &str = "engine wiring";
+    let present = |on: bool| if on { "present" } else { "absent" };
+    let said: Vec<String> = engines
+        .iter()
+        .map(|e| {
+            let hooks = match (e.hooks_present, e.hooks_at_launch) {
+                (true, _) => "present",
+                (false, true) => "at launch",
+                (false, false) => "absent",
+            };
+            format!(
+                "{}: settings {}, hooks {hooks}, statusline {}, mcp {}",
+                e.engine,
+                present(e.settings_exists),
+                present(e.statusline),
+                present(e.mcp_present)
+            )
+        })
+        .collect();
+    let detail = if said.is_empty() {
+        "no engine is registered".to_string()
+    } else {
+        said.join("; ")
+    };
+    if stale.is_empty() {
+        return row(M, N, Status::Info, &detail, "");
+    }
+    let shown: Vec<String> = stale
+        .iter()
+        .map(|(route, engine)| format!("{route} ({engine})"))
+        .collect();
+    row(
+        M,
+        N,
+        Status::Warn,
+        &format!(
+            "{detail}; delivered, and no longer what a materialize would write: {}",
+            shown.join(", ")
+        ),
+        "ctxloom materialize --yes",
     )
 }
 

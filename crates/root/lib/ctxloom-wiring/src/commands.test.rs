@@ -256,7 +256,7 @@ fn test_a_consented_refresh_writes_the_project_and_answers_its_target() {
 
 const ORIGIN: &str = "file:///srv/origin.git";
 
-/// The pull a manage install ends with, over fakes: `dev` drawing on
+/// The pull a init ends with, over fakes: `dev` drawing on
 /// origin's demo bundle, which is not yet installed.
 fn unpulled() -> (Arc<deps_application::fakes::FakeFiles>, DepsPuller) {
     use deps_application::fakes::Fixture;

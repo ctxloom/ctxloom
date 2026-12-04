@@ -96,47 +96,6 @@ fn init_prompt_is_the_callers_interview() {
     );
 }
 
-// auth.feature: auth status reads the caller's environment (moved from the
-// in-process command's test, step 10c U5): no token, none present; one
-// exported, found by its NAME, its value in no field of the answer.
-#[test]
-fn auth_status_reads_the_callers_environment_and_never_its_values() {
-    let world = project();
-    let auth = |env: &[(String, String)]| match readers(&world)
-        .read(
-            &cwd(&world),
-            env,
-            &library_application::Flags::default(),
-            SetupRead::AuthStatus,
-        )
-        .unwrap()
-    {
-        SetupAnswer::AuthStatus(auth) => auth,
-        other => panic!("{other:?}"),
-    };
-    let none = auth(&pairs(&world));
-    let claude = none
-        .rows
-        .iter()
-        .find(|r| r.engine == "claude-code")
-        .unwrap();
-    assert_eq!(claude.present, Some(false), "{claude:?}");
-    let mut env = pairs(&world);
-    env.push((
-        "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
-        "sk-ant-oat01-fixture-not-real".to_string(), // gitleaks:allow
-    ));
-    let found = auth(&env);
-    let claude = found
-        .rows
-        .iter()
-        .find(|r| r.engine == "claude-code")
-        .unwrap();
-    assert_eq!(claude.present, Some(true), "{claude:?}");
-    assert_eq!(claude.via, "CLAUDE_CODE_OAUTH_TOKEN", "{claude:?}");
-    assert!(!format!("{found:?}").contains("fixture-not-real"));
-}
-
 // doctor.feature: the credentials row is read from the caller's
 // environment (moved from the in-process command's test): a warn without
 // the token (the primary signs in), ok with it.
@@ -167,7 +126,7 @@ fn doctors_credentials_row_reads_the_callers_environment() {
     assert_eq!(row(&env).status, "ok");
 }
 
-// manage check reads the caller's project: its work directory is there.
+// doctor --check engine-wiring reads the caller's project: its work directory is there.
 #[test]
 fn manage_check_reads_the_callers_project() {
     let world = project();

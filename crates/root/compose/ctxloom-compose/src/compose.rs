@@ -64,7 +64,7 @@ pub fn git_remotes(wiring: &Wiring, files: Arc<ProjectFiles>) -> GitRemotes {
     )
 }
 
-/// The dependency pull `manage install` ends with.
+/// The dependency pull `init` ends with.
 pub struct DepsPuller(pub Rc<Deps>);
 
 impl Puller for DepsPuller {
@@ -186,7 +186,6 @@ pub fn build_setup_over(
     deps: Rc<Deps>,
     files: Arc<SurfaceFiles>,
 ) -> Result<Setup, LibError> {
-    let fs = wiring.fs();
     let cwd = wiring.env().cwd().unwrap_or_else(|_| PathBuf::from("."));
     let (_, app) = wiring.locate();
     let project_dir = match app.source {
@@ -200,13 +199,11 @@ pub fn build_setup_over(
         library,
         engines(),
         files.clone(),
-        Arc::new(config_files::ScaffoldFs::new(fs, &project_dir)),
         project_dir.display().to_string(),
         cwd.display().to_string(),
     )
     .with_os(wiring.os_name())
-    .with_foreign(files)
-    .with_puller(Rc::new(DepsPuller(deps))))
+    .with_foreign(files))
 }
 
 /// The variables a clone address's token is read from: the forge the

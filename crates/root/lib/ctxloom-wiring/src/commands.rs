@@ -47,6 +47,15 @@ fn piped_prompt() -> Option<String> {
     let stdin = std::io::stdin();
     (!stdin.is_terminal()).then(|| std::io::read_to_string(stdin).unwrap_or_default())
 }
+/// The dependency pull `init` ends with, over the dependency use cases.
+struct InitPulls<'a>(&'a Rc<Deps>);
+
+impl setup_cli::Pulling for InitPulls<'_> {
+    fn pull(&self) -> Result<u64, String> {
+        use setup_application::Puller as _;
+        crate::compose::DepsPuller(Rc::clone(self.0)).pull()
+    }
+}
 /// The nouns the surface commands own outright.
 const SURFACE_NOUNS: [&str; 3] = ["manage", "materialize", "util"];
 /// `setup`, its hooks reading the library and their contexts through the
@@ -168,7 +177,7 @@ impl Commands {
     }
 }
 impl Commands {
-    /// A setup command: `auth`, `clean`, `doctor` or `init`.
+    /// A setup command: `clean`, `doctor` or `init`.
     fn setup(
         &mut self,
         noun: &str,
@@ -192,8 +201,11 @@ impl Commands {
             flags: &call.globals,
         };
         let cleaning = crate::library::DaemonServed::new(Arc::clone(&env), stamp.clone());
+        let pulling = InitPulls(&wired.deps);
         let uses = setup_cli::UseCases {
             auth: &wired.setup.auth,
+            pulling: &pulling,
+            engines: library_application::ENGINES,
             cleaning: &cleaning,
             reading: &cleaning,
             globals: library_api::reads::globals_of(&call.globals),

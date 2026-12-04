@@ -1,4 +1,4 @@
-//! `container check|build|prune|scaffold|tooling`: the images isolated
+//! `container build|prune|scaffold|tooling` and `doctor`'s `container` row: the images isolated
 //! agents run in, and the questions that can be asked without a runtime. The
 //! use cases are generic over the isolation ports; the composition
 //! (`ctxloom-compose`'s `containers::on_host`) puts them over this machine's
@@ -62,7 +62,7 @@ fn demanded_words() -> String {
         .join(" / ")
 }
 
-/// The container-capability report (`container check`).
+/// The container-capability report (`doctor --check container`).
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct CheckReport {
     /// The backend the report is about; `(unresolved)` when none could be

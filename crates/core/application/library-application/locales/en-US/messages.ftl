@@ -139,7 +139,7 @@ library-application-notice-root-ignored = CTXLOOM_ROOT={ $root } is not a direct
 
 library-application-write-not-wired = this build was composed without the write side's ports
 library-application-write-no-project = no .ctxloom directory configured: there is no project here to write into
-library-application-write-no-project-fix = run `ctxloom config create` here to make one
+library-application-write-no-project-fix = run `ctxloom init` here to make one
 library-application-write-bundle-exists = bundle already exists: { $path }
 library-application-write-builtin-read-only = bundle "{ $bundle }" is built into ctxloom ({ $origin }) and is read-only; a project bundle of its name, in { $dir }, overrides it
 library-application-write-builtin-read-only-fix = copy it into the project and change that copy: ctxloom bundle export { $bundle } --to { $dir }
@@ -200,8 +200,7 @@ library-application-write-skill-not-found = skill "{ $name }": item not found
 library-application-write-bad-skill-name = skill name "{ $name }" must be a single path segment
 library-application-write-skill-invalid = skill "{ $name }": { $detail }
 library-application-write-skill-reference = invalid reference format: expected <bundle>#skills/<name> (got "{ $got }")
-library-application-write-config-exists = config already exists: { $path }
-library-application-write-config-missing = no config at { $path } — run 'ctxloom config create' first
+library-application-write-config-missing = no config at { $path } — run 'ctxloom init' first
 library-application-write-config-engine = unknown engine "{ $engine }"; valid engines: { $valid }
 library-application-write-config-corrupt = refusing to write over { $path }: it does not parse as YAML, and saving would replace it with a truncated file — fix or move it first: { $cause }
 library-application-write-config-breaks = the change would leave the config breaking its schema, so nothing was written:{ $violations }

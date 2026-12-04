@@ -983,8 +983,7 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
         "ctxloom deps upgrade --yes",
         "ctxloom init",
         "ctxloom init --bare --format json",
-        "ctxloom manage install --engine claude-code --no-pull",
-        "ctxloom manage gitignore install",
+        "ctxloom init --bare --engine claude-code",
         "ctxloom materialize --to out --yes",
     ] {
         assert!(is_setup_write(line), "{line}");
@@ -994,7 +993,7 @@ fn the_setup_nouns_writes_are_writes_and_their_reads_are_not() {
         "ctxloom deps check",
         "ctxloom deps list --format json",
         "ctxloom init prompt",
-        "ctxloom manage check",
+        "ctxloom doctor --check engine-wiring",
         "ctxloom doctor",
         "ctxloom bundle list",
         "ctxloom session remove amber-swift-owl --yes",

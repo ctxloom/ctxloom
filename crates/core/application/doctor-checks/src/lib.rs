@@ -17,10 +17,12 @@
 //! | `stale-distilled` | every distilled form matches its source (T30, S51); a stale one is a `warn` naming each (asked only where the library's listing is wired) |
 //! | `foreign-worktrees` | the project's worktrees ctxloom did not create (j001300), each with its merge and dirty state and the commands that remove it; ctxloom removes none (asked only where a worktrees port is wired) |
 //! | `held-facts` | the capture facts this home's holds keep that no daemon has recorded (s4-Q14): `info` while a daemon of their version takes them, `warn` for a hold held over an hour, of a newer ctxloom, with gaps, set-aside parts, an unreadable format or a bad tail (asked only where the holds are wired) |
+//! | `container` | whether containerized agents can launch here: `ok`, or `info` with the container check's diagnostic (the machine's, not the project's, so never a warning); the probe takes seconds, so the whole report says it was not made and `--check container` makes it |
+//! | `engine-wiring` | what ctxloom has wired into each engine's own files (settings, hooks at rest or at launch, MCP), and a `warn` for a delivered kind its file no longer shows |
 //! | `engine-ingestion` | the stated limit: whether the engine reads what ctxloom wrote |
 //!
 //! Left out here: the run-end and
-//! runner/MCP-state checks (S6), the container runtime (S11), and the
+//! runner/MCP-state checks (S6), and the
 //! lockstep check against the installed taskloom (unruled: D15/D3b).
 //!
 //! A row is `ok`, `warn`, `fail` or `info`. A warning is advisory; a `fail`
@@ -31,7 +33,10 @@ mod doctor;
 mod held;
 mod hooks;
 
-pub use checks::{Check, Status};
+pub use checks::{
+    container, container_unprobed, engine_wiring, Check, ContainerFacts, EngineWiring, Status,
+    NAMES,
+};
 /// The ports' types the doctor's services speak, so a driving adapter's tests
 /// fake them without linking the ports.
 pub use ctxloom_ports::{

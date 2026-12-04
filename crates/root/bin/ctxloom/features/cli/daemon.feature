@@ -255,8 +255,6 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | ctxloom session remove amber-swift-owl --yes                   |
         | ctxloom deps upgrade --yes                                     |
         | ctxloom init --bare                                                   |
-        | ctxloom manage install --engine claude-code --no-pull         |
-        | ctxloom manage gitignore install                               |
         | ctxloom materialize --to out --yes                         |
 
     Scenario Outline: A setup read that cannot start a daemon fails, and diagnoses nothing in process
@@ -271,10 +269,9 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Examples:
         | command                      |
         | ctxloom doctor               |
-        | ctxloom manage check         |
+        | ctxloom doctor --check engine-wiring |
         | ctxloom remote list          |
         | ctxloom deps check           |
-        | ctxloom auth status          |
         | ctxloom init prompt          |
 
   Rule: Only the user can find the daemon, or speak to it as her

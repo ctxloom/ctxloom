@@ -27,7 +27,7 @@ Feature: command — authoring reusable prompt templates for AI coding assistant
   # HERE, never sampled down to one engine, which would prove strictly less.
   #
   # cli/manage.feature's own "shipped commands in its own idiom" scenario
-  # covers a DIFFERENT claim through the same renderer: that `manage install`
+  # covers a DIFFERENT claim through the same renderer: that `init`
   # ships ctxloom's own first-party "discover" command, to engines this
   # outline does not reach. Built-in content via
   # install, a team's own authored content via materialize — two claims, not

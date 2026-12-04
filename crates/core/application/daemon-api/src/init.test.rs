@@ -8,8 +8,8 @@ use library_api::writes::Shape;
 use library_tree::TreeName;
 
 use super::{
-    companion_answers, derived_id, error_notice, given_of, installed_of, need_of, project_of,
-    tree_of, with_checkout,
+    companion_answers, derived_id, error_notice, given_of, need_of, project_of, tree_of,
+    with_checkout,
 };
 use daemon_api_contract::{ApiError, ApiRefusal};
 
@@ -134,23 +134,6 @@ fn intent(steps: Vec<library_tree::Step>) -> library_tree::Intent {
         done: 0,
         foreign: Vec::new(),
     }
-}
-
-// `manage install` answers the project's own `.gitignore` beside its
-// `.ctxloom`, and what it did.
-#[test]
-fn test_manage_install_answers_the_project_s_gitignore_and_what_it_did() {
-    let made = installed_of(
-        "/work/calm/.ctxloom",
-        (true, "unchanged".to_string()),
-        "calm-otter".to_string(),
-        Vec::new(),
-    );
-    assert_eq!(made.gitignore, "/work/calm/.gitignore");
-    assert_eq!(made.app_dir, "/work/calm/.ctxloom");
-    assert!(made.initialized);
-    assert_eq!(made.gitignore_status, "unchanged");
-    assert_eq!(made.project_id, "calm-otter");
 }
 
 // Each write init makes beside the project is keyed by the init's own request

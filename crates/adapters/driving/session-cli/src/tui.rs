@@ -425,8 +425,13 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
         return vec![text.to_string()];
     }
     let indent = " ".repeat(text.chars().take_while(|c| *c == ' ').count() + 2);
+    // Every option that textwrap's cargo features change is named here, so a
+    // wrap is the same in every build: a dev-dependency (cucumber's gherkin)
+    // turns textwrap's default features on in test builds, which would swap
+    // in Unicode line breaking and the optimal-fit algorithm.
     let options = textwrap::Options::new(width)
         .wrap_algorithm(textwrap::WrapAlgorithm::FirstFit)
+        .word_separator(textwrap::WordSeparator::AsciiSpace)
         .subsequent_indent(&indent);
     textwrap::wrap(text, options)
         .into_iter()

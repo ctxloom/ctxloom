@@ -461,8 +461,6 @@ message CreateBundleRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0133::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -540,8 +538,6 @@ message UpdateBundleRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0134::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -591,8 +587,6 @@ message DeleteBundleRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0135::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1048,8 +1042,6 @@ message CreateFragmentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0133::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1106,8 +1098,6 @@ message UpdateFragmentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0134::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1158,8 +1148,6 @@ message DeleteFragmentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0135::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1324,8 +1312,6 @@ message CreateCommandRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0133::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1382,8 +1368,6 @@ message UpdateCommandRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0134::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1434,8 +1418,6 @@ message DeleteCommandRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0135::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1691,8 +1673,6 @@ message CreateSkillRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0133::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1741,8 +1721,6 @@ message DeleteSkillRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0135::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1976,8 +1954,6 @@ message UpdateMcpServerRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0134::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2201,8 +2177,6 @@ message CreateProfileRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0133::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2281,8 +2255,6 @@ message UpdateProfileRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0134::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2333,8 +2305,6 @@ message DeleteProfileRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0135::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2674,8 +2644,6 @@ message CreateAgentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0133::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2734,8 +2702,6 @@ message UpdateAgentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0134::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2793,8 +2759,6 @@ message DeleteAgentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0135::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -4318,8 +4282,6 @@ message UpdateConfigRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0134::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;

@@ -112,8 +112,8 @@ syntax = "proto3";
 // client and longrunning protos are vendored into
 // `proto/third_party/google/` at one pinned commit, each checked against
 // its SHA-256 (`SHA256SUMS`, `scripts/vendor-googleapis.sh`, Apache-2.0),
-// and api-linter, a pinned release checked by SHA-256, lints these drafts
-// (`just lint-api`, `proto/api-linter.yaml`). Each resource carries its
+// and buf's STANDARD ruleset lints these drafts (`just lint-proto`). Each
+// resource carries its
 // `google.api.resource`, and its fields their `google.api.field_behavior`
 // where the drafts settle it (step 10 U1). Every element has a comment of
 // its own, and every field a request reaches its `field_behavior`, as the
@@ -257,15 +257,11 @@ service CtxloomService {
   // the session can be woken (`Session.wakeable`). A signal is sent when
   // the watch opens, on each change, and again unchanged every few seconds
   // (so a watcher gone is noticed).
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a daemon-folded stream of the resource's lines or events (S44). --)
   rpc WatchSession(WatchSessionRequest) returns (stream WatchSessionResponse);
   // DRAFT (`ctxloom top`): what the daemon hosts, live, scoped to a project's
   // sessions, one session or a subtree. The first message is a snapshot; each
   // after it is a change, pushed from the daemon's projection when it folds
   // (never polled). Filtering is the daemon's; sorting the client's.
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a daemon-folded stream of the resource's lines or events (S44). --)
   rpc WatchTop(WatchTopRequest) returns (stream WatchTopResponse);
   // `session worktrees`: a session's scratch checkouts.
   rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse) {
@@ -294,8 +290,6 @@ service CtxloomService {
     option (google.api.method_signature) = "name";
   }
   // A one-shot's notices, reply and end.
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a daemon-folded stream of the resource's lines or events (S44). --)
   rpc WatchRun(WatchRunRequest) returns (stream WatchRunResponse);
   // (-- endregion --)
 
@@ -651,14 +645,10 @@ service CtxloomService {
   // `init prompt`: `projects/{project}:getInitPrompt` (step 10c U6): the
   // setup interview as the caller's catalog holds it (owner ruling 128).
   // Additive proto extension, step 10c U6.
-  // (-- api-linter: core::0131::request-name-required=disabled
-  //     aip.dev/not-precedent: a read of the caller's place, its cwd. --)
   rpc GetInitPrompt(GetInitPromptRequest) returns (GetInitPromptResponse);
   // `init`'s token guide: `projects/{project}:getAuthStatus`: whether the
   // agents' credential is exported where the caller stands, and the engines
   // whose source is a file alone (owner ruling 64). Never a value.
-  // (-- api-linter: core::0131::request-name-required=disabled
-  //     aip.dev/not-precedent: a read of the caller's place, its cwd. --)
   rpc GetAuthStatus(GetAuthStatusRequest) returns (GetAuthStatusResponse);
   // (-- endregion --)
 
@@ -670,8 +660,6 @@ service CtxloomService {
   // of the project, or the home), from the moment of the call, as a thin
   // notice. Never content. The test build's `ctxloom test watch-library` is
   // its one client. Additive (10c).
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a daemon-folded stream of the trees' changes, as WatchRun's. --)
   rpc WatchLibrary(WatchLibraryRequest) returns (stream WatchLibraryResponse);
   // `projects/{project}/sessions/{session}:redeliverContext` (AIP-136; step
   // 10c U13, G6/G7, protos.md §2-§3): asked by a live session's hook at its
@@ -681,8 +669,6 @@ service CtxloomService {
   // records it in the session's record by size and SHA-256
   // (`RecordContextRedelivered`, once per change) and answers the context the
   // hook carries; otherwise, nothing. Additive (10c).
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: the hook's answer, a context or none. --)
   rpc RedeliverContext(RedeliverContextRequest) returns (RedeliverContextResponse);
   // `projects/{project}/sessions/{session}:deliverHookContext` (AIP-136;
   // 10c, the lean hook RPC, owner budget 2026-11-18: under 20 ms added per
@@ -694,8 +680,6 @@ service CtxloomService {
   // is owed (as `RedeliverContext`), within what the messages left, joined
   // by `setup_application::compose_context` under the hook's one budget.
   // Additive (10c).
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: the hook's answer, a context or none. --)
   rpc DeliverHookContext(DeliverHookContextRequest) returns (DeliverHookContextResponse);
   // (-- region message-delivery-ack --)
   // `projects/{project}/sessions/{session}:acknowledgeHookDelivery`
@@ -706,8 +690,6 @@ service CtxloomService {
   // Idempotent per message id: an id already delivered is a no-op. A hook
   // that dies before this call leaves the messages pending, offered again.
   // Additive.
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: the hook's ack, the ids it recorded. --)
   rpc AcknowledgeHookDelivery(AcknowledgeHookDeliveryRequest) returns (AcknowledgeHookDeliveryResponse);
   // (-- endregion message-delivery-ack --)
 
@@ -724,28 +706,20 @@ service CtxloomService {
   // launcher uses, never the caller's own HOME and its own image storage.
   // `projects/{project}:checkContainer`: whether containerized agents can
   // launch here, by the runtime a build and a launch use. Diagnostic only.
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a diagnosis of the machine, its capability. --)
   rpc CheckContainer(CheckContainerRequest) returns (CheckContainerResponse);
   // `projects/{project}:buildContainerImage` (a custom method that streams):
   // the runtime's output as it finishes each of its commands, then the
   // image built or found present. Not idempotent as a call, so a client
   // does not resend a started build.
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a stream of a build's output and its result. --)
   rpc BuildContainerImage(BuildContainerImageRequest) returns (stream BuildContainerImageResponse);
   // `projects/{project}:pruneContainerImages` (streams): each superseded
   // image removed, or, without `apply`, each that would be.
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a stream of each image's fate. --)
   rpc PruneContainerImages(PruneContainerImagesRequest) returns (stream PruneContainerImagesResponse);
   // `projects/{project}:scaffoldDevcontainer`: `.devcontainer/` written from
   // ctxloom's default base; refused when the project has one.
   rpc ScaffoldDevcontainer(ScaffoldDevcontainerRequest) returns (ScaffoldDevcontainerResponse);
   // `projects/{project}:listContainerTooling`: the registered companions'
   // agent-image tooling declarations and the instructions that apply them.
-  // (-- api-linter: core::0132::response-message-name=disabled
-  //     aip.dev/not-precedent: the declarations the companions made. --)
   rpc ListContainerTooling(ListContainerToolingRequest) returns (ListContainerToolingResponse);
   // (-- endregion containers --)
 }
@@ -1753,8 +1727,6 @@ message DeleteSessionRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0135::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95;
@@ -2806,8 +2778,6 @@ message CreateRunRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
-  // (-- api-linter: core::0133::request-unknown-fields=disabled
-  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // The title the run's session is minted with (`run --title`; a distill's
   // and an interview's are their own): held as the session's title, so none

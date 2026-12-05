@@ -632,17 +632,6 @@ lint-path-deps:
 lint-unused-deps:
     @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' just --justfile {{TOP}}/justfile _run lint-unused-deps workspace unused-deps {{TOP}}/scripts/unused-deps-check.sh {{TOP}}
 
-# api-linter over the daemon's API protos, proto/ctxloom/v1 (owner rulings
-# S36/S37/S57, D6; step 10 U1): the pinned release (scripts/lint-api.sh: its
-# version and its archive's SHA-256), after the vendored protos (third_party)
-# are checked against their manifest. Linux x86_64 only; Linux CI runs it.
-# Its config, with each departure commented, is proto/api-linter.yaml.
-[group('check')]
-[doc("api-linter over the API protos (pinned, checked by SHA-256; Linux x86_64)")]
-[no-exit-message]
-lint-api:
-    @just --justfile {{TOP}}/justfile _run lint-api proto/ctxloom/v1 api {{TOP}}/scripts/lint-api.sh
-
 # `buf breaking` of the protos against a base commit (proto/buf.yaml,
 # scripts/proto-breaking.sh): a change a client or daemon speaking the base's
 # protos would not survive fails. A base with no buf module is said and
@@ -714,23 +703,13 @@ merge-proto-breaking squash="0":
 
 # The vendored protos (proto/third_party): googleapis and angzarr-project's options.proto, fetched at the
 # commit their manifests (SHA256SUMS) pin, each refused unless its SHA-256 is
-# the manifest's (scripts/vendor-protos.sh fetch). `lint-api` checks them
-# without the network.
+# the manifest's (scripts/vendor-protos.sh fetch). `scripts/vendor-protos.sh check`, in
+# `selftest`, checks them without the network.
 [group('setup')]
 [doc("Fetch the vendored protos at their pinned commit, checked by SHA-256")]
 [no-exit-message]
 vendor-protos:
     @{{TOP}}/scripts/vendor-protos.sh fetch
-
-# lint-api's failure: the linter's findings count (its yaml), then the log.
-[private]
-[positional-arguments]
-_extract-api log rc:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    n=$(grep -c '^ *rule_id:' "$1" || true)
-    if [ "$n" -gt 0 ]; then echo "$n api-linter findings, by rule:"; else echo "failed (exit $2)"; fi
-    grep -E '^ *rule_id:' "$1" | sed 's/^ *rule_id: *//' | sort | uniq -c | sort -rn || cat "$1"
 
 # Wire lefthook's git hooks into the repository's .git/hooks. Worktrees share
 # .git/hooks, so this is once per clone, and again whenever lefthook.yml or

@@ -143,11 +143,15 @@ pub(crate) enum Ended {
     CrashLoop(String),
     /// The home config does not read: no server was started.
     Misconfigured(Misread),
+    /// The first server ended (or was killed as wedged) before it was ever
+    /// seen serving: a start that does not come up is not retried. Why.
+    NeverServed(String),
 }
 
 /// Supervise until supervision ends.
 pub(crate) fn run(means: &Means<'_>) -> Ended {
     let mut crashes: VecDeque<Duration> = VecDeque::new();
+    let mut first = true;
     loop {
         if (means.asked_to_stop)() {
             return Ended::Stopped;
@@ -156,21 +160,40 @@ pub(crate) fn run(means: &Means<'_>) -> Ended {
             (means.say)("the ctxloom executable was replaced: supervision ends, the next client starts the new one");
             return Ended::Replaced;
         }
+        if let Err(misread) = (means.configured)() {
+            (means.say)("the home config does not read: no server is started");
+            return Ended::Misconfigured(misread);
+        }
         let why = match (means.spawn)() {
             Err(e) => format!("the server could not be started: {e}"),
             Ok(mut server) => {
                 (means.record)(Some(server.id()));
                 let watched = watch(means, server.as_mut());
                 (means.record)(None);
-                match watched {
-                    Watched::Exited(Exited::Clean) => return Ended::Clean,
-                    Watched::Exited(Exited::Held) => return Ended::Held,
+                let (why, served) = match watched {
+                    Watched::Exited {
+                        how: Exited::Clean, ..
+                    } => return Ended::Clean,
+                    Watched::Exited {
+                        how: Exited::Held, ..
+                    } => return Ended::Held,
                     Watched::Stopped => return Ended::Stopped,
-                    Watched::Exited(Exited::Crashed(why)) => why,
-                    Watched::Wedged(why) => why,
+                    Watched::Exited {
+                        how: Exited::Crashed(why),
+                        served,
+                    }
+                    | Watched::Wedged { why, served } => (why, served),
+                };
+                if first && !served {
+                    (means.say)(&format!(
+                        "the first server never served: supervision ends ({why})"
+                    ));
+                    return Ended::NeverServed(why);
                 }
+                why
             }
         };
+        first = false;
         (means.say)(&format!("the server crashed: {why}"));
         let now = (means.now)();
         crashes.push_back(now);
@@ -218,11 +241,13 @@ fn backed_off(means: &Means<'_>, crashes: usize) -> bool {
 
 /// How a watch of one server ended.
 enum Watched {
-    Exited(Exited),
+    /// It exited; `served` is whether it was seen serving first.
+    Exited { how: Exited, served: bool },
     /// The supervisor was asked to stop, and the server is ended.
     Stopped,
-    /// The server was killed for not serving: why.
-    Wedged(String),
+    /// The server was killed for not serving: why, and whether it was seen
+    /// serving before.
+    Wedged { why: String, served: bool },
 }
 
 /// What the supervisor has seen of one server.
@@ -299,7 +324,10 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
         if let Some(exited) = server.exited() {
             return match stopping {
                 true => Watched::Stopped,
-                false => Watched::Exited(exited),
+                false => Watched::Exited {
+                    how: exited,
+                    served: seen.served,
+                },
             };
         }
         if stopping {
@@ -315,7 +343,10 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
                     server.id()
                 ));
                 if (means.kill)(server.id()).is_ok() && gone(means, server) {
-                    return Watched::Wedged("the server did not serve and was killed".to_string());
+                    return Watched::Wedged {
+                        why: "the server did not serve and was killed".to_string(),
+                        served: seen.served,
+                    };
                 }
                 (means.say)("the wedged server is still there: it is looked at again");
                 seen.suspect_since = None;

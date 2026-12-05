@@ -10,7 +10,7 @@ use ctxloom_compose::daemon::Health;
 
 use super::{
     backoff, classify, run, Ended, Exited, Means, Misread, Phase, Seen, Server, BACKOFF_FIRST,
-    BACKOFF_MAX, CRASH_CAP, CRASH_WINDOW, GRACE, HEALTH_EVERY, START_BOUND,
+    BACKOFF_MAX, CRASH_CAP, CRASH_WINDOW, GRACE, HEALTH_EVERY, LOOK_EVERY, START_BOUND,
 };
 
 fn secs(n: u64) -> Duration {
@@ -44,8 +44,13 @@ fn serving(lasts: Duration, how: Exited) -> Life {
     }
 }
 
-/// A server that crashes at once.
+/// A server that is seen serving, and crashes a look later.
 fn crashing() -> Life {
+    serving(LOOK_EVERY, Exited::Crashed("exit 32".into()))
+}
+
+/// A server that crashes before it is ever looked at.
+fn crashing_unseen() -> Life {
     serving(Duration::ZERO, Exited::Crashed("exit 32".into()))
 }
 
@@ -312,7 +317,14 @@ fn the_backoff_doubles_to_a_ceiling() {
     let gaps: Vec<Duration> = (1..4)
         .map(|i| world.spawned_at(i) - world.spawned_at(i - 1))
         .collect();
-    assert_eq!(gaps, vec![secs(1), secs(2), secs(4)]);
+    assert_eq!(
+        gaps,
+        vec![
+            secs(1) + LOOK_EVERY,
+            secs(2) + LOOK_EVERY,
+            secs(4) + LOOK_EVERY
+        ]
+    );
 }
 
 // A stop asked while the server is in its backoff ends supervision there:
@@ -320,7 +332,7 @@ fn the_backoff_doubles_to_a_ceiling() {
 #[test]
 fn a_stop_asked_in_the_backoff_ends_supervision_without_a_restart() {
     let world = World::new(vec![crashing(), crashing()]);
-    world.stop_at.set(Some(BACKOFF_FIRST / 2));
+    world.stop_at.set(Some(LOOK_EVERY + BACKOFF_FIRST / 2));
     assert_eq!(world.run(), Ended::Stopped);
     assert_eq!(world.spawns(), 1);
 }
@@ -511,13 +523,17 @@ fn a_server_starting_past_the_start_bound_is_a_wedge() {
     assert_eq!(world.run(), Ended::Clean);
     assert!(world.killed.borrow().is_empty(), "within the bound");
 
+    // The second server of the run: a first one that never served is no
+    // restart's to speak of (see below).
     let world = World::new(vec![
+        crashing(),
         forever(move |_| starting()),
         serving(secs(1), Exited::Clean),
     ]);
     assert_eq!(world.run(), Ended::Clean);
-    assert_eq!(*world.killed.borrow(), vec![100]);
-    let killed_at = world.spawned_at(1) - BACKOFF_FIRST;
+    assert_eq!(*world.killed.borrow(), vec![101]);
+    // The first crash is out of the window by then: the backoff is the first.
+    let killed_at = world.spawned_at(2) - backoff(1) - world.spawned_at(1);
     assert!(killed_at >= START_BOUND + GRACE, "{killed_at:?}");
     assert!(
         killed_at <= START_BOUND + GRACE + HEALTH_EVERY + secs(1),
@@ -529,12 +545,13 @@ fn a_server_starting_past_the_start_bound_is_a_wedge() {
 #[test]
 fn a_server_that_never_answers_is_a_wedge_past_the_start_bound() {
     let world = World::new(vec![
+        crashing(),
         forever(|_| answers(Health::Down, None)),
         serving(secs(1), Exited::Clean),
     ]);
     assert_eq!(world.run(), Ended::Clean);
-    assert_eq!(*world.killed.borrow(), vec![100]);
-    assert!(world.spawned_at(1) >= START_BOUND + GRACE);
+    assert_eq!(*world.killed.borrow(), vec![101]);
+    assert!(world.spawned_at(2) - world.spawned_at(1) >= START_BOUND + GRACE);
 }
 
 // A kill that does not take (the process is still there) is no restart: the
@@ -553,4 +570,55 @@ fn a_wedged_server_that_survives_the_kill_is_not_restarted_over() {
     assert_eq!(world.run(), Ended::Stopped);
     assert_eq!(world.spawns(), 1, "never started over a live server");
     assert!(world.killed.borrow().len() >= 2, "killed again");
+}
+
+// Owner ruling D26 (2026-12-05): a FIRST server that exits before it was ever
+// seen serving ends supervision, naming why; a second start would be the
+// same start.
+#[test]
+fn a_first_server_that_never_served_is_not_restarted() {
+    let world = World::new(vec![crashing_unseen(), serving(secs(1), Exited::Clean)]);
+    let Ended::NeverServed(why) = world.run() else {
+        panic!("the first server's end was not told");
+    };
+    assert!(why.contains("exit 32"), "the cause is said: {why}");
+    assert_eq!(world.spawns(), 1);
+    assert_eq!(world.clock.get(), Duration::ZERO, "no backoff was waited");
+}
+
+// The same for a first server that never came up and was killed as wedged.
+#[test]
+fn a_first_server_killed_as_wedged_before_it_served_is_not_restarted() {
+    let world = World::new(vec![
+        forever(|_| answers(Health::Down, None)),
+        serving(secs(1), Exited::Clean),
+    ]);
+    assert!(matches!(world.run(), Ended::NeverServed(_)));
+    assert_eq!(*world.killed.borrow(), vec![100]);
+    assert_eq!(world.spawns(), 1);
+}
+
+// A server that served and then crashed keeps the backoff and the cap: it
+// is started again.
+#[test]
+fn a_server_that_served_then_crashed_is_restarted() {
+    let world = World::new(vec![
+        serving(secs(5), Exited::Crashed("exit 32".into())),
+        serving(secs(1), Exited::Clean),
+    ]);
+    assert_eq!(world.run(), Ended::Clean);
+    assert_eq!(world.spawns(), 2);
+}
+
+// Only the first server is held to it: a later one that crashes unseen is a
+// crash like any other, restarted under the backoff.
+#[test]
+fn a_later_server_that_never_served_is_restarted() {
+    let world = World::new(vec![
+        crashing(),
+        crashing_unseen(),
+        serving(secs(1), Exited::Clean),
+    ]);
+    assert_eq!(world.run(), Ended::Clean);
+    assert_eq!(world.spawns(), 3);
 }

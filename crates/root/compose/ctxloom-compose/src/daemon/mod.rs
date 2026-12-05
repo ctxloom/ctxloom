@@ -1383,6 +1383,28 @@ pub fn refuse_real_home(env: &EnvSnapshot, home: &Path) -> Result<(), LibError> 
     }
 }
 
+/// Refuse to go on when the test that started this process has ended, in a
+/// `test-support` build handed a lifeline ([`run_ports::LIFELINE_VARIABLE`]):
+/// the test's lock is free, so its temporary home is gone or going, and a
+/// command or hook that went on would make it again (`spawn_daemon` makes the
+/// home it runs in) with a daemon in it. A fresh install has no lifeline and
+/// makes its home; a test still running holds its lifeline and makes its own.
+/// A plain build never reads one.
+#[cfg(feature = "test-support")]
+pub fn refuse_ended_test(env: &EnvSnapshot, fs: &dyn file_system::Fs) -> Result<(), LibError> {
+    match env.non_empty(run_ports::LIFELINE_VARIABLE) {
+        Some(line) if files::lifeline_cut(fs, Path::new(line)) => Err(LibError::TestEnded {
+            lifeline: Path::new(line).display().to_string(),
+        }),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(feature = "test-support"))]
+pub fn refuse_ended_test(_: &EnvSnapshot, _: &dyn file_system::Fs) -> Result<(), LibError> {
+    Ok(())
+}
+
 /// A plain build has no harness to declare, so nothing is refused.
 #[cfg(not(feature = "test-support"))]
 pub fn refuse_real_home(_: &EnvSnapshot, _: &Path) -> Result<(), LibError> {

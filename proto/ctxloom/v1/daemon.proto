@@ -1165,8 +1165,8 @@ message InitPull {
   string status = 1;
   // The dependencies newly installed.
   uint64 installed = 2;
-  // Why, for `failed`.
-  string error = 3;
+  // Why, for `failed`, as its code and args.
+  Notice error = 3;
 }
 
 // What came of one default profile, agent, or the default agent's binding.

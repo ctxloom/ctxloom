@@ -74,7 +74,7 @@ pub(crate) fn finish_text<T>(
     outcome: Outcome<T>,
     out: &mut dyn Write,
     err: &mut dyn Write,
-    text: impl FnOnce(&T, &mut dyn Write, &mut Vec<String>) -> io::Result<()>,
+    text: impl FnOnce(&T, &mut dyn Write, &mut Vec<library_application::Notice>) -> io::Result<()>,
 ) -> Result<Exit, Failure> {
     crate::answer(cx, outcome, out, err, |value, out, notes| {
         text(&value, out, notes).map(|()| Exit::OK)

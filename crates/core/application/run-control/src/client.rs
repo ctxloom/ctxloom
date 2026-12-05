@@ -382,17 +382,19 @@ async fn request_stop<A: DaemonApi>(api: &A, run: &str, signal: &str) -> Option<
     let cover = match run_cover(run) {
         Ok(cover) => cover,
         Err(invalid) => {
-            return Some(Notice::text(format!(
-                "the stop ({signal}) was not sent: {invalid}; the run goes on under the daemon until its turn ends"
-            )))
+            return Some(Notice::StopNotSent {
+                signal: signal.to_string(),
+                cause: coded_diagnostic::Report::of(&invalid),
+            })
         }
     };
     let book = sessions::keyed_book(cover, &command, &format!("stop:{run}"));
     match api.handle(book).await {
         Ok(_) => None,
-        Err(called) => Some(Notice::text(format!(
-            "the stop ({signal}) could not be delivered to the daemon ({called}); the run goes on under the daemon until its turn ends"
-        ))),
+        Err(called) => Some(Notice::StopNotDelivered {
+            signal: signal.to_string(),
+            cause: coded_diagnostic::Report::of(&called),
+        }),
     }
 }
 

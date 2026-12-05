@@ -402,7 +402,7 @@ pub fn output_root(project_dir: &Path, written: &str) -> std::path::PathBuf {
 /// installed, nothing said.
 pub fn sync_at_start(
     on_run: library_application::OnRun,
-    pull: impl FnOnce() -> Result<u64, String>,
+    pull: impl FnOnce() -> Result<u64, coded_diagnostic::Report>,
 ) -> Vec<library_application::Notice> {
     use library_application::{Notice, OnRun};
     if on_run == OnRun::None {
@@ -410,15 +410,8 @@ pub fn sync_at_start(
     }
     match pull() {
         Ok(0) => Vec::new(),
-        Ok(installed) => vec![Notice::text(format!(
-            "installed {installed} missing dependencies at the start of the run (sync.on_run: missing)"
-        ))],
-        Err(why) => vec![Notice::Finding {
-            text: format!(
-                "could not install the missing dependencies at the start of the run: {why}; the run goes on with what is installed"
-            ),
-            remedy: "run `ctxloom deps pull` once the remotes are reachable, or set `sync.on_run: none` to skip this".to_string(),
-        }],
+        Ok(installed) => vec![Notice::DependenciesInstalled { count: installed }],
+        Err(cause) => vec![Notice::DependenciesNotInstalled { cause }],
     }
 }
 
@@ -626,9 +619,9 @@ pub fn failed(failure: cli_support::Failure) -> RunControlError {
 
 /// What is said when no signal can be heard: `why`.
 fn unheard_notice(why: &str) -> library_application::Notice {
-    library_application::Notice::text(format!(
-        "cannot listen for signals ({why}): a signal ends ctxloom without asking the daemon to stop the engine"
-    ))
+    library_application::Notice::SignalsDeaf {
+        cause: why.to_string(),
+    }
 }
 
 /// The first of the signals that stop a one-shot (all three), once heard,

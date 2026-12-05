@@ -434,7 +434,7 @@ fn test_a_skill_mode_is_the_sidecars_declaration_and_a_headless_skill_is_withhel
     assert!(list
         .notices
         .iter()
-        .any(|n| matches!(n, Notice::Finding { text, .. } if text.contains("headless"))));
+        .any(|n| matches!(n, Notice::SkillWithheld { name, .. } if name.contains("headless"))));
     assert_eq!(list.result.unwrap().rows.len(), 1);
     let by_name = ok(library.skill_show(&plain(), "reviewer"));
     assert_eq!(by_name.bundle, "vault");

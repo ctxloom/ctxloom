@@ -70,6 +70,7 @@ fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all.extend(library::diagnostic_samples());
     all.extend(library_application::diagnostic_samples());
     all.extend(deps::diagnostic_samples());
+    all.extend(auth_application::diagnostic_samples());
     all.extend(deps_application::diagnostic_samples());
     all.extend(deps_files::diagnostic_samples());
     all.extend(forge_github::diagnostic_samples());

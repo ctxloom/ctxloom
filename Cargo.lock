@@ -491,6 +491,7 @@ dependencies = [
  "ctxloom-ports",
  "library",
  "mutants",
+ "presentation",
  "run-ports",
  "runs",
  "serde",
@@ -1053,6 +1054,7 @@ name = "ctxloom"
 version = "0.1.0"
 dependencies = [
  "angzarr-yaml",
+ "auth-application",
  "cache-files",
  "coded-diagnostic",
  "config-files",

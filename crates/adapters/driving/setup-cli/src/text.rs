@@ -144,7 +144,11 @@ pub(crate) fn plan(
 
 /// What a re-run's dependency pull did: nothing is said of a pull that
 /// installed nothing.
-pub(crate) fn pull(pull: &v1::InitPull, out: &mut dyn Write) -> io::Result<()> {
+pub(crate) fn pull(
+    pull: &v1::InitPull,
+    catalog: &presentation::Catalog,
+    out: &mut dyn Write,
+) -> io::Result<()> {
     match pull.status.as_str() {
         "skipped" => writeln!(
             out,
@@ -156,7 +160,8 @@ pub(crate) fn pull(pull: &v1::InitPull, out: &mut dyn Write) -> io::Result<()> {
         "failed" => writeln!(
             out,
             "The dependency pull failed ({}); 'ctxloom deps pull' retries.",
-            pull.error
+            pull.error.as_ref().map_or_else(String::new, |error| catalog
+                .message(&library_api::deps_wire::api::report_of(error)))
         ),
         _ => Ok(()),
     }

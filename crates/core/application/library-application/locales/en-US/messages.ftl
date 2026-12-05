@@ -210,3 +210,25 @@ library-application-write-config-breaks = the change would leave the config brea
 library-application-write-loadout-format = unknown format "{ $format }" (supported: yaml)
 library-application-write-flag-pair = { $flag }: expected NAME=value, got "{ $got }"
 
+library-application-notice-skill-withheld = skill "{ $name }" withheld: { $why }
+library-application-notice-dotenv-lines-skipped = the project's .env has lines it could not read (line { $lines }); they were skipped
+library-application-notice-agent-unbound = agents.{ $agent } in { $path } declares neither an engine nor profiles, so nothing could resolve an engine for it — an agent bound to nothing is not an agent; the entry is ignored
+library-application-notice-config-override-problem = config override resolution: { $problem }
+library-application-notice-config-override-warning = { $warning }
+library-application-notice-config-advice = { $key }: { $advice }
+library-application-notice-local-matches-hidden = { $hidden } more local match(es) hidden by the { $limit }-result cap — narrow with --type or --tag to see the rest
+library-application-notice-remote-search-warning = remote search: { $cause }
+library-application-notice-remote-search-failed = remote search error: { $cause }
+library-application-notice-dependencies-installed = installed { $count } missing dependencies at the start of the run (sync.on_run: missing)
+library-application-notice-dependencies-not-installed = could not install the missing dependencies at the start of the run: { $cause }; the run goes on with what is installed
+library-application-notice-dependencies-not-installed-fix = run `ctxloom deps pull` once the remotes are reachable, or set `sync.on_run: none` to skip this
+library-application-notice-signals-deaf = cannot listen for signals ({ $cause }): a signal ends ctxloom without asking the daemon to stop the engine
+library-application-notice-signals-deaf-session = cannot listen for signals ({ $cause }): a signal ends ctxloom without stopping the engine
+library-application-notice-stopped-by-daemon = asked to stop by `ctxloom daemon stop`: the session's engine was stopped
+library-application-notice-agent-not-defined-yet = agent "{ $agent }" is not defined yet; define it with `ctxloom agent create { $agent }`
+library-application-notice-stop-not-sent = the stop ({ $signal }) was not sent: { $cause }; the run goes on under the daemon until its turn ends
+library-application-notice-stop-not-delivered = the stop ({ $signal }) could not be delivered to the daemon ({ $cause }); the run goes on under the daemon until its turn ends
+library-application-notice-body-escaped = { $reference } is publisher-authored and was rendered inert for this terminal ({ $count } control character(s) escaped); use --format json for the raw bytes
+library-application-notice-body-collapsed = { $reference } is publisher-authored and was rendered inert for this terminal ({ $count } blank line(s) collapsed); use --format json for the raw bytes
+library-application-notice-body-truncated = { $reference } is publisher-authored and was rendered inert for this terminal (truncated to { $shown } of { $from } bytes); use --format json for the raw bytes
+library-application-notice-distilled-stale = distilled: stale (run `ctxloom bundle { $kind } distill { $reference }`)

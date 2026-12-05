@@ -3,7 +3,7 @@
 //! `crates/root/bin/ctxloom/fixtures/golden`.
 
 use library_application::{
-    AgentRow, AgentShow, BundleList, BundleRow, ItemList, ItemRow, ProfileList, ProfileRow,
+    AgentRow, AgentShow, BundleList, BundleRow, ItemList, ItemRow, Notice, ProfileList, ProfileRow,
     ResolvedAgent, SkillList, SkillRow,
 };
 
@@ -543,9 +543,16 @@ fn test_an_altered_publisher_body_is_noted_by_what_it_names() {
     let text = shown(|out| bundle_show(out, &mut notes, &show));
     assert!(text.contains("        n\u{27e8}U+0007\u{27e9}\n"));
     assert_eq!(notes.0.len(), 3);
-    assert!(notes.0[0].starts_with("srv notes is publisher-authored"));
-    assert!(notes.0[1].starts_with("srv installation is publisher-authored"));
-    assert!(notes.0[2].starts_with("demo notes is publisher-authored"));
+    for (note, named) in notes
+        .0
+        .iter()
+        .zip(["srv notes", "srv installation", "demo notes"])
+    {
+        assert!(
+            matches!(note, Notice::BodyEscaped { reference, .. } if reference == named),
+            "{named}: {note:?}"
+        );
+    }
 }
 
 // bundle_view.go: an item collapses runs of blank lines, a whole bundle dump
@@ -565,7 +572,10 @@ fn test_a_view_collapses_blank_runs_only_for_one_item() {
     let one = shown(|out| bundle_view(out, &mut notes, &view(true), "demo#x"));
     assert_eq!(one, "a\n\n\n\nb\n");
     assert_eq!(notes.0.len(), 1);
-    assert!(notes.0[0].contains("3 blank line(s) collapsed"));
+    assert!(matches!(
+        &notes.0[0],
+        Notice::BodyCollapsed { count: 3, .. }
+    ));
     let mut notes = Notes(Vec::new());
     let all = shown(|out| bundle_view(out, &mut notes, &view(false), "demo"));
     assert_eq!(all, "a\n\n\n\n\n\n\nb\n");
@@ -612,12 +622,12 @@ fn test_an_item_show_says_a_stale_distilled_form() {
         (
             "demo#fragments/x",
             Stale,
-            Some("distilled: stale (run `ctxloom bundle fragment distill demo#fragments/x`)"),
+            Some("library-application-notice-distilled-stale kind=fragment reference=demo#fragments/x"),
         ),
         (
             "demo#commands/x",
             Stale,
-            Some("distilled: stale (run `ctxloom bundle command distill demo#commands/x`)"),
+            Some("library-application-notice-distilled-stale kind=command reference=demo#commands/x"),
         ),
         ("demo#fragments/x", Fresh, None),
     ] {
@@ -630,8 +640,9 @@ fn test_an_item_show_says_a_stale_distilled_form() {
             notes
                 .0
                 .iter()
-                .find(|n| n.starts_with("distilled:"))
-                .map(String::as_str),
+                .find(|n| matches!(n, Notice::DistilledStale { .. }))
+                .map(ToString::to_string)
+                .as_deref(),
             said
         );
     }

@@ -271,9 +271,9 @@ struct ScriptedPlan {
 impl Planner for ScriptedPlan {
     fn plan(&self, _: &Flags, request: &RunRequest) -> Outcome<Previewed> {
         self.asked.lock().unwrap().push(request.clone());
-        let notices = vec![Notice::text(
-            "a finding the plan proceeded past".to_string(),
-        )];
+        let notices = vec![Notice::AgentNotDefinedYet {
+            agent: "a finding the plan proceeded past".to_string(),
+        }];
         if let Some(error) = self.error {
             return Outcome {
                 result: Err(error()),

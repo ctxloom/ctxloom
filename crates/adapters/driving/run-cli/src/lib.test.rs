@@ -75,7 +75,9 @@ impl RunService for Double {
         self.asked.push((flags.clone(), request.clone()));
         Done {
             result: self.ended.take().expect("asked once"),
-            notices: vec![Notice::text("a notice".to_string())],
+            notices: vec![Notice::AgentNotDefinedYet {
+                agent: "a notice".to_string(),
+            }],
         }
     }
 
@@ -83,7 +85,9 @@ impl RunService for Double {
         self.asked.push((flags.clone(), request.clone()));
         Done {
             result: self.reply.take().expect("asked once"),
-            notices: vec![Notice::text("a notice".to_string())],
+            notices: vec![Notice::AgentNotDefinedYet {
+                agent: "a notice".to_string(),
+            }],
         }
     }
 }

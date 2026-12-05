@@ -197,6 +197,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
     // binary's own (an unusable version stamp).
     let composed = [
         "angzarr-ports",
+        "auth-application",
         "cache-files",
         "config-files",
         "container-application",

@@ -576,7 +576,7 @@ async fn test_a_stop_that_cannot_reach_the_daemon_is_said_and_the_run_followed()
     assert_eq!(error.exit().code(false), 129);
     let said: Vec<String> = done.notices.iter().map(|n| format!("{n:?}")).collect();
     assert!(
-        said.iter().any(|n| n.contains("could not be delivered")),
+        said.iter().any(|n| n.starts_with("StopNotDelivered")),
         "{said:?}"
     );
     assert_eq!(fake.stops.lock().unwrap().len(), 1, "asked once");

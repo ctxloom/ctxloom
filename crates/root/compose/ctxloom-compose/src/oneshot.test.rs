@@ -292,7 +292,7 @@ fn a_run_installs_the_missing_dependencies_at_its_start_unless_on_run_is_none() 
     use library_application::OnRun;
     use std::cell::Cell;
     let asked = Cell::new(0);
-    let pull = |answer: Result<u64, String>| {
+    let pull = |answer: Result<u64, coded_diagnostic::Report>| {
         let asked = &asked;
         move || {
             asked.set(asked.get() + 1);
@@ -303,32 +303,19 @@ fn a_run_installs_the_missing_dependencies_at_its_start_unless_on_run_is_none() 
     assert_eq!(asked.get(), 0, "none pulls nothing");
     assert!(sync_at_start(OnRun::Missing, pull(Ok(0))).is_empty());
     assert_eq!(asked.get(), 1);
-    let said = |notices: Vec<library_application::Notice>| -> Vec<(String, String)> {
-        notices
-            .into_iter()
-            .map(|n| match n {
-                library_application::Notice::Finding { text, remedy } => (text, remedy),
-                other => panic!("{other:?}"),
-            })
-            .collect()
-    };
-    assert_eq!(
-        said(sync_at_start(OnRun::Missing, pull(Ok(2)))),
-        [(
-            "installed 2 missing dependencies at the start of the run (sync.on_run: missing)"
-                .to_string(),
-            String::new()
-        )]
-    );
-    assert_eq!(
-        said(sync_at_start(
-            OnRun::Missing,
-            pull(Err("1 could not be installed".to_string()))
-        )),
-        [(
-            "could not install the missing dependencies at the start of the run: 1 could not be installed; the run goes on with what is installed".to_string(),
-            "run `ctxloom deps pull` once the remotes are reachable, or set `sync.on_run: none` to skip this".to_string()
-        )]
+    use library_application::Notice;
+    assert!(matches!(
+        &sync_at_start(OnRun::Missing, pull(Ok(2)))[..],
+        [Notice::DependenciesInstalled { count: 2 }]
+    ));
+    let failed = coded_diagnostic::Report::new("deps-application-pull-failed")
+        .arg("count", 1u64)
+        .arg("refs", "ctxloom+git://h/r//bundles/a");
+    let said = sync_at_start(OnRun::Missing, pull(Err(failed.clone())));
+    // The pull's own diagnostic is the notice's cause, whole.
+    assert!(
+        matches!(&said[..], [Notice::DependenciesNotInstalled { cause }] if *cause == failed),
+        "{said:?}"
     );
 }
 

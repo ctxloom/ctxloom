@@ -27,7 +27,7 @@ pub(crate) fn read(
             let show = |reference: &str, body: &str, distilled: bool, state: i32| {
                 read_back::item_show(reference, body, distilled, state)
             };
-            let text = |show: ItemShow, out: &mut dyn Write, notes: &mut Vec<String>| {
+            let text = |show: ItemShow, out: &mut dyn Write, notes: &mut Vec<Notice>| {
                 let mut said = text::Notes(Vec::new());
                 let written = text::item_show(out, &mut said, &show);
                 notes.extend(said.0);

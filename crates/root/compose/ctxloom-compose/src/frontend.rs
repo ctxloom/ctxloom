@@ -121,9 +121,9 @@ pub fn client_terminal(
                 heard.clone(),
             ))),
             Err(e) => {
-                said.push(Notice::text(format!(
-                    "cannot listen for signals ({e}): a signal ends ctxloom without stopping the engine"
-                )));
+                said.push(Notice::SignalsDeafSession {
+                    cause: e.to_string(),
+                });
                 None
             }
         };
@@ -132,9 +132,11 @@ pub fn client_terminal(
         if let Some(hearing) = hearing {
             hearing.abort();
         }
-        let cause = *stopped.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cause = *stopped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(cause) = cause {
-            said.push(Notice::text(cause.said().to_string()));
+            said.push(cause.notice());
         }
         said.append(&mut done.notices);
         done.notices = said;
@@ -154,11 +156,9 @@ enum StopCause {
 
 impl StopCause {
     /// What the session's end says of why.
-    fn said(self) -> &'static str {
+    fn notice(self) -> Notice {
         match self {
-            StopCause::Asked => {
-                "asked to stop by `ctxloom daemon stop`: the session's engine was stopped"
-            }
+            StopCause::Asked => Notice::StoppedByDaemon,
         }
     }
 }

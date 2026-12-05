@@ -64,17 +64,27 @@ pub fn git_remotes(wiring: &Wiring, files: Arc<ProjectFiles>) -> GitRemotes {
     )
 }
 
+/// How many a pull installed, or why it did not install them all: the use
+/// case's own diagnostic, or the failed references as `pull-failed` says them.
+fn pulled_count(
+    result: Result<deps_application::PullReport, deps_application::AppError>,
+) -> Result<u64, coded_diagnostic::Report> {
+    match result {
+        Ok(report) => match report.failure() {
+            None => Ok(report.installed),
+            Some(failed) => Err(coded_diagnostic::Report::of(&failed)),
+        },
+        Err(e) => Err(coded_diagnostic::Report::of(&e)),
+    }
+}
+
 /// The dependency pull `init` ends with.
 pub struct DepsPuller(pub Rc<Deps>);
 
 impl Puller for DepsPuller {
-    fn pull(&self) -> Result<u64, String> {
+    fn pull(&self) -> Result<u64, coded_diagnostic::Report> {
         let pulled = self.0.pull(false, true);
-        match pulled.result {
-            Ok(report) if report.errors == 0 => Ok(report.installed),
-            Ok(report) => Err(format!("{} could not be installed", report.errors)),
-            Err(e) => Err(coded_diagnostic::Diagnostic::code(&e).to_string()),
-        }
+        pulled_count(pulled.result)
     }
 }
 
@@ -84,12 +94,8 @@ impl Puller for DepsPuller {
 pub struct RunStartPuller(pub Rc<Deps>);
 
 impl Puller for RunStartPuller {
-    fn pull(&self) -> Result<u64, String> {
-        match self.0.pull_missing().result {
-            Ok(report) if report.errors == 0 => Ok(report.installed),
-            Ok(report) => Err(format!("{} could not be installed", report.errors)),
-            Err(e) => Err(coded_diagnostic::Diagnostic::code(&e).to_string()),
-        }
+    fn pull(&self) -> Result<u64, coded_diagnostic::Report> {
+        pulled_count(self.0.pull_missing().result)
     }
 }
 

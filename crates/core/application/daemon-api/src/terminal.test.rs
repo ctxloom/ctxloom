@@ -50,7 +50,9 @@ fn refused_before_launch() -> run_application::Done<()> {
         result: Err(run_application::RunError::Refused(
             runs::RunRejection::NoPrompt,
         )),
-        notices: vec![library_application::Notice::text("before")],
+        notices: vec![library_application::Notice::AgentNotDefinedYet {
+            agent: "before".to_string(),
+        }],
     }
 }
 

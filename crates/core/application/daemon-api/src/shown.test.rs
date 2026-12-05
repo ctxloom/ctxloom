@@ -1,6 +1,7 @@
 //! What `session show` says of a session's latest run (step 9).
 
 use daemon_board::{EndedTurn, Interruption, RunFold, TurnFailure};
+use daemon_proto::v1;
 use runs::{EndCause, Grant, TurnFailureClass};
 
 use super::{failure_of, grant_of, interruption_of};
@@ -43,13 +44,17 @@ fn a_rate_limited_turn_is_said_with_how_to_resume_it() {
     assert_eq!(failure.detail, "429 rate_limit_error");
     let notice = failure.notice.expect("its notice");
     assert_eq!(notice.code, "daemon-api-turn-rate-limited");
-    assert!(notice.text.contains("rate limit"), "{}", notice.text);
-    assert!(
-        notice
-            .text
-            .contains("ctxloom session send --session brisk-copper-moth wake"),
-        "{}",
-        notice.text
+    // Its code and args, not words: the catalog says it where it is read.
+    assert_eq!(
+        notice.text,
+        "daemon-api-turn-rate-limited harp=brisk-copper-moth"
+    );
+    assert_eq!(
+        notice.args,
+        [v1::NeedArg {
+            name: "harp".to_string(),
+            value: "brisk-copper-moth".to_string()
+        }]
     );
 }
 
@@ -92,12 +97,9 @@ fn a_run_that_never_started_is_launch_failed_in_its_launchers_words() {
     assert_eq!(failure.detail, "claude: program not found");
     let notice = failure.notice.expect("its notice");
     assert_eq!(notice.code, "daemon-api-run-launch-failed-child");
-    assert!(
-        notice
-            .text
-            .contains("could not start the child's engine: claude: program not found"),
-        "{}",
-        notice.text
+    assert_eq!(
+        notice.text,
+        "daemon-api-run-launch-failed-child detail=\"claude: program not found\""
     );
     let primary = failure_of("amber-quiet-heron", false, &fold).expect("a failure");
     assert_eq!(

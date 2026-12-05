@@ -177,20 +177,31 @@ fn test_a_preview_is_the_first_line_trimmed_and_cut() {
 fn test_a_body_is_indented_collapsed_and_noted() {
     let plain = body("  ", "", true, "ref", "one\ntwo\n\n");
     assert_eq!(plain.text, "  one\n  two\n");
-    assert!(plain.notice.is_empty());
+    assert!(plain.notices.is_empty());
     let blank = body("", "(none)", false, "ref", "\n\n");
     assert_eq!(blank.text, "(none)\n");
     let collapsed = body("", "", true, "demo#x", "a\n\n\n\n\n\n\nb");
     assert_eq!(collapsed.text, "a\n\n\n\nb\n");
-    assert_eq!(
-        collapsed.notice,
-        "demo#x is publisher-authored and was rendered inert for this terminal (3 blank line(s) collapsed); use --format json for the raw bytes"
+    assert!(
+        matches!(&collapsed.notices[..], [Notice::BodyCollapsed { reference, count: 3 }] if reference == "demo#x"),
+        "{:?}",
+        collapsed.notices
     );
     let loud = body("", "", false, "r", "x\u{1b}[2Jy");
     assert!(loud.text.contains("\u{27e8}ESC\u{27e9}"));
-    assert!(loud.notice.contains("1 control character(s) escaped"));
+    assert!(matches!(
+        &loud.notices[..],
+        [Notice::BodyEscaped { count: 1, .. }]
+    ));
     let huge = body("", "", false, "r", &"z".repeat((256 << 10) + 10));
-    assert!(huge.notice.contains("truncated to 262144 of 262154 bytes"));
+    assert!(matches!(
+        &huge.notices[..],
+        [Notice::BodyTruncated {
+            shown: 262_144,
+            from: 262_154,
+            ..
+        }]
+    ));
 }
 
 // inert_render.go renderBody: the count of escaped characters is what the
@@ -198,9 +209,12 @@ fn test_a_body_is_indented_collapsed_and_noted() {
 #[test]
 fn test_a_bracket_the_author_wrote_is_not_counted_as_escaped() {
     let rendered = body("", "", false, "ref", "\u{27e8}ok\u{27e9} and \u{1b}");
-    assert!(rendered.notice.contains("(1 control character(s) escaped)"));
+    assert!(matches!(
+        &rendered.notices[..],
+        [Notice::BodyEscaped { count: 1, .. }]
+    ));
     let plain = body("", "", false, "ref", "\u{27e8}ok\u{27e9}");
-    assert!(plain.notice.is_empty());
+    assert!(plain.notices.is_empty());
 }
 
 // inert_render.go: a body is cut at 256 KiB and says so; one of exactly that
@@ -209,10 +223,17 @@ fn test_a_bracket_the_author_wrote_is_not_counted_as_escaped() {
 fn test_a_body_is_cut_only_beyond_its_limit() {
     let exact = "a".repeat(256 << 10);
     let whole = body("", "", false, "ref", &exact);
-    assert!(whole.notice.is_empty());
+    assert!(whole.notices.is_empty());
     assert_eq!(whole.text.len(), (256 << 10) + 1);
     let over = body("", "", false, "ref", &format!("{exact}b"));
-    assert!(over.notice.contains("truncated to 262144 of 262145 bytes"));
+    assert!(matches!(
+        &over.notices[..],
+        [Notice::BodyTruncated {
+            shown: 262_144,
+            from: 262_145,
+            ..
+        }]
+    ));
     assert_eq!(over.text.len(), (256 << 10) + 1);
 }
 

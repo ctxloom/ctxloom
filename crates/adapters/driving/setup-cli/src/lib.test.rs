@@ -559,7 +559,7 @@ struct Pulls {
 }
 
 impl super::Pulling for Pulls {
-    fn pull(&self) -> Result<u64, String> {
+    fn pull(&self) -> Result<u64, coded_diagnostic::Report> {
         *self.calls.lock().unwrap() += 1;
         Ok(self.installs)
     }

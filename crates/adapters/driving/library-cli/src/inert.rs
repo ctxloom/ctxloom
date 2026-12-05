@@ -5,6 +5,8 @@
 //! bidi overrides, zero-width characters, invalid UTF-8) comes out as a visible
 //! marker, never as the character itself.
 
+use library_application::Notice;
+
 /// `s` with its dangerous characters shown as markers. `multiline` keeps
 /// line breaks (CRLF is one); without it a newline is a marker like any other
 /// control. A tab is four spaces.
@@ -111,8 +113,8 @@ const MAX_NEWLINE_RUN: usize = 4;
 pub struct Body {
     /// The text, each line behind `indent`, ending in a line break.
     pub text: String,
-    /// What was done to it, empty if nothing.
-    pub notice: String,
+    /// What was done to it, none if nothing.
+    pub notices: Vec<Notice>,
 }
 
 /// A body of text from a bundle, rendered inert: unsafe characters shown as
@@ -127,18 +129,29 @@ pub fn body(indent: &str, empty: &str, collapse: bool, reference: &str, content:
     } else {
         (safe, 0)
     };
-    let mut parts = Vec::new();
+    let shown_ref = field(reference, 256);
+    let mut notices = Vec::new();
     if escaped > 0 {
-        parts.push(format!("{escaped} control character(s) escaped"));
+        notices.push(Notice::BodyEscaped {
+            reference: shown_ref.clone(),
+            count: escaped as u64,
+        });
     }
     if removed > 0 {
-        parts.push(format!("{removed} blank line(s) collapsed"));
+        notices.push(Notice::BodyCollapsed {
+            reference: shown_ref.clone(),
+            count: removed as u64,
+        });
     }
     let mut shown = collapsed.as_str();
     if shown.len() > BODY_MAX_BYTES {
         let from = shown.len();
         shown = truncate_bytes(shown, BODY_MAX_BYTES);
-        parts.push(format!("truncated to {} of {from} bytes", shown.len()));
+        notices.push(Notice::BodyTruncated {
+            reference: shown_ref,
+            shown: shown.len() as u64,
+            from: from as u64,
+        });
     }
     let trimmed = shown.trim_end_matches('\n');
     let mut text = String::new();
@@ -155,16 +168,7 @@ pub fn body(indent: &str, empty: &str, collapse: bool, reference: &str, content:
             text.push('\n');
         }
     }
-    let notice = if parts.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "{} is publisher-authored and was rendered inert for this terminal ({}); use --format json for the raw bytes",
-            field(reference, 256),
-            parts.join(", ")
-        )
-    };
-    Body { text, notice }
+    Body { text, notices }
 }
 
 /// Runs of line breaks longer than four cut to four; how many were cut.

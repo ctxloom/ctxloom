@@ -348,9 +348,10 @@ impl Project {
             for (name, skill) in &entry.bundle.skills {
                 match load_skill(&entry.name, &entry.bundle.tags, name, skill) {
                     Ok(loaded) => out.push(loaded),
-                    Err(why) => {
-                        withheld.push(Notice::text(format!("skill \"{name}\" withheld: {why}")))
-                    }
+                    Err(why) => withheld.push(Notice::SkillWithheld {
+                        name: name.clone(),
+                        why,
+                    }),
                 }
             }
         }

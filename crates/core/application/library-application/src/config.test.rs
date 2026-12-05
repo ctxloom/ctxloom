@@ -222,6 +222,10 @@ mod loading {
             .into_iter()
             .map(|n| match n {
                 Notice::Finding { text, remedy } => format!("{text} | {remedy}"),
+                Notice::ConfigOverrideProblem { problem } => {
+                    format!("config override resolution: {problem} | ")
+                }
+                Notice::ConfigOverrideWarning { warning } => format!("{warning} | "),
                 other => panic!("unexpected {other:?}"),
             })
             .collect();

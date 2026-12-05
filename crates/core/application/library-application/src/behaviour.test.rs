@@ -738,9 +738,10 @@ fn test_a_search_caps_its_local_results_and_says_so() {
     let library = with(&[("b", &refs)], &[CONFIG]).library();
     let out = library.search(&plain(), &ask("hit", "fragment"));
     assert_eq!(out.notices.len(), 1);
-    assert!(
-        matches!(&out.notices[0], Notice::Finding { text, .. } if text.starts_with("5 more local match(es)"))
-    );
+    assert!(matches!(
+        &out.notices[0],
+        Notice::LocalMatchesHidden { hidden: 5, .. }
+    ));
     let found = out.result.unwrap();
     assert_eq!(
         (found.count, found.hidden_local, found.local.len()),

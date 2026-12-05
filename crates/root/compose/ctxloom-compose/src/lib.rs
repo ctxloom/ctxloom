@@ -186,6 +186,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         deps::EN_US,
         deps_application::EN_US,
         deps_files::EN_US,
+        auth_application::EN_US,
         forge_github::EN_US,
         remote_git::EN_US,
         content_fs::EN_US,

@@ -52,7 +52,9 @@ fn answer(text: &str) -> Done<Answer> {
             engine: "claude-code".to_string(),
             answer: text.to_string(),
         }),
-        notices: vec![library_application::Notice::text("noticed")],
+        notices: vec![library_application::Notice::AgentNotDefinedYet {
+            agent: "noticed".to_string(),
+        }],
     }
 }
 
@@ -64,7 +66,9 @@ impl OneShotHost for Scripted {
             Script::Placed => told.placed(&placement(n)),
             Script::Refused => told.done(Done {
                 result: Err(RunError::Refused(runs::RunRejection::NoPrompt)),
-                notices: vec![library_application::Notice::text("before")],
+                notices: vec![library_application::Notice::AgentNotDefinedYet {
+                    agent: "before".to_string(),
+                }],
             }),
         }
         self.told.lock().unwrap().push(told);

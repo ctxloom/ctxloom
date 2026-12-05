@@ -7,6 +7,8 @@
 //! thing the [`ExportedVars`] port can say of a variable is whether it is
 //! exported, so a value cannot reach any output from here.
 
+mod note;
+
 use std::fmt;
 use std::sync::Arc;
 
@@ -14,6 +16,11 @@ use coded_diagnostic::{Arg, Diagnostic};
 pub use ctxloom_ports::ExportedVars;
 use library::config::{engines, schema};
 use serde::Serialize;
+
+#[cfg(any(test, feature = "test-support"))]
+pub use note::diagnostic_samples;
+use note::Note;
+pub use note::EN_US;
 
 /// The mode every row of a credential from the environment is in.
 const TOKEN: &str = "token";
@@ -24,11 +31,10 @@ const FILE: &str = "file";
 /// Who a file alone serves: the human's own primary session.
 const PRIMARY: &str = "primary";
 
-/// How the human supplies claude's token. It is minted with claude's own flow
-/// and kept in their environment or secret manager: Anthropic does not allow
-/// a third party to collect, store or intermediate Claude.ai credentials, so
-/// no ctxloom command takes one.
-const CLAUDE_REMEDY: &str = "run `claude setup-token` and export CLAUDE_CODE_OAUTH_TOKEN (or store it in your secret manager)";
+// How the human supplies claude's token (`Note::ClaudeRemedy`): minted with
+// claude's own flow and kept in their environment or secret manager.
+// Anthropic does not allow a third party to collect, store or intermediate
+// Claude.ai credentials, so no ctxloom command takes one.
 
 /// One row of `doctor --check credentials`: whether an engine's credential is exported, the
 /// variable it is read from when it is (never its value), and the fix when it
@@ -359,35 +365,39 @@ fn children_only_message(need: &Need, login: Login) -> String {
         engine: need.engine.clone(),
         variables: need.vars.join(", "),
     };
-    let with = match login {
-        Login::Engine => format!("{}'s own login", need.engine),
-        Login::File => format!("the file engines.{}.auth names", need.engine),
-    };
-    format!(
-        "{}; the primary interactive session can still sign in with {with}",
-        InRunsWords(&refused)
-    )
+    let refused = InRunsWords(&refused).to_string();
+    let engine = need.engine.clone();
+    note::said(&match login {
+        Login::Engine => Note::PrimarySignsInEngine { refused, engine },
+        Login::File => Note::PrimarySignsInFile { refused, engine },
+    })
 }
 
 /// What a child needs when the primary signs in without it: one of the
 /// source's variables, or another named in `engines.<engine>.auth.env`.
 // DRAFT text (owner ruling 2026-11-19).
 fn child_remedy(need: &Need) -> String {
-    let one = match need.vars.as_slice() {
-        [only] => only.clone(),
-        many => format!("one of {}", many.join(", ")),
-    };
-    let setup = if need.engine == "claude-code"
-        && need.vars.iter().any(|v| v == "CLAUDE_CODE_OAUTH_TOKEN")
-    {
-        " (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN)"
-    } else {
-        ""
-    };
-    format!(
-        "for a child agent, export {one}, or name the variable it reads in engines.{}.auth.env and export that{setup}",
-        need.engine
-    )
+    let claude =
+        need.engine == "claude-code" && need.vars.iter().any(|v| v == "CLAUDE_CODE_OAUTH_TOKEN");
+    let engine = need.engine.clone();
+    note::said(&match (need.vars.as_slice(), claude) {
+        ([only], false) => Note::ChildRemedyOne {
+            variable: only.clone(),
+            engine,
+        },
+        ([only], true) => Note::ChildRemedyOneClaude {
+            variable: only.clone(),
+            engine,
+        },
+        (many, false) => Note::ChildRemedyMany {
+            variables: many.join(", "),
+            engine,
+        },
+        (many, true) => Note::ChildRemedyManyClaude {
+            variables: many.join(", "),
+            engine,
+        },
+    })
 }
 
 /// The variables of `engine`'s built-in source: what a source that is a file
@@ -443,11 +453,10 @@ fn file_only_message(engine: &str) -> String {
 /// What is said of an engine whose variables are optional and none is
 /// exported: it needs none, and runs keyless (rulings 69, 79).
 fn keyless_message(need: &Need) -> String {
-    format!(
-        "not needed: none of {} is exported, so {} runs keyless on its free models; export one for a provider's models",
-        need.vars.join(", "),
-        need.engine
-    )
+    note::said(&Note::Keyless {
+        variables: need.vars.join(", "),
+        engine: need.engine.clone(),
+    })
 }
 
 /// What to do about a credential that is not exported.
@@ -459,9 +468,11 @@ fn remedy(need: &Need) -> String {
         return InRunsWords(&fix).to_string();
     }
     if need.engine == "claude-code" && need.builtin {
-        return CLAUDE_REMEDY.to_string();
+        return note::said(&Note::ClaudeRemedy);
     }
-    format!("export {}", need.vars.join(" or "))
+    note::said(&Note::Export {
+        variables: need.vars.join(" or "),
+    })
 }
 
 #[cfg(test)]

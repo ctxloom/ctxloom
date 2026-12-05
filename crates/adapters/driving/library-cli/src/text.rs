@@ -7,15 +7,15 @@ use std::io::{self, Write};
 use library_application::{
     AgentRow, AgentSettings, AgentShow, BundleList, BundleRow, BundleShow, BundleView,
     CompanionRow, DryRun, EngineRow, EnvSetting, Hook, ItemList, ItemShow, McpList, McpShow,
-    Premises, ProfileHooks, ProfileList, ProfileShow, RemoteFound, RuntimeSetting, SearchResults,
-    SkillList, SkillShow, SourcedValue,
+    Notice, Premises, ProfileHooks, ProfileList, ProfileShow, RemoteFound, RuntimeSetting,
+    SearchResults, SkillList, SkillShow, SourcedValue,
 };
 use presentation::text;
 
 use crate::inert::{body, field};
 
 /// Text that stands for a body, and the notices that went with it.
-pub struct Notes(pub Vec<String>);
+pub struct Notes(pub Vec<Notice>);
 
 fn f(s: &str) -> String {
     field(s, 256)
@@ -143,9 +143,7 @@ fn publisher_body(
     content: &str,
 ) -> io::Result<()> {
     let rendered = body(indent, "", collapse, reference, content);
-    if !rendered.notice.is_empty() {
-        notes.0.push(rendered.notice);
-    }
+    notes.0.extend(rendered.notices);
     write!(out, "{}", rendered.text)
 }
 
@@ -315,15 +313,15 @@ pub fn item_list(out: &mut dyn Write, list: &ItemList) -> io::Result<()> {
 pub fn item_show(out: &mut dyn Write, notes: &mut Notes, show: &ItemShow) -> io::Result<()> {
     // S51: a distilled form that no longer matches its source is said.
     if show.state == library_application::DistilledState::Stale {
-        notes.0.push(format!(
-            "distilled: stale (run `ctxloom bundle {} distill {}`)",
-            if show.reference.contains("#commands/") {
+        notes.0.push(Notice::DistilledStale {
+            kind: if show.reference.contains("#commands/") {
                 "command"
             } else {
                 "fragment"
-            },
-            show.reference
-        ));
+            }
+            .to_string(),
+            reference: show.reference.clone(),
+        });
     }
     if show.distilled {
         writeln!(out, "# (distilled version)")?;

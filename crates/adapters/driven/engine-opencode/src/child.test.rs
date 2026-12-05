@@ -16,9 +16,10 @@ use agent_client_protocol::v1::schema::{
     RequestPermissionOutcome, RequestPermissionRequest, SelectedPermissionOutcome,
     SessionNotification, StopReason,
 };
+use agent_feed_port::{Gate, Recorded};
 use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
-use run_ports::{scripted_process, Gate, Handing, Recorded};
+use run_ports::{scripted_process, Handing};
 use run_ports::{
     ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions, ChildSpec,
     EngineSettings, Exit, Launch, LaunchKind, MessageDelivery, Queued, StartedChild, Stdio,

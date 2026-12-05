@@ -81,14 +81,14 @@ struct Done;
 impl run_ports::AgentFeed for Done {
     fn send(
         &self,
-        _: run_ports::Recorded,
+        _: agent_feed_port::Recorded,
         _: ChildMessage,
         _: MessageDelivery,
     ) -> Result<Queued, ChildError> {
         Err(ChildError::Closed)
     }
 
-    fn clear(&self, _: run_ports::Recorded) -> Result<Queued, ChildError> {
+    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, ChildError> {
         Err(ChildError::Closed)
     }
 }

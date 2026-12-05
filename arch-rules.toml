@@ -43,7 +43,7 @@ client = ["daemon-api-contract", "daemon-api-client", "client-args", "hook-relay
 # hook codecs and the programs a run starts) and the editor round trip
 # (editor-process: $EDITOR on the user's terminal). Any other driven adapter
 # or port is a ledger entry.
-client_infra = ["daemon-client", "daemon-ports", "run-ports", "surface-ports", "fact-spool", "engine-claude", "engine-opencode", "editor-process"]
+client_infra = ["daemon-client", "daemon-ports", "run-ports", "agent-feed-port", "surface-ports", "fact-spool", "engine-claude", "engine-opencode", "editor-process"]
 
 [roles."core/wire"]
 allow = ["core/wire"]
@@ -61,8 +61,20 @@ rule = "the core depends on the core only, and a read model never depends on the
 allow = ["core/ports", "core/domain", "core/wire"]
 rule = "the core depends on the core only"
 
+# RULE 6 (owner rulings 2026-12-04 and 2026-12-05, D25): replay never re-feeds
+# an agent's LLM, and the token that lets an input through (`Recorded`) lives
+# in agent-feed-port, a role of its own so no glob here reaches it: no role
+# lists `core/feed`, and the crates that may depend on it are the
+# `[[exception]]` entries under RULE 6 below, each naming why. A crate outside
+# that set (`just lint-arch`) is refused; the binary (root/bin, `*`) composes
+# everything and is the one role that needs no entry. Dev-dependencies of
+# the roles `dev_checked` does not name are not examined.
+[roles."core/feed"]
+allow = []
+rule = "the feed port depends on no workspace crate; only the crates listed under RULE 6 depend on it"
+
 [roles."core/application"]
-allow = ["core/*"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application"]
 rule = "the core depends on the core only"
 
 [roles."adapters/driven"]
@@ -134,7 +146,7 @@ allow = ["*"]
 # the store; that is clippy's `disallowed-methods` (clippy.toml, "ONE WRITER")
 # and `just lint-one-writer`.
 [roles."root/daemon"]
-allow = ["core/*", "adapters/store", "adapters/kernel", "adapters/driven", "adapters/serving", "adapters/support", "root/compose", "@presentation"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "adapters/store", "adapters/kernel", "adapters/driven", "adapters/serving", "adapters/support", "root/compose", "@presentation"]
 rule = "the daemon's composition: with the binary, the only crate that depends on the store adapter and the kernel host; a backend never depends on a frontend, so neither a driving adapter (adapters/driving) nor the CLI's wiring (root/lib) is listed"
 
 # What both halves compose from (plan backend-below-frontend, step 6, owner
@@ -143,7 +155,7 @@ rule = "the daemon's composition: with the binary, the only crate that depends o
 # shared fixtures. Below both `root/lib` and `root/daemon`, so it names no
 # driving adapter (no CLI crate) and no store or kernel.
 [roles."root/compose"]
-allow = ["core/*", "adapters/driven", "adapters/serving", "adapters/support", "@presentation"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application", "adapters/driven", "adapters/serving", "adapters/support", "@presentation"]
 rule = "the shared composition sits below both halves: no frontend (adapters/driving), no store adapter, no kernel host, and neither half's composition"
 
 [roles."root/lib"]
@@ -157,6 +169,41 @@ rule = "the CLI's composition is a client of the daemon: no store adapter (adapt
 # to = "other-crate"
 # kind = "dev"
 # reason = "why this stands"
+
+# RULE 6: the whole set of crates that may depend on agent-feed-port. Each is
+# a crate that mints the token from an answer that recorded a gate's fact, or
+# implements or takes the feed it opens. A new one is an owner's decision, not
+# a convenience, and one that no longer depends on it is stale and fails.
+
+[[exception]]
+from = "run-ports"
+to = "agent-feed-port"
+reason = "rule 6: the AgentFeed port's methods take the token"
+
+[[exception]]
+from = "daemon-application"
+to = "agent-feed-port"
+reason = "rule 6: the daemon mints the token from the coordinator's answer to a gate's fact, and feeds the hosted child with it"
+
+[[exception]]
+from = "daemon-api"
+to = "agent-feed-port"
+reason = "rule 6: redelivered context is handed behind a ContextRedelivered answer"
+
+[[exception]]
+from = "daemon-api-client"
+to = "agent-feed-port"
+reason = "rule 6: the client vocabulary the MCP server's wake poster mints WakeIssued tokens from"
+
+[[exception]]
+from = "engine-claude"
+to = "agent-feed-port"
+reason = "rule 6: implements the feed, taking the token"
+
+[[exception]]
+from = "engine-opencode"
+to = "agent-feed-port"
+reason = "rule 6: implements the feed, taking the token"
 
 # Dev-dependency findings (warnings), kept by the owner's ruling as test-only
 # exceptions: the tests of a driving adapter build a type only the port defines.

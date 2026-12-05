@@ -51,6 +51,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent-feed-port"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "mutants",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1140,6 +1148,7 @@ dependencies = [
 name = "ctxloom-compose"
 version = "0.1.0"
 dependencies = [
+ "agent-feed-port",
  "angzarr-embedded",
  "angzarr-yaml",
  "auth-application",
@@ -1229,6 +1238,7 @@ dependencies = [
 name = "ctxloom-daemon"
 version = "0.1.0"
 dependencies = [
+ "agent-feed-port",
  "angzarr-embedded",
  "angzarr-embedded-host",
  "approvals",
@@ -1512,6 +1522,7 @@ dependencies = [
 name = "daemon-api"
 version = "0.1.0"
 dependencies = [
+ "agent-feed-port",
  "angzarr-coordinator",
  "angzarr-embedded",
  "angzarr-yaml",
@@ -1571,6 +1582,7 @@ dependencies = [
 name = "daemon-api-client"
 version = "0.1.0"
 dependencies = [
+ "agent-feed-port",
  "angzarr-embedded",
  "angzarr-yaml",
  "approvals",
@@ -1654,6 +1666,7 @@ dependencies = [
 name = "daemon-application"
 version = "0.1.0"
 dependencies = [
+ "agent-feed-port",
  "angzarr-embedded",
  "client-args",
  "coded-diagnostic",
@@ -2071,6 +2084,7 @@ checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
 name = "engine-claude"
 version = "0.1.0"
 dependencies = [
+ "agent-feed-port",
  "coded-diagnostic",
  "ctxloom-ports",
  "engine-test-support",
@@ -2097,6 +2111,7 @@ name = "engine-opencode"
 version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
+ "agent-feed-port",
  "coded-diagnostic",
  "engine-test-support",
  "file-system",
@@ -4806,6 +4821,7 @@ dependencies = [
 name = "run-ports"
 version = "0.1.0"
 dependencies = [
+ "agent-feed-port",
  "angzarr-coordinator",
  "angzarr-embedded",
  "base64 0.22.1",

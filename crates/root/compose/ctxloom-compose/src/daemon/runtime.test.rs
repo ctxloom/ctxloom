@@ -60,7 +60,7 @@ struct Steered(Mutex<Vec<(String, MessageDelivery)>>);
 impl run_ports::AgentFeed for Steered {
     fn send(
         &self,
-        _: run_ports::Recorded,
+        _: agent_feed_port::Recorded,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, ChildError> {
@@ -68,7 +68,7 @@ impl run_ports::AgentFeed for Steered {
         Ok(Queued::Written)
     }
 
-    fn clear(&self, _: run_ports::Recorded) -> Result<Queued, ChildError> {
+    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, ChildError> {
         Ok(Queued::Written)
     }
 }
@@ -131,7 +131,7 @@ fn an_unrelated_request_and_a_steer_complete_while_more_turns_than_workers_are_p
         served(move || {
             to_child
                 .send(
-                    run_ports::Recorded::folded(run_ports::Gate::TurnQueued),
+                    agent_feed_port::Recorded::folded(agent_feed_port::Gate::TurnQueued),
                     ChildMessage::new("m-1", "stop"),
                     MessageDelivery::Steer,
                 )

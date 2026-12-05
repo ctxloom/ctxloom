@@ -113,6 +113,8 @@ fact-spool.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# The token a test feed takes (rule 6).
+agent-feed-port.workspace = true
 hook-relay.workspace = true
 # The recorded inform the core's upcast test reads.
 sessions = { workspace = true, features = ["test-support"] }

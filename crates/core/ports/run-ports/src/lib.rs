@@ -68,7 +68,7 @@ pub use env_apply::{apply_env, Dotenv, Ignored, ProjectDotenv};
 pub use env_template::{
     Ctx as EnvCtx, Entry as EnvEntry, Template as EnvTemplate, World as EnvWorld,
 };
-pub use feed::{AgentFeed, Basis, Gate, NoFeed, Recorded};
+pub use feed::{AgentFeed, NoFeed};
 pub use future::BoxFuture;
 pub use git::{git_config, GitUser, GIT_CONFIG_FILE};
 pub use held::{

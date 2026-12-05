@@ -50,7 +50,7 @@ struct Control(Arc<Mutex<Asked>>);
 impl run_ports::AgentFeed for Control {
     fn send(
         &self,
-        _: run_ports::Recorded,
+        _: agent_feed_port::Recorded,
         message: ChildMessage,
         delivery: ChildDelivery,
     ) -> Result<Queued, ChildError> {
@@ -62,7 +62,7 @@ impl run_ports::AgentFeed for Control {
         Ok(Queued::Written)
     }
 
-    fn clear(&self, _: run_ports::Recorded) -> Result<Queued, ChildError> {
+    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, ChildError> {
         let mut asked = self.0.lock().unwrap();
         asked.clear_attempts += 1;
         if asked.clear_refused {

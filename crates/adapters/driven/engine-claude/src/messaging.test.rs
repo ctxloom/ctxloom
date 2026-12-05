@@ -1,7 +1,8 @@
 //! claude's messaging socket as the terminal wake posts to it (owner ruling
 //! 2026-11-18; the wire measured live by `just validate-wake-claude`).
 
-use run_ports::{AgentFeed, Gate, Recorded};
+use agent_feed_port::{Gate, Recorded};
+use run_ports::AgentFeed;
 
 use crate::messaging::{messaging_wake, wire, SOCKET_VARIABLE, TOKEN_VARIABLE};
 

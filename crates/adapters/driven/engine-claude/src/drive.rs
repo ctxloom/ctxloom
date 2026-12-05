@@ -226,7 +226,12 @@ impl run_ports::AgentFeed for Claude {
         matches!(hook, "UserPromptSubmit" | "PostToolUse")
     }
 
-    fn hand_context(&self, _: run_ports::Recorded, hook: &str, context: &str) -> Option<String> {
+    fn hand_context(
+        &self,
+        _: agent_feed_port::Recorded,
+        hook: &str,
+        context: &str,
+    ) -> Option<String> {
         self.carries_context(hook).then(|| context.to_string())
     }
 }

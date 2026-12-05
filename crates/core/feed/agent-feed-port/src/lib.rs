@@ -1,0 +1,97 @@
+//! Rule 6's token (owner rulings 2026-12-04 and 2026-12-05, D25): replay
+//! never re-feeds an agent's LLM.
+//!
+//! An agent's context is lossy, cannot be rebuilt, and every input costs
+//! tokens, so each input is an at-most-once side effect, and only a fact
+//! recorded for it first, through the coordinator, lets it happen. The token
+//! is [`Recorded`], and it cannot be built any other way than from an answer
+//! that recorded the gate fact (never a DUPLICATE), or from the plan's folded
+//! state where the fact is a step before the feed ([`Recorded::folded`]).
+//!
+//! This is a crate of its own so that rule 6 is a gate: `arch-rules.toml`
+//! lists the crates that may depend on it, and `just lint-arch` refuses any
+//! other, so no crate can mint or take the token unseen. The port that spends
+//! it (`run_ports::AgentFeed`) stays with the child types its methods carry.
+
+use angzarr_embedded::v1::DeliveryOutcome;
+
+/// The fact an input is gated by (the table of design 6.13.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gate {
+    /// `ContextRedelivered`, keyed by the positions it covers.
+    ContextRedelivered,
+    /// `WakeIssued`, keyed `wake:<session>:<nonce>`.
+    WakeIssued,
+    /// `TurnQueued` on the run's stream, keyed `deliver:<trigger>`.
+    TurnQueued,
+    /// `ClearHanded` on the child's session stream, keyed
+    /// `clear-handed:<session>:<clear_id>`.
+    ClearHanded,
+}
+
+/// How a [`Recorded`] came to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Basis {
+    /// The coordinator answered that it recorded the gate's fact.
+    Answered(Gate),
+    /// The gate's fact is on the plan's folded state, which is what made the
+    /// step due, and no answer for it is in hand (the turn's queueing is a
+    /// step before its feed).
+    Folded(Gate),
+}
+
+/// The right to feed an agent's LLM once: what the coordinator answered when
+/// the gate's fact was recorded. It is spent by the feed (no `Clone`), and
+/// there is no public way to make one but the constructors below.
+///
+/// ```compile_fail
+/// use agent_feed_port::{Basis, Gate, Recorded};
+/// let _ = Recorded { basis: Basis::Answered(Gate::WakeIssued) };
+/// ```
+///
+/// ```compile_fail
+/// let _ = agent_feed_port::Recorded::default();
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+#[must_use = "a Recorded is the right to feed once"]
+pub struct Recorded {
+    basis: Basis,
+}
+
+impl Recorded {
+    /// The token for `gate`'s fact, from the coordinator's `outcome` for it.
+    /// Only `Applied` is a first recording; a DUPLICATE (and anything that
+    /// recorded nothing) is none: do nothing.
+    pub fn answered(gate: Gate, outcome: DeliveryOutcome) -> Option<Recorded> {
+        (outcome == DeliveryOutcome::Applied).then_some(Recorded {
+            basis: Basis::Answered(gate),
+        })
+    }
+
+    /// The token for `gate`'s fact, from a daemon's answer as the clients
+    /// give it: whether the write was applied (not a DUPLICATE).
+    pub fn applied(gate: Gate, applied: bool) -> Option<Recorded> {
+        let outcome = match applied {
+            true => DeliveryOutcome::Applied,
+            false => DeliveryOutcome::Duplicate,
+        };
+        Recorded::answered(gate, outcome)
+    }
+
+    /// The token for a step whose `gate` fact the plan read folded (no
+    /// answer is in hand).
+    pub fn folded(gate: Gate) -> Recorded {
+        Recorded {
+            basis: Basis::Folded(gate),
+        }
+    }
+
+    /// How it was built.
+    pub fn basis(&self) -> Basis {
+        self.basis
+    }
+}
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

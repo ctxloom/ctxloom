@@ -428,7 +428,7 @@ impl<E: Edge + 'static> Api<E> {
         &self,
         record: &SessionRecord,
         fact: &sessions::RecordContextRedelivered,
-    ) -> Result<Option<run_ports::Recorded>, ApiError> {
+    ) -> Result<Option<agent_feed_port::Recorded>, ApiError> {
         let root = uuid::Uuid::parse_str(&record.id).map_err(|_| ApiError::Failed {
             detail: format!("the session id {} is not a UUID", record.id),
         })?;
@@ -444,8 +444,8 @@ impl<E: Edge + 'static> Api<E> {
             .handle(sessions::fact_book(cover, fact, &key))
             .await
             .map_err(ApiError::failed)?;
-        Ok(run_ports::Recorded::answered(
-            run_ports::Gate::ContextRedelivered,
+        Ok(agent_feed_port::Recorded::answered(
+            agent_feed_port::Gate::ContextRedelivered,
             answered.delivery,
         ))
     }

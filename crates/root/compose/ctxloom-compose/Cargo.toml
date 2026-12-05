@@ -103,6 +103,8 @@ fact-spool.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# The token a test feed takes (rule 6).
+agent-feed-port.workspace = true
 isolation-ports = { workspace = true, features = ["test-support"] }
 run-ports = { workspace = true, features = ["test-support"] }
 # One of the server's own warnings, as a command hears it (heard.test.rs).

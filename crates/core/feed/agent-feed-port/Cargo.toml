@@ -1,0 +1,17 @@
+[package]
+name = "agent-feed-port"
+version = "0.1.0"
+description = "Rule 6's token: the right to put one input into an agent's LLM, which only a first recording of the input's gate fact makes"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+
+[lints]
+workspace = true

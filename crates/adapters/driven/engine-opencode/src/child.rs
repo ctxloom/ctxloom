@@ -50,13 +50,14 @@ use agent_client_protocol::v1::schema::{
     SelectedPermissionOutcome, SessionNotification, SessionUpdate, StopReason, TextContent,
 };
 use agent_client_protocol::{Client, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, Lines};
+use agent_feed_port::Recorded;
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::{FutureExt, StreamExt};
 use run_ports::{
     AgentFeed, ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation,
     ChildPermissions, ChildSpec, Ended, EngineError, Exit, Launch, MessageDelivery, PipedProcess,
-    ProcessControl, ProcessError, Queued, Recorded, RunnerLauncher, StartedChild, Stdio, Token,
-    TurnCommand, TurnRequest, Waited,
+    ProcessControl, ProcessError, Queued, RunnerLauncher, StartedChild, Stdio, Token, TurnCommand,
+    TurnRequest, Waited,
 };
 use serde::{Deserialize, Serialize};
 use surface_ports::Json;

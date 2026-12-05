@@ -89,7 +89,7 @@ impl run_ports::AgentFeed for Carries {
         true
     }
 
-    fn hand_context(&self, _: run_ports::Recorded, _: &str, context: &str) -> Option<String> {
+    fn hand_context(&self, _: agent_feed_port::Recorded, _: &str, context: &str) -> Option<String> {
         Some(context.to_string())
     }
 }
@@ -112,7 +112,7 @@ impl run_ports::AgentFeed for Counting {
         true
     }
 
-    fn hand_context(&self, _: run_ports::Recorded, _: &str, context: &str) -> Option<String> {
+    fn hand_context(&self, _: agent_feed_port::Recorded, _: &str, context: &str) -> Option<String> {
         self.handed
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Some(context.to_string())

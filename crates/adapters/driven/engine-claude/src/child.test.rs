@@ -8,9 +8,10 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use agent_feed_port::{Gate, Recorded};
 use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
-use run_ports::{scripted_process, Gate, Handing, Recorded, SCRIPTED_PID};
+use run_ports::{scripted_process, Handing, SCRIPTED_PID};
 use run_ports::{
     ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions, ChildSpec,
     EngineSettings, Exit, Launch, LaunchKind, MessageDelivery, Queued, StartedChild, Stdio,

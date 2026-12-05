@@ -142,6 +142,8 @@ cap=(env MEMORY_CAP_OPT_OUT=TESTS_MEMORY_MAX "$top/gates/memory-cap.sh" ratchet-
 run_features() {
     local list=$1
     shift
+    # The quiet flags are named here and not left to .config/nextest.toml: the
+    # base is an older tree, whose own file may not set them.
     (cd "$wt" && "${scrub[@]}" "CARGO_TARGET_DIR=$top/target/ratchet-base" CARGO_INCREMENTAL=0 "GHERKIN_RATCHET=$list" "$@" \
         "${cap[@]}" "$top/gates/jobserver.sh" cargo nextest run --manifest-path "$wt/Cargo.toml" --package ctxloom --no-fail-fast --no-tests=fail \
         --status-level fail --final-status-level fail --success-output never --failure-output final \

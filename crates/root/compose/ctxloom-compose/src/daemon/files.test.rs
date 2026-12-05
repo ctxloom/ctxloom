@@ -392,3 +392,21 @@ fn a_server_attends_the_lock_its_supervisor_holds_without_taking_it() {
     );
     drop(free);
 }
+
+// A supervisor ending clears the pids it recorded, and only its own: a pid a
+// later supervisor recorded is left, so the one that ends last cannot erase
+// the one that serves.
+#[test]
+fn a_supervisor_clears_only_the_pids_it_recorded() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    files.record_supervisor(4242).unwrap();
+    files.record_server(Some(77)).unwrap();
+    files.clear_supervisor(1);
+    assert_eq!(files.server_pid(), Some(77), "another's are left");
+    let _held = files.hold_instance(Duration::ZERO).expect("held");
+    assert_eq!(files.supervisor(), Some(4242));
+    files.clear_supervisor(4242);
+    assert_eq!(files.supervisor(), None);
+    assert_eq!(files.server_pid(), None);
+}

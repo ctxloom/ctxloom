@@ -210,8 +210,13 @@ impl DaemonFiles {
         matches!(self.take_instance(Duration::ZERO), Err(Unheld::Held { .. })).then_some(pid)
     }
 
-    /// Remove the pids a supervisor recorded, as it ends.
-    pub fn clear_supervisor(&self) {
+    /// Remove the pids the supervisor `own` recorded, as it ends: only while
+    /// they are its own (another supervisor's, which took the lock after it
+    /// lost its own, are left).
+    pub fn clear_supervisor(&self, own: u32) {
+        if self.read_pid(SUPERVISOR_PID_FILE) != Some(own) {
+            return;
+        }
         for name in [SUPERVISOR_PID_FILE, SERVER_PID_FILE] {
             let _ = self.fs.remove_file(&self.instance_dir().join(name));
         }

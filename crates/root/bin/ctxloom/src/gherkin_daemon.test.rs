@@ -513,6 +513,23 @@ pub(super) fn serving_draining(w: &mut World, child: String) {
     });
 }
 
+/// The daemon `pid` killed outright, its supervisor first: a server killed
+/// under a live supervisor is a crash that is restarted, and these scenarios
+/// are of a home with no daemon (the supervisor's lock goes with it).
+fn kill_with_supervisor(w: &World, pid: u32) {
+    let supervisor: Option<u32> = files::read(daemon_dir(w).join("supervisor.pid"))
+        .ok()
+        .and_then(|text| text.trim().parse().ok());
+    for target in supervisor.into_iter().chain([pid]) {
+        let killed = std::process::Command::new("kill")
+            .args(["-KILL", &target.to_string()])
+            .status()
+            .expect("kill runs");
+        assert!(killed.success(), "pid {target} was killed");
+        wait_for(w, "the killed process's end", || !alive(target));
+    }
+}
+
 /// The daemon the scenario started is killed outright.
 pub(super) fn kill_daemon(w: &mut World) {
     match w.daemon_spec.daemon.as_mut() {
@@ -524,9 +541,7 @@ pub(super) fn kill_daemon(w: &mut World) {
         // no child of the scenario: it is killed by the pid it advertises.
         None => {
             let pid = daemon_pid(w);
-            let _ = std::process::Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status();
+            kill_with_supervisor(w, pid);
             let deadline = Instant::now() + DAEMON_WAIT;
             while alive(pid) {
                 assert!(Instant::now() < deadline, "the daemon was never killed");
@@ -1635,11 +1650,7 @@ fn tui_session(w: &mut World, step: &cucumber::gherkin::Step, kill: bool) {
                 && files::children(w.common.project.home().join(".ctxloom/runs")).is_empty()
         });
         let pid = discovery_now(w).pid;
-        let killed = std::process::Command::new("kill")
-            .args(["-KILL", &pid.to_string()])
-            .status()
-            .expect("kill runs");
-        assert!(killed.success(), "the daemon was killed");
+        kill_with_supervisor(w, pid);
         wait_for(w, "the killed daemon's end", || !alive(pid));
         w.daemon_spec.killed_pid = Some(pid);
         files::put(&release, "go");
@@ -7315,11 +7326,7 @@ fn tui_gated(w: &mut World, step: &cucumber::gherkin::Step, block: bool) {
             .spawn()
             .expect("the blocker starts")
     });
-    let killed = std::process::Command::new("kill")
-        .args(["-KILL", &pid.to_string()])
-        .status()
-        .expect("kill runs");
-    assert!(killed.success(), "the daemon was killed");
+    kill_with_supervisor(w, pid);
     wait_for(w, "the killed daemon's end", || !alive(pid));
     w.daemon_spec.killed_pid = Some(pid);
     if block {
@@ -8304,11 +8311,7 @@ fn kill_and_block(w: &mut World) {
         .expect("the blocker starts");
     w.daemon_spec.blocker = Some((blocker, unblock));
     let pid = discovery_now(w).pid;
-    let killed = std::process::Command::new("kill")
-        .args(["-KILL", &pid.to_string()])
-        .status()
-        .expect("kill runs");
-    assert!(killed.success(), "the daemon was killed");
+    kill_with_supervisor(w, pid);
     wait_for(w, "the killed daemon's end", || !alive(pid));
     w.daemon_spec.killed_pid = Some(pid);
     wait_for(w, "the daemon's lock held", || lock_held(&lock));

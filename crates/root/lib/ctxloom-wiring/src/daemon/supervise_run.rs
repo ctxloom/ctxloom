@@ -110,6 +110,7 @@ pub(crate) fn supervise(
     files.record_supervisor(std::process::id()).map_err(|e| {
         Unsupervised::Failed(format!("the supervisor's pid cannot be recorded: {e}"))
     })?;
+    said(&format!("supervising: pid {}", std::process::id()));
     let spawn = || -> Result<Box<dyn Server + '_>, String> {
         let child = Command::new(&start.program)
             .args(&start.args)
@@ -141,7 +142,8 @@ pub(crate) fn supervise(
         record: &record,
         say: &said,
     });
-    files.clear_supervisor();
+    said(&format!("supervision ended: {ended:?}"));
+    files.clear_supervisor(std::process::id());
     Ok(ended)
 }
 

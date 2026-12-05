@@ -305,6 +305,30 @@ fn evidence() -> Evidence {
     }
 }
 
+/// `ask` planned by `plans` where `site` stands, on the blocking pool. A plan
+/// is synchronous, and a forge's client owns a runtime of its own; dropping
+/// one is allowed only off the task that serves the call, which runs under
+/// the gRPC layer's `Handle::block_on`. Every deps plan is made here.
+async fn planned_off_the_serving_task(
+    plans: &std::sync::Arc<dyn DepsPlans>,
+    site: &crate::library_reads::ReadSite<'_>,
+    ask: &DepsAsk,
+) -> Result<DepsPlanned, ApiError> {
+    let plans = std::sync::Arc::clone(plans);
+    let (at, env, flags, parent) = (
+        site.at.clone(),
+        site.env.clone(),
+        site.flags.clone(),
+        site.parent.clone(),
+    );
+    let ask = ask.clone();
+    tokio::task::spawn_blocking(move || plans.plan((&at, &env), &flags, &parent, &ask))
+        .await
+        .map_err(|joined| ApiError::Failed {
+            detail: format!("the dependency plan did not finish: {joined}"),
+        })?
+}
+
 impl<E: Edge + 'static> Api<E> {
     /// `CreateRemote` (step 10c U4): `remotes.yaml`, one library write; init
     /// makes it for each `--remote` too.
@@ -353,12 +377,12 @@ impl<E: Edge + 'static> Api<E> {
             Some(End::Done) => {
                 // Its retry: it wrote what it wrote; the answer is the
                 // plan of the tree it left.
-                let planned = plans.plan((&site.at, &site.env), &site.flags, &site.parent, ask)?;
+                let planned = planned_off_the_serving_task(plans, &site, ask).await?;
                 return Ok((saying(planned.answer, &trees), String::new()));
             }
             _ => {}
         }
-        let planned = plans.plan((&site.at, &site.env), &site.flags, &site.parent, ask)?;
+        let planned = planned_off_the_serving_task(plans, &site, ask).await?;
         let landing = landing_of(&trees.seen, Lands::Content).ok_or_else(|| ApiError::Failed {
             detail: "the tree a dependency write lands in was not observed".to_string(),
         })?;
@@ -429,7 +453,7 @@ impl<E: Edge + 'static> Api<E> {
             detail: "this daemon plans no dependency call".to_string(),
         })?;
         let (site, trees) = self.write_site(request).await?;
-        let planned = plans.plan((&site.at, &site.env), &site.flags, &site.parent, ask)?;
+        let planned = planned_off_the_serving_task(plans, &site, ask).await?;
         Ok(saying(planned.answer, &trees))
     }
 

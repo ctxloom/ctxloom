@@ -4223,7 +4223,10 @@ async fn a_daemon_hosts_its_children_and_its_one_shots_together() {
     let one_shots = Arc::new(crate::OneShots::new(Box::new(Held(Arc::clone(&release)))));
     world.daemon = world.daemon.hosting_one_shots(Arc::clone(&one_shots));
     assert_eq!(world.daemon.hosting(), 1, "the child alone");
-    one_shots.start(crate::HostRequest::default());
+    one_shots.start(
+        agent_feed_port::Recorded::applied(agent_feed_port::Gate::OneShotHanded, true).unwrap(),
+        crate::HostRequest::default(),
+    );
     assert_eq!(world.daemon.hosting(), 2, "the child and the one-shot");
     release.store(true, std::sync::atomic::Ordering::SeqCst);
     for thread in one_shots.take_threads() {
@@ -4370,6 +4373,198 @@ async fn title_failures(world: &World) -> Vec<sessions::TitleFailed> {
             _ => None,
         })
         .collect()
+}
+
+/// What `PERSON`'s stream holds of titler launches handed (D28).
+async fn title_handed(world: &World) -> Vec<sessions::OneShotHanded> {
+    world
+        .session_events(PERSON)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::OneShotHanded(handed) => Some(handed),
+            _ => None,
+        })
+        .collect()
+}
+
+// D28 (owner ruling 2026-12-05): the launch is recorded before it is made,
+// once for the attempt, so a resend (a restart that replays) launches nothing.
+#[tokio::test]
+async fn a_titler_launch_is_recorded_handed_before_it_is_made_once() {
+    let mut t = titling(true).await;
+    prompt_the_person(&t.world, "fix the build").await;
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    assert_eq!(
+        title_handed(&t.world).await,
+        [sessions::OneShotHanded {
+            retitle: String::new(),
+            attempt: 1,
+        }]
+    );
+    assert_eq!(t.hosted.lock().unwrap().len(), 1, "launched once");
+}
+
+// A DUPLICATE launches nothing: the attempt was handed in a life this one
+// replays, and the board this daemon reads has not folded the record yet.
+#[tokio::test]
+async fn a_titler_attempt_already_handed_launches_nothing() {
+    let mut t = titling(true).await;
+    prompt_the_person(&t.world, "fix the build").await;
+    t.world
+        .edge
+        .handle(sessions::fact_book(
+            session_cover(PERSON),
+            &sessions::RecordOneShotHanded {
+                retitle: String::new(),
+                attempt: 1,
+            },
+            &sessions::title_run_key(PERSON, "", 1),
+        ))
+        .await
+        .unwrap();
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    assert!(t.hosted.lock().unwrap().is_empty(), "nothing launched");
+}
+
+/// A titler run for `PERSON`'s attempt `attempt`, enqueued, its turn queued,
+/// and its owner lost with no answer recorded: the daemon died after the
+/// engine answered and before the answer was.
+async fn lost_titler_run(world: &World, attempt: u32) {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(TITLER, 1)),
+        edition: None,
+    };
+    let enqueue = runs::EnqueueRun {
+        session: TITLER.to_string(),
+        incarnation: 1,
+        mode: runs::RunMode::Structured,
+        prompt_given: true,
+        engine: "claude-code".to_string(),
+        drivable_engines: vec!["claude-code".to_string()],
+        credential: runs::CredentialEvidence::default(),
+        fatal_findings: 0,
+        fatal: Vec::new(),
+        untrusted_settings: Vec::new(),
+        grant: None,
+        spec: Some(runs::LaunchSpec {
+            title: Some(runs::TitlePurpose {
+                session: PERSON.to_string(),
+                project_id: "calm-otter".to_string(),
+                retitle: String::new(),
+                attempt,
+                inputs: String::new(),
+            }),
+            ..Default::default()
+        }),
+        session_runtime: String::new(),
+    };
+    let queue = runs::QueueTurn {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: Vec::new(),
+        delivery: TurnDelivery::Wake,
+        requester: None,
+    };
+    for command in [
+        runs::RunCommand::from(enqueue),
+        runs::RunCommand::from(queue),
+    ] {
+        world
+            .edge
+            .handle(CommandBook::command_of(cover.clone(), &command))
+            .await
+            .unwrap();
+    }
+    world
+        .edge
+        .handle(sessions::fact_book(
+            cover,
+            &runs::RecordRunnerLost::default(),
+            "runner-lost:t",
+        ))
+        .await
+        .unwrap();
+}
+
+// The daemon dies between a one-shot's answer and its record: the launch was
+// recorded, the answer was not. No second launch is made (it would be a second
+// paid LLM call); the lost run is a failed attempt, retried under the backoff.
+#[tokio::test]
+async fn a_titler_lost_between_its_answer_and_its_record_is_not_launched_again() {
+    let mut t = titling(true).await;
+    prompt_the_person(&t.world, "fix the build").await;
+    t.world
+        .edge
+        .handle(sessions::fact_book(
+            session_cover(PERSON),
+            &sessions::RecordOneShotHanded {
+                retitle: String::new(),
+                attempt: 1,
+            },
+            &sessions::title_run_key(PERSON, "", 1),
+        ))
+        .await
+        .unwrap();
+    lost_titler_run(&t.world, 1).await;
+    for _ in 0..6 {
+        t.world.tick().await;
+    }
+    assert!(t.hosted.lock().unwrap().is_empty(), "no second launch");
+    let failed = title_failures(&t.world).await;
+    let [one] = failed.as_slice() else {
+        panic!("one failed attempt: {failed:?}");
+    };
+    assert_eq!(
+        (one.attempt, one.kind, one.reason.as_str()),
+        (1, sessions::TitleFailureKind::Retryable, "title-run-lost")
+    );
+}
+
+// The daemon died between the record and the launch: handed, and no run was
+// enqueued. A daemon at its start counts it a failed attempt.
+#[tokio::test]
+async fn a_titler_handed_and_never_enqueued_is_a_failed_attempt_at_the_next_start() {
+    let mut t = titling(true).await;
+    prompt_the_person(&t.world, "fix the build").await;
+    t.world
+        .edge
+        .handle(sessions::fact_book(
+            session_cover(PERSON),
+            &sessions::RecordOneShotHanded {
+                retitle: String::new(),
+                attempt: 1,
+            },
+            &sessions::title_run_key(PERSON, "", 1),
+        ))
+        .await
+        .unwrap();
+    t.world
+        .daemon
+        .start_up(&t.world.edge.store, t.world.edge.catalog())
+        .await
+        .unwrap();
+    for _ in 0..4 {
+        t.world.tick().await;
+    }
+    assert!(t.hosted.lock().unwrap().is_empty());
+    let failed = title_failures(&t.world).await;
+    let [one] = failed.as_slice() else {
+        panic!("one failed attempt: {failed:?}");
+    };
+    assert_eq!(
+        (one.attempt, one.kind, one.reason.as_str()),
+        (
+            1,
+            sessions::TitleFailureKind::Retryable,
+            "title-launch-lost"
+        )
+    );
 }
 
 // A launch the root refuses is recorded on the session as the failure its

@@ -30,6 +30,11 @@ pub enum Gate {
     /// `ClearHanded` on the child's session stream, keyed
     /// `clear-handed:<session>:<clear_id>`.
     ClearHanded,
+    /// `OneShotHanded`: on the titled session's stream, keyed
+    /// `title-run:<session>:<retitle>:<attempt>`, or on a distill-run's own
+    /// stream, keyed `distill-run:<request_id>`. Ctxloom's own one-shot LLM
+    /// calls (the titler, the distiller) launch behind it.
+    OneShotHanded,
 }
 
 /// How a [`Recorded`] came to be.

@@ -1433,8 +1433,12 @@ fn an_attempts_run_enqueued_is_asked_and_the_next_attempt_is_its_own() {
     assert!(board.titles_owed(later(100_000)).is_empty());
 }
 
+// D28 (owner ruling 2026-12-05) amends tiny-stubbed's "a lost run is retried
+// without counting": a run asked and lost is asked, so the same attempt is
+// never launched again (a second paid LLM call); it is a failed attempt for
+// the daemon to record, then retried under the backoff and the cap.
 #[test]
-fn a_run_lost_to_a_stop_is_owed_again_as_the_same_attempt() {
+fn a_run_lost_to_a_stop_is_not_owed_again_as_the_same_attempt() {
     for cause in [
         runs::EndCause::Stopped,
         runs::EndCause::RunnerLoss,
@@ -1451,10 +1455,110 @@ fn a_run_lost_to_a_stop_is_owed_again_as_the_same_attempt() {
                 attempt_run(1, Some(cause), false),
             ))
             .unwrap();
-        let owed = board.titles_owed(NOW);
-        assert_eq!(owed.len(), 1, "{cause:?}");
-        assert_eq!(owed[0].attempt, 1, "{cause:?}");
+        assert!(board.titles_owed(NOW).is_empty(), "{cause:?}");
     }
+}
+
+fn handed(attempt: u32) -> SessionEvent {
+    SessionEvent::OneShotHanded(sessions::OneShotHanded {
+        retitle: String::new(),
+        attempt,
+    })
+}
+
+// The launch is recorded before it is made: a handed attempt is asked even
+// when no run was ever enqueued for it, so a daemon that restarts does not
+// launch it again.
+#[test]
+fn a_handed_attempt_is_asked_and_never_owed_again() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    assert_eq!(board.titles_owed(NOW).len(), 1);
+    more(&mut board, 3, vec![handed(1)]);
+    assert!(board.titles_owed(NOW).is_empty());
+    assert!(board.titles_owed(later(1_000_000)).is_empty());
+}
+
+// A lost run is a failed attempt: listed until the session records its
+// failure, which retires it (and is then retried under the backoff).
+#[test]
+fn a_lost_run_is_a_failed_attempt_until_its_failure_is_recorded() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    board
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            attempt_run(1, Some(runs::EndCause::RunnerLoss), false),
+        ))
+        .unwrap();
+    let lost = board.titles_lost();
+    let [one] = lost.as_slice() else {
+        panic!("one lost: {lost:?}");
+    };
+    assert_eq!(
+        (one.session.as_str(), one.retitle.as_str(), one.attempt),
+        (ID, "", 1)
+    );
+    more(
+        &mut board,
+        3,
+        vec![failed(1, sessions::TitleFailureKind::Retryable)],
+    );
+    assert!(board.titles_lost().is_empty(), "recorded");
+    assert!(board.titles_owed(NOW).is_empty(), "inside the backoff");
+    assert_eq!(
+        board.titles_owed(later(1_000_000))[0].attempt,
+        2,
+        "then the next"
+    );
+}
+
+#[test]
+fn a_run_with_an_answer_or_still_live_is_not_a_lost_attempt() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    board
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            attempt_run(1, Some(runs::EndCause::Stopped), true),
+        ))
+        .unwrap();
+    assert!(board.titles_lost().is_empty(), "answered");
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    board
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            attempt_run(1, None, false),
+        ))
+        .unwrap();
+    assert!(board.titles_lost().is_empty(), "live");
+}
+
+// The daemon died between the record and the launch: handed, no run.
+#[test]
+fn a_handed_attempt_with_no_run_is_listed_for_a_daemon_at_its_start() {
+    let mut board = prompted(Origin::Session, None, &["x"]);
+    more(&mut board, 3, vec![handed(1)]);
+    let unrun = board.titles_handed_unrun();
+    let [one] = unrun.as_slice() else {
+        panic!("one unrun: {unrun:?}");
+    };
+    assert_eq!((one.session.as_str(), one.attempt), (ID, 1));
+    board
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            attempt_run(1, None, false),
+        ))
+        .unwrap();
+    assert!(
+        board.titles_handed_unrun().is_empty(),
+        "its run was enqueued"
+    );
 }
 
 #[test]

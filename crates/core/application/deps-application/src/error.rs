@@ -491,6 +491,8 @@ impl Diagnostic for Notice {
 
 /// One value of every error here, for a catalog test.
 #[cfg(any(test, feature = "test-support"))]
+// A table of one value per variant: its length is the variant count.
+#[allow(clippy::too_many_lines)]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let s = |text: &str| text.to_string();
     let cause = || Report::of(&AppError::NoRemoteNamed { name: s("origin") });

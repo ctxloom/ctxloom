@@ -172,13 +172,15 @@ impl Project {
             .map(|(_, entry)| (entry.name.as_str(), Ok(entry)));
         for (reference, entry) in companions.chain(profile_bundles) {
             let Ok(entry) = entry else {
-                note(library::findings::Finding::fail(
-                    "bundle",
-                    format!(
-                        "failed to load bundle \"{reference}\"; the MCP servers and hooks it ships are not applied: bundle not found: {reference}"
-                    ),
-                    "run `ctxloom deps pull` or fix the bundle ref, or pass --degraded",
-                ).about(reference));
+                note(
+                    library::findings::Finding::fail(
+                        "bundle",
+                        &library::findings::Found::BundleNotLoaded {
+                            reference: reference.to_string(),
+                        },
+                    )
+                    .about(reference),
+                );
                 continue;
             };
             let source = catalog.source_of(entry);
@@ -397,10 +399,11 @@ fn why(error: &AppError, say: &dyn Fn(&dyn Diagnostic) -> String) -> String {
 fn contest(name: &str, first: &str, second: &str) -> library::findings::Finding {
     library::findings::Finding::fail(
         "bundle",
-        format!(
-            "MCP server name {name:?} is claimed by two different sources: {first:?} claimed it first and {second:?} also declares it; {second:?}'s server is withheld so one bundle's server cannot silently answer for another's declared name"
-        ),
-        "rename the server in one of the two bundles, or exclude it with `exclude_mcp:` in your profile",
+        &library::findings::Found::ServerNameClaimed {
+            name: name.to_string(),
+            first: first.to_string(),
+            second: second.to_string(),
+        },
     )
 }
 

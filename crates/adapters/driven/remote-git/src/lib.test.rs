@@ -943,8 +943,6 @@ fn test_a_clone_is_made_only_in_a_place_of_the_cache() {
 // A token for a private repository reaches git only through its environment:
 // never argv, never the URL, never an error's text, never the clone's config.
 mod credentials {
-    use coded_diagnostic::Diagnostic;
-
     use super::*;
 
     const TOKEN: &str = "ghp_sekrit0123456789"; // gitleaks:allow
@@ -1027,8 +1025,6 @@ mod credentials {
 // S11 hardening: a hung git fails the call at its limit, with the limit named,
 // and is never read as an answer about the repository.
 mod hung_git {
-    use coded_diagnostic::Diagnostic;
-
     use super::*;
     use crate::command::tests::{stub, HANGS};
 

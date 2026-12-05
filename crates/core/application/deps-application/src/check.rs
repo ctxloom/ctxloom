@@ -77,7 +77,7 @@ impl Deps {
                     resolved: entry.version.clone(),
                 }),
                 Ok(_) => {}
-                Err(row) => unchecked.push(row),
+                Err(row) => unchecked.push(*row),
             }
         }
         report.updates = updates;
@@ -92,13 +92,15 @@ impl Deps {
         identity: &str,
         expression: &str,
         failed: &BTreeMap<&str, &Report>,
-    ) -> Result<String, UncheckedRow> {
-        let row = |url: &str, reason: &'static str, error: Report| UncheckedRow {
-            reference: identity.to_string(),
-            url: url.to_string(),
-            constraint: expression.to_string(),
-            reason,
-            error,
+    ) -> Result<String, Box<UncheckedRow>> {
+        let row = |url: &str, reason: &'static str, error: Report| {
+            Box::new(UncheckedRow {
+                reference: identity.to_string(),
+                url: url.to_string(),
+                constraint: expression.to_string(),
+                reason,
+                error,
+            })
         };
         let Some(remote) = RemoteRef::parse(identity) else {
             return Err(row(

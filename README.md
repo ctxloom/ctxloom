@@ -3,6 +3,8 @@
 The Rust ctxloom, ported from the Go ctxloom (preserved on the `go-final` branch of ctxloom/ctxloom-legacy), piece by piece,
 with architect review of each piece as it is ported.
 
+How the parts talk (the message-flow rules, the feed port, the outbox, the daemon's lifecycle, admission, typed errors): [docs/architecture.md](docs/architecture.md).
+
 ## Notes on using it
 
 These cover behaviour a command's `-h` does not spell out. Each was run

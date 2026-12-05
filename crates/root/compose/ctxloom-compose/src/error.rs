@@ -169,7 +169,7 @@ impl Diagnostic for LibError {
 /// One value of every error here, for a catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    let samples: Vec<Box<dyn Diagnostic>> = vec![
+    let mut samples: Vec<Box<dyn Diagnostic>> = vec![
         Box::new(LibError::NoHome {
             variable: "HOME".to_string(),
         }),
@@ -231,6 +231,16 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             detail: "expected value at line 1".to_string(),
         }),
         Box::new(LibError::HookInputTooLarge { limit: 16_777_216 }),
+    ];
+    samples.extend(daemon_samples());
+    samples
+}
+
+/// One value of every diagnostic the daemon's flush and wait say, for the
+/// same catalog test.
+#[cfg(any(test, feature = "test-support"))]
+fn daemon_samples() -> Vec<Box<dyn Diagnostic>> {
+    vec![
         Box::new(crate::daemon::flush::HeldSetAside {
             session: "brisk-copper-moth".to_string(),
             count: 2,
@@ -271,8 +281,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(crate::daemon::Waiting {
             phase: crate::daemon::Phase::Warming,
         }),
-    ];
-    samples
+    ]
 }
 
 #[cfg(test)]

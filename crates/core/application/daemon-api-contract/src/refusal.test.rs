@@ -552,6 +552,7 @@ fn a_client_revision_newer_names_the_package_and_the_daemons_current() {
     let wire = Any::from_msg(&v1::ClientRevisionNewer {
         package: "ctxloom.sessions.v2".to_string(),
         current: 1,
+        accepts: vec![range("ctxloom.sessions", 1, 1)],
     })
     .unwrap();
     assert_eq!(
@@ -559,6 +560,33 @@ fn a_client_revision_newer_names_the_package_and_the_daemons_current() {
         Some(Rejection::Api(ApiRejection::ClientRevisionNewer {
             package: "ctxloom.sessions.v2".to_string(),
             current: 1,
+            accepts: "ctxloom.sessions=1-1".to_string(),
+        }))
+    );
+}
+
+fn range(family: &str, floor: u32, current: u32) -> v1::PackageRange {
+    v1::PackageRange {
+        family: family.to_string(),
+        floor,
+        current,
+    }
+}
+
+// A request that offered nothing reads back with what it sent and what the
+// daemon accepts.
+#[test]
+fn a_client_revision_unoffered_names_the_offer_and_what_is_accepted() {
+    let wire = Any::from_msg(&v1::ClientRevisionUnoffered {
+        offered: "sessions".to_string(),
+        accepts: vec![range("ctxloom", 1, 1), range("ctxloom.runs", 1, 2)],
+    })
+    .unwrap();
+    assert_eq!(
+        rejection_of(&wire),
+        Some(Rejection::Api(ApiRejection::ClientRevisionUnoffered {
+            offered: "sessions".to_string(),
+            accepts: "ctxloom=1-1,ctxloom.runs=1-2".to_string(),
         }))
     );
 }
@@ -599,6 +627,7 @@ fn the_daemons_state_refusals_read_back_with_their_fields() {
     let revision = Any::from_msg(&v1::ClientRevisionUnliftable {
         package: "ctxloom.runs.v1".to_string(),
         floor: 2,
+        accepts: vec![range("ctxloom.runs", 2, 3)],
     })
     .unwrap();
     assert_eq!(
@@ -606,6 +635,7 @@ fn the_daemons_state_refusals_read_back_with_their_fields() {
         Some(Rejection::Api(ApiRejection::ClientRevisionUnliftable {
             package: "ctxloom.runs.v1".to_string(),
             floor: 2,
+            accepts: "ctxloom.runs=2-3".to_string(),
         }))
     );
     let gone = Any::from_msg(&v1::DaemonHomeGone {

@@ -27,7 +27,7 @@ pub use refusal::{
     ApiRefusal, ApiRejection, Rejection, RemovalRejection,
 };
 pub use removed_nothing::RemovedNothing;
-pub use revision::{accepts, admit, speaks};
+pub use revision::{accepts, negotiate, offer, Agreed};
 pub use write_request::LibraryWriteRequest;
 
 /// How long a draining daemon waits for a busy child, steered to end its

@@ -4,6 +4,6 @@
 fn main() -> Result<(), angzarr_build::BuildError> {
     angzarr_build::wire(
         &["ctxloom/settings/v1/settings.proto"],
-        &["../../../../proto"],
+        &["../../../../proto", "../../../../proto/third_party"],
     )
 }

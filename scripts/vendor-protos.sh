@@ -19,11 +19,12 @@
 #
 # A manifest is the one place its commit and digests are spelled. To move a
 # pin: change the commit and the digests together, by hand, after reading what
-# changed upstream; `fetch` never rewrites a manifest. angzarr-build adds
-# angzarr-proto's embedded copy of io/angzarr/v1/*.proto to every Rust proto
-# generation, and that copy comes from the angzarr-project package Cargo.lock
-# pins: the vendored options.proto, the one buf and the linter read, is held
-# to the same commit.
+# changed upstream; `fetch` never rewrites a manifest. angzarr-build reads the
+# vendored io/angzarr/v1/options.proto (every build.rs lists this include root)
+# as the one options.proto of Rust proto generation, as buf and the linter do;
+# the Rust types of angzarr's messages are angzarr-proto's, from the
+# angzarr-project package Cargo.lock pins, so the vendored file is held to
+# the same commit.
 #
 # Exit 0 ok, 1 a mismatch or a failed fetch, 2 usage.
 set -euo pipefail

@@ -4,6 +4,6 @@
 fn main() -> Result<(), angzarr_build::BuildError> {
     angzarr_build::wire(
         &["io/angzarr/scheduler/v1/scheduler.proto"],
-        &["../../../../proto"],
+        &["../../../../proto", "../../../../proto/third_party"],
     )
 }

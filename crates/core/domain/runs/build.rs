@@ -5,7 +5,7 @@
 fn main() -> Result<(), angzarr_build::BuildError> {
     angzarr_build::markup_domain(
         &["ctxloom/runs/v1/runs.proto"],
-        &["../../../../proto"],
+        &["../../../../proto", "../../../../proto/third_party"],
         &[("ctxloom.runs.v1", "::runs_proto::v1")],
     )
 }

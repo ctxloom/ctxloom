@@ -11,6 +11,6 @@ fn main() -> Result<(), angzarr_build::BuildError> {
             "ctxloom/sessions/v1/outbox.proto",
             "ctxloom/sessions/v1/daemon.proto",
         ],
-        &["../../../../proto"],
+        &["../../../../proto", "../../../../proto/third_party"],
     )
 }

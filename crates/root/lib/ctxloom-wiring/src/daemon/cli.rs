@@ -123,7 +123,8 @@ impl Render for Status {
             duration_text::format_exact(Duration::from_secs(daemon.idle_seconds)),
             duration_text::format_exact(Duration::from_secs(daemon.idle_limit_seconds))
         )?;
-        if daemon.draining {
+        writeln!(out, "phase: {}", phase_word(daemon.phase))?;
+        if daemon.phase == daemon_proto::v1::daemon::Phase::Draining as i32 {
             writeln!(
                 out,
                 "draining: handing what it hosts over to the next daemon"
@@ -137,6 +138,18 @@ impl Render for Status {
             writeln!(out, "hosting {} ({})", run.harp, run.session)?;
         }
         Ok(())
+    }
+}
+
+/// The word `status` says for a daemon's phase.
+fn phase_word(phase: i32) -> &'static str {
+    use daemon_proto::v1::daemon::Phase;
+    match Phase::try_from(phase) {
+        Ok(Phase::Starting) => "starting",
+        Ok(Phase::Serving) => "serving",
+        Ok(Phase::Draining) => "draining",
+        Ok(Phase::Stopping) => "stopping",
+        Ok(Phase::Unspecified) | Err(_) => "unknown",
     }
 }
 

@@ -228,6 +228,13 @@ impl Hosting for Loop {
         *self.drained.lock().unwrap() > 0
     }
 
+    fn phase(&self) -> v1::daemon::Phase {
+        match self.draining() {
+            true => v1::daemon::Phase::Draining,
+            false => v1::daemon::Phase::Serving,
+        }
+    }
+
     fn hand_over_seconds(&self) -> u64 {
         300
     }
@@ -675,6 +682,24 @@ async fn get_daemon_says_what_it_hosts_and_how_long_it_has_been_idle() {
     assert_eq!(Calls::version(&f.api), daemon.version);
 }
 
+// GetDaemon tells the daemon's lifecycle phase from its hosting, so a
+// starting daemon and a draining one are told apart (owner ruling
+// 2026-12-04: health NOT_SERVING plus a phase).
+#[tokio::test]
+async fn get_daemon_says_its_lifecycle_phase() {
+    let f = fixture(vec![]);
+    let phase = |daemon: v1::Daemon| v1::daemon::Phase::try_from(daemon.phase);
+    assert_eq!(
+        phase(f.api.get_daemon().await.unwrap()),
+        Ok(v1::daemon::Phase::Serving)
+    );
+    f.hosting.drain(None);
+    assert_eq!(
+        phase(f.api.get_daemon().await.unwrap()),
+        Ok(v1::daemon::Phase::Draining)
+    );
+}
+
 // OD-52: a daemon whose start-up catch-up failed says so in GetDaemon, as
 // the notice `daemon-api-start-up-incomplete` naming why; one whole says
 // nothing.
@@ -886,7 +911,7 @@ async fn stop_daemon_asked_to_drain_hands_over_what_it_hosts_and_ends_none() {
         f.hosting.stopped.lock().unwrap().is_empty(),
         "nothing ended"
     );
-    assert!(daemon.draining);
+    assert_eq!(daemon.phase, v1::daemon::Phase::Draining as i32);
     assert_eq!(daemon.runs.len(), 1, "it still hosts its child");
     assert_eq!(
         *f.hosting.within.lock().unwrap(),
@@ -999,7 +1024,7 @@ async fn a_draining_daemon_refuses_every_new_call_but_its_own_two_and_the_names(
         .await;
     assert_eq!(refused::<v1::DaemonDraining>(handed).1, expected);
     let about = calls.get_daemon().await.unwrap();
-    assert!(about.draining);
+    assert_eq!(about.phase, v1::daemon::Phase::Draining as i32);
     let (_, hosting): (_, v1::DaemonHosting) =
         refused(calls.stop_daemon(v1::StopDaemonRequest::default()).await);
     assert_eq!(hosting.harps, ["brisk-copper-moth"]);

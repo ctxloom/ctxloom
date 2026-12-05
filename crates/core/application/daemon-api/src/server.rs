@@ -64,6 +64,8 @@ pub trait Hosting: Send + Sync {
     fn drain(&self, within: Option<std::time::Duration>);
     /// Whether it was asked to drain.
     fn draining(&self) -> bool;
+    /// Where it is in its life: starting up, serving, draining, stopping.
+    fn phase(&self) -> v1::daemon::Phase;
     /// How long is left of the drain in progress, in seconds: until its
     /// deadline, zero once past (OD-54; time left, owner 2026-12-03).
     fn hand_over_seconds(&self) -> u64;
@@ -1556,11 +1558,11 @@ impl<E: Edge + 'static> Api<E> {
             idle_seconds: self.parts.hosting.idle_seconds(),
             idle_limit_seconds: about.idle_limit_seconds,
             warnings: self.warnings(),
-            draining: self.parts.hosting.draining(),
             rounds: self.parts.hosting.rounds(),
             health: v1::daemon::Health::Unspecified as i32,
             frontends: self.parts.hosting.frontends(),
             api_revision: crate::API_REVISION,
+            phase: self.parts.hosting.phase() as i32,
         }
     }
 

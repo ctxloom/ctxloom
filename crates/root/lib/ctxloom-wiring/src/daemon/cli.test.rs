@@ -71,6 +71,37 @@ fn daemon_status_and_stop_json_are_a_list_of_daemons() {
     }
 }
 
+// `daemon status` tells the daemon's phase, so a starting daemon and a
+// draining one are told apart (owner ruling 2026-12-04); a draining one also
+// says what it hands over.
+#[test]
+fn daemon_status_text_names_the_phase() {
+    use daemon_proto::v1::daemon::Phase;
+    let text_in = |phase: Phase| {
+        said_text(&super::Status(
+            Some(daemon_proto::v1::Daemon {
+                pid: 4242,
+                endpoint: "https://127.0.0.1:4242".to_string(),
+                version: "v0.1.0-abc1234".to_string(),
+                phase: phase as i32,
+                ..daemon_proto::v1::Daemon::default()
+            }),
+            Vec::new(),
+        ))
+    };
+    for (phase, word) in [
+        (Phase::Starting, "starting"),
+        (Phase::Serving, "serving"),
+        (Phase::Draining, "draining"),
+        (Phase::Stopping, "stopping"),
+    ] {
+        let text = text_in(phase);
+        assert!(text.contains(&format!("phase: {word}\n")), "{text}");
+    }
+    assert!(text_in(Phase::Draining).contains("handing what it hosts over"));
+    assert!(!text_in(Phase::Serving).contains("handing what it hosts over"));
+}
+
 // `daemon status` of a daemon that holds the lock and does not answer its
 // health check says so, with its pid, instead of "no ctxloom daemon is
 // serving"; its json keeps the one `{"daemons": [...]}` schema.

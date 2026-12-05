@@ -1259,3 +1259,23 @@ fn only_a_warming_daemon_is_asked_whether_it_drains() {
         assert_eq!(said, health);
     }
 }
+
+/// A daemon says it drains by its phase, and by nothing else: a starting,
+/// serving or stopping one, or one that told no phase, does not.
+#[test]
+fn a_daemon_says_it_drains_by_its_phase_alone() {
+    use daemon_proto::v1::daemon::Phase;
+    let in_phase = |phase: Phase| daemon_proto::v1::Daemon {
+        phase: phase as i32,
+        ..daemon_proto::v1::Daemon::default()
+    };
+    assert!(super::in_draining_phase(&in_phase(Phase::Draining)));
+    for phase in [
+        Phase::Unspecified,
+        Phase::Starting,
+        Phase::Serving,
+        Phase::Stopping,
+    ] {
+        assert!(!super::in_draining_phase(&in_phase(phase)), "{phase:?}");
+    }
+}

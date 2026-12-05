@@ -1315,3 +1315,46 @@ fn a_stop_taken_while_runs_are_hosted_ends_them_whether_or_not_it_asked() {
         "nothing hosted, nothing to end"
     );
 }
+
+// The phase the daemon tells (`GetDaemon`'s phase) follows its real
+// transitions: STARTING until its start-up is done, SERVING after, DRAINING
+// from the drain's request, STOPPING from a plain stop's request, which a
+// drain does not outrank (a second SIGTERM is the plain stop).
+#[test]
+fn the_phase_follows_start_up_then_a_drain_then_a_stop() {
+    use daemon_api::Hosting;
+    use daemon_proto::v1::daemon::Phase;
+    let shared = unsaid_shared();
+    assert_eq!(
+        shared.phase(),
+        Phase::Starting,
+        "before its start-up is done"
+    );
+    shared.started_up();
+    assert_eq!(shared.phase(), Phase::Serving);
+    shared.drain_at(None, Instant::now());
+    assert_eq!(shared.phase(), Phase::Draining);
+    shared.stop(false);
+    assert_eq!(shared.phase(), Phase::Stopping, "a stop outranks a drain");
+}
+
+// A stop asked while it still starts up is a stop: the phase is not left
+// STARTING for a daemon that is already leaving.
+#[test]
+fn a_stop_asked_during_start_up_is_stopping_not_starting() {
+    use daemon_api::Hosting;
+    let shared = unsaid_shared();
+    shared.stop(true);
+    assert_eq!(shared.phase(), daemon_proto::v1::daemon::Phase::Stopping);
+}
+
+// The loop's end (idle exit, home gone, a test's cut lifeline) is a stop
+// the phase tells, though nobody asked through the API.
+#[test]
+fn the_loop_ending_is_the_stopping_phase() {
+    use daemon_api::Hosting;
+    let shared = unsaid_shared();
+    shared.started_up();
+    shared.leaving();
+    assert_eq!(shared.phase(), daemon_proto::v1::daemon::Phase::Stopping);
+}

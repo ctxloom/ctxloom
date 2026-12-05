@@ -509,7 +509,7 @@ pub(super) fn serving_draining(w: &mut World, child: String) {
     assert_eq!(drained.code, 0, "{}", drained.said());
     until(w, "the daemon draining", DAEMON_WAIT, |w| {
         let status = run_now(w, &["daemon", "status", "--format", "json"]);
-        (status.json()["daemons"][0]["draining"] == true).then_some(())
+        (status.json()["daemons"][0]["phase"] == "PHASE_DRAINING").then_some(())
     });
 }
 
@@ -7099,7 +7099,7 @@ fn reports_draining(w: &mut World, line: String) {
     until(w, "the daemon to say it drains", DAEMON_WAIT, |w| {
         let status = run_now(w, &["daemon", "status", "--format", "json"]);
         assert_eq!(status.code, 0, "{}", status.said());
-        (status.json()["daemons"][0]["draining"] == true).then_some(())
+        (status.json()["daemons"][0]["phase"] == "PHASE_DRAINING").then_some(())
     });
 }
 

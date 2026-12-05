@@ -213,6 +213,7 @@ pub(crate) fn serve(
         .await;
         // Whatever ended the loop (an idle exit, its home gone), it is not
         // ready from here on, before its liveness goes with its listener.
+        shared.leaving();
         readiness.leaving().await;
         stop_watching_health(health).await;
         lifelong_ended(terminated, scheduler, &say).await;
@@ -1025,6 +1026,7 @@ async fn advertised_and_swept(
         said(say, &incomplete_line(&detail));
         shared.start_up_failed_with(Some(detail));
     }
+    shared.started_up();
     readiness.ready().await;
     Ok(launcher)
 }
@@ -1670,6 +1672,9 @@ async fn run<E: run_ports::Edge + 'static>(
         // that waits for readiness is held back.
         if (staying.plain || handing_over) && !leaving {
             leaving = true;
+            if staying.plain {
+                shared.leaving();
+            }
             readiness.leaving().await;
             held_at(files, "leaving", say);
         }
@@ -1978,6 +1983,10 @@ struct Round {
     stop: Option<bool>,
     /// Asked to drain (OD-54).
     drain: bool,
+    /// Its start-up is done.
+    up: bool,
+    /// On its way out: asked to stop, or its loop ended.
+    leaving: bool,
     /// When the drain was first asked.
     drain_at: Option<Instant>,
     /// The drain's deadline: the earliest of the "now + DURATION" its
@@ -2073,6 +2082,17 @@ impl Shared {
     /// Why the start-up failed (OD-52), or none once one succeeded.
     fn start_up_failed_with(&self, why: Option<String>) {
         *self.start_up.lock().unwrap_or_else(PoisonError::into_inner) = why;
+    }
+
+    /// Its start-up is done: it serves.
+    fn started_up(&self) {
+        self.round().up = true;
+    }
+
+    /// It is on its way out: a plain stop was asked or taken, or its loop
+    /// ended.
+    fn leaving(&self) {
+        self.round().leaving = true;
     }
 
     fn take_stop(&self) -> Option<bool> {
@@ -2177,6 +2197,7 @@ impl daemon_api::Hosting for Shared {
 
     fn stop(&self, end_hosted: bool) {
         let mut round = self.round();
+        round.leaving = true;
         round.stop = Some(end_hosted || round.stop.unwrap_or(false));
         drop(round);
         // A stop is a round owed at once, not at the poll's end: the daemon
@@ -2194,6 +2215,20 @@ impl daemon_api::Hosting for Shared {
 
     fn draining(&self) -> bool {
         self.round().drain
+    }
+
+    fn phase(&self) -> daemon_proto::v1::daemon::Phase {
+        use daemon_proto::v1::daemon::Phase;
+        let round = self.round();
+        if round.leaving {
+            Phase::Stopping
+        } else if round.drain {
+            Phase::Draining
+        } else if round.up {
+            Phase::Serving
+        } else {
+            Phase::Starting
+        }
     }
 
     fn home_gone(&self) -> Option<String> {

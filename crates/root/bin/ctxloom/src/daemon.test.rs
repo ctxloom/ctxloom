@@ -2201,7 +2201,7 @@ fn a_sigterm_drains_the_daemon_and_a_changed_timeout_is_the_drains() {
     signal(pid, "-TERM");
     world.until("the daemon draining", |w| {
         let status = w.ok(&["daemon", "status", "--format", "json"]);
-        (status["daemons"][0]["draining"] == Value::Bool(true)).then_some(())
+        (status["daemons"][0]["phase"] == "PHASE_DRAINING").then_some(())
     });
     let refused = world.run(&["session", "list", "--ended", "--format", "json"]);
     assert_eq!(refused.code, 48, "{}", refused.said());
@@ -2838,7 +2838,7 @@ fn a_daemon_stop_with_a_span_schedules_the_drain_and_returns_while_it_runs() {
     );
     let status = world.ok(&["daemon", "status", "--format", "json"]);
     assert_eq!(
-        status["daemons"][0]["draining"], true,
+        status["daemons"][0]["phase"], "PHASE_DRAINING",
         "the command returned with the drain running: {status}"
     );
     assert_eq!(

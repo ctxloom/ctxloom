@@ -411,6 +411,34 @@ pub fn own_stamp<'a>(_: &'a EnvSnapshot, stamp: &'a str) -> &'a str {
 #[cfg(feature = "test-support")]
 const STAMP_VARIABLE: &str = "CTXLOOM_TEST_STAMP";
 
+/// The packages this client speaks: the build's, or, under test-support,
+/// those a test names (`CTXLOOM_TEST_SPEAKS`, comma separated), each
+/// replacing its family's.
+#[cfg(feature = "test-support")]
+pub fn own_speaks(env: &EnvSnapshot) -> Vec<String> {
+    let mut speaks = daemon_api_contract::speaks();
+    for named in env
+        .utf8(SPEAKS_VARIABLE)
+        .unwrap_or_default()
+        .split(',')
+        .filter(|package| !package.is_empty())
+    {
+        let family = named.rsplit_once('.').map_or(named, |(family, _)| family);
+        speaks.retain(|package| package.rsplit_once('.').map(|(f, _)| f) != Some(family));
+        speaks.push(named.to_string());
+    }
+    speaks
+}
+
+#[cfg(not(feature = "test-support"))]
+pub fn own_speaks(_: &EnvSnapshot) -> Vec<String> {
+    daemon_api_contract::speaks()
+}
+
+/// The variable a test names a client's packages by.
+#[cfg(feature = "test-support")]
+const SPEAKS_VARIABLE: &str = "CTXLOOM_TEST_SPEAKS";
+
 /// M3: the serving daemon `found`, reconciled with this client's stamp
 /// `own`: of another version and idle, it is stopped and waited out (the
 /// next `ensure` starts this one's); busy, the command is refused.
@@ -707,7 +735,7 @@ impl Daemons for Reach<'_> {
                     &api,
                     &self.stamp,
                     &found.stamp,
-                    &daemon_api_contract::speaks(),
+                    &own_speaks(self.wiring.env()),
                 )
                 .await
             } else {
@@ -777,7 +805,7 @@ pub fn calling_client(
         program: program.name.clone(),
         program_dir: program.dir.clone(),
         version: own_stamp(env, stamp).to_string(),
-        speaks: daemon_api_contract::speaks(),
+        speaks: own_speaks(env),
     }
 }
 

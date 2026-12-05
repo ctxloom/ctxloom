@@ -52,6 +52,10 @@ impl Calls for Scripted {
         self.warnings.clone()
     }
 
+    fn version(&self) -> String {
+        self.version.clone().unwrap_or_default()
+    }
+
     fn admit(&self, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
         self.admitted.lock().unwrap().push(caller.cloned());
         match &self.version {
@@ -1232,6 +1236,68 @@ async fn every_answer_carries_the_standing_warnings() {
         .await
         .unwrap();
     assert_eq!(said(warnings_in(watched.metadata())), expected);
+}
+
+// Every answer names the release and the API revision the daemon speaks, as
+// response metadata `ctxloom-version` and `ctxloom-api`: an answer, a
+// refusal, a failure and a watch alike, so a client learns what it is
+// talking to from any call it makes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn every_answer_carries_the_release_and_the_api_revision() {
+    let calls = Arc::new(Scripted {
+        version: Some("v1.2.3-abc".to_string()),
+        ..Scripted::default()
+    });
+    let mut client = CtxloomClient::new(serve(calls).await);
+    let named = |metadata: &tonic::metadata::MetadataMap| -> (Option<String>, Option<String>) {
+        let text = |key: &str| {
+            metadata
+                .get(key)
+                .map(|value| value.to_str().unwrap().to_string())
+        };
+        (text("ctxloom-version"), text("ctxloom-api"))
+    };
+    let expected = (
+        Some("v1.2.3-abc".to_string()),
+        Some(daemon_api::API_REVISION.to_string()),
+    );
+    let answered = client
+        .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
+        .await
+        .unwrap();
+    assert_eq!(named(answered.metadata()), expected);
+    let refused = client
+        .stop_daemon(with_bearer(v1::StopDaemonRequest::default(), BEARER))
+        .await
+        .unwrap_err();
+    assert_eq!(named(refused.metadata()), expected);
+    let failed = client
+        .resolve_project(with_bearer(v1::ResolveProjectRequest::default(), BEARER))
+        .await
+        .unwrap_err();
+    assert_eq!(named(failed.metadata()), expected);
+    let watched = client
+        .watch_run(with_bearer(v1::WatchRunRequest::default(), BEARER))
+        .await
+        .unwrap();
+    assert_eq!(named(watched.metadata()), expected);
+}
+
+// A caller that is not the user is told neither: the gate answers first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_caller_that_is_not_the_user_is_told_no_version() {
+    let calls = Arc::new(Scripted {
+        version: Some("v1.2.3-abc".to_string()),
+        ..Scripted::default()
+    });
+    let mut client = CtxloomClient::new(serve(calls).await);
+    let status = client
+        .get_session(Request::new(v1::GetSessionRequest::default()))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), Code::Unauthenticated);
+    assert!(status.metadata().get("ctxloom-version").is_none());
+    assert!(status.metadata().get("ctxloom-api").is_none());
 }
 
 // A daemon with no standing warning attaches nothing; a caller that is not
